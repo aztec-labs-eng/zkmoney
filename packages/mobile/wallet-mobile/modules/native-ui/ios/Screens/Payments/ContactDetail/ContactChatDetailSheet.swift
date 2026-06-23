@@ -90,7 +90,7 @@ struct ContactChatDetailSheet: View {
             // `appSheetPresentation()`). Matches the pattern used by
             // every other sheet in the app, including the 16pt top padding
             // that gives the handle breathing room from the sheet's edge.
-            SheetDragHandle(opacity: 0.35)
+            SheetDragHandle(opacity: 0.3)
                 .padding(.top, 16)
 
             ConfirmationSheetHeader(title: title, onClose: onClose)
@@ -128,7 +128,7 @@ struct ContactChatDetailSheet: View {
 
     private var unifiedDetailBody: some View {
         VStack(spacing: 16) {
-            SheetDragHandle(opacity: 0.35)
+            SheetDragHandle(opacity: 0.3)
                 .padding(.top, 16)
 
             // Close affordance, top-left (the pill carries the label).

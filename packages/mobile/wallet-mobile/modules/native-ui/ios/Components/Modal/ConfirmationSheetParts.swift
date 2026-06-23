@@ -360,7 +360,7 @@ extension View {
     /// keeps a Liquid-Glass platter behind every `.sheet` that a clear
     /// `presentationBackground` only reveals, so floating has to be drawn by us.
     ///
-    /// The card surface (`AppTheme.sheetSurface` + 28pt corners + side/bottom
+    /// The card surface (`AppTheme.sheetSurface` + 24pt corners + side/bottom
     /// margins) is drawn here, so `content` must NOT paint its own full-bleed
     /// background and should hug its height (no `maxHeight: .infinity`) so the
     /// card sizes to its content.
@@ -412,7 +412,7 @@ private struct FloatingSheetModifier<SheetContent: View>: ViewModifier {
                         sheetContent()
                             .frame(maxWidth: .infinity)
                             .background(AppTheme.sheetSurface)
-                            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                             .padding(.horizontal, 12)
                             .padding(.bottom, 12)
                             .offset(y: dragOffset)
@@ -448,5 +448,299 @@ private struct FloatingSheetModifier<SheetContent: View>: ViewModifier {
                     }
                 }
             }
+    }
+}
+
+// MARK: - Scrollable sheet body (cap + scroll + drag-to-dismiss handoff)
+
+/// A scrollable body for a floating sheet. Drop it INSIDE a `SheetSurface`:
+///
+///     SheetSurface {
+///         ScrollableSheetBody(dragOffset: $dragOffset, isDismissing: isDismissing,
+///                             onDismiss: animateDismiss, topAccessory: { closeButton }) {
+///             content
+///         }
+///     }
+///
+/// It handles the three things a tall floating sheet needs:
+///   * **Hug-up-to-cap** — sizes to its content up to a height cap
+///     (screen − safe areas − `capBottomMargin`); beyond the cap it caps and
+///     scrolls. Below the cap there's no dead space and no scrolling.
+///   * **Scroll ↔ drag-to-dismiss handoff** — the inner scroll and the sheet
+///     drag share the *same* UIKit pan (via `SheetScrollDismissBridge`, which
+///     introspects the backing `UIScrollView`), so there is no SwiftUI
+///     gesture-vs-scroll arbitration (the cause of the scroll swallowing the
+///     drag). With `bounces = false`, once the content is at the top a further
+///     pull-down drives the sheet (jump-free, via a translation anchor) and
+///     dismisses past a threshold; mid-content it scrolls normally.
+///   * **Scroll-triggered blur** — a subtle blurred top strip that the content
+///     scrolls *under*; its opacity tracks the real `contentOffset.y` (read via
+///     KVO), so it's invisible at the top and fades in only once the user
+///     scrolls, keeping an optional hovering `topAccessory` (e.g. a close
+///     button) legible over whatever is behind it.
+///
+/// The host owns the scrim, the slide-up (`sheetOffset`), and `animateDismiss`;
+/// this view only writes `dragOffset` (a >= 0 sheet-drag offset the host adds to
+/// its `.offset(y:)`) and calls `onDismiss` past the threshold.
+struct ScrollableSheetBody<Content: View, TopAccessory: View>: View {
+    @Binding var dragOffset: CGFloat
+    var isDismissing: Bool = false
+    /// Top space reserved for the hovering accessory; content starts below it and
+    /// scrolls under the blur. Also the blur strip's height.
+    var topInset: CGFloat = 64
+    /// Subtracted (with the safe areas) from the screen height to get the cap.
+    var capBottomMargin: CGFloat = 32
+    let onDismiss: () -> Void
+    @ViewBuilder var topAccessory: () -> TopAccessory
+    @ViewBuilder var content: () -> Content
+
+    @State private var contentHeight: CGFloat = 0
+    /// Live `contentOffset.y` (>= 0) of the backing scroll view, via KVO.
+    @State private var scrollOffsetY: CGFloat = 0
+
+    var body: some View {
+        let cap = capHeight
+        let viewport = contentHeight > 0 ? min(contentHeight, cap) : cap
+        return ScrollView(.vertical, showsIndicators: false) {
+            content()
+                .padding(.top, topInset)
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: SSBContentHeightKey.self, value: proxy.size.height)
+                    }
+                )
+                // Introspects the backing UIScrollView to coordinate scroll +
+                // drag-to-dismiss in one pan and report the scroll offset.
+                .background(
+                    SheetScrollDismissBridge(
+                        dragOffset: $dragOffset,
+                        scrollOffsetY: $scrollOffsetY,
+                        isDismissing: isDismissing,
+                        onDismiss: onDismiss
+                    )
+                )
+        }
+        .frame(height: viewport)
+        .scrollDismissesKeyboardCompat(.immediately)
+        .onPreferenceChange(SSBContentHeightKey.self) { if $0 > 0 { contentHeight = $0 } }
+        .overlay(alignment: .top) { topBlur }
+    }
+
+    private var topBlur: some View {
+        ZStack(alignment: .topLeading) {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0.0),
+                            .init(color: .black, location: 0.6),
+                            .init(color: .clear, location: 1.0),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(height: topInset)
+                // Invisible at the top; fades in only once the user scrolls.
+                .opacity(blurOpacity)
+                .allowsHitTesting(false)
+
+            topAccessory()
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private var capHeight: CGFloat {
+        max(200, UIScreen.main.bounds.height - safeAreaTop - safeAreaBottom - capBottomMargin)
+    }
+
+    /// 0 at the top → no blur; ramps to 1 over the first 16pt of scroll.
+    private var blurOpacity: Double { Double(min(1, max(0, scrollOffsetY / 16))) }
+
+    private var safeAreaTop: CGFloat { ScrollableSheetBodyGeometry.safeArea(\.top, fallback: 47) }
+    private var safeAreaBottom: CGFloat { ScrollableSheetBodyGeometry.safeArea(\.bottom, fallback: 34) }
+}
+
+private enum ScrollableSheetBodyGeometry {
+    static func safeArea(_ kp: KeyPath<UIEdgeInsets, CGFloat>, fallback: CGFloat) -> CGFloat {
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let window = scene.windows.first else { return fallback }
+        return window.safeAreaInsets[keyPath: kp]
+    }
+}
+
+// MARK: - UIScrollView bridge (scroll + drag-to-dismiss in one pan)
+
+/// Placed in the scroll content's background: finds the enclosing `UIScrollView`,
+/// disables its bounce, and drives drag-to-dismiss off the scroll view's OWN pan
+/// recognizer (so there's no SwiftUI gesture competing with the scroll). Reports
+/// the sheet-drag offset and the live `contentOffset.y` (for the blur) back to
+/// SwiftUI. iOS 15.1-safe.
+private struct SheetScrollDismissBridge: UIViewRepresentable {
+    @Binding var dragOffset: CGFloat
+    @Binding var scrollOffsetY: CGFloat
+    var isDismissing: Bool
+    var dismissDistance: CGFloat = 100
+    /// Projected-end-translation threshold (matching the per-sheet DragGesture
+    /// this bridge replaced, which dismissed on `predictedEndTranslation > 200`).
+    var dismissProjection: CGFloat = 200
+    var onDismiss: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let v = ProbeView()
+        v.isUserInteractionEnabled = false
+        v.backgroundColor = .clear
+        v.onEnterWindow = { [weak coord = context.coordinator] probe in
+            coord?.attach(near: probe)
+        }
+        return v
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    final class ProbeView: UIView {
+        var onEnterWindow: ((UIView) -> Void)?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            // Defer so the scroll-view hierarchy is fully assembled.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.onEnterWindow?(self)
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: SheetScrollDismissBridge
+        private weak var scrollView: UIScrollView?
+        private var offsetObservation: NSKeyValueObservation?
+        private var dismissPan: UIPanGestureRecognizer?
+        private enum Phase { case idle, scrolling, dragging }
+        private var phase: Phase = .idle
+        private var anchor: CGFloat = 0
+
+        init(_ parent: SheetScrollDismissBridge) { self.parent = parent }
+        deinit { offsetObservation?.invalidate() }
+
+        func attach(near probe: UIView) {
+            guard scrollView == nil else { return }
+            var candidate: UIView? = probe.superview
+            while let cur = candidate, !(cur is UIScrollView) { candidate = cur.superview }
+            guard let sv = candidate as? UIScrollView else { return }
+            scrollView = sv
+            // No rubber-band: lets the at-top pull drive the sheet (not a bounce),
+            // so there's no double-move and the at-top edge is crisp.
+            sv.bounces = false
+            sv.alwaysBounceVertical = false
+            // Drive drag-to-dismiss off our OWN pan (recognizing simultaneously
+            // with the scroll's pan) rather than the scroll view's pan: the scroll
+            // view's pan is INERT when the content fits (bounce off + nothing to
+            // scroll), so it can't dismiss a short sheet. Ours always fires; the
+            // handler gates on `contentOffset.y` so it only drives the sheet at
+            // the top and leaves mid-content scrolling to the scroll view.
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            pan.delegate = self
+            sv.addGestureRecognizer(pan)
+            dismissPan = pan
+            offsetObservation = sv.observe(\.contentOffset, options: [.new]) { [weak self] scroll, _ in
+                guard let self else { return }
+                let y = max(0, scroll.contentOffset.y)
+                if abs(self.parent.scrollOffsetY - y) > 0.5 {
+                    self.parent.scrollOffsetY = y
+                }
+            }
+        }
+
+        // Coexist with the scroll view's own pan (and any inner gestures).
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
+
+        @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+            guard let sv = scrollView, !parent.isDismissing else { return }
+            let ty = pan.translation(in: sv).y
+            switch pan.state {
+            case .began:
+                phase = .idle
+            case .changed:
+                if phase == .dragging {
+                    let off = ty - anchor
+                    if off <= 0 {
+                        parent.dragOffset = 0
+                        phase = .scrolling  // pushed back up → hand back to scroll
+                    } else {
+                        parent.dragOffset = off
+                    }
+                } else if sv.contentOffset.y <= 0 && ty > 0 {
+                    // At the top (or non-scrolling) and pulling down → the sheet
+                    // takes over. Anchor at the current translation so it starts
+                    // from 0 (jump-free). With bounce off the content stays put,
+                    // so no pinning is needed.
+                    phase = .dragging
+                    anchor = ty
+                    parent.dragOffset = 0
+                } else {
+                    phase = .scrolling
+                }
+            case .ended, .cancelled, .failed:
+                if phase == .dragging {
+                    let dist = ty - anchor
+                    let vy = pan.velocity(in: sv).y
+                    // Project the flick's end the way SwiftUI's
+                    // `predictedEndTranslation` does (UIScrollView deceleration
+                    // rate 0.998 → ≈0.5 × velocity), so a normal medium flick
+                    // dismisses instead of needing a hard fling or a full drag.
+                    let projectedEnd = dist + vy * 0.5
+                    if dist > parent.dismissDistance || projectedEnd > parent.dismissProjection {
+                        parent.onDismiss()
+                    } else {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
+                            parent.dragOffset = 0
+                        }
+                    }
+                }
+                phase = .idle
+                anchor = 0
+            default:
+                break
+            }
+        }
+    }
+}
+
+extension ScrollableSheetBody where TopAccessory == EmptyView {
+    init(
+        dragOffset: Binding<CGFloat>,
+        isDismissing: Bool = false,
+        topInset: CGFloat = 64,
+        capBottomMargin: CGFloat = 32,
+        onDismiss: @escaping () -> Void,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.init(
+            dragOffset: dragOffset,
+            isDismissing: isDismissing,
+            topInset: topInset,
+            capBottomMargin: capBottomMargin,
+            onDismiss: onDismiss,
+            topAccessory: { EmptyView() },
+            content: content
+        )
+    }
+}
+
+private struct SSBContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }

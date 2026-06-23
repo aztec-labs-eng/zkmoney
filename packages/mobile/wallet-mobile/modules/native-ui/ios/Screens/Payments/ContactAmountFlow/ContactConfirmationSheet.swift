@@ -63,7 +63,7 @@ struct ContactConfirmationSheet: View {
             // The system indicator sits at a fixed ~8pt from the top and
             // can't be pushed down — rendering our own with a `.padding(.top, ...)`
             // is the only way to add breathing room above it.
-            SheetDragHandle(opacity: 0.35)
+            SheetDragHandle(opacity: 0.3)
                 .padding(.top, 16)
 
             // Circular back chevron pinned top-left + centered title (frames
@@ -93,7 +93,7 @@ struct ContactConfirmationSheet: View {
         // animated by `.animation(value: sheetState)`.
         .frame(maxWidth: .infinity)
         .background(AppTheme.sheetSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .colorScheme(.dark)
         .animation(.easeOut(duration: 0.2), value: sheetState)
     }

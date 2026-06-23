@@ -12,7 +12,7 @@ struct PaymentLinkConfirmSheet: View {
 
     var body: some View {
         VStack(spacing: 24) {
-            SheetDragHandle(opacity: 0.35)
+            SheetDragHandle(opacity: 0.3)
                 .padding(.top, 16)
 
             ConfirmationSheetHeader(title: "Confirm & create link", onClose: onClose)

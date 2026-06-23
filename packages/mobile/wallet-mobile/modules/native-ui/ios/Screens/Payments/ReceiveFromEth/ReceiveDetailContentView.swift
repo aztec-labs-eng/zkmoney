@@ -30,7 +30,7 @@ struct ReceiveDetailContentView: View {
                         onClose: { onClose?() }
                     )
                     .background(AppTheme.sheetSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                     .padding(.horizontal, 12)
                     .padding(.bottom, 12)
                 }

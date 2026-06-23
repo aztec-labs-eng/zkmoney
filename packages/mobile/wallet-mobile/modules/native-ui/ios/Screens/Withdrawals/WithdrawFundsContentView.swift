@@ -450,7 +450,7 @@ struct WithdrawFundsContentView: View {
     private var confirmSheet: some View {
         let sending = viewModel.step == "sending"
         return VStack(spacing: 24) {
-            SheetDragHandle(opacity: 0.35)
+            SheetDragHandle(opacity: 0.3)
                 .padding(.top, 16)
 
             sheetHeader(title: "Confirm details", backDisabled: sending) { onBack?() }
@@ -479,7 +479,7 @@ struct WithdrawFundsContentView: View {
         .padding(.bottom, 24)
         .frame(maxWidth: .infinity)
         .background(AppTheme.sheetSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .colorScheme(.dark)
         .animation(.easeOut(duration: 0.2), value: viewModel.step)
         .onAppear { if dateLabel.isEmpty { dateLabel = Self.formattedNow() } }
@@ -489,7 +489,7 @@ struct WithdrawFundsContentView: View {
     private var detailSheet: some View {
         let status = viewModel.txStatus
         return VStack(spacing: 16) {
-            SheetDragHandle(opacity: 0.35)
+            SheetDragHandle(opacity: 0.3)
                 .padding(.top, 16)
 
             HStack {
@@ -533,14 +533,14 @@ struct WithdrawFundsContentView: View {
         .padding(.bottom, 24)
         .frame(maxWidth: .infinity)
         .background(AppTheme.sheetSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .colorScheme(.dark)
         .onAppear { if dateLabel.isEmpty { dateLabel = Self.formattedNow() } }
     }
 
     private var failedSheet: some View {
         VStack(spacing: 20) {
-            SheetDragHandle(opacity: 0.35)
+            SheetDragHandle(opacity: 0.3)
                 .padding(.top, 16)
 
             sheetHeader(title: "Withdrawal failed", backDisabled: false) { onDone?() }
@@ -571,7 +571,7 @@ struct WithdrawFundsContentView: View {
         .padding(.bottom, 24)
         .frame(maxWidth: .infinity)
         .background(AppTheme.sheetSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .colorScheme(.dark)
     }
 

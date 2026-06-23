@@ -334,6 +334,13 @@ private struct DepositConfirmationSheet: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 48)
         .colorScheme(.dark)
+        // Floating drag handle — the `.floatingSheet` presenter draws none of its
+        // own, so add the shared SheetSurface handle (64×4, opacity 0.3) as a top
+        // overlay (non-intrusive: it doesn't shift the content layout).
+        .overlay(alignment: .top) {
+            SheetDragHandle(opacity: 0.3)
+                .padding(.top, 8)
+        }
     }
 
     private var fromToBlock: some View {

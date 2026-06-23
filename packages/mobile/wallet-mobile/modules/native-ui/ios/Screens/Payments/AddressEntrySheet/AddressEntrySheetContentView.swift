@@ -140,7 +140,7 @@ struct AddressEntrySheetContentView: View {
     }
 
     var body: some View {
-        SheetSurface(corners: .top) {
+        SheetSurface {
             VStack(alignment: .leading, spacing: 20) {
                 // Title
                 VStack(alignment: .leading, spacing: 4) {
@@ -195,8 +195,11 @@ struct AddressEntrySheetContentView: View {
             // Clears the floating drag handle (SheetSurface overlays it 8pt from
             // the top; content needs ≥ ~20pt so the title isn't crowded).
             .padding(.top, 24)
-            .padding(.bottom, safeAreaBottom + 24)
+            .padding(.bottom, 32)
         }
+        // Float above the bottom (rounded all corners, side + bottom margins).
+        .padding(.horizontal, 12)
+        .padding(.bottom, safeAreaBottom + 12)
     }
 
     // MARK: - Fields

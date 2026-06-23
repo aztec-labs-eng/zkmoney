@@ -1,5 +1,11 @@
 import SwiftUI
 
+/// Transaction-detail sheet opened from the Activity list. Unified onto the same
+/// detail layout as `ContactChatDetailSheet` / `WithdrawFunds.detailSheet`
+/// (frames 7585-9703 pending / 7585-9891 completed): a top-left close button, a
+/// status pill, the signless amount, a gradient-bordered identity card, a
+/// hairline Date/Fees/Status card, a Token/Network card (bridge kinds), and a
+/// bottom destructive action. Kind- and status-driven.
 struct ActivityTransactionDetailSheet: View {
     let detail: ActivityTxDetail
     var onClose: () -> Void = {}
@@ -13,459 +19,502 @@ struct ActivityTransactionDetailSheet: View {
     /// React-side `useActivityRowRemediation.requestCancel`.
     var onRequestRowCancel: () -> Void = {}
     var onOpenExplorer: (String) -> Void = { _ in }
-    /// User tapped the contact-identity hero. React closes the tx-detail
-    /// sheet and navigates to the contact's chat in the payments tab
-    /// (`?openContactId=<id>`). Only fires when `detail.contact != nil`
-    /// — rows without a resolved counterparty keep the legacy icon hero,
-    /// which is not tappable.
+    /// User tapped the identity card. React closes the tx-detail sheet and
+    /// navigates to the contact's chat in the payments tab
+    /// (`?openContactId=<id>`). Only fires when `detail.contact != nil`.
     var onShowContact: () -> Void = {}
 
-    /// transfer-kind rows (send / receive / paylink-
-    /// create / incoming request) drop the per-stage proving feed + pending-
-    /// status info row + progress ring. Bridge-kind rows (deposit / withdrawal)
-    /// keep them — their L1/L2 phase tracking is meaningful in the sheet.
-    /// `incomingRequest` is treated as transfer-kind because its UX shape is
-    /// the same (no L1/L2 phase tracking).
-    private func isTransferKind(_ kind: ActivityTxKind) -> Bool {
-        switch kind {
-        case .transferSent, .transferReceived, .paylink, .incomingRequest:
-            return true
-        case .deposit, .withdrawal:
-            return false
-        }
+    // Xcode Previews snapshot before the `onAppear` slide-in settles, so start
+    // in the presented state there (no effect on the device/app build, where
+    // the env var is unset and the sheet animates in normally).
+    private static var isPreview: Bool {
+        ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
     }
 
+    @State private var scrimOpacity: Double = ActivityTransactionDetailSheet.isPreview ? 0.85 : 0
+    @State private var sheetOffset: CGFloat = ActivityTransactionDetailSheet.isPreview ? 0 : UIScreen.main.bounds.height
     @State private var dragOffset: CGFloat = 0
     @State private var isDismissing: Bool = false
     @State private var showQR: Bool = false
     @State private var showCancelSheet: Bool = false
 
-    private let dismissThreshold: CGFloat = 120
-    private let dismissDuration: Double = 0.25
+    private var safeAreaBottom: CGFloat {
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let window = scene.windows.first else { return 34 }
+        return window.safeAreaInsets.bottom
+    }
 
     var body: some View {
         ZStack {
+            // Scrim dims the activity list behind the floating sheet.
+            Color(hex: "#030303")
+                .opacity(scrimOpacity)
+                .ignoresSafeArea()
+                .onTapGesture { animateDismiss() }
+
             VStack(spacing: 0) {
-                SheetDragHandle(opacity: 0.3)
-                    .padding(.vertical, 16)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                    .gesture(dragToDismiss)
-
-                ActivityTxDetailHeader(onClose: dismiss)
-                    .padding(.bottom, 32)
-
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 24) {
-                        hero
-
-                        if let paylink = detail.paylink {
-                            ActivityTxPaylinkShareSection(
-                                claimURL: paylink.claimURL,
-                                claimURLSuffix: paylink.claimURLSuffix,
-                                onCopy: onCopyLink,
-                                onShare: onShareLink,
-                                onShowQR: {
-                                    withAnimation(.easeOut(duration: 0.2)) { showQR = true }
-                                }
-                            )
-
-                            Rectangle()
-                                .fill(AppTheme.divider)
-                                .frame(height: 1)
-                        }
-
-                        infoTable
-
-                        // per-stage status + step
-                        // feed gated to bridge-kind rows. Transfer-kind
-                        // rows lock the user in the in-flow modal during
-                        // proving, so they don't need the sheet's per-stage
-                        // surfaces (the activity feed shows a generic
-                        // "Sending…" chip; the sheet stays terminal-focused).
-                        if !isTransferKind(detail.kind) {
-                            if let status = detail.pendingStatus {
-                                ActivityTxInfoTable(rows: [
-                                    ActivityTxInfoRow(label: "Status", value: status)
-                                ])
-                            }
-
-                            if !detail.steps.isEmpty {
-                                ActivityTxPaymentTracking(steps: detail.steps)
-                            }
-                        }
-
-                        if !detail.legs.isEmpty {
-                            legsSection
-                        }
-
-                        remediationSection
-
-                        bottomActionView
-                    }
-                    // cancel-ui round-1 NICE-TO-HAVE 5: 140pt clears the
-                    // floating tab bar when the sheet has bottom-area
-                    // content (remediation buttons, delete button, accept/
-                    // decline pair, etc.); 32pt is enough for the bare
-                    // `none` case so short receive sheets don't gain
-                    // 100+pt of dead scroll space.
-                    .padding(.bottom, hasBottomAreaContent ? 140 : 32)
-                }
+                Spacer(minLength: 0)
+                card
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, safeAreaBottom + 12)
+                    .offset(y: sheetOffset + max(dragOffset, 0))
             }
-            .padding(.horizontal, 24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(
-                sheetBackground
-                    .clipShape(RoundedCornersShape(radius: 24, corners: [.topLeft, .topRight]))
-                    .ignoresSafeArea(edges: .bottom)
-            )
-            .offset(y: dragOffset)
 
             if showQR, let paylink = detail.paylink {
                 qrOverlay(payload: paylink.claimURL + paylink.claimURLSuffix)
                     .transition(.opacity)
             }
         }
+        .ignoresSafeArea()
+        .allowsHitTesting(scrimOpacity > 0)
         .colorScheme(.dark)
-        // UIScrollView's default `delaysContentTouches = true` swallows
-        // the SwiftUI Button press state for ~150ms while it watches for
-        // a scroll gesture, so `ScaleButtonStyle`'s press animation
-        // never paints on Copy / Share / QR taps inside this sheet.
-        // The helper turns the delay off on every UIScrollView in the
-        // window, mirroring the same fix applied on the home / contact /
-        // payment-amount screens.
-        .disableScrollViewTouchDelay()
+        .onAppear { animateIn() }
     }
 
-    // MARK: - Drag to dismiss
-
-    private var dragToDismiss: some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .onChanged { value in
-                guard !isDismissing else { return }
-                setDragOffsetImmediately(max(0, value.translation.height))
-            }
-            .onEnded { value in
-                guard !isDismissing else { return }
-                let predicted = value.predictedEndTranslation.height
-                if value.translation.height > dismissThreshold || predicted > dismissThreshold * 2 {
-                    dismiss()
-                } else {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                        dragOffset = 0
+    /// The floating sheet card. `SheetSurface` supplies the #212121 platter, 24pt
+    /// corner clip, drop shadow, and the floating drag handle; the shared
+    /// `ScrollableSheetBody` caps + scrolls the content, coordinates the
+    /// scroll ↔ drag-to-dismiss handoff, and draws the scroll-triggered blur
+    /// under the hovering close button.
+    private var card: some View {
+        SheetSurface {
+            ScrollableSheetBody(
+                dragOffset: $dragOffset,
+                isDismissing: isDismissing,
+                onDismiss: animateDismiss,
+                topAccessory: {
+                    HStack {
+                        GlassCircleButton(action: animateDismiss, accessibilityLabel: "Close") {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(.white)
+                        }
+                        Spacer()
                     }
+                    // Clears SheetSurface's floating drag handle (overlaid 8pt from top).
+                    .padding(.horizontal, 24)
+                    .padding(.top, 16)
                 }
+            ) {
+                cardContent
             }
-    }
-
-    private func setDragOffsetImmediately(_ offset: CGFloat) {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            dragOffset = offset
         }
     }
 
-    private func dismiss() {
+    private var cardContent: some View {
+        VStack(spacing: 16) {
+            // Status pill + signless amount.
+            VStack(spacing: 12) {
+                detailPill
+                Text(displayAmount)
+                    .font(.scaledSen(50, weight: .semibold, relativeTo: .largeTitle))
+                    .foregroundColor(.white)
+                    .strikethrough(isAmountStruckThrough, color: .white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+
+            if let label = identityCardLabel, !identityValue.isEmpty {
+                identityCard(label: label)
+            }
+
+            // Paylink share (URL pill + Copy/Share) while awaiting claim.
+            if let paylink = detail.paylink {
+                ActivityTxPaylinkShareSection(
+                    claimURL: paylink.claimURL,
+                    claimURLSuffix: paylink.claimURLSuffix,
+                    onCopy: onCopyLink,
+                    onShare: onShareLink,
+                    onShowQR: {
+                        withAnimation(.easeOut(duration: 0.2)) { showQR = true }
+                    }
+                )
+            }
+
+            detailCard
+
+            if isBridgeKind {
+                tokenNetworkCard
+            }
+
+            if !detail.legs.isEmpty {
+                legsSection
+            }
+
+            remediationSection
+
+            bottomActionView
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 24)
+    }
+
+    // MARK: - Present / dismiss
+
+    private func animateIn() {
+        withAnimation(.easeOut(duration: 0.3)) { scrimOpacity = 0.85 }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.92)) { sheetOffset = 0 }
+    }
+
+    private func animateDismiss() {
         guard !isDismissing else { return }
         isDismissing = true
-        withAnimation(.easeOut(duration: dismissDuration)) {
-            dragOffset = UIScreen.main.bounds.height
+        withAnimation(.easeIn(duration: 0.2)) { scrimOpacity = 0 }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.95)) {
+            sheetOffset = UIScreen.main.bounds.height
+            dragOffset = 0
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + dismissDuration) {
-            onClose()
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onClose() }
     }
 
-    // MARK: - Hero
-    //
-    // Two flavors:
-    //  - Contact-identity hero (when `detail.contact != nil`): avatar +
-    //    "<caption>" + amount + pill. The avatar + caption block is wrapped
-    //    in a Button so tapping it opens `ContactProfileSheet` (delete-able
-    //    from there). Replaces the up/down-arrow icon at the user's request.
-    //  - Legacy icon hero (deposits, withdrawals, paylinks pre-claim, and
-    //    transfers whose counterparty doesn't resolve to a saved contact):
-    //    keeps the SF-symbol icon block.
+    // MARK: - Status (unified)
 
-    private var hero: some View {
-        VStack(spacing: 12) {
-            if detail.contact != nil {
-                contactHeroBlock
-            } else {
-                heroIcon
-                Text(heroStatusLabel)
-                    .font(.appBodyMedium)
-                    .foregroundColor(AppTheme.secondaryText)
+    private enum DetailStatus { case pending, completed, awaitingClaim, failed, cancelled, replaced }
+
+    /// Prefer the explicit `highLevelStatus` (derived React-side from
+    /// `detailedStatus` + race terminal); fall back to the `state`-based mapping
+    /// for legacy rows (deposits, withdrawals, persisted transfers).
+    private var effectiveStatus: DetailStatus {
+        if let hl = detail.highLevelStatus {
+            switch hl {
+            case .pending: return .pending
+            case .successful: return .completed
+            case .failed: return .failed
+            case .cancelled: return .cancelled
+            case .replaced: return .replaced
             }
-
-            Text(detail.amount)
-                .font(.appHero)
-                .foregroundColor(heroAmountColor)
-                .minimumScaleFactor(0.6)
-                .lineLimit(1)
-
-            heroPill
+        }
+        switch detail.state {
+        case .pending: return .pending
+        case .completed: return .completed
+        case .awaitingClaim: return .awaitingClaim
+        case .cancelled: return .cancelled
+        case .replaced: return .replaced
         }
     }
 
-    /// Contact-bearing rows: avatar + name + handle stack (mirrors the
-    /// chat-bubble detail sheet's hero). The caption-style heroStatusLabel
-    /// ("Sent" / "Received") is dropped here — the amount sign and pill
-    /// already convey direction/status, and surfacing name + handle as
-    /// dedicated lines is what the design calls for.
+    private var isPendingState: Bool {
+        if case .pending = detail.state { return true }
+        return false
+    }
+
+    private var isBridgeKind: Bool {
+        detail.kind == .deposit || detail.kind == .withdrawal
+    }
+
+    // MARK: - Amount
+
+    /// Signless — direction is carried by the status pill (matching the unified
+    /// detail design). Struck through for terminal-negative states.
+    private var displayAmount: String {
+        detail.amount
+            .replacingOccurrences(of: "-", with: "")
+            .replacingOccurrences(of: "+", with: "")
+    }
+
+    private var isAmountStruckThrough: Bool {
+        effectiveStatus == .failed || effectiveStatus == .cancelled
+    }
+
+    // MARK: - Status pill
+
     @ViewBuilder
-    private var contactHeroBlock: some View {
-        if let contact = detail.contact {
-            Button(action: onShowContact) {
-                VStack(spacing: 8) {
-                    GradientInitialAvatar(
-                        name: contact.name,
-                        colors: contact.avatarColors,
-                        size: 80
-                    )
-                    VStack(spacing: 2) {
-                        Text(contact.name)
-                            .font(.appCardTitle)
-                            .foregroundColor(.white)
-                            .lineLimit(1)
-                        Text(contact.displayHandle)
-                            .font(.appCaption)
-                            .foregroundColor(AppTheme.secondaryText)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
+    private var detailPill: some View {
+        let pink = effectiveStatus == .failed || effectiveStatus == .cancelled
+        switch detail.kind {
+        case .transferSent, .withdrawal:
+            arrowPill(label: "Sent", mirrored: false, pink: pink)
+        case .transferReceived, .deposit:
+            arrowPill(label: "Received", mirrored: true, pink: pink)
+        case .paylink:
+            LiquidGlassPill(
+                label: "Payment link",
+                icon: "",
+                customIcon: AnyView(
+                    Image(systemName: "link")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.white)
+                )
+            )
+        case .incomingRequest:
+            LiquidGlassPill(
+                label: "Requested",
+                icon: "",
+                customIcon: AnyView(
+                    Image(systemName: "clock.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(AppTheme.accentGold)
+                ),
+                foreground: AppTheme.accentGold,
+                fallbackFill: AppTheme.accentGold.opacity(0.03)
+            )
+        }
+    }
+
+    /// "Sent ↗" / "Received ↙" — white normally, pink on a cancelled/failed tx.
+    private func arrowPill(label: String, mirrored: Bool, pink: Bool) -> some View {
+        LiquidGlassPill(
+            label: label,
+            icon: "",
+            customIcon: AnyView(
+                ShareForwardFillIconShape()
+                    .fill(pink ? AppTheme.accentPink : Color.white)
+                    .frame(width: 12, height: 12)
+                    .scaleEffect(x: mirrored ? -1 : 1, y: 1)
+            ),
+            foreground: pink ? AppTheme.accentPink : .white,
+            fallbackFill: pink ? AppTheme.accentPink.opacity(0.03) : Color.white.opacity(0.03)
+        )
+    }
+
+    // MARK: - Identity card
+
+    /// "Send to" / "Receive from" / "Request from" — gradient-bordered card.
+    /// Omitted for paylinks (the From row + share section carry the identity).
+    private var identityCardLabel: String? {
+        switch detail.kind {
+        case .transferSent, .withdrawal: return "Send to"
+        case .transferReceived, .deposit: return "Receive from"
+        case .incomingRequest: return "Request from"
+        case .paylink: return nil
+        }
+    }
+
+    private var identityValue: String {
+        detail.contact?.displayHandle ?? detail.counterparty
+    }
+
+    @ViewBuilder
+    private func identityCard(label: String) -> some View {
+        let row = HStack(spacing: 8) {
+            Text(label)
+                .font(.scaledSen(14, weight: .bold))
+                .foregroundColor(AppTheme.primaryText)
+            Spacer(minLength: 8)
+            Text(identityValue)
+                .font(.scaledSen(14, weight: .semibold))
+                .foregroundColor(AppTheme.primaryText)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(24)
+        .background(gradientBorderCardBackground)
+
+        if detail.contact != nil {
+            Button(action: onShowContact) { row }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open \(detail.counterparty)'s chat")
+        } else {
+            row
+        }
+    }
+
+    // MARK: - Details card
+
+    private var detailCard: some View {
+        VStack(spacing: 20) {
+            detailRows
+            Divider().background(Color.white.opacity(0.1))
+            statusRow
+        }
+        .padding(24)
+        .background(hairlineCardBackground)
+    }
+
+    @ViewBuilder
+    private var detailRows: some View {
+        if let paylink = detail.paylink {
+            detailRow("From", detail.counterparty)
+            detailRow("Claim method", paylink.claimMethod)
+            if !paylink.claimableBy.isEmpty {
+                detailRow("Claimable by", paylink.claimableBy)
+            }
+            detailRow("Date", detail.createdOn)
+        } else if let override = detail.infoRowsOverride {
+            ForEach(override) { row in
+                detailRow(row.label, row.value)
+            }
+        } else {
+            detailRow("Date", detail.createdOn)
+            detailRow("Fees", "Free")
+            if isBridgeKind && isPendingState {
+                detailRow("Estimated time", "~15 minutes")
+            }
+            if showsTransactionIdRow {
+                transactionIdRow
+            }
+            cancelledByRow
+        }
+    }
+
+    private var showsTransactionIdRow: Bool {
+        !detail.transactionId.isEmpty && detail.transactionId != "Pending"
+    }
+
+    /// "Cancelled by Tx ID" row when the row's cancel race terminalized as
+    /// `mined-as-replacement` (the cancel tx that won the race).
+    @ViewBuilder
+    private var cancelledByRow: some View {
+        if let r = detail.remediation,
+           let terminal = r.terminalKind,
+           case .minedAsReplacement = terminal,
+           let hash = r.replacementTxHash, !hash.isEmpty
+        {
+            detailRow("Cancelled by Tx ID", shortenedTxId(hash))
+        }
+    }
+
+    private func detailRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.scaledSen(14, weight: .regular))
+                .foregroundColor(AppTheme.secondaryText)
+            Spacer()
+            Text(value)
+                .font(.scaledSen(14, weight: .semibold))
+                .foregroundColor(AppTheme.primaryText)
+        }
+    }
+
+    private var transactionIdRow: some View {
+        HStack {
+            Text("Transaction ID")
+                .font(.scaledSen(14, weight: .regular))
+                .foregroundColor(AppTheme.secondaryText)
+            Spacer()
+            Button(action: { if let url = detail.explorerUrl { onOpenExplorer(url) } }) {
+                HStack(spacing: 8) {
+                    Text(detail.transactionId)
+                        .font(.scaledSen(14, weight: .semibold))
+                        .foregroundColor(AppTheme.primaryText)
+                    ShareBoxLineIconShape()
+                        .fill(AppTheme.secondaryText)
+                        .frame(width: 16, height: 16)
                 }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Open \(contact.name)'s chat")
+            .disabled(detail.explorerUrl == nil)
         }
     }
 
     @ViewBuilder
-    private var heroIcon: some View {
-        if let avatar = detail.heroAvatar {
-            heroAvatarView(avatar)
-        } else {
-            switch detail.state {
-            case .pending(let progress, _):
-                // transfer-kind rows render the
-                // static icon block while pending — no progress ring,
-                // since the in-flow modal owns the proving UX. Bridge-kind
-                // rows (deposit / withdrawal) keep the ring because their
-                // L1/L2 phase progress is meaningful in the sheet.
-                if isTransferKind(detail.kind) {
-                    staticHeroIconBlock
-                } else {
-                    ActivityTxProgressRing(progress: progress, icon: heroSystemIcon)
-                        .frame(width: 80, height: 80)
+    private var statusRow: some View {
+        HStack {
+            Text("Status")
+                .font(.scaledSen(14, weight: .regular))
+                .foregroundColor(AppTheme.secondaryText)
+            Spacer()
+            statusBadge
+        }
+    }
+
+    @ViewBuilder
+    private var statusBadge: some View {
+        switch effectiveStatus {
+        case .pending:
+            HStack(spacing: 6) {
+                RotatingSpinnerIcon(size: 8, color: AppTheme.accentGold)
+                Text(pendingStatusText)
+                    .font(.scaledSen(14, weight: .semibold))
+                    .foregroundColor(AppTheme.accentGold)
+            }
+        case .completed, .replaced:
+            HStack(spacing: 6) {
+                Circle().fill(AppTheme.accentGreen).frame(width: 8, height: 8)
+                Text(effectiveStatus == .replaced ? "Replaced" : "Completed")
+                    .font(.scaledSen(14, weight: .semibold))
+                    .foregroundColor(AppTheme.accentGreen)
+            }
+        case .awaitingClaim:
+            HStack(spacing: 6) {
+                Circle().fill(AppTheme.accentGold).frame(width: 8, height: 8)
+                Text("Awaiting claim")
+                    .font(.scaledSen(14, weight: .semibold))
+                    .foregroundColor(AppTheme.accentGold)
+            }
+        case .failed:
+            statusXmark(label: "Failed")
+        case .cancelled:
+            statusXmark(label: "Cancelled")
+        }
+    }
+
+    private func statusXmark(label: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "xmark")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundColor(AppTheme.accentPink)
+            Text(label)
+                .font(.scaledSen(14, weight: .semibold))
+                .foregroundColor(AppTheme.accentPink)
+        }
+    }
+
+    private var pendingStatusText: String {
+        if let ps = detail.pendingStatus, !ps.isEmpty { return ps }
+        if case .pending(_, let remaining) = detail.state, !remaining.isEmpty {
+            return remaining
+        }
+        return "Pending"
+    }
+
+    // MARK: - Token / Network (bridge kinds)
+
+    private var tokenNetworkCard: some View {
+        VStack(spacing: 20) {
+            HStack {
+                Text("Token")
+                    .font(.scaledSen(14, weight: .regular))
+                    .foregroundColor(AppTheme.secondaryText)
+                Spacer()
+                HStack(spacing: 6) {
+                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 16, height: 16)
+                    Text("USDC")
+                        .font(.scaledSen(14, weight: .semibold))
+                        .foregroundColor(AppTheme.primaryText)
                 }
-            case .completed, .awaitingClaim, .cancelled, .replaced:
-                staticHeroIconBlock
+            }
+            HStack {
+                Text("Network")
+                    .font(.scaledSen(14, weight: .regular))
+                    .foregroundColor(AppTheme.secondaryText)
+                Spacer()
+                HStack(spacing: 6) {
+                    Image("eth-network-icon", bundle: NativeUIBundle.bundle)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 16, height: 16)
+                    Text("Ethereum (ERC20)")
+                        .font(.scaledSen(14, weight: .semibold))
+                        .foregroundColor(AppTheme.primaryText)
+                }
             }
         }
+        .padding(24)
+        .background(hairlineCardBackground)
     }
 
-    private var staticHeroIconBlock: some View {
-        ZStack {
-            Circle()
-                .fill(Color.white.opacity(0.03))
-                .shadow(color: .black.opacity(0.1), radius: 10.9, x: 0, y: 0)
-            Image(systemName: heroSystemIcon)
-                .font(.appDisplay)
-                .foregroundColor(.white)
-        }
-        .frame(width: 80, height: 80)
-    }
+    // MARK: - Card backgrounds
 
-    private func heroAvatarView(_ avatar: ActivityTxAvatar) -> some View {
-        ZStack {
-            Circle().fill(
-                LinearGradient(
-                    colors: avatar.colors,
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
+    private var hairlineCardBackground: some View {
+        RoundedRectangle(cornerRadius: 16)
+            .fill(Color.white.opacity(0.05))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(Color.white.opacity(0.1), lineWidth: 1)
             )
-            Text(String(avatar.name.first.map(String.init) ?? "?").uppercased())
-                .font(.appDisplay)
-                .foregroundColor(.white)
-        }
-        .frame(width: 80, height: 80)
     }
 
-    @ViewBuilder
-    private var heroPill: some View {
-        // prefer the explicit `highLevelStatus` derived
-        // React-side from `detailedStatus` + race terminal state. The
-        // `state`-based fallback below stays for legacy rows (deposits,
-        // withdrawals, persisted transfers from before async-send).
-        //
-        // while pending, transfer-kind rows render
-        // the simple `ActivityPendingStatusPill` instead of the loading bar.
-        // Bridge-kind rows keep the loading bar so L1/L2 phase progress is
-        // visible in the sheet.
-        if let status = detail.highLevelStatus {
-            switch status {
-            case .pending:
-                if isTransferKind(detail.kind) {
-                    ActivityPendingStatusPill()
-                } else if case let .pending(progress, timeRemaining) = detail.state {
-                    ActivityTxLoadingBar(progress: progress, timeRemaining: timeRemaining)
-                } else {
-                    ActivityPendingStatusPill()
-                }
-            case .successful:
-                ActivitySuccessfulStatusPill()
-            case .failed:
-                ActivityFailedStatusPill()
-            case .cancelled:
-                ActivityCancelledStatusPill()
-            case .replaced:
-                ActivityReplacedStatusPill()
-            }
-        } else {
-            switch (detail.kind, detail.state) {
-            case (.incomingRequest, _):
-                StatusPill(
-                    label: "You owe",
-                    icon: "clock.fill",
-                    labelColor: AppTheme.accentGold,
-                    iconColor: AppTheme.accentGold
-                )
-            case (_, .pending(let progress, let timeRemaining)):
-                if isTransferKind(detail.kind) {
-                    ActivityPendingStatusPill()
-                } else {
-                    ActivityTxLoadingBar(progress: progress, timeRemaining: timeRemaining)
-                }
-            case (_, .completed):
-                StatusPill(
-                    label: "Successful",
-                    icon: "checkmark.seal.fill",
-                    labelColor: AppTheme.accentGreen,
-                    iconColor: AppTheme.accentGreen
-                )
-            case (_, .awaitingClaim):
-                StatusPill(
-                    label: "Awaiting claim",
-                    icon: "clock.fill",
-                    labelColor: AppTheme.accentGold,
-                    iconColor: AppTheme.accentGold
-                )
-            case (_, .cancelled):
-                ActivityCancelledStatusPill()
-            case (_, .replaced):
-                ActivityReplacedStatusPill()
-            }
-        }
-    }
-
-    private var heroSystemIcon: String {
-        switch detail.kind {
-        case .deposit: return "arrow.down.to.line"
-        case .withdrawal: return "arrow.up.to.line"
-        case .transferSent: return "arrowshape.turn.up.right.fill"
-        case .transferReceived: return "arrowshape.turn.up.left.fill"
-        case .paylink: return "link"
-        case .incomingRequest: return "clock.fill"
-        }
-    }
-
-    private var heroAmountColor: Color {
-        switch detail.kind {
-        case .deposit:
-            return AppTheme.accentGreen
-        default:
-            return .white
-        }
-    }
-
-    private var heroStatusLabel: String {
-        if let override = detail.heroSubtitleOverride { return override }
-        switch detail.kind {
-        case .paylink: return "Payment link"
-        default:
-            break
-        }
-        switch (detail.kind, detail.state) {
-        case (_, .cancelled): return "Cancelled"
-        case (_, .replaced): return "Replaced"
-        case (_, .completed):
-            switch detail.kind {
-            case .deposit: return "Deposited"
-            case .withdrawal: return "Withdrawn"
-            case .transferSent: return "Sent"
-            case .transferReceived: return "Received"
-            case .paylink: return "Payment link"
-            case .incomingRequest: return "Requesting"
-            }
-        case (.deposit, _): return "Depositing..."
-        case (.withdrawal, _): return "Withdrawing..."
-        case (.transferSent, _): return "Sending..."
-        case (.transferReceived, _): return "Receiving..."
-        case (.paylink, _): return "Payment link"
-        case (.incomingRequest, _): return "Requesting"
-        }
-    }
-
-    // MARK: - Info table
-
-    @ViewBuilder
-    private var infoTable: some View {
-        if let override = detail.infoRowsOverride {
-            ActivityTxInfoTable(rows: override)
-        } else if let paylink = detail.paylink {
-            ActivityTxInfoTable(rows: paylinkInfoRows(paylink))
-        } else {
-            ActivityTxInfoTable(rows: defaultInfoRows())
-        }
-    }
-
-    /// Default "Created on / Transaction ID" rows, optionally extended with a
-    /// "Cancelled by Tx ID" row when the row's cancel race terminalized as
-    /// `mined-as-replacement`. The replacement-leg hash is already on the
-    /// wire DTO via `RowRemediationState.replacementTxHash`; we only
-    /// render the row when the terminal classification matches so the
-    /// `mined-as-original` path (where the cancel *failed*) doesn't
-    /// mislabel the failed replacement as "Cancelled by".
-    private func defaultInfoRows() -> [ActivityTxInfoRow] {
-        var rows: [ActivityTxInfoRow] = [
-            ActivityTxInfoRow(label: "Created on", value: detail.createdOn),
-            ActivityTxInfoRow(label: "Transaction ID", value: detail.transactionId),
-        ]
-        if let r = detail.remediation,
-           let terminal = r.terminalKind,
-           let hash = r.replacementTxHash, !hash.isEmpty
-        {
-            switch terminal {
-            case .minedAsReplacement:
-                rows.append(
-                    ActivityTxInfoRow(label: "Cancelled by Tx ID", value: shortenedTxId(hash))
-                )
-            default:
-                break
-            }
-        }
-        return rows
-    }
-
-    private func shortenedTxId(_ hash: String) -> String {
-        guard hash.count > 12 else { return hash }
-        let prefix = hash.prefix(6)
-        let suffix = hash.suffix(4)
-        return "\(prefix)…\(suffix)"
-    }
-
-    private func paylinkInfoRows(_ paylink: ActivityTxPaylinkInfo) -> [ActivityTxInfoRow] {
-        var rows: [ActivityTxInfoRow] = [
-            ActivityTxInfoRow(label: "From", value: detail.counterparty),
-            ActivityTxInfoRow(label: "Claim method", value: paylink.claimMethod),
-        ]
-        if !paylink.claimableBy.isEmpty {
-            rows.append(ActivityTxInfoRow(label: "Claimable by", value: paylink.claimableBy))
-        }
-        return rows
+    private var gradientBorderCardBackground: some View {
+        RoundedRectangle(cornerRadius: 16)
+            .fill(Color.white.opacity(0.05))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(AppTheme.purpleCyanGradient, lineWidth: 1)
+            )
     }
 
     // MARK: - Cancel legs
@@ -558,15 +607,38 @@ struct ActivityTransactionDetailSheet: View {
         }
     }
 
-    /// True when the sheet renders any bottom-area content that needs
-    /// clearance from the floating tab bar — bottom action button,
-    /// remediation buttons / spinner / terminal pill. Used to gate the
-    /// ScrollView's bottom inset.
+    /// True when the sheet renders any bottom-area content that needs clearance
+    /// from the floating tab bar — bottom action button, remediation buttons /
+    /// spinner / terminal pill. Used to gate the ScrollView's bottom inset.
     private var hasBottomAreaContent: Bool {
         if case .none = resolvedBottomAction {
             return detail.remediation != nil
         }
         return true
+    }
+
+    @ViewBuilder
+    private var bottomActionView: some View {
+        switch resolvedBottomAction {
+        case .cancelReclaim:
+            destructiveCapsuleButton("Cancel & reclaim funds", identifier: "tx-detail-cancel-reclaim", action: onCancelReclaim)
+        case .cancelRequest:
+            destructiveCapsuleButton("Cancel request", identifier: "tx-detail-cancel-request", action: onCancelRequest)
+        case .acceptDecline:
+            HStack(spacing: 12) {
+                PrimaryGradientButton(title: "Decline", style: .dark, action: onDecline)
+                PrimaryGradientButton(title: "Accept", action: onAccept)
+            }
+        case .viewOnEtherscan:
+            if let url = detail.explorerUrl {
+                PrimaryGradientButton(title: "View on etherscan", style: .dark) {
+                    onOpenExplorer(url)
+                }
+                .accessibilityIdentifier("tx-detail-view-etherscan")
+            }
+        case .none:
+            EmptyView()
+        }
     }
 
     // MARK: - Remediation (Cancel)
@@ -605,25 +677,15 @@ struct ActivityTransactionDetailSheet: View {
 
     private func remediationButtons(state r: RowRemediationState) -> some View {
         VStack(alignment: .center, spacing: 8) {
-            HStack(spacing: 12) {
-                if detail.canShowCancel {
-                    PrimaryGradientButton(
-                        title: "Cancel",
-                        style: .dark,
-                        action: { showCancelSheet = true }
-                    )
-                    .accessibilityIdentifier("activity-row-cancel")
+            if detail.canShowCancel {
+                destructiveCapsuleButton("Cancel transaction", identifier: "activity-row-cancel") {
+                    showCancelSheet = true
                 }
             }
-            // Gate the eligibility microcopy
-            // on the PRECISE eligibility (`r.canCancel` from the hook), not
-            // the coarse visibility flag (`detail.canShowCancel`). The
-            // button stays on the coarse flag per the activity-row
-            // visibility-vs-action split (continuous affordance), but the
-            // microcopy must reflect actual actionability so the user isn't
-            // promised an action that's transiently unavailable (e.g. early
-            // MINING window before patchTxHashForQueue, another prove in
-            // flight, TTL-evicted PendingTxRecord).
+            // Gate the eligibility microcopy on the PRECISE eligibility
+            // (`r.canCancel` from the hook), not the coarse visibility flag —
+            // the button stays on the coarse flag for a continuous affordance,
+            // but the microcopy must reflect actual actionability.
             if let copy = eligibilityMicrocopy(state: r) {
                 Text(copy)
                     .font(.appCaption)
@@ -672,28 +734,37 @@ struct ActivityTransactionDetailSheet: View {
         )
     }
 
-    @ViewBuilder
-    private var bottomActionView: some View {
-        switch resolvedBottomAction {
-        case .cancelReclaim:
-            DestructiveActionButton(title: "Cancel & reclaim funds", identifier: "tx-detail-cancel-reclaim", action: onCancelReclaim)
-        case .cancelRequest:
-            DestructiveActionButton(title: "Cancel request", identifier: "tx-detail-cancel-request", action: onCancelRequest)
-        case .acceptDecline:
-            HStack(spacing: 12) {
-                PrimaryGradientButton(title: "Decline", style: .dark, action: onDecline)
-                PrimaryGradientButton(title: "Accept", action: onAccept)
-            }
-        case .viewOnEtherscan:
-            if let url = detail.explorerUrl {
-                PrimaryGradientButton(title: "View on etherscan", style: .dark) {
-                    onOpenExplorer(url)
-                }
-                .accessibilityIdentifier("tx-detail-view-etherscan")
-            }
-        case .none:
-            EmptyView()
+    /// Centered destructive capsule (accent-pink 5% fill, white 10% hairline) —
+    /// matches the unified detail design (frame 7585-9703).
+    private func destructiveCapsuleButton(
+        _ label: String,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.scaledSen(18, weight: .semibold, relativeTo: .headline))
+                .foregroundColor(AppTheme.accentPink)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+                .background(
+                    Capsule()
+                        .fill(AppTheme.accentPink.opacity(0.05))
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+                        )
+                )
         }
+        .buttonStyle(ScaleButtonStyle())
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func shortenedTxId(_ hash: String) -> String {
+        guard hash.count > 12 else { return hash }
+        let prefix = hash.prefix(6)
+        let suffix = hash.suffix(4)
+        return "\(prefix)…\(suffix)"
     }
 
     // MARK: - QR overlay
@@ -714,21 +785,6 @@ struct ActivityTransactionDetailSheet: View {
         }
     }
 
-    private var sheetBackground: some View {
-        ZStack {
-            Color(hex: "#0D0B17")
-            RadialGradient(
-                gradient: Gradient(stops: [
-                    .init(color: Color(hex: "#633AFF").opacity(0.3), location: 0.00),
-                    .init(color: Color(hex: "#5228E0").opacity(0.2), location: 0.35),
-                    .init(color: AppTheme.surfaceDark.opacity(0.0), location: 0.9),
-                ]),
-                center: UnitPoint(x: 0.5, y: 0.0),
-                startRadius: 0,
-                endRadius: 480
-            )
-        }
-    }
 }
 
 // MARK: - Preview
@@ -743,36 +799,62 @@ struct ActivityTransactionDetailSheet: View {
             createdOn: "25-02-2026 20:54:26",
             transactionId: "0x8f…a3b1",
             state: .completed,
-            steps: [
-                ActivityTxStep(label: "Submitted", status: .done, trailing: "18:30:02"),
-                ActivityTxStep(label: "Mining on L2", status: .done, trailing: "18:30:18"),
-                ActivityTxStep(label: "Confirmed", status: .done, trailing: "18:30:41"),
-                ActivityTxStep(label: "Completed", status: .done, trailing: "18:30:42"),
-            ]
+            steps: []
         ),
         onClose: { print("close") }
     )
 }
 
-#Preview("Pending Deposit") {
+#Preview("Tall (scrolls)") {
     ActivityTransactionDetailSheet(
         detail: ActivityTxDetail(
-            id: "tx-2",
-            kind: .deposit,
-            counterparty: "Bridge",
-            amount: "$500.00",
-            createdOn: "25-02-2026 20:54:26",
-            transactionId: "Pending",
-            state: .pending(progress: 0.4, timeRemaining: "3 minutes remaining..."),
-            steps: [
-                ActivityTxStep(label: "L1 confirmed", status: .done, trailing: "18:30:02"),
-                ActivityTxStep(label: "Detected", status: .active),
-                ActivityTxStep(label: "Swept", status: .upcoming),
-                ActivityTxStep(label: "Claimed", status: .upcoming),
-                ActivityTxStep(label: "Completed", status: .upcoming),
-            ]
+            id: "tx-tall",
+            kind: .transferSent,
+            counterparty: "@alice",
+            amount: "$25.00",
+            createdOn: "03 Feb 2026, 11:15",
+            transactionId: "0x8f…a3b1",
+            state: .completed,
+            steps: [],
+            infoRowsOverride: (1...16).map {
+                ActivityTxInfoRow(label: "Detail row \($0)", value: "Value \($0)")
+            }
         ),
         onClose: { print("close") }
+    )
+}
+
+#Preview("Pending Withdrawal") {
+    ActivityTransactionDetailSheet(
+        detail: ActivityTxDetail(
+            id: "tx-w",
+            kind: .withdrawal,
+            counterparty: "0x4a88F2(...)0E3d6A9f",
+            amount: "$100",
+            createdOn: "Today, 14:32",
+            transactionId: "Pending",
+            state: .pending(progress: 0.4, timeRemaining: "3 minutes..."),
+            steps: []
+        ),
+        onClose: { print("close") },
+        onOpenExplorer: { _ in print("explorer") }
+    )
+}
+
+#Preview("Completed Withdrawal") {
+    ActivityTransactionDetailSheet(
+        detail: ActivityTxDetail(
+            id: "tx-w2",
+            kind: .withdrawal,
+            counterparty: "0x4a88F2(...)0E3d6A9f",
+            amount: "$100",
+            createdOn: "Today, 14:32",
+            transactionId: "0x8f…a3b1",
+            state: .completed,
+            steps: []
+        ),
+        onClose: { print("close") },
+        onOpenExplorer: { _ in print("explorer") }
     )
 }
 
@@ -803,7 +885,7 @@ struct ActivityTransactionDetailSheet: View {
     )
 }
 
-#Preview("Contact hero - incoming request") {
+#Preview("Incoming request") {
     ActivityTransactionDetailSheet(
         detail: ActivityTxDetail(
             id: "tx-req-1",
@@ -815,7 +897,6 @@ struct ActivityTransactionDetailSheet: View {
             state: .pending(progress: 0.3, timeRemaining: "expires in 3 days"),
             steps: [],
             pendingStatus: "Pending, expires in 3 days",
-            heroSubtitleOverride: "Cypher Girls is requesting",
             contact: PaymentContact(
                 id: "cyphergirl",
                 name: "Cypher Girls",
@@ -824,7 +905,8 @@ struct ActivityTransactionDetailSheet: View {
                 addressKind: "aztec-l2",
                 provenance: nil,
                 avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
-            )
+            ),
+            bottomAction: .acceptDecline
         ),
         onClose: { print("close") },
         onAccept: { print("accept") },
@@ -833,7 +915,7 @@ struct ActivityTransactionDetailSheet: View {
     )
 }
 
-#Preview("Contact hero - sent") {
+#Preview("Sent — contact") {
     ActivityTransactionDetailSheet(
         detail: ActivityTxDetail(
             id: "tx-sent-1",
@@ -844,7 +926,6 @@ struct ActivityTransactionDetailSheet: View {
             transactionId: "0x8f…a3b1",
             state: .completed,
             steps: [],
-            heroSubtitleOverride: "Sent to Alice Anderson",
             contact: PaymentContact(
                 id: "alice",
                 name: "Alice Anderson",

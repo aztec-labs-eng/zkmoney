@@ -107,7 +107,7 @@ private struct OnchainTransferSheetContentView: View {
     }
 
     var body: some View {
-        SheetSurface(corners: .top) {
+        SheetSurface {
             VStack(spacing: 0) {
                 // Top spacer clears the floating drag handle (overlaid 8pt from top).
                 Color.clear
@@ -149,9 +149,13 @@ private struct OnchainTransferSheetContentView: View {
                     }
                 }
                 .padding(.horizontal, 24)
-                .padding(.bottom, safeAreaBottom + 24)
+                .padding(.bottom, 32)
             }
         }
+        // Float above the bottom (rounded all corners, side + bottom margins),
+        // like the other sheets, rather than docking flush.
+        .padding(.horizontal, 12)
+        .padding(.bottom, safeAreaBottom + 12)
     }
 
     private func transferRow<Icon: Shape>(
