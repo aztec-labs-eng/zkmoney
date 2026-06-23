@@ -381,6 +381,40 @@ describe("RefundFlowProvider — cancel", () => {
     expect(mocks.startRefund).toHaveBeenCalledTimes(2)
     expect(captured!.step).toBe("refunding")
   })
+
+  it("a pre-dispatch abort (AbortError after the cancel flag clears) dismisses without alerting", async () => {
+    const alertSpy = vi.spyOn(Alert, "alert")
+    renderProvider()
+    act(() => {
+      captured!.startRefund("claim.zk.money/abc")
+    })
+    act(() => {
+      mocks.refundState.lastOpts!.onIdsMinted!(IDS)
+    })
+    // The hook terminalizes the pre-dispatch abort (clearing the cancel flag +
+    // dismissing), then resolves AbortError. The flag is no longer set, so the
+    // result path must recognize AbortError and NOT alert.
+    act(() => {
+      mocks.refundState.lastOpts!.onPreDispatchAbortTerminalized!()
+    })
+    await resolveRefund({ success: false, error: "AbortError" })
+    expect(captured!.step).toBe("idle")
+    expect(alertSpy).not.toHaveBeenCalled()
+  })
+
+  it("a second startRefund before ids mint is rejected (no duplicate dispatch)", () => {
+    renderProvider()
+    act(() => {
+      captured!.startRefund("claim.zk.money/abc")
+    })
+    // Before onIdsMinted, refundIdsRef is still null; the synchronous
+    // refundActiveRef latch must reject the re-entry so no second lifecycle
+    // row is minted.
+    act(() => {
+      captured!.startRefund("claim.zk.money/abc")
+    })
+    expect(mocks.startRefund).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe("RefundFlowProvider — failure", () => {

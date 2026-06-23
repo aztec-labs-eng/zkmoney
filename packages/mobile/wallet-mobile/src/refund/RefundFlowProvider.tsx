@@ -92,6 +92,11 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
   // Set true once `requestCancel` routed a post-dispatch cancel to the hook;
   // the hook itself owns the too-late branch. Used by the stuck-cleanup path.
   const refundAwaitingPreDispatchAbortRef = useRef<boolean>(false)
+  // Synchronous in-flight latch, set the instant `startRefund` is entered —
+  // BEFORE the async row-resolve + `onIdsMinted`. `refundIdsRef` is null during
+  // that window, so without this a rapid re-entry would mint a second lifecycle
+  // queue row before the front-core secret guard catches the duplicate.
+  const refundActiveRef = useRef<boolean>(false)
 
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const provingStartRef = useRef<number>(0)
@@ -101,6 +106,7 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
     refundCancelRequestedRef.current = false
     refundAwaitingPreDispatchAbortRef.current = false
     refundAccountRef.current = null
+    refundActiveRef.current = false
   }, [])
 
   const stopTimer = useCallback(() => {
@@ -219,8 +225,12 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
     (claimURL: string) => {
       // In-flight guard (synchronous): a second tap while one refund is
       // active is rejected here so the process-wide guard in `useRefundPaylink`
-      // isn't even reached for the duplicate.
-      if (refundIdsRef.current !== null || refundCancelRequestedRef.current) return
+      // isn't even reached for the duplicate. `refundActiveRef` closes the
+      // window before `onIdsMinted` populates `refundIdsRef`.
+      if (refundActiveRef.current || refundIdsRef.current !== null || refundCancelRequestedRef.current) {
+        return
+      }
+      refundActiveRef.current = true
 
       refundCancelRequestedRef.current = false
       refundAwaitingPreDispatchAbortRef.current = false
@@ -253,10 +263,11 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
             return
           }
 
-          // A cancel that the hook already terminalized leaves no row to
-          // alert about; the cancel callbacks dismissed the modal. Any other
-          // failure surfaces the error (already-spent message included).
-          if (refundCancelRequestedRef.current) {
+          // A cancel — whether still flagged, or already terminalized by the
+          // hook's pre-dispatch abort (which clears the flag and returns
+          // "AbortError") — has no failure to report; dismiss silently. Any
+          // genuine failure surfaces the error (already-spent message included).
+          if (refundCancelRequestedRef.current || result.error === "AbortError") {
             clearRefundRefs()
             dismissToIdle()
             return

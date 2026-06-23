@@ -236,11 +236,19 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       }
     }
 
-    const handleStageComplete = ({ stage }: { stage: string }) => {
-      if (stage === ProvingStage.Mining) {
-        setProvingStage("")
-        if (provingTimerRef.current) clearInterval(provingTimerRef.current)
-      }
+    const handleStageComplete = ({ stage, operationId }: { stage: string; operationId?: string }) => {
+      if (stage !== ProvingStage.Mining) return
+      // Skip a definitively-foreign op's Mining-complete (a from-history refund
+      // owned by RefundFlowProvider) so it can't blank this instance's stage.
+      // Unscoped completes (no operationId) still clear, preserving prior
+      // behavior — mirrors the `isOwnOp` gate on `handleStageStart`.
+      const isForeignOp =
+        operationId !== undefined &&
+        operationId !== paylinkIdsRef.current?.operationId &&
+        operationId !== refundIdsRef.current?.operationId
+      if (isForeignOp) return
+      setProvingStage("")
+      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
     }
 
     const handleReset = () => {
