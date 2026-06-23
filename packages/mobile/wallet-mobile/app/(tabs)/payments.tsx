@@ -612,9 +612,10 @@ export default function PaymentsTab() {
   // shared progress overlay owns the surface, then hand off to the provider.
   const handleRefund = useCallback(() => {
     const url = selectedTx?.paylink?.claimURL
+    const amount = selectedTx?.amountFormatted ?? ""
     setSelectedTx(null)
     if (!url) return
-    startRefund(url)
+    startRefund(url, amount)
   }, [selectedTx, startRefund])
 
   const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {

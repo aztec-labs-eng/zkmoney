@@ -78,6 +78,10 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
   const [step, setStep] = useState<RefundStep>("idle")
   const [provingStage, setProvingStage] = useState("")
   const [provingElapsed, setProvingElapsed] = useState(0)
+  // Amount shown on the confirm sheet; "" when idle. The claimURL is stashed
+  // alongside it so `confirmRefund` can run the dispatch without re-plumbing.
+  const [refundAmount, setRefundAmount] = useState("")
+  const pendingRefundRef = useRef<{ claimURL: string; amount: string } | null>(null)
 
   // Active refund's minted ids — read synchronously by the proving gate and
   // the cancel `getIds`. Set by `onIdsMinted` BEFORE dispatch so no proving
@@ -107,6 +111,7 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
     refundAwaitingPreDispatchAbortRef.current = false
     refundAccountRef.current = null
     refundActiveRef.current = false
+    pendingRefundRef.current = null
   }, [])
 
   const stopTimer = useCallback(() => {
@@ -135,12 +140,14 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
     [],
   )
 
-  // Dismiss back to idle: stop the timer + clear the progress state.
+  // Dismiss back to idle: stop the timer + clear the progress state + the
+  // confirm-sheet amount.
   const dismissToIdle = useCallback(() => {
     stopTimer()
     setStep("idle")
     setProvingStage("")
     setProvingElapsed(0)
+    setRefundAmount("")
   }, [stopTimer])
 
   const inFlowCancelRefund = useInFlowCancel({
@@ -221,9 +228,35 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
 
   useEffect(() => () => stopTimer(), [stopTimer])
 
+  // Open the confirm sheet for `claimURL`, stashing the amount. No dispatch
+  // happens here — that waits for `confirmRefund`. The synchronous in-flight
+  // latch guards the actual dispatch (`confirmRefund`), not the confirm-open,
+  // so re-tapping Reclaim while the sheet is up just re-stashes.
   const startRefund = useCallback(
-    (claimURL: string) => {
-      // In-flight guard (synchronous): a second tap while one refund is
+    (claimURL: string, amount: string) => {
+      if (refundActiveRef.current || refundIdsRef.current !== null || refundCancelRequestedRef.current) {
+        return
+      }
+      pendingRefundRef.current = { claimURL, amount }
+      setRefundAmount(amount)
+      setStep("confirm")
+    },
+    [],
+  )
+
+  // Dismiss the confirm sheet without refunding.
+  const cancelConfirm = useCallback(() => {
+    pendingRefundRef.current = null
+    dismissToIdle()
+  }, [dismissToIdle])
+
+  // Confirm the stashed refund → run the SDK dispatch + show progress. The
+  // in-flight guard lives here (the actual dispatch), not on the confirm-open.
+  const confirmRefund = useCallback(
+    () => {
+      const pending = pendingRefundRef.current
+      if (pending === null) return
+      // In-flight guard (synchronous): a second confirm while one refund is
       // active is rejected here so the process-wide guard in `useRefundPaylink`
       // isn't even reached for the duplicate. `refundActiveRef` closes the
       // window before `onIdsMinted` populates `refundIdsRef`.
@@ -231,6 +264,7 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
         return
       }
       refundActiveRef.current = true
+      const { claimURL } = pending
 
       refundCancelRequestedRef.current = false
       refundAwaitingPreDispatchAbortRef.current = false
@@ -310,7 +344,10 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
     step,
     provingStage,
     provingElapsed,
+    refundAmount,
     startRefund,
+    confirmRefund,
+    cancelConfirm,
     requestCancel,
   }
 

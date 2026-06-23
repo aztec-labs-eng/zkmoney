@@ -20,7 +20,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { act, render } from "@testing-library/react"
 import { RefundFlowContext, type RefundFlowValue } from "../../src/refund/useRefundFlow"
 
-type SelTx = { paylink?: { claimURL?: string } } | null
+type SelTx = { paylink?: { claimURL?: string }; amountFormatted?: string } | null
 
 // Harness reproducing a tab's close-on-tap onRefund handler + its sheet-close
 // side effect. `closeSheet` stands in for setSelectedTx(null) /
@@ -37,10 +37,11 @@ function TabRefundHarness({
 
   const handleRefund = useCallback(() => {
     const url = selectedTx?.paylink?.claimURL
+    const amount = selectedTx?.amountFormatted ?? ""
     setSelectedTx(null)
     onClosed()
     if (!url) return
-    ctx.startRefund(url)
+    ctx.startRefund(url, amount)
   }, [selectedTx, ctx, onClosed])
 
   // Expose the handler + the live "sheet open" state to the test.
@@ -64,7 +65,10 @@ function renderTab(initialSelected: SelTx) {
     step: "idle",
     provingStage: "",
     provingElapsed: 0,
+    refundAmount: "",
     startRefund,
+    confirmRefund: vi.fn(),
+    cancelConfirm: vi.fn(),
     requestCancel: vi.fn(),
   }
   render(
@@ -80,14 +84,17 @@ afterEach(() => {
 })
 
 describe("refund entry-points — close-on-tap", () => {
-  it("a refundable paylink → closes the sheet AND calls startRefund(claimURL)", () => {
-    const { startRefund, onClosed } = renderTab({ paylink: { claimURL: "claim.zk.money/abc" } })
+  it("a refundable paylink → closes the sheet AND calls startRefund(claimURL, amount)", () => {
+    const { startRefund, onClosed } = renderTab({
+      paylink: { claimURL: "claim.zk.money/abc" },
+      amountFormatted: "-$25.00",
+    })
     act(() => {
       getHarness().handleRefund()
     })
     expect(onClosed).toHaveBeenCalledTimes(1)
     expect(getHarness().sheetOpen).toBe(false)
-    expect(startRefund).toHaveBeenCalledWith("claim.zk.money/abc")
+    expect(startRefund).toHaveBeenCalledWith("claim.zk.money/abc", "-$25.00")
   })
 
   it("a tx with no paylink.claimURL → guarded no-op (sheet closes, startRefund not called)", () => {

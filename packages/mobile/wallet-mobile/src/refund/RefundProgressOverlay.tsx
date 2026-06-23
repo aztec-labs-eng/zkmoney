@@ -1,7 +1,9 @@
 /**
- * RefundProgressOverlay — the per-tab native progress surface for a creator
- * paylink refund. Reads `useRefundFlow()` and drives `NativeSendFundsLinkView`
- * in refund-only mode (`step="refunding"`).
+ * RefundProgressOverlay — the per-tab native surface for a creator paylink
+ * refund. Reads `useRefundFlow()` and drives `NativeSendFundsLinkView`:
+ *   - `confirm` → the `refund-confirm` step (a confirmation sheet showing the
+ *     amount; Confirm → `confirmRefund`, close → `cancelConfirm`);
+ *   - everything else in flight → the `refunding` proving render.
  *
  * Visibility is gated purely on `step !== "idle"` — independent of any tab's
  * `selectedTx` — so the overlay survives a tab switch mid-prove: whichever tab
@@ -17,7 +19,8 @@ import { NativeSendFundsLinkView } from "../../modules/native-ui"
 import { useRefundFlow } from "./useRefundFlow"
 
 export function RefundProgressOverlay() {
-  const { step, provingStage, provingElapsed, requestCancel } = useRefundFlow()
+  const { step, provingStage, provingElapsed, refundAmount, confirmRefund, cancelConfirm, requestCancel } =
+    useRefundFlow()
   const visible = step !== "idle"
 
   return (
@@ -25,13 +28,15 @@ export function RefundProgressOverlay() {
       style={[StyleSheet.absoluteFill, { zIndex: 200 }]}
       pointerEvents={visible ? "auto" : "none"}
       visible={visible}
-      step="refunding"
-      amount=""
+      step={step === "confirm" ? "refund-confirm" : "refunding"}
+      amount={refundAmount}
       provingStage={provingStage}
       provingElapsed={provingElapsed}
       paylinkUrl=""
       createdTimestamp=""
       errorMessage=""
+      onConfirmRefund={confirmRefund}
+      onBack={cancelConfirm}
       onRefundCancel={requestCancel}
     />
   )

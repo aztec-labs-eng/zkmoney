@@ -43,11 +43,16 @@ function getProps(): Record<string, unknown> {
 
 function renderOverlay(value: Partial<RefundFlowValue>) {
   const requestCancel = (value.requestCancel ?? vi.fn()) as RefundFlowValue["requestCancel"]
+  const confirmRefund = (value.confirmRefund ?? vi.fn()) as RefundFlowValue["confirmRefund"]
+  const cancelConfirm = (value.cancelConfirm ?? vi.fn()) as RefundFlowValue["cancelConfirm"]
   const full: RefundFlowValue = {
     step: value.step ?? "idle",
     provingStage: value.provingStage ?? "",
     provingElapsed: value.provingElapsed ?? 0,
+    refundAmount: value.refundAmount ?? "",
     startRefund: value.startRefund ?? vi.fn(),
+    confirmRefund,
+    cancelConfirm,
     requestCancel,
   }
   const utils = render(
@@ -55,7 +60,7 @@ function renderOverlay(value: Partial<RefundFlowValue>) {
       <RefundProgressOverlay />
     </RefundFlowContext.Provider>,
   )
-  return { ...utils, requestCancel }
+  return { ...utils, requestCancel, confirmRefund, cancelConfirm }
 }
 
 beforeEach(() => {
@@ -96,7 +101,10 @@ describe("RefundProgressOverlay — refunding", () => {
       step: "refunding",
       provingStage: "mining",
       provingElapsed: 30,
+      refundAmount: "",
       startRefund: vi.fn(),
+      confirmRefund: vi.fn(),
+      cancelConfirm: vi.fn(),
       requestCancel,
     }
     act(() => {
@@ -108,6 +116,39 @@ describe("RefundProgressOverlay — refunding", () => {
     })
     expect(getProps().provingStage).toBe("mining")
     expect(getProps().provingElapsed).toBe(30)
+  })
+})
+
+describe("RefundProgressOverlay — confirm", () => {
+  it("mounts step='refund-confirm' with the stashed amount when step is confirm", () => {
+    renderOverlay({ step: "confirm", refundAmount: "-$25.00" })
+    expect(getProps().visible).toBe(true)
+    expect(getProps().step).toBe("refund-confirm")
+    expect(getProps().amount).toBe("-$25.00")
+    expect(getProps().pointerEvents).toBe("auto")
+  })
+
+  it("onConfirmRefund calls the provider's confirmRefund", () => {
+    const { confirmRefund } = renderOverlay({ step: "confirm" })
+    act(() => {
+      ;(getProps().onConfirmRefund as () => void)()
+    })
+    expect(confirmRefund).toHaveBeenCalledTimes(1)
+  })
+
+  it("onBack (sheet close) calls the provider's cancelConfirm", () => {
+    const { cancelConfirm } = renderOverlay({ step: "confirm" })
+    act(() => {
+      ;(getProps().onBack as () => void)()
+    })
+    expect(cancelConfirm).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("RefundProgressOverlay — refunding render uses step='refunding'", () => {
+  it("non-confirm in-flight steps drive step='refunding'", () => {
+    renderOverlay({ step: "refunding" })
+    expect(getProps().step).toBe("refunding")
   })
 })
 

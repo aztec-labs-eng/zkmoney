@@ -1530,9 +1530,10 @@ export default function ActivityTab() {
   // multiple unclaimed paylinks stay individually addressable.
   const handleRefundFromActivity = useCallback(() => {
     const url = liveSelectedTx?.paylink?.claimURL
+    const amount = liveSelectedTx?.amountFormatted ?? ""
     setSelectedTx(null)
     if (!url) return
-    startRefund(url)
+    startRefund(url, amount)
   }, [liveSelectedTx, startRefund])
 
   useFocusEffect(

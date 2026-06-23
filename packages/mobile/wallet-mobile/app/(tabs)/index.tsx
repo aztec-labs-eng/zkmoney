@@ -622,9 +622,10 @@ function HomeWithAccount() {
   // shared progress overlay owns the surface, then hand off to the provider.
   const handleRefund = useCallback(() => {
     const url = topOverlay.selectedTx?.paylink?.claimURL
+    const amount = topOverlay.selectedTx?.amountFormatted ?? ""
     handleTopOverlayClose()
     if (!url) return
-    startRefund(url)
+    startRefund(url, amount)
   }, [topOverlay.selectedTx, handleTopOverlayClose, startRefund])
 
   const handleStoryComplete = useCallback(() => {
