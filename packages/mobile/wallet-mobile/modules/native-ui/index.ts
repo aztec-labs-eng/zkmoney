@@ -375,6 +375,8 @@ export interface NativeContactsViewProps extends ViewProps {
   onBack?: () => void
   onContactTap?: (event: { nativeEvent: NativeContactTapPayload }) => void
   onAddContactTap?: () => void
+  /** Top-right QR button → opens the shared "Share link to get paid" sheet. */
+  onShowMyCode?: () => void
 }
 
 export interface NativeContactTapPayload {
@@ -963,15 +965,19 @@ export interface NativeNotificationsViewProps extends ViewProps {
 // ─── NativeQRView ───────────────────────────────────────────────────────────
 
 export interface NativeQRViewProps extends ViewProps {
+  /**
+   * Drives the bottom-sheet present/dismiss animation. The view stays mounted
+   * and toggles this so both the entrance and exit animations play.
+   */
   visible: boolean
-  userName: string
-  userHandle: string
+  /** The QR payload — a full `https://<tag>.zk.money` URL. */
   payload: string
+  /** Human-readable label shown under the QR (scheme stripped). */
   displayLabel?: string
+  /** Fired after the dismiss animation completes (scrim tap / drag / hide). */
   onBack?: () => void
-  onHelp?: () => void
   onShare?: () => void
-  onScan?: () => void
+  onCopy?: () => void
   onScanResult?: (event: { nativeEvent: { payload: string } }) => void
 }
 

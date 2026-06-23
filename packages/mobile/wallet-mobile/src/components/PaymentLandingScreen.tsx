@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Linking, StyleSheet, View } from "react-native"
+import { Linking, Share, StyleSheet, View } from "react-native"
+import * as Clipboard from "expo-clipboard"
 import {
   useAccountContext,
   useAztecContext,
@@ -22,10 +23,16 @@ import {
   NativeContactDetailView,
   NativeContactAmountFlowView,
   NativeTxDetailView,
+  NativeQRView,
   type NativeContactPayload,
   type NativeContactTapPayload,
   type NativeTxDetailDTO,
 } from "../../modules/native-ui"
+import {
+  buildUserQRPayload,
+  parseUserTagFromQRPayload,
+  qrPayloadDisplayLabel,
+} from "../utils/qrPayload"
 import { buildBridgeTxDetailDTO, enrichTxDetailWithContact } from "../platform/bridge"
 import { SendFundsLinkNative } from "./SendFundsLinkNative"
 import { ClaimPaylinkNative } from "./ClaimPaylinkNative"
@@ -139,10 +146,50 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     [currentUserTag],
   )
 
+  // ─── Share-my-QR sheet ──────────────────────────────────────────────────
+  // The Contacts header QR button opens the same "Share link to get paid"
+  // sheet used on Profile. The QR encodes the user's `https://<tag>.zk.money`
+  // link; scanning someone else's reuses the existing `openTag` handoff below.
+  const qrTag = currentWalletIdentity.tag
+  const qrPayload = useMemo(() => buildUserQRPayload(qrTag || ""), [qrTag])
+  const qrDisplayLabel = useMemo(() => qrPayloadDisplayLabel(qrPayload), [qrPayload])
+
+  const handleQrShare = useCallback(async () => {
+    try {
+      await Share.share({ message: qrPayload })
+    } catch (error) {
+      console.warn("[payments] qr-share failed", error)
+    }
+  }, [qrPayload])
+
+  const handleQrCopy = useCallback(async () => {
+    try {
+      await Clipboard.setStringAsync(qrPayload)
+    } catch (error) {
+      console.warn("[payments] qr-copy failed", error)
+    }
+  }, [qrPayload])
+
+  const handleQrScanResult = useCallback(
+    (payload: string) => {
+      setQrVisible(false)
+      const scannedTag = parseUserTagFromQRPayload(payload)
+      if (!scannedTag) {
+        console.warn("[payments] qr-scan: unrecognised payload", payload)
+        return
+      }
+      if (qrTag && scannedTag === qrTag.toLowerCase()) return
+      router.setParams({ openTag: scannedTag })
+    },
+    [router, qrTag],
+  )
+
   // ─── Page-owned UI state (cross-hook) ───────────────────────────────────
 
   const [selectedContact, setSelectedContact] = useState<SelectedContact | null>(null)
   const [contactsViewVisible, setContactsViewVisible] = useState(false)
+  // Shared "Share link to get paid" QR sheet, opened from the Contacts header.
+  const [qrVisible, setQrVisible] = useState(false)
   // True when this Contacts session was entered from the Receive sheet
   // (`?openContacts`). Drives back-out to return to Home instead of revealing
   // the NewPayment landing underneath. Reset when entered any other way.
@@ -170,7 +217,8 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       claimPaylinkVisible ||
       receiveEthVisible ||
       receiveLinkVisible ||
-      onchainTransferVisible,
+      onchainTransferVisible ||
+      qrVisible,
   )
 
   const paymentsOverlayHidesTabBar =
@@ -183,6 +231,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     receiveLinkVisible ||
     onchainTransferVisible ||
     addContactSheet.sheetProps.visible ||
+    qrVisible ||
     selectedTx !== null
 
   useEffect(() => {
@@ -775,6 +824,21 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
           handleContactTap(event)
         }}
         onAddContactTap={() => addContactSheet.open()}
+        onShowMyCode={() => setQrVisible(true)}
+      />
+
+      {/* Shared "Share link to get paid" sheet (same as Profile). Always
+          mounted so the bottom-sheet present/dismiss animations play. */}
+      <NativeQRView
+        style={[StyleSheet.absoluteFill, { zIndex: 102 }]}
+        pointerEvents={qrVisible ? "auto" : "none"}
+        visible={qrVisible}
+        payload={qrPayload}
+        displayLabel={qrDisplayLabel}
+        onBack={() => setQrVisible(false)}
+        onShare={handleQrShare}
+        onCopy={handleQrCopy}
+        onScanResult={(e) => handleQrScanResult(e.nativeEvent.payload)}
       />
 
       <NativeAddContactSheetView

@@ -24,11 +24,29 @@ async function reloadApp() {
   }
 }
 
-export function resetApp() {
-  Alert.alert("Reset App", "Clear all data and restart? This will delete your account.", [
+/**
+ * Wipe all local wallet data and restart. Defaults to the destructive
+ * "Reset App" framing used by shake-to-reset and the boot-error screen.
+ *
+ * The Profile screen surfaces this same machinery as a **Log out** button:
+ * the wipe deliberately preserves the passkey identity map and the iOS
+ * passkey itself, so the user can sign back in with the same passkey (the
+ * MSK is re-derived from the passkey PRF on next login). Pass `opts` to
+ * relabel the confirmation alert for that "log out" framing.
+ */
+export function resetApp(opts?: {
+  title?: string
+  message?: string
+  confirmLabel?: string
+}) {
+  const title = opts?.title ?? "Reset App"
+  const message =
+    opts?.message ?? "Clear all data and restart? This will delete your account."
+  const confirmLabel = opts?.confirmLabel ?? "Reset"
+  Alert.alert(title, message, [
     { text: "Cancel", style: "cancel" },
     {
-      text: "Reset",
+      text: confirmLabel,
       style: "destructive",
       onPress: async () => {
         try {

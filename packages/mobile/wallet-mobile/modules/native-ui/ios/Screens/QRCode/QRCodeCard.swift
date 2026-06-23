@@ -10,48 +10,53 @@ struct QRCodeCard: View {
     /// footer (e.g. the Receive-via-link result screen shows the link above the
     /// QR instead). Defaults to true so existing callers are unaffected.
     var showLabel: Bool = true
+    /// Optional copy affordance shown at the trailing edge of the label footer
+    /// (Figma "Share link to get paid" sheet). Defaults to `nil` so the
+    /// receive/send paylink callers are unaffected.
+    var onCopy: (() -> Void)? = nil
+    /// When true, render the Figma 7585-11952 "Share link to get paid" card:
+    /// **white** QR modules on a lighter inner gradient panel, inset within a
+    /// saturated gradient container whose bottom band carries the link footer.
+    /// Default (false) is the gradient-modules-on-white card the paylink result
+    /// and transaction-detail screens use.
+    var invert: Bool = false
+    /// QR error-correction level ("L" | "M" | "Q" | "H"). Lower levels emit
+    /// fewer, chunkier modules — the share sheet uses "M" to match the Figma's
+    /// ~29-module grid, while the paylink result screens keep the default "H".
+    var correctionLevel: String = "H"
 
     private let brandGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
+        if invert {
+            shareCard
+        } else {
+            defaultCard
+        }
+    }
+
+    // MARK: - Default card (white card, gradient modules)
+    // Used by the paylink result screens (showLabel: false) and the
+    // transaction-detail sheet (showLabel: true).
+
+    private var defaultCard: some View {
         VStack(spacing: 4) {
             RoundedRectangle(cornerRadius: 12)
                 .fill(.white)
                 .aspectRatio(1, contentMode: .fit)
                 .overlay(
-                    Group {
-                        if let image = Self.makeQRImage(from: payload) {
-                            LinearGradient(
-                                colors: [AppTheme.purpleAccent, AppTheme.cyanAccent],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                            .mask(
-                                Image(uiImage: image)
-                                    .interpolation(.none)
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fit)
-                                    .luminanceToAlpha()
-                            )
-                        }
-                    }
+                    maskedModules(
+                        LinearGradient(
+                            colors: [AppTheme.purpleAccent, AppTheme.cyanAccent],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
                     .padding(38)
                 )
 
             if showLabel {
-                HStack(spacing: 4) {
-                    Image(systemName: "link")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.white)
-                    Text(displayLabel ?? payload)
-                        .font(.appCaptionMedium)
-                        .tracking(-0.13)
-                        .foregroundColor(AppTheme.primaryText)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 18)
-                .padding(.top, 4)
-                .padding(.bottom, 6)
+                footerRow(textColor: AppTheme.primaryText, underline: false)
             }
         }
         .padding(1)
@@ -63,10 +68,96 @@ struct QRCodeCard: View {
         .shadow(color: .black.opacity(0.05), radius: 22, x: 0, y: 0)
     }
 
-    private static func makeQRImage(from string: String) -> UIImage? {
+    // MARK: - Share card (Figma 7585-11952)
+    // Saturated gradient container; a lighter inner panel (the gradient +
+    // ~20% white → periwinkle) holds the white modules with a small quiet
+    // zone; the saturated container shows as a thin border around the panel
+    // and as the distinct darker footer band below it.
+
+    private var shareCard: some View {
+        // Mirrors the default card's layout (content VStack + `.background`
+        // gradient that *sizes to the content*) — NOT a ZStack with a greedy
+        // RoundedRectangle sibling, which would stretch the card to fill all
+        // offered height. The card hugs its content: square panel + footer band.
+        VStack(spacing: 6) {
+            // Lighter panel: a translucent-white rounded rect over the card's
+            // saturated gradient → the periwinkle panel; the saturated gradient
+            // shows through everywhere else (hairline rim + footer band). CIFilter
+            // bakes in its own ~1-module quiet zone, so this padding stays small —
+            // the modules fill ~78% of the width, matching the Figma.
+            RoundedRectangle(cornerRadius: 15)
+                .fill(Color.white.opacity(0.20))
+                .aspectRatio(1, contentMode: .fit)
+                .overlay(maskedModules(Color.white).padding(20))
+
+            if showLabel {
+                footerRow(textColor: .white, underline: true)
+            }
+        }
+        .padding(3)
+        .frame(maxWidth: 354)
+        .background(
+            RoundedRectangle(cornerRadius: 18).fill(brandGradient)
+        )
+        .shadow(color: .black.opacity(0.05), radius: 22, x: 0, y: 0)
+    }
+
+    // MARK: - Footer (link + optional copy)
+
+    @ViewBuilder
+    private func footerRow(textColor: Color, underline: Bool) -> some View {
+        let label = Text(displayLabel ?? payload)
+            .font(.appCaptionMedium)
+            .tracking(-0.13)
+            .foregroundColor(textColor)
+
+        HStack(spacing: 4) {
+            Image(systemName: "link")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(textColor)
+            (underline ? label.underline() : label)
+                .lineLimit(1)
+
+            if let onCopy {
+                Button(action: onCopy) {
+                    Image("icon-file-copy-line", bundle: NativeUIBundle.bundle)
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundColor(textColor)
+                        .frame(width: 14, height: 14)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Copy link")
+                .accessibilityIdentifier("qr-card-copy")
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 4)
+        .padding(.bottom, 6)
+    }
+
+    // MARK: - QR rendering
+
+    @ViewBuilder
+    private func maskedModules<S: ShapeStyle>(_ fill: S) -> some View {
+        if let image = Self.makeQRImage(from: payload, correctionLevel: correctionLevel) {
+            Rectangle()
+                .fill(fill)
+                .mask(
+                    Image(uiImage: image)
+                        .interpolation(.none)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .luminanceToAlpha()
+                )
+        }
+    }
+
+    private static func makeQRImage(from string: String, correctionLevel: String = "H") -> UIImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(string.utf8)
-        filter.correctionLevel = "H"
+        filter.correctionLevel = correctionLevel
         guard let output = filter.outputImage else { return nil }
 
         let inverter = CIFilter.colorInvert()
@@ -82,12 +173,26 @@ struct QRCodeCard: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Default") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         QRCodeCard(
             payload: "https://obsidion.app/pay/honktheg00se",
             displayLabel: "obsidion.app/honktheg00se"
+        )
+        .padding(20)
+    }
+}
+
+#Preview("Share (invert)") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        QRCodeCard(
+            payload: "https://honktheg00se.zk.money",
+            displayLabel: "honktheg00se.zk.money",
+            onCopy: {},
+            invert: true,
+            correctionLevel: "M"
         )
         .padding(20)
     }

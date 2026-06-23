@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } 
 import { Alert, AppState, AppStateStatus, Linking, Share, StyleSheet, View } from "react-native"
 import { useRouter } from "expo-router"
 import { Buffer } from "buffer"
+import * as Clipboard from "expo-clipboard"
 import { useAccountContext, TagService, normalizeTag } from "@obsidion/front-core"
 
 import { signTagUpdate, computeUpdateMessage } from "../src/utils/tagAuth"
@@ -114,11 +115,6 @@ function ProfileTabContent() {
   const userTag = currentWalletIdentity.tag
   const qrPayload = useMemo(() => buildUserQRPayload(userTag || ""), [userTag])
   const qrDisplayLabel = useMemo(() => qrPayloadDisplayLabel(qrPayload), [qrPayload])
-  const qrUserHandle = useMemo(
-    () => (userTag ? `@${userTag}.zk.money` : "@"),
-    [userTag],
-  )
-  const qrUserName = useMemo(() => (userTag || "you"), [userTag])
 
   const handleShowTagQR = useCallback(() => {
     setQrVisible(true)
@@ -133,6 +129,14 @@ function ProfileTabContent() {
       await Share.share({ message: qrPayload })
     } catch (error) {
       console.warn("[Profile] qr-share failed", error)
+    }
+  }, [qrPayload])
+
+  const handleQrCopy = useCallback(async () => {
+    try {
+      await Clipboard.setStringAsync(qrPayload)
+    } catch (error) {
+      console.warn("[Profile] qr-copy failed", error)
     }
   }, [qrPayload])
 
@@ -166,9 +170,19 @@ function ProfileTabContent() {
     Alert.alert("Coming soon", "Account backup isn't available yet")
   }, [])
 
-  // Wipes all local data and reloads. `resetApp` shows its own confirmation
-  // prompt before doing anything destructive. (Moved here from the Home tab.)
-  const handleResetApp = useCallback(() => resetApp(), [])
+  // "Log out" reuses the reset machinery: it wipes local data and reloads, but
+  // preserves the passkey, so the user can sign back in with it. `resetApp`
+  // shows its own confirmation prompt — relabelled here for the logout framing.
+  const handleResetApp = useCallback(
+    () =>
+      resetApp({
+        title: "Log out",
+        message:
+          "You'll be signed out on this device. You can sign back in anytime with your passkey.",
+        confirmLabel: "Log out",
+      }),
+    [],
+  )
 
   const handleBack = useCallback(() => {
     dispatch({ type: "NAVIGATE", to: "root" })
@@ -449,21 +463,19 @@ function ProfileTabContent() {
         onSubmit={handleEditTagSubmit}
       />
 
-      {qrVisible && (
-        <NativeQRView
-          style={[styles.layer, { zIndex: 99 }]}
-          visible
-          userName={qrUserName}
-          userHandle={qrUserHandle}
-          payload={qrPayload}
-          displayLabel={qrDisplayLabel}
-          onBack={handleCloseQR}
-          onHelp={() => Alert.alert("Coming soon", "QR help isn't available yet")}
-          onShare={handleQrShare}
-          onScan={() => {}}
-          onScanResult={(e) => handleQrScanResult(e.nativeEvent.payload)}
-        />
-      )}
+      {/* Always mounted so the bottom-sheet present/dismiss animations play;
+          `visible` drives the animation and `pointerEvents` gates touches. */}
+      <NativeQRView
+        style={[styles.layer, { zIndex: 99 }]}
+        visible={qrVisible}
+        pointerEvents={qrVisible ? "auto" : "none"}
+        payload={qrPayload}
+        displayLabel={qrDisplayLabel}
+        onBack={handleCloseQR}
+        onShare={handleQrShare}
+        onCopy={handleQrCopy}
+        onScanResult={(e) => handleQrScanResult(e.nativeEvent.payload)}
+      />
 
       {/* `loading` state is reserved — visual loading treatment lands in Unit 3. */}
       {!loading && null}

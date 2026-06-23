@@ -784,6 +784,14 @@ function HomeWithAccount() {
     }
   }, [qrPayload])
 
+  const handleQrCopy = useCallback(async () => {
+    try {
+      await Clipboard.setStringAsync(qrPayload)
+    } catch (error) {
+      console.warn("[Home] qr-copy failed", error)
+    }
+  }, [qrPayload])
+
   /**
    * Handle a payload from either the QR display's scan button or the
    * standalone scanner. Closes the overlay, parses the bare tag out of
@@ -935,14 +943,11 @@ function HomeWithAccount() {
         <NativeQRView
           style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
           visible
-          userName={userName}
-          userHandle={userHandle}
           payload={qrPayload}
           displayLabel={qrDisplayLabel}
           onBack={handleTopOverlayClose}
-          onHelp={() => handleStubbedTap("qr-help")}
           onShare={handleQrShare}
-          onScan={() => console.log("[Home] qr-scan button tapped")}
+          onCopy={handleQrCopy}
           onScanResult={(e) => handleScannedQrPayload(e.nativeEvent.payload)}
         />
       )}

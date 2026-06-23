@@ -43,8 +43,19 @@ struct ProfileTabContentView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 32) {
                     VStack(spacing: 16) {
-                        ScreenNavBar(title: "Profile", onLeading: onBack)
-                            .padding(.top, 8)
+                        ScreenNavBar(
+                            title: "Profile",
+                            onLeading: onBack,
+                            trailing: {
+                                // Figma 7585-11951: the QR entry now lives in the
+                                // nav bar (it moved out of the header). Hidden until
+                                // the user has a tag to share.
+                                if let tag = viewModel.tag, !tag.isEmpty {
+                                    qrNavButton
+                                }
+                            }
+                        )
+                        .padding(.top, 8)
 
                         profileHeader
                     }
@@ -52,6 +63,7 @@ struct ProfileTabContentView: View {
                     //backupMethodsCard
                     socialLinksCard
                     supportCard
+                    logOutButton
 
                     Color.clear.frame(height: 100)
                 }
@@ -62,19 +74,12 @@ struct ProfileTabContentView: View {
 
     // MARK: - Header
 
-    /// Centered avatar + tag + QR-scan button, matching the Figma profile
-    /// redesign (node 2782-21174). Replaces the older horizontal
-    /// `AvatarHeaderView` layout for this screen.
+    /// Centered avatar + tag, matching the Figma profile redesign
+    /// (node 7585-11951). The QR entry moved to the nav-bar trailing slot.
     private var profileHeader: some View {
-        VStack(spacing: 16) {
-            VStack(spacing: 8) {
-                avatarRing
-                tagBlock
-            }
-
-            if let tag = viewModel.tag, !tag.isEmpty {
-                qrScanButton
-            }
+        VStack(spacing: 8) {
+            avatarRing
+            tagBlock
         }
         .frame(maxWidth: .infinity)
     }
@@ -94,9 +99,19 @@ struct ProfileTabContentView: View {
                 ))
                 .frame(width: 110, height: 110)
                 .overlay(
-                    Image(systemName: "person.fill")
-                        .font(.system(size: 46, weight: .medium))
-                        .foregroundColor(.white.opacity(0.9))
+                    Group {
+                        // Figma 7585-11951: gradient avatar shows the handle's
+                        // initial; fall back to the person glyph pre-claim.
+                        if let tag = viewModel.tag, let first = tag.first {
+                            Text(String(first).uppercased())
+                                .font(.system(size: 46, weight: .semibold))
+                                .foregroundColor(.white)
+                        } else {
+                            Image(systemName: "person.fill")
+                                .font(.system(size: 46, weight: .medium))
+                                .foregroundColor(.white.opacity(0.9))
+                        }
+                    }
                 )
                 .clipShape(Circle())
         }
@@ -135,19 +150,24 @@ struct ProfileTabContentView: View {
         }
     }
 
-    /// Glass square hosting the QR-code glyph, shown below the tag.
-    private var qrScanButton: some View {
+    /// Nav-bar trailing QR button — 40pt purple→cyan gradient circle with the
+    /// exact Figma `icon-qr-code-line` glyph (mirrors the Contacts header).
+    private var qrNavButton: some View {
         Button(action: { onShowTagQR?() }) {
-            Image(systemName: "qrcode")
-                .font(.system(size: 32, weight: .medium))
+            Image("icon-qr-code-line", bundle: NativeUIBundle.bundle)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
                 .foregroundColor(.white)
-                .frame(width: 70, height: 70)
-                .background(Color.white.opacity(0.03))
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .shadow(color: .black.opacity(0.05), radius: 11, x: 0, y: 0)
+                .frame(width: 24, height: 24)
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(AppTheme.purpleCyanGradient))
+                .clipShape(Circle())
+                .shadow(color: .black.opacity(0.1), radius: 5.5)
         }
         .buttonStyle(ScaleButtonStyle())
         .accessibilityLabel("Show payment QR")
+        .accessibilityIdentifier("profile-my-qr")
     }
 
     // MARK: - Section cards
@@ -194,7 +214,7 @@ struct ProfileTabContentView: View {
     }
 
     private var supportCard: some View {
-        GlassRowCard {
+        TitledGlassRowCard(title: "More options") {
             SettingsRow(
                 customIcon: AnyView(IconCircleChrome {
                     SolidChatBubbleIconShape().fill(Color.white).frame(width: 20, height: 19)
@@ -236,6 +256,24 @@ struct ProfileTabContentView: View {
                 }
             }
         }
+    }
+
+    /// Destructive "Log out" affordance (Figma 7585-11951). Reuses the shared
+    /// reset machinery — the wipe preserves the passkey, so the user can sign
+    /// back in with it. The confirmation prompt lives on the React side.
+    private var logOutButton: some View {
+        Button(action: { onResetTap?() }) {
+            Text("Log out")
+                .font(.appCardTitle)
+                .foregroundColor(AppTheme.accentPink)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+                .background(AppTheme.pinkSurface)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(ScaleButtonStyle())
+        .accessibilityLabel("Log out")
+        .accessibilityIdentifier("profile-log-out")
     }
 }
 
