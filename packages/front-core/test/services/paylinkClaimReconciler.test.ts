@@ -1,0 +1,164 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
+import {
+  PaylinkClaimReconciler,
+  type ReconcilerStorage,
+} from "../../src/core/services/paylink/PaylinkClaimReconciler"
+import { markRefundInFlight, clearRefundInFlight } from "../../src/core/services/paylink/refundInFlight"
+import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
+import type { PaylinkTransaction, Transaction } from "../../src/types"
+
+const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
+  ({
+    action: "Pay To Email",
+    emailPaymentAction: "Pay To Email",
+    flavor: "direct",
+    timestamp: Date.now(),
+    status: "success",
+    txHash: "0xrow",
+    payToEmailSecret: "0xsecret",
+    paylink: "https://x/#frag",
+    taggingSecret: "0xtag",
+    fromClaimable: 1000,
+    untilClaimable: 2000,
+    ...overrides,
+  }) as PaylinkTransaction
+
+// In-memory storage mirroring TransactionStorage.updateTransaction semantics:
+// find-by-predicate, mutate in place, return whether a row matched.
+function makeStorage(rows: Transaction[]): ReconcilerStorage & { rows: Transaction[] } {
+  return {
+    rows,
+    async getTransactions() {
+      return rows
+    },
+    async updateTransaction(predicate, updater) {
+      const idx = rows.findIndex(predicate)
+      if (idx < 0) return false
+      updater(rows[idx])
+      return true
+    },
+  }
+}
+
+// Resolves spent=true for any row whose txHash is in `spent`.
+const spentCheck = (spent: string[]) =>
+  vi.fn(async (rows: PaylinkTransaction[]) => new Map(rows.map((r) => [r.txHash, spent.includes(r.txHash)])))
+
+let claimed: string[]
+const capture = (d: { txHash: string }) => claimed.push(d.txHash)
+
+beforeEach(() => {
+  claimed = []
+  globalEventEmitter.onPaylinkClaimed(capture)
+})
+afterEach(() => {
+  globalEventEmitter.offPaylinkClaimed(capture)
+  clearRefundInFlight("0xsecret")
+})
+
+describe("PaylinkClaimReconciler", () => {
+  it("flips isClaimed and emits once on a genuine claim", async () => {
+    const storage = makeStorage([row()])
+    await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xrow"]), storage }).reconcile()
+    expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBe(true)
+    expect(claimed).toEqual(["0xrow"])
+  })
+
+  it("does not flip or emit when the note is not spent", async () => {
+    const storage = makeStorage([row()])
+    await new PaylinkClaimReconciler({ checkSpent: spentCheck([]), storage }).reconcile()
+    expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBeUndefined()
+    expect(claimed).toEqual([])
+  })
+
+  it("P0: a mid-flight self-refund (spent, isRefunded false, in-flight) is not a claim", async () => {
+    markRefundInFlight("0xsecret")
+    const storage = makeStorage([row()])
+    await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xrow"]), storage }).reconcile()
+    expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBeUndefined()
+    expect(claimed).toEqual([])
+  })
+
+  it("a completed refund (paylink scrubbed) is filtered out before classification", async () => {
+    const storage = makeStorage([row({ isRefunded: true, paylink: undefined })])
+    const checkSpent = spentCheck(["0xrow"])
+    await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile()
+    expect(checkSpent).not.toHaveBeenCalled()
+    expect(claimed).toEqual([])
+  })
+
+  it("an already-claimed row is not re-emitted (fire-once)", async () => {
+    const storage = makeStorage([row({ isClaimed: true })])
+    const checkSpent = spentCheck(["0xrow"])
+    await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile()
+    expect(checkSpent).not.toHaveBeenCalled()
+    expect(claimed).toEqual([])
+  })
+
+  it("skips a row with a blank txHash (no colliding dedup id)", async () => {
+    const storage = makeStorage([row({ txHash: "" })])
+    const checkSpent = spentCheck([""])
+    await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile()
+    expect(checkSpent).not.toHaveBeenCalled()
+    expect(claimed).toEqual([])
+  })
+
+  it("skips legacy rows missing taggingSecret or paylink", async () => {
+    const storage = makeStorage([
+      row({ txHash: "0xa", taggingSecret: undefined }),
+      row({ txHash: "0xb", paylink: undefined }),
+    ])
+    const checkSpent = spentCheck(["0xa", "0xb"])
+    await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile()
+    expect(checkSpent).not.toHaveBeenCalled()
+    expect(claimed).toEqual([])
+  })
+
+  it("leaves all rows unchanged when the batched read fails", async () => {
+    const storage = makeStorage([row()])
+    const checkSpent = vi.fn(async () => {
+      throw new Error("rpc down")
+    })
+    await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile()
+    expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBeUndefined()
+    expect(claimed).toEqual([])
+  })
+
+  it("does not write after the active account changed mid-sweep", async () => {
+    const storage = makeStorage([row()])
+    let account = "A"
+    await new PaylinkClaimReconciler({
+      checkSpent: spentCheck(["0xrow"]),
+      storage,
+      getActiveAccount: () => account,
+    }).reconcile()
+    // sanity: with a stable account it would have flipped; assert the guard by switching
+    // before the post-read loop is exercised via a second run with a switching getter.
+    expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBe(true)
+
+    const storage2 = makeStorage([row()])
+    const switching = vi.fn(() => account)
+    const checkSpent = vi.fn(async (rows: PaylinkTransaction[]) => {
+      account = "B" // account switches during the read, before the write loop
+      return new Map(rows.map((r) => [r.txHash, true]))
+    })
+    claimed = []
+    await new PaylinkClaimReconciler({
+      checkSpent,
+      storage: storage2,
+      getActiveAccount: switching,
+    }).reconcile()
+    expect((storage2.rows[0] as PaylinkTransaction).isClaimed).toBeUndefined()
+    expect(claimed).toEqual([])
+  })
+
+  it("reconcileTxHash rechecks only the targeted row", async () => {
+    const storage = makeStorage([row({ txHash: "0xa" }), row({ txHash: "0xb" })])
+    await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xa", "0xb"]), storage }).reconcileTxHash(
+      "0xa",
+    )
+    expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBe(true)
+    expect((storage.rows[1] as PaylinkTransaction).isClaimed).toBeUndefined()
+    expect(claimed).toEqual(["0xa"])
+  })
+})
