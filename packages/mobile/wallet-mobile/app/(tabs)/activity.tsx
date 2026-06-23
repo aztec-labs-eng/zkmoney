@@ -499,7 +499,11 @@ export function transformTransactions(
       amountFormatted,
       kind,
       pending,
-      phaseLabel: terminalNonSuccessLabel,
+      // For sent paylinks, surface the claim lifecycle (Awaiting claim / Claimed
+      // / Refunded / Expired) on the row's secondary line; other kinds keep the
+      // terminal-non-success label. `expirationStatus` is the status label
+      // computed by buildPaylinkHistoryDetail.
+      phaseLabel: paylinkDetail?.expirationStatus ?? terminalNonSuccessLabel,
       avatar,
       legKind: toNativeLegKind(tx.kind),
       flowKind,
