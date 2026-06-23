@@ -68,21 +68,15 @@ export class ObsidionFPCContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'admin' | 'trusted_roots' | 'trusted_vkeys' | 'max_fee'> {
+  public static get storage(): ContractStorageLayout<'admin' | 'config'> {
       return {
         admin: {
       slot: new Fr(1n),
     },
-trusted_roots: {
+config: {
       slot: new Fr(3n),
-    },
-trusted_vkeys: {
-      slot: new Fr(4n),
-    },
-max_fee: {
-      slot: new Fr(5n),
     }
-      } as ContractStorageLayout<'admin' | 'trusted_roots' | 'trusted_vkeys' | 'max_fee'>;
+      } as ContractStorageLayout<'admin' | 'config'>;
     }
     
 
@@ -95,20 +89,17 @@ max_fee: {
     /** fee_entrypoint_sponsor_zk(cert_chain_vkey: array, cert_chain_proof: array, grumpkin_pk_x: field, grumpkin_pk_y: field, root_ca_hash: field, tpk_m_hash: field, signature: array, date: integer, tx_index: integer) */
     fee_entrypoint_sponsor_zk: ((cert_chain_vkey: FieldLike[], cert_chain_proof: FieldLike[], grumpkin_pk_x: FieldLike, grumpkin_pk_y: FieldLike, root_ca_hash: FieldLike, tpk_m_hash: FieldLike, signature: (bigint | number)[], date: (bigint | number), tx_index: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** get_config() */
+    get_config: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** get_config_scheduled() */
+    get_config_scheduled: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** get_max_fee() */
     get_max_fee: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** get_max_fee_scheduled() */
-    get_max_fee_scheduled: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** get_root_scheduled(root_ca_hash: field) */
-    get_root_scheduled: ((root_ca_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
     /** get_root_trusted(root_ca_hash: field) */
     get_root_trusted: ((root_ca_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** get_vkey_scheduled(vkey_hash: field) */
-    get_vkey_scheduled: ((vkey_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** get_vkey_trusted(vkey_hash: field) */
     get_vkey_trusted: ((vkey_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -122,26 +113,14 @@ max_fee: {
     /** set_max_fee(max_fee: integer) */
     set_max_fee: ((max_fee: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** set_root_ca_trusted(root_ca_hash: field, trusted: boolean) */
-    set_root_ca_trusted: ((root_ca_hash: FieldLike, trusted: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** set_trusted_root(root_ca_hash: field) */
+    set_trusted_root: ((root_ca_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** set_vkey_trusted(vkey_hash: field, trusted: boolean) */
-    set_vkey_trusted: ((vkey_hash: FieldLike, trusted: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** set_trusted_vkey(vkey_hash: field) */
+    set_trusted_vkey: ((vkey_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** trust_root_ca(root_ca_hash: field) */
-    trust_root_ca: ((root_ca_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** trust_vkey(vkey_hash: field) */
-    trust_vkey: ((vkey_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** untrust_root_ca(root_ca_hash: field) */
-    untrust_root_ca: ((root_ca_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** untrust_vkey(vkey_hash: field) */
-    untrust_vkey: ((vkey_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   
