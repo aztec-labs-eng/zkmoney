@@ -416,7 +416,17 @@ struct ActivityTransactionDetailSheet: View {
         if let override = detail.infoRowsOverride {
             ActivityTxInfoTable(rows: override)
         } else if let paylink = detail.paylink {
-            ActivityTxInfoTable(rows: paylinkInfoRows(paylink))
+            VStack(alignment: .leading, spacing: 12) {
+                if let status = paylink.paylinkStatus {
+                    StatusPill(
+                        label: status.label,
+                        icon: status.icon,
+                        labelColor: status.accent,
+                        iconColor: status.accent
+                    )
+                }
+                ActivityTxInfoTable(rows: paylinkInfoRows(paylink))
+            }
         } else {
             ActivityTxInfoTable(rows: defaultInfoRows())
         }

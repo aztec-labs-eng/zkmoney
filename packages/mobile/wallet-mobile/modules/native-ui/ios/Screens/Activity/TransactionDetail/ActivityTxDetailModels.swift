@@ -95,6 +95,51 @@ struct ActivityTxPaylinkInfo {
     var refundEligible: Bool = false
     var refundLabel: String? = nil
     var refundDisabledReason: String? = nil
+    /// Coarse claim-lifecycle state for the status pill. Nil for legacy rows
+    /// whose DTO predates the field.
+    var paylinkStatus: PaylinkStatusKind? = nil
+}
+
+/// Claim-lifecycle state for a sent paylink, mirrored from the wire DTO's
+/// `paylinkStatus` string. Drives the status pill's label, icon, and accent.
+enum PaylinkStatusKind: String {
+    case awaitingClaim
+    case claimed
+    case refunded
+    case expired
+
+    /// Lenient decode from the optional wire string; nil for missing/unknown.
+    init?(wire: String?) {
+        guard let wire else { return nil }
+        self.init(rawValue: wire)
+    }
+
+    var label: String {
+        switch self {
+        case .awaitingClaim: return "Awaiting claim"
+        case .claimed: return "Claimed"
+        case .refunded: return "Refunded"
+        case .expired: return "Expired"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .awaitingClaim: return "clock.fill"
+        case .claimed: return "checkmark.circle.fill"
+        case .refunded: return "arrow.uturn.backward.circle.fill"
+        case .expired: return "exclamationmark.circle.fill"
+        }
+    }
+
+    var accent: Color {
+        switch self {
+        case .awaitingClaim: return AppTheme.accentGold
+        case .claimed: return AppTheme.accentGreen
+        case .refunded: return .white
+        case .expired: return AppTheme.accentPink
+        }
+    }
 }
 
 /// Compact row model for a cancel-leg sibling under the original tx.
