@@ -12,7 +12,10 @@ public class NativeSendFundsLinkModule: Module {
                 "onShareLink",
                 "onCancelPaylink",
                 "onRefundCancel",
-                "onDone"
+                "onDone",
+                // Lazy-start: confirm-sheet appear / dismiss-without-confirm.
+                "onConfirmMount",
+                "onConfirmDismiss"
             )
 
             Prop("visible") { (view, visible: Bool?) in

@@ -12,6 +12,12 @@ struct SendFundsLinkContentView: View {
     var onCancelPaylink: (() -> Void)?
     var onRefundCancel: (() -> Void)?
     var onDone: (() -> Void)?
+    // Lazy-start: fired when the confirm sheet appears (carrying the draft) so
+    // JS can arm a speculative paylink-create, and when it's dismissed without
+    // confirming (X / swipe) so JS can tear that speculative run down. Same
+    // payload shape as `onSendTap`. Optional (implicit nil) so previews omit them.
+    var onConfirmMount: ((String, Int, Bool, String, String) -> Void)?
+    var onConfirmDismiss: ((String, Int, Bool, String, String) -> Void)?
 
     // Amount-step state lives in PaymentLinkAmountView. The two below are
     // only consumed by the legacy `shareView` (now unreachable on the happy
@@ -100,11 +106,29 @@ struct SendFundsLinkContentView: View {
             get: { viewModel.step == "confirm" },
             set: { newValue in
                 if !newValue && viewModel.step == "confirm" {
-                    viewModel.pendingDraft = nil
-                    viewModel.step = "amount"
+                    dismissConfirm()
                 }
             }
         )
+    }
+
+    /// Single dismiss-without-confirm funnel (Codex round-1/round-5): fires
+    /// `onConfirmDismiss` with the draft (so JS can fingerprint-match the
+    /// abandoned attempt) BEFORE clearing the draft + returning to the amount
+    /// step. Called from both the swipe binding (above) and the X-button
+    /// `onClose` inside `confirmView()` — the X bypasses the binding.
+    private func dismissConfirm() {
+        if let draft = viewModel.pendingDraft {
+            onConfirmDismiss?(
+                formatDraftAmount(draft.amount),
+                draft.expiration.days,
+                draft.isProtected,
+                draft.bindingType.bridgeString,
+                draft.bindingValue
+            )
+        }
+        viewModel.pendingDraft = nil
+        viewModel.step = "amount"
     }
 
     // MARK: - Confirm Step
@@ -115,8 +139,7 @@ struct SendFundsLinkContentView: View {
             PaymentLinkConfirmSheet(
                 draft: draft,
                 onClose: {
-                    viewModel.pendingDraft = nil
-                    viewModel.step = "amount"
+                    dismissConfirm()
                 },
                 onCreateAndCopy: {
                     onSendTap?(
@@ -128,6 +151,18 @@ struct SendFundsLinkContentView: View {
                     )
                 }
             )
+            .onAppear {
+                // Lazy-start: arm the speculative paylink-create with the same
+                // draft the sheet renders. `.onAppear` on the sheet content
+                // fires once per presentation; JS single-flights by fingerprint.
+                onConfirmMount?(
+                    formatDraftAmount(draft.amount),
+                    draft.expiration.days,
+                    draft.isProtected,
+                    draft.bindingType.bridgeString,
+                    draft.bindingValue
+                )
+            }
         } else {
             // Defensive: should never happen — pendingDraft is set before
             // step = "confirm". Fall back to amount step.

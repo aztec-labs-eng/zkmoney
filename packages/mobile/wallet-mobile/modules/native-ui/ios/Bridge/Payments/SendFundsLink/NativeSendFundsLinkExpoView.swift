@@ -12,6 +12,9 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
     let onCancelPaylink = EventDispatcher()
     let onRefundCancel = EventDispatcher()
     let onDone = EventDispatcher()
+    // Lazy-start: confirm-sheet appear (arm speculative create) / dismiss.
+    let onConfirmMount = EventDispatcher()
+    let onConfirmDismiss = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -32,7 +35,25 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
                 onShareLink: { [weak self] in self?.onShareLink() },
                 onCancelPaylink: { [weak self] in self?.onCancelPaylink() },
                 onRefundCancel: { [weak self] in self?.onRefundCancel() },
-                onDone: { [weak self] in self?.onDone() }
+                onDone: { [weak self] in self?.onDone() },
+                onConfirmMount: { [weak self] amount, expirationDays, protectionEnabled, validationType, validationValue in
+                    self?.onConfirmMount([
+                        "amount": amount,
+                        "expirationDays": expirationDays,
+                        "protectionEnabled": protectionEnabled,
+                        "validationType": validationType,
+                        "validationValue": validationValue,
+                    ])
+                },
+                onConfirmDismiss: { [weak self] amount, expirationDays, protectionEnabled, validationType, validationValue in
+                    self?.onConfirmDismiss([
+                        "amount": amount,
+                        "expirationDays": expirationDays,
+                        "protectionEnabled": protectionEnabled,
+                        "validationType": validationType,
+                        "validationValue": validationValue,
+                    ])
+                }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

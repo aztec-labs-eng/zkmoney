@@ -865,6 +865,30 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    */
   onRefundCancel?: () => void
   onDone?: () => void
+  /**
+   * Lazy-start: fired when the confirm sheet appears (carrying the draft) so
+   * JS can arm a speculative paylink-create, and when it's dismissed without
+   * confirming (X / swipe) so JS can tear that speculative run down. Same
+   * payload as `onSendTap` — JS fingerprint-matches the dismiss to its attempt.
+   */
+  onConfirmMount?: (event: {
+    nativeEvent: {
+      amount: string
+      expirationDays: number
+      protectionEnabled: boolean
+      validationType: string
+      validationValue: string
+    }
+  }) => void
+  onConfirmDismiss?: (event: {
+    nativeEvent: {
+      amount: string
+      expirationDays: number
+      protectionEnabled: boolean
+      validationType: string
+      validationValue: string
+    }
+  }) => void
 }
 
 // ─── NativeClaimPaylinkView ──────────────────────────────────────────────────

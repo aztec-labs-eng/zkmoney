@@ -191,6 +191,21 @@ export const usePaylink = () => {
          * terminalize via this callback.
          */
         onPreDispatchAbortTerminalized?: () => void
+        /**
+         * Lazy-start: forwarded into `createPaylinkContract` → `wallet.sendTx`
+         * so the UI can block sign/prove/submit until the user confirms. The
+         * speculative (lazy) caller passes ONLY this (no `isCancelled`) and
+         * owns the single CANCELLED write via `onRowPersisted` + its own
+         * idempotent teardown. Undefined for the eager path.
+         */
+        confirmGate?: Promise<unknown>
+        /**
+         * Lazy-start: fired synchronously immediately after the pre-submit
+         * synth row is persisted, so a speculative caller can anchor its
+         * cancel-ownership on the row-persist boundary (the row exists before
+         * the run parks on `confirmGate`).
+         */
+        onRowPersisted?: () => void
       },
     ): Promise<PaylinkResult> => {
       if (!paylinkService || !obsidionWallet || !obsidionAccount) {
@@ -238,6 +253,10 @@ export const usePaylink = () => {
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
           tokenAddress: selectedAsset.address,
         })
+        // Lazy-start: the synth row now exists — let a speculative caller
+        // anchor its cancel-ownership on this boundary (fires before the run
+        // parks on `confirmGate` inside `createPaylinkContract`).
+        opts?.onRowPersisted?.()
 
         // Pre-dispatch isCancelled gate (immediate-cancel-dismiss).
         // Closes the front-core-side pre-`createPaylinkContract`
@@ -262,6 +281,7 @@ export const usePaylink = () => {
           {
             operationId,
             ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
+            ...(opts?.confirmGate !== undefined ? { confirmGate: opts.confirmGate } : {}),
             resolveSpendMetadata,
           },
         )
