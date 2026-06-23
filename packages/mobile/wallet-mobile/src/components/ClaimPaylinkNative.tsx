@@ -11,7 +11,7 @@ import {
   useAccountContext,
   useAssetContext,
   useAztecContext,
-  usePaylinkRegistryContext,
+  useOidcKeyRegistryContext,
 } from "@obsidion/front-core"
 import { nextOperationId, PaylinkActionEnum, PaylinkService, QueueStatus } from "@obsidion/sdk"
 import type { PaylinkParams } from "@obsidion/sdk"
@@ -85,7 +85,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   const { assets } = useAssetContext()
   const { claimPayment, claimZkPayment, paylinkService } = usePaylinkEmail()
   const { claimDirectPaylink } = usePaylink()
-  const { oidcKeyRegistryService } = usePaylinkRegistryContext()
+  const { oidcKeyRegistryService } = useOidcKeyRegistryContext()
 
   const zkJwtService = useMemo(() => {
     if (!oidcKeyRegistryService || !obsidionAccount) {

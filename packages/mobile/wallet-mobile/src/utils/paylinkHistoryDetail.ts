@@ -1,5 +1,12 @@
-import type { PaylinkTransaction } from "@obsidion/front-core"
+import {
+  paylinkRefundEligibility,
+  type PaylinkTransaction,
+  type PaylinkRefundIneligibleReason,
+} from "@obsidion/front-core"
 import type { NativeSendFundsLinkSuccessDetail } from "../../modules/native-ui"
+
+/** CTA label for an eligible creator-side refund (grace + expired). */
+export const RECLAIM_FUNDS_LABEL = "Reclaim funds"
 
 /**
  * Build the share-sheet payload for a paylink transaction that already
@@ -7,6 +14,10 @@ import type { NativeSendFundsLinkSuccessDetail } from "../../modules/native-ui"
  * `successDetailFor` helper in `SendFundsLinkNative.tsx`, but derives
  * fields from stored data instead of creation-time inputs so the user
  * can re-open the share sheet from the transaction history.
+ *
+ * Also carries the creator-side refund eligibility (computed synchronously
+ * from cheap row fields via `paylinkRefundEligibility`) so the detail sheet
+ * can render an enabled/disabled "Reclaim funds" CTA without an async decode.
  *
  * Returns `null` if the row predates the feature and lacks `paylink`
  * (the claim URL). Callers leave the DTO's `paylink` field undefined
@@ -18,8 +29,11 @@ export function buildPaylinkHistoryDetail(
   amountFormatted: string,
   counterparty: string,
   senderHandle: string | undefined,
+  nowSec: number = Math.floor(Date.now() / 1000),
 ): NativeSendFundsLinkSuccessDetail | null {
   if (!tx.paylink) return null
+
+  const eligibility = paylinkRefundEligibility(tx, nowSec)
 
   return {
     claimURL: tx.paylink,
@@ -30,7 +44,34 @@ export function buildPaylinkHistoryDetail(
     counterparty: senderHandle ?? counterparty,
     createdOn: new Date(tx.timestamp).toLocaleString(),
     expirationStatus: expirationStatusFor(tx),
+    refundEligible: eligibility.eligible,
+    refundLabel: eligibility.eligible ? RECLAIM_FUNDS_LABEL : undefined,
+    refundDisabledReason: eligibility.eligible
+      ? undefined
+      : refundDisabledReasonFor(eligibility.reason, tx),
   }
+}
+
+function refundDisabledReasonFor(
+  reason: PaylinkRefundIneligibleReason | undefined,
+  tx: PaylinkTransaction,
+): string {
+  switch (reason) {
+    case "within-window":
+      return `Refund available after ${untilDateLabel(tx)}`
+    case "claimed":
+      return "Already claimed"
+    case "refunded":
+      return "Already refunded"
+    case "unavailable":
+    default:
+      return "Refund unavailable for this paylink"
+  }
+}
+
+function untilDateLabel(tx: PaylinkTransaction): string {
+  if (tx.untilClaimable == null) return "the claim window"
+  return new Date(tx.untilClaimable * 1000).toLocaleString()
 }
 
 function claimMethodForFlavor(flavor: PaylinkTransaction["flavor"]): string {

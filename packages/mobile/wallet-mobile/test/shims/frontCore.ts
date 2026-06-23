@@ -220,6 +220,6 @@ export function usePaylinkEmail(): never {
   return unsupportedFrontCoreExport("usePaylinkEmail")
 }
 
-export function usePaylinkRegistryContext(): never {
-  return unsupportedFrontCoreExport("usePaylinkRegistryContext")
+export function useOidcKeyRegistryContext(): never {
+  return unsupportedFrontCoreExport("useOidcKeyRegistryContext")
 }
