@@ -46,6 +46,7 @@ import {
 import { truncateMiddle } from "@/utils/helpers"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import { buildPaylinkHistoryDetail } from "@/utils/paylinkHistoryDetail"
+import { recheckPaylinkClaim } from "@/backend/paylink/PaylinkClaimReconcilerMount"
 import { asyncStorageAdapter } from "../../src/platform"
 import {
   bridgePhaseSubline,
@@ -1468,6 +1469,10 @@ export default function ActivityTab() {
       // Token/faucet transfer rows open the new TxDetail overlay.
       const tx = mergedTransactions.find((t) => t.id === id)
       if (tx) {
+        // Best-effort single-row claim recheck for a tapped paylink (R2
+        // on-demand). Fire-and-forget: the isClaimed write -> transactionsUpdated
+        // path refreshes the open sheet's pill without blocking the open.
+        if ("emailPaymentAction" in tx && tx.txHash) recheckPaylinkClaim(tx.txHash)
         const dto = buildTxDetailDTO(tx)
         setSelectedTx(enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx))
       }
