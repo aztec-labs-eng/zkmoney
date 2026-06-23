@@ -134,13 +134,15 @@ Per-tx the FPC verifies:
 
 1. `gas ≤ max_fee`.
 2. `tpkMHash` derived from `msg_sender()` matches the one bound in the proof.
-3. `certChainVkeyHash ∈ trusted_vkeys` (delayed-mutable list).
-4. `rootCaHash ∈ trusted_roots` (delayed-mutable list).
+3. `certChainVkeyHash == config.trusted_vkey` (single trusted pair, equality check — no list scan).
+4. `rootCaHash == config.trusted_root`.
 5. Recursive UltraHonk proof of the cert chain (500 Fields).
 6. Grumpkin pubkey is on-curve.
 7. Date freshness: `date == pack_date(anchor_date)` and within 1 hour.
 8. Schnorr signature over `Poseidon2WithSeparator([date, tx_index, tpkMHash], selector)` with the user's Grumpkin pubkey.
 9. Emit the same nullifier shape for replay protection.
+
+**Consolidated config (one read).** `max_fee`, the trusted cert-chain vkey hash, and the trusted root-CA hash are packed into a single `config: DelayedPublicMutable<Config, 3600>` (`Config { max_fee: u128, trusted_vkey: Field, trusted_root: Field }`), read once per execution via `config.get_current_value()`. A private `DelayedPublicMutable` read costs one historical public-storage proof (a `WithHash` inclusion proof + a packed-value hint) regardless of `T`'s packed length, so packing the three values collapses the entrypoint's storage reads from three to one — 6 node round-trips → 2. Trust is a single `(trusted_vkey, trusted_root)` pair checked by equality (no array membership scan); the admin setters (`set_max_fee` / `set_trusted_vkey` / `set_trusted_root`) read-modify-write the whole *scheduled* config so two updates within the 3600s delay window merge rather than clobber. A vkey/root rotation is a hard cutover (no old+new overlap). The 9-arg private ABI of `fee_entrypoint_sponsor_zk` is unchanged; the storage-layout change requires an FPC redeploy (new class id/address).
 
 Two entrypoint shapes:
 

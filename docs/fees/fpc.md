@@ -639,36 +639,48 @@ On app startup, `checkAndRecoverEnrollment()`:
 ### 7.1 Storage
 
 ```noir
-config: PublicImmutable<Config>           // operator address + Grumpkin pubkey
-trusted_roots: Map<Field, DelayedPublicMutable<bool, 3600>> // root CA trust flags
-trusted_vkeys: Map<Field, DelayedPublicMutable<bool, 3600>> // verification key trust flags
-max_fee: DelayedPublicMutable<u128, 3600>  // maximum fee the FPC will pay per tx
+admin: PublicImmutable<AztecAddress>        // operator authorised to update config
+config: DelayedPublicMutable<Config, 3600>  // max_fee + trusted vkey + trusted root
+// Config = { max_fee: u128, trusted_vkey: Field, trusted_root: Field }
 ```
 
-The constructor accepts the initial root CA hash and verification-key hash,
-and bootstraps those trust flags plus `max_fee` as current immediately. Later
-admin updates are delayed by one hour before becoming current for private
-reads. Private reads also constrain the transaction expiration timestamp to
-the delayed-mutable read horizon.
+`max_fee`, the trusted cert-chain verification-key hash, and the trusted
+root-CA hash are packed into a single `Config` so the private
+`fee_entrypoint_sponsor_zk` reads them in ONE historical public-storage read
+instead of three. A private `DelayedPublicMutable` read costs one `WithHash`
+inclusion proof + a packed-value hint regardless of `Config`'s packed length,
+so this collapses the entrypoint's storage reads from three to one (6 node
+round-trips → 2). The tradeoff is a shared mutation delay across the fields.
+
+Trust is a single pair (`trusted_vkey`, `trusted_root`) checked by equality
+in-circuit — there is always exactly one valid pair. The constructor
+bootstraps the initial `Config` (root CA hash + vkey hash + `max_fee`) with an
+immediate, non-scheduled write, so it is current at deploy time. Later admin
+updates are delayed by one hour before becoming current for private reads;
+private reads also constrain the transaction expiration timestamp to the
+delayed-mutable read horizon.
 
 ### 7.2 Admin Functions (operator-only)
 
 
-| Function                                        | Purpose                                         |
-| ----------------------------------------------- | ----------------------------------------------- |
-| `set_root_ca_trusted(hash, trusted)`            | Schedule a root CA trust flag update            |
-| `trust_root_ca(hash)` / `untrust_root_ca(hash)` | Convenience wrappers for root trust             |
-| `set_vkey_trusted(hash, trusted)`               | Schedule a verification-key trust flag update   |
-| `trust_vkey(hash)` / `untrust_vkey(hash)`       | Convenience wrappers for verification-key trust |
-| `set_max_fee(max_fee)`                          | Schedule a max-fee update                       |
+| Function                      | Purpose                                          |
+| ----------------------------- | ------------------------------------------------ |
+| `set_trusted_root(root_hash)` | Schedule the trusted root-CA hash (replaces it)  |
+| `set_trusted_vkey(vkey_hash)` | Schedule the trusted vkey hash (replaces it)     |
+| `set_max_fee(max_fee)`        | Schedule a max-fee update                        |
+
+Each setter read-modify-writes the whole scheduled `Config`, so two updates
+inside one 3600s delay window merge (e.g. rotate the root AND change `max_fee`)
+rather than the second clobbering the first.
 
 
 Vkey hash: `Poseidon2::hash(cert_chain_vkey, 115)` (separator = vkey length).
 
-Root and vkey trust are reversible flags. There is no separate permanent
-revocation map: untrusting a root or vkey schedules the flag to become `false`
-after the one-hour delay, and trusting it again schedules the flag back to
-`true`.
+There is always exactly one trusted `(vkey, root)` pair. "Revoking" a vkey or
+root means replacing it: `set_trusted_vkey` / `set_trusted_root` schedule the
+new value, which becomes current after the one-hour delay. A vkey upgrade is
+therefore a hard cutover (no old+new overlap window) — clients on the old vkey
+must update before the new vkey activates.
 
 ## 8. Comparison of the Two ZK Flows
 
