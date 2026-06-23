@@ -50,6 +50,8 @@ import {
   MobileContractServiceStorage,
   TransferReceiveNotificationProducer,
   registerTransferNotificationTargets,
+  PaylinkClaimedNotificationProducer,
+  registerPaylinkClaimedNotificationTargets,
 } from "../src/platform"
 import { TransactionStorage } from "@obsidion/front-core"
 import { upsertDepositL1WalletContact } from "../src/platform/bridge"
@@ -249,6 +251,25 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
                     // Singleton not yet initialized; reconciliation skips and
                     // the producer still subscribes to live events going
                     // forward.
+                    return null
+                  }
+                },
+              }),
+            )
+
+            // Paylink-claimed notification producer + target resolver. Mirrors
+            // the transfer-receive wiring: subscribes to
+            // globalEventEmitter.paylinkClaimed (emitted by PaylinkClaimReconciler
+            // on the unclaimed -> claimed transition) and mints one bell entry per
+            // claimed sent paylink, deduped on the create txHash.
+            registerPaylinkClaimedNotificationTargets()
+            notificationProducers.register(
+              PaylinkClaimedNotificationProducer.getOrCreate({
+                notificationStore,
+                accountTransactions: async () => {
+                  try {
+                    return await TransactionStorage.get(asyncStorageAdapter).getTransactions()
+                  } catch {
                     return null
                   }
                 },
