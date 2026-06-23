@@ -14,9 +14,16 @@ import {
   CANCEL_VISIBLE_THRESHOLD_MS,
   TxLifecycleService,
   TxRaceStorage,
+  usePaylink,
+  usePaylinkEmail,
+  refundParamsFromRow,
+  isPaylinkWithinGracePeriod,
+  isPaylinkAlreadySpentRevert,
+  PAYLINK_ALREADY_SPENT_MESSAGE,
 } from "@obsidion/front-core"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { PendingTxRecord, ObsidionWallet } from "@obsidion/sdk"
+import { nextOperationId } from "@obsidion/sdk"
 // QueueStatus is the SDK enum (re-exported from `@obsidion/core/constants`).
 // Importing from core/constants directly here so the activity.tsx test path
 // doesn't drag the full SDK source through `@obsidion/contracts`'s
@@ -450,6 +457,7 @@ export function transformTransactions(
           amountFormatted,
           counterparty,
           undefined,
+          Math.floor(opts.now / 1000),
         )
       : null
     const highLevelStatus = deriveHighLevelStatus({
@@ -1180,6 +1188,14 @@ export default function ActivityTab() {
   const walletConnect = useWalletConnect()
   const { setTabBarHidden } = useBottomSheet()
 
+  // Creator-side refund capability for the later-session "Reclaim funds" CTA
+  // on the paylink detail sheet. Direct paylinks refund via `usePaylink`,
+  // email/zk via `usePaylinkEmail`. `paylinkService` is the EventEmitter the
+  // tx-lifecycle tracker needs to mint a refund queue row.
+  const { refundPaylink: refundDirectPaylink } = usePaylink()
+  const { refundPayment, paylinkService } = usePaylinkEmail()
+  const refundInFlightRef = useRef(false)
+
   const contactsDirectoryForTx = useContactsDirectory()
   const { lookupByAddress } = contactsDirectoryForTx
   const resolveTag = useCallback((addr: string) => lookupByAddress(addr)?.tag, [lookupByAddress])
@@ -1501,6 +1517,82 @@ export default function ActivityTab() {
     await Share.share({ message: url })
   }, [liveSelectedTx])
 
+  // Creator-side refund triggered from the paylink detail sheet's
+  // "Reclaim funds" CTA. Sources refund params strictly from the tapped row
+  // (never a "latest" ref) so multiple unclaimed paylinks are individually
+  // addressable. The async link decode (`refundParamsFromRow`) happens here,
+  // on tap — eligibility was computed synchronously at DTO-build time.
+  const handleRefundFromActivity = useCallback(async () => {
+    if (refundInFlightRef.current) return
+    // Resolve the original PAY row by the tapped tx's claim URL. The detail
+    // DTO carries the URL; matching on it isolates this exact paylink.
+    const url = liveSelectedTx?.paylink?.claimURL
+    if (!url) return
+    const row = transactions.find(
+      (t) => (t as PaylinkTransaction).paylink === url,
+    ) as PaylinkTransaction | undefined
+    if (!row) {
+      Alert.alert("Refund unavailable", "Could not find this paylink in your history.")
+      return
+    }
+
+    const params = await refundParamsFromRow(row)
+    if (!params) {
+      Alert.alert("Refund unavailable", "This paylink can no longer be refunded.")
+      return
+    }
+
+    const gracePeriod = isPaylinkWithinGracePeriod(row, Math.floor(Date.now() / 1000))
+
+    if (!paylinkService) {
+      Alert.alert("Refund failed", "Payment service not initialized")
+      return
+    }
+
+    refundInFlightRef.current = true
+    const txLifecycleService = TxLifecycleService.getInstance()
+    let queueId: string
+    try {
+      queueId = await txLifecycleService.startTrackingTx(
+        PaylinkActionEnum.CLAIM_BACK,
+        240000,
+        paylinkService,
+      )
+    } catch (mintErr) {
+      refundInFlightRef.current = false
+      Alert.alert(
+        "Refund failed",
+        mintErr instanceof Error ? mintErr.message : "Failed to start refund",
+      )
+      return
+    }
+    const ids = { queueId, operationId: nextOperationId("paylink-refund") }
+    const opts = {
+      isCancelled: () => false,
+      onPreDispatchAbortTerminalized: () => {},
+    }
+
+    try {
+      const result =
+        params.paylinkType === "paylinkDirect"
+          ? await refundDirectPaylink(ids, params, gracePeriod, opts)
+          : await refundPayment(ids, params, gracePeriod, opts)
+      if (result.success) {
+        setSelectedTx(null)
+        return
+      }
+      Alert.alert("Refund failed", result.error ?? "Failed to refund paylink")
+    } catch (err) {
+      if (isPaylinkAlreadySpentRevert(err)) {
+        Alert.alert("Refund failed", PAYLINK_ALREADY_SPENT_MESSAGE)
+      } else {
+        Alert.alert("Refund failed", err instanceof Error ? err.message : "Unknown error")
+      }
+    } finally {
+      refundInFlightRef.current = false
+    }
+  }, [liveSelectedTx, transactions, paylinkService, refundDirectPaylink, refundPayment])
+
   useFocusEffect(
     useCallback(() => {
       return () => {
@@ -1737,6 +1829,7 @@ export default function ActivityTab() {
           onOpenExplorer={handleOpenExplorer}
           onCopyLink={handlePaylinkCopy}
           onShareLink={handlePaylinkShare}
+          onRefund={handleRefundFromActivity}
           onShowContact={handleTxDetailShowContact}
         />
       )}

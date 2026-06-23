@@ -10,7 +10,15 @@ import {
   isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams, ClaimInput, ContractName } from "@obsidion/sdk"
-import { TxLifecycleService, TransactionStorage } from "src/core"
+import {
+  TxLifecycleService,
+  TransactionStorage,
+  isRefundInFlight,
+  markRefundInFlight,
+  clearRefundInFlight,
+  isPaylinkAlreadySpentRevert,
+  PAYLINK_ALREADY_SPENT_MESSAGE,
+} from "src/core"
 import {
   useAccountContext,
   useAssetContext,
@@ -189,6 +197,13 @@ export const usePaylink = () => {
          */
         onPreDispatchAbortTerminalized?: () => void
       },
+      /**
+       * Explicit claim-window length in seconds. When a positive finite
+       * number, `until_claimable = now + this`; otherwise the day path
+       * (`expirationDays`) is used. Neutral knob — the caller decides when
+       * to set it.
+       */
+      expirySecondsOverride?: number,
     ): Promise<PaylinkResult> => {
       if (!paylinkService || !obsidionWallet || !obsidionAccount) {
         return { success: false, error: "Payment service not initialized" }
@@ -203,7 +218,12 @@ export const usePaylink = () => {
 
         const nowSeconds = BigInt(Math.floor(Date.now() / 1000))
         const fromClaimable = nowSeconds
-        const untilClaimable = nowSeconds + BigInt(expirationDays * 86400)
+        const useOverride =
+          expirySecondsOverride !== undefined &&
+          Number.isFinite(expirySecondsOverride) &&
+          expirySecondsOverride > 0
+        const untilClaimable =
+          nowSeconds + BigInt(useOverride ? expirySecondsOverride : expirationDays * 86400)
         const amountBigInt = BigInt(Math.round(parseFloat(amount) * 10 ** selectedAsset.decimals))
 
         const initParams: PaylinkInitParams = {
@@ -273,6 +293,8 @@ export const usePaylink = () => {
           payToEmailSecret: paylinkParams.secret.toString(),
           partialAddress: paylinkParams.initHash.toString(),
           taggingSecret: paylinkParams.taggingSecret?.toString(),
+          fromClaimable: Number(fromClaimable),
+          untilClaimable: Number(untilClaimable),
         })
 
         const paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
@@ -611,6 +633,30 @@ export const usePaylink = () => {
       const { queueId, operationId } = ids
       setCurrentQueueId(queueId)
 
+      // Double-refund guard. The matcher keys on `secret` + account and only
+      // matches the original PAY row (refund rows carry CLAIM_BACK). Abort
+      // before any submit if that row is already refunded or a refund is
+      // already in-flight, so a second tap can't escrow a second refund.
+      const secretStr = paylinkParams.secret.toString()
+      const accountStr = obsidionAccount.getAddress().toString()
+      if (isRefundInFlight(secretStr)) {
+        setIsProcessing(false)
+        return { success: false, error: "A refund for this paylink is already in progress." }
+      }
+      try {
+        const existing = await TransactionStorage.get().getTransactions()
+        const payRow = existing.find(matchesEmailPayment(secretStr, accountStr)) as
+          | PaylinkTransaction
+          | undefined
+        if (payRow?.isRefunded) {
+          setIsProcessing(false)
+          return { success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE }
+        }
+      } catch (lookupErr) {
+        console.warn("[usePaylink] refund pre-flight row lookup failed:", lookupErr)
+      }
+      markRefundInFlight(secretStr)
+
       try {
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
         const decimals = usdcAsset?.decimals ?? 6
@@ -722,6 +768,19 @@ export const usePaylink = () => {
             queueId,
           }
         }
+        // Interim backstop (pre claim-reconciliation PR): a refund of an
+        // already-claimed-or-refunded paylink reverts on the shared nullifier.
+        // Surface a friendly message instead of a raw revert; the row still
+        // terminalizes FAILED below.
+        if (isPaylinkAlreadySpentRevert(error)) {
+          await txLifecycleService.completeTransaction(
+            queueId,
+            QueueStatus.FAILED,
+            undefined,
+            PAYLINK_ALREADY_SPENT_MESSAGE,
+          )
+          return { success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE, queueId }
+        }
         console.error("Failed to refund paylink:", error)
         await txLifecycleService.completeTransaction(
           queueId,
@@ -734,6 +793,7 @@ export const usePaylink = () => {
           error: error instanceof Error ? error.message : "Unknown error occurred",
         }
       } finally {
+        clearRefundInFlight(secretStr)
         setIsProcessing(false)
       }
     },

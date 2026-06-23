@@ -1,4 +1,5 @@
 export * from "./transactions"
+export * from "./paylink"
 export * from "./benchmark"
 export * from "./GlobalEventEmitter"
 export * from "./MasterKeyVault"

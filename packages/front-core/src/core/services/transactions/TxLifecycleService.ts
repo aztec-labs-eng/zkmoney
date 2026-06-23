@@ -1013,6 +1013,8 @@ export class TxLifecycleService {
       partialAddress?: string
       tokenAddress?: string
       taggingSecret?: string
+      fromClaimable?: number
+      untilClaimable?: number
     },
   ): Promise<void> {
     await TransactionStorage.get().patchPaylinkSynthRow(queueId, fields)
