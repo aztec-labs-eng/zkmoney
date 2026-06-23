@@ -8,6 +8,31 @@ import type { NativeSendFundsLinkSuccessDetail } from "../../modules/native-ui"
 /** CTA label for an eligible creator-side refund (grace + expired). */
 export const RECLAIM_FUNDS_LABEL = "Reclaim funds"
 
+/** Coarse claim-lifecycle state for the status pill. */
+export type PaylinkStatusKind = "awaitingClaim" | "claimed" | "refunded" | "expired"
+
+const PAYLINK_STATUS_LABEL: Record<PaylinkStatusKind, string> = {
+  awaitingClaim: "Awaiting claim",
+  claimed: "Claimed",
+  refunded: "Refunded",
+  expired: "Expired",
+}
+
+/**
+ * Derive the paylink's display state from persisted row fields + the local clock
+ * (no RPC), so it renders correctly offline. `refunded` is checked before
+ * `claimed`: claim and refund share one nullifier, and the reconciler is the
+ * primary guard against a self-refund being marked `isClaimed` — this ordering is
+ * defense-in-depth so a refunded row can never read as "Claimed". `expired` =
+ * unclaimed past `untilClaimable`.
+ */
+export function paylinkStatusFor(tx: PaylinkTransaction, nowSec: number): PaylinkStatusKind {
+  if (tx.isRefunded) return "refunded"
+  if (tx.isClaimed) return "claimed"
+  if (tx.untilClaimable != null && tx.untilClaimable < nowSec) return "expired"
+  return "awaitingClaim"
+}
+
 /**
  * Build the share-sheet payload for a paylink transaction that already
  * lives in `TransactionStorage`. Mirrors the post-creation
@@ -34,6 +59,7 @@ export function buildPaylinkHistoryDetail(
   if (!tx.paylink) return null
 
   const eligibility = paylinkRefundEligibility(tx, nowSec)
+  const status = paylinkStatusFor(tx, nowSec)
 
   return {
     claimURL: tx.paylink,
@@ -43,7 +69,8 @@ export function buildPaylinkHistoryDetail(
     amountFormatted,
     counterparty: senderHandle ?? counterparty,
     createdOn: new Date(tx.timestamp).toLocaleString(),
-    expirationStatus: expirationStatusFor(tx),
+    expirationStatus: PAYLINK_STATUS_LABEL[status],
+    paylinkStatus: status,
     refundEligible: eligibility.eligible,
     refundLabel: eligibility.eligible ? RECLAIM_FUNDS_LABEL : undefined,
     refundDisabledReason: eligibility.eligible
@@ -84,10 +111,4 @@ function claimMethodForFlavor(flavor: PaylinkTransaction["flavor"]): string {
     default:
       return "Anyone with the link"
   }
-}
-
-function expirationStatusFor(tx: PaylinkTransaction): string {
-  if (tx.isClaimed) return "Claimed"
-  if (tx.isRefunded) return "Refunded"
-  return "Awaiting claim"
 }
