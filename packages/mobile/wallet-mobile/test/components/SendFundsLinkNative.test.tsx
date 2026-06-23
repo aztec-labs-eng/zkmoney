@@ -35,6 +35,11 @@ import React from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, render } from "@testing-library/react"
 
+// The dev-only short-expiry override branch in `handleSendTap` is `__DEV__`-
+// gated (stripped from release). Make `__DEV__` truthy so the test can exercise
+// the sentinel → `expirySecondsOverride` mapping that ships only in dev builds.
+;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = true
+
 // ─── Module mocks (must be declared before importing the component) ──────
 
 type PaylinkResult = {
@@ -160,6 +165,13 @@ vi.mock("../../src/profile/useUserProfile", () => ({
   useCurrentWalletIdentity: () => ({ tag: "alice", name: "Alice", handle: "@alice" }),
 }))
 
+// Mock `../config` so the test doesn't load the real module (which runs
+// release-guard side effects + pulls expo-device/expo-constants/@obsidion/sdk
+// at import). Only the dev-only short-expiry constant is needed here. The
+// factory is hoisted above any top-level const, so the value is inlined.
+vi.mock("../../src/config", () => ({ PAYLINK_TEST_EXPIRY_SECONDS: 300 }))
+const PAYLINK_TEST_EXPIRY_SECONDS = 300
+
 vi.mock("../../modules/native-ui", () => ({
   NativeSendFundsLinkView: (props: Record<string, unknown>) => {
     mocks.lastViewProps.current = props
@@ -187,8 +199,9 @@ function getProps(): Record<string, unknown> {
 
 // Drive the create flow to the success screen so `paylinkParamsRef` is
 // populated and the refund CTA is actionable. Tests that exercise the
-// refund path use this as setup.
-async function driveToSuccess(): Promise<void> {
+// refund path use this as setup. `expirationDays` defaults to a normal day
+// value; pass `0` to send the dev-only short-expiry sentinel.
+async function driveToSuccess(expirationDays = 7): Promise<void> {
   await act(async () => {
     ;(
       getProps().onSendTap as (e: {
@@ -203,7 +216,7 @@ async function driveToSuccess(): Promise<void> {
     )({
       nativeEvent: {
         amount: "10",
-        expirationDays: 7,
+        expirationDays,
         protectionEnabled: false,
         validationType: "",
         validationValue: "",
@@ -634,5 +647,38 @@ describe("SendFundsLinkNative — cancel-orchestrator wiring (refund)", () => {
 
     resolveCreate?.({ success: false, error: "AbortError", queueId: "queue-create-1" })
     await flushMicrotasks()
+  })
+})
+
+describe("SendFundsLinkNative — dev-only short-expiry override (Unit 2)", () => {
+  // `createDirectPaylink(ids, amount, expirationDays, asset, opts, override)`
+  // — the override is the trailing 6th positional arg.
+  const OVERRIDE_ARG_INDEX = 5
+
+  it("offers the test option in dev builds via showTestExpiryOption", async () => {
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushMicrotasks()
+    // `__DEV__` is forced truthy at the top of this file.
+    expect(getProps().showTestExpiryOption).toBe(true)
+  })
+
+  it("forwards expirySecondsOverride when the test sentinel (expirationDays=0) is sent", async () => {
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushMicrotasks()
+    await driveToSuccess(0)
+
+    expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
+    const args = mocks.createDirectPaylink.mock.calls[0]
+    expect(args[OVERRIDE_ARG_INDEX]).toBe(PAYLINK_TEST_EXPIRY_SECONDS)
+  })
+
+  it("passes no override for a normal day value (production payload unchanged)", async () => {
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushMicrotasks()
+    await driveToSuccess(7)
+
+    expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
+    const args = mocks.createDirectPaylink.mock.calls[0]
+    expect(args[OVERRIDE_ARG_INDEX]).toBeUndefined()
   })
 })
