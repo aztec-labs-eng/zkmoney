@@ -694,6 +694,68 @@ describe("SendFundsLinkNative — cancel-orchestrator wiring (refund)", () => {
   })
 })
 
+// ─── Unit 6 characterization — post-create refund observable behavior ───────
+//
+// These pin the post-create refund's OBSERVABLE behavior (step transitions,
+// dispatch-happened, onDone-on-success, in-flow Cancel returns to "success"),
+// independent of which layer mints the queue id or dispatches the SDK. They are
+// written to survive a future delegation of the orchestration to a shared
+// refund hook: a refactor that keeps the same observable post-create refund UX
+// must keep these green.
+describe("SendFundsLinkNative — post-create refund characterization (Unit 6)", () => {
+  it("Cancel paylink on the success screen runs the refund: 'success' → 'refunding' → onDone on terminal success", async () => {
+    const onDone = vi.fn()
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={onDone} />)
+    await flushMicrotasks()
+    await driveToSuccess()
+    expect(getProps().step).toBe("success")
+
+    // Tap "Cancel paylink": the refund runs and, on terminal success,
+    // dismisses via onDone. No in-flow Cancel here, so the cancel router is
+    // never consulted.
+    await act(async () => {
+      ;(getProps().onCancelPaylink as () => void)()
+    })
+    await flushMicrotasks()
+
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(mocks.requestLocalCancel).not.toHaveBeenCalled()
+  })
+
+  it("in-flow Cancel during the refund prove returns to 'success' (immediate-dismiss) and terminalizes the row", async () => {
+    // Hold the refund open so the in-flow Cancel window stays available.
+    let resolveRefund: ((r: PaylinkResult) => void) | undefined
+    mocks.refundDirectPaylink.mockImplementation(
+      () =>
+        new Promise<PaylinkResult>((res) => {
+          resolveRefund = res
+        }),
+    )
+    mocks.getCurrentOperationContext.mockReturnValue({ operationId: "op-1" })
+
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushMicrotasks()
+    await driveToSuccess()
+
+    await act(async () => {
+      ;(getProps().onCancelPaylink as () => void)()
+    })
+    await flushMicrotasks()
+    expect(getProps().step).toBe("refunding")
+
+    // In-flow Cancel: synchronous immediate-dismiss back to "success", and the
+    // pre-submit cancel-router terminalizes the refund's own queue row.
+    await act(async () => {
+      ;(getProps().onRefundCancel as () => void)()
+    })
+    expect(getProps().step).toBe("success")
+    expect(mocks.cancelPreSubmitByQueueId).toHaveBeenCalledWith("queue-refund-1")
+
+    resolveRefund?.({ success: false, error: "AbortError", queueId: "queue-refund-1" })
+    await flushMicrotasks()
+  })
+})
+
 describe("SendFundsLinkNative — dev-only short-expiry override (Unit 2)", () => {
   // `createDirectPaylink(ids, amount, expirationDays, asset, opts, override)`
   // — the override is the trailing 6th positional arg.
