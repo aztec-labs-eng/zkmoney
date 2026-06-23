@@ -201,6 +201,17 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       startTime: number
       operationId?: string
     }) => {
+      // Gate stage/elapsed updates on this instance's own operation. The
+      // create instance subscribes to the global proving emitter; an
+      // unrelated from-history refund's events (a different operationId,
+      // owned by the shared RefundFlowProvider) must NOT repaint an open
+      // post-create success screen. The refund flow is matched on the
+      // refund attempt's id below.
+      const isOwnOp =
+        operationId === paylinkIdsRef.current?.operationId ||
+        operationId === refundIdsRef.current?.operationId
+      if (!isOwnOp) return
+
       setProvingStage(stage)
       provingStartRef.current = startTime
       setProvingElapsed(0)

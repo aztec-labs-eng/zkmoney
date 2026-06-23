@@ -94,6 +94,19 @@ const mocks = vi.hoisted(() => {
   // Captures the most recent NativeSendFundsLinkView props so tests can fire
   // child callbacks (`onBack`, `onCancelPaylink`, etc.) directly.
   const lastViewProps: { current: Record<string, unknown> | null } = { current: null }
+  // Capture proving listeners so a test can drive a stage-start event for a
+  // chosen operationId (used to assert the create instance's operationId gate).
+  const provingListeners = new Map<string, Set<(p: unknown) => void>>()
+  const on = vi.fn((event: string, fn: (p: unknown) => void) => {
+    if (!provingListeners.has(event)) provingListeners.set(event, new Set())
+    provingListeners.get(event)!.add(fn)
+  })
+  const off = vi.fn((event: string, fn: (p: unknown) => void) => {
+    provingListeners.get(event)?.delete(fn)
+  })
+  const emitProving = (event: string, payload: unknown) => {
+    provingListeners.get(event)?.forEach((fn) => fn(payload))
+  }
   return {
     cancelPreSubmitByQueueId,
     emitTerminalState,
@@ -107,6 +120,10 @@ const mocks = vi.hoisted(() => {
     scheduleEmailNotificationOnSuccess,
     requestLocalCancel,
     lastViewProps,
+    provingListeners,
+    on,
+    off,
+    emitProving,
   }
 })
 
@@ -115,8 +132,8 @@ vi.mock("@obsidion/proving-progress", () => ({
   provingProgress: {
     emitTerminalState: mocks.emitTerminalState,
     getCurrentOperationContext: mocks.getCurrentOperationContext,
-    on: () => undefined,
-    off: () => undefined,
+    on: mocks.on,
+    off: mocks.off,
   },
 }))
 
@@ -259,6 +276,7 @@ beforeEach(() => {
   mocks.scheduleEmailNotificationOnSuccess.mockReset()
   mocks.requestLocalCancel.mockReset().mockImplementation(() => ({ phase: "aborted-local" }))
   mocks.lastViewProps.current = null
+  mocks.provingListeners.clear()
 })
 
 afterEach(() => {
@@ -581,6 +599,32 @@ describe("SendFundsLinkNative — cancel-orchestrator wiring (refund)", () => {
     expect(mocks.refundDirectPaylink).toHaveBeenCalledTimes(1)
     expect(onDone).toHaveBeenCalledTimes(1)
     expect(mocks.requestLocalCancel).not.toHaveBeenCalled()
+  })
+
+  it("a foreign-operationId stage-start does NOT repaint the create instance's provingStage (operationId gate)", async () => {
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushMicrotasks()
+    // Drive to the post-create success screen. On success the create
+    // operationId ref is cleared, so a later from-history refund's stage
+    // events (a different operationId, owned by the shared RefundFlowProvider)
+    // must NOT repaint this open success screen.
+    await driveToSuccess()
+    expect(getProps().step).toBe("success")
+    expect(getProps().provingStage).toBe("")
+
+    // Emit a stage-start for an unrelated refund operation.
+    await act(async () => {
+      mocks.emitProving("stage-start", {
+        stage: "proving",
+        startTime: Date.now(),
+        operationId: "paylink-refund_op_99",
+      })
+    })
+
+    // The foreign op is gated out — the success screen's stage label is
+    // unchanged (no repaint).
+    expect(getProps().provingStage).toBe("")
+    expect(getProps().step).toBe("success")
   })
 
   it("create cancel and refund cancel are INDEPENDENT — exercising create cancel during 'sending' does not touch refund refs", async () => {

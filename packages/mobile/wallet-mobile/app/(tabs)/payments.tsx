@@ -44,6 +44,8 @@ import { useInlineAddContact } from "../../src/hooks/useInlineAddContact"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { usePaymentFlow } from "../../src/hooks/usePaymentFlow"
 import { asyncStorageAdapter } from "../../src/platform"
+import { useRefundFlow } from "../../src/refund/useRefundFlow"
+import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
 import {
   DepositStorage,
   type DepositRecord,
@@ -61,6 +63,7 @@ export default function PaymentsTab() {
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { refresh: refreshTransactions, transactions } = useTransactions(obsidionAccount)
+  const { startRefund } = useRefundFlow()
   const {
     onDepositFlowStart,
     onWithdrawFlowStart,
@@ -605,6 +608,15 @@ export default function PaymentsTab() {
     setSelectedTx(null)
   }, [])
 
+  // Close-on-tap refund: capture the claim URL, close the detail sheet so the
+  // shared progress overlay owns the surface, then hand off to the provider.
+  const handleRefund = useCallback(() => {
+    const url = selectedTx?.paylink?.claimURL
+    setSelectedTx(null)
+    if (!url) return
+    startRefund(url)
+  }, [selectedTx, startRefund])
+
   const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {
     void Linking.openURL(event.nativeEvent.url).catch((err) => {
       console.warn("[Payments] open explorer failed:", err)
@@ -736,8 +748,11 @@ export default function PaymentsTab() {
         detail={selectedTx ? JSON.stringify(selectedTx) : ""}
         onClose={handleTxDetailClose}
         onOpenExplorer={handleOpenExplorer}
+        onRefund={handleRefund}
         onShowContact={handleTxDetailShowContact}
       />
+
+      <RefundProgressOverlay />
     </View>
   )
 }
