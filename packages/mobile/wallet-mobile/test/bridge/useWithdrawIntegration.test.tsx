@@ -1,14 +1,20 @@
 /**
- * useWithdrawIntegration — covers the imperative API surface, address-sheet
- * + onchain-withdraw validation branches, prefill lifecycle, withdraw-funds
- * handlers, and the success auto-close effect. Mocks the tracker, store,
- * useWithdrawFlow, BottomSheetContext, and react-native primitives so the
- * hook can run under jsdom in isolation.
+ * useWithdrawIntegration — covers the imperative API surface, onchain-withdraw
+ * address validation branch, prefill lifecycle, and the withdraw-funds
+ * handlers. Mocks the tracker, store, useWithdrawFlow, and react-native
+ * primitives so the hook can run under jsdom in isolation.
+ *
+ * Amount/balance validation is NOT exercised here — the redesigned flow moved
+ * it to the native amount screen (WithdrawFundsContentView.swift); the TS
+ * `handleOnchainWithdrawSubmit` only validates the address now. The flow ends
+ * `sending → detail` and closes via the user-driven `handleWithdrawDone` (no
+ * auto-close-on-`success` effect remains), so done/close is covered by the
+ * withdraw-funds handler tests rather than an effect block.
  */
 
 import React from "react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { act, renderHook } from "@testing-library/react"
+import { act, renderHook, waitFor } from "@testing-library/react"
 
 // ---- Mocks ----------------------------------------------------------------
 //
@@ -16,34 +22,31 @@ import { act, renderHook } from "@testing-library/react"
 // close over has to live inside a vi.hoisted block (also hoisted, but
 // guaranteed to run before factories).
 
-type FlowStep = "idle" | "amount" | "confirm" | "sending" | "success" | "failed"
+type FlowStep = "idle" | "amount" | "confirm" | "sending" | "detail" | "success" | "failed"
 
 const mocks = vi.hoisted(() => {
   const alert = vi.fn()
   const openURL = vi.fn(() => Promise.resolve())
-  const setTabBarHidden = vi.fn()
   const storeGet = vi.fn()
   const trackerRetry = vi.fn(() => Promise.resolve())
   const flowMethods = {
     initiate: vi.fn(),
     setAmount: vi.fn(),
     goToConfirm: vi.fn(),
+    goToAmount: vi.fn(),
+    startWithdrawWithWindow: vi.fn(),
     submit: vi.fn(() => Promise.resolve()),
     retry: vi.fn(() => Promise.resolve()),
     reset: vi.fn(),
     cancel: vi.fn(() => Promise.resolve()),
   }
   const flowState = { step: "idle" as FlowStep }
-  return { alert, openURL, setTabBarHidden, storeGet, trackerRetry, flowMethods, flowState }
+  return { alert, openURL, storeGet, trackerRetry, flowMethods, flowState }
 })
 
 vi.mock("react-native", () => ({
   Alert: { alert: mocks.alert },
   Linking: { openURL: mocks.openURL },
-}))
-
-vi.mock("../../src/contexts/BottomSheetContext", () => ({
-  useBottomSheet: () => ({ setTabBarHidden: mocks.setTabBarHidden }),
 }))
 
 vi.mock("../../src/platform/adapters", () => ({
@@ -79,7 +82,7 @@ vi.mock("../../src/hooks/useWithdrawFlow", () => ({
   }),
 }))
 
-const { alert, openURL, setTabBarHidden, storeGet, trackerRetry, flowMethods, flowState } = mocks
+const { alert, openURL, storeGet, trackerRetry, flowMethods, flowState } = mocks
 const setFlowStep = (next: FlowStep) => {
   flowState.step = next
 }
@@ -130,7 +133,7 @@ describe("openForLinkedWallet", () => {
     expect(flowMethods.reset).not.toHaveBeenCalled()
   })
 
-  it("checksum-normalises the address, sets prefill, opens onchain withdraw", () => {
+  it("checksum-normalises the address, sets prefill, opens onchain withdraw", async () => {
     const { result } = render()
 
     act(() =>
@@ -140,12 +143,14 @@ describe("openForLinkedWallet", () => {
       }),
     )
 
+    // Prefill is applied synchronously; the `visible` flip is deferred to the
+    // next animation frame (so the prefill props reach the native VM first),
+    // so poll for it rather than asserting in the same tick.
     expect(flowMethods.reset).toHaveBeenCalledOnce()
     expect(result.current.prefillAddress).toBe(VALID_L1_CHECKSUMMED)
     expect(result.current.prefillAlias).toBe("Rainbow")
     expect(result.current.prefillProvenance).toBe("deposit-attested")
-    expect(result.current.onchainWithdrawVisible).toBe(true)
-    expect(setTabBarHidden).toHaveBeenCalledWith(true)
+    await waitFor(() => expect(result.current.onchainWithdrawVisible).toBe(true))
   })
 })
 
@@ -216,79 +221,23 @@ describe("openExplorer", () => {
   })
 })
 
-describe("address-entry sheet", () => {
-  it("dismiss closes the sheet without touching the flow", () => {
-    const { result } = render()
-
-    act(() => result.current.handleAddressSheetDismiss())
-
-    expect(result.current.addressSheetVisible).toBe(false)
-    expect(flowMethods.initiate).not.toHaveBeenCalled()
-  })
-
-  it("submit alerts and bails on invalid address", () => {
-    const { result } = render()
-
-    act(() =>
-      result.current.handleAddressSheetSubmit({
-        nativeEvent: { address: INVALID_ADDRESS, alias: "" },
-      }),
-    )
-
-    expect(alertMock).toHaveBeenCalledWith("Invalid address", expect.stringContaining("valid L1"))
-    expect(flowMethods.initiate).not.toHaveBeenCalled()
-  })
-
-  it("submit initiates flow with saved-recipient provenance and opens withdraw funds", () => {
-    const { result } = render()
-
-    act(() =>
-      result.current.handleAddressSheetSubmit({
-        nativeEvent: { address: VALID_L1, alias: "  Eve  " },
-      }),
-    )
-
-    expect(flowMethods.initiate).toHaveBeenCalledWith({
-      recipient: VALID_L1,
-      recipientAlias: "Eve",
-      recipientProvenance: "saved-recipient",
-      tokenSymbol: "USDC",
-    })
-    expect(result.current.withdrawFundsVisible).toBe(true)
-    expect(result.current.addressSheetVisible).toBe(false)
-  })
-
-  it("submit drops an empty alias to undefined", () => {
-    const { result } = render()
-
-    act(() =>
-      result.current.handleAddressSheetSubmit({
-        nativeEvent: { address: VALID_L1, alias: "   " },
-      }),
-    )
-
-    expect(flowMethods.initiate).toHaveBeenCalledWith(
-      expect.objectContaining({ recipientAlias: undefined }),
-    )
-  })
-})
-
 describe("handleOnchainWithdrawSubmit", () => {
+  // The redesigned handler is address-only: it validates the recipient,
+  // initiates the flow (landing on the amount step), and opens WithdrawFunds.
+  // No amount is carried here anymore — amount entry + balance validation live
+  // on the native amount screen — so this handler never calls goToConfirm.
   function submit(
     overrides: Partial<{
       address: string
-      amount: string
       alias: string
       provenance: "deposit-attested" | "saved-recipient"
-    }>,
-    balance = 100,
+    }> = {},
   ) {
-    const { result } = render(balance)
+    const { result } = render()
     act(() =>
       result.current.handleOnchainWithdrawSubmit({
         nativeEvent: {
           address: VALID_L1,
-          amount: "10",
           alias: "Eve",
           provenance: "deposit-attested",
           ...overrides,
@@ -304,23 +253,8 @@ describe("handleOnchainWithdrawSubmit", () => {
     expect(flowMethods.initiate).not.toHaveBeenCalled()
   })
 
-  it.each(["abc", "0", "-5", "NaN", ""])(
-    "alerts on non-positive / non-numeric amount %s",
-    (amount) => {
-      submit({ amount })
-      expect(alertMock).toHaveBeenCalledWith("Invalid amount", expect.stringContaining("balance"))
-      expect(flowMethods.initiate).not.toHaveBeenCalled()
-    },
-  )
-
-  it("alerts when amount exceeds the available balance", () => {
-    submit({ amount: "150" }, /* balance */ 100)
-    expect(alertMock).toHaveBeenCalledWith("Invalid amount", expect.stringContaining("balance"))
-    expect(flowMethods.initiate).not.toHaveBeenCalled()
-  })
-
-  it("initiates flow, advances to confirm, opens withdraw funds, and clears prefill", () => {
-    const { result } = render(500)
+  it("initiates flow, opens withdraw funds, and clears prefill", () => {
+    const { result } = render()
 
     // Seed prefill via openForLinkedWallet so we can verify it's cleared.
     act(() => result.current.openForLinkedWallet({ address: VALID_L1, alias: "Eve" }))
@@ -330,7 +264,6 @@ describe("handleOnchainWithdrawSubmit", () => {
       result.current.handleOnchainWithdrawSubmit({
         nativeEvent: {
           address: VALID_L1,
-          amount: "42.5",
           alias: "Eve",
           provenance: "deposit-attested",
         },
@@ -343,7 +276,8 @@ describe("handleOnchainWithdrawSubmit", () => {
       recipientProvenance: "deposit-attested",
       tokenSymbol: "USDC",
     })
-    expect(flowMethods.goToConfirm).toHaveBeenCalledWith("42.5")
+    // Address entry no longer advances to confirm — the amount step does.
+    expect(flowMethods.goToConfirm).not.toHaveBeenCalled()
     expect(result.current.onchainWithdrawVisible).toBe(false)
     expect(result.current.withdrawFundsVisible).toBe(true)
     expect(result.current.prefillAddress).toBe("")
@@ -351,10 +285,24 @@ describe("handleOnchainWithdrawSubmit", () => {
 
   it("checksum-normalises the recipient address", () => {
     const lowered = VALID_L1_CHECKSUMMED.toLowerCase()
-    submit({ address: lowered, amount: "1" }, /* balance */ 100)
+    submit({ address: lowered })
 
     expect(flowMethods.initiate).toHaveBeenCalledWith(
       expect.objectContaining({ recipient: VALID_L1_CHECKSUMMED }),
+    )
+  })
+
+  it("drops an empty alias to undefined", () => {
+    submit({ alias: "   " })
+    expect(flowMethods.initiate).toHaveBeenCalledWith(
+      expect.objectContaining({ recipientAlias: undefined }),
+    )
+  })
+
+  it("trims a whitespace-padded alias before initiating", () => {
+    submit({ alias: "  Eve  " })
+    expect(flowMethods.initiate).toHaveBeenCalledWith(
+      expect.objectContaining({ recipientAlias: "Eve" }),
     )
   })
 
@@ -391,12 +339,15 @@ describe("withdraw-funds handlers", () => {
     expect(flowMethods.goToConfirm).toHaveBeenCalledWith("12.34")
   })
 
-  it("handleWithdrawConfirm calls submit", () => {
+  it("handleWithdrawConfirm starts the burn pipeline with the 5s undo window", () => {
     const { result } = render()
 
     act(() => result.current.handleWithdrawConfirm())
 
-    expect(flowMethods.submit).toHaveBeenCalledOnce()
+    // Confirm now opens the 5s undo window + kicks off the burn concurrently
+    // via startWithdrawWithWindow, not a bare submit().
+    expect(flowMethods.startWithdrawWithWindow).toHaveBeenCalledOnce()
+    expect(flowMethods.submit).not.toHaveBeenCalled()
   })
 
   it("handleWithdrawBack closes the screen and resets the flow", () => {
@@ -423,48 +374,5 @@ describe("withdraw-funds handlers", () => {
     act(() => result.current.handleWithdrawRetry())
 
     expect(flowMethods.retry).toHaveBeenCalledOnce()
-  })
-})
-
-describe("success auto-close effect", () => {
-  it("closes withdraw funds and resets the flow when step transitions to 'success'", () => {
-    const { result, rerender } = render()
-
-    // Open the withdraw funds screen first so we can observe the close.
-    act(() =>
-      result.current.handleAddressSheetSubmit({
-        nativeEvent: { address: VALID_L1, alias: "" },
-      }),
-    )
-    expect(result.current.withdrawFundsVisible).toBe(true)
-
-    // Flip the mocked flow's step and rerender to trigger the effect.
-    setFlowStep("success")
-    rerender()
-
-    expect(result.current.withdrawFundsVisible).toBe(false)
-    // The integration's `handleWithdrawDone` callback identity changes on
-    // every render because `withdrawFlow` is a fresh object each call, so
-    // the auto-close effect can re-fire across the resulting cascade. We
-    // care that reset happened at least once and the screen closed.
-    expect(flowMethods.reset).toHaveBeenCalled()
-  })
-
-  it("does not close while step is sending / confirm / failed", () => {
-    const { result, rerender } = render()
-
-    act(() =>
-      result.current.handleAddressSheetSubmit({
-        nativeEvent: { address: VALID_L1, alias: "" },
-      }),
-    )
-
-    for (const step of ["amount", "confirm", "sending", "failed"] as const) {
-      setFlowStep(step)
-      rerender()
-      expect(result.current.withdrawFundsVisible).toBe(true)
-    }
-
-    expect(flowMethods.reset).not.toHaveBeenCalled()
   })
 })
