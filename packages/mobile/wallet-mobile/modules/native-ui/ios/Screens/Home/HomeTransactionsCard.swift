@@ -101,7 +101,7 @@ struct HomeTransactionsCard: View {
     }
 
     private var pendingEmptyState: some View {
-        Text("No pending bridge transactions")
+        Text("No pending transactions")
             .font(.appCaption)
             .foregroundColor(AppTheme.secondaryText)
             .frame(maxWidth: .infinity, alignment: .leading)

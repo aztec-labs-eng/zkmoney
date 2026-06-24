@@ -399,14 +399,26 @@ function HomeWithAccount() {
     [mergedTransactions],
   )
 
+  // The Home "Pending" tab now surfaces every unsettled item, not just
+  // bridge records: pending P2P transfers (from the merged feed) plus the
+  // live in-flight deposits/withdrawals (which carry bridge phase + cancel
+  // affordances). Money requests / paylink-awaiting-claim rows slot in here
+  // too once that data is wired into the feed.
   const pendingTransactionsJson = useMemo(() => {
     const now = Date.now()
+    const pendingTransfers = mergedTransactions.filter(
+      (t) =>
+        (t.pending || t.phaseLabel === "Pending") &&
+        t.kind !== "deposit" &&
+        t.kind !== "withdraw",
+    )
     const pendingTransactions = [
+      ...pendingTransfers,
       ...transformInFlightDeposits(visibleDeposits, now),
       ...transformInFlightWithdrawals(withdrawals, now),
     ].sort((a, b) => b.timestampMs - a.timestampMs)
     return JSON.stringify(pendingTransactions)
-  }, [visibleDeposits, withdrawals, terminalFlashTick])
+  }, [mergedTransactions, visibleDeposits, withdrawals, terminalFlashTick])
 
   const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])

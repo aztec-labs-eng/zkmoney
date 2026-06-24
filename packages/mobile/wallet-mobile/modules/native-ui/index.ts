@@ -23,6 +23,10 @@ export type HomeTransactionAvatarType =
   | "brandGradientIcon"
   | "image"
   | "contact"
+  /** Brand-gradient circle + chain-link glyph — paylink rows. */
+  | "linkGlyph"
+  /** Brand-gradient circle + wallet glyph — bridge deposit/withdraw rows. */
+  | "walletGlyph"
 
 export interface NativeHomeTransactionAvatar {
   type: HomeTransactionAvatarType
@@ -109,7 +113,7 @@ export interface NativeHomeTransactionDTO {
   paylink?: NativeSendFundsLinkSuccessDetail
 }
 
-export type ActivityFilter = "pending" | "received" | "sent" | "deposit" | "withdrawal"
+export type ActivityFilter = "received" | "sent" | "pending"
 
 // ─── NativeHomeView ──────────────────────────────────────────────────────────
 

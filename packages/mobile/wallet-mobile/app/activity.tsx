@@ -88,6 +88,23 @@ function resolveCounterparty(value: string | undefined, resolveTag?: Counterpart
 }
 
 /**
+ * Counterparty label for *received* rows. Aztec receives are private — the
+ * sender is often unknown, or an address with no saved contact. Rather than
+ * surface a bare "Unknown" / truncated hex (which reads like a bug), such
+ * rows are labelled "Private Money" per the Figma. Receives from a known tag
+ * still resolve to "@tag"; an explicit non-address label (e.g. an alias
+ * already resolved upstream) passes through unchanged.
+ */
+function resolveReceiveCounterparty(
+  value: string | undefined,
+  resolveTag?: CounterpartyResolver,
+): string {
+  if (!value) return "Private Money"
+  if (!validateAddress(value)) return value
+  return resolveTag?.(value) ?? "Private Money"
+}
+
+/**
  * Optional resolver for the row's contact-style avatar. Returns the
  * contact's display name + a two-colour gradient seed when the
  * counterparty address resolves to a saved contact; the bridge layer
@@ -331,50 +348,37 @@ export function transformTransactions(
         : undefined
 
     // paylink-create rows project to `outgoingLink` (kindMap routes to
-    // `transferSent` SwiftUI-side). Counterparty branches on flavor: direct
-    // → "Paylink (link)"; email → "Paylink to <recipient>". paylink-claim
-    // and paylink-refund rows project to `received` (kindMap →
-    // `transferReceived`); their counterparty includes the flavor so
-    // repeated claims aren't visually indistinguishable.
+    // `transferSent` SwiftUI-side); paylink-claim / paylink-refund project to
+    // `received`. All three render a "… via link" title + the chain-link
+    // glyph avatar, matching the Figma (7693-7508). The flavor (direct /
+    // email / zk) and any email recipient are no longer surfaced on the row
+    // title — they live on the detail sheet's claim-method copy.
     const kind: HomeTransactionKind = isPaylinkCreate
       ? "outgoingLink"
       : isSend
       ? "sent"
       : "received"
-    const paylinkFlavor =
-      isPaylinkCreate || isPaylinkClaim || isPaylinkRefund
-        ? (tx as PaylinkTransaction).flavor
-        : undefined
-    const paylinkRecipient = isPaylinkCreate ? (tx as PaylinkTransaction).to : undefined
-    // Map `flavor` to a user-facing suffix. `direct` → `link` keeps the
-    // existing "Paylink (link)" label used on the send side for non-email
-    // paylink-creates, so terminology stays consistent across send / claim
-    // / refund surfaces.
-    const flavorSuffix =
-      paylinkFlavor === "email" ? "email" : paylinkFlavor === "zk" ? "zk" : "link"
     const counterparty = isPaylinkCreate
-      ? paylinkFlavor === "email" && paylinkRecipient
-        ? `Paylink to ${paylinkRecipient}`
-        : "Paylink (link)"
+      ? "Sent via link"
       : isPaylinkClaim
-      ? `Paylink (${flavorSuffix})`
+      ? "Received via link"
       : isPaylinkRefund
-      ? `Paylink refund (${flavorSuffix})`
+      ? "Refunded via link"
       : isFaucet
       ? "Faucet drip"
       : isSend
       ? resolveCounterparty(toAddress, resolveTag)
-      : resolveCounterparty(fromAddress, resolveTag)
+      : resolveReceiveCounterparty(fromAddress, resolveTag)
 
-    // Receive + faucet rows render the token amount directly (`+100 USDC`)
-    // because the receive pipeline doesn't (yet) populate `tx.token.price`,
-    // and a fiat-formatted `+$0.00` row reads like a bug. Send rows keep
-    // the existing fiat format — `tokenService.sendToken` records the
-    // current price on the outgoing row, so fiat is meaningful there.
+    // Every row now renders a signed fiat figure (`+$47.63` / `-$25.00`) to
+    // match the Figma. The receive pipeline doesn't always populate
+    // `tx.token.price`, so fall back to a 1:1 rate — the wallet's assets are
+    // USD-pegged (USDC), the same assumption the bridge rows already make
+    // (`formatFiat(amount, 1, …)`).
     const amountFormatted =
       isSend || isPaylinkCreate
         ? formatFiat(tx.token?.amount ?? 0, tx.token?.price ?? 0, "-")
-        : `+${tx.token?.amount ?? 0} ${tx.token?.symbol ?? ""}`
+        : formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, "+")
 
     const pending = tx.status === "pending"
     const txHashKey = (tx.txHash ?? "").toLowerCase()
@@ -456,12 +460,15 @@ export function transformTransactions(
       detailedStatus: tx.detailedStatus,
       legacyStatus: tx.status,
     })
-    // Surface terminal non-success states on the row's secondary line so
-    // failed / cancelled / replaced transactions don't look identical to
-    // successful ones in the home + activity lists. Successful and pending
-    // rows leave `phaseLabel` undefined — pending UI is handled elsewhere
-    // (cancel chip, etc.), and the timestamp is the natural subline for
-    // the success case.
+    // The row's status badge is derived from `phaseLabel`. Terminal
+    // non-success states (failed / cancelled / replaced) take precedence so
+    // they don't look identical to successful rows. A created-but-unclaimed
+    // paylink (the escrow create tx succeeded but no one has claimed or
+    // refunded yet) carries "Pending" so it reads as awaiting claim on the
+    // list — the Figma "Sent via link" row (7693-7508); its Cancel/Share
+    // actions live on the detail sheet. Otherwise `phaseLabel` is undefined:
+    // settled-success rows show no badge, and generic in-flight rows are
+    // driven by the `pending` flag on the Swift side.
     const terminalNonSuccessLabel =
       highLevelStatus === "failed"
         ? "Failed"
@@ -470,19 +477,42 @@ export function transformTransactions(
         : highLevelStatus === "replaced"
         ? "Replaced"
         : undefined
+    const paylinkAwaitingClaimLabel =
+      isPaylinkCreate &&
+      !(tx as PaylinkTransaction).isClaimed &&
+      !(tx as PaylinkTransaction).isRefunded
+        ? "Pending"
+        : undefined
     // Row avatar — for transfer rows whose counterparty address resolves
     // to a saved contact, emit a `GradientInitialAvatar`-shaped payload
     // matching the tx-details hero. Faucets, paylinks, and unresolved
     // sends/receives fall through to undefined → brandGradient default
     // on the Swift side.
     const counterpartyAddress = isSend ? toAddress : fromAddress
-    const avatar: NativeHomeTransactionAvatar | undefined =
-      !isFaucet && !isPaylinkCreate && !isPaylinkClaim && !isPaylinkRefund && counterpartyAddress
-        ? (() => {
-            const c = opts.resolveContactAvatar?.(counterpartyAddress)
-            return c ? { type: "contact" as const, name: c.name, colorHex: c.colorHex } : undefined
-          })()
-        : undefined
+    const isPaylinkRow = isPaylinkCreate || isPaylinkClaim || isPaylinkRefund
+    const avatar: NativeHomeTransactionAvatar | undefined = isPaylinkRow
+      ? // Paylink rows ("Sent via link" / "Requested via link") use the
+        // brand-gradient chain-link glyph.
+        { type: "linkGlyph" }
+      : isFaucet
+      ? undefined // Faucet drip → default brand-gradient circle.
+      : (() => {
+          const c = counterpartyAddress
+            ? opts.resolveContactAvatar?.(counterpartyAddress)
+            : undefined
+          if (c) return { type: "contact" as const, name: c.name, colorHex: c.colorHex }
+          // Private receives (no resolvable sender) get a labelled letter
+          // avatar matching the "Private Money" counterparty so the row
+          // isn't a blank gradient circle.
+          if (!isSend && counterparty === "Private Money") {
+            return {
+              type: "contact" as const,
+              name: "Private Money",
+              colorHex: avatarColorsForTag("private-money"),
+            }
+          }
+          return undefined
+        })()
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
@@ -490,7 +520,7 @@ export function transformTransactions(
       amountFormatted,
       kind,
       pending,
-      phaseLabel: terminalNonSuccessLabel,
+      phaseLabel: terminalNonSuccessLabel ?? paylinkAwaitingClaimLabel,
       avatar,
       legKind: toNativeLegKind(tx.kind),
       flowKind,
@@ -554,32 +584,13 @@ function deriveHighLevelStatus(args: {
   }
 }
 
-// Row avatar for bridge deposit/withdrawal rows. Prefers the matched
-// saved-contact identity (when one exists in `ContactStorage`) so the
-// row's colour gradient lines up with the tx-details hero — both surfaces
-// then share one seed (`contact.id`, which for L1 rows is
-// `"l1:${provider}:${addr.toLowerCase()}"`). Without this alignment the
-// row seeded on the raw `walletAddress.toLowerCase()` while the sheet
-// seeded on the prefixed contact id, producing two different gradients
-// for the same counterparty.
-//
-// Falls back to a bridge-record-only identity (wallet name + address as
-// seed) when no contact matches — that happens only for transient
-// pre-attestation deposits and arbitrary-address withdraws.
-function bridgeAvatarFromWallet(
-  walletName: string | undefined,
-  walletAddress: string,
-  resolveContactAvatar?: ContactAvatarResolver,
-): NativeHomeTransactionAvatar {
-  const matched = resolveContactAvatar?.(walletAddress)
-  if (matched) {
-    return { type: "contact", name: matched.name, colorHex: matched.colorHex }
-  }
-  return {
-    type: "contact",
-    name: walletName ?? "Wallet",
-    colorHex: avatarColorsForTag(walletAddress.toLowerCase()),
-  }
+// Row avatar for bridge deposit/withdrawal rows: the brand-gradient circle
+// with the Figma wallet glyph. Bridge rows represent value moving to/from a
+// linked external wallet, so they read as a wallet rather than a contact
+// letter avatar (matches the Figma "Rainbow" row). The wallet name is the
+// row title; the glyph is fixed, so no per-record seed is needed.
+function bridgeAvatarFromWallet(): NativeHomeTransactionAvatar {
+  return { type: "walletGlyph" }
 }
 
 export function transformInFlightDeposits(
@@ -594,7 +605,7 @@ export function transformInFlightDeposits(
       const amount = Number.isFinite(amountNumber) ? amountNumber : 0
       return {
         id: d.depositAddress,
-        counterparty: "Stealth deposit",
+        counterparty: d.walletName ?? "Stealth deposit",
         timestampMs: d.startTime,
         amountFormatted: formatFiat(amount, 1, "+"),
         kind: "deposit" as const,
@@ -602,7 +613,7 @@ export function transformInFlightDeposits(
         phaseLabel: isTerminalBridgePhase(d.phase)
           ? terminalPhaseLabel(d.phase)
           : bridgePhaseSubline(d.phase),
-        avatar: bridgeAvatarFromWallet(d.walletName, d.walletAddress, resolveContactAvatar),
+        avatar: bridgeAvatarFromWallet(),
       }
     })
     .sort((a, b) => b.timestampMs - a.timestampMs)
@@ -624,13 +635,13 @@ export function transformDeposits(
       : undefined
     return {
       id: d.depositAddress,
-      counterparty: "Stealth deposit",
+      counterparty: d.walletName ?? "Stealth deposit",
       timestampMs: d.startTime,
       amountFormatted: formatFiat(amount, 1, "+"),
       kind: "deposit",
       pending: isPending,
       phaseLabel,
-      avatar: bridgeAvatarFromWallet(d.walletName, d.walletAddress, resolveContactAvatar),
+      avatar: bridgeAvatarFromWallet(),
     }
   })
 }
@@ -683,7 +694,7 @@ export function transformInFlightWithdrawals(
         kind: "withdraw" as const,
         pending: true,
         phaseLabel: terminalLabel ?? bridgePhaseSubline(w.phase),
-        avatar: bridgeAvatarFromWallet(w.recipientAlias, w.recipient, resolveContactAvatar),
+        avatar: bridgeAvatarFromWallet(),
         // surface synth-row identifying fields so the activity-row
         // mount gate can resolve the cancel sheet for pre-submit-phase
         // withdraw rows. `canShowCancel` is monotonically true while the
@@ -729,7 +740,7 @@ export function transformWithdrawals(
       kind: "withdraw",
       pending: isPending,
       phaseLabel,
-      avatar: bridgeAvatarFromWallet(w.recipientAlias, w.recipient, resolveContactAvatar),
+      avatar: bridgeAvatarFromWallet(),
       // same fields as the in-flight transformer, projected onto
       // every withdraw row in the merged feed. Terminal rows have
       // `canShowCancel === false` (gated on phase === "submitting") so
