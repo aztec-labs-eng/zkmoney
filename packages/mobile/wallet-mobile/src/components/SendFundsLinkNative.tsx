@@ -799,14 +799,15 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     ],
   )
 
-  // ─── Lazy-start: speculative direct-paylink create ───────────────────────
+  // ─── Lazy-start: speculative paylink create (direct + email) ─────────────
   //
   // The native confirm sheet's `.onAppear` fires `onConfirmMount(draft)`; we
-  // speculatively start `createDirectPaylink` behind `wallet.sendTx`'s
-  // confirmGate so sim + TEE finalize overlap the user's dwell. "Create &
-  // Copy" (`onSendTap` → handleSendTap) resolves the gate; X/swipe-dismiss
-  // (`onConfirmDismiss`) abandons the matching attempt. DIRECT paylinks only —
-  // protected (email) paths keep the eager flow. See DESIGN.md §3.7.
+  // speculatively start `createDirectPaylink` / `createEmailPaylink` behind
+  // `wallet.sendTx`'s confirmGate so sim + TEE finalize overlap the user's
+  // dwell. "Create & Copy" (`onSendTap` → handleSendTap) resolves the gate;
+  // X/swipe-dismiss (`onConfirmDismiss`) abandons the matching attempt. Direct
+  // and email-protected paylinks lazy-start; X/Twitter protection stays on the
+  // eager "not yet supported" path. See DESIGN.md §3.7.
 
   // Idempotent, per-attempt CANCELLED write. The row exists once
   // `startTrackingTx` mints the queueId (mirrors the eager resume-check).
@@ -853,8 +854,9 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     }) => {
       const { amount, expirationDays, protectionEnabled, validationType, validationValue } =
         event.nativeEvent
-      // DIRECT only — protected (email/twitter) paths keep the eager flow.
-      if (protectionEnabled) return
+      // Direct + email lazy-start; X/Twitter protection stays eager (the eager
+      // path surfaces "not yet supported"). Narrow, don't drop, the guard.
+      if (protectionEnabled && validationType !== "email") return
       const fp = paylinkFingerprint(
         amount,
         expirationDays,
@@ -929,28 +931,42 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         // until the user confirms (linkStep is not "sending" while speculative).
         paylinkIdsRef.current = { queueId, operationId }
 
-        const resultP = createDirectPaylink(
-          { queueId, operationId },
-          amount,
-          expirationDays,
-          usdcAsset,
-          {
-            confirmGate: gate.promise,
-            // Post-confirm cancel: a Back during the pre-prove window sets
-            // `cancelRequested`; the SDK pre-dispatch gates then abort the run
-            // (writes CANCELLED via the marked-abort catch) before it submits.
-            // False throughout the speculative phase (only handleBack sets it,
-            // and only while linkStep === "sending").
-            isCancelled: () => attempt.cancelRequested,
-            // Row-persist boundary: `recordPreSubmitPaylinkRow` created the
-            // synth row. Anchor cancel-ownership HERE — NOT at startTrackingTx
-            // (whose queueId has no row yet).
-            onRowPersisted: () => {
-              attempt.rowPersisted = true
-              if (attempt.abandoned) cancelAttemptRow(attempt)
-            },
+        // Lazy opts are flavor-agnostic; only the create fn + its positional
+        // args differ — email takes the recipient `validationValue` before the
+        // asset. Assign to one `resultP` so the continuation below is shared.
+        const lazyOpts = {
+          confirmGate: gate.promise,
+          // Post-confirm cancel: a Back during the pre-prove window sets
+          // `cancelRequested`; the SDK pre-dispatch gates then abort the run
+          // (writes CANCELLED via the marked-abort catch) before it submits.
+          // False throughout the speculative phase (only handleBack sets it,
+          // and only while linkStep === "sending").
+          isCancelled: () => attempt.cancelRequested,
+          // Row-persist boundary: `recordPreSubmitPaylinkRow` created the
+          // synth row. Anchor cancel-ownership HERE — NOT at startTrackingTx
+          // (whose queueId has no row yet).
+          onRowPersisted: () => {
+            attempt.rowPersisted = true
+            if (attempt.abandoned) cancelAttemptRow(attempt)
           },
-        )
+        }
+        const resultP =
+          protectionEnabled && validationType === "email"
+            ? createEmailPaylink(
+                { queueId, operationId },
+                amount,
+                expirationDays,
+                validationValue,
+                usdcAsset,
+                lazyOpts,
+              )
+            : createDirectPaylink(
+                { queueId, operationId },
+                amount,
+                expirationDays,
+                usdcAsset,
+                lazyOpts,
+              )
 
         // Detached per-attempt continuation: run the post-result UI only if
         // the attempt wasn't abandoned (Codex round-5). On confirm the gate
@@ -999,7 +1015,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
             setSuccessDetail(
               successDetailFor(
                 result.paymentLink,
-                false,
+                protectionEnabled,
                 validationType,
                 validationValue,
                 expirationDays,
@@ -1008,6 +1024,26 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
             )
             paylinkIdsRef.current = null
             setLinkStep("success")
+            // Lazy-confirmed email paylink: gate the recipient notification on
+            // the row reaching SUCCESS (mirrors the eager handleSendTap branch).
+            // NO_WAIT submit returns pre-mine, so a synchronous email could
+            // notify about a paylink a later cancel race invalidates; the
+            // schedule only fires on terminal SUCCESS. The eager fast-path
+            // (TTL-expired / no live attempt) still notifies via handleSendTap.
+            if (
+              protectionEnabled &&
+              validationType === "email" &&
+              result.txHash &&
+              result.queueId
+            ) {
+              scheduleEmailNotificationOnSuccess(
+                result.queueId,
+                validationValue,
+                result.paymentLink,
+                result.txHash,
+                "",
+              )
+            }
           })
           .catch((err) => {
             if (attempt.abandoned) return
@@ -1027,6 +1063,8 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       assets,
       paylinkService,
       createDirectPaylink,
+      createEmailPaylink,
+      scheduleEmailNotificationOnSuccess,
       successDetailFor,
       onDone,
     ],
