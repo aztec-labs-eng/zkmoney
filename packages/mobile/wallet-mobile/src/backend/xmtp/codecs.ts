@@ -18,6 +18,8 @@ import type { JSContentCodec } from "@xmtp/react-native-sdk"
 import {
   AztecSendTransferCodec as PrimitivesCodec,
   type AztecSendTransferContent,
+  ConnectBackCodec as ConnectBackPrimitivesCodec,
+  type ConnectBackContent,
 } from "@obsidion/sdk"
 
 const primitivesCodec = new PrimitivesCodec()
@@ -42,14 +44,42 @@ export const aztecSendTransferCodec: JSContentCodec<AztecSendTransferContent> = 
   },
 }
 
+const connectBackPrimitivesCodec = new ConnectBackPrimitivesCodec()
+
+/**
+ * Adapter for the connect-back content type (`obsidion.xyz/connect-back:1.0`),
+ * mirroring `aztecSendTransferCodec`. Same primitives → RN-SDK shape pass-through.
+ */
+export const connectBackCodec: JSContentCodec<ConnectBackContent> = {
+  contentType: connectBackPrimitivesCodec.contentType as unknown as JSContentCodec<ConnectBackContent>["contentType"],
+  encode(content) {
+    return connectBackPrimitivesCodec.encode(content) as unknown as ReturnType<
+      JSContentCodec<ConnectBackContent>["encode"]
+    >
+  },
+  decode(encoded) {
+    return connectBackPrimitivesCodec.decode(
+      encoded as unknown as Parameters<ConnectBackPrimitivesCodec["decode"]>[0],
+    )
+  },
+  fallback(content) {
+    return connectBackPrimitivesCodec.fallback(content)
+  },
+  shouldPush(content) {
+    return connectBackPrimitivesCodec.shouldPush(content)
+  },
+}
+
 /**
  * Array form for `Client.create(signer, { codecs: [...] })`.
  * Add more codecs here as we introduce them.
  *
- * Kept mutable (no `as const`) because the XMTP SDK's `ClientOptions.codecs`
- * is typed as a mutable array — passing a readonly tuple widens to a type
- * that doesn't satisfy `ContentCodec<any>[]`.
+ * Typed `JSContentCodec<any>[]` so it can hold multiple unrelated content
+ * types. Kept mutable (no `as const`) because the XMTP SDK's
+ * `ClientOptions.codecs` is typed as a mutable array — passing a readonly tuple
+ * widens to a type that doesn't satisfy `ContentCodec<any>[]`.
  */
-export const xmtpCodecs: JSContentCodec<AztecSendTransferContent>[] = [
+export const xmtpCodecs: JSContentCodec<any>[] = [
   aztecSendTransferCodec,
+  connectBackCodec,
 ]

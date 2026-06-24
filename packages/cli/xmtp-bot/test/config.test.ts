@@ -9,6 +9,12 @@ const ENV_KEYS = [
   "ROLLUP_ID",
   "NETWORK",
   "XMTP_BOT_HOME",
+  "EXPO_PUBLIC_ENS_GATEWAY_URL",
+  "EXPO_PUBLIC_ADDRESS_REGISTRY_URL",
+  "EXPO_PUBLIC_AZTEC_NODE_URL",
+  "VITE_ENS_GATEWAY_URL",
+  "VITE_ADDRESS_REGISTRY_URL",
+  "VITE_AZTEC_NODE_URL",
 ] as const
 
 describe("resolveConfig", () => {
@@ -57,6 +63,30 @@ describe("resolveConfig", () => {
     expect(cfg.ensGatewayUrl).toBe("http://override-wins:2")
   })
 
+  test("frontend public env vars are used as fallbacks", () => {
+    process.env.EXPO_PUBLIC_ENS_GATEWAY_URL = "https://ens.staging.zk.money"
+    process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL =
+      "https://addresses.staging.zk.money/addresses/latest.json"
+    process.env.EXPO_PUBLIC_AZTEC_NODE_URL = "https://node.staging.zk.money"
+
+    const cfg = resolveConfig()
+
+    expect(cfg.ensGatewayUrl).toBe("https://ens.staging.zk.money")
+    expect(cfg.addressRegistryUrl).toBe(
+      "https://addresses.staging.zk.money/addresses/latest.json",
+    )
+    expect(cfg.aztecNodeUrl).toBe("https://node.staging.zk.money")
+  })
+
+  test("unprefixed env vars beat frontend public env vars", () => {
+    process.env.ENS_GATEWAY_URL = "https://ens.override"
+    process.env.EXPO_PUBLIC_ENS_GATEWAY_URL = "https://ens.frontend"
+
+    const cfg = resolveConfig()
+
+    expect(cfg.ensGatewayUrl).toBe("https://ens.override")
+  })
+
   test("invalid xmtp env value is rejected", () => {
     expect(() => resolveConfig({ xmtpEnv: "mainnet" })).toThrow(/Invalid XMTP env/)
   })
@@ -77,7 +107,7 @@ describe("resolveConfig", () => {
   test("network=testnet defaults aztecNodeUrl to the public testnet RPC", () => {
     const cfg = resolveConfig({ network: "testnet" })
     expect(cfg.network).toBe("testnet")
-    expect(cfg.aztecNodeUrl).toBe("https://rpc.testnet.aztec-labs.com")
+    expect(cfg.aztecNodeUrl).toBe("https://v4.testnet.rpc.aztec-labs.com")
   })
 
   test("explicit aztecNodeUrl override beats the network-derived default", () => {

@@ -25,10 +25,14 @@ export const addContactSchema = z
   .object({
     name: z.string().min(1, "Name cannot be empty"),
     address: z.string(),
-    addressKind: z.enum(["aztec-l2", "ethereum-l1"]).optional(),
+    addressKind: z.enum(["aztec-l2", "ethereum-l1", "pending-handshake"]).optional(),
     email: z.string().email("Invalid email format").optional(),
     verified: z.boolean().optional(),
     tag: z.string().optional(),
+    // Root-level L2 provenance (distinct from l1Wallet.provenance). Parity with
+    // ContactStorage.ContactProvenance; the QR-handshake write path uses
+    // addOrMergeContact directly, but keep the schema in sync.
+    provenance: z.enum(["qr-scan"]).optional(),
     avatar: z
       .object({
         type: z.enum(["image", "gradient", "initials"]),
@@ -63,6 +67,24 @@ export const addContactSchema = z
           code: z.ZodIssueCode.custom,
           path: ["l1Wallet"],
           message: "L1 wallet metadata is required",
+        })
+      }
+      return
+    }
+
+    if (addressKind === "pending-handshake") {
+      if (!validateEthereumAddress(data.address)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["address"],
+          message: "Invalid pending handshake address",
+        })
+      }
+      if (data.provenance !== "qr-scan") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["provenance"],
+          message: "Pending handshakes must come from QR scan provenance",
         })
       }
       return

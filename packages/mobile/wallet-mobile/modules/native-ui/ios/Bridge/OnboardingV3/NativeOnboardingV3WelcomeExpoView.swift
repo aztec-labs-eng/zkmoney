@@ -15,6 +15,8 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
     let onClaimTag = EventDispatcher()
     let onDismissAccountPicker = EventDispatcher()
     let onShowAllPasskeys = EventDispatcher()
+    let onSecurityKeyWarningAck = EventDispatcher()
+    let onSecurityKeyWarningDecline = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -30,7 +32,9 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
                 onSubmitTag: { [weak self] tag in self?.onSubmitTag(["tag": tag]) },
                 onClaimTag: { [weak self] in self?.onClaimTag() },
                 onDismissAccountPicker: { [weak self] in self?.onDismissAccountPicker() },
-                onShowAllPasskeys: { [weak self] in self?.onShowAllPasskeys() }
+                onShowAllPasskeys: { [weak self] in self?.onShowAllPasskeys() },
+                onSecurityKeyWarningAck: { [weak self] in self?.onSecurityKeyWarningAck() },
+                onSecurityKeyWarningDecline: { [weak self] in self?.onSecurityKeyWarningDecline() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

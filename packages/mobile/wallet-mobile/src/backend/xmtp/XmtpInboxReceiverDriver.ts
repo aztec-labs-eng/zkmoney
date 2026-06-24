@@ -41,6 +41,7 @@
 import type { Conversation, DecodedMessage } from "@xmtp/react-native-sdk"
 
 import {
+  type ConnectBackStatus,
   type IStorageAdapter,
   type PendingReceiveHintStore,
   type ReceiveInput,
@@ -56,6 +57,19 @@ import {
  */
 export interface TransferReceiverLike {
   processMessage(input: ReceiveInput): Promise<ReceiveStatus>
+}
+
+/**
+ * Structural surface the driver consumes from `ConnectBackReceiver`. Same
+ * reasoning as `TransferReceiverLike` — a hand-rolled fake satisfies it and
+ * the real receiver does too because the method signature matches.
+ */
+export interface ConnectBackReceiverLike {
+  process(input: {
+    uuid: string
+    senderXmtpAddress: string | null
+    ownXmtpAddress?: string | null
+  }): Promise<ConnectBackStatus>
 }
 
 /**
@@ -89,11 +103,22 @@ export interface XmtpClientManagerLike {
     onMessage: (message: DecodedMessage<any>) => void,
     onClose?: () => void,
   ): Promise<() => void>
+  /**
+   * Resolve the authenticated DM peer's XMTP (Ethereum-format) address. Async,
+   * may return null when the peer isn't resolvable. Used by the connect-back
+   * dispatch branch to attribute the inbound handshake to a sender.
+   */
+  getDmPeerAddress(conversation: Conversation<any>): Promise<string | null>
 }
 import { type AztecSendTransferContent } from "@obsidion/sdk"
 
 const POLL_INTERVAL_MS = 5_000
 const VERIFIER_BUDGET_PER_CYCLE = 50
+// Separate, smaller per-cycle cap for connect-back handshakes so a burst of
+// them can never starve the transfer verifier budget (and vice versa).
+// Connect-backs are cheap (a local lookup + at most one gateway call + one
+// connect delete) and rare, so a small cap is plenty.
+const CONNECT_BACK_BUDGET_PER_CYCLE = 10
 const CURSOR_STORAGE_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
 
 // Stream-driven dirty drain (Unit 3). Coalesce a burst of markDirty() calls into
@@ -124,6 +149,10 @@ const CONSUMER_DEADLINE_MS = 5 * 60_000
 // useXmtpConversation.ts. Bumping the codec version requires updating
 // this string in both places.
 const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:1.1"
+// Connect-back handshake content type. Mirrors the codec id
+// `ConnectBackContentTypeId` from `@obsidion/sdk`; hardcoded here for the same
+// reason as the transfer type id above (the RN SDK stamps a plain string).
+const CONNECT_BACK_TYPE_ID = "obsidion.xyz/connect-back:1.0"
 
 export interface CurrentAccountInfo {
   tag: string
@@ -146,6 +175,18 @@ export interface XmtpInboxReceiverDriverOptions {
   xmtp: XmtpClientManagerLike
   receiver: TransferReceiverLike
   /**
+   * Sharer-side connect-back handler. Optional — when omitted, connect-back
+   * messages are treated like any other non-transfer content (cursor advances,
+   * no processing). The mobile mount always supplies it.
+   */
+  connectBackReceiver?: ConnectBackReceiverLike
+  /**
+   * This device's own XMTP (Ethereum-format) address, used to ignore
+   * self-sent connect-backs. Optional; the receiver degrades gracefully when
+   * absent.
+   */
+  ownXmtpAddress?: string | null
+  /**
    * Resolves the current Aztec account context for receiver.processMessage.
    * Returns null when no account is available (locked / mid-switch); the
    * driver defers the cycle in that case.
@@ -160,6 +201,8 @@ export interface XmtpInboxReceiverDriverOptions {
   fullSweepIntervalMs?: number
   /** Override for tests; defaults to VERIFIER_BUDGET_PER_CYCLE. */
   verifierBudgetPerCycle?: number
+  /** Override for tests; defaults to CONNECT_BACK_BUDGET_PER_CYCLE. */
+  connectBackBudgetPerCycle?: number
   /**
    * Verbose per-cycle logging for development. When true, the driver
    * emits a structured trace of every cycle: current account, conversation
@@ -193,6 +236,7 @@ export class XmtpInboxReceiverDriver {
   private readonly pollIntervalMs: number
   private readonly fullSweepIntervalMs: number
   private readonly verifierBudgetPerCycle: number
+  private readonly connectBackBudgetPerCycle: number
   private readonly debugEnabled: boolean
   private intervalHandle: ReturnType<typeof setInterval> | null = null
   private sweepIntervalHandle: ReturnType<typeof setInterval> | null = null
@@ -213,6 +257,11 @@ export class XmtpInboxReceiverDriver {
   // sweep / probe tick (NOT per call) so a stream drain and a sweep can't each
   // grab a fresh 50 and silently multiply the DoS bound.
   private liveBudget: number
+  // Connect-back budget, refilled at the same tick points as `liveBudget` and
+  // shared across triggers for the same DoS-bound reason. Kept SEPARATE from
+  // `liveBudget` so a burst of connect-backs can't starve the transfer verifier
+  // (and vice versa).
+  private liveConnectBackBudget: number
 
   // ── Stream fast-path (Unit 4) ──
   private streamCancel: (() => void) | null = null
@@ -230,8 +279,11 @@ export class XmtpInboxReceiverDriver {
     this.pollIntervalMs = opts.pollIntervalMs ?? POLL_INTERVAL_MS
     this.fullSweepIntervalMs = opts.fullSweepIntervalMs ?? FULL_SWEEP_INTERVAL_MS
     this.verifierBudgetPerCycle = opts.verifierBudgetPerCycle ?? VERIFIER_BUDGET_PER_CYCLE
+    this.connectBackBudgetPerCycle =
+      opts.connectBackBudgetPerCycle ?? CONNECT_BACK_BUDGET_PER_CYCLE
     this.debugEnabled = opts.debug ?? false
     this.liveBudget = this.verifierBudgetPerCycle
+    this.liveConnectBackBudget = this.connectBackBudgetPerCycle
   }
 
   /**
@@ -291,6 +343,7 @@ export class XmtpInboxReceiverDriver {
     if (this.running) return this.currentRun ?? undefined
     return this.startRun("pollOnce", async () => {
       this.liveBudget = this.verifierBudgetPerCycle // refill at the tick (shared across triggers)
+      this.liveConnectBackBudget = this.connectBackBudgetPerCycle
       await this.runCycle()
     })
   }
@@ -319,6 +372,7 @@ export class XmtpInboxReceiverDriver {
     if (this.running) return this.currentRun ?? undefined
     return this.startRun("probeOnce", async () => {
       this.liveBudget = this.verifierBudgetPerCycle // refill at the tick (shared across triggers)
+      this.liveConnectBackBudget = this.connectBackBudgetPerCycle
       await this.runProbe()
     })
   }
@@ -634,7 +688,7 @@ export class XmtpInboxReceiverDriver {
   /**
    * Drain an already-ordered list of conversations under a shared verifier
    * budget. Extracted from runCycle so the full sweep, the stream-driven dirty
-   * drain (Unit 3), and the probe (Unit 5) share one budget-aware, cursor-aware
+   * drain, and the probe share one budget-aware, cursor-aware
    * loop. Does NOT touch `resumeConversationId` — that round-robin checkpoint
    * belongs to the full sweep and stays in runCycle.
    *
@@ -655,8 +709,15 @@ export class XmtpInboxReceiverDriver {
       // marks exhaustedMidConversation when it actually had a transfer message
       // it couldn't process — a conversation with no new transfer messages
       // costs 0 budget and shouldn't push the checkpoint forward.
-      const result = await this.processConversation(conv, verifierBudget, currentAccount, local)
+      const result = await this.processConversation(
+        conv,
+        verifierBudget,
+        this.liveConnectBackBudget,
+        currentAccount,
+        local,
+      )
       verifierBudget = result.budgetRemaining
+      this.liveConnectBackBudget = result.connectBackBudgetRemaining
       if (result.exhaustedMidConversation) {
         exhaustedConvId = getConvId(conv)
         break
@@ -805,9 +866,14 @@ export class XmtpInboxReceiverDriver {
   private async processConversation(
     conv: Conversation<any>,
     budget: number,
+    connectBackBudget: number,
     currentAccount: CurrentAccountInfo,
     local = false,
-  ): Promise<{ budgetRemaining: number; exhaustedMidConversation: boolean }> {
+  ): Promise<{
+    budgetRemaining: number
+    connectBackBudgetRemaining: number
+    exhaustedMidConversation: boolean
+  }> {
     const convId = getConvId(conv)
     const cursor = this.state.cursors[convId] ?? 0
 
@@ -820,7 +886,11 @@ export class XmtpInboxReceiverDriver {
         : await this.opts.xmtp.messagesAfter(conv, cursor)
     } catch (err) {
       this.warn("messagesAfter failed", { convId, err })
-      return { budgetRemaining: budget, exhaustedMidConversation: false }
+      return {
+        budgetRemaining: budget,
+        connectBackBudgetRemaining: connectBackBudget,
+        exhaustedMidConversation: false,
+      }
     }
 
     // Defensive sort by (sentNs, id) — the SDK should return ascending
@@ -841,11 +911,118 @@ export class XmtpInboxReceiverDriver {
     const seen = new Set<string>()
     let advancedTo = cursor
     let budgetRemaining = budget
+    let connectBackBudgetRemaining = connectBackBudget
 
     for (const msg of messages) {
       const dedupKey = `${msg.sentNs}:${msg.id}`
       if (seen.has(dedupKey)) continue
       seen.add(dedupKey)
+
+      // Connect-back handshake (sharer side). Dispatched BEFORE the transfer
+      // type check / non-transfer skip so a connect-back is never silently
+      // skipped. Uses its OWN per-cycle budget — never the verifier budget.
+      if (msg.contentTypeId === CONNECT_BACK_TYPE_ID) {
+        if (!this.opts.connectBackReceiver) {
+          this.info("connect-back received but no receiver is wired", {
+            convId: shortenId(convId),
+            msgId: shortenId(msg.id),
+            sentNs: msg.sentNs,
+          })
+          // No handler wired — treat like any other non-transfer content:
+          // advance the cursor and move on (no re-loop).
+          advancedTo = msg.sentNs
+          continue
+        }
+
+        if (connectBackBudgetRemaining === 0) {
+          // Connect-back budget exhausted; hold the line at the last
+          // successfully-processed message and resume next cycle.
+          this.state.cursors[convId] = advancedTo
+          return {
+            budgetRemaining,
+            connectBackBudgetRemaining: 0,
+            exhaustedMidConversation: true,
+          }
+        }
+
+        let uuid: string
+        try {
+          const content = msg.content() as { uuid?: unknown }
+          if (typeof content?.uuid !== "string" || content.uuid.length === 0) {
+            // Malformed / un-decodable connect-back — skip it (advance).
+            this.warn("malformed connect-back skipped", {
+              convId: shortenId(convId),
+              msgId: shortenId(msg.id),
+              content,
+            })
+            advancedTo = msg.sentNs
+            continue
+          }
+          uuid = content.uuid
+        } catch (err) {
+          this.warn("decoding connect-back failed", { convId, msgId: msg.id, err })
+          advancedTo = msg.sentNs
+          continue
+        }
+
+        // Resolve the authenticated sender. Async, may be null — the receiver
+        // treats a null sender as a terminal no-add.
+        let senderXmtpAddress: string | null
+        try {
+          senderXmtpAddress = await this.opts.xmtp.getDmPeerAddress(conv)
+        } catch (err) {
+          this.warn("getDmPeerAddress threw for connect-back", { convId, msgId: msg.id, err })
+          senderXmtpAddress = null
+        }
+
+        this.info("connect-back received", {
+          convId: shortenId(convId),
+          msgId: shortenId(msg.id),
+          uuid,
+          senderXmtpAddress,
+          ownXmtpAddress: this.opts.ownXmtpAddress ?? null,
+        })
+
+        connectBackBudgetRemaining -= 1
+
+        let cbResult: ConnectBackStatus
+        try {
+          cbResult = await this.opts.connectBackReceiver.process({
+            uuid,
+            senderXmtpAddress,
+            ownXmtpAddress: this.opts.ownXmtpAddress ?? null,
+          })
+        } catch (err) {
+          // The receiver is designed never to throw; a throw here is treated
+          // as deferred — hold the cursor and re-present next cycle.
+          this.warn("connectBackReceiver.process threw", { convId, msgId: msg.id, err })
+          this.state.cursors[convId] = advancedTo
+          return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
+        }
+
+        this.debug("connect-back result", {
+          convId: shortenId(convId),
+          msgId: shortenId(msg.id),
+          status: cbResult.status,
+        })
+        this.info("connect-back processed", {
+          convId: shortenId(convId),
+          msgId: shortenId(msg.id),
+          uuid,
+          senderXmtpAddress,
+          result: cbResult,
+        })
+
+        if (cbResult.status === "deferred") {
+          // Hold the line — re-present this connect-back next cycle.
+          this.state.cursors[convId] = advancedTo
+          return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
+        }
+
+        // accepted (terminal) — advance.
+        advancedTo = msg.sentNs
+        continue
+      }
 
       if (msg.contentTypeId !== AZTEC_SEND_TRANSFER_TYPE_ID) {
         // Non-transfer content (text, reaction, etc.) — advance cursor
@@ -858,7 +1035,7 @@ export class XmtpInboxReceiverDriver {
         // Budget exhausted; commit advances so far and bail out of this
         // conversation. The caller signals next-cycle resume here.
         this.state.cursors[convId] = advancedTo
-        return { budgetRemaining: 0, exhaustedMidConversation: true }
+        return { budgetRemaining: 0, connectBackBudgetRemaining, exhaustedMidConversation: true }
       }
 
       let content: AztecSendTransferContent
@@ -887,7 +1064,7 @@ export class XmtpInboxReceiverDriver {
         // on the next cycle.
         this.warn("receiver.processMessage threw", { convId, msgId: msg.id, err })
         this.state.cursors[convId] = advancedTo
-        return { budgetRemaining, exhaustedMidConversation: false }
+        return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
       }
 
       this.debug("receiver result", {
@@ -905,7 +1082,7 @@ export class XmtpInboxReceiverDriver {
               msgId: msg.id,
             })
             this.state.cursors[convId] = advancedTo
-            return { budgetRemaining, exhaustedMidConversation: false }
+            return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
           }
 
           try {
@@ -918,7 +1095,7 @@ export class XmtpInboxReceiverDriver {
           } catch (err) {
             this.warn("pending hint write failed", { convId, msgId: msg.id, err })
             this.state.cursors[convId] = advancedTo
-            return { budgetRemaining, exhaustedMidConversation: false }
+            return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
           }
 
           advancedTo = msg.sentNs
@@ -928,7 +1105,7 @@ export class XmtpInboxReceiverDriver {
         // Hold the line at the last successfully-processed message. The
         // next cycle will re-feed this one and any after it.
         this.state.cursors[convId] = advancedTo
-        return { budgetRemaining, exhaustedMidConversation: false }
+        return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
       }
 
       // accepted | rejected | duplicate: terminal for this message; advance.
@@ -940,8 +1117,9 @@ export class XmtpInboxReceiverDriver {
       convId: shortenId(convId),
       cursorAfter: advancedTo,
       budgetRemaining,
+      connectBackBudgetRemaining,
     })
-    return { budgetRemaining, exhaustedMidConversation: false }
+    return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
   }
 
   private async loadIfNeeded(): Promise<void> {
@@ -979,6 +1157,11 @@ export class XmtpInboxReceiverDriver {
   private warn(...args: unknown[]): void {
     if (this.opts.logger) this.opts.logger.warn("[XmtpInboxReceiverDriver]", ...args)
     else console.warn("[XmtpInboxReceiverDriver]", ...args)
+  }
+
+  private info(...args: unknown[]): void {
+    if (this.opts.logger) this.opts.logger.log("[XmtpInboxReceiverDriver]", ...args)
+    else console.log("[XmtpInboxReceiverDriver]", ...args)
   }
 
   /** No-op when `opts.debug` is false. */

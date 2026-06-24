@@ -4,8 +4,12 @@ import { hexToBytes } from "@noble/hashes/utils"
 import {
   AztecSendTransferCodec,
   AztecSendTransferContentTypeId,
+  ConnectBackCodec,
+  ConnectBackContentTypeId,
+  buildConnectBack,
   signEip191,
   type AztecSendTransferContent,
+  type ConnectBackContent,
 } from "@obsidion/sdk"
 import type { Identity } from "./identity.ts"
 
@@ -53,20 +57,24 @@ export function buildSigner(identity: Identity): Signer {
 
 /**
  * Create or resume an XMTP client backed by the persisted identity.
- * Registers `AztecSendTransferCodec` so verified payment metadata is decoded
- * end-to-end without a separate codec wrapper.
+ * Registers `AztecSendTransferCodec` (verified payment metadata) and
+ * `ConnectBackCodec` (QR contact-handshake connect-backs) so both are
+ * encoded/decoded end-to-end without a separate codec wrapper.
  */
 export async function createXmtpClient(opts: CreateXmtpClientOptions) {
   const signer = buildSigner(opts.identity)
-  // The SDK's codec is generic over `AztecSendTransferContent`; the node-sdk's
-  // codec list is `ContentCodec<unknown>[]`. Cast is safe — wire format and
-  // runtime behavior are identical, only the static parameter differs.
-  const codec = new AztecSendTransferCodec() as unknown as ContentCodec
+  // The SDK's codecs are generic over their content types; the node-sdk's codec
+  // list is `ContentCodec<unknown>[]`. Casts are safe — wire format and runtime
+  // behavior are identical, only the static parameter differs.
+  const codecs = [
+    new AztecSendTransferCodec() as unknown as ContentCodec,
+    new ConnectBackCodec() as unknown as ContentCodec,
+  ]
   const client = await Client.create(signer, {
     env: opts.env,
     dbEncryptionKey: opts.identity.dbEncryptionKey,
     dbPath: opts.identity.dbPath,
-    codecs: [codec],
+    codecs,
   })
   return client
 }
@@ -95,11 +103,37 @@ export async function sendPaymentMetadata(
   return (convo as any).send(content, AztecSendTransferContentTypeId)
 }
 
+/**
+ * Send a QR contact-handshake connect-back to the sharer's XMTP address. Mirrors
+ * the mobile scanner's `XmtpClientManager.sendConnectBack`: build the validated
+ * payload, open (or reuse) a 1:1 DM, and send it under `ConnectBackContentTypeId`.
+ * Returns the XMTP message id.
+ */
+export async function sendConnectBack(
+  client: Client<unknown>,
+  recipientXmtpAddress: string,
+  content: { version: number; uuid: string },
+): Promise<string> {
+  const payload = buildConnectBack({ version: content.version, uuid: content.uuid })
+  const convo = await getOrCreateDm(client, recipientXmtpAddress)
+  // Cast: client is typed `Client<unknown>` due to the codec casts in
+  // createXmtpClient, so `convo.send`'s static parameter is restrictive. Wire
+  // encoding is correct because we pass the explicit contentType.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (convo as any).send(payload, ConnectBackContentTypeId)
+}
+
 export interface StreamHandlers {
   onText: (msg: { senderInboxId: string; body: string; sentAt: Date }) => void
   onPayment: (msg: {
     senderInboxId: string
     content: AztecSendTransferContent
+    sentAt: Date
+  }) => void
+  /** QR contact-handshake connect-back. Optional — falls back to `onUnknown`. */
+  onConnectBack?: (msg: {
+    senderInboxId: string
+    content: ConnectBackContent
     sentAt: Date
   }) => void
   onUnknown: (msg: { senderInboxId: string; contentType: string; sentAt: Date }) => void
@@ -142,6 +176,12 @@ export async function streamAllMessages(
         handlers.onPayment({
           senderInboxId: msg.senderInboxId,
           content: msg.content as AztecSendTransferContent,
+          sentAt: msg.sentAt,
+        })
+      } else if (ct.sameAs(ConnectBackContentTypeId) && handlers.onConnectBack) {
+        handlers.onConnectBack({
+          senderInboxId: msg.senderInboxId,
+          content: msg.content as ConnectBackContent,
           sentAt: msg.sentAt,
         })
       } else {

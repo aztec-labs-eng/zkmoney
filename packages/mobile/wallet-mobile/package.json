@@ -117,6 +117,7 @@
     "text-encoding": "^0.7.0",
     "tty-browserify": "^0.0.1",
     "util": "^0.12.5",
+    "uuid": "^11.1.0",
     "valtio": "2.1.8",
     "viem": "^2.47.6",
     "webauthn-p256": "^0.0.10",

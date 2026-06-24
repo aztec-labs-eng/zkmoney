@@ -13,11 +13,13 @@ import { ENS_GATEWAY_URL, WAITLIST_URL } from "../src/config"
 import { TagAttestService } from "../src/platform/TagAttestService"
 import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
 import { PasskeyIdentityMapStore } from "../src/platform/passkey/PasskeyIdentityMapStore"
+import { isSecurityKeyPrfSupported } from "../src/platform/passkey/prfOsFloor"
 import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
 import { generate } from "random-words"
 import { useOnboardingTagRegistration } from "../src/hooks/useOnboardingTagRegistration"
 import { useShakeOverride } from "../src/hooks/useShakeToReset"
 import { claimRandomTag, resolveAvailableTag } from "../src/onboarding/claimRandomTag"
+import { logUnknownProvider, resolveCreateError } from "../src/onboarding/resolveCreateError"
 
 type Step = "welcome" | "tutorial"
 
@@ -53,6 +55,39 @@ export default function OnboardingScreen() {
   // Remembers the manually-typed tag so "Claim your tag" on the no-account
   // sheet can seed creation with it.
   const typedTagRef = useRef("")
+  // Synchronous re-entry guard for the create flow — `phase` is async React state,
+  // so a fast double-tap could otherwise start two creates (two passkeys + a
+  // clobbered single-slot warning-gate resolver).
+  const inFlightCreateRef = useRef(false)
+
+  // No-backup acknowledgement gate. front-core (useAccount) calls
+  // `onSecurityKeyDetected` AFTER a create resolves to a security key and BEFORE
+  // the on-chain deploy; we surface the SwiftUI warning sheet and resolve the
+  // promise on the user's ack/decline. A decline aborts the create (orphan only).
+  const [showSecurityKeyWarning, setShowSecurityKeyWarning] = useState(false)
+  const securityKeyAckResolverRef = useRef<((ok: boolean) => void) | undefined>(undefined)
+  const onSecurityKeyDetected = useCallback(
+    () =>
+      new Promise<boolean>((resolve) => {
+        securityKeyAckResolverRef.current = resolve
+        setShowSecurityKeyWarning(true)
+      }),
+    [],
+  )
+  const resolveSecurityKeyWarning = useCallback((ok: boolean) => {
+    setShowSecurityKeyWarning(false)
+    securityKeyAckResolverRef.current?.(ok)
+    securityKeyAckResolverRef.current = undefined
+  }, [])
+  // If the screen unmounts while the gate is pending, treat teardown as a decline
+  // so the suspended createAccount aborts cleanly instead of hanging on a
+  // never-resolved promise (orphan passkey only — harmless).
+  useEffect(() => {
+    return () => {
+      securityKeyAckResolverRef.current?.(false)
+      securityKeyAckResolverRef.current = undefined
+    }
+  }, [])
 
   // Saved logins from the iCloud-synced Keychain passkey-identity map, newest
   // first. Non-empty makes "Get started" open the log-in picker instead of the
@@ -86,6 +121,11 @@ export default function OnboardingScreen() {
   // saved logins exist. A half-finished attempt (passkey created, claim failed)
   // resumes through accountRef instead of minting a second passkey.
   const startCreationFlow = useCallback(async () => {
+    // Synchronous re-entry guard: `phase` is async React state, so two fast taps
+    // could both pass the handlers' phase check and start two creates. Fence them
+    // deterministically.
+    if (inFlightCreateRef.current) return
+    inFlightCreateRef.current = true
     setErrorMessage("")
     try {
       let account = accountRef.current
@@ -105,7 +145,14 @@ export default function OnboardingScreen() {
           generateTag: generateRandomTag,
         })
         if (tagToClaim !== usertag) setUsertag(tagToClaim)
-        account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, `@${tagToClaim}`)
+        // Present the COMBINED sheet (platform passkey + security key) on iOS
+        // 26.4+ so the user can pick either in one popup; platform-only below.
+        // useAccount detects the chosen authenticator from the resulting
+        // credential and gates a security key behind onSecurityKeyDetected.
+        account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, `@${tagToClaim}`, undefined, {
+          mode: isSecurityKeyPrfSupported() ? "combined" : "platform",
+          onSecurityKeyDetected,
+        })
         if (!account) {
           setPhase("idle")
           return
@@ -149,11 +196,25 @@ export default function OnboardingScreen() {
 
       setStep("tutorial")
     } catch (err) {
+      if (err instanceof Error && err.name === "SecurityKeyWarningDeclined") {
+        // User declined the no-backup warning — silent reset; the un-committed
+        // passkey is a harmless orphan (recoverable by logging in).
+        setPhase("idle")
+        return
+      }
+      // A PasskeyCreateError (unsupported provider / security key / no-PRF /
+      // internal) is mapped to kind-specific steering copy; a cancelled sheet is
+      // silent (mirrors the login/recover catches); the actionable iOS-floor /
+      // deploy / tag-claim messages pass through verbatim. (See resolveCreateError.)
       const fallback = accountRef.current ? "Could not claim your tag" : "Account creation failed"
-      setErrorMessage(err instanceof Error ? err.message : fallback)
+      logUnknownProvider(err) // device-local breadcrumb for an unmapped provider AAGUID
+      const outcome = resolveCreateError(err, fallback)
+      if (outcome.kind === "message") setErrorMessage(outcome.text)
       setPhase("idle")
+    } finally {
+      inFlightCreateRef.current = false
     }
-  }, [createAccount, registerAvailableTag, usertag])
+  }, [createAccount, registerAvailableTag, usertag, onSecurityKeyDetected])
 
   const handleLetsGo = useCallback(async () => {
     if (phase !== "idle") return
@@ -322,7 +383,10 @@ export default function OnboardingScreen() {
   // device without an entry (the Keychain write failed, or it predates the
   // map). Logging in WITHOUT a credentialId leaves the WebAuthn
   // allowCredentials list empty, which makes the iOS sheet list every passkey
-  // registered to the app — the user picks the missing one there.
+  // registered to the app — the user picks the missing one there. On iOS 26.4+
+  // useAccount presents the combined sheet and reads the authenticator type
+  // back from the resolved credential, so a security-key wallet recovers here
+  // too (no separate "recover with security key" affordance needed).
   const handleShowAllPasskeys = useCallback(async () => {
     // Reachable from both the picker ("chooseAccount") and the manual-tag
     // entry ("typeTag"); a cancelled prompt returns to whichever opened it.
@@ -394,6 +458,7 @@ export default function OnboardingScreen() {
           savedUsertags={savedAccounts.map((a) => a.usertag)}
           phase={phase}
           errorMessage={errorMessage}
+          showSecurityKeyWarning={showSecurityKeyWarning}
           onLetsGo={handleLetsGo}
           onCreateAccount={handleCreateAccount}
           onJoinWaitlist={handleJoinWaitlist}
@@ -404,6 +469,8 @@ export default function OnboardingScreen() {
           onClaimTag={handleClaimTag}
           onDismissAccountPicker={handleDismissSheet}
           onShowAllPasskeys={handleShowAllPasskeys}
+          onSecurityKeyWarningAck={() => resolveSecurityKeyWarning(true)}
+          onSecurityKeyWarningDecline={() => resolveSecurityKeyWarning(false)}
         />
       )}
 

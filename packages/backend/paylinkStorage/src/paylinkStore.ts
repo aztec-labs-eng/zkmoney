@@ -6,7 +6,7 @@ interface PaylinkData {
   timestamp: number
 }
 
-// This is simple MVP before we commit to a DB
+// This is simple MVP before we commit to a DB.
 
 class PaylinkStore {
   private static paylinks: Map<string, PaylinkData> = new Map()
@@ -102,10 +102,8 @@ class PaylinkStore {
     this.paylinks.clear()
     this.initialized = false
 
-    // Also remove disk file if it exists
-    if (fs.existsSync(this.dataFile)) {
-      fs.unlinkSync(this.dataFile)
-    }
+    // Also remove the disk file if it exists.
+    fs.rmSync(this.dataFile, { force: true })
   }
 }
 

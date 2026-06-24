@@ -6,7 +6,7 @@ set -e
 
 BACKEND_DIR="$(cd "$(dirname "$0")/../../../backend" && pwd)"
 NETWORK="testnet"
-AZTEC_NODE_URL="https://rpc.testnet.aztec-labs.com"
+AZTEC_NODE_URL="https://v4.testnet.rpc.aztec-labs.com"
 # Point every service at the *local* address registry below (port 8082)
 # instead of the default public registry.obsidion.xyz/addresses, whose
 # 0.1.0/emailRegistry entry is stale (0x1c44...) versus this checkout's

@@ -108,6 +108,14 @@ export async function runListen(opts: ListenOptions): Promise<void> {
         })
       })
     },
+    onConnectBack: (m) =>
+      log.raw({
+        kind: "connect-back",
+        senderInboxId: m.senderInboxId,
+        uuid: m.content.uuid,
+        version: m.content.version,
+        sentAt: m.sentAt.toISOString(),
+      }),
     onUnknown: (m) =>
       log.raw({
         kind: "unknown",

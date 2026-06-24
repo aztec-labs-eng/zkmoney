@@ -496,6 +496,29 @@ export class ObsidionWallet extends BaseWallet {
     return obsidionAccount
   }
 
+  /**
+   * Derive the account's complete L2 address from a candidate MSK, with NO side
+   * effects: no PXE registration (`register: false`), no `addAccount`, and no
+   * shared promise cache. Used by recovery to verify a candidate MSK against the
+   * stored address BEFORE committing it (`AlphaAuthService` R10 contract).
+   *
+   * Uses the same `ObsidionAccountContractManager` derivation and the instance's
+   * own `getContractManagerOptions()` (so test wallets that override the account
+   * artifact derive the same address `createObsidionAccount` would), guaranteeing
+   * the create-time and recover-time addresses match. The address preimage is
+   * `secretKey + artifact + DEFAULT_ACCOUNT_SALT + derived public keys` — it does
+   * NOT depend on the auth provider, so only `secretKey` is needed.
+   */
+  public async deriveAccountAddress(secretKey: Fr): Promise<AztecAddress> {
+    const accountContractManager = await ObsidionAccountContractManager.create(
+      secretKey,
+      await this.getContractManagerOptions(),
+      false,
+    )
+    const completeAddress = await accountContractManager.getCompleteAddress()
+    return completeAddress.address
+  }
+
   private getObsidionAccountPromise: Promise<ObsidionAccount> | null = null
 
   public async getObsidionAccountWallet(

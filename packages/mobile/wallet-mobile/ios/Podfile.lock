@@ -3739,7 +3739,7 @@ DEPENDENCIES:
   - "react-native-get-random-values (from `../../node_modules/.pnpm/react-native-get-random-values@1.11.0_react-native@0.83.6_@babel+core@7.29.7_@react-nat_dead76d02ef4b7326956612637597f16/node_modules/react-native-get-random-values`)"
   - react-native-keys (from `../../obsidion/react-native-keys`)
   - "react-native-netinfo (from `../../node_modules/.pnpm/@react-native-community+netinfo@11.5.2_react-native@0.83.6_@babel+core@7.29.7_@react-na_e99921f13e21c37f284556bcb932923b/node_modules/@react-native-community/netinfo`)"
-  - "react-native-passkey (from `../../node_modules/.pnpm/react-native-passkey@3.4.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-communi_fc78b4b65afcdd1fe525a36d251f1deb/node_modules/react-native-passkey`)"
+  - "react-native-passkey (from `../../node_modules/.pnpm/react-native-passkey@3.4.0_patch_hash=d992a0e58eb7f38ab0c3573b042f7e1e7702819341ce3d890_dc19090986227d720176641ecfd833e7/node_modules/react-native-passkey`)"
   - "react-native-quick-base64 (from `../../node_modules/.pnpm/react-native-quick-base64@3.0.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-co_d79875367beabc8831f98a7f10dc5eaf/node_modules/react-native-quick-base64`)"
   - "react-native-quick-crypto (from `../../node_modules/.pnpm/react-native-quick-crypto@0.7.17_react-native@0.83.6_@babel+core@7.29.7_@react-native-c_b77872ff7332b9d1587f837df2777db0/node_modules/react-native-quick-crypto`)"
   - "react-native-safe-area-context (from `../../node_modules/.pnpm/react-native-safe-area-context@5.6.2_react-native@0.83.6_@babel+core@7.29.7_@react-nati_90e529bf8d996608eb133c78837bbdaf/node_modules/react-native-safe-area-context`)"
@@ -3989,7 +3989,7 @@ EXTERNAL SOURCES:
   react-native-netinfo:
     :path: "../../node_modules/.pnpm/@react-native-community+netinfo@11.5.2_react-native@0.83.6_@babel+core@7.29.7_@react-na_e99921f13e21c37f284556bcb932923b/node_modules/@react-native-community/netinfo"
   react-native-passkey:
-    :path: "../../node_modules/.pnpm/react-native-passkey@3.4.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-communi_fc78b4b65afcdd1fe525a36d251f1deb/node_modules/react-native-passkey"
+    :path: "../../node_modules/.pnpm/react-native-passkey@3.4.0_patch_hash=d992a0e58eb7f38ab0c3573b042f7e1e7702819341ce3d890_dc19090986227d720176641ecfd833e7/node_modules/react-native-passkey"
   react-native-quick-base64:
     :path: "../../node_modules/.pnpm/react-native-quick-base64@3.0.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-co_d79875367beabc8831f98a7f10dc5eaf/node_modules/react-native-quick-base64"
   react-native-quick-crypto:

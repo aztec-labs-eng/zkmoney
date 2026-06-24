@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { loadOrCreateIdentity, updatePersistedIdentity } from "../src/identity.ts"
+import {
+  loadExistingIdentity,
+  loadOrCreateIdentity,
+  updatePersistedIdentity,
+} from "../src/identity.ts"
 
 let home: string
 
@@ -104,6 +108,29 @@ describe("loadOrCreateIdentity", () => {
   test("xmtpAddress matches deriveXmtpSigner output for the persisted secret", async () => {
     const a = await loadOrCreateIdentity({ tag: "alice", network: "sandbox", fresh: false, home })
     expect(a.xmtpSigner.address).toBe(a.persisted.xmtpAddress)
+  })
+})
+
+describe("loadExistingIdentity", () => {
+  test("throws instead of creating a new identity when the tag was not registered", async () => {
+    await expect(loadExistingIdentity({ tag: "alice", network: "sandbox", home })).rejects.toThrow(
+      /Run register first/,
+    )
+    expect(existsSync(join(home, "alice.json"))).toBe(false)
+  })
+
+  test("loads a previously created identity without changing the XMTP address", async () => {
+    const created = await loadOrCreateIdentity({
+      tag: "alice",
+      network: "sandbox",
+      fresh: false,
+      home,
+    })
+
+    const loaded = await loadExistingIdentity({ tag: "alice", network: "sandbox", home })
+
+    expect(loaded.persisted.secret).toBe(created.persisted.secret)
+    expect(loaded.persisted.xmtpAddress).toBe(created.persisted.xmtpAddress)
   })
 })
 
