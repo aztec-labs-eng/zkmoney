@@ -405,8 +405,16 @@ export class ObsidionWallet extends BaseWallet {
   ): Promise<ObsidionWallet> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
-      autoSync: overridePXEConfig?.autoSync ?? false,
       ...overridePXEConfig,
+      // Hard invariant: this wallet's manual-sync / anchor-pin design owns the
+      // sync cadence, so the PXE must NOT auto-sync. Forced LAST so it cannot
+      // be leaked back to `true` by an `overridePXEConfig` that seeds from
+      // `getPXEConfig()` (whose `autoSync` defaults to `true`) — which is what
+      // silently defeated the design on mobile and left `proveTx` re-syncing
+      // to the chain tip mid-send (anchor drift). A prior `autoSync:
+      // overridePXEConfig?.autoSync ?? false` BEFORE the spread looked correct
+      // but never fired, because the seeded value was always defined.
+      autoSync: false,
     })
     const l1Contracts = await node.getL1ContractAddresses()
     const rollupAddress = l1Contracts.rollupAddress
@@ -1139,8 +1147,21 @@ export class ObsidionWallet extends BaseWallet {
       // us confirmGate=false ⇒ threading drop; confirmGate=true but no "gate
       // reached" ⇒ a pre-gate throw in sim/finalize).
       if (timingBench) {
+        // [LazySim anchor-drift probe] Log the PXE's synced anchor block at
+        // sim-start. Compared against the proven tx's anchor block (logged
+        // post-witgen below): equal ⇒ the anchor held across sim→witgen (the
+        // witgen note-discovery is a pre-existing backlog at the pinned
+        // anchor); proven > sim ⇒ the anchor drifted mid-send (cache wipe →
+        // re-validation). TEMPORARY diagnostic.
+        let simAnchorBlock = "?"
+        try {
+          const h = await this.pxe.getSyncedBlockHeader()
+          simAnchorBlock = h.globalVariables.blockNumber.toString()
+        } catch {
+          /* bench-only; ignore */
+        }
         this.log.info(
-          `[LazySim] sendTx entry op=${opId} confirmGate=${opts.confirmGate !== undefined}`,
+          `[LazySim] sendTx entry op=${opId} confirmGate=${opts.confirmGate !== undefined} simAnchorBlock=${simAnchorBlock}`,
         )
       }
 
@@ -1483,6 +1504,51 @@ export class ObsidionWallet extends BaseWallet {
               ? "Staged send: the finalizer's gasDelta likely under-declares what the finalized payload consumes."
               : "The simulation-derived estimate diverged from proving (PXE state may have changed between the two).",
           )
+
+          if (timingBench) {
+            // [LazySim anchor-drift probe] Proven tx's anchor block vs the LIVE
+            // chain tip at prove time. With autoSync:false the anchor is frozen
+            // at the entry sync, so simAnchorBlock===provenAnchorBlock is
+            // GUARANTEED regardless of whether a block arrived — equal anchors
+            // alone can't prove the pin held. `chainTip` is the independent
+            // witness (a node RPC read; does NOT sync/adopt an anchor):
+            //   chainTip  > provenAnchorBlock (===simAnchorBlock) ⇒ a block
+            //     landed during the window and the pin HELD against it ⇒ fix
+            //     demonstrably works.
+            //   chainTip === provenAnchorBlock ⇒ no block crossed this window ⇒
+            //     inconclusive, re-run. TEMPORARY diagnostic.
+            let chainTip = "?"
+            try {
+              chainTip = (await this.aztecNode.getBlockNumber()).toString()
+            } catch {
+              /* bench-only; ignore */
+            }
+            this.log.info(
+              `[LazySim] proven anchor op=${opId} provenAnchorBlock=${provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.blockNumber.toString()} chainTip=${chainTip}`,
+            )
+
+            // [LazySim nullifier-collision probe] The tx's emitted nullifiers,
+            // in protocol order. Index 0 is the nonce-generator nullifier
+            // poseidon2([tx_nonce]) — fresh `Fr.random()` per run, so it
+            // ALWAYS differs across runs. The remaining entries are the
+            // `destroy_note` spent-balance-note nullifiers — a deterministic
+            // function of the SELECTED note's content (not the anchor). The
+            // "Invalid tx: Existing nullifier" hypothesis: two back-to-back
+            // sends re-select the same un-mined-spent note, so a FAILING run's
+            // spent-note nullifier MATCHES the prior successful run's while the
+            // index-0 entry differs. Diff this line across consecutive runs to
+            // confirm same-note re-selection. TEMPORARY diagnostic.
+            try {
+              const nullifiers = provenTx.publicInputs
+                .getNonEmptyNullifiers()
+                .map((n) => n.toString())
+              this.log.info(
+                `[LazySim] proven nullifiers op=${opId} count=${nullifiers.length} [${nullifiers.join(", ")}]`,
+              )
+            } catch {
+              /* bench-only; ignore */
+            }
+          }
 
           const offchainOutput = extractOffchainOutput(
             provenTx.getOffchainEffects(),
