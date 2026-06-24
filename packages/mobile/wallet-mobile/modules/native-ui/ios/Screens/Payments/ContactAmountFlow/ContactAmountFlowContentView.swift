@@ -553,7 +553,11 @@ struct ContactAmountFlowContentView: View {
             // can fire in the same frame as a chip tap (see comment below),
             // and removing the row mid-touch cancels the chip Button before
             // touch-up, silently dropping the selected amount.
-            AmountChipRow(values: [10, 25, 50, 250], glass: mode != .request) { value in
+            // Flat pills in both modes: the chips ride the solid action panel
+            // (see `.background` below), so the liquid-glass fill has nothing to
+            // refract over and reads as muddy. Figma 7458-5629 (send) /
+            // 7458-2991 (request) both show flat solid pills.
+            AmountChipRow(values: [10, 25, 50, 250], glass: false) { value in
                 amountText = String(value)
                 // Defer the focus assignment by one runloop tick so it
                 // survives the body-level tap-outside gesture, which may
