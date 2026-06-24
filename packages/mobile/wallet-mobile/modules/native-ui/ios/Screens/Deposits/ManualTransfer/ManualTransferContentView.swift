@@ -15,7 +15,6 @@ struct ManualTransferContentView: View {
     var onBack: (() -> Void)?
 
     @State private var showQR: Bool = false
-    @State private var copiedFeedback: Bool = false
 
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
@@ -389,22 +388,12 @@ struct ManualTransferContentView: View {
 
     private var bottomActions: some View {
         VStack(spacing: 16) {
-            Button(action: {
-                onCopyTap?()
-                withAnimation(.easeInOut(duration: 0.15)) {
-                    copiedFeedback = true
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                    withAnimation(.easeInOut(duration: 0.15)) {
-                        copiedFeedback = false
-                    }
-                }
-            }) {
+            CopyFeedbackButton(action: { onCopyTap?() }) { copied in
                 HStack(spacing: 8) {
-                    Image(systemName: copiedFeedback ? "checkmark" : "square.on.square")
+                    Image(systemName: copied ? "checkmark" : "square.on.square")
                         .font(.appSectionHead)
                         .foregroundColor(.white)
-                    Text(copiedFeedback ? "Copied" : "Copy address")
+                    Text(copied ? "Copied!" : "Copy address")
                         .font(.appCardTitle)
                         .foregroundColor(.white)
                 }
@@ -413,7 +402,6 @@ struct ManualTransferContentView: View {
                 .background(AppTheme.purpleCyanGradient)
                 .clipShape(Capsule())
             }
-            .buttonStyle(ScaleButtonStyle())
             .disabled(viewModel.depositAddress.isEmpty)
             .opacity(viewModel.depositAddress.isEmpty ? 0.5 : 1.0)
 

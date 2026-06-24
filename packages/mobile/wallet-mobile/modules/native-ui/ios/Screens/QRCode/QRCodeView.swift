@@ -195,15 +195,21 @@ private struct QRShareSheetContent: View {
             .buttonStyle(ScaleButtonStyle())
             .accessibilityLabel("Share link")
 
-            Button(action: onCopy) {
+            CopyFeedbackButton(action: onCopy) { copied in
                 HStack(spacing: 4) {
-                    Image("icon-file-copy-line", bundle: NativeUIBundle.bundle)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 24, height: 24)
-                        .foregroundColor(.white)
-                    Text("Copy link")
+                    if copied {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundColor(.white)
+                    } else {
+                        Image("icon-file-copy-line", bundle: NativeUIBundle.bundle)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 24, height: 24)
+                            .foregroundColor(.white)
+                    }
+                    Text(copied ? "Copied!" : "Copy link")
                         .font(.scaledSen(18, weight: .semibold))
                         .foregroundColor(.white)
                 }
@@ -211,9 +217,8 @@ private struct QRShareSheetContent: View {
                 .frame(height: 56)
                 .background(AppTheme.purpleCyanGradient)
                 .clipShape(Capsule())
+                .accessibilityLabel(copied ? "Link copied to clipboard" : "Copy link")
             }
-            .buttonStyle(ScaleButtonStyle())
-            .accessibilityLabel("Copy link")
         }
     }
 

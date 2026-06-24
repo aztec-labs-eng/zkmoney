@@ -10,9 +10,6 @@ struct ActivityTxPaylinkShareSection: View {
     var onShare: () -> Void = {}
     var onShowQR: () -> Void = {}
 
-    @State private var linkCopied: Bool = false
-    @State private var copiedResetWork: DispatchWorkItem?
-
     var body: some View {
         VStack(spacing: 24) {
             VStack(spacing: 4) {
@@ -42,24 +39,11 @@ struct ActivityTxPaylinkShareSection: View {
             }
 
             HStack(spacing: 8) {
-                Button(action: {
-                    onCopy()
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                        linkCopied = true
-                    }
-                    copiedResetWork?.cancel()
-                    let work = DispatchWorkItem {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                            linkCopied = false
-                        }
-                    }
-                    copiedResetWork = work
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
-                }) {
+                CopyFeedbackButton(action: onCopy) { copied in
                     HStack(spacing: 6) {
-                        Image(systemName: linkCopied ? "checkmark" : "doc.on.doc")
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
                             .font(.appBodyMedium)
-                        Text(linkCopied ? "Copied!" : "Copy link")
+                        Text(copied ? "Copied!" : "Copy link")
                             .font(.appCardTitle)
                     }
                     .foregroundColor(.white)
@@ -67,15 +51,14 @@ struct ActivityTxPaylinkShareSection: View {
                     .frame(height: 48)
                     .background(
                         Capsule()
-                            .fill(linkCopied ? Color.green.opacity(0.2) : Color(hex: "#1A1A1A"))
+                            .fill(copied ? Color.green.opacity(0.2) : Color(hex: "#1A1A1A"))
                             .overlay(
                                 Capsule().strokeBorder(Color(hex: "#2A2A2A"), lineWidth: 1)
                             )
                     )
+                    .accessibilityLabel(copied ? "Link copied to clipboard" : "Copy payment link")
                 }
-                .buttonStyle(ScaleButtonStyle())
                 .accessibilityIdentifier("paylink-copy-button")
-                .accessibilityLabel(linkCopied ? "Link copied to clipboard" : "Copy payment link")
 
                 Button(action: onShare) {
                     HStack(spacing: 6) {

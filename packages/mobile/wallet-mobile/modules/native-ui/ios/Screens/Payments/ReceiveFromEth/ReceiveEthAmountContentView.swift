@@ -40,7 +40,7 @@ struct ReceiveEthAmountContentView: View {
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { _ in
             ZStack(alignment: .top) {
-                AppTheme.backgroundGradient.ignoresSafeArea()
+                AuroraBackground()
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 12) {
@@ -66,7 +66,7 @@ struct ReceiveEthAmountContentView: View {
                 )
                 .padding(.horizontal, 16)
                 .background(alignment: .top) {
-                    ModalTopBarBackdrop(maskFadeStart: 0.5)
+                    AuroraTopBarBackdrop(maskFadeStart: 0.5)
                         .ignoresSafeArea(edges: .top)
                         .allowsHitTesting(false)
                 }

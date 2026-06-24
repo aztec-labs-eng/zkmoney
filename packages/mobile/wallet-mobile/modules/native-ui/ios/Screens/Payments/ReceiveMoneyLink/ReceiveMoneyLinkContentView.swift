@@ -41,7 +41,7 @@ struct ReceiveMoneyLinkContentView: View {
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { _ in
             ZStack(alignment: .top) {
-                AppTheme.backgroundGradient.ignoresSafeArea()
+                AuroraBackground()
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 40) {
@@ -80,7 +80,7 @@ struct ReceiveMoneyLinkContentView: View {
                 }
                 .padding(.horizontal, 16)
                 .background(alignment: .top) {
-                    ModalTopBarBackdrop(maskFadeStart: 0.5)
+                    AuroraTopBarBackdrop(maskFadeStart: 0.5)
                         .ignoresSafeArea(edges: .top)
                         .allowsHitTesting(false)
                 }
@@ -433,15 +433,21 @@ struct ReceiveMoneyLinkContentView: View {
             }
             .buttonStyle(ScaleButtonStyle())
 
-            Button(action: { onCopyLink?() }) {
+            CopyFeedbackButton(action: { onCopyLink?() }) { copied in
                 HStack(spacing: 4) {
-                    Image("icon-file-copy-line", bundle: NativeUIBundle.bundle)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 24, height: 24)
-                        .foregroundColor(.white)
-                    Text("Copy link")
+                    if copied {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundColor(.white)
+                    } else {
+                        Image("icon-file-copy-line", bundle: NativeUIBundle.bundle)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 24, height: 24)
+                            .foregroundColor(.white)
+                    }
+                    Text(copied ? "Copied!" : "Copy link")
                         .font(.scaledSen(18, weight: .semibold))
                         .foregroundColor(.white)
                 }
@@ -450,7 +456,6 @@ struct ReceiveMoneyLinkContentView: View {
                 .background(AppTheme.purpleCyanGradient)
                 .clipShape(Capsule())
             }
-            .buttonStyle(ScaleButtonStyle())
         }
     }
 

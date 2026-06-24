@@ -119,17 +119,25 @@ struct QRCodeCard: View {
                 .lineLimit(1)
 
             if let onCopy {
-                Button(action: onCopy) {
-                    Image("icon-file-copy-line", bundle: NativeUIBundle.bundle)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .foregroundColor(textColor)
-                        .frame(width: 14, height: 14)
+                CopyFeedbackButton(action: onCopy) { copied in
+                    Group {
+                        if copied {
+                            Image(systemName: "checkmark")
+                                .resizable()
+                                .scaledToFit()
+                                .foregroundColor(.green)
+                        } else {
+                            Image("icon-file-copy-line", bundle: NativeUIBundle.bundle)
+                                .renderingMode(.template)
+                                .resizable()
+                                .scaledToFit()
+                                .foregroundColor(textColor)
+                        }
+                    }
+                    .frame(width: 14, height: 14)
+                    .accessibilityLabel(copied ? "Link copied to clipboard" : "Copy link")
+                    .accessibilityIdentifier("qr-card-copy")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Copy link")
-                .accessibilityIdentifier("qr-card-copy")
             }
         }
         .padding(.horizontal, 18)

@@ -22,12 +22,20 @@ struct ReceiveEthAddressContentView: View {
     @State private var warningAcknowledged = false
     @State private var pendingAction: WarningGatedAction?
 
+    /// Copy-button "Copied!" feedback. Driven by the real copy event in
+    /// `runAction(.copy)` — NOT the button tap — because the first tap pops the
+    /// one-time-address warning instead of copying, and the copy that follows the
+    /// user acknowledging the sheet must still flash the confirmation. Mirrors the
+    /// shared `CopyFeedbackButton` timing (spring, cancelable 2s reset).
+    @State private var copyConfirmed = false
+    @State private var copyResetWork: DispatchWorkItem?
+
     private enum WarningGatedAction { case copy, share, connect }
 
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { _ in
             ZStack(alignment: .top) {
-                AppTheme.backgroundGradient.ignoresSafeArea()
+                AuroraBackground()
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 40) {
@@ -54,7 +62,7 @@ struct ReceiveEthAddressContentView: View {
                 }
                 .padding(.horizontal, 16)
                 .background(alignment: .top) {
-                    ModalTopBarBackdrop(maskFadeStart: 0.5)
+                    AuroraTopBarBackdrop(maskFadeStart: 0.5)
                         .ignoresSafeArea(edges: .top)
                         .allowsHitTesting(false)
                 }
@@ -70,6 +78,8 @@ struct ReceiveEthAddressContentView: View {
                 warningAcknowledged = false
                 warningVisible = false
                 pendingAction = nil
+                copyResetWork?.cancel()
+                copyConfirmed = false
             }
         }
     }
@@ -96,10 +106,29 @@ struct ReceiveEthAddressContentView: View {
 
     private func runAction(_ action: WarningGatedAction) {
         switch action {
-        case .copy: onCopyTap?()
+        case .copy:
+            onCopyTap?()
+            flashCopied()
         case .share: onShareTap?()
         case .connect: onConnectWalletTap?()
         }
+    }
+
+    /// Flash the Copy button's "Copied!" state for 2s (cancelable so repeated
+    /// copies don't flicker). Matches `CopyFeedbackButton`'s behaviour, applied
+    /// here from the copy event rather than the tap (see `copyConfirmed`).
+    private func flashCopied() {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+            copyConfirmed = true
+        }
+        copyResetWork?.cancel()
+        let work = DispatchWorkItem {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                copyConfirmed = false
+            }
+        }
+        copyResetWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
     }
 
     // MARK: - Network section (privacy card + address card + "or" + connect card)
@@ -255,13 +284,19 @@ struct ReceiveEthAddressContentView: View {
 
             Button(action: { requestAction(.copy) }) {
                 HStack(spacing: 4) {
-                    Image("icon-file-copy-line", bundle: NativeUIBundle.bundle)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 24, height: 24)
-                        .foregroundColor(.white)
-                    Text("Copy")
+                    if copyConfirmed {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundColor(.white)
+                    } else {
+                        Image("icon-file-copy-line", bundle: NativeUIBundle.bundle)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 24, height: 24)
+                            .foregroundColor(.white)
+                    }
+                    Text(copyConfirmed ? "Copied!" : "Copy")
                         .font(.scaledSen(18, weight: .semibold))
                         .foregroundColor(.white)
                 }
