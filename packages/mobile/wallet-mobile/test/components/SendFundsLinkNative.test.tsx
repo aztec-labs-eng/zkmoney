@@ -150,6 +150,8 @@ vi.mock("@obsidion/sdk", () => ({
     PENDING: "pending",
   },
   nextOperationId: (kind: string) => `${kind}_op_1`,
+  // `lazyStart.ts` calls this at module-eval (LAZY_TIMING_BENCH); keep it inert.
+  readTimingBenchFlag: () => false,
 }))
 
 vi.mock("expo-clipboard", () => ({
