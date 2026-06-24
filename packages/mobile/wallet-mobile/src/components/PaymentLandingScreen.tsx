@@ -1,5 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Linking, Share, StyleSheet, View } from "react-native"
+import {
+  ActivityIndicator,
+  Alert,
+  Linking,
+  Share,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native"
 import * as Clipboard from "expo-clipboard"
 import {
   useAccountContext,
@@ -28,11 +37,9 @@ import {
   type NativeContactTapPayload,
   type NativeTxDetailDTO,
 } from "../../modules/native-ui"
-import {
-  buildUserQRPayload,
-  parseUserTagFromQRPayload,
-  qrPayloadDisplayLabel,
-} from "../utils/qrPayload"
+import { qrPayloadDisplayLabel } from "../utils/qrPayload"
+import { useQRHandshakeShare } from "../hooks/useQRHandshakeShare"
+import { useQRHandshakeScan } from "../hooks/useQRHandshakeScan"
 import { buildBridgeTxDetailDTO, enrichTxDetailWithContact } from "../platform/bridge"
 import { SendFundsLinkNative } from "./SendFundsLinkNative"
 import { ClaimPaylinkNative } from "./ClaimPaylinkNative"
@@ -148,48 +155,61 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   // ─── Share-my-QR sheet ──────────────────────────────────────────────────
   // The Contacts header QR button opens the same "Share link to get paid"
-  // sheet used on Profile. The QR encodes the user's `https://<tag>.zk.money`
-  // link; scanning someone else's reuses the existing `openTag` handoff below.
+  // sheet used on Profile and Home. Showing it mints a FRESH single-use
+  // serverless handshake link (`{tag}.zk.money/connect#…`) via
+  // `useQRHandshakeShare`; scanning someone else's code is owned by
+  // `useQRHandshakeScan` (handshake `/connect#…` first, bare-tag `openTag`
+  // fallback) — the same handoff Home and Profile use.
+  const [qrVisible, setQrVisible] = useState(false)
   const qrTag = currentWalletIdentity.tag
-  const qrPayload = useMemo(() => buildUserQRPayload(qrTag || ""), [qrTag])
-  const qrDisplayLabel = useMemo(() => qrPayloadDisplayLabel(qrPayload), [qrPayload])
+  const handshakeQr = useQRHandshakeShare({
+    visible: qrVisible,
+    name: qrTag || undefined,
+    l2Address: obsidionAccount?.getAddress().toString(),
+  })
+  const qrDisplayLabel = useMemo(
+    () => (handshakeQr.payload ? qrPayloadDisplayLabel(handshakeQr.payload) : ""),
+    [handshakeQr.payload],
+  )
 
   const handleQrShare = useCallback(async () => {
+    if (!handshakeQr.payload) return
     try {
-      await Share.share({ message: qrPayload })
+      await Share.share({ message: handshakeQr.payload })
     } catch (error) {
       console.warn("[payments] qr-share failed", error)
     }
-  }, [qrPayload])
+  }, [handshakeQr.payload])
 
   const handleQrCopy = useCallback(async () => {
+    if (!handshakeQr.payload) return
     try {
-      await Clipboard.setStringAsync(qrPayload)
+      await Clipboard.setStringAsync(handshakeQr.payload)
     } catch (error) {
       console.warn("[payments] qr-copy failed", error)
     }
-  }, [qrPayload])
+  }, [handshakeQr.payload])
+
+  const qrHandshake = useQRHandshakeScan({
+    ownTag: qrTag || undefined,
+    ownL2Address: obsidionAccount?.getAddress().toString(),
+    onError: (message) => Alert.alert("Couldn't add contact", message),
+  })
 
   const handleQrScanResult = useCallback(
     (payload: string) => {
       setQrVisible(false)
-      const scannedTag = parseUserTagFromQRPayload(payload)
-      if (!scannedTag) {
-        console.warn("[payments] qr-scan: unrecognised payload", payload)
-        return
-      }
-      if (qrTag && scannedTag === qrTag.toLowerCase()) return
-      router.setParams({ openTag: scannedTag })
+      void qrHandshake.scan(payload).catch((err) => {
+        console.warn("[payments] qr-scan failed", err)
+      })
     },
-    [router, qrTag],
+    [qrHandshake],
   )
 
   // ─── Page-owned UI state (cross-hook) ───────────────────────────────────
 
   const [selectedContact, setSelectedContact] = useState<SelectedContact | null>(null)
   const [contactsViewVisible, setContactsViewVisible] = useState(false)
-  // Shared "Share link to get paid" QR sheet, opened from the Contacts header.
-  const [qrVisible, setQrVisible] = useState(false)
   // True when this Contacts session was entered from the Receive sheet
   // (`?openContacts`). Drives back-out to return to Home instead of revealing
   // the NewPayment landing underneath. Reset when entered any other way.
@@ -827,19 +847,45 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         onShowMyCode={() => setQrVisible(true)}
       />
 
-      {/* Shared "Share link to get paid" sheet (same as Profile). Always
-          mounted so the bottom-sheet present/dismiss animations play. */}
-      <NativeQRView
-        style={[StyleSheet.absoluteFill, { zIndex: 102 }]}
-        pointerEvents={qrVisible ? "auto" : "none"}
-        visible={qrVisible}
-        payload={qrPayload}
-        displayLabel={qrDisplayLabel}
-        onBack={() => setQrVisible(false)}
-        onShare={handleQrShare}
-        onCopy={handleQrCopy}
-        onScanResult={(e) => handleQrScanResult(e.nativeEvent.payload)}
-      />
+      {/* Shared "Share link to get paid" sheet (same as Profile / Home).
+          Rendered only once the handshake link is minted; a minting/failure
+          overlay covers the not-ready state. */}
+      {qrVisible && handshakeQr.status === "ready" && handshakeQr.payload && (
+        <NativeQRView
+          style={[StyleSheet.absoluteFill, { zIndex: 102 }]}
+          visible
+          payload={handshakeQr.payload}
+          displayLabel={qrDisplayLabel}
+          onBack={() => setQrVisible(false)}
+          onShare={handleQrShare}
+          onCopy={handleQrCopy}
+          onScanResult={(e) => handleQrScanResult(e.nativeEvent.payload)}
+        />
+      )}
+
+      {qrVisible && handshakeQr.status !== "ready" && (
+        <View style={[StyleSheet.absoluteFill, styles.qrPlaceholder, { zIndex: 102 }]}>
+          <TouchableOpacity
+            style={styles.qrPlaceholderBack}
+            onPress={() => setQrVisible(false)}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Text style={styles.qrPlaceholderBackText}>Back</Text>
+          </TouchableOpacity>
+          {handshakeQr.status === "error" ? (
+            <>
+              <Text style={styles.qrPlaceholderError}>
+                {handshakeQr.error ?? "Couldn't generate code — check your connection"}
+              </Text>
+              <TouchableOpacity style={styles.qrRetryButton} onPress={handshakeQr.retry}>
+                <Text style={styles.qrRetryText}>Try again</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <ActivityIndicator size="large" color="#FFFFFF" />
+          )}
+        </View>
+      )}
 
       <NativeAddContactSheetView
         style={[StyleSheet.absoluteFill, { zIndex: 2 }]}
@@ -947,5 +993,37 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#0B0B0B",
+  },
+  qrPlaceholder: {
+    backgroundColor: "#070707",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 32,
+  },
+  qrPlaceholderBack: {
+    position: "absolute",
+    top: 60,
+    left: 20,
+  },
+  qrPlaceholderBackText: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 16,
+  },
+  qrPlaceholderError: {
+    color: "rgba(255,255,255,0.85)",
+    fontSize: 15,
+    textAlign: "center",
+    marginBottom: 20,
+  },
+  qrRetryButton: {
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: "rgba(255,255,255,0.12)",
+  },
+  qrRetryText: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "600",
   },
 })
