@@ -1077,6 +1077,15 @@ export function usePaymentFlow({
     transferBroadcaster,
   ])
 
+  // Latest `startSend` in a ref so the speculative-prepare effect can call it
+  // WITHOUT depending on its churning identity: startSend's useCallback deps
+  // include `usdcAsset`, whose object identity changes on every balance refresh,
+  // so a direct dep would re-run the prepare effect (and re-arm a speculative
+  // send) on each refresh. Assign-during-render keeps the ref current before any
+  // effect runs (order-independent); it is read only inside the prepare effect.
+  const startSendRef = useRef(startSend)
+  startSendRef.current = startSend
+
   // ─── Confirm tap ─────────────────────────────────────────────────────────
   //
   // If a speculative prepare is live, just open its gate (the send is already
@@ -1121,17 +1130,27 @@ export function usePaymentFlow({
   // the speculative prepare on leaving "confirm" (dismiss → "amount"; or
   // confirm → "sending", where teardown no-ops because phase is "confirmed")
   // and on unmount.
+  // Stable primitives the prepare effect keys on. `usdcAsset` (a fresh object
+  // from a [assets] memo) and `flowContact` churn identity on balance refreshes,
+  // but only their address/tag are load-bearing here — depending on the stable
+  // strings keeps the single-flight fingerprint from being re-armed by
+  // incidental re-renders.
+  const usdcAddress = usdcAsset?.address
+  const contactTag = flowContact?.tag
+
   useEffect(() => {
     if (flowMode !== "send" || flowStep !== "confirm") return
-    if (!usdcAsset || !obsidionAccount || !tokenService || !flowContact) return
+    if (!usdcAddress || !obsidionAccount || !tokenService || !contactTag) return
     // Don't speculate while a prior send is still in flight / draining — mirrors
     // startSend's own double-tap/drain guard. Without this, the effect could set
     // a "speculative" gate that startSend then refuses to start, hanging the
     // Confirm tap that later resolves that dead gate.
     if (confirmInFlightRef.current || confirmContextRef.current !== null) return
-    const fp = sendFingerprint(flowContact.tag, enteredAmount, usdcAsset.address)
-    // Already preparing this exact input → no-op (covers re-render churn and
-    // React StrictMode's effect re-run after its cleanup tore the prior down).
+    const fp = sendFingerprint(contactTag, enteredAmount, usdcAddress)
+    // Already preparing this exact input while the prepare is still live → no-op
+    // (covers benign same-input re-renders; phase stays "speculative"). It does
+    // NOT cover a re-run after the cleanup nulled the phase (dev StrictMode
+    // setup→cleanup→setup) — that path re-arms, which is harmless in dev only.
     if (preparePhaseRef.current === "speculative" && prepareFingerprintRef.current === fp) {
       return
     }
@@ -1140,25 +1159,29 @@ export function usePaymentFlow({
       teardownPrepare("input-change")
     }
     const gate = makeDeferred<void>()
+    // Mark the gate's rejection handled — a teardown can reject it before
+    // startSend threads gate.promise into sendToken (StrictMode / quick
+    // dismiss), which would otherwise surface as an unhandled rejection. The
+    // real consumer (startSend's `await gate.promise`) still sees the rejection.
+    gate.promise.catch(() => {})
     prepareGateRef.current = gate
     preparePhaseRef.current = "speculative"
     prepareFingerprintRef.current = fp
     if (prepareTtlTimerRef.current) clearTimeout(prepareTtlTimerRef.current)
     prepareTtlTimerRef.current = setTimeout(() => teardownPrepare("ttl"), LAZY_PREPARE_TTL_MS)
     if (LAZY_TIMING_BENCH) console.log(`[LazySim] prepare start fp=${fp}`)
-    void startSend(gate)
+    void startSendRef.current(gate)
     return () => {
       teardownPrepare("left-confirm")
     }
   }, [
     flowMode,
     flowStep,
-    usdcAsset,
+    usdcAddress,
     obsidionAccount,
     tokenService,
-    flowContact,
+    contactTag,
     enteredAmount,
-    startSend,
     teardownPrepare,
   ])
 
