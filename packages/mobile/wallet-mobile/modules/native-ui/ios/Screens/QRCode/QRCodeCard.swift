@@ -3,6 +3,25 @@ import UIKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
 
+/// Convert a claim paylink (`https://claim.zk.money/<hash>#<key>`) to its
+/// actionable `zkmoney://claim/<hash>#<key>` deeplink — used as the **QR
+/// payload** so a scan opens the app directly, while the displayed link text
+/// keeps the clean `claim.zk.money` form. Mirrors the TS `deeplinkPaylinkUrl`
+/// (`src/utils/paylinkUrl.ts`) for the copy/share value.
+///
+/// TEMPORARY: this is a stopgap until the `claim.zk.money` universal link is
+/// set up (AASA host file + verification); revert to returning `url` unchanged
+/// once it's live so the https link is used everywhere again. A non-paylink URL
+/// (or one missing the hash/key) is returned unchanged (safe no-op).
+func paylinkDeeplink(_ url: String) -> String {
+    guard let comps = URLComponents(string: url),
+          comps.host?.lowercased() == "claim.zk.money" else { return url }
+    let hash = comps.path.split(separator: "/").last.map(String.init) ?? ""
+    let key = comps.fragment ?? ""
+    guard !hash.isEmpty, !key.isEmpty else { return url }
+    return "zkmoney://claim/\(hash)#\(key)"
+}
+
 struct QRCodeCard: View {
     let payload: String
     var displayLabel: String? = nil

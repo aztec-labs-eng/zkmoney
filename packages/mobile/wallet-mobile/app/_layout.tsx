@@ -86,6 +86,8 @@ import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxReceiverDriverMount"
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
 import { BottomSheetProvider } from "../src/contexts/BottomSheetContext"
+import { PaylinkClaimProvider } from "../src/contexts/PaylinkClaimContext"
+import { PaylinkClaimMount } from "../src/components/PaylinkClaimMount"
 import { UserProfileProvider } from "../src/profile/useUserProfile"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
@@ -671,13 +673,21 @@ export default function RootLayout() {
               unaffected. */}
           <UserProfileProvider>
             <BottomSheetProvider>
-              <Stack screenOptions={{ headerShown: false }}>
-                <Stack.Screen name="(tabs)" />
-                <Stack.Screen name="activity" />
-                <Stack.Screen name="profile" />
-                <Stack.Screen name="settings" />
-                <Stack.Screen name="onboarding" />
-              </Stack>
+              <PaylinkClaimProvider>
+                <Stack screenOptions={{ headerShown: false }}>
+                  <Stack.Screen name="(tabs)" />
+                  <Stack.Screen name="activity" />
+                  <Stack.Screen name="profile" />
+                  <Stack.Screen name="settings" />
+                  <Stack.Screen name="onboarding" />
+                </Stack>
+                {/* Global paylink-claim sheet + deeplink listener. Lives over
+                    every tab (inside BottomSheetProvider for tab-bar hiding and
+                    ObsidionAppProvider for the claim hooks) so a deeplinked
+                    link surfaces the Accept/Decline sheet over Home, not just
+                    inside the Send tab. */}
+                <PaylinkClaimMount />
+              </PaylinkClaimProvider>
             </BottomSheetProvider>
           </UserProfileProvider>
           <StatusBar style="light" />

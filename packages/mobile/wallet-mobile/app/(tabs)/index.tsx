@@ -45,6 +45,7 @@ import {
 } from "../../modules/native-ui"
 import { buildChatMessages, type SelectedContact } from "../../src/utils/paymentsChat"
 import { qrPayloadDisplayLabel } from "../../src/utils/qrPayload"
+import { deeplinkPaylinkUrl } from "../../src/utils/paylinkUrl"
 import { useQRHandshakeShare } from "../../src/hooks/useQRHandshakeShare"
 import { useQRHandshakeScan } from "../../src/hooks/useQRHandshakeScan"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
@@ -647,16 +648,18 @@ function HomeWithAccount() {
     })
   }, [])
 
+  // Copy/share the actionable `zkmoney://` deeplink (see deeplinkPaylinkUrl);
+  // the detail sheet keeps displaying the clean `claim.zk.money` form.
   const handlePaylinkCopy = useCallback(async () => {
     const url = topOverlay.selectedTx?.paylink?.claimURL
     if (!url) return
-    await Clipboard.setStringAsync(url)
+    await Clipboard.setStringAsync(deeplinkPaylinkUrl(url))
   }, [topOverlay.selectedTx])
 
   const handlePaylinkShare = useCallback(async () => {
     const url = topOverlay.selectedTx?.paylink?.claimURL
     if (!url) return
-    await Share.share({ message: url })
+    await Share.share({ message: deeplinkPaylinkUrl(url) })
   }, [topOverlay.selectedTx])
 
   const handleStoryComplete = useCallback(() => {

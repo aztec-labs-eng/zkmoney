@@ -916,7 +916,7 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
 
 export interface NativeClaimPaylinkViewProps extends ViewProps {
   visible: boolean
-  step: "input" | "claiming" | "cleaning-up" | "success" | "error"
+  step: "input" | "confirm" | "claiming" | "cleaning-up" | "success" | "error"
   parsedAmount: string
   parsedType: string
   provingStage: string
@@ -924,6 +924,12 @@ export interface NativeClaimPaylinkViewProps extends ViewProps {
   errorMessage: string
   hasCachedProof: boolean
   cachedEmail: string
+  /**
+   * Best-effort sender label shown in the confirm sheet's "Sent from" card.
+   * A cold deeplink can't resolve the real sender, so this is "Someone" by
+   * default; a future claim-from-contact-chat path can pass the real `@tag`.
+   */
+  counterparty: string
   onBack?: () => void
   onUrlPasted?: (event: { nativeEvent: { url: string } }) => void
   onClaimDirect?: () => void
@@ -937,6 +943,12 @@ export interface NativeClaimPaylinkViewProps extends ViewProps {
    * Parity with `onRefundCancel` on the send-funds-link view.
    */
   onCancelClaim?: () => void
+  /**
+   * Fired by the confirm sheet's "Decline" button. Wires to
+   * ClaimPaylinkNative.tsx's `handleDecline` — records the link's hash in the
+   * dismissal store (so a future deeplink won't auto-prompt) and closes.
+   */
+  onDecline?: () => void
   onDone?: () => void
   onRetry?: () => void
 }

@@ -13,6 +13,7 @@ public class NativeClaimPaylinkModule: Module {
                 "onClaimWithApple",
                 "onClaimWithGoogle",
                 "onCancelClaim",
+                "onDecline",
                 "onDone",
                 "onRetry"
             )
@@ -68,6 +69,12 @@ public class NativeClaimPaylinkModule: Module {
             Prop("cachedEmail") { (view, cachedEmail: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.cachedEmail = cachedEmail ?? ""
+                }
+            }
+
+            Prop("counterparty") { (view, counterparty: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.counterparty = counterparty ?? ""
                 }
             }
         }

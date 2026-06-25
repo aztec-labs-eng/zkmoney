@@ -39,6 +39,7 @@ import {
 import { truncateMiddle } from "@/utils/helpers"
 import { avatarColorsForTag } from "../src/utils/avatarColors"
 import { buildPaylinkHistoryDetail } from "@/utils/paylinkHistoryDetail"
+import { deeplinkPaylinkUrl } from "@/utils/paylinkUrl"
 import { asyncStorageAdapter } from "../src/platform"
 import {
   bridgePhaseSubline,
@@ -1501,16 +1502,18 @@ export default function ActivityTab() {
     })
   }, [])
 
+  // Copy/share the actionable `zkmoney://` deeplink (see deeplinkPaylinkUrl);
+  // the detail sheet keeps displaying the clean `claim.zk.money` form.
   const handlePaylinkCopy = useCallback(async () => {
     const url = liveSelectedTx?.paylink?.claimURL
     if (!url) return
-    await Clipboard.setStringAsync(url)
+    await Clipboard.setStringAsync(deeplinkPaylinkUrl(url))
   }, [liveSelectedTx])
 
   const handlePaylinkShare = useCallback(async () => {
     const url = liveSelectedTx?.paylink?.claimURL
     if (!url) return
-    await Share.share({ message: url })
+    await Share.share({ message: deeplinkPaylinkUrl(url) })
   }, [liveSelectedTx])
 
   useFocusEffect(

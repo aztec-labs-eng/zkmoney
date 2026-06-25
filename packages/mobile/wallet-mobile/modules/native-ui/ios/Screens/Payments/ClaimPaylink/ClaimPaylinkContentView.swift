@@ -11,11 +11,16 @@ struct ClaimPaylinkContentView: View {
     var onClaimWithApple: (() -> Void)?
     var onClaimWithGoogle: (() -> Void)?
     var onCancelClaim: (() -> Void)?
+    var onDecline: (() -> Void)?
     var onDone: (() -> Void)?
     var onRetry: (() -> Void)?
 
     @State private var urlText: String = ""
     @FocusState private var isUrlFocused: Bool
+    /// Email/ZK links can't be claimed with a single tap (OAuth + proving is
+    /// required), so the confirm sheet's "Accept" reveals an Apple/Google
+    /// choice for those flavors instead of claiming immediately.
+    @State private var showingProviders: Bool = false
 
     var body: some View {
         // Pattern matching `NewPaymentContentView` / `ContactsView` —
@@ -28,6 +33,29 @@ struct ClaimPaylinkContentView: View {
     }
 
     private var body_: some View {
+        Group {
+            if viewModel.step == "confirm" {
+                // The deeplink/parsed confirmation is a floating bottom sheet
+                // over a dimmed scrim (Home shows through), matching Figma
+                // 8155-6506 — NOT the full-screen Aurora the other steps use.
+                confirmOverlay
+            } else {
+                auroraSteps
+            }
+        }
+        // Clear focus on any step transition. @FocusState lives on the parent
+        // view, so a focus value set during the input step persists when the
+        // TextField unmounts (confirm / claiming / success / …) and re-applies
+        // the moment it re-mounts; this guard keeps the URL keyboard from
+        // briefly re-appearing. Also reset the provider reveal whenever we
+        // leave the confirm step so a fresh confirm always starts collapsed.
+        .onChange(of: viewModel.step) { newStep in
+            isUrlFocused = false
+            if newStep != "confirm" { showingProviders = false }
+        }
+    }
+
+    private var auroraSteps: some View {
         ZStack(alignment: .top) {
             AuroraBackground()
 
@@ -71,15 +99,6 @@ struct ClaimPaylinkContentView: View {
                     .ignoresSafeArea(edges: .top)
                     .allowsHitTesting(false)
             }
-        }
-        // Clear focus on any step transition. @FocusState lives on the
-        // parent view, so a focus value set during the input step
-        // persists when the TextField unmounts (claiming / success /
-        // etc.) and re-applies the moment the TextField re-mounts —
-        // e.g., on Done's resetAll-to-input + visibility-toggle race,
-        // the URL keyboard would briefly re-appear without this guard.
-        .onChange(of: viewModel.step) { _ in
-            isUrlFocused = false
         }
     }
 
@@ -152,11 +171,6 @@ struct ClaimPaylinkContentView: View {
                 ))
             }
 
-            // Parsed info card (shown when URL is parsed)
-            if !viewModel.parsedAmount.isEmpty {
-                parsedInfoCard
-            }
-
             // Parse error
             if !viewModel.errorMessage.isEmpty && viewModel.parsedAmount.isEmpty {
                 Text(viewModel.errorMessage)
@@ -164,127 +178,283 @@ struct ClaimPaylinkContentView: View {
                     .foregroundColor(.red.opacity(0.9))
                     .padding(.horizontal, 4)
             }
+        }
+    }
 
-            // Claim buttons (shown when URL is parsed)
-            if !viewModel.parsedAmount.isEmpty {
-                if viewModel.hasCachedProof && !viewModel.cachedEmail.isEmpty {
-                    // Cached proof available — single claim button, no OAuth needed
-                    Button(action: { onClaimCached?() }) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "bolt.fill")
-                                .font(.appCardTitleMedium)
-                            Text("Claim as \(viewModel.cachedEmail)")
-                                .font(.appCardTitle)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                        }
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 52)
-                        .background(
-                            AppTheme.purpleCyanGradient
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                    }
-                    .buttonStyle(ScaleButtonStyle())
-                } else if viewModel.parsedType == "Direct" {
-                    // Direct paylink — single claim button, no authentication
-                    Button(action: { onClaimDirect?() }) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "arrow.down.circle.fill")
-                                .font(.appCardTitleMedium)
-                            Text("Claim")
-                                .font(.appCardTitle)
-                        }
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 52)
-                        .background(
-                            AppTheme.purpleCyanGradient
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                    }
-                    .buttonStyle(ScaleButtonStyle())
-                } else {
-                    VStack(spacing: 12) {
-                        // Apple Sign-In (primary)
-                        Button(action: { onClaimWithApple?() }) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "apple.logo")
-                                    .font(.appCardTitleMedium)
-                                Text("Claim with Apple")
-                                    .font(.appCardTitle)
-                            }
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 52)
-                            .background(
-                                AppTheme.purpleCyanGradient
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                        }
-                        .buttonStyle(ScaleButtonStyle())
+    // MARK: - Confirm Step (Figma 8155-6506)
 
-                        // Google Sign-In (secondary)
-                        Button(action: { onClaimWithGoogle?() }) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "globe")
-                                    .font(.appBodyMedium)
-                                Text("Claim with Google")
-                                    .font(.appBodyMedium)
-                            }
-                            .foregroundColor(AppTheme.secondaryText)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .cardContainer()
-                        }
-                        .buttonStyle(ScaleButtonStyle())
-                    }
+    /// Floating bottom-sheet confirmation shown once a link is parsed (deeplink
+    /// or manual paste). The dimmed scrim lets Home show through; the card
+    /// carries the amount, "Sent from", date + Pending status, and the
+    /// Decline / Accept actions.
+    private var confirmOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.6)
+                .ignoresSafeArea()
+                .onTapGesture { onBack?() }
+
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                SheetSurface {
+                    confirmContent
+                        .padding(24)
                 }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 24)
+            }
+        }
+        .colorScheme(.dark)
+    }
+
+    private var confirmContent: some View {
+        VStack(spacing: 16) {
+            confirmHeader
+
+            if !viewModel.errorMessage.isEmpty {
+                // A deeplink whose parse failed (bad/expired link, backend
+                // miss) surfaces the error inline rather than dumping the user
+                // back to the URL-paste field they never used.
+                confirmErrorBody
+            } else if viewModel.parsedAmount.isEmpty {
+                // Deeplink shell while the link parses (fetch + decrypt).
+                confirmLoadingBody
+            } else {
+                confirmReadyBody
             }
         }
     }
 
-    // MARK: - Parsed Info Card
-
-    private var parsedInfoCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Payment Details")
-                    .font(.appCaptionMedium)
-                    .foregroundColor(AppTheme.secondaryText)
-                Spacer()
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.appBody)
-                    .foregroundColor(.green)
+    private var confirmReadyBody: some View {
+        VStack(spacing: 16) {
+            VStack(spacing: 12) {
+                goldStatusPill("Owes you")
+                Text("$\(viewModel.parsedAmount)")
+                    .font(.scaledSen(50, weight: .semibold))
+                    .foregroundColor(AppTheme.primaryText)
             }
 
-            HStack(spacing: 16) {
-                // Amount
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Amount")
-                        .font(.appMicro)
-                        .foregroundColor(AppTheme.secondaryText)
-                    Text("\(viewModel.parsedAmount) USDC")
-                        .font(.appTitleSmall)
-                        .foregroundColor(.white)
-                }
+            sentFromCard
+            detailsCard
 
-                Spacer()
+            if showingProviders {
+                providerSection
+            } else {
+                confirmButtonRow
+            }
+        }
+    }
 
-                // Type
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text("Type")
-                        .font(.appMicro)
-                        .foregroundColor(AppTheme.secondaryText)
-                    Text(viewModel.parsedType)
-                        .font(.appBodyMedium)
-                        .foregroundColor(.white)
+    private var confirmLoadingBody: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                .scaleEffect(1.3)
+            Text("Loading payment link…")
+                .font(.scaledSen(14))
+                .foregroundColor(AppTheme.secondaryText)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+    }
+
+    private var confirmErrorBody: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 40))
+                .foregroundColor(.orange)
+            Text(viewModel.errorMessage)
+                .font(.scaledSen(14))
+                .foregroundColor(AppTheme.secondaryText)
+                .multilineTextAlignment(.center)
+            Button(action: { onBack?() }) {
+                Text("Close")
+                    .font(.scaledSen(18, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 56)
+                    .background(
+                        Capsule()
+                            .fill(Color.white.opacity(0.1))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+                    )
+            }
+            .buttonStyle(ScaleButtonStyle())
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+    }
+
+    private var confirmHeader: some View {
+        HStack {
+            GlassCircleButton(
+                action: {
+                    if showingProviders { showingProviders = false } else { onBack?() }
+                },
+                accessibilityLabel: "Back"
+            ) {
+                BackArrowShape()
+                    .fill(Color.white)
+                    .frame(width: 13, height: 11.25)
+            }
+            Spacer()
+        }
+        .frame(height: 40)
+    }
+
+    /// Gold "Owes you" pill — the incoming-value badge from the activity row,
+    /// matching Figma's `verifier_wrapper` (gold@3% capsule + clock glyph).
+    private func goldStatusPill(_ text: String) -> some View {
+        HStack(spacing: 4) {
+            Text(text)
+                .font(.appMicro)
+                .foregroundColor(AppTheme.accentGold)
+            ClockIconShape()
+                .fill(AppTheme.accentGold, style: FillStyle(eoFill: true))
+                .frame(width: 12, height: 12)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .background(Capsule().fill(AppTheme.accentGold.opacity(0.03)))
+        .shadow(color: .black.opacity(0.1), radius: 5)
+    }
+
+    private var sentFromCard: some View {
+        HStack(spacing: 8) {
+            Text("Sent from")
+                .font(.scaledSen(14, weight: .bold))
+                .foregroundColor(AppTheme.primaryText)
+            Spacer(minLength: 8)
+            Text(viewModel.counterparty.isEmpty ? "Someone" : viewModel.counterparty)
+                .font(.scaledSen(14, weight: .medium))
+                .foregroundColor(AppTheme.primaryText)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(AppTheme.cardSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(AppTheme.purpleCyanGradient, lineWidth: 1.5)
+        )
+    }
+
+    private var detailsCard: some View {
+        VStack(spacing: 20) {
+            HStack(spacing: 8) {
+                Text("Date")
+                    .font(.scaledSen(14))
+                    .foregroundColor(AppTheme.secondaryText)
+                Spacer(minLength: 8)
+                Text(dateText)
+                    .font(.scaledSen(14, weight: .semibold))
+                    .foregroundColor(AppTheme.primaryText)
+            }
+            Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
+            HStack(spacing: 8) {
+                Text("Status")
+                    .font(.scaledSen(14))
+                    .foregroundColor(AppTheme.secondaryText)
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    Circle().fill(AppTheme.accentGold).frame(width: 8, height: 8)
+                    Text("Pending")
+                        .font(.scaledSen(14, weight: .semibold))
+                        .foregroundColor(AppTheme.accentGold)
                 }
             }
         }
-        .padding(16)
-        .cardContainer()
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(AppTheme.cardSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+        )
+    }
+
+    private var dateText: String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return "Today, \(formatter.string(from: Date()))"
+    }
+
+    /// Decline (glass) + Accept (gradient). Accept routes by flavor: direct /
+    /// cached → claim immediately; email/ZK → reveal the Apple/Google choice.
+    private var confirmButtonRow: some View {
+        HStack(spacing: 12) {
+            Button(action: { onDecline?() }) {
+                Text("Decline")
+                    .font(.scaledSen(18, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 56)
+                    .background(
+                        Capsule()
+                            .fill(Color.white.opacity(0.1))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+                    )
+            }
+            .buttonStyle(ScaleButtonStyle())
+
+            Button(action: handleAccept) {
+                Text("Accept")
+                    .font(.scaledSen(18, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 56)
+                    .background(Capsule().fill(AppTheme.purpleCyanGradient))
+            }
+            .buttonStyle(ScaleButtonStyle())
+        }
+    }
+
+    private func handleAccept() {
+        if viewModel.hasCachedProof && !viewModel.cachedEmail.isEmpty {
+            onClaimCached?()
+        } else if viewModel.parsedType == "Direct" {
+            onClaimDirect?()
+        } else {
+            // Email/ZK links need OAuth + proving — reveal the provider choice.
+            showingProviders = true
+        }
+    }
+
+    /// Apple/Google choice for email/ZK links, revealed when Accept is tapped.
+    /// Not in the Figma (which only shows the direct case); follows the
+    /// existing claim screen's Apple-primary / Google-secondary treatment.
+    private var providerSection: some View {
+        VStack(spacing: 12) {
+            Button(action: { onClaimWithApple?() }) {
+                HStack(spacing: 8) {
+                    Image(systemName: "apple.logo")
+                        .font(.scaledSen(16, weight: .semibold))
+                    Text("Continue with Apple")
+                        .font(.scaledSen(18, weight: .semibold))
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 56)
+                .background(Capsule().fill(AppTheme.purpleCyanGradient))
+            }
+            .buttonStyle(ScaleButtonStyle())
+
+            Button(action: { onClaimWithGoogle?() }) {
+                Text("Continue with Google")
+                    .font(.scaledSen(16, weight: .medium))
+                    .foregroundColor(AppTheme.secondaryText)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(
+                        Capsule()
+                            .fill(Color.white.opacity(0.05))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+                    )
+            }
+            .buttonStyle(ScaleButtonStyle())
+        }
     }
 
     // MARK: - Claiming Step
@@ -477,12 +647,13 @@ struct ClaimPaylinkContentView: View {
     }
 }
 
-#Preview("Input — Direct Parsed") {
+#Preview("Confirm — Direct") {
     let vm = ClaimPaylinkViewModel()
     vm.visible = true
-    vm.step = "input"
-    vm.parsedAmount = "25.00"
+    vm.step = "confirm"
+    vm.parsedAmount = "50.25"
     vm.parsedType = "Direct"
+    vm.counterparty = "@cyphergirl"
     return ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         ClaimPaylinkContentView(
@@ -493,6 +664,31 @@ struct ClaimPaylinkContentView: View {
             onClaimCached: { print("claim_cached") },
             onClaimWithApple: { print("claim_apple") },
             onClaimWithGoogle: { print("claim_google") },
+            onDecline: { print("decline") },
+            onDone: { print("done") },
+            onRetry: { print("retry") }
+        )
+    }
+}
+
+#Preview("Confirm — Email") {
+    let vm = ClaimPaylinkViewModel()
+    vm.visible = true
+    vm.step = "confirm"
+    vm.parsedAmount = "120.00"
+    vm.parsedType = "Email"
+    vm.counterparty = "Someone"
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ClaimPaylinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onUrlPasted: { url in print("url_\(url)") },
+            onClaimDirect: { print("claim_direct") },
+            onClaimCached: { print("claim_cached") },
+            onClaimWithApple: { print("claim_apple") },
+            onClaimWithGoogle: { print("claim_google") },
+            onDecline: { print("decline") },
             onDone: { print("done") },
             onRetry: { print("retry") }
         )

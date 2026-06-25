@@ -6,6 +6,7 @@ import { NativeClaimPaylinkView } from "../../modules/native-ui"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
   TxLifecycleService,
+  PaylinkDismissalStore,
   usePaylinkEmail,
   usePaylink,
   useAccountContext,
@@ -22,13 +23,22 @@ import {
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GOOGLE_IOS_CLIENT_ID } from "@/config"
-import { createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/platform"
+import { asyncStorageAdapter, createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/platform"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
+import { paylinkHashFromUrl } from "../utils/paylinkUrl"
 
-type ClaimStep = "input" | "claiming" | "cleaning-up" | "success" | "error"
+type ClaimStep = "input" | "confirm" | "claiming" | "cleaning-up" | "success" | "error"
 
 interface ClaimPaylinkNativeProps {
   visible: boolean
+  /**
+   * Deeplink entry: a canonical paylink URL to auto-parse + present in the
+   * confirm sheet on open. When unset (manual "Claim a link" entry), the flow
+   * starts on the URL-paste `input` step.
+   */
+  initialUrl?: string
+  /** Best-effort sender label for the confirm sheet's "Sent from" card. */
+  counterparty?: string
   onBack: () => void
   onDone: () => void
 }
@@ -40,7 +50,13 @@ const PAYLINK_TYPE_LABELS: Record<string, string> = {
   paylinkDirect: "Direct",
 }
 
-export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNativeProps) {
+export function ClaimPaylinkNative({
+  visible,
+  initialUrl,
+  counterparty,
+  onBack,
+  onDone,
+}: ClaimPaylinkNativeProps) {
   const [step, setStep] = useState<ClaimStep>("input")
   const [parsedAmount, setParsedAmount] = useState("")
   const [parsedType, setParsedType] = useState("")
@@ -50,6 +66,10 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   const [cachedEmail, setCachedEmail] = useState("")
   const provingStartRef = useRef<number>(0)
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  // The URL of the link currently being confirmed (deeplink or manual paste).
+  // Captured at parse so `handleDecline` can derive the dismissal-store hash.
+  const currentUrlRef = useRef<string | null>(null)
 
   const parsedParamsRef = useRef<PaylinkParams | null>(null)
   const nonceRef = useRef<{ preimage: bigint; nonce: string } | null>(null)
@@ -120,6 +140,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     setProvingStage("")
     setProvingElapsed(0)
     setCachedEmail("")
+    currentUrlRef.current = null
     parsedParamsRef.current = null
     nonceRef.current = null
     cachedZkProofRef.current = null
@@ -417,9 +438,13 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     [assets],
   )
 
-  const handleUrlPasted = useCallback(
-    async (event: { nativeEvent: { url: string } }) => {
-      const url = event.nativeEvent.url
+  // Parse a paylink URL → populate the confirm sheet. `deeplink` controls the
+  // error fallback: a deeplink stays on the `confirm` step and surfaces the
+  // error inline (the user never saw the URL field), whereas a manual paste
+  // stays on `input` so the error renders under the paste field.
+  const parsePaylink = useCallback(
+    async (url: string, deeplink: boolean) => {
+      currentUrlRef.current = url
       setErrorMessage("")
       setParsedAmount("")
       setParsedType("")
@@ -448,14 +473,51 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
             )
           }
         }
+
+        setStep("confirm")
       } catch (error) {
         console.error("[ClaimPaylink] Failed to parse URL:", error)
         setErrorMessage(error instanceof Error ? error.message : "Invalid payment link")
         parsedParamsRef.current = null
+        if (deeplink) setStep("confirm")
       }
     },
     [formatAmount, obsidionAccount, zkJwtService],
   )
+
+  // Manual paste from the input step's URL field.
+  const handleUrlPasted = useCallback(
+    (event: { nativeEvent: { url: string } }) => {
+      void parsePaylink(event.nativeEvent.url, false)
+    },
+    [parsePaylink],
+  )
+
+  // Deeplink entry: when opened with an `initialUrl`, present the confirm sheet
+  // immediately (shell → loading) and parse the link. Skipped while a claim is
+  // actually in flight so a transient hide/reopen can't restart it.
+  useEffect(() => {
+    if (!visible || !initialUrl) return
+    if (stepRef.current === "claiming" || stepRef.current === "cleaning-up") return
+    setStep("confirm")
+    void parsePaylink(initialUrl, true)
+  }, [visible, initialUrl, parsePaylink])
+
+  // Decline: record the link's hash so a future deeplink won't auto-prompt,
+  // then close. No on-chain action — the escrow stays until the sender
+  // reclaims it after the grace period. Manual paste of a declined link still
+  // works (the dismissal set is only consulted by the deeplink handler).
+  const handleDecline = useCallback(() => {
+    const url = currentUrlRef.current
+    const hash = url ? paylinkHashFromUrl(url) : null
+    if (hash) {
+      void PaylinkDismissalStore.get(asyncStorageAdapter)
+        .add(hash)
+        .catch((err) => console.warn("[ClaimPaylink] dismissal persist failed:", err))
+    }
+    resetAll()
+    onDone()
+  }, [resetAll, onDone])
 
   // small helper used by every handler post-Symbol-mismatch — close the
   // pre-minted queue entry (started by `startTrackingTx`) as CANCELLED so
@@ -1091,6 +1153,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       errorMessage={errorMessage}
       hasCachedProof={!!cachedZkProofRef.current}
       cachedEmail={cachedEmail}
+      counterparty={counterparty ?? ""}
       onBack={handleBack}
       onUrlPasted={handleUrlPasted}
       onClaimDirect={handleClaimDirect}
@@ -1098,6 +1161,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       onClaimWithApple={handleClaimWithApple}
       onClaimWithGoogle={handleClaimWithGoogle}
       onCancelClaim={handleCancelClaim}
+      onDecline={handleDecline}
       onDone={handleDone}
       onRetry={handleRetry}
     />

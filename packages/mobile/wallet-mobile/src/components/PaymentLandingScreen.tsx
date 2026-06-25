@@ -42,10 +42,10 @@ import { useQRHandshakeShare } from "../hooks/useQRHandshakeShare"
 import { useQRHandshakeScan } from "../hooks/useQRHandshakeScan"
 import { buildBridgeTxDetailDTO, enrichTxDetailWithContact } from "../platform/bridge"
 import { SendFundsLinkNative } from "./SendFundsLinkNative"
-import { ClaimPaylinkNative } from "./ClaimPaylinkNative"
 import { ReceiveFromEthNative } from "./ReceiveFromEthNative"
 import { ReceiveMoneyLinkNative } from "./ReceiveMoneyLinkNative"
 import { useBottomSheet } from "../contexts/BottomSheetContext"
+import { usePaylinkClaim } from "../contexts/PaylinkClaimContext"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { avatarColorsForTag } from "../utils/avatarColors"
 import {
@@ -102,6 +102,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     onWithdrawFlowStartForLinkedWallet,
     setTabBarHidden,
   } = useBottomSheet()
+  const { openClaimManual } = usePaylinkClaim()
   const router = useRouter()
   const contactsDirectory = useContactsDirectory()
   const { contactsJson } = contactsDirectory
@@ -218,7 +219,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const [amountFlowVisible, setAmountFlowVisible] = useOverlayVisibility()
   const [paymentLinkIntroVisible, setPaymentLinkIntroVisible] = useState(false)
   const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
-  const [claimPaylinkVisible, setClaimPaylinkVisible] = useOverlayVisibility()
   const [receiveEthVisible, setReceiveEthVisible] = useOverlayVisibility()
   const [receiveLinkVisible, setReceiveLinkVisible] = useOverlayVisibility()
   const [onchainTransferVisible, setOnchainTransferVisible] = useState(false)
@@ -234,7 +234,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       amountFlowVisible ||
       sendLinkVisible ||
       paymentLinkIntroVisible ||
-      claimPaylinkVisible ||
       receiveEthVisible ||
       receiveLinkVisible ||
       onchainTransferVisible ||
@@ -246,7 +245,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     amountFlowVisible ||
     sendLinkVisible ||
     paymentLinkIntroVisible ||
-    claimPaylinkVisible ||
     receiveEthVisible ||
     receiveLinkVisible ||
     onchainTransferVisible ||
@@ -811,7 +809,9 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
             router.navigate("/(tabs)/")
             requestAnimationFrame(() => onWithdrawFlowStart())
           } else if (id === "claim-paylink") {
-            setClaimPaylinkVisible(true)
+            // The claim sheet now lives at the root (PaylinkClaimMount) so it
+            // can also open over Home on a deeplink — open it via the context.
+            openClaimManual()
           }
         }}
       />
@@ -957,12 +957,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         userTag={currentUserTag}
         onBack={() => setSendLinkVisible(false)}
         onDone={() => setSendLinkVisible(false)}
-      />
-
-      <ClaimPaylinkNative
-        visible={claimPaylinkVisible}
-        onBack={() => setClaimPaylinkVisible(false)}
-        onDone={() => setClaimPaylinkVisible(false)}
       />
 
       <ReceiveFromEthNative

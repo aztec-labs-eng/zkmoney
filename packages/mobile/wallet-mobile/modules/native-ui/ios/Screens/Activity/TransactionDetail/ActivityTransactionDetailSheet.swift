@@ -61,8 +61,13 @@ struct ActivityTransactionDetailSheet: View {
             }
 
             if showQR, let paylink = detail.paylink {
-                qrOverlay(payload: paylink.claimURL + paylink.claimURLSuffix)
-                    .transition(.opacity)
+                // QR encodes the actionable zkmoney:// deeplink (see paylinkDeeplink);
+                // the label under it keeps the clean claim.zk.money form.
+                qrOverlay(
+                    payload: paylinkDeeplink(paylink.claimURL),
+                    displayLabel: paylink.claimURL + paylink.claimURLSuffix
+                )
+                .transition(.opacity)
             }
         }
         .ignoresSafeArea()
@@ -769,7 +774,7 @@ struct ActivityTransactionDetailSheet: View {
 
     // MARK: - QR overlay
 
-    private func qrOverlay(payload: String) -> some View {
+    private func qrOverlay(payload: String, displayLabel: String) -> some View {
         ZStack {
             Color(hex: "#030303").opacity(0.85)
                 .ignoresSafeArea()
@@ -777,7 +782,7 @@ struct ActivityTransactionDetailSheet: View {
                     withAnimation(.easeIn(duration: 0.15)) { showQR = false }
                 }
 
-            QRCodeCard(payload: payload, displayLabel: payload)
+            QRCodeCard(payload: payload, displayLabel: displayLabel)
                 .padding(.horizontal, 24)
                 .onTapGesture {
                     withAnimation(.easeIn(duration: 0.15)) { showQR = false }
