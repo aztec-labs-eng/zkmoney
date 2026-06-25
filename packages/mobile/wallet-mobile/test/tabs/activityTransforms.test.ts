@@ -58,6 +58,14 @@ vi.mock("@obsidion/front-core", () => ({
   // 0x-prefixed 64-hex) so the counterparty tests exercise the
   // address-shaped vs tag-shaped branches realistically.
   validateAddress: (value: string) => /^0x[0-9a-fA-F]{1,64}$/.test(value),
+  // Mirror the real `isZeroAddress` (front-core): all-zeros, 40- or 64-hex,
+  // optional 0x prefix. The receive-counterparty resolver calls this first to
+  // label zero-address mints "Faucet".
+  isZeroAddress: (value: string | undefined | null) => {
+    if (!value) return false
+    const hex = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value
+    return (hex.length === 40 || hex.length === 64) && /^0+$/.test(hex)
+  },
   // Numeric constant — `transformTransactions`'s `canShowCancel` threshold
   // math (`now - submittedAtMs >= CANCEL_VISIBLE_THRESHOLD_MS`) silently
   // degrades to false when this is undefined, which would mask every
@@ -205,6 +213,37 @@ function withdrawal(overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord
 
 afterEach(() => {
   vi.restoreAllMocks()
+})
+
+describe("mint-funded deposits render Faucet (zero-address funder)", () => {
+  const ZERO_FUNDER = "0x0000000000000000000000000000000000000000"
+
+  it("transformDeposits: a zero fundingFromAddress reads Faucet, overriding the walletName fallback", () => {
+    const result = transformDeposits([
+      deposit({
+        phase: "done",
+        endTime: NOW,
+        fundingFromAddress: ZERO_FUNDER,
+        walletName: "External Wallet",
+      }),
+    ])
+    expect(result[0].counterparty).toBe("Faucet")
+  })
+
+  it("transformDeposits: a zero walletAddress (no fundingFromAddress) reads Faucet", () => {
+    const result = transformDeposits([
+      deposit({ phase: "done", endTime: NOW, walletAddress: ZERO_FUNDER }),
+    ])
+    expect(result[0].counterparty).toBe("Faucet")
+  })
+
+  it("transformInFlightDeposits: a zero funder reads Faucet", () => {
+    const result = transformInFlightDeposits(
+      [deposit({ phase: "sweeping", fundingFromAddress: ZERO_FUNDER })],
+      NOW,
+    )
+    expect(result[0].counterparty).toBe("Faucet")
+  })
 })
 
 describe("transformInFlightDeposits", () => {
@@ -398,6 +437,47 @@ describe("transformTransactions counterparty resolution", () => {
   it("faucet rows still render the faucet label", () => {
     const result = transformTransactions([tokenTx({ action: "faucet" })], () => "ignored")
     expect(result[0].counterparty).toBe("Faucet drip")
+  })
+
+  it("receive from the 64-hex (Aztec-native) zero address renders Faucet (mint)", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: "0x" + "0".repeat(64) })],
+      () => undefined,
+    )
+    expect(result[0].counterparty).toBe("Faucet")
+    expect(result[0].kind).toBe("received")
+  })
+
+  it("receive from the 40-hex (Ethereum-style) zero address renders Faucet (mint)", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: "0x" + "0".repeat(40) })],
+      () => undefined,
+    )
+    expect(result[0].counterparty).toBe("Faucet")
+  })
+
+  it("zero-address mint guard precedes the tag resolver (never resolves a contact)", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: "0x" + "0".repeat(64) })],
+      () => "should-not-be-used",
+    )
+    expect(result[0].counterparty).toBe("Faucet")
+  })
+
+  it("a normal unknown receive still renders Private Money (guard ordering)", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: UNKNOWN_ADDRESS })],
+      () => undefined,
+    )
+    expect(result[0].counterparty).toBe("Private Money")
+  })
+
+  it("a zero-address mint receive gets a Faucet labelled avatar", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: "0x" + "0".repeat(64) })],
+      () => undefined,
+    )
+    expect(result[0].avatar).toMatchObject({ type: "contact", name: "Faucet" })
   })
 })
 

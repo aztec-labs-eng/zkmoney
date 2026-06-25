@@ -1,5 +1,6 @@
 import type { NativeTxDetailDTO, NativeTxDetailStepDTO } from "../../../modules/native-ui"
 import type { DepositRecord, WithdrawalRecord } from "@obsidion/front-core"
+import { isZeroAddress } from "@obsidion/front-core"
 import { l1ExplorerTxUrl, l2ExplorerTxEffectsBase } from "../../utils/explorer"
 
 type BridgeDetailSource =
@@ -208,11 +209,17 @@ function buildDepositDetail(record: DepositRecord): NativeTxDetailDTO {
   const isPending = record.phase !== "done" && record.phase !== "failed"
   const timeRemaining = "3 minutes remaining..."
   const explorerUrl = depositExplorerUrl(record)
+  // A deposit funded by a token mint carries the zero address as its on-chain
+  // funder (the gateway reports the ERC-20 Transfer `from`, which is 0x0 for a
+  // mint). Read it as "Faucet" rather than the "External Wallet" placeholder,
+  // and drop the meaningless truncated zero "Address" row.
+  const isMint = isZeroAddress(record.fundingFromAddress ?? record.walletAddress)
+  const counterparty = isMint ? "Faucet" : providerLabel(record.walletProvider, record.walletName)
 
   return {
     id: record.depositAddress,
     kind: "deposit",
-    counterparty: providerLabel(record.walletProvider, record.walletName),
+    counterparty,
     amountFormatted: formatCurrency(record.amount, "+"),
     createdOn: formatDateTime(record.startTime),
     transactionId: terminalOrPendingId(
@@ -226,15 +233,19 @@ function buildDepositDetail(record: DepositRecord): NativeTxDetailDTO {
       { label: "Status", value: depositStatusDetailLabel(record) },
       {
         label: "Provider",
-        value: providerLabel(record.walletProvider, record.walletName),
-        opensExplorer: true,
+        value: counterparty,
+        opensExplorer: !isMint,
       },
-      { label: "Account", value: record.walletName ?? "External Wallet" },
-      {
-        label: "Address",
-        value: truncateMiddle(record.walletAddress || record.depositAddress, 12),
-        opensExplorer: true,
-      },
+      { label: "Account", value: isMint ? "Faucet" : record.walletName ?? "External Wallet" },
+      ...(isMint
+        ? []
+        : [
+            {
+              label: "Address",
+              value: truncateMiddle(record.walletAddress || record.depositAddress, 12),
+              opensExplorer: true,
+            },
+          ]),
       { label: "Created on", value: formatDateTime(record.startTime) },
       {
         label: "Transaction ID",

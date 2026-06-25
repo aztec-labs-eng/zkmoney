@@ -76,6 +76,38 @@ describe("buildBridgeTxDetailDTO", () => {
     expect(detail.bottomAction).toBe("viewOnEtherscan")
   })
 
+  it("labels a mint-funded deposit (zero funder) as Faucet and drops the zero address row", () => {
+    const detail = buildBridgeTxDetailDTO({
+      kind: "deposit",
+      record: {
+        ...baseDeposit,
+        // A mint reports the zero address as its funder. Even with a stale
+        // wallet name/provider on the record, a zero funder reads as "Faucet".
+        fundingFromAddress: "0x0000000000000000000000000000000000000000",
+        walletAddress: "0x0000000000000000000000000000000000000000",
+      },
+    })
+
+    expect(detail.counterparty).toBe("Faucet")
+    expect(detail.infoRows).toEqual(
+      expect.arrayContaining([
+        { label: "Provider", value: "Faucet", opensExplorer: false },
+        { label: "Account", value: "Faucet" },
+      ]),
+    )
+    // The meaningless truncated zero address row is dropped for a mint.
+    expect(detail.infoRows?.some((r) => r.label === "Address")).toBe(false)
+  })
+
+  it("treats a zero walletAddress as a mint when fundingFromAddress is absent", () => {
+    const detail = buildBridgeTxDetailDTO({
+      kind: "deposit",
+      record: { ...baseDeposit, walletAddress: "0x0000000000000000000000000000000000000000" },
+    })
+
+    expect(detail.counterparty).toBe("Faucet")
+  })
+
   it("falls back to zero progress for unknown withdrawal phases", () => {
     const detail = buildBridgeTxDetailDTO({
       kind: "withdrawal",

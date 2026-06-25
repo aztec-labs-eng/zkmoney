@@ -23,6 +23,7 @@ import {
   WithdrawalStorage,
   type WithdrawalRecord,
   type Contact,
+  isZeroAddress,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import { IS_TEST_ACCOUNT } from "../../src/config"
@@ -321,7 +322,9 @@ function HomeWithAccount() {
     const byAddress = new Map<string, NativeOnchainWithdrawRecentWallet & { startTime: number }>()
 
     for (const contact of l1WalletContacts) {
-      if (!contact.address) continue
+      // Skip any stale zero-address (mint) contact — a faucet drip is not a
+      // routable withdrawal recipient.
+      if (!contact.address || isZeroAddress(contact.address)) continue
       const provider = contact.l1Wallet?.provider ?? "unknown"
       const key = `${provider}:${contact.address.toLowerCase()}`
       byAddress.set(key, {
@@ -335,7 +338,9 @@ function HomeWithAccount() {
     }
 
     for (const deposit of visibleDeposits) {
-      if (!deposit.walletAddress) continue
+      // A mint-funded deposit's walletAddress is the zero address — not a
+      // routable withdrawal recipient, so keep it out of the recents.
+      if (!deposit.walletAddress || isZeroAddress(deposit.walletAddress)) continue
       const provider = deposit.walletProvider ?? "unknown"
       const key = `${provider}:${deposit.walletAddress.toLowerCase()}`
       const existing = byAddress.get(key)
@@ -768,15 +773,19 @@ function HomeWithAccount() {
   const walletThreadContact = useMemo<SelectedContact | null>(() => {
     const { walletAddressFull, walletProvider, walletName } = depositFlow.walletThreadIdentity
     if (!walletAddressFull) return null
+    // A mint-funded deposit carries the zero address as its funder — read it as
+    // "Faucet" (name + handle) instead of the "External Wallet" placeholder over
+    // a truncated zero address.
+    const isMint = isZeroAddress(walletAddressFull)
     // Prefer the saved L1 contact label (resolved by address) over the
     // deposit-derived walletName / "External Wallet" placeholder, so this
     // post-deposit landing thread matches the canonical Payments-tab contact
     // thread and the other label surfaces. Unknown wallets keep the deposit name.
-    const label = resolveWalletLabel(walletAddressFull) ?? walletName
+    const label = isMint ? "Faucet" : resolveWalletLabel(walletAddressFull) ?? walletName
     return {
       id: `l1:${walletProvider ?? "unknown"}:${walletAddressFull.toLowerCase()}`,
       name: label,
-      tag: walletAddressFull,
+      tag: isMint ? "Faucet" : walletAddressFull,
       address: walletAddressFull,
       addressKind: "ethereum-l1",
       provenance: "deposit-attested",

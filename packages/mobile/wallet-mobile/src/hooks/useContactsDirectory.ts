@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Contact, ContactStorage } from "@obsidion/front-core"
+import { Contact, ContactStorage, isZeroAddress } from "@obsidion/front-core"
 import { useFocusEffect } from "expo-router"
 
 export interface ContactRow {
@@ -15,6 +15,12 @@ export interface ContactRow {
 export function isPaymentContactEntry(entry: Contact): boolean {
   const addressKind = entry.addressKind ?? "aztec-l2"
   if (!entry.address) return false
+  // Hide any zero-address contact a token mint may have persisted before the
+  // upsert guard landed (see `upsertDepositL1WalletContact`). A mint isn't a
+  // routable wallet — it shouldn't pollute the directory as "External Wallet"
+  // / "0x000…". This read-time filter also keeps it out of every consumer that
+  // scans `contacts` (resolveWalletLabel, the tx-detail contact enrichment).
+  if (isZeroAddress(entry.address)) return false
   return addressKind === "ethereum-l1" || (addressKind === "aztec-l2" && !!entry.tag)
 }
 

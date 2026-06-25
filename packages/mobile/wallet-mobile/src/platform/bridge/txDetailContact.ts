@@ -1,3 +1,4 @@
+import { isZeroAddress } from "@obsidion/front-core"
 import type { NativeTxDetailDTO, NativeTxContactPayload } from "../../../modules/native-ui"
 import type { ContactRow } from "../../hooks/useContactsDirectory"
 import { avatarColorsForTag } from "../../utils/avatarColors"
@@ -130,6 +131,11 @@ export function enrichTxDetailWithContact(
   counterpartyAddress: string | undefined,
   directory: TxContactDirectory,
 ): NativeTxDetailDTO {
+  // A mint-funded deposit's counterparty is the zero address. It must never
+  // resolve to a contact (a stale zero-address "External Wallet" entry could
+  // otherwise re-attach the placeholder name + raw zero address to the hero,
+  // undoing the "Faucet" label the deposit DTO already carries). Skip enrichment.
+  if (isZeroAddress(counterpartyAddress)) return detail
   const row = resolveContactForTx(detail.counterparty, counterpartyAddress, directory)
   if (!row) return detail
   const enriched: NativeTxDetailDTO = {

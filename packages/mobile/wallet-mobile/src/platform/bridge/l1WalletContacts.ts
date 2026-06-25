@@ -1,4 +1,4 @@
-import { ContactStorage } from "@obsidion/front-core"
+import { ContactStorage, isZeroAddress } from "@obsidion/front-core"
 import { isAddress, type Address } from "viem"
 
 import { asyncStorageAdapter } from "../adapters"
@@ -26,7 +26,12 @@ export async function upsertDepositL1WalletContact({
   walletProvider,
   lastUsedAt,
 }: UpsertDepositL1WalletContactParams): Promise<void> {
-  if (!isAddress(address)) return
+  // A deposit funded by a token mint reports the zero address as its on-chain
+  // funder. The zero address passes viem's `isAddress`, so without this guard
+  // it would be persisted as a bogus "External Wallet" L1 contact (and then
+  // surface as "External Wallet" / "0x000…" on the deposit row, tx detail, and
+  // the contacts list). A mint has no wallet to save — skip it.
+  if (!isAddress(address) || isZeroAddress(address)) return
 
   const provider =
     walletProvider ??
@@ -82,7 +87,7 @@ export async function upsertSavedL1WalletContact({
   name,
   lastUsedAt,
 }: UpsertSavedL1WalletContactParams): Promise<void> {
-  if (!isAddress(address)) return
+  if (!isAddress(address) || isZeroAddress(address)) return
 
   const displayName = name && name.trim() ? name.trim() : "External Wallet"
 

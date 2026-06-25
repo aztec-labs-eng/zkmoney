@@ -100,6 +100,26 @@ describe("enrichTxDetailWithContact — deposit label resolution", () => {
     expect(enriched.contact).toBeUndefined()
   })
 
+  it("short-circuits enrichment for a zero-address (mint) counterparty — no stale contact re-attaches", () => {
+    const ZERO = "0x0000000000000000000000000000000000000000"
+    const mintDeposit: DepositRecord = { ...deposit, fundingFromAddress: ZERO, walletAddress: ZERO }
+    const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: mintDeposit })
+    expect(dto.counterparty).toBe("Faucet") // labelled by buildDepositDetail
+
+    // A stale zero-address "External Wallet" contact must NOT re-pollute the hero.
+    const staleZeroContact: ContactRow = {
+      ...labeledRow,
+      id: `l1:unknown:${ZERO}`,
+      name: "External Wallet",
+      address: ZERO,
+    }
+    const enriched = enrichTxDetailWithContact(dto, ZERO, directoryWith([staleZeroContact]))
+
+    expect(enriched.counterparty).toBe("Faucet")
+    expect(enriched.contact).toBeUndefined()
+    expect(enriched.heroSubtitleOverride).toBeUndefined()
+  })
+
   it("does NOT apply the deposit override to a withdrawal (counterparty stays recipientAlias)", () => {
     const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
     expect(dto.counterparty).toBe("Rainbow")

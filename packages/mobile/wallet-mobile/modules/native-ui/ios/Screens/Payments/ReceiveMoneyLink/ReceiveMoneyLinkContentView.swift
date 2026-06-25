@@ -468,11 +468,6 @@ struct ReceiveMoneyLinkContentView: View {
 
             VStack(spacing: 32) {
                 infoPoint(
-                    icon: "icon-shield-user-line",
-                    title: "About the resolver",
-                    body: "A resolver routes the payment to your account. It can see that a payment was made to your @tag, but not your balance or history."
-                )
-                infoPoint(
                     icon: "icon-calendar-close-line",
                     title: "Link expiry",
                     body: "After expiry, this link can no longer be used. To receive again, generate a new link."

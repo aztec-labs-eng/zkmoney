@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Gradient "Onchain privacy" info banner shown at the top of the
+/// Gradient "Privacy by default" info banner shown at the top of the
 /// "Receive money via link" screens (Figma nodes 7406:7050 / 7406:7051).
 ///
 /// Visual treatment mirrors `ReceiveEthAddressContentView.privacyCard` (the same
@@ -16,11 +16,11 @@ struct OnchainPrivacyBanner: View {
                 .frame(width: 84, height: 84)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Onchain privacy")
+                Text("Privacy by default")
                     .font(.scaledSen(20, weight: .bold))
                     .tracking(-0.22)
                     .foregroundColor(AppTheme.primaryText)
-                Text("Payments to your @tag are not linkable by anyone, except the resolver.")
+                Text("This is a one-time unique address. It can't be linked to your zk.money @tag.")
                     .font(.scaledSen(12))
                     .foregroundColor(AppTheme.primaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -49,7 +49,7 @@ struct OnchainPrivacyBanner: View {
 
 // MARK: - Preview
 
-#Preview("Onchain privacy banner") {
+#Preview("Privacy by default banner") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         OnchainPrivacyBanner()

@@ -27,7 +27,7 @@
  * `buildTxDetailDTO` functions in the tab layouts.
  */
 
-import { globalEventEmitter } from "@obsidion/front-core"
+import { globalEventEmitter, isZeroAddress } from "@obsidion/front-core"
 import type { TokenTransaction, Transaction } from "@obsidion/front-core"
 import type { NativeTxDetailDTO } from "../../../modules/native-ui"
 import { truncateMiddle } from "../../utils/helpers"
@@ -68,11 +68,14 @@ function isAddress(value: string | undefined | null): boolean {
 
 /**
  * Resolve `tx.from` to a display string for the notification description.
- * If `tx.from` is already a tag (non-address shape), use it directly;
- * otherwise truncate the L2 address with the same helper the activity
- * feed uses, so the notification and the row label agree.
+ * A receive from the zero address is a MINT — surface it as "Faucet" (matching
+ * the activity row's `resolveReceiveCounterparty`) rather than a bare zero hex.
+ * Otherwise: if `tx.from` is already a tag (non-address shape), use it directly;
+ * else truncate the L2 address with the same helper the activity feed uses, so
+ * the notification and the row label agree.
  */
 function displayFrom(tx: TokenTransaction): string {
+  if (isZeroAddress(tx.from) || isZeroAddress(tx.senderL2Address)) return "Faucet"
   const from = tx.from
   if (from && !isAddress(from)) return from
   const addr = tx.senderL2Address ?? from

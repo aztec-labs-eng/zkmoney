@@ -227,11 +227,6 @@ struct PaymentLinkSuccessStep: View {
 
             VStack(spacing: 32) {
                 infoPoint(
-                    icon: "icon-shield-user-line",
-                    title: "About the link",
-                    body: "Anyone with the link can claim the payment. Routing is private — only that a payment to your @tag occurred is visible, not your balance or history."
-                )
-                infoPoint(
                     icon: "icon-calendar-close-line",
                     title: "Link expiry",
                     body: "After expiry, the link can no longer be claimed. You can reclaim your funds anytime."

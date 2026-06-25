@@ -24,7 +24,7 @@ import type { PendingTxRecord, ObsidionWallet } from "@obsidion/sdk"
 // `@obsidion/core`, and `@obsidion/contracts/dist` requires Noir codegen
 // that CI doesn't run.
 import { QueueStatus } from "@obsidion/core/constants"
-import { useAztecContext, validateAddress } from "@obsidion/front-core"
+import { useAztecContext, validateAddress, isZeroAddress } from "@obsidion/front-core"
 import { useActivityRowRemediation } from "../src/hooks/useActivityRowRemediation"
 import {
   NativeActivityView,
@@ -96,11 +96,18 @@ function resolveCounterparty(value: string | undefined, resolveTag?: Counterpart
  * rows are labelled "Private Money" per the Figma. Receives from a known tag
  * still resolve to "@tag"; an explicit non-address label (e.g. an alias
  * already resolved upstream) passes through unchanged.
+ *
+ * A receive whose sender is the zero address is a MINT (faucet drip from the
+ * token contract). The zero-address guard runs first so the row reads
+ * "Faucet" rather than the bare zero hex — this covers both zero forms,
+ * since the 64-hex Aztec zero would otherwise fall through to "Private Money"
+ * and the 40-hex Ethereum-style zero would pass through as a raw "0x000…".
  */
 function resolveReceiveCounterparty(
   value: string | undefined,
   resolveTag?: CounterpartyResolver,
 ): string {
+  if (isZeroAddress(value)) return "Faucet"
   if (!value) return "Private Money"
   if (!validateAddress(value)) return value
   return resolveTag?.(value) ?? "Private Money"
@@ -514,12 +521,14 @@ export function transformTransactions(
           if (c) return { type: "contact" as const, name: c.name, colorHex: c.colorHex }
           // Private receives (no resolvable sender) get a labelled letter
           // avatar matching the "Private Money" counterparty so the row
-          // isn't a blank gradient circle.
-          if (!isSend && counterparty === "Private Money") {
+          // isn't a blank gradient circle. Zero-address mints get the same
+          // treatment under the "Faucet" label, with a distinct gradient seed
+          // so the two read as different counterparties.
+          if (!isSend && (counterparty === "Private Money" || counterparty === "Faucet")) {
             return {
               type: "contact" as const,
-              name: "Private Money",
-              colorHex: avatarColorsForTag("private-money"),
+              name: counterparty,
+              colorHex: avatarColorsForTag(counterparty === "Faucet" ? "faucet" : "private-money"),
             }
           }
           return undefined
@@ -617,10 +626,11 @@ export function transformInFlightDeposits(
       const amount = Number.isFinite(amountNumber) ? amountNumber : 0
       return {
         id: d.depositAddress,
-        counterparty:
-          resolveWalletLabel?.(d.fundingFromAddress ?? d.walletAddress) ??
-          d.walletName ??
-          "Stealth deposit",
+        counterparty: isZeroAddress(d.fundingFromAddress ?? d.walletAddress)
+          ? "Faucet"
+          : resolveWalletLabel?.(d.fundingFromAddress ?? d.walletAddress) ??
+            d.walletName ??
+            "Stealth deposit",
         timestampMs: d.startTime,
         amountFormatted: formatFiat(amount, 1, "+"),
         kind: "deposit" as const,
@@ -651,10 +661,11 @@ export function transformDeposits(
       : undefined
     return {
       id: d.depositAddress,
-      counterparty:
-        resolveWalletLabel?.(d.fundingFromAddress ?? d.walletAddress) ??
-        d.walletName ??
-        "Stealth deposit",
+      counterparty: isZeroAddress(d.fundingFromAddress ?? d.walletAddress)
+        ? "Faucet"
+        : resolveWalletLabel?.(d.fundingFromAddress ?? d.walletAddress) ??
+          d.walletName ??
+          "Stealth deposit",
       timestampMs: d.startTime,
       amountFormatted: formatFiat(amount, 1, "+"),
       kind: "deposit",
