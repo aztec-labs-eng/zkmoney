@@ -14,6 +14,7 @@ import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AppAttestService, type TaggingPublicKey } from "../appAttest/AppAttestService"
 import { AppAttestStorage } from "../appAttest/AppAttestStorage"
 import { computeAppAttestVkeyHash, getAppAttestVkey } from "../appAttest/appAttestCircuit"
+import { MAX_DAILY_SPONSOR_ZK_TX } from "../appAttest/appAttestConstants"
 import type { PackagedCircuit, ProofResult } from "../../../modules/noir-prover"
 import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
 import { getUtcDateInt } from "./dateUtils"
@@ -195,15 +196,18 @@ export class SponsorZkService {
 
   /**
    * Get the next transaction index for today and increment.
-   * Resets to 0 on new day. Max 20 per day (enforced on-chain).
+   * Resets to 0 on new day. Capped at `MAX_DAILY_SPONSOR_ZK_TX` per UTC day,
+   * which mirrors the on-chain `MAX_DAILY_TX` the FPC enforces in-circuit.
    */
   private async getAndIncrementTxIndex(): Promise<{ date: number; txIndex: number }> {
     const storage = AppAttestStorage.get()
     const date = getUtcDateInt()
     const txIndex = await storage.getTxIndex(date)
 
-    if (txIndex >= 20) {
-      throw new Error("Daily transaction limit reached (20). Try again tomorrow.")
+    if (txIndex >= MAX_DAILY_SPONSOR_ZK_TX) {
+      throw new Error(
+        `Daily transaction limit reached (${MAX_DAILY_SPONSOR_ZK_TX}). Try again tomorrow.`,
+      )
     }
 
     if (getUtcDateInt() !== date) {
