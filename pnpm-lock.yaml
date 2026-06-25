@@ -52,6 +52,9 @@ importers:
       '@noble/hashes':
         specifier: ^1.6.0
         version: 1.8.0
+      '@obsidion/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
