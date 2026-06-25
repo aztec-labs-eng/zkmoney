@@ -12,6 +12,14 @@ export { NamePaylinkProcessor } from "./processors/NamePaylinkProcessor.js"
 export { TwitterPaylinkProcessor } from "./processors/TwitterPaylinkProcessor.js"
 export { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
 export {
+  buildPaylinkNoteView,
+  unpackPaylinkData,
+  type PaylinkClaimWindowStatus,
+  type PaylinkNoteData,
+  type PaylinkNoteView,
+  type RawPaylinkNote,
+} from "./paylinkNoteData.js"
+export {
   buildPaylinkCompleteAddress,
   derivePaylinkKeys,
   derivePaylinkTaggingSecretKey,

@@ -269,7 +269,7 @@ export const SERVICE_PORTS = {
 // paylink Noir source changes).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x2f35ba3977f0c9caf382cb8cbe17a35f27e2856468a5c9cee85e658e44acc93e",
+  paylinkDirect: "0x22787af2c1192bad2a7f0729c0c834685113970bee72e11231e8eaa93b34a4de",
   paylinkEmail: "0x14e8873146804d92f28b6d705ea9f4e98947c98acdf330b84fee93eaa3821bf5",
   paylinkTwitter: "0x13369033d9b22a3b3adc3e3119734600a5ee83b7655a59673af88e8249814995",
   paylinkZKPName: "0x1207dc4cc8bcd4dc67fc5ea1f0c34e6a0b56fff3a6e798984202b8eb9c7fbb0b",
