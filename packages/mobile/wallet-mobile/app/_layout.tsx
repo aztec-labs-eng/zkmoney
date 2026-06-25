@@ -70,7 +70,6 @@ import {
   USE_LOCAL_ARTIFACT_FOR_TOKEN,
   EMAIL_REGISTRY_URL,
   ENS_GATEWAY_URL,
-  PAYLINK_STORAGE_URL,
   ADDRESS_REGISTRY_URL,
   NODE_URL,
   L1_RPC_URL,
@@ -340,7 +339,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
   return (
     <ObsidionAppProvider
       registryUrl={EMAIL_REGISTRY_URL}
-      paylinkStorageUrl={PAYLINK_STORAGE_URL}
       useAuthenticator={useAuthenticator}
       assetOptions={{
         initialTokensToLoad: ["USDC"],

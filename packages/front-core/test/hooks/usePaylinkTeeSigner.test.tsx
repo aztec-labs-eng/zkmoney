@@ -29,7 +29,6 @@ const {
   setTeeSignerMock: vi.fn(),
   paylinkRegistryCtx: {
     oidcKeyRegistryAddress: undefined,
-    paylinkStorageUrl: "http://paylink-storage",
   },
   assetCtx: {
     tokenService: undefined as unknown,
@@ -83,8 +82,8 @@ vi.mock("src/contexts/useAssetContext", () => ({
   useAssetContext: () => assetCtx,
 }))
 
-vi.mock("src/contexts/usePaylinkRegistryContext", () => ({
-  usePaylinkRegistryContext: () => paylinkRegistryCtx,
+vi.mock("src/contexts/useOidcKeyRegistryContext", () => ({
+  useOidcKeyRegistryContext: () => paylinkRegistryCtx,
 }))
 
 import { usePaylink } from "../../src/hooks/usePaylink"

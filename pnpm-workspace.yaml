@@ -10,7 +10,6 @@ packages:
   - packages/backend/email-registry
   - packages/backend/ens-gateway
   - packages/backend/fees
-  - packages/backend/paylinkStorage
   - packages/cli/xmtp-bot
   - packages/l1-bridge
   - packages/web-bench

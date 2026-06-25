@@ -142,7 +142,6 @@ describe("PaylinkEmail: failure cases", () => {
       tokenService,
       contractService,
       oidcKeyRegistryAddress,
-      undefined,
       teeSigner,
     )
 
@@ -171,7 +170,6 @@ describe("PaylinkEmail: failure cases", () => {
       receiverTokenService,
       contractService,
       oidcKeyRegistryAddress,
-      undefined,
       teeSigner,
     )
   }, 600_000)

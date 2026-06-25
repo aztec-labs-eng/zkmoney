@@ -97,7 +97,6 @@ describe("PaylinkTwitter: happy path", () => {
       tokenService,
       contractService,
       undefined,
-      undefined,
       teeSigner,
     )
 
@@ -122,7 +121,6 @@ describe("PaylinkTwitter: happy path", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      undefined,
       undefined,
       teeSigner,
     )

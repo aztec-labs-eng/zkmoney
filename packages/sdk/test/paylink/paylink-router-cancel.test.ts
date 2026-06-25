@@ -24,16 +24,6 @@ import { assertNotCancelled, isPaylinkPreDispatchAbortError } from "../../src/ob
 import { prepareDepositSubmit } from "../../src/services/paylink/paylinkDepositSubmit.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
-// Mock PaylinkStorageClient (same pattern as paylinkService.test.ts).
-vi.mock("../../src/services/paylink/PaylinkStorageClient.js", () => ({
-  PaylinkStorageClient: vi.fn().mockImplementation(() => ({
-    storePaylink: vi.fn().mockResolvedValue(undefined),
-    fetchPaylink: vi.fn().mockResolvedValue(""),
-    setBaseUrl: vi.fn(),
-    getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"),
-  })),
-}))
-
 function makeStubWallet(): any {
   return {
     getDefaultSendOptions: vi.fn(async () => ({})),
@@ -88,7 +78,6 @@ function makeService(): {
     sender,
     tokenService,
     contractService,
-    undefined,
     undefined,
     teeSignerStub,
   )

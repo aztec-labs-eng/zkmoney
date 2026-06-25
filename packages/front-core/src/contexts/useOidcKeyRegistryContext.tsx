@@ -5,14 +5,13 @@ import { ContractService, DEFAULT_CONTRACTS, OidcKeyRegistryService } from "@obs
 import { useAccountContext } from "./useAccountContext"
 import { useAztecContext } from "./useAztecContext"
 
-interface PaylinkRegistryContextProps {
+interface OidcKeyRegistryContextProps {
   registryUrl: string
   oidcKeyRegistryService: OidcKeyRegistryService | null
   oidcKeyRegistryAddress: AztecAddress | null
-  paylinkStorageUrl?: string
 }
 
-const PaylinkRegistryContext = createContext<PaylinkRegistryContextProps | undefined>(undefined)
+const OidcKeyRegistryContext = createContext<OidcKeyRegistryContextProps | undefined>(undefined)
 
 /**
  * Thin provider exposing the on-chain `OidcKeyRegistry` surface that
@@ -20,20 +19,17 @@ const PaylinkRegistryContext = createContext<PaylinkRegistryContextProps | undef
  * email↔address association feature was removed (ULT-79); this context is the
  * residual paylink-registry slice that survived.
  */
-export const PaylinkRegistryProvider = ({
+export const OidcKeyRegistryProvider = ({
   children,
   registryUrl,
-  paylinkStorageUrl,
 }: {
   children: ReactNode
   registryUrl: string
-  paylinkStorageUrl?: string
 }) => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const [oidcKeyRegistryService, setOidcKeyRegistryService] = useState<OidcKeyRegistryService | null>(
-    null,
-  )
+  const [oidcKeyRegistryService, setOidcKeyRegistryService] =
+    useState<OidcKeyRegistryService | null>(null)
   const [oidcKeyRegistryAddress, setOidcKeyRegistryAddress] = useState<AztecAddress | null>(null)
 
   useEffect(() => {
@@ -64,18 +60,17 @@ export const PaylinkRegistryProvider = ({
     fetchAddress()
   }, [oidcKeyRegistryService])
 
-  const value: PaylinkRegistryContextProps = {
+  const value: OidcKeyRegistryContextProps = {
     registryUrl,
     oidcKeyRegistryService,
     oidcKeyRegistryAddress,
-    paylinkStorageUrl,
   }
 
-  return <PaylinkRegistryContext.Provider value={value}>{children}</PaylinkRegistryContext.Provider>
+  return <OidcKeyRegistryContext.Provider value={value}>{children}</OidcKeyRegistryContext.Provider>
 }
 
-export const usePaylinkRegistryContext = (): PaylinkRegistryContextProps => {
-  const context = useContext(PaylinkRegistryContext)
-  assert(context, "usePaylinkRegistryContext must be used within a PaylinkRegistryProvider")
+export const useOidcKeyRegistryContext = (): OidcKeyRegistryContextProps => {
+  const context = useContext(OidcKeyRegistryContext)
+  assert(context, "useOidcKeyRegistryContext must be used within a OidcKeyRegistryProvider")
   return context
 }

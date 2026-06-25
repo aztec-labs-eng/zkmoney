@@ -1,17 +1,16 @@
-# Deploy Lambda handlers (staging) — bundle paylink + mailgun handlers
-# into deployable zips, push via `aws lambda update-function-code`, wait
-# for the function to leave `InProgress`.
+# Deploy Lambda handlers (staging) — bundle the mailgun handler into a
+# deployable zip, push via `aws lambda update-function-code`, wait for the
+# function to leave `InProgress`.
 #
 # Distinct from deploy-backend-staging.yml because Lambdas have an
 # independent change cadence and a different build tool (esbuild, not
 # docker). Functions are TF-managed; this workflow only updates the
 # code, not the configuration.
 #
-# First-bring-up flow: paylink + mailgun functions are created by
-# `terraform apply` pointing at iac/scripts/lambda-stub.zip, which
-# returns a wrong response shape (see iac/envs/staging/README.md). Run
-# this workflow immediately after the first apply to overwrite the stub
-# with a real handler.
+# First-bring-up flow: the mailgun function is created by `terraform apply`
+# pointing at iac/scripts/lambda-stub.zip, which returns a wrong response
+# shape (see iac/envs/staging/README.md). Run this workflow immediately
+# after the first apply to overwrite the stub with a real handler.
 
 name: Deploy Lambdas (staging)
 
@@ -20,7 +19,7 @@ on:
     inputs:
       # No `ref` input: builds the branch the workflow was dispatched on.
       lambdas:
-        description: "Comma-separated lambda names to roll (empty = all). Valid: paylink-get, paylink-store, mailgun-deliver"
+        description: "Comma-separated lambda names to roll (empty = all). Valid: mailgun-deliver"
         required: false
         type: string
 
@@ -49,8 +48,6 @@ jobs:
         run: |
           set -euo pipefail
           ALL=$(jq -nc '[
-            {"name":"paylink-get",     "entry":"packages/backend/paylinkStorage/src/lambda/get.ts"},
-            {"name":"paylink-store",   "entry":"packages/backend/paylinkStorage/src/lambda/store.ts"},
             {"name":"mailgun-deliver", "entry":"packages/backend/email-registry/src/lambda/mailgun-deliver.ts"}
           ]')
           if [ -z "${REQUESTED:-}" ]; then
@@ -62,7 +59,7 @@ jobs:
             [.[] | select(.name as $n | $asked | index($n))]
           ')
           if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No matching lambdas in '$REQUESTED'. Valid: paylink-get, paylink-store, mailgun-deliver"
+            echo "::error::No matching lambdas in '$REQUESTED'. Valid: mailgun-deliver"
             exit 1
           fi
           echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"

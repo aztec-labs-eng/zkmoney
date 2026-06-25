@@ -23,8 +23,6 @@ import { TxReceipt } from "@aztec/aztec.js/tx"
 import { Contract, ContractBase } from "@aztec/aztec.js/contracts"
 import { TxEffect, TxHash } from "@aztec/stdlib/tx"
 import assert from "assert"
-import { Aes128 } from "@aztec/foundation/crypto/aes128"
-import { randomBytes } from "@aztec/foundation/crypto/random"
 import { Buffer } from "buffer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { siloNullifier } from "@aztec/stdlib/hash"
@@ -37,9 +35,7 @@ import {
   type ClaimSubmitContext,
 } from "./paylink/types.js"
 import { preparePaylinkClaimSubmit } from "./paylink/paylinkClaimSubmit.js"
-import { PaylinkStorageClient } from "./paylink/PaylinkStorageClient.js"
-
-import { hashAndTruncate } from "../utils/helper.js"
+import { encodePaylinkInline, decodePaylinkInline } from "./paylink/paylinkInlineCodec.js"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   PaylinkDirectClaimService,
@@ -55,18 +51,6 @@ import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 // PAYLINK_DOMAIN env var (e.g. https://paylink.staging.zk.money for staging), mirroring the
 // backend's ALLOWED_PAYLINK_DOMAINS env pattern.
 const DOMAIN = process.env.PAYLINK_DOMAIN ?? "https://paylink.zk.money"
-
-/** Convert standard base64 to base64url (RN Buffer polyfill doesn't support "base64url" encoding) */
-function toBase64Url(b64: string): string {
-  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
-}
-
-/** Convert base64url back to standard base64 (also accepts standard base64 as-is) */
-function fromBase64Url(b64url: string): string {
-  let s = b64url.replace(/-/g, "+").replace(/_/g, "/")
-  while (s.length % 4) s += "="
-  return s
-}
 
 export type PaylinkInitParams = {
   // the amount of the paylink
@@ -102,7 +86,6 @@ export class PaylinkService extends ServiceBase {
   private sender: Account
   private tokenService: TokenService
   private contractService: ContractService // could also just get it from the singleton
-  private storageClient: PaylinkStorageClient
   private registryAddress?: AztecAddress // For email and identity verification
   public txEffect?: TxEffect
 
@@ -112,7 +95,6 @@ export class PaylinkService extends ServiceBase {
     tokenService: TokenService,
     contractService: ContractService,
     registryAddress?: AztecAddress,
-    paylinkStorageUrl?: string,
     teeSigner?: TeeSigner,
   ) {
     super(wallet, teeSigner)
@@ -120,7 +102,6 @@ export class PaylinkService extends ServiceBase {
     this.tokenService = tokenService
     this.contractService = contractService
     this.registryAddress = registryAddress
-    this.storageClient = new PaylinkStorageClient(paylinkStorageUrl)
   }
 
   /**
@@ -648,138 +629,26 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Generate a payment link with encryption and backend storage
+   * Generate a self-contained payment link. The whole reconstruction payload rides inline in
+   * the URL fragment as plaintext CBOR — no server, no encryption (the link is a bearer secret).
    * @param params - Paylink parameters to encode
-   * @returns Promise resolving to the payment link URL
+   * @returns the payment link URL
    */
   public async generatePaymentLink(params: PaylinkParams): Promise<string> {
-    // Generate random 128-bit (16-byte) AES key
-    const aesKey = randomBytes(16)
-
-    // Encrypt paylink data
-    const encryptedData = await PaylinkService.encryptPaylinkData(params, aesKey)
-
-    // Hash encrypted data and truncate to 112 bits
-    const hash = hashAndTruncate(encryptedData)
-
-    // Send encrypted data to backend service
-    await this.storageClient.storePaylink(hash, encryptedData.toString("base64"))
-
-    // Encode hash and AES key for URL using base64url (no +, /, or padding =)
-    // Manual conversion because RN Buffer polyfill doesn't support "base64url" encoding
-    const hashEncoded = toBase64Url(Buffer.from(hash, "hex").toString("base64"))
-    const keyEncoded = toBase64Url(aesKey.toString("base64"))
-
-    // Return URL: <PAYLINK_DOMAIN>/{hash}#{aesKey} (default paylink.zk.money)
-    return `${DOMAIN}/${hashEncoded}#${keyEncoded}`
+    // URL: <PAYLINK_DOMAIN>/#<base64url-cbor> (default paylink.zk.money). Fragment-only so the
+    // payload never reaches a static host's request logs or Referer headers.
+    return `${DOMAIN}/#${encodePaylinkInline(params)}`
   }
 
-  // TODO: should this be static, the stuff returned would be super
-  // useful to be in storage
   /**
-   * Parse and decrypt a payment link URL
+   * Parse a payment link URL back into paylink params by decoding its fragment. No network call.
+   * Fails closed on malformed/oversized input (see the codec).
    * @param url - The payment link URL
-   * @param storageClient - Optional storage client (for testing)
-   * @returns Promise resolving to the decrypted paylink params
    */
-  public static async parsePaylinkUrl(
-    url: string,
-    storageClient?: PaylinkStorageClient,
-  ): Promise<PaylinkParams> {
-    console.log("[parsePaylinkUrl] input url:", url)
-
-    // Parse URL to extract hash and AES key
-    const urlObj = new URL(url)
-    const pathParts = urlObj.pathname.split("/")
-    const hashEncoded = pathParts[pathParts.length - 1]
-    const keyEncoded = urlObj.hash.substring(1) // Remove '#' prefix
-
-    if (!hashEncoded || !keyEncoded) {
-      throw new Error("Invalid paylink URL format")
-    }
-
-    // Decode hash and AES key (support both base64url and standard base64 for backwards compat)
-    const hashBuffer = Buffer.from(fromBase64Url(hashEncoded), "base64")
-    const hash = hashBuffer.toString("hex")
-    const aesKey = Buffer.from(fromBase64Url(keyEncoded), "base64")
-
-    // Fetch encrypted data from backend
-    const client = storageClient || new PaylinkStorageClient()
-    const encryptedDataB64 = await client.fetchPaylink(hash)
-    const encryptedData = Buffer.from(encryptedDataB64, "base64")
-
-    // Verify hash matches
-    const computedHash = hashAndTruncate(encryptedData)
-    if (computedHash !== hash) {
-      throw new Error("Hash verification failed - hash does not match the data received")
-    }
-
-    // Decrypt data using AES key from URL fragment
-    const paylinkParams = await PaylinkService.decryptPaylinkData(encryptedData, aesKey)
-
-    return paylinkParams
-  }
-
-  /**
-   * Encrypt paylink data using AES-128-CBC
-   * @param data - Data to encrypt (will be JSON stringified)
-   * @param aesKey - 16-byte AES key
-   * @returns Encrypted data as Buffer
-   */
-  private static async encryptPaylinkData(data: PaylinkParams, aesKey: Buffer): Promise<Buffer> {
-    const aes = new Aes128()
-    const iv = randomBytes(16) // 16 bytes for AES-128
-    const plaintext = Buffer.from(
-      JSON.stringify({
-        secret: data.secret.toString(),
-        initHash: data.initHash.toString(),
-        txHash: data.txHash,
-        paylinkType: data.paylinkType,
-        amount: data.amount.toString(),
-        commitmentHash: data.commitment?.toString(),
-      }),
-    )
-
-    const encrypted = await aes.encryptBufferCBC(plaintext, iv, aesKey)
-
-    // Prepend IV to encrypted data (needed for decryption)
-    return Buffer.concat([iv, encrypted])
-  }
-
-  /**
-   * Decrypt paylink data using AES-128-CBC
-   * @param encryptedData - Encrypted data (IV prepended)
-   * @param aesKey - 16-byte AES key
-   * @returns Decrypted paylink params
-   */
-  private static async decryptPaylinkData(
-    encryptedData: Buffer,
-    aesKey: Buffer,
-  ): Promise<PaylinkParams> {
-    const aes = new Aes128()
-
-    // Extract IV (first 16 bytes) and ciphertext
-    // Wrap with Buffer.from() — Hermes subarray returns Uint8Array which bb-rn.js rejects
-    const iv = Buffer.from(encryptedData.subarray(0, 16))
-    const ciphertext = Buffer.from(encryptedData.subarray(16))
-
-    const decrypted = await aes.decryptBufferCBC(ciphertext, iv, aesKey)
-
-    const decryptedStr = Buffer.from(decrypted).toString("utf8")
-    // AES-CBC decryption may include PKCS7 padding bytes — strip them
-    const lastByte = decrypted[decrypted.length - 1]
-    console.log("[decryptPaylinkData] last byte (potential padding):", lastByte)
-
-    const data = JSON.parse(decryptedStr)
-
-    return {
-      secret: Fr.fromString(data.secret),
-      initHash: Fr.fromString(data.initHash),
-      txHash: data.txHash,
-      paylinkType: data.paylinkType,
-      amount: BigInt(data.amount),
-      commitment: data.commitmentHash ? Fr.fromString(data.commitmentHash) : undefined,
-    }
+  public static async parsePaylinkUrl(url: string): Promise<PaylinkParams> {
+    const fragment = new URL(url).hash.substring(1) // strip '#'
+    if (!fragment) throw new Error("Invalid paylink URL format")
+    return decodePaylinkInline(fragment)
   }
 
   /**

@@ -93,14 +93,13 @@ vi.mock("src/contexts/useAztecContext", () => ({
   useAztecContext: () => ({ obsidionWallet: mockObsidionWallet }),
   AztecProvider: ({ children }: { children: unknown }) => children,
 }))
-vi.mock("src/contexts/usePaylinkRegistryContext", () => ({
-  usePaylinkRegistryContext: () => ({
+vi.mock("src/contexts/useOidcKeyRegistryContext", () => ({
+  useOidcKeyRegistryContext: () => ({
     oidcKeyRegistryAddress: { _aztecAddress: true },
-    paylinkStorageUrl: "https://paylink-storage",
     registryUrl: "https://registry",
     oidcKeyRegistryService: null,
   }),
-  PaylinkRegistryProvider: ({ children }: { children: unknown }) => children,
+  OidcKeyRegistryProvider: ({ children }: { children: unknown }) => children,
 }))
 
 // ---------------------------------------------------------------------------
