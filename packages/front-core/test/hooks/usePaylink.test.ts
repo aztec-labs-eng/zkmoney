@@ -335,7 +335,7 @@ describe("usePaylink.claimDirectPaylink", () => {
     unmount()
   })
 
-  it("UNMARKED AbortError-shaped error + isCancelled=false: routed to FAILED (Codex SHOULD-FIX 4)", async () => {
+  it("UNMARKED AbortError-shaped error + isCancelled=false: routed to FAILED", async () => {
     // Simulates a non-cancel dependency throwing an AbortError-shaped error
     // (third-party lib, network adapter) while the user did not request
     // cancellation. The hook must NOT silently swallow this — fall through

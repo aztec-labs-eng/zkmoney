@@ -112,7 +112,7 @@ struct SendFundsLinkContentView: View {
         )
     }
 
-    /// Single dismiss-without-confirm funnel (Codex round-1/round-5): fires
+    /// Single dismiss-without-confirm funnel: fires
     /// `onConfirmDismiss` with the draft (so JS can fingerprint-match the
     /// abandoned attempt) BEFORE clearing the draft + returning to the amount
     /// step. Called from both the swipe binding (above) and the X-button

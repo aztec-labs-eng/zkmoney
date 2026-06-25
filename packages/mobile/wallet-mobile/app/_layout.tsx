@@ -111,7 +111,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initPXE = async () => {
-      // FIX-CRIT1 (cancel-tx review round-2): do NOT gate boot on the
+      // Do NOT gate boot on the
       // React-tree `useAuthenticator` hook — that creates a circular
       // dependency (auth waits on wallet, wallet waits on PXE init,
       // PXE init waits on auth) and bricks cold launch. The mobile

@@ -18,7 +18,7 @@ import { IS_TEST_ACCOUNT } from "../config"
  * The WebAuthn-vs-K256 signing distinction is the only other intentional
  * test/prod difference.
  *
- * Boot-deadlock note (preserved from cancel-tx review round-2): the
+ * Boot-deadlock note: the
  * `MobileAlphaAuthService` and `TestAlphaAuthService` singleton
  * accessors are pure constructors — they do NOT touch the keychain —
  * so both call sites (this hook + PXEInitializer) are safe to acquire

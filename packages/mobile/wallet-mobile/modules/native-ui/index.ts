@@ -256,7 +256,7 @@ export interface NativeWithdrawFundsViewProps extends ViewProps {
   onDone?: () => void
   onRetry?: () => void
   /**
-   * Smoke-feedback round-1: explicit Cancel callback wired to the SwiftUI
+   * Explicit Cancel callback wired to the SwiftUI
    * in-flow Cancel button. Fires `withdrawFlow.cancel()` directly — does
    * NOT dismiss the modal. Distinct from `onBack` which dismisses the
    * modal entirely (X close button).

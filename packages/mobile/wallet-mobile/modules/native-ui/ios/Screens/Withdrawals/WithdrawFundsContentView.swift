@@ -18,7 +18,7 @@ struct WithdrawFundsContentView: View {
     var onConfirmTap: (() -> Void)?
     var onDone: (() -> Void)?
     var onRetry: (() -> Void)?
-    /// Smoke-feedback round-1: dedicated Cancel-during-proving callback.
+    /// Dedicated Cancel-during-proving callback.
     /// Fires React's `withdrawFlow.cancel()` directly without dismissing
     /// the modal, so the SwiftUI side stays mounted while React drives
     /// the step back to `confirm`.
@@ -26,7 +26,7 @@ struct WithdrawFundsContentView: View {
 
     @State private var amountText: String = "0"
 
-    // Smoke-feedback round-2 issue B: dropped the local `@State submitInFlight`.
+    // Dropped the local `@State submitInFlight`.
     // It used to leak across re-opens of the modal (the SwiftUI view stays
     // mounted while only `visible` toggles, so @State persists). Now
     // `isSubmitting` is derived purely from `viewModel.step` — a stale value
@@ -376,7 +376,7 @@ struct WithdrawFundsContentView: View {
 
                 confirmButton
 
-                // Smoke-feedback round-1: explicit Cancel affordance during
+                // Explicit Cancel affordance during
                 // sending. Fires `onRequestLocalCancel` directly (NOT
                 // `dismissBack`) so the modal stays mounted while React's
                 // `withdrawFlow.cancel()` aborts the prove and returns the

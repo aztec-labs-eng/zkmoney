@@ -939,7 +939,7 @@ function TxDetailWithRemediation(props: {
 
   // Mirror the hook output onto the wire DTO. The native side renders
   // `remediation.inFlight` / `remediation.terminal` directly off this.
-  // FIX-MED1 (cancel-tx review round-2): carry `leg` and `reason`
+  // Carry `leg` and `reason`
   // through to the native terminal DTO. SwiftUI uses `leg` to pick the
   // replacement-vs-original copy and `reason` for submit-error
   // detail. Defaults: leg falls back to baseDetail.leg (the row's own
@@ -1019,7 +1019,7 @@ function TxDetailWithRemediation(props: {
         terminal: remediation.terminalState
           ? {
               state: mapTerminalForNative(remediation.terminalState),
-              // FIX-MED2 (cancel-tx review): use the persisted race
+              // Use the persisted race
               // kind so terminal copy renders the replacement leg even after
               // `inFlight` goes null. `inFlight` is the in-flight indicator
               // and is correctly null once the race is terminal — using it
@@ -1122,7 +1122,7 @@ function friendlyTransitionalCopy(
   switch (signal) {
     case "original-reverted":
       return "Payment reverted on chain — checking cancellation outcome…"
-    // cancel-ui round-2 user-test feedback: the `replacement-tx-*` signals
+    // The `replacement-tx-*` signals
     // are noisy and often misleading. They fire when the replacement tx is
     // briefly observed as dropped/reverted in the mempool — which can
     // happen *because* the replacement got included in a block (some nodes
@@ -1563,7 +1563,7 @@ export default function ActivityTab() {
 
   const showTxDetail = selectedTx !== null
 
-  // FIX-CRIT2 (cancel-tx review round-2): drop the empty-deps useMemo
+  // Drop the empty-deps useMemo
   // capture of `TxLifecycleService.getInstance()`. The singleton's
   // accessor is lazy-creating + non-throwing, and `attach(opts)` later
   // mutates the same reference — there's no React-state we need to
@@ -1645,7 +1645,7 @@ export default function ActivityTab() {
     liveSelectedTx?.state.kind === "cancelled" ||
     liveSelectedTx?.state.kind === "replaced" ||
     (liveSelectedTx?.state.kind === "completed" && hasTxRaceRecord)
-  // Smoke-feedback round-2 issue A: bridge-DTO withdraw rows have their
+  // Bridge-DTO withdraw rows have their
   // own `canShowCancel` flag (set by `buildWithdrawalDetail` based on
   // phase + l2TxHash) but the activeQueueIds set only tracks
   // TransactionStorage rows — withdraw queueIds (wdraw_*) live in

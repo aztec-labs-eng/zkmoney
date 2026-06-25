@@ -438,8 +438,8 @@ describe("SendFundsLinkNative — cancel-orchestrator wiring (refund)", () => {
       ;(getProps().onRefundCancel as () => void)()
     })
     expect(mocks.requestLocalCancel).toHaveBeenCalledTimes(1)
-    // Wrapper-level setLinkStep("success") covers this path (round-2
-    // MUST-FIX): with the hook short-circuited, only the wrapper moves
+    // Wrapper-level setLinkStep("success") covers this path: with the
+    // hook short-circuited, only the wrapper moves
     // the UI back. Without this, step would be stranded on "refunding".
     expect(getProps().step).toBe("success")
     expect(mocks.emitTerminalState).not.toHaveBeenCalled()
