@@ -18,11 +18,11 @@
     },
     "obsidionFPC": {
       "address": {
-        "testnet": "0x0f2505145d09222caaba1668ceee44d3e9fb985c2a27b18514824914c0dfee8f",
+        "testnet": "0x16b7d6ca8f7e01b9c3543e7263bc20071939de3554ce3010832ce1b2d899bdbe",
         "mainnet": "",
         "sandbox": ""
       },
-      "artifactHash": "0x012a4c267f30b3d07d89ced16f7504c078d00a09c14ff3e4e4028155959841b8"
+      "artifactHash": "0x123e36fde139940fbd042638dd94285d9c31edb5f65e8c01c1776a130842b52f"
     },
     "emailRegistry": {
       "address": {
