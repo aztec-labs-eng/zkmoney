@@ -110,10 +110,7 @@ export type PaylinkTransaction = BaseTransaction & {
   // (link carries only the tagging public key), so it must persist here.
   taggingSecret?: string
   /**
-   * Claim-window timestamps (unix seconds). Not encoded in the link, so they
-   * persist here to pick grace-vs-expired refund offline. `secret`/`initHash`/
-   * `paylinkType` are NOT duplicated as fields — refund decodes them from the
-   * row's own `paylink` on demand.
+   * Claim-window timestamps (unix seconds). Not encoded in the link, persisted here.
    */
   fromClaimable?: number
   untilClaimable?: number

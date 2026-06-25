@@ -3,7 +3,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import type { PaylinkTransaction } from "src/types"
 
 /**
- * Reconstruct the params a creator-side refund needs from the creator's own
+ * Reconstruct the params a creator-side refund needs from the
  * stored paylink row. The link-borne fields (`secret`, `initHash`,
  * `paylinkType`, `txHash`) are decoded from the row's persisted `paylink`; the
  * `taggingSecret` is read off the row (never in the link). Decoding the row's
