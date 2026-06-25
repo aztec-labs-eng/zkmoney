@@ -566,7 +566,11 @@ struct NewPaymentContentView: View {
                     isSearchFocused = false
                     onContactTap?(contact)
                 }) {
-                    ContactRowView(tag: contact.tag)
+                    ContactRowView(
+                        tag: contact.tag,
+                        name: contact.name,
+                        isL1: contact.addressKind == "ethereum-l1"
+                    )
                 }
                 .buttonStyle(ScaleButtonStyle())
             }

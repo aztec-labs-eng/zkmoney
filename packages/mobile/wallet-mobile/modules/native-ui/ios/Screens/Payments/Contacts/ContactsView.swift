@@ -194,7 +194,11 @@ struct ContactsView: View {
                     isSearchFocused = false
                     onContactTap?(contact)
                 }) {
-                    ContactRowView(tag: contact.tag)
+                    ContactRowView(
+                        tag: contact.tag,
+                        name: contact.name,
+                        isL1: contact.addressKind == "ethereum-l1"
+                    )
                 }
                 .buttonStyle(ScaleButtonStyle())
                 .accessibilityLabel("Open \(contact.name)")
@@ -239,7 +243,10 @@ struct ContactsView: View {
     vm.contacts = [
         ContactOption(id: "1", name: "Alice Cooper", tag: "@alice", address: nil, addressKind: nil),
         ContactOption(id: "2", name: "Bob Smith", tag: "@bob", address: nil, addressKind: nil),
-        ContactOption(id: "3", name: "Carol Lee", tag: "@carol", address: "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0", addressKind: "l1"),
+        // Labelled L1 wallet — shows the saved label over the address.
+        ContactOption(id: "l1:rainbow:0x742d", name: "My cold wallet", tag: "0x742d...bEb0", address: "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0", addressKind: "ethereum-l1"),
+        // Unknown L1 wallet (no saved label) — falls back to the address.
+        ContactOption(id: "l1:unknown:0x9aE2", name: "External Wallet", tag: "0x9aE2...1C7d", address: "0x9aE2f1c4b3D6789012345678901234567890C71d", addressKind: "ethereum-l1"),
         ContactOption(id: "4", name: "David Kim", tag: "@davidk", address: nil, addressKind: nil),
     ]
     return ZStack {

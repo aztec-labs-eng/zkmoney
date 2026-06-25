@@ -372,12 +372,14 @@ private func makePreviewContactDetailVM(empty: Bool = false, l1: Bool = false) -
     let vm = ContactDetailViewModel()
     vm.visible = true
     vm.contact = PaymentContact(
-        id: "cyphergirl",
-        name: "cyphergirl",
-        tag: l1 ? "@cyphergirl.zk.money" : "@cyphergirl.zk.money",
-        address: l1 ? "0x1234abcd5678ef90" : nil,
+        id: l1 ? "l1:rainbow:0x1234abcd5678ef90abcdef0123456789abcdef01" : "cyphergirl",
+        // L1 wallets show the user's saved label as the title (address moves to
+        // the profile sheet); L2 contacts show their @handle.
+        name: l1 ? "My cold wallet" : "cyphergirl",
+        tag: l1 ? "0x1234...ef01" : "@cyphergirl.zk.money",
+        address: l1 ? "0x1234abcd5678ef90abcdef0123456789abcdef01" : nil,
         addressKind: l1 ? "ethereum-l1" : "aztec-l2",
-        provenance: nil,
+        provenance: l1 ? "saved-recipient" : nil,
         avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
     )
     vm.currentUserName = "Honk"

@@ -111,6 +111,20 @@ export function contactRowToTxContactPayload(row: ContactRow): NativeTxContactPa
  * resolves. Returns a shallow copy so callers can pass the result
  * straight into `setSelectedTx(...)`.
  */
+/**
+ * A meaningful, user-recognisable wallet label — i.e. not empty and not the
+ * generic "External Wallet" placeholder the deposit path writes when no wallet
+ * name / saved label is known. Mirrors front-core's `isUserLabel` (the dedup
+ * source of truth in `ContactStorage`) and the SwiftUI `isUserWalletLabel`, so
+ * the deposit row, the tx-detail, and the hero agree on when a saved label
+ * exists. Kept as a self-contained leaf (rather than importing front-core's copy)
+ * to avoid a cross-package runtime value dependency for a one-line predicate;
+ * keep the rule identical across the three layers.
+ */
+export function isRealWalletLabel(name: string | undefined): boolean {
+  return !!name && name.trim() !== "" && name.trim() !== "External Wallet"
+}
+
 export function enrichTxDetailWithContact(
   detail: NativeTxDetailDTO,
   counterpartyAddress: string | undefined,
@@ -118,11 +132,27 @@ export function enrichTxDetailWithContact(
 ): NativeTxDetailDTO {
   const row = resolveContactForTx(detail.counterparty, counterpartyAddress, directory)
   if (!row) return detail
-  return {
+  const enriched: NativeTxDetailDTO = {
     ...detail,
     contact: contactRowToTxContactPayload(row),
     heroSubtitleOverride: heroSubtitleForKind(detail.kind, row.name),
   }
+  // A deposit's record only carries the auto wallet name / "External Wallet";
+  // when the funding wallet resolves to a *labelled* L1 contact, surface that
+  // saved label as the counterparty + "Account" row so the deposit reads like
+  // the matching withdrawal (which already carries `recipientAlias`). The
+  // SwiftUI hero is fixed separately (identityValue prefers `contact.name` for
+  // L1); this keeps the textual counterparty + info row consistent.
+  if (detail.kind === "deposit" && row.addressKind === "ethereum-l1" && isRealWalletLabel(row.name)) {
+    return {
+      ...enriched,
+      counterparty: row.name,
+      infoRows: enriched.infoRows?.map((r) =>
+        r.label === "Account" ? { ...r, value: row.name } : r,
+      ),
+    }
+  }
+  return enriched
 }
 
 function heroSubtitleForKind(kind: NativeTxDetailDTO["kind"], name: string): string {

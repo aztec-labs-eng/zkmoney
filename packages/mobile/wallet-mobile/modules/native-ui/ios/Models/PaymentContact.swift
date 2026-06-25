@@ -20,16 +20,27 @@ struct PaymentContact: Hashable {
         isL1Address ? (address ?? tag) : tag
     }
 
-    /// Bold line for the stacked header / "Request from" card — the `@handle`
-    /// portion of the full handle (e.g. "@cyphergirl" from "@cyphergirl.zk.money").
+    /// True when this is an L1 wallet the user has labelled (a saved name that
+    /// isn't the generic "External Wallet" placeholder). Such wallets show their
+    /// label as the identity; unknown wallets fall back to the raw address.
+    var hasUserLabel: Bool {
+        isL1Address && isUserWalletLabel(name)
+    }
+
+    /// Bold line for the stacked header / "Request from" card. For L2 contacts
+    /// it's the `@handle` portion ("@cyphergirl" from "@cyphergirl.zk.money");
+    /// for a labelled L1 wallet it's the saved label; for an unknown L1 wallet
+    /// it falls back to the raw address.
     var handleName: String {
-        splitContactHandle(displayHandle).name
+        if hasUserLabel { return name }
+        return splitContactHandle(displayHandle).name
     }
 
     /// Muted subtitle for the stacked header — the domain suffix (".zk.money").
-    /// Empty for L1 address contacts (whose handle has no dotted suffix).
+    /// Empty for L1 wallets (a label or address has no dotted domain suffix).
     var handleSuffix: String {
-        splitContactHandle(displayHandle).suffix
+        if isL1Address { return "" }
+        return splitContactHandle(displayHandle).suffix
     }
 }
 
@@ -73,6 +84,21 @@ struct ContactPayloadDTO: Codable {
 func splitContactHandle(_ full: String) -> (name: String, suffix: String) {
     guard let dot = full.firstIndex(of: ".") else { return (full, "") }
     return (String(full[..<dot]), String(full[dot...]))
+}
+
+/// Placeholder name written for an L1 wallet with no user label / known wallet
+/// name. The Swift mirror of front-core's `L1_PLACEHOLDER_NAME` / the TS
+/// `isRealWalletLabel` placeholder — keep these in sync across the three layers.
+let l1PlaceholderName = "External Wallet"
+
+/// Whether an L1 wallet name is a real user label (non-empty after trimming, and
+/// not the "External Wallet" placeholder). The single label-vs-address rule for
+/// the SwiftUI surfaces — used by `PaymentContact.hasUserLabel` (chat title +
+/// tx-detail hero) and `ContactRowView.hasL1Label` (contacts list) so they can't
+/// drift. Mirrors front-core `isUserLabel` / mobile-TS `isRealWalletLabel`.
+func isUserWalletLabel(_ name: String) -> Bool {
+    let trimmed = name.trimmingCharacters(in: .whitespaces)
+    return !trimmed.isEmpty && trimmed != l1PlaceholderName
 }
 
 extension String {

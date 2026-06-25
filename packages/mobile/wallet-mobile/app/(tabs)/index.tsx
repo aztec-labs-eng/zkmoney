@@ -69,6 +69,7 @@ import { registerBridgeNotificationTargets } from "../../src/platform/notificati
 import {
   buildBridgeTxDetailDTO,
   enrichTxDetailWithContact,
+  isRealWalletLabel,
   resolveContactByCounterparty,
 } from "../../src/platform/bridge"
 import { useUserProfile } from "../../src/profile/useUserProfile"
@@ -379,6 +380,21 @@ function HomeWithAccount() {
     [contactsDirectoryForTx],
   )
 
+  // Deposit-row label resolver — see `WalletLabelResolver`. Resolves a deposit's
+  // funding wallet to its saved L1 contact label so a deposit from a saved
+  // wallet reads with the user's label, mirroring the withdrawal side.
+  const resolveWalletLabel = useCallback(
+    (address: string | undefined): string | undefined => {
+      if (!address) return undefined
+      const needle = address.toLowerCase()
+      const row = contactsDirectoryForTx.contacts.find(
+        (c) => c.addressKind === "ethereum-l1" && c.address.toLowerCase() === needle,
+      )
+      return row && isRealWalletLabel(row.name) ? row.name : undefined
+    },
+    [contactsDirectoryForTx],
+  )
+
   const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
     () => [
       ...transformTransactions(transactions, resolveTag, {
@@ -386,10 +402,10 @@ function HomeWithAccount() {
         now: Date.now(),
         resolveContactAvatar,
       }),
-      ...transformDeposits(visibleDeposits, resolveContactAvatar),
+      ...transformDeposits(visibleDeposits, resolveContactAvatar, resolveWalletLabel),
       ...transformWithdrawals(withdrawals, resolveContactAvatar),
     ],
-    [transactions, visibleDeposits, withdrawals, resolveTag, resolveContactAvatar],
+    [transactions, visibleDeposits, withdrawals, resolveTag, resolveContactAvatar, resolveWalletLabel],
   )
 
   const homeTransactionsJson = useMemo(
@@ -415,11 +431,11 @@ function HomeWithAccount() {
     )
     const pendingTransactions = [
       ...pendingTransfers,
-      ...transformInFlightDeposits(visibleDeposits, now),
+      ...transformInFlightDeposits(visibleDeposits, now, undefined, resolveWalletLabel),
       ...transformInFlightWithdrawals(withdrawals, now),
     ].sort((a, b) => b.timestampMs - a.timestampMs)
     return JSON.stringify(pendingTransactions)
-  }, [mergedTransactions, visibleDeposits, withdrawals, terminalFlashTick])
+  }, [mergedTransactions, visibleDeposits, withdrawals, terminalFlashTick, resolveWalletLabel])
 
   const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])
@@ -571,7 +587,11 @@ function HomeWithAccount() {
         const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
         dispatchTopOverlay({
           type: "TX_DETAIL_SELECT",
-          tx: enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
+          tx: enrichTxDetailWithContact(
+            dto,
+            deposit.fundingFromAddress ?? deposit.walletAddress,
+            contactsDirectoryForTx,
+          ),
         })
         return
       }
@@ -605,7 +625,11 @@ function HomeWithAccount() {
         const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
         dispatchTopOverlay({
           type: "TX_DETAIL_SELECT",
-          tx: enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
+          tx: enrichTxDetailWithContact(
+            dto,
+            deposit.fundingFromAddress ?? deposit.walletAddress,
+            contactsDirectoryForTx,
+          ),
         })
         return
       }
@@ -701,7 +725,7 @@ function HomeWithAccount() {
       if (!d) return sel
       return enrichTxDetailWithContact(
         buildBridgeTxDetailDTO({ kind: "deposit", record: d }),
-        d.walletAddress,
+        d.fundingFromAddress ?? d.walletAddress,
         contactsDirectoryForTx,
       )
     }
@@ -745,15 +769,20 @@ function HomeWithAccount() {
   const walletThreadContact = useMemo<SelectedContact | null>(() => {
     const { walletAddressFull, walletProvider, walletName } = depositFlow.walletThreadIdentity
     if (!walletAddressFull) return null
+    // Prefer the saved L1 contact label (resolved by address) over the
+    // deposit-derived walletName / "External Wallet" placeholder, so this
+    // post-deposit landing thread matches the canonical Payments-tab contact
+    // thread and the other label surfaces. Unknown wallets keep the deposit name.
+    const label = resolveWalletLabel(walletAddressFull) ?? walletName
     return {
       id: `l1:${walletProvider ?? "unknown"}:${walletAddressFull.toLowerCase()}`,
-      name: walletName,
+      name: label,
       tag: walletAddressFull,
       address: walletAddressFull,
       addressKind: "ethereum-l1",
       provenance: "deposit-attested",
     } satisfies SelectedContact
-  }, [depositFlow.walletThreadIdentity])
+  }, [depositFlow.walletThreadIdentity, resolveWalletLabel])
 
   const walletThreadContactPayloadJson = useMemo(() => {
     if (!walletThreadContact) return ""
@@ -922,7 +951,9 @@ function HomeWithAccount() {
           if (!walletAddressFull) return
           withdrawRef.current?.openForLinkedWallet({
             address: walletAddressFull,
-            alias: walletName,
+            // Pre-fill the withdraw form with the saved label when known, so the
+            // alias matches what's shown in the thread (not "External Wallet").
+            alias: resolveWalletLabel(walletAddressFull) ?? walletName,
           })
         }}
         onBridgeTxTap={handleBridgeBubbleTap}

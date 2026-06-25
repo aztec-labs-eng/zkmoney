@@ -513,7 +513,11 @@ private struct AddContactSheetContentView: View {
                         onContactTap?(contact.id, contact.name, contact.tag)
                     }
                 }) {
-                    ContactRowView(tag: contact.tag)
+                    ContactRowView(
+                        tag: contact.tag,
+                        name: contact.name,
+                        isL1: contact.addressKind == "ethereum-l1"
+                    )
                 }
                 .buttonStyle(ScaleButtonStyle())
                 .accessibilityLabel(isDirectory ? "Add \(contact.name)" : "Open \(contact.name)")

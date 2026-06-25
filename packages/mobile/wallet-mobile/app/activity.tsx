@@ -45,6 +45,7 @@ import {
   bridgePhaseSubline,
   buildBridgeTxDetailDTO,
   enrichTxDetailWithContact,
+  isRealWalletLabel,
   resolveContactByCounterparty,
 } from "../src/platform/bridge"
 import {
@@ -118,6 +119,15 @@ function resolveReceiveCounterparty(
 export type ContactAvatarResolver = (
   address: string,
 ) => { name: string; colorHex: [string, string] } | undefined
+
+/**
+ * Resolves an L1 wallet address to its saved user label, or `undefined` when
+ * the wallet is unknown / unlabelled. Bridge deposit rows carry only the auto
+ * wallet name / "External Wallet" on the record, so the row title resolves the
+ * saved contact label (set by the matching saved-recipient / deposit-attested
+ * contact) by funding address — mirroring how withdrawals read `recipientAlias`.
+ */
+export type WalletLabelResolver = (address: string | undefined) => string | undefined
 
 /**
  * Which Transaction rows are admitted into the Activity feed (and the Home
@@ -598,6 +608,7 @@ export function transformInFlightDeposits(
   deposits: DepositRecord[],
   now: number,
   resolveContactAvatar?: ContactAvatarResolver,
+  resolveWalletLabel?: WalletLabelResolver,
 ): NativeHomeTransactionDTO[] {
   return deposits
     .filter((d) => isInFlightBridgeRecord(d, now, IN_FLIGHT_DEPOSIT_PHASES))
@@ -606,7 +617,10 @@ export function transformInFlightDeposits(
       const amount = Number.isFinite(amountNumber) ? amountNumber : 0
       return {
         id: d.depositAddress,
-        counterparty: d.walletName ?? "Stealth deposit",
+        counterparty:
+          resolveWalletLabel?.(d.fundingFromAddress ?? d.walletAddress) ??
+          d.walletName ??
+          "Stealth deposit",
         timestampMs: d.startTime,
         amountFormatted: formatFiat(amount, 1, "+"),
         kind: "deposit" as const,
@@ -623,6 +637,7 @@ export function transformInFlightDeposits(
 export function transformDeposits(
   deposits: DepositRecord[],
   resolveContactAvatar?: ContactAvatarResolver,
+  resolveWalletLabel?: WalletLabelResolver,
 ): NativeHomeTransactionDTO[] {
   return deposits.map((d) => {
     const isPending = d.phase !== "done" && d.phase !== "failed"
@@ -636,7 +651,10 @@ export function transformDeposits(
       : undefined
     return {
       id: d.depositAddress,
-      counterparty: d.walletName ?? "Stealth deposit",
+      counterparty:
+        resolveWalletLabel?.(d.fundingFromAddress ?? d.walletAddress) ??
+        d.walletName ??
+        "Stealth deposit",
       timestampMs: d.startTime,
       amountFormatted: formatFiat(amount, 1, "+"),
       kind: "deposit",
@@ -1210,6 +1228,22 @@ export default function ActivityTab() {
     [contactsDirectoryForTx],
   )
 
+  // Deposit-row label resolver: find the saved L1 wallet contact by funding
+  // address and use its label when it's a real one (not "External Wallet"), so
+  // a deposit from a saved wallet reads with the user's label instead of the
+  // generic placeholder — matching the withdrawal side. See `WalletLabelResolver`.
+  const resolveWalletLabel = useCallback(
+    (address: string | undefined): string | undefined => {
+      if (!address) return undefined
+      const needle = address.toLowerCase()
+      const row = contactsDirectoryForTx.contacts.find(
+        (c) => c.addressKind === "ethereum-l1" && c.address.toLowerCase() === needle,
+      )
+      return row && isRealWalletLabel(row.name) ? row.name : undefined
+    },
+    [contactsDirectoryForTx],
+  )
+
   const [deposits, setDeposits] = useState<DepositRecord[]>(() => depositStore.list())
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() => withdrawalStore.list())
   const [feedItems, setFeedItems] = useState<ActivityItem[]>(() => activityFeed.list())
@@ -1291,7 +1325,12 @@ export default function ActivityTab() {
     // threshold (e.g. CANCEL_VISIBLE_THRESHOLD_MS) is crossed within one
     // refresh window of becoming eligible. No dedicated interval needed.
     const now = Date.now()
-    const inFlightDeposits = transformInFlightDeposits(visibleDeposits, now, resolveContactAvatar)
+    const inFlightDeposits = transformInFlightDeposits(
+      visibleDeposits,
+      now,
+      resolveContactAvatar,
+      resolveWalletLabel,
+    )
     const inFlightWithdrawals = transformInFlightWithdrawals(
       withdrawals,
       now,
@@ -1305,7 +1344,7 @@ export default function ActivityTab() {
         resolveContactAvatar,
       }),
       ...applyBridgeInFlightState(
-        transformDeposits(visibleDeposits, resolveContactAvatar),
+        transformDeposits(visibleDeposits, resolveContactAvatar, resolveWalletLabel),
         inFlightDeposits,
       ),
       ...applyBridgeInFlightState(
@@ -1322,6 +1361,7 @@ export default function ActivityTab() {
     terminalFlashTick,
     resolveTag,
     resolveContactAvatar,
+    resolveWalletLabel,
   ])
 
   const nativeTransactions = useMemo(() => JSON.stringify(mergedTransactions), [mergedTransactions])
@@ -1363,7 +1403,7 @@ export default function ActivityTab() {
       if (!d) return selectedTx
       return enrichTxDetailWithContact(
         buildBridgeTxDetailDTO({ kind: "deposit", record: d }),
-        d.walletAddress,
+        d.fundingFromAddress ?? d.walletAddress,
         contactsDirectoryForTx,
       )
     }
@@ -1449,7 +1489,11 @@ export default function ActivityTab() {
       if (deposit) {
         const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
         setSelectedTx(
-          enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
+          enrichTxDetailWithContact(
+            dto,
+            deposit.fundingFromAddress ?? deposit.walletAddress,
+            contactsDirectoryForTx,
+          ),
         )
         return
       }

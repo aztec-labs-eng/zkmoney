@@ -286,7 +286,14 @@ struct ActivityTransactionDetailSheet: View {
     }
 
     private var identityValue: String {
-        detail.contact?.displayHandle ?? detail.counterparty
+        // For a labelled L1 wallet (deposit/withdrawal counterparty) show the
+        // saved label, not the raw address `displayHandle` returns for L1.
+        // L2 contacts keep their `@handle`; with no resolved contact, fall back
+        // to the record-derived counterparty.
+        if let contact = detail.contact {
+            return contact.hasUserLabel ? contact.name : contact.displayHandle
+        }
+        return detail.counterparty
     }
 
     @ViewBuilder
@@ -851,12 +858,23 @@ struct ActivityTransactionDetailSheet: View {
         detail: ActivityTxDetail(
             id: "tx-w2",
             kind: .withdrawal,
-            counterparty: "0x4a88F2(...)0E3d6A9f",
+            counterparty: "My cold wallet",
             amount: "$100",
             createdOn: "Today, 14:32",
             transactionId: "0x8f…a3b1",
             state: .completed,
-            steps: []
+            steps: [],
+            // Labelled L1 wallet — the identity card shows the saved label,
+            // not the raw address `displayHandle` returns for L1.
+            contact: PaymentContact(
+                id: "l1:rainbow:0x4a88",
+                name: "My cold wallet",
+                tag: "0x4a88...6A9f",
+                address: "0x4a88F2c1b3D6789012345678901234567890E3d6",
+                addressKind: "ethereum-l1",
+                provenance: "saved-recipient",
+                avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
+            )
         ),
         onClose: { print("close") },
         onOpenExplorer: { _ in print("explorer") }
