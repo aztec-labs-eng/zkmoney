@@ -47,7 +47,6 @@ pub contract PaylinkEmail {
         from_claimable: u64,
         until_claimable: u64,
         token_address: AztecAddress,
-        token_address: AztecAddress,
     ) {
         let sender = self.msg_sender();
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
