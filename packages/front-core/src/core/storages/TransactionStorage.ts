@@ -750,7 +750,7 @@ export class TransactionStorage {
    * `queueId`. Used by the `TxLifecycleService.subscribeToProvingProgress`
    * bridge at MINING start, where two separate writes (one for status, one
    * for hash) would race on the load → mutate → save cycle and one could
-   * clobber the other (Codex round-N MUST-FIX 1). One updateTransaction
+   * clobber the other. One updateTransaction
    * call mutates both fields against the same loaded snapshot, so neither
    * field can be lost.
    *

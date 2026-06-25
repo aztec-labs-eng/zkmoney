@@ -34,7 +34,7 @@ import {
  * Lazy-start: per-attempt state for a speculative direct-paylink create. All
  * cancel/confirm bookkeeping lives on the attempt object (NOT shared refs) so
  * a dismiss-then-reopen of the confirm sheet can never let a new attempt
- * corrupt an in-flight one (Codex round-4/round-5). Closures bind their
+ * corrupt an in-flight one. Closures bind their
  * specific `attempt`; `currentAttemptRef` points at the live one.
  */
 interface LazyPaylinkAttempt {
@@ -519,7 +519,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       // Lazy-start: a Confirm tap that matches a live speculative attempt
       // resolves ITS gate; the detached continuation (handleConfirmMount) owns
       // the result. Checked BEFORE the eager double-tap guard so the attempt
-      // the speculative prepare armed isn't swallowed (Codex round-1/round-5).
+      // the speculative prepare armed isn't swallowed.
       const fpTap = paylinkFingerprint(
         amount,
         expirationDays,
@@ -541,8 +541,8 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         liveAttempt.gate.resolve()
         return
       }
-      // Eager fallback (no speculative attempt armed). Adversarial round-1
-      // HIGH: synchronous double-tap guard mirroring
+      // Eager fallback (no speculative attempt armed). Synchronous
+      // double-tap guard mirroring
       // `usePaymentFlow.handleConfirmSend`'s `confirmInFlightRef`. Without it,
       // two rapid taps both mint two queueIds via `startTrackingTx`, race to
       // call the wallet, and one synth row is orphaned in PROVING when the
@@ -596,7 +596,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           return
         }
 
-        // Codex MUST-FIX gate: if Back was tapped during the
+        // Gate: if Back was tapped during the
         // `startTrackingTx` await, the attempt token has been invalidated.
         // Tear down the just-minted synth row and bail before the wallet
         // entrypoint so no orphan prove kicks off.
@@ -618,7 +618,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           | Awaited<ReturnType<typeof createEmailPaylink>>
           | undefined
 
-        // Round-6 (immediate-cancel-dismiss): per-attempt cancellation
+        // Immediate-cancel-dismiss: per-attempt cancellation
         // predicate + terminalize callback. The front-core hooks
         // (`createDirectPaylink` / `createEmailPaylink`) forward
         // `isCancelled` to `PaylinkService.createPaylinkContract` and own
@@ -823,7 +823,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   }, [])
 
   // Abandon a specific attempt: idempotent + confirmed-safe (a TTL firing
-  // after confirm must NOT cancel a confirmed paylink — Codex round-6).
+  // after confirm must NOT cancel a confirmed paylink).
   const abandonAttempt = useCallback(
     (attempt: LazyPaylinkAttempt) => {
       if (attempt.confirmed || attempt.abandoned) return
@@ -882,7 +882,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       // Mark the gate's rejection handled now — it may reject (abandon) before
       // `createDirectPaylink` attaches its `await` during the async mint, which
       // would otherwise surface as an unhandled rejection. The real consumer
-      // still re-awaits and sees the rejection (Codex impl-review must-fix).
+      // still re-awaits and sees the rejection.
       gate.promise.catch(() => {})
       const attempt: LazyPaylinkAttempt = {
         queueId: "",
@@ -920,8 +920,8 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         // Abandoned during the queueId mint → `createDirectPaylink` was never
         // called, so `recordPreSubmitPaylinkRow` never created a synth row;
         // there is nothing to cancel. The cancellable entity is the ROW, not
-        // the queueId — `completeTransaction` no-ops on a non-existent row
-        // (Codex impl-review must-fix). `rowPersisted` stays false until
+        // the queueId — `completeTransaction` no-ops on a non-existent row.
+        // `rowPersisted` stays false until
         // `onRowPersisted`.
         if (attempt.abandoned) return
         const operationId = nextOperationId("paylink-create")
@@ -969,7 +969,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
               )
 
         // Detached per-attempt continuation: run the post-result UI only if
-        // the attempt wasn't abandoned (Codex round-5). On confirm the gate
+        // the attempt wasn't abandoned. On confirm the gate
         // resolves, createDirectPaylink proceeds, and this fires the success
         // path; on abandon the gate rejects and we skip.
         resultP
@@ -1090,7 +1090,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         validationValue,
       )
       // Fingerprint-match the dismiss to its attempt — a stale/out-of-order
-      // dismiss must not abandon a newer attempt (Codex round-5).
+      // dismiss must not abandon a newer attempt.
       const a = currentAttemptRef.current
       if (a && a.fingerprint === fp && !a.confirmed) {
         lazyLog("dismiss paylink fp=" + fp)

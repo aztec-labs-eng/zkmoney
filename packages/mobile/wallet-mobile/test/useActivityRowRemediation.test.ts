@@ -395,7 +395,7 @@ describe("useActivityRowRemediation", () => {
     expect(result.current.disabledReason).toBe("draft-held")
   })
 
-  // ─── Race-in-prep claim/release contract (round-impl-review SHOULD-FIX 3) ──
+  // ─── Race-in-prep claim/release contract ──
   //
   // The SUCCESS-flicker fix relies on requestCancel claiming the race-in-prep
   // slot BEFORE the prove starts and releasing it on every exit path
@@ -436,7 +436,7 @@ describe("useActivityRowRemediation", () => {
     })
 
     it("requestCancel: queueId-only liveTxHash bails BEFORE claiming (no leaked claim under queueId key)", async () => {
-      // Round-impl-review SHOULD-FIX 1: claim is below the
+      // Claim is below the
       // `liveTxHash === queueId` bail so a queue-id-only key never gets
       // stranded in the in-prep set.
       const { wallet } = makeWalletWithPendingStore()

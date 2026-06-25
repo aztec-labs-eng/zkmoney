@@ -355,7 +355,7 @@ describe("useInFlowCancel — defensive branches", () => {
 
 describe("useInFlowCancel — onCleaningUp throws", () => {
   it("throwing onCleaningUp does NOT strand the aborted prove — phased emit + writeback still fire", async () => {
-    // Codex SHOULD-FIX: requestLocalCancel has already signalled abort by
+    // requestLocalCancel has already signalled abort by
     // the time onCleaningUp runs. If the consumer's setStep throws (React
     // setters normally don't, but the hook is shared infrastructure), we
     // must NOT skip the phased emit + writeback — that would leave the
@@ -954,7 +954,7 @@ describe("useInFlowCancel — retryWriteback", () => {
   })
 
   it("retryWriteback BEFORE any cancel attempt is a silent no-op (writebackFailedIdsRef gate)", async () => {
-    // Codex SHOULD-FIX: a stray "Retry cancel" tap from a still-live row
+    // A stray "Retry cancel" tap from a still-live row
     // (e.g. SwiftUI bridge bug exposing the prop while flowStep === 'sending')
     // must NOT write CANCELLED to the row. Without the gate, the previous
     // implementation would call cancelPreSubmitByQueueId for the live queueId
@@ -1288,7 +1288,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef", () => {
     // No additional subscriptions (the empty-deps useEffect did not re-run).
     expect(mocks.on.mock.calls.length).toBe(onCalls0)
 
-    // Critical assertion (Codex round-r1 MUST-FIX): drive a cancel via the
+    // Critical assertion: drive a cancel via the
     // LATEST render's result.current, emit drain, and assert ONLY the
     // newest onAbortDrained fired. Without the latest-callback ref pattern
     // this would fail because the captured handler would call the FIRST
@@ -1312,7 +1312,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef", () => {
   })
 
   it("hook unmount mid-drain (latch held): cleanup unsubscribes, late drain emit does not fire onAbortDrained", async () => {
-    // Codex r1 MUST-FIX: the existing 'cleanup unsubscribes' test only
+    // The existing 'cleanup unsubscribes' test only
     // covers cold-state unmount (no cancel ever issued). This test
     // exercises the realistic regression: user taps Cancel, modal
     // unmounts before BB drains, late drain event arrives.
@@ -1339,7 +1339,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef", () => {
   })
 
   it("retry-after-drain: writeback fails → BB drains → onAbortDrained fires → user taps Retry → retry succeeds despite confirmContextRef-equivalent already cleared", async () => {
-    // Codex r1 MUST-FIX: usePaymentFlow's `onRetryCancel` previously
+    // usePaymentFlow's `onRetryCancel` previously
     // early-bailed when `confirmContextRef.current` was null,
     // onAbortDrained may have cleared the equivalent ref before the
     // user taps Retry. This hook-level test verifies the retry path
@@ -1554,7 +1554,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef", () => {
     )
 
     // Synthetic consumer guard: released ONLY in onAbortDrained. The
-    // round-2-r2 fix removed the equivalent release from
+    // fix removed the equivalent release from
     // onWritebackSucceeded — if a regression re-adds it, this test
     // would observe `consumerGuardLocked === false` after the retry
     // step and fail.
@@ -1563,7 +1563,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef", () => {
       consumerGuardLocked = false
     })
     // onWritebackSucceeded must NOT clear the guard (mirror the
-    // post-round-2-r2 usePaymentFlow contract).
+    // usePaymentFlow contract).
     h.callbacks.onWritebackSucceeded.mockImplementation(() => {
       // Intentionally empty — UI transitions live here in real
       // consumers, but the guard is owned by onAbortDrained.

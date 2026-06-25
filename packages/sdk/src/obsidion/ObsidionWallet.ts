@@ -1118,7 +1118,7 @@ export class ObsidionWallet extends BaseWallet {
     buckets?.subscribe()
     const t_total_start = Date.now()
 
-    // Round-7: resolve the op id at the top of sendTx (outside withProvingScope)
+    // Resolve the op id at the top of sendTx (outside withProvingScope)
     // so the AbortError catch below has it even after withProvingScope's
     // finally has cleared the registry context. The caller-supplied id (from
     // the React layer's `nextOperationId(<kind>)` mint) takes precedence so
@@ -1130,7 +1130,7 @@ export class ObsidionWallet extends BaseWallet {
     // the existing `send_*` shape — behaviorally inert for PR1.
     const flowKind: OriginalFlowKind = opts.kind ?? "send"
     const opId: string = opts.operationId ?? _nextOperationId(flowKind)
-    // Round-7: prelude AbortErrors (before withProvingScope is entered) must
+    // Prelude AbortErrors (before withProvingScope is entered) must
     // NOT emit a terminal-state — there's nothing to cancel. The flag is
     // flipped inside withProvingScope immediately after registerOperationContext.
     let provingScopeEntered = false
@@ -1689,7 +1689,7 @@ export class ObsidionWallet extends BaseWallet {
 
       return { receipt, ...offchainOutput } as SendReturn<W>
     } catch (err) {
-      // Round-7: gate the `cancelled-local` emit on `provingScopeEntered`. An
+      // Gate the `cancelled-local` emit on `provingScopeEntered`. An
       // AbortError thrown from the prelude (before `withProvingScope` registered
       // a context) has nothing to terminalize — emit nothing, just rethrow.
       // Generic errors always reset.
@@ -1748,7 +1748,7 @@ export class ObsidionWallet extends BaseWallet {
       submitStarted: false,
     }
     provingProgress.registerOperationContext(ctx)
-    // Round-6 ordering (cancel-tx round-7): set the scope-entered marker
+    // Ordering: set the scope-entered marker
     // immediately after the registry write and before invoking `fn(ctx)`.
     // This way the outer `sendTx` catch's `provingScopeEntered` flag is true
     // for ANY AbortError that fires from inside the body OR from the

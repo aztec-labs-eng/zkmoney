@@ -118,7 +118,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       // forward the caller-supplied `operationId` so
       // `proving-progress` stage events fire under the right scope and the
       // synth-row bridge in `TxLifecycleService` can correlate them.
-      // Round-6 (immediate-cancel-dismiss): also forward `isCancelled`.
+      // Immediate-cancel-dismiss: also forward `isCancelled`.
       // ObsidionAccount nullifies sender notes inside `transfer_private_to_private`,
       // so `TokenService.sendToken` requires a `resolveSpendMetadata` resolver
       // for the TEE-signed spend-metadata path. Build it from the current

@@ -361,7 +361,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     lazyLog("teardownPrepare withdraw reason=" + reason)
   }, [])
 
-  // Smoke-feedback round-1: removed the per-stage proving UI subscription
+  // Removed the per-stage proving UI subscription
   // (handleStageStart/Complete/Reset + provingStage/provingElapsed state).
   // The detailedStatusOff listener inside `startWithdraw()` still patches the
   // `WithdrawalRecord`'s `detailedStatus` + `l2TxHash` on Mining; that's
@@ -383,7 +383,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     setL1TxHash("")
     setActiveKey(null)
     pendingDraftRef.current = null
-    // Smoke-feedback round-2 issue B: defensive reset of the in-flight
+    // Defensive reset of the in-flight
     // guard. The submit() finally always clears it on the happy path, but
     // re-entering via `initiate` after a previous run guarantees fresh
     // state regardless of any earlier abnormal termination.
@@ -573,7 +573,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       // 2. Sign + submit the L2 burn. The SDK entrypoint signing path triggers
       //    the implicit WebAuthn/passkey prompt.
       //
-      // Smoke-feedback round-1: HAND-OFF after submit (post-persist), not
+      // HAND-OFF after submit (post-persist), not
       // after mining. `handle.txHash` resolves once the wallet has finished
       // `aztecNode.sendTx` + `persistPendingRecord`. The mining wait runs
       // detached so the modal can dismiss as soon as the L2 burn is on-
@@ -604,7 +604,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           // `kind: "withdraw"` so the cancelled-local dedupe key composes
           // correctly.
           //
-          // Round-6 (immediate-cancel-dismiss): forward `isCancelled` so the
+          // Immediate-cancel-dismiss: forward `isCancelled` so the
           // SDK's pre-dispatch gate inside `TokenService.exitToL1Private`
           // can throw the MARKED AbortError on a fresh Cancel tap. The catch
           // below discriminates via `isPaylinkPreDispatchAbortError`.
@@ -716,7 +716,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           }
         })()
       } catch (err) {
-        // Round-6 (immediate-cancel-dismiss): MARKED pre-dispatch AbortError.
+        // Immediate-cancel-dismiss: MARKED pre-dispatch AbortError.
         // The SDK gate inside `TokenService.exitToL1Private` fires
         // when our `isCancelled` predicate returns true — i.e. cancel
         // happened during SDK prep, BEFORE `withProvingScope` opened. No
@@ -754,7 +754,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           return
         }
 
-        // Adversarial round-1 HIGH (Codex/adversarial): the L2 burn IS
+        // The L2 burn IS
         // on-chain even though local persist failed. Do NOT patch the row
         // to phase=failed — the user would think the burn never happened
         // and see funds stranded. Surface the typed error so the activity-
@@ -838,7 +838,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
 
       // ─── Hand off — modal dismisses, mining wait runs detached above ────
       //
-      // Smoke-feedback round-1: transition to "success" the moment the
+      // Transition to "success" the moment the
       // L2 burn is submitted (post-persist), not after waitForTx
       // resolves. The detached IIFE inside the try block above continues
       // markMined + tracker.submit in the background. The user is
@@ -905,7 +905,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     // before `startWithdraw` threads `gate.promise` into `exitToL1Private`
     // (across the recordPreSubmitWithdrawRow / resolveSpendMetadata awaits),
     // which would otherwise be an unhandled rejection. The consumer still
-    // re-awaits and sees the rejection (Codex impl-review must-fix).
+    // re-awaits and sees the rejection.
     gate.promise.catch(() => {})
     prepareGateRef.current = gate
     preparePhaseRef.current = "speculative"

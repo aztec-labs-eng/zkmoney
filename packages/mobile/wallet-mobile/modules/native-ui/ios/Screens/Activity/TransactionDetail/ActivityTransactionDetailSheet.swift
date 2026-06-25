@@ -103,7 +103,7 @@ struct ActivityTransactionDetailSheet: View {
 
                         bottomActionView
                     }
-                    // cancel-ui round-1 NICE-TO-HAVE 5: 140pt clears the
+                    // 140pt clears the
                     // floating tab bar when the sheet has bottom-area
                     // content (remediation buttons, delete button, accept/
                     // decline pair, etc.); 32pt is enough for the bare
