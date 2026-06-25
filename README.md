@@ -2,7 +2,7 @@
 
 Aztec-based privacy wallet — mobile (primary), backend services, and smart contracts.
 
-Aztec SDK: **v4.3.0** | Testnet: `rpc.testnet.aztec-labs.com`
+Aztec SDK: **v4.3.0** | Testnet: `v4.testnet.rpc.aztec-labs.com`
 
 ## Packages
 

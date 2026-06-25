@@ -259,49 +259,16 @@ export class TransferReceiver {
       if (contact?.tag) {
         displayFrom = contact.tag
       } else if (this.contacts.registerL2) {
-        // ⚠️⚠️⚠️ TESTING-ONLY AUTO-CONTACT REGISTRATION ⚠️⚠️⚠️
-        //
-        // First-time verified receive from a sender whose tag we don't
-        // have locally → silently write `{ tag: senderTag, address:
-        // event.from, addressKind: "aztec-l2", verified: true }` into
-        // `ContactStorage` so the activity row and bell notification show
-        // a human-readable tag instead of a truncated L2 address.
-        //
-        // Why this is safe-ish today: by the time we get here the
-        // verifier has cryptographically confirmed `claims.sender ===
-        // event.from` (steps 7-9), and step 5 forward-resolved
-        // `senderTag → senderL2Address` against ens-gateway and matched
-        // it against `claims.sender`. So the `(senderTag, event.from)`
-        // pair was *transitively* certified by the verifier — it's not
-        // attacker-controlled in the way the raw XMTP payload is.
-        //
-        // Why this is still test-only and not a product feature:
-        //   - No user consent / opt-in. We auto-add anyone who pays us.
-        //   - No conflict handling (existing entry with same tag but
-        //     different address, existing entry under a different name,
-        //     etc.) — the adapter swallows duplicate-throws blindly.
-        //   - No "pending bucket" UX so the user can decline an unknown
-        //     sender; we just commit them to the address book.
-        //   - The implementation also stuffs `name: senderTag` which
-        //     collides with `ContactStorage`'s name-uniqueness rule the
-        //     first time a tag and an existing name match by lowercase.
-        //
-        // TODO(testing-only — replace with real sender-recognition flow):
-        //   When the proper unknown-sender UX lands (likely an in-app
-        //   "unknown sender" bucket with accept/reject + optional rename),
-        //   drop the `registerL2?` call here, drop the field from
-        //   `ContactsByL2`, and drop the wiring in the mobile adapter.
-        //   This block exists purely so `xmtp-bot send-payment` end-to-end
-        //   tests produce tag-attributed rows during development.
+        // Testing-only auto-contact registration. The sender tag and L2
+        // address have already been resolved and verified against the
+        // on-chain event, so the auto-add is best-effort display metadata.
         try {
           await this.contacts.registerL2({
-            tag: content.senderTag,
+            tag: senderTag,
             l2Address: event.from,
           })
-          displayFrom = content.senderTag
+          displayFrom = senderTag
         } catch (cause) {
-          // Auto-registration is best-effort; a race / duplicate / name
-          // clash leaves `displayFrom` at the raw L2 address.
           this.logger.warn("[TransferReceiver] auto-register contact failed", {
             cause: describeCause(cause),
           })

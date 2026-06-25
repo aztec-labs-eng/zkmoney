@@ -11,9 +11,9 @@
  * Example:
  *   pnpm tsx scripts/checkL1ToL2Message.ts \
  *     0x00aa9e20f2f67c9ecb59f0f15e3f678d623b7576bc4ce8d56740228460bfd5eb \
- *     https://rpc.testnet.aztec-labs.com/
+ *     https://v4.testnet.rpc.aztec-labs.com/
  *
- * Defaults nodeUrl to $AZTEC_NODE_URL, then https://rpc.testnet.aztec-labs.com/.
+ * Defaults nodeUrl to $AZTEC_NODE_URL, then https://v4.testnet.rpc.aztec-labs.com/.
  *
  * Output:
  *   - The message's inbox checkpoint number (undefined = not in inbox yet).
@@ -32,7 +32,7 @@ async function main(): Promise<void> {
     process.exit(2)
   }
 
-  const nodeUrl = nodeUrlArg ?? process.env.AZTEC_NODE_URL ?? "https://rpc.testnet.aztec-labs.com/"
+  const nodeUrl = nodeUrlArg ?? process.env.AZTEC_NODE_URL ?? "https://v4.testnet.rpc.aztec-labs.com/"
   const messageHash = Fr.fromString(hashArg)
 
   console.log(`Node:         ${nodeUrl}`)

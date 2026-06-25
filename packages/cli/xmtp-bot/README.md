@@ -40,8 +40,10 @@ pnpm start send-bad-metadata <phone-tag> 999
 | `register`                         | Bootstraps the Aztec wallet (mirrors `bridge-relayer` setup), spins up the XMTP client so the address is messageable, then registers the tag with `ens-gateway` carrying `xmtpAddress` in one call. Idempotent. `--fresh` wipes existing identity first. |
 | `send-text <tag> <msg>`            | Send a plain XMTP text DM to `<tag>`. Resolves recipient via `ens-gateway` (`/resolve-l2/<tag>` returns the XMTP address alongside the L2 address).                                                                                                      |
 | `send-bad-metadata <tag> <amount>` | Send wire-identical metadata without a backing transfer. Exercises the recipient's unverified path on the phone.                                                                                                                                                  |
-| `listen`                           | Stream all incoming messages from the inbox; print text + structured payment summaries. JSON-line output. SIGINT shuts down cleanly.                                                                                                                              |
+| `listen`                           | Stream all incoming messages from the inbox; print text + structured payment summaries + QR-handshake connect-backs. JSON-line output. SIGINT shuts down cleanly.                                                                                                 |
 | `send-payment <tag> <amount>`      | Real Aztec sandbox `transfer_in_private` to `<tag>`'s L2 address (resolved via ens-gateway), followed by the matching verified XMTP metadata. Strict ordering: no XMTP send if the on-chain tx fails.                                                             |
+| `handshake-generate`               | Act as the QR-handshake **sharer**: build an inline-packet connect, render its QR in the terminal, and wait for the scanner's XMTP connect-back. `--no-wait` mints + exits, `--no-qr` prints the link only. Serverless — nothing is uploaded. |
+| `handshake-scan <link>`            | Act as the QR-handshake **scanner**: decode a connect link the app generated (locally, no server), then send the connect-back over XMTP (the sharer adds this bot).                                                                                       |
 
 ## Options
 
@@ -55,19 +57,18 @@ pnpm start send-bad-metadata <phone-tag> 999
 | `--network` / `NETWORK`                           | `sandbox` (other: `testnet`)         |
 | `--home` / `XMTP_BOT_HOME`                        | `~/.obsidion-cli`                    |
 
+The CLI auto-loads `.env` files from the repo root, `packages/wallet-web/`, `packages/mobile/wallet-mobile/`, and the current working directory. Frontend-public names are accepted as fallbacks too: `EXPO_PUBLIC_ENS_GATEWAY_URL` / `VITE_ENS_GATEWAY_URL`, `EXPO_PUBLIC_ADDRESS_REGISTRY_URL` / `VITE_ADDRESS_REGISTRY_URL`, and `EXPO_PUBLIC_AZTEC_NODE_URL` / `VITE_AZTEC_NODE_URL`. Explicit flags and unprefixed env vars still take precedence.
+
 When `--network testnet` is set, the Aztec node URL defaults to
-`https://rpc.testnet.aztec-labs.com` (override with `--aztec-node-url` /
-`AZTEC_NODE_URL` if you run a private node). The backends (`ens-gateway`,
-`address-registry`, `bridge-relayer`) are still expected to run locally — start
-them with `packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh`.
+`https://v4.testnet.rpc.aztec-labs.com` (override with `--aztec-node-url` /
+`AZTEC_NODE_URL` if you run a private node). Backend URLs come from the env fallbacks above; without them, the CLI falls back to local development services.
 
 ## Testnet quickstart
 
 ```shell
-# 1. From repo root, start the backend services in testnet mode.
-./packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh
+# 1. Make sure the repo / wallet-web env points at the desired staging services.
 
-# 2. In another terminal, register the bot against testnet. Use a distinct
+# 2. Register the bot against testnet. Use a distinct
 #    --tag so identity files for sandbox vs testnet stay separate.
 cd packages/cli/xmtp-bot
 pnpm start --network testnet --tag testnet-bot register
@@ -86,6 +87,52 @@ be funded manually from the mobile wallet to its L2 address (printed on first
 
 `XMTP_BOT_JSON=1` switches logging to JSON-per-line (use with `listen`). `XMTP_BOT_DEBUG=1` enables
 debug-level logs.
+
+## QR contact-handshake testing
+
+The bot can play **either side** of the QR / link contact handshake so you can exercise the whole
+flow on one phone plus the terminal — no second device. The handshake is **serverless**: the whole
+packet rides inline in the link fragment, so there is no connect store and the only shared
+infrastructure is the XMTP env. Neither command bootstraps the Aztec PXE, so they start fast.
+
+> The bot **mirrors** the inline CBOR codec (`encodeInline` / `decodeInline`) and link helpers from
+> the mobile app, guarded by a committed golden vector
+> (`packages/front-core/test/handshake/fixtures/inline-golden-vector.json`) so the two stay
+> byte-for-byte in sync. The XMTP connect-back uses the same `ConnectBackCodec`. The link/QR format
+> and connect version (`1.0:<network>`) mirror `wallet-mobile/src/utils/qrPayload.ts`.
+
+### Bot generates, phone scans (tests the app's **scanner** side)
+
+```shell
+cd packages/cli/xmtp-bot
+# Point at the XMTP env if needed (must match the app build).
+pnpm start handshake-generate
+```
+
+Builds an inline-packet connect, prints the `…zk.money/connect#<packet>` link, renders a **scannable
+QR** in the terminal, then waits. Open the app's QR scanner and point it at the terminal QR — the app
+decodes the packet, adds the bot as a contact, and sends an XMTP connect-back. The bot prints
+`connect-back-received` and exits. There is no server blob, so nothing is revoked.
+
+The QR scans best on a **dark-background** terminal. Add `--no-qr` to print the link only, or
+`--no-wait` to mint and exit without listening. The packet carries the bot's `l2Address` only if the
+wallet has bootstrapped at least once (run `register` first); otherwise the app adds it handle-only.
+
+### Phone generates, bot scans (tests the app's **generate** side + `ConnectBackReceiver`)
+
+In the app, open your QR / "show code" screen so it mints a packet, then grab the link it logs
+(`buildHandshakeLink` output) or decode the on-screen QR with any reader. Feed it to the bot:
+
+```shell
+pnpm start handshake-scan 'me.zk.money/connect#<packet>'
+```
+
+The bot decodes the packet locally, prints `connect-resolved`, and sends the connect-back over XMTP
+to the sharer's handle. The phone's `ConnectBackReceiver` then adds the bot as a contact.
+
+> **Optional dependency.** The terminal QR uses the `qrcode` package. If it isn't installed the
+> command still prints the link and warns instead of rendering — run `pnpm install` (it's declared
+> in this package's `package.json`).
 
 ## Identity persistence
 

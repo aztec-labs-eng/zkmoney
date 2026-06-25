@@ -113,12 +113,19 @@ class FakeTagResolver implements ITagForwardResolver {
 
 class FakeContacts implements ContactsByL2 {
   calls: string[] = []
+  registerCalls: Array<{ tag: string; l2Address: string }> = []
   impl?: (addr: string) => Promise<{ tag: string } | null>
+  registerImpl?: (args: { tag: string; l2Address: string }) => Promise<void>
 
   async findByL2Address(addr: string) {
     this.calls.push(addr)
     if (this.impl) return this.impl(addr)
     return null
+  }
+
+  registerL2?: ContactsByL2["registerL2"] = async (args) => {
+    this.registerCalls.push(args)
+    if (this.registerImpl) await this.registerImpl(args)
   }
 }
 
@@ -220,12 +227,43 @@ describe("TransferReceiver", () => {
       expect(store.addCalls).toHaveLength(1)
     })
 
-    it("falls back to the raw L2 address when no contact is known", async () => {
-      const { receiver } = buildReceiver()
+    it("falls back to the raw L2 address when no contact is known and auto-add is disabled", async () => {
+      const contacts = new FakeContacts()
+      delete contacts.registerL2
+      const { receiver } = buildReceiver({ contacts })
       const result = await receiver.processMessage(sampleInput())
 
       expect(result.status).toBe("accepted")
       if (result.status !== "accepted") throw new Error("unreachable")
+      expect(result.transaction.from).toBe(SENDER_L2)
+    })
+
+    it("auto-adds a verified transfer sender when no contact is known", async () => {
+      const contacts = new FakeContacts()
+      contacts.impl = async () => null
+
+      const { receiver } = buildReceiver({ contacts })
+      const result = await receiver.processMessage(sampleInput())
+
+      expect(result.status).toBe("accepted")
+      if (result.status !== "accepted") throw new Error("unreachable")
+      expect(contacts.registerCalls).toEqual([{ tag: "alice", l2Address: SENDER_L2 }])
+      expect(result.transaction.from).toBe("alice")
+    })
+
+    it("falls back to the raw L2 address when auto-add fails", async () => {
+      const contacts = new FakeContacts()
+      contacts.impl = async () => null
+      contacts.registerImpl = async () => {
+        throw new Error("duplicate")
+      }
+
+      const { receiver } = buildReceiver({ contacts })
+      const result = await receiver.processMessage(sampleInput())
+
+      expect(result.status).toBe("accepted")
+      if (result.status !== "accepted") throw new Error("unreachable")
+      expect(contacts.registerCalls).toEqual([{ tag: "alice", l2Address: SENDER_L2 }])
       expect(result.transaction.from).toBe(SENDER_L2)
     })
 
