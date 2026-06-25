@@ -8,6 +8,7 @@ contract PaylinkZKPName {
     use aztec::{
         macros::{functions::{external, initializer}, storage::storage},
         messages::message_delivery::MessageDelivery,
+        oracle::notes::set_sender_for_tags,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
@@ -48,6 +49,10 @@ contract PaylinkZKPName {
             vkey_hash: 0,
             token_address,
         };
+
+        unsafe {
+            set_sender_for_tags(self.address);
+        }
 
         // Emit the note
         self.storage.paylink_zkp_name_note.initialize(paylink_zkp_name_note).deliver(
@@ -96,6 +101,13 @@ contract PaylinkZKPName {
             execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
 
         privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
+    }
+
+    // utility function to get the note
+    #[external("utility")]
+    unconstrained fn sync_note() -> pub PaylinkNote {
+        let note = self.storage.paylink_zkp_name_note.view_note();
+        note
     }
 
 }

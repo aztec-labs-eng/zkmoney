@@ -11,8 +11,15 @@ export { ContactStorage } from "../../../../front-core/src/core/storages/Contact
 
 export { globalEventEmitter } from "../../../../front-core/src/core/services/GlobalEventEmitter"
 
-export type { TokenTransaction, Transaction } from "../../../../front-core/src/types/transactions"
+export type {
+  TokenTransaction,
+  Transaction,
+  PaylinkTransaction,
+} from "../../../../front-core/src/types/transactions"
 export type { TokenAction, TokenInTxService } from "../../../../front-core/src/types/tokens"
+
+export { paylinkRefundEligibility } from "../../../../front-core/src/core/services/paylink/refundParamsFromRow"
+export type { PaylinkRefundIneligibleReason } from "../../../../front-core/src/core/services/paylink/refundParamsFromRow"
 
 // XMTP transfer receiver — pure type re-exports (no runtime). Adapters in
 // `wallet-mobile/src/backend/xmtp/` consume these to satisfy the front-core
@@ -220,6 +227,6 @@ export function usePaylinkEmail(): never {
   return unsupportedFrontCoreExport("usePaylinkEmail")
 }
 
-export function usePaylinkRegistryContext(): never {
-  return unsupportedFrontCoreExport("usePaylinkRegistryContext")
+export function useOidcKeyRegistryContext(): never {
+  return unsupportedFrontCoreExport("useOidcKeyRegistryContext")
 }

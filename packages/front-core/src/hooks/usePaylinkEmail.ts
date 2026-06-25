@@ -12,7 +12,16 @@ import {
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
 import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
-import { TxLifecycleService, TransactionStorage, NetworkStorage } from "src/core"
+import {
+  TxLifecycleService,
+  TransactionStorage,
+  NetworkStorage,
+  isRefundInFlight,
+  markRefundInFlight,
+  clearRefundInFlight,
+  isPaylinkAlreadySpentRevert,
+  PAYLINK_ALREADY_SPENT_MESSAGE,
+} from "src/core"
 import { globalEventEmitter } from "src/core/services"
 import {
   useAccountContext,
@@ -177,6 +186,12 @@ export const usePaylinkEmail = () => {
          */
         onPreDispatchAbortTerminalized?: () => void
       },
+      /**
+       * Explicit claim-window length in seconds. Mirrors
+       * `usePaylink.createDirectPaylink` — positive finite wins over the
+       * `expirationDays` day path.
+       */
+      expirySecondsOverride?: number,
     ): Promise<EmailPaymentResult> => {
       if (!paylinkService || !obsidionWallet || !obsidionAccount || !oidcKeyRegistryAddress) {
         return { success: false, error: "Payment service not initialized" }
@@ -196,7 +211,12 @@ export const usePaylinkEmail = () => {
         // Compute timestamps
         const nowSeconds = BigInt(Math.floor(Date.now() / 1000))
         const fromClaimable = nowSeconds
-        const untilClaimable = nowSeconds + BigInt(expirationDays * 86400)
+        const useOverride =
+          expirySecondsOverride !== undefined &&
+          Number.isFinite(expirySecondsOverride) &&
+          expirySecondsOverride > 0
+        const untilClaimable =
+          nowSeconds + BigInt(useOverride ? expirySecondsOverride : expirationDays * 86400)
 
         // Parse amount to bigint with decimals
         const amountBigInt = BigInt(Math.round(parseFloat(amount) * 10 ** selectedAsset.decimals))
@@ -271,6 +291,8 @@ export const usePaylinkEmail = () => {
           payToEmailSecret: paylinkParams.secret.toString(),
           partialAddress: paylinkParams.initHash.toString(),
           taggingSecret: paylinkParams.taggingSecret?.toString(),
+          fromClaimable: Number(fromClaimable),
+          untilClaimable: Number(untilClaimable),
         })
 
         // Generate encrypted payment link
@@ -705,7 +727,37 @@ export const usePaylinkEmail = () => {
       const { queueId, operationId } = ids
       setCurrentQueueId(queueId)
 
+      // Double-refund guard. If a refund is already in progress, return an error.
+      const secretStr = paylinkParams.secret.toString()
+      const accountStr = obsidionAccount.getAddress().toString()
+      if (isRefundInFlight(secretStr)) {
+        setIsProcessing(false)
+        return { success: false, error: "A refund for this paylink is already in progress." }
+      }
+      // if no guard is set, set it
+      markRefundInFlight(secretStr)
       try {
+        const existing = await TransactionStorage.get().getTransactions()
+        const payRow = existing.find(matchesEmailPayment(secretStr, accountStr)) as
+          | PaylinkTransaction
+          | undefined
+        if (payRow?.isRefunded) {
+          // Clear the guard the early-return holds so a legitimately-refunded
+          // row doesn't leave it stuck (matches the `finally` semantics).
+          clearRefundInFlight(secretStr)
+          setIsProcessing(false)
+          return { success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE }
+        }
+      } catch (lookupErr) {
+        console.warn("[usePaylinkEmail] refund pre-flight row lookup failed:", lookupErr)
+      }
+
+      try {
+        // Must have knowledge of the tagging secret to refund.
+        if (!paylinkParams.taggingSecret) {
+          return { success: false, error: "Tagging secret not found" }
+        }
+
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
         const decimals = usdcAsset?.decimals ?? 6
         const usedToken = {
@@ -724,7 +776,7 @@ export const usePaylinkEmail = () => {
           action: PaylinkActionEnum.CLAIM_BACK,
           flavor: "email",
           token: usedToken,
-          obsidionAccountAddress: obsidionAccount.getAddress().toString(),
+          obsidionAccountAddress: accountStr,
           tokenAddress: usdcAsset?.address,
         })
 
@@ -737,11 +789,6 @@ export const usePaylinkEmail = () => {
           )
           opts.onPreDispatchAbortTerminalized?.()
           return { success: false, error: "AbortError", queueId }
-        }
-
-        // must have the tagging secret to refund
-        if (!paylinkParams.taggingSecret) {
-          return { success: false, error: "Tagging secret not found" }
         }
 
         const result = await paylinkService.refundPaylink(
@@ -764,10 +811,8 @@ export const usePaylinkEmail = () => {
         await result.txPromise
         // NOTE: polling-loop owns terminal SUCCESS write.
 
-        markTransactionAsRefunded(
-          paylinkParams.secret.toString(),
-          obsidionAccount.getAddress().toString(),
-        )
+        // mark the transaction as refunded
+        await markTransactionAsRefunded(secretStr, accountStr)
 
         return {
           success: true,
@@ -810,6 +855,16 @@ export const usePaylinkEmail = () => {
             queueId,
           }
         }
+        // Interim backstop — see `usePaylink.refundPaylink`.
+        if (isPaylinkAlreadySpentRevert(error)) {
+          await txLifecycleService.completeTransaction(
+            queueId,
+            QueueStatus.FAILED,
+            undefined,
+            PAYLINK_ALREADY_SPENT_MESSAGE,
+          )
+          return { success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE, queueId }
+        }
         console.error("Failed to refund payment:", error)
         await txLifecycleService.completeTransaction(
           queueId,
@@ -822,6 +877,7 @@ export const usePaylinkEmail = () => {
           error: error instanceof Error ? error.message : "Unknown error occurred",
         }
       } finally {
+        clearRefundInFlight(secretStr)
         setIsProcessing(false)
       }
     },

@@ -64,6 +64,8 @@ import {
   resolveContactByCounterparty,
 } from "../../src/platform/bridge"
 import { useUserProfile } from "../../src/profile/useUserProfile"
+import { useRefundFlow } from "../../src/refund/useRefundFlow"
+import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
 
 registerBridgeNotificationTargets()
 
@@ -407,6 +409,8 @@ function HomeWithAccount() {
     [l2UsdcBalance, mergedTransactions.length],
   )
 
+  const { startRefund } = useRefundFlow()
+
   // ─── Top-overlay coordinator ────────────────────────────────────────────
 
   const [topOverlay, dispatchTopOverlay] = useReducer(topOverlayReducer, initialTopOverlay)
@@ -613,6 +617,16 @@ function HomeWithAccount() {
     if (!url) return
     await Share.share({ message: url })
   }, [topOverlay.selectedTx])
+
+  // Close-on-tap refund: capture the claim URL, close the detail sheet so the
+  // shared progress overlay owns the surface, then hand off to the provider.
+  const handleRefund = useCallback(() => {
+    const url = topOverlay.selectedTx?.paylink?.claimURL
+    const amount = topOverlay.selectedTx?.amountFormatted ?? ""
+    handleTopOverlayClose()
+    if (!url) return
+    startRefund(url, amount)
+  }, [topOverlay.selectedTx, handleTopOverlayClose, startRefund])
 
   const handleStoryComplete = useCallback(() => {
     dispatchTopOverlay({ type: "STORY_COMPLETE" })
@@ -945,9 +959,12 @@ function HomeWithAccount() {
           onOpenExplorer={handleOpenExplorer}
           onCopyLink={handlePaylinkCopy}
           onShareLink={handlePaylinkShare}
+          onRefund={handleRefund}
           onShowContact={handleTxDetailShowContact}
         />
       )}
+
+      <RefundProgressOverlay />
     </View>
   )
 }

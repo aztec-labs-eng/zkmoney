@@ -50,6 +50,8 @@ import {
   MobileContractServiceStorage,
   TransferReceiveNotificationProducer,
   registerTransferNotificationTargets,
+  PaylinkClaimedNotificationProducer,
+  registerPaylinkClaimedNotificationTargets,
 } from "../src/platform"
 import { TransactionStorage } from "@obsidion/front-core"
 import { upsertDepositL1WalletContact } from "../src/platform/bridge"
@@ -84,7 +86,9 @@ import { AppKitProvider, AppKitModal, appKit } from "../src/wallet/appkit"
 import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
 import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxReceiverDriverMount"
+import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaimReconcilerMount"
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
+import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
@@ -255,6 +259,25 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
               }),
             )
 
+            // Paylink-claimed notification producer + target resolver. Mirrors
+            // the transfer-receive wiring: subscribes to
+            // globalEventEmitter.paylinkClaimed (emitted by PaylinkClaimReconciler
+            // on the unclaimed -> claimed transition) and mints one bell entry per
+            // claimed sent paylink, deduped on the create txHash.
+            registerPaylinkClaimedNotificationTargets()
+            notificationProducers.register(
+              PaylinkClaimedNotificationProducer.getOrCreate({
+                notificationStore,
+                accountTransactions: async () => {
+                  try {
+                    return await TransactionStorage.get(asyncStorageAdapter).getTransactions()
+                  } catch {
+                    return null
+                  }
+                },
+              }),
+            )
+
             notificationProducers.start()
 
             // XmtpInboxReceiverDriver is wired in <XmtpInboxReceiverDriverMount />
@@ -351,13 +374,16 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       }}
     >
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />
+      <PaylinkClaimReconcilerMount />
       <PendingHintPollerMount asyncStorage={asyncStorageAdapter} />
       <EnrollmentProvider>
         <FeeServiceProvider>
           <TxLifecycleBoot />
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
-              {children}
+              <RefundFlowProvider>
+                {children}
+              </RefundFlowProvider>
               <AppKitModal />
               <BootOverlay />
             </WalletConnectProvider>
