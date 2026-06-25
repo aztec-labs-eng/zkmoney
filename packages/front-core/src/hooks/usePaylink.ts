@@ -198,10 +198,7 @@ export const usePaylink = () => {
         onPreDispatchAbortTerminalized?: () => void
       },
       /**
-       * Explicit claim-window length in seconds. When a positive finite
-       * number, `until_claimable = now + this`; otherwise the day path
-       * (`expirationDays`) is used. Neutral knob — the caller decides when
-       * to set it.
+       * Explicit claim-window length in seconds.
        */
       expirySecondsOverride?: number,
     ): Promise<PaylinkResult> => {
@@ -633,10 +630,7 @@ export const usePaylink = () => {
       const { queueId, operationId } = ids
       setCurrentQueueId(queueId)
 
-      // Double-refund guard. The matcher keys on `secret` + account and only
-      // matches the original PAY row (refund rows carry CLAIM_BACK). Abort
-      // before any submit if that row is already refunded or a refund is
-      // already in-flight, so a second tap can't escrow a second refund.
+      // Double-refund guard.
       const secretStr = paylinkParams.secret.toString()
       const accountStr = obsidionAccount.getAddress().toString()
       if (isRefundInFlight(secretStr)) {
