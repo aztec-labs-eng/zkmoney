@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
+import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
 import { EMAIL_LEN, poseidon2HashPackedString } from "../../src/email/utils.js"
@@ -29,16 +30,17 @@ describe("PaylinkService Encryption and URL Tests", () => {
   })
 
   describe("serverless link (generate + parse)", () => {
-    const params = {
-      secret: Fr.random(),
-      initHash: Fr.random(),
-      txHash: Fr.random().toString(),
-      paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
-      amount: 1_000_000n,
-      commitment: Fr.random(),
-    }
-
     it("generates an inline link and parses it back to the original params", async () => {
+      const params = {
+        secret: Fr.random(),
+        initHash: Fr.random(),
+        txHash: Fr.random().toString(),
+        paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
+        amount: 1_000_000n,
+        commitment: Fr.random(),
+        taggingPublicKey: (await derivePaylinkKeys()).publicKeys.masterTaggingPublicKey,
+      }
+
       const service = new PaylinkService(null as any, null as any, null as any, null as any)
       const url = await service.generatePaymentLink(params)
 
@@ -52,6 +54,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
       expect(parsed.paylinkType).toBe(params.paylinkType)
       expect(parsed.amount).toBe(params.amount)
       expect(parsed.commitment?.toString()).toBe(params.commitment.toString())
+      expect(parsed.taggingPublicKey?.equals(params.taggingPublicKey)).toBe(true)
     })
 
     it("throws on a URL with no fragment", async () => {
