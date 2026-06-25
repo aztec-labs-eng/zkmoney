@@ -220,7 +220,7 @@ function isTerminalBridgePhase(phase: BridgeRecord["phase"]): phase is "done" | 
 }
 
 function bridgeRecordId(record: BridgeRecord): string {
-  return "depositAddress" in record ? record.depositAddress : record.l2TxHash ?? record.localId
+  return "depositAddress" in record ? record.depositAddress : (record.l2TxHash ?? record.localId)
 }
 
 function terminalPhaseLabel(phase: "done" | "failed"): string {
@@ -342,8 +342,8 @@ export function transformTransactions(
     const kind: HomeTransactionKind = isPaylinkCreate
       ? "outgoingLink"
       : isSend
-      ? "sent"
-      : "received"
+        ? "sent"
+        : "received"
     const paylinkFlavor =
       isPaylinkCreate || isPaylinkClaim || isPaylinkRefund
         ? (tx as PaylinkTransaction).flavor
@@ -360,14 +360,14 @@ export function transformTransactions(
         ? `Paylink to ${paylinkRecipient}`
         : "Paylink (link)"
       : isPaylinkClaim
-      ? `Paylink (${flavorSuffix})`
-      : isPaylinkRefund
-      ? `Paylink refund (${flavorSuffix})`
-      : isFaucet
-      ? "Faucet drip"
-      : isSend
-      ? resolveCounterparty(toAddress, resolveTag)
-      : resolveCounterparty(fromAddress, resolveTag)
+        ? `Paylink (${flavorSuffix})`
+        : isPaylinkRefund
+          ? `Paylink refund (${flavorSuffix})`
+          : isFaucet
+            ? "Faucet drip"
+            : isSend
+              ? resolveCounterparty(toAddress, resolveTag)
+              : resolveCounterparty(fromAddress, resolveTag)
 
     // Receive + faucet rows render the token amount directly (`+100 USDC`)
     // because the receive pipeline doesn't (yet) populate `tx.token.price`,
@@ -440,8 +440,8 @@ export function transformTransactions(
       isPaylinkClaim || isPaylinkRefund
         ? undefined
         : tx.kind === "withdraw" || tx.kind === "paylink-create"
-        ? tx.kind
-        : "send"
+          ? tx.kind
+          : "send"
     // paylink-create rows carry the share-sheet payload so taps from
     // history can re-open the same SwiftUI sheet that appeared at
     // creation. Pure pass-through from `tx.paylink` (the claim URL
@@ -470,10 +470,10 @@ export function transformTransactions(
       highLevelStatus === "failed"
         ? "Failed"
         : highLevelStatus === "cancelled"
-        ? "Cancelled"
-        : highLevelStatus === "replaced"
-        ? "Replaced"
-        : undefined
+          ? "Cancelled"
+          : highLevelStatus === "replaced"
+            ? "Replaced"
+            : undefined
     // Row avatar — for transfer rows whose counterparty address resolves
     // to a saved contact, emit a `GradientInitialAvatar`-shaped payload
     // matching the tx-details hero. Faucets, paylinks, and unresolved
@@ -627,9 +627,7 @@ export function transformDeposits(
     // Terminal deposits aren't covered by `transformInFlightDeposits`,
     // so the failed / done label has to come from here to render on the
     // row's secondary line. Mirrors the withdraw treatment.
-    const phaseLabel = isTerminalBridgePhase(d.phase)
-      ? terminalPhaseLabel(d.phase)
-      : undefined
+    const phaseLabel = isTerminalBridgePhase(d.phase) ? terminalPhaseLabel(d.phase) : undefined
     return {
       id: d.depositAddress,
       counterparty: "Stealth deposit",
@@ -793,10 +791,10 @@ function buildTxDetailDTO(
     state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : isTerminal && tx.highLevelStatus === "cancelled"
-      ? { kind: "cancelled" }
-      : isTerminal && tx.highLevelStatus === "replaced"
-      ? { kind: "replaced" }
-      : { kind: "completed" },
+        ? { kind: "cancelled" }
+        : isTerminal && tx.highLevelStatus === "replaced"
+          ? { kind: "replaced" }
+          : { kind: "completed" },
     steps: [],
     // C3 (cancel-tx review): preserve the row's per-tx visibility flag +
     // leg classification on the detail DTO so the SwiftUI sheet's Cancel
@@ -1041,13 +1039,13 @@ function TxDetailWithRemediation(props: {
               reason: remediation.errorReason,
             }
           : remediation.terminalLeg !== undefined && baseDetail.highLevelStatus === "successful"
-          ? {
-              state: "minedAsOriginal" as const,
-              leg: remediation.terminalLeg,
-              flowKind: baseDetail.flowKind,
-              reason: undefined,
-            }
-          : null,
+            ? {
+                state: "minedAsOriginal" as const,
+                leg: remediation.terminalLeg,
+                flowKind: baseDetail.flowKind,
+                reason: undefined,
+              }
+            : null,
         transitionalCopy: friendlyTransitionalCopy(
           remediation.transitionalSignal,
           (remediation.inFlight ?? remediation.terminalLeg) === "cancel" ? "cancel" : undefined,
@@ -1192,9 +1190,7 @@ export default function ActivityTab() {
   const { setTabBarHidden } = useBottomSheet()
 
   // Creator-side refund for the "Reclaim funds" CTA on the paylink detail
-  // sheet routes through the shared `RefundFlowProvider`: tapping closes this
-  // tab's sheet and hands the claim URL to `startRefund`, which owns decode /
-  // grace / dispatch / progress / cancel.
+  // sheet routes through the shared `RefundFlowProvider`
   const { startRefund } = useRefundFlow()
 
   const contactsDirectoryForTx = useContactsDirectory()
@@ -1298,11 +1294,7 @@ export default function ActivityTab() {
     // refresh window of becoming eligible. No dedicated interval needed.
     const now = Date.now()
     const inFlightDeposits = transformInFlightDeposits(visibleDeposits, now, resolveContactAvatar)
-    const inFlightWithdrawals = transformInFlightWithdrawals(
-      withdrawals,
-      now,
-      resolveContactAvatar,
-    )
+    const inFlightWithdrawals = transformInFlightWithdrawals(withdrawals, now, resolveContactAvatar)
     return [
       ...transformTransactions(transactions, resolveTag, {
         pendingTxHashes,
@@ -1452,17 +1444,13 @@ export default function ActivityTab() {
       const deposit = deposits.find((d) => d.depositAddress.toLowerCase() === id.toLowerCase())
       if (deposit) {
         const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
-        setSelectedTx(
-          enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
-        )
+        setSelectedTx(enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx))
         return
       }
       const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
       if (withdrawal) {
         const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
-        setSelectedTx(
-          enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
-        )
+        setSelectedTx(enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx))
         return
       }
 
@@ -1523,11 +1511,6 @@ export default function ActivityTab() {
   }, [liveSelectedTx])
 
   // Creator-side refund from the paylink detail sheet's "Reclaim funds" CTA.
-  // Close-on-tap: capture the tapped row's claim URL, close this tab's detail
-  // sheet so the shared progress overlay owns the surface, then hand off to
-  // the provider (which resolves the row, decodes params, dispatches, and
-  // drives progress / cancel). The URL identifies the exact paylink, so
-  // multiple unclaimed paylinks stay individually addressable.
   const handleRefundFromActivity = useCallback(() => {
     const url = liveSelectedTx?.paylink?.claimURL
     const amount = liveSelectedTx?.amountFormatted ?? ""

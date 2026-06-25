@@ -1,13 +1,12 @@
 /**
- * R6 guard: cold claim with the creator absent from the claimer's PXE.
+ * cold claim with the creator absent from the claimer's PXE.
  *
  * `happy-path.test.ts` cannot prove this — its receiver PXE (via
  * `setupAdditionalPXE`) registers ALL deterministic accounts, so the creator
  * is in the claimer's keystore and the note is discovered via creator-as-sender
  * regardless of the deposit tag. Here the claimer PXE registers ONLY the
  * recipient, so the only path to the note is the self-tag (paylink → paylink)
- * via the reconstructed paylink keystore account. This goes red if Unit 1
- * (sendMessagesAs = paylink) is reverted.
+ * via the reconstructed paylink keystore account.
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL.
  */
@@ -45,7 +44,9 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
   let contractService: ContractService
   let creatorAddress: AztecAddress
   let paylinkService: PaylinkService
-  let resolveSpendMetadata: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["resolveSpendMetadata"]
+  let resolveSpendMetadata: Awaited<
+    ReturnType<typeof setupAssertedTokenSandbox>
+  >["resolveSpendMetadata"]
 
   let claimerWallet: ObsidionWalletTest
   let claimerAccount: BaseAccount
@@ -67,7 +68,9 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
     creatorAddress = senderAccount.getAddress()
 
     const tokenInstance = await node.getContract(token)
-    const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
+    const tokenArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.assertedToken,
+    )
 
     // Fresh paylink_direct artifact (bypasses vitest's cached static import).
     const freshArtifact = loadContractArtifact(

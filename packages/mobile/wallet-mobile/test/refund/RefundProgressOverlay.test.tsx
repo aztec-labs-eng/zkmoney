@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * RefundProgressOverlay (Unit 3) — per-tab native progress surface.
+ * RefundProgressOverlay — per-tab native progress surface.
  *
  * Covers:
  *   - mounts `NativeSendFundsLinkView` with step="refunding" and forwards the

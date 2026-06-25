@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * RefundFlowProvider (Unit 2) — provider state + machinery tests.
+ * RefundFlowProvider — provider state + machinery tests.
  *
  * Covers the wallet-mobile host that drives front-core's `useRefundPaylink`:
  *   - happy step transitions idle→refunding→success→idle, ids minted before
@@ -93,7 +93,9 @@ const mocks = vi.hoisted(() => {
   const obsidionAccount = {
     getAddress: () => ({ toString: () => "0xaccount-A" }),
   }
-  const accountState: { account: typeof obsidionAccount | { getAddress: () => { toString: () => string } } } = {
+  const accountState: {
+    account: typeof obsidionAccount | { getAddress: () => { toString: () => string } }
+  } = {
     account: obsidionAccount,
   }
 
@@ -535,9 +537,7 @@ describe("RefundFlowProvider — single instance", () => {
     )
     expect(captured).not.toBeNull()
     expect(captured!.step).toBe("idle")
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("mounted more than once"),
-    )
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("mounted more than once"))
     warnSpy.mockRestore()
   })
 })

@@ -694,7 +694,7 @@ describe("SendFundsLinkNative — cancel-orchestrator wiring (refund)", () => {
   })
 })
 
-// ─── Unit 6 characterization — post-create refund observable behavior ───────
+// post-create refund observable behavior
 //
 // These pin the post-create refund's OBSERVABLE behavior (step transitions,
 // dispatch-happened, onDone-on-success, in-flow Cancel returns to "success"),
@@ -702,7 +702,7 @@ describe("SendFundsLinkNative — cancel-orchestrator wiring (refund)", () => {
 // written to survive a future delegation of the orchestration to a shared
 // refund hook: a refactor that keeps the same observable post-create refund UX
 // must keep these green.
-describe("SendFundsLinkNative — post-create refund characterization (Unit 6)", () => {
+describe("SendFundsLinkNative — post-create refund characterization", () => {
   it("Cancel paylink on the success screen runs the refund: 'success' → 'refunding' → onDone on terminal success", async () => {
     const onDone = vi.fn()
     render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={onDone} />)
@@ -756,7 +756,7 @@ describe("SendFundsLinkNative — post-create refund characterization (Unit 6)",
   })
 })
 
-describe("SendFundsLinkNative — dev-only short-expiry override (Unit 2)", () => {
+describe("SendFundsLinkNative — dev-only short-expiry override", () => {
   // `createDirectPaylink(ids, amount, expirationDays, asset, opts, override)`
   // — the override is the trailing 6th positional arg.
   const OVERRIDE_ARG_INDEX = 5

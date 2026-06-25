@@ -30,15 +30,11 @@ export interface RefundPaylinkOptions {
 }
 
 /**
- * Platform-free orchestration of a creator-side paylink refund from a stored
- * row. Composes the existing front-core refund hooks (`usePaylink.refundPaylink`
- * for direct, `usePaylinkEmail.refundPayment` for email/zk) and returns a
- * structured result — the caller (a platform host) owns any UI (Alert, modal).
- * This file MUST NOT import `react-native`.
+ * Creator-side refund for a stored paylink row, keyed by claim URL.
  *
- * Resolves the original PAY row by `claimURL`, decodes refund params, derives
- * the grace-vs-expired flag, mints the lifecycle queue + operation ids (firing
- * `onIdsMinted` before dispatch), then routes to the type-specific refund hook.
+ * Delegates to `usePaylink.refundPaylink` (direct) or `usePaylinkEmail.refundPayment`
+ * (email/zk) after resolving the PAY row, decoding refund params, and minting
+ * lifecycle queue + operation ids.
  */
 export const useRefundPaylink = () => {
   const { refundPaylink } = usePaylink()
@@ -51,9 +47,7 @@ export const useRefundPaylink = () => {
     async (claimURL: string, opts: RefundPaylinkOptions): Promise<RefundPaylinkResult> => {
       setIsRefunding(true)
       try {
-        // Resolve the original PAY row by its claim URL. Exclude CLAIM_BACK /
-        // refund rows and already-refunded rows so multiple unclaimed paylinks
-        // stay individually addressable and a refunded one isn't re-refunded.
+        // Resolve the original paylink tx.
         const existing = await TransactionStorage.get().getTransactions()
         const row = existing.find((t) => {
           const p = t as PaylinkTransaction

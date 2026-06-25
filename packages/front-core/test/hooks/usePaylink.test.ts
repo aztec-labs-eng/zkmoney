@@ -616,7 +616,7 @@ describe("usePaylink.refundPaylink", () => {
 })
 
 // ===========================================================================
-// Units 3 & 4 — refund reads storage, grace/expired selection, already-spent
+// refund reads storage, grace/expired selection, already-spent
 // backstop, double-refund guard. Storage is the source of truth; the
 // reconstruction of params happens at the caller, so these exercise the
 // gracePeriod boolean forwarding + the hook-side guards/mapping.
@@ -807,7 +807,7 @@ describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () 
 })
 
 // ===========================================================================
-// usePaylink.refundPaylink — bug-fix regressions (refund-everywhere plan, U1)
+// usePaylink.refundPaylink — bug-fix regressions
 //   (i)   in-flight guard marked synchronously BEFORE the pre-flight await
 //   (ii)  taggingSecret-absent never mints a dangling PENDING CLAIM_BACK row
 //   (iii) account captured at start is used for markTransactionAsRefunded even
@@ -981,7 +981,7 @@ describe("usePaylinkEmail.refundPayment — storage-driven refund (Units 3 & 4)"
     unmount()
   })
 
-  // Bug-fix regressions (refund-everywhere plan, U1) — same three fixes as the
+  // Bug-fix regressions  — same three fixes as the
   // direct path, applied to refundPayment.
   it("(i) marks in-flight BEFORE the pre-flight getTransactions await", async () => {
     const params = stubPaylinkParams()

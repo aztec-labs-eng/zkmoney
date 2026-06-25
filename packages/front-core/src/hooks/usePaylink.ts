@@ -610,10 +610,7 @@ export const usePaylink = () => {
    *
    * **Caller-pre-mint contract:** the caller MUST pre-mint
    * `{ queueId, operationId }`. Hook owns `kind: "paylink-refund"`
-   * internally. Pre-submit writer fires BEFORE
-   * `paylinkService.refundPaylink(...)` so the SDK router's internal
-   * `reconstructPaylinkContract` rejection lands FAILED on an existing row. Cancel
-   * gate + 3-class catch mirrors `claimDirectPaylink`.
+   * internally.
    */
   const refundPaylink = useCallback(
     async (
@@ -633,19 +630,15 @@ export const usePaylink = () => {
       const { queueId, operationId } = ids
       setCurrentQueueId(queueId)
 
-      // Double-refund guard. The matcher keys on `secret` + account and only
-      // matches the original PAY row (refund rows carry CLAIM_BACK). Abort
-      // before any submit if that row is already refunded or a refund is
-      // already in-flight, so a second tap can't escrow a second refund.
+      // Double-refund guard. If a refund is already in progress, return an error.
       const secretStr = paylinkParams.secret.toString()
       const accountStr = obsidionAccount.getAddress().toString()
       if (isRefundInFlight(secretStr)) {
         setIsProcessing(false)
         return { success: false, error: "A refund for this paylink is already in progress." }
       }
-      // Mark in-flight synchronously, BEFORE the pre-flight `getTransactions`
-      // await — marking after the await would leave a check-then-mark window
-      // a concurrent second refund for the same secret could slip through.
+
+      // if no guard is set, set it
       markRefundInFlight(secretStr)
       try {
         const existing = await TransactionStorage.get().getTransactions()
@@ -664,9 +657,7 @@ export const usePaylink = () => {
       }
 
       try {
-        // Must have the tagging secret to refund. Checked BEFORE
-        // `recordPreSubmitPaylinkRow` so a row that can't refund is never
-        // minted (otherwise it would dangle PENDING forever).
+        // Must have knowledge of the tagging secret to refund.
         if (!paylinkParams.taggingSecret) {
           return { success: false, error: "Tagging secret not found" }
         }
@@ -730,10 +721,7 @@ export const usePaylink = () => {
         await result.txPromise
         // NOTE: polling-loop owns terminal SUCCESS write — see claimDirectPaylink.
 
-        // Use the account captured at refund start (`accountStr`), not a live
-        // re-read — an account switch mid-prove would otherwise write refund
-        // state to the wrong account. Awaited so the write lands before the
-        // caller dismisses and eligibility re-reads.
+        // mark the transaction as refunded
         await markTransactionAsRefunded(secretStr, accountStr)
 
         return {

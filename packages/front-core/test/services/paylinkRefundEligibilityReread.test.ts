@@ -4,7 +4,7 @@ import { paylinkRefundEligibility } from "../../src/core/services/paylink/refund
 import type { PaylinkTransaction, Transaction } from "../../src/types"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
-// R11 — cross-tab eligibility re-read. A successful refund writes `isRefunded`
+// cross-tab eligibility re-read. A successful refund writes `isRefunded`
 // (and scrubs `paylink`) through `TransactionStorage`; every entry point's CTA
 // re-reads `paylinkRefundEligibility` off the freshly-loaded row, so the same
 // PAY row that was eligible must read as ineligible afterwards — no manual
@@ -31,19 +31,18 @@ const refundablePayRow = (overrides: Partial<PaylinkTransaction> = {}): PaylinkT
     fromClaimable: 1000,
     untilClaimable: 2000,
     ...overrides,
-  }) as PaylinkTransaction
+  } as PaylinkTransaction)
 
 // Mirror of `usePaylink.matchesEmailPayment` — the predicate the real
 // `markTransactionAsRefunded` write uses to find the row.
-const matchesEmailPayment =
-  (payToEmailSecret: string, account: string) => (tx: Transaction) => {
-    const p = tx as PaylinkTransaction
-    return (
-      p.emailPaymentAction === "Pay To Email" &&
-      p.payToEmailSecret === payToEmailSecret &&
-      p.obsidionAccountAddress === account
-    )
-  }
+const matchesEmailPayment = (payToEmailSecret: string, account: string) => (tx: Transaction) => {
+  const p = tx as PaylinkTransaction
+  return (
+    p.emailPaymentAction === "Pay To Email" &&
+    p.payToEmailSecret === payToEmailSecret &&
+    p.obsidionAccountAddress === account
+  )
+}
 
 const resetSingleton = () => {
   ;(TransactionStorage as unknown as { instance: TransactionStorage | null }).instance = null
@@ -72,14 +71,11 @@ describe("paylink refund eligibility re-read after a refund write (R11)", () => 
 
     // The real terminal-success refund write (mirrors
     // `usePaylink.markTransactionAsRefunded`): set `isRefunded`, scrub `paylink`.
-    const wrote = await storage.updateTransaction(
-      matchesEmailPayment(SECRET, ACCOUNT),
-      (tx) => {
-        const p = tx as PaylinkTransaction
-        p.isRefunded = true
-        p.paylink = undefined
-      },
-    )
+    const wrote = await storage.updateTransaction(matchesEmailPayment(SECRET, ACCOUNT), (tx) => {
+      const p = tx as PaylinkTransaction
+      p.isRefunded = true
+      p.paylink = undefined
+    })
     expect(wrote).toBe(true)
 
     // Re-reading the same row (as any tab's CTA does each render) now yields
