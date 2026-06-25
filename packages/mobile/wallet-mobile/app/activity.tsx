@@ -779,6 +779,47 @@ export function transformWithdrawals(
   })
 }
 
+/**
+ * Partitions the merged Home feed into the two Home transaction tabs so a row
+ * lands in exactly one of them. The **"Pending"** tab owns every unsettled
+ * item — pending P2P transfers (from the merged feed) plus the live in-flight
+ * deposits / withdrawals (passed in already transformed, since they need
+ * `now` + resolvers the caller holds). The **"Transactions"** tab shows only
+ * settled rows: it excludes any merged row whose `id` appears in the pending
+ * list (pending transfers and in-flight bridge rows share their `id` with the
+ * merged feed — `depositAddress` / `l2TxHash ?? localId` / txHash), so a
+ * pending tx is never shown in both tabs. The settled list is capped to
+ * `settledLimit` (the Home card shows the most-recent few; "See all" routes to
+ * the full Activity screen). Both lists come back newest-first.
+ *
+ * Note on the terminal-flash window: an in-flight transformer keeps a just-
+ * completed bridge record for ~1.5s (`isInFlightBridgeRecord`), so during that
+ * flash the row is in `pending` only and is excluded from `settled`; once the
+ * flash lapses (driven by `useBridgeTerminalFlashTick`) it drops out of
+ * `pending` and reappears in `settled`. The handoff is seamless because the
+ * exclusion is keyed on the live pending set.
+ */
+export function splitHomeTransactions(
+  merged: NativeHomeTransactionDTO[],
+  inFlightDeposits: NativeHomeTransactionDTO[],
+  inFlightWithdrawals: NativeHomeTransactionDTO[],
+  settledLimit = 5,
+): { pending: NativeHomeTransactionDTO[]; settled: NativeHomeTransactionDTO[] } {
+  const pendingTransfers = merged.filter(
+    (t) =>
+      (t.pending || t.phaseLabel === "Pending") && t.kind !== "deposit" && t.kind !== "withdraw",
+  )
+  const pending = [...pendingTransfers, ...inFlightDeposits, ...inFlightWithdrawals].sort(
+    (a, b) => b.timestampMs - a.timestampMs,
+  )
+  const pendingIds = new Set(pending.map((t) => t.id))
+  const settled = [...merged]
+    .filter((t) => !pendingIds.has(t.id))
+    .sort((a, b) => b.timestampMs - a.timestampMs)
+    .slice(0, settledLimit)
+  return { pending, settled }
+}
+
 function buildTxDetailDTO(
   tx: NativeHomeTransactionDTO,
   remediation?: NativeTxDetailDTO["remediation"],

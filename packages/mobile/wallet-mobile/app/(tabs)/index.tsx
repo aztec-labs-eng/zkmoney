@@ -56,6 +56,7 @@ import { useDepositFlow } from "../../src/hooks/useDepositFlow"
 import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
 import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import {
+  splitHomeTransactions,
   transformDeposits,
   transformInFlightDeposits,
   transformInFlightWithdrawals,
@@ -408,34 +409,32 @@ function HomeWithAccount() {
     [transactions, visibleDeposits, withdrawals, resolveTag, resolveContactAvatar, resolveWalletLabel],
   )
 
+  // Partition the merged feed into the two Home tabs. The "Pending" tab
+  // surfaces every unsettled item — pending P2P transfers (from the merged
+  // feed) plus the live in-flight deposits/withdrawals (which carry bridge
+  // phase + cancel affordances; money requests / paylink-awaiting-claim rows
+  // slot in here too once wired). The "Transactions" tab is the complement:
+  // settled rows only, with the pending ids excluded so a pending tx never
+  // double-shows in both tabs. `terminalFlashTick` keeps the dep array honest
+  // across the in-flight transformer's ~1.5s terminal-flash window.
+  const homeFeedSplit = useMemo(() => {
+    const now = Date.now()
+    return splitHomeTransactions(
+      mergedTransactions,
+      transformInFlightDeposits(visibleDeposits, now, undefined, resolveWalletLabel),
+      transformInFlightWithdrawals(withdrawals, now),
+    )
+  }, [mergedTransactions, visibleDeposits, withdrawals, terminalFlashTick, resolveWalletLabel])
+
   const homeTransactionsJson = useMemo(
-    () =>
-      JSON.stringify(
-        [...mergedTransactions].sort((a, b) => b.timestampMs - a.timestampMs).slice(0, 5),
-      ),
-    [mergedTransactions],
+    () => JSON.stringify(homeFeedSplit.settled),
+    [homeFeedSplit],
   )
 
-  // The Home "Pending" tab now surfaces every unsettled item, not just
-  // bridge records: pending P2P transfers (from the merged feed) plus the
-  // live in-flight deposits/withdrawals (which carry bridge phase + cancel
-  // affordances). Money requests / paylink-awaiting-claim rows slot in here
-  // too once that data is wired into the feed.
-  const pendingTransactionsJson = useMemo(() => {
-    const now = Date.now()
-    const pendingTransfers = mergedTransactions.filter(
-      (t) =>
-        (t.pending || t.phaseLabel === "Pending") &&
-        t.kind !== "deposit" &&
-        t.kind !== "withdraw",
-    )
-    const pendingTransactions = [
-      ...pendingTransfers,
-      ...transformInFlightDeposits(visibleDeposits, now, undefined, resolveWalletLabel),
-      ...transformInFlightWithdrawals(withdrawals, now),
-    ].sort((a, b) => b.timestampMs - a.timestampMs)
-    return JSON.stringify(pendingTransactions)
-  }, [mergedTransactions, visibleDeposits, withdrawals, terminalFlashTick, resolveWalletLabel])
+  const pendingTransactionsJson = useMemo(
+    () => JSON.stringify(homeFeedSplit.pending),
+    [homeFeedSplit],
+  )
 
   const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])

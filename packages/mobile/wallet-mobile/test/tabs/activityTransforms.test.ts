@@ -156,12 +156,15 @@ vi.mock("../../src/utils/explorer", () => ({
 }))
 
 import {
+  splitHomeTransactions,
   transformDeposits,
   transformInFlightDeposits,
   transformInFlightWithdrawals,
   transformTransactions,
+  transformWithdrawals,
 } from "../../app/activity"
 import type { Transaction } from "@obsidion/front-core"
+import type { NativeHomeTransactionDTO } from "../../modules/native-ui"
 
 const NOW = 1_700_000_010_000
 const DEPOSIT_ADDRESS = "0x0000000000000000000000000000000000000001"
@@ -582,5 +585,130 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
     expect(dto!.kind).toBe("outgoingLink")
     expect(dto!.amountFormatted.startsWith("-")).toBe(true)
     expect(dto!.flowKind).toBe("paylink-create")
+  })
+})
+
+describe("splitHomeTransactions — Home tab partitioning", () => {
+  function transfer(overrides: Partial<NativeHomeTransactionDTO> = {}): NativeHomeTransactionDTO {
+    return {
+      id: "transfer-default",
+      counterparty: "Alice",
+      timestampMs: NOW,
+      amountFormatted: "+$5.00",
+      kind: "received",
+      pending: false,
+      ...overrides,
+    }
+  }
+
+  const idsOf = (rows: NativeHomeTransactionDTO[]) => rows.map((r) => r.id)
+
+  it("keeps a pending transfer out of the settled tab and a settled transfer out of pending", () => {
+    const merged = [
+      transfer({ id: "pending-t", kind: "sent", pending: true }),
+      transfer({ id: "done-t", pending: false }),
+    ]
+
+    const { pending, settled } = splitHomeTransactions(merged, [], [])
+
+    expect(idsOf(pending)).toEqual(["pending-t"])
+    expect(idsOf(settled)).toEqual(["done-t"])
+  })
+
+  it("treats a phaseLabel='Pending' transfer as pending even when the flag is unset", () => {
+    const merged = [transfer({ id: "p", pending: false, phaseLabel: "Pending" })]
+
+    const { pending, settled } = splitHomeTransactions(merged, [], [])
+
+    expect(idsOf(pending)).toEqual(["p"])
+    expect(settled).toEqual([])
+  })
+
+  it("routes in-flight bridge rows to pending only and terminal bridge rows to settled", () => {
+    const inFlightDep = deposit({ depositAddress: DEPOSIT_ADDRESS_2, phase: "sweeping" })
+    const doneDep = deposit({
+      depositAddress: DEPOSIT_ADDRESS_3,
+      phase: "done",
+      endTime: NOW - 5_000, // outside the ~1.5s terminal-flash window
+    })
+    const inFlightWd = withdrawal({
+      localId: "wd-inflight",
+      l2TxHash: "0x00000000000000000000000000000000000000000000000000000000000000a1",
+      phase: "awaiting_proven",
+    })
+    const doneWd = withdrawal({
+      localId: "wd-done",
+      l2TxHash: "0x00000000000000000000000000000000000000000000000000000000000000a2",
+      phase: "done",
+      endTime: NOW - 5_000,
+    })
+
+    const merged = [
+      ...transformDeposits([inFlightDep, doneDep]),
+      ...transformWithdrawals([inFlightWd, doneWd]),
+    ]
+    const inFlightDeposits = transformInFlightDeposits([inFlightDep, doneDep], NOW)
+    const inFlightWithdrawals = transformInFlightWithdrawals([inFlightWd, doneWd], NOW)
+
+    const { pending, settled } = splitHomeTransactions(merged, inFlightDeposits, inFlightWithdrawals)
+
+    expect(idsOf(pending).sort()).toEqual([DEPOSIT_ADDRESS_2, inFlightWd.l2TxHash].sort())
+    expect(idsOf(settled).sort()).toEqual([DEPOSIT_ADDRESS_3, doneWd.l2TxHash].sort())
+
+    // No id is shared between the two tabs (the reported double-show bug).
+    const overlap = idsOf(settled).filter((id) => idsOf(pending).includes(id))
+    expect(overlap).toEqual([])
+  })
+
+  it("shows a just-completed deposit in the flash window under pending ONLY (no double-show)", () => {
+    const flashing = deposit({ phase: "done", endTime: NOW - 500 })
+
+    const merged = transformDeposits([flashing]) // pending: false (phase terminal)
+    const inFlightDeposits = transformInFlightDeposits([flashing], NOW) // kept by the flash window
+
+    const { pending, settled } = splitHomeTransactions(merged, inFlightDeposits, [])
+
+    expect(idsOf(pending)).toEqual([DEPOSIT_ADDRESS])
+    expect(settled).toEqual([])
+  })
+
+  it("caps the settled tab to the limit and returns it newest-first", () => {
+    const merged = Array.from({ length: 7 }, (_, i) =>
+      transfer({ id: `t-${i}`, timestampMs: NOW + i * 1_000, pending: false }),
+    )
+
+    const { settled } = splitHomeTransactions(merged, [], [])
+
+    expect(settled).toHaveLength(5)
+    expect(idsOf(settled)).toEqual(["t-6", "t-5", "t-4", "t-3", "t-2"])
+  })
+
+  it("honors a custom settledLimit", () => {
+    const merged = Array.from({ length: 4 }, (_, i) =>
+      transfer({ id: `t-${i}`, timestampMs: NOW + i, pending: false }),
+    )
+
+    const { settled } = splitHomeTransactions(merged, [], [], 2)
+
+    expect(idsOf(settled)).toEqual(["t-3", "t-2"])
+  })
+
+  it("returns the pending tab newest-first across transfers + bridge rows", () => {
+    const inFlightDep = deposit({
+      depositAddress: DEPOSIT_ADDRESS_2,
+      phase: "sweeping",
+      startTime: NOW - 1_000,
+    })
+    const merged = [
+      transfer({ id: "old-pending", pending: true, timestampMs: NOW - 9_000 }),
+      transfer({ id: "new-pending", pending: true, timestampMs: NOW - 100 }),
+      ...transformDeposits([inFlightDep]),
+    ]
+    const inFlightDeposits = transformInFlightDeposits([inFlightDep], NOW)
+
+    const { pending } = splitHomeTransactions(merged, inFlightDeposits, [])
+
+    // newest (NOW-100) → deposit (NOW-1000) → oldest (NOW-9000)
+    expect(idsOf(pending)).toEqual(["new-pending", DEPOSIT_ADDRESS_2, "old-pending"])
   })
 })
