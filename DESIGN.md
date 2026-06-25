@@ -208,7 +208,7 @@ client → Resolver.resolveWithProof(response, extraData)
   └── return abi.encode(depositAddress)
 ```
 
-`SweepPoller` (background loop in the gateway) polls each persisted stealth deposit address; on funding, POSTs to bridge-relayer `/sweep-stealth`. Relayer calls `StealthDepositFactory.deploy(salt, recipientHash, refundAddr, token, portal)`; the constructor checks the balance and immediately calls `portal.depositToAztec` — a single L1 tx deploys, sweeps, and bridges.
+`SweepPoller` (background loop in the gateway) polls each persisted stealth deposit address; on funding, POSTs to bridge-relayer `/sweep-stealth`. Relayer calls `StealthDepositFactory.deploy(salt, recipientHash, refundAddr, token, portal)`; the constructor checks the balance and immediately calls the oxide `TEEPortal.deposit(recipientHash, amount)` (via `ITEEPortal`) — a single L1 tx deploys, sweeps, and bridges.
 
 On L2 the relayer claims via `bridge.claim_private_stealth_direct(token, portal, ..., recipientHash, stealthTag, nonce, leafIndex)`. The Noir contract recomputes `stealthTag` from the user's published viewing parameters, asserts it matches, then mints.
 
@@ -397,8 +397,9 @@ The address-registry pattern decouples deploys from code: services read contract
 `packages/l1-bridge/contracts/` (Solidity, Forge):
 
 - `StealthDepositFactory.sol` — CREATE2 factory; salts derived from recipientHash/stealthTag.
-- `StealthDeposit.sol` — single-shot constructor that sweeps + calls portal.
-- `ObsidionTokenPortal.sol` — L1↔L2 token portal, builds Aztec L1→L2 messages with `recipientHash`-bound `contentHash`.
+- `StealthDeposit.sol` — single-shot constructor that sweeps + calls the portal's `deposit(bytes32,uint256)` via `ITEEPortal`.
+
+The L1↔L2 deposit portal itself is the **vendored oxide `TEEPortal`** (in `vendor/oxide/l1-contracts`), which builds the Aztec L1→L2 message with a `recipientHash`-bound `contentHash`. obsidion compiles the vendored sources into its own Forge build; the remappings mirror oxide's layout after its `src/{core,periphery,generated}/` split — `@core/`, `@periphery/`, `@generated/` point at the matching `vendor/oxide/l1-contracts/src/` subdirs (the compile gate `TEEPortalCompileGate.t.sol` exercises `@core/TEEPortal.sol` + `@periphery/Pool.sol`).
 - `EnrollmentPortal.sol` — stores App Attest pubkeys.
 - `ObsidionStealthResolver.sol` — ENSIP-10 wildcard resolver, EIP-3668 CCIP-Read.
 
@@ -410,7 +411,7 @@ Deployed via Forge scripts; addresses surface in `deployed-contracts.json` under
 
 **Create paylink** — Create-Paylink SwiftUI → `useCreatePaylink` → `PaylinkService.createPaylink` (sdk) builds + deploys escrow contract → `paylinkEmail.methods.constructor` → `PaylinkStorageClient.put` (sdk for now) → returns URL.
 
-**L1 stealth deposit** — "Add Funds" SwiftUI → `DepositAddressService.getStealthAddress` → ens-gateway `POST /deposit-address` → `DepositStorage.add` (front-core) → user sends ERC-20 → ens-gateway `SweepPoller` detects balance → bridge-relayer `POST /sweep-stealth` → `StealthDepositFactory.deploy` (L1) → `ObsidionTokenPortal.depositToAztec` (L1) → L1→L2 message → `bridge.claim_private_stealth_direct` (L2) → `WithdrawalTrackingService` patches `DepositStorage` → `BridgeActivityFeed` re-emits → SwiftUI Activity feed updates.
+**L1 stealth deposit** — "Add Funds" SwiftUI → `DepositAddressService.getStealthAddress` → ens-gateway `POST /deposit-address` → `DepositStorage.add` (front-core) → user sends ERC-20 → ens-gateway `SweepPoller` detects balance → bridge-relayer `POST /sweep-stealth` → `StealthDepositFactory.deploy` (L1) → oxide `TEEPortal.deposit` (L1) → L1→L2 message → `bridge.claim_private_stealth_direct` (L2) → `WithdrawalTrackingService` patches `DepositStorage` → `BridgeActivityFeed` re-emits → SwiftUI Activity feed updates.
 
 ---
 

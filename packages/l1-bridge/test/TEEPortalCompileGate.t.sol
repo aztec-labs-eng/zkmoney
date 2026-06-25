@@ -2,12 +2,12 @@
 pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
-import {TEEPortal} from "@oxide/TEEPortal.sol";
-import {Pool} from "@atlatl/Pool.sol";
+import {TEEPortal} from "@core/TEEPortal.sol";
+import {Pool} from "@periphery/Pool.sol";
 
 /**
  * @title TEEPortalCompileGate
- * @notice Forces Forge to compile the vendored `TEEPortal` and Atlatl `Pool`
+ * @notice Forces Forge to compile the vendored `TEEPortal` and periphery `Pool`
  *         so their artifacts land under `out/TEEPortal.sol/TEEPortal.json` and
  *         `out/Pool.sol/Pool.json` — `packages/l1-bridge/src/deploy.ts`
  *         loads those at runtime via `loadArtifact`.

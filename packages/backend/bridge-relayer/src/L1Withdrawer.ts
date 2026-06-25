@@ -381,7 +381,7 @@ export class L1Withdrawer {
         portal: teePortal,
         node: this.aztecNode,
         signer: this.teeSigner,
-        contract: l2BridgeAddress,
+        l2Token: l2BridgeAddress,
       },
       { txHash: burnTxHash, archiveRoot, withdrawalIndex: 0 },
       { waitForReceipt: true },

@@ -462,11 +462,11 @@ describe("L1Withdrawer withdrawFunds path", () => {
         portal: expect.anything(),
         node: aztecNode,
         signer: teeSigner,
-        contract: expect.anything(),
+        l2Token: expect.anything(),
       }),
     )
     // L2 bridge address is forwarded from withdrawParams.l2BridgeAddress.
-    expect((ctx as any).contract.toString()).toBe(
+    expect((ctx as any).l2Token.toString()).toBe(
       AztecAddress.fromString("0x00" + "cc".repeat(31)).toString(),
     )
     // payload: txHash + archiveRoot (derived from the burn block's checkpoint).
