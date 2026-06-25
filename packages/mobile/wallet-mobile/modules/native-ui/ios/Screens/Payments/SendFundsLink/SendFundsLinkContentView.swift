@@ -91,7 +91,7 @@ struct SendFundsLinkContentView: View {
             }
             .sheet(isPresented: confirmBinding) {
                 confirmView()
-                    .modifier(PaymentLinkConfirmSheetPresentationModifier())
+                    .modifier(FixedHeightSheetPresentationModifier(height: 560))
             }
             .sheet(isPresented: refundConfirmBinding) {
                 RefundConfirmSheet(
@@ -99,7 +99,7 @@ struct SendFundsLinkContentView: View {
                     onClose: { onBack?() },
                     onConfirm: { onConfirmRefund?() }
                 )
-                .modifier(RefundConfirmSheetPresentationModifier())
+                .modifier(FixedHeightSheetPresentationModifier(height: 360))
             }
         }
     }
@@ -731,52 +731,6 @@ private struct ScrollDismissesKeyboardModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 16.0, *) {
             content.scrollDismissesKeyboard(.interactively)
-        } else {
-            content
-        }
-    }
-}
-
-// MARK: - Confirm sheet presentation
-
-/// Drives the system `.sheet()` chrome for `PaymentLinkConfirmSheet`:
-/// fixed-height detent, hidden system drag indicator (the sheet renders
-/// its own `SheetDragHandle`), dark-theme background. Mirrors
-/// `ConfirmSheetPresentationModifier` in `ContactAmountFlowContentView`.
-private struct PaymentLinkConfirmSheetPresentationModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDetents([.height(560)])
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(24)
-                .presentationBackground(AppTheme.background)
-        } else if #available(iOS 16.0, *) {
-            content
-                .presentationDetents([.height(560)])
-                .presentationDragIndicator(.hidden)
-        } else {
-            content
-        }
-    }
-}
-
-// MARK: - Refund-confirm sheet presentation
-
-/// `.sheet()` chrome for `RefundConfirmSheet`. Shorter detent than the create
-/// confirm sheet (fewer rows). Same dark theme + hidden system indicator.
-private struct RefundConfirmSheetPresentationModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDetents([.height(360)])
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(24)
-                .presentationBackground(AppTheme.background)
-        } else if #available(iOS 16.0, *) {
-            content
-                .presentationDetents([.height(360)])
-                .presentationDragIndicator(.hidden)
         } else {
             content
         }
