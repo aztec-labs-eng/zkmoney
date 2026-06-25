@@ -9,7 +9,6 @@ import {
 import type { FetchFunction, OxideEnvProfile } from "@obsidion/core/types"
 import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
 import {
-  computeDepositAddress,
   computeSalt,
   deriveRefundBaseKeys,
   deriveStealthDepositAddress,
@@ -202,26 +201,6 @@ export function toSweepRequestBody(
   }
 }
 
-export function independentDepositAddress(input: {
-  factory: Address
-  token: Address
-  portal: Address
-  salt: Hex
-  recipientHash: Hex
-  refundAddress: Address
-  bytecode?: Hex
-}): Address {
-  return computeDepositAddress(
-    input.factory,
-    input.salt,
-    input.recipientHash,
-    input.refundAddress,
-    input.token,
-    input.portal,
-    input.bytecode ?? loadStealthDepositBytecode(),
-  )
-}
-
 export interface FundingPublicClient {
   getChainId(): Promise<number>
   getCode(args: { address: Address }): Promise<Hex | undefined>
@@ -283,50 +262,6 @@ export async function readL1UsdcBalance(options: {
   return balance as bigint
 }
 
-export async function resolveFactoryDepositAddress(options: {
-  addresses: FundingL1Addresses
-  deposit: Pick<FundingDeposit, "salt" | "recipientHash" | "refundAddress">
-  l1RpcUrl?: string
-  publicClient?: FundingPublicClient
-}): Promise<Address> {
-  const publicClient = options.publicClient ?? createFundingPublicClient(options.l1RpcUrl)
-  await assertSepoliaChain(publicClient)
-  const address = await publicClient.readContract({
-    address: options.addresses.factory,
-    abi: StealthDepositFactoryAbi,
-    functionName: "computeAddress",
-    args: [
-      options.deposit.salt,
-      options.deposit.recipientHash,
-      options.deposit.refundAddress,
-      options.addresses.token,
-      options.addresses.portal,
-    ],
-  })
-  return getAddress(address as Address)
-}
-
-export async function resolveFactorySalt(options: {
-  addresses: FundingL1Addresses
-  deposit: Pick<FundingDeposit, "recipientHash" | "refundAddress">
-  l1RpcUrl?: string
-  publicClient?: FundingPublicClient
-}): Promise<Hex> {
-  const publicClient = options.publicClient ?? createFundingPublicClient(options.l1RpcUrl)
-  await assertSepoliaChain(publicClient)
-  const salt = await publicClient.readContract({
-    address: options.addresses.factory,
-    abi: StealthDepositFactoryAbi,
-    functionName: "computeSalt",
-    args: [
-      options.deposit.recipientHash,
-      options.deposit.refundAddress,
-      options.addresses.token,
-    ],
-  })
-  return normalizeBytes32(salt as Hex, "salt")
-}
-
 /**
  * Resolve the deployable deposit address from the live factory and verify
  * sweep salts. The factory's computeAddress/computeSalt are what the relayer
@@ -356,37 +291,32 @@ export async function assertFundingDepositMatchesFactory(options: {
     )
   }
 
-  const factorySalt = await resolveFactorySalt({
-    addresses: options.addresses,
-    deposit: options.deposit,
-    publicClient,
-  })
+  const factorySalt = normalizeBytes32(
+    (await publicClient.readContract({
+      address: options.addresses.factory,
+      abi: StealthDepositFactoryAbi,
+      functionName: "computeSalt",
+      args: [options.deposit.recipientHash, options.deposit.refundAddress, options.addresses.token],
+    })) as Hex,
+    "salt",
+  )
   if (factorySalt !== options.deposit.salt) {
     throw new Error("Derived salt does not match factory.computeSalt on Sepolia")
   }
 
-  return resolveFactoryDepositAddress({
-    addresses: options.addresses,
-    deposit: options.deposit,
-    publicClient,
-  })
-}
-
-export function localBytecodeDepositAddress(options: {
-  addresses: FundingL1Addresses
-  deposit: Pick<FundingDeposit, "salt" | "recipientHash" | "refundAddress">
-}): Address {
-  return getAddress(
-    computeDepositAddress(
-      options.addresses.factory,
+  const factoryAddress = await publicClient.readContract({
+    address: options.addresses.factory,
+    abi: StealthDepositFactoryAbi,
+    functionName: "computeAddress",
+    args: [
       options.deposit.salt,
       options.deposit.recipientHash,
       options.deposit.refundAddress,
       options.addresses.token,
       options.addresses.portal,
-      loadStealthDepositBytecode(),
-    ),
-  )
+    ],
+  })
+  return getAddress(factoryAddress as Address)
 }
 
 export async function hasL1Bytecode(options: {
@@ -457,13 +387,11 @@ export interface SweepAndAwaitOptions {
   relayerUrl: string
   relayerHeaders?: Record<string, string>
   body: SweepRequestBody
-  existingJobId?: string
   timeoutMs?: number
   pollIntervalMs?: number
   fetchFunction?: FetchFunction
   sleep?: (ms: number) => Promise<void>
   now?: () => number
-  onJobId?: (jobId: string) => Promise<void> | void
   onProgress?: (job: SweepJobResponse & { jobId: string }) => Promise<void> | void
 }
 
@@ -489,24 +417,12 @@ export async function sweepAndAwait(options: SweepAndAwaitOptions): Promise<Swee
   const now = options.now ?? (() => Date.now())
   const deadline = now() + timeoutMs
 
-  let jobId = options.existingJobId
-  if (jobId) {
-    const existing = await getSweepJob(
-      fetchImpl,
-      options.relayerUrl,
-      jobId,
-      true,
-      options.relayerHeaders,
-    )
-    if (!existing || existing.status === "failed") {
-      jobId = undefined
-    }
-  }
-
-  if (!jobId) {
-    jobId = await postSweep(fetchImpl, options.relayerUrl, options.body, options.relayerHeaders)
-    await options.onJobId?.(jobId)
-  }
+  const jobId = await postSweep(
+    fetchImpl,
+    options.relayerUrl,
+    options.body,
+    options.relayerHeaders,
+  )
 
   let lastPhase: string | undefined
   while (now() <= deadline) {

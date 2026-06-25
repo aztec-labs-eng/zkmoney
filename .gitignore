@@ -79,8 +79,5 @@ res
 # seed-staging-secrets.sh key backups — NEVER commit (fresh private keys)
 staging-secrets-backup-*.txt
 
-# Local resume state for the testnet asserted-token funder
-.obsidion-funder/
-
 # obsidian
 docs/.obsidian/workspace.json
