@@ -13,29 +13,20 @@ struct RefundConfirmSheet: View {
     var onConfirm: () -> Void = {}
 
     var body: some View {
-        VStack(spacing: 24) {
-            SheetDragHandle(opacity: 0.35)
-                .padding(.top, 16)
-
-            ConfirmationSheetHeader(title: "Confirm refund", onClose: onClose)
-
+        ConfirmationSheetShell(
+            title: "Confirm refund",
+            onClose: onClose,
+            accessibilityIdentifier: "refund-confirm-sheet"
+        ) {
             VStack(alignment: .leading, spacing: 24) {
                 amountBlock
                 Divider().background(AppTheme.divider)
                 detailsBlock
             }
-            .padding(.top, 8)
-
+        } primaryAction: {
             PrimaryGradientButton(title: "Reclaim funds", action: onConfirm)
                 .accessibilityIdentifier("refund-confirm-reclaim-cta")
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 48)
-        // Anchor to the top so the drag handle stays put if the detent has
-        // spare room (same pattern as `PaymentLinkConfirmSheet`).
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .colorScheme(.dark)
-        .accessibilityIdentifier("refund-confirm-sheet")
     }
 
     // MARK: - Amount card
