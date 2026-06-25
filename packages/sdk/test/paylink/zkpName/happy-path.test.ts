@@ -152,6 +152,7 @@ describe("PaylinkZKPName: happy path", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       paylinkParams.initHash,
       paylinkParams.secret,
+      paylinkParams.taggingPublicKey,
     )
     expect(isClaimed).toBe(false)
 
@@ -178,6 +179,7 @@ describe("PaylinkZKPName: happy path", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       paylinkParams.initHash,
       paylinkParams.secret,
+      paylinkParams.taggingPublicKey,
     )
     expect(isClaimedAfter).toBe(true)
   })
@@ -212,6 +214,7 @@ describe("PaylinkZKPName: happy path", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       paylinkParams.secret,
       paylinkParams.initHash,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
       { profile },
@@ -253,6 +256,7 @@ describe("PaylinkZKPName: happy path", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       paylinkParams.secret,
       paylinkParams.initHash,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
       { profile },

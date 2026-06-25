@@ -59,6 +59,13 @@ if (!__DEV__ && readTimingBenchFlag() && !IS_BENCHMARK_BUILD) {
 
 export const IS_SIMULATOR = !Device.isDevice
 
+// Dev-only short claim window (~5 min) for the paylink test-expiry option, so
+// the creator expired-refund flow is exercisable without the 7-day minimum.
+// Referenced only inside the `__DEV__` branch in SendFundsLinkNative, so it is
+// dead-code-stripped from release bundles. See
+// docs/plans/2026-06-22-002-feat-paylink-test-expiry-plan.md.
+export const PAYLINK_TEST_EXPIRY_SECONDS = 300
+
 /**
  * When true, the wallet skips the App Attest / ZK Sponsor enrollment flow
  * and uses Obsidion's simple sponsorFPC (`fee_entrypoint_private`) as the
@@ -145,13 +152,13 @@ export const RELAYER_HEADERS: Record<string, string> = RELAYER_CLIENT_SECRET
 
 export const NODE_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
-    ? (process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL)
-    : (process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL),
+    ? process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL
+    : process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL,
 )
 export const L1_RPC_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
-    ? (process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL)
-    : (process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? ""),
+    ? process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL
+    : process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "",
 )
 
 // Set on process.env so SDK constants pick them up

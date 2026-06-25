@@ -2,11 +2,11 @@
  * Unit tests for the PaylinkService cancel-orchestrator gates.
  *
  * - `claimPaylink` router: `isCancelled` returning `true` AFTER
- *   `reconstructPaylinkContractAndConsumeNote` and BEFORE leaf dispatch
+ *   `reconstructPaylinkContract` and BEFORE leaf dispatch
  *   throws the MARKED `makePaylinkPreDispatchAbortError`, and the
  *   per-flavor leaf's `claimPayment` is NOT invoked.
  *
- * - `refundPaylink`: same gate AFTER consumeNote and BEFORE sendAndWait,
+ * - `refundPaylink`: same gate AFTER reconstruct and BEFORE sendAndWait,
  *   plus the leaf-spread test (`kind: "paylink-refund"` lands on the
  *   merged `sendOptions`).
  *
@@ -20,9 +20,30 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { assertNotCancelled, isPaylinkPreDispatchAbortError } from "../../src/obsidion/cancel/abort.js"
+import {
+  assertNotCancelled,
+  isPaylinkPreDispatchAbortError,
+} from "../../src/obsidion/cancel/abort.js"
 import { prepareDepositSubmit } from "../../src/services/paylink/paylinkDepositSubmit.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
+
+// Stub the claim/refund submit helper so the refund gate tests reach
+// `sendAndWait` without driving real fee resolution / TEE prep. `importOriginal`
+// preserves `buildOperationCall`, which `prepareDepositSubmit` (the deposit gate
+// test below) still imports from this module.
+vi.mock("../../src/services/paylink/paylinkClaimSubmit.js", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("../../src/services/paylink/paylinkClaimSubmit.js")
+  >()
+  return {
+    ...actual,
+    preparePaylinkClaimSubmit: vi.fn(async () => ({
+      initFn: async () => ({ interaction: {}, sendOpts: {} }),
+      buildResult: (x: unknown) => x,
+      sendOptions: {},
+    })),
+  }
+})
 
 function makeStubWallet(): any {
   return {
@@ -82,16 +103,15 @@ function makeService(): {
     teeSignerStub,
   )
   const contractInstance = makeStubContractInstance()
-  // U5 changed reconstructPaylinkContractAndConsumeNote to return
-  // `{ contract, instance }` so claimPaylink can derive the spend-metadata
-  // resolver from the instance. Mirror the new shape; instance fields are
-  // not consumed by these tests but the destructure in the production code
-  // requires the property to exist.
+  // `reconstructPaylinkContract` returns `{ contract, instance }` so the router
+  // can derive the spend-metadata resolver from the instance. Mirror that shape;
+  // instance fields aren't consumed by these tests but the destructure in the
+  // production code requires the property to exist.
   const reconstructSpy = vi.fn(async () => ({
     contract: contractInstance,
     instance: {} as any,
   }))
-  ;(service as any).reconstructPaylinkContractAndConsumeNote = reconstructSpy
+  ;(service as any).reconstructPaylinkContract = reconstructSpy
   const prepareSpy = vi.fn(async (_t: unknown, _p: unknown) => ({}))
   ;(service as any).prepareClaimInputs = prepareSpy
   return { service, reconstructSpy, prepareSpy, contractInstance }
@@ -124,12 +144,9 @@ describe("PaylinkService.claimPaylink — isCancelled gate", () => {
 
     let err: unknown
     try {
-      await service.claimPaylink(
-        DEFAULT_CONTRACTS.paylinkDirect,
-        sampleClaimParams,
-        {} as any,
-        { isCancelled: () => true },
-      )
+      await service.claimPaylink(DEFAULT_CONTRACTS.paylinkDirect, sampleClaimParams, {} as any, {
+        isCancelled: () => true,
+      })
     } catch (e) {
       err = e
     }
@@ -147,12 +164,9 @@ describe("PaylinkService.claimPaylink — isCancelled gate", () => {
     const { service } = makeService()
     ;(service as any).getClaimService = vi.fn(() => getClaimServiceSpy)
 
-    await service.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      sampleClaimParams,
-      {} as any,
-      { isCancelled: () => false },
-    )
+    await service.claimPaylink(DEFAULT_CONTRACTS.paylinkDirect, sampleClaimParams, {} as any, {
+      isCancelled: () => false,
+    })
     expect(leafClaimPayment).toHaveBeenCalledTimes(1)
   })
 
@@ -160,11 +174,7 @@ describe("PaylinkService.claimPaylink — isCancelled gate", () => {
     const { service } = makeService()
     ;(service as any).getClaimService = vi.fn(() => getClaimServiceSpy)
 
-    await service.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      sampleClaimParams,
-      {} as any,
-    )
+    await service.claimPaylink(DEFAULT_CONTRACTS.paylinkDirect, sampleClaimParams, {} as any)
     expect(leafClaimPayment).toHaveBeenCalledTimes(1)
   })
 
@@ -172,12 +182,10 @@ describe("PaylinkService.claimPaylink — isCancelled gate", () => {
     const { service } = makeService()
     ;(service as any).getClaimService = vi.fn(() => getClaimServiceSpy)
 
-    await service.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      sampleClaimParams,
-      {} as any,
-      { operationId: "op-router-1", kind: "paylink-claim" },
-    )
+    await service.claimPaylink(DEFAULT_CONTRACTS.paylinkDirect, sampleClaimParams, {} as any, {
+      operationId: "op-router-1",
+      kind: "paylink-claim",
+    })
     expect(leafClaimPayment).toHaveBeenCalledTimes(1)
     // 5-arg signature post-U5: (contractInstance, proof, recipient,
     // submitContext, options?). operationId / kind live on `options` at
@@ -208,7 +216,7 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
       DEFAULT_CONTRACTS.paylinkDirect,
       Fr.fromString("0x1"),
       Fr.fromString("0x2"),
-      [Fr.fromString("0xaa")],
+      Fr.fromString("0x4"), // taggingSecret
       new TxHash(Fr.fromString("0x3")),
       true, // gracePeriod
     ] as const
@@ -294,9 +302,15 @@ describe("assertNotCancelled — behavioral contract", () => {
     // 1, {}, "yes" are all truthy but not `true` — the strict `=== true`
     // check in assertNotCancelled means these do NOT trigger throw, even
     // though the inline gates' `if (truthy)` check would have.
-    expect(() => assertNotCancelled({ isCancelled: (() => 1) as unknown as () => boolean })).not.toThrow()
-    expect(() => assertNotCancelled({ isCancelled: (() => ({})) as unknown as () => boolean })).not.toThrow()
-    expect(() => assertNotCancelled({ isCancelled: (() => "yes") as unknown as () => boolean })).not.toThrow()
+    expect(() =>
+      assertNotCancelled({ isCancelled: (() => 1) as unknown as () => boolean }),
+    ).not.toThrow()
+    expect(() =>
+      assertNotCancelled({ isCancelled: (() => ({})) as unknown as () => boolean }),
+    ).not.toThrow()
+    expect(() =>
+      assertNotCancelled({ isCancelled: (() => "yes") as unknown as () => boolean }),
+    ).not.toThrow()
   })
 
   it("propagates predicate exception unmodified (no try/catch wrap)", () => {

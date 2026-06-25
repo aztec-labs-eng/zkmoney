@@ -731,6 +731,9 @@ export class TransactionStorage {
       paylink?: string
       partialAddress?: string
       tokenAddress?: string
+      taggingSecret?: string
+      fromClaimable?: number
+      untilClaimable?: number
     },
   ): Promise<boolean> {
     return this.updateTransaction(
@@ -741,6 +744,9 @@ export class TransactionStorage {
         if (fields.paylink !== undefined) ptx.paylink = fields.paylink
         if (fields.partialAddress !== undefined) ptx.partialAddress = fields.partialAddress
         if (fields.tokenAddress !== undefined) ptx.tokenAddress = fields.tokenAddress
+        if (fields.taggingSecret !== undefined) ptx.taggingSecret = fields.taggingSecret
+        if (fields.fromClaimable !== undefined) ptx.fromClaimable = fields.fromClaimable
+        if (fields.untilClaimable !== undefined) ptx.untilClaimable = fields.untilClaimable
       },
     )
   }
@@ -902,6 +908,11 @@ export class TransactionStorage {
     partialAddress?: string,
     tokenAddress?: string,
     paylink?: string,
+    refundFields?: {
+      taggingSecret?: string
+      fromClaimable?: number
+      untilClaimable?: number
+    },
   ): Promise<void> {
     const queueItem = this.findQueueItem(queueId)
     if (!queueItem) {
@@ -928,7 +939,10 @@ export class TransactionStorage {
       partialAddress,
       tokenAddress,
       paylink,
-    })
+      taggingSecret: refundFields?.taggingSecret,
+      fromClaimable: refundFields?.fromClaimable,
+      untilClaimable: refundFields?.untilClaimable,
+    } as Partial<PaylinkTransaction>)
   }
 
   /**

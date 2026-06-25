@@ -1494,6 +1494,8 @@ export class ObsidionWallet extends BaseWallet {
           // early-return at the top of `sendTx`; closure scope loses that
           // narrowing, so cast inline.
           try {
+            // TODO(paylink self-tag): record drops opts.sendMessagesAs, so a
+            // later speed-up re-tags (creator → paylink). See the speedup prove.
             await this.persistPendingRecord({
               txHash: txHash.toString(),
               txNonce,
@@ -1744,6 +1746,8 @@ export class ObsidionWallet extends BaseWallet {
         txRequest,
         {
           scopes: this.scopesFrom(record.from),
+          // Cancel emits no balance note, so no sendMessagesAs override (unlike
+          // the paylink self-tag on create) — it would be a no-op here.
           senderForTags: this.senderForTagsFrom(record.from),
         },
         // Out-of-sendTx prove path: owns its sync (manual-sync discipline).
@@ -1872,6 +1876,10 @@ export class ObsidionWallet extends BaseWallet {
         txRequest,
         {
           scopes: this.scopesFrom(record.from),
+          // TODO(paylink self-tag): a paylink-create speed-up re-tags
+          // (creator → paylink) — record carries no sendMessagesAs and no
+          // paylink scope. Harmless today (speed-up UI-unreachable). Fix needs
+          // sendMessagesAs + additionalScopes on PendingTxRecord.
           senderForTags: this.senderForTagsFrom(record.from),
         },
         // Out-of-sendTx prove path: owns its sync (manual-sync discipline).
@@ -2377,6 +2385,9 @@ export class ObsidionWallet extends BaseWallet {
         // discriminator that drives the "Submitted; tracking failed —
         // View in Activity" failure-kind UX in usePaymentFlow.
         try {
+          // TODO(paylink self-tag): same gap as the normal-path persist —
+          // ParkedProveSlot carries no sendMessagesAs, so a speed-up of a
+          // resumed paylink-create re-tags (creator → paylink).
           await this.persistPendingRecord({
             txHash: txHash.toString(),
             txNonce: parked.txNonce,

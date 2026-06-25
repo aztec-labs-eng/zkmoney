@@ -127,7 +127,7 @@ vi.mock("@obsidion/front-core", () => ({
   useAztecContext: () => ({
     obsidionWallet: { requestLocalCancel: mocks.requestLocalCancel },
   }),
-  usePaylinkRegistryContext: () => ({
+  useOidcKeyRegistryContext: () => ({
     oidcKeyRegistryService: null,
   }),
 }))

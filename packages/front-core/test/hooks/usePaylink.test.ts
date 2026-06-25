@@ -12,15 +12,21 @@ import { render, act, waitFor } from "@testing-library/react"
 const {
   recordPreSubmitPaylinkRow,
   patchTxHashForQueue,
+  patchPaylinkSynthRow,
   completeTransaction,
   recordTransaction,
   startTrackingTx,
+  getTransactions,
+  updateTransaction,
 } = vi.hoisted(() => ({
   recordPreSubmitPaylinkRow: vi.fn().mockResolvedValue(undefined),
   patchTxHashForQueue: vi.fn().mockResolvedValue(undefined),
+  patchPaylinkSynthRow: vi.fn().mockResolvedValue(undefined),
   completeTransaction: vi.fn().mockResolvedValue(undefined),
   recordTransaction: vi.fn(),
   startTrackingTx: vi.fn().mockResolvedValue("legacy-queue-id"),
+  getTransactions: vi.fn().mockResolvedValue([]),
+  updateTransaction: vi.fn().mockResolvedValue(true),
 }))
 
 vi.mock("../../src/core/services/transactions/TxLifecycleService", () => ({
@@ -28,6 +34,7 @@ vi.mock("../../src/core/services/transactions/TxLifecycleService", () => ({
     getInstance: vi.fn(() => ({
       recordPreSubmitPaylinkRow,
       patchTxHashForQueue,
+      patchPaylinkSynthRow,
       completeTransaction,
       recordTransaction,
       startTrackingTx,
@@ -43,6 +50,7 @@ vi.mock("../../src/core", async () => {
       getInstance: vi.fn(() => ({
         recordPreSubmitPaylinkRow,
         patchTxHashForQueue,
+        patchPaylinkSynthRow,
         completeTransaction,
         recordTransaction,
         startTrackingTx,
@@ -50,7 +58,8 @@ vi.mock("../../src/core", async () => {
     },
     TransactionStorage: {
       get: vi.fn(() => ({
-        updateTransaction: vi.fn().mockResolvedValue(true),
+        updateTransaction,
+        getTransactions,
       })),
     },
   }
@@ -60,6 +69,9 @@ const { mockObsidionAccount, mockObsidionWallet, mockTokenService, mockAssets } 
   () => ({
     mockObsidionAccount: {
       getAddress: () => ({ toString: () => "0xobsidion-account" }),
+      // createPaylink hooks call this before createPaylinkContract; the
+      // mocked SDK ignores the resolver, so a no-op stub suffices.
+      makeSpendMetadataResolver: vi.fn().mockResolvedValue(() => undefined),
     },
     mockObsidionWallet: { _id: "wallet" } as unknown,
     mockTokenService: { _id: "tokenService" } as unknown,
@@ -109,15 +121,31 @@ vi.mock("src/contexts/useOidcKeyRegistryContext", () => ({
 // catch paths and need stable identity across the boundary.
 // ---------------------------------------------------------------------------
 
-const { paylinkServiceClaim, paylinkServiceRefund, PaylinkServiceCtor } = vi.hoisted(() => {
+const {
+  paylinkServiceClaim,
+  paylinkServiceRefund,
+  paylinkServiceCreate,
+  paylinkServiceComputeHash,
+  paylinkServiceGenerateLink,
+  PaylinkServiceCtor,
+} = vi.hoisted(() => {
   const claim = vi.fn()
   const refund = vi.fn()
+  const create = vi.fn()
+  const computeHash = vi.fn()
+  const generateLink = vi.fn()
   return {
     paylinkServiceClaim: claim,
     paylinkServiceRefund: refund,
+    paylinkServiceCreate: create,
+    paylinkServiceComputeHash: computeHash,
+    paylinkServiceGenerateLink: generateLink,
     PaylinkServiceCtor: vi.fn(() => ({
       claimPaylink: claim,
       refundPaylink: refund,
+      createPaylinkContract: create,
+      computeCommitmentHash: computeHash,
+      generatePaymentLink: generateLink,
       // U2b: usePaylink calls paylinkService.setTeeSigner reactively to
       // fan the AssetContext signer through. Stub a no-op here so the
       // existing tests still pass without exercising the fan-in path
@@ -142,6 +170,12 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 import { usePaylink } from "../../src/hooks/usePaylink"
 import { usePaylinkEmail } from "../../src/hooks/usePaylinkEmail"
 import {
+  PAYLINK_ALREADY_SPENT_MESSAGE,
+  isRefundInFlight,
+  markRefundInFlight,
+  clearRefundInFlight,
+} from "../../src/core"
+import {
   PaylinkActionEnum,
   QueueStatus,
   SubmittedPendingRecordPersistError,
@@ -150,18 +184,21 @@ import {
 } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 
-// PaylinkParams stub. Real shape requires Fr instances + ciphertext + a
+// PaylinkParams stub. Real shape requires Fr instances + a
 // fake-hex txHash; the SDK is mocked so only field presence matters.
 const fakeFr = () => Fr.random()
 const stubPaylinkParams = () => ({
   secret: fakeFr(),
   initHash: fakeFr(),
+  taggingPublicKey: fakeFr(),
+  // Truthy stub so the refund hooks' `if (!taggingSecret)` guard passes; the
+  // mocked SDK refundPaylink never reads its value.
+  taggingSecret: fakeFr(),
   // BN254-safe hex (small value, well under field modulus) so Fr.fromString
   // inside refundPaylink doesn't reject in the mocked SDK path.
   txHash: "0x" + "01".repeat(32),
   paylinkType: "paylinkDirect",
   amount: 5_000_000n, // 5 USDC at 6 decimals
-  ciphertext: [] as Fr[],
 })
 
 const renderUsePaylink = () => {
@@ -184,9 +221,9 @@ const renderUsePaylinkEmail = () => {
   return { result: result as { current: ReturnType<typeof usePaylinkEmail> }, unmount }
 }
 
-const waitForServiceReady = async (
-  result: { current: { paylinkService: unknown } },
-): Promise<void> => {
+const waitForServiceReady = async (result: {
+  current: { paylinkService: unknown }
+}): Promise<void> => {
   await waitFor(() => expect(result.current.paylinkService).not.toBeNull(), { timeout: 2000 })
 }
 
@@ -195,8 +232,38 @@ const buildClaimResult = (txHash = "0xdeadbeef") => ({
   txPromise: Promise.resolve({ txHash, receipt: {} }),
 })
 
+// Asset stub for the create hooks. Only the fields the hook reads matter
+// (decimals + address for initParams; symbol/name/logo/price for the synth
+// row token snapshot). `address` must be a valid 32-byte hex — the create
+// flow runs it through the REAL `AztecAddress.fromString`.
+const stubAsset = () => ({
+  symbol: "USDC",
+  name: "USD Coin",
+  address: "0x" + "01".repeat(32),
+  decimals: 6,
+  balance: 1000,
+  publicBalance: 0,
+  privateBalance: 1000,
+  price: 1,
+  change: 0,
+  changeAmount: 0,
+  logo: "usdc.png",
+})
+
+// createPaylinkContract return stub. The hook reads txHash + stringifiable
+// secret/initHash/taggingSecret off it; the mocked SDK never inspects the
+// initParams we assert against.
+const buildCreateResult = (txHash = "0xcreate") => ({
+  txHash,
+  secret: fakeFr(),
+  initHash: fakeFr(),
+  taggingSecret: fakeFr(),
+})
+
 beforeEach(() => {
   vi.clearAllMocks()
+  getTransactions.mockResolvedValue([])
+  updateTransaction.mockResolvedValue(true)
 })
 
 // ===========================================================================
@@ -544,6 +611,425 @@ describe("usePaylink.refundPaylink", () => {
       undefined,
       "boom-refund",
     )
+    unmount()
+  })
+})
+
+// ===========================================================================
+// refund reads storage, grace/expired selection, already-spent
+// backstop, double-refund guard. Storage is the source of truth; the
+// reconstruction of params happens at the caller, so these exercise the
+// gracePeriod boolean forwarding + the hook-side guards/mapping.
+// ===========================================================================
+describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () => {
+  it("forwards gracePeriod=true → refund_pre_claim selected (grace window)", async () => {
+    paylinkServiceRefund.mockResolvedValue(buildClaimResult("0xgrace"))
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.refundPaylink(
+        { queueId: "g-1", operationId: "gop-1" },
+        stubPaylinkParams() as never,
+        true,
+        { isCancelled: () => false },
+      )
+    })
+
+    // The hook passes gracePeriod straight through as the 6th positional arg
+    // to PaylinkService.refundPaylink — the SDK picks refund_pre_claim on true.
+    expect(paylinkServiceRefund.mock.calls[0]?.[5]).toBe(true)
+    unmount()
+  })
+
+  it("forwards gracePeriod=false → refund_post_claim selected (expired)", async () => {
+    paylinkServiceRefund.mockResolvedValue(buildClaimResult("0xexpired"))
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.refundPaylink(
+        { queueId: "e-1", operationId: "eop-1" },
+        stubPaylinkParams() as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(paylinkServiceRefund.mock.calls[0]?.[5]).toBe(false)
+    unmount()
+  })
+
+  it("maps an already-nullified revert to the friendly already-claimed message", async () => {
+    paylinkServiceRefund.mockRejectedValue(new Error("Existing nullifier in the tree"))
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    let res: { success: boolean; error?: string } | undefined
+    await act(async () => {
+      res = await result.current.refundPaylink(
+        { queueId: "spent-1", operationId: "sop-1" },
+        stubPaylinkParams() as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(res).toMatchObject({ success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE })
+    // Still terminalizes the refund row FAILED (with the friendly message), but
+    // never surfaces the raw revert.
+    expect(completeTransaction).toHaveBeenCalledWith(
+      "spent-1",
+      QueueStatus.FAILED,
+      undefined,
+      PAYLINK_ALREADY_SPENT_MESSAGE,
+    )
+    unmount()
+  })
+
+  it("does NOT map fee/network errors as already-claimed (falls through to FAILED)", async () => {
+    paylinkServiceRefund.mockRejectedValue(new Error("network request failed"))
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    let res: { success: boolean; error?: string } | undefined
+    await act(async () => {
+      res = await result.current.refundPaylink(
+        { queueId: "net-1", operationId: "nop-1" },
+        stubPaylinkParams() as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(res?.error).toBe("network request failed")
+    expect(res?.error).not.toBe(PAYLINK_ALREADY_SPENT_MESSAGE)
+    unmount()
+  })
+
+  it("pre-flight: aborts before submit when the PAY row is already isRefunded", async () => {
+    const params = stubPaylinkParams()
+    getTransactions.mockResolvedValue([
+      {
+        emailPaymentAction: "Pay To Email",
+        payToEmailSecret: params.secret.toString(),
+        obsidionAccountAddress: "0xobsidion-account",
+        isRefunded: true,
+      },
+    ])
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    let res: { success: boolean; error?: string } | undefined
+    await act(async () => {
+      res = await result.current.refundPaylink(
+        { queueId: "dup-1", operationId: "dop-1" },
+        params as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(res).toMatchObject({ success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE })
+    // Never submitted: no pre-submit row, no SDK call.
+    expect(recordPreSubmitPaylinkRow).not.toHaveBeenCalled()
+    expect(paylinkServiceRefund).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it("pre-flight: blocks a second refund while one for the same paylink is in-flight", async () => {
+    const params = stubPaylinkParams()
+    // Simulate a refund already mid-flight for this paylink (the in-flight set
+    // is process-wide so two refund triggers can't both submit).
+    markRefundInFlight(params.secret.toString())
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    let res: { success: boolean; error?: string } | undefined
+    await act(async () => {
+      res = await result.current.refundPaylink(
+        { queueId: "race-2", operationId: "rop-b" },
+        params as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(res).toMatchObject({ success: false })
+    expect(res?.error).toMatch(/already in progress/i)
+    // Blocked before the SDK and before a pre-submit row was written.
+    expect(paylinkServiceRefund).not.toHaveBeenCalled()
+    expect(recordPreSubmitPaylinkRow).not.toHaveBeenCalled()
+    clearRefundInFlight(params.secret.toString())
+    unmount()
+  })
+
+  it("marks the original PAY row refunded only on terminal success (not eager-on-submit)", async () => {
+    const params = stubPaylinkParams()
+    paylinkServiceRefund.mockResolvedValue(buildClaimResult("0xok"))
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.refundPaylink(
+        { queueId: "ok-1", operationId: "ook-1" },
+        params as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    // markTransactionAsRefunded runs after `await result.txPromise` → updates
+    // the PAY row (matcher keys on payToEmailSecret + account). Confirms the
+    // matcher reaches a direct paylink row.
+    expect(updateTransaction).toHaveBeenCalled()
+    unmount()
+  })
+
+  it("aborted refund (no terminal success) does NOT mark the row refunded", async () => {
+    paylinkServiceRefund.mockRejectedValue(makePaylinkPreDispatchAbortError())
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.refundPaylink(
+        { queueId: "abort-1", operationId: "aop-1" },
+        stubPaylinkParams() as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    // Pre-flight row lookup may run; marking (updateTransaction) must NOT.
+    expect(updateTransaction).not.toHaveBeenCalled()
+    unmount()
+  })
+})
+
+// ===========================================================================
+// usePaylink.refundPaylink — bug-fix regressions
+//   (i)   in-flight guard marked synchronously BEFORE the pre-flight await
+//   (ii)  taggingSecret-absent never mints a dangling PENDING CLAIM_BACK row
+//   (iii) account captured at start is used for markTransactionAsRefunded even
+//         if the live account switches mid-prove
+// ===========================================================================
+describe("usePaylink.refundPaylink — bug-fix regressions (U1)", () => {
+  it("(i) marks in-flight BEFORE the pre-flight getTransactions await", async () => {
+    const params = stubPaylinkParams()
+    const secret = params.secret.toString()
+    let flagWhenLookupRan = false
+    getTransactions.mockImplementation(async () => {
+      // If the guard was set synchronously before this await, it's already
+      // visible here — closing the check-then-mark TOCTOU window.
+      flagWhenLookupRan = isRefundInFlight(secret)
+      return []
+    })
+    paylinkServiceRefund.mockResolvedValue(buildClaimResult("0xinflight"))
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.refundPaylink(
+        { queueId: "if-1", operationId: "ifop-1" },
+        params as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(flagWhenLookupRan).toBe(true)
+    // Guard released in finally.
+    expect(isRefundInFlight(secret)).toBe(false)
+    clearRefundInFlight(secret)
+    unmount()
+  })
+
+  it("(ii) taggingSecret absent → no dangling PENDING row minted, no SDK call", async () => {
+    const params = stubPaylinkParams()
+    params.taggingSecret = undefined as never
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    let res: { success: boolean; error?: string } | undefined
+    await act(async () => {
+      res = await result.current.refundPaylink(
+        { queueId: "tag-1", operationId: "tagop-1" },
+        params as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(res).toMatchObject({ success: false, error: "Tagging secret not found" })
+    // The pre-submit CLAIM_BACK row is never minted (move-before-mint fix) so
+    // it can't dangle PENDING forever.
+    expect(recordPreSubmitPaylinkRow).not.toHaveBeenCalled()
+    expect(paylinkServiceRefund).not.toHaveBeenCalled()
+    // Guard released even on this early return.
+    expect(isRefundInFlight(params.secret.toString())).toBe(false)
+    unmount()
+  })
+
+  it("(iii) uses the account captured at start for markTransactionAsRefunded after a mid-prove switch", async () => {
+    const params = stubPaylinkParams()
+    const secret = params.secret.toString()
+    const ORIGINAL = "0xobsidion-account" // mockObsidionAccount's address at start
+    const SWITCHED = "0xswitched-account"
+
+    // Resolve the refund, then flip the live account before txPromise settles.
+    paylinkServiceRefund.mockImplementation(async () => ({
+      txHash: Promise.resolve("0xacct"),
+      txPromise: Promise.resolve({ txHash: "0xacct", receipt: {} }).then((v) => {
+        mockObsidionAccount.getAddress = () => ({ toString: () => SWITCHED })
+        return v
+      }),
+    }))
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.refundPaylink(
+        { queueId: "acct-1", operationId: "acctop-1" },
+        params as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(updateTransaction).toHaveBeenCalledTimes(1)
+    const matcher = updateTransaction.mock.calls[0]?.[0] as (tx: unknown) => boolean
+    const rowFor = (account: string) => ({
+      emailPaymentAction: "Pay To Email",
+      payToEmailSecret: secret,
+      obsidionAccountAddress: account,
+    })
+    // The matcher was built from the captured (original) account, not the
+    // switched-to one — so it marks the original account's row, never the new.
+    expect(matcher(rowFor(ORIGINAL))).toBe(true)
+    expect(matcher(rowFor(SWITCHED))).toBe(false)
+
+    // Restore the stub for subsequent tests.
+    mockObsidionAccount.getAddress = () => ({ toString: () => ORIGINAL })
+    clearRefundInFlight(secret)
+    unmount()
+  })
+})
+
+describe("usePaylinkEmail.refundPayment — storage-driven refund (Units 3 & 4)", () => {
+  it("maps an already-nullified revert to the friendly already-claimed message", async () => {
+    paylinkServiceRefund.mockRejectedValue(new Error("nullifier already exists"))
+    const { result, unmount } = renderUsePaylinkEmail()
+    await waitForServiceReady(result)
+
+    let res: { success: boolean; error?: string } | undefined
+    await act(async () => {
+      res = await result.current.refundPayment(
+        { queueId: "e-spent-1", operationId: "esop-1" },
+        stubPaylinkParams() as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(res).toMatchObject({ success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE })
+    unmount()
+  })
+
+  it("pre-flight: aborts before submit when the PAY row is already isRefunded", async () => {
+    const params = stubPaylinkParams()
+    getTransactions.mockResolvedValue([
+      {
+        emailPaymentAction: "Pay To Email",
+        payToEmailSecret: params.secret.toString(),
+        obsidionAccountAddress: "0xobsidion-account",
+        isRefunded: true,
+      },
+    ])
+    const { result, unmount } = renderUsePaylinkEmail()
+    await waitForServiceReady(result)
+
+    let res: { success: boolean; error?: string } | undefined
+    await act(async () => {
+      res = await result.current.refundPayment(
+        { queueId: "e-dup-1", operationId: "edop-1" },
+        params as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(res).toMatchObject({ success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE })
+    expect(paylinkServiceRefund).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it("email refund marking still works on terminal success (no regression)", async () => {
+    paylinkServiceRefund.mockResolvedValue(buildClaimResult("0xemailok"))
+    const { result, unmount } = renderUsePaylinkEmail()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.refundPayment(
+        { queueId: "e-ok-1", operationId: "eook-1" },
+        stubPaylinkParams() as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(updateTransaction).toHaveBeenCalled()
+    unmount()
+  })
+
+  // Bug-fix regressions  — same three fixes as the
+  // direct path, applied to refundPayment.
+  it("(i) marks in-flight BEFORE the pre-flight getTransactions await", async () => {
+    const params = stubPaylinkParams()
+    const secret = params.secret.toString()
+    let flagWhenLookupRan = false
+    getTransactions.mockImplementation(async () => {
+      flagWhenLookupRan = isRefundInFlight(secret)
+      return []
+    })
+    paylinkServiceRefund.mockResolvedValue(buildClaimResult("0xe-inflight"))
+    const { result, unmount } = renderUsePaylinkEmail()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.refundPayment(
+        { queueId: "e-if-1", operationId: "e-ifop-1" },
+        params as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(flagWhenLookupRan).toBe(true)
+    expect(isRefundInFlight(secret)).toBe(false)
+    clearRefundInFlight(secret)
+    unmount()
+  })
+
+  it("(ii) taggingSecret absent → no dangling PENDING row minted, no SDK call", async () => {
+    const params = stubPaylinkParams()
+    params.taggingSecret = undefined as never
+    const { result, unmount } = renderUsePaylinkEmail()
+    await waitForServiceReady(result)
+
+    let res: { success: boolean; error?: string } | undefined
+    await act(async () => {
+      res = await result.current.refundPayment(
+        { queueId: "e-tag-1", operationId: "e-tagop-1" },
+        params as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(res).toMatchObject({ success: false, error: "Tagging secret not found" })
+    expect(recordPreSubmitPaylinkRow).not.toHaveBeenCalled()
+    expect(paylinkServiceRefund).not.toHaveBeenCalled()
+    expect(isRefundInFlight(params.secret.toString())).toBe(false)
     unmount()
   })
 })
@@ -1044,6 +1530,155 @@ describe("usePaylinkEmail.refundPayment", () => {
       undefined,
       "boom-email-refund",
     )
+    unmount()
+  })
+})
+
+// ===========================================================================
+// Create-flow expiry window — neutral expirySecondsOverride (Unit 1)
+//
+// The create hooks compute `until_claimable` from either the optional
+// override (when a positive finite number) or the day path; `from_claimable`
+// is always `now`. These assert the ACTUAL initParams handed to the mocked
+// createPaylinkContract so a mis-wire is caught (not just a return value).
+// ===========================================================================
+const createInitParams = () => paylinkServiceCreate.mock.calls[0]?.[0]
+
+const expectWindow = (deltaSeconds: number) => {
+  const initParams = createInitParams()
+  expect(initParams).toBeDefined()
+  expect(initParams.until_claimable - initParams.from_claimable).toBe(BigInt(deltaSeconds))
+}
+
+describe("usePaylink.createDirectPaylink — expiry window (Unit 1)", () => {
+  beforeEach(() => {
+    paylinkServiceComputeHash.mockResolvedValue(fakeFr())
+    paylinkServiceCreate.mockResolvedValue(buildCreateResult("0xcreate-d"))
+    paylinkServiceGenerateLink.mockResolvedValue("https://paylink")
+  })
+
+  it("override 300 → until_claimable == from_claimable + 300", async () => {
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.createDirectPaylink(
+        { queueId: "c-1", operationId: "cop-1" },
+        "10",
+        7,
+        stubAsset() as never,
+        undefined,
+        300,
+      )
+    })
+
+    expectWindow(300)
+    unmount()
+  })
+
+  it("no override → until_claimable == from_claimable + expirationDays*86400 (production path unchanged)", async () => {
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.createDirectPaylink(
+        { queueId: "c-2", operationId: "cop-2" },
+        "10",
+        7,
+        stubAsset() as never,
+      )
+    })
+
+    expectWindow(7 * 86400)
+    unmount()
+  })
+
+  it("non-positive / non-finite override is ignored (falls back to day path)", async () => {
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    for (const bad of [0, -300, NaN, Infinity]) {
+      paylinkServiceCreate.mockClear()
+      await act(async () => {
+        await result.current.createDirectPaylink(
+          { queueId: "c-bad", operationId: "cop-bad" },
+          "10",
+          15,
+          stubAsset() as never,
+          undefined,
+          bad,
+        )
+      })
+      expectWindow(15 * 86400)
+    }
+    unmount()
+  })
+})
+
+describe("usePaylinkEmail.createEmailPaylink — expiry window (Unit 1)", () => {
+  beforeEach(() => {
+    paylinkServiceComputeHash.mockResolvedValue(fakeFr())
+    paylinkServiceCreate.mockResolvedValue(buildCreateResult("0xcreate-e"))
+    paylinkServiceGenerateLink.mockResolvedValue("https://paylink")
+  })
+
+  it("override 300 → until_claimable == from_claimable + 300 (parity with direct)", async () => {
+    const { result, unmount } = renderUsePaylinkEmail()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.createEmailPaylink(
+        { queueId: "ce-1", operationId: "ceop-1" },
+        "10",
+        7,
+        "user@example.com",
+        stubAsset() as never,
+        undefined,
+        300,
+      )
+    })
+
+    expectWindow(300)
+    unmount()
+  })
+
+  it("no override → until_claimable == from_claimable + expirationDays*86400 (production path unchanged)", async () => {
+    const { result, unmount } = renderUsePaylinkEmail()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.createEmailPaylink(
+        { queueId: "ce-2", operationId: "ceop-2" },
+        "10",
+        7,
+        "user@example.com",
+        stubAsset() as never,
+      )
+    })
+
+    expectWindow(7 * 86400)
+    unmount()
+  })
+
+  it("non-positive / non-finite override is ignored (falls back to day path)", async () => {
+    const { result, unmount } = renderUsePaylinkEmail()
+    await waitForServiceReady(result)
+
+    for (const bad of [0, -300, NaN, Infinity]) {
+      paylinkServiceCreate.mockClear()
+      await act(async () => {
+        await result.current.createEmailPaylink(
+          { queueId: "ce-bad", operationId: "ceop-bad" },
+          "10",
+          15,
+          "user@example.com",
+          stubAsset() as never,
+          undefined,
+          bad,
+        )
+      })
+      expectWindow(15 * 86400)
+    }
     unmount()
   })
 })

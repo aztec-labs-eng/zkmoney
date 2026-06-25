@@ -18,11 +18,7 @@ export type HomeTransactionKind =
   | "incomingRequest"
   | "outgoingLink"
 
-export type HomeTransactionAvatarType =
-  | "brandGradient"
-  | "brandGradientIcon"
-  | "image"
-  | "contact"
+export type HomeTransactionAvatarType = "brandGradient" | "brandGradientIcon" | "image" | "contact"
 
 export interface NativeHomeTransactionAvatar {
   type: HomeTransactionAvatarType
@@ -455,13 +451,7 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
    *   (post-submit + post-persist). Modal dismisses; activity row tracks
    *   mining via the polling loop.
    */
-  step:
-    | "amount"
-    | "confirm"
-    | "sending"
-    | "handed-off"
-    | "success"
-    | "failed"
+  step: "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed"
   /** JSON-encoded `NativeContactPayload`. */
   contact: string
   currentUserName: string
@@ -806,6 +796,22 @@ export interface NativeSendFundsLinkSuccessDetail {
   counterparty: string
   createdOn: string
   expirationStatus: string
+  /**
+   * Coarse claim-lifecycle state for the status pill on the activity row + detail
+   * sheet. Derived from persisted fields + the local clock (independent of any
+   * RPC), so it renders correctly offline.
+   */
+  paylinkStatus?: "awaitingClaim" | "claimed" | "refunded" | "expired"
+  /**
+   * Creator-side refund eligibility, computed synchronously from cheap row
+   * fields. When `true`, the detail sheet shows an enabled "Reclaim funds" CTA.
+   * Only meaningful for paylink-create rows shown in activity history.
+   */
+  refundEligible?: boolean
+  /** CTA label when `refundEligible` is true (= "Reclaim funds"). */
+  refundLabel?: string
+  /** Human copy shown on the disabled CTA when `refundEligible` is false. */
+  refundDisabledReason?: string
 }
 
 export interface NativeSendFundsLinkViewProps extends ViewProps {
@@ -818,15 +824,11 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    * flow — entered after the user taps "Cancel paylink" on the success
    * sheet (which triggers a refund); the modal sits in `refunding` during
    * the refund prove (with its own Cancel button).
+   * `refund-confirm` is the from-history refund's confirmation sheet shown
+   * before the prove (driven by the shared `RefundFlowProvider`); Confirm
+   * fires `onConfirmRefund`, close fires `onBack`.
    */
-  step:
-    | "intro"
-    | "amount"
-    | "confirm"
-    | "sending"
-    | "success"
-    | "share"
-    | "refunding"
+  step: "intro" | "amount" | "confirm" | "sending" | "success" | "share" | "refunding" | "refund-confirm"
   amount: string
   provingStage: string
   provingElapsed: number
@@ -845,6 +847,13 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    * flipping `step` to `"success"`.
    */
   successDetail?: NativeSendFundsLinkSuccessDetail
+  /**
+   * Dev-only: offer the short-window "test" expiry option in the picker. Set
+   * from `__DEV__` at the RN layer; absent/false in release. Selecting it sends
+   * `expirationDays === 0` (the sentinel) through `onSendTap`, which the RN
+   * handler maps to a short `expirySecondsOverride` under its own `__DEV__` gate.
+   */
+  showTestExpiryOption?: boolean
   onBack?: () => void
   onSendTap?: (event: {
     nativeEvent: {
@@ -864,6 +873,11 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    * in `SendFundsLinkNative.tsx` (kind: `"paylink-refund"`).
    */
   onRefundCancel?: () => void
+  /**
+   * Fired by the "Reclaim funds" button on the `refund-confirm` sheet. Routes
+   * to `RefundFlowProvider.confirmRefund`, which runs the SDK dispatch.
+   */
+  onConfirmRefund?: () => void
   onDone?: () => void
 }
 
@@ -1188,6 +1202,12 @@ export interface NativeTxDetailViewProps extends ViewProps {
    * meaningful when `detail.kind === "paylink"`.
    */
   onShareLink?: () => void
+  /**
+   * Fires when the user taps "Reclaim funds" on the paylink detail sheet.
+   * Only fires when `detail.paylink.refundEligible === true`. React decodes
+   * the row's refund params and dispatches the creator-side refund.
+   */
+  onRefund?: () => void
   /**
    * Fires when the user taps the contact-identity hero. Only fires when
    * `detail.contact` is set. React closes the tx-detail sheet and

@@ -28,10 +28,13 @@
  *   TESTNET_SKIP=1                   — skip every testnet suite.
  */
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { type AztecAddress } from "@aztec/stdlib/aztec-address"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { deriveMasterOutgoingViewingSecretKey } from "@aztec/stdlib/keys"
+import {
+  deriveMasterIncomingViewingSecretKey,
+  deriveMasterOutgoingViewingSecretKey,
+} from "@aztec/stdlib/keys"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { DomainSeparator } from "@aztec/constants"
 import { TESTNET_NODE_URL, SERVICE_PORTS, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
@@ -44,22 +47,66 @@ import {
   NodeContractServiceStorage,
   ObsidionAccount,
   ObsidionFeeJuicePaymentMethod,
+  PasswordFPCPaymentMethod,
+  type TeeSigner,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import type { MasterKeyProvider } from "../../src/obsidion/cancel/buildCancelTxRequest.js"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
+import { NO_FROM, type Account, type Salt } from "@aztec/aztec.js/account"
+import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
+
+/**
+ * Optional knobs for a benchmark/multi-wallet caller. Default (no options)
+ * preserves the original behavior — fresh random keys, default data dir,
+ * no-op teardown — so existing testnet suites are unaffected.
+ */
+export interface SetupTestnetOptions {
+  /**
+   * Account type. "alpha" (default) = ObsidionAccount with ECDSA K256 auth.
+   * "schnorr" = a plain Schnorr account mirroring the fee-service admin —
+   * signing key DERIVED from the secret, no separate ECDSA key.
+   */
+  accountType?: "alpha" | "schnorr"
+  /** Fixed Aztec secret key (stable, pre-fundable address). Random if unset. */
+  secretKey?: Fr
+  /** Fixed K256 signing key (alpha only; schnorr derives from the secret). Random if unset. */
+  signingKey?: Buffer
+  /** PXE store dir. Pass a unique `pxe-`-prefixed value for a cold store. */
+  dataDirectory?: string
+  /** Build the real testnet oxide TEE signer + spend-metadata resolver. */
+  attachTeeSigner?: boolean
+  /**
+   * Deploy the account on-chain. A fresh Schnorr account needs this (it does
+   * not auto-deploy); alpha accounts auto-deploy on their first tx, so this is
+   * a no-op for them. Idempotent — skips if already initialized on-chain.
+   */
+  deployAccount?: boolean
+}
 
 export interface TestnetSetupResult {
   wallet: ObsidionWalletTest
-  account: ObsidionAccount
+  /** ObsidionAccount for "alpha", a Schnorr Account for "schnorr". */
+  account: Account
   fromAddress: AztecAddress
   secretKey: Fr
-  authProvider: EcdsaK256AlphaAuthProvider
+  /** Present only for "alpha" accounts. */
+  authProvider?: EcdsaK256AlphaAuthProvider
   /** Obsidion sponsorFPC payment method, ready to thread through fee opts. */
   sponsoredFeePaymentMethod: ObsidionFeeJuicePaymentMethod
   /** Obsidion sponsorFPC contract address, resolved from the address registry. */
   sponsorFpcAddress: AztecAddress
+  /** Obsidion passwordFPC contract address (testnet sponsored-fee path). */
+  passwordFpcAddress?: AztecAddress
+  /** PasswordFPC payment method — built only when FPC_PASSWORD is set. */
+  passwordFeePaymentMethod?: PasswordFPCPaymentMethod
   masterKeyProvider: MasterKeyProvider
   teardown: () => Promise<void>
+  /** Present only when `attachTeeSigner` was set: the real testnet oxide TEE signer. */
+  teeSigner?: TeeSigner
+  /** Present only when `attachTeeSigner` was set: this account's spend-metadata resolver. */
+  resolveSpendMetadata?: SpendMetadataResolver
 }
 
 /**
@@ -82,8 +129,8 @@ function makeMasterKeyProviderFromSecret(secretKey: Fr): MasterKeyProvider {
   }
 }
 
-export async function setupTestnet(): Promise<TestnetSetupResult> {
-  const nodeUrl = process.env.TESTNET_NODE_URL_OVERRIDE ?? TESTNET_NODE_URL
+export async function setupTestnet(options?: SetupTestnetOptions): Promise<TestnetSetupResult> {
+  const nodeUrl = process.env.TESTNET_NODE_URL_OVERRIDE ?? "https://v4.testnet.rpc.aztec-labs.com"
   const addressRegistryURL =
     process.env.TESTNET_ADDRESS_REGISTRY_URL ??
     `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
@@ -97,7 +144,10 @@ export async function setupTestnet(): Promise<TestnetSetupResult> {
   // `packages/backend/scripts/bridgeFeeJuice.ts` which sets
   // `proverEnabled = !isSandbox`. (Server-side PXE proving for testnet
   // is several seconds per circuit — no native JSI, just WASM via bb.js.)
-  const wallet = await ObsidionWalletTest.create(node, { proverEnabled: true })
+  const wallet = await ObsidionWalletTest.create(node, {
+    proverEnabled: true,
+    dataDirectory: options?.dataDirectory,
+  })
 
   // CRITICAL: ObsidionWalletTest.completeFeeOptions defaults the fee
   // payer to upstream Aztec's SponsoredFPC (sponsored.aztec) when the
@@ -114,10 +164,7 @@ export async function setupTestnet(): Promise<TestnetSetupResult> {
   // resolve the Obsidion sponsorFPC deployment (rather than the upstream
   // Aztec SponsoredFPC, which is a different contract).
   ContractService.resetInstance()
-  const storage = new NodeContractServiceStorage(
-    CONTRACT_SERVICE_VERSION,
-    Network.TESTNET,
-  )
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET)
   // useHardcodedArtifact: ObsidionWalletTest pulls ObsidionAccountAlphaTest
   // (a TEST-only artifact) which is not registered on the testnet address
   // registry. Use the bundled local artifact instead.
@@ -137,15 +184,30 @@ export async function setupTestnet(): Promise<TestnetSetupResult> {
   // register the contract instance + artifact in PXE so fee-method calls
   // decode against the right contract class.
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
-  const sponsorFpcAddress = await contractService.getContractAddress(
-    DEFAULT_CONTRACTS.sponsorFPC,
-  )
+  const sponsorFpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
   if (!sponsorFpcAddress) {
     throw new Error(
       `[setupTestnet] sponsorFPC not found in address registry at ${addressRegistryURL}`,
     )
   }
   console.log(`[setupTestnet] sponsorFPC: ${sponsorFpcAddress.toString()}`)
+
+  // Token-op callers (paylink deposit/claim, balance reads) need the
+  // asserted-token contract instance in THIS wallet's PXE, or simulating
+  // `balance_of_private` / the transfer fails with "No contract instance
+  // found". `contractService` is bound to this wallet's pxe, so this
+  // registers it per-wallet. Gated on attachTeeSigner (the token-op path)
+  // so non-token testnet suites are unchanged.
+  let passwordFpcAddress: AztecAddress | undefined
+  if (options?.attachTeeSigner) {
+    await contractService.registerContractWithName(DEFAULT_CONTRACTS.assertedToken)
+    // PasswordFPC: the testnet sponsored-fee path (the same FPC the bridge-
+    // relayer pays L2 claims through). Register it in this wallet's PXE so its
+    // fee_entrypoint_private decodes; the payment method is built below once
+    // gasSettings exists, when FPC_PASSWORD is present.
+    await contractService.registerContractWithName(DEFAULT_CONTRACTS.passwordFPC)
+    passwordFpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.passwordFPC)
+  }
 
   // Build the Obsidion sponsorFPC payment method. Selector is
   // `fee_entrypoint_private(u128, Field)` per
@@ -159,6 +221,15 @@ export async function setupTestnet(): Promise<TestnetSetupResult> {
     sponsorFpcAddress,
     gasSettings,
   )
+  // PasswordFPC method for testnet sends (paylink create/claim). Routes fees
+  // through Obsidion's password-gated FPC instead of the upstream Aztec
+  // SponsoredFPC (which carries no testnet balance). Undefined when the FPC
+  // isn't registered (non-token suites) or FPC_PASSWORD is unset.
+  const fpcPassword = process.env.FPC_PASSWORD
+  const passwordFeePaymentMethod =
+    passwordFpcAddress && fpcPassword
+      ? new PasswordFPCPaymentMethod(fpcPassword, passwordFpcAddress, gasSettings)
+      : undefined
 
   // Patch ObsidionWalletTest.completeFeeOptions to default to Obsidion's
   // sponsorFPC instead of Aztec's. Without this, sendTx for an alpha
@@ -211,17 +282,137 @@ export async function setupTestnet(): Promise<TestnetSetupResult> {
     }
   }
 
-  // Fresh K256 signing key + Aztec secret key. No env, no pre-funding.
-  const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-  const secretKey = Fr.random()
-  const authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
-  console.log("[setupTestnet] generated fresh keys")
+  // Patch getDefaultSendOptions too. The paylink create/claim fee resolver
+  // (resolveFeePaymentMethod) falls back to wallet.getDefaultSendOptions(sender)
+  // when no explicit fee is threaded, and ObsidionWalletTest's version returns
+  // the upstream Aztec SponsoredFPC — undeployed on testnet, so it throws
+  // "SponsoredFPC not deployed." Route the no-options default through Obsidion's
+  // own FPC: the PasswordFPC when FPC_PASSWORD is set, else the fee-juice
+  // sponsorFPC. Explicit-options calls defer to the original behavior.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const origGetDefaultSendOptions = (wallet as any).getDefaultSendOptions.bind(wallet)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ;(wallet as any).getDefaultSendOptions = async function (from: AztecAddress, opts?: any) {
+    if (opts) return origGetDefaultSendOptions(from, opts)
+    return {
+      from,
+      fee: { paymentMethod: passwordFeePaymentMethod ?? sponsoredFeePaymentMethod, gasSettings },
+    }
+  }
 
-  const account = await wallet.createObsidionAccount(secretKey, authProvider)
+  // Aztec secret key. Fixed (stable, pre-fundable address) when provided via
+  // options; otherwise fresh per process.
+  const accountType = options?.accountType ?? "alpha"
+  const secretKey = options?.secretKey ?? Fr.random()
+
+  // "schnorr" mirrors the fee-service admin: a plain Schnorr account whose
+  // signing key is DERIVED from the secret (no separate ECDSA key). Captured
+  // so the spend-metadata resolver can reuse it (buildSpendMetadata needs
+  // secret + salt + signingKey). "alpha" keeps the ECDSA K256 auth provider.
+  let account: Account
+  let authProvider: EcdsaK256AlphaAuthProvider | undefined
+  let schnorrSigningKey: Fq | undefined
+  const schnorrSalt: Salt = Fr.ONE
+
+  if (accountType === "schnorr") {
+    schnorrSigningKey = deriveMasterIncomingViewingSecretKey(secretKey)
+    const manager = await wallet.createSchnorrAccount(secretKey, schnorrSalt, schnorrSigningKey)
+    account = await manager.getAccount()
+    if (options?.deployAccount) {
+      // A fresh Schnorr account does not auto-deploy. Mirror
+      // ObsidionWalletBackend.createAdminAccount: idempotent init-status
+      // check, then a signerless universal deploy paid via the sponsorFPC.
+      const meta = await wallet.getContractMetadata(account.getAddress())
+      if (meta.initializationStatus !== ContractInitializationStatus.INITIALIZED) {
+        console.log(
+          `[setupTestnet] deploying schnorr account ${account.getAddress().toString()}...`,
+        )
+        const deployMethod = await manager.getDeployMethod()
+        // Assign to a variable first (not a fresh object literal) so TS's
+        // excess-property check doesn't reject `universalDeploy` — it's
+        // accepted at runtime but absent from the declared DeployOptions type
+        // (same pattern as ObsidionWalletBackend.createAdminAccount).
+        const deploySendOptions = {
+          from: NO_FROM,
+          universalDeploy: true,
+          contractAddressSalt: new Fr(schnorrSalt),
+          fee: { paymentMethod: sponsoredFeePaymentMethod, gasSettings },
+        }
+        await deployMethod.send(deploySendOptions)
+        console.log("[setupTestnet] schnorr account deployed")
+      } else {
+        console.log("[setupTestnet] schnorr account already initialized on-chain")
+      }
+    }
+  } else {
+    const signingKey = options?.signingKey ?? new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+    authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
+    account = await wallet.createObsidionAccount(secretKey, authProvider)
+  }
   const fromAddress = account.getAddress()
-  console.log(`[setupTestnet] alpha account: ${fromAddress.toString()}`)
+  console.log(
+    `[setupTestnet] ${accountType} account: ${fromAddress.toString()} ` +
+      `(keys: ${options?.secretKey ? "fixed" : "fresh"})`,
+  )
 
   const masterKeyProvider = makeMasterKeyProviderFromSecret(secretKey)
+
+  // Optional: wire the real testnet oxide TEE signer (mirrors the app's
+  // createOxideTeeSignerSource path). asserted-token / paylink ops won't
+  // validate without it. The oxide env-registry client must fetch its
+  // manifest tuple before the signer can load — the same lifecycle the
+  // app's ContractServiceProvider drives via client.initialize().
+  let teeSigner: TeeSigner | undefined
+  let resolveSpendMetadata: SpendMetadataResolver | undefined
+  if (options?.attachTeeSigner) {
+    const oxide = contractService.getOxideClient()
+    if (!oxide) {
+      throw new Error("[setupTestnet] attachTeeSigner: no oxide client for this network")
+    }
+    await oxide.initialize()
+    if (!oxide.getCurrentTuple()) {
+      throw new Error(
+        "[setupTestnet] attachTeeSigner: oxide manifest tuple unavailable after initialize()",
+      )
+    }
+    const l1RpcUrl = process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET
+    if (!l1RpcUrl) {
+      throw new Error(
+        "[setupTestnet] attachTeeSigner needs TESTNET_L1_RPC_URL (L1 JSON-RPC for the testnet binding)",
+      )
+    }
+    // Lazy imports so non-TEE callers never pull front-core / viem chains.
+    const { createOxideTeeSignerSource } = await import(
+      "../../../front-core/src/tee/teeSignerSource.js"
+    )
+    const { sepolia } = await import("viem/chains")
+    teeSigner = await createOxideTeeSignerSource({ l1RpcUrl, l1Chain: sepolia }).load()
+    if (!teeSigner) {
+      throw new Error("[setupTestnet] attachTeeSigner: TEE signer failed to load from oxide tuple")
+    }
+    if (accountType === "schnorr") {
+      // Build the resolver from the account's own key material, mirroring the
+      // sandbox's buildSpendMetadata resolver (ObsidionAccount's
+      // makeSpendMetadataResolver does not apply to a Schnorr account).
+      const sgk = schnorrSigningKey!
+      resolveSpendMetadata = async (nullified) => {
+        if (!nullified.owner.equals(fromAddress)) {
+          throw new Error(
+            `[setupTestnet] spend-metadata owner mismatch: ${nullified.owner} != ${fromAddress}`,
+          )
+        }
+        return buildSpendMetadata({
+          secret: secretKey,
+          salt: schnorrSalt,
+          signingKey: sgk,
+          creationTxHash: nullified.creationTxHash,
+        })
+      }
+    } else {
+      resolveSpendMetadata = await (account as ObsidionAccount).makeSpendMetadataResolver()
+    }
+    console.log("[setupTestnet] TEE signer attached")
+  }
 
   return {
     wallet,
@@ -231,10 +422,19 @@ export async function setupTestnet(): Promise<TestnetSetupResult> {
     authProvider,
     sponsoredFeePaymentMethod,
     sponsorFpcAddress,
+    passwordFpcAddress,
+    passwordFeePaymentMethod,
     masterKeyProvider,
+    teeSigner,
+    resolveSpendMetadata,
+    // Opt-in teardown: only a caller that passed `options` (benchmark /
+    // cold-store runs) gets a real PXE close. Default callers keep the
+    // historical no-op so the existing testnet suites that share a
+    // singleFork process are unaffected.
     teardown: async () => {
-      // ObsidionWalletTest doesn't expose an explicit close — leave for
-      // process exit. The PXE store lives in-memory.
+      if (options) {
+        await wallet.stop()
+      }
     },
   }
 }

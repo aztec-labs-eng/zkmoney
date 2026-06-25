@@ -154,6 +154,7 @@ describe("PaylinkTwitter: happy path", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       paylinkParams.initHash,
       paylinkParams.secret,
+      paylinkParams.taggingPublicKey,
     )
     expect(isClaimed).toBe(false)
 
@@ -178,6 +179,7 @@ describe("PaylinkTwitter: happy path", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       paylinkParams.initHash,
       paylinkParams.secret,
+      paylinkParams.taggingPublicKey,
     )
     expect(isClaimedAfter).toBe(true)
   })
@@ -212,6 +214,7 @@ describe("PaylinkTwitter: happy path", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       paylinkParams.secret,
       paylinkParams.initHash,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
       { profile },
@@ -253,6 +256,7 @@ describe("PaylinkTwitter: happy path", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       paylinkParams.secret,
       paylinkParams.initHash,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
       { profile },
