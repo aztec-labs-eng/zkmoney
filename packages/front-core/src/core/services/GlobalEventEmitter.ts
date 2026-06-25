@@ -14,10 +14,7 @@ export interface GlobalEvents {
    */
   pendingHintAdded: () => void
   /**
-   * Fired once when creator-side reconciliation flips a sent paylink from
-   * unclaimed -> claimed (the genuine transition only, never on a re-read of an
-   * already-claimed row). Drives the in-app claim notification. Carries the
-   * create `txHash`, which is the stable per-paylink dedup id.
+   * Fired once it is detected that a paylink has been claimed.
    */
   paylinkClaimed: (detail: { txHash: string }) => void
 }

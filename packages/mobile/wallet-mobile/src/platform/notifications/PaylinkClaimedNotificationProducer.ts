@@ -1,22 +1,15 @@
 /**
- * PaylinkClaimedNotificationProducer — mints one AppNotification when a
+ * PaylinkClaimedNotificationProducer — mints a notification when a
  * creator's sent paylink is detected as claimed off-device.
  *
  * Event-driven, mirroring TransferReceiveNotificationProducer: the front-core
  * `PaylinkClaimReconciler` emits `globalEventEmitter.paylinkClaimed({ txHash })`
  * on the genuine unclaimed -> claimed transition (never on a re-read), and this
- * producer mints a bell entry. `AppNotificationStore.createIfAbsent` id-keyed on
- * the create `txHash` keeps it fire-once across reloads/restarts. The create
- * `txHash` is used (not the secret) because it survives the claim/cancel scrub
- * of the link material.
+ * producer mints a notification. `AppNotificationStore.createIfAbsent` id-keyed on
+ * the create `txHash` keeps it fire-once across reloads/restarts.
  *
  * Startup reconciliation replays recently-created claimed rows so a transition
- * detected while the producer wasn't subscribed (e.g. the reconciler ran on boot
- * before this producer started) still surfaces; dedup makes the replay safe.
- *
- * Copy carries amount + token and the intended-recipient label when known; it
- * never asserts WHO claimed (direct claimers are anonymous; for email/name the
- * label is the intended recipient).
+ * detected while the producer wasn't subscribed still surfaces.
  */
 
 import { globalEventEmitter } from "@obsidion/front-core"

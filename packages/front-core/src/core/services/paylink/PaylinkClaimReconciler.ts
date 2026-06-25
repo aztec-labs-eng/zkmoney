@@ -17,10 +17,6 @@ import { isRefundInFlight } from "./refundInFlight"
  * `isClaimed` is written monotonically and the `paylinkClaimed` event fires only
  * on the genuine unclaimed -> claimed transition (the serialized update returns
  * `true` exactly once).
- *
- * The actual nullifier read is injected as `checkSpent` so this front-core
- * service never constructs the SDK `PaylinkService` (strict layering); the
- * wallet-mobile mount supplies it.
  */
 
 /** Maps a candidate row's `txHash` to whether its note is spent on-chain. */
@@ -51,11 +47,7 @@ function isPaylinkRow(tx: Transaction): tx is PaylinkTransaction {
 /**
  * A creator PAY row eligible for a claim recheck: not already claimed/refunded,
  * not mid-refund, still carrying the refund material, and with a confirmed
- * create `txHash` (a blank `txHash` would yield a colliding dedup id downstream).
- *
- * Note: the `"Pay To Email"` action covers direct + email creator rows. Twitter
- * (`paylinkTwitter`) / name (`paylinkZKPName`) row coverage is verified by the
- * Unit 6 gate; broaden this predicate if those rows use a different action.
+ * create `txHash`.
  */
 function isCandidate(row: PaylinkTransaction): boolean {
   return (

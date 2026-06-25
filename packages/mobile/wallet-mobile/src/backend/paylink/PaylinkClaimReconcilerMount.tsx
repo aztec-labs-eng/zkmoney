@@ -8,7 +8,7 @@
  * selection, claim-vs-refund classification, the monotonic `isClaimed` write, and
  * the `paylinkClaimed` event.
  *
- * Triggers (R2): once on mount, on `AppState` → active, and via the
+ * Triggers: once on mount, on `AppState` → active, and via the
  * `receiveCatchUp` registry (so Home pull-to-refresh runs it too). No steady
  * interval. `recheckPaylinkClaim(txHash)` exposes the single-row path for the
  * detail-open tap.
