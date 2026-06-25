@@ -367,7 +367,7 @@ struct ReceiveMoneyLinkContentView: View {
                 }
             }
 
-            QRCodeCard(payload: viewModel.linkUrl, showLabel: false)
+            QRCodeCard(payload: viewModel.linkUrl, showLabel: false, invert: true, correctionLevel: "M")
 
             resultDetailsCard
 

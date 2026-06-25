@@ -36,12 +36,14 @@ struct QRCodeCard: View {
     /// When true, render the Figma 7585-11952 "Share link to get paid" card:
     /// **white** QR modules on a lighter inner gradient panel, inset within a
     /// saturated gradient container whose bottom band carries the link footer.
-    /// Default (false) is the gradient-modules-on-white card the paylink result
-    /// and transaction-detail screens use.
+    /// This is the standard "gradient background" QR look — every in-app QR card
+    /// (paylink result screens, transaction-detail overlay, share/get-paid
+    /// sheets) passes `invert: true`. The default (false) gradient-modules-on-
+    /// white card is kept only for the preview/legacy fallback.
     var invert: Bool = false
     /// QR error-correction level ("L" | "M" | "Q" | "H"). Lower levels emit
-    /// fewer, chunkier modules — the share sheet uses "M" to match the Figma's
-    /// ~29-module grid, while the paylink result screens keep the default "H".
+    /// fewer, chunkier modules — the gradient (`invert`) callers all use "M" to
+    /// match the Figma grid; the white default card keeps "H".
     var correctionLevel: String = "H"
 
     private let brandGradient = AppTheme.purpleCyanGradient
@@ -55,8 +57,8 @@ struct QRCodeCard: View {
     }
 
     // MARK: - Default card (white card, gradient modules)
-    // Used by the paylink result screens (showLabel: false) and the
-    // transaction-detail sheet (showLabel: true).
+    // Legacy white style — kept for the preview/fallback only; all in-app QR
+    // cards now use the gradient `invert` shareCard below.
 
     private var defaultCard: some View {
         VStack(spacing: 4) {

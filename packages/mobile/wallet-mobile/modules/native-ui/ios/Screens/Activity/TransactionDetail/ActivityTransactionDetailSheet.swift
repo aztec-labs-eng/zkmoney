@@ -782,7 +782,7 @@ struct ActivityTransactionDetailSheet: View {
                     withAnimation(.easeIn(duration: 0.15)) { showQR = false }
                 }
 
-            QRCodeCard(payload: payload, displayLabel: displayLabel)
+            QRCodeCard(payload: payload, displayLabel: displayLabel, invert: true, correctionLevel: "M")
                 .padding(.horizontal, 24)
                 .onTapGesture {
                     withAnimation(.easeIn(duration: 0.15)) { showQR = false }

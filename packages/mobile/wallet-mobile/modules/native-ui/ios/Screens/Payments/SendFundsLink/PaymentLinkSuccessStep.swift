@@ -115,7 +115,7 @@ struct PaymentLinkSuccessStep: View {
 
             // QR encodes the actionable zkmoney:// deeplink (see paylinkDeeplink);
             // the link text above the code keeps the clean claim.zk.money form.
-            QRCodeCard(payload: paylinkDeeplink(detail.claimURL), showLabel: false)
+            QRCodeCard(payload: paylinkDeeplink(detail.claimURL), showLabel: false, invert: true, correctionLevel: "M")
 
             resultDetailsCard
 

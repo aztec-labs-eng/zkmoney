@@ -295,8 +295,9 @@ struct ManualTransferContentView: View {
                     }
                 }
 
-            // Gradient-bordered QR card. Tapping the card itself also
-            // dismisses so the user doesn't have to aim at the backdrop.
+            // Gradient QR card (white modules on a gradient panel). Tapping the
+            // card itself also dismisses so the user doesn't have to aim at the
+            // backdrop.
             qrCard
                 .onTapGesture {
                     withAnimation(.easeIn(duration: 0.15)) {
@@ -308,31 +309,37 @@ struct ManualTransferContentView: View {
     }
 
     private var qrCard: some View {
-        VStack(spacing: 4) {
-            // White QR panel. `qrImage` returns an image with a true alpha
-            // channel (opaque cells, transparent background), so SwiftUI's
-            // `.mask` modifier colors the cells with the purple→cyan gradient.
-            //
-            // The QR payload is built in React as an EIP-681 URI so the
-            // QR and the Share button stay in sync — both point at the same
-            // string. The Swift side is just a renderer here.
-            ZStack {
-                Color.white
-
-                if !viewModel.qrPayload.isEmpty,
-                   let qr = Self.qrImage(for: viewModel.qrPayload) {
-                    AppTheme.purpleCyanGradient
-                        .mask(
-                            Image(uiImage: qr)
-                                .interpolation(.none)
-                                .resizable()
-                                .scaledToFit()
-                        )
-                        .padding(24)
-                }
-            }
-            .aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+        // Mirrors `QRCodeCard`'s gradient `invert` style (Figma 7585-11952):
+        // **white** QR modules on a lighter translucent-white panel, inset
+        // within a saturated gradient container whose bottom band carries the
+        // caption — the same "gradient background" QR look used across the
+        // paylink result / share sheets. Kept inline (not `QRCodeCard`) because
+        // the footer here is a descriptive caption, not a tappable link, and
+        // the payload is built in React as an EIP-681 URI so the QR and the
+        // Share button stay in sync — both point at the same string.
+        //
+        // `qrImage` returns an image with a true alpha channel (opaque cells,
+        // transparent background), so SwiftUI's `.mask` modifier paints the
+        // cells white over the lighter panel.
+        VStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 15)
+                .fill(Color.white.opacity(0.20))
+                .aspectRatio(1, contentMode: .fit)
+                .overlay(
+                    Group {
+                        if !viewModel.qrPayload.isEmpty,
+                           let qr = Self.qrImage(for: viewModel.qrPayload) {
+                            Color.white
+                                .mask(
+                                    Image(uiImage: qr)
+                                        .interpolation(.none)
+                                        .resizable()
+                                        .scaledToFit()
+                                )
+                                .padding(20)
+                        }
+                    }
+                )
 
             Text("Share your address through QR code")
                 .font(.appCaptionMedium)
@@ -341,9 +348,12 @@ struct ManualTransferContentView: View {
                 .padding(.top, 4)
                 .padding(.bottom, 6)
         }
-        .padding(1)
-        .background(AppTheme.purpleCyanGradient)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(3)
+        .frame(maxWidth: 354)
+        .background(
+            RoundedRectangle(cornerRadius: 18).fill(AppTheme.purpleCyanGradient)
+        )
+        .shadow(color: .black.opacity(0.05), radius: 22, x: 0, y: 0)
     }
 
     /// Native Core Image QR code generation.
