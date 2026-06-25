@@ -14,16 +14,9 @@ import {
   CANCEL_VISIBLE_THRESHOLD_MS,
   TxLifecycleService,
   TxRaceStorage,
-  usePaylink,
-  usePaylinkEmail,
-  refundParamsFromRow,
-  isPaylinkWithinGracePeriod,
-  isPaylinkAlreadySpentRevert,
-  PAYLINK_ALREADY_SPENT_MESSAGE,
 } from "@obsidion/front-core"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { PendingTxRecord, ObsidionWallet } from "@obsidion/sdk"
-import { nextOperationId } from "@obsidion/sdk"
 // QueueStatus is the SDK enum (re-exported from `@obsidion/core/constants`).
 // Importing from core/constants directly here so the activity.tsx test path
 // doesn't drag the full SDK source through `@obsidion/contracts`'s
@@ -72,6 +65,8 @@ import { buildErc20TransferUriWithoutAmount } from "../../src/wallet/eip681"
 import { USE_SPONSOR_FPC } from "../../src/config"
 import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import { useUserProfile } from "../../src/profile/useUserProfile"
+import { useRefundFlow } from "../../src/refund/useRefundFlow"
+import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
 
 /**
  * Resolve a counterparty field to a display string for the activity feed.
@@ -225,7 +220,7 @@ function isTerminalBridgePhase(phase: BridgeRecord["phase"]): phase is "done" | 
 }
 
 function bridgeRecordId(record: BridgeRecord): string {
-  return "depositAddress" in record ? record.depositAddress : record.l2TxHash ?? record.localId
+  return "depositAddress" in record ? record.depositAddress : (record.l2TxHash ?? record.localId)
 }
 
 function terminalPhaseLabel(phase: "done" | "failed"): string {
@@ -347,8 +342,8 @@ export function transformTransactions(
     const kind: HomeTransactionKind = isPaylinkCreate
       ? "outgoingLink"
       : isSend
-      ? "sent"
-      : "received"
+        ? "sent"
+        : "received"
     const paylinkFlavor =
       isPaylinkCreate || isPaylinkClaim || isPaylinkRefund
         ? (tx as PaylinkTransaction).flavor
@@ -365,14 +360,14 @@ export function transformTransactions(
         ? `Paylink to ${paylinkRecipient}`
         : "Paylink (link)"
       : isPaylinkClaim
-      ? `Paylink (${flavorSuffix})`
-      : isPaylinkRefund
-      ? `Paylink refund (${flavorSuffix})`
-      : isFaucet
-      ? "Faucet drip"
-      : isSend
-      ? resolveCounterparty(toAddress, resolveTag)
-      : resolveCounterparty(fromAddress, resolveTag)
+        ? `Paylink (${flavorSuffix})`
+        : isPaylinkRefund
+          ? `Paylink refund (${flavorSuffix})`
+          : isFaucet
+            ? "Faucet drip"
+            : isSend
+              ? resolveCounterparty(toAddress, resolveTag)
+              : resolveCounterparty(fromAddress, resolveTag)
 
     // Receive + faucet rows render the token amount directly (`+100 USDC`)
     // because the receive pipeline doesn't (yet) populate `tx.token.price`,
@@ -445,8 +440,8 @@ export function transformTransactions(
       isPaylinkClaim || isPaylinkRefund
         ? undefined
         : tx.kind === "withdraw" || tx.kind === "paylink-create"
-        ? tx.kind
-        : "send"
+          ? tx.kind
+          : "send"
     // paylink-create rows carry the share-sheet payload so taps from
     // history can re-open the same SwiftUI sheet that appeared at
     // creation. Pure pass-through from `tx.paylink` (the claim URL
@@ -475,10 +470,10 @@ export function transformTransactions(
       highLevelStatus === "failed"
         ? "Failed"
         : highLevelStatus === "cancelled"
-        ? "Cancelled"
-        : highLevelStatus === "replaced"
-        ? "Replaced"
-        : undefined
+          ? "Cancelled"
+          : highLevelStatus === "replaced"
+            ? "Replaced"
+            : undefined
     // Row avatar — for transfer rows whose counterparty address resolves
     // to a saved contact, emit a `GradientInitialAvatar`-shaped payload
     // matching the tx-details hero. Faucets, paylinks, and unresolved
@@ -632,9 +627,7 @@ export function transformDeposits(
     // Terminal deposits aren't covered by `transformInFlightDeposits`,
     // so the failed / done label has to come from here to render on the
     // row's secondary line. Mirrors the withdraw treatment.
-    const phaseLabel = isTerminalBridgePhase(d.phase)
-      ? terminalPhaseLabel(d.phase)
-      : undefined
+    const phaseLabel = isTerminalBridgePhase(d.phase) ? terminalPhaseLabel(d.phase) : undefined
     return {
       id: d.depositAddress,
       counterparty: "Stealth deposit",
@@ -798,10 +791,10 @@ function buildTxDetailDTO(
     state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : isTerminal && tx.highLevelStatus === "cancelled"
-      ? { kind: "cancelled" }
-      : isTerminal && tx.highLevelStatus === "replaced"
-      ? { kind: "replaced" }
-      : { kind: "completed" },
+        ? { kind: "cancelled" }
+        : isTerminal && tx.highLevelStatus === "replaced"
+          ? { kind: "replaced" }
+          : { kind: "completed" },
     steps: [],
     // C3 (cancel-tx review): preserve the row's per-tx visibility flag +
     // leg classification on the detail DTO so the SwiftUI sheet's Cancel
@@ -1046,13 +1039,13 @@ function TxDetailWithRemediation(props: {
               reason: remediation.errorReason,
             }
           : remediation.terminalLeg !== undefined && baseDetail.highLevelStatus === "successful"
-          ? {
-              state: "minedAsOriginal" as const,
-              leg: remediation.terminalLeg,
-              flowKind: baseDetail.flowKind,
-              reason: undefined,
-            }
-          : null,
+            ? {
+                state: "minedAsOriginal" as const,
+                leg: remediation.terminalLeg,
+                flowKind: baseDetail.flowKind,
+                reason: undefined,
+              }
+            : null,
         transitionalCopy: friendlyTransitionalCopy(
           remediation.transitionalSignal,
           (remediation.inFlight ?? remediation.terminalLeg) === "cancel" ? "cancel" : undefined,
@@ -1196,13 +1189,9 @@ export default function ActivityTab() {
   const walletConnect = useWalletConnect()
   const { setTabBarHidden } = useBottomSheet()
 
-  // Creator-side refund capability for the later-session "Reclaim funds" CTA
-  // on the paylink detail sheet. Direct paylinks refund via `usePaylink`,
-  // email/zk via `usePaylinkEmail`. `paylinkService` is the EventEmitter the
-  // tx-lifecycle tracker needs to mint a refund queue row.
-  const { refundPaylink: refundDirectPaylink } = usePaylink()
-  const { refundPayment, paylinkService } = usePaylinkEmail()
-  const refundInFlightRef = useRef(false)
+  // Creator-side refund for the "Reclaim funds" CTA on the paylink detail
+  // sheet routes through the shared `RefundFlowProvider`
+  const { startRefund } = useRefundFlow()
 
   const contactsDirectoryForTx = useContactsDirectory()
   const { lookupByAddress } = contactsDirectoryForTx
@@ -1305,11 +1294,7 @@ export default function ActivityTab() {
     // refresh window of becoming eligible. No dedicated interval needed.
     const now = Date.now()
     const inFlightDeposits = transformInFlightDeposits(visibleDeposits, now, resolveContactAvatar)
-    const inFlightWithdrawals = transformInFlightWithdrawals(
-      withdrawals,
-      now,
-      resolveContactAvatar,
-    )
+    const inFlightWithdrawals = transformInFlightWithdrawals(withdrawals, now, resolveContactAvatar)
     return [
       ...transformTransactions(transactions, resolveTag, {
         pendingTxHashes,
@@ -1459,17 +1444,13 @@ export default function ActivityTab() {
       const deposit = deposits.find((d) => d.depositAddress.toLowerCase() === id.toLowerCase())
       if (deposit) {
         const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
-        setSelectedTx(
-          enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
-        )
+        setSelectedTx(enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx))
         return
       }
       const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
       if (withdrawal) {
         const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
-        setSelectedTx(
-          enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
-        )
+        setSelectedTx(enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx))
         return
       }
 
@@ -1529,81 +1510,14 @@ export default function ActivityTab() {
     await Share.share({ message: url })
   }, [liveSelectedTx])
 
-  // Creator-side refund triggered from the paylink detail sheet's
-  // "Reclaim funds" CTA. Sources refund params strictly from the tapped row
-  // (never a "latest" ref) so multiple unclaimed paylinks are individually
-  // addressable. The async link decode (`refundParamsFromRow`) happens here,
-  // on tap — eligibility was computed synchronously at DTO-build time.
-  const handleRefundFromActivity = useCallback(async () => {
-    if (refundInFlightRef.current) return
-    // Resolve the original PAY row by the tapped tx's claim URL. The detail
-    // DTO carries the URL; matching on it isolates this exact paylink.
+  // Creator-side refund from the paylink detail sheet's "Reclaim funds" CTA.
+  const handleRefundFromActivity = useCallback(() => {
     const url = liveSelectedTx?.paylink?.claimURL
+    const amount = liveSelectedTx?.amountFormatted ?? ""
+    setSelectedTx(null)
     if (!url) return
-    const row = transactions.find(
-      (t) => (t as PaylinkTransaction).paylink === url,
-    ) as PaylinkTransaction | undefined
-    if (!row) {
-      Alert.alert("Refund unavailable", "Could not find this paylink in your history.")
-      return
-    }
-
-    const params = await refundParamsFromRow(row)
-    if (!params) {
-      Alert.alert("Refund unavailable", "This paylink can no longer be refunded.")
-      return
-    }
-
-    const gracePeriod = isPaylinkWithinGracePeriod(row, Math.floor(Date.now() / 1000))
-
-    if (!paylinkService) {
-      Alert.alert("Refund failed", "Payment service not initialized")
-      return
-    }
-
-    refundInFlightRef.current = true
-    const txLifecycleService = TxLifecycleService.getInstance()
-    let queueId: string
-    try {
-      queueId = await txLifecycleService.startTrackingTx(
-        PaylinkActionEnum.CLAIM_BACK,
-        240000,
-        paylinkService,
-      )
-    } catch (mintErr) {
-      refundInFlightRef.current = false
-      Alert.alert(
-        "Refund failed",
-        mintErr instanceof Error ? mintErr.message : "Failed to start refund",
-      )
-      return
-    }
-    const ids = { queueId, operationId: nextOperationId("paylink-refund") }
-    const opts = {
-      isCancelled: () => false,
-      onPreDispatchAbortTerminalized: () => {},
-    }
-
-    try {
-      const result =
-        params.paylinkType === "paylinkDirect"
-          ? await refundDirectPaylink(ids, params, gracePeriod, opts)
-          : await refundPayment(ids, params, gracePeriod, opts)
-      if (result.success) {
-        setSelectedTx(null)
-        return
-      }
-      Alert.alert("Refund failed", result.error ?? "Failed to refund paylink")
-    } catch (err) {
-      if (isPaylinkAlreadySpentRevert(err)) {
-        Alert.alert("Refund failed", PAYLINK_ALREADY_SPENT_MESSAGE)
-      } else {
-        Alert.alert("Refund failed", err instanceof Error ? err.message : "Unknown error")
-      }
-    } finally {
-      refundInFlightRef.current = false
-    }
-  }, [liveSelectedTx, transactions, paylinkService, refundDirectPaylink, refundPayment])
+    startRefund(url, amount)
+  }, [liveSelectedTx, startRefund])
 
   useFocusEffect(
     useCallback(() => {
@@ -1846,6 +1760,8 @@ export default function ActivityTab() {
           onShowContact={handleTxDetailShowContact}
         />
       )}
+
+      <RefundProgressOverlay />
     </View>
   )
 }

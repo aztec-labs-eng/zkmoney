@@ -824,8 +824,11 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    * flow — entered after the user taps "Cancel paylink" on the success
    * sheet (which triggers a refund); the modal sits in `refunding` during
    * the refund prove (with its own Cancel button).
+   * `refund-confirm` is the from-history refund's confirmation sheet shown
+   * before the prove (driven by the shared `RefundFlowProvider`); Confirm
+   * fires `onConfirmRefund`, close fires `onBack`.
    */
-  step: "intro" | "amount" | "confirm" | "sending" | "success" | "share" | "refunding"
+  step: "intro" | "amount" | "confirm" | "sending" | "success" | "share" | "refunding" | "refund-confirm"
   amount: string
   provingStage: string
   provingElapsed: number
@@ -870,6 +873,11 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    * in `SendFundsLinkNative.tsx` (kind: `"paylink-refund"`).
    */
   onRefundCancel?: () => void
+  /**
+   * Fired by the "Reclaim funds" button on the `refund-confirm` sheet. Routes
+   * to `RefundFlowProvider.confirmRefund`, which runs the SDK dispatch.
+   */
+  onConfirmRefund?: () => void
   onDone?: () => void
 }
 

@@ -610,10 +610,7 @@ export const usePaylink = () => {
    *
    * **Caller-pre-mint contract:** the caller MUST pre-mint
    * `{ queueId, operationId }`. Hook owns `kind: "paylink-refund"`
-   * internally. Pre-submit writer fires BEFORE
-   * `paylinkService.refundPaylink(...)` so the SDK router's internal
-   * `reconstructPaylinkContract` rejection lands FAILED on an existing row. Cancel
-   * gate + 3-class catch mirrors `claimDirectPaylink`.
+   * internally.
    */
   const refundPaylink = useCallback(
     async (
@@ -633,31 +630,38 @@ export const usePaylink = () => {
       const { queueId, operationId } = ids
       setCurrentQueueId(queueId)
 
-      // Double-refund guard. The matcher keys on `secret` + account and only
-      // matches the original PAY row (refund rows carry CLAIM_BACK). Abort
-      // before any submit if that row is already refunded or a refund is
-      // already in-flight, so a second tap can't escrow a second refund.
+      // Double-refund guard. If a refund is already in progress, return an error.
       const secretStr = paylinkParams.secret.toString()
       const accountStr = obsidionAccount.getAddress().toString()
       if (isRefundInFlight(secretStr)) {
         setIsProcessing(false)
         return { success: false, error: "A refund for this paylink is already in progress." }
       }
+
+      // if no guard is set, set it
+      markRefundInFlight(secretStr)
       try {
         const existing = await TransactionStorage.get().getTransactions()
         const payRow = existing.find(matchesEmailPayment(secretStr, accountStr)) as
           | PaylinkTransaction
           | undefined
         if (payRow?.isRefunded) {
+          // Clear the guard the early-return holds so a legitimately-refunded
+          // row doesn't leave it stuck (matches the `finally` semantics).
+          clearRefundInFlight(secretStr)
           setIsProcessing(false)
           return { success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE }
         }
       } catch (lookupErr) {
         console.warn("[usePaylink] refund pre-flight row lookup failed:", lookupErr)
       }
-      markRefundInFlight(secretStr)
 
       try {
+        // Must have knowledge of the tagging secret to refund.
+        if (!paylinkParams.taggingSecret) {
+          return { success: false, error: "Tagging secret not found" }
+        }
+
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
         const decimals = usdcAsset?.decimals ?? 6
         const usedToken = {
@@ -676,7 +680,7 @@ export const usePaylink = () => {
           action: PaylinkActionEnum.CLAIM_BACK,
           flavor: "direct",
           token: usedToken,
-          obsidionAccountAddress: obsidionAccount.getAddress().toString(),
+          obsidionAccountAddress: accountStr,
           tokenAddress: usdcAsset?.address,
         })
 
@@ -689,11 +693,6 @@ export const usePaylink = () => {
           )
           opts.onPreDispatchAbortTerminalized?.()
           return { success: false, error: "AbortError", queueId }
-        }
-
-        // must have the tagging secret to refund
-        if (!paylinkParams.taggingSecret) {
-          return { success: false, error: "Tagging secret not found" }
         }
 
         const paylinkType = paylinkParams.paylinkType as ContractName
@@ -722,10 +721,8 @@ export const usePaylink = () => {
         await result.txPromise
         // NOTE: polling-loop owns terminal SUCCESS write — see claimDirectPaylink.
 
-        markTransactionAsRefunded(
-          paylinkParams.secret.toString(),
-          obsidionAccount.getAddress().toString(),
-        )
+        // mark the transaction as refunded
+        await markTransactionAsRefunded(secretStr, accountStr)
 
         return {
           success: true,

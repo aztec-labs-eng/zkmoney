@@ -94,6 +94,19 @@ const mocks = vi.hoisted(() => {
   // Captures the most recent NativeSendFundsLinkView props so tests can fire
   // child callbacks (`onBack`, `onCancelPaylink`, etc.) directly.
   const lastViewProps: { current: Record<string, unknown> | null } = { current: null }
+  // Capture proving listeners so a test can drive a stage-start event for a
+  // chosen operationId (used to assert the create instance's operationId gate).
+  const provingListeners = new Map<string, Set<(p: unknown) => void>>()
+  const on = vi.fn((event: string, fn: (p: unknown) => void) => {
+    if (!provingListeners.has(event)) provingListeners.set(event, new Set())
+    provingListeners.get(event)!.add(fn)
+  })
+  const off = vi.fn((event: string, fn: (p: unknown) => void) => {
+    provingListeners.get(event)?.delete(fn)
+  })
+  const emitProving = (event: string, payload: unknown) => {
+    provingListeners.get(event)?.forEach((fn) => fn(payload))
+  }
   return {
     cancelPreSubmitByQueueId,
     emitTerminalState,
@@ -107,6 +120,10 @@ const mocks = vi.hoisted(() => {
     scheduleEmailNotificationOnSuccess,
     requestLocalCancel,
     lastViewProps,
+    provingListeners,
+    on,
+    off,
+    emitProving,
   }
 })
 
@@ -115,8 +132,8 @@ vi.mock("@obsidion/proving-progress", () => ({
   provingProgress: {
     emitTerminalState: mocks.emitTerminalState,
     getCurrentOperationContext: mocks.getCurrentOperationContext,
-    on: () => undefined,
-    off: () => undefined,
+    on: mocks.on,
+    off: mocks.off,
   },
 }))
 
@@ -259,6 +276,7 @@ beforeEach(() => {
   mocks.scheduleEmailNotificationOnSuccess.mockReset()
   mocks.requestLocalCancel.mockReset().mockImplementation(() => ({ phase: "aborted-local" }))
   mocks.lastViewProps.current = null
+  mocks.provingListeners.clear()
 })
 
 afterEach(() => {
@@ -583,6 +601,32 @@ describe("SendFundsLinkNative — cancel-orchestrator wiring (refund)", () => {
     expect(mocks.requestLocalCancel).not.toHaveBeenCalled()
   })
 
+  it("a foreign-operationId stage-start does NOT repaint the create instance's provingStage (operationId gate)", async () => {
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushMicrotasks()
+    // Drive to the post-create success screen. On success the create
+    // operationId ref is cleared, so a later from-history refund's stage
+    // events (a different operationId, owned by the shared RefundFlowProvider)
+    // must NOT repaint this open success screen.
+    await driveToSuccess()
+    expect(getProps().step).toBe("success")
+    expect(getProps().provingStage).toBe("")
+
+    // Emit a stage-start for an unrelated refund operation.
+    await act(async () => {
+      mocks.emitProving("stage-start", {
+        stage: "proving",
+        startTime: Date.now(),
+        operationId: "paylink-refund_op_99",
+      })
+    })
+
+    // The foreign op is gated out — the success screen's stage label is
+    // unchanged (no repaint).
+    expect(getProps().provingStage).toBe("")
+    expect(getProps().step).toBe("success")
+  })
+
   it("create cancel and refund cancel are INDEPENDENT — exercising create cancel during 'sending' does not touch refund refs", async () => {
     // Block the create dispatch so we stay in "sending".
     let resolveCreate: ((r: PaylinkResult) => void) | undefined
@@ -650,7 +694,69 @@ describe("SendFundsLinkNative — cancel-orchestrator wiring (refund)", () => {
   })
 })
 
-describe("SendFundsLinkNative — dev-only short-expiry override (Unit 2)", () => {
+// post-create refund observable behavior
+//
+// These pin the post-create refund's OBSERVABLE behavior (step transitions,
+// dispatch-happened, onDone-on-success, in-flow Cancel returns to "success"),
+// independent of which layer mints the queue id or dispatches the SDK. They are
+// written to survive a future delegation of the orchestration to a shared
+// refund hook: a refactor that keeps the same observable post-create refund UX
+// must keep these green.
+describe("SendFundsLinkNative — post-create refund characterization", () => {
+  it("Cancel paylink on the success screen runs the refund: 'success' → 'refunding' → onDone on terminal success", async () => {
+    const onDone = vi.fn()
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={onDone} />)
+    await flushMicrotasks()
+    await driveToSuccess()
+    expect(getProps().step).toBe("success")
+
+    // Tap "Cancel paylink": the refund runs and, on terminal success,
+    // dismisses via onDone. No in-flow Cancel here, so the cancel router is
+    // never consulted.
+    await act(async () => {
+      ;(getProps().onCancelPaylink as () => void)()
+    })
+    await flushMicrotasks()
+
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(mocks.requestLocalCancel).not.toHaveBeenCalled()
+  })
+
+  it("in-flow Cancel during the refund prove returns to 'success' (immediate-dismiss) and terminalizes the row", async () => {
+    // Hold the refund open so the in-flow Cancel window stays available.
+    let resolveRefund: ((r: PaylinkResult) => void) | undefined
+    mocks.refundDirectPaylink.mockImplementation(
+      () =>
+        new Promise<PaylinkResult>((res) => {
+          resolveRefund = res
+        }),
+    )
+    mocks.getCurrentOperationContext.mockReturnValue({ operationId: "op-1" })
+
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushMicrotasks()
+    await driveToSuccess()
+
+    await act(async () => {
+      ;(getProps().onCancelPaylink as () => void)()
+    })
+    await flushMicrotasks()
+    expect(getProps().step).toBe("refunding")
+
+    // In-flow Cancel: synchronous immediate-dismiss back to "success", and the
+    // pre-submit cancel-router terminalizes the refund's own queue row.
+    await act(async () => {
+      ;(getProps().onRefundCancel as () => void)()
+    })
+    expect(getProps().step).toBe("success")
+    expect(mocks.cancelPreSubmitByQueueId).toHaveBeenCalledWith("queue-refund-1")
+
+    resolveRefund?.({ success: false, error: "AbortError", queueId: "queue-refund-1" })
+    await flushMicrotasks()
+  })
+})
+
+describe("SendFundsLinkNative — dev-only short-expiry override", () => {
   // `createDirectPaylink(ids, amount, expirationDays, asset, opts, override)`
   // — the override is the trailing 6th positional arg.
   const OVERRIDE_ARG_INDEX = 5

@@ -98,6 +98,9 @@ export class PaylinkDirectContract extends ContractBase {
     /** refund_pre_claim() */
     refund_pre_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** sync_note() */
+    sync_note: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };

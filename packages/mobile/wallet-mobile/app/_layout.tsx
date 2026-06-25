@@ -88,6 +88,7 @@ import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxReceiverDriverMount"
 import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaimReconcilerMount"
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
+import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
@@ -380,7 +381,9 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           <TxLifecycleBoot />
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
-              {children}
+              <RefundFlowProvider>
+                {children}
+              </RefundFlowProvider>
               <AppKitModal />
               <BootOverlay />
             </WalletConnectProvider>
