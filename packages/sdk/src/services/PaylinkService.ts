@@ -685,8 +685,7 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Discover the paylink escrow note in the PXE via PaylinkDirect's `sync_note()` utility.
-   * Reconstructs and registers the contract, then runs the utility read (no nullifier spent).
+   * Discover the paylink escrow note in the PXE via the contract's `sync_note()` utility.
    */
   public async sync_note(
     paylinkType: ContractName,
@@ -695,10 +694,6 @@ export class PaylinkService extends ServiceBase {
     taggingPublicKey: PublicKey,
     account: Account = this.sender,
   ): Promise<PaylinkNoteView> {
-    if (paylinkType !== DEFAULT_CONTRACTS.paylinkDirect) {
-      throw new Error(`sync_notes is only supported for direct paylinks`)
-    }
-
     const publicKeys = await reconstructPaylinkPublicKeys(secret, taggingPublicKey)
     const { contract } = await this.reconstructPaylinkContract(
       paylinkType,
