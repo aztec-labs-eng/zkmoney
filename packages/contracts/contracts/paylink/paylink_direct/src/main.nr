@@ -5,7 +5,6 @@ pub contract PaylinkDirect {
     use aztec::{
         macros::{functions::{external, initializer}, storage::storage},
         messages::message_delivery::MessageDelivery,
-        note::{lifecycle::destroy_note, note_getter::get_note},
         oracle::notes::set_sender_for_tags,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},

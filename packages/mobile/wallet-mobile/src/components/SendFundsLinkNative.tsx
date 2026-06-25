@@ -41,14 +41,7 @@ import { PAYLINK_TEST_EXPIRY_SECONDS } from "../config"
 // dedicated Cancel button is wired to the second `useInFlowCancel` mount
 // (`kind: "paylink-refund"`); cancel synchronously returns to `"success"`
 // (URL/QR remain visible).
-type SendLinkStep =
-  | "intro"
-  | "amount"
-  | "confirm"
-  | "sending"
-  | "success"
-  | "share"
-  | "refunding"
+type SendLinkStep = "intro" | "amount" | "confirm" | "sending" | "success" | "share" | "refunding"
 
 interface SendFundsLinkNativeProps {
   visible: boolean
@@ -236,7 +229,13 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       }
     }
 
-    const handleStageComplete = ({ stage, operationId }: { stage: string; operationId?: string }) => {
+    const handleStageComplete = ({
+      stage,
+      operationId,
+    }: {
+      stage: string
+      operationId?: string
+    }) => {
       if (stage !== ProvingStage.Mining) return
       // Skip a definitively-foreign op's Mining-complete (a from-history refund
       // owned by RefundFlowProvider) so it can't blank this instance's stage.

@@ -20,7 +20,10 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { assertNotCancelled, isPaylinkPreDispatchAbortError } from "../../src/obsidion/cancel/abort.js"
+import {
+  assertNotCancelled,
+  isPaylinkPreDispatchAbortError,
+} from "../../src/obsidion/cancel/abort.js"
 import { prepareDepositSubmit } from "../../src/services/paylink/paylinkDepositSubmit.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
@@ -29,8 +32,9 @@ import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 // preserves `buildOperationCall`, which `prepareDepositSubmit` (the deposit gate
 // test below) still imports from this module.
 vi.mock("../../src/services/paylink/paylinkClaimSubmit.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../../src/services/paylink/paylinkClaimSubmit.js")>()
+  const actual = await importOriginal<
+    typeof import("../../src/services/paylink/paylinkClaimSubmit.js")
+  >()
   return {
     ...actual,
     preparePaylinkClaimSubmit: vi.fn(async () => ({
@@ -140,12 +144,9 @@ describe("PaylinkService.claimPaylink — isCancelled gate", () => {
 
     let err: unknown
     try {
-      await service.claimPaylink(
-        DEFAULT_CONTRACTS.paylinkDirect,
-        sampleClaimParams,
-        {} as any,
-        { isCancelled: () => true },
-      )
+      await service.claimPaylink(DEFAULT_CONTRACTS.paylinkDirect, sampleClaimParams, {} as any, {
+        isCancelled: () => true,
+      })
     } catch (e) {
       err = e
     }
@@ -163,12 +164,9 @@ describe("PaylinkService.claimPaylink — isCancelled gate", () => {
     const { service } = makeService()
     ;(service as any).getClaimService = vi.fn(() => getClaimServiceSpy)
 
-    await service.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      sampleClaimParams,
-      {} as any,
-      { isCancelled: () => false },
-    )
+    await service.claimPaylink(DEFAULT_CONTRACTS.paylinkDirect, sampleClaimParams, {} as any, {
+      isCancelled: () => false,
+    })
     expect(leafClaimPayment).toHaveBeenCalledTimes(1)
   })
 
@@ -176,11 +174,7 @@ describe("PaylinkService.claimPaylink — isCancelled gate", () => {
     const { service } = makeService()
     ;(service as any).getClaimService = vi.fn(() => getClaimServiceSpy)
 
-    await service.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      sampleClaimParams,
-      {} as any,
-    )
+    await service.claimPaylink(DEFAULT_CONTRACTS.paylinkDirect, sampleClaimParams, {} as any)
     expect(leafClaimPayment).toHaveBeenCalledTimes(1)
   })
 
@@ -188,12 +182,10 @@ describe("PaylinkService.claimPaylink — isCancelled gate", () => {
     const { service } = makeService()
     ;(service as any).getClaimService = vi.fn(() => getClaimServiceSpy)
 
-    await service.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      sampleClaimParams,
-      {} as any,
-      { operationId: "op-router-1", kind: "paylink-claim" },
-    )
+    await service.claimPaylink(DEFAULT_CONTRACTS.paylinkDirect, sampleClaimParams, {} as any, {
+      operationId: "op-router-1",
+      kind: "paylink-claim",
+    })
     expect(leafClaimPayment).toHaveBeenCalledTimes(1)
     // 5-arg signature post-U5: (contractInstance, proof, recipient,
     // submitContext, options?). operationId / kind live on `options` at
@@ -310,9 +302,15 @@ describe("assertNotCancelled — behavioral contract", () => {
     // 1, {}, "yes" are all truthy but not `true` — the strict `=== true`
     // check in assertNotCancelled means these do NOT trigger throw, even
     // though the inline gates' `if (truthy)` check would have.
-    expect(() => assertNotCancelled({ isCancelled: (() => 1) as unknown as () => boolean })).not.toThrow()
-    expect(() => assertNotCancelled({ isCancelled: (() => ({})) as unknown as () => boolean })).not.toThrow()
-    expect(() => assertNotCancelled({ isCancelled: (() => "yes") as unknown as () => boolean })).not.toThrow()
+    expect(() =>
+      assertNotCancelled({ isCancelled: (() => 1) as unknown as () => boolean }),
+    ).not.toThrow()
+    expect(() =>
+      assertNotCancelled({ isCancelled: (() => ({})) as unknown as () => boolean }),
+    ).not.toThrow()
+    expect(() =>
+      assertNotCancelled({ isCancelled: (() => "yes") as unknown as () => boolean }),
+    ).not.toThrow()
   })
 
   it("propagates predicate exception unmodified (no try/catch wrap)", () => {
