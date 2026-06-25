@@ -5,6 +5,7 @@ pub contract PaylinkEmail {
     use aztec::{
         macros::{functions::{external, initializer}, storage::storage},
         messages::message_delivery::MessageDelivery,
+        oracle::notes::set_sender_for_tags,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
@@ -59,6 +60,10 @@ pub contract PaylinkEmail {
             vkey_hash,
             token_address,
         };
+
+        unsafe {
+            set_sender_for_tags(self.address);
+        }
 
         self.storage.paylink_email_note.initialize(paylink_email_note).deliver(
             MessageDelivery.ONCHAIN_CONSTRAINED,
@@ -146,5 +151,12 @@ pub contract PaylinkEmail {
             execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
 
         privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
+    }
+
+    // utility function to get the note
+    #[external("utility")]
+    unconstrained fn sync_note() -> pub PaylinkNote {
+        let note = self.storage.paylink_email_note.view_note();
+        note
     }
 }

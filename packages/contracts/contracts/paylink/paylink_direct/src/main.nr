@@ -5,6 +5,8 @@ pub contract PaylinkDirect {
     use aztec::{
         macros::{functions::{external, initializer}, storage::storage},
         messages::message_delivery::MessageDelivery,
+        note::{lifecycle::destroy_note, note_getter::get_note},
+        oracle::notes::set_sender_for_tags,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
@@ -48,6 +50,10 @@ pub contract PaylinkDirect {
             vkey_hash: 0,
             token_address,
         };
+
+        unsafe {
+            set_sender_for_tags(self.address);
+        }
 
         self.storage.paylink_direct_note.initialize(paylink_direct_note).deliver(
             MessageDelivery.ONCHAIN_CONSTRAINED,
@@ -99,6 +105,13 @@ pub contract PaylinkDirect {
             execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
 
         privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
+    }
+
+    // utility function to get the note
+    #[external("utility")]
+    unconstrained fn sync_note() -> pub PaylinkNote {
+        let note = self.storage.paylink_direct_note.view_note();
+        note
     }
 
 }

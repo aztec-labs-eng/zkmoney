@@ -171,6 +171,7 @@ import { usePaylink } from "../../src/hooks/usePaylink"
 import { usePaylinkEmail } from "../../src/hooks/usePaylinkEmail"
 import {
   PAYLINK_ALREADY_SPENT_MESSAGE,
+  isRefundInFlight,
   markRefundInFlight,
   clearRefundInFlight,
 } from "../../src/core"
@@ -615,7 +616,7 @@ describe("usePaylink.refundPaylink", () => {
 })
 
 // ===========================================================================
-// Units 3 & 4 — refund reads storage, grace/expired selection, already-spent
+// refund reads storage, grace/expired selection, already-spent
 // backstop, double-refund guard. Storage is the source of truth; the
 // reconstruction of params happens at the caller, so these exercise the
 // gracePeriod boolean forwarding + the hook-side guards/mapping.
@@ -805,6 +806,115 @@ describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () 
   })
 })
 
+// ===========================================================================
+// usePaylink.refundPaylink — bug-fix regressions
+//   (i)   in-flight guard marked synchronously BEFORE the pre-flight await
+//   (ii)  taggingSecret-absent never mints a dangling PENDING CLAIM_BACK row
+//   (iii) account captured at start is used for markTransactionAsRefunded even
+//         if the live account switches mid-prove
+// ===========================================================================
+describe("usePaylink.refundPaylink — bug-fix regressions (U1)", () => {
+  it("(i) marks in-flight BEFORE the pre-flight getTransactions await", async () => {
+    const params = stubPaylinkParams()
+    const secret = params.secret.toString()
+    let flagWhenLookupRan = false
+    getTransactions.mockImplementation(async () => {
+      // If the guard was set synchronously before this await, it's already
+      // visible here — closing the check-then-mark TOCTOU window.
+      flagWhenLookupRan = isRefundInFlight(secret)
+      return []
+    })
+    paylinkServiceRefund.mockResolvedValue(buildClaimResult("0xinflight"))
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.refundPaylink(
+        { queueId: "if-1", operationId: "ifop-1" },
+        params as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(flagWhenLookupRan).toBe(true)
+    // Guard released in finally.
+    expect(isRefundInFlight(secret)).toBe(false)
+    clearRefundInFlight(secret)
+    unmount()
+  })
+
+  it("(ii) taggingSecret absent → no dangling PENDING row minted, no SDK call", async () => {
+    const params = stubPaylinkParams()
+    params.taggingSecret = undefined as never
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    let res: { success: boolean; error?: string } | undefined
+    await act(async () => {
+      res = await result.current.refundPaylink(
+        { queueId: "tag-1", operationId: "tagop-1" },
+        params as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(res).toMatchObject({ success: false, error: "Tagging secret not found" })
+    // The pre-submit CLAIM_BACK row is never minted (move-before-mint fix) so
+    // it can't dangle PENDING forever.
+    expect(recordPreSubmitPaylinkRow).not.toHaveBeenCalled()
+    expect(paylinkServiceRefund).not.toHaveBeenCalled()
+    // Guard released even on this early return.
+    expect(isRefundInFlight(params.secret.toString())).toBe(false)
+    unmount()
+  })
+
+  it("(iii) uses the account captured at start for markTransactionAsRefunded after a mid-prove switch", async () => {
+    const params = stubPaylinkParams()
+    const secret = params.secret.toString()
+    const ORIGINAL = "0xobsidion-account" // mockObsidionAccount's address at start
+    const SWITCHED = "0xswitched-account"
+
+    // Resolve the refund, then flip the live account before txPromise settles.
+    paylinkServiceRefund.mockImplementation(async () => ({
+      txHash: Promise.resolve("0xacct"),
+      txPromise: Promise.resolve({ txHash: "0xacct", receipt: {} }).then((v) => {
+        mockObsidionAccount.getAddress = () => ({ toString: () => SWITCHED })
+        return v
+      }),
+    }))
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.refundPaylink(
+        { queueId: "acct-1", operationId: "acctop-1" },
+        params as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(updateTransaction).toHaveBeenCalledTimes(1)
+    const matcher = updateTransaction.mock.calls[0]?.[0] as (tx: unknown) => boolean
+    const rowFor = (account: string) => ({
+      emailPaymentAction: "Pay To Email",
+      payToEmailSecret: secret,
+      obsidionAccountAddress: account,
+    })
+    // The matcher was built from the captured (original) account, not the
+    // switched-to one — so it marks the original account's row, never the new.
+    expect(matcher(rowFor(ORIGINAL))).toBe(true)
+    expect(matcher(rowFor(SWITCHED))).toBe(false)
+
+    // Restore the stub for subsequent tests.
+    mockObsidionAccount.getAddress = () => ({ toString: () => ORIGINAL })
+    clearRefundInFlight(secret)
+    unmount()
+  })
+})
+
 describe("usePaylinkEmail.refundPayment — storage-driven refund (Units 3 & 4)", () => {
   it("maps an already-nullified revert to the friendly already-claimed message", async () => {
     paylinkServiceRefund.mockRejectedValue(new Error("nullifier already exists"))
@@ -868,6 +978,58 @@ describe("usePaylinkEmail.refundPayment — storage-driven refund (Units 3 & 4)"
     })
 
     expect(updateTransaction).toHaveBeenCalled()
+    unmount()
+  })
+
+  // Bug-fix regressions  — same three fixes as the
+  // direct path, applied to refundPayment.
+  it("(i) marks in-flight BEFORE the pre-flight getTransactions await", async () => {
+    const params = stubPaylinkParams()
+    const secret = params.secret.toString()
+    let flagWhenLookupRan = false
+    getTransactions.mockImplementation(async () => {
+      flagWhenLookupRan = isRefundInFlight(secret)
+      return []
+    })
+    paylinkServiceRefund.mockResolvedValue(buildClaimResult("0xe-inflight"))
+    const { result, unmount } = renderUsePaylinkEmail()
+    await waitForServiceReady(result)
+
+    await act(async () => {
+      await result.current.refundPayment(
+        { queueId: "e-if-1", operationId: "e-ifop-1" },
+        params as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(flagWhenLookupRan).toBe(true)
+    expect(isRefundInFlight(secret)).toBe(false)
+    clearRefundInFlight(secret)
+    unmount()
+  })
+
+  it("(ii) taggingSecret absent → no dangling PENDING row minted, no SDK call", async () => {
+    const params = stubPaylinkParams()
+    params.taggingSecret = undefined as never
+    const { result, unmount } = renderUsePaylinkEmail()
+    await waitForServiceReady(result)
+
+    let res: { success: boolean; error?: string } | undefined
+    await act(async () => {
+      res = await result.current.refundPayment(
+        { queueId: "e-tag-1", operationId: "e-tagop-1" },
+        params as never,
+        false,
+        { isCancelled: () => false },
+      )
+    })
+
+    expect(res).toMatchObject({ success: false, error: "Tagging secret not found" })
+    expect(recordPreSubmitPaylinkRow).not.toHaveBeenCalled()
+    expect(paylinkServiceRefund).not.toHaveBeenCalled()
+    expect(isRefundInFlight(params.secret.toString())).toBe(false)
     unmount()
   })
 })

@@ -201,6 +201,17 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       startTime: number
       operationId?: string
     }) => {
+      // Gate stage/elapsed updates on this instance's own operation. The
+      // create instance subscribes to the global proving emitter; an
+      // unrelated from-history refund's events (a different operationId,
+      // owned by the shared RefundFlowProvider) must NOT repaint an open
+      // post-create success screen. The refund flow is matched on the
+      // refund attempt's id below.
+      const isOwnOp =
+        operationId === paylinkIdsRef.current?.operationId ||
+        operationId === refundIdsRef.current?.operationId
+      if (!isOwnOp) return
+
       setProvingStage(stage)
       provingStartRef.current = startTime
       setProvingElapsed(0)
@@ -225,11 +236,19 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       }
     }
 
-    const handleStageComplete = ({ stage }: { stage: string }) => {
-      if (stage === ProvingStage.Mining) {
-        setProvingStage("")
-        if (provingTimerRef.current) clearInterval(provingTimerRef.current)
-      }
+    const handleStageComplete = ({ stage, operationId }: { stage: string; operationId?: string }) => {
+      if (stage !== ProvingStage.Mining) return
+      // Skip a definitively-foreign op's Mining-complete (a from-history refund
+      // owned by RefundFlowProvider) so it can't blank this instance's stage.
+      // Unscoped completes (no operationId) still clear, preserving prior
+      // behavior — mirrors the `isOwnOp` gate on `handleStageStart`.
+      const isForeignOp =
+        operationId !== undefined &&
+        operationId !== paylinkIdsRef.current?.operationId &&
+        operationId !== refundIdsRef.current?.operationId
+      if (isForeignOp) return
+      setProvingStage("")
+      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
     }
 
     const handleReset = () => {

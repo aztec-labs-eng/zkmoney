@@ -305,7 +305,17 @@ struct ActivityTransactionDetailSheet: View {
         // the simple `ActivityPendingStatusPill` instead of the loading bar.
         // Bridge-kind rows keep the loading bar so L1/L2 phase progress is
         // visible in the sheet.
-        if let status = detail.highLevelStatus {
+        if detail.kind == .paylink, let paylinkStatus = detail.paylink?.paylinkStatus {
+            // Paylink rows: show the claim lifecycle (Claimed / Awaiting claim /
+            // Refunded / Expired) rather than the generic "Successful", which only
+            // reflects that the create tx mined — not whether it was claimed.
+            StatusPill(
+                label: paylinkStatus.label,
+                icon: paylinkStatus.icon,
+                labelColor: paylinkStatus.accent,
+                iconColor: paylinkStatus.accent
+            )
+        } else if let status = detail.highLevelStatus {
             switch status {
             case .pending:
                 if isTransferKind(detail.kind) {

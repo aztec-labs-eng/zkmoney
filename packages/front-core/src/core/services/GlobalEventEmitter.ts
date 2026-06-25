@@ -13,6 +13,10 @@ export interface GlobalEvents {
    * waiting for the next foreground transition / restart.
    */
   pendingHintAdded: () => void
+  /**
+   * Fired once it is detected that a paylink has been claimed.
+   */
+  paylinkClaimed: (detail: { txHash: string }) => void
 }
 
 class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
@@ -75,6 +79,18 @@ class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
 
   public offPendingHintAdded(listener: () => void): void {
     this.off("pendingHintAdded", listener)
+  }
+
+  public emitPaylinkClaimed(detail: { txHash: string }): void {
+    this.emit("paylinkClaimed", detail)
+  }
+
+  public onPaylinkClaimed(listener: (detail: { txHash: string }) => void): void {
+    this.on("paylinkClaimed", listener)
+  }
+
+  public offPaylinkClaimed(listener: (detail: { txHash: string }) => void): void {
+    this.off("paylinkClaimed", listener)
   }
 
   public cleanup(): void {

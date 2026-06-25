@@ -38,6 +38,9 @@ struct NativePaylinkInfoDTO: Decodable {
     let claimableBy: String
     let createdOn: String
     let expirationStatus: String
+    /// Coarse claim-lifecycle state for the status pill ("awaitingClaim" |
+    /// "claimed" | "refunded" | "expired"); decoded leniently.
+    var paylinkStatus: String? = nil
     /// Creator-side refund eligibility (synchronous cheap-field check on the
     /// React side). Drives the enabled/disabled "Reclaim funds" CTA.
     var refundEligible: Bool? = nil
@@ -286,7 +289,8 @@ public final class NativeTxDetailExpoView: ExpoView {
                 expirationStatus: p.expirationStatus,
                 refundEligible: p.refundEligible ?? false,
                 refundLabel: p.refundLabel,
-                refundDisabledReason: p.refundDisabledReason
+                refundDisabledReason: p.refundDisabledReason,
+                paylinkStatus: PaylinkStatusKind(wire: p.paylinkStatus)
             )
         }
 
