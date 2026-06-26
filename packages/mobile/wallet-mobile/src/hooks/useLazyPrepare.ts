@@ -87,8 +87,7 @@ export interface LazyPrepareHandle {
  * shared. The returned handles are identity-stable across renders, so listing
  * them in a flow's effect dep array never re-triggers the effect.
  *
- * See DESIGN.md §3.7. PAYLINK (`SendFundsLinkNative`) deliberately stays on its
- * own per-attempt model and does not use this hook.
+ * See DESIGN.md §3.7.
  */
 export function useLazyPrepare(config: LazyPrepareConfig): LazyPrepareHandle {
   // The five lazy refs (owned here) + the runner ref.
