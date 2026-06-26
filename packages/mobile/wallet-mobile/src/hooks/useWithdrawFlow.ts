@@ -42,16 +42,9 @@ import {
   QueueStatus,
   SubmittedPendingRecordPersistError,
   isPaylinkPreDispatchAbortError,
-  makeAbortError,
 } from "@obsidion/sdk"
-import {
-  type Deferred,
-  type LazyPreparePhase,
-  LAZY_PREPARE_TTL_MS,
-  makeDeferred,
-  fingerprint,
-  lazyLog,
-} from "./lazyStart"
+import { type Deferred, fingerprint } from "./lazyStart"
+import { useLazyPrepare } from "./useLazyPrepare"
 import {
   useAccountContext,
   useAssetContext,
@@ -250,19 +243,48 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   // (sync + sim + TEE finalize running behind the wallet's `confirmGate`).
   // `submit` (Confirm tap) resolves the gate; `teardownPrepare` (dismiss / TTL /
   // input-change / unmount) rejects it while still `phase === "speculative"`.
-  // Mirrors `usePaymentFlow`'s SEND lazy-start. Single-flight: one live gate at
-  // a time, keyed by input fingerprint.
-  const prepareGateRef = useRef<Deferred<void> | null>(null)
-  const preparePhaseRef = useRef<LazyPreparePhase | null>(null)
-  const prepareFingerprintRef = useRef<string | null>(null)
-  const prepareTtlTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // True only while `startWithdraw` is parked on the gate (post-prep, pre-sign).
-  // Partitions seed-row removal: the pre-gate window is owned by the existing
-  // `isCancelled` gate → marked-abort catch (`store.remove`); the parked-on-gate
-  // window is owned by `teardownPrepare` (the plain-`AbortError` catch defers to
-  // `onAbortDrained` and does NOT remove). `store.remove` is idempotent, so a
-  // benign double in the overlap is harmless.
-  const prepareAwaitingGateRef = useRef<boolean>(false)
+  // The orchestration lives in the shared `useLazyPrepare` hook; the
+  // withdraw-specific seams are wired here.
+  //
+  // `prepareAwaitingGateRef` is true only while `startWithdraw` is parked on the
+  // gate (post-prep, pre-sign). It partitions seed-row removal: the pre-gate
+  // window is owned by the existing `isCancelled` gate → marked-abort catch
+  // (`store.remove`); the parked-on-gate window is owned by `teardownRow` (the
+  // plain-`AbortError` catch defers to `onAbortDrained` and does NOT remove).
+  // `store.remove` is idempotent, so a benign double in the overlap is harmless.
+  const {
+    registerRunPrepare,
+    armPrepare,
+    resolveConfirm,
+    teardownPrepare,
+    getPhase,
+    prepareAwaitingGateRef,
+  } = useLazyPrepare({
+    beginSending: () => {
+      setStep("sending")
+      setErrorMessage("")
+    },
+    canStartEager: () => !(inFlightRef.current || pendingDraftRef.current),
+    teardownRow: ({ awaitingGate }) => {
+      // Pre-gate window: invalidate the attempt so the SDK `isCancelled` gate
+      // throws the marked abort, whose catch does `store.remove`.
+      inFlightAttemptRef.current = null
+      // Parked-on-gate window: own the seed-row removal (idempotent).
+      if (awaitingGate) {
+        const d = pendingDraftRef.current
+        if (d) {
+          const store = WithdrawalStorage.get(asyncStorageAdapter)
+          void store.remove(d.localId).catch((err) => {
+            console.warn("[useWithdrawFlow] teardownPrepare remove failed:", err)
+          })
+          TxLifecycleService.getInstance().unregisterRowSource(d.localId)
+        }
+        pendingDraftRef.current = null
+      }
+      inFlightRef.current = false
+    },
+    logLabel: "withdraw",
+  })
 
   // shared cancel state machine + double-tap latch +
   // immediate-dismiss contract. `onCleaningUp` synchronously returns the
@@ -321,45 +343,6 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       )
     }, []),
   })
-
-  // Off-chain teardown of a speculative prepare (the confirm screen's
-  // dismiss/back, TTL, input-change, unmount). Gated to `phase ===
-  // "speculative"` so it NEVER cancels a withdraw the user already confirmed.
-  // Invalidates the attempt Symbol so the pre-gate-park window is removed by
-  // the existing `isCancelled` gate → marked-abort catch; for the parked-on-
-  // gate window (`prepareAwaitingGateRef`), removes the seed row here because
-  // the plain-`AbortError` catch defers to `onAbortDrained` and does NOT
-  // remove. Rejects the gate → `exitToL1Private`'s pre-sign abort throws →
-  // releases the anchor pin.
-  const teardownPrepare = useCallback((reason: string) => {
-    if (preparePhaseRef.current !== "speculative") return
-    preparePhaseRef.current = null
-    prepareFingerprintRef.current = null
-    if (prepareTtlTimerRef.current) {
-      clearTimeout(prepareTtlTimerRef.current)
-      prepareTtlTimerRef.current = null
-    }
-    // Pre-gate window: invalidate the attempt so the SDK `isCancelled` gate
-    // throws the marked abort, whose catch does `store.remove`.
-    inFlightAttemptRef.current = null
-    // Parked-on-gate window: own the seed-row removal (idempotent).
-    if (prepareAwaitingGateRef.current) {
-      const d = pendingDraftRef.current
-      if (d) {
-        const store = WithdrawalStorage.get(asyncStorageAdapter)
-        void store.remove(d.localId).catch((err) => {
-          console.warn("[useWithdrawFlow] teardownPrepare remove failed:", err)
-        })
-        TxLifecycleService.getInstance().unregisterRowSource(d.localId)
-      }
-      pendingDraftRef.current = null
-    }
-    prepareGateRef.current?.reject(makeAbortError())
-    prepareGateRef.current = null
-    prepareAwaitingGateRef.current = false
-    inFlightRef.current = false
-    lazyLog("teardownPrepare withdraw reason=" + reason)
-  }, [])
 
   // Removed the per-stage proving UI subscription
   // (handleStageStart/Complete/Reset + provingStage/provingElapsed state).
@@ -853,37 +836,17 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     }
   }, [amount, tokenService, recipient, recipientAlias, recipientProvenance, tokenSymbol])
 
-  // Confirm tap: resolve a live speculative gate, or run the eager fallback.
-  // Keeps the `submit` name so `useWithdrawIntegration.handleWithdrawConfirm`
-  // is unchanged.
+  // Register the speculative runner. `startWithdraw` closes over the hook's
+  // returned `prepareAwaitingGateRef`, so it is defined after `useLazyPrepare`
+  // and wired here (render-phase) rather than passed as a constructor arg.
+  registerRunPrepare(startWithdraw)
+
+  // Confirm tap: resolve a live speculative gate, or run the eager fallback via
+  // the shared hook. Keeps the `submit` name + async signature so
+  // `useWithdrawIntegration.handleWithdrawConfirm` is unchanged.
   const submit = useCallback(async () => {
-    const gate = prepareGateRef.current
-    if (gate && preparePhaseRef.current === "speculative") {
-      // Disarm teardown BEFORE opening the gate so no dismiss in the same tick
-      // can cancel the now-confirmed withdraw.
-      preparePhaseRef.current = "confirmed"
-      if (prepareTtlTimerRef.current) {
-        clearTimeout(prepareTtlTimerRef.current)
-        prepareTtlTimerRef.current = null
-      }
-      setStep("sending")
-      setErrorMessage("")
-      lazyLog("confirm withdraw (gate opened)")
-      gate.resolve()
-      return
-    }
-    // Eager fallback: no live speculative prepare (e.g. Confirm tapped before
-    // the effect armed). Matches the prior non-lazy behavior.
-    if (inFlightRef.current || pendingDraftRef.current) return
-    const eager = makeDeferred<void>()
-    eager.resolve()
-    preparePhaseRef.current = "confirmed"
-    prepareGateRef.current = eager
-    setStep("sending")
-    setErrorMessage("")
-    lazyLog("confirm withdraw (eager — no speculative prepare)")
-    void startWithdraw(eager)
-  }, [startWithdraw])
+    resolveConfirm()
+  }, [resolveConfirm])
 
   // Speculative prepare on confirm-screen mount: kick off `startWithdraw`
   // behind the confirm gate the moment `step === "confirm"`, overlapping the
@@ -895,25 +858,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     if (!tokenService || !obsidionAccount || !recipient) return
     if (!amount || Number(amount) <= 0) return
     if (inFlightRef.current || pendingDraftRef.current) return
-    const fp = fingerprint(recipient, amount, tokenSymbol)
-    if (preparePhaseRef.current === "speculative" && prepareFingerprintRef.current === fp) {
-      return
-    }
-    if (preparePhaseRef.current === "speculative") teardownPrepare("input-change")
-    const gate = makeDeferred<void>()
-    // Mark the gate's rejection handled now — teardownPrepare may reject it
-    // before `startWithdraw` threads `gate.promise` into `exitToL1Private`
-    // (across the recordPreSubmitWithdrawRow / resolveSpendMetadata awaits),
-    // which would otherwise be an unhandled rejection. The consumer still
-    // re-awaits and sees the rejection.
-    gate.promise.catch(() => {})
-    prepareGateRef.current = gate
-    preparePhaseRef.current = "speculative"
-    prepareFingerprintRef.current = fp
-    if (prepareTtlTimerRef.current) clearTimeout(prepareTtlTimerRef.current)
-    prepareTtlTimerRef.current = setTimeout(() => teardownPrepare("ttl"), LAZY_PREPARE_TTL_MS)
-    lazyLog("prepare start withdraw fp=" + fp)
-    void startWithdraw(gate)
+    armPrepare(fingerprint(recipient, amount, tokenSymbol))
     return () => {
       teardownPrepare("left-confirm")
     }
@@ -924,7 +869,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     recipient,
     amount,
     tokenSymbol,
-    startWithdraw,
+    armPrepare,
     teardownPrepare,
   ])
 
@@ -964,7 +909,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     // gate-reject's plain-AbortError catch defers removal to teardown). No-op
     // once the run is confirmed (preparePhase !== "speculative"). This is the
     // confirm-screen dismiss/back path (handleWithdrawBack → reset).
-    if (preparePhaseRef.current === "speculative") {
+    if (getPhase() === "speculative") {
       teardownPrepare("reset")
     }
     setStep("idle")
@@ -978,7 +923,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     pendingDraftRef.current = null
     inFlightRef.current = false
     provingProgress.emitReset()
-  }, [teardownPrepare])
+  }, [getPhase, teardownPrepare])
 
   /**
    * Immediate-dismiss cancel during the sending step (abort, not park).
