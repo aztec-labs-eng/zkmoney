@@ -1,5 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
-import { View, StyleSheet, Share, Linking } from "react-native"
+import {
+  View,
+  StyleSheet,
+  Share,
+  TouchableOpacity,
+  Text,
+  Linking,
+  ActivityIndicator,
+  Alert,
+} from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useRouter } from "expo-router"
 import {
@@ -35,11 +44,9 @@ import {
   type NativeOnchainWithdrawRecentWallet,
 } from "../../modules/native-ui"
 import { buildChatMessages, type SelectedContact } from "../../src/utils/paymentsChat"
-import {
-  buildUserQRPayload,
-  parseUserTagFromQRPayload,
-  qrPayloadDisplayLabel,
-} from "../../src/utils/qrPayload"
+import { qrPayloadDisplayLabel } from "../../src/utils/qrPayload"
+import { useQRHandshakeShare } from "../../src/hooks/useQRHandshakeShare"
+import { useQRHandshakeScan } from "../../src/hooks/useQRHandshakeScan"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
@@ -64,6 +71,8 @@ import {
   resolveContactByCounterparty,
 } from "../../src/platform/bridge"
 import { useUserProfile } from "../../src/profile/useUserProfile"
+import { useRefundFlow } from "../../src/refund/useRefundFlow"
+import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
 
 registerBridgeNotificationTargets()
 
@@ -407,6 +416,8 @@ function HomeWithAccount() {
     [l2UsdcBalance, mergedTransactions.length],
   )
 
+  const { startRefund } = useRefundFlow()
+
   // ─── Top-overlay coordinator ────────────────────────────────────────────
 
   const [topOverlay, dispatchTopOverlay] = useReducer(topOverlayReducer, initialTopOverlay)
@@ -614,6 +625,14 @@ function HomeWithAccount() {
     await Share.share({ message: url })
   }, [topOverlay.selectedTx])
 
+  // Keep tx-detail behind the confirm sheet; close only when refund is confirmed.
+  const handleRefund = useCallback(() => {
+    const url = topOverlay.selectedTx?.paylink?.claimURL
+    const amount = topOverlay.selectedTx?.amountFormatted ?? ""
+    if (!url) return
+    startRefund(url, amount, { onConfirmed: handleTopOverlayClose })
+  }, [topOverlay.selectedTx, handleTopOverlayClose, startRefund])
+
   const handleStoryComplete = useCallback(() => {
     dispatchTopOverlay({ type: "STORY_COMPLETE" })
   }, [])
@@ -744,48 +763,61 @@ function HomeWithAccount() {
 
   // ─── QR props ────────────────────────────────────────────────────────────
 
-  // QR payload is a full https URL so the QR can be scanned by any
-  // generic camera app and (eventually, once we wire up deep-links) open
-  // the wallet directly. See `src/utils/qrPayload.ts` for parsing.
-  const qrPayload = useMemo(() => buildUserQRPayload(userTag || ""), [userTag])
-  const qrDisplayLabel = useMemo(() => qrPayloadDisplayLabel(qrPayload), [qrPayload])
+  // Showing the receive QR mints a FRESH single-use handshake
+  // link (`{tag}.zk.money/connect#<handle>.<key>`) via `useQRHandshakeShare`: it
+  // uploads ciphertext to paylinkStorage, records the deletion key locally,
+  // and returns the link once the upload completes. Until then we show a
+  // spinner (the native QR view needs the server-assigned handle to render);
+  // on failure we show retry copy. See `src/hooks/useQRHandshakeShare.ts`.
+  const handshakeQr = useQRHandshakeShare({
+    visible: topOverlay.active === "qr",
+    name: userTag || undefined,
+    l2Address: obsidionAccount?.getAddress().toString(),
+  })
+  const qrDisplayLabel = useMemo(
+    () => (handshakeQr.payload ? qrPayloadDisplayLabel(handshakeQr.payload) : ""),
+    [handshakeQr.payload],
+  )
 
   const handleQrShare = useCallback(async () => {
+    if (!handshakeQr.payload) return
     try {
-      await Share.share({ message: qrPayload })
+      await Share.share({ message: handshakeQr.payload })
     } catch (error) {
       console.warn("[Home] qr-share failed", error)
     }
-  }, [qrPayload])
+  }, [handshakeQr.payload])
 
   /**
    * Handle a payload from either the QR display's scan button or the
-   * standalone scanner. Closes the overlay, parses the bare tag out of
-   * the URL, and hands off to the payments tab via an `openTag` query
-   * param — the payments tab handles add-contact + open-chat from there.
+   * standalone scanner. `useQRHandshakeScan` is the single owner of the scan: it
+   * tries the encrypted-connect handshake (`/connect#…`) FIRST and only falls back
+   * to the legacy bare-tag `openTag` handoff (add-contact + open-chat on the
+   * payments tab) when the payload isn't a handshake link — so a `/connect#…`
+   * scan never also fires the bare-tag add path.
    *
-   * Guards: ignore foreign / unparseable QR codes; ignore self-scans
-   * (scanning your own QR shouldn't add yourself as a contact). Deep-link
-   * handling (opening these URLs from outside the app) is intentionally
-   * not implemented yet.
+   * For a handshake link we fetch + decrypt the connect, add the sharer, fire a
+   * connect-back, and navigate to their chat (`openContactId`). The connect
+   * fetch + decrypt + add block before navigation; only the connect-back is
+   * fire-and-forget. Self-scans and foreign / unparseable codes are ignored.
+   * Deep-link handling (opening these URLs from outside the app) is
+   * intentionally not implemented yet.
    */
+  const qrHandshake = useQRHandshakeScan({
+    ownTag: userTag || undefined,
+    ownL2Address: obsidionAccount?.getAddress().toString(),
+    onError: (message) => Alert.alert("Couldn't add contact", message),
+  })
+
   const handleScannedQrPayload = useCallback(
     (payload: string) => {
       console.log("[Home] qr-scan result:", payload)
       handleTopOverlayClose()
-
-      const scannedTag = parseUserTagFromQRPayload(payload)
-      if (!scannedTag) {
-        console.warn("[Home] qr-scan: payload is not a recognised zk.money URL", payload)
-        return
-      }
-      if (userTag && scannedTag === userTag.toLowerCase()) {
-        console.log("[Home] qr-scan: ignoring self-scan")
-        return
-      }
-      router.push({ pathname: "/(tabs)/payments", params: { openTag: scannedTag } })
+      void qrHandshake.scan(payload).catch((err) => {
+        console.warn("[Home] qr-scan failed", err)
+      })
     },
-    [handleTopOverlayClose, router, userTag],
+    [handleTopOverlayClose, qrHandshake],
   )
 
   return (
@@ -904,13 +936,13 @@ function HomeWithAccount() {
         />
       )}
 
-      {topOverlay.active === "qr" && (
+      {topOverlay.active === "qr" && handshakeQr.status === "ready" && handshakeQr.payload && (
         <NativeQRView
           style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
           visible
           userName={userName}
           userHandle={userHandle}
-          payload={qrPayload}
+          payload={handshakeQr.payload}
           displayLabel={qrDisplayLabel}
           onBack={handleTopOverlayClose}
           onHelp={() => handleStubbedTap("qr-help")}
@@ -918,6 +950,34 @@ function HomeWithAccount() {
           onScan={() => console.log("[Home] qr-scan button tapped")}
           onScanResult={(e) => handleScannedQrPayload(e.nativeEvent.payload)}
         />
+      )}
+
+      {/* Upload-pending / failure overlay: the native QR view needs a
+          server-assigned handle to render, so until the connect upload
+          completes we show a spinner; on failure, retry copy. Stays
+          dismissable mid-upload (tap Back). */}
+      {topOverlay.active === "qr" && handshakeQr.status !== "ready" && (
+        <View style={[StyleSheet.absoluteFill, styles.qrPlaceholder, { zIndex: 99 }]}>
+          <TouchableOpacity
+            style={styles.qrPlaceholderBack}
+            onPress={handleTopOverlayClose}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Text style={styles.qrPlaceholderBackText}>Back</Text>
+          </TouchableOpacity>
+          {handshakeQr.status === "error" ? (
+            <>
+              <Text style={styles.qrPlaceholderError}>
+                {handshakeQr.error ?? "Couldn't generate code — check your connection"}
+              </Text>
+              <TouchableOpacity style={styles.qrRetryButton} onPress={handshakeQr.retry}>
+                <Text style={styles.qrRetryText}>Try again</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <ActivityIndicator size="large" color="#FFFFFF" />
+          )}
+        </View>
       )}
 
       {topOverlay.active === "qrScanner" && (
@@ -945,9 +1005,12 @@ function HomeWithAccount() {
           onOpenExplorer={handleOpenExplorer}
           onCopyLink={handlePaylinkCopy}
           onShareLink={handlePaylinkShare}
+          onRefund={handleRefund}
           onShowContact={handleTxDetailShowContact}
         />
       )}
+
+      <RefundProgressOverlay />
     </View>
   )
 }
@@ -1019,5 +1082,49 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#070908",
+  },
+  resetButton: {
+    position: "absolute",
+    top: 60,
+    alignSelf: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    zIndex: 100,
+  },
+  resetText: {
+    color: "rgba(255,255,255,0.4)",
+    fontSize: 12,
+  },
+  qrPlaceholder: {
+    backgroundColor: "#070908",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 32,
+  },
+  qrPlaceholderBack: {
+    position: "absolute",
+    top: 60,
+    left: 20,
+  },
+  qrPlaceholderBackText: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 16,
+  },
+  qrPlaceholderError: {
+    color: "rgba(255,255,255,0.85)",
+    fontSize: 15,
+    textAlign: "center",
+    marginBottom: 20,
+  },
+  qrRetryButton: {
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: "rgba(255,255,255,0.12)",
+  },
+  qrRetryText: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "600",
   },
 })

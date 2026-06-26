@@ -1,9 +1,24 @@
 import { CONTACT_STORAGE_KEY } from "./storage-constants.js"
 import type { IStorageAdapter } from "./adapter.js"
 
-export type AddressKind = "aztec-l2" | "ethereum-l1"
+/**
+ * Address format a `Contact.address` is stored in:
+ *   - `"aztec-l2"`            — a 32-byte Aztec L2 address (the real recipient).
+ *   - `"ethereum-l1"`         — a 20-byte Ethereum L1 wallet address (deposit/recall).
+ *   - `"pending-handshake"`   — a 20-byte XMTP/Ethereum-format handle from a QR
+ *                               handshake before we know the peer's L2 address.
+ *                               This is handshake state, not a payment route.
+ */
+export type AddressKind = "aztec-l2" | "ethereum-l1" | "pending-handshake"
 
 export type L1WalletContactProvenance = "deposit-attested" | "saved-recipient"
+
+/**
+ * Root-level provenance for an L2 contact — distinct from the L1-only
+ * `ContactL1Wallet.provenance`. Records *how* the L2 contact entered the book;
+ * `"qr-scan"` marks a contact added via the QR/link handshake.
+ */
+export type ContactProvenance = "qr-scan"
 
 export interface ContactAvatar {
   type: "image" | "gradient" | "initials"
@@ -25,10 +40,12 @@ export interface Contact {
   address: string
   /** Missing means legacy Aztec L2 contact. */
   addressKind?: AddressKind
-  // L2-only
+  // L2-only / pending-handshake metadata
   tag?: string
   email?: string
   verified?: boolean
+  /** How this L2 contact was added (e.g. `"qr-scan"`). Absent for legacy/manual adds. */
+  provenance?: ContactProvenance
   // L1-only (present iff addressKind === "ethereum-l1")
   avatar?: ContactAvatar
   l1Wallet?: ContactL1Wallet
@@ -86,6 +103,19 @@ const sameAddressIdentity = (a: Contact, b: Contact): boolean => {
   if (kindA !== kindB) return false
   if (kindA === "ethereum-l1") return sameL1WalletIdentity(a, b)
   return normalizeAddress(a.address) === normalizeAddress(b.address)
+}
+
+/**
+ * Loose collision check for the idempotent `addOrMergeContact` path: two
+ * entries "are the same contact" if they match by address-identity OR share a
+ * `tag` OR share a normalized display name. Unlike `sameAddressIdentity` (which
+ * keys strictly on the address), this also folds tag/name collisions into a
+ * no-op so the qr-scan add never trips the throwing duplicate validators.
+ */
+const collidesIdentity = (a: Contact, b: Contact): boolean => {
+  if (sameAddressIdentity(a, b)) return true
+  if (a.tag && b.tag && a.tag === b.tag) return true
+  return normalizeName(a.name) === normalizeName(b.name)
 }
 
 const matchesIdentity = (entry: Contact, target: ContactIdentity): boolean => {
@@ -214,15 +244,18 @@ export class ContactStorage {
     if (v.tag !== undefined && typeof v.tag !== "string") return false
     if (v.email !== undefined && typeof v.email !== "string") return false
     if (v.verified !== undefined && typeof v.verified !== "boolean") return false
+    if (v.provenance !== undefined && v.provenance !== "qr-scan") return false
 
     const addressKind = v.addressKind
     if (
       addressKind !== undefined &&
       addressKind !== "aztec-l2" &&
-      addressKind !== "ethereum-l1"
+      addressKind !== "ethereum-l1" &&
+      addressKind !== "pending-handshake"
     ) {
       return false
     }
+    if (addressKind === "pending-handshake" && v.provenance !== "qr-scan") return false
 
     if (v.avatar !== undefined && !this.isValidAvatar(v.avatar)) return false
 
@@ -356,6 +389,49 @@ export class ContactStorage {
     this.entries[existingIndex] = next
     await this.saveToStorage()
     return next
+  }
+
+  /**
+   * No-op-on-duplicate contact add. The centralized add path for callers (e.g. the
+   * QR handshake scanner/receiver) that must not throw when the contact already
+   * exists. Unlike `addEntry` — which throws on any address/tag/name collision —
+   * this is **idempotent and non-throwing on ANY duplicate identity**:
+   *   - returns the existing entry unchanged when an existing row collides by
+   *     address OR tag OR normalized name (idempotent re-add / merge), and
+   *   - otherwise pushes the genuinely-new entry and persists.
+   *
+   * Rationale (qr-scan): a QR/link handshake hands us an externally-scanned
+   * identity that is authoritative for THIS add — the scanner deliberately
+   * scanned this code. A new L2 address whose tag or display name happens to
+   * collide with an existing book entry must NOT throw: a throw here would (a)
+   * surface to the scanner as a bogus "Invalid QR code" with no add, and (b)
+   * on the receiver side bubble to the outer catch → `deferred` → the driver
+   * re-presents the same connect-back every poll forever (burns the budget,
+   * blob never deleted). Treating any identity collision as a no-op keeps the
+   * operation idempotent and the handshake loop terminating.
+   *
+   * Returns the resulting (existing, upgraded, or newly-added) contact. Pending
+   * handshake rows are allowed to upgrade to real L2 rows when a later scan or
+   * connect-back brings the missing address. The throwing `addEntry` path is
+   * unchanged for its other (user-initiated) callers.
+   */
+  public async addOrMergeContact(entry: Contact): Promise<Contact> {
+    await this.ensureLoaded()
+
+    const existingIndex = this.entries.findIndex((e) => collidesIdentity(e, entry))
+    const existing = existingIndex === -1 ? undefined : this.entries[existingIndex]
+    if (existing) {
+      if (addressKindOf(existing) === "pending-handshake" && addressKindOf(entry) === "aztec-l2") {
+        this.entries[existingIndex] = entry
+        await this.saveToStorage()
+        return entry
+      }
+      return existing
+    }
+
+    this.entries.push(entry)
+    await this.saveToStorage()
+    return entry
   }
 
   public async modifyEntry(entry: Contact, original: ContactIdentity): Promise<void> {

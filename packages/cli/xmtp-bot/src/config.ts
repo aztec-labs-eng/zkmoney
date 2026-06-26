@@ -27,6 +27,14 @@ export interface ConfigOverrides {
   home?: string
 }
 
+function firstEnv(...keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = process.env[key]
+    if (value && value.length > 0) return value
+  }
+  return undefined
+}
+
 const DEFAULTS: ResolvedConfig = {
   ensGatewayUrl: "http://localhost:5030",
   addressRegistryUrl: "http://localhost:8082",
@@ -91,9 +99,7 @@ export function resolveConfig(overrides: ConfigOverrides = {}): ResolvedConfig {
   const envCandidate = overrides.xmtpEnv ?? envFromVar ?? DEFAULTS.xmtpEnv
   const parsedEnv = xmtpEnvSchema.safeParse(envCandidate)
   if (!parsedEnv.success) {
-    throw new Error(
-      `Invalid XMTP env "${envCandidate}". Expected one of: ${XMTP_ENVS.join(", ")}`,
-    )
+    throw new Error(`Invalid XMTP env "${envCandidate}". Expected one of: ${XMTP_ENVS.join(", ")}`)
   }
 
   const networkCandidate = overrides.network ?? process.env.NETWORK ?? DEFAULTS.network
@@ -106,14 +112,20 @@ export function resolveConfig(overrides: ConfigOverrides = {}): ResolvedConfig {
 
   return {
     ensGatewayUrl:
-      overrides.ensGatewayUrl ?? process.env.ENS_GATEWAY_URL ?? DEFAULTS.ensGatewayUrl,
+      overrides.ensGatewayUrl ??
+      firstEnv("ENS_GATEWAY_URL", "EXPO_PUBLIC_ENS_GATEWAY_URL", "VITE_ENS_GATEWAY_URL") ??
+      DEFAULTS.ensGatewayUrl,
     addressRegistryUrl:
       overrides.addressRegistryUrl ??
-      process.env.ADDRESS_REGISTRY_URL ??
+      firstEnv(
+        "ADDRESS_REGISTRY_URL",
+        "EXPO_PUBLIC_ADDRESS_REGISTRY_URL",
+        "VITE_ADDRESS_REGISTRY_URL",
+      ) ??
       DEFAULTS.addressRegistryUrl,
     aztecNodeUrl:
       overrides.aztecNodeUrl ??
-      process.env.AZTEC_NODE_URL ??
+      firstEnv("AZTEC_NODE_URL", "EXPO_PUBLIC_AZTEC_NODE_URL", "VITE_AZTEC_NODE_URL") ??
       NETWORK_NODE_URLS[parsedNetwork.data],
     xmtpEnv: parsedEnv.data,
     rollupId: overrides.rollupId ?? process.env.ROLLUP_ID ?? DEFAULTS.rollupId,

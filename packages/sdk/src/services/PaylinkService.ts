@@ -52,6 +52,9 @@ import {
   derivePaylinkKeys,
   type PaylinkKeyMaterial,
 } from "./paylink/paylinkKeys.js"
+import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNoteData.js"
+
+export type { PaylinkNoteView } from "./paylink/paylinkNoteData.js"
 
 // Paylink claim-link domain (ULT-79). Prod default; override per environment via the
 // PAYLINK_DOMAIN env var (e.g. https://paylink.staging.zk.money for staging), mirroring the
@@ -526,6 +529,10 @@ export class PaylinkService extends ServiceBase {
         sendOptions: {
           from: this.sender.getAddress(),
           additionalScopes: [instance.address],
+          // Self-tag the deposit notes (paylink → paylink) so a cold claimer
+          // discovers them via the reconstructed paylink keystore account — no
+          // registerSender(creator) needed.
+          sendMessagesAs: instance.address,
         },
         operationId: options?.operationId,
         kind: "paylink-create",
@@ -675,6 +682,36 @@ export class PaylinkService extends ServiceBase {
     )
 
     return leafIndex?.data !== undefined // true = claimed, false = available
+  }
+
+  /**
+   * Discover the paylink escrow note in the PXE via the contract's `sync_note()` utility.
+   */
+  public async sync_note(
+    paylinkType: ContractName,
+    secret: Fr,
+    initHash: Fr,
+    taggingPublicKey: PublicKey,
+    account: Account = this.sender,
+  ): Promise<PaylinkNoteView> {
+    const publicKeys = await reconstructPaylinkPublicKeys(secret, taggingPublicKey)
+    const { contract } = await this.reconstructPaylinkContract(
+      paylinkType,
+      secret,
+      initHash,
+      publicKeys,
+    )
+
+    if (!contract.methods.sync_note) {
+      throw new Error(`Contract ${paylinkType} does not expose sync_note()`)
+    }
+
+    const sim = await contract.methods.sync_note!().simulate({
+      from: account.getAddress(),
+      additionalScopes: [contract.address],
+    })
+
+    return buildPaylinkNoteView(sim.result)
   }
 
   /**

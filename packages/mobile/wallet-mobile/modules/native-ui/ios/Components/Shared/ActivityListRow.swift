@@ -82,6 +82,14 @@ struct ActivityListRow: View {
             Image(systemName: "xmark.circle.fill")
         case "Replaced":
             Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+        case "Claimed":
+            Image(systemName: "checkmark.circle.fill")
+        case "Refunded":
+            Image(systemName: "arrow.uturn.backward.circle.fill")
+        case "Expired":
+            Image(systemName: "exclamationmark.circle.fill")
+        case "Awaiting claim":
+            Image(systemName: "clock.fill")
         default:
             ProgressView()
                 .scaleEffect(0.7)
@@ -92,9 +100,10 @@ struct ActivityListRow: View {
 
     private func phaseColor(for label: String) -> Color {
         switch label {
-        case "Complete": return AppTheme.accentGreen
-        case "Failed": return AppTheme.accentPink
-        case "Cancelled", "Replaced": return AppTheme.secondaryText
+        case "Complete", "Claimed": return AppTheme.accentGreen
+        case "Failed", "Expired": return AppTheme.accentPink
+        case "Awaiting claim": return AppTheme.accentGold
+        case "Cancelled", "Replaced", "Refunded": return AppTheme.secondaryText
         default: return AppTheme.secondaryText
         }
     }

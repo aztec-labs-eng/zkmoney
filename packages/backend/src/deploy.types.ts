@@ -134,7 +134,6 @@ export interface DeployOptions {
    * so this is only needed when the paylink contract source changes.
    */
   recompilePaylinks?: boolean
-
 }
 
 /**

@@ -1,9 +1,77 @@
 import SwiftUI
 
-/// Shared building blocks for transaction-confirmation bottom sheets
-/// (`PaymentLinkConfirmSheet`, future `ContactConfirmationSheet`, …). Each sheet
-/// composes these in its own order — the goal is consistent typography /
-/// spacing across confirmation surfaces, not a single fixed layout.
+/// Shared building blocks for transaction-confirmation bottom sheets.
+
+// MARK: - Shell
+
+/// Standard confirmation sheet chrome: handle, header, body, and bottom action.
+struct ConfirmationSheetShell<SheetContent: View, PrimaryAction: View>: View {
+    let title: String
+    var onClose: (() -> Void)?
+    let accessibilityIdentifier: String
+    let content: () -> SheetContent
+    let primaryAction: () -> PrimaryAction
+
+    init(
+        title: String,
+        onClose: (() -> Void)? = {},
+        accessibilityIdentifier: String,
+        @ViewBuilder content: @escaping () -> SheetContent,
+        @ViewBuilder primaryAction: @escaping () -> PrimaryAction
+    ) {
+        self.title = title
+        self.onClose = onClose
+        self.accessibilityIdentifier = accessibilityIdentifier
+        self.content = content
+        self.primaryAction = primaryAction
+    }
+
+    var body: some View {
+        VStack(spacing: 24) {
+            SheetDragHandle(opacity: 0.35)
+                .padding(.top, 16)
+
+            ConfirmationSheetHeader(title: title, onClose: onClose)
+
+            content()
+                .padding(.top, 8)
+
+            primaryAction()
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 48)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .colorScheme(.dark)
+        .accessibilityIdentifier(accessibilityIdentifier)
+    }
+}
+
+// MARK: - Presentation
+
+/// Fixed-height system sheet presentation used by native bottom sheets.
+struct FixedHeightSheetPresentationModifier: ViewModifier {
+    let height: CGFloat
+    var interactiveDismissDisabled: Bool = false
+
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content
+                .presentationDetents([.height(height)])
+                .presentationDragIndicator(.hidden)
+                .presentationCornerRadius(24)
+                .presentationBackground(AppTheme.background)
+                .interactiveDismissDisabled(interactiveDismissDisabled)
+        } else if #available(iOS 16.0, *) {
+            content
+                .presentationDetents([.height(height)])
+                .presentationDragIndicator(.hidden)
+                .interactiveDismissDisabled(interactiveDismissDisabled)
+        } else {
+            content
+                .interactiveDismissDisabled(interactiveDismissDisabled)
+        }
+    }
+}
 
 // MARK: - Header
 

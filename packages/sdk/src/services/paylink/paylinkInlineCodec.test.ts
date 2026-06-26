@@ -17,6 +17,10 @@ const fromBase64Url = (u: string) => {
 const encMap = (m: Map<number, unknown>) =>
   toBase64Url(Buffer.from(cborEncode(m)).toString("base64"))
 
+// Every paylink carries a tagging public key (separate tagging secret per link), so the
+// codec always encodes/decodes it. Derive one real Grumpkin point to reuse across cases.
+const TAGGING_PUBLIC_KEY = (await derivePaylinkKeys()).publicKeys.masterTaggingPublicKey
+
 function makeParams(overrides: Partial<PaylinkParams> = {}): PaylinkParams {
   return {
     secret: Fr.random(),
@@ -25,6 +29,7 @@ function makeParams(overrides: Partial<PaylinkParams> = {}): PaylinkParams {
     paylinkType: "paylinkDirect",
     amount: 1_000_000_000_000_000_000n,
     commitment: undefined,
+    taggingPublicKey: TAGGING_PUBLIC_KEY,
     ...overrides,
   }
 }
@@ -36,11 +41,7 @@ function expectRoundTrip(params: PaylinkParams) {
   expect(Fr.fromString(decoded.txHash).toString()).toBe(Fr.fromString(params.txHash).toString())
   expect(decoded.paylinkType).toBe(params.paylinkType)
   expect(decoded.amount).toBe(params.amount)
-  if (params.taggingPublicKey) {
-    expect(decoded.taggingPublicKey?.equals(params.taggingPublicKey)).toBe(true)
-  } else {
-    expect(decoded.taggingPublicKey).toBeUndefined()
-  }
+  expect(decoded.taggingPublicKey?.equals(params.taggingPublicKey)).toBe(true)
   return decoded
 }
 
@@ -78,10 +79,10 @@ describe("paylinkInlineCodec", () => {
       makeParams({ paylinkType: "paylinkEmail", commitment: Fr.random() }),
     )
     expect(fragment).not.toMatch(/[+/=]/) // base64url, no padding
-    expect(fragment.length).toBeLessThan(260) // worst case (identity flavor + commitment)
+    expect(fragment.length).toBeLessThan(340) // worst case: identity flavor + commitment + tagging key
   })
 
-  it("round-trips the optional tagging public key for custom paylink derivation", async () => {
+  it("carries the tagging public key the link needs to reconstruct the address", async () => {
     const taggingPublicKey = (await derivePaylinkKeys()).publicKeys.masterTaggingPublicKey
     const fragment = encodePaylinkInline(makeParams({ taggingPublicKey }))
     expect(fragment).not.toMatch(/[+/=]/)
@@ -107,6 +108,7 @@ describe("paylinkInlineCodec", () => {
       m.set(4, Fr.random().toBuffer())
       m.set(5, Fr.random().toBuffer())
       m.set(6, Buffer.alloc(16))
+      m.set(8, Buffer.alloc(64)) // tagging public key
       return m
     }
 
@@ -143,6 +145,12 @@ describe("paylinkInlineCodec", () => {
     it("rejects a missing required key", () => {
       const m = base()
       m.delete(5) // txHash
+      expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
+    })
+
+    it("rejects a missing tagging public key", () => {
+      const m = base()
+      m.delete(8)
       expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
     })
 

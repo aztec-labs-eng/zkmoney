@@ -5,17 +5,47 @@
 set -e
 
 BACKEND_DIR="$(cd "$(dirname "$0")/../../../backend" && pwd)"
+REPO_ROOT="$(cd "$BACKEND_DIR/../.." && pwd)"
+
+load_env_file() {
+  local env_file="$1"
+  if [ -f "$env_file" ]; then
+    set -a
+    # shellcheck disable=SC1090
+    . "$env_file"
+    set +a
+  fi
+}
+
+load_env_file "$REPO_ROOT/.env"
+ROOT_L1_RPC_URL_TESTNET="${L1_RPC_URL_TESTNET:-}"
+load_env_file "$BACKEND_DIR/.env"
+if [ -z "${L1_RPC_URL_TESTNET:-}" ] && [ -n "$ROOT_L1_RPC_URL_TESTNET" ]; then
+  L1_RPC_URL_TESTNET="$ROOT_L1_RPC_URL_TESTNET"
+fi
+
 NETWORK="testnet"
-AZTEC_NODE_URL="https://rpc.testnet.aztec-labs.com"
+AZTEC_NODE_URL="${AZTEC_NODE_URL:-https://v4.testnet.rpc.aztec-labs.com}"
+L1_CHAIN_ID_TESTNET="${L1_CHAIN_ID_TESTNET:-11155111}"
+if [ -z "${L1_RPC_URL_TESTNET:-}" ] && [ -n "${L1_RPC_URL:-}" ] && [ "$L1_RPC_URL" != "http://localhost:8545" ]; then
+  L1_RPC_URL_TESTNET="$L1_RPC_URL"
+fi
+if [ -z "${L1_RPC_URL_TESTNET:-}" ]; then
+  echo "Error: L1_RPC_URL_TESTNET is required for testnet ENS/relayer services."
+  echo "Set it to a Sepolia Ethereum RPC URL in .env or packages/backend/.env."
+  echo "Do not use the Aztec node URL here; AZTEC_NODE_URL is already $AZTEC_NODE_URL."
+  exit 1
+fi
 # Point every service at the *local* address registry below (port 8082)
 # instead of the default public registry.obsidion.xyz/addresses, whose
-# 0.1.0/emailRegistry entry is stale (0x1c44...) versus this checkout's
+# 0.1.0/oidcKeyRegistry entry is stale (0x1c44...) versus this checkout's
 # packages/backend/address-registry/deployed-contracts.json (0x1759...).
 ADDRESS_REGISTRY_URL="http://localhost:8082"
 
 echo "Starting backend services for $NETWORK..."
 echo "Backend dir: $BACKEND_DIR"
 echo "Aztec node:  $AZTEC_NODE_URL"
+echo "L1 RPC:      configured for Sepolia"
 echo ""
 
 # 1. Start PostgreSQL
@@ -29,16 +59,11 @@ echo "Ensuring DB tables exist..."
 (cd "$BACKEND_DIR/email-registry" && \
   DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
   npx tsx src/scripts/create_tables.ts 2>/dev/null) || echo "  Tables already exist"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/001_create_users_and_name_bindings.sql" 2>/dev/null) || echo "  ENS gateway tables already exist"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/002_attest_keys_use_tagging_key.sql" 2>/dev/null) || echo "  ENS gateway migration 002 already applied"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/003_create_stealth_addresses.sql" 2>/dev/null) || echo "  ENS gateway migration 003 already applied"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/004_add_xmtp_identity.sql" 2>/dev/null) || echo "  ENS gateway migration 004 already applied"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/005_drop_stealth_tag.sql" 2>/dev/null) || echo "  ENS gateway migration 005 already applied"
+for migration in "$BACKEND_DIR"/ens-gateway/src/db/migrations/*.sql; do
+  migration_name="$(basename "$migration")"
+  (docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < "$migration" 2>/dev/null) || \
+    echo "  ENS gateway migration $migration_name already applied"
+done
 (docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE bridge_relayer" 2>/dev/null) || echo "  bridge_relayer DB already exists"
 
 echo ""
@@ -79,7 +104,9 @@ PID_EMAIL=$!
   IS_TEST_MODE=true NETWORK=$NETWORK \
   AZTEC_NODE_URL=$AZTEC_NODE_URL \
   ADDRESS_REGISTRY_URL=$ADDRESS_REGISTRY_URL \
-  L1_CHAIN_ID=11155111 \
+  L1_RPC_URL=$L1_RPC_URL_TESTNET \
+  L1_RPC_URL_TESTNET=$L1_RPC_URL_TESTNET \
+  L1_CHAIN_ID=$L1_CHAIN_ID_TESTNET \
   npx tsx app.ts) &
 PID_ENS=$!
 
@@ -93,7 +120,9 @@ PID_FEES=$!
   NETWORK=$NETWORK \
   AZTEC_NODE_URL=$AZTEC_NODE_URL \
   ADDRESS_REGISTRY_URL=$ADDRESS_REGISTRY_URL \
-  L1_CHAIN_ID=11155111 \
+  L1_RPC_URL=$L1_RPC_URL_TESTNET \
+  L1_RPC_URL_TESTNET=$L1_RPC_URL_TESTNET \
+  L1_CHAIN_ID=$L1_CHAIN_ID_TESTNET \
   npx tsx app.ts) &
 PID_RELAYER=$!
 

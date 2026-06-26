@@ -11,30 +11,20 @@ struct PaymentLinkConfirmSheet: View {
     var onCreateAndCopy: () -> Void = {}
 
     var body: some View {
-        VStack(spacing: 24) {
-            SheetDragHandle(opacity: 0.35)
-                .padding(.top, 16)
-
-            ConfirmationSheetHeader(title: "Confirm & create link", onClose: onClose)
-
+        ConfirmationSheetShell(
+            title: "Confirm & create link",
+            onClose: onClose,
+            accessibilityIdentifier: "paylink-confirm-sheet"
+        ) {
             VStack(alignment: .leading, spacing: 24) {
                 fromBlock
                 Divider().background(AppTheme.divider)
                 detailsBlock
             }
-            .padding(.top, 8)
-
+        } primaryAction: {
             PrimaryGradientButton(title: "Create & copy link", action: onCreateAndCopy)
                 .accessibilityIdentifier("paylink-confirm-create-cta")
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 48)
-        // Anchor content to the top of the sheet so the drag handle's
-        // y-position stays fixed and the layout doesn't shift if the
-        // detent has spare room (same pattern as `ContactConfirmationSheet`).
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .colorScheme(.dark)
-        .accessibilityIdentifier("paylink-confirm-sheet")
     }
 
     // MARK: - From card

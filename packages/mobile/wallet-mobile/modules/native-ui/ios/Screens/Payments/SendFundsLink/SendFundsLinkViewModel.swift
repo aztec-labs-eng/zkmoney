@@ -15,6 +15,10 @@ class SendFundsLinkViewModel: ObservableObject {
     @Published var senderHandle: String = ""
     @Published var balance: Double = 0
 
+    /// Dev-only: offer the short-window test expiry option in the picker.
+    /// Set from `__DEV__` at the RN layer; false in release.
+    @Published var showTestExpiryOption: Bool = false
+
     /// Internal state — the draft built by `PaymentLinkAmountView` and
     /// consumed by the `confirm` step. Not exposed via the bridge; lives
     /// purely in Swift between the amount and confirm transitions.

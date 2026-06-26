@@ -11,6 +11,7 @@ struct SendFundsLinkContentView: View {
     var onShareLink: (() -> Void)?
     var onCancelPaylink: (() -> Void)?
     var onRefundCancel: (() -> Void)?
+    var onConfirmRefund: (() -> Void)?
     var onDone: (() -> Void)?
 
     // Amount-step state lives in PaymentLinkAmountView. The two below are
@@ -34,7 +35,9 @@ struct SendFundsLinkContentView: View {
 
     private var body_: some View {
         ZStack(alignment: .top) {
-            AuroraBackground()
+            if viewModel.step != "refund-confirm" {
+                AuroraBackground()
+            }
 
             VStack(spacing: 0) {
                 ZStack {
@@ -48,11 +51,10 @@ struct SendFundsLinkContentView: View {
                         sendingView
                             .transition(.opacity)
                     case "refunding":
-                        // refund proving state with an
-                        // explicit Cancel button that fires `onRefundCancel`.
-                        // Mirrors `sendingView` shell but with refund copy.
                         refundingView
                             .transition(.opacity)
+                    case "refund-confirm":
+                        Color.clear
                     case "success":
                         successView()
                             .transition(.asymmetric(
@@ -86,9 +88,31 @@ struct SendFundsLinkContentView: View {
             }
             .sheet(isPresented: confirmBinding) {
                 confirmView()
-                    .modifier(PaymentLinkConfirmSheetPresentationModifier())
+                    .modifier(FixedHeightSheetPresentationModifier(height: 560))
+            }
+            .sheet(isPresented: refundConfirmBinding) {
+                RefundConfirmSheet(
+                    amount: viewModel.amount,
+                    onClose: { onBack?() },
+                    onConfirm: { onConfirmRefund?() }
+                )
+                .modifier(FixedHeightSheetPresentationModifier(height: 360))
             }
         }
+    }
+
+    /// Drives the system `.sheet()` for the from-history refund-confirm step.
+    /// A swipe-down dismissal (`false` write) routes through `onBack`, the
+    /// shared provider's `cancelConfirm` — same idiom as `confirmBinding`.
+    private var refundConfirmBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.step == "refund-confirm" },
+            set: { newValue in
+                if !newValue && viewModel.step == "refund-confirm" {
+                    onBack?()
+                }
+            }
+        )
     }
 
     /// Drives the system `.sheet()` for the confirm step. The setter only
@@ -173,6 +197,7 @@ struct SendFundsLinkContentView: View {
                 senderName: viewModel.senderName,
                 senderHandle: viewModel.senderHandle,
                 balance: viewModel.balance,
+                showTestExpiryOption: viewModel.showTestExpiryOption,
                 onBack: { onBack?() },
                 onHelp: {},
                 onLinkCreated: { draft in
@@ -703,30 +728,6 @@ private struct ScrollDismissesKeyboardModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 16.0, *) {
             content.scrollDismissesKeyboard(.interactively)
-        } else {
-            content
-        }
-    }
-}
-
-// MARK: - Confirm sheet presentation
-
-/// Drives the system `.sheet()` chrome for `PaymentLinkConfirmSheet`:
-/// fixed-height detent, hidden system drag indicator (the sheet renders
-/// its own `SheetDragHandle`), dark-theme background. Mirrors
-/// `ConfirmSheetPresentationModifier` in `ContactAmountFlowContentView`.
-private struct PaymentLinkConfirmSheetPresentationModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDetents([.height(560)])
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(24)
-                .presentationBackground(AppTheme.background)
-        } else if #available(iOS 16.0, *) {
-            content
-                .presentationDetents([.height(560)])
-                .presentationDragIndicator(.hidden)
         } else {
             content
         }
