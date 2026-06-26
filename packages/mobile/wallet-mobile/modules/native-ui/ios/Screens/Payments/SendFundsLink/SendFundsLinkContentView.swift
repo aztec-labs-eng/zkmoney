@@ -35,7 +35,9 @@ struct SendFundsLinkContentView: View {
 
     private var body_: some View {
         ZStack(alignment: .top) {
-            AuroraBackground()
+            if viewModel.step != "refund-confirm" {
+                AuroraBackground()
+            }
 
             VStack(spacing: 0) {
                 ZStack {
@@ -48,16 +50,11 @@ struct SendFundsLinkContentView: View {
                     case "sending":
                         sendingView
                             .transition(.opacity)
-                    case "refunding", "refund-confirm":
-                        // refund proving state with an
-                        // explicit Cancel button that fires `onRefundCancel`.
-                        // Mirrors `sendingView` shell but with refund copy.
-                        // `refund-confirm` shows the same backdrop with the
-                        // `RefundConfirmSheet` layered on top (presented via
-                        // `refundConfirmBinding` below); on Confirm it advances
-                        // to `refunding` and the same render keeps proving.
+                    case "refunding":
                         refundingView
                             .transition(.opacity)
+                    case "refund-confirm":
+                        Color.clear
                     case "success":
                         successView()
                             .transition(.asymmetric(

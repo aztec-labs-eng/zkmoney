@@ -7,6 +7,10 @@ import { createContext, useContext } from "react"
  */
 export type RefundStep = "idle" | "confirm" | "refunding" | "success" | "error"
 
+export interface StartRefundOptions {
+  onConfirmed?: () => void
+}
+
 export interface RefundFlowValue {
   /** Current refund UI state. `idle` = nothing in flight. */
   step: RefundStep
@@ -20,7 +24,7 @@ export interface RefundFlowValue {
    * Open the confirm sheet for the paylink at `claimURL`, stashing `amount`
    * for display. Does NOT dispatch — the refund only runs on `confirmRefund`.
    */
-  startRefund: (claimURL: string, amount: string) => void
+  startRefund: (claimURL: string, amount: string, options?: StartRefundOptions) => void
   /** Confirm the stashed refund → run the SDK dispatch + show progress. */
   confirmRefund: () => void
   /** Dismiss the confirm sheet without refunding. */

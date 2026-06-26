@@ -1514,9 +1514,8 @@ export default function ActivityTab() {
   const handleRefundFromActivity = useCallback(() => {
     const url = liveSelectedTx?.paylink?.claimURL
     const amount = liveSelectedTx?.amountFormatted ?? ""
-    setSelectedTx(null)
     if (!url) return
-    startRefund(url, amount)
+    startRefund(url, amount, { onConfirmed: () => setSelectedTx(null) })
   }, [liveSelectedTx, startRefund])
 
   useFocusEffect(

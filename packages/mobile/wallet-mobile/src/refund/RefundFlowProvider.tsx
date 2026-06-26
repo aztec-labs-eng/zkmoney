@@ -13,7 +13,7 @@
  * front-core's `useRefundPaylink`; this provider supplies the cancel
  * predicate + the minted-ids sink and turns the structured result into UI.
  *
- * The native progress overlay is NOT rendered here — per-tab overlays (Unit 3)
+ * The native progress overlay is NOT rendered here — per-tab overlays
  * read `useRefundFlow()` and render `NativeSendFundsLinkView`. This keeps the
  * single shared state at the root without an unprecedented root-hosted native
  * modal.
@@ -25,18 +25,15 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import { Alert } from "react-native"
-import {
-  useRefundPaylink,
-  useAztecContext,
-  useAccountContext,
-} from "@obsidion/front-core"
-import {
-  ProvingStage,
-  provingProgress,
-  type StageSnapshot,
-} from "@obsidion/proving-progress"
+import { useRefundPaylink, useAztecContext, useAccountContext } from "@obsidion/front-core"
+import { ProvingStage, provingProgress, type StageSnapshot } from "@obsidion/proving-progress"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
-import { RefundFlowContext, type RefundStep, type RefundFlowValue } from "./useRefundFlow"
+import {
+  RefundFlowContext,
+  type RefundStep,
+  type RefundFlowValue,
+  type StartRefundOptions,
+} from "./useRefundFlow"
 
 interface RefundIds {
   queueId: string
@@ -81,7 +78,11 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
   // Amount shown on the confirm sheet; "" when idle. The claimURL is stashed
   // alongside it so `confirmRefund` can run the dispatch without re-plumbing.
   const [refundAmount, setRefundAmount] = useState("")
-  const pendingRefundRef = useRef<{ claimURL: string; amount: string } | null>(null)
+  const pendingRefundRef = useRef<{
+    claimURL: string
+    amount: string
+    onConfirmed?: () => void
+  } | null>(null)
 
   // Active refund's minted ids — read synchronously by the proving gate and
   // the cancel `getIds`. Set by `onIdsMinted` BEFORE dispatch so no proving
@@ -101,11 +102,13 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
   // that window, so without this a rapid re-entry would mint a second lifecycle
   // queue row before the front-core secret guard catches the duplicate.
   const refundActiveRef = useRef<boolean>(false)
+  const confirmOpenTokenRef = useRef(0)
 
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const provingStartRef = useRef<number>(0)
 
   const clearRefundRefs = useCallback(() => {
+    confirmOpenTokenRef.current += 1
     refundIdsRef.current = null
     refundCancelRequestedRef.current = false
     refundAwaitingPreDispatchAbortRef.current = false
@@ -125,24 +128,22 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
   // Reading the snapshot map (rather than re-deriving from the latest raw
   // event) means a late mount / re-render still paints the live timeline,
   // and only the active op's snapshot is consulted.
-  const applySnapshot = useCallback(
-    (snap: StageSnapshot | null) => {
-      if (snap === null || snap.stage === null) return
-      setProvingStage(snap.stage)
-      if (provingTimerRef.current === null) {
-        provingStartRef.current = Date.now()
-        setProvingElapsed(0)
-        provingTimerRef.current = setInterval(() => {
-          setProvingElapsed(Math.floor((Date.now() - provingStartRef.current) / 1000))
-        }, 1000)
-      }
-    },
-    [],
-  )
+  const applySnapshot = useCallback((snap: StageSnapshot | null) => {
+    if (snap === null || snap.stage === null) return
+    setProvingStage(snap.stage)
+    if (provingTimerRef.current === null) {
+      provingStartRef.current = Date.now()
+      setProvingElapsed(0)
+      provingTimerRef.current = setInterval(() => {
+        setProvingElapsed(Math.floor((Date.now() - provingStartRef.current) / 1000))
+      }, 1000)
+    }
+  }, [])
 
   // Dismiss back to idle: stop the timer + clear the progress state + the
   // confirm-sheet amount.
   const dismissToIdle = useCallback(() => {
+    confirmOpenTokenRef.current += 1
     stopTimer()
     setStep("idle")
     setProvingStage("")
@@ -228,18 +229,25 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
 
   useEffect(() => () => stopTimer(), [stopTimer])
 
-  // Open the confirm sheet for `claimURL`, stashing the amount. No dispatch
-  // happens here — that waits for `confirmRefund`. The synchronous in-flight
-  // latch guards the actual dispatch (`confirmRefund`), not the confirm-open,
-  // so re-tapping Reclaim while the sheet is up just re-stashes.
+  // Stash the refund and open confirm on the next frame, after the tap settles.
+  // No dispatch happens here — that waits for `confirmRefund`.
   const startRefund = useCallback(
-    (claimURL: string, amount: string) => {
-      if (refundActiveRef.current || refundIdsRef.current !== null || refundCancelRequestedRef.current) {
+    (claimURL: string, amount: string, options?: StartRefundOptions) => {
+      if (
+        refundActiveRef.current ||
+        refundIdsRef.current !== null ||
+        refundCancelRequestedRef.current
+      ) {
         return
       }
-      pendingRefundRef.current = { claimURL, amount }
+      const token = confirmOpenTokenRef.current + 1
+      confirmOpenTokenRef.current = token
+      pendingRefundRef.current = { claimURL, amount, onConfirmed: options?.onConfirmed }
       setRefundAmount(amount)
-      setStep("confirm")
+      requestAnimationFrame(() => {
+        if (confirmOpenTokenRef.current !== token || pendingRefundRef.current === null) return
+        setStep("confirm")
+      })
     },
     [],
   )
@@ -252,75 +260,75 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
 
   // Confirm the stashed refund → run the SDK dispatch + show progress. The
   // in-flight guard lives here (the actual dispatch), not on the confirm-open.
-  const confirmRefund = useCallback(
-    () => {
-      const pending = pendingRefundRef.current
-      if (pending === null) return
-      // In-flight guard (synchronous): a second confirm while one refund is
-      // active is rejected here so the process-wide guard in `useRefundPaylink`
-      // isn't even reached for the duplicate. `refundActiveRef` closes the
-      // window before `onIdsMinted` populates `refundIdsRef`.
-      if (refundActiveRef.current || refundIdsRef.current !== null || refundCancelRequestedRef.current) {
-        return
-      }
-      refundActiveRef.current = true
-      const { claimURL } = pending
+  const confirmRefund = useCallback(() => {
+    const pending = pendingRefundRef.current
+    if (pending === null) return
+    // In-flight guard (synchronous): a second confirm while one refund is
+    // active is rejected here so the process-wide guard in `useRefundPaylink`
+    // isn't even reached for the duplicate. `refundActiveRef` closes the
+    // window before `onIdsMinted` populates `refundIdsRef`.
+    if (
+      refundActiveRef.current ||
+      refundIdsRef.current !== null ||
+      refundCancelRequestedRef.current
+    ) {
+      return
+    }
+    confirmOpenTokenRef.current += 1
+    refundActiveRef.current = true
+    const { claimURL, onConfirmed } = pending
+    onConfirmed?.()
 
-      refundCancelRequestedRef.current = false
-      refundAwaitingPreDispatchAbortRef.current = false
-      refundAccountRef.current = obsidionAccount?.getAddress().toString() ?? null
-      setProvingStage("")
-      setProvingElapsed(0)
-      setStep("refunding")
+    refundCancelRequestedRef.current = false
+    refundAwaitingPreDispatchAbortRef.current = false
+    refundAccountRef.current = obsidionAccount?.getAddress().toString() ?? null
+    setProvingStage("")
+    setProvingElapsed(0)
+    setStep("refunding")
 
-      void (async () => {
-        try {
-          const result = await runRefund(claimURL, {
-            isCancelled: () => refundCancelRequestedRef.current,
-            onPreDispatchAbortTerminalized: () => {
-              clearRefundRefs()
-              dismissToIdle()
-            },
-            onIdsMinted: (ids) => {
-              refundIdsRef.current = ids
-            },
-          })
-
-          if (result.success) {
-            // The hook awaited `markTransactionAsRefunded` before resolving,
-            // so storage already reflects the refund; flip to success then
-            // dismiss. The Mining handoff may have set "success" already —
-            // setting it again is idempotent.
-            setStep("success")
+    void (async () => {
+      try {
+        const result = await runRefund(claimURL, {
+          isCancelled: () => refundCancelRequestedRef.current,
+          onPreDispatchAbortTerminalized: () => {
             clearRefundRefs()
             dismissToIdle()
-            return
-          }
+          },
+          onIdsMinted: (ids) => {
+            refundIdsRef.current = ids
+          },
+        })
 
-          // A cancel — whether still flagged, or already terminalized by the
-          // hook's pre-dispatch abort (which clears the flag and returns
-          // "AbortError") — has no failure to report; dismiss silently. Any
-          // genuine failure surfaces the error (already-spent message included).
-          if (refundCancelRequestedRef.current || result.error === "AbortError") {
-            clearRefundRefs()
-            dismissToIdle()
-            return
-          }
-          Alert.alert("Refund failed", result.error ?? "Failed to refund paylink")
+        if (result.success) {
+          // The hook awaited `markTransactionAsRefunded` before resolving,
+          // so storage already reflects the refund; flip to success then
+          // dismiss. The Mining handoff may have set "success" already —
+          // setting it again is idempotent.
+          setStep("success")
           clearRefundRefs()
           dismissToIdle()
-        } catch (err) {
-          Alert.alert(
-            "Refund failed",
-            err instanceof Error ? err.message : "Unknown error",
-          )
-          clearRefundRefs()
-          dismissToIdle()
+          return
         }
-      })()
-    },
-    [runRefund, obsidionAccount, clearRefundRefs, dismissToIdle],
-  )
+
+        // A cancel — whether still flagged, or already terminalized by the
+        // hook's pre-dispatch abort (which clears the flag and returns
+        // "AbortError") — has no failure to report; dismiss silently. Any
+        // genuine failure surfaces the error (already-spent message included).
+        if (refundCancelRequestedRef.current || result.error === "AbortError") {
+          clearRefundRefs()
+          dismissToIdle()
+          return
+        }
+        Alert.alert("Refund failed", result.error ?? "Failed to refund paylink")
+        clearRefundRefs()
+        dismissToIdle()
+      } catch (err) {
+        Alert.alert("Refund failed", err instanceof Error ? err.message : "Unknown error")
+        clearRefundRefs()
+        dismissToIdle()
+      }
+    })()
+  }, [runRefund, obsidionAccount, clearRefundRefs, dismissToIdle])
 
   const requestCancel = useCallback(() => {
     if (step !== "refunding") return

@@ -608,14 +608,12 @@ export default function PaymentsTab() {
     setSelectedTx(null)
   }, [])
 
-  // Close-on-tap refund: capture the claim URL, close the detail sheet so the
-  // shared progress overlay owns the surface, then hand off to the provider.
+  // Keep tx-detail behind the confirm sheet; close only when refund is confirmed.
   const handleRefund = useCallback(() => {
     const url = selectedTx?.paylink?.claimURL
     const amount = selectedTx?.amountFormatted ?? ""
-    setSelectedTx(null)
     if (!url) return
-    startRefund(url, amount)
+    startRefund(url, amount, { onConfirmed: () => setSelectedTx(null) })
   }, [selectedTx, startRefund])
 
   const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {

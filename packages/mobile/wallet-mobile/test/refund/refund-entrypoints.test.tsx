@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /**
- * Refund entry-points (Unit 4) — close-on-tap onRefund wiring.
+ * Refund entry-points (Unit 4) — confirmation-first onRefund wiring.
  *
  * All three tx-detail entry points (Activity / Home / Payments) wire their
- * `NativeTxDetailView.onRefund` to the same close-on-tap shape:
+ * `NativeTxDetailView.onRefund` to the same confirmation-first shape:
  *   (1) capture the selected tx's `paylink.claimURL`,
- *   (2) close that tab's own detail sheet immediately,
- *   (3) call `refundFlow.startRefund(url)` only when a url is present.
+ *   (2) keep that tab's own detail sheet behind the confirm sheet,
+ *   (3) close the detail sheet only when the user confirms the refund.
  *
  * Rendering a whole tab page in Vitest would require mocking the entire
  * native-ui + hook surface; the load-bearing behavior is the handler contract,
@@ -38,10 +38,13 @@ function TabRefundHarness({
   const handleRefund = useCallback(() => {
     const url = selectedTx?.paylink?.claimURL
     const amount = selectedTx?.amountFormatted ?? ""
-    setSelectedTx(null)
-    onClosed()
     if (!url) return
-    ctx.startRefund(url, amount)
+    ctx.startRefund(url, amount, {
+      onConfirmed: () => {
+        setSelectedTx(null)
+        onClosed()
+      },
+    })
   }, [selectedTx, ctx, onClosed])
 
   // Expose the handler + the live "sheet open" state to the test.
@@ -59,7 +62,7 @@ function getHarness(): { handleRefund: () => void; sheetOpen: boolean } {
 }
 
 function renderTab(initialSelected: SelTx) {
-  const startRefund = vi.fn()
+  const startRefund = vi.fn<RefundFlowValue["startRefund"]>()
   const onClosed = vi.fn()
   const value: RefundFlowValue = {
     step: "idle",
@@ -83,8 +86,8 @@ afterEach(() => {
   delete (globalThis as unknown as { __tabHarness?: unknown }).__tabHarness
 })
 
-describe("refund entry-points — close-on-tap", () => {
-  it("a refundable paylink → closes the sheet AND calls startRefund(claimURL, amount)", () => {
+describe("refund entry-points — confirmation-first", () => {
+  it("a refundable paylink → keeps the sheet open until the refund is confirmed", () => {
     const { startRefund, onClosed } = renderTab({
       paylink: { claimURL: "claim.zk.money/abc" },
       amountFormatted: "-$25.00",
@@ -92,18 +95,28 @@ describe("refund entry-points — close-on-tap", () => {
     act(() => {
       getHarness().handleRefund()
     })
+    expect(onClosed).not.toHaveBeenCalled()
+    expect(getHarness().sheetOpen).toBe(true)
+    expect(startRefund).toHaveBeenCalledWith(
+      "claim.zk.money/abc",
+      "-$25.00",
+      expect.objectContaining({ onConfirmed: expect.any(Function) }),
+    )
+
+    act(() => {
+      startRefund.mock.calls[0][2]?.onConfirmed?.()
+    })
     expect(onClosed).toHaveBeenCalledTimes(1)
     expect(getHarness().sheetOpen).toBe(false)
-    expect(startRefund).toHaveBeenCalledWith("claim.zk.money/abc", "-$25.00")
   })
 
-  it("a tx with no paylink.claimURL → guarded no-op (sheet closes, startRefund not called)", () => {
+  it("a tx with no paylink.claimURL → guarded no-op (sheet stays open, startRefund not called)", () => {
     const { startRefund, onClosed } = renderTab({ paylink: {} })
     act(() => {
       getHarness().handleRefund()
     })
-    expect(onClosed).toHaveBeenCalledTimes(1)
-    expect(getHarness().sheetOpen).toBe(false)
+    expect(onClosed).not.toHaveBeenCalled()
+    expect(getHarness().sheetOpen).toBe(true)
     expect(startRefund).not.toHaveBeenCalled()
   })
 

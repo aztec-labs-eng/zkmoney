@@ -152,6 +152,8 @@ import { Alert } from "../shims/reactNative"
 // ─── Harness ─────────────────────────────────────────────────────────────
 
 let captured: RefundFlowValue | null = null
+let frameCallbacks: FrameRequestCallback[] = []
+let nextFrameHandle = 1
 
 function Probe() {
   captured = useRefundFlow()
@@ -170,6 +172,12 @@ const IDS = { queueId: "q-refund-1", operationId: "paylink-refund_1" }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  frameCallbacks = []
+  nextFrameHandle = 1
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
+    frameCallbacks.push(cb)
+    return nextFrameHandle++
+  })
   mocks.listeners.clear()
   mocks.snapshots.clear()
   captured = null
@@ -199,15 +207,22 @@ async function resolveRefund(result: { success: boolean; error?: string }) {
   })
 }
 
-// Two-step contract: `startRefund` opens the confirm sheet; `confirmRefund`
-// runs the SDK dispatch. Most refund scenarios begin from the dispatch, so
-// this helper drives both in one act.
+// Two-step contract: `startRefund` opens the confirm sheet on the next frame;
+// `confirmRefund` runs the SDK dispatch.
 function startAndConfirm(claimURL: string, amount = "$10.00") {
   act(() => {
     captured!.startRefund(claimURL, amount)
   })
+  flushAnimationFrame()
   act(() => {
     captured!.confirmRefund()
+  })
+}
+
+function flushAnimationFrame() {
+  const callbacks = frameCallbacks.splice(0)
+  act(() => {
+    for (const cb of callbacks) cb(performance.now())
   })
 }
 
@@ -218,10 +233,16 @@ describe("RefundFlowProvider — happy path", () => {
     renderProvider()
     expect(captured!.step).toBe("idle")
 
-    // Tap opens the confirm sheet; no dispatch yet.
+    // Tap stashes the refund; the confirm sheet opens after the native tap
+    // settles so it can layer over the existing tx-detail surface.
     act(() => {
       captured!.startRefund("claim.zk.money/abc", "$25.00")
     })
+    expect(captured!.step).toBe("idle")
+    expect(captured!.refundAmount).toBe("$25.00")
+    expect(mocks.startRefund).not.toHaveBeenCalled()
+
+    flushAnimationFrame()
     expect(captured!.step).toBe("confirm")
     expect(captured!.refundAmount).toBe("$25.00")
     expect(mocks.startRefund).not.toHaveBeenCalled()
@@ -258,11 +279,45 @@ describe("RefundFlowProvider — happy path", () => {
 })
 
 describe("RefundFlowProvider — confirm step", () => {
+  it("defers opening confirm until the next frame", () => {
+    renderProvider()
+    act(() => {
+      captured!.startRefund("claim.zk.money/abc", "$42.00")
+    })
+    expect(captured!.step).toBe("idle")
+    expect(captured!.refundAmount).toBe("$42.00")
+    expect(mocks.startRefund).not.toHaveBeenCalled()
+
+    flushAnimationFrame()
+    expect(captured!.step).toBe("confirm")
+    expect(mocks.startRefund).not.toHaveBeenCalled()
+  })
+
+  it("runs onConfirmed only when the refund is confirmed", () => {
+    const onConfirmed = vi.fn()
+    renderProvider()
+    act(() => {
+      captured!.startRefund("claim.zk.money/abc", "$42.00", { onConfirmed })
+    })
+    expect(onConfirmed).not.toHaveBeenCalled()
+
+    flushAnimationFrame()
+    expect(captured!.step).toBe("confirm")
+    expect(onConfirmed).not.toHaveBeenCalled()
+
+    act(() => {
+      captured!.confirmRefund()
+    })
+    expect(onConfirmed).toHaveBeenCalledTimes(1)
+    expect(captured!.step).toBe("refunding")
+  })
+
   it("startRefund opens confirm + stashes the amount; no dispatch until confirmRefund", () => {
     renderProvider()
     act(() => {
       captured!.startRefund("claim.zk.money/abc", "$42.00")
     })
+    flushAnimationFrame()
     expect(captured!.step).toBe("confirm")
     expect(captured!.refundAmount).toBe("$42.00")
     expect(mocks.startRefund).not.toHaveBeenCalled()
@@ -276,10 +331,12 @@ describe("RefundFlowProvider — confirm step", () => {
   })
 
   it("cancelConfirm returns to idle and never dispatches", () => {
+    const onConfirmed = vi.fn()
     renderProvider()
     act(() => {
-      captured!.startRefund("claim.zk.money/abc", "$42.00")
+      captured!.startRefund("claim.zk.money/abc", "$42.00", { onConfirmed })
     })
+    flushAnimationFrame()
     expect(captured!.step).toBe("confirm")
 
     act(() => {
@@ -287,6 +344,7 @@ describe("RefundFlowProvider — confirm step", () => {
     })
     expect(captured!.step).toBe("idle")
     expect(captured!.refundAmount).toBe("")
+    expect(onConfirmed).not.toHaveBeenCalled()
     expect(mocks.startRefund).not.toHaveBeenCalled()
   })
 
@@ -304,6 +362,7 @@ describe("RefundFlowProvider — confirm step", () => {
     act(() => {
       captured!.startRefund("claim.zk.money/abc", "$1.00")
     })
+    flushAnimationFrame()
     act(() => {
       captured!.cancelConfirm()
     })
