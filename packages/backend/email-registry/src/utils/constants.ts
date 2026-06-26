@@ -21,6 +21,13 @@ function requireClassId(name: string, value: string | undefined): string {
   return value
 }
 
+// Read a required env var or throw. Centralizes the "X is not set" pattern.
+export function requireEnv(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`${name} is not set`)
+  return value
+}
+
 // Network toggle: Network.SANDBOX or Network.TESTNET (default: sandbox)
 export const NETWORK = process.env.NETWORK ?? Network.SANDBOX
 
@@ -59,8 +66,8 @@ const DEFAULT_ALLOWED_PAYLINK_DOMAINS = [
   "paylink.staging.zk.money",
 ]
 
-export const ALLOWED_PAYLINK_DOMAINS = (
-  process.env.ALLOWED_PAYLINK_DOMAINS
-    ? process.env.ALLOWED_PAYLINK_DOMAINS.split(",").map((s) => s.trim()).filter(Boolean)
-    : DEFAULT_ALLOWED_PAYLINK_DOMAINS
-)
+export const ALLOWED_PAYLINK_DOMAINS = process.env.ALLOWED_PAYLINK_DOMAINS
+  ? process.env.ALLOWED_PAYLINK_DOMAINS.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  : DEFAULT_ALLOWED_PAYLINK_DOMAINS

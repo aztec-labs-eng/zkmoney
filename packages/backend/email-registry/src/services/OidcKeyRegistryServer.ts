@@ -12,9 +12,9 @@ import {
   processIssuer,
 } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import { APPLE_OIDC_ISSUER, GOOGLE_OIDC_ISSUER } from "@obsidion/oidc-jwks"
 
-export const GOOGLE_OIDC_ISSUER = "https://accounts.google.com"
-export const APPLE_OIDC_ISSUER = "https://appleid.apple.com"
+export { APPLE_OIDC_ISSUER, GOOGLE_OIDC_ISSUER }
 export const MAX_KEYS_PER_ISSUER = 10
 
 export class OidcKeyRegistryServer extends ServiceContractBase {

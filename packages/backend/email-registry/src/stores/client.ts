@@ -1,5 +1,6 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb"
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb"
+import { requireEnv } from "../utils/constants.js"
 
 // STORE_ERROR = store unreachable/failed. Callers fail-open on a clean null/empty result, fail-closed on STORE_ERROR.
 export type StoreError = {
@@ -9,17 +10,8 @@ export type StoreError = {
 }
 
 // Table names + region come from env so the same code addresses per-env (dev/staging) tables.
-export function committedTableName(): string {
-  const name = process.env.JWK_COMMITTED_TABLE
-  if (!name) throw new Error("JWK_COMMITTED_TABLE is not set")
-  return name
-}
-
-export function probeStateTableName(): string {
-  const name = process.env.JWK_PROBE_STATE_TABLE
-  if (!name) throw new Error("JWK_PROBE_STATE_TABLE is not set")
-  return name
-}
+export const committedTableName = (): string => requireEnv("JWK_COMMITTED_TABLE")
+export const probeStateTableName = (): string => requireEnv("JWK_PROBE_STATE_TABLE")
 
 let docClient: DynamoDBDocumentClient | null = null
 

@@ -7,6 +7,7 @@
     "typecheck": "tsc --noEmit",
     "dev": "tsc --watch",
     "start": "tsx app.ts",
+    "pretest": "pnpm --filter @obsidion/oidc-jwks build",
     "test": "vitest run",
     "test:watch": "vitest",
     "db:up": "docker-compose up -d",

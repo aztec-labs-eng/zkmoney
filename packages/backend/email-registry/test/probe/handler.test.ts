@@ -33,6 +33,7 @@ function realFingerprint(ids: string[]): string {
 vi.mock("@obsidion/oidc-jwks", () => ({
   GOOGLE_OIDC_ISSUER: "https://accounts.google.com",
   APPLE_OIDC_ISSUER: "https://appleid.apple.com",
+  OIDC_ISSUERS: ["https://accounts.google.com", "https://appleid.apple.com"],
   resolveJwksUri: (issuer: string) => resolveJwksUri(issuer),
   fetchJwks: (uri: string) => fetchJwks(uri),
   fingerprint: (ids: string[]) => realFingerprint(ids),
@@ -148,7 +149,12 @@ describe("probe handler", () => {
     await handler()
 
     // intended = {k1} (k2 removed) ≠ committed {k1,k2} ⇒ trigger, no additions.
-    expect(bumpAbsence).toHaveBeenCalledWith("staging-testnet", GOOGLE, ["0xk2"], expect.any(Number))
+    expect(bumpAbsence).toHaveBeenCalledWith(
+      "staging-testnet",
+      GOOGLE,
+      ["0xk2"],
+      expect.any(Number),
+    )
     expect(triggerCommit).toHaveBeenCalledTimes(1)
   })
 

@@ -1,17 +1,12 @@
 import { ECSClient, RunTaskCommand } from "@aws-sdk/client-ecs"
 import { logger } from "../utils/logger.js"
+import { requireEnv } from "../utils/constants.js"
 
 // Fire the heavy commit ECS task. NEVER pass container overrides: the commit task's IAM denies any
 // override-bearing RunTask, so a compromised probe can't inject secrets (e.g. ADMIN_SECRET_KEY) via
 // containerOverrides.environment. Send the bare task def — the task reads NETWORK_KEY + secrets from
 // its own definition. Concurrency is the commit task's problem (it takes a DynamoDB lock at boot);
 // the probe just fires.
-
-function requireEnv(name: string): string {
-  const value = process.env[name]
-  if (!value) throw new Error(`${name} is not set`)
-  return value
-}
 
 // Comma-separated env → trimmed non-empty list.
 function envList(name: string): string[] {

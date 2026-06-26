@@ -1,14 +1,8 @@
 import { Network } from "@obsidion/core/constants"
-import {
-  APPLE_OIDC_ISSUER,
-  GOOGLE_OIDC_ISSUER,
-  fetchJwks,
-  fingerprint,
-  resolveJwksUri,
-} from "@obsidion/oidc-jwks"
+import { OIDC_ISSUERS, fetchJwks, fingerprint, resolveJwksUri } from "@obsidion/oidc-jwks"
 import { getCommitted } from "../stores/committedStore.js"
 import { bumpAbsence, getAbsence, resetAbsence } from "../stores/probeStateStore.js"
-import { NETWORK } from "../utils/constants.js"
+import { NETWORK, requireEnv } from "../utils/constants.js"
 import { logger } from "../utils/logger.js"
 import { triggerCommit } from "./triggerCommit.js"
 
@@ -23,15 +17,9 @@ import { triggerCommit } from "./triggerCommit.js"
 // MAX_KEYS_PER_ISSUER mirrors the committer's per-issuer cap (>10 ⇒ anomaly).
 const MAX_KEYS_PER_ISSUER = 10
 
-const ISSUERS = [GOOGLE_OIDC_ISSUER, APPLE_OIDC_ISSUER]
-
 // NETWORK_KEY keys every DynamoDB row + the lock, identical on probe and commit task. Not derived
 // from a block hash — that needs a node client and would break the SDK-free guarantee.
-function networkKey(): string {
-  const key = process.env.NETWORK_KEY
-  if (!key) throw new Error("NETWORK_KEY is not set")
-  return key
-}
+const networkKey = (): string => requireEnv("NETWORK_KEY")
 
 // Metrics: no CloudWatch SDK dep — emit structured log lines (prefixed OIDC_PROBE_METRIC) that
 // the IaC metric-filters match. Names: probe.heartbeat (liveness), probe.anomaly, probe.failure
@@ -161,7 +149,7 @@ export async function handler(): Promise<void> {
 
   const nk = networkKey()
 
-  for (const issuer of ISSUERS) {
+  for (const issuer of OIDC_ISSUERS) {
     try {
       await probeIssuer(nk, issuer)
     } catch (error) {

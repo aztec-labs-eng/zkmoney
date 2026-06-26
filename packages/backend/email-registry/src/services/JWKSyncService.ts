@@ -1,8 +1,7 @@
 import { MAX_KEYS_PER_ISSUER, OidcKeyRegistryServer } from "./OidcKeyRegistryServer.js"
 import RegistryStore from "../registryStore.js"
 import {
-  APPLE_OIDC_ISSUER,
-  GOOGLE_OIDC_ISSUER,
+  OIDC_ISSUERS,
   fetchJwks,
   fingerprint,
   resolveJwksUri,
@@ -22,8 +21,6 @@ import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 // Remove-safe gate defaults; overridable per run. Confirmation logic at confirmedRemovals below.
 const DEFAULT_ABSENCE_THRESHOLD = 3
 const DEFAULT_MIN_ELAPSED_MS = 15 * 60 * 1000
-
-const ISSUERS = [GOOGLE_OIDC_ISSUER, APPLE_OIDC_ISSUER]
 
 export type IssuerSyncOutcome = {
   issuer: string
@@ -82,7 +79,7 @@ export class JWKSyncService {
   // add-fast/remove-safe.
   public async syncJwkKeys(options?: SendInteractionOptions): Promise<JwkSyncResult> {
     const issuers: IssuerSyncOutcome[] = []
-    for (const issuer of ISSUERS) {
+    for (const issuer of OIDC_ISSUERS) {
       issuers.push(await this.syncIssuer(issuer, options))
     }
     return {
@@ -160,8 +157,11 @@ export class JWKSyncService {
       if (reset.isErr()) return skip(`reset absence failed: ${reset.error.message}`)
       absence = reset.value
     }
+    // One clock for this run: bumpAbsence writes firstAbsentAt with the same instant the
+    // min-elapsed gate below evaluates against.
+    const now = this.now()
     if (candidateRemovals.length > 0) {
-      const bumped = await bumpAbsence(this.networkKey, issuer, candidateRemovals, this.now())
+      const bumped = await bumpAbsence(this.networkKey, issuer, candidateRemovals, now)
       if (bumped.isErr()) return skip(`bump absence failed: ${bumped.error.message}`)
       absence = bumped.value
     }
@@ -169,7 +169,6 @@ export class JWKSyncService {
     // A candidate is confirmed-removed only if it has aged past BOTH gates AND is
     // absent in this fresh fetch — a stale/tampered counter can never drop a key
     // the provider is still serving.
-    const now = this.now()
     const confirmedRemovals = candidateRemovals.filter((id) => {
       const record = absence[id]
       if (!record) return false
