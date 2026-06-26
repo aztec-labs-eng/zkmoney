@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 #if canImport(Lottie)
 import Lottie
@@ -100,7 +101,7 @@ struct SendFundsLinkContentView: View {
             // Proving sheet over the dimmed form while creating the link.
             if viewModel.step == "sending" {
                 PaylinkProvingSheet(
-                    elapsed: viewModel.provingElapsed,
+                    paused: viewModel.signing,
                     onCancel: { onBack?() }
                 )
                 .transition(.opacity)
@@ -112,7 +113,7 @@ struct SendFundsLinkContentView: View {
             if viewModel.step == "refunding" {
                 PaylinkProvingSheet(
                     title: "Cancelling link...",
-                    elapsed: viewModel.provingElapsed,
+                    paused: viewModel.signing,
                     cancelAccessibilityId: "paylink-cancel-during-refunding",
                     onCancel: { onRefundCancel?() }
                 )
@@ -346,9 +347,21 @@ struct PaylinkAnimationSheet<Footer: View>: View {
 /// `useInFlowCancel` mount (`kind: "paylink-refund"`).
 struct PaylinkProvingSheet: View {
     var title: String = "Creating link..."
-    let elapsed: Int
+    /// Freezes the countdown while a native passkey/WebAuthn modal is up — the
+    /// manual signature is user-paced and shouldn't count against the estimate.
+    var paused: Bool = false
     var cancelAccessibilityId: String = "paylink-cancel-during-sending"
     var onCancel: () -> Void
+
+    /// Seconds left in the fixed proving estimate (~how long a prove takes).
+    /// Counts down to 0, then the label drops the parenthetical and just reads
+    /// "Cancel" (proving is taking longer than estimated). `@State` so it
+    /// survives parent re-renders; a fresh sheet (new proving) starts at 40.
+    @State private var remaining = 40
+    /// Held in `@State` so the publisher is created once and the 1s cadence
+    /// isn't reset by re-renders (an inline `Timer.publish` would restart the
+    /// interval on every render).
+    @State private var timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         PaylinkAnimationSheet(
@@ -358,7 +371,7 @@ struct PaylinkProvingSheet: View {
         ) {
             Button(action: onCancel) {
                 ZStack {
-                    Text("Cancel (\(elapsed)s)")
+                    Text(remaining > 0 ? "Cancel (\(remaining)s)" : "Cancel")
                         .font(.scaledSen(18, weight: .semibold, relativeTo: .headline))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
@@ -375,6 +388,10 @@ struct PaylinkProvingSheet: View {
             }
             .buttonStyle(ScaleButtonStyle())
             .accessibilityIdentifier(cancelAccessibilityId)
+        }
+        .onReceive(timer) { _ in
+            guard !paused, remaining > 0 else { return }
+            remaining -= 1
         }
     }
 }
@@ -451,7 +468,7 @@ struct PaylinkLinkReadySheet: View {
 #Preview("Proving sheet") {
     ZStack {
         AppTheme.background.ignoresSafeArea()
-        PaylinkProvingSheet(elapsed: 5, onCancel: { print("cancel") })
+        PaylinkProvingSheet(onCancel: { print("cancel") })
     }
 }
 
@@ -497,7 +514,6 @@ struct PaylinkLinkReadySheet: View {
         AppTheme.background.ignoresSafeArea()
         PaylinkProvingSheet(
             title: "Cancelling link...",
-            elapsed: 3,
             cancelAccessibilityId: "paylink-cancel-during-refunding",
             onCancel: { print("refund-cancel") }
         )

@@ -6,6 +6,9 @@ class SendFundsLinkViewModel: ObservableObject {
     @Published var amount: String = ""
     @Published var provingStage: String = ""
     @Published var provingElapsed: Int = 0
+    /// True while a native passkey/WebAuthn signing modal is up. The proving
+    /// sheet's "Cancel (Ns)" countdown freezes while this is set.
+    @Published var signing: Bool = false
     @Published var paylinkUrl: String = ""
     @Published var createdTimestamp: String = ""
     @Published var errorMessage: String = ""

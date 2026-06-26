@@ -872,6 +872,12 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
   amount: string
   provingStage: string
   provingElapsed: number
+  /**
+   * True while a native passkey/WebAuthn signing modal is up. The native
+   * proving sheet freezes its fixed "Cancel (Ns)" countdown while set, so the
+   * user-paced manual signature isn't counted against the estimate.
+   */
+  signing?: boolean
   paylinkUrl: string
   createdTimestamp: string
   errorMessage: string

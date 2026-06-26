@@ -45,6 +45,12 @@ public class NativeSendFundsLinkModule: Module {
                 }
             }
 
+            Prop("signing") { (view, signing: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.signing = signing ?? false
+                }
+            }
+
             Prop("paylinkUrl") { (view, url: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.paylinkUrl = url ?? ""
