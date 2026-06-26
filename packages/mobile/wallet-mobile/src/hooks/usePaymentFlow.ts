@@ -17,8 +17,6 @@ import {
   nextOperationId,
   SubmittedPendingRecordPersistError,
   isPaylinkPreDispatchAbortError,
-  makeAbortError,
-  readTimingBenchFlag,
   type ParkedProveInputs,
 } from "@obsidion/sdk"
 import {
@@ -34,6 +32,8 @@ import type { SelectedContact } from "../utils/paymentsChat"
 import type { PaymentRequest } from "../utils/requestStorage"
 import { useInFlowCancel } from "./useInFlowCancel"
 import { peekBroadcastQueue } from "../backend/transactions/sharedBroadcastQueue"
+import { type Deferred, fingerprint } from "./lazyStart"
+import { routeConfirmDismiss, useLazyPrepare } from "./useLazyPrepare"
 
 // "handed-off": the wallet's `result.txHash` has resolved
 // (post-submit + post-persist), so the modal can dismiss to home; the activity
@@ -50,34 +50,10 @@ export type FlowStep = "amount" | "confirm" | "sending" | "handed-off" | "succes
 // (release the anchor pin, discard the speculative sim, cancel the synth row).
 // See docs/plans/2026-06-22-001-feat-lazy-start-simulation-plan.md.
 
-/** Max time a speculative prepare holds the anchor pin while the confirm modal
- * is open. Past this, teardownPrepare("ttl") releases it; a later Confirm starts
- * a fresh (warm) send. Within the 30–60s band the requester specified. */
-const LAZY_PREPARE_TTL_MS = 45_000
-
-const LAZY_TIMING_BENCH = readTimingBenchFlag()
-
-type LazyPreparePhase = "speculative" | "confirmed"
-
-interface Deferred<T> {
-  promise: Promise<T>
-  resolve: (value: T) => void
-  reject: (reason: unknown) => void
-}
-
-function makeDeferred<T = void>(): Deferred<T> {
-  let resolve!: (value: T) => void
-  let reject!: (reason: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
-
-function sendFingerprint(tag: string, amount: string, tokenAddress: string): string {
-  return `${tag}|${amount}|${tokenAddress}`
-}
+// The speculative-prepare orchestration (refs, teardown, confirm-resolve,
+// single-flight arm, TTL) lives in the shared `useLazyPrepare` hook; the
+// send-specific seams are wired below. Shared primitives (`fingerprint`,
+// `Deferred`, TTL, bench logging) come from `./lazyStart`.
 export type FlowMode = "send" | "request"
 
 /**
@@ -349,59 +325,45 @@ export function usePaymentFlow({
   // (dismiss / TTL / background / blur / unmount / input-change) rejects it while
   // still `phase === "speculative"`. Single-flight: one live gate at a time,
   // keyed by input fingerprint.
-  const prepareGateRef = useRef<Deferred<void> | null>(null)
-  const preparePhaseRef = useRef<LazyPreparePhase | null>(null)
-  const prepareFingerprintRef = useRef<string | null>(null)
-  const prepareTtlTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // True only while `startSend` is blocked on `await gate.promise` (post-prep,
-  // pre-sign). Partitions row-cancellation ownership: pre-prep teardown is
-  // handled by startSend's resume-checks; post-prep teardown is owned by
-  // teardownPrepare. Prevents a double synth-row terminal write.
-  const prepareAwaitingGateRef = useRef<boolean>(false)
-
-  // Off-chain teardown of a speculative prepare (the confirmation modal's
-  // X/dismiss, TTL, background/blur, unmount, or input-change). Gated to
-  // `phase === "speculative"` so it NEVER cancels a send the user already
-  // confirmed. Rejects the gate (→ wallet.sendTx prelude-abort → releases the
-  // anchor pin) and, only once `startSend` is blocked on the gate (post-prep),
-  // cancels the speculative synth row. Pre-prep cancellation is owned by
-  // `startSend`'s own resume-checks, so the awaiting-gate guard prevents a
-  // double synth-row terminal write.
-  const teardownPrepare = useCallback((reason: string) => {
-    if (preparePhaseRef.current !== "speculative") return
-    preparePhaseRef.current = null
-    prepareFingerprintRef.current = null
-    if (prepareTtlTimerRef.current) {
-      clearTimeout(prepareTtlTimerRef.current)
-      prepareTtlTimerRef.current = null
-    }
-    // Invalidate the in-flight prep attempt so its resume-checks bail.
-    confirmInFlightAttemptRef.current = null
-    // Post-prep only: own the synth-row cancellation (pre-prep is the
-    // resume-checks' job — see startSend).
-    if (prepareAwaitingGateRef.current) {
-      const ctx = confirmContextRef.current
-      if (ctx) {
-        TxLifecycleService.getInstance().completeTransaction(
-          ctx.queueId,
-          QueueStatus.CANCELLED,
-          undefined,
-          "Cancelled by user before submit",
-        )
+  // `prepareAwaitingGateRef` is true only while `startSend` is blocked on
+  // `await gate.promise` (post-prep, pre-sign). It partitions row-cancellation
+  // ownership: pre-prep teardown is handled by startSend's resume-checks;
+  // post-prep teardown is owned by `teardownRow`. Prevents a double synth-row
+  // terminal write.
+  const {
+    registerRunPrepare,
+    armPrepare,
+    resolveConfirm,
+    teardownPrepare,
+    settleConfirmed,
+    getPhase,
+    prepareAwaitingGateRef,
+  } = useLazyPrepare({
+    beginSending: () => {
+      setFlowStep("sending")
+      setFlowError("")
+    },
+    canStartEager: () => !(confirmInFlightRef.current || confirmContextRef.current !== null),
+    teardownRow: ({ awaitingGate }) => {
+      // Invalidate the in-flight prep attempt so its resume-checks bail.
+      confirmInFlightAttemptRef.current = null
+      // Post-prep only: own the synth-row cancellation (pre-prep is the
+      // resume-checks' job — see startSend).
+      if (awaitingGate) {
+        const ctx = confirmContextRef.current
+        if (ctx) {
+          TxLifecycleService.getInstance().completeTransaction(
+            ctx.queueId,
+            QueueStatus.CANCELLED,
+            undefined,
+            "Cancelled by user before submit",
+          )
+        }
+        confirmContextRef.current = null
       }
-      confirmContextRef.current = null
-    }
-    // Reject the gate: startSend's `await gate.promise` throws AbortError, and
-    // the wallet's pre-sign gate rejects, releasing the anchor pin via its
-    // finally.
-    prepareGateRef.current?.reject(makeAbortError())
-    prepareGateRef.current = null
-    prepareAwaitingGateRef.current = false
-    confirmInFlightRef.current = false
-    if (LAZY_TIMING_BENCH) {
-      console.log(`[LazySim] teardownPrepare reason=${reason}`)
-    }
-  }, [])
+      confirmInFlightRef.current = false
+    },
+  })
 
   // shared cancel state machine + double-tap latch +
   // immediate-dismiss contract. Hook owns synchronous-before-async ordering,
@@ -594,13 +556,14 @@ export function usePaymentFlow({
     // synth row). If the user already confirmed (brief window before the UI
     // flips to "sending"), route to the post-confirm cancel path, not a bare
     // navigation that would orphan a real in-flight send.
-    if (preparePhaseRef.current === "confirmed") {
-      cancel()
-      return
-    }
-    teardownPrepare("dismiss")
-    setFlowStep("amount")
-  }, [cancel, teardownPrepare])
+    routeConfirmDismiss(getPhase(), {
+      onConfirmed: cancel,
+      onSpeculative: () => {
+        teardownPrepare("dismiss")
+        setFlowStep("amount")
+      },
+    })
+  }, [cancel, getPhase, teardownPrepare])
 
   const onRetry = useCallback(() => {
     setFlowStep("confirm")
@@ -918,9 +881,7 @@ export function usePaymentFlow({
       confirmContextRef.current = null
       // Lazy-start: clear prepare state on the success terminal so a later
       // confirm screen doesn't read a stale "confirmed" phase.
-      preparePhaseRef.current = null
-      prepareGateRef.current = null
-      prepareAwaitingGateRef.current = false
+      settleConfirmed()
 
       // ─── Detached: mining wait + race-aware SUCCESS gate ────────────────
       //
@@ -1043,11 +1004,6 @@ export function usePaymentFlow({
         "Send transaction setup/submit error:",
         error instanceof Error ? error.message : error,
       )
-      // [LazySim debug] full stack to locate the origin of a failure (bench-gated;
-      // TEMPORARY — remove before merge once the smoke-test is complete).
-      if (LAZY_TIMING_BENCH) {
-        console.error("[LazySim] send error stack:", error instanceof Error ? error.stack : error)
-      }
       provingProgress.emitReset()
       if (queueId) {
         txLifecycleService.completeTransaction(
@@ -1075,52 +1031,26 @@ export function usePaymentFlow({
     // `wallet?.node` is read inside the early-broadcast branch.
     wallet,
     transferBroadcaster,
+    settleConfirmed,
   ])
 
-  // Latest `startSend` in a ref so the speculative-prepare effect can call it
-  // WITHOUT depending on its churning identity: startSend's useCallback deps
-  // include `usdcAsset`, whose object identity changes on every balance refresh,
-  // so a direct dep would re-run the prepare effect (and re-arm a speculative
-  // send) on each refresh. Assign-during-render keeps the ref current before any
-  // effect runs (order-independent); it is read only inside the prepare effect.
-  const startSendRef = useRef(startSend)
-  startSendRef.current = startSend
+  // Register the speculative runner. `startSend` closes over the hook's returned
+  // `prepareAwaitingGateRef` and `settleConfirmed`, so it is defined after
+  // `useLazyPrepare` and wired here (render-phase) rather than passed as a
+  // constructor arg. The hook reads the latest runner via its own ref, so the
+  // prepare effect never depends on `startSend`'s churning identity (its deps
+  // include `usdcAsset`, whose object identity changes on every balance refresh).
+  registerRunPrepare(startSend)
 
   // ─── Confirm tap ─────────────────────────────────────────────────────────
   //
   // If a speculative prepare is live, just open its gate (the send is already
   // mid-flight from modal mount — sim/finalize overlapped the user's dwell).
   // Otherwise (TTL expired, never started) run a fresh eager send with a
-  // pre-resolved gate.
+  // pre-resolved gate. Delegated to the shared hook.
   const handleConfirmSend = useCallback(() => {
-    const gate = prepareGateRef.current
-    if (gate && preparePhaseRef.current === "speculative") {
-      // Disarm teardown BEFORE opening the gate so no dismiss/unmount in the
-      // same tick can cancel the now-confirmed send.
-      preparePhaseRef.current = "confirmed"
-      if (prepareTtlTimerRef.current) {
-        clearTimeout(prepareTtlTimerRef.current)
-        prepareTtlTimerRef.current = null
-      }
-      setFlowStep("sending")
-      setFlowError("")
-      if (LAZY_TIMING_BENCH) console.log("[LazySim] confirm (gate opened)")
-      gate.resolve()
-      return
-    }
-    // Eager fallback: no live speculative prepare. Match startSend's drain guard
-    // BEFORE flipping the UI, so a Confirm tapped while a prior send is draining
-    // is a no-op (stays on "confirm") rather than a stuck "sending".
-    if (confirmInFlightRef.current || confirmContextRef.current !== null) return
-    const eager = makeDeferred<void>()
-    eager.resolve()
-    preparePhaseRef.current = "confirmed"
-    prepareGateRef.current = eager
-    setFlowStep("sending")
-    setFlowError("")
-    if (LAZY_TIMING_BENCH) console.log("[LazySim] confirm (eager — no speculative prepare)")
-    void startSend(eager)
-  }, [startSend])
+    resolveConfirm()
+  }, [resolveConfirm])
 
   // ─── Speculative prepare on confirm-modal mount ──────────────────────────
   //
@@ -1146,31 +1076,7 @@ export function usePaymentFlow({
     // a "speculative" gate that startSend then refuses to start, hanging the
     // Confirm tap that later resolves that dead gate.
     if (confirmInFlightRef.current || confirmContextRef.current !== null) return
-    const fp = sendFingerprint(contactTag, enteredAmount, usdcAddress)
-    // Already preparing this exact input while the prepare is still live → no-op
-    // (covers benign same-input re-renders; phase stays "speculative"). It does
-    // NOT cover a re-run after the cleanup nulled the phase (dev StrictMode
-    // setup→cleanup→setup) — that path re-arms, which is harmless in dev only.
-    if (preparePhaseRef.current === "speculative" && prepareFingerprintRef.current === fp) {
-      return
-    }
-    // A live speculative prepare for a stale input → tear it down first.
-    if (preparePhaseRef.current === "speculative") {
-      teardownPrepare("input-change")
-    }
-    const gate = makeDeferred<void>()
-    // Mark the gate's rejection handled — a teardown can reject it before
-    // startSend threads gate.promise into sendToken (StrictMode / quick
-    // dismiss), which would otherwise surface as an unhandled rejection. The
-    // real consumer (startSend's `await gate.promise`) still sees the rejection.
-    gate.promise.catch(() => {})
-    prepareGateRef.current = gate
-    preparePhaseRef.current = "speculative"
-    prepareFingerprintRef.current = fp
-    if (prepareTtlTimerRef.current) clearTimeout(prepareTtlTimerRef.current)
-    prepareTtlTimerRef.current = setTimeout(() => teardownPrepare("ttl"), LAZY_PREPARE_TTL_MS)
-    if (LAZY_TIMING_BENCH) console.log(`[LazySim] prepare start fp=${fp}`)
-    void startSendRef.current(gate)
+    armPrepare(fingerprint(contactTag, enteredAmount, usdcAddress))
     return () => {
       teardownPrepare("left-confirm")
     }
@@ -1182,6 +1088,7 @@ export function usePaymentFlow({
     tokenService,
     contactTag,
     enteredAmount,
+    armPrepare,
     teardownPrepare,
   ])
 
