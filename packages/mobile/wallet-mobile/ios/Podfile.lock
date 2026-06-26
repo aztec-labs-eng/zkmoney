@@ -403,10 +403,12 @@ PODS:
   - libwebp/sharpyuv (1.5.0)
   - libwebp/webp (1.5.0):
     - libwebp/sharpyuv
+  - lottie-ios (4.6.0)
   - MessagePacker (0.4.7)
   - MMKVCore (2.4.0)
   - NativeUI (1.0.0):
     - ExpoModulesCore
+    - lottie-ios (~> 4.5)
   - NitroMmkv (4.3.1):
     - boost
     - DoubleConversion
@@ -3798,6 +3800,7 @@ SPEC REPOS:
     - libavif
     - libdav1d
     - libwebp
+    - lottie-ios
     - MessagePacker
     - MMKVCore
     - OpenSSL-Universal
@@ -4133,9 +4136,10 @@ SPEC CHECKSUMS:
   libavif: 5f8e715bea24debec477006f21ef9e95432e254d
   libdav1d: 23581a4d8ec811ff171ed5e2e05cd27bad64c39f
   libwebp: 02b23773aedb6ff1fd38cec7a77b81414c6842a8
+  lottie-ios: 8f959969761e9c45d70353667d00af0e5b9cadb3
   MessagePacker: ab2fe250e86ea7aedd1a9ee47a37083edd41fd02
   MMKVCore: 3d16ce9f7d411e135020915fde98a056859a1efa
-  NativeUI: 524749cd4c0a410ae5740b078530d91a3e3fba99
+  NativeUI: 885b901042ed17dcca760b7afd6ace754f878a6c
   NitroMmkv: ef2074caf812c4e421ff5cfd61ddec2d9d520fea
   NitroModules: 7268cbdc66d6ead3200894003724f9dce9405b7d
   noirc-abi-rn: d7734f04a48107a4764c4e1685e23f508ab6f5aa
