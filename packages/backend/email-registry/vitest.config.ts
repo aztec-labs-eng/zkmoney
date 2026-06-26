@@ -8,5 +8,6 @@ export default defineConfig({
     globalSetup: ["test/globalSetup.ts"],
     include: ["test/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/dist/**"],
+    fileParallelism: false,
   },
 })

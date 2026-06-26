@@ -24,6 +24,10 @@ dotenv.config({ path: "../.env" })
 // Distinct from the block-hash networkId, which keys only the Postgres mirror.
 const NETWORK_KEY = process.env.NETWORK_KEY ?? NETWORK
 
+// Set once the lock is acquired; cleared on release. Lets main().catch release a held
+// lock when boot throws after acquire (otherwise it lingers until its DynamoDB TTL).
+let lockOwner: string | null = null
+
 // Structured metric log lines (mirrors the probe's OIDC_PROBE_METRIC). No
 // CloudWatch SDK dep — the IaC metric-filters (Unit 7) match these tokens.
 // Shape: `OIDC_COMMIT_METRIC {json}`. The token prefix means the line is NOT
@@ -146,6 +150,7 @@ async function main() {
     process.exit(0)
   }
   logger.log(`Commit lock acquired for ${NETWORK_KEY} (owner ${ownerId})`)
+  lockOwner = ownerId
 
   // Renew heartbeat so a long commit (Fargate boot + PXE init + tx) isn't
   // reclaimed mid-flight. Stopped + lock released by releaseLock() before exit.
@@ -160,6 +165,7 @@ async function main() {
     clearInterval(renewTimer)
     const released = await commitLock.release(NETWORK_KEY, ownerId)
     if (released.isErr()) logger.error("Commit lock release errored:", released.error)
+    lockOwner = null
   }
 
   // Heavy Aztec deps loaded lazily so the process boots fast in environments
@@ -239,7 +245,12 @@ async function main() {
     contractService,
   )
 
-  const jwkSyncService = new JWKSyncService(emailRegistryServer, NETWORK_KEY)
+  // Read the same remove-safe knobs the probe uses (REMOVAL_MIN_PROBES / REMOVAL_MIN_ELAPSED_MS),
+  // so tuning them keeps probe-trigger and committer-removal timing in lockstep.
+  const jwkSyncService = new JWKSyncService(emailRegistryServer, NETWORK_KEY, {
+    absenceThreshold: Number(process.env.REMOVAL_MIN_PROBES ?? 3),
+    minElapsedMs: Number(process.env.REMOVAL_MIN_ELAPSED_MS ?? 900_000),
+  })
   // Build the fee override per run so the PasswordFPC's embedded max_fee tracks current fees.
   // The override carries `from` explicitly — getSendOptions returns it verbatim (no default merge).
   const sync = async () => {
@@ -286,7 +297,11 @@ async function main() {
   process.on("SIGTERM", shutdown)
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   logger.error("JWK cron failed to start:", err)
+  if (lockOwner) {
+    const released = await commitLock.release(NETWORK_KEY, lockOwner)
+    if (released.isErr()) logger.error("Commit lock release errored on failure:", released.error)
+  }
   process.exit(1)
 })

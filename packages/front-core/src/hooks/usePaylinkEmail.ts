@@ -791,16 +791,11 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
-        // must have the tagging secret to refund
-        if (!paylinkParams.taggingSecret) {
-          return { success: false, error: "Tagging secret not found" }
-        }
-
         const result = await paylinkService.refundPaylink(
           DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams.secret,
           paylinkParams.initHash,
-          paylinkParams.taggingSecret,
+          paylinkParams.taggingSecret!,
           new TxHash(Fr.fromString(paylinkParams.txHash)),
           gracePeriod,
           {

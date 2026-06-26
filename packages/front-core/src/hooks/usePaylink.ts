@@ -695,11 +695,6 @@ export const usePaylink = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
-        // must have the tagging secret to refund
-        if (!paylinkParams.taggingSecret) {
-          return { success: false, error: "Tagging secret not found" }
-        }
-
         const paylinkType = paylinkParams.paylinkType as ContractName
         // `refundPaylink` currently does not take a `resolveSpendMetadata`
         // option — the SDK's refund path nullifies the paylink-owned note
@@ -710,7 +705,7 @@ export const usePaylink = () => {
           paylinkType,
           paylinkParams.secret,
           paylinkParams.initHash,
-          paylinkParams.taggingSecret,
+          paylinkParams.taggingSecret!,
           new TxHash(Fr.fromString(paylinkParams.txHash)),
           gracePeriod,
           {

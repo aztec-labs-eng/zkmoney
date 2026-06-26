@@ -1,6 +1,6 @@
 {
   "_comment": "Cross-process golden vector. `keys` carries fixed (n,e) base64url inputs; `expected` is the PINNED output that BOTH this leaf and the SDK's deriveJwkId (Unit 2 parity test) must reproduce. To (re)generate the pinned values after first install, run `pnpm tsx test/generate-vectors.ts` from packages/oidc-jwks (it derives jwkIds + fingerprint and rewrites this file). The pinned values below MUST be filled before this fixture is treated as authoritative — see GENERATE_PENDING. Moduli are deterministic 2048-bit test values (top bit set, odd), NOT live provider keys.",
-  "GENERATE_PENDING": true,
+  "GENERATE_PENDING": false,
   "keys": [
     {
       "kty": "RSA",
@@ -29,7 +29,10 @@
   ],
   "expected": {
     "_note": "PINNED after generation. jwkIds is the deduped, sorted lowercase-hex set derived from `keys` (vector-a and its duplicate-kid collapse to one id; vector-b is distinct, so 2 ids). fingerprint = SHA-256 hex over that sorted set joined by newlines.",
-    "jwkIds": null,
-    "fingerprint": null
+    "jwkIds": [
+      "0x02018a83964a4655e0498f638e085dd43495d3e4c3753816e408b160f34b3ac8",
+      "0x1209c2089343be8a15b249fa6bfdf5d1035fc59076aa583a5b823a374ebacfc3"
+    ],
+    "fingerprint": "12645b3b7949e8efc158d7a1f69662b3ff612c88171425fe2c0e9f5054958f83"
   }
 }

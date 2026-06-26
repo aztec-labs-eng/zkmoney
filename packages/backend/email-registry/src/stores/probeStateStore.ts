@@ -7,8 +7,8 @@ import { getDocClient, probeStateTableName, type StoreError } from "./client.js"
 // timestamp. Drives remove-safe: a key is removed only after it has been
 // absent for N consecutive observations AND a minimum elapsed time.
 //
-// The commit task is the sole observer/writer. The whole per-issuer absence map lives in one item keyed
-// by `${networkKey}#${issuer}`, so a read is a single GetItem.
+// Both the probe and the commit task read+write this map (only the committer holds the commit lock), so the whole per-issuer map is one item keyed by
+// `${networkKey}#${issuer}`, so a read is a single GetItem.
 
 export type AbsenceRecord = {
   count: number
