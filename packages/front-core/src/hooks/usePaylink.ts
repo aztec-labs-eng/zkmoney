@@ -19,13 +19,7 @@ import {
   isPaylinkAlreadySpentRevert,
   PAYLINK_ALREADY_SPENT_MESSAGE,
 } from "src/core"
-import {
-  useAccountContext,
-  useAssetContext,
-  useAztecContext,
-  useOidcKeyRegistryContext,
-  useOidcKeyRegistryContext,
-} from "src/contexts"
+import { useAccountContext, useAssetContext, useAztecContext, useOidcKeyRegistryContext } from "src/contexts"
 import { Asset, PaylinkTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
