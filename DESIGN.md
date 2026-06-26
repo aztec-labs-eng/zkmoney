@@ -322,6 +322,7 @@ A new piece of code lands in the deepest layer that fits:
 - **NetworkStorage** is special: it calls `createAztecNodeClient` to validate a node URL via RPC. That is node RPC, not contract interaction, so it stays here.
 - **Services:** `DepositTrackingService`, `WithdrawalTrackingService`, `BridgeActivityFeed`, `TxLifecycleService`, `TagService`, `MasterKeyVault`, `TestAlphaAuthService`, `GlobalEventEmitter`.
 - **React hooks:** thin wrappers over the storage and services, used identically from any React surface.
+- **Paylink create-result contract:** `usePaylink.createDirectPaylink` / `usePaylinkEmail.createEmailPaylink` carry submit evidence on the generic-failure path. A *post-submit* create failure (the deploy tx is already on-chain because `createPaylinkContract` returned a `txHash`, but a later patch / link-generation step throws) returns `submittedTrackingFailed: true` and leaves the synth row in its pre-mining state for the polling loop to reconcile — it is **not** mis-written `FAILED`. A true *pre-submit* failure (the tx never submitted) keeps the bare `{ success: false, error }` shape and writes `FAILED`. This generalizes the flag the `SubmittedPendingRecordPersistError` path already raised, so callers can treat any submit-evidence result as a non-retryable submitted state (re-tapping would double-escrow) and reserve retry affordances for the genuinely pre-submit case.
 
 ### 3.4 Mobile
 

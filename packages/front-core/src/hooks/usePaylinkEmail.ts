@@ -32,10 +32,12 @@ export interface EmailPaymentResult {
   queueId?: string
   paylinkParams?: PaylinkParams
   /**
-   * Typed flag for the `SubmittedPendingRecordPersistError` path. See
-   * `usePaylink.ts` —
-   * caller must treat this as a non-retryable submitted state to avoid
-   * double-escrow on Send re-tap.
+   * Typed flag for any POST-SUBMIT create failure — the
+   * `SubmittedPendingRecordPersistError` pending-record path OR a later
+   * patch/link-generation step that throws after the deploy tx is on-chain.
+   * See `usePaylink.ts`. Callers MUST treat it as a non-retryable submitted
+   * state (re-tapping would double-escrow). Distinct from `success: false`
+   * with a generic error string (pre-submit).
    */
   submittedTrackingFailed?: boolean
 }
@@ -203,6 +205,13 @@ export const usePaylinkEmail = () => {
       const { queueId, operationId } = ids
       setCurrentQueueId(queueId)
 
+      // Submit-boundary tracking — see `usePaylink.ts` for the rationale.
+      // `submitted` flips true only once `createPaylinkContract` returns a
+      // txHash; the generic catch reads it to tell a POST-submit failure apart
+      // from a true pre-submit failure. Declared outside `try` for the catch.
+      let submitted = false
+      let submittedTxHash: string | undefined
+
       try {
         // Compute email commitment hash
         const emailHash = await paylinkService.computeCommitmentHash(
@@ -279,6 +288,10 @@ export const usePaylinkEmail = () => {
         )
 
         const txHash = paylinkParams.txHash
+        // On-chain submit boundary crossed: anything that throws below has a
+        // submitted deploy tx behind it (see the generic catch).
+        submitted = true
+        submittedTxHash = txHash
 
         // Patch txHash + secret + partialAddress BEFORE generatePaymentLink.
         // See usePaylink.ts for rationale —
@@ -367,6 +380,36 @@ export const usePaylinkEmail = () => {
             success: false,
             error: `Submitted; tracking failed: ${error.cause.message}`,
             txHash: error.txHash,
+            queueId,
+            submittedTrackingFailed: true,
+          }
+        }
+        // Post-submit failure: parity with `usePaylink.createDirectPaylink`.
+        // `createPaylinkContract` already returned a txHash (the deploy tx is
+        // on-chain) but a later patch/link-generation step threw. Writing
+        // FAILED would mis-classify a submitted tx, so leave the row in its
+        // pre-mining state for the polling loop to reconcile via the
+        // already-patched on-chain hash, best-effort re-patch the hash, and
+        // flag `submittedTrackingFailed` so the caller treats it as a
+        // non-retryable submitted state instead of a generic failure.
+        if (submitted) {
+          console.error(
+            "[usePaylinkEmail] paylink-deploy submitted but a post-submit step failed:",
+            error instanceof Error ? error.message : error,
+          )
+          try {
+            // submittedTxHash is set in lockstep with `submitted` above.
+            await txLifecycleService.patchTxHashForQueue(queueId, submittedTxHash!)
+          } catch (patchErr) {
+            console.error(
+              "[usePaylinkEmail] patchTxHashForQueue failed in post-submit failure path:",
+              patchErr,
+            )
+          }
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : "Unknown error occurred",
+            txHash: submittedTxHash,
             queueId,
             submittedTrackingFailed: true,
           }

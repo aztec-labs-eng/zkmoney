@@ -30,12 +30,12 @@ export interface PaylinkResult {
   queueId?: string
   paylinkParams?: PaylinkParams
   /**
-   * Typed flag for the `SubmittedPendingRecordPersistError` path. The
-   * deploy tx is on-chain
-   * but the wallet's local pending-record persist failed, so callers MUST
-   * treat this as a non-retryable submitted state — re-tapping Send would
-   * escrow funds a second time. Distinct from `success: false` with a
-   * generic error string.
+   * Typed flag for any POST-SUBMIT create failure — the
+   * `SubmittedPendingRecordPersistError` pending-record path OR a later
+   * patch/link-generation step that throws after the deploy tx is on-chain.
+   * Callers MUST treat it as a non-retryable submitted state (re-tapping
+   * would double-escrow). Distinct from `success: false` with a generic
+   * error string (pre-submit).
    */
   submittedTrackingFailed?: boolean
 }
@@ -216,6 +216,14 @@ export const usePaylink = () => {
       const { queueId, operationId } = ids
       setCurrentQueueId(queueId)
 
+      // Submit-boundary tracking. `submitted` flips true only once
+      // `createPaylinkContract` has returned a txHash (the deploy tx is
+      // on-chain). The generic catch reads it to tell a POST-submit failure (a
+      // later patch/link-generation step throwing) apart from a true pre-submit
+      // failure — declared outside `try` so the catch can see it.
+      let submitted = false
+      let submittedTxHash: string | undefined
+
       try {
         const hash = await paylinkService.computeCommitmentHash(
           DEFAULT_CONTRACTS.paylinkDirect,
@@ -287,6 +295,10 @@ export const usePaylink = () => {
         )
 
         const txHash = paylinkParams.txHash
+        // On-chain submit boundary crossed: anything that throws below has a
+        // submitted deploy tx behind it (see the generic catch).
+        submitted = true
+        submittedTxHash = txHash
 
         // Patch txHash + secret + partialAddress BEFORE generatePaymentLink.
         // If link generation/storage throws
@@ -397,6 +409,37 @@ export const usePaylink = () => {
             success: false,
             error: `Submitted; tracking failed: ${error.cause.message}`,
             txHash: error.txHash,
+            queueId,
+            submittedTrackingFailed: true,
+          }
+        }
+        // Post-submit failure: `createPaylinkContract` already returned a
+        // txHash (the deploy tx is on-chain) but a later step — `patchTxHash`,
+        // `patchPaylinkSynthRow`, or `generatePaymentLink` — threw. Writing
+        // FAILED would mis-classify a submitted tx, so we generalize the
+        // `SubmittedPendingRecordPersistError` path above: leave the row in its
+        // pre-mining state for the polling loop to reconcile via the
+        // already-patched on-chain hash, best-effort re-patch the hash for
+        // safety, and flag `submittedTrackingFailed` so the caller treats it as
+        // a non-retryable submitted state instead of a generic failure.
+        if (submitted) {
+          console.error(
+            "[usePaylink] paylink-deploy submitted but a post-submit step failed:",
+            error instanceof Error ? error.message : error,
+          )
+          try {
+            // submittedTxHash is set in lockstep with `submitted` above.
+            await txLifecycleService.patchTxHashForQueue(queueId, submittedTxHash!)
+          } catch (patchErr) {
+            console.error(
+              "[usePaylink] patchTxHashForQueue failed in post-submit failure path:",
+              patchErr,
+            )
+          }
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : "Unknown error occurred",
+            txHash: submittedTxHash,
             queueId,
             submittedTrackingFailed: true,
           }
