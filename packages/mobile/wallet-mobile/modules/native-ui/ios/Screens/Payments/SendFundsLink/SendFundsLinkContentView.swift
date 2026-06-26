@@ -24,8 +24,6 @@ struct SendFundsLinkContentView: View {
     var onRefundCancel: (() -> Void)?
     var onDone: (() -> Void)?
 
-    private let purpleCyanGradient = AppTheme.purpleCyanGradient
-
     /// True while the "Link ready" celebration is playing over the dimmed form,
     /// before the share-link result is revealed. Set on a fresh `sending →
     /// success` transition and cleared when the success Lottie finishes.
@@ -69,9 +67,9 @@ struct SendFundsLinkContentView: View {
             ZStack {
                 switch viewModel.step {
                 case "refunding":
-                    // Refund proving state with an explicit Cancel button that
-                    // fires `onRefundCancel`.
-                    refundingView
+                    // Refund proving floats over the dimmed result (same sheet
+                    // chrome as create); keep the result behind it.
+                    successView()
                         .transition(.opacity)
                 case "success":
                     if showingLinkReady {
@@ -104,6 +102,19 @@ struct SendFundsLinkContentView: View {
                 PaylinkProvingSheet(
                     elapsed: viewModel.provingElapsed,
                     onCancel: { onBack?() }
+                )
+                .transition(.opacity)
+            }
+
+            // Refund proving sheet over the dimmed result while cancelling the
+            // link — same chrome/animation as create, fires `onRefundCancel`
+            // (routed through the second `useInFlowCancel` mount).
+            if viewModel.step == "refunding" {
+                PaylinkProvingSheet(
+                    title: "Cancelling link...",
+                    elapsed: viewModel.provingElapsed,
+                    cancelAccessibilityId: "paylink-cancel-during-refunding",
+                    onCancel: { onRefundCancel?() }
                 )
                 .transition(.opacity)
             }
@@ -193,83 +204,6 @@ struct SendFundsLinkContentView: View {
         }
     }
 
-    // MARK: - Refunding Step (Proving)
-
-    private var refundingView: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                Text("Cancel payment link")
-                    .font(.appSectionHead)
-                    .foregroundColor(.white)
-                    .tracking(0.3)
-                Spacer()
-            }
-            .padding(.vertical, 13)
-            .padding(.horizontal, 16)
-
-            Spacer()
-
-            VStack(spacing: 24) {
-                ZStack {
-                    Circle()
-                        .fill(purpleCyanGradient)
-                        .frame(width: 80, height: 80)
-
-                    ProgressView()
-                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                        .scaleEffect(1.2)
-                }
-
-                VStack(spacing: 8) {
-                    Text("Processing refund…")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundColor(.white)
-
-                    if !viewModel.provingStage.isEmpty {
-                        Text(provingStageText)
-                            .font(.appBodyMedium)
-                            .foregroundColor(AppTheme.secondaryText)
-                    }
-                }
-
-                // Explicit Cancel affordance during the refund proving window.
-                // Fires `onRefundCancel`, routed through the second
-                // `useInFlowCancel` mount (kind: "paylink-refund").
-                Button(action: { onRefundCancel?() }) {
-                    Text("Cancel")
-                        .font(.appBodyMedium)
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 10)
-                        .background(
-                            Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1)
-                        )
-                }
-                .buttonStyle(ScaleButtonStyle())
-                .accessibilityIdentifier("paylink-cancel-during-refunding")
-                .padding(.top, 8)
-            }
-
-            Spacer()
-        }
-    }
-
-    private var provingStageText: String {
-        let elapsed = viewModel.provingElapsed
-        switch viewModel.provingStage {
-        case "simulating":
-            return "Simulating transaction... \(elapsed)s"
-        case "witgen":
-            return "Generating witnesses... \(elapsed)s"
-        case "proving":
-            return "Generating proof... \(elapsed)s"
-        case "mining":
-            return "Submitting to network..."
-        default:
-            return ""
-        }
-    }
 }
 
 // MARK: - Paylink animation sheets
@@ -405,16 +339,20 @@ struct PaylinkAnimationSheet<Footer: View>: View {
     }
 }
 
-/// "Creating link…" proving sheet: looping zk-proof animation + a gradient
-/// Cancel button showing the elapsed proving time (count-up). Cancel aborts the
-/// in-flight prove (fires `onCancel` → React `handleBack`).
+/// Proving sheet shared by link **creation** ("Creating link…") and **refund**
+/// ("Cancelling link…"): the looping zk-proof animation + a gradient Cancel
+/// button showing the elapsed proving time (count-up). Cancel fires `onCancel`
+/// — for create that's the React `handleBack` abort; for refund the second
+/// `useInFlowCancel` mount (`kind: "paylink-refund"`).
 struct PaylinkProvingSheet: View {
+    var title: String = "Creating link..."
     let elapsed: Int
+    var cancelAccessibilityId: String = "paylink-cancel-during-sending"
     var onCancel: () -> Void
 
     var body: some View {
         PaylinkAnimationSheet(
-            title: "Creating link...",
+            title: title,
             animationName: PaylinkAnimation.proving,
             loopMode: .loop
         ) {
@@ -436,7 +374,7 @@ struct PaylinkProvingSheet: View {
                 .background(Capsule().fill(AppTheme.purpleCyanGradient))
             }
             .buttonStyle(ScaleButtonStyle())
-            .accessibilityIdentifier("paylink-cancel-during-sending")
+            .accessibilityIdentifier(cancelAccessibilityId)
         }
     }
 }
@@ -552,4 +490,16 @@ struct PaylinkLinkReadySheet: View {
         onRefundCancel: {},
         onDone: { print("done") }
     )
+}
+
+#Preview("Refunding sheet") {
+    ZStack {
+        AppTheme.background.ignoresSafeArea()
+        PaylinkProvingSheet(
+            title: "Cancelling link...",
+            elapsed: 3,
+            cancelAccessibilityId: "paylink-cancel-during-refunding",
+            onCancel: { print("refund-cancel") }
+        )
+    }
 }
