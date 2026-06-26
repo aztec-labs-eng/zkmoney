@@ -5,7 +5,7 @@ import { committedTableName, getDocClient, type StoreError } from "./client.js"
 
 // The committed store mirrors on-chain after each confirmed commit. It is the
 // single baseline for both the probe trigger and the committer's
-// change-detection (DESIGN B4). On-chain is ground truth; this is its post-confirm
+// change-detection. On-chain is ground truth; this is its post-confirm
 // mirror, written only by the committer.
 
 export type CommittedEntry = {
@@ -13,16 +13,12 @@ export type CommittedEntry = {
   fingerprint: string
 }
 
-// pk = `${networkKey}#${issuer}`. The lock item (commitLock.ts) lives in the
-// same table under a distinct pk shape, so committed-set reads never collide
-// with the lock.
+// pk = `${networkKey}#${issuer}`.
 function committedKey(networkKey: string, issuer: string): string {
   return `${networkKey}#${issuer}`
 }
 
-// Returns null when no committed item exists (cold start) — distinct from a
-// STORE_ERROR (store unreachable), which callers must treat as "unknown", not
-// "empty".
+// null = no committed item yet (cold start), distinct from STORE_ERROR (see StoreError).
 export async function getCommitted(
   networkKey: string,
   issuer: string,
@@ -48,7 +44,7 @@ export async function getCommitted(
 }
 
 // Committer-only. Written immediately after each issuer's own on-chain confirm
-// (never batched — R5), so a crash between confirm and put self-heals on the
+// (never batched), so a crash between confirm and put self-heals on the
 // next run.
 export async function putCommitted(
   networkKey: string,

@@ -1,16 +1,7 @@
-/**
- * Cross-package parity: SDK `PublicKeyRegistry.deriveJwkId` ↔ `@obsidion/oidc-jwks`.
- *
- * The leaf carries its OWN copy of `deriveJwkId` (+ `BigNumParamGen`) so the SDK-free probe
- * Lambda can import it without dragging in `@aztec/*`. That copy MUST never drift from the
- * SDK's original. This test pins them together against the shared golden fixture
- * (`packages/oidc-jwks/test/fixtures/jwk-vectors.json`) — the same vector the leaf's
- * `fingerprint.golden.test.ts` asserts — so a one-sided change to either derivation fails.
- *
- * No SDK source change and no new SDK dependency: we call the existing public async
- * `deriveJwkId` method on a bare `PublicKeyRegistry` instance (no fetch, no PXE, no sandbox).
- * Mirrors the connect-codec shared-golden-vector pattern (multiple copies, one vector).
- */
+// Cross-package parity: the leaf's copy of deriveJwkId (+ BigNumParamGen) — carried so the
+// SDK-free probe Lambda avoids @aztec/* — must never drift from the SDK's
+// PublicKeyRegistry.deriveJwkId. Both are pinned against the shared golden fixture
+// (packages/oidc-jwks/test/fixtures/jwk-vectors.json).
 
 import { createHash } from "node:crypto"
 import { describe, it, expect } from "vitest"
@@ -25,8 +16,7 @@ const inputs = vectors.keys.map((k) => ({
   e: Base64.toBytes(k.e),
 }))
 
-// Canonical fingerprint, computed exactly as the leaf's `fingerprint`:
-// SHA-256 over the sorted, deduped, lowercased-hex id set joined by newlines.
+// Mirror of the leaf's fingerprint; the golden vector keeps them equal.
 function fingerprint(jwkIds: string[]): string {
   const normalized = [...new Set(jwkIds.map((id) => id.toLowerCase()))].sort()
   return createHash("sha256").update(normalized.join("\n")).digest("hex")
@@ -43,10 +33,8 @@ function sdkDerivedSet(ids: `0x${string}`[]): string[] {
 describe("deriveJwkId parity (SDK ↔ @obsidion/oidc-jwks)", () => {
   const pkr = new PublicKeyRegistry()
 
-  // Always runs (pre- and post-generation): the SDK derivation is deterministic and produces
-  // the leaf-style deduped/sorted set. vector-a and its duplicate-kid copy collapse to one id;
-  // vector-b is distinct → exactly 2 ids. This makes the suite meaningful before the fixture
-  // is pinned.
+  // SDK derivation is deterministic and yields the leaf-style deduped/sorted set: vector-a + its
+  // duplicate-kid copy collapse, vector-b stays distinct → 2 ids.
   it("SDK derivation is deterministic and matches the leaf-style set shape", async () => {
     const ids = await sdkDeriveAll(pkr)
     const again = await sdkDeriveAll(pkr)

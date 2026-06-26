@@ -1,4 +1,4 @@
-// Update JWK IDs from Google public keys - adds new keys and removes outdated ones
+// Manually trigger a JWK sync (Google + Apple) against the OidcKeyRegistry.
 import dotenv from "dotenv"
 dotenv.config()
 
@@ -9,19 +9,9 @@ import { placeholder } from "./placeholder.js"
 async function main(): Promise<void> {
   const networkId = process.env.NETWORK_ID || "1"
 
-  if (!networkId) {
-    console.error("NetworkId is required")
-    console.error("Set NETWORK_ID environment variable")
-    process.exit(1)
-  }
-
   const { wallet, adminAccount } = await placeholder()
 
-  const emailRegistry = new OidcKeyRegistryServer(
-    wallet,
-    adminAccount,
-    networkId,
-  )
+  const emailRegistry = new OidcKeyRegistryServer(wallet, adminAccount, networkId)
 
   const networkKey = process.env.NETWORK_KEY ?? networkId
   const jwkSyncService = new JWKSyncService(emailRegistry, networkKey)

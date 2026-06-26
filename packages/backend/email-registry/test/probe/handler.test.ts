@@ -2,10 +2,8 @@ import { describe, it, expect, beforeEach, vi } from "vitest"
 import { createHash } from "node:crypto"
 import { ok, err } from "neverthrow"
 
-// Env must be set before the handler module (and its transitive constants
-// module) evaluates. NETWORK drives the sandbox guard; NETWORK_KEY keys the
-// stores. Default to testnet so the probe does real work; the sandbox test
-// resets the module registry with NETWORK=sandbox.
+// Env must be set before the handler module loads: NETWORK gates the sandbox short-circuit;
+// NETWORK_KEY keys the stores.
 process.env.NETWORK = "testnet"
 process.env.NETWORK_KEY = "staging-testnet"
 process.env.JWK_COMMITTED_TABLE = "test-jwk-committed"
@@ -83,7 +81,9 @@ function jwks(ids: string[]) {
 // Default-happy store wiring: both issuers committed to the SAME set the fetch
 // returns ⇒ no trigger. Individual tests override per issuer.
 function committedEqualsFetched(ids: string[]) {
-  getCommitted.mockImplementation(async () => ok({ jwkIds: ids, fingerprint: realFingerprint(ids) }))
+  getCommitted.mockImplementation(async () =>
+    ok({ jwkIds: ids, fingerprint: realFingerprint(ids) }),
+  )
   getAbsence.mockImplementation(async () => ok({}))
   fetchJwks.mockImplementation(async () => jwks(ids))
 }
@@ -105,7 +105,9 @@ describe("probe handler", () => {
 
     expect(triggerCommit).not.toHaveBeenCalled()
     const lines = logLog.mock.calls.map((c) => String(c[0]))
-    expect(lines.some((l) => l.includes("OIDC_PROBE_METRIC") && l.includes("probe.heartbeat"))).toBe(true)
+    expect(
+      lines.some((l) => l.includes("OIDC_PROBE_METRIC") && l.includes("probe.heartbeat")),
+    ).toBe(true)
   })
 
   it("a new key → trigger fired (once per diverging issuer)", async () => {
@@ -118,8 +120,6 @@ describe("probe handler", () => {
         ? ok({ jwkIds: ["0xaa", "0xbb"], fingerprint: realFingerprint(["0xaa", "0xbb"]) })
         : ok({ jwkIds: ["0xz1"], fingerprint: realFingerprint(["0xz1"]) }),
     )
-    getAbsence.mockResolvedValue(ok({}))
-
     await handler()
 
     // Exactly one trigger — only Google diverged.
@@ -148,7 +148,7 @@ describe("probe handler", () => {
     await handler()
 
     // intended = {k1} (k2 removed) ≠ committed {k1,k2} ⇒ trigger, no additions.
-    expect(bumpAbsence).toHaveBeenCalledWith("staging-testnet", GOOGLE, ["0xk2"], undefined)
+    expect(bumpAbsence).toHaveBeenCalledWith("staging-testnet", GOOGLE, ["0xk2"], expect.any(Number))
     expect(triggerCommit).toHaveBeenCalledTimes(1)
   })
 
@@ -162,7 +162,6 @@ describe("probe handler", () => {
         ? ok({ jwkIds: ["0xk1", "0xk2"], fingerprint: realFingerprint(["0xk1", "0xk2"]) })
         : ok({ jwkIds: ["0xz1"], fingerprint: realFingerprint(["0xz1"]) }),
     )
-    getAbsence.mockResolvedValue(ok({}))
     // First absence ⇒ count 1, below N=3 ⇒ held, intended still {k1,k2}.
     bumpAbsence.mockImplementation(async (_nk: string, issuer: string) =>
       issuer === GOOGLE ? ok({ "0xk2": { count: 1, firstAbsentAt: recent } }) : ok({}),
@@ -208,7 +207,6 @@ describe("probe handler", () => {
         ? ok({ jwkIds: ["0xz1"], fingerprint: realFingerprint(["0xz1"]) })
         : ok({ jwkIds: ["0xnope"], fingerprint: realFingerprint(["0xnope"]) }),
     )
-    getAbsence.mockResolvedValue(ok({}))
 
     await handler()
 
@@ -229,10 +227,11 @@ describe("probe handler", () => {
       uri.startsWith(GOOGLE) ? jwks([]) : jwks(["0xz1"]),
     )
     getCommitted.mockImplementation(async (_nk: string, issuer: string) =>
-      ok({ jwkIds: issuer === GOOGLE ? ["0xk1"] : ["0xz1"], fingerprint: realFingerprint(issuer === GOOGLE ? ["0xk1"] : ["0xz1"]) }),
+      ok({
+        jwkIds: issuer === GOOGLE ? ["0xk1"] : ["0xz1"],
+        fingerprint: realFingerprint(issuer === GOOGLE ? ["0xk1"] : ["0xz1"]),
+      }),
     )
-    getAbsence.mockResolvedValue(ok({}))
-
     await handler()
 
     // Empty Google fetch is an anomaly, not an absence: no store read, no bump,
@@ -248,7 +247,6 @@ describe("probe handler", () => {
       uri.startsWith(GOOGLE) ? jwks(tooMany) : jwks(["0xz1"]),
     )
     getCommitted.mockResolvedValue(ok({ jwkIds: ["0xz1"], fingerprint: realFingerprint(["0xz1"]) }))
-    getAbsence.mockResolvedValue(ok({}))
 
     await handler()
 

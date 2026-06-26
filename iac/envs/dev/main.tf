@@ -545,7 +545,7 @@ output "address_registry_distribution_domain" {
 }
 
 # ─── OIDC key oracle stores (DynamoDB) ───────────────────────────────────────
-# Two IAM-separated tables (R14), per-env name_prefix so dev never shares rows /
+# Two IAM-separated tables, per-env name_prefix so dev never shares rows /
 # the commit lock with staging. The JWK cron runs as a docker-compose container
 # on the dev host, so it reaches DynamoDB via the dev-host instance role (below)
 # and reads the table names + NETWORK_KEY from compose env (materialized into
@@ -627,10 +627,6 @@ output "jwk_probe_state_table_name" {
 # EventBridge rule is required for the dev tier. NETWORK_KEY + table names reach
 # the compose containers via .env.dev (the `compose` secret bundle above).
 #
-# OIDC oracle alerting (Unit 7) targets STAGING only — see
-# iac/envs/staging/main.tf (SNS topic + the four aws_cloudwatch_metric_alarm
-# resources). Dev has no scheduled probe Lambda to emit a heartbeat and no ECS
-# RunTask path, so the probe-liveness / commit-convergence alarms have nothing
-# to watch here; the operator-key-age + commit-failure signals are emitted by
-# the compose cron's structured log lines but are inspected locally rather than
-# alarmed. No dev SNS topic / metric filters / alarms are provisioned.
+# No alerting in dev: no scheduled probe Lambda (no heartbeat) and no ECS
+# RunTask path, so staging owns the alarms (iac/envs/staging/main.tf). Dev's
+# commit-failure / operator-key-age log lines are inspected locally.

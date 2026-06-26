@@ -1,16 +1,11 @@
 import { ECSClient, RunTaskCommand } from "@aws-sdk/client-ecs"
 import { logger } from "../utils/logger.js"
 
-// Fire the heavy commit ECS task. The probe holds no signing secret and must
-// never pass container overrides: the commit task's IAM denies any
-// override-bearing RunTask (an `ecs:RunTask` escalation path that would let the
-// probe inject ADMIN_SECRET_KEY / FPC_PASSWORD via containerOverrides.environment
-// and read secrets R14 bars it from). So we send the bare task def only — the
-// task reads NETWORK_KEY and its secrets from its own definition.
-//
-// Concurrency is the commit task's problem, not the probe's: the commit task
-// acquires a DynamoDB conditional-write lock at boot and a duplicate launch
-// exits cleanly. The probe just fires.
+// Fire the heavy commit ECS task. NEVER pass container overrides: the commit task's IAM denies any
+// override-bearing RunTask, so a compromised probe can't inject secrets (e.g. ADMIN_SECRET_KEY) via
+// containerOverrides.environment. Send the bare task def — the task reads NETWORK_KEY + secrets from
+// its own definition. Concurrency is the commit task's problem (it takes a DynamoDB lock at boot);
+// the probe just fires.
 
 function requireEnv(name: string): string {
   const value = process.env[name]

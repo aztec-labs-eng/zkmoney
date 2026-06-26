@@ -15,7 +15,7 @@ import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 
 export const GOOGLE_OIDC_ISSUER = "https://accounts.google.com"
 export const APPLE_OIDC_ISSUER = "https://appleid.apple.com"
-const MAX_KEYS_PER_ISSUER = 10
+export const MAX_KEYS_PER_ISSUER = 10
 
 export class OidcKeyRegistryServer extends ServiceContractBase {
   public networkId: string
@@ -187,11 +187,7 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
         paddedGoogleJwkIds,
         googleJwkIds.length,
       ),
-      emailRegistry.methods.set_issuer_jwks(
-        appleIssuerHash,
-        paddedAppleJwkIds,
-        appleJwkIds.length,
-      ),
+      emailRegistry.methods.set_issuer_jwks(appleIssuerHash, paddedAppleJwkIds, appleJwkIds.length),
     ]
 
     if (auds.length === 0 && googleJwkIds.length === 0 && appleJwkIds.length === 0) {

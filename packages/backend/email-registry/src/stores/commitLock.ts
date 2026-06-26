@@ -4,7 +4,7 @@ import { Result, ok, err } from "neverthrow"
 import { logger } from "../utils/logger"
 import { committedTableName, getDocClient, type StoreError } from "./client.js"
 
-// Per-network commit lock (R9): the conditional-write primitive that guarantees
+// Per-network commit lock: the conditional-write primitive that guarantees
 // at most one commit task per network at a time. The lock item lives in the
 // committed table under a distinct pk (`lock#<networkKey>`), so it never
 // collides with a committed-set row.
@@ -23,9 +23,7 @@ function nowSeconds(): number {
   return Math.floor(Date.now() / 1000)
 }
 
-// Acquire the lock. Succeeds (returns true) only if no lock item exists OR the
-// existing item's ttl is already in the past (a crashed/expired holder). A live
-// lock held by someone else returns false.
+// Acquire the lock. Returns false if a live lock is held by someone else.
 //
 // The condition is checked atomically by DynamoDB on the single PutItem; a
 // loser sees ConditionalCheckFailedException and gets `false`. Any other error

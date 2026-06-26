@@ -37,18 +37,13 @@ const METRIC_TOKEN = "OIDC_COMMIT_METRIC"
 
 function emitMetric(metric: string, fields: Record<string, unknown> = {}): void {
   const json = JSON.stringify({ metric, networkKey: NETWORK_KEY, ...fields })
-  // For value-bearing metrics, append the numeric value as a trailing
-  // space-delimited token. The token prefix breaks `$.field` JSON selectors, so
-  // a space-delimited filter pattern (`[token, json, value]`) is how the alarm
-  // extracts the gauge — the JSON stays for humans/grep.
+  // Append the numeric value as a trailing space-delimited token so the metric-filter can extract the gauge.
   const trailing = typeof fields.value === "number" ? ` ${fields.value}` : ""
   logger.log(`${METRIC_TOKEN} ${json}${trailing}`)
 }
 
-// Emit the operator-key-age signal from the ADMIN_SECRET_KEY SSM parameter's
-// LastModifiedDate — NEVER the key bytes. Value is an age in days; no key
-// material in the line. AWS-only: skipped locally where the key comes from env,
-// not SSM. The daily safety-net run guarantees this fires at least once a day.
+// Emit operator-key-age (days since the ADMIN_SECRET_KEY SSM param's LastModifiedDate) — metadata only, never key
+// material. AWS-only; the daily safety-net run fires it once a day.
 async function emitOperatorKeyAge() {
   if (process.env.OBSIDION_SECRETS_SOURCE !== "aws") return
 
@@ -59,7 +54,6 @@ async function emitOperatorKeyAge() {
   const name = `${commonPathPrefix(tier)}ADMIN_SECRET_KEY`
   try {
     const client = new SSMClient({ region: process.env.AWS_REGION ?? "us-east-1" })
-    // No WithDecryption — metadata only, never the value.
     const res = await client.send(new GetParameterCommand({ Name: name }))
     const lastModified = res.Parameter?.LastModifiedDate
     if (!lastModified) {
@@ -114,7 +108,9 @@ async function main() {
   // (the probe throws if unset). Fail closed in any non-sandbox run so a
   // misconfigured tier can't silently key by a different value than the probe.
   if (!process.env.NETWORK_KEY) {
-    logger.error("NETWORK_KEY is required for the JWK cron (must match the probe) — refusing to start")
+    logger.error(
+      "NETWORK_KEY is required for the JWK cron (must match the probe) — refusing to start",
+    )
     process.exit(1)
   }
 
@@ -137,8 +133,8 @@ async function main() {
     process.exit(1)
   }
 
-  // R9 concurrency guard: acquire the per-network DynamoDB lock before booting the
-  // SDK. The loser of a race exits cleanly (0) — a held lock is not a failure.
+  // Concurrency guard: acquire the per-network DynamoDB lock before booting the SDK. The loser of a race exits
+  // cleanly (0) — a held lock is not a failure.
   const ownerId = randomUUID()
   const acquired = await commitLock.acquire(NETWORK_KEY, ownerId, LOCK_TTL_SECONDS)
   if (acquired.isErr()) {
@@ -226,10 +222,8 @@ async function main() {
 
   await contractService.fetchAddressesForRegistry()
 
-  // Fail closed: the JWK cron pays L2 fees via the PasswordFPC — never the drainable SponsorFPC.
-  // resolvePasswordFpc statically imports @obsidion/sdk, so lazy-import it here (after the other
-  // lazy imports) to keep it off the boot path. It validates the secret, discovers + registers the
-  // PasswordFPC, and throws on any failure → caught by main().catch → process.exit(1).
+  // Fail closed: the cron pays L2 fees via the PasswordFPC, never the drainable SponsorFPC. resolvePasswordFpc
+  // statically imports @obsidion/sdk, so lazy-import it here to keep it off the boot path; it throws on any failure.
   const { resolvePasswordFpc } = await import("../src/fpc/resolvePasswordFpc.js")
   const fpcPassword = assertFpcPassword()
   const { address: passwordFpcAddress } = await resolvePasswordFpc(

@@ -715,7 +715,7 @@ module "email_registry_jwk_cron" {
 }
 
 # ── OIDC key oracle stores (DynamoDB) ────────────────────────────────────────
-# Two IAM-separated tables (R14). committed = the post-confirm mirror of the
+# Two IAM-separated tables. committed = the post-confirm mirror of the
 # on-chain set + fingerprint + the commit lock item (TTL purges a crashed
 # holder's lock). probe-state = per-issuer absence counters driving remove-safe.
 # In Phase 1 the commit task is the sole reader/writer of both; the probe (Phase
@@ -745,7 +745,7 @@ module "email_registry_jwk_probe_state" {
 }
 
 # Commit task gets RW on BOTH tables — in Phase 1 it also writes probe-state
-# (R14's probe-only-writes-probe-state is a Phase-2 invariant). Scoped to the
+# (probe-only-writes-probe-state is a Phase-2 invariant). Scoped to the
 # two table ARNs via the cron module's existing task_role_name output.
 data "aws_iam_policy_document" "email_registry_jwk_cron_ddb" {
   statement {
@@ -773,8 +773,8 @@ resource "aws_iam_role_policy" "email_registry_jwk_cron_ddb" {
 # Cheap fetch/compare half of the oracle (Phase 2). Discovers + fetches JWKS,
 # updates absence counters, and triggers the heavy commit task (ecs:RunTask)
 # ONLY when intended ≠ committed. Holds NO signing secret — runtime_secret_arns
-# is empty, so the lambda-function module skips the SSM/KMS IAM block entirely
-# (R14). Bundled by iac/scripts/build-lambdas.sh (jwk-probe), rolled by
+# is empty, so the lambda-function module skips the SSM/KMS IAM block entirely.
+# Bundled by iac/scripts/build-lambdas.sh (jwk-probe), rolled by
 # deploy-lambdas-staging.yml.
 
 locals {
@@ -796,8 +796,7 @@ module "email_registry_jwk_probe" {
   memory_mb       = 256
   timeout_seconds = 30
 
-  # Empty ⇒ the module skips ALL SSM/KMS IAM. The probe holds no signing
-  # secret; this is how R14's "probe holds no operator key" is enforced.
+  # Empty ⇒ module skips all SSM/KMS IAM (probe holds no operator key).
   runtime_secret_arns = []
 
   env = {
@@ -808,7 +807,7 @@ module "email_registry_jwk_probe" {
     NETWORK_KEY           = "${local.env}-testnet"
     JWK_COMMITTED_TABLE   = module.email_registry_jwk_committed.name
     JWK_PROBE_STATE_TABLE = module.email_registry_jwk_probe_state.name
-    # Removal-grace knobs (R15). Defaults match the handler; set explicitly so
+    # Removal-grace knobs. Defaults match the handler; set explicitly so
     # they're tunable without a code change.
     REMOVAL_MIN_PROBES     = "3"
     REMOVAL_MIN_ELAPSED_MS = "900000"
@@ -826,11 +825,7 @@ module "email_registry_jwk_probe" {
   reserved_concurrency = 2
 }
 
-# Probe IAM (least privilege, R14):
-#   - probe-state table: full RW (absence counters)
-#   - committed table:   READ-ONLY (the committer is the sole writer)
-#   - ecs:RunTask + iam:PassRole on the commit task def only
-# Plus a hard Deny on any override-bearing RunTask (anti-escalation).
+# Probe IAM, least privilege. See per-statement sids below.
 data "aws_iam_policy_document" "email_registry_jwk_probe" {
   # probe-state: read + write (bump/reset/clear absence counters).
   statement {
@@ -886,28 +881,11 @@ data "aws_iam_policy_document" "email_registry_jwk_probe" {
     }
   }
 
-  # Anti-escalation Deny (Key Technical Decision: ecs:RunTask override-Deny).
-  # The threat: a RunTask carrying `containerOverrides.environment` could inject
-  # ADMIN_SECRET_KEY / FPC_PASSWORD (or swap the command/role) and read secrets
-  # R14 bars the probe from — a documented ecs:RunTask escalation path
-  # (iterasec.com/blog/privilege-escalation-in-aws-ecs).
-  #
-  # AWS exposes NO IAM condition key for RunTask container/command/environment
-  # overrides (verified against the service-authorization reference: RunTask's
-  # only condition keys are ecs:cluster, ecs:capacity-provider,
-  # ecs:enable-ebs-volumes, ecs:enable-execute-command, and the aws:*Tag keys —
-  # there is no ecs:container-overrides / ecs:overrides key). So overrides
-  # cannot be denied key-precisely. Per the plan's fallback, the override threat
-  # is instead boxed in by what IS expressible:
-  #   1. The Allow above is resource-scoped to the SINGLE commit task-def family
-  #      and pinned to the commit cluster (ecs:cluster) — the probe can launch
-  #      only this one task, nowhere else.
-  #   2. This Deny hard-stops RunTask in any OTHER cluster, so even a future
-  #      widening of the Allow can't let the probe launch tasks elsewhere.
-  #   3. The probe code (src/probe/triggerCommit.ts) sends NO `overrides` — the
-  #      task reads its own secrets + NETWORK_KEY from its definition. That is
-  #      the actual override guarantee; this IAM block is its reviewable fence.
-  # If AWS ships an override condition key, tighten this to deny it directly.
+  # Deny RunTask outside the commit cluster. AWS exposes no IAM condition key for
+  # RunTask container/command/env overrides, so the override-injection escalation
+  # path is fenced structurally: the Allow above is scoped to the single commit
+  # task-def + cluster, and triggerCommit.ts sends no overrides. This Deny is the
+  # defense-in-depth fence for everything else.
   statement {
     sid       = "DenyRunTaskOutsideCommitCluster"
     effect    = "Deny"
@@ -930,7 +908,7 @@ resource "aws_iam_role_policy" "email_registry_jwk_probe" {
 # 5-min schedule via an EventBridge (CloudWatch Events) rule. Lighter than
 # EventBridge Scheduler for a Lambda target — a resource-based lambda
 # permission replaces the scheduler IAM role the cron module needs for its ECS
-# target. Effective rotation latency ≈ this interval (R10).
+# target. Effective rotation latency ≈ this interval.
 resource "aws_cloudwatch_event_rule" "jwk_probe" {
   name                = "${local.name_prefix}-jwk-probe"
   description         = "Fire the OIDC oracle probe Lambda every 5 minutes."
@@ -952,27 +930,12 @@ resource "aws_lambda_permission" "jwk_probe_events" {
 }
 
 # ── OIDC oracle alerting — SNS topic + CloudWatch alarms (Unit 7) ────────────
-# The repo's FIRST alarm primitives. Pattern established inline here (next to the
-# probe/cron modules, mirroring the inline aws_apigatewayv2_* style); small
-# enough to extract into a shared module if more alarms land.
-#
-# Signals are LOG LINES (no CloudWatch SDK in the backend): the probe emits
-# `OIDC_PROBE_METRIC {"metric":"…"}` lines (jwk_probe_log_group) and the commit
-# task emits `OIDC_COMMIT_METRIC {"metric":"…"}` lines (the cron log group). Each
-# metric filter parses one token into a custom CloudWatch metric an alarm reads.
-#
-# The token PREFIX means the line is not pure JSON, so `{ $.metric = … }` JSON
-# selectors do NOT match. The emitters write compact (no-space) JSON, so the
-# count filters match the exact quoted substring `"metric":"<name>"`. The
-# value-bearing operator-key-age line carries the gauge as a trailing
-# space-delimited token, extracted via a `[token, json, value]` pattern.
-#
-# Four failure modes are covered (R11):
-#   probe-liveness     — the probe Lambda never runs (no heartbeat → missing data)
-#   commit-convergence — a divergence the committer never resolves (dead/never-
-#                        starting committer; on-chain tx count stays zero)
-#   commit-failure     — a commit pass errors out
-#   operator-key-age   — the ADMIN_SECRET_KEY is stale (> threshold days)
+# Repo's first alarm primitives, inline (mirrors the aws_apigatewayv2_* style).
+# Signals are LOG LINES, not CloudWatch SDK calls: emitters write
+# OIDC_*_METRIC {compact-json}, so metric filters match the quoted substring
+# "metric":"<name>" (a $.metric JSON selector won't — the token prefix means the
+# line isn't pure JSON). operator-key-age carries the gauge as a trailing
+# space-delimited token. Each alarm below documents its own mode.
 
 locals {
   jwk_metric_namespace = "Obsidion/OidcOracle"
@@ -1037,8 +1000,8 @@ resource "aws_cloudwatch_metric_alarm" "jwk_probe_liveness" {
 # commit-convergence ──────────────────────────────────────────────────────────
 # Count commit.unconverged lines (probe fired a trigger / divergence persists).
 # A healthy converged system emits none. Alarm when it persists across K probe
-# windows — catches a committer that never starts (C3) or never writes the
-# fingerprint (E1), even though the on-chain tx count is zero.
+# windows — catches a committer that never starts or never writes the
+# fingerprint, even though the on-chain tx count is zero.
 resource "aws_cloudwatch_log_metric_filter" "jwk_commit_unconverged" {
   name           = "${local.name_prefix}-jwk-commit-unconverged"
   log_group_name = module.email_registry_jwk_probe.log_group_name

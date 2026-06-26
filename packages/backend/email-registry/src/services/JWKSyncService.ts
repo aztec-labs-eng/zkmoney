@@ -1,4 +1,4 @@
-import { OidcKeyRegistryServer } from "./OidcKeyRegistryServer.js"
+import { MAX_KEYS_PER_ISSUER, OidcKeyRegistryServer } from "./OidcKeyRegistryServer.js"
 import RegistryStore from "../registryStore.js"
 import {
   APPLE_OIDC_ISSUER,
@@ -19,13 +19,7 @@ import {
 } from "../stores/probeStateStore.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
-// On-chain cap; mirrors OidcKeyRegistryServer.padJwkIds. A fetch exceeding it is
-// an anomaly (skip + alert), never a partial commit.
-const MAX_KEYS_PER_ISSUER = 10
-
-// Remove-safe grace (R15): a candidate removal is dropped only once it has been
-// absent for N consecutive observations AND minElapsedMs since first absence AND
-// is also absent in the current fresh fetch. Defaults; configurable per run.
+// Remove-safe gate defaults; overridable per run. Confirmation logic at confirmedRemovals below.
 const DEFAULT_ABSENCE_THRESHOLD = 3
 const DEFAULT_MIN_ELAPSED_MS = 15 * 60 * 1000
 
@@ -137,8 +131,7 @@ export class JWKSyncService {
     const fetchedIds = normalizeIds(fetched.map((k) => k.jwk_id))
     const fetchedSet = new Set(fetchedIds)
 
-    // 2. Baseline = the DynamoDB committed store (single baseline, revised B4).
-    // A store-unreachable read is "unknown" — skip + alert, never guess.
+    // 2. Baseline = the DynamoDB committed store. A store-unreachable read is "unknown" — skip + alert, never guess.
     const committedResult = await getCommitted(this.networkKey, issuer)
     if (committedResult.isErr()) {
       return skip(`committed store unreachable: ${committedResult.error.message}`)
@@ -147,10 +140,8 @@ export class JWKSyncService {
     const committedIds = committed ? normalizeIds(committed.jwkIds) : []
     const committedSet = new Set(committedIds)
 
-    // additions: present now, not in baseline → applied immediately (add-fast).
+    // additions = add-fast (applied immediately); candidateRemovals = remove-safe (held until confirmed).
     const additions = fetchedIds.filter((id) => !committedSet.has(id))
-    // candidate removals: in baseline, absent from fresh fetch → held under
-    // remove-safe until confirmed.
     const candidateRemovals = committedIds.filter((id) => !fetchedSet.has(id))
 
     // 3. Advance absence counters (Phase 1: the commit task is the sole writer).
@@ -210,10 +201,9 @@ export class JWKSyncService {
       return outcome
     }
 
-    // Idempotent backfill (C2): the intended set already equals the committed id
-    // set but the stored fingerprint is missing/stale (a prior crash after
-    // on-chain confirm but before the fingerprint write). Persist the fingerprint,
-    // send zero txs.
+    // Idempotent backfill: intended set already equals committed ids but the stored fingerprint is
+    // missing/stale (a prior crash after on-chain confirm, before the fingerprint write). Persist
+    // it, send zero txs.
     if (
       sameSet(intendedIds, committedIds) &&
       additions.length === 0 &&
@@ -224,10 +214,9 @@ export class JWKSyncService {
       return outcome
     }
 
-    // 5. On-chain write (PasswordFPC — R6), await confirm, THEN persist the
-    // committed fingerprint + clear absence (R5, per issuer, never batched). A
-    // crash before persist self-heals via the backfill path above on the next
-    // run. setIssuerJwks re-throws on failure → propagates so the caller alerts.
+    // On-chain write, await confirm, THEN persist fingerprint + clear absence (per issuer, never
+    // batched). A crash before persist self-heals via the backfill path above next run.
+    // setIssuerJwks re-throws on failure so the caller alerts.
     logger.log(
       `JWK sync: ${issuer} committing ${intendedIds.length} keys ` +
         `(+${additions.length} -${confirmedRemovals.length})`,
@@ -266,9 +255,8 @@ export class JWKSyncService {
     await this.mirrorPostgres(outcome.added, outcome.removed)
   }
 
-  // Opportunistic Postgres mirror — a human/debug cache, NOT part of the commit
-  // decision (revised B4). Keyed by the block-hash networkId, flattened across
-  // issuers (its existing schema). Failures are logged, never fatal.
+  // Opportunistic Postgres mirror — human/debug cache, not part of the commit decision. Keyed by
+  // block-hash networkId, flattened across issuers (its existing schema).
   private async mirrorPostgres(added: string[], removed: string[]): Promise<void> {
     for (const id of added) {
       const res = await RegistryStore.addJwkId(BigInt(id), this.emailRegistryServer.networkId)

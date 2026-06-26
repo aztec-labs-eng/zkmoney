@@ -12,72 +12,44 @@ import { NETWORK } from "../utils/constants.js"
 import { logger } from "../utils/logger.js"
 import { triggerCommit } from "./triggerCommit.js"
 
-// SDK-free probe Lambda (R7): no @aztec/*, no signing secret. Per issuer it
-// OIDC-discovers + fetches + fingerprints, updates absence counters, computes
-// the intended on-chain set, and triggers the heavy ECS commit task ONLY when
-// intended ≠ committed (or no committed fingerprint yet) — failing OPEN.
+// SDK-free probe Lambda: no @aztec/*, no signing secret. Per issuer it discovers + fetches +
+// fingerprints JWKs and triggers the ECS commit task when intended ≠ committed.
 //
-// Fail-open rationale (DESIGN trigger-suppression fix): the committed store
-// protects the committer's *write*, not the probe's *trigger*. A redundant
-// commit is zero-tx and lock-absorbed, so the probe triggers on any divergence
-// and never silently trusts the committed store as ground truth. The one
-// exception is a STORE_ERROR on the committed read (store unreachable): there we
-// fail CLOSED — triggering on an unreachable store would be a commit storm, and
-// the non-optional daily safety-net commit is the backstop for a genuinely
-// stale committed store.
+// Fail OPEN on divergence: the committed store guards the committer's write, not the probe's
+// trigger — a redundant commit is zero-tx and lock-absorbed. Fail CLOSED only on a STORE_ERROR
+// reading the committed row (triggering on an unreachable store = commit storm; the daily
+// safety-net commit backstops a stale committed store).
 //
-// MAX_KEYS is the same per-issuer cap the committer enforces (>10 ⇒ anomaly).
+// MAX_KEYS_PER_ISSUER mirrors the committer's per-issuer cap (>10 ⇒ anomaly).
 const MAX_KEYS_PER_ISSUER = 10
 
 const ISSUERS = [GOOGLE_OIDC_ISSUER, APPLE_OIDC_ISSUER]
 
-// Removal-grace defaults (R15). A candidate removal is only "confirmed" once it
-// has been absent for ≥ N consecutive probes AND ≥ minElapsedMs since first
-// seen absent — protecting against transient provider flaps.
-function removalMinProbes(): number {
-  return Number(process.env.REMOVAL_MIN_PROBES ?? 3)
-}
-
-function removalMinElapsedMs(): number {
-  return Number(process.env.REMOVAL_MIN_ELAPSED_MS ?? 900_000)
-}
-
-// NETWORK_KEY (tier/network slug) keys every DynamoDB row + the lock, set
-// identically on the probe and commit task. NOT derived from getBlock(1).hash()
-// — that needs an Aztec node client and would break the SDK-free guarantee.
+// NETWORK_KEY keys every DynamoDB row + the lock, identical on probe and commit task. Not derived
+// from a block hash — that needs a node client and would break the SDK-free guarantee.
 function networkKey(): string {
   const key = process.env.NETWORK_KEY
   if (!key) throw new Error("NETWORK_KEY is not set")
   return key
 }
 
-// --- CloudWatch-style metrics ---------------------------------------------
-//
-// @aws-sdk/client-cloudwatch is NOT a dependency (and the prompt forbids adding
-// one), so metrics are emitted as structured log lines the IaC metric-filter
-// matches (Unit 7 wires the matching alarms off these). Each line is a single
-// JSON object prefixed with a stable token.
-//
-// METRIC_TOKEN = "OIDC_PROBE_METRIC". Metric names:
-//  - probe.heartbeat        : every run (missing-data alarm ⇒ dead Lambda)
-//  - probe.anomaly          : a discovery/fetch anomaly for an issuer
-//  - probe.failure          : a store-read STORE_ERROR (probe-failure alert)
-//  - commit.unconverged     : a trigger fired (intended ≠ committed) — the
-//                             "unconverged duration / age" signal so a
-//                             never-converging committer is detectable.
+// Metrics: no CloudWatch SDK dep — emit structured log lines (prefixed OIDC_PROBE_METRIC) that
+// the IaC metric-filters match. Names: probe.heartbeat (liveness), probe.anomaly, probe.failure
+// (store STORE_ERROR), commit.unconverged (a trigger fired).
 const METRIC_TOKEN = "OIDC_PROBE_METRIC"
 
 function emitMetric(metric: string, fields: Record<string, unknown> = {}): void {
-  logger.log(`${METRIC_TOKEN} ${JSON.stringify({ metric, networkKey: process.env.NETWORK_KEY, ...fields })}`)
+  logger.log(
+    `${METRIC_TOKEN} ${JSON.stringify({ metric, networkKey: process.env.NETWORK_KEY, ...fields })}`,
+  )
 }
 
 // One issuer's full probe cycle. Independent of the other issuer: a throw or
 // anomaly here never aborts the sibling. Returns true if a commit trigger was
 // requested for this issuer.
 async function probeIssuer(nk: string, issuer: string): Promise<boolean> {
-  // 1. Discover + fetch. Any throw OR an anomalous count is NOT an absence
-  // observation (A4): emit an anomaly metric and do NOT touch absence counters
-  // or trigger.
+  // 1. Discover + fetch. A throw OR an anomalous count is not an absence observation: emit an
+  // anomaly metric, leave absence counters and trigger untouched.
   let fetchedIds: string[]
   try {
     const jwksUri = await resolveJwksUri(issuer)
@@ -150,10 +122,10 @@ async function probeIssuer(nk: string, issuer: string): Promise<boolean> {
     absenceMap = bumped.value
   }
 
-  // 4. Confirmed removals: candidate removals past BOTH the consecutive-probe
-  // count AND the min-elapsed grace.
-  const minProbes = removalMinProbes()
-  const minElapsed = removalMinElapsedMs()
+  // 4. Confirmed removals: candidate removals past BOTH the consecutive-probe count AND the
+  // min-elapsed grace — the dual gate rides out provider flaps.
+  const minProbes = Number(process.env.REMOVAL_MIN_PROBES ?? 3)
+  const minElapsed = Number(process.env.REMOVAL_MIN_ELAPSED_MS ?? 900_000)
   const confirmedRemovals = new Set(
     candidateRemovals.filter((id) => {
       const record = absenceMap[id]
@@ -161,13 +133,9 @@ async function probeIssuer(nk: string, issuer: string): Promise<boolean> {
     }),
   )
 
-  // intended = committed ∪ additions − confirmedRemovals. A held removal that
-  // reaches the threshold therefore makes intended ≠ committed and triggers
-  // (A2) even with no additions.
-  const intended = [
-    ...committed.jwkIds.filter((id) => !confirmedRemovals.has(id)),
-    ...additions,
-  ]
+  // intended = committed ∪ additions − confirmedRemovals — a confirmed removal alone flips
+  // intended ≠ committed, so it triggers even with no additions.
+  const intended = [...committed.jwkIds.filter((id) => !confirmedRemovals.has(id)), ...additions]
 
   if (fingerprint(intended) !== committed.fingerprint) {
     emitMetric("commit.unconverged", {

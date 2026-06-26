@@ -1,19 +1,14 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb"
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb"
 
-// Shared error shape for all DynamoDB store clients. Callers MUST distinguish
-// "no item" (a successful read that found nothing — modelled as a null/empty
-// ok value) from "store down" (a STORE_ERROR) — the commit decision treats them
-// very differently (B3).
+// STORE_ERROR = store unreachable/failed. Callers fail-open on a clean null/empty result, fail-closed on STORE_ERROR.
 export type StoreError = {
-  code: "STORE_ERROR" | "VALIDATION_ERROR"
+  code: "STORE_ERROR"
   message: string
   cause?: unknown
 }
 
-// Table names + region come from env so the same code addresses per-env tables
-// (dev/staging isolation via name_prefix). NETWORK_KEY (read by callers) keys
-// the rows within a table.
+// Table names + region come from env so the same code addresses per-env (dev/staging) tables.
 export function committedTableName(): string {
   const name = process.env.JWK_COMMITTED_TABLE
   if (!name) throw new Error("JWK_COMMITTED_TABLE is not set")
