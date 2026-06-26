@@ -141,6 +141,7 @@ struct NativeTxDetailContentView: View {
     var onCopyLink: () -> Void = {}
     var onShareLink: () -> Void = {}
     var onShowContact: () -> Void = {}
+    var onCancelReclaim: () -> Void = {}
 
     var body: some View {
         if let detail = viewModel.detail {
@@ -149,6 +150,7 @@ struct NativeTxDetailContentView: View {
                 onClose: onClose,
                 onCopyLink: onCopyLink,
                 onShareLink: onShareLink,
+                onCancelReclaim: onCancelReclaim,
                 onRequestRowCancel: onRequestRowCancel,
                 onOpenExplorer: onOpenExplorer,
                 onShowContact: onShowContact
@@ -169,6 +171,7 @@ public final class NativeTxDetailExpoView: ExpoView {
     let onCopyLink = EventDispatcher()
     let onShareLink = EventDispatcher()
     let onShowContact = EventDispatcher()
+    let onCancelReclaim = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -180,7 +183,8 @@ public final class NativeTxDetailExpoView: ExpoView {
                 onOpenExplorer: { [weak self] url in self?.onOpenExplorer(["url": url]) },
                 onCopyLink: { [weak self] in self?.onCopyLink() },
                 onShareLink: { [weak self] in self?.onShareLink() },
-                onShowContact: { [weak self] in self?.onShowContact() }
+                onShowContact: { [weak self] in self?.onShowContact() },
+                onCancelReclaim: { [weak self] in self?.onCancelReclaim() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
@@ -282,6 +286,7 @@ public final class NativeTxDetailExpoView: ExpoView {
             switch dto.bottomAction {
             case "none": return ActivityTxBottomAction.none
             case "viewOnEtherscan": return .viewOnEtherscan
+            case "cancelReclaim": return .cancelReclaim
             default: return nil
             }
         }()

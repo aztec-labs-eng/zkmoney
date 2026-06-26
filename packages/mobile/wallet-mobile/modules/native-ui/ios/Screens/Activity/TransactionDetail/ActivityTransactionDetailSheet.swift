@@ -35,7 +35,6 @@ struct ActivityTransactionDetailSheet: View {
     @State private var sheetOffset: CGFloat = ActivityTransactionDetailSheet.isPreview ? 0 : UIScreen.main.bounds.height
     @State private var dragOffset: CGFloat = 0
     @State private var isDismissing: Bool = false
-    @State private var showQR: Bool = false
     @State private var showCancelSheet: Bool = false
 
     private var safeAreaBottom: CGFloat {
@@ -59,16 +58,6 @@ struct ActivityTransactionDetailSheet: View {
                     .padding(.bottom, safeAreaBottom + 12)
                     .offset(y: sheetOffset + max(dragOffset, 0))
             }
-
-            if showQR, let paylink = detail.paylink {
-                // QR encodes the actionable zkmoney:// deeplink (see paylinkDeeplink);
-                // the label under it keeps the clean claim.zk.money form.
-                qrOverlay(
-                    payload: paylinkDeeplink(paylink.claimURL),
-                    displayLabel: paylink.claimURL + paylink.claimURLSuffix
-                )
-                .transition(.opacity)
-            }
         }
         .ignoresSafeArea()
         .allowsHitTesting(scrimOpacity > 0)
@@ -88,13 +77,23 @@ struct ActivityTransactionDetailSheet: View {
                 isDismissing: isDismissing,
                 onDismiss: animateDismiss,
                 topAccessory: {
-                    HStack {
-                        GlassCircleButton(action: animateDismiss, accessibilityLabel: "Close") {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 16, weight: .medium))
+                    ZStack {
+                        HStack {
+                            GlassCircleButton(action: animateDismiss, accessibilityLabel: "Close") {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundColor(.white)
+                            }
+                            Spacer()
+                        }
+                        // Paylink history detail carries a centered title
+                        // ("Sent via link", Figma 8233-7531); other kinds keep
+                        // the title-less unified header.
+                        if let title = headerTitle {
+                            Text(title)
+                                .font(.scaledSen(20, weight: .bold, relativeTo: .title3))
                                 .foregroundColor(.white)
                         }
-                        Spacer()
                     }
                     // Clears SheetSurface's floating drag handle (overlaid 8pt from top).
                     .padding(.horizontal, 24)
@@ -123,16 +122,13 @@ struct ActivityTransactionDetailSheet: View {
                 identityCard(label: label)
             }
 
-            // Paylink share (URL pill + Copy/Share) while awaiting claim.
+            // Paylink share: underlined link + Copy/Share buttons (Figma 8233-7531).
             if let paylink = detail.paylink {
                 ActivityTxPaylinkShareSection(
                     claimURL: paylink.claimURL,
                     claimURLSuffix: paylink.claimURLSuffix,
                     onCopy: onCopyLink,
-                    onShare: onShareLink,
-                    onShowQR: {
-                        withAnimation(.easeOut(duration: 0.2)) { showQR = true }
-                    }
+                    onShare: onShareLink
                 )
             }
 
@@ -207,6 +203,13 @@ struct ActivityTransactionDetailSheet: View {
         detail.kind == .deposit || detail.kind == .withdrawal
     }
 
+    /// Centered header title. Only the paylink history detail uses one
+    /// ("Sent via link", Figma 8233-7531); the other unified kinds stay
+    /// title-less.
+    private var headerTitle: String? {
+        detail.kind == .paylink ? "Sent via link" : nil
+    }
+
     // MARK: - Amount
 
     /// Signless — direction is carried by the status pill (matching the unified
@@ -232,15 +235,9 @@ struct ActivityTransactionDetailSheet: View {
         case .transferReceived, .deposit:
             arrowPill(label: "Received", mirrored: true, pink: pink)
         case .paylink:
-            LiquidGlassPill(
-                label: "Payment link",
-                icon: "",
-                customIcon: AnyView(
-                    Image(systemName: "link")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.white)
-                )
-            )
+            // Outgoing "Sent via link" escrow — same "Sent ↗" pill as a transfer
+            // (Figma 8233-7531), not the old "Payment link" 🔗 chip.
+            arrowPill(label: "Sent", mirrored: false, pink: pink)
         case .incomingRequest:
             LiquidGlassPill(
                 label: "Requested",
@@ -336,12 +333,13 @@ struct ActivityTransactionDetailSheet: View {
     @ViewBuilder
     private var detailRows: some View {
         if let paylink = detail.paylink {
-            detailRow("From", detail.counterparty)
-            detailRow("Claim method", paylink.claimMethod)
-            if !paylink.claimableBy.isEmpty {
-                detailRow("Claimable by", paylink.claimableBy)
-            }
+            // Figma 8233-7531: Date / Amount / Validation. (Note + Expiry
+            // duration are omitted — they aren't persisted on the paylink row.)
             detailRow("Date", detail.createdOn)
+            detailRow("Amount", displayAmount)
+            if !paylink.claimableBy.isEmpty {
+                detailRow("Validation", paylink.claimableBy)
+            }
         } else if let override = detail.infoRowsOverride {
             ForEach(override) { row in
                 detailRow(row.label, row.value)
@@ -422,6 +420,36 @@ struct ActivityTransactionDetailSheet: View {
 
     @ViewBuilder
     private var statusBadge: some View {
+        if detail.kind == .paylink, let paylink = detail.paylink {
+            // Paylink status reflects the link lifecycle (awaiting claim /
+            // claimed / refunded), not the create-tx's success. A static gold
+            // dot for the awaiting-claim case, per Figma 8233-7531.
+            paylinkStatusBadge(paylink.expirationStatus)
+        } else {
+            genericStatusBadge
+        }
+    }
+
+    /// Maps the paylink lifecycle string to its colored-dot badge.
+    @ViewBuilder
+    private func paylinkStatusBadge(_ status: String) -> some View {
+        let (color, label): (Color, String) = {
+            switch status {
+            case "Claimed": return (AppTheme.accentGreen, "Claimed")
+            case "Refunded": return (AppTheme.accentPink, "Refunded")
+            default: return (AppTheme.accentGold, "Pending")
+            }
+        }()
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(label)
+                .font(.scaledSen(14, weight: .semibold))
+                .foregroundColor(color)
+        }
+    }
+
+    @ViewBuilder
+    private var genericStatusBadge: some View {
         switch effectiveStatus {
         case .pending:
             HStack(spacing: 6) {
@@ -633,7 +661,7 @@ struct ActivityTransactionDetailSheet: View {
     private var bottomActionView: some View {
         switch resolvedBottomAction {
         case .cancelReclaim:
-            destructiveCapsuleButton("Cancel & reclaim funds", identifier: "tx-detail-cancel-reclaim", action: onCancelReclaim)
+            destructiveCapsuleButton("Cancel link", identifier: "tx-detail-cancel-reclaim", action: onCancelReclaim)
         case .cancelRequest:
             destructiveCapsuleButton("Cancel request", identifier: "tx-detail-cancel-request", action: onCancelRequest)
         case .acceptDecline:
@@ -779,24 +807,6 @@ struct ActivityTransactionDetailSheet: View {
         return "\(prefix)…\(suffix)"
     }
 
-    // MARK: - QR overlay
-
-    private func qrOverlay(payload: String, displayLabel: String) -> some View {
-        ZStack {
-            Color(hex: "#030303").opacity(0.85)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    withAnimation(.easeIn(duration: 0.15)) { showQR = false }
-                }
-
-            QRCodeCard(payload: payload, displayLabel: displayLabel, invert: true, correctionLevel: "M")
-                .padding(.horizontal, 24)
-                .onTapGesture {
-                    withAnimation(.easeIn(duration: 0.15)) { showQR = false }
-                }
-        }
-    }
-
 }
 
 // MARK: - Preview
@@ -882,23 +892,26 @@ struct ActivityTransactionDetailSheet: View {
 }
 
 #Preview("Paylink Awaiting Claim") {
+    // View-only as shipped — the "Cancel link" bottom action is held (the
+    // escrow can't reclaim an active link); the gold "Pending" status comes
+    // from the paylink lifecycle (`expirationStatus`), not the tx state.
     ActivityTransactionDetailSheet(
         detail: ActivityTxDetail(
             id: "tx-3",
             kind: .paylink,
             counterparty: "Alice",
-            amount: "$50.00",
-            createdOn: "25-02-2026 20:54:26",
+            amount: "-$10.00",
+            createdOn: "Today, 14:32",
             transactionId: "0x8f…a3b1",
-            state: .awaitingClaim,
+            state: .completed,
             steps: [],
             paylink: ActivityTxPaylinkInfo(
-                claimURL: "claim.zk.money/TqJhPA29zWKU5",
+                claimURL: "honktheg00se.zk.money/",
                 claimURLSuffix: "(...)",
-                claimMethod: "X handle",
-                claimableBy: "@michaelliot",
-                createdAt: "25-02-2026 20:54:26",
-                expirationStatus: "Expires in 3 days · 16 Feb, 16:42"
+                claimMethod: "Email",
+                claimableBy: "maria@zkpassport.id",
+                createdAt: "Today, 14:32",
+                expirationStatus: "Awaiting claim"
             )
         ),
         onClose: { print("close") },

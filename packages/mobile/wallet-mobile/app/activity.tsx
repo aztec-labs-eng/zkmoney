@@ -892,6 +892,13 @@ function buildTxDetailDTO(
     // because that information lives in the remediation hook.
     highLevelStatus: tx.highLevelStatus,
     paylink: tx.paylink,
+    // NOTE: the "Cancel link" CTA (`bottomAction: "cancelReclaim"` →
+    // `PaylinkRefundController`) is intentionally NOT emitted yet. The escrow
+    // only lets the sender reclaim a link once it has EXPIRED (the contract
+    // sets `from_claimable = creation`, so the pre-claim grace path never
+    // applies), and expiry isn't detectable client-side. The refund wiring is
+    // built but held until the contract supports cancelling an active link —
+    // see PaylinkRefundController.tsx. Until then the modal is view-only.
   }
 }
 

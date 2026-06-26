@@ -11,7 +11,8 @@ public class NativeTxDetailModule: Module {
                 "onOpenExplorer",
                 "onCopyLink",
                 "onShareLink",
-                "onShowContact"
+                "onShowContact",
+                "onCancelReclaim"
             )
 
             Prop("detail") { (view, json: String?) in

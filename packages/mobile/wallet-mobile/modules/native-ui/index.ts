@@ -1118,7 +1118,7 @@ export interface NativeTxDetailDTO {
    */
   highLevelStatus?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
   infoRows?: NativeTxDetailInfoRowDTO[]
-  bottomAction?: "none" | "viewOnEtherscan"
+  bottomAction?: "none" | "viewOnEtherscan" | "cancelReclaim"
   explorerUrl?: string
   /**
    * Drives the SwiftUI side to render `ActivityTransactionDetailSheet`
@@ -1256,6 +1256,13 @@ export interface NativeTxDetailViewProps extends ViewProps {
    * `?openContactId=<id>` URL handoff.
    */
   onShowContact?: () => void
+  /**
+   * Fires when the user taps "Cancel link" on an unclaimed paylink detail
+   * (`detail.kind === "paylink"` with `bottomAction === "cancelReclaim"`).
+   * The React side reconstructs the paylink params from the stored URL and
+   * runs the escrow refund. See `PaylinkRefundController`.
+   */
+  onCancelReclaim?: () => void
 }
 
 // ─── NativeConnectWalletView ────────────────────────────────────────────────
