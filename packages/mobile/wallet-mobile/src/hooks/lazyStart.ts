@@ -1,7 +1,7 @@
-// Shared lazy-start simulation primitives, consumed by the WITHDRAW
-// (useWithdrawFlow) and PAYLINK (SendFundsLinkNative) speculative-prepare paths.
-// The SEND path (usePaymentFlow) keeps its own local copies; a later mechanical
-// PR may migrate it here. See DESIGN.md §3.7.
+// Shared lazy-start simulation primitives. The SEND (usePaymentFlow) and
+// WITHDRAW (useWithdrawFlow) speculative-prepare orchestration consumes these
+// through the shared `useLazyPrepare` hook; PAYLINK (SendFundsLinkNative)
+// consumes the primitives directly on its own per-attempt model. See DESIGN.md §3.7.
 import { readTimingBenchFlag } from "@obsidion/sdk"
 
 /**
