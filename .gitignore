@@ -71,10 +71,10 @@ res
 .context/
 
 # docs
-/docs/brainstorms/
-/docs/plans/
-/docs/reviews/
-/docs/futurework/
+/docs/brainstorms
+/docs/plans
+/docs/reviews
+/docs/futurework
 /docs/feedback
 
 # seed-staging-secrets.sh key backups — NEVER commit (fresh private keys)
