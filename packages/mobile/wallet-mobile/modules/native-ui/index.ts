@@ -866,12 +866,15 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
   onRefundCancel?: () => void
   onDone?: () => void
   /**
-   * Lazy-start: fired when the confirm sheet appears (carrying the draft) so
-   * JS can arm a speculative paylink-create, and when it's dismissed without
-   * confirming (X / swipe) so JS can tear that speculative run down. Same
-   * payload as `onSendTap` — JS fingerprint-matches the dismiss to its attempt.
+   * React owns the amount→confirm step. The "Create link" tap fires
+   * `onCreateLink` carrying the draft (analogue of SEND's `onAmountEntered`) so
+   * React stores it, arms the speculative create via the confirm-step effect,
+   * and pushes `step = "confirm"` back down. A confirm-sheet swipe/X dismiss
+   * fires `onCancelConfirm` so React tears the speculative run down (or routes a
+   * confirmed-window dismiss to the post-confirm cancel) and owns the return to
+   * `amount`.
    */
-  onConfirmMount?: (event: {
+  onCreateLink?: (event: {
     nativeEvent: {
       amount: string
       expirationDays: number
@@ -880,15 +883,7 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
       validationValue: string
     }
   }) => void
-  onConfirmDismiss?: (event: {
-    nativeEvent: {
-      amount: string
-      expirationDays: number
-      protectionEnabled: boolean
-      validationType: string
-      validationValue: string
-    }
-  }) => void
+  onCancelConfirm?: () => void
 }
 
 // ─── NativeClaimPaylinkView ──────────────────────────────────────────────────

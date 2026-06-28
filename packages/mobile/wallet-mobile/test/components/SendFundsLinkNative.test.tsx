@@ -81,6 +81,10 @@ const mocks = vi.hoisted(() => {
     paylinkParams: { paylinkType: "paylinkEmail", amount: 1000000n },
   }))
   const scheduleEmailNotificationOnSuccess = vi.fn()
+  // Identity-stable across renders, mirroring the real `useState`-backed
+  // `paylinkService` — the confirm-step arm effect depends on it, so a churning
+  // identity would (incorrectly) re-run the effect on every render.
+  const paylinkServiceStub = { _stub: "paylinkService" }
   const requestLocalCancel = vi.fn<
     () => {
       phase: "aborted-local" | "too-late" | "no-active-prove" | "suspended-no-op"
@@ -114,6 +118,7 @@ const mocks = vi.hoisted(() => {
     createDirectPaylink,
     createEmailPaylink,
     scheduleEmailNotificationOnSuccess,
+    paylinkServiceStub,
     requestLocalCancel,
     lastViewProps,
     provingOn,
@@ -144,7 +149,7 @@ vi.mock("@obsidion/front-core", () => ({
     createEmailPaylink: mocks.createEmailPaylink,
     refundPayment: mocks.refundPayment,
     scheduleEmailNotificationOnSuccess: mocks.scheduleEmailNotificationOnSuccess,
-    paylinkService: { _stub: "paylinkService" },
+    paylinkService: mocks.paylinkServiceStub,
   }),
   usePaylink: () => ({
     createDirectPaylink: mocks.createDirectPaylink,
@@ -777,18 +782,18 @@ describe("SendFundsLinkNative — speculative create (confirm-sheet arm)", () =>
     installGateHonoringCreates()
   })
 
-  it("arm via onConfirmMount then Confirm resolves the gate → success terminal (runner invoked once)", async () => {
+  it("arm via Create-link tap then Confirm resolves the gate → success terminal (runner invoked once)", async () => {
     render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
     await flushAll()
 
-    // Arm: the speculative create starts behind the gate; the sheet is still
-    // presented over the amount view, so step stays "amount".
+    // Arm: React owns the step — the Create-link tap flips it to "confirm" and
+    // the confirm-step effect starts the speculative create behind the gate.
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await flushAll()
     expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
-    expect(getProps().step).toBe("amount")
+    expect(getProps().step).toBe("confirm")
 
     // Confirm resolves the live gate; the create proceeds to success.
     await act(async () => {
@@ -801,18 +806,18 @@ describe("SendFundsLinkNative — speculative create (confirm-sheet arm)", () =>
     expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
   })
 
-  it("arm via onConfirmMount then onConfirmDismiss tears it down with exactly one CANCELLED row", async () => {
+  it("arm via Create-link tap then a confirm-sheet dismiss tears it down with exactly one CANCELLED row", async () => {
     render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
     await flushAll()
 
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await flushAll()
     expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
 
     await act(async () => {
-      ;(getProps().onConfirmDismiss as DraftHandler)(draftEvent())
+      ;(getProps().onCancelConfirm as () => void)()
     })
     await flushAll()
     expect(getProps().step).toBe("amount")
@@ -826,7 +831,7 @@ describe("SendFundsLinkNative — speculative create (confirm-sheet arm)", () =>
     expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
   })
 
-  it("arm via onConfirmMount then TTL expiry tears it down with one CANCELLED row", async () => {
+  it("arm via Create-link tap then TTL expiry tears it down with one CANCELLED row (sheet stays on confirm)", async () => {
     vi.useFakeTimers()
     render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
     await act(async () => {
@@ -834,7 +839,7 @@ describe("SendFundsLinkNative — speculative create (confirm-sheet arm)", () =>
     })
 
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     // Flush the create dispatch (startTrackingTx await → onRowPersisted) so the
     // row exists before the TTL fires.
@@ -849,7 +854,10 @@ describe("SendFundsLinkNative — speculative create (confirm-sheet arm)", () =>
     await act(async () => {
       for (let i = 0; i < 6; i++) await Promise.resolve()
     })
-    expect(getProps().step).toBe("amount")
+    // TTL is a SILENT teardown of the speculative run; the user is still on the
+    // confirm sheet (React owns the step and TTL does not move it), so a later
+    // Confirm would eager-start a fresh run.
+    expect(getProps().step).toBe("confirm")
     expect(mocks.completeTransaction).toHaveBeenCalledWith(
       "queue-create-1",
       "cancelled",
@@ -878,13 +886,13 @@ describe("SendFundsLinkNative — speculative create (confirm-sheet arm)", () =>
     })
 
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(email1)
+      ;(getProps().onCreateLink as DraftHandler)(email1)
     })
     await flushAll()
     expect(mocks.createEmailPaylink).toHaveBeenCalledTimes(1)
 
     await act(async () => {
-      ;(getProps().onConfirmDismiss as DraftHandler)(email1)
+      ;(getProps().onCancelConfirm as () => void)()
     })
     await flushAll()
     // email1's row is cancelled when its gate rejects.
@@ -896,7 +904,7 @@ describe("SendFundsLinkNative — speculative create (confirm-sheet arm)", () =>
     )
 
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(email2)
+      ;(getProps().onCreateLink as DraftHandler)(email2)
     })
     await flushAll()
     expect(mocks.createEmailPaylink).toHaveBeenCalledTimes(2)
@@ -907,6 +915,26 @@ describe("SendFundsLinkNative — speculative create (confirm-sheet arm)", () =>
     await flushAll()
     expect(getProps().step).toBe("success")
     expect(getProps().paylinkUrl).toBe("claim.zk.money/email")
+  })
+
+  it("a non-input re-render (balance refresh) while on the confirm step does not re-arm", async () => {
+    const { rerender } = render(
+      <SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />,
+    )
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
+    // Force a parent re-render (the shape a balance refresh takes). The arm
+    // effect keys on the stable USDC address + paylinkService, not the churning
+    // `assets`/`linkStep`-unchanged identity, so it must NOT tear down + re-arm.
+    await act(async () => {
+      rerender(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    })
+    await flushAll()
+    expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -920,15 +948,15 @@ describe("SendFundsLinkNative — unified create runner (cancel/confirm)", () =>
     await flushAll()
 
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await flushAll()
     await act(async () => {
-      ;(getProps().onConfirmDismiss as DraftHandler)(draftEvent())
+      ;(getProps().onCancelConfirm as () => void)()
     })
     await flushAll()
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await flushAll()
     expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(2)
@@ -963,7 +991,7 @@ describe("SendFundsLinkNative — unified create runner (cancel/confirm)", () =>
       for (let i = 0; i < 4; i++) await Promise.resolve()
     })
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await act(async () => {
       for (let i = 0; i < 6; i++) await Promise.resolve()
@@ -994,16 +1022,17 @@ describe("SendFundsLinkNative — unified create runner (cancel/confirm)", () =>
     render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
     await flushAll()
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await flushAll()
     await act(async () => {
-      ;(getProps().onConfirmDismiss as DraftHandler)(draftEvent())
+      ;(getProps().onCancelConfirm as () => void)()
     })
     await flushAll()
-    // A second dismiss is a no-op (armedFingerprintRef cleared + phase guard).
+    // A second dismiss is a no-op (the prepare phase is null → routeConfirmDismiss
+    // takes the speculative branch, and teardownPrepare no-ops on a null phase).
     await act(async () => {
-      ;(getProps().onConfirmDismiss as DraftHandler)(draftEvent())
+      ;(getProps().onCancelConfirm as () => void)()
     })
     await flushAll()
     expect(mocks.completeTransaction).toHaveBeenCalledTimes(1)
@@ -1026,13 +1055,13 @@ describe("SendFundsLinkNative — unified create runner (cancel/confirm)", () =>
     render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
     await flushAll()
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await flushAll()
     expect(mocks.createDirectPaylink).not.toHaveBeenCalled()
 
     await act(async () => {
-      ;(getProps().onConfirmDismiss as DraftHandler)(draftEvent())
+      ;(getProps().onCancelConfirm as () => void)()
     })
     await flushAll()
 
@@ -1160,7 +1189,7 @@ describe("SendFundsLinkNative — unified create runner (cancel/confirm)", () =>
     render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
     await flushAll()
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await flushAll()
     await act(async () => {
@@ -1219,7 +1248,7 @@ describe("SendFundsLinkNative — unified create runner (cancel/confirm)", () =>
     render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
     await flushAll()
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await flushAll()
     await act(async () => {
@@ -1252,6 +1281,58 @@ describe("SendFundsLinkNative — unified create runner (cancel/confirm)", () =>
     expect(getProps().step).toBe("success")
   })
 
+  it("confirmed-window dismiss: a swipe after Confirm (phase 'confirmed') routes to the post-confirm cancel, not a bare teardown", async () => {
+    // The create is held in the registered-prove window after the gate resolves,
+    // so the run is still in flight (phase 'confirmed') when the dismiss lands.
+    const hold = deferred()
+    mocks.createDirectPaylink.mockImplementation(async (...args: unknown[]) => {
+      const ids = args[0] as { queueId: string }
+      const opts = args[args.length - 1] as {
+        confirmGate?: Promise<unknown>
+        onRowPersisted?: () => void
+      }
+      opts?.onRowPersisted?.()
+      try {
+        await opts.confirmGate
+      } catch {
+        return { success: false, error: "AbortError" }
+      }
+      await hold.promise
+      // Aborted prove — the cancel orchestrator owns the terminalize.
+      return { success: false, error: "AbortError", queueId: ids.queueId }
+    })
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    // Confirm resolves the gate; phase is now 'confirmed' and the create is held.
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    expect(getProps().step).toBe("sending")
+
+    // Confirmed-window dismiss (swipe before "sending" paints natively). It must
+    // route to the post-confirm cancel (requestLocalCancel + writeback), NOT a
+    // bare teardown that would strand the live create behind an "amount" UI.
+    await act(async () => {
+      ;(getProps().onCancelConfirm as () => void)()
+    })
+    expect(getProps().step).toBe("amount")
+    expect(mocks.requestLocalCancel).toHaveBeenCalledTimes(1)
+    expect(mocks.emitTerminalState).toHaveBeenCalledWith(
+      expect.objectContaining({ state: "cancelled-local", kind: "paylink-create" }),
+    )
+    expect(mocks.cancelPreSubmitByQueueId).toHaveBeenCalledWith("queue-create-1")
+
+    await act(async () => {
+      hold.resolve()
+    })
+    await flushAll()
+  })
+
   it("drain-guard: a second Create during the BB-drain window is blocked by canStartEager; after onAbortDrained it is allowed", async () => {
     // Truthy operation-context defers onAbortDrained so the drain guard
     // (confirmContextRef) stays held.
@@ -1275,7 +1356,7 @@ describe("SendFundsLinkNative — unified create runner (cancel/confirm)", () =>
     render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
     await flushAll()
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await flushAll()
     await act(async () => {
@@ -1334,7 +1415,7 @@ describe("SendFundsLinkNative — unified create runner (cancel/confirm)", () =>
     render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
     await flushAll()
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await flushAll()
     await act(async () => {
@@ -1415,7 +1496,7 @@ describe("SendFundsLinkNative — unified create runner (cancel/confirm)", () =>
     render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={onDone} />)
     await flushAll()
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await flushAll()
     await act(async () => {
@@ -1487,15 +1568,15 @@ describe("SendFundsLinkNative — unified create runner (cancel/confirm)", () =>
     const draftA = draftEvent({ amount: "10" })
     const draftB = draftEvent({ amount: "20" })
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftA)
+      ;(getProps().onCreateLink as DraftHandler)(draftA)
     })
     await flushAll()
     await act(async () => {
-      ;(getProps().onConfirmDismiss as DraftHandler)(draftA)
+      ;(getProps().onCancelConfirm as () => void)()
     })
     await flushAll()
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftB)
+      ;(getProps().onCreateLink as DraftHandler)(draftB)
     })
     await flushAll()
     await act(async () => {
@@ -1514,59 +1595,21 @@ describe("SendFundsLinkNative — unified create runner (cancel/confirm)", () =>
     expect(getProps().errorMessage).toBe("")
   })
 
-  it("re-presentation churn: a same-fingerprint onConfirmMount while live does not start a second runner", async () => {
+  it("duplicate Create-link event while already on the confirm step does not start a second runner (step idempotence)", async () => {
     render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
     await flushAll()
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await flushAll()
     expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
+    // A second identical Create-link event leaves `linkStep` at "confirm"
+    // (setState bails on the same value), so the arm effect does not re-run.
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await flushAll()
     expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
-  })
-
-  it("stale dismiss carrying a prior presentation's fingerprint does not tear down a newer arm", async () => {
-    let n = 0
-    mocks.startTrackingTxImpl.mockImplementation(async (action: unknown) =>
-      action === "Claim Back" ? "queue-refund-1" : `queue-create-${++n}`,
-    )
-    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
-    await flushAll()
-    const draftA = draftEvent({ amount: "10" })
-    const draftB = draftEvent({ amount: "20" })
-
-    await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftA)
-    })
-    await flushAll()
-    await act(async () => {
-      ;(getProps().onConfirmDismiss as DraftHandler)(draftA)
-    })
-    await flushAll()
-    await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftB)
-    })
-    await flushAll()
-    // Stale dismiss carrying A's fingerprint — must NOT tear down B.
-    await act(async () => {
-      ;(getProps().onConfirmDismiss as DraftHandler)(draftA)
-    })
-    await flushAll()
-    await act(async () => {
-      ;(getProps().onSendTap as DraftHandler)(draftB)
-    })
-    await flushAll()
-    expect(getProps().step).toBe("success")
-    expect(mocks.completeTransaction).not.toHaveBeenCalledWith(
-      "queue-create-2",
-      "cancelled",
-      undefined,
-      expect.any(String),
-    )
   })
 
   it("gap-teardown (N2): dismiss between startTrackingTx and onRowPersisted cancels the SDK-persisted row exactly once and recovers", async () => {
@@ -1602,13 +1645,13 @@ describe("SendFundsLinkNative — unified create runner (cancel/confirm)", () =>
     render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
     await flushAll()
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(draftEvent())
+      ;(getProps().onCreateLink as DraftHandler)(draftEvent())
     })
     await flushAll()
     expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
 
     await act(async () => {
-      ;(getProps().onConfirmDismiss as DraftHandler)(draftEvent())
+      ;(getProps().onCancelConfirm as () => void)()
     })
     await flushAll()
     // awaitingGate false at dismiss → teardownRow does NOT cancel yet.
@@ -1646,9 +1689,10 @@ describe("SendFundsLinkNative — unified create runner (cancel/confirm)", () =>
       validationValue: "@handle",
     })
 
-    // onConfirmMount for X/Twitter never arms a speculative prepare.
+    // The Create-link tap moves to confirm but the arm effect skips X/Twitter,
+    // so no speculative prepare starts.
     await act(async () => {
-      ;(getProps().onConfirmMount as DraftHandler)(xDraft)
+      ;(getProps().onCreateLink as DraftHandler)(xDraft)
     })
     await flushAll()
     expect(mocks.createDirectPaylink).not.toHaveBeenCalled()

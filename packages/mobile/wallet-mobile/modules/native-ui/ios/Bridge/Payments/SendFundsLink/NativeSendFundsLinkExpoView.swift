@@ -12,9 +12,10 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
     let onCancelPaylink = EventDispatcher()
     let onRefundCancel = EventDispatcher()
     let onDone = EventDispatcher()
-    // Lazy-start: confirm-sheet appear (arm speculative create) / dismiss.
-    let onConfirmMount = EventDispatcher()
-    let onConfirmDismiss = EventDispatcher()
+    // React owns the amount→confirm step: the draft-carrying "Create link" tap
+    // and the confirm-sheet swipe/X dismiss.
+    let onCreateLink = EventDispatcher()
+    let onCancelConfirm = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -36,8 +37,8 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
                 onCancelPaylink: { [weak self] in self?.onCancelPaylink() },
                 onRefundCancel: { [weak self] in self?.onRefundCancel() },
                 onDone: { [weak self] in self?.onDone() },
-                onConfirmMount: { [weak self] amount, expirationDays, protectionEnabled, validationType, validationValue in
-                    self?.onConfirmMount([
+                onCreateLink: { [weak self] amount, expirationDays, protectionEnabled, validationType, validationValue in
+                    self?.onCreateLink([
                         "amount": amount,
                         "expirationDays": expirationDays,
                         "protectionEnabled": protectionEnabled,
@@ -45,15 +46,7 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
                         "validationValue": validationValue,
                     ])
                 },
-                onConfirmDismiss: { [weak self] amount, expirationDays, protectionEnabled, validationType, validationValue in
-                    self?.onConfirmDismiss([
-                        "amount": amount,
-                        "expirationDays": expirationDays,
-                        "protectionEnabled": protectionEnabled,
-                        "validationType": validationType,
-                        "validationValue": validationValue,
-                    ])
-                }
+                onCancelConfirm: { [weak self] in self?.onCancelConfirm() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

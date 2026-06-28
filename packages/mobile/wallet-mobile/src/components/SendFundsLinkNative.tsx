@@ -22,7 +22,7 @@ import {
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 import { type Deferred, fingerprint } from "../hooks/lazyStart"
-import { useLazyPrepare } from "../hooks/useLazyPrepare"
+import { routeConfirmDismiss, useLazyPrepare } from "../hooks/useLazyPrepare"
 
 /**
  * Frozen create inputs captured from the native confirm-sheet event. The
@@ -126,14 +126,10 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   const confirmContextRef = useRef<{ queueId: string; operationId: string } | null>(null)
   const confirmInFlightAttemptRef = useRef<symbol | null>(null)
   // Latest create draft, read by the single registered runner (invoked with
-  // only the gate). Set by `handleConfirmMount` before `armPrepare` and by
+  // only the gate). Set by `handleCreateLink` (before React flips `linkStep` to
+  // "confirm", which the confirm-step effect observes to arm) and by
   // `handleSendTap` before the eager `resolveConfirm`.
   const pendingCreateDraftRef = useRef<PaylinkDraft | null>(null)
-  // Stale-dismiss guard: the fingerprint of the live armed prepare. A native
-  // `onConfirmDismiss` only tears down when its fingerprint matches this (a
-  // stale/out-of-order dismiss from a prior presentation must not tear down a
-  // newer arm). Cleared on confirm / teardown / visibility reset.
-  const armedFingerprintRef = useRef<string | null>(null)
   // refund-flow analogs of the create-flow refs above.
   // `refundIdsRef` stores the {queueId, operationId} for the in-flight
   // refund attempt; `refundInFlightAttemptRef` is the per-attempt Symbol
@@ -169,11 +165,12 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
 
   // ─── Lazy-start prepare (shared with SEND / WITHDRAW) ─────────────────────
   //
-  // The speculative create (`runPaylinkCreate`) begins at confirm-sheet mount
-  // (sync + sim + TEE finalize behind the SDK's `confirmGate`). Confirm
-  // ("Create & Copy") resolves the gate; dismiss / TTL / input-change / hide /
-  // unmount reject it while still `phase === "speculative"`. Single-flight: one
-  // live gate at a time, keyed by input fingerprint. Because paylink's row is
+  // The speculative create (`runPaylinkCreate`) begins when the confirm-step
+  // effect arms (React owns `linkStep`; it flips to "confirm" on the "Create
+  // link" tap) — sync + sim + TEE finalize behind the SDK's `confirmGate`.
+  // Confirm ("Create & Copy") resolves the gate; dismiss / TTL / input-change /
+  // hide / unmount reject it while still `phase === "speculative"`. Single-flight:
+  // one live gate at a time, keyed by input fingerprint. Because paylink's row is
   // born inside the SDK (`recordPreSubmitPaylinkRow`, signalled by
   // `onRowPersisted`) — later than SEND/WITHDRAW — the runner marks the
   // awaiting-gate window at `onRowPersisted` and clears it in a `finally`.
@@ -183,6 +180,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     resolveConfirm,
     teardownPrepare,
     settleConfirmed,
+    getPhase,
     prepareAwaitingGateRef,
   } = useLazyPrepare({
     beginSending: () => {
@@ -213,7 +211,6 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       // permanently wedges `canStartEager`.
       confirmContextRef.current = null
       paylinkIdsRef.current = null
-      armedFingerprintRef.current = null
     },
   })
 
@@ -283,7 +280,6 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         confirmInFlightAttemptRef.current = null
         confirmInFlightRef.current = false
         confirmContextRef.current = null
-        armedFingerprintRef.current = null
       }
       if (!isCreateProtected && !isRefundProtected) {
         paylinkParamsRef.current = null
@@ -418,6 +414,29 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       )
     }, []),
   })
+
+  // Shared "cancel a create that is past Confirm" routine, mirroring SEND's
+  // `cancel` wrapper. Used by both the Back tap during the "sending" step and
+  // the confirmed-window confirm-sheet dismiss (a swipe after "Create & Copy"
+  // but before the "sending" Prop paints). Resets the UI SYNCHRONOUSLY — the
+  // runner's AbortError result is a defensive no-op, so nothing else unstrands
+  // the UI in the no-active-prove window. Only the UI + token + boolean are
+  // reset here; the ids (read by inFlowCancel.cancel's getIds) and the drain
+  // guard (confirmContextRef) are cleared by a window-specific seam.
+  const cancelSendingCreate = useCallback(() => {
+    confirmInFlightAttemptRef.current = null
+    confirmInFlightRef.current = false
+    setLinkStep("amount")
+    setErrorMessage("")
+    // Pre-mint window: paylinkIdsRef is null until startTrackingTx resolves.
+    // The runner bails at its resume-check (cancelling the just-minted row);
+    // confirmContextRef is still null, so there is nothing for the hook to cancel.
+    if (!paylinkIdsRef.current) return
+    // Post-mint: delegate to the prove-window cancel. Do NOT null paylinkIdsRef
+    // (getIds reads it) or confirmContextRef (the drain guard) here — a seam
+    // (onAbortDrained / onPreDispatchAbortTerminalized) clears them after BB drains.
+    inFlowCancel.cancel()
+  }, [inFlowCancel])
 
   // Centralized helper that clears every refund-flow ref as one atomic
   // bundle. Every terminal branch in the
@@ -866,9 +885,11 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         return
       }
 
-      // Direct + email: the armed run is consumed; clear the stale-dismiss
-      // guard so a post-confirm sheet-close dismiss is a no-op.
-      armedFingerprintRef.current = null
+      // Direct + email: resolve the live speculative gate armed by the
+      // confirm-step effect (or eager-start the runner when no live prepare
+      // exists — TTL-expired or Confirm-before-arm). The confirm sheet is
+      // read-only, so this draft equals the armed draft; re-setting it covers
+      // the eager-fallback path where the effect never armed.
       pendingCreateDraftRef.current = {
         amount,
         expirationDays,
@@ -881,16 +902,15 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     [paylinkService, resolveConfirm],
   )
 
-  // ─── Lazy-start: speculative paylink create (direct + email) ─────────────
+  // ─── Amount → confirm (React-owned step, mirrors SEND) ───────────────────
   //
-  // The native confirm sheet's `.onAppear` fires `onConfirmMount(draft)`, which
-  // arms `useLazyPrepare` (the runner above starts `createDirectPaylink` /
-  // `createEmailPaylink` behind the SDK's confirmGate so sim + TEE finalize
-  // overlap the user's dwell). "Create & Copy" (`onSendTap` → handleSendTap)
-  // resolves the gate; X/swipe-dismiss (`onConfirmDismiss`) tears it down.
-  // Direct + email-protected paylinks lazy-start; X/Twitter stays on the eager
-  // "not yet supported" path (routed in handleSendTap). See DESIGN.md §3.7.
-  const handleConfirmMount = useCallback(
+  // The native "Create link" tap fires `onCreateLink(draft)`; React stores the
+  // draft and flips `linkStep` to "confirm", pushing it back down as the `step`
+  // Prop (the native sheet is bound to `step == "confirm"`). The confirm-step
+  // effect below then arms the speculative create. X/Twitter is NOT special-
+  // cased here — the confirm sheet still shows for it; the effect skips arming
+  // and "Create & Copy" routes it to the eager "not yet supported" path.
+  const handleCreateLink = useCallback(
     (event: {
       nativeEvent: {
         amount: string
@@ -902,25 +922,8 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     }) => {
       const { amount, expirationDays, protectionEnabled, validationType, validationValue } =
         event.nativeEvent
-      // Direct + email lazy-start; X/Twitter protection stays eager (the eager
-      // confirm surfaces "not yet supported"). Narrow, don't drop, the guard.
-      if (protectionEnabled && validationType !== "email") return
-      // Don't speculate while a prior create is in flight / draining — mirrors
-      // SEND's confirm-step effect guard + the runner's own double-tap guard.
-      if (confirmInFlightRef.current || confirmContextRef.current !== null) return
-      const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-      if (!usdcAsset || !paylinkService) return
-      const fp = paylinkFingerprint(
-        amount,
-        expirationDays,
-        protectionEnabled,
-        validationType,
-        validationValue,
-      )
-      // Record the armed fingerprint (stale-dismiss guard) + the draft the
-      // runner reads, then arm. `armPrepare` is single-flight: a same-fp arm is
-      // a no-op, a stale-fp arm tears the prior one down first.
-      armedFingerprintRef.current = fp
+      setLinkAmount(amount)
+      setErrorMessage("")
       pendingCreateDraftRef.current = {
         amount,
         expirationDays,
@@ -928,39 +931,67 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         validationType,
         validationValue,
       }
-      armPrepare(fp)
+      setLinkStep("confirm")
     },
-    [armPrepare, assets, paylinkService],
+    [],
   )
 
-  const handleConfirmDismiss = useCallback(
-    (event: {
-      nativeEvent: {
-        amount: string
-        expirationDays: number
-        protectionEnabled: boolean
-        validationType: string
-        validationValue: string
-      }
-    }) => {
-      const { amount, expirationDays, protectionEnabled, validationType, validationValue } =
-        event.nativeEvent
-      const fp = paylinkFingerprint(
-        amount,
-        expirationDays,
-        protectionEnabled,
-        validationType,
-        validationValue,
-      )
-      // Stale-dismiss guard: a delayed/out-of-order dismiss from a prior
-      // presentation must NOT tear down a newer arm. `teardownPrepare` itself
-      // takes no fingerprint, so gate it on the armed fingerprint here.
-      if (armedFingerprintRef.current !== fp) return
-      armedFingerprintRef.current = null
-      teardownPrepare("dismiss")
-    },
-    [teardownPrepare],
-  )
+  // ─── Lazy-start arm (confirm-step effect, mirrors SEND) ──────────────────
+  //
+  // While on the confirm step, arm a speculative paylink-create so sim + TEE
+  // finalize overlap the user's dwell (the runner runs behind the SDK's
+  // confirmGate). Cleanup (`teardownPrepare("left-confirm")`) fires on leaving
+  // the step: a dismiss → "amount" tears the speculative run down; Confirm →
+  // "sending" no-ops (phase is already "confirmed"). Keyed on the stable USDC
+  // address (not the churning `assets` object) and the stable `paylinkService`
+  // so a balance refresh on the confirm step does NOT re-arm (guards the
+  // re-arm-loop class). X/Twitter-protected create stays eager (never arms).
+  // The draft is read from a ref, not a dep: every re-confirm goes amount →
+  // confirm, so `linkStep` is the trigger and the ref is current by then.
+  const usdcAddress = assets?.find((a) => a.symbol === "USDC")?.address
+  useEffect(() => {
+    if (linkStep !== "confirm") return
+    const draft = pendingCreateDraftRef.current
+    if (!draft) return
+    if (draft.protectionEnabled && draft.validationType !== "email") return
+    // The runner needs USDC + the paylink service; without them it would bail
+    // with an error and bounce back to "amount" during the speculative phase.
+    if (!usdcAddress || !paylinkService) return
+    // Don't speculate while a prior create is in flight / draining — mirrors
+    // the runner's own double-tap/drain guard.
+    if (confirmInFlightRef.current || confirmContextRef.current !== null) return
+    armPrepare(
+      paylinkFingerprint(
+        draft.amount,
+        draft.expirationDays,
+        draft.protectionEnabled,
+        draft.validationType,
+        draft.validationValue,
+      ),
+    )
+    return () => {
+      teardownPrepare("left-confirm")
+    }
+  }, [linkStep, usdcAddress, paylinkService, armPrepare, teardownPrepare])
+
+  // ─── Confirm-sheet dismiss (swipe / X), routed by prepare phase ──────────
+  //
+  // A dismiss while still speculative tears the prepare down + returns to
+  // "amount". A dismiss in the confirmed window — a swipe after "Create & Copy"
+  // but before React's "sending" Prop paints (the native sheet is still bound
+  // to `step == "confirm"`, so it is swipe-dismissable) — must route to the
+  // post-confirm cancel, NOT a bare teardown: `teardownPrepare` no-ops on the
+  // confirmed phase, so a bare `setLinkStep("amount")` would strand a live
+  // create behind an "amount" UI. Mirrors SEND's `onCancelConfirm`.
+  const handleCancelConfirm = useCallback(() => {
+    routeConfirmDismiss(getPhase(), {
+      onConfirmed: cancelSendingCreate,
+      onSpeculative: () => {
+        teardownPrepare("dismiss")
+        setLinkStep("amount")
+      },
+    })
+  }, [getPhase, teardownPrepare, cancelSendingCreate])
 
   // Tear down a live speculative prepare on full unmount (reject the gate +
   // cancel the row + release the anchor pin). `teardownPrepare` no-ops unless
@@ -1226,31 +1257,10 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   }, [linkStep, inFlowCancelRefund])
 
   const handleBack = useCallback(() => {
-    // paylink-create cancel during the sending step. Mirrors SEND's `cancel()`
-    // wrapper: reset the UI SYNCHRONOUSLY (the runner's AbortError result is a
-    // defensive no-op, so nothing else unstrands the UI in the no-active-prove
-    // window). Only the UI + token + boolean are reset synchronously — the ids
-    // (read by inFlowCancel.cancel's getIds) and the drain guard
-    // (confirmContextRef) are cleared by a window-specific seam, NOT here.
+    // paylink-create cancel during the sending step. Shared with the
+    // confirmed-window confirm-sheet dismiss via `cancelSendingCreate`.
     if (linkStep === "sending") {
-      // Synchronous reset (always). The nulled token makes the SDK pre-dispatch
-      // `isCancelled` gate abort the create; the synchronous "amount" unstrands
-      // the UI even where the hook's onCleaningUp never fires (no-active-prove).
-      confirmInFlightAttemptRef.current = null
-      confirmInFlightRef.current = false
-      setLinkStep("amount")
-      setErrorMessage("")
-      // Pre-mint window: paylinkIdsRef.current is null until startTrackingTx
-      // resolves. The runner bails at its resume-check (cancelling the
-      // just-minted row); confirmContextRef is still null here, so there is
-      // nothing for the hook to cancel.
-      if (!paylinkIdsRef.current) return
-      // Post-mint: delegate to the prove-window cancel. Do NOT null
-      // paylinkIdsRef (getIds reads it) or confirmContextRef (the drain guard
-      // blocking a second eager run hitting LocalProvingInFlight) here — a seam
-      // (onAbortDrained / onPreDispatchAbortTerminalized) clears them after BB
-      // drains.
-      inFlowCancel.cancel()
+      cancelSendingCreate()
       return
     }
     // refund-flow handleBack.
@@ -1284,7 +1294,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       return
     }
     onBack()
-  }, [linkStep, inFlowCancel, inFlowCancelRefund, onBack])
+  }, [linkStep, cancelSendingCreate, inFlowCancelRefund, onBack])
 
   return (
     <NativeSendFundsLinkView
@@ -1304,8 +1314,8 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       successDetail={successDetail}
       onBack={handleBack}
       onSendTap={handleSendTap}
-      onConfirmMount={handleConfirmMount}
-      onConfirmDismiss={handleConfirmDismiss}
+      onCreateLink={handleCreateLink}
+      onCancelConfirm={handleCancelConfirm}
       onCopyLink={handleCopyLink}
       onShareLink={handleShareLink}
       onCancelPaylink={handleCancelPaylink}

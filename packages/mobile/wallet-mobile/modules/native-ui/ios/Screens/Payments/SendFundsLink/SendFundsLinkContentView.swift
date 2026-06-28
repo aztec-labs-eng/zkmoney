@@ -12,12 +12,17 @@ struct SendFundsLinkContentView: View {
     var onCancelPaylink: (() -> Void)?
     var onRefundCancel: (() -> Void)?
     var onDone: (() -> Void)?
-    // Lazy-start: fired when the confirm sheet appears (carrying the draft) so
-    // JS can arm a speculative paylink-create, and when it's dismissed without
-    // confirming (X / swipe) so JS can tear that speculative run down. Same
-    // payload shape as `onSendTap`. Optional (implicit nil) so previews omit them.
-    var onConfirmMount: ((String, Int, Bool, String, String) -> Void)?
-    var onConfirmDismiss: ((String, Int, Bool, String, String) -> Void)?
+    // React owns the amount→confirm step. The "Create link" tap fires
+    // `onCreateLink` carrying the draft (analogue of SEND's `onAmountEntered`)
+    // so React stores it, arms the speculative create, and pushes `step =
+    // "confirm"` back down as a Prop. A confirm-sheet swipe/X dismiss fires
+    // `onCancelConfirm` (analogue of SEND's `onCancelConfirm`) so React tears
+    // the speculative run down (or routes a confirmed-window dismiss to the
+    // post-confirm cancel) and owns the return to `amount`. `onCreateLink`
+    // carries the same draft payload as `onSendTap`. Optional (implicit nil)
+    // so previews omit them.
+    var onCreateLink: ((String, Int, Bool, String, String) -> Void)?
+    var onCancelConfirm: (() -> Void)?
 
     // Amount-step state lives in PaymentLinkAmountView. The two below are
     // only consumed by the legacy `shareView` (now unreachable on the happy
@@ -97,38 +102,21 @@ struct SendFundsLinkContentView: View {
         }
     }
 
-    /// Drives the system `.sheet()` for the confirm step. The setter only
-    /// reacts to a `false` write coming from a swipe-down dismissal — taps
-    /// on the X-close button route through `onClose` inside the sheet body
-    /// and already reset the draft + step there.
+    /// Drives the system `.sheet()` for the confirm step. `get` reads the
+    /// React-pushed `step` Prop (React owns the amount→confirm transition).
+    /// The setter fires `onCancelConfirm` on a swipe-down dismissal so React
+    /// tears the speculative run down and returns to `amount`; the guard scopes
+    /// it to the confirm step so the React-driven `step = "sending"` transition
+    /// (which also flips `get` to false) is not treated as a cancel.
     private var confirmBinding: Binding<Bool> {
         Binding(
             get: { viewModel.step == "confirm" },
             set: { newValue in
                 if !newValue && viewModel.step == "confirm" {
-                    dismissConfirm()
+                    onCancelConfirm?()
                 }
             }
         )
-    }
-
-    /// Single dismiss-without-confirm funnel: fires
-    /// `onConfirmDismiss` with the draft (so JS can fingerprint-match the
-    /// abandoned attempt) BEFORE clearing the draft + returning to the amount
-    /// step. Called from both the swipe binding (above) and the X-button
-    /// `onClose` inside `confirmView()` — the X bypasses the binding.
-    private func dismissConfirm() {
-        if let draft = viewModel.pendingDraft {
-            onConfirmDismiss?(
-                formatDraftAmount(draft.amount),
-                draft.expiration.days,
-                draft.isProtected,
-                draft.bindingType.bridgeString,
-                draft.bindingValue
-            )
-        }
-        viewModel.pendingDraft = nil
-        viewModel.step = "amount"
     }
 
     // MARK: - Confirm Step
@@ -139,7 +127,7 @@ struct SendFundsLinkContentView: View {
             PaymentLinkConfirmSheet(
                 draft: draft,
                 onClose: {
-                    dismissConfirm()
+                    onCancelConfirm?()
                 },
                 onCreateAndCopy: {
                     onSendTap?(
@@ -151,22 +139,11 @@ struct SendFundsLinkContentView: View {
                     )
                 }
             )
-            .onAppear {
-                // Lazy-start: arm the speculative paylink-create with the same
-                // draft the sheet renders. `.onAppear` on the sheet content
-                // fires once per presentation; JS single-flights by fingerprint.
-                onConfirmMount?(
-                    formatDraftAmount(draft.amount),
-                    draft.expiration.days,
-                    draft.isProtected,
-                    draft.bindingType.bridgeString,
-                    draft.bindingValue
-                )
-            }
         } else {
-            // Defensive: should never happen — pendingDraft is set before
-            // step = "confirm". Fall back to amount step.
-            Color.clear.onAppear { viewModel.step = "amount" }
+            // Defensive: should never happen — `pendingDraft` is populated
+            // before React pushes `step = "confirm"`. Render nothing; React
+            // owns the step, so no native self-write back to `amount`.
+            Color.clear
         }
     }
 
@@ -211,8 +188,18 @@ struct SendFundsLinkContentView: View {
                 onBack: { onBack?() },
                 onHelp: {},
                 onLinkCreated: { draft in
+                    // Populate the native scratch draft the confirm sheet
+                    // renders from, then hand the step transition to React: it
+                    // stores the draft, arms the speculative create, and pushes
+                    // `step = "confirm"` back down via the Prop.
                     viewModel.pendingDraft = draft
-                    viewModel.step = "confirm"
+                    onCreateLink?(
+                        formatDraftAmount(draft.amount),
+                        draft.expiration.days,
+                        draft.isProtected,
+                        draft.bindingType.bridgeString,
+                        draft.bindingValue
+                    )
                 }
             )
 

@@ -13,9 +13,10 @@ public class NativeSendFundsLinkModule: Module {
                 "onCancelPaylink",
                 "onRefundCancel",
                 "onDone",
-                // Lazy-start: confirm-sheet appear / dismiss-without-confirm.
-                "onConfirmMount",
-                "onConfirmDismiss"
+                // React owns the amount→confirm step: the draft-carrying "Create
+                // link" tap and the confirm-sheet swipe/X dismiss.
+                "onCreateLink",
+                "onCancelConfirm"
             )
 
             Prop("visible") { (view, visible: Bool?) in
