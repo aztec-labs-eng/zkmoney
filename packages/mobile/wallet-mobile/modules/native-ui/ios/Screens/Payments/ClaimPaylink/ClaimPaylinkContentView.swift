@@ -36,7 +36,7 @@ struct ClaimPaylinkContentView: View {
         Group {
             switch viewModel.step {
             case "confirm", "error":
-                // The parsed confirmation (Decline/Accept) and an inline claim
+                // The parsed confirmation (Close/Accept) and an inline claim
                 // error both live in the floating bottom sheet over a dimmed
                 // scrim (Home shows through), matching Figma 8155-6506.
                 confirmOverlay
@@ -192,7 +192,7 @@ struct ClaimPaylinkContentView: View {
     /// Floating bottom-sheet confirmation shown once a link is parsed (deeplink
     /// or manual paste). The dimmed scrim lets Home show through; the card
     /// carries the amount, "Sent from", date + Pending status, and the
-    /// Decline / Accept actions.
+    /// Close / Accept actions.
     private var confirmOverlay: some View {
         ZStack {
             Color.black.opacity(0.6)
@@ -241,6 +241,27 @@ struct ClaimPaylinkContentView: View {
                 Text("$\(viewModel.parsedAmount)")
                     .font(.scaledSen(50, weight: .semibold))
                     .foregroundColor(AppTheme.primaryText)
+
+                // Title + subtitle (Figma 8296-8419 / 8296-8607). The subtitle
+                // adapts to the step: the initial Close/Accept state frames it
+                // as accepting money; once Accept reveals the provider choice for
+                // email/ZK links, it frames it as identity verification.
+                VStack(spacing: 8) {
+                    Text("Claim your payment")
+                        .font(.scaledSen(24, weight: .bold))
+                        .foregroundColor(AppTheme.primaryText)
+                        .multilineTextAlignment(.center)
+                    Text(
+                        showingProviders
+                            ? "Verify your identity to receive funds securely to your account."
+                            : "Accept to receive money in your account"
+                    )
+                    .font(.scaledSen(15))
+                    .foregroundColor(AppTheme.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(3)
+                    .frame(maxWidth: .infinity)
+                }
             }
 
             sentFromCard
@@ -391,12 +412,15 @@ struct ClaimPaylinkContentView: View {
         return "Today, \(formatter.string(from: Date()))"
     }
 
-    /// Decline (glass) + Accept (gradient). Accept routes by flavor: direct /
+    /// Close (glass) + Accept (gradient). The leading button reads "Close" (you
+    /// don't *decline* a paylink, you just ignore it) but still fires
+    /// `onDecline` — which records the link's dismissal hash so a future deeplink
+    /// of the same link won't auto-prompt. Accept routes by flavor: direct /
     /// cached → claim immediately; email/ZK → reveal the Apple/Google choice.
     private var confirmButtonRow: some View {
         HStack(spacing: 12) {
             Button(action: { onDecline?() }) {
-                Text("Decline")
+                Text("Close")
                     .font(.scaledSen(18, weight: .semibold))
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
@@ -432,39 +456,52 @@ struct ClaimPaylinkContentView: View {
         }
     }
 
-    /// Apple/Google choice for email/ZK links, revealed when Accept is tapped.
-    /// Not in the Figma (which only shows the direct case); follows the
-    /// existing claim screen's Apple-primary / Google-secondary treatment.
+    /// Apple/Google choice for email/ZK links, revealed when Accept is tapped
+    /// (Figma 8296-8607). Both are gradient capsules: Google on top (with the
+    /// multicolor Google mark), an "or" divider, then Apple (system mark).
     private var providerSection: some View {
-        VStack(spacing: 12) {
-            Button(action: { onClaimWithApple?() }) {
+        VStack(spacing: 10) {
+            Button(action: { onClaimWithGoogle?() }) {
                 HStack(spacing: 8) {
-                    Image(systemName: "apple.logo")
-                        .font(.scaledSen(16, weight: .semibold))
-                    Text("Continue with Apple")
+                    Image("google-logo", bundle: NativeUIBundle.bundle)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 20, height: 20)
+                    Text("Claim with Google")
                         .font(.scaledSen(18, weight: .semibold))
                 }
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 56)
                 .background(Capsule().fill(AppTheme.purpleCyanGradient))
+                .overlay(Capsule().strokeBorder(Color(hex: "#2A2A2A"), lineWidth: 1))
             }
             .buttonStyle(ScaleButtonStyle())
-
-            Button(action: { onClaimWithGoogle?() }) {
-                Text("Continue with Google")
-                    .font(.scaledSen(16, weight: .medium))
+            
+            HStack(spacing: 24) {
+                Rectangle().fill(Color(hex: "#2A2A2A")).frame(height: 1)
+                Text("or")
+                    .font(.scaledSen(14, weight: .medium))
                     .foregroundColor(AppTheme.secondaryText)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background(
-                        Capsule()
-                            .fill(Color.white.opacity(0.05))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
-                    )
+                Rectangle().fill(Color(hex: "#2A2A2A")).frame(height: 1)
+            }
+            
+            Button(action: { onClaimWithApple?() }) {
+                HStack(spacing: 8) {
+                    Image(systemName: "apple.logo")
+                        .font(.scaledSen(18, weight: .semibold))
+                    Text("Claim with Apple")
+                        .font(.scaledSen(18, weight: .semibold))
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 56)
+                .background(Capsule().fill(AppTheme.purpleCyanGradient))
+                .overlay(Capsule().strokeBorder(Color(hex: "#2A2A2A"), lineWidth: 1))
             }
             .buttonStyle(ScaleButtonStyle())
         }
+        .padding(.top, 22)
     }
 
     // MARK: - Claim-error body
