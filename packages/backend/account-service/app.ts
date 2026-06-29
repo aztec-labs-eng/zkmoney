@@ -24,6 +24,7 @@ import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
 import { domainConfigFrom } from "./src/services/domain/config.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
+import { freezeGate } from "./src/gating/freeze.js"
 import type { AppAttestAssertionVerifier } from "./src/gating/appAttest.js"
 
 dotenv.config({ path: [".env", "../.env"] })
@@ -46,6 +47,8 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     }),
   )
   app.use(express.json())
+  // Emergency freeze ahead of every router: mutating handlers 503, GET/info stays live.
+  app.use(freezeGate(config.freeze))
 
   const pool = createPool()
   const appAttestStore = new PgAppAttestStore(pool)

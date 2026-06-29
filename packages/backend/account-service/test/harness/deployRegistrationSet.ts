@@ -29,12 +29,13 @@ import {
 import { type PrivateKeyAccount, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 
+import { ENTRYPOINT } from "../../src/clients.js"
+
 export const ANVIL_RPC_URL = process.env.ANVIL_RPC_URL ?? "http://127.0.0.1:8545"
 
-// Canonical ERC-4337 v0.8 EntryPoint. OxideAccount pins `entryPoint()` to this
-// address, so the EntryPoint runtime must be etched here for account validation
-// to resolve. (U2 promotes this to the shared src/clients.ts ENTRYPOINT const.)
-export const CANONICAL_ENTRY_POINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108" as Address
+// The EntryPoint runtime must be etched at its canonical address (OxideAccount
+// pins `entryPoint()` to it). Single source: src/clients.ts ENTRYPOINT.
+export const CANONICAL_ENTRY_POINT = ENTRYPOINT
 
 // The canonical anvil dev keys (accounts [0..5] of ANVIL_TEST_MNEMONIC). Test
 // harness only: deployer relays deploys, user self-submits the a2 signup, the
