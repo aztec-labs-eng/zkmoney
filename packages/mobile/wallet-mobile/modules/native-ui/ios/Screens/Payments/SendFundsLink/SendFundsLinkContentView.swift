@@ -331,6 +331,12 @@ struct PaylinkAnimationSheet<Footer: View>: View {
     let animationName: String
     var loopMode: PaylinkLottieLoop = .loop
     var onFinished: (() -> Void)? = nil
+    /// When the Lottie already bakes in its own rounded `white@10%` card and is
+    /// canvas-trimmed to it (the proving animation), it fills the frame on its
+    /// own — so we drop our redundant card + inset to avoid a double card and
+    /// the large transparent margin. Off by default (the success animation does
+    /// not fill its canvas and still needs our card behind it).
+    var contentFillsFrame: Bool = false
     @ViewBuilder var footer: Footer
 
     var body: some View {
@@ -347,16 +353,19 @@ struct PaylinkAnimationSheet<Footer: View>: View {
                 .frame(height: 40)
 
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.white.opacity(0.1))
+                    if !contentFillsFrame {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.white.opacity(0.1))
+                    }
                     PaymentLinkLottieView(
                         name: animationName,
                         loopMode: loopMode,
                         onFinished: onFinished
                     )
-                    .padding(10)
+                    .padding(contentFillsFrame ? 0 : 10)
                 }
                 .frame(width: 160, height: 164)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 footer
             }
@@ -405,7 +414,8 @@ struct PaylinkProvingSheet: View {
         PaylinkAnimationSheet(
             title: title,
             animationName: PaylinkAnimation.proving,
-            loopMode: .loop
+            loopMode: .loop,
+            contentFillsFrame: true
         ) {
             Button(action: onCancel) {
                 ZStack {
