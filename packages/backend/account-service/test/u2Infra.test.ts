@@ -73,8 +73,37 @@ describe("loadConfig — a1 fields + custody gate", () => {
     process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
     process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
     process.env.OXIDE_ACCOUNT_FACTORY = ADDR
+    process.env.OXIDE_ACCOUNT_PAYMASTER = ADDR
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN = KMS_ARN
     process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = KEY
+    expect(() => loadConfig()).not.toThrow()
+  })
+
+  it("requires OXIDE_ACCOUNT_PAYMASTER when bundler is enabled (it re-validates the sponsor)", () => {
+    process.env.IS_TEST_MODE = "true"
+    process.env.ENABLED_SERVICES = "domain,bundler"
+    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
+    process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
+    process.env.OXIDE_ACCOUNT_FACTORY = ADDR
+    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
+    process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = KEY
+    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_PAYMASTER/)
+  })
+
+  it("refuses IS_TEST_MODE on a public chain without ALLOW_TEST_MODE", () => {
+    process.env.IS_TEST_MODE = "true"
+    process.env.OXIDE_ACCOUNT_CHAIN_ID = "1"
+    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
+    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
+    expect(() => loadConfig()).toThrow(/IS_TEST_MODE/)
+  })
+
+  it("allows IS_TEST_MODE on a public chain under an explicit ALLOW_TEST_MODE override", () => {
+    process.env.IS_TEST_MODE = "true"
+    process.env.ALLOW_TEST_MODE = "true"
+    process.env.OXIDE_ACCOUNT_CHAIN_ID = "11155111"
+    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
+    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
     expect(() => loadConfig()).not.toThrow()
   })
 })

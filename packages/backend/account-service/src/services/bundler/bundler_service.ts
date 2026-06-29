@@ -31,6 +31,7 @@ import {
 } from "@oxide/l1-contracts"
 
 import { ENTRYPOINT } from "../../clients.js"
+import type { AccountLock } from "../../db/advisoryLock.js"
 import { HttpError } from "../../httpError.js"
 import { opAllowlist } from "../opAllowlist.js"
 import { bundlerAllowlistConfig, type BundlerConfig } from "./config.js"
@@ -82,6 +83,7 @@ export class BundlerService {
     private readonly walletClient: WalletClient,
     private readonly publicClient: PublicClient,
     private readonly beneficiary: Address,
+    private readonly withAccountLock: AccountLock,
   ) {}
 
   get bundlerEOA(): Address {
@@ -97,42 +99,49 @@ export class BundlerService {
    * predict -> deploy-if-needed (waits) -> upgradeToR1 (waits). 409 only when the
    * account is already deployed AND upgraded (re-running upgrade would revert).
    *
-   * The whole body runs under the EOA serializer, so within one process a
-   * double-tapped bootstrap is safe: the second caller sees deployed code and
-   * either skips the deploy or 409s. A multi-process deployment would need an
-   * external per-predicted-account lock (the bootstrap address is a fixed CREATE2
-   * of the bootstrap key) to close the same race across instances.
+   * The predicted account (a fixed CREATE2 of the bootstrap key) keys a Postgres
+   * advisory lock that serializes the whole predict->deploy->upgrade ACROSS service
+   * processes — without it two replicas could both see no code and race the deploy
+   * into a CREATE2 collision. Inside that lock the in-process EOA serializer orders
+   * the two txs so they land as a unit. A double-tapped bootstrap is then safe: the
+   * second caller blocks, then sees deployed code and either skips the deploy or 409s.
+   *
+   * The bundle() relay still only serializes the EOA per process, so two replays
+   * across replicas can race the same EOA nonce — that surfaces as a retryable
+   * "nonce too low" reject, a liveness wrinkle, not the unrecoverable CREATE2 hazard
+   * bootstrap has. A single relay worker is the cross-process answer when needed.
    */
   async bootstrap(input: BootstrapInput): Promise<BootstrapResult> {
-    // deploy + upgrade are two EOA txs that must land as a unit, so the whole body
-    // is one critical section under the EOA serializer.
-    return this.nonceLock.run(async () => {
-      const account = await predictAccountAddress(this.publicClient, this.config.factory, input.bootstrap)
-      const code = await this.publicClient.getCode({ address: account })
+    const account = await predictAccountAddress(this.publicClient, this.config.factory, input.bootstrap)
+    // Cross-process per-account lock first, then the in-process EOA serializer.
+    return this.withAccountLock(account, () =>
+      this.nonceLock.run(async () => {
+        const code = await this.publicClient.getCode({ address: account })
 
-      let deployed = false
-      if (!code || code === "0x") {
-        await deployAccount(this.walletClient, this.publicClient, this.config.factory, input.bootstrap)
-        deployed = true
-      } else if (await isUpgraded(this.publicClient, account)) {
-        throw new HttpError(409, "account already deployed and upgraded")
-      }
+        let deployed = false
+        if (!code || code === "0x") {
+          await deployAccount(this.walletClient, this.publicClient, this.config.factory, input.bootstrap)
+          deployed = true
+        } else if (await isUpgraded(this.publicClient, account)) {
+          throw new HttpError(409, "account already deployed and upgraded")
+        }
 
-      await upgradeToR1(
-        this.walletClient,
-        this.publicClient,
-        account,
-        input.r1Key,
-        input.metadata,
-        input.upgradeSignature,
-      )
-      // The pin's deploy/upgrade helpers wait but discard receipt status, so a
-      // reverted upgrade would silently leave the account in bootstrap mode. Verify.
-      if (!(await isUpgraded(this.publicClient, account))) {
-        throw new HttpError(502, "bootstrap upgrade did not take effect")
-      }
-      return { account, deployed }
-    })
+        await upgradeToR1(
+          this.walletClient,
+          this.publicClient,
+          account,
+          input.r1Key,
+          input.metadata,
+          input.upgradeSignature,
+        )
+        // The pin's deploy/upgrade helpers wait but discard receipt status, so a
+        // reverted upgrade would silently leave the account in bootstrap mode. Verify.
+        if (!(await isUpgraded(this.publicClient, account))) {
+          throw new HttpError(502, "bootstrap upgrade did not take effect")
+        }
+        return { account, deployed }
+      }),
+    )
   }
 
   /**

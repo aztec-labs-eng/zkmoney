@@ -101,6 +101,7 @@ export class PaymasterService {
 
     const allow = opAllowlist(stubOp, {
       registry: this.config.registry,
+      paymaster: this.config.paymaster,
       gasCaps: this.config.gasCaps,
       paymasterVerificationGasLimit: this.config.verificationGasLimit,
       paymasterPostOpGasLimit: this.config.postOpGasLimit,
@@ -123,7 +124,7 @@ export class PaymasterService {
   /**
    * Public userSignup sponsor: reserve (quota + one-shot) → sign → finalize. An
    * in-window repeat of the same request replays the stored grant; a different op
-   * for the same name is a new request.
+   * for the same name while that grant is live is refused (409), never re-signed.
    */
   async sponsor(input: SponsorInput): Promise<SponsorOutput> {
     const { keyId, userOp } = input
@@ -134,6 +135,7 @@ export class PaymasterService {
     // Validate the op + extract the name_hash before touching the ledger.
     const probe = opAllowlist(this.paymasterStub(userOp), {
       registry: this.config.registry,
+      paymaster: this.config.paymaster,
       gasCaps: this.config.gasCaps,
       paymasterVerificationGasLimit: this.config.verificationGasLimit,
       paymasterPostOpGasLimit: this.config.postOpGasLimit,
@@ -167,7 +169,8 @@ export class PaymasterService {
       const userOpHash = await getUserOpHash(this.publicClient, ENTRYPOINT, finalOp)
       return this.output(finalOp, userOpHash, reservation.validUntil)
     }
-    if (reservation.kind === "conflict") throw new HttpError(409, "name reserved for a different account")
+    if (reservation.kind === "conflict")
+      throw new HttpError(409, "a live sponsorship already exists for this name; resubmit the exact same op or wait for it to expire")
     if (reservation.kind === "inflight") throw new HttpError(409, "a sponsorship for this device/name is in flight")
     if (reservation.kind === "exhausted") throw new HttpError(429, "too many sponsorship attempts for this device/name")
     if (reservation.kind === "quota_exceeded") throw new HttpError(429, "per-device signup quota exceeded")

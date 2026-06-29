@@ -18,6 +18,7 @@ import { pathToFileURL } from "url"
 
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
 import { createPool } from "./src/db/pool.js"
+import { withAccountLock } from "./src/db/advisoryLock.js"
 import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
 import { PgClaimStore } from "./src/stores/PgClaimStore.js"
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
@@ -33,6 +34,7 @@ import { createBundlerRouter } from "./src/services/bundler/router.js"
 import { getPaymasterDeposit } from "@oxide/l1-contracts"
 
 import { ENTRYPOINT, createBundlerWalletClient, createL1PublicClient } from "./src/clients.js"
+import { hasP256Precompile } from "./src/preflight.js"
 import { freezeGate } from "./src/gating/freeze.js"
 import { OperatorMonitor, thresholdsFromOps } from "./src/funding/operatorMonitor.js"
 import type { AppAttestAssertionVerifier } from "./src/gating/appAttest.js"
@@ -79,6 +81,16 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   const publicClient =
     needsL1 && config.l1RpcUrl ? createL1PublicClient(config.l1RpcUrl, config.chainId) : null
 
+  // Fail closed if the L1 chain lacks the P-256 precompile — every WebAuthn
+  // validation would otherwise OOG and strand onboarding with an opaque AA23.
+  if (publicClient && !(await hasP256Precompile(publicClient))) {
+    throw new Error(
+      `the L1 chain at OXIDE_ACCOUNT_L1_RPC_URL has no P-256 precompile at 0x100 — onboarding would ` +
+        `revert with 'AA23 reverted' (out-of-gas in WebAuthn validation). The target chain must have ` +
+        `EIP-7951 active (mainnet/Sepolia post-Osaka; anvil needs '--odyssey').`,
+    )
+  }
+
   let domainService: DomainService | null = null
   if (config.enabledServices.includes("domain")) {
     const signer = OperatorSigner.fromKeyMaterial({
@@ -116,6 +128,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       walletClient,
       publicClient,
       bundlerSigner.address,
+      withAccountLock(pool),
     )
     app.use("/bundler", createBundlerRouter(bundlerService, gateDeps))
   }

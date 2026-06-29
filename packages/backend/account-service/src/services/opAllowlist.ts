@@ -30,6 +30,8 @@ import type { GasCaps } from "../config.js"
 
 export interface OpAllowlistConfig {
   registry: Address
+  /** The OxidePaymaster this service signs for; a relayed op must name exactly it. */
+  paymaster: Address
   gasCaps: GasCaps
   paymasterVerificationGasLimit: bigint
   paymasterPostOpGasLimit: bigint
@@ -108,14 +110,19 @@ export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConf
   if (maxFeePerGas > gasCaps.maxFeePerGas) return reject("maxFeePerGas over cap")
   if (maxPriorityFeePerGas > gasCaps.maxPriorityFeePerGas) return reject("maxPriorityFeePerGas over cap")
 
-  // 4. When a paymasterAndData gas slice is present (always at relay, the server
-  //    stub at sign), re-validate it against the server-set ceilings.
-  if (size(userOp.paymasterAndData) >= 52) {
-    const pmVerificationGas = BigInt(slice(userOp.paymasterAndData, 20, 36))
-    const pmPostOpGas = BigInt(slice(userOp.paymasterAndData, 36, 52))
-    if (pmVerificationGas > config.paymasterVerificationGasLimit) return reject("paymaster verificationGasLimit over cap")
-    if (pmPostOpGas > config.paymasterPostOpGasLimit) return reject("paymaster postOpGasLimit over cap")
+  // 4. The op is always sponsored by OUR paymaster — at sign the server stub sets it,
+  //    at relay the full sponsored data carries it. Require the exact shape so a short
+  //    slice can't skip the cap check and a wrong-paymaster slice can't be relayed:
+  //    a 20-byte address + two 16-byte gas fields, the address equal to ours, gas
+  //    under the server ceilings.
+  if (size(userOp.paymasterAndData) < 52) return reject("paymasterAndData is missing or too short")
+  if (getAddress(slice(userOp.paymasterAndData, 0, 20)) !== getAddress(config.paymaster)) {
+    return reject("paymasterAndData names a different paymaster")
   }
+  const pmVerificationGas = BigInt(slice(userOp.paymasterAndData, 20, 36))
+  const pmPostOpGas = BigInt(slice(userOp.paymasterAndData, 36, 52))
+  if (pmVerificationGas > config.paymasterVerificationGasLimit) return reject("paymaster verificationGasLimit over cap")
+  if (pmPostOpGas > config.paymasterPostOpGasLimit) return reject("paymaster postOpGasLimit over cap")
 
   return { ok: true, nameHash }
 }

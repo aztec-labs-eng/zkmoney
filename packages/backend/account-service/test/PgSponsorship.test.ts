@@ -52,13 +52,19 @@ describe("PgClaimStore — sponsorship_claims", () => {
     if (replay.kind === "issued") expect(replay.paymasterAndData).toBe(PD)
   })
 
-  it("a different-fingerprint in-window repeat is NOT replayed (treated as new)", async () => {
+  it("a different-fingerprint in-window repeat conflicts; the live grant is never re-minted", async () => {
     const res = await store.reserveSponsorship(params())
     if (res.kind !== "reserved") throw new Error("expected reserved")
     await store.finalizeSponsorship(KEY, NAME("11"), res.validUntil, PD, FP1)
 
+    // The first paymaster sig is still live and can't be revoked, so a repeat with a
+    // changed op (different fingerprint) must be refused — not signed into a second grant.
     const repeat = await store.reserveSponsorship(params({ userOpHash: FP2 }))
-    expect(repeat.kind).toBe("reserved")
+    expect(repeat.kind).toBe("conflict")
+
+    // The exact same op still replays the one live grant.
+    const replay = await store.reserveSponsorship(params({ userOpHash: FP1 }))
+    expect(replay.kind).toBe("issued")
   })
 
   it("two concurrent first reserves never raise a PK violation", async () => {

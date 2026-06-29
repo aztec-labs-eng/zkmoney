@@ -23,9 +23,11 @@ const REGISTRY = `0x${"12".repeat(20)}` as Address
 const SENDER = `0x${"33".repeat(20)}` as Address
 const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
 const PAYMASTER = `0x${"44".repeat(20)}` as Address
+const OTHER_PAYMASTER = `0x${"55".repeat(20)}` as Address
 
 const CONFIG: OpAllowlistConfig = {
   registry: REGISTRY,
+  paymaster: PAYMASTER,
   gasCaps: {
     maxVerificationGasLimit: 500_000n,
     maxCallGasLimit: 1_000_000n,
@@ -36,6 +38,10 @@ const CONFIG: OpAllowlistConfig = {
   paymasterVerificationGasLimit: 100_000n,
   paymasterPostOpGasLimit: 50_000n,
 }
+
+// The allowlist always runs on a sponsored op (server stub at sign, full data at
+// relay), so a well-formed op carries our paymaster's slice. Attach it by default.
+const VALID_PM = packPaymasterAndData(PAYMASTER, 100_000n, 50_000n, encodeOxidePaymasterData(0n, 0n))
 
 function userSignupCall(target: Address = REGISTRY, value = 0n): Call {
   const data = encodeUserSignup(
@@ -53,7 +59,7 @@ function userSignupCall(target: Address = REGISTRY, value = 0n): Call {
 
 function opOf(calls: Call[], over: Partial<PackedUserOperation> = {}): PackedUserOperation {
   const op = buildUserOp({ sender: SENDER, nonce: 0n, callData: encodeExecuteBatch(calls) })
-  return { ...op, ...over }
+  return { ...op, paymasterAndData: VALID_PM, ...over }
 }
 
 describe("opAllowlist", () => {
@@ -115,5 +121,16 @@ describe("opAllowlist", () => {
       paymasterAndData: packPaymasterAndData(PAYMASTER, 200_000n, 50_000n, encodeOxidePaymasterData(0n, 0n)),
     })
     expect(opAllowlist(op, CONFIG).ok).toBe(false)
+  })
+
+  it("rejects a paymasterAndData that names a different paymaster", () => {
+    const op = opOf([userSignupCall()], {
+      paymasterAndData: packPaymasterAndData(OTHER_PAYMASTER, 100_000n, 50_000n, encodeOxidePaymasterData(0n, 0n)),
+    })
+    expect(opAllowlist(op, CONFIG).ok).toBe(false)
+  })
+
+  it("rejects a missing paymasterAndData", () => {
+    expect(opAllowlist(opOf([userSignupCall()], { paymasterAndData: "0x" }), CONFIG).ok).toBe(false)
   })
 })

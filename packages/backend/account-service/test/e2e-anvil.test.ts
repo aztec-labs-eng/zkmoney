@@ -410,6 +410,12 @@ describe("a1 Tier-A negatives + ledger one-shot (local anvil)", () => {
     expect(again.status).toBe(200)
     // Same request fingerprint -> the stored grant is replayed byte-for-byte.
     expect(again.json.userOp.paymasterAndData).toBe(first.json.userOp.paymasterAndData)
+
+    // A different op (changed nonce) for the same device/name while that grant is
+    // still live is refused — the live paymaster sig can't be revoked, so signing a
+    // second would let one device/name burn the deposit twice.
+    const variant = { ...op, nonce: op.nonce + 1n }
+    expect((await sponsorRaw(running, device.keyId, variant)).status).toBe(409)
   })
 
   it("rejects a disallowed target at sponsor and re-rejects at relay", async () => {

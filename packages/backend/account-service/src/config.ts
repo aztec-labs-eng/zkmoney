@@ -142,9 +142,30 @@ function assertExactlyOneKey(label: string, privateKey: Hex | undefined, kmsKeyA
   }
 }
 
+/**
+ * IS_TEST_MODE makes the App-Attest gate a pass-through and disables rate limits —
+ * an automated-test affordance. On a public chain (mainnet/Sepolia) or under
+ * NODE_ENV=production that's a full auth bypass, so refuse it unless an explicit
+ * ALLOW_TEST_MODE=true override is set (mirrors the raw-key escape hatch above).
+ */
+function assertTestModeAllowed(chainId: bigint, isTestMode: boolean): void {
+  if (!isTestMode) return
+  const onPublicChain = chainId === 1n || chainId === 11155111n
+  const inProd = process.env.NODE_ENV === "production"
+  if ((onPublicChain || inProd) && process.env.ALLOW_TEST_MODE !== "true") {
+    const where = onPublicChain ? `chainId ${chainId}` : "NODE_ENV=production"
+    throw new Error(
+      `refusing IS_TEST_MODE=true on ${where} — it disables App-Attest + rate limits (a full auth ` +
+        `bypass). Unset IS_TEST_MODE, or set ALLOW_TEST_MODE=true for a deliberate non-production override.`,
+    )
+  }
+}
+
 export function loadConfig(): AccountServiceConfig {
   const enabledServices = parseEnabledServices(process.env.ENABLED_SERVICES)
   const IS_TEST_MODE = process.env.IS_TEST_MODE === "true"
+  const chainId = BigInt(process.env.OXIDE_ACCOUNT_CHAIN_ID ?? "31337")
+  assertTestModeAllowed(chainId, IS_TEST_MODE)
 
   const domainOwnerPrivateKey = process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY as Hex | undefined
   const domainOwnerKmsKeyArn = process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN
@@ -164,7 +185,6 @@ export function loadConfig(): AccountServiceConfig {
 
   if (enabledServices.includes("paymaster")) {
     if (!l1RpcUrl) throw new Error("OXIDE_ACCOUNT_L1_RPC_URL is required when 'paymaster' is enabled")
-    paymaster = requireAddress("OXIDE_ACCOUNT_PAYMASTER", process.env.OXIDE_ACCOUNT_PAYMASTER)
     assertExactlyOneKey("OXIDE_ACCOUNT_PAYMASTER_SIGNER", paymasterSignerPrivateKey, paymasterSignerKmsKeyArn)
     assertRawKeyAllowed("OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY", paymasterSignerPrivateKey, IS_TEST_MODE)
   }
@@ -173,6 +193,11 @@ export function loadConfig(): AccountServiceConfig {
     factory = requireAddress("OXIDE_ACCOUNT_FACTORY", process.env.OXIDE_ACCOUNT_FACTORY)
     assertExactlyOneKey("OXIDE_ACCOUNT_BUNDLER", bundlerPrivateKey, bundlerKmsKeyArn)
     assertRawKeyAllowed("OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY", bundlerPrivateKey, IS_TEST_MODE)
+  }
+  // The paymaster address is needed by the paymaster sponsor AND by the bundler relay,
+  // which re-validates that a relayed op names our paymaster — load it for either.
+  if (enabledServices.includes("paymaster") || enabledServices.includes("bundler")) {
+    paymaster = requireAddress("OXIDE_ACCOUNT_PAYMASTER", process.env.OXIDE_ACCOUNT_PAYMASTER)
   }
 
   const gasCaps: GasCaps = {
@@ -188,7 +213,7 @@ export function loadConfig(): AccountServiceConfig {
     enabledServices,
     IS_TEST_MODE,
     freeze: process.env.FREEZE === "true",
-    chainId: BigInt(process.env.OXIDE_ACCOUNT_CHAIN_ID ?? "31337"),
+    chainId,
     registry: requireAddress("OXIDE_ACCOUNT_REGISTRY", process.env.OXIDE_ACCOUNT_REGISTRY),
     domainOwnerPrivateKey,
     domainOwnerKmsKeyArn,

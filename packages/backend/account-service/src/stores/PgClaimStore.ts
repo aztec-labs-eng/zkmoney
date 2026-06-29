@@ -12,8 +12,9 @@
  * re-drive / reissue / exhausted) lives once in `decideRow`. The only per-ledger
  * difference is what counts as a replay: domain replays any issued+in-window row;
  * sponsorship replays only when the incoming op's full fingerprint (`user_op_hash`,
- * since the paymaster sig binds the whole op) exact-matches the stored one — a
- * same-(device,name) repeat with different gas/calldata/nonce is a new request.
+ * since the paymaster sig binds the whole op) exact-matches the stored one. While a
+ * grant is still live, a same-(device,name) repeat with different gas/calldata/nonce
+ * is refused (conflict), never a second grant — only a post-expiry repeat reissues.
  */
 
 import type { Pool, PoolClient } from "pg"
@@ -46,10 +47,11 @@ export interface ReserveSponsorshipParams {
   account: Address
   /**
    * A stable fingerprint over the client-controlled unsigned op fields. The
-   * paymaster sig binds the whole op, so a same-(device,name) repeat with
-   * different fields is a new request, not a replay of the stored grant. (Not the
-   * final getUserOpHash — that isn't known pre-sign and varies with the validity
-   * window the server picks each request.)
+   * paymaster sig binds the whole op, so an exact repeat replays the stored grant;
+   * a repeat with different fields while the grant is live is refused (conflict),
+   * and reissue happens only after the window expires. (Not the final getUserOpHash
+   * — that isn't known pre-sign and varies with the validity window the server picks
+   * each request.)
    */
   userOpHash: Hex
   nowSeconds: number
@@ -85,13 +87,20 @@ interface ExistingRowState {
 /**
  * The shared existing-row decision. A repeat carrying a different subject can
  * never re-bind onto the original (conflict). An issued+in-window grant replays
- * only when `replayMatches`. A live lease means a first attempt is mid-sign
- * (inflight). An abandoned lease with the window still open re-drives the same
- * reservation; anything expired reissues a fresh one; both cap on attempts.
+ * only when `replayMatches`; a mismatching repeat while it's live is a conflict —
+ * a second live grant can't be minted. A live lease means a first attempt is
+ * mid-sign (inflight). An abandoned lease with the window still open re-drives the
+ * same reservation; anything expired reissues a fresh one; both cap on attempts.
  */
 function decideRow(s: ExistingRowState, maxAttempts: number): { kind: RowDecisionKind } {
   if (!s.subjectMatches) return { kind: "conflict" }
-  if (s.status === "issued" && s.inWindow && s.replayMatches) return { kind: "replay" }
+  if (s.status === "issued" && s.inWindow) {
+    // A live grant exists. Replay it only for the exact same request; a different
+    // fingerprint (sponsorship: changed nonce/gas/calldata) must NOT mint a second
+    // live grant — the prior paymaster sig can't be revoked, so a second one would
+    // let one device/name burn the deposit twice. Refuse until the window expires.
+    return { kind: s.replayMatches ? "replay" : "conflict" }
+  }
   if (s.status === "reserved" && s.leaseLive) return { kind: "inflight" }
   if (s.status === "reserved" && s.inWindow) {
     return { kind: s.attempts >= maxAttempts ? "exhausted" : "redrive" }
