@@ -61,7 +61,7 @@ data "aws_subnet" "selected" {
 }
 
 # CloudFront's managed list of origin-facing IP ranges. Same name in every
-# region. Restricting inbound 5010-5050 to this list means the compose
+# region. Restricting inbound service ports to this list means the compose
 # services are reachable only when traffic enters via CloudFront.
 data "aws_ec2_managed_prefix_list" "cloudfront_origin" {
   name = "com.amazonaws.global.cloudfront.origin-facing"
@@ -179,12 +179,16 @@ resource "aws_security_group" "this" {
   description = "dev host: SSM-only management; service ports reachable only from CloudFront origin-facing range"
   vpc_id      = data.aws_vpc.default.id
 
-  # Compose services bind in the 5010-5040 range (email-registry 5010,
-  # paylink-storage 5020, ens-gateway 5030, fees 5040).
-  # bridge-relayer binds 3457 but is intentionally not in the ingress range —
-  # it has no public CloudFront route and is only reached intra-host. Inbound
-  # is scoped to the CloudFront origin-facing prefix list — no port 22 rule
-  # by design.
+  # Compose HTTP services exposed through CloudFront. Relayer uses a separate
+  # port and is gated at the edge by X-Obsidion-Client.
+  ingress {
+    description     = "CloudFront to bridge relayer"
+    from_port       = 3457
+    to_port         = 3457
+    protocol        = "tcp"
+    prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront_origin.id]
+  }
+
   ingress {
     description     = "CloudFront to backend services"
     from_port       = 5010

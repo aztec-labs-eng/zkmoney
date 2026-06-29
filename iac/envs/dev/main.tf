@@ -17,14 +17,14 @@ locals {
       FPC_PASSWORD     = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC, and by the bridge-relayer (follow-up) to pay fees. High-entropy CSPRNG, ≤31 printable-ASCII chars, e.g. openssl rand -base64 24 | tr -d '=+/' | head -c 31"
     }
     compose = {
-      NETWORK                      = "L2 network slug: testnet | mainnet | sandbox"
-      POSTGRES_PASSWORD            = "Postgres superuser password (compose-time only)"
-      EMAIL_REGISTRY_DB_PASSWORD   = "Per-service Postgres role password"
-      ENS_GATEWAY_DB_PASSWORD      = "Per-service Postgres role password"
-      BRIDGE_RELAYER_DB_PASSWORD   = "Per-service Postgres role password"
-      OBSIDION_SECRETS_SOURCE      = "Set to `aws` so loader-aware services fetch from Parameter Store"
-      OBSIDION_TIER                = "Set to `dev`"
-      AWS_REGION                   = "Set to `eu-west-2`"
+      NETWORK                    = "L2 network slug: testnet | mainnet | sandbox"
+      POSTGRES_PASSWORD          = "Postgres superuser password (compose-time only)"
+      EMAIL_REGISTRY_DB_PASSWORD = "Per-service Postgres role password"
+      ENS_GATEWAY_DB_PASSWORD    = "Per-service Postgres role password"
+      BRIDGE_RELAYER_DB_PASSWORD = "Per-service Postgres role password"
+      OBSIDION_SECRETS_SOURCE    = "Set to `aws` so loader-aware services fetch from Parameter Store"
+      OBSIDION_TIER              = "Set to `dev`"
+      AWS_REGION                 = "Set to `eu-west-2`"
       # Mailgun creds for the synchronous send-paylink route. Lives under /compose/ because
       # email-registry HTTP doesn't call loadSecretsIntoEnv() — values must reach docker-compose
       # env interpolation via .env.dev.
@@ -92,7 +92,7 @@ locals {
     }
   }
 
-  # Subdomain → { origin_id, port } for five public services; relayer is shared-secret-gated.
+  # Subdomain → { origin_id, port } for public services; relayer is shared-secret-gated.
   # The address-registry is served by its own S3+CloudFront distribution below.
   cf_routes = {
     email   = { origin_id = "email-registry", port = 5010 }
@@ -425,7 +425,7 @@ resource "aws_cloudfront_function" "relayer_auth" {
   # holding the shared secret. All other paths require the X-Obsidion-Client
   # header. GET-only — POST /health would still be rejected, blocking the
   # obvious "send junk to /health" abuse vector.
-  code    = <<-EOT
+  code = <<-EOT
     var RELAYER_CLIENT_SECRET = ${jsonencode(nonsensitive(data.aws_ssm_parameter.relayer_client_secret.value))}
 
     function handler(event) {
