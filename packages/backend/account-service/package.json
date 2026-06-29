@@ -10,6 +10,8 @@
     "test": "vitest run",
     "pretest:ts": "pnpm --filter @obsidion/l1-bridge build",
     "test:ts": "vitest run",
+    "pretest:e2e": "pnpm --filter @obsidion/l1-bridge build",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down"
@@ -27,6 +29,7 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@noble/curves": "^1.9.0",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.19.6",
