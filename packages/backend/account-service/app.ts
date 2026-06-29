@@ -30,8 +30,11 @@ import { createPaymasterRouter } from "./src/services/paymaster/router.js"
 import { BundlerService } from "./src/services/bundler/bundler_service.js"
 import { bundlerConfigFrom } from "./src/services/bundler/config.js"
 import { createBundlerRouter } from "./src/services/bundler/router.js"
-import { createBundlerWalletClient, createL1PublicClient } from "./src/clients.js"
+import { getPaymasterDeposit } from "@oxide/l1-contracts"
+
+import { ENTRYPOINT, createBundlerWalletClient, createL1PublicClient } from "./src/clients.js"
 import { freezeGate } from "./src/gating/freeze.js"
+import { OperatorMonitor, thresholdsFromOps } from "./src/funding/operatorMonitor.js"
 import type { AppAttestAssertionVerifier } from "./src/gating/appAttest.js"
 
 dotenv.config({ path: [".env", "../.env"] })
@@ -41,6 +44,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   domainService: DomainService | null
   paymasterService: PaymasterService | null
   bundlerService: BundlerService | null
+  operatorMonitor: OperatorMonitor | null
   shutdown: () => Promise<void>
 }> {
   const app: Express = express()
@@ -116,6 +120,39 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     app.use("/bundler", createBundlerRouter(bundlerService, gateDeps))
   }
 
+  // Funding monitor (§4.4): watches the paymaster deposit + bundler EOA. Alarm-only
+  // by default — a real top-up funder is out of scope for this slice (origin Q3), so
+  // no `topUp` is wired and enabling auto-topup without one stays alarm-only.
+  let operatorMonitor: OperatorMonitor | null = null
+  if (config.funding.enabled && publicClient && config.paymaster && bundlerService) {
+    const paymaster = config.paymaster
+    const bundlerEOA = bundlerService.bundlerEOA
+    const topUpTargetWei = config.perOpMaxCostWei * BigInt(config.funding.topUpToOps)
+    operatorMonitor = new OperatorMonitor({
+      accounts: [
+        {
+          label: "paymasterDeposit",
+          read: () => getPaymasterDeposit(publicClient, ENTRYPOINT, paymaster),
+          topUpTargetWei,
+        },
+        {
+          label: "bundlerEOA",
+          read: () => publicClient.getBalance({ address: bundlerEOA }),
+          topUpTargetWei,
+        },
+      ],
+      thresholds: thresholdsFromOps(config.perOpMaxCostWei, {
+        warn: config.funding.warnOps,
+        page: config.funding.pageOps,
+        critical: config.funding.criticalOps,
+      }),
+      autoTopUp: config.funding.autoTopUp,
+      dailyTopUpCapWei: config.funding.dailyTopUpCapWei,
+      pollIntervalMs: config.funding.pollIntervalMs,
+    })
+    operatorMonitor.start()
+  }
+
   app.get("/health", (_req, res) => {
     res.json({
       status: "ok",
@@ -126,10 +163,11 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   })
 
   const shutdown = async () => {
+    operatorMonitor?.stop()
     await pool.end()
   }
 
-  return { app, domainService, paymasterService, bundlerService, shutdown }
+  return { app, domainService, paymasterService, bundlerService, operatorMonitor, shutdown }
 }
 
 async function main() {

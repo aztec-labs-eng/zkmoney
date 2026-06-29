@@ -101,6 +101,16 @@ async function startApp(config: Partial<AccountServiceConfig>): Promise<RunningA
     },
     perOpMaxCostWei: 430_000_000_000_000_000n,
     signupQuotaPerDevice: 3,
+    funding: {
+      enabled: false,
+      pollIntervalMs: 60_000,
+      warnOps: 50,
+      pageOps: 20,
+      criticalOps: 5,
+      autoTopUp: false,
+      topUpToOps: 50,
+      dailyTopUpCapWei: 0n,
+    },
     ...config,
   } as AccountServiceConfig)
 

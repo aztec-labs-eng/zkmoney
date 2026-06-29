@@ -23,6 +23,26 @@ export interface GasCaps {
   maxPriorityFeePerGas: bigint
 }
 
+/**
+ * Operator funding monitor (plan §4.4, U7). Watches the two liveness-SPOF balances
+ * (paymaster EntryPoint deposit + bundler EOA) and alarms on breach. Thresholds are
+ * expressed as multiples of `perOpMaxCostWei` (how many more ops the float covers).
+ * Auto-topup defaults OFF — a leaked signer + auto-topup would amplify the loss to
+ * `float + dailyTopUpCap`, so the default deployment is alarm-only.
+ */
+export interface FundingConfig {
+  enabled: boolean
+  pollIntervalMs: number
+  warnOps: number
+  pageOps: number
+  criticalOps: number
+  autoTopUp: boolean
+  /** When auto-topup is on, refill back to this many ops of headroom. */
+  topUpToOps: number
+  /** Max wei the monitor may top up per UTC day (sized as max-tolerable-daily-loss). */
+  dailyTopUpCapWei: bigint
+}
+
 export interface AccountServiceConfig {
   port: number
   enabledServices: SubService[]
@@ -77,6 +97,8 @@ export interface AccountServiceConfig {
   perOpMaxCostWei: bigint
   /** Per-device global signup quota (§4.2 Sybil backstop). */
   signupQuotaPerDevice: number
+  /** Operator funding monitor (§4.4) — alarm-only by default. */
+  funding: FundingConfig
 }
 
 function parseEnabledServices(raw: string | undefined): SubService[] {
@@ -194,5 +216,15 @@ export function loadConfig(): AccountServiceConfig {
     gasCaps,
     perOpMaxCostWei: BigInt(process.env.OXIDE_ACCOUNT_PER_OP_MAX_COST_WEI ?? "430000000000000000"),
     signupQuotaPerDevice: parseInt(process.env.OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE ?? "3", 10),
+    funding: {
+      enabled: process.env.OXIDE_ACCOUNT_FUNDING_MONITOR_ENABLED === "true",
+      pollIntervalMs: parseInt(process.env.OXIDE_ACCOUNT_FUNDING_POLL_INTERVAL_MS ?? "60000", 10),
+      warnOps: parseInt(process.env.OXIDE_ACCOUNT_FUNDING_WARN_OPS ?? "50", 10),
+      pageOps: parseInt(process.env.OXIDE_ACCOUNT_FUNDING_PAGE_OPS ?? "20", 10),
+      criticalOps: parseInt(process.env.OXIDE_ACCOUNT_FUNDING_CRITICAL_OPS ?? "5", 10),
+      autoTopUp: process.env.OXIDE_ACCOUNT_FUNDING_AUTO_TOPUP === "true",
+      topUpToOps: parseInt(process.env.OXIDE_ACCOUNT_FUNDING_TOPUP_TO_OPS ?? "50", 10),
+      dailyTopUpCapWei: BigInt(process.env.OXIDE_ACCOUNT_FUNDING_DAILY_TOPUP_CAP_WEI ?? "0"),
+    },
   }
 }

@@ -133,6 +133,16 @@ describe("freeze kill-switch", () => {
       },
       perOpMaxCostWei: 430000000000000000n,
       signupQuotaPerDevice: 3,
+      funding: {
+        enabled: false,
+        pollIntervalMs: 60000,
+        warnOps: 50,
+        pageOps: 20,
+        criticalOps: 5,
+        autoTopUp: false,
+        topUpToOps: 50,
+        dailyTopUpCapWei: 0n,
+      },
       ...over,
     }
   }
