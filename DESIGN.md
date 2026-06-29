@@ -388,7 +388,7 @@ Screens are layered with `StyleSheet.absoluteFill` in tab pages; navigation stat
 | ------------------ | ---- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `address-registry` | 8082 | Express                    | Serves `deployed-contracts.json` (read-only).                                                                                       |
 | `paylinkStorage`   | 5020 | Express + Zod              | Ephemeral in-memory paylink payload storage.                                                                                        |
-| `email-registry`   | 5010 | Express                    | Google JWK rotation (4h cron), Mailgun webhook, prices cache, admin account + sponsorFPC for JWK sync txs.                          |
+| `email-registry`   | 5010 | Express                    | Google JWK rotation (4h cron), prices cache, admin account + sponsorFPC for JWK sync txs.                                           |
 | `fees`             | 5040 | Express + @aztec/pxe + sdk | FPC deployment, fee-juice bridge, App-Attest approval issuance.                                                                     |
 | `ens-gateway`      | 5030 | Express + Postgres         | CCIP-Read resolver, tag registry, App Attest attestation verification, SweepPoller. Can run TAG_RESOLVER_ONLY (skip stealth infra). |
 | `bridge-relayer`   | 3457 | Express + Bun + Postgres   | Stealth deposit sweep (CREATE2 factory deploy + portal call), L2 claim, L1 withdraw.                                                |
