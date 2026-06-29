@@ -80,7 +80,6 @@ const mocks = vi.hoisted(() => {
     queueId: "queue-create-1",
     paylinkParams: { paylinkType: "paylinkEmail", amount: 1000000n },
   }))
-  const scheduleEmailNotificationOnSuccess = vi.fn()
   // Identity-stable across renders, mirroring the real `useState`-backed
   // `paylinkService` — the confirm-step arm effect depends on it, so a churning
   // identity would (incorrectly) re-run the effect on every render.
@@ -117,7 +116,6 @@ const mocks = vi.hoisted(() => {
     refundPayment,
     createDirectPaylink,
     createEmailPaylink,
-    scheduleEmailNotificationOnSuccess,
     paylinkServiceStub,
     requestLocalCancel,
     lastViewProps,
@@ -148,7 +146,6 @@ vi.mock("@obsidion/front-core", () => ({
   usePaylinkEmail: () => ({
     createEmailPaylink: mocks.createEmailPaylink,
     refundPayment: mocks.refundPayment,
-    scheduleEmailNotificationOnSuccess: mocks.scheduleEmailNotificationOnSuccess,
     paylinkService: mocks.paylinkServiceStub,
   }),
   usePaylink: () => ({
@@ -383,7 +380,6 @@ beforeEach(() => {
     queueId: "queue-create-1",
     paylinkParams: { paylinkType: "paylinkEmail", amount: 1000000n },
   }))
-  mocks.scheduleEmailNotificationOnSuccess.mockReset()
   mocks.requestLocalCancel.mockReset().mockImplementation(() => ({ phase: "aborted-local" }))
   mocks.lastViewProps.current = null
 })

@@ -153,7 +153,6 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   const {
     createEmailPaylink,
     refundPayment,
-    scheduleEmailNotificationOnSuccess,
     paylinkService,
   } = paylinkHook
   const directHook = usePaylink()
@@ -792,24 +791,10 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       // Clear the hook's prepare state on the confirmed success terminal so a
       // later confirm screen doesn't read a stale "confirmed" phase.
       settleConfirmed()
-
-      // Gate the recipient notification on the row reaching SUCCESS — NO_WAIT
-      // returns pre-mine, so a synchronous email could notify about a paylink a
-      // later cancel race invalidates.
-      if (protectionEnabled && validationType === "email" && result.txHash && result.queueId) {
-        scheduleEmailNotificationOnSuccess(
-          result.queueId,
-          validationValue,
-          result.paymentLink,
-          result.txHash,
-          "",
-        )
-      }
     },
     [
       createEmailPaylink,
       createDirectPaylink,
-      scheduleEmailNotificationOnSuccess,
       assets,
       successDetailFor,
       paylinkService,
