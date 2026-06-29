@@ -9,7 +9,7 @@
  */
 
 import { privateKeyToAccount } from "viem/accounts"
-import type { Address, Hex, LocalAccount, NonceManager } from "viem"
+import type { Address, Hex, LocalAccount } from "viem"
 
 type SignTypedDataArg = Parameters<LocalAccount["signTypedData"]>[0]
 
@@ -20,8 +20,6 @@ export class OperatorSigner {
     label: string
     privateKey?: Hex
     kmsKeyArn?: string
-    /** Bundler EOA only: binds viem nonce management at account construction. */
-    nonceManager?: NonceManager
   }): OperatorSigner {
     if (opts.kmsKeyArn) {
       throw new Error(
@@ -30,9 +28,7 @@ export class OperatorSigner {
       )
     }
     if (opts.privateKey) {
-      return new OperatorSigner(
-        privateKeyToAccount(opts.privateKey, opts.nonceManager ? { nonceManager: opts.nonceManager } : undefined),
-      )
+      return new OperatorSigner(privateKeyToAccount(opts.privateKey))
     }
     throw new Error(`OperatorSigner[${opts.label}]: neither privateKey nor kmsKeyArn set`)
   }
@@ -41,7 +37,7 @@ export class OperatorSigner {
     return this.account.address
   }
 
-  /** The underlying viem account — for building a wallet client that inherits its nonceManager. */
+  /** The underlying viem account — for building the bundler's wallet client. */
   get localAccount(): LocalAccount {
     return this.account
   }

@@ -27,7 +27,10 @@ import { createDomainRouter } from "./src/services/domain/router.js"
 import { PaymasterService } from "./src/services/paymaster/paymaster_service.js"
 import { paymasterConfigFrom } from "./src/services/paymaster/config.js"
 import { createPaymasterRouter } from "./src/services/paymaster/router.js"
-import { createL1PublicClient } from "./src/clients.js"
+import { BundlerService } from "./src/services/bundler/bundler_service.js"
+import { bundlerConfigFrom } from "./src/services/bundler/config.js"
+import { createBundlerRouter } from "./src/services/bundler/router.js"
+import { createBundlerWalletClient, createL1PublicClient } from "./src/clients.js"
 import { freezeGate } from "./src/gating/freeze.js"
 import type { AppAttestAssertionVerifier } from "./src/gating/appAttest.js"
 
@@ -37,6 +40,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   app: Express
   domainService: DomainService | null
   paymasterService: PaymasterService | null
+  bundlerService: BundlerService | null
   shutdown: () => Promise<void>
 }> {
   const app: Express = express()
@@ -94,6 +98,24 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     app.use("/paymaster", createPaymasterRouter(paymasterService, gateDeps))
   }
 
+  let bundlerService: BundlerService | null = null
+  if (config.enabledServices.includes("bundler")) {
+    if (!publicClient || !config.l1RpcUrl) throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL")
+    const bundlerSigner = OperatorSigner.fromKeyMaterial({
+      label: "bundler",
+      privateKey: config.bundlerPrivateKey,
+      kmsKeyArn: config.bundlerKmsKeyArn,
+    })
+    const walletClient = createBundlerWalletClient(bundlerSigner.localAccount, config.l1RpcUrl, config.chainId)
+    bundlerService = new BundlerService(
+      bundlerConfigFrom(config),
+      walletClient,
+      publicClient,
+      bundlerSigner.address,
+    )
+    app.use("/bundler", createBundlerRouter(bundlerService, gateDeps))
+  }
+
   app.get("/health", (_req, res) => {
     res.json({
       status: "ok",
@@ -107,7 +129,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     await pool.end()
   }
 
-  return { app, domainService, paymasterService, shutdown }
+  return { app, domainService, paymasterService, bundlerService, shutdown }
 }
 
 async function main() {

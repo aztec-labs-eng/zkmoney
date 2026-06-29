@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { AddressInfo } from "node:net"
-import { keccak256, nonceManager, recoverMessageAddress, toBytes } from "viem"
+import { keccak256, recoverMessageAddress, toBytes } from "viem"
 
 import { loadConfig, type AccountServiceConfig } from "../src/config.js"
 import { OperatorSigner } from "../src/signers/OperatorSigner.js"
@@ -79,20 +79,13 @@ describe("loadConfig — a1 fields + custody gate", () => {
   })
 })
 
-describe("OperatorSigner — signMessage + nonceManager", () => {
+describe("OperatorSigner — signMessage", () => {
   it("signMessage over a raw hash recovers to the signer address", async () => {
     const signer = OperatorSigner.fromKeyMaterial({ label: "test", privateKey: KEY })
     const raw = keccak256(toBytes("a-paymaster-hash"))
     const sig = await signer.signMessage(raw)
     const recovered = await recoverMessageAddress({ message: { raw }, signature: sig })
     expect(recovered.toLowerCase()).toBe(signer.address.toLowerCase())
-  })
-
-  it("binds a nonceManager onto the bundler account only when requested", () => {
-    const bundler = OperatorSigner.fromKeyMaterial({ label: "bundler", privateKey: KEY, nonceManager })
-    expect(bundler.localAccount.nonceManager).toBeDefined()
-    const plain = OperatorSigner.fromKeyMaterial({ label: "plain", privateKey: KEY })
-    expect(plain.localAccount.nonceManager).toBeUndefined()
   })
 })
 
@@ -106,7 +99,7 @@ describe("clients — chain selection + ENTRYPOINT", () => {
   })
 
   it("builds a public client and a bundler wallet client on the chosen chain", () => {
-    const signer = OperatorSigner.fromKeyMaterial({ label: "bundler", privateKey: KEY, nonceManager })
+    const signer = OperatorSigner.fromKeyMaterial({ label: "bundler", privateKey: KEY })
     const pc = createL1PublicClient("http://127.0.0.1:8545", 31337n)
     expect(pc.chain?.id).toBe(31337)
     const wc = createBundlerWalletClient(signer.localAccount, "http://127.0.0.1:8545", 11155111n)

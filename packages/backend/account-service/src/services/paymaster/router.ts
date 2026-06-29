@@ -12,31 +12,13 @@
 
 import { Router, type RequestHandler } from "express"
 import { z } from "zod"
-import type { Hex } from "viem"
-import type { PackedUserOperation } from "@oxide/l1-contracts"
 
 import { validateRequest } from "../../middleware/validation.js"
 import { HttpError } from "../../httpError.js"
 import { requireAppAttest, type AppAttestGateOptions } from "../../gating/appAttest.js"
 import { onboardingLimiter } from "../../gating/rateLimiting.js"
+import { UserOpSchema, serializeUserOp, toPackedUserOp } from "../userOp.js"
 import { PaymasterService, sponsorRequestFingerprint } from "./paymaster_service.js"
-
-const HEX = /^0x[0-9a-fA-F]*$/
-const ADDRESS = /^0x[0-9a-fA-F]{40}$/
-const BYTES32 = /^0x[0-9a-fA-F]{64}$/
-const UINT = /^\d+$/
-
-const UserOpSchema = z.object({
-  sender: z.string().regex(ADDRESS, "sender must be a 0x 20-byte address"),
-  nonce: z.string().regex(UINT, "nonce must be a decimal string"),
-  initCode: z.string().regex(HEX, "initCode must be hex"),
-  callData: z.string().regex(HEX, "callData must be hex"),
-  accountGasLimits: z.string().regex(BYTES32, "accountGasLimits must be 0x 32-byte hex"),
-  preVerificationGas: z.string().regex(UINT, "preVerificationGas must be a decimal string"),
-  gasFees: z.string().regex(BYTES32, "gasFees must be 0x 32-byte hex"),
-  paymasterAndData: z.string().regex(HEX, "paymasterAndData must be hex"),
-  signature: z.string().regex(HEX, "signature must be hex"),
-})
 
 const SponsorSchema = z.object({
   keyId: z
@@ -47,39 +29,8 @@ const SponsorSchema = z.object({
   userOp: UserOpSchema,
 })
 
-type UserOpBody = z.infer<typeof UserOpSchema>
-
 export const PAYMASTER_SPONSOR_PREIMAGE = (fingerprint: string) =>
   `OBSIDION_ACCT_AUTH_V1:SPONSOR:${fingerprint.toLowerCase()}`
-
-function toPackedUserOp(u: UserOpBody): PackedUserOperation {
-  return {
-    sender: u.sender as Hex,
-    nonce: BigInt(u.nonce),
-    initCode: u.initCode as Hex,
-    callData: u.callData as Hex,
-    accountGasLimits: u.accountGasLimits as Hex,
-    preVerificationGas: BigInt(u.preVerificationGas),
-    gasFees: u.gasFees as Hex,
-    paymasterAndData: u.paymasterAndData as Hex,
-    signature: u.signature as Hex,
-  }
-}
-
-/** Serialize a UserOp back over JSON (bigint nonce/preVerificationGas -> strings). */
-export function serializeUserOp(op: PackedUserOperation): Record<string, string> {
-  return {
-    sender: op.sender,
-    nonce: op.nonce.toString(),
-    initCode: op.initCode,
-    callData: op.callData,
-    accountGasLimits: op.accountGasLimits,
-    preVerificationGas: op.preVerificationGas.toString(),
-    gasFees: op.gasFees,
-    paymasterAndData: op.paymasterAndData,
-    signature: op.signature,
-  }
-}
 
 export function createPaymasterRouter(
   service: PaymasterService,
