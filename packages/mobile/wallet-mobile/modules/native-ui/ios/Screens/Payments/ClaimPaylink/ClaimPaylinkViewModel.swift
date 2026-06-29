@@ -7,6 +7,11 @@ class ClaimPaylinkViewModel: ObservableObject {
     @Published var parsedType: String = ""
     @Published var provingStage: String = ""
     @Published var provingElapsed: Int = 0
+    /// True while a native passkey/WebAuthn signing modal is up during the claim
+    /// prove. The inline "Accept" button's fixed "40s" countdown freezes while
+    /// this is set, so the user-paced manual signature isn't counted against the
+    /// estimate (mirrors the send flow's proving sheet).
+    @Published var signing: Bool = false
     @Published var errorMessage: String = ""
     @Published var hasCachedProof: Bool = false
     @Published var cachedEmail: String = ""

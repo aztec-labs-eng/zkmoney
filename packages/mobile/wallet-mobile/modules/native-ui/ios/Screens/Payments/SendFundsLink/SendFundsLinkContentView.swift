@@ -304,8 +304,9 @@ private struct LottieAnimationRepresentable: UIViewRepresentable {
 /// spun continuously to read as a spinner. Replaces the system `ProgressView`
 /// so the Cancel pill matches the design (Figma 8208-6529). White via template
 /// tint; the rotation is keyed on `spinning` so the countdown's per-second
-/// re-renders don't restart or cancel the animation.
-private struct PaylinkSpinner: View {
+/// re-renders don't restart or cancel the animation. Module-internal (not
+/// `private`) so the claim flow's inline "Accept" spinner reuses the same glyph.
+struct PaylinkSpinner: View {
     var size: CGFloat = 20
     @State private var spinning = false
 
@@ -432,24 +433,40 @@ struct PaylinkProvingSheet: View {
     }
 }
 
-/// "Link ready" celebration sheet: one-shot checkmark animation, no button. When
-/// the animation finishes it fires `onFinished` to auto-advance to the result.
-/// A 3.5s fallback covers the case where the Lottie completion never fires
-/// (e.g. a missing asset, or the PreviewApp placeholder).
+/// One-shot checkmark celebration sheet: plays the success Lottie once, no
+/// button, then fires `onFinished`. Shared by link **creation** ("Link ready",
+/// auto-advancing to the share result) and the paylink **claim** ("Money
+/// received", Figma 8233-8023, closing the modal). A 3.5s fallback covers the
+/// case where the Lottie completion never fires (e.g. a missing asset, or the
+/// PreviewApp placeholder).
 struct PaylinkLinkReadySheet: View {
+    /// Sheet caption. Defaults to the send-side "Link ready"; the claim flow
+    /// passes "Money received".
+    var title: String = "Link ready"
     var onFinished: () -> Void
+
+    /// One-shot guard so `onFinished` fires at most once — the Lottie completion
+    /// and the 3.5s fallback below race to call it, and on the claim side
+    /// `onFinished` closes the modal, which must not double-fire.
+    @State private var didFinish = false
+
+    private func finishOnce() {
+        guard !didFinish else { return }
+        didFinish = true
+        onFinished()
+    }
 
     var body: some View {
         PaylinkAnimationSheet(
-            title: "Link ready",
+            title: title,
             animationName: PaylinkAnimation.success,
             loopMode: .playOnce,
-            onFinished: onFinished
+            onFinished: finishOnce
         ) {
             EmptyView()
         }
         .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { onFinished() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { finishOnce() }
         }
     }
 }

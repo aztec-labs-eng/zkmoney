@@ -34,15 +34,35 @@ struct ClaimPaylinkContentView: View {
 
     private var body_: some View {
         Group {
-            if viewModel.step == "confirm" {
-                // The deeplink/parsed confirmation is a floating bottom sheet
-                // over a dimmed scrim (Home shows through), matching Figma
-                // 8155-6506 — NOT the full-screen Aurora the other steps use.
+            switch viewModel.step {
+            case "confirm", "error":
+                // The parsed confirmation (Decline/Accept) and an inline claim
+                // error both live in the floating bottom sheet over a dimmed
+                // scrim (Home shows through), matching Figma 8155-6506.
                 confirmOverlay
-            } else {
+            case "claiming", "cleaning-up":
+                // Claim in flight: a dedicated loading view mirroring the link-
+                // creation proving sheet — the looping zk-proof animation + a
+                // gradient Cancel button (spinner + countdown that pauses on the
+                // passkey modal). Reuses the send flow's `PaylinkProvingSheet`.
+                PaylinkProvingSheet(
+                    title: "Claiming...",
+                    paused: viewModel.signing,
+                    cancelAccessibilityId: "paylink-cancel-during-claiming",
+                    onCancel: { onCancelClaim?() }
+                )
+                .transition(.opacity)
+            case "success":
+                // One-shot "Money received" checkmark (Figma 8233-8023), reusing
+                // the send flow's success sheet; auto-closes the modal when done.
+                PaylinkLinkReadySheet(title: "Money received", onFinished: { onDone?() })
+                    .transition(.opacity)
+            default:
+                // `input` — the manual URL-paste screen (full-screen Aurora).
                 auroraSteps
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: viewModel.step)
         // Clear focus on any step transition. @FocusState lives on the parent
         // view, so a focus value set during the input step persists when the
         // TextField unmounts (confirm / claiming / success / …) and re-applies
@@ -55,24 +75,16 @@ struct ClaimPaylinkContentView: View {
         }
     }
 
+    /// The manual URL-paste entry (`input` step) over the full-screen Aurora.
+    /// All post-parse steps (`confirm` / `claiming` / `success` / `error`) now
+    /// render as the floating bottom sheet in `body_`, so this is input-only.
     private var auroraSteps: some View {
         ZStack(alignment: .top) {
             AuroraBackground()
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
-                    switch viewModel.step {
-                    case "claiming":
-                        claimingStep
-                    case "cleaning-up":
-                        cleaningUpStep
-                    case "success":
-                        successStep
-                    case "error":
-                        errorStep
-                    default:
-                        inputStep
-                    }
+                    inputStep
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 100)
@@ -80,18 +92,12 @@ struct ClaimPaylinkContentView: View {
             }
             .scrollDismissesKeyboardCompat(.immediately)
 
-            // U5 cancel-refactor: suppress the back arrow during the
-            // `"cleaning-up"` step so a confused second tap can't
-            // double-fire (the hook latches anyway, but hiding the
-            // affordance keeps user intent crisp).
             ScreenNavBar(
                 title: "Claim Payment Link",
-                onLeading: viewModel.step == "cleaning-up"
-                    ? nil
-                    : {
-                        isUrlFocused = false
-                        onBack?()
-                      }
+                onLeading: {
+                    isUrlFocused = false
+                    onBack?()
+                }
             )
             .padding(.horizontal, 16)
             .background(alignment: .top) {
@@ -210,7 +216,11 @@ struct ClaimPaylinkContentView: View {
         VStack(spacing: 16) {
             confirmHeader
 
-            if !viewModel.errorMessage.isEmpty {
+            if viewModel.step == "error" {
+                // A claim that failed mid-prove — surface it inline in the sheet
+                // (Retry / Close) instead of a full-screen error page.
+                claimErrorBody
+            } else if !viewModel.errorMessage.isEmpty {
                 // A deeplink whose parse failed (bad/expired link, backend
                 // miss) surfaces the error inline rather than dumping the user
                 // back to the URL-paste field they never used.
@@ -457,171 +467,48 @@ struct ClaimPaylinkContentView: View {
         }
     }
 
-    // MARK: - Claiming Step
+    // MARK: - Claim-error body
 
-    private var claimingStep: some View {
-        VStack(spacing: 24) {
-            Spacer().frame(height: 60)
-
-            ProgressView()
-                .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                .scaleEffect(1.5)
-
-            VStack(spacing: 8) {
-                if !viewModel.provingStage.isEmpty {
-                    Text(viewModel.provingStage.capitalized)
-                        .font(.appCardTitle)
-                        .foregroundColor(.white)
-
-                    Text("\(viewModel.provingElapsed)s elapsed")
-                        .font(.appBodySmall)
-                        .foregroundColor(AppTheme.secondaryText)
-                } else {
-                    Text(viewModel.parsedType == "Direct" ? "Claiming..." : "Signing in...")
-                        .font(.appCardTitle)
-                        .foregroundColor(.white)
-                }
-            }
-
-            if !viewModel.parsedAmount.isEmpty {
-                Text("Claiming \(viewModel.parsedAmount) USDC")
-                    .font(.appBody)
-                    .foregroundColor(AppTheme.secondaryText)
-            }
-
-            Spacer()
-
-            // Dedicated Cancel affordance during proving. Routes through
-            // the same ids-first cancel path as the ScreenNavBar back arrow
-            // — the user just gets a clearer, more discoverable button
-            // (parity with the refund Cancel button in `refundingView`).
-            Button(action: { onCancelClaim?() }) {
-                Text("Cancel")
-                    .font(.appCardTitle)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background(Color.white.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-            }
-            .buttonStyle(ScaleButtonStyle())
-            .padding(.horizontal, 16)
-            .padding(.bottom, 32)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    // MARK: - Cleaning Up Step
-
-    /// Rendered while the cancel orchestrator drains the aborted prove and
-    /// the storage writeback resolves. Mirrors the `claimingStep` shell
-    /// (spinner + elapsed text) but replaces the waiting copy with
-    /// "Cancelling..." and suppresses the claim-amount sub-text — the
-    /// claim isn't going through, so showing the amount as if it were
-    /// would be misleading.
-    private var cleaningUpStep: some View {
-        VStack(spacing: 24) {
-            Spacer().frame(height: 60)
-
-            ProgressView()
-                .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                .scaleEffect(1.5)
-
-            VStack(spacing: 8) {
-                Text("Cancelling...")
-                    .font(.appCardTitle)
-                    .foregroundColor(.white)
-
-                if viewModel.provingElapsed > 0 {
-                    Text("\(viewModel.provingElapsed)s elapsed")
-                        .font(.appBodySmall)
-                        .foregroundColor(AppTheme.secondaryText)
-                }
-            }
-
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    // MARK: - Success Step
-
-    private var successStep: some View {
-        VStack(spacing: 24) {
-            Spacer().frame(height: 60)
-
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 56))
-                .foregroundColor(.green)
-
-            VStack(spacing: 8) {
-                Text("Claimed!")
-                    .font(.appTitleMedium)
-                    .foregroundColor(.white)
-
-                if !viewModel.parsedAmount.isEmpty {
-                    Text("\(viewModel.parsedAmount) USDC")
-                        .font(.appSectionHeadMedium)
-                        .foregroundColor(AppTheme.secondaryText)
-                }
-            }
-
-            Button(action: { onDone?() }) {
-                Text("Done")
-                    .font(.appCardTitle)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background(
-                        AppTheme.purpleCyanGradient
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-            }
-            .buttonStyle(ScaleButtonStyle())
-            .padding(.top, 16)
-
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    // MARK: - Error Step
-
-    private var errorStep: some View {
-        VStack(spacing: 24) {
-            Spacer().frame(height: 60)
-
+    /// Inline claim-failure body for the `error` step: the message plus Retry
+    /// (gradient) / Close (glass), so a failed claim stays in this floating sheet
+    /// instead of a full-screen error page.
+    private var claimErrorBody: some View {
+        VStack(spacing: 16) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 48))
+                .font(.system(size: 40))
                 .foregroundColor(.orange)
+            Text(viewModel.errorMessage.isEmpty ? "Claim failed" : viewModel.errorMessage)
+                .font(.scaledSen(14))
+                .foregroundColor(AppTheme.secondaryText)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 12) {
+                Button(action: { onBack?() }) {
+                    Text("Close")
+                        .font(.scaledSen(18, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                        .background(
+                            Capsule()
+                                .fill(Color.white.opacity(0.1))
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+                        )
+                }
+                .buttonStyle(ScaleButtonStyle())
 
-            VStack(spacing: 8) {
-                Text("Claim Failed")
-                    .font(.appTitleSmall)
-                    .foregroundColor(.white)
-
-                Text(viewModel.errorMessage)
-                    .font(.appBody)
-                    .foregroundColor(AppTheme.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 16)
+                Button(action: { onRetry?() }) {
+                    Text("Retry")
+                        .font(.scaledSen(18, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                        .background(Capsule().fill(AppTheme.purpleCyanGradient))
+                }
+                .buttonStyle(ScaleButtonStyle())
             }
-
-            Button(action: { onRetry?() }) {
-                Text("Retry")
-                    .font(.appCardTitle)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background(Color.white.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-            }
-            .buttonStyle(ScaleButtonStyle())
-            .padding(.top, 8)
-
-            Spacer()
         }
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
     }
 }
 

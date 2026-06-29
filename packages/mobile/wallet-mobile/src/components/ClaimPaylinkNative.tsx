@@ -63,6 +63,11 @@ export function ClaimPaylinkNative({
   const [errorMessage, setErrorMessage] = useState("")
   const [provingStage, setProvingStage] = useState("")
   const [provingElapsed, setProvingElapsed] = useState(0)
+  // True while a native passkey/WebAuthn signing modal is up during the claim
+  // prove (bracketed by `provingProgress.signing-start`/`signing-end`). The
+  // native confirm sheet's inline "Accept" countdown freezes while this is set,
+  // since the manual signature is user-paced. Mirrors SendFundsLinkNative.tsx.
+  const [signing, setSigning] = useState(false)
   const [cachedEmail, setCachedEmail] = useState("")
   const provingStartRef = useRef<number>(0)
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -139,6 +144,7 @@ export function ClaimPaylinkNative({
     setErrorMessage("")
     setProvingStage("")
     setProvingElapsed(0)
+    setSigning(false)
     setCachedEmail("")
     currentUrlRef.current = null
     parsedParamsRef.current = null
@@ -161,6 +167,7 @@ export function ClaimPaylinkNative({
       setErrorMessage("")
       setProvingStage("")
       setProvingElapsed(0)
+      setSigning(false)
       setCachedEmail("")
       parsedParamsRef.current = null
       nonceRef.current = null
@@ -274,17 +281,31 @@ export function ClaimPaylinkNative({
     const handleReset = () => {
       setProvingStage("")
       setProvingElapsed(0)
+      setSigning(false)
       if (provingTimerRef.current) clearInterval(provingTimerRef.current)
     }
+
+    // Freeze / resume the inline "Accept" countdown around the passkey signing
+    // modal. `provingProgress` is a global singleton and the WebAuthn sign fn is
+    // shared by every flow, so gate the *pause* on this flow actually claiming;
+    // `signing-end` always clears (idempotent). Mirror SendFundsLinkNative.tsx.
+    const handleSigningStart = () => {
+      if (stepRef.current === "claiming") setSigning(true)
+    }
+    const handleSigningEnd = () => setSigning(false)
 
     provingProgress.on("stage-start", handleStageStart)
     provingProgress.on("stage-complete", handleStageComplete)
     provingProgress.on("reset", handleReset)
+    provingProgress.on("signing-start", handleSigningStart)
+    provingProgress.on("signing-end", handleSigningEnd)
 
     return () => {
       provingProgress.off("stage-start", handleStageStart)
       provingProgress.off("stage-complete", handleStageComplete)
       provingProgress.off("reset", handleReset)
+      provingProgress.off("signing-start", handleSigningStart)
+      provingProgress.off("signing-end", handleSigningEnd)
       // Intentionally NOT clearing `provingTimerRef.current` here. This
       // effect re-runs whenever `onDone` identity changes — which the
       // parent (`payments.tsx`) does on every render because it passes
@@ -1150,6 +1171,7 @@ export function ClaimPaylinkNative({
       parsedType={parsedType}
       provingStage={provingStage}
       provingElapsed={provingElapsed}
+      signing={signing}
       errorMessage={errorMessage}
       hasCachedProof={!!cachedZkProofRef.current}
       cachedEmail={cachedEmail}

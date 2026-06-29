@@ -54,6 +54,12 @@ public class NativeClaimPaylinkModule: Module {
                 }
             }
 
+            Prop("signing") { (view, signing: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.signing = signing ?? false
+                }
+            }
+
             Prop("errorMessage") { (view, errorMessage: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.errorMessage = errorMessage ?? ""
