@@ -4,9 +4,9 @@
  *
  * Owns the recipient picker + address form (NativeOnchainWithdrawView), the
  * reused "Connect your mobile wallet" picker (NativeReceiveWalletPickerView),
- * the amount → confirm → sending (5s undo window) → detail / failed screen
- * (NativeWithdrawFundsView), and the useWithdrawFlow state machine. Parents
- * drive the flow through a ref:
+ * the amount → confirm → sending (40s cancel countdown) → detail / failed
+ * screen (NativeWithdrawFundsView), and the useWithdrawFlow state machine.
+ * Parents drive the flow through a ref:
  *
  *     const withdrawRef = useRef<WithdrawFlowHandle>(null)
  *     withdrawRef.current?.openForLinkedWallet({ address, alias })
@@ -157,7 +157,7 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
           etaText={etaText}
           errorMessage={withdrawFlow.errorMessage}
           l1TxHash={withdrawFlow.l1TxHash}
-          cancelCountdown={withdrawFlow.cancelCountdown}
+          signing={withdrawFlow.signing}
           txStatus={txStatus}
           statusRemaining={txStatus === "pending" ? etaText : ""}
           currentUserName={currentUserName}

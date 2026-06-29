@@ -260,8 +260,13 @@ export interface NativeWithdrawFundsViewProps extends ViewProps {
   l1TxHash?: string
   currentUserName?: string
   currentUserHandle?: string
-  /** Seconds left in the post-Confirm 5s undo window (frame 7585-9570). */
-  cancelCountdown?: number
+  /**
+   * True while a native passkey/WebAuthn modal is up during the `sending`
+   * step. The SwiftUI view freezes its fixed 40s "Cancel (Ns)" countdown while
+   * set, so the user-paced manual signature isn't counted against the estimate.
+   * Mirrors the paylink proving sheet's `signing`.
+   */
+  signing?: boolean
   /** Sent-transfer detail status (7585-9703 pending / 7585-9891 completed). */
   txStatus?: "pending" | "completed" | "failed"
   /** Best-effort pending ETA text ("3 minutes...") on the detail Status row. */
@@ -272,10 +277,11 @@ export interface NativeWithdrawFundsViewProps extends ViewProps {
   onDone?: () => void
   onRetry?: () => void
   /**
-   * Explicit Cancel callback wired to the SwiftUI 5s-window "Cancel (Ns)" CTA
-   * AND the pending detail's "Cancel transaction" button. Fires
-   * `withdrawFlow.cancel()` directly (off-chain abort if still pre-submit,
-   * else the "view in Activity" pointer) — does NOT dismiss via `onBack`.
+   * Explicit Cancel callback wired to the SwiftUI "Cancel (Ns)" CTA (a fixed
+   * 40s proving-estimate countdown on the `sending` step) AND the pending
+   * detail's "Cancel transaction" button. Fires `withdrawFlow.cancel()`
+   * directly (off-chain abort if still pre-submit, else the "view in Activity"
+   * pointer) — does NOT dismiss via `onBack`.
    */
   onRequestLocalCancel?: () => void
 }

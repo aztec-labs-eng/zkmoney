@@ -446,7 +446,7 @@ struct WithdrawFundsContentView: View {
     }
 
     // Confirm (7585-9420) + sending (7585-9570): one card; the CTA morphs from
-    // "Confirm & Send" to the gradient "Cancel (Ns)" undo window.
+    // "Confirm & Send" to the gradient "Cancel (Ns)" countdown.
     private var confirmSheet: some View {
         let sending = viewModel.step == "sending"
         return VStack(spacing: 24) {
@@ -622,29 +622,14 @@ struct WithdrawFundsContentView: View {
         .background(gradientBorderCardBackground)
     }
 
-    /// The undo window — gradient button with a spinner + live "Cancel (Ns)"
-    /// countdown (Figma 7585-9570). Tapping it aborts the in-flight prove
-    /// off-chain via React's withdrawFlow.cancel().
+    /// The in-flight cancel affordance — a gradient button with a spinner + a
+    /// fixed 40s "Cancel (Ns)" countdown. The countdown pauses while the passkey
+    /// modal is up (`viewModel.signing`) and keeps spinning past 0 until the L2
+    /// burn is actually submitted, at which point the modal flips to `detail`.
+    /// Mirrors the paylink `PaylinkProvingSheet`. Tapping it aborts the
+    /// in-flight prove off-chain via React's withdrawFlow.cancel().
     private var cancelWindowArea: some View {
-        Button(action: { onRequestLocalCancel?() }) {
-            HStack(spacing: 12) {
-                RotatingSpinnerIcon(size: 24, color: .white)
-                Spacer(minLength: 0)
-                Text("Cancel (\(viewModel.cancelCountdown)s)")
-                    .font(.scaledSen(18, weight: .semibold, relativeTo: .headline))
-                    .foregroundColor(.white)
-                Spacer(minLength: 0)
-                Color.clear.frame(width: 24, height: 24)
-            }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 16)
-            .frame(maxWidth: .infinity)
-            .background(AppTheme.purpleCyanGradient)
-            .clipShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("withdraw-cancel-window")
-        .accessibilityLabel("Cancel withdrawal, \(viewModel.cancelCountdown) seconds remaining")
+        WithdrawCancelButton(paused: viewModel.signing) { onRequestLocalCancel?() }
     }
 
     private func sentPill(status: String) -> some View {
@@ -783,6 +768,60 @@ struct WithdrawFundsContentView: View {
     }
 }
 
+// MARK: - Cancel button (fixed proving-estimate countdown)
+
+/// Gradient "Cancel (Ns)" CTA shown during the `sending` step — a fixed 40s
+/// proving estimate that counts down, then drops the parenthetical and just
+/// reads "Cancel" once proving outlasts the estimate (the spinner keeps
+/// spinning until the L2 burn is submitted and the modal flips to `detail`).
+/// Modelled on the paylink `PaylinkProvingSheet` so both flows share one cancel
+/// model: a SwiftUI-local timer, not a per-second prop pushed across the bridge.
+private struct WithdrawCancelButton: View {
+    /// Freezes the countdown while a native passkey/WebAuthn modal is up — the
+    /// manual signature is user-paced and shouldn't count against the estimate.
+    var paused: Bool = false
+    var onCancel: () -> Void
+
+    /// Seconds left in the fixed proving estimate. Counts down to 0, then the
+    /// label drops the parenthetical. `@State` so it survives parent re-renders;
+    /// a fresh `sending` step (new prove) re-mounts this view and starts at 40.
+    @State private var remaining = 40
+    /// Held in `@State` so the publisher is created once and the 1s cadence
+    /// isn't reset by re-renders (an inline `Timer.publish` would restart the
+    /// interval on every render).
+    @State private var timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        Button(action: onCancel) {
+            HStack(spacing: 12) {
+                RotatingSpinnerIcon(size: 24, color: .white)
+                Spacer(minLength: 0)
+                Text(remaining > 0 ? "Cancel (\(remaining)s)" : "Cancel")
+                    .font(.scaledSen(18, weight: .semibold, relativeTo: .headline))
+                    .foregroundColor(.white)
+                Spacer(minLength: 0)
+                Color.clear.frame(width: 24, height: 24)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+            .background(AppTheme.purpleCyanGradient)
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("withdraw-cancel-window")
+        .accessibilityLabel(
+            remaining > 0
+                ? "Cancel withdrawal, \(remaining) seconds remaining"
+                : "Cancel withdrawal"
+        )
+        .onReceive(timer) { _ in
+            guard !paused, remaining > 0 else { return }
+            remaining -= 1
+        }
+    }
+}
+
 // MARK: - Preview
 
 private func makeWithdrawVM(step: String) -> WithdrawFundsViewModel {
@@ -817,10 +856,8 @@ private func makeWithdrawVM(step: String) -> WithdrawFundsViewModel {
 }
 
 #Preview("Sending — Cancel window") {
-    let vm = makeWithdrawVM(step: "sending")
-    vm.cancelCountdown = 5
-    return WithdrawFundsContentView(
-        viewModel: vm,
+    WithdrawFundsContentView(
+        viewModel: makeWithdrawVM(step: "sending"),
         onBack: {}, onAmountEntered: { _ in }, onConfirmTap: {},
         onDone: {}, onRetry: {}, onRequestLocalCancel: {}
     )

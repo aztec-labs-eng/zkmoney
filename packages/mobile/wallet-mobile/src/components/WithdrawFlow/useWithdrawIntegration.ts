@@ -8,8 +8,8 @@
  *                                  tapping a wallet just routes to the manual
  *                                  address form (live WalletConnect deferred)
  *   - NativeWithdrawFundsView    — amount (08/09) → confirm (10) → sending
- *                                  (11, 5s undo window) → detail (12/13) /
- *                                  failed
+ *                                  (11, 40s cancel countdown) → detail (12/13)
+ *                                  / failed
  *
  * Kept private to the WithdrawFlow folder — the parent app surface only
  * sees the imperative handle exposed via ref + the rendered component.
@@ -332,7 +332,7 @@ export function useWithdrawIntegration(
 
   const handleWithdrawBack = useCallback(() => {
     if (withdrawFlow.step === "sending") {
-      // 5s window Cancel → abort the in-flight prove off-chain.
+      // Cancel CTA (40s countdown) → abort the in-flight prove off-chain.
       withdrawFlow.cancel()
       return
     }
@@ -353,8 +353,10 @@ export function useWithdrawIntegration(
   )
 
   const handleWithdrawConfirm = useCallback(() => {
-    // Open the 5s undo window + kick off the burn pipeline concurrently.
-    withdrawFlow.startWithdrawWithWindow()
+    // Kick off the burn pipeline; submit() flips to `sending` (the cancel CTA
+    // with its SwiftUI-local 40s countdown) and hands off to `detail` only once
+    // the L2 burn is actually submitted.
+    withdrawFlow.startWithdraw()
   }, [withdrawFlow])
 
   const handleWithdrawDone = useCallback(() => {

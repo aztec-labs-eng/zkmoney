@@ -70,10 +70,10 @@ public class NativeWithdrawFundsModule: Module {
                 DispatchQueue.main.async { view.viewModel.currentUserHandle = value ?? "@" }
             }
 
-            // 5s undo window (Figma 7585-9570) — seconds remaining on the
-            // gradient "Cancel (Ns)" CTA.
-            Prop("cancelCountdown") { (view, value: Int?) in
-                DispatchQueue.main.async { view.viewModel.cancelCountdown = value ?? 0 }
+            // Freezes the SwiftUI-local 40s "Cancel (Ns)" countdown while the
+            // passkey/WebAuthn modal is up (manual signature is user-paced).
+            Prop("signing") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.signing = value ?? false }
             }
 
             // Sent-transfer detail status (Figma 7585-9703 / 7585-9891):
