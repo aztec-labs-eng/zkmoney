@@ -2,7 +2,7 @@
  * Wire shape for an ERC-4337 v0.8 PackedUserOperation. Clients send the two big
  * integers (nonce, preVerificationGas) as decimal strings since JSON has no
  * bigint; the service works in bigint. Shared by the paymaster (sponsor) and
- * bundler (bundle / enroll-backup) routers so the boundary is defined once.
+ * bundler (bundle) routers so the boundary is defined once.
  */
 
 import { z } from "zod"

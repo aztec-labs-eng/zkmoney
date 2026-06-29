@@ -5,12 +5,10 @@
  * paymaster will pay for and *at what gas*.
  *
  * A sponsorable op is a single-call ERC-7821 batch (`execute(mode, executionData)`)
- * whose one inner call is homogeneously the `expectedOp` — either
- * `Registry.userSignup` (the public sponsor path) or `OxideAccount.addAuthKey`
- * on the account itself (enroll-backup). `removeAuthKey` is never sponsored (a
- * key-lockout footgun). A single call (not just non-empty) is required so a
- * multi-`userSignup` batch can't claim several names against one ledgered
- * `name_hash`, and so empty / smuggled / mixed batches are all rejected.
+ * whose one inner call is `Registry.userSignup` — the only op this service ever
+ * sponsors. A single call (not just non-empty) is required so a multi-`userSignup`
+ * batch can't claim several names against one ledgered `name_hash`, and so empty /
+ * smuggled / mixed batches are all rejected.
  */
 
 import {
@@ -29,8 +27,6 @@ import {
 } from "viem"
 import { OxideAccountAbi, RegistryAbi, type PackedUserOperation } from "@oxide/l1-contracts"
 import type { GasCaps } from "../config.js"
-
-export type ExpectedOp = "userSignup" | "addAuthKey"
 
 export interface OpAllowlistConfig {
   registry: Address
@@ -51,15 +47,10 @@ const sel = (abi: readonly unknown[], name: string): Hex =>
   toFunctionSelector(getAbiItem({ abi, name } as any) as AbiFunction)
 
 const USER_SIGNUP_SELECTOR = sel(RegistryAbi, "userSignup")
-const ADD_AUTH_KEY_SELECTOR = sel(OxideAccountAbi, "addAuthKey")
 
 const reject = (reason: string): OpAllowlistResult => ({ ok: false, reason })
 
-export function opAllowlist(
-  userOp: PackedUserOperation,
-  expectedOp: ExpectedOp,
-  config: OpAllowlistConfig,
-): OpAllowlistResult {
+export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConfig): OpAllowlistResult {
   // 1. The outer call must be execute(EXECUTE_BATCH_MODE, executionData).
   let mode: Hex
   let executionData: Hex
@@ -76,7 +67,7 @@ export function opAllowlist(
   // A sponsored op never deploys — the account is bootstrapped before signup.
   if (size(userOp.initCode) !== 0) return reject("initCode must be empty")
 
-  // 2. Exactly one inner call, matching the expected op homogeneously.
+  // 2. Exactly one inner call: userSignup on the Registry.
   let calls: readonly { target: Address; value: bigint; data: Hex }[]
   try {
     ;[calls] = decodeAbiParameters(
@@ -93,23 +84,16 @@ export function opAllowlist(
   const callSelector = size(call.data) >= 4 ? slice(call.data, 0, 4) : "0x"
 
   let nameHash: Hex | null = null
-  if (expectedOp === "userSignup") {
-    if (getAddress(call.target) !== getAddress(config.registry)) {
-      return reject("userSignup target is not the Registry")
-    }
-    if (callSelector !== USER_SIGNUP_SELECTOR) return reject("inner selector is not userSignup")
-    try {
-      const inner = decodeFunctionData({ abi: RegistryAbi, data: call.data })
-      const user = inner.args[0] as { nameHash: Hex }
-      nameHash = user.nameHash
-    } catch {
-      return reject("userSignup calldata is not decodable")
-    }
-  } else {
-    if (getAddress(call.target) !== getAddress(userOp.sender)) {
-      return reject("addAuthKey target is not the account itself")
-    }
-    if (callSelector !== ADD_AUTH_KEY_SELECTOR) return reject("inner selector is not addAuthKey")
+  if (getAddress(call.target) !== getAddress(config.registry)) {
+    return reject("userSignup target is not the Registry")
+  }
+  if (callSelector !== USER_SIGNUP_SELECTOR) return reject("inner selector is not userSignup")
+  try {
+    const inner = decodeFunctionData({ abi: RegistryAbi, data: call.data })
+    const user = inner.args[0] as { nameHash: Hex }
+    nameHash = user.nameHash
+  } catch {
+    return reject("userSignup calldata is not decodable")
   }
 
   // 3. Cap every client-controlled packed gas field.

@@ -51,24 +51,6 @@ function userSignupCall(target: Address = REGISTRY, value = 0n): Call {
   return { target, value, data }
 }
 
-function addAuthKeyCall(target: Address = SENDER, value = 0n): Call {
-  const data = encodeFunctionData({
-    abi: OxideAccountAbi,
-    functionName: "addAuthKey",
-    args: [{ qx: `0x${"01".repeat(32)}` as Hex, qy: `0x${"02".repeat(32)}` as Hex }, "0x"],
-  })
-  return { target, value, data }
-}
-
-function removeAuthKeyCall(): Call {
-  const data = encodeFunctionData({
-    abi: OxideAccountAbi,
-    functionName: "removeAuthKey",
-    args: [0n, { qx: `0x${"01".repeat(32)}` as Hex, qy: `0x${"02".repeat(32)}` as Hex }],
-  })
-  return { target: SENDER, value: 0n, data }
-}
-
 function opOf(calls: Call[], over: Partial<PackedUserOperation> = {}): PackedUserOperation {
   const op = buildUserOp({ sender: SENDER, nonce: 0n, callData: encodeExecuteBatch(calls) })
   return { ...op, ...over }
@@ -76,20 +58,14 @@ function opOf(calls: Call[], over: Partial<PackedUserOperation> = {}): PackedUse
 
 describe("opAllowlist", () => {
   it("accepts a well-formed userSignup op and extracts the name_hash", () => {
-    const res = opAllowlist(opOf([userSignupCall()]), "userSignup", CONFIG)
+    const res = opAllowlist(opOf([userSignupCall()]), CONFIG)
     expect(res.ok).toBe(true)
     if (res.ok) expect(res.nameHash?.toLowerCase()).toBe(NAME_HASH.toLowerCase())
   })
 
-  it("accepts a well-formed addAuthKey-on-self op with no name_hash", () => {
-    const res = opAllowlist(opOf([addAuthKeyCall()]), "addAuthKey", CONFIG)
-    expect(res.ok).toBe(true)
-    if (res.ok) expect(res.nameHash).toBeNull()
-  })
-
   it("rejects a non-execute outer call", () => {
-    const op = opOf([userSignupCall()], { callData: addAuthKeyCall().data })
-    expect(opAllowlist(op, "userSignup", CONFIG).ok).toBe(false)
+    const op = opOf([userSignupCall()], { callData: userSignupCall().data })
+    expect(opAllowlist(op, CONFIG).ok).toBe(false)
   })
 
   it("rejects a wrong execute mode", () => {
@@ -99,45 +75,33 @@ describe("opAllowlist", () => {
       functionName: "execute",
       args: [pad("0x02", { size: 32, dir: "right" }), "0x"],
     })
-    expect(opAllowlist(opOf([userSignupCall()], { callData: data }), "userSignup", CONFIG).ok).toBe(false)
+    expect(opAllowlist(opOf([userSignupCall()], { callData: data }), CONFIG).ok).toBe(false)
   })
 
   it("rejects a userSignup whose target is not the Registry", () => {
-    expect(opAllowlist(opOf([userSignupCall(SENDER)]), "userSignup", CONFIG).ok).toBe(false)
-  })
-
-  it("rejects an addAuthKey whose target is not the account itself", () => {
-    expect(opAllowlist(opOf([addAuthKeyCall(REGISTRY)]), "addAuthKey", CONFIG).ok).toBe(false)
-  })
-
-  it("rejects removeAuthKey (never sponsored)", () => {
-    expect(opAllowlist(opOf([removeAuthKeyCall()]), "addAuthKey", CONFIG).ok).toBe(false)
+    expect(opAllowlist(opOf([userSignupCall(SENDER)]), CONFIG).ok).toBe(false)
   })
 
   it("rejects a non-zero value call", () => {
-    expect(opAllowlist(opOf([userSignupCall(REGISTRY, parseEther("1"))]), "userSignup", CONFIG).ok).toBe(false)
+    expect(opAllowlist(opOf([userSignupCall(REGISTRY, parseEther("1"))]), CONFIG).ok).toBe(false)
   })
 
   it("rejects an empty batch", () => {
-    expect(opAllowlist(opOf([]), "userSignup", CONFIG).ok).toBe(false)
+    expect(opAllowlist(opOf([]), CONFIG).ok).toBe(false)
   })
 
   it("rejects a smuggled second inner call", () => {
-    expect(opAllowlist(opOf([userSignupCall(), userSignupCall()]), "userSignup", CONFIG).ok).toBe(false)
-  })
-
-  it("rejects a mixed batch (userSignup + addAuthKey)", () => {
-    expect(opAllowlist(opOf([userSignupCall(), addAuthKeyCall()]), "userSignup", CONFIG).ok).toBe(false)
+    expect(opAllowlist(opOf([userSignupCall(), userSignupCall()]), CONFIG).ok).toBe(false)
   })
 
   it("rejects a non-empty initCode", () => {
-    expect(opAllowlist(opOf([userSignupCall()], { initCode: "0xdead" }), "userSignup", CONFIG).ok).toBe(false)
+    expect(opAllowlist(opOf([userSignupCall()], { initCode: "0xdead" }), CONFIG).ok).toBe(false)
   })
 
   it("rejects each over-cap packed gas field", () => {
     const over = (gas: Parameters<typeof buildUserOp>[0]["gas"]) => {
       const op = buildUserOp({ sender: SENDER, nonce: 0n, callData: encodeExecuteBatch([userSignupCall()]), gas })
-      return opAllowlist(op, "userSignup", CONFIG).ok
+      return opAllowlist(op, CONFIG).ok
     }
     expect(over({ verificationGasLimit: 600_000n })).toBe(false)
     expect(over({ callGasLimit: 2_000_000n })).toBe(false)
@@ -150,6 +114,6 @@ describe("opAllowlist", () => {
     const op = opOf([userSignupCall()], {
       paymasterAndData: packPaymasterAndData(PAYMASTER, 200_000n, 50_000n, encodeOxidePaymasterData(0n, 0n)),
     })
-    expect(opAllowlist(op, "userSignup", CONFIG).ok).toBe(false)
+    expect(opAllowlist(op, CONFIG).ok).toBe(false)
   })
 })

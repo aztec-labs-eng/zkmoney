@@ -97,9 +97,11 @@ export class BundlerService {
    * predict -> deploy-if-needed (waits) -> upgradeToR1 (waits). 409 only when the
    * account is already deployed AND upgraded (re-running upgrade would revert).
    *
-   * NOTE: safe production exposure is coupled to U6's per-predicted-account state
-   * machine — without it a double-tapped bootstrap races a CREATE2 collision. Until
-   * then bootstrap is reachable only by the private e2e harness.
+   * The whole body runs under the EOA serializer, so within one process a
+   * double-tapped bootstrap is safe: the second caller sees deployed code and
+   * either skips the deploy or 409s. A multi-process deployment would need an
+   * external per-predicted-account lock (the bootstrap address is a fixed CREATE2
+   * of the bootstrap key) to close the same race across instances.
    */
   async bootstrap(input: BootstrapInput): Promise<BootstrapResult> {
     // deploy + upgrade are two EOA txs that must land as a unit, so the whole body
@@ -139,11 +141,9 @@ export class BundlerService {
    * a missing event, and execution success:false as distinct outcomes.
    */
   async bundle(userOp: PackedUserOperation, userOpHash: Hex): Promise<BundleResult> {
-    const allowConfig = bundlerAllowlistConfig(this.config)
-    const asSignup = opAllowlist(userOp, "userSignup", allowConfig)
-    const asAddKey = opAllowlist(userOp, "addAuthKey", allowConfig)
-    if (!asSignup.ok && !asAddKey.ok) {
-      throw new HttpError(400, `op not allowlisted: ${asSignup.reason}`)
+    const allow = opAllowlist(userOp, bundlerAllowlistConfig(this.config))
+    if (!allow.ok) {
+      throw new HttpError(400, `op not allowlisted: ${allow.reason}`)
     }
 
     // A validation failure (e.g. a bad WebAuthn sig) makes handleOps revert. viem's

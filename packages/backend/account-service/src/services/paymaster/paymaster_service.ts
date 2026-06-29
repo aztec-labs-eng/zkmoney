@@ -5,9 +5,8 @@
  * op, at what gas), a durable one-shot ledger (one live grant per device/name),
  * and a per-device signup quota (§4.2 Sybil backstop).
  *
- * `sponsor` is the public userSignup path: ledgered + quota'd. `signSponsorship`
- * is the low-level allowlist+sign helper (no ledger/quota) that enroll-backup (U6)
- * reuses for its addAuthKey op.
+ * `sponsor` is the public userSignup path: ledgered + quota'd, built on the
+ * low-level `signSponsorship` allowlist+sign helper (no ledger/quota).
  */
 
 import {
@@ -33,7 +32,7 @@ import { ENTRYPOINT } from "../../clients.js"
 import { HttpError } from "../../httpError.js"
 import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore } from "../../stores/PgClaimStore.js"
-import { opAllowlist, type ExpectedOp } from "../opAllowlist.js"
+import { opAllowlist } from "../opAllowlist.js"
 import type { PaymasterConfig } from "./config.js"
 
 export interface SponsorInput {
@@ -81,13 +80,12 @@ export class PaymasterService {
   }
 
   /**
-   * Allowlist + server paymaster stub + sign, with NO ledger/quota. The atom both
-   * the public ledgered sponsor and enroll-backup (addAuthKey) build on. Throws a
-   * 400 HttpError if the op is not allowlisted for `expectedOp`.
+   * Allowlist + server paymaster stub + sign, with NO ledger/quota. The atom the
+   * public ledgered sponsor builds on. Throws a 400 HttpError if the op is not an
+   * allowlisted userSignup.
    */
   async signSponsorship(
     userOp: PackedUserOperation,
-    expectedOp: ExpectedOp,
     validUntil: bigint,
   ): Promise<{ userOp: PackedUserOperation; userOpHash: Hex; nameHash: Hex | null }> {
     const validAfter = 0n
@@ -101,7 +99,7 @@ export class PaymasterService {
     )
     const stubOp: PackedUserOperation = { ...userOp, paymasterAndData: stubData, signature: "0x" }
 
-    const allow = opAllowlist(stubOp, expectedOp, {
+    const allow = opAllowlist(stubOp, {
       registry: this.config.registry,
       gasCaps: this.config.gasCaps,
       paymasterVerificationGasLimit: this.config.verificationGasLimit,
@@ -134,7 +132,7 @@ export class PaymasterService {
     }
 
     // Validate the op + extract the name_hash before touching the ledger.
-    const probe = opAllowlist(this.paymasterStub(userOp), "userSignup", {
+    const probe = opAllowlist(this.paymasterStub(userOp), {
       registry: this.config.registry,
       gasCaps: this.config.gasCaps,
       paymasterVerificationGasLimit: this.config.verificationGasLimit,
@@ -178,7 +176,7 @@ export class PaymasterService {
     const claimant = await readUserAddress(this.publicClient, this.config.registry, nameHash)
     if (claimant !== zeroAddress) throw new HttpError(409, "name already registered")
 
-    const signed = await this.signSponsorship(userOp, "userSignup", reservation.validUntil)
+    const signed = await this.signSponsorship(userOp, reservation.validUntil)
 
     let finalizeResult
     try {
