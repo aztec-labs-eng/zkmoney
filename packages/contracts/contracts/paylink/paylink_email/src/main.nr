@@ -114,6 +114,7 @@ pub contract PaylinkEmail {
     // =============================================
 
     #[external("private")]
+    // TODO: Consider renaming this to `refund_after_claim_window` for clarity
     fn refund_post_claim() {
         let storage_slot = self.storage.paylink_email_note.get_storage_slot();
         let (_, until_claimable_val) =
@@ -123,6 +124,7 @@ pub contract PaylinkEmail {
     }
 
     #[external("private")]
+    // TODO: Consider renaming this to `refund_before_claim_window` for clarity
     fn refund_pre_claim() {
         let storage_slot = self.storage.paylink_email_note.get_storage_slot();
         let (from_claimable_val, _) =

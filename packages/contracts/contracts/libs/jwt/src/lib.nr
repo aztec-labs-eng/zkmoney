@@ -42,7 +42,7 @@ pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32>(
     assert(result, "jwt verification failed: signature");
 }
 
-
+// TODO: This should do byte-packing of the bytes into fields (31 bytes per field)
 pub fn bytes_to_fields<let N: u32>(bytes: [u8; N]) -> [Field; N] {
     let mut fields = [0 as Field; N];
     for i in 0..N {
