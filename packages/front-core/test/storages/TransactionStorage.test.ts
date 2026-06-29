@@ -954,5 +954,29 @@ describe("TransactionStorage", () => {
       expect(found).not.toBeNull()
       expect(found?.action).toBe("send")
     })
+
+    it("findByTxHash matches regardless of hex casing", async () => {
+      const { transactions } = setup()
+      await transactions.addIncomingTokenTransaction(sampleIncoming({ txHash: "0xabcdef1234" }))
+
+      const found = await transactions.findByTxHash("0xABCDEF1234")
+      expect(found?.txHash).toBe("0xabcdef1234")
+    })
+
+    it("collapses case-replayed transfers into a single normalized row", async () => {
+      const { transactions, adapter } = setup()
+
+      const first = await transactions.addIncomingTokenTransaction(sampleIncoming({ txHash: "0xabcdef1234" }))
+      const replay = await transactions.addIncomingTokenTransaction(sampleIncoming({ txHash: "0xABCDEF1234" }))
+
+      expect(first.inserted).toBe(true)
+      expect(replay.inserted).toBe(false)
+
+      const persisted = JSON.parse(
+        (await adapter.getItem(TRANSACTIONS_STORAGE_KEY))!,
+      ) as Transaction[]
+      expect(persisted).toHaveLength(1)
+      expect(persisted[0].txHash).toBe("0xabcdef1234")
+    })
   })
 })

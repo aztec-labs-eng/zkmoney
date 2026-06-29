@@ -26,6 +26,7 @@ import {
   QUEUE_STATUS,
   LOG_PREFIX,
   TRANSACTION_ACTIONS,
+  normalizeTxHash,
 } from "../services/transactions"
 import { globalEventEmitter } from "../services"
 import { AccountStorage } from "./AccountStorage"
@@ -536,11 +537,13 @@ export class TransactionStorage {
    * process. Never throws.
    */
   public async findByTxHash(txHash: string): Promise<TokenTransaction | null> {
+    // Case-insensitive: a peer can replay a transfer with alternate hex casing.
+    const target = normalizeTxHash(txHash)
     return this.withSerializedTransactions(
       (transactions) => {
         const match = transactions.find(
           (tx) =>
-            tx.txHash === txHash &&
+            normalizeTxHash(tx.txHash ?? "") === target &&
             (tx.action === TokenActionEnum.SEND || tx.action === TokenActionEnum.RECEIVE),
         )
         return (match as TokenTransaction | undefined) ?? null
@@ -574,13 +577,15 @@ export class TransactionStorage {
     memo?: string
     xmtpMessageId?: string
   }): Promise<{ tx: TokenTransaction; inserted: boolean }> {
+    // Normalize once: dedupe and persist on canonical hex so case-replay can't double-insert.
+    const txHash = normalizeTxHash(input.txHash)
     const result = await this.withSerializedTransactions<{
       tx: TokenTransaction
       inserted: boolean
     }>(
       (transactions) => {
         const existing = transactions.find(
-          (tx) => tx.action === TokenActionEnum.RECEIVE && tx.txHash === input.txHash,
+          (tx) => tx.action === TokenActionEnum.RECEIVE && normalizeTxHash(tx.txHash ?? "") === txHash,
         ) as TokenTransaction | undefined
         if (existing) {
           return { tx: existing, inserted: false }
@@ -591,7 +596,7 @@ export class TransactionStorage {
           token: input.token,
           timestamp: input.timestamp,
           status: TRANSACTION_STATUS.SUCCESS as TransactionStatus,
-          txHash: input.txHash,
+          txHash,
           from: input.from,
           to: input.to,
           senderL2Address: input.senderL2Address,
