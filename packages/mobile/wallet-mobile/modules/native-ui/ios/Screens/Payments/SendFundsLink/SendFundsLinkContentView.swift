@@ -33,19 +33,25 @@ struct SendFundsLinkContentView: View {
     /// (`sending → success`) and not when the refund flow returns to `success`.
     @State private var previousStep = "amount"
 
-    /// Whether the "Link ready" celebration should be on screen (over the dimmed
-    /// form), as opposed to the share-link result.
-    ///
-    /// This is `celebrating` *plus* a one-render bridge: `.onChange(of: step)`
-    /// runs **after** the body that first reads `step == "success"`, so on that
-    /// first frame `celebrating` is still false. Without the bridge the base
-    /// switch would flash the result screen for one frame before the celebration
-    /// starts. On that frame `previousStep` is still `"sending"` (onChange hasn't
-    /// run yet), so `(step == "success" && previousStep == "sending")` covers it;
-    /// `celebrating` carries the rest of the animation. Both the base case and
-    /// the overlay read this, so they can never disagree within a render pass.
-    private var showingLinkReady: Bool {
-        celebrating || (viewModel.step == "success" && previousStep == "sending")
+    /// Gates the share-link **result** (`PaymentLinkSuccessStep`). Defaults to
+    /// hidden and is flipped on ONLY when the result should actually display:
+    /// after the "Link ready" celebration finishes, or immediately on a
+    /// return-to-`success` that isn't a fresh create (e.g. a refund cancel). It
+    /// is an explicit latch rather than a derived value so the result can never
+    /// "leak" for a frame at the instant `step` becomes `"success"` (the cause
+    /// of the flash-then-reappear): `.onChange(of: step)` runs *after* the body
+    /// that first sees `step == "success"`, but because this stays `false`
+    /// across that frame the base shows the form, not the result.
+    @State private var resultReady = false
+
+    /// Whether the base layer should be the share-link **result** (vs the create
+    /// form). True once the celebration has revealed the result, and during the
+    /// `refunding` step (the result sits behind the refund sheet). Kept as one
+    /// boolean so the base is a single `if/else` — `amount → sending →
+    /// celebration` all stay on the `else` (form) branch with stable identity,
+    /// so the form never transitions and only the one form→result swap animates.
+    private var showResult: Bool {
+        (viewModel.step == "success" && resultReady) || viewModel.step == "refunding"
     }
 
     var body: some View {
@@ -61,40 +67,22 @@ struct SendFundsLinkContentView: View {
         ZStack(alignment: .top) {
             AuroraBackground()
 
-            // Base content. The create form stays mounted as the base layer
-            // during proving and the link-ready celebration so both animation
-            // sheets float over a *dimmed form* (matching Figma 8208-6529 /
-            // 8208-6746); the share-link result then replaces it.
+            // Base content. The create form is the base for amount / sending /
+            // the link-ready celebration (each animation sheet floats over the
+            // *dimmed form*, matching Figma 8208-6529 / 8208-6746); the
+            // share-link result is the base once revealed and behind the refund
+            // sheet. A single if/else (not a per-step switch) keeps the form's
+            // identity across amount→sending→celebration so it never transitions
+            // — only the one form→result swap does, and that's done instantly
+            // (see the celebration's onFinished) so the form is never exposed as
+            // the "Link ready" dim lifts.
             ZStack {
-                switch viewModel.step {
-                case "refunding":
-                    // Refund proving floats over the dimmed result (same sheet
-                    // chrome as create); keep the result behind it.
+                if showResult {
                     successView()
                         .transition(.opacity)
-                case "success":
-                    if showingLinkReady {
-                        // Keep the form behind the "Link ready" sheet until the
-                        // celebration finishes, then reveal the result.
-                        amountView
-                            .transition(.opacity)
-                    } else {
-                        successView()
-                            .transition(.asymmetric(
-                                insertion: .move(edge: .trailing).combined(with: .opacity),
-                                removal: .opacity
-                            ))
-                    }
-                default:
-                    // `amount` and `sending` both render the create form as the
-                    // base; the proving sheet floats over it. (Any legacy
-                    // `confirm`/`intro`/`share` value is never set in the
-                    // redesign and also falls through to the form.)
+                } else {
                     amountView
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .leading).combined(with: .opacity),
-                            removal: .move(edge: .trailing).combined(with: .opacity)
-                        ))
+                        .transition(.opacity)
                 }
             }
 
@@ -122,20 +110,46 @@ struct SendFundsLinkContentView: View {
 
             // Link-ready celebration over the dimmed form on a fresh create;
             // when its checkmark finishes it auto-advances to the result.
-            if showingLinkReady {
-                PaylinkLinkReadySheet(onFinished: { celebrating = false })
-                    .transition(.opacity)
+            if celebrating {
+                PaylinkLinkReadySheet(onFinished: {
+                    // Place the result FIRST, with no animation, so it's fully
+                    // opaque underneath the still-present celebration. Then, on
+                    // the next runloop tick, fade the celebration out over it —
+                    // the form is never exposed as the dim lifts (this was the
+                    // flash). `resultReady` is intentionally NOT animated (no
+                    // `.animation(value:)` for it) so the swap is instant.
+                    resultReady = true
+                    DispatchQueue.main.async {
+                        withAnimation(.easeInOut(duration: 0.3)) { celebrating = false }
+                    }
+                })
+                .transition(.opacity)
             }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.88), value: viewModel.step)
-        .animation(.easeInOut(duration: 0.3), value: showingLinkReady)
         .onChange(of: viewModel.step) { newStep in
-            // Celebrate only on a genuine create (sending → success); the refund
-            // flow also returns to "success" but must not replay the animation.
-            if previousStep == "sending" && newStep == "success" {
-                celebrating = true
-            } else if newStep != "success" {
+            switch newStep {
+            case "success":
+                if previousStep == "sending" {
+                    // Fresh create: play the celebration and keep the result
+                    // hidden (resultReady stays false) until the checkmark
+                    // finishes. The result swap is instant; only the sheet fades.
+                    withAnimation(.easeInOut(duration: 0.3)) { celebrating = true }
+                    resultReady = false
+                } else {
+                    // Returning to success (e.g. after a refund cancel): show
+                    // the result straight away, no celebration replay.
+                    celebrating = false
+                    resultReady = true
+                }
+            case "refunding":
+                // The `refunding` case renders the result behind its own sheet;
+                // keep `resultReady` so returning to success can't flash the form.
                 celebrating = false
+            default:
+                // amount / sending: neither result nor celebration on screen.
+                celebrating = false
+                resultReady = false
             }
             previousStep = newStep
         }
@@ -143,9 +157,11 @@ struct SendFundsLinkContentView: View {
             // A fresh appearance (modal open) never starts mid-celebration. Sync
             // to the current step so a hide *during* the "Link ready" window
             // can't strand `celebrating`/`previousStep` and replay it on reopen.
-            // (Fires on first mount too, where step is "amount" → harmless; the
-            // genuine celebration happens later while already on screen.)
+            // `resultReady` follows the step: only an open that lands directly on
+            // `success` should show the result immediately; a normal open (step
+            // `amount`) keeps it hidden until a celebration completes.
             celebrating = false
+            resultReady = viewModel.step == "success"
             previousStep = viewModel.step
         }
     }
@@ -284,6 +300,27 @@ private struct LottieAnimationRepresentable: UIViewRepresentable {
 }
 #endif
 
+/// The exact Figma loading glyph (Remix `loader-4-line`, a 270° open ring),
+/// spun continuously to read as a spinner. Replaces the system `ProgressView`
+/// so the Cancel pill matches the design (Figma 8208-6529). White via template
+/// tint; the rotation is keyed on `spinning` so the countdown's per-second
+/// re-renders don't restart or cancel the animation.
+private struct PaylinkSpinner: View {
+    var size: CGFloat = 20
+    @State private var spinning = false
+
+    var body: some View {
+        Image("icon-loader-4-line", bundle: NativeUIBundle.bundle)
+            .resizable()
+            .renderingMode(.template)
+            .foregroundColor(.white)
+            .frame(width: size, height: size)
+            .rotationEffect(.degrees(spinning ? 360 : 0))
+            .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: spinning)
+            .onAppear { spinning = true }
+    }
+}
+
 /// Shared chrome for the two paylink proving sheets: a 75%-dim backdrop and a
 /// floating bottom sheet with a gradient title, the Lottie card, and an optional
 /// footer (the Cancel button for the proving sheet). Matches Figma 8208-6529 /
@@ -376,8 +413,7 @@ struct PaylinkProvingSheet: View {
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                     HStack {
-                        ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                        PaylinkSpinner()
                         Spacer()
                     }
                 }
