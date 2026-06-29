@@ -52,7 +52,6 @@ build_one() {
 
 build_one paylink-get      packages/backend/paylinkStorage/src/lambda/get.ts
 build_one paylink-store    packages/backend/paylinkStorage/src/lambda/store.ts
-build_one mailgun-deliver  packages/backend/email-registry/src/lambda/mailgun-deliver.ts
 
 echo
 echo "Built $(ls -1 "$OUT_DIR" | wc -l | tr -d ' ') zips in $OUT_DIR"
