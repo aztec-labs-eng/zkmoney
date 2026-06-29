@@ -126,6 +126,58 @@ importers:
         specifier: ^5.0.0
         version: 5.0.6
 
+  packages/backend/account-service:
+    dependencies:
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@oxide/l1-contracts':
+        specifier: workspace:*
+        version: link:../../../vendor/oxide/yarn-project/l1-contracts
+      cors:
+        specifier: ^2.8.5
+        version: 2.8.6
+      dotenv:
+        specifier: ^16.4.7
+        version: 16.6.1
+      express:
+        specifier: ^4.21.2
+        version: 4.22.2
+      express-rate-limit:
+        specifier: ^7.5.0
+        version: 7.5.1(express@4.22.2)
+      pg:
+        specifier: ^8.13.1
+        version: 8.21.0
+      tsx:
+        specifier: ^4.19.3
+        version: 4.22.4
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+      viem:
+        specifier: npm:@aztec/viem@2.38.2
+        version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@3.25.76)'
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      '@types/cors':
+        specifier: ^2.8.17
+        version: 2.8.19
+      '@types/express':
+        specifier: ^5.0.0
+        version: 5.0.6
+      '@types/node':
+        specifier: ^22.19.6
+        version: 22.19.20
+      '@types/pg':
+        specifier: ^8.11.11
+        version: 8.20.0
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jiti@1.21.7)(jsdom@25.0.1)(tsx@4.22.4)
+
   packages/backend/address-registry:
     dependencies:
       '@obsidion/core':

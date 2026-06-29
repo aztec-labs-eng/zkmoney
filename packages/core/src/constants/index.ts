@@ -260,6 +260,7 @@ export const SERVICE_PORTS = {
   ensGateway: 5030,
   fees: 5040,
   senderDiscovery: 5050,
+  accountService: 5060,
   addressRegistry: 8082,
   bridgeRelayer: 3457,
 } as const

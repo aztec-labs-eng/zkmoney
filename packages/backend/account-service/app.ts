@@ -1,0 +1,137 @@
+/**
+ * account-service — L1 ERC-4337 onboarding operator (plan
+ * docs/plans/2026-06-26-002-design-account-service-productionization-plan.md).
+ *
+ * Factory + guarded-main shape (mirrors ens-gateway): createApp(config) returns
+ * the app + services + shutdown and never calls listen; main() listens only when
+ * run directly. This is what makes it testable by the local-anvil harness.
+ *
+ * Sub-services mount per config.enabledServices (plan D3). Only the standalone
+ * domain-signer (a2) is implemented today; paymaster + bundler (a1) are deferred
+ * behind Q1.
+ */
+
+import express, { type Express } from "express"
+import cors from "cors"
+import dotenv from "dotenv"
+import { pathToFileURL } from "url"
+
+import { loadConfig, type AccountServiceConfig } from "./src/config.js"
+import { createPool } from "./src/db/pool.js"
+import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
+import { PgClaimStore } from "./src/stores/PgClaimStore.js"
+import { OperatorSigner } from "./src/signers/OperatorSigner.js"
+import { DomainService } from "./src/services/domain/domain_service.js"
+import { domainConfigFrom } from "./src/services/domain/config.js"
+import { createDomainRouter } from "./src/services/domain/router.js"
+import type { AppAttestAssertionVerifier } from "./src/gating/appAttest.js"
+
+dotenv.config({ path: [".env", "../.env"] })
+
+export async function createApp(config: AccountServiceConfig): Promise<{
+  app: Express
+  domainService: DomainService | null
+  shutdown: () => Promise<void>
+}> {
+  const app: Express = express()
+  // Trust exactly one proxy hop so express-rate-limit reads the real client IP.
+  app.set("trust proxy", 1)
+  app.use(
+    cors({
+      credentials: true,
+      origin: true,
+      methods: ["GET", "POST", "PUT", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization", "x-app-attest-assertion"],
+      optionsSuccessStatus: 204,
+    }),
+  )
+  app.use(express.json())
+
+  const pool = createPool()
+  const appAttestStore = new PgAppAttestStore(pool)
+  const claimStore = new PgClaimStore(pool)
+
+  // Production assertion verifier (cert-chain / OID / assertion) is a port of
+  // ens-gateway's AppAttestVerifier, pending Q4. Under IS_TEST_MODE the gate
+  // ignores it (pass-through); outside test mode every mutating endpoint 503s
+  // until it's wired.
+  const verifier: AppAttestAssertionVerifier | null = null
+
+  let domainService: DomainService | null = null
+  if (config.enabledServices.includes("domain")) {
+    const signer = OperatorSigner.fromKeyMaterial({
+      label: "domainOwner",
+      privateKey: config.domainOwnerPrivateKey,
+      kmsKeyArn: config.domainOwnerKmsKeyArn,
+    })
+    domainService = new DomainService(domainConfigFrom(config), signer, claimStore)
+    app.use(
+      "/domain",
+      createDomainRouter(domainService, {
+        testMode: config.IS_TEST_MODE,
+        verifier,
+        counterStore: appAttestStore,
+      }),
+    )
+  }
+
+  app.get("/health", (_req, res) => {
+    res.json({
+      status: "ok",
+      enabledServices: config.enabledServices,
+      testMode: config.IS_TEST_MODE,
+      ...(domainService ? { domainOwner: domainService.domainOwner } : {}),
+    })
+  })
+
+  const shutdown = async () => {
+    await pool.end()
+  }
+
+  return { app, domainService, shutdown }
+}
+
+async function main() {
+  console.log("=".repeat(60))
+  console.log("Obsidion account-service")
+  console.log("=".repeat(60))
+
+  const config = loadConfig()
+  const { app, domainService, shutdown } = await createApp(config)
+
+  app.listen(config.port, () => {
+    console.log(`\nServer listening on http://localhost:${config.port}`)
+    console.log(`  Enabled: ${config.enabledServices.join(", ")}`)
+    console.log(`  Test mode: ${config.IS_TEST_MODE}`)
+    if (domainService) {
+      console.log(`  Registry: ${domainService.registry}`)
+      console.log(`  Chain ID: ${domainService.chainId}`)
+      console.log(`  domainOwner: ${domainService.domainOwner}`)
+    }
+    console.log("\nEndpoints:")
+    console.log("  GET  /health")
+    if (domainService) {
+      console.log("  GET  /domain/info")
+      console.log("  POST /domain/sign")
+    }
+    console.log("\nPress Ctrl+C to stop\n")
+  })
+
+  process.on("SIGINT", async () => {
+    await shutdown()
+    process.exit(0)
+  })
+  process.on("SIGTERM", async () => {
+    await shutdown()
+    process.exit(0)
+  })
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error("Failed to start account-service:", error)
+    process.exit(1)
+  })
+}
+
+export default createApp

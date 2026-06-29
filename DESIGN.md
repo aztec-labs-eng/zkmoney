@@ -40,7 +40,7 @@ The wallet is "mobile-first": packaging treats the iOS app as the primary runtim
 | `@obsidion/front-core`           | Storage adapters, HTTP service clients, in-memory aggregators, React hooks. No contract calls of its own.                                                    |
 | `@obsidion/proving-progress`     | Standalone `EventEmitter` consumed by SDK + mobile UI to drive proving-stage UI.                                                                             |
 | `packages/l1-bridge`             | Solidity contracts (`StealthDepositFactory`, `StealthDeposit`, `ObsidionTokenPortal`, `EnrollmentPortal`, `ObsidionStealthResolver`) + TS utils.             |
-| `packages/backend/*`             | Six Express services (address-registry, paylinkStorage, email-registry, fees, ens-gateway, bridge-relayer).                                                  |
+| `packages/backend/*`             | Seven Express services (address-registry, paylinkStorage, email-registry, fees, ens-gateway, bridge-relayer, account-service).                                                  |
 | `packages/mobile/wallet-mobile`  | Nested pnpm workspace. React Native + Expo + SwiftUI native screens + JSI Rust prover/simulator + on-device SQLite PXE store.                                |
 | `packages/mobile/{aztec,noir}/*` | Forks of `@aztec/{foundation,bb.js,noir-acvm_js,noir-noirc_abi,simulator}` that replace WASM with JSI Rust.                                                  |
 
@@ -389,6 +389,7 @@ Screens are layered with `StyleSheet.absoluteFill` in tab pages; navigation stat
 | `fees`             | 5040 | Express + @aztec/pxe + sdk | FPC deployment, fee-juice bridge, App-Attest approval issuance.                                                                     |
 | `ens-gateway`      | 5030 | Express + Postgres         | CCIP-Read resolver, tag registry, App Attest attestation verification, SweepPoller. Can run TAG_RESOLVER_ONLY (skip stealth infra). |
 | `bridge-relayer`   | 3457 | Express + Bun + Postgres   | Stealth deposit sweep (CREATE2 factory deploy + portal call), L2 claim, L1 withdraw.                                                |
+| `account-service`  | 5060 | Express + Postgres         | L1 ERC-4337 registration onboarding operator (Track 2 pillar 3): claims a user's oxide `Registry` name. Forked/productionized from oxide's test-only `@oxide/account-service` (#180); wraps `@oxide/l1-contracts` bindings. `ENABLED_SERVICES`-gated sub-services — currently the standalone EIP-712 `NameClaim` **domain-signer** (a2 path) with a durable two-phase `domain_claims` ledger and App-Attest gating (atomic CAS counter). The gasless a1 paymaster + bundler are deferred behind Q1 (oxide intent). |
 
 The address-registry pattern decouples deploys from code: services read contract addresses at startup from `ADDRESS_REGISTRY_URL`, not from hard-coded constants.
 
