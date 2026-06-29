@@ -144,19 +144,22 @@ export function enrichTxDetailWithContact(
     heroSubtitleOverride: heroSubtitleForKind(detail.kind, row.name),
   }
   // A deposit's record only carries the auto wallet name / "External Wallet";
-  // when the funding wallet resolves to a *labelled* L1 contact, surface that
-  // saved label as the counterparty + "Account" row so the deposit reads like
-  // the matching withdrawal (which already carries `recipientAlias`). The
+  // when the funding wallet resolves to a *labelled* L1 contact, render the
+  // deposit with the same info rows as the matching withdrawal-to-L1 (which
+  // already carries `recipientAlias`): a "Linked Wallet" row holding the saved
+  // label in place of "Account", and without the deposit-only "Status" row
+  // (the status badge at the foot of the detail card already conveys it). The
   // SwiftUI hero is fixed separately (identityValue prefers `contact.name` for
-  // L1); this keeps the textual counterparty + info row consistent.
+  // L1); this keeps the textual counterparty + info rows consistent.
   if (detail.kind === "deposit" && row.addressKind === "ethereum-l1" && isRealWalletLabel(row.name)) {
-    return {
-      ...enriched,
-      counterparty: row.name,
-      infoRows: enriched.infoRows?.map((r) =>
-        r.label === "Account" ? { ...r, value: row.name } : r,
-      ),
-    }
+    const mirroredRows = (enriched.infoRows ?? [])
+      .filter((r) => r.label !== "Status")
+      .map((r) =>
+        r.label === "Account"
+          ? { label: "Linked Wallet", value: row.name, opensExplorer: true }
+          : r,
+      )
+    return { ...enriched, counterparty: row.name, infoRows: mirroredRows }
   }
   return enriched
 }

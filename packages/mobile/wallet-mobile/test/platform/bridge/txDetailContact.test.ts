@@ -67,20 +67,42 @@ describe("isRealWalletLabel", () => {
 })
 
 describe("enrichTxDetailWithContact — deposit label resolution", () => {
-  it("overrides the deposit counterparty + Account row with the saved L1 label, keeping Provider", () => {
+  it("renders a labelled L1 deposit like the matching withdrawal-to-L1", () => {
     const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
     expect(dto.counterparty).toBe("External Wallet") // baseline derived from the record
 
     const enriched = enrichTxDetailWithContact(dto, WALLET_ADDR, directoryWith([labeledRow]))
 
     expect(enriched.counterparty).toBe("My cold wallet")
-    const account = enriched.infoRows?.find((r) => r.label === "Account")
-    expect(account?.value).toBe("My cold wallet")
-    // The "Provider" row keeps the wallet-app name (unchanged by the override).
-    const provider = enriched.infoRows?.find((r) => r.label === "Provider")
-    expect(provider?.value).toBe("External Wallet")
+    // "Account" becomes a withdrawal-style "Linked Wallet" row carrying the label.
+    expect(enriched.infoRows?.some((r) => r.label === "Account")).toBe(false)
+    const linked = enriched.infoRows?.find((r) => r.label === "Linked Wallet")
+    expect(linked?.value).toBe("My cold wallet")
+    // No "Provider" row, and the deposit-only "Status" row is dropped, so the
+    // deposit reads with the same rows as a withdrawal to the same wallet.
+    expect(enriched.infoRows?.some((r) => r.label === "Provider")).toBe(false)
+    expect(enriched.infoRows?.some((r) => r.label === "Status")).toBe(false)
+    expect(enriched.infoRows?.map((r) => r.label)).toEqual([
+      "Linked Wallet",
+      "Address",
+      "Created on",
+      "Transaction ID",
+    ])
     // The contact card is still attached for the tappable hero → chat.
     expect(enriched.contact?.name).toBe("My cold wallet")
+  })
+
+  it("matches the withdrawal-to-L1 info-row layout exactly", () => {
+    const depositRows = enrichTxDetailWithContact(
+      buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }),
+      WALLET_ADDR,
+      directoryWith([labeledRow]),
+    ).infoRows?.map((r) => r.label)
+    const withdrawalRows = buildBridgeTxDetailDTO({
+      kind: "withdrawal",
+      record: withdrawal,
+    }).infoRows?.map((r) => r.label)
+    expect(depositRows).toEqual(withdrawalRows)
   })
 
   it("does NOT override when the resolved contact has only the placeholder name", () => {

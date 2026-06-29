@@ -43,11 +43,11 @@ describe("buildBridgeTxDetailDTO", () => {
 
     expect(detail.state.kind).toBe("pending")
     expect(detail.infoRows).toEqual(
-      expect.arrayContaining([
-        { label: "Status", value: "Sweeping" },
-        { label: "Provider", value: "Rainbow", opensExplorer: true },
-      ]),
+      expect.arrayContaining([{ label: "Status", value: "Sweeping" }]),
     )
+    // The "Provider" row was removed from the deposit detail (it duplicated the
+    // wallet name / "Account" row).
+    expect(detail.infoRows?.some((r) => r.label === "Provider")).toBe(false)
     expect(detail.steps).toEqual(
       expect.arrayContaining([
         { label: "L1 confirmed", status: "done", trailing: undefined },
@@ -90,11 +90,10 @@ describe("buildBridgeTxDetailDTO", () => {
 
     expect(detail.counterparty).toBe("Faucet")
     expect(detail.infoRows).toEqual(
-      expect.arrayContaining([
-        { label: "Provider", value: "Faucet", opensExplorer: false },
-        { label: "Account", value: "Faucet" },
-      ]),
+      expect.arrayContaining([{ label: "Account", value: "Faucet" }]),
     )
+    // The "Provider" row was removed from the deposit detail.
+    expect(detail.infoRows?.some((r) => r.label === "Provider")).toBe(false)
     // The meaningless truncated zero address row is dropped for a mint.
     expect(detail.infoRows?.some((r) => r.label === "Address")).toBe(false)
   })

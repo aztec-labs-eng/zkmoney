@@ -231,11 +231,6 @@ function buildDepositDetail(record: DepositRecord): NativeTxDetailDTO {
       : { kind: "completed" },
     infoRows: [
       { label: "Status", value: depositStatusDetailLabel(record) },
-      {
-        label: "Provider",
-        value: counterparty,
-        opensExplorer: !isMint,
-      },
       { label: "Account", value: isMint ? "Faucet" : record.walletName ?? "External Wallet" },
       ...(isMint
         ? []
