@@ -22,18 +22,38 @@ import {
   toBytes,
   zeroAddress,
 } from "viem"
+import { type PrivateKeyAccount, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { getUser, readUserAddress, userSignup, type UserArg } from "@oxide/l1-contracts"
+import {
+  type PackedUserOperation,
+  type R1KeyArg,
+  buildUpgradeDigest,
+  buildUserOp,
+  encodeExecuteBatch,
+  encodeUserOpSignature,
+  encodeUserSignup,
+  getAccountNonce,
+  getUser,
+  getUserOpHash,
+  predictAccountAddress,
+  readUserAddress,
+  userSignup,
+  type UserArg,
+} from "@oxide/l1-contracts"
 
 import { createApp } from "../app.js"
 import type { AccountServiceConfig } from "../src/config.js"
+import { ENTRYPOINT } from "../src/clients.js"
+import { serializeUserOp, toPackedUserOp } from "../src/services/userOp.js"
 import {
+  ANVIL_PRIVATE_KEYS,
   ANVIL_RPC_URL,
   type HarnessClients,
   type RegistrationSet,
   createHarnessClients,
   deployRegistrationSet,
 } from "./harness/deployRegistrationSet.js"
+import { P256_N, hashToScalar, p256R1Key, webAuthnSign } from "./harness/webauthn.js"
 
 const CHAIN_ID = BigInt(foundry.id)
 
@@ -62,12 +82,25 @@ async function startApp(config: Partial<AccountServiceConfig>): Promise<RunningA
     port: 0,
     enabledServices: ["domain"],
     IS_TEST_MODE: true,
+    freeze: false,
     chainId: CHAIN_ID,
     registry: set.registry,
-    domainOwnerPrivateKey: "0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a",
+    domainOwnerPrivateKey: ANVIL_PRIVATE_KEYS.domainOwner,
     domainValidityWindowSeconds: 3600,
     reservationLeaseSeconds: 120,
     maxClaimAttempts: 5,
+    paymasterValidityWindowSeconds: 180,
+    paymasterVerificationGasLimit: 200_000n,
+    paymasterPostOpGasLimit: 100_000n,
+    gasCaps: {
+      maxVerificationGasLimit: 1_000_000n,
+      maxCallGasLimit: 2_000_000n,
+      maxPreVerificationGas: 1_000_000n,
+      maxFeePerGas: 200_000_000_000n,
+      maxPriorityFeePerGas: 20_000_000_000n,
+    },
+    perOpMaxCostWei: 430_000_000_000_000_000n,
+    signupQuotaPerDevice: 3,
     ...config,
   } as AccountServiceConfig)
 
@@ -155,5 +188,137 @@ describe("a2 domain-signer (local anvil)", () => {
     expect(stored.nameHash.toLowerCase()).toBe(nameHash.toLowerCase())
     const claimant: Address = await readUserAddress(clients.publicClient, set.registry, nameHash)
     expect(claimant.toLowerCase()).toBe(user.address.toLowerCase())
+  })
+})
+
+// ── a1 gasless onboarding ──────────────────────────────────────────────────
+
+interface A1Device {
+  keyId: string
+  /** The bootstrap EOA (CREATE2 salt). Only signs the upgrade digest — never funded. */
+  bootstrap: PrivateKeyAccount
+  r1Scalar: bigint
+  r1Key: R1KeyArg
+}
+
+/** A fresh device with a unique bootstrap EOA (so each onboards a distinct account). */
+function makeDevice(keyId: string, seed: string): A1Device {
+  const bootstrap = privateKeyToAccount(keccak256(toBytes(`bootstrap:${seed}`)))
+  const r1Scalar = hashToScalar(`r1:${seed}`, P256_N)
+  return { keyId, bootstrap, r1Scalar, r1Key: p256R1Key(r1Scalar) }
+}
+
+interface OnboardResult {
+  account: Address
+  bootstrap: { status: number; json: any }
+  sponsor: { status: number; json: any }
+  bundle: { status: number; json: any }
+}
+
+/**
+ * The full a1 flow: bootstrap (deploy + upgrade) -> domain.sign -> build the
+ * userSignup UserOp -> sponsor -> r1-sign via synthetic WebAuthn -> bundle.
+ * `signWith` overrides the r1 scalar used to sign (for the bad-sig case).
+ */
+async function onboardA1(
+  app: RunningApp,
+  device: A1Device,
+  nameHash: Hex,
+  signWith?: bigint,
+): Promise<OnboardResult> {
+  const account = await predictAccountAddress(clients.publicClient, set.factory, device.bootstrap.address)
+  const upgradeSignature = await device.bootstrap.signMessage({
+    message: { raw: buildUpgradeDigest(foundry.id, account, device.r1Key, "0x") },
+  })
+  const bootstrap = await postJson(app.baseUrl, "/bundler/bootstrap", {
+    keyId: device.keyId,
+    bootstrap: device.bootstrap.address,
+    r1Key: device.r1Key,
+    metadata: "0x",
+    upgradeSignature,
+  })
+
+  const sign = await postJson(app.baseUrl, "/domain/sign", {
+    keyId: device.keyId,
+    nameHash,
+    userAddress: account,
+  })
+
+  const callData = encodeExecuteBatch([
+    {
+      target: set.registry,
+      value: 0n,
+      data: encodeUserSignup(userRecord(nameHash), {
+        nonce: BigInt(sign.json.nonce),
+        deadline: BigInt(sign.json.deadline),
+        signature: sign.json.signature as Hex,
+      }),
+    },
+  ])
+  const nonce = await getAccountNonce(clients.publicClient, ENTRYPOINT, account)
+  const op = buildUserOp({ sender: account, nonce, callData })
+
+  const sponsor = await postJson(app.baseUrl, "/paymaster/sponsor", {
+    keyId: device.keyId,
+    userOp: serializeUserOp(op),
+  })
+
+  const sponsoredOp: PackedUserOperation = toPackedUserOp(sponsor.json.userOp)
+  const signedOp: PackedUserOperation = {
+    ...sponsoredOp,
+    signature: encodeUserOpSignature(0n, webAuthnSign(signWith ?? device.r1Scalar, sponsor.json.userOpHash)),
+  }
+
+  const bundle = await postJson(app.baseUrl, "/bundler/bundle", {
+    keyId: device.keyId,
+    userOp: serializeUserOp(signedOp),
+  })
+
+  return { account, bootstrap, sponsor, bundle }
+}
+
+async function startA1App(): Promise<RunningApp> {
+  return startApp({
+    enabledServices: ["domain", "paymaster", "bundler"],
+    l1RpcUrl: ANVIL_RPC_URL,
+    factory: set.factory,
+    paymaster: set.paymaster,
+    bundlerPrivateKey: ANVIL_PRIVATE_KEYS.bundler,
+    paymasterSignerPrivateKey: ANVIL_PRIVATE_KEYS.sponsor,
+  })
+}
+
+describe("a1 gasless onboarding tracer (local anvil)", () => {
+  let running: RunningApp
+
+  beforeAll(async () => {
+    running = await startA1App()
+  })
+
+  afterAll(async () => {
+    await running?.shutdown()
+  })
+
+  it("sponsors a full userSignup onboarding — name claimed, user paid no L1 gas", async () => {
+    const device = makeDevice("device-tracer", "tracer")
+    const nameHash = keccak256(toBytes("namehash(tracer.oxide.eth)"))
+
+    const out = await onboardA1(running, device, nameHash)
+    expect(out.bootstrap.status).toBe(200)
+    expect(out.sponsor.status).toBe(200)
+    expect(out.bundle.status).toBe(200)
+    expect(out.bundle.json.success).toBe(true)
+
+    const stored = await getUser(clients.publicClient, set.registry, out.account)
+    expect(stored.nameHash.toLowerCase()).toBe(nameHash.toLowerCase())
+    expect(await clients.publicClient.getBalance({ address: out.account })).toBe(0n)
+  })
+
+  it("a deliberately-broken WebAuthn sig reverts the handleOps tx (no false success)", async () => {
+    const device = makeDevice("device-badsig", "badsig")
+    const nameHash = keccak256(toBytes("namehash(badsig.oxide.eth)"))
+    // Sign with a different r1 scalar than the account's key -> validation reverts.
+    const out = await onboardA1(running, device, nameHash, hashToScalar("r1:wrong", P256_N))
+    expect(out.bundle.status).toBe(502)
   })
 })
