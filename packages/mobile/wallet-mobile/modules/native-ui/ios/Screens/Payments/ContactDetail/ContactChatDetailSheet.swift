@@ -131,12 +131,12 @@ struct ContactChatDetailSheet: View {
             SheetDragHandle(opacity: 0.3)
                 .padding(.top, 16)
 
-            // Close affordance, top-left (the pill carries the label).
+            // Back affordance, top-left (the pill carries the label).
             HStack {
-                GlassCircleButton(action: onClose, accessibilityLabel: "Close") {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(.white)
+                GlassCircleButton(action: onClose, accessibilityLabel: "Back") {
+                    BackArrowShape()
+                        .fill(Color.white)
+                        .frame(width: 13, height: 11.25)
                 }
                 Spacer()
             }

@@ -28,7 +28,7 @@ struct ReceiveDetailSheet: View {
     var body: some View {
         VStack(spacing: 16) {
             HStack {
-                GlassCircleButton(action: onClose, accessibilityLabel: "Close") {
+                GlassCircleButton(action: onClose, accessibilityLabel: "Back") {
                     BackArrowShape()
                         .fill(Color.white)
                         .frame(width: 13, height: 11.25)

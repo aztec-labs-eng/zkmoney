@@ -493,10 +493,10 @@ struct WithdrawFundsContentView: View {
                 .padding(.top, 16)
 
             HStack {
-                GlassCircleButton(action: { onDone?() }, accessibilityLabel: "Close") {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(.white)
+                GlassCircleButton(action: { onDone?() }, accessibilityLabel: "Back") {
+                    BackArrowShape()
+                        .fill(Color.white)
+                        .frame(width: 13, height: 11.25)
                 }
                 Spacer()
             }

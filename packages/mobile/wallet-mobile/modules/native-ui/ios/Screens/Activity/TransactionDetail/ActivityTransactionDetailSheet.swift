@@ -79,10 +79,10 @@ struct ActivityTransactionDetailSheet: View {
                 topAccessory: {
                     ZStack {
                         HStack {
-                            GlassCircleButton(action: animateDismiss, accessibilityLabel: "Close") {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 16, weight: .medium))
-                                    .foregroundColor(.white)
+                            GlassCircleButton(action: animateDismiss, accessibilityLabel: "Back") {
+                                BackArrowShape()
+                                    .fill(Color.white)
+                                    .frame(width: 13, height: 11.25)
                             }
                             Spacer()
                         }

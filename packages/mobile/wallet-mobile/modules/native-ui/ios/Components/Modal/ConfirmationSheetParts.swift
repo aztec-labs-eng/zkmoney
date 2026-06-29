@@ -7,8 +7,10 @@ import SwiftUI
 
 // MARK: - Header
 
-/// Centered title + trailing close (×) button, sized for confirmation sheets.
-/// Pass `onClose: nil` to hide the close button entirely (e.g. when the parent
+/// Centered title + leading back button, sized for confirmation sheets. The
+/// affordance dismisses the sheet (the param is still named `onClose`), but is
+/// rendered as the app-wide back arrow so every sheet shares one navigation
+/// affordance. Pass `onClose: nil` to hide it entirely (e.g. when the parent
 /// flow is in a locked state that disallows dismissal).
 struct ConfirmationSheetHeader: View {
     let title: String
@@ -28,17 +30,12 @@ struct ConfirmationSheetHeader: View {
 
             if let onClose {
                 HStack {
-                    Spacer()
-                    Button(action: onClose) {
-                        Image(systemName: "xmark")
-                            .font(.appCaptionMedium)
-                            .foregroundColor(.white)
-                            .frame(width: 32, height: 32)
-                            .background(Circle().fill(Color.white.opacity(0.05)))
-                            .overlay(Circle().strokeBorder(AppTheme.divider, lineWidth: 1))
+                    GlassCircleButton(action: onClose, accessibilityLabel: "Back") {
+                        BackArrowShape()
+                            .fill(Color.white)
+                            .frame(width: 13, height: 11.25)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close")
+                    Spacer()
                 }
             }
         }
