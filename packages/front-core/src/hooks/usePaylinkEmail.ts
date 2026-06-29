@@ -11,6 +11,7 @@ import {
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
 import { TxLifecycleService, TransactionStorage } from "src/core"
+import { reconcilePostSubmitFailure } from "./reconcilePostSubmitFailure"
 import {
   useAccountContext,
   useAssetContext,
@@ -382,35 +383,18 @@ export const usePaylinkEmail = () => {
             submittedTrackingFailed: true,
           }
         }
-        // Post-submit failure: parity with `usePaylink.createDirectPaylink`.
-        // `createPaylinkContract` already returned a txHash (the deploy tx is
-        // on-chain) but a later patch/link-generation step threw. Writing
-        // FAILED would mis-classify a submitted tx, so leave the row in its
-        // pre-mining state for the polling loop to reconcile via the
-        // already-patched on-chain hash, best-effort re-patch the hash, and
-        // flag `submittedTrackingFailed` so the caller treats it as a
-        // non-retryable submitted state instead of a generic failure.
+        // Post-submit failure (deploy tx on-chain, a later step threw): parity
+        // with `usePaylink.createDirectPaylink` — leave the row for
+        // reconciliation and flag `submittedTrackingFailed`. See
+        // `reconcilePostSubmitFailure`.
         if (submitted) {
-          console.error(
-            "[usePaylinkEmail] paylink-deploy submitted but a post-submit step failed:",
-            error instanceof Error ? error.message : error,
-          )
-          try {
-            // submittedTxHash is set in lockstep with `submitted` above.
-            await txLifecycleService.patchTxHashForQueue(queueId, submittedTxHash!)
-          } catch (patchErr) {
-            console.error(
-              "[usePaylinkEmail] patchTxHashForQueue failed in post-submit failure path:",
-              patchErr,
-            )
-          }
-          return {
-            success: false,
-            error: error instanceof Error ? error.message : "Unknown error occurred",
-            txHash: submittedTxHash,
+          return await reconcilePostSubmitFailure(
+            txLifecycleService,
             queueId,
-            submittedTrackingFailed: true,
-          }
+            submittedTxHash,
+            error,
+            "[usePaylinkEmail]",
+          )
         }
         console.error("Failed to create email paylink:", error)
         txLifecycleService.completeTransaction(
