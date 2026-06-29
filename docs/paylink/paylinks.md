@@ -3,10 +3,21 @@ title: Payment Links
 ---
 # Payment Links
 
-A payment link (or paylink) is a shareable URL that lets a recipient discover an escrow
-contract on Aztec and claim its funds if they satisfy the escrow's condition.
-The link itself carries only a storage key plus an AES key; the funds live in a
-freshly-deployed per-link escrow contract on L2.
+A payment link (or paylink) is a shareable URL that lets a sender pay a recipient without knowing any of the recipient's payment details in advance — no wallet address, no account, not even whether the recipient has signed up yet. Rather than going straight to the recipient, the funds are locked in a per-link escrow contract on Aztec L2, and the paylink URL carries everything needed to claim them. The sender then shares the paylink with the recipient over any channel (e.g. iMessage, Signal, email etc). To claim, the recipient can either withdraw to an Ethereum L1 address (no Aztec account required) or claim directly on Aztec L2, keeping the payment fully private.
+
+When a paylink is created, it can be bound to an email address or other identifiers or conditions, requiring the recipient to prove they satisfy those conditions before claiming (e.g. proving ownership of an email address). This protects the paylink so that it may only be claimed by the intended recipient.
+
+## Paylink Formats
+
+Paylinks come in two link formats: **inline** and **hosted**. These formats differ only in whether the claim payload is carried inside the link itself or stored as an encrypted blob the link points to. In both, the funds sit in a freshly-deployed per-link escrow contract on Aztec L2, and any sensitive information lives in the URL fragment (after the `#`), which the browser never sends to a server, so the paylink's contents never leave the client on navigation.
+
+- **Inline** — the entire claim payload is encoded directly in the URL fragment, in the clear. **No encryption needed**: since the fragment is never sent to a server, there's no backend in a position to read it. Fully self-contained, no backend dependency. Trade-off: longer URLs.
+- **Hosted** — the encrypted payload is uploaded to a storage backend and the URL references it by hash, with the decryption key in the fragment (`paylink.zk.money/{hash}#{key}`), working like an encrypted URL shortener. The backend only ever sees opaque ciphertext and its hash, never the key or the contents. Trade-off: short, shareable URLs, but claiming depends on the paylink storage service being reachable.
+
+Either way the link is bearer-by-possession (subject to the paylink's claim condition).
+
+**Rule of thumb:** **hosted** is the default for everyday sharing (clean, short links); **inline** is the resilient/trustless option — no backend to depend on — making it the natural fit for recovery and self-sovereign exit flows.
+
 
 > See: `packages/sdk/src/services/PaylinkService.ts` + `packages/sdk/src/services/paylink/*`
 > and the Noir contracts under `packages/contracts/contracts/paylink/*`.
@@ -18,7 +29,7 @@ freshly-deployed per-link escrow contract on L2.
 > [`paylink-storage.md`](paylink-storage.md) — the trustless backend that stores
 > and returns the encrypted link payload, acting as sort of encrypted URL shortening service
 
-## 1. Flavours
+## Paylink Flavours
 
 There are **four**. All share the same shape and lifecycle; they differ only in
 how the recipient proves they are allowed to claim.
@@ -64,6 +75,8 @@ struct PaylinkNote {
 ```
 
 ## 4. Creation
+
+A paylink can be created either directly on Aztec L2, or on Ethereum L1 by depositing through a portal (no Aztec account needed).
 
 `PaylinkService.createPaylinkContract(args, flavor)` computes the identity
 commitment, instantiates the escrow, authorizes the funding transfer, and
@@ -135,3 +148,10 @@ with shared submit helpers in `paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts
 | Deposit/claim submit | `packages/sdk/src/services/paylink/paylink{Deposit,Claim}Submit.ts`|
 | Storage client       | `packages/sdk/src/services/paylink/PaylinkStorageClient.ts`        |
 | Noir contracts       | `packages/contracts/contracts/paylink/paylink_{direct,email,zkp_name,twitter}` |
+
+
+# ToDo
+
+- Add `rollup` version (e.g. 4)
+- Add `schema` version (identifies the paylink contract interface / params)
+- Add `flavour` identifier (identifies the flavour of paylink e.g. email, twitter/x)
