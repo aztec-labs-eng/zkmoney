@@ -4,8 +4,9 @@
  *
  * - Port 5434 (avoids the dev DB on 5432 and ens-gateway's test DB on 5433)
  * - tmpfs storage (ephemeral), container removed on teardown
- * - A missing Docker/Postgres is a HARD FAILURE, not a silent skip — these tests
- *   are not in CI yet, so skipping would leave the concurrency fix unverified.
+ * - A missing Docker/Postgres is a HARD FAILURE, not a silent skip — the CI job
+ *   (ci-postgres.yml) relies on this bring-up, and skipping would let the
+ *   concurrency-sensitive store tests pass green without ever running.
  */
 
 import { execSync } from "node:child_process"
