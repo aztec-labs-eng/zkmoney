@@ -24,6 +24,10 @@ import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
 import { domainConfigFrom } from "./src/services/domain/config.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
+import { PaymasterService } from "./src/services/paymaster/paymaster_service.js"
+import { paymasterConfigFrom } from "./src/services/paymaster/config.js"
+import { createPaymasterRouter } from "./src/services/paymaster/router.js"
+import { createL1PublicClient } from "./src/clients.js"
 import { freezeGate } from "./src/gating/freeze.js"
 import type { AppAttestAssertionVerifier } from "./src/gating/appAttest.js"
 
@@ -32,6 +36,7 @@ dotenv.config({ path: [".env", "../.env"] })
 export async function createApp(config: AccountServiceConfig): Promise<{
   app: Express
   domainService: DomainService | null
+  paymasterService: PaymasterService | null
   shutdown: () => Promise<void>
 }> {
   const app: Express = express()
@@ -59,6 +64,12 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // ignores it (pass-through); outside test mode every mutating endpoint 503s
   // until it's wired.
   const verifier: AppAttestAssertionVerifier | null = null
+  const gateDeps = { testMode: config.IS_TEST_MODE, verifier, counterStore: appAttestStore }
+
+  // a1 (paymaster/bundler) need an L1 public client; a2 (domain-only) does not.
+  const needsL1 = config.enabledServices.some((s) => s === "paymaster" || s === "bundler")
+  const publicClient =
+    needsL1 && config.l1RpcUrl ? createL1PublicClient(config.l1RpcUrl, config.chainId) : null
 
   let domainService: DomainService | null = null
   if (config.enabledServices.includes("domain")) {
@@ -68,14 +79,19 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       kmsKeyArn: config.domainOwnerKmsKeyArn,
     })
     domainService = new DomainService(domainConfigFrom(config), signer, claimStore)
-    app.use(
-      "/domain",
-      createDomainRouter(domainService, {
-        testMode: config.IS_TEST_MODE,
-        verifier,
-        counterStore: appAttestStore,
-      }),
-    )
+    app.use("/domain", createDomainRouter(domainService, gateDeps))
+  }
+
+  let paymasterService: PaymasterService | null = null
+  if (config.enabledServices.includes("paymaster")) {
+    if (!publicClient) throw new Error("paymaster service requires OXIDE_ACCOUNT_L1_RPC_URL")
+    const signer = OperatorSigner.fromKeyMaterial({
+      label: "paymasterSigner",
+      privateKey: config.paymasterSignerPrivateKey,
+      kmsKeyArn: config.paymasterSignerKmsKeyArn,
+    })
+    paymasterService = new PaymasterService(paymasterConfigFrom(config), signer, claimStore, publicClient)
+    app.use("/paymaster", createPaymasterRouter(paymasterService, gateDeps))
   }
 
   app.get("/health", (_req, res) => {
@@ -91,7 +107,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     await pool.end()
   }
 
-  return { app, domainService, shutdown }
+  return { app, domainService, paymasterService, shutdown }
 }
 
 async function main() {

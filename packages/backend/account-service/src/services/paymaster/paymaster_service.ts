@@ -1,0 +1,214 @@
+/**
+ * PaymasterService — the verifying-paymaster sponsor path (plan §4.3 Tier A,
+ * §4.6). A valid sponsorship signature lets anyone burn the paymaster's EntryPoint
+ * deposit at gas cost, so every sign is bounded by: the Tier-A op allowlist (what
+ * op, at what gas), a durable one-shot ledger (one live grant per device/name),
+ * and a per-device signup quota (§4.2 Sybil backstop).
+ *
+ * `sponsor` is the public userSignup path: ledgered + quota'd. `signSponsorship`
+ * is the low-level allowlist+sign helper (no ledger/quota) that enroll-backup (U6)
+ * reuses for its addAuthKey op.
+ */
+
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  encodeAbiParameters,
+  keccak256,
+  parseAbiParameters,
+  size,
+  zeroAddress,
+} from "viem"
+import {
+  type PackedUserOperation,
+  encodeOxidePaymasterData,
+  getPaymasterHash,
+  getUserOpHash,
+  packPaymasterAndData,
+  readUserAddress,
+} from "@oxide/l1-contracts"
+
+import { ENTRYPOINT } from "../../clients.js"
+import { HttpError } from "../../httpError.js"
+import type { OperatorSigner } from "../../signers/OperatorSigner.js"
+import type { PgClaimStore } from "../../stores/PgClaimStore.js"
+import { opAllowlist, type ExpectedOp } from "../opAllowlist.js"
+import type { PaymasterConfig } from "./config.js"
+
+export interface SponsorInput {
+  keyId: string
+  userOp: PackedUserOperation
+}
+
+export interface SponsorOutput {
+  userOp: PackedUserOperation
+  userOpHash: Hex
+  validUntil: string
+  validAfter: string
+}
+
+/**
+ * A stable fingerprint over the client-controlled unsigned op fields — the ledger
+ * replay key AND the App-Attest pre-sign preimage basis. Excludes the server-set
+ * paymasterAndData + the account signature, so it is identical on the first
+ * request and a replay (the final getUserOpHash isn't known pre-sign).
+ */
+export function sponsorRequestFingerprint(op: PackedUserOperation): Hex {
+  return keccak256(
+    encodeAbiParameters(parseAbiParameters("address, uint256, bytes, bytes, bytes32, uint256, bytes32"), [
+      op.sender,
+      op.nonce,
+      op.initCode,
+      op.callData,
+      op.accountGasLimits,
+      op.preVerificationGas,
+      op.gasFees,
+    ]),
+  )
+}
+
+export class PaymasterService {
+  constructor(
+    private readonly config: PaymasterConfig,
+    private readonly signer: OperatorSigner,
+    private readonly claims: PgClaimStore,
+    private readonly publicClient: PublicClient,
+  ) {}
+
+  get paymaster(): Address {
+    return this.config.paymaster
+  }
+
+  /**
+   * Allowlist + server paymaster stub + sign, with NO ledger/quota. The atom both
+   * the public ledgered sponsor and enroll-backup (addAuthKey) build on. Throws a
+   * 400 HttpError if the op is not allowlisted for `expectedOp`.
+   */
+  async signSponsorship(
+    userOp: PackedUserOperation,
+    expectedOp: ExpectedOp,
+    validUntil: bigint,
+  ): Promise<{ userOp: PackedUserOperation; userOpHash: Hex; nameHash: Hex | null }> {
+    const validAfter = 0n
+    // Build the server-controlled paymaster stub FIRST: the gas is ours, not the
+    // caller's. The allowlist then validates target/selector/value/gas over it.
+    const stubData = packPaymasterAndData(
+      this.config.paymaster,
+      this.config.verificationGasLimit,
+      this.config.postOpGasLimit,
+      encodeOxidePaymasterData(validUntil, validAfter),
+    )
+    const stubOp: PackedUserOperation = { ...userOp, paymasterAndData: stubData, signature: "0x" }
+
+    const allow = opAllowlist(stubOp, expectedOp, {
+      registry: this.config.registry,
+      gasCaps: this.config.gasCaps,
+      paymasterVerificationGasLimit: this.config.verificationGasLimit,
+      paymasterPostOpGasLimit: this.config.postOpGasLimit,
+    })
+    if (!allow.ok) throw new HttpError(400, `op not allowlisted: ${allow.reason}`)
+
+    const hash = await getPaymasterHash(this.publicClient, this.config.paymaster, stubOp, validUntil, validAfter)
+    const sponsorSig = await this.signer.signMessage(hash)
+    const finalData = packPaymasterAndData(
+      this.config.paymaster,
+      this.config.verificationGasLimit,
+      this.config.postOpGasLimit,
+      encodeOxidePaymasterData(validUntil, validAfter, sponsorSig),
+    )
+    const finalOp: PackedUserOperation = { ...userOp, paymasterAndData: finalData, signature: "0x" }
+    const userOpHash = await getUserOpHash(this.publicClient, ENTRYPOINT, finalOp)
+    return { userOp: finalOp, userOpHash, nameHash: allow.nameHash }
+  }
+
+  /**
+   * Public userSignup sponsor: reserve (quota + one-shot) → sign → finalize. An
+   * in-window repeat of the same request replays the stored grant; a different op
+   * for the same name is a new request.
+   */
+  async sponsor(input: SponsorInput): Promise<SponsorOutput> {
+    const { keyId, userOp } = input
+    if (size(userOp.paymasterAndData) !== 0) {
+      throw new HttpError(400, "submit an empty paymasterAndData — the server sets the paymaster gas")
+    }
+
+    // Validate the op + extract the name_hash before touching the ledger.
+    const probe = opAllowlist(this.paymasterStub(userOp), "userSignup", {
+      registry: this.config.registry,
+      gasCaps: this.config.gasCaps,
+      paymasterVerificationGasLimit: this.config.verificationGasLimit,
+      paymasterPostOpGasLimit: this.config.postOpGasLimit,
+    })
+    if (!probe.ok) throw new HttpError(400, `op not allowlisted: ${probe.reason}`)
+    const nameHash = probe.nameHash as Hex
+
+    const fingerprint = sponsorRequestFingerprint(userOp)
+    const nowSeconds = Math.floor(Date.now() / 1000)
+
+    let reservation
+    try {
+      reservation = await this.claims.reserveSponsorship({
+        keyId,
+        nameHash,
+        account: userOp.sender,
+        userOpHash: fingerprint,
+        nowSeconds,
+        validityWindowSeconds: this.config.validityWindowSeconds,
+        leaseSeconds: this.config.reservationLeaseSeconds,
+        maxAttempts: this.config.maxClaimAttempts,
+        quotaPerDevice: this.config.signupQuotaPerDevice,
+      })
+    } catch {
+      throw new HttpError(503, "sponsorship ledger unavailable")
+    }
+
+    if (reservation.kind === "issued") {
+      // Replay the stored grant verbatim (same request fingerprint).
+      const finalOp: PackedUserOperation = { ...userOp, paymasterAndData: reservation.paymasterAndData }
+      const userOpHash = await getUserOpHash(this.publicClient, ENTRYPOINT, finalOp)
+      return this.output(finalOp, userOpHash, reservation.validUntil)
+    }
+    if (reservation.kind === "conflict") throw new HttpError(409, "name reserved for a different account")
+    if (reservation.kind === "inflight") throw new HttpError(409, "a sponsorship for this device/name is in flight")
+    if (reservation.kind === "exhausted") throw new HttpError(429, "too many sponsorship attempts for this device/name")
+    if (reservation.kind === "quota_exceeded") throw new HttpError(429, "per-device signup quota exceeded")
+
+    // reservation.kind === "reserved": never sign for a name already claimed on-chain.
+    const claimant = await readUserAddress(this.publicClient, this.config.registry, nameHash)
+    if (claimant !== zeroAddress) throw new HttpError(409, "name already registered")
+
+    const signed = await this.signSponsorship(userOp, "userSignup", reservation.validUntil)
+
+    let finalizeResult
+    try {
+      finalizeResult = await this.claims.finalizeSponsorship(
+        keyId,
+        nameHash,
+        reservation.validUntil,
+        signed.userOp.paymasterAndData,
+        fingerprint,
+      )
+    } catch {
+      throw new HttpError(503, "sponsorship ledger unavailable")
+    }
+    if (finalizeResult.kind === "superseded") throw new HttpError(409, "reservation superseded, please retry")
+
+    return this.output(signed.userOp, signed.userOpHash, reservation.validUntil)
+  }
+
+  /** The server paymaster stub used for the pre-reserve allowlist probe. */
+  private paymasterStub(userOp: PackedUserOperation): PackedUserOperation {
+    const stubData = packPaymasterAndData(
+      this.config.paymaster,
+      this.config.verificationGasLimit,
+      this.config.postOpGasLimit,
+      encodeOxidePaymasterData(0n, 0n),
+    )
+    return { ...userOp, paymasterAndData: stubData, signature: "0x" }
+  }
+
+  private output(userOp: PackedUserOperation, userOpHash: Hex, validUntil: bigint): SponsorOutput {
+    return { userOp, userOpHash, validUntil: validUntil.toString(), validAfter: "0" }
+  }
+}
