@@ -332,3 +332,161 @@ describe("a1 gasless onboarding tracer (local anvil)", () => {
     expect(out.bundle.status).toBe(502)
   })
 })
+
+// ── a1 Tier-A negatives + ledger one-shot ───────────────────────────────────
+
+/** bootstrap + domain.sign + build the userSignup op (unsigned, unsponsored). */
+async function prepareSignupOp(
+  app: RunningApp,
+  device: A1Device,
+  nameHash: Hex,
+): Promise<{ account: Address; op: PackedUserOperation }> {
+  const account = await predictAccountAddress(clients.publicClient, set.factory, device.bootstrap.address)
+  const upgradeSignature = await device.bootstrap.signMessage({
+    message: { raw: buildUpgradeDigest(foundry.id, account, device.r1Key, "0x") },
+  })
+  await postJson(app.baseUrl, "/bundler/bootstrap", {
+    keyId: device.keyId,
+    bootstrap: device.bootstrap.address,
+    r1Key: device.r1Key,
+    metadata: "0x",
+    upgradeSignature,
+  })
+  const sign = await postJson(app.baseUrl, "/domain/sign", { keyId: device.keyId, nameHash, userAddress: account })
+  const callData = encodeExecuteBatch([
+    {
+      target: set.registry,
+      value: 0n,
+      data: encodeUserSignup(userRecord(nameHash), {
+        nonce: BigInt(sign.json.nonce),
+        deadline: BigInt(sign.json.deadline),
+        signature: sign.json.signature as Hex,
+      }),
+    },
+  ])
+  const nonce = await getAccountNonce(clients.publicClient, ENTRYPOINT, account)
+  return { account, op: buildUserOp({ sender: account, nonce, callData }) }
+}
+
+const sponsorRaw = (app: RunningApp, keyId: string, op: PackedUserOperation) =>
+  postJson(app.baseUrl, "/paymaster/sponsor", { keyId, userOp: serializeUserOp(op) })
+const bundleRaw = (app: RunningApp, keyId: string, op: PackedUserOperation) =>
+  postJson(app.baseUrl, "/bundler/bundle", { keyId, userOp: serializeUserOp(op) })
+
+const DUMMY_SENDER = `0x${"99".repeat(20)}` as Address
+
+/** A userSignup execute-batch with dummy auth — the allowlist decodes shape, never the sig. */
+function signupCall(nameHash: Hex) {
+  return {
+    target: set.registry,
+    value: 0n,
+    data: encodeUserSignup(userRecord(nameHash), {
+      nonce: 1n,
+      deadline: 9_999_999_999n,
+      signature: `0x${"cc".repeat(65)}` as Hex,
+    }),
+  }
+}
+
+describe("a1 Tier-A negatives + ledger one-shot (local anvil)", () => {
+  let running: RunningApp
+
+  beforeAll(async () => {
+    running = await startA1App()
+  })
+
+  afterAll(async () => {
+    await running?.shutdown()
+  })
+
+  it("replays the same sponsorship for a repeated op — never mints a second", async () => {
+    const device = makeDevice("device-replay", "replay")
+    const nameHash = keccak256(toBytes("namehash(replay.oxide.eth)"))
+    const { op } = await prepareSignupOp(running, device, nameHash)
+
+    const first = await sponsorRaw(running, device.keyId, op)
+    expect(first.status).toBe(200)
+    const again = await sponsorRaw(running, device.keyId, op)
+    expect(again.status).toBe(200)
+    // Same request fingerprint -> the stored grant is replayed byte-for-byte.
+    expect(again.json.userOp.paymasterAndData).toBe(first.json.userOp.paymasterAndData)
+  })
+
+  it("rejects a disallowed target at sponsor and re-rejects at relay", async () => {
+    const nameHash = keccak256(toBytes("namehash(badtarget.oxide.eth)"))
+    // userSignup selector, but pointed at the paymaster instead of the Registry.
+    const op = buildUserOp({
+      sender: DUMMY_SENDER,
+      nonce: 0n,
+      callData: encodeExecuteBatch([{ ...signupCall(nameHash), target: set.paymaster }]),
+    })
+    expect((await sponsorRaw(running, "device-badtarget", op)).status).toBe(400)
+    expect((await bundleRaw(running, "device-badtarget", op)).status).toBe(400)
+  })
+
+  it("rejects a disallowed selector at sponsor", async () => {
+    const callData = encodeExecuteBatch([
+      { target: set.registry, value: 0n, data: `0x12345678${"00".repeat(32)}` as Hex },
+    ])
+    const op = buildUserOp({ sender: DUMMY_SENDER, nonce: 0n, callData })
+    expect((await sponsorRaw(running, "device-badsel", op)).status).toBe(400)
+  })
+
+  it("rejects over-cap packed gas at sponsor", async () => {
+    const nameHash = keccak256(toBytes("namehash(overgas.oxide.eth)"))
+    const op = buildUserOp({
+      sender: DUMMY_SENDER,
+      nonce: 0n,
+      callData: encodeExecuteBatch([signupCall(nameHash)]),
+      gas: { verificationGasLimit: 2_000_000n }, // > gasCaps.maxVerificationGasLimit (1_000_000)
+    })
+    expect((await sponsorRaw(running, "device-overgas", op)).status).toBe(400)
+  })
+
+  it("rejects a smuggled second inner call at sponsor", async () => {
+    const nameHash = keccak256(toBytes("namehash(smuggle.oxide.eth)"))
+    const call = signupCall(nameHash)
+    const op = buildUserOp({ sender: DUMMY_SENDER, nonce: 0n, callData: encodeExecuteBatch([call, call]) })
+    expect((await sponsorRaw(running, "device-smuggle", op)).status).toBe(400)
+  })
+
+  it("rejects an empty batch at sponsor", async () => {
+    const op = buildUserOp({ sender: DUMMY_SENDER, nonce: 0n, callData: encodeExecuteBatch([]) })
+    expect((await sponsorRaw(running, "device-empty", op)).status).toBe(400)
+  })
+
+  it("rejects an expired sponsorship at relay", async () => {
+    // A dedicated app with a 1s window so the sponsorship lapses in real time —
+    // avoids manipulating the shared anvil clock (evm_increaseTime is permanent and
+    // would expire later runs' fresh sponsorships).
+    const shortWindow = await startApp({
+      enabledServices: ["domain", "paymaster", "bundler"],
+      l1RpcUrl: ANVIL_RPC_URL,
+      factory: set.factory,
+      paymaster: set.paymaster,
+      bundlerPrivateKey: ANVIL_PRIVATE_KEYS.bundler,
+      paymasterSignerPrivateKey: ANVIL_PRIVATE_KEYS.sponsor,
+      paymasterValidityWindowSeconds: 1,
+    })
+    try {
+      const device = makeDevice("device-expired", "expired")
+      const nameHash = keccak256(toBytes("namehash(expired.oxide.eth)"))
+      const { op } = await prepareSignupOp(shortWindow, device, nameHash)
+
+      const sponsor = await sponsorRaw(shortWindow, device.keyId, op)
+      expect(sponsor.status).toBe(200)
+      const sponsoredOp = toPackedUserOp(sponsor.json.userOp)
+      const signedOp: PackedUserOperation = {
+        ...sponsoredOp,
+        signature: encodeUserOpSignature(0n, webAuthnSign(device.r1Scalar, sponsor.json.userOpHash)),
+      }
+
+      // Let the 1s window lapse; the handleOps block is mined past validUntil, so the
+      // account signature still verifies but the paymaster sig is expired -> revert.
+      await new Promise((r) => setTimeout(r, 3000))
+      expect((await bundleRaw(shortWindow, device.keyId, signedOp)).status).toBe(502)
+    } finally {
+      await shortWindow.shutdown()
+    }
+  })
+})
