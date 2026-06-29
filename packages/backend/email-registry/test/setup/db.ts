@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres"
 import pg from "pg"
-import { escrowRecords, jwkIds, subHashMappings } from "../../src/db/schema.js"
+import { jwkIds, subHashMappings } from "../../src/db/schema.js"
 import { sql } from "drizzle-orm"
 
 const { Pool } = pg
@@ -46,7 +46,6 @@ export async function cleanDatabase() {
   }
 
   // Delete all records from all tables
-  await testDb.delete(escrowRecords)
   await testDb.delete(jwkIds)
   await testDb.delete(subHashMappings)
 }
@@ -60,21 +59,6 @@ export async function ensureTablesExist() {
   }
 
   // Create tables using raw SQL if they don't exist
-  await testDb.execute(sql`
-    CREATE TABLE IF NOT EXISTS escrow_records (
-      id SERIAL PRIMARY KEY,
-      network_id VARCHAR(255) NOT NULL,
-      contract_address VARCHAR(66) NOT NULL,
-      tx_hash VARCHAR(66) NOT NULL,
-      created_at TIMESTAMP DEFAULT NOW() NOT NULL
-    )
-  `)
-
-  await testDb.execute(sql`
-    CREATE UNIQUE INDEX IF NOT EXISTS escrow_network_contract_idx
-    ON escrow_records(network_id, contract_address)
-  `)
-
   await testDb.execute(sql`
     CREATE TABLE IF NOT EXISTS jwk_ids (
       id SERIAL PRIMARY KEY,

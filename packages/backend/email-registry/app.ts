@@ -22,9 +22,9 @@ async function main() {
     })
   }
 
-  // Routes import escrowStore / registryStore, both of which import the db
-  // module. Dynamic-import them after secrets load so any future eager init
-  // inside the import chain reads the right env.
+  // registryStore imports the db module. Dynamic-import the routes after
+  // secrets load so any future eager init inside the import chain reads the
+  // right env.
   const googlePubKeyRouter = (await import("./src/routes/googlePubKey.js")).default
   const emailRegistryRouter = (await import("./src/routes/emailRegistry.js")).default
   const priceRouter = (await import("./src/routes/priceRouter.js")).default
