@@ -30,7 +30,7 @@ packages:
   #     re-exports; we stub the Noir artifact JSON since the frozen-archive
   #     refund path isn't exercised here.
   #   - oxide-client: canonical claim/transfer/withdraw orchestration
-  #     (`submit()`); L2Claimer + TokenBridgeService call into it directly.
+  #     (`submit()`); L2Claimer + the SDK's token-operation path call into it directly.
   # `tee-attestation`, `tee-local`, `tee-proxy` exist upstream but are NOT
   # imported by any workspace consumer (attestation moved into oxide-lib;
   # `generateTestAttestation` is vendored into packages/l1-bridge/test-utils),

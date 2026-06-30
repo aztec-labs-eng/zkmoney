@@ -1,6 +1,6 @@
 /**
- * TEE signer abstraction used by L2Claimer (note attestation), TokenBridgeService
- * (withdraw + transfer attestation), and L1Withdrawer (withdrawal finalization ECDSA).
+ * TEE signer abstraction used by L2Claimer (note attestation) and L1Withdrawer
+ * (withdrawal finalization ECDSA).
  *
  * Wraps oxide's `TeeSigner` interface from `@oxide/oxide-lib/types.js` plus the
  * side data we need: the active `PortalContext` (the L1 portal + L2 portal
