@@ -40,6 +40,7 @@ echo "Ensuring DB tables exist..."
 (docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
   "$BACKEND_DIR/ens-gateway/src/db/migrations/005_drop_stealth_tag.sql" 2>/dev/null) || echo "  ENS gateway migration 005 already applied"
 (docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE bridge_relayer" 2>/dev/null) || echo "  bridge_relayer DB already exists"
+(docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE account_service" 2>/dev/null) || echo "  account_service DB already exists"
 
 echo ""
 echo "Starting services..."
@@ -49,10 +50,11 @@ echo "  Paylink Storage    → localhost:5020"
 echo "  ENS Gateway        → localhost:5030"
 echo "  Fees Service       → localhost:5040"
 echo "  Bridge Relayer     → localhost:3457"
+echo "  Account Service    → localhost:5060 (opt-in; set OXIDE_ACCOUNT_REGISTRY)"
 echo ""
 
 # Kill any existing processes on these ports
-for port in 5010 5020 5030 5040 8082 3457; do
+for port in 5010 5020 5030 5040 5060 8082 3457; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -66,6 +68,28 @@ sleep 1
   PORT=8082 npx tsx serve.ts) &
 PID_ADDR=$!
 sleep 2
+
+# Account service (oxide name-claim signer + a1 gasless stack). Opt-in: it needs an
+# oxide-deployed Registry address (Q2a — injected, not self-deployed) and a
+# domainOwner key the Registry trusts, so it only starts when OXIDE_ACCOUNT_REGISTRY
+# is set. Set ENABLED_SERVICES=domain,paymaster,bundler for the full a1 path.
+PID_ACCOUNT=
+if [ -n "$OXIDE_ACCOUNT_REGISTRY" ]; then
+  (cd "$BACKEND_DIR/account-service" && \
+    DATABASE_URL="postgresql://postgres:postgres@localhost:5433/account_service" \
+    pnpm db:migrate >/dev/null 2>&1 || true; \
+    PORT=5060 \
+    IS_TEST_MODE=true \
+    ENABLED_SERVICES="${ACCOUNT_SERVICE_ENABLED:-domain}" \
+    OXIDE_ACCOUNT_CHAIN_ID=11155111 \
+    OXIDE_ACCOUNT_REGISTRY="$OXIDE_ACCOUNT_REGISTRY" \
+    OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY="$OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY" \
+    DATABASE_URL="postgresql://postgres:postgres@localhost:5433/account_service" \
+    npx tsx app.ts) &
+  PID_ACCOUNT=$!
+else
+  echo "  (account-service skipped — set OXIDE_ACCOUNT_REGISTRY to enable)"
+fi
 
 # 4. Start all other services in background
 (cd "$BACKEND_DIR/email-registry" && \
@@ -111,8 +135,9 @@ echo "  Paylink Storage  PID: $PID_PAYLINK"
 echo "  ENS Gateway      PID: $PID_ENS"
 echo "  Fees Service     PID: $PID_FEES"
 echo "  Bridge Relayer   PID: $PID_RELAYER"
+[ -n "$PID_ACCOUNT" ] && echo "  Account Service  PID: $PID_ACCOUNT"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_ENS $PID_FEES $PID_ADDR $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_ENS $PID_FEES $PID_ADDR $PID_RELAYER $PID_ACCOUNT 2>/dev/null; exit" SIGINT SIGTERM
 wait
