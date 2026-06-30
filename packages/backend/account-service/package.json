@@ -17,8 +17,11 @@
     "db:down": "docker compose down"
   },
   "dependencies": {
+    "@aws-sdk/client-kms": "^3.658.0",
+    "@noble/curves": "^1.9.0",
     "@obsidion/core": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
+    "cbor-x": "^1.6.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
@@ -29,7 +32,7 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@noble/curves": "^1.9.0",
+    "@peculiar/x509": "^1.12.3",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.19.6",
