@@ -142,21 +142,31 @@ function assertExactlyOneKey(label: string, privateKey: Hex | undefined, kmsKeyA
   }
 }
 
+/** Chains on which IS_TEST_MODE may run without an explicit override — local anvil/sandbox only. */
+const DEV_CHAIN_IDS = new Set<bigint>([31337n])
+
 /**
  * IS_TEST_MODE makes the App-Attest gate a pass-through and disables rate limits —
- * an automated-test affordance. On a public chain (mainnet/Sepolia) or under
- * NODE_ENV=production that's a full auth bypass, so refuse it unless an explicit
- * ALLOW_TEST_MODE=true override is set (mirrors the raw-key escape hatch above).
+ * a local/CI affordance. On any real deployment that's a full auth bypass on a
+ * funded service, so this is fail-closed via an allowlist (not a public-chain
+ * denylist, which silently permits unlisted public chains): permit it only on a
+ * recognized local dev chain (anvil/sandbox 31337) AND with a non-deployed
+ * NODE_ENV (unset/test/development); refuse on every other chain or any deployed
+ * tier unless an explicit ALLOW_TEST_MODE=true override is set (mirrors the
+ * raw-key escape hatch above).
  */
 function assertTestModeAllowed(chainId: bigint, isTestMode: boolean): void {
   if (!isTestMode) return
-  const onPublicChain = chainId === 1n || chainId === 11155111n
-  const inProd = process.env.NODE_ENV === "production"
-  if ((onPublicChain || inProd) && process.env.ALLOW_TEST_MODE !== "true") {
-    const where = onPublicChain ? `chainId ${chainId}` : "NODE_ENV=production"
+  if (process.env.ALLOW_TEST_MODE === "true") return
+  const nodeEnv = process.env.NODE_ENV
+  const deployedTier = !!nodeEnv && nodeEnv !== "test" && nodeEnv !== "development"
+  if (!DEV_CHAIN_IDS.has(chainId) || deployedTier) {
+    const reason = !DEV_CHAIN_IDS.has(chainId) ? `chainId ${chainId}` : `NODE_ENV=${nodeEnv}`
+    const allowed = [...DEV_CHAIN_IDS].map((c) => c.toString()).join(", ")
     throw new Error(
-      `refusing IS_TEST_MODE=true on ${where} — it disables App-Attest + rate limits (a full auth ` +
-        `bypass). Unset IS_TEST_MODE, or set ALLOW_TEST_MODE=true for a deliberate non-production override.`,
+      `refusing IS_TEST_MODE=true on ${reason} — it disables App-Attest + rate limits (a full auth ` +
+        `bypass). IS_TEST_MODE is allowed only on a local dev chain (${allowed}) with NODE_ENV ` +
+        `unset/test/development; set ALLOW_TEST_MODE=true for a deliberate override.`,
     )
   }
 }

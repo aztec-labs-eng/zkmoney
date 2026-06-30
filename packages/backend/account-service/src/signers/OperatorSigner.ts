@@ -3,29 +3,27 @@
  * (plan §4.7). Mirrors ens-gateway's SigningService: a raw private key in
  * dev/IS_TEST_MODE, AWS KMS in staging/prod.
  *
- * KMS is not wired yet — porting ens-gateway's `createKmsAccount` (secp256k1
- * KMS -> viem LocalAccount) is the production follow-up. The domainOwner signs
- * EIP-712 over secp256k1, so the same KMS path applies once ported.
+ * The KMS path (createKmsAccount, secp256k1 KMS -> viem LocalAccount) fetches
+ * the public key at construction, so fromKeyMaterial is async. The domainOwner
+ * signs EIP-712 over secp256k1, so the same KMS account serves all three roles.
  */
 
 import { privateKeyToAccount } from "viem/accounts"
 import type { Address, Hex, LocalAccount } from "viem"
+import { createKmsAccount } from "./kmsAccount.js"
 
 type SignTypedDataArg = Parameters<LocalAccount["signTypedData"]>[0]
 
 export class OperatorSigner {
   private constructor(private readonly account: LocalAccount) {}
 
-  static fromKeyMaterial(opts: {
+  static async fromKeyMaterial(opts: {
     label: string
     privateKey?: Hex
     kmsKeyArn?: string
-  }): OperatorSigner {
+  }): Promise<OperatorSigner> {
     if (opts.kmsKeyArn) {
-      throw new Error(
-        `OperatorSigner[${opts.label}]: KMS signing not wired yet — port createKmsAccount ` +
-          `from ens-gateway (plan §4.7). Use a *_PRIVATE_KEY under IS_TEST_MODE for now.`,
-      )
+      return new OperatorSigner(await createKmsAccount({ keyArn: opts.kmsKeyArn }))
     }
     if (opts.privateKey) {
       return new OperatorSigner(privateKeyToAccount(opts.privateKey))

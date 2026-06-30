@@ -106,11 +106,39 @@ describe("loadConfig — a1 fields + custody gate", () => {
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
     expect(() => loadConfig()).not.toThrow()
   })
+
+  it("refuses IS_TEST_MODE on a deployed tier (NODE_ENV=staging) even on a non-public chain", () => {
+    process.env.IS_TEST_MODE = "true"
+    process.env.NODE_ENV = "staging"
+    process.env.OXIDE_ACCOUNT_CHAIN_ID = "31337"
+    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
+    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
+    expect(() => loadConfig()).toThrow(/IS_TEST_MODE/)
+  })
+
+  it("allows IS_TEST_MODE on a deployed tier under an explicit ALLOW_TEST_MODE override", () => {
+    process.env.IS_TEST_MODE = "true"
+    process.env.ALLOW_TEST_MODE = "true"
+    process.env.NODE_ENV = "staging"
+    process.env.OXIDE_ACCOUNT_CHAIN_ID = "31337"
+    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
+    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
+    expect(() => loadConfig()).not.toThrow()
+  })
+
+  it("refuses IS_TEST_MODE on an unlisted public chain even with NODE_ENV unset", () => {
+    process.env.IS_TEST_MODE = "true"
+    delete process.env.NODE_ENV // a minimal container default — must not read as local/CI
+    process.env.OXIDE_ACCOUNT_CHAIN_ID = "84532" // Base Sepolia: public, not in the dev allowlist
+    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
+    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
+    expect(() => loadConfig()).toThrow(/IS_TEST_MODE/)
+  })
 })
 
 describe("OperatorSigner — signMessage", () => {
   it("signMessage over a raw hash recovers to the signer address", async () => {
-    const signer = OperatorSigner.fromKeyMaterial({ label: "test", privateKey: KEY })
+    const signer = await OperatorSigner.fromKeyMaterial({ label: "test", privateKey: KEY })
     const raw = keccak256(toBytes("a-paymaster-hash"))
     const sig = await signer.signMessage(raw)
     const recovered = await recoverMessageAddress({ message: { raw }, signature: sig })
@@ -127,8 +155,8 @@ describe("clients — chain selection + ENTRYPOINT", () => {
     expect(chainFor(12345n).id).toBe(12345)
   })
 
-  it("builds a public client and a bundler wallet client on the chosen chain", () => {
-    const signer = OperatorSigner.fromKeyMaterial({ label: "bundler", privateKey: KEY })
+  it("builds a public client and a bundler wallet client on the chosen chain", async () => {
+    const signer = await OperatorSigner.fromKeyMaterial({ label: "bundler", privateKey: KEY })
     const pc = createL1PublicClient("http://127.0.0.1:8545", 31337n)
     expect(pc.chain?.id).toBe(31337)
     const wc = createBundlerWalletClient(signer.localAccount, "http://127.0.0.1:8545", 11155111n)

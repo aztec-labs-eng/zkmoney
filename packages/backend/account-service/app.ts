@@ -31,13 +31,14 @@ import { createPaymasterRouter } from "./src/services/paymaster/router.js"
 import { BundlerService } from "./src/services/bundler/bundler_service.js"
 import { bundlerConfigFrom } from "./src/services/bundler/config.js"
 import { createBundlerRouter } from "./src/services/bundler/router.js"
+import { createAttestRouter } from "./src/services/attest/router.js"
 import { getPaymasterDeposit } from "@oxide/l1-contracts"
 
 import { ENTRYPOINT, createBundlerWalletClient, createL1PublicClient } from "./src/clients.js"
 import { hasP256Precompile } from "./src/preflight.js"
 import { freezeGate } from "./src/gating/freeze.js"
 import { OperatorMonitor, thresholdsFromOps } from "./src/funding/operatorMonitor.js"
-import type { AppAttestAssertionVerifier } from "./src/gating/appAttest.js"
+import { AppAttestVerifier } from "./src/gating/AppAttestVerifier.js"
 
 dotenv.config({ path: [".env", "../.env"] })
 
@@ -69,12 +70,14 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   const appAttestStore = new PgAppAttestStore(pool)
   const claimStore = new PgClaimStore(pool)
 
-  // Production assertion verifier (cert-chain / OID / assertion) is a port of
-  // ens-gateway's AppAttestVerifier, pending Q4. Under IS_TEST_MODE the gate
-  // ignores it (pass-through); outside test mode every mutating endpoint 503s
-  // until it's wired.
-  const verifier: AppAttestAssertionVerifier | null = null
+  // Production assertion verifier (cert-chain / OID / P-256 assertion), ported
+  // from ens-gateway. Under IS_TEST_MODE the gate is a pass-through; outside test
+  // mode every mutating endpoint enforces a real App-Attest assertion.
+  const verifier = new AppAttestVerifier(config.IS_TEST_MODE, appAttestStore)
   const gateDeps = { testMode: config.IS_TEST_MODE, verifier, counterStore: appAttestStore }
+
+  // Device-key registration: verifies an Apple attestation, then stores the key.
+  app.use("/attest", createAttestRouter(verifier, appAttestStore, config))
 
   // a1 (paymaster/bundler) need an L1 public client; a2 (domain-only) does not.
   const needsL1 = config.enabledServices.some((s) => s === "paymaster" || s === "bundler")
@@ -93,7 +96,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
 
   let domainService: DomainService | null = null
   if (config.enabledServices.includes("domain")) {
-    const signer = OperatorSigner.fromKeyMaterial({
+    const signer = await OperatorSigner.fromKeyMaterial({
       label: "domainOwner",
       privateKey: config.domainOwnerPrivateKey,
       kmsKeyArn: config.domainOwnerKmsKeyArn,
@@ -105,7 +108,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   let paymasterService: PaymasterService | null = null
   if (config.enabledServices.includes("paymaster")) {
     if (!publicClient) throw new Error("paymaster service requires OXIDE_ACCOUNT_L1_RPC_URL")
-    const signer = OperatorSigner.fromKeyMaterial({
+    const signer = await OperatorSigner.fromKeyMaterial({
       label: "paymasterSigner",
       privateKey: config.paymasterSignerPrivateKey,
       kmsKeyArn: config.paymasterSignerKmsKeyArn,
@@ -117,7 +120,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   let bundlerService: BundlerService | null = null
   if (config.enabledServices.includes("bundler")) {
     if (!publicClient || !config.l1RpcUrl) throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL")
-    const bundlerSigner = OperatorSigner.fromKeyMaterial({
+    const bundlerSigner = await OperatorSigner.fromKeyMaterial({
       label: "bundler",
       privateKey: config.bundlerPrivateKey,
       kmsKeyArn: config.bundlerKmsKeyArn,
