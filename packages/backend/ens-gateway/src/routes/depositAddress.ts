@@ -1,3 +1,10 @@
+// FROZEN — Obsidion deposit (L1→L2 stealth-bridge) role. Part of the
+// Obsidion-side deposit infrastructure, frozen for the live-deployment
+// integration: the deposit path is subsumed by oxide-native relayer/SIPA infra
+// and rewires in a follow-up, so it is intentionally NOT extended or
+// dev-configured here — no behavior change (DESIGN.md §2.4). ens-gateway's L2
+// tag / XMTP / App-Attest roles are unaffected and remain live.
+
 /**
  * Deposit Address Endpoint
  *

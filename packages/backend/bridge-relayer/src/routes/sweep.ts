@@ -1,3 +1,11 @@
+// FROZEN — deposit-sweep path. This CREATE2 sweep+claim endpoint is the
+// relayer's deposit-side entry point, frozen for the live-deployment
+// integration: it already fails closed pending its Track 2 replacement and
+// rewires onto oxide-native infra in a follow-up, so it is intentionally NOT
+// extended or dev-configured here — no behavior change (DESIGN.md §2.4). The
+// relayer's L2→L1 withdrawal path (routes/withdraw.ts, L1Withdrawer.ts) is NOT
+// frozen — oxide does not subsume it.
+
 import { Router, type Request, type Response } from "express"
 import { randomUUID } from "crypto"
 import { validateRequest } from "../validation/middleware.js"
