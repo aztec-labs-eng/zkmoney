@@ -11,7 +11,7 @@
  *   aztec start --local-network
  */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest"
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest"
 import type { Server } from "http"
 import {
   createPublicClient,
@@ -154,6 +154,23 @@ async function isAztecRunning(): Promise<boolean> {
 }
 
 // -- Test suite --------------------------------------------------------------
+
+describe("BridgeService fail-closed (relayer-side L2 claim retired)", () => {
+  it("processDeposit throws before submitSweep, so no L1 funds are swept", async () => {
+    const submitSweep = vi.fn()
+    const getSweepManager = vi.fn(() => ({ submitSweep }))
+    const svc = Object.create(BridgeService.prototype) as BridgeService
+    ;(svc as { getSweepManager: unknown }).getSweepManager = getSweepManager
+
+    // Args are unread — the guard throws before any of them (or `this`) is touched.
+    await expect(
+      svc.processDeposit("0x", "0x", "0x", AztecAddress.ZERO, {} as never),
+    ).rejects.toThrow(/relayer-side L2 claim retired/)
+
+    expect(getSweepManager).not.toHaveBeenCalled()
+    expect(submitSweep).not.toHaveBeenCalled()
+  })
+})
 
 describe("E2E: CREATE2 stealth ENS flow", () => {
   let infraAvailable = false
@@ -723,7 +740,9 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
 
   // -- Test 2: Fund → sweep → verify L2 balance ------------------------------
 
-  it("should fund deposit address, sweep via relayer, and verify L2 balance", async () => {
+  // Skipped: drives `POST /sweep` → `processDeposit`, which now fails closed before `submitSweep`
+  // (relayer-side L2 claim retired in favor of wallet-side lazy-claim). Re-enable under Track 2.
+  it.skip("should fund deposit address, sweep via relayer, and verify L2 balance", async () => {
     if (!infraAvailable) return
     expect(depositAddress).toBeDefined()
     expect(stealthRecord).not.toBeNull()
@@ -828,7 +847,9 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
   // 4. Asserts the L1 recipient's ERC20 balance increased by the withdrawn
   //    amount.
 
-  it("alice transfers to bob, bob withdraws to L1", async () => {
+  // Skipped: depends on test 2's funding, which is disabled (relayer-side claim retired). The transfer
+  // + withdraw paths it exercises are covered by the SDK token suites. Re-enable under Track 2.
+  it.skip("alice transfers to bob, bob withdraws to L1", async () => {
     if (!infraAvailable) return
     expect(aliceSigningAccount).toBeDefined()
     expect(bobSigningAccount).toBeDefined()

@@ -20,9 +20,6 @@ import { createPublicClient, http, type PublicClient } from "viem"
 import type { Address, Chain, Hex, LocalAccount } from "viem"
 import type { BridgeResult } from "./types.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { CLAIM_TIMEOUT_MS } from "./constants.js"
-import { withTimeout } from "./utils.js"
-import { classifyClaimError, MessageAlreadyNullifiedError } from "./errors.js"
 import type { JobPhase } from "./JobQueue.js"
 import type { ITEESigner } from "./tee/index.js"
 
@@ -373,94 +370,12 @@ export class BridgeService extends ServiceContractBase {
     feePaymentMethod?: FeePaymentMethod,
     onPhase?: (phase: JobPhase, partialResult?: { sweepTxHash?: Hex }) => void | Promise<void>,
   ): Promise<BridgeResult> {
-    this.serviceLogger.info(`Processing stealth deposit for ${recipient.toString()}`)
-
-    // Step 1: Deploy stealth contract + sweep via factory.
-    //
-    // If a previous attempt actually completed the sweep on-chain but the
-    // relayer/gateway crashed before recording it, the StealthDeposit
-    // address already has bytecode at it and CREATE2 will revert. We catch
-    // that specific case and recover the historical `Deposit` event so we
-    // can still run the L2 claim — otherwise the user's funds are bridged
-    // on L1 forever with nobody to claim them.
-    await onPhase?.("sweeping")
-    const sweepManager = this.getSweepManager()
-    let sweep: Awaited<ReturnType<typeof sweepManager.submitSweep>>
-    try {
-      sweep = await sweepManager.submitSweep(salt, recipientHash, refundAddress)
-      this.serviceLogger.info(`Sweep complete: ${sweep.txHash}`)
-      this.serviceLogger.info(`  Amount: ${sweep.amount}, Message leaf: ${sweep.messageLeafIndex}`)
-    } catch (sweepErr) {
-      const depositAddress = sweepManager.getStealthDepositAddress(recipientHash, refundAddress)
-      const alreadyDeployed = await sweepManager.isAlreadyDeployed(depositAddress)
-
-      if (!alreadyDeployed) {
-        // Genuine revert — propagate so the gateway sees a failed job and
-        // retries on its next reconcile tick.
-        throw sweepErr
-      }
-
-      this.serviceLogger.warn(
-        `Sweep reverted but ${depositAddress} already has bytecode — recovering historical Deposit event for ${recipientHash}`,
-      )
-      sweep = await sweepManager.findHistoricalDepositEvent(recipientHash)
-      // Patch in the deposit address so callers / logs are coherent.
-      sweep = { ...sweep, depositAddress }
-      this.serviceLogger.info(
-        `Recovered prior sweep: amount=${sweep.amount}, messageLeaf=${sweep.messageLeafIndex}, originalTx=${sweep.txHash}`,
-      )
-    }
-
-    // Step 2: Claim on L2
-    await onPhase?.("claiming", { sweepTxHash: sweep.txHash })
-    const fullClaimParams: ClaimParams = {
-      ...claimParams,
-      amount: sweep.amount,
-      messageLeafIndex: sweep.messageLeafIndex,
-      messageHash: sweep.messageKey,
-      recipientHash: sweep.recipientHash,
-    }
-
-    let claimReceipt: TxReceipt | undefined
-    let claimAlreadyNullified = false
-    try {
-      claimReceipt = await withTimeout(
-        this.claimOnL2(fullClaimParams, feePaymentMethod),
-        CLAIM_TIMEOUT_MS,
-        "claimOnL2",
-      )
-    } catch (claimErr) {
-      // If the L1→L2 message has already been nullified, the previous run
-      // (the one whose sweep we recovered) had already finished the L2
-      // claim before crashing. The deposit is fully complete on both
-      // chains — re-claiming is impossible by design (nullifiers are
-      // single-use). Treat this as success rather than failing the job
-      // and looping forever via the gateway's reconcile loop.
-      const classified = classifyClaimError(claimErr)
-      if (classified instanceof MessageAlreadyNullifiedError) {
-        this.serviceLogger.warn(
-          `L1→L2 message for ${recipientHash} already nullified — claim was processed in a previous run, treating as complete`,
-        )
-        claimAlreadyNullified = true
-      } else {
-        throw claimErr
-      }
-    }
-
-    if (claimAlreadyNullified) {
-      this.serviceLogger.info(`Deposit processed: sweep=${sweep.txHash}, claim=(already-nullified)`)
-    } else if (claimReceipt) {
-      this.serviceLogger.info(
-        `Deposit processed: sweep=${sweep.txHash}, claim=${claimReceipt.txHash}`,
-      )
-    }
-
-    return {
-      sweep,
-      claimReceipt,
-      claimAlreadyNullified,
-      recipient,
-      amount: sweep.amount,
-    }
+    // Relayer-side L2 claim is retired: `asserted_token.claim` was removed upstream in favor of
+    // wallet-side lazy-claim, so a swept deposit can no longer be claimed by the relayer. This method
+    // fails closed instead of sweeping, so no irreversible L1 sweep strands funds with nobody to claim.
+    throw new Error(
+      "relayer-side L2 claim retired (lazy-claim is wallet-side): refusing to sweep a deposit the " +
+        "relayer can no longer claim. Pending Track 2 (SIPA) replacement.",
+    )
   }
 }

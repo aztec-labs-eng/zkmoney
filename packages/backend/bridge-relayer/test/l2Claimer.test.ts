@@ -87,7 +87,10 @@ const MOCK_CONFIG: L2ClaimerConfig = {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 
-describe("L2Claimer retry + error classification (buildTeeOperation-backed)", () => {
+// Skipped: relayer-side L2 claim is retired (asserted_token.claim removed upstream; claiming is now
+// wallet-side lazy-claim). `claimPrivate` is a fail-closed stub, so the retry / dispatch surface these
+// tests exercise no longer exists. Retained until the bridge-relayer is removed under Track 2.
+describe.skip("L2Claimer retry + error classification (buildTeeOperation-backed)", () => {
   let mockWallet: ReturnType<typeof createMockWallet>
   let mockAdmin: ReturnType<typeof createMockAdminAccount>
 
