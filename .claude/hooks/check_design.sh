@@ -32,6 +32,19 @@ if [ -z "$CHANGED" ]; then
   exit 0
 fi
 
+# Paths that match the broad RELEVANT_REGEX above but never require a DESIGN.md
+# update: tests, per-package READMEs, and generated lockfiles carry no
+# protocol/architecture impact. Drop them so the reminder stays silent when only
+# doc-irrelevant files changed. (Comment-only / typo edits to real source also
+# need no update, but that is a content judgment this path-based filter cannot
+# make — those still prompt.)
+DOC_IRRELEVANT_REGEX='(^|/)(__tests__|__mocks__|tests?)/|\.(test|spec)\.[cm]?[jt]sx?$|(^|/)README(\.[^/]+)?\.md$|(^|/)(Podfile\.lock|pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$'
+
+CHANGED="$(printf '%s\n' "$CHANGED" | grep -Ev "$DOC_IRRELEVANT_REGEX" || true)"
+if [ -z "$CHANGED" ]; then
+  exit 0
+fi
+
 DESIGN_CHANGED="$(git status --porcelain DESIGN.md 2>/dev/null)"
 if [ -n "$DESIGN_CHANGED" ]; then
   exit 0
