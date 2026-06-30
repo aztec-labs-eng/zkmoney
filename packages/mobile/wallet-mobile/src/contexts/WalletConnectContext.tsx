@@ -579,24 +579,43 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
               ? WALLETS.find((w) => w.id === state.connectedWalletId)?.image_url
               : undefined
             const walletProviderValue = walletProviderSlug(state.connectedWalletId)
-            await depositStore.upsert(
-              recipient,
-              { phase: "l1_pending" },
-              {
-                l1TxHash: hash,
-                l1ChainId: TARGET_CHAIN.id,
-                amount,
-                tokenSymbol: "USDC",
-                startTime: Date.now(),
-                walletName: state.connectedWalletName ?? undefined,
-                // Default to "unknown" rather than undefined so the deposit
-                // groups deterministically (DepositRecord.walletAddress is a
-                // required string and groupDeposits keys on it).
-                walletAddress: state.connectedAddress ?? "unknown",
-                walletImageUrl,
-                walletProvider: walletProviderValue,
-              },
-            )
+            // The receive-from-Ethereum flow pre-registers an `awaiting_funds`
+            // placeholder (registerAwaitingFundsDeposit) the moment its address is
+            // generated — before a wallet is picked or an amount typed — so that
+            // record carries walletName "External Wallet" and an empty amount.
+            // `DepositStorage.upsert` only applies its third `fallback` arg when it
+            // CREATES a record, so the authoritative wallet metadata MUST live in the
+            // always-merged `patch` (2nd arg) here. If it sat in `fallback`, the
+            // pre-existing placeholder would keep "External Wallet"/"$0" the instant
+            // the deposit becomes visible (l1_pending), only correcting seconds later
+            // once the gateway backfills fundingAmount/fundingFromAddress. The
+            // `fallback` is retained for the no-placeholder path (a deposit that was
+            // never pre-registered).
+            const depositPatch: Parameters<typeof depositStore.upsert>[1] = {
+              phase: "l1_pending",
+              l1TxHash: hash,
+              amount,
+              // Default to "unknown" rather than undefined so the deposit groups
+              // deterministically (DepositRecord.walletAddress is a required string
+              // and groupDeposits keys on it).
+              walletAddress: state.connectedAddress ?? "unknown",
+              walletProvider: walletProviderValue,
+            }
+            // Only set when known, so an undefined value never clobbers a good
+            // placeholder label/icon already on the record.
+            if (state.connectedWalletName) depositPatch.walletName = state.connectedWalletName
+            if (walletImageUrl) depositPatch.walletImageUrl = walletImageUrl
+            await depositStore.upsert(recipient, depositPatch, {
+              l1TxHash: hash,
+              l1ChainId: TARGET_CHAIN.id,
+              amount,
+              tokenSymbol: "USDC",
+              startTime: Date.now(),
+              walletName: state.connectedWalletName ?? undefined,
+              walletAddress: state.connectedAddress ?? "unknown",
+              walletImageUrl,
+              walletProvider: walletProviderValue,
+            })
             if (state.connectedAddress) {
               await upsertDepositL1WalletContact({
                 address: state.connectedAddress,
