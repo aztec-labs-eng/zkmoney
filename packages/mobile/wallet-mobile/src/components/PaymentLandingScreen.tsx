@@ -653,12 +653,17 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   const handleContactDeposit = useCallback(() => {
     if (selectedContact?.addressKind !== "ethereum-l1") return
+    // Open the redesigned "Receive from an Ethereum address" flow
+    // (ReceiveFromEthNative, mounted on this page) instead of the legacy Home
+    // deposit flow. Both reuse the same WalletConnect / stealth-address backend;
+    // routing here previously fell through to `onDepositFlowStart()` (the
+    // useDepositFlow handler on the Home tab), which surfaced the old deposit UI.
+    // The overlay-visibility effect hides the tab bar while `receiveEthVisible`,
+    // so no manual tab-bar/navigation handling is needed.
     setContactDetailVisible(false)
     setSelectedContact(null)
-    setTabBarHidden(false)
-    router.navigate("/(tabs)/")
-    requestAnimationFrame(() => onDepositFlowStart())
-  }, [onDepositFlowStart, router, selectedContact, setContactDetailVisible, setTabBarHidden])
+    setReceiveEthVisible(true)
+  }, [selectedContact, setContactDetailVisible, setReceiveEthVisible])
 
   const handleContactWithdraw = useCallback(() => {
     if (selectedContact?.addressKind !== "ethereum-l1" || !selectedContact.address) return
