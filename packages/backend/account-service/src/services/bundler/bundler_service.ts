@@ -120,7 +120,9 @@ export class BundlerService {
 
         let deployed = false
         if (!code || code === "0x") {
-          await deployAccount(this.walletClient, this.publicClient, this.config.factory, input.bootstrap)
+          await deployAccount(this.walletClient, this.publicClient, this.config.factory, input.bootstrap, {
+            waitForReceipt: true,
+          })
           deployed = true
         } else if (await isUpgraded(this.publicClient, account)) {
           throw new HttpError(409, "account already deployed and upgraded")
@@ -133,9 +135,11 @@ export class BundlerService {
           input.r1Key,
           input.metadata,
           input.upgradeSignature,
+          { waitForReceipt: true },
         )
-        // The pin's deploy/upgrade helpers wait but discard receipt status, so a
-        // reverted upgrade would silently leave the account in bootstrap mode. Verify.
+        // deployAccount/upgradeToR1 wait for their receipts but their returned status is
+        // discarded, so a reverted upgrade would silently leave the account in bootstrap
+        // mode. Verify.
         if (!(await isUpgraded(this.publicClient, account))) {
           throw new HttpError(502, "bootstrap upgrade did not take effect")
         }
