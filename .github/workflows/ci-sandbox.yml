@@ -66,6 +66,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: packages/contracts/src/artifacts/target
+          # vendor/oxide/noir-projects/** is included because asserted_token is
+          # compiled from there (build_contracts.sh SEARCH_ROOTS); without it an
+          # oxide-only bump that leaves the lockfiles untouched would not rotate
+          # the key and would serve a stale artifact from a cache hit.
           key:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
@@ -73,7 +77,9 @@ jobs:
             'packages/contracts/circuits/**/src/**/*.nr',
             'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
             'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
+            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml',
+            'pnpm-workspace.yaml', 'vendor/oxide/noir-projects/**/src/**/*.nr',
+            'vendor/oxide/noir-projects/**/Nargo.toml') }}
 
       - name: Install pnpm
         if: steps.cache-contracts.outputs.cache-hit != 'true'
@@ -102,6 +108,20 @@ jobs:
         if: steps.cache-contracts.outputs.cache-hit != 'true'
         run: pnpm build-contracts
 
+      # Hand the compiled artifacts to the consumer jobs via a run-scoped
+      # artifact (deterministically available to `needs:` dependents), not the
+      # build-skip cache above — a same-run cache save→restore races GitHub's
+      # cache write-propagation and starves consumers on a freshly rotated key.
+      # Unconditional: on a cache hit the build steps are skipped but the cache
+      # restored target/ into the path, so there is always something to upload.
+      - name: Upload contract artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts/target
+          if-no-files-found: error
+          retention-days: 1
+
   contracts-unit:
     name: Contracts Unit Tests
     needs: [build-contracts]
@@ -125,20 +145,13 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
-      - name: Restore contract artifacts
+      - name: Download contract artifacts
         # utils.ts top-level imports contract JSONs from src/artifacts/target/*;
         # without these on disk, loading ContractService throws at module init.
-        uses: actions/cache/restore@v4
+        uses: actions/download-artifact@v4
         with:
+          name: contract-artifacts
           path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
-            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -220,18 +233,11 @@ jobs:
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
-      - name: Restore contract artifacts
-        uses: actions/cache/restore@v4
+      - name: Download contract artifacts
+        uses: actions/download-artifact@v4
         with:
+          name: contract-artifacts
           path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
-            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - name: Init l1-bridge submodules
         # `setupAssertedTokenSandbox` (used by every paylink + alpha-account
@@ -385,18 +391,11 @@ jobs:
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
-      - name: Restore contract artifacts
-        uses: actions/cache/restore@v4
+      - name: Download contract artifacts
+        uses: actions/download-artifact@v4
         with:
+          name: contract-artifacts
           path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
-            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -484,18 +483,11 @@ jobs:
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
-      - name: Restore contract artifacts
-        uses: actions/cache/restore@v4
+      - name: Download contract artifacts
+        uses: actions/download-artifact@v4
         with:
+          name: contract-artifacts
           path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
-            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
