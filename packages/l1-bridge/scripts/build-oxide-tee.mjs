@@ -26,7 +26,7 @@
 // the script is idempotent and a full from-cold run is ~60-120s.
 
 import { execFileSync } from "node:child_process"
-import { existsSync, statSync, readdirSync, mkdirSync, writeFileSync } from "node:fs"
+import { existsSync, statSync, readdirSync, mkdirSync, writeFileSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -37,24 +37,25 @@ const YARN_PROJECT = resolve(VENDOR_ROOT, "yarn-project")
 const L1_CONTRACTS = resolve(VENDOR_ROOT, "l1-contracts")
 const NITRO = resolve(L1_CONTRACTS, "lib/nitro-validator")
 
-// All ABI .ts files gen_abis.mjs writes. The sentinel for the abi step
-// checks every file exists, not just TEEPortal.ts — gen_abis.mjs writes one
-// at a time and a partial run (e.g. crashed on a missing forge artifact)
-// would otherwise let a subsequent run skip ABI generation entirely.
-const ABI_TARGETS = [
-  "TEEPortal.ts",
-  "Pool.ts",
-  "SubsidyManager.ts",
-  "MockCertManager.ts",
-  "MockNitroValidator.ts",
-  "OxideTestERC20.ts",
-  "TestCertManager.ts",
-  "FrozenNotesRefundVerifier.ts",
-  "FrozenDepositRefundVerifier.ts",
-  "UnprocessedDepositRefundVerifier.ts",
-  "CertManager.ts",
-  "NitroValidator.ts",
-]
+// The ABI .ts files gen_abis.mjs writes — derived from its own TARGETS map so
+// the sentinel never under-covers when oxide adds a contract. gen_abis.mjs
+// emits one `<sym>.ts` per TARGETS key; its generation loop runs at module
+// load, so we parse the keys from its source instead of importing it. The
+// completeness check matters because gen_abis.mjs writes one file at a time:
+// a partial run (crashed on a missing forge artifact) must not let a later run
+// skip ABI generation entirely.
+const GEN_ABIS = resolve(YARN_PROJECT, "l1-contracts/scripts/gen_abis.mjs")
+const ABI_TARGETS = (() => {
+  const src = readFileSync(GEN_ABIS, "utf8")
+  const start = src.indexOf("const TARGETS = {")
+  const block = src.slice(start, src.indexOf("\n};", start))
+  const targets = [...block.matchAll(/(\w+):\s*\{/g)].map((m) => `${m[1]}.ts`)
+  if (targets.length === 0) {
+    console.error(`ERROR: could not derive ABI targets from ${GEN_ABIS}`)
+    process.exit(1)
+  }
+  return targets
+})()
 const ABI_DIR = resolve(YARN_PROJECT, "l1-contracts/src/abis")
 
 // Sentinel files that mark each upstream-build step as done.

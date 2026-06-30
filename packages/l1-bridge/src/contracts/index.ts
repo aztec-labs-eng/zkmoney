@@ -358,15 +358,19 @@ export const TEEPortalAbi = [
     ],
   },
 
-  // Errors
-  { name: "AlreadyInitialized", type: "error", inputs: [] },
-  { name: "Uninitialized", type: "error", inputs: [] },
-  { name: "WithdrawalAlreadyClaimed", type: "error", inputs: [] },
-  { name: "UnregisteredTEE", type: "error", inputs: [] },
-  { name: "FrozenPortal", type: "error", inputs: [] },
-  { name: "UnapprovedPcr0", type: "error", inputs: [] },
-  { name: "UnverifiedCACert", type: "error", inputs: [] },
-  { name: "TeeAlreadyRegistered", type: "error", inputs: [] },
+  // Errors. Names match oxide's shared `Errors.sol` libraries (the `Lib__Name`
+  // convention) so viem decodes a revert by the correct 4-byte selector.
+  { name: "TEEPortal__AlreadyInitialized", type: "error", inputs: [] },
+  { name: "TEEPortal__Uninitialized", type: "error", inputs: [] },
+  { name: "TEEPortal__WithdrawalAlreadyClaimed", type: "error", inputs: [] },
+  { name: "TEEPortal__UnregisteredTEE", type: "error", inputs: [] },
+  { name: "TEEPortal__FrozenPortal", type: "error", inputs: [] },
+  {
+    name: "TEERegistration__UnapprovedTEEPcr0",
+    type: "error",
+    inputs: [{ name: "pcr0Hash", type: "bytes32" }],
+  },
+  { name: "TEERegistration__AlreadyRegistered", type: "error", inputs: [] },
 ] as const
 
 export const StealthDepositFactoryAbi = [
