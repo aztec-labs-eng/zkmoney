@@ -332,10 +332,11 @@ struct PaylinkAnimationSheet<Footer: View>: View {
     var loopMode: PaylinkLottieLoop = .loop
     var onFinished: (() -> Void)? = nil
     /// When the Lottie already bakes in its own rounded `white@10%` card and is
-    /// canvas-trimmed to it (the proving animation), it fills the frame on its
-    /// own — so we drop our redundant card + inset to avoid a double card and
-    /// the large transparent margin. Off by default (the success animation does
-    /// not fill its canvas and still needs our card behind it).
+    /// canvas-trimmed to it (both the proving and the success animations now do),
+    /// it fills the frame on its own — so we drop our redundant card + inset to
+    /// avoid a double card and the large transparent margin. Off by default for
+    /// any future animation that doesn't fill its own canvas and still needs our
+    /// card behind it.
     var contentFillsFrame: Bool = false
     @ViewBuilder var footer: Footer
 
@@ -471,7 +472,11 @@ struct PaylinkLinkReadySheet: View {
             title: title,
             animationName: PaylinkAnimation.success,
             loopMode: .playOnce,
-            onFinished: finishOnce
+            onFinished: finishOnce,
+            // The redesigned success Lottie bakes in its own rounded card and is
+            // canvas-trimmed to it, so it fills the frame like the proving one —
+            // no extra card/inset behind it.
+            contentFillsFrame: true
         ) {
             EmptyView()
         }
