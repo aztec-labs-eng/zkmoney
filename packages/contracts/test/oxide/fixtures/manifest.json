@@ -1,5 +1,10 @@
 {
   "schemaVersion": "2",
+  "shared": {
+    "token": "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
+    "certManager": "0xdc25e0563bf6461ff8de03e8a6d99ec48e10a1ca",
+    "nitroValidator": "0xdff96f42bd7be2c7eb6b2653008f4bc14f8982d1"
+  },
   "versions": {
     "v4": {
       "current": {
@@ -10,9 +15,6 @@
         "l2Token": "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517",
         "frozenNotesRefundVerifier": "0x7c83B2C3422e3F702EB6923cC949957226C05e55",
         "frozenDepositRefundVerifier": "0x1C5f7e3ec8Db2574c85FdEBF69508Ef54B8BCc78",
-        "certManager": "0xdc25e0563bf6461ff8de03e8a6d99ec48e10a1ca",
-        "nitroValidator": "0xdff96f42bd7be2c7eb6b2653008f4bc14f8982d1",
-        "token": "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
         "pcr0": "f5ff2da5f512e2c739bab293222075bd05667ac3f8c52a48192d37983f218e5447c44f6a23aa9fd2096bef91d099671f",
         "enclaveUrl": "http://54.235.34.228:8080/rpc",
         "rollupVersion": "4127419662",

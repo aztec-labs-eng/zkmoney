@@ -101,6 +101,46 @@ describe("extractOxideAddresses", () => {
   })
 })
 
+describe("extractOxideAddresses — top-level shared block (dev.json)", () => {
+  // dev.json relocated the deployment-wide token into a top-level `shared`
+  // block; the per-version `current` no longer carries it. The flat layout
+  // (token in `current`, no `shared`) is exercised by the inline manifest()
+  // helper above — these cover the relocated shape and its fail-closed paths.
+  const devShape = (sharedOverrides: Record<string, unknown> = {}) =>
+    manifest({
+      shared: { token: L1_TOKEN, ...sharedOverrides },
+      versions: { v4: { current: { portal: L1_PORTAL, l2Token: L2_TOKEN, enclaveUrl: ENCLAVE_URL } } },
+    })
+
+  it("sources token from the shared block when current omits it", () => {
+    expect(extractOxideAddresses(devShape(), "v4")).toEqual<OxideAddresses>({
+      token: L1_TOKEN,
+      portal: L1_PORTAL,
+      l2Token: L2_TOKEN,
+    })
+  })
+
+  it("throws on a malformed shared.token", () => {
+    expect(() => extractOxideAddresses(devShape({ token: "0x123" }), "v4")).toThrow(/token/)
+  })
+
+  it("throws when token is absent from both shared and current", () => {
+    const m = manifest({
+      shared: {},
+      versions: { v4: { current: { portal: L1_PORTAL, l2Token: L2_TOKEN } } },
+    })
+    expect(() => extractOxideAddresses(m, "v4")).toThrow(/token/)
+  })
+
+  it("ignores a stray shared.portal — portal/l2Token are per-version current", () => {
+    const m = manifest({
+      shared: { token: L1_TOKEN, portal: "0xdeadbeef00000000000000000000000000000000" },
+      versions: { v4: { current: { portal: L1_PORTAL, l2Token: L2_TOKEN } } },
+    })
+    expect(extractOxideAddresses(m, "v4").portal).toBe(L1_PORTAL)
+  })
+})
+
 describe("validator parity with the canonical runtime extractor", () => {
   // The CANONICAL manifest fixture lives in the contracts test suite (the
   // runtime client's validation is the canonical copy; this script keeps a
@@ -115,8 +155,11 @@ describe("validator parity with the canonical runtime extractor", () => {
     const canonical = JSON.parse(readFileSync(CANONICAL_FIXTURE, "utf8"))
     const lifted = extractOxideAddresses(canonical, "v4")
     const current = canonical.versions.v4.current
+    // The canonical fixture is dev-shaped: `token` lives in the top-level
+    // `shared` block, `portal` / `l2Token` stay per-version in `current`.
+    const shared = canonical.shared ?? {}
     expect(lifted).toEqual<OxideAddresses>({
-      token: current.token,
+      token: shared.token ?? current.token,
       portal: current.portal,
       l2Token: current.l2Token,
     })

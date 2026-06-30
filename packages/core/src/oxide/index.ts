@@ -5,11 +5,17 @@
 //   - the address-registry `sync-from-oxide` patcher
 //   - the standalone web-faucet Vercel function
 //
-// The manifest's `versions.<pinned>.current` block is ATOMIC: attestation
-// couples `enclaveUrl` ↔ `portal` (the enclave is verified against the
-// on-chain portal binding), so consumers must never mix fields across tuples
-// or sources. Only `current` is ever read — `history[]` entries point at dead
-// enclaves within hours.
+// The manifest's `versions.<pinned>.current` block carries the ATOMIC tuple:
+// attestation couples `enclaveUrl` ↔ `portal` ↔ `pcr0` (the enclave is verified
+// against the on-chain portal binding), so consumers must never mix that triple
+// across tuples or sources, and it is read ONLY from `current` — `history[]`
+// entries point at dead enclaves within hours. Schema v2's `dev.json`
+// additionally relocated the deployment-wide `token` / `certManager` /
+// `nitroValidator` into a top-level `shared` block (sibling of `versions`);
+// those three are sourced `shared ?? current` (the `current` fallback covers
+// `staging.json`'s flat layout) and are safe to take from `shared` within the
+// same manifest fetch because they are not part of the enclave↔portal↔pcr0
+// attestation triple.
 
 import { OXIDE_ENV_PROFILES, type Network } from "../constants/index.js"
 import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
@@ -116,6 +122,11 @@ export function extractOxideEnvTuple(
     )
   }
   const current = versionBlock.current
+  // Schema-v2 `dev.json` relocated the deployment-wide `token` / `certManager` /
+  // `nitroValidator` into a top-level `shared` block (sibling of `versions`);
+  // `staging.json` still carries them flat in `current`. Read `shared` once and
+  // source those three fields `shared ?? current` (see the header note).
+  const shared: Record<string, unknown> = isRecord(manifest.shared) ? manifest.shared : {}
 
   const timestamp = requirePattern(current.timestamp, /^\d{4}-\d{2}-\d{2}T/, "timestamp")
   const timestampMs = Date.parse(timestamp)
@@ -130,13 +141,13 @@ export function extractOxideEnvTuple(
     gitSha: optionalString(current.gitSha) ?? "",
     timestamp,
     portal: requirePattern(current.portal, L1_ADDRESS, "portal"),
-    token: requirePattern(current.token, L1_ADDRESS, "token"),
+    token: requirePattern(shared.token ?? current.token, L1_ADDRESS, "token"),
     l2Token: requirePattern(current.l2Token, L2_ADDRESS, "l2Token"),
     enclaveUrl: requireHttpUrl(current.enclaveUrl, "enclaveUrl"),
     pcr0: optionalString(current.pcr0) ?? "",
     rollupVersion: optionalString(current.rollupVersion) ?? "",
-    certManager: optionalString(current.certManager),
-    nitroValidator: optionalString(current.nitroValidator),
+    certManager: optionalString(shared.certManager ?? current.certManager),
+    nitroValidator: optionalString(shared.nitroValidator ?? current.nitroValidator),
     frozenNotesRefundVerifier: optionalString(current.frozenNotesRefundVerifier),
     frozenDepositRefundVerifier: optionalString(current.frozenDepositRefundVerifier),
     unprocessedDepositRefundVerifier: optionalString(current.unprocessedDepositRefundVerifier),

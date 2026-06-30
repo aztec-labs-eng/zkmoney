@@ -78,13 +78,25 @@ export interface OxideEnvProfile {
   manifestUrl: string
   /** Pinned key inside the manifest's `versions` map. */
   version: string
+  /**
+   * Full 40-char git SHA of the deployment this profile is pinned to. When set,
+   * the boot-time apply path logs a drift WARN if the live `tuple.gitSha` is
+   * non-empty and differs (observability only, non-blocking — see
+   * OxideEnvRegistryClient). Compared full-to-full, so it must be the complete
+   * sha the manifest carries, not an abbreviation. Unset on staging.
+   */
+  expectedGitSha?: string
 }
 
 /**
- * The whole `versions.<pinned>.current` tuple from oxide's env-registry
- * manifest. ATOMIC: attestation couples `enclaveUrl` ↔ `portal` (the enclave's
- * identity is verified against the on-chain portal binding), so consumers must
- * never mix fields from different tuples or sources.
+ * The resolved env-registry tuple. The attestation-coupled
+ * `enclaveUrl` ↔ `portal` ↔ `pcr0` triple is ATOMIC and is always sourced from
+ * `versions.<pinned>.current` (the enclave's identity is verified against the
+ * on-chain portal binding), so consumers must never mix it across tuples or
+ * sources. Schema v2's `dev.json` relocated `token` / `certManager` /
+ * `nitroValidator` into a top-level `shared` block; the parser sources those
+ * three `shared ?? current` (the `current` fallback covers `staging.json`'s
+ * flat layout). `token` stays required.
  */
 export interface OxideEnvTuple {
   /** Stream key this tuple belongs to (echoes the pinned version). */

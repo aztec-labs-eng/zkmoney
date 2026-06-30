@@ -248,6 +248,20 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
   // sandbox / mainnet: no manifest — the oxide code path never runs there.
 }
 
+// The `dev` env profile — oxide's live v4 deployment on Sepolia. It is NOT in
+// OXIDE_ENV_PROFILES (that map holds the shipped per-network default, staging);
+// it is selected only when EXPO_PUBLIC_OXIDE_ENV=dev (wallet-mobile config.ts),
+// and the release guard blocks it from a shipped binary unless the local-smoke
+// escape hatch (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE) is set.
+// `expectedGitSha` is the FULL 40-char deploy sha of the pinned cut; the
+// boot-time drift WARN (OxideEnvRegistryClient) compares the live tuple.gitSha
+// against it full-to-full. Re-pin it alongside vendor/oxide (§5.5) per roll.
+export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
+  manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
+  version: "v4",
+  expectedGitSha: "5ddc96541fcae55470ff7f5529b6bc2c7e219904",
+}
+
 // ── Service ports ────────────────────────────────────────────────────
 // Default ports for backend services. Each service composes
 // `process.env.PORT || SERVICE_PORTS.<service>` at use site; the env

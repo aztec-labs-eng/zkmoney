@@ -22,11 +22,14 @@ import {
 export { OxideManifestValidationError, extractOxideEnvTuple, resolveOxideEnvProfile }
 
 // OxideEnvRegistryClient — runtime consumer of oxide's hosted env-registry
-// manifest (schema v2). Fetches `versions.<pinned>.current` as ONE atomic
-// tuple: attestation couples enclaveUrl ↔ portal (RemoteTeeSigner.connect
-// verifies the enclave against the on-chain portal binding), so fields from
-// different snapshots must never be mixed. Only `current` is ever read —
-// `history[]` entries point at dead enclaves within hours.
+// manifest (schema v2). Resolves one atomic tuple per fetch: the
+// attestation-coupled enclaveUrl ↔ portal ↔ pcr0 triple comes from
+// `versions.<pinned>.current` (RemoteTeeSigner.connect verifies the enclave
+// against the on-chain portal binding), so those must never be mixed across
+// snapshots. Schema-v2 `dev.json` sources token / certManager / nitroValidator
+// from a top-level `shared` block (current fallback for staging.json's flat
+// layout). Only `current` is read for the attestation triple — `history[]`
+// entries point at dead enclaves within hours.
 //
 // Layering note: a pure HTTP client would normally live in front-core per
 // CLAUDE.md's decision tree. It lives here because ContractService (contracts
@@ -267,6 +270,22 @@ export class OxideEnvRegistryClient {
           `gitSha=${this.appliedTuple.gitSha} rollupVersion=${this.appliedTuple.rollupVersion} ` +
           `portal=${this.appliedTuple.portal} enclaveUrl=${this.appliedTuple.enclaveUrl}`,
       )
+      // Deployment-identity drift (origin D6, part i): when the profile pins an
+      // expected deploy sha, a live tuple on a DIFFERENT non-empty gitSha means
+      // the running cut has rolled away from the vendored/pinned artifacts. Loud
+      // but NON-BLOCKING — the tuple still applies above; this only tells the
+      // operator to re-pin (vendor/oxide + the profile's expectedGitSha) before
+      // trusting a smoke. Skipped when the manifest omits gitSha (the parser
+      // defaults it to "") so an absent value is a no-op, not a false mismatch;
+      // staging carries no expectedGitSha and is therefore silent.
+      const expectedGitSha = this.profile.expectedGitSha
+      if (expectedGitSha && this.appliedTuple.gitSha && this.appliedTuple.gitSha !== expectedGitSha) {
+        console.warn(
+          `[OxideEnvRegistryClient] live cut gitSha=${this.appliedTuple.gitSha} != pinned ` +
+            `expectedGitSha=${expectedGitSha} — the deployment rolled away from the vendored pin; ` +
+            `re-pin vendor/oxide + the profile's expectedGitSha before trusting a smoke (non-blocking).`,
+        )
+      }
       this.notify(this.appliedTuple)
     }
   }

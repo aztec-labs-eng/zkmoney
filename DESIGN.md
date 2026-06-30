@@ -182,6 +182,8 @@ CEX-style deposits: the user transfers tokens to an L1 address; everything else 
 
 > **Transitional (lazy-claim migration):** the relayer-side L2 claim is retired — upstream removed the explicit `asserted_token.claim` entrypoint in favor of **wallet-side lazy-claim**: the SDK records an L1 deposit as an `UnclaimedDeposit` (via `store_unclaimed_deposit`) and absorbs it on the recipient's first transfer/withdraw. The relayer sweep/claim flow described below fails closed pending its Track 2 (SIPA) replacement.
 
+> **Frozen for the live-deployment integration.** The Obsidion-side deposit infrastructure — CREATE2 stealth-address generation, CCIP-Read resolution, and the relayer sweep — is frozen while the wallet is repointed at the live v4 deployment; the deposit path rewires onto oxide-native relayer/SIPA infra in a follow-up, so it is intentionally not extended or dev-configured here. The wholly-deposit files carry a `FROZEN` header (bridge-relayer `routes/sweep.ts`; ens-gateway `routes/{depositAddress,depositStatus,registerAddress}` + `services/{SweepPoller,TransferListener}`). The deposit-address generators are **file-entangled** with live code and are therefore frozen *by reference* rather than headered: `routes/resolve.ts` (the CCIP resolver, which calls `StealthAddressService.generate`) and `StealthAddressService`'s `generate` / `deriveAt` are deposit-only but share files with live ENS resolution and tag-onboarding key validation (`validateStealthKeys`), so a file header would falsely freeze live code. ens-gateway's L2 tag / XMTP / App-Attest roles and the relayer's L2→L1 withdrawal path are unaffected. The static-pin/dynamic-overlay drift signal that would back a deposit-time fail-closed is observability-only in this integration (§2.6).
+
 #### 2.4.1 CREATE2 stealth deposit + ENS resolution
 
 For maximum L1 privacy: each ENS lookup of `alice.zk.money` resolves to a *fresh* L1 stealth deposit address. Same recipient on L2, unlinkable on L1.
@@ -255,6 +257,8 @@ This path is *not* private from the gateway operator — it directly maps `@alic
 
 **Cryptographic invariant.** Every flow has at least one on-chain binding (nullifier, recipient hash, contentHash, or note ownership) that prevents the relevant operator from redirecting funds — even if it is fully adversarial within its API surface.
 
+**Deployment-identity discipline.** The oxide manifest overlay (§3.2.1) rolls oxide-owned addresses at runtime, while the vendored Noir/Solidity artifacts are pinned to one deployed cut for class-ID / VK parity (§5.5). A deployment that rolls away from the pin would silently desync the two. The wallet surfaces this with a **boot-time `gitSha` drift WARN**: when the active env profile pins an `expectedGitSha` (the `dev` profile only), `OxideEnvRegistryClient` logs a loud, NON-BLOCKING warning if the applied tuple's non-empty `gitSha` differs, telling the operator to re-pin (vendor/oxide + the profile sha) before trusting a smoke. It is observability only — the tuple still applies, and staging (no `expectedGitSha`) is silent. The fund-protecting counterpart — snapshotting the deposit-derivation inputs at generation and failing closed if the live tuple changes mid-flow — travels with the deposit-path rewire (the deposit path currently fails closed pending its Track 2 replacement; §2.4), so there is no deposit-time identity gate today.
+
 ### 2.7 QR / link contact handshake (serverless, Mode 1)
 
 Two users become mutual contacts (and can then pay each other) by one scanning the other's QR. The handshake is **fully serverless and unencrypted by design**: there is no upload, no blob store, and no party that can revoke a code. Alice's app builds a self-contained packet, encodes it inline into the link fragment, and renders the QR offline; Bob's app reads it with no network call.
@@ -313,6 +317,29 @@ A new piece of code lands in the deepest layer that fits:
 
 `HTTP-only` clients (`PaylinkStorageClient`, `EmailRegistryStoreClient`) currently live in sdk by historical accident — they are documented as pending migration to front-core.
 
+#### 3.2.1 Oxide env-registry manifest overlay
+
+oxide publishes a hosted **env-registry manifest** (schema v2) per environment (`dev.json`, `staging.json`); the wallet resolves oxide-owned addresses from it at runtime instead of from baked-in constants, so it auto-tracks deployment rolls. The canonical validator is `extractOxideEnvTuple` in the aztec-free leaf `@obsidion/core/oxide`; `OXIDE_ENV_PROFILES` / `resolveOxideEnvProfile` is the single source of truth for which manifest URL + pinned version the runtime fetches (the mobile release guards inspect that same URL — §3.4, §5.5).
+
+Two blocks carry the values:
+
+```jsonc
+{
+  "schemaVersion": "2",
+  "shared":   { "token": "0x…", "certManager": "0x…", "nitroValidator": "0x…" }, // deployment-wide (dev.json)
+  "versions": { "v4": { "current": { "portal": "0x…", "l2Token": "0x…", "enclaveUrl": "…", "pcr0": "…" }, "history": [] } }
+}
+```
+
+- **Atomic triple — `enclaveUrl ↔ portal ↔ pcr0`.** Attestation couples the enclave to its on-chain portal binding, so these three are read ONLY from `current` and never mixed across manifest instances; `history[]` entries point at enclaves that die within hours.
+- **Shared block.** `dev.json` relocated the deployment-wide `token` (required) / `certManager` / `nitroValidator` (optional) into a top-level `shared` block (sibling of `versions`); they are sourced `shared ?? current`, where the `current` fallback covers `staging.json`'s flat layout. Taking them from `shared` within one fetch is safe — they are not part of the attestation triple.
+
+Consumers of the canonical parser:
+
+- **`OxideEnvRegistryClient` (`@obsidion/contracts`)** — the runtime read-time overlay. With a profile active and a tuple applied, `ContractService` substitutes manifest `token`/`portal`/`l2Token` over the registry-served values (factory/resolver stay registry-owned); storage keeps the raw registry values and the overlay is derived at read time. Monotonic by tuple timestamp, fail-closed on a malformed/incompatible manifest (serve the cached tuple, else fall back to the raw registry values).
+- **`address-registry` `sync-from-oxide`** — a deliberately narrower `{token, portal, l2Token}` extractor that patches the served `deployed-contracts.json`. It keeps its own copy (importing the contracts barrel would drag `@aztec/*` into a `tsx`-run script); a shared fixture (`contracts/test/oxide/fixtures/manifest.json`) is asserted by both suites so the two extractors cannot silently diverge. Transition-compat — scheduled for deletion once every deployed consumer reads the manifest directly.
+- **`web-faucet` `api/registry.ts`** — one HTTPS GET that resolves the live L1 `token` for each mint, inheriting the same validation.
+
 ### 3.3 front-core — persistence + non-contract logic
 
 `packages/front-core/src/core/`:
@@ -348,6 +375,8 @@ A new piece of code lands in the deepest layer that fits:
 **Wrappers** (`packages/mobile/obsidion/*`) re-export the corresponding upstream package after the overrides have re-pointed `@aztec/*` to forks — which is what gives the upstream code mobile-compatible deps without source modification.
 
 **Metro resolution** aliases `@obsidion/core/types` and `@obsidion/core/constants` to source files so Metro does not fall through to compiled `dist/` paths.
+
+**Oxide env selector.** `EXPO_PUBLIC_OXIDE_ENV` (`dev` | `staging`, default `staging`) picks which oxide manifest (§3.2.1) the wallet resolves at runtime, with no source edit; `EXPO_PUBLIC_OXIDE_VERSION` optionally re-pins the stream but is allowlisted to the parity-verified `{v4}` — any other value fails fast at config load (the vendored artifacts match exactly one deployed bytecode lineage). `wallet-mobile/src/config.ts` turns the selection into one `OXIDE_ENV_OVERRIDE` profile (the `dev` profile `OXIDE_DEV_ENV_PROFILE` from `@obsidion/core/constants`, or `undefined` for staging) and feeds that single value to **both** the release guards (via `resolveOxideEnvProfile`'s override arg) and the runtime `ContractService` (set on `contractServiceOptions.oxideEnvProfile` in `app/_layout.tsx`), so the guarded URL and the fetched URL can never diverge. `dev.json` is blocked from a release binary unless the local-smoke escape hatch `EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true` is set (§5.4).
 
 #### 3.4.1 On-device PXE bootstrap
 
@@ -521,7 +550,7 @@ Env: `ADMIN_SECRET_KEY`, `GOOGLE_CLIENT_ID`, `BACKEND_URL`, `L1_RPC_URL_TESTNET`
 - **Expo app config:** `packages/mobile/wallet-mobile/app.json`. Bundle ID `xyz.obsidion.mobile`. No `eas.json` present.
 - **CRS files:** `bn254.local` and `grumpkin.local` (~71MB) are downloaded via `pnpm build:crs` (which calls `scripts/download-crs.sh`, itself driven by a Rust binary). They must be added to the Xcode project under Build Phases → Copy Bundle Resources for the app to find them at runtime.
 - **Build outputs:** native Rust slices and the JSI modules produce XCFrameworks consumed via CocoaPods.
-- **Release defenses:** the app refuses to run with `IS_TEST_ACCOUNT=true` in a release configuration.
+- **Release defenses:** the app crashes loudly at config load (`wallet-mobile/src/config.ts`) when `IS_TEST_ACCOUNT=true` in a release configuration; likewise it refuses a release build whose selected oxide manifest resolves to `dev.json` (the repurposable dev manifest must never ship) unless the local-smoke escape hatch `EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true` is set, and asserts every non-enclave outbound URL is HTTPS. The manifest is chosen by `EXPO_PUBLIC_OXIDE_ENV` (§3.4, `staging` default); both `EXPO_PUBLIC_OXIDE_ENV=dev` and the escape hatch are bundle-time-inlined env vars that must NEVER be set in an EAS/release profile.
 
 ### 5.5 Version pinning and bumps
 
@@ -541,6 +570,8 @@ pnpm update-versions && pnpm install && pnpm build-contracts
 - `pnpm build-contracts` recompiles all Noir + regenerates artifacts + re-runs codegen so TS bindings match.
 
 `AZTEC_VERSION` is also pinned as an env var in each CI workflow that needs the Aztec CLI installed (`ci-sandbox.yml`, `ci-postgres.yml`, `ci-app-attest-vk-drift.yml`, `ci-bb-rn.yml`).
+
+**`vendor/oxide` pin.** The oxide submodule (`vendor/oxide`, remote `aztec-labs-eng/oxide`) is pinned to an explicit commit, not a moving branch: the vendored Noir/Solidity contract sources must match the **deployed** bytecode for class-ID / verification-key parity, so the pin tracks the **deploy lineage** (`arv/deployments`) rather than `main` (which carries contract-changing work a given deployment lacks — pinning there breaks parity). The exact commit lives in the gitlink and is the source of truth; because the live deployment is a moving pointer, the pin is re-verified and re-bumped per deployment roll. Bumping is order-sensitive: checkout the new commit, recursively update nested submodules, **stage the `vendor/oxide` gitlink before any `pnpm install`** (else the root `prepare` hook's `git submodule update` reverts it), then for any consumed contract that changed, rebuild the artifact (`pnpm build-contracts -c <contract>`) and reconcile `packages/l1-bridge` against the vendored `l1-contracts` (`forge build --root vendor/oxide/l1-contracts` to refresh `out/` first if a periphery artifact moved). The `dev` env profile's `expectedGitSha` (`OXIDE_DEV_ENV_PROFILE` in `@obsidion/core/constants`) — the full 40-char deploy sha of the pinned cut — is re-pinned in the **same** roll; a boot-time WARN fires when the live tuple's `gitSha` drifts from it (§2.6), so a stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin desync.
 
 ### 5.6 Local end-to-end
 

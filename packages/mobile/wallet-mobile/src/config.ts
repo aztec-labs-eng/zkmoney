@@ -8,6 +8,12 @@ import {
   resolveOxideEnvProfile,
   readTimingBenchFlag,
 } from "@obsidion/sdk"
+// Direct-core import (not via the @obsidion/sdk barrel): config.releaseMode.test
+// mocks @obsidion/sdk, so pulling the dev profile straight from the unmocked
+// leaf keeps the test from having to extend that mock. Established mobile
+// pattern (see appAttestCircuit.ts, paymentsChat.ts).
+import { OXIDE_DEV_ENV_PROFILE } from "@obsidion/core/constants"
+import type { OxideEnvProfile } from "@obsidion/core/types"
 import * as Device from "expo-device"
 import Constants from "expo-constants"
 import type { OpenExternalUrlKind, SecurityLevel } from "./profile/types"
@@ -175,9 +181,44 @@ if (ADDRESS_REGISTRY_URL) process.env.ADDRESS_REGISTRY_URL = ADDRESS_REGISTRY_UR
 // effective URL below matches what ContractService resolves when the
 // _layout option is undefined.
 const effectiveAddressRegistryUrl = ADDRESS_REGISTRY_URL || CORE_ADDRESS_REGISTRY_URL
+
+// ─── Oxide env selector (dev | staging) ─────────────────────────────────────
+// EXPO_PUBLIC_OXIDE_ENV picks the oxide manifest without a source edit: `staging`
+// (the default) is the shipped manifest; `dev` points at oxide's live v4
+// deployment (dev.json) and is gated by the dev.json release guard below. The
+// selected profile is the `override` arg to BOTH resolveOxideEnvProfile here (so
+// the guards inspect the selected URL) AND ContractService at runtime (set on
+// `contractServiceOptions.oxideEnvProfile` in app/_layout.tsx) — one exported
+// value, so the guard and the runtime fetch can never diverge (origin D3). For
+// `staging`/unset the override is `undefined`, preserving the existing default
+// resolution (OXIDE_ENV_PROFILES[network]) unchanged.
+//
+// EXPO_PUBLIC_OXIDE_VERSION optionally re-pins the dev stream, but only to a
+// parity-verified one: the vendored oxide artifacts (class IDs / VKs) match
+// exactly one deployed bytecode lineage, so the allowlist is currently {v4}.
+// Any other stream the manifest exposes (v4new / v5 / mitch-* / vtest) would
+// resolve a manifest whose deployed bytecode the app can't match — fail fast at
+// config load rather than silently resolving then falling back to the registry.
+const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4"]
+export const OXIDE_ENV_OVERRIDE: OxideEnvProfile | undefined =
+  (process.env.EXPO_PUBLIC_OXIDE_ENV ?? "staging") === "dev"
+    ? {
+        ...OXIDE_DEV_ENV_PROFILE,
+        version: process.env.EXPO_PUBLIC_OXIDE_VERSION || OXIDE_DEV_ENV_PROFILE.version,
+      }
+    : undefined
+if (OXIDE_ENV_OVERRIDE && !OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
+  throw new Error(
+    `EXPO_PUBLIC_OXIDE_VERSION=${OXIDE_ENV_OVERRIDE.version} is not a parity-verified oxide stream. ` +
+      `Only ${OXIDE_VERSION_ALLOWLIST.join(", ")} matches the pinned vendored artifacts; other streams ` +
+      `(v4new / v5 / mitch-* / vtest) resolve a manifest whose deployed bytecode the app's class IDs ` +
+      `do not match. Unset EXPO_PUBLIC_OXIDE_VERSION or pin a parity-verified stream.`,
+  )
+}
+
 const oxideEnvProfile = resolveOxideEnvProfile(
   NETWORK as Network,
-  undefined,
+  OXIDE_ENV_OVERRIDE,
   effectiveAddressRegistryUrl,
 )
 

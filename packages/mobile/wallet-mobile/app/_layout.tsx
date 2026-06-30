@@ -74,6 +74,7 @@ import {
   L1_RPC_URL,
   RELAYER_URL,
   RELAYER_HEADERS,
+  OXIDE_ENV_OVERRIDE,
 } from "../src/config"
 import { TARGET_CHAIN } from "../src/wallet/config"
 
@@ -98,6 +99,12 @@ const contractServiceOptions = {
   // script's local-source-of-truth sentinel and would disable both the
   // registry fetch and the oxide manifest overlay.
   addressRegistryURL: ADDRESS_REGISTRY_URL || undefined,
+  // The oxide manifest profile selected by EXPO_PUBLIC_OXIDE_ENV (config.ts).
+  // `undefined` for staging/unset → ContractService resolves the per-network
+  // default; the dev profile for EXPO_PUBLIC_OXIDE_ENV=dev. Same exported value
+  // the config.ts release guards inspect, so guard and runtime fetch can never
+  // diverge (origin D3).
+  oxideEnvProfile: OXIDE_ENV_OVERRIDE,
   onL1AddressesLoaded: setL1Addresses,
 }
 
