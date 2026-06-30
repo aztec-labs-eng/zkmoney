@@ -266,17 +266,21 @@ export class L2Claimer {
                     messageKey,
                   },
                 ],
-                // Mirrors the upstream `submit()` claim branch:
-                //   contract.methods.claim(recipient, amount, messageSecret, Fr(leafIndex))
-                buildOperationCall: (op, capsules: Capsule[]) => {
+                buildOperationCall: (op, _capsules: Capsule[]) => {
                   if (op.kind !== "claim") {
                     throw new Error(
                       `[L2Claimer] unexpected operation kind '${op.kind}' — relayer only batches 'claim'`,
                     )
                   }
-                  return bridge.methods
-                    .claim(op.recipient, op.amount, op.messageSecret, new Fr(op.messageLeafIndex))
-                    .with({ capsules })
+                  // asserted_token's explicit `claim(recipient, amount, message_secret,
+                  // message_leaf_index)` entrypoint was removed upstream in favor of lazy-claim: a
+                  // deposit is absorbed when the recipient next transacts (see the contract's
+                  // `next_claimable_deposits` / `emit_claim_effect`), so there is no relayer-side
+                  // call to build. Relayer-driven claiming is superseded by wallet-side lazy-claim.
+                  throw new Error(
+                    "[L2Claimer] relayer-side explicit claim is no longer supported: asserted_token.claim " +
+                      "was removed upstream in favor of lazy-claim (claiming is now wallet-side).",
+                  )
                 },
                 // Claim has no nullified notes; resolveSpendMetadata is unreachable.
               },

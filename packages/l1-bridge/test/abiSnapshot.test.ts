@@ -64,7 +64,6 @@ const EXPECTED_CONSTRUCTOR_INPUTS: Array<{
   },
   { name: "_rate", type: "uint256" },
   { name: "_globalLimit", type: "uint256" },
-  { name: "_txLimit", type: "uint256" },
 ]
 
 describe("TEEPortal constructor ABI", () => {

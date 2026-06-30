@@ -44,12 +44,12 @@ export const MOCK_TOKEN_DECIMALS = 6
 
 const ZERO_ADDRESS: Address = "0x0000000000000000000000000000000000000000"
 // Caps values mirroring oxide's `TEEPortalBase.t.sol`: refill 1e18 per second
-// up to a 500_000e18 ceiling, with a per-tx cap of 2500e18. Easily covers
-// USDC-decimal test deposits without triggering Caps math.
+// up to a 500_000e18 ceiling. Easily covers USDC-decimal test deposits without
+// triggering Caps math. The per-tx cap is enforced by the contract's Caps lib,
+// not a deploy arg.
 const ONE_ETH = 10n ** 18n
 const CAPS_RATE = ONE_ETH
 const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
-const CAPS_TX_LIMIT = 2_500n * ONE_ETH
 
 /**
  * Load compiled contract artifact from Foundry output. `solFile` lets the
@@ -211,7 +211,6 @@ export async function deployBridgeContracts(
     aztecStruct,
     CAPS_RATE,
     CAPS_GLOBAL_LIMIT,
-    CAPS_TX_LIMIT,
   ])
   console.log(`  TEEPortal deployed at: ${tokenPortal}`)
 
@@ -480,7 +479,6 @@ export async function deployBridgeContractsWithRealNitro(
     },
     rate: CAPS_RATE,
     globalLimit: CAPS_GLOBAL_LIMIT,
-    txLimit: CAPS_TX_LIMIT,
   })
   console.log(`  TEEPortal: ${portal.address.toString()}`)
 
