@@ -190,7 +190,14 @@ interface WalletConnectContextValue extends WalletConnectState {
   disconnect: () => Promise<void>
   refreshBalance: () => Promise<void>
   generateDepositAddress: (tag: string) => Promise<DepositAddress>
-  sendDeposit: (amount: string) => Promise<Hash>
+  /**
+   * Send an ERC20 deposit to the stealth address. The recipient defaults to the
+   * reducer's `depositAddress`, but callers that hold a one-time stealth address
+   * themselves (the Receive-from-Eth flow, whose reducer copy can be transiently
+   * nulled by a `disconnect()` or overwritten by the concurrent Home deposit
+   * flow) may pass it explicitly so funds always go to the address the user saw.
+   */
+  sendDeposit: (amount: string, recipientOverride?: Address) => Promise<Hash>
   /**
    * Flip the reducer's txStatus to `awaiting_signature`. Exposed so
    * non-WC deposit hand-off flows (EIP-681 deeplink, etc.) can drive the
@@ -441,9 +448,13 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
   // ---------------------------------------------------------------------------
 
   const sendDeposit = useCallback(
-    async (amount: string): Promise<Hash> => {
+    async (amount: string, recipientOverride?: Address): Promise<Hash> => {
       if (!walletProvider) throw new Error("Wallet not connected")
-      if (!state.depositAddress) throw new Error("No deposit address generated")
+      // Prefer an explicit recipient (the caller's authoritative one-time
+      // address) over the reducer copy, which a disconnect or a concurrent
+      // deposit flow may have nulled/overwritten since it was generated.
+      const recipient = recipientOverride ?? state.depositAddress?.address
+      if (!recipient) throw new Error("No deposit address generated")
 
       dispatch({ type: "SET_TX_AWAITING_SIGNATURE", amount })
 
@@ -539,7 +550,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
           data: encodeFunctionData({
             abi: ERC20_TRANSFER_ABI,
             functionName: "transfer",
-            args: [state.depositAddress.address, parseUnits(amount, TOKEN_DECIMALS)],
+            args: [recipient, parseUnits(amount, TOKEN_DECIMALS)],
           }),
         })
 
@@ -557,9 +568,9 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
         // the Activity tab even if the user closes the WalletHistory screen
         // before the receipt confirms. The bridge tracker will upgrade the
         // phase as the deposit progresses.
-        if (state.depositAddress) {
+        if (recipient) {
           console.log("[WalletConnect] Persisting l1_pending deposit record:", {
-            depositAddress: state.depositAddress.address,
+            depositAddress: recipient,
             l1TxHash: hash,
             amount,
           })
@@ -569,7 +580,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
               : undefined
             const walletProviderValue = walletProviderSlug(state.connectedWalletId)
             await depositStore.upsert(
-              state.depositAddress.address,
+              recipient,
               { phase: "l1_pending" },
               {
                 l1TxHash: hash,

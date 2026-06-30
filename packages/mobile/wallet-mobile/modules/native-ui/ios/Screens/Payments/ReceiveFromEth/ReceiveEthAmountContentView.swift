@@ -1,19 +1,32 @@
 import SwiftUI
+import UIKit
 
 /// Amount-entry screen for the Receive-from-an-Ethereum-address flow (Figma
 /// nodes 7585-11042 / 7585-11092). Header = the connected wallet (name +
 /// address + a gradient wallet badge); a Balance/MAX row; an amount selector
 /// (a small "Receive" pill over a large signless amount); a Token/Network card;
-/// and a bottom panel with a "Send money" CTA, quick-amount chips, and the
-/// custom numpad. Mirrors the deposit `WalletDetailContentView` mechanics
-/// (NumpadView + AmountChipRow + balance parsing) with the Figma receive layout.
+/// and a bottom bar with a "Send money" CTA + quick-amount chips. Amount entry
+/// uses the iOS decimal-pad keyboard (the same `TextField` + `@FocusState`
+/// pattern as the L2 `ContactAmountFlow` send screen), so the two amount
+/// surfaces read identically.
 struct ReceiveEthAmountContentView: View {
     @ObservedObject var viewModel: ReceiveEthAmountViewModel
     var onSendMoney: ((String) -> Void)?
     var onBack: (() -> Void)?
 
-    @State private var amountText: String = "0"
+    @State private var amountText: String = ""
+    @FocusState private var isAmountFocused: Bool
     @State private var showConfirm: Bool = false
+
+    /// Drop the keyboard and broadcast a resign so it reliably dismisses on a tap
+    /// outside the amount input (mirrors `ContactAmountFlowContentView`).
+    private func dismissKeyboard() {
+        isAmountFocused = false
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil, from: nil, for: nil
+        )
+    }
 
     // MARK: - Derived
 
@@ -54,14 +67,25 @@ struct ReceiveEthAmountContentView: View {
                     .padding(.top, 100)
                     .padding(.bottom, 12)
                 }
+                // Dragging the form dismisses the keyboard, matching every other
+                // text-entry screen. Tap-outside is scoped to the form (attached
+                // before `.safeAreaInset`) so the bottom bar isn't a descendant of
+                // the gesture and chip taps aren't eaten.
+                .scrollDismissesKeyboardCompat(.immediately)
+                .contentShape(Rectangle())
+                .onTapGesture { dismissKeyboard() }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     bottomControls
                 }
+                .disableScrollViewTouchDelay()
 
                 ScreenNavBar(
                     title: viewModel.walletName.isEmpty ? "Connected wallet" : viewModel.walletName,
                     subtitle: viewModel.walletAddress.isEmpty ? nil : viewModel.walletAddress,
-                    onLeading: { onBack?() },
+                    onLeading: {
+                        isAmountFocused = false
+                        onBack?()
+                    },
                     trailing: { walletBadge }
                 )
                 .padding(.horizontal, 16)
@@ -78,15 +102,25 @@ struct ReceiveEthAmountContentView: View {
                 amountText: confirmAmountText,
                 currency: viewModel.currency,
                 networkName: viewModel.networkName,
-                onBack: { showConfirm = false },
+                onBack: {
+                    showConfirm = false
+                    // Backed out to keep editing — restore the keyboard.
+                    isAmountFocused = true
+                },
                 onConfirm: confirmSend
             )
         }
         .onChange(of: viewModel.visible) { isVisible in
             if isVisible {
-                amountText = "0"
+                amountText = ""
+                isAmountFocused = true
             } else {
                 showConfirm = false
+                // Force the keyboard down when the screen leaves (advancing to the
+                // detail step, or the whole flow closing). The screens stay mounted
+                // in the push/pop stack, so a lingering first responder would
+                // otherwise keep the keyboard up over the Receive page.
+                dismissKeyboard()
             }
         }
     }
@@ -132,6 +166,7 @@ struct ReceiveEthAmountContentView: View {
     private func fillMax() {
         guard let bal = walletBalanceAmount, bal > 0 else { return }
         amountText = bal == bal.rounded() ? String(Int(bal)) : String(bal)
+        isAmountFocused = true
     }
 
     // MARK: - Amount selector
@@ -149,20 +184,41 @@ struct ReceiveEthAmountContentView: View {
                 )
             )
 
-            (
-                Text("$").foregroundColor(AppTheme.primaryText)
-                    + Text(amountText.isEmpty ? "0" : amountText)
-                    .foregroundColor(amountIsZero ? AppTheme.secondaryText : AppTheme.primaryText)
-            )
-            .font(.scaledSen(50, weight: .semibold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.4)
+            amountField
         }
         .padding(16)
         .frame(maxWidth: .infinity)
         .background(Color.white.opacity(0.1))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.05), radius: 22, x: 0, y: 0)
+        .contentShape(Rectangle())
+        .onTapGesture { isAmountFocused = true }
+    }
+
+    /// White "$" + the typed value, with a focused/unfocused overlay (the same
+    /// pattern as `ContactAmountFlow`'s amount field) so the value stays painted
+    /// at full size whether or not the keyboard is up; digits are muted at zero.
+    private var amountField: some View {
+        HStack(spacing: 0) {
+            Text("$")
+                .foregroundColor(AppTheme.primaryText)
+            ZStack(alignment: .leading) {
+                Text(amountText.isEmpty ? "0" : amountText)
+                    .foregroundColor(amountIsZero ? AppTheme.secondaryText : AppTheme.primaryText)
+                    .opacity(isAmountFocused ? 0 : 1)
+
+                TextField("0", text: $amountText)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.leading)
+                    .focused($isAmountFocused)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundColor(AppTheme.primaryText)
+                    .opacity(isAmountFocused ? 1 : 0)
+            }
+        }
+        .font(.scaledSen(50, weight: .semibold))
+        .tint(AppTheme.purpleAccent)
+        .lineLimit(1)
     }
 
     // MARK: - Token / Network
@@ -209,7 +265,7 @@ struct ReceiveEthAmountContentView: View {
         }
     }
 
-    // MARK: - Bottom controls (CTA + chips + numpad)
+    // MARK: - Bottom controls (CTA + chips)
 
     private var bottomControls: some View {
         VStack(spacing: 12) {
@@ -222,22 +278,41 @@ struct ReceiveEthAmountContentView: View {
             .disabled(!amountIsValid || isAwaiting)
             .accessibilityIdentifier("receive-send-money-cta")
 
+            // Quick-fill chips are a keyboard companion: they show and collapse
+            // with the keyboard. Hide via opacity/height (not an `if`) so a chip
+            // tap that races the form's tap-outside gesture isn't cancelled
+            // mid-touch.
             AmountChipRow(values: [10, 25, 50, 250], glass: false) { amount in
                 amountText = String(amount)
+                // Defer the focus by a runloop tick so it survives the
+                // tap-outside gesture that can fire alongside the chip tap.
+                DispatchQueue.main.async { isAmountFocused = true }
             }
-
-            NumpadView(amountText: $amountText)
-                .padding(.top, 2)
+            .opacity(isAmountFocused ? 1 : 0)
+            .allowsHitTesting(isAmountFocused)
+            .frame(height: isAmountFocused ? nil : 0, alignment: .top)
+            .clipped()
         }
+        .animation(.easeInOut(duration: 0.2), value: isAmountFocused)
         .padding(.horizontal, 24)
         .padding(.top, 12)
-        .padding(.bottom, 24)
+        .padding(.bottom, isAmountFocused ? 16 : 12)
         .frame(maxWidth: .infinity)
-        .background(
+        // Swallow taps on the bar's dead space so a near-miss doesn't fall
+        // through to the form's tap-outside gesture and yank the keyboard out.
+        .contentShape(Rectangle())
+        .onTapGesture {}
+        // While the keyboard is up the CTA + chips ride a rounded-top panel that
+        // rises from the keyboard; when unfocused the panel fades so the CTA
+        // floats with no surface behind (mirrors `ContactAmountFlow`).
+        .background(alignment: .bottom) {
             TopRoundedRectangle(radius: 24)
-                .fill(Color(hex: "#161617"))
-                .ignoresSafeArea(edges: .bottom)
-        )
+                .fill(AppTheme.background)
+                .opacity(isAmountFocused ? 1 : 0)
+                .animation(.easeInOut(duration: 0.2), value: isAmountFocused)
+                .ignoresSafeArea(.container, edges: .bottom)
+                .allowsHitTesting(false)
+        }
     }
 
     private var confirmAmountText: String {
@@ -246,6 +321,8 @@ struct ReceiveEthAmountContentView: View {
 
     private func openConfirm() {
         guard amountIsValid && !isAwaiting else { return }
+        // Drop the keyboard so it doesn't sit behind the confirm sheet.
+        isAmountFocused = false
         showConfirm = true
     }
 
@@ -254,6 +331,11 @@ struct ReceiveEthAmountContentView: View {
         // a tap after hand-off has begun can't kick off a second send.
         guard amountIsValid && !isAwaiting else { return }
         showConfirm = false
+        // Force focus down before handing off: the flow advances to the detail
+        // step and these screens stay mounted, so a lingering first responder
+        // would pop the keyboard back up over the Receive page once the sheet and
+        // detail close.
+        dismissKeyboard()
         onSendMoney?(amountText.replacingOccurrences(of: ",", with: "."))
     }
 }

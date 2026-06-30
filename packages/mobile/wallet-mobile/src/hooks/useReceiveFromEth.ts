@@ -25,6 +25,10 @@ import type { Address } from "viem"
 
 import { useWalletConnect } from "../contexts/WalletConnectContext"
 import { WALLETS, type ListedWallet } from "../wallet/wallets"
+import {
+  clearReceiveEthReturnPending,
+  markReceiveEthReturnPending,
+} from "../wallet/pendingReceiveEthReturn"
 import { getL1TokenAddress, TARGET_CHAIN } from "../wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { NETWORK } from "../config"
@@ -100,8 +104,8 @@ export function useReceiveFromEth({
    * The one-time stealth address, held LOCALLY so display + tracking survive
    * events that mutate the shared WC reducer's `depositAddress`: a `disconnect()`
    * (resets it to null) or the concurrently-mounted Home deposit flow generating
-   * its own address. The send path re-asserts this address into the reducer right
-   * before `sendDeposit`/EIP-681 so funds always go to the address shown on Screen A.
+   * its own address. The send path passes this address explicitly as the recipient
+   * override to `sendDeposit` / EIP-681 (never writing the reducer) so funds always go to the address shown on Screen A.
    */
   const [stealthAddress, setStealthAddress] = useState("")
   const stealthAddressRef = useRef("")
@@ -135,6 +139,8 @@ export function useReceiveFromEth({
   useEffect(() => {
     if (!visible) return
     let cancelled = false
+    // Fresh open — drop any return-redirect armed by a previous, abandoned launch.
+    clearReceiveEthReturnPending()
     void (async () => {
       const wc = walletConnectRef.current
       // Don't tear down a live deposit tx owned by the concurrently-mounted Home
@@ -198,6 +204,9 @@ export function useReceiveFromEth({
     })()
     return () => {
       cancelled = true
+      // Flow dismissed/unmounted — disarm any pending return redirect so it can't
+      // hijack a later, unrelated `wallet-mobile://` return (e.g. the Home flow).
+      clearReceiveEthReturnPending()
     }
   }, [visible])
 
@@ -316,6 +325,9 @@ export function useReceiveFromEth({
           await walletConnect.disconnect()
         }
         setSelectedExternalWallet(null)
+        // Arm the deep-link interceptor to route the wallet's return back to the
+        // Receive tab (this flow lives off the default Home tab).
+        markReceiveEthReturnPending()
         walletConnect.connect()
         return
       }
@@ -346,6 +358,9 @@ export function useReceiveFromEth({
           await walletConnect.disconnect()
         }
         setSelectedExternalWallet(null)
+        // Arm the deep-link interceptor to route the wallet's return back to the
+        // Receive tab (this flow lives off the default Home tab).
+        markReceiveEthReturnPending()
         walletConnect.connect(wallet)
         // The auto-navigate effect advances to "amount" on connection.
       }
@@ -358,32 +373,29 @@ export function useReceiveFromEth({
     async (event: { nativeEvent: { amount: string } }) => {
       // Capture synchronously — the synthetic event is recycled after await.
       const amount = event.nativeEvent.amount
-      const wc = walletConnectRef.current
       const target = stealthAddressRef.current
       if (!target) {
         Alert.alert("Error", "No deposit address yet. Please reopen and try again.")
         return
       }
       try {
-        // The shared WC reducer's `depositAddress` (which sendDeposit / EIP-681
-        // read as the recipient) can be cleared by a disconnect or overwritten
-        // by the Home deposit flow. Re-assert OUR one-time address before sending
-        // so funds always go to the address shown on Screen A.
-        if (wc.depositAddress?.address?.toLowerCase() !== target.toLowerCase()) {
-          const restored = await wc.generateDepositAddress(userTagRef.current)
-          if (restored.address.toLowerCase() !== target.toLowerCase()) {
-            // The original address was consumed (frontier moved) — follow the
-            // actual recipient so display + tracking stay consistent.
-            setStealthAddress(restored.address)
-            stealthAddressRef.current = restored.address
-          }
-        }
+        // Pass OUR one-time address explicitly as the recipient. The shared WC
+        // reducer's `depositAddress` can be nulled by a disconnect (the connect
+        // round-trip churns it) or overwritten by the concurrent Home deposit
+        // flow, so we never read it here — funds always go to the address shown
+        // on Screen A. This replaces a heavyweight re-generate (a second
+        // on-chain + gateway round-trip run inside the click handler) that could
+        // throw before the send completed — the regression behind the Rainbow
+        // "connects but send fails" report.
         if (selectedExternalWallet) {
           // EIP-681 deeplink path (Coinbase). No tx hash returns; the deposit
           // tracker polls /deposit-status by stealth address.
-          await sendDepositViaEip681(amount)
+          await sendDepositViaEip681(amount, target as Address)
         } else {
-          await wc.sendDeposit(amount)
+          // The send re-foregrounds the wallet again (chain switch + signing), so
+          // re-arm the interceptor to route those returns back to the Receive tab.
+          markReceiveEthReturnPending()
+          await walletConnect.sendDeposit(amount, target as Address)
         }
         setSentAmount(amount)
         setDetailDate(formatTodayTime())
@@ -393,7 +405,7 @@ export function useReceiveFromEth({
         Alert.alert("Transaction Error", message)
       }
     },
-    [selectedExternalWallet, sendDepositViaEip681],
+    [selectedExternalWallet, sendDepositViaEip681, walletConnect],
   )
 
   // ── Connected-wallet identity for the amount + confirm + detail screens. ────
