@@ -63,7 +63,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 
 // L1Withdrawer.withdrawFunds delegates to oxide-client's `withdrawPublished`
 // — mock it at the module boundary so tests assert the invocation shape
-// (portal, node, signer, contract, txHash, archiveRoot) without exercising
+// (portal, node, signer, l2Token, txHash, archiveRoot) without exercising
 // the real fetchPublishedWithdrawal / TEE-sign / portal.write.withdraw
 // pipeline.
 vi.mock("@oxide/oxide-client/l1_operations.js", () => ({
@@ -442,7 +442,7 @@ describe("L1Withdrawer withdrawFunds path", () => {
   it("passes the expected context + payload + options shape to withdrawPublished", async () => {
     // The 8-arg portal.withdraw call shape is now internal to oxide-client's
     // `withdrawPublished`. We pin the higher-level invocation contract:
-    //   ctx:      { portal, node, signer, contract: l2BridgeAddress }
+    //   ctx:      { portal, node, signer, l2Token: l2BridgeAddress }
     //   payload:  { txHash, archiveRoot }
     //   options:  { waitForReceipt: true }
     const aztecNode = makeAztecNode()
