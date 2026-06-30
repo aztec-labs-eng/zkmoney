@@ -180,6 +180,7 @@ struct ContactAmountFlowContentView: View {
             provingElapsed: viewModel.provingElapsed,
             errorMessage: viewModel.errorMessage,
             failureKind: viewModel.failureKind,
+            signing: viewModel.signing,
             cancelCountdown: viewModel.cancelCountdown,
             onClose: { onCancelConfirm() },
             onConfirm: { onConfirmTap() },
@@ -660,6 +661,9 @@ class ContactAmountFlowViewModel: ObservableObject {
     @Published var errorMessage: String = ""
     @Published var provingStage: String = ""
     @Published var provingElapsed: Int = 0
+    /// True while the native passkey modal is up — freezes the send `.sending`
+    /// Cancel-button countdown (the manual signature is user-paced). Send-only.
+    @Published var signing: Bool = false
     /// Request-only: seconds left in the "Cancel (Ns)" undo window (frame 10).
     @Published var cancelCountdown: Int = 0
     @Published var successTitle: String = "Funds sent!"

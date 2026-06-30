@@ -511,6 +511,12 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   errorMessage?: string
   provingStage?: string
   provingElapsed?: number
+  /**
+   * True while the native passkey/WebAuthn modal is up. Freezes the send
+   * `.sending` Cancel-button countdown (the manual signature is user-paced),
+   * mirroring the paylink proving sheet. Send-only; ignored by request mode.
+   */
+  signing?: boolean
   /** Request-only: seconds left in the "Cancel (Ns)" undo window (frame 10). */
   cancelCountdown?: number
   /** Override the success-screen copy when needed (e.g. "Request sent!"). */

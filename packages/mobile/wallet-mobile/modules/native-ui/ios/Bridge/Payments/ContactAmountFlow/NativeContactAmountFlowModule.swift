@@ -90,6 +90,14 @@ public class NativeContactAmountFlowModule: Module {
                 }
             }
 
+            // True while the native passkey modal is up — freezes the send
+            // `.sending` Cancel countdown (see ContactConfirmationSheet).
+            Prop("signing") { (view, signing: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.signing = signing ?? false
+                }
+            }
+
             Prop("cancelCountdown") { (view, seconds: Int?) in
                 DispatchQueue.main.async {
                     view.viewModel.cancelCountdown = seconds ?? 0

@@ -238,6 +238,15 @@ export function usePaymentFlow({
     senderTagRef.current = senderTag
   }, [senderTag])
 
+  // Latest-callback ref for `onSendComplete` so the empty-deps proving-progress
+  // effect (which fires the at-signature hand-off) always invokes the current
+  // page callback without re-subscribing — re-subscription would clear the
+  // running proving timer mid-prove.
+  const onSendCompleteRef = useRef(onSendComplete)
+  useEffect(() => {
+    onSendCompleteRef.current = onSendComplete
+  }, [onSendComplete])
+
   // Memoize the broadcaster once over the XmtpClientManager singleton.
   // Same access pattern as XmtpInboxReceiverDriverMount and useXmtpInbox.
   const transferBroadcaster = useMemo(
@@ -256,10 +265,16 @@ export function usePaymentFlow({
   const [flowError, setFlowError] = useState("")
   const [provingStage, setProvingStage] = useState("")
   const [provingElapsed, setProvingElapsed] = useState(0)
+  // True while the native passkey/WebAuthn signing modal is up (bracketed by
+  // provingProgress `signing-start`/`signing-end`). The send proving sheet
+  // freezes its Cancel countdown while this is set — the manual signature is
+  // user-paced and shouldn't count against the estimate (mirrors paylink).
+  const [signing, setSigning] = useState(false)
   const [flowContact, setFlowContact] = useState<SelectedContact | null>(null)
-  // Seconds left in the "Cancel (Ns)" undo window — both the request undo
-  // window (frame 7458-3457) and the send undo window (frame 7458-6101).
-  // 0 when not in a window. Drives the native sheet's `.sending` CTA.
+  // Seconds left in the request "Cancel (Ns)" undo window (frame 7458-3457).
+  // Request-only — the send flow no longer uses a timed undo window (it shows
+  // the paylink-style Cancel button and hands off at signature instead).
+  // 0 when not in a window. Drives the request `.sending` CTA.
   const [cancelCountdown, setCancelCountdown] = useState(0)
   const cancelWindowTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -304,6 +319,12 @@ export function usePaymentFlow({
   // just-minted synth row before the wallet is dispatched. Mirrors the
   // `inFlightAttemptRef` pattern in `SendFundsLinkNative.handleSendTap`.
   const confirmInFlightAttemptRef = useRef<symbol | null>(null)
+  // Set true the moment the send is handed off to the chat — either at the
+  // first proving stage (the signature succeeded; signing happens before any
+  // stage) or, as a fallback, at txHash resolution. Read in the catch to tell
+  // a pre-signature failure (declined passkey → stay in flow) from a post-
+  // hand-off background failure (modal already dismissed → write FAILED).
+  const signedHandoffRef = useRef(false)
 
   // shared cancel state machine + double-tap latch +
   // immediate-dismiss contract. Hook owns synchronous-before-async ordering,
@@ -386,6 +407,21 @@ export function usePaymentFlow({
       provingTimerRef.current = setInterval(() => {
         setProvingElapsed(Math.floor((Date.now() - provingStartRef.current) / 1000))
       }, 1000)
+
+      // At-signature hand-off. The passkey signature is captured inside
+      // `buildSendRequest`, BEFORE the wallet opens `withProvingScope` and
+      // emits the first stage — so the first stage-start means the user just
+      // signed. Dismiss the sheet to the chat now; proving/submit/mining run
+      // detached and surface on the sent-transfer bubble + Activity row. The
+      // `flowStepRef === "sending"` gate fires this exactly once (subsequent
+      // stages run while "handed-off") and naturally excludes the request flow
+      // (which emits no proving stages). Also covers the IS_TEST_ACCOUNT ECDSA
+      // path, which emits no signing events but still proves.
+      if (!signedHandoffRef.current && flowStepRef.current === "sending") {
+        signedHandoffRef.current = true
+        setFlowStep("handed-off")
+        onSendCompleteRef.current()
+      }
     }
 
     const handleStageComplete = ({ stage }: { stage: string }) => {
@@ -398,17 +434,35 @@ export function usePaymentFlow({
     const handleReset = () => {
       setProvingStage("")
       setProvingElapsed(0)
+      setSigning(false)
       if (provingTimerRef.current) clearInterval(provingTimerRef.current)
     }
+
+    // Freeze / resume the native Cancel countdown around the passkey modal.
+    // `provingProgress` is a global singleton shared by every WebAuthn flow,
+    // so gate the pause on this flow actually sending. `signing-end` always
+    // clears (idempotent). We deliberately do NOT dismiss on `signing-end`: it
+    // fires in a `finally` even when the user DECLINES the passkey, so closing
+    // the sheet there would dismiss on a cancelled signature. The hand-off is
+    // driven by the first proving stage instead, which only fires on a
+    // successful signature.
+    const handleSigningStart = () => {
+      if (flowStepRef.current === "sending") setSigning(true)
+    }
+    const handleSigningEnd = () => setSigning(false)
 
     provingProgress.on("stage-start", handleStageStart)
     provingProgress.on("stage-complete", handleStageComplete)
     provingProgress.on("reset", handleReset)
+    provingProgress.on("signing-start", handleSigningStart)
+    provingProgress.on("signing-end", handleSigningEnd)
 
     return () => {
       provingProgress.off("stage-start", handleStageStart)
       provingProgress.off("stage-complete", handleStageComplete)
       provingProgress.off("reset", handleReset)
+      provingProgress.off("signing-start", handleSigningStart)
+      provingProgress.off("signing-end", handleSigningEnd)
       if (provingTimerRef.current) clearInterval(provingTimerRef.current)
     }
   }, [])
@@ -528,6 +582,9 @@ export function usePaymentFlow({
     // orphaned in PROVING.
     if (confirmInFlightRef.current || confirmContextRef.current !== null) return
     confirmInFlightRef.current = true
+    // Fresh attempt — clear the hand-off marker so the catch can tell a
+    // pre-signature failure from a post-hand-off background failure.
+    signedHandoffRef.current = false
 
     if (!usdcAsset || !obsidionAccount || !tokenService || !flowContact) {
       Alert.alert("Error", "Account, token, or token service not available")
@@ -552,6 +609,29 @@ export function usePaymentFlow({
     const operationId = nextOperationId("send")
     const txLifecycleService = TxLifecycleService.getInstance()
     let queueId: string | undefined
+
+    // Pre-signature bail. A failure before the signature completes — almost
+    // always a declined Face ID (the passkey assertion rejects inside
+    // `buildSendRequest`, before any proving stage) — keeps the user in the
+    // flow per product: return to the confirm recap with inputs preserved and
+    // mark the synth row CANCELLED (the tx never reached the prover). Shared by
+    // the AbortError and generic catch branches below.
+    const bailToConfirmAsDeclined = () => {
+      if (queueId) {
+        txLifecycleService.completeTransaction(
+          queueId,
+          QueueStatus.CANCELLED,
+          undefined,
+          "Cancelled — signature not completed",
+        )
+      }
+      provingProgress.emitReset()
+      confirmContextRef.current = null
+      confirmInFlightRef.current = false
+      confirmInFlightAttemptRef.current = null
+      setFlowError("")
+      setFlowStep("confirm")
+    }
 
     try {
       queueId = await txLifecycleService.startTrackingTx(
@@ -782,14 +862,19 @@ export function usePaymentFlow({
       }
 
       // ─── Hand off — SwiftUI dismisses the confirm sheet ─────────────────
-      // Only drive the UI hand-off if this flow is still on "sending": the 5s
-      // window timer (startSendWithWindow) usually hands off first (proving
-      // outlasts 5s), after which the user may have navigated on — firing
+      // Only drive the UI hand-off if this flow is still on "sending": the
+      // at-signature hand-off in the proving-progress `stage-start` handler
+      // usually fires first (proving stages emit before txHash resolves),
+      // after which the user may have navigated on — firing
       // onSendComplete()/setFlowStep again here would yank them back to this
       // chat and clobber a freshly-opened amount/confirm step. The ref clears
       // below run regardless so the re-entry guards always reset. (Symmetric
-      // with the timer side, which guards on flowStepRef === "sending" too.)
+      // with the stage-start side, which guards on flowStepRef === "sending" too.)
       if (flowStepRef.current === "sending") {
+        // Fallback hand-off: normally the first proving stage already handed
+        // off (at signature); this covers a path where no stage fired before
+        // txHash resolved. Idempotent via the `flowStepRef === "sending"` gate.
+        signedHandoffRef.current = true
         setFlowStep("handed-off")
         onSendComplete()
       }
@@ -877,14 +962,29 @@ export function usePaymentFlow({
       if (isAbort) {
         // Reset reentrance guard immediately for idempotency with
         // onAbortDrained (which also clears it once BB drains).
-        // confirmContextRef stays non-null until onAbortDrained fires —
-        // the entry guard above blocks re-tap on that ref, so a
-        // user tap on "amount" between AbortError and onAbortDrained is
-        // silently no-op'd rather than hitting `LocalProvingInFlight`
-        // inside the wallet's single-flight gate. confirmContextRef must
-        // also stay set so a same-tick double-cancel still has the ids
-        // to write CANCELLED against the right row.
         confirmInFlightRef.current = false
+        // Distinguish a *declined passkey* (surfaces as AbortError but did NOT
+        // run our wrapper `cancel()`) from our Cancel-button path (which did).
+        // Gate on `confirmInFlightAttemptRef`, NOT `flowStepRef`: `cancel()`
+        // synchronously nulls the attempt token *before* triggering the abort,
+        // whereas `flowStepRef` is a passive-`useEffect` mirror whose sync to
+        // "amount" can lose the race to the abort's rejection microtask — which
+        // would misclassify our-cancel as a decline (double CANCELLED write +
+        // premature confirmContextRef clear, re-opening the LocalProvingInFlight
+        // orphan-row window). If the token still matches this attempt, no
+        // cancel ran ⇒ it's a decline ⇒ stay in flow.
+        if (!signedHandoffRef.current && confirmInFlightAttemptRef.current === attemptId) {
+          bailToConfirmAsDeclined()
+          return
+        }
+        // Our-cancel path: onCleaningUp already moved the UI to "amount" and
+        // the hook owns the CANCELLED writeback. confirmContextRef stays
+        // non-null until onAbortDrained fires — the entry guard above blocks
+        // re-tap on that ref, so a tap on "amount" between AbortError and
+        // onAbortDrained is silently no-op'd rather than hitting
+        // `LocalProvingInFlight`. It must also stay set so a same-tick
+        // double-cancel still has the ids to write CANCELLED against the right
+        // row.
         return
       }
 
@@ -903,6 +1003,21 @@ export function usePaymentFlow({
         return
       }
 
+      // Pre-signature failure (no proving stage fired ⇒ signedHandoffRef
+      // false): overwhelmingly a declined Face ID. Stay in the flow — return
+      // to the confirm recap with inputs preserved (see bailToConfirmAsDeclined).
+      if (!signedHandoffRef.current) {
+        console.warn(
+          "[usePaymentFlow] send aborted before signature (likely declined passkey):",
+          error instanceof Error ? error.message : error,
+        )
+        bailToConfirmAsDeclined()
+        return
+      }
+
+      // Post-hand-off background failure — the modal already dismissed to the
+      // chat on signature. Write FAILED so the Activity row reflects it; the
+      // setFlowStep("failed") is benign because the page has hidden the sheet.
       console.error(
         "Send transaction setup/submit error:",
         error instanceof Error ? error.message : error,
@@ -1012,35 +1127,6 @@ export function usePaymentFlow({
   // Clear any running window timer on unmount.
   useEffect(() => clearCancelWindowTimer, [clearCancelWindowTimer])
 
-  // Send: open the 5s undo window (frame 7458-6101) AND kick off the real send
-  // pipeline concurrently. The pipeline proves in the background while the
-  // window counts down — `handleConfirmSend` synchronously flips flowStep →
-  // "sending" before its first await, so the sheet shows the Cancel-window CTA
-  // at once, and the optimistic "Sending..." row is created early so it's ready
-  // by the time we hand off. At 0 — if the send is still in flight — the modal
-  // dismisses to the chat (Figma 12, `onSendComplete`) and proving/submit/
-  // mining continue in the background, surfacing on the sent-transfer bubble.
-  // Cancelling within the window aborts the in-flight prove off-chain via the
-  // existing `cancel()` path (see `onSendingCancel`).
-  const startSendWithWindow = useCallback(() => {
-    setCancelCountdown(5)
-    clearCancelWindowTimer()
-    cancelWindowTimerRef.current = setInterval(() => {
-      setCancelCountdown((n) => {
-        if (n <= 1) {
-          clearCancelWindowTimer()
-          if (flowStepRef.current === "sending") {
-            setFlowStep("handed-off")
-            onSendComplete()
-          }
-          return 0
-        }
-        return n - 1
-      })
-    }, 1000)
-    void handleConfirmSend()
-  }, [clearCancelWindowTimer, handleConfirmSend, onSendComplete])
-
   // The confirmation sheet's `.sending` Cancel: a request aborts the undo
   // window; a send closes the window and aborts the in-flight prove off-chain.
   const onSendingCancel = useCallback(() => {
@@ -1058,11 +1144,15 @@ export function usePaymentFlow({
       // Track the originating input step on first Confirm tap so cancel can
       // navigate back to the same screen with the user's values intact.
       setOriginatingStep("amount")
-      startSendWithWindow()
+      // No undo timer for send: the sheet stays mounted with the paylink-style
+      // Cancel button and dismisses to the chat the moment the signature
+      // succeeds (the first proving stage hand-off). Proving/submit/mining run
+      // detached, surfacing on the chat bubble + Activity row.
+      void handleConfirmSend()
     } else {
       handleConfirmRequest()
     }
-  }, [flowMode, startSendWithWindow, handleConfirmRequest])
+  }, [flowMode, handleConfirmSend, handleConfirmRequest])
 
   // ─── onDone — runs the post-success cleanup, then fires the page callback
 
@@ -1296,6 +1386,7 @@ export function usePaymentFlow({
     errorMessage: flowError,
     provingStage,
     provingElapsed,
+    signing,
     cancelCountdown,
     failureKind,
     successTitle: successCopy.title,

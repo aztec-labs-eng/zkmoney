@@ -43,6 +43,10 @@ struct ContactConfirmationSheet: View {
     /// "generic" | "submitted-tracking-failed" | "cancel-failed". Drives the
     /// `.failed` mode's primary CTA copy + behavior.
     var failureKind: String = "generic"
+    /// Send-only: true while the native passkey modal is up. Freezes the send
+    /// `.sending` Cancel-button countdown (the manual signature is user-paced),
+    /// mirroring the paylink proving sheet's `paused`.
+    var signing: Bool = false
     /// Request-only: seconds left in the "Cancel (Ns)" undo window (frame 10).
     var cancelCountdown: Int = 0
 
@@ -109,18 +113,28 @@ struct ContactConfirmationSheet: View {
                 action: onConfirm
             )
         case .sending:
-            // Both modes morph the CTA into the gradient "Cancel (Ns)" countdown
-            // (frames 7458-3457 request, 7458-6101 send).
-            cancelWindowArea
+            if mode == .request {
+                // Request keeps the 5s React-driven undo window (frame 7458-3457):
+                // at 0 the request is persisted, so the countdown is meaningful.
+                cancelWindowArea
+            } else {
+                // Send adopts the paylink proving-sheet Cancel button: a mounted
+                // gradient Cancel whose countdown pauses while the passkey modal
+                // is up and drops to plain "Cancel" past the estimate. It does
+                // NOT auto-dismiss — the sheet closes on signature success (React
+                // flips `step` to "handed-off"). Tapping aborts the in-flight
+                // prove via `onCancel` (→ wallet.requestLocalCancel()).
+                SendProvingCancelButton(paused: signing, onCancel: onCancel)
+            }
         case .failed:
             failedArea
         }
     }
 
-    // The undo window — a gradient button with a spinner and a live
-    // "Cancel (Ns)" countdown (frames 7458-3457 request, 7458-6101 send).
-    // Tapping it aborts/parks the window (onCancel → onRequestLocalCancel →
-    // abortRequestWindow / parked-prove cancel on the React side).
+    // Request-only undo window — a gradient button with a spinner and a live
+    // "Cancel (Ns)" countdown (frame 7458-3457). Tapping it aborts the window
+    // (onCancel → onRequestLocalCancel → abortRequestWindow on the React side).
+    // The send `.sending` action uses `SendProvingCancelButton` instead.
     private var cancelWindowArea: some View {
         Button(action: onCancel) {
             HStack(spacing: 12) {
@@ -280,6 +294,53 @@ struct ContactConfirmationSheet: View {
     }
 }
 
+/// Send-mode `.sending` Cancel button. Mirrors the paylink `PaylinkProvingSheet`
+/// Cancel affordance: a gradient capsule (spinner + centered label) whose
+/// countdown pauses while the native passkey modal is up (`paused`) and drops to
+/// a plain "Cancel" once the ~20s estimate elapses. Unlike the request-mode 5s
+/// undo window this is NOT React-driven and never auto-dismisses — the sheet
+/// closes on signature success (React flips `step` to "handed-off"). Tapping
+/// aborts the in-flight prove via `onCancel` (→ wallet.requestLocalCancel()).
+private struct SendProvingCancelButton: View {
+    var paused: Bool = false
+    var onCancel: () -> Void
+
+    /// Seconds left in the fixed proving estimate. `@State` so the publisher is
+    /// created once and a fresh sheet (new send) starts at 20 — re-renders from
+    /// the parent (e.g. proving-stage updates) don't reset it. Shorter than the
+    /// paylink/withdraw 40s because the send sheet leaves at signature success,
+    /// so the countdown is only ever briefly visible (and paused under Face ID).
+    @State private var remaining = 20
+    @State private var timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        Button(action: onCancel) {
+            HStack(spacing: 12) {
+                RotatingSpinnerIcon(size: 24, color: .white)
+                Spacer(minLength: 0)
+                Text(remaining > 0 ? "Cancel (\(remaining)s)" : "Cancel")
+                    .font(.scaledSen(18, weight: .semibold, relativeTo: .headline))
+                    .foregroundColor(.white)
+                Spacer(minLength: 0)
+                // Balances the leading spinner so the label stays centered.
+                Color.clear.frame(width: 24, height: 24)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+            .background(AppTheme.purpleCyanGradient)
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("send-cancel-during-sending")
+        .accessibilityLabel("Cancel payment")
+        .onReceive(timer) { _ in
+            guard !paused, remaining > 0 else { return }
+            remaining -= 1
+        }
+    }
+}
+
 // MARK: - Preview
 
 private let previewContactConfirmation = PaymentContact(
@@ -338,7 +399,7 @@ private let previewContactConfirmation = PaymentContact(
     }
 }
 
-#Preview("Send - Cancel window") {
+#Preview("Send - Sending (Cancel)") {
     ZStack {
         AppTheme.background.ignoresSafeArea()
         ContactConfirmationSheet(
@@ -348,8 +409,23 @@ private let previewContactConfirmation = PaymentContact(
             amount: 23,
             currentUserName: "Honk",
             currentUserHandle: "@honktheg00se",
-            cancelCountdown: 5,
-            onCancel: { print("cancel-window") }
+            onCancel: { print("send-cancel") }
+        )
+    }
+}
+
+#Preview("Send - Sending (passkey up)") {
+    ZStack {
+        AppTheme.background.ignoresSafeArea()
+        ContactConfirmationSheet(
+            mode: .send,
+            sheetState: .sending,
+            contact: previewContactConfirmation,
+            amount: 23,
+            currentUserName: "Honk",
+            currentUserHandle: "@honktheg00se",
+            signing: true,
+            onCancel: { print("send-cancel") }
         )
     }
 }
