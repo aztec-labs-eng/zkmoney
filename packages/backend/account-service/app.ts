@@ -35,7 +35,7 @@ import { createAttestRouter } from "./src/services/attest/router.js"
 import { getPaymasterDeposit } from "@oxide/l1-contracts"
 
 import { ENTRYPOINT, createBundlerWalletClient, createL1PublicClient } from "./src/clients.js"
-import { hasP256Precompile } from "./src/preflight.js"
+import { hasP256Precompile, isBundlerAllowlisted } from "./src/preflight.js"
 import { freezeGate } from "./src/gating/freeze.js"
 import { OperatorMonitor, thresholdsFromOps } from "./src/funding/operatorMonitor.js"
 import { AppAttestVerifier } from "./src/gating/AppAttestVerifier.js"
@@ -125,6 +125,24 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       privateKey: config.bundlerPrivateKey,
       kmsKeyArn: config.bundlerKmsKeyArn,
     })
+
+    // Fail closed if the bundler EOA isn't allowlisted on the paymaster: OxidePaymaster
+    // rejects handleOps whose tx.origin isn't in $allowedBundler, so every sponsored
+    // onboarding would otherwise revert at validation. This is an environment-correctness
+    // check like the P-256 preflight above — it runs regardless of IS_TEST_MODE; only the
+    // local harness opts out (skipBundlerAllowlistPreflight) to boot non-allowlisting paymasters.
+    if (
+      config.paymaster &&
+      !config.skipBundlerAllowlistPreflight &&
+      !(await isBundlerAllowlisted(publicClient, config.paymaster, bundlerSigner.address))
+    ) {
+      throw new Error(
+        `bundler EOA ${bundlerSigner.address} is not allowlisted on OxidePaymaster ${config.paymaster} — ` +
+          `every sponsored onboarding would revert at validation. Allowlist it via ` +
+          `OxidePaymaster.setBundlerAllowed before serving.`,
+      )
+    }
+
     const walletClient = createBundlerWalletClient(bundlerSigner.localAccount, config.l1RpcUrl, config.chainId)
     bundlerService = new BundlerService(
       bundlerConfigFrom(config),

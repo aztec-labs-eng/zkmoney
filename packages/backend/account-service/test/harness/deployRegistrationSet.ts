@@ -130,19 +130,34 @@ export async function deployRegistrationSet(params: {
   deployerWallet: WalletClient
   publicClient: PublicClient
   sponsor: Address
+  bundler: Address
   domainOwner: Address
   paymasterFunding?: bigint
 }): Promise<RegistrationSet> {
-  const { deployerWallet, publicClient, sponsor, domainOwner } = params
+  const { deployerWallet, publicClient, sponsor, bundler, domainOwner } = params
 
   const entryPoint = await deployCanonicalEntryPoint(deployerWallet, publicClient)
   const factory = await deployOxideAccountFactory(deployerWallet, publicClient)
 
-  const paymaster = await deployOxidePaymaster(deployerWallet, publicClient, entryPoint, sponsor)
+  const paymaster = await deployOxidePaymaster(deployerWallet, publicClient, entryPoint, sponsor, bundler)
   await fundPaymaster(deployerWallet, publicClient, paymaster, params.paymasterFunding ?? parseEther("1"))
 
   const verifier = await deployResolverVerifier(deployerWallet, publicClient)
   const registry = await deployRegistry(deployerWallet, publicClient, verifier, domainOwner)
 
   return { entryPoint, factory, paymaster, registry }
+}
+
+/** Deploy + fund a standalone OxidePaymaster allowlisting `bundler` — for the #184 allowlist tests. */
+export async function deployFundedPaymaster(
+  deployerWallet: WalletClient,
+  publicClient: PublicClient,
+  entryPoint: Address,
+  sponsor: Address,
+  bundler: Address,
+  funding: bigint = parseEther("1"),
+): Promise<Address> {
+  const paymaster = await deployOxidePaymaster(deployerWallet, publicClient, entryPoint, sponsor, bundler)
+  await fundPaymaster(deployerWallet, publicClient, paymaster, funding)
+  return paymaster
 }

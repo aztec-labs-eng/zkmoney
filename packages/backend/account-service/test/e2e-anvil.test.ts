@@ -44,6 +44,7 @@ import {
 import { createApp } from "../app.js"
 import type { AccountServiceConfig } from "../src/config.js"
 import { ENTRYPOINT } from "../src/clients.js"
+import { isBundlerAllowlisted } from "../src/preflight.js"
 import { serializeUserOp, toPackedUserOp } from "../src/services/userOp.js"
 import {
   ANVIL_PRIVATE_KEYS,
@@ -51,6 +52,7 @@ import {
   type HarnessClients,
   type RegistrationSet,
   createHarnessClients,
+  deployFundedPaymaster,
   deployRegistrationSet,
 } from "./harness/deployRegistrationSet.js"
 import { P256_N, hashToScalar, p256R1Key, webAuthnSign } from "./harness/webauthn.js"
@@ -66,6 +68,7 @@ beforeAll(async () => {
     deployerWallet: clients.deployerWallet,
     publicClient: clients.publicClient,
     sponsor: clients.accounts.sponsor.address,
+    bundler: clients.accounts.bundler.address,
     domainOwner: clients.accounts.domainOwner.address,
   })
 }, 120_000)
@@ -494,5 +497,71 @@ describe("a1 Tier-A negatives + ledger one-shot (local anvil)", () => {
     } finally {
       await shortWindow.shutdown()
     }
+  })
+})
+
+// ── a1 bundler allowlist ─────────────────────────────────────────────────────
+// OxidePaymaster._validatePaymasterUserOp reverts on `!$allowedBundler[tx.origin]`,
+// so the bundler EOA must be allowlisted on the paymaster or every sponsored op
+// reverts at validation. The startup preflight fails closed on this regardless of IS_TEST_MODE.
+
+describe("a1 bundler allowlist (local anvil)", () => {
+  // Funded paymaster whose signer is the sponsor (so sponsorship sigs still verify)
+  // but whose sole allowlisted bundler is NOT the harness bundler EOA.
+  let wrongPaymaster: Address
+
+  beforeAll(async () => {
+    wrongPaymaster = await deployFundedPaymaster(
+      clients.deployerWallet,
+      clients.publicClient,
+      set.entryPoint,
+      clients.accounts.sponsor.address,
+      clients.accounts.domainOwner.address,
+    )
+  }, 120_000)
+
+  const a1Config = (paymaster: Address, isTestMode: boolean): Partial<AccountServiceConfig> => ({
+    IS_TEST_MODE: isTestMode,
+    enabledServices: ["domain", "paymaster", "bundler"],
+    l1RpcUrl: ANVIL_RPC_URL,
+    factory: set.factory,
+    paymaster,
+    bundlerPrivateKey: ANVIL_PRIVATE_KEYS.bundler,
+    paymasterSignerPrivateKey: ANVIL_PRIVATE_KEYS.sponsor,
+  })
+
+  it("a non-allowlisting paymaster reverts the relay at paymaster validation", async () => {
+    // skipBundlerAllowlistPreflight lets the app boot against wrongPaymaster (prod fails closed
+    // at startup); this exercises the on-chain revert a runtime de-allowlist would otherwise cause.
+    const app = await startApp({ ...a1Config(wrongPaymaster, true), skipBundlerAllowlistPreflight: true })
+    try {
+      // Pin the cause: the relay's tx.origin (the harness bundler) is NOT allowlisted on
+      // wrongPaymaster, so the only paymaster validation that can fail is the bundler check.
+      expect(
+        await isBundlerAllowlisted(clients.publicClient, wrongPaymaster, clients.accounts.bundler.address),
+      ).toBe(false)
+      const device = makeDevice("device-wrongbundler", "wrongbundler")
+      const nameHash = keccak256(toBytes("namehash(wrongbundler.oxide.eth)"))
+      const out = await onboardA1(app, device, nameHash)
+      expect(out.bootstrap.status).toBe(200)
+      expect(out.sponsor.status).toBe(200)
+      expect(out.bundle.status).toBe(502)
+    } finally {
+      await app.shutdown()
+    }
+  })
+
+  it("startup fails closed when the bundler isn't allowlisted", async () => {
+    await expect(startApp(a1Config(wrongPaymaster, false))).rejects.toThrow(/not allowlisted/)
+  })
+
+  it("startup passes the preflight when the bundler is allowlisted", async () => {
+    const app = await startApp(a1Config(set.paymaster, false))
+    expect(app.baseUrl).toBeDefined()
+    await app.shutdown()
+  })
+
+  it("runs the preflight regardless of IS_TEST_MODE (throws even in test mode)", async () => {
+    await expect(startApp(a1Config(wrongPaymaster, true))).rejects.toThrow(/not allowlisted/)
   })
 })

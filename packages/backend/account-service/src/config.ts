@@ -78,6 +78,12 @@ export interface AccountServiceConfig {
   factory?: Address
   /** Deployed stock OxidePaymaster the sponsor signs for. */
   paymaster?: Address
+  /**
+   * Harness-only escape hatch: skip the bundler-allowlist startup preflight so the e2e can
+   * boot against a deliberately non-allowlisting paymaster. Never set by `loadConfig` —
+   * production always runs the preflight regardless of IS_TEST_MODE.
+   */
+  skipBundlerAllowlistPreflight?: boolean
   /** Bundler EOA signer material (relays handleOps). Exactly one when "bundler" enabled. */
   bundlerPrivateKey?: Hex
   bundlerKmsKeyArn?: string

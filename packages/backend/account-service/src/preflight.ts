@@ -9,6 +9,7 @@
  */
 
 import { type Address, type Hex, type PublicClient, concatHex } from "viem"
+import { OxidePaymasterAbi } from "@oxide/l1-contracts"
 
 export const P256_VERIFY_PRECOMPILE: Address = "0x0000000000000000000000000000000000000100"
 
@@ -26,4 +27,22 @@ export const P256_PROBE_INPUT: Hex = concatHex([
 export async function hasP256Precompile(publicClient: PublicClient): Promise<boolean> {
   const { data } = await publicClient.call({ to: P256_VERIFY_PRECOMPILE, data: P256_PROBE_INPUT })
   return !!data && data !== "0x" && BigInt(data) === 1n
+}
+
+/**
+ * True when `bundler` is allowlisted on the OxidePaymaster. The paymaster's
+ * `_validatePaymasterUserOp` rejects any `handleOps` whose `tx.origin` isn't in its
+ * `$allowedBundler` set, so an un-allowlisted bundler EOA reverts every sponsored op.
+ */
+export async function isBundlerAllowlisted(
+  publicClient: PublicClient,
+  paymaster: Address,
+  bundler: Address,
+): Promise<boolean> {
+  return (await publicClient.readContract({
+    address: paymaster,
+    abi: OxidePaymasterAbi,
+    functionName: "$allowedBundler",
+    args: [bundler],
+  } as any)) as boolean
 }
