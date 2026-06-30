@@ -2,9 +2,10 @@
  * AssertedToken class-id drift sentinel.
  *
  * Currently pinned to
- *   `0x2b1e3ed343e0a5604d41e9c63c38c1a0b995cb1747890f350de7c275a7b58ca5`
- * matching the LOCAL-build class id (`vendor/oxide` at commit `bd42c7c`,
- * oxide main). The on-chain instance at
+ *   `0x2ab4b132a4c89ec2566a4c0e120329645d0721332c1058bcd6dc1faed34ef74a`
+ * matching the LOCAL-build class id (`vendor/oxide` at commit `8df683a`,
+ * oxide main — the lazy-claim refactor changed the class id). The on-chain
+ * instance at
  * `TESTNET_ASSERTED_TOKEN_ADDRESS = 0x0c633683...` is oxide's `v4.current`
  * deployment (gitSha `6f6eb28b`), which still carries the prior class id
  * `0x160e213d...` — local build and on-chain DIVERGE until the next oxide
@@ -31,7 +32,7 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 
 const EXPECTED_CLASS_ID =
-  "0x2b1e3ed343e0a5604d41e9c63c38c1a0b995cb1747890f350de7c275a7b58ca5"
+  "0x2ab4b132a4c89ec2566a4c0e120329645d0721332c1058bcd6dc1faed34ef74a"
 
 const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =
