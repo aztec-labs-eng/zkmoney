@@ -65,9 +65,21 @@ struct OnchainWithdrawContentView: View {
                     Group {
                         switch mode {
                         case .recent:
+                            // `.recent` ("Send to an Ethereum address") and `.form`
+                            // ("Paste or type an address") are two surfaces of one
+                            // native view; the mode flip is wrapped in
+                            // `withAnimation` (see `startNewWallet` / `handleLeading`
+                            // / `applyFormPrefill`). These paired horizontal-slide
+                            // transitions turn that flip into a nav-style push —
+                            // recent exits/enters from the leading edge, form from
+                            // the trailing edge — instead of the default fade +
+                            // resize, matching the push between the flow's other
+                            // overlays.
                             recentView
+                                .transition(.move(edge: .leading).combined(with: .opacity))
                         case .form:
                             formView(animateOut: animateOut)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
                     }
                     .padding(.horizontal, 24)

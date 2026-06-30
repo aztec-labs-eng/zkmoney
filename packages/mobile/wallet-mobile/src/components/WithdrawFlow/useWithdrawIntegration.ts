@@ -292,12 +292,22 @@ export function useWithdrawIntegration(
         void upsertSavedL1WalletContact({ address: checksummed, name: alias })
       }
       // No amount here — WithdrawFunds lands on its `amount` step (initiate set
-      // step = "amount").
-      setOnchainWithdrawVisible(false)
+      // step = "amount"). Keep OnchainWithdraw MOUNTED + visible underneath the
+      // (opaque, AuroraBackground) amount screen rather than hiding it: backing
+      // out of `amount` then merely hides WithdrawFunds and uncovers the
+      // recipient screen already sitting at rest (contentOffset 0), instead of
+      // sliding it back in from the right over the Send landing
+      // (`ModalContainerView` animates in on every false→true). The picker is
+      // hidden only when advancing PAST amount to `confirm` (see
+      // `handleWithdrawAmountEntered`) — invisibly, under the opaque amount
+      // overlay — so completing the withdraw reveals the Send landing, not the
+      // picker. The prefill is likewise NOT cleared here, so the recipient form
+      // keeps its address across the back round-trip; it is reset on the next
+      // fresh entry (`openSendToL1` / `openForLinkedWallet`) or a full back-out
+      // (`handleOnchainWithdrawBack`).
       setWithdrawFundsVisible(true)
-      clearPrefill()
     },
-    [clearPrefill, setOnchainWithdrawVisible, setWithdrawFundsVisible, withdrawFlow],
+    [setWithdrawFundsVisible, withdrawFlow],
   )
 
   const handleConnectWallet = useCallback(() => {
@@ -337,19 +347,39 @@ export function useWithdrawIntegration(
       return
     }
     if (withdrawFlow.step === "confirm") {
-      // Confirm-sheet back chevron → return to the amount step.
+      // Confirm-sheet back chevron → return to the amount step. Re-show the
+      // recipient screen underneath (invisibly, under the still-opaque amount
+      // overlay) so a subsequent back from `amount` uncovers it in place rather
+      // than sliding it in (it was hidden when we advanced past `amount`).
+      setOnchainWithdrawVisible(true)
       withdrawFlow.goToAmount()
       return
     }
+    // Amount step back → uncover the recipient screen already mounted at rest
+    // underneath (kept visible since the forward transition — see
+    // `handleOnchainWithdrawSubmit`). Hiding WithdrawFunds reveals it in place,
+    // with no slide-in from the right and no flash of the Send landing behind
+    // it; `setOnchainWithdrawVisible(true)` is a defensive no-op (already
+    // visible). `reset()` clears the entered amount; the recipient screen keeps
+    // its last surface (recent picker, or the typed / prefilled form) via its
+    // own SwiftUI @State. `active` stays true throughout.
     setWithdrawFundsVisible(false)
+    setOnchainWithdrawVisible(true)
     withdrawFlow.reset()
-  }, [setWithdrawFundsVisible, withdrawFlow])
+  }, [setOnchainWithdrawVisible, setWithdrawFundsVisible, withdrawFlow])
 
   const handleWithdrawAmountEntered = useCallback(
     (event: { nativeEvent: { amount: string } }) => {
+      // Advancing past the amount step → hide the recipient screen now, while
+      // it's still covered by the opaque WithdrawFunds overlay so its slide-out
+      // is invisible. This is what lets a later "Done" from the detail step
+      // reveal the Send landing rather than the picker. It is re-shown (also
+      // invisibly) if the user backs from `confirm` to `amount`
+      // (see `handleWithdrawBack`).
+      setOnchainWithdrawVisible(false)
       withdrawFlow.goToConfirm(event.nativeEvent.amount)
     },
-    [withdrawFlow],
+    [setOnchainWithdrawVisible, withdrawFlow],
   )
 
   const handleWithdrawConfirm = useCallback(() => {
@@ -360,9 +390,15 @@ export function useWithdrawIntegration(
   }, [withdrawFlow])
 
   const handleWithdrawDone = useCallback(() => {
+    // Close the whole flow → hide both surfaces and reveal the Send landing.
+    // The recipient screen was already hidden when we advanced past `amount`
+    // (`handleWithdrawAmountEntered`), so hiding it here is a defensive no-op;
+    // the key is that it is NOT visible at this point, so dismissing
+    // WithdrawFunds doesn't briefly uncover the picker.
+    setOnchainWithdrawVisible(false)
     setWithdrawFundsVisible(false)
     withdrawFlow.reset()
-  }, [setWithdrawFundsVisible, withdrawFlow])
+  }, [setOnchainWithdrawVisible, setWithdrawFundsVisible, withdrawFlow])
 
   const handleWithdrawRetry = useCallback(() => {
     void withdrawFlow.retry()

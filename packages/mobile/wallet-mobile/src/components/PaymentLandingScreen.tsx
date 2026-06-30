@@ -44,6 +44,11 @@ import { buildBridgeTxDetailDTO, enrichTxDetailWithContact } from "../platform/b
 import { SendFundsLinkNative } from "./SendFundsLinkNative"
 import { ReceiveFromEthNative } from "./ReceiveFromEthNative"
 import { ReceiveMoneyLinkNative } from "./ReceiveMoneyLinkNative"
+import {
+  WithdrawFlowNative,
+  type WithdrawFlowHandle,
+  buildRecentWithdrawWallets,
+} from "./WithdrawFlow"
 import { useBottomSheet } from "../contexts/BottomSheetContext"
 import { usePaylinkClaim } from "../contexts/PaylinkClaimContext"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
@@ -65,6 +70,7 @@ import {
   type DepositRecord,
   WithdrawalStorage,
   type WithdrawalRecord,
+  type Contact,
 } from "@obsidion/front-core"
 
 const paymentsDepositStore = DepositStorage.get(asyncStorageAdapter)
@@ -92,7 +98,7 @@ export interface PaymentLandingScreenProps {
 export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const { obsidionAccount } = useAccountContext()
   const { rollupAddress, obsidionWallet } = useAztecContext()
-  const { usdcAsset } = useBalance()
+  const { usdcAsset, totalBalanceUsd } = useBalance()
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { refresh: refreshTransactions, transactions } = useTransactions(obsidionAccount)
@@ -229,6 +235,49 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
   const onchainTransferHandoffRef = useRef(false)
 
+  // ─── In-page withdraw (L2→L1) flow ──────────────────────────────────────
+  // The Send landing's "To an Ethereum address" card opens the withdraw flow
+  // in place (via this ref) instead of routing to the Home tab — see
+  // `onPaymentMethodTap` below. Mounting `WithdrawFlowNative` here (send
+  // variant only) keeps the push transitions consistent with the other in-page
+  // flows and returns the user to the Send landing on back, not Home.
+  const withdrawRef = useRef<WithdrawFlowHandle>(null)
+  // Driven by `WithdrawFlowNative.onActiveChange` — folded into the tab-bar
+  // booleans below so the bottom bar hides over the withdraw flow (mirrors the
+  // Home tab's single-writer pattern; the flow must NOT call setTabBarHidden).
+  const [withdrawActive, setWithdrawActive] = useState(false)
+  // L1-wallet contacts feed the withdraw recipient picker's "Recent" list (the
+  // same source the Home tab uses). Refreshed whenever deposits change.
+  const [l1WalletContacts, setL1WalletContacts] = useState<Contact[]>([])
+
+  const refreshL1WalletContacts = useCallback(async () => {
+    const contactStorage = ContactStorage.get()
+    await contactStorage.initialize()
+    const entries = await contactStorage.getEntries()
+    setL1WalletContacts(
+      entries.filter((entry) => (entry.addressKind ?? "aztec-l2") === "ethereum-l1"),
+    )
+  }, [])
+
+  useEffect(() => {
+    refreshL1WalletContacts().catch(console.warn)
+  }, [deposits, refreshL1WalletContacts])
+
+  const visibleDeposits = useMemo(
+    () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
+    [deposits],
+  )
+
+  const recentWithdrawWallets = useMemo(
+    () => buildRecentWithdrawWallets(l1WalletContacts, visibleDeposits),
+    [l1WalletContacts, visibleDeposits],
+  )
+
+  const l2UsdcBalance = useMemo(() => {
+    const parsed = parseFloat(totalBalanceUsd)
+    return Number.isFinite(parsed) ? parsed : 0
+  }, [totalBalanceUsd])
+
   useTabBarFocusReset(
     contactDetailVisible ||
       amountFlowVisible ||
@@ -237,6 +286,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       receiveEthVisible ||
       receiveLinkVisible ||
       onchainTransferVisible ||
+      withdrawActive ||
       qrVisible,
   )
 
@@ -248,6 +298,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     receiveEthVisible ||
     receiveLinkVisible ||
     onchainTransferVisible ||
+    withdrawActive ||
     addContactSheet.sheetProps.visible ||
     qrVisible ||
     selectedTx !== null
@@ -809,10 +860,12 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
             // Deposit/Withdraw chooser sheet (NativeOnchainTransferSheetView)
             // is skipped — it's obsolete now that deposit lives on the Receive
             // landing ("From an Ethereum address") and "To an Ethereum address"
-            // here is withdraw-only. WithdrawFlowNative is mounted on the Home
-            // tab, so navigate there first, then open the flow next frame.
-            router.navigate("/(tabs)/")
-            requestAnimationFrame(() => onWithdrawFlowStart())
+            // here is withdraw-only. `WithdrawFlowNative` is mounted in place on
+            // this screen (send variant), so open it directly via the ref — the
+            // push transitions match the other in-page flows and back returns to
+            // the Send landing, not Home. (Previously this routed to the Home
+            // tab, where the only withdraw mount lived, so back landed on Home.)
+            withdrawRef.current?.openSendToL1()
           } else if (id === "claim-paylink") {
             // The claim sheet now lives at the root (PaylinkClaimMount) so it
             // can also open over Home on a deeplink — open it via the context.
@@ -975,6 +1028,23 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         userTag={currentUserTag}
         onClose={() => setReceiveLinkVisible(false)}
       />
+
+      {/* In-page L2→L1 withdraw flow. Mounted on the Send landing only (the
+          "To an Ethereum address" card is send-only); opened imperatively via
+          `withdrawRef.openSendToL1()`. Reports its own active state through
+          `onActiveChange`, which the tab-bar effect above maps to the bottom
+          bar. Mirrors the Home-tab mount — recipient picker → wallet picker →
+          amount → confirm → sending → detail, all as absoluteFill overlays. */}
+      {variant === "send" && (
+        <WithdrawFlowNative
+          ref={withdrawRef}
+          balance={l2UsdcBalance}
+          recentWallets={recentWithdrawWallets}
+          currentUserName={currentUserName}
+          currentUserHandle={currentUserHandle}
+          onActiveChange={setWithdrawActive}
+        />
+      )}
 
       <NativeTxDetailView
         style={[StyleSheet.absoluteFill, { zIndex: 3 }]}

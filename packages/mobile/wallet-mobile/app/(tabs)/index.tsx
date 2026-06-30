@@ -42,7 +42,6 @@ import {
   type NativeContactPayload,
   type NativeTxDetailDTO,
   type NativeHomeTransactionDTO,
-  type NativeOnchainWithdrawRecentWallet,
 } from "../../modules/native-ui"
 import { buildChatMessages, type SelectedContact } from "../../src/utils/paymentsChat"
 import { qrPayloadDisplayLabel } from "../../src/utils/qrPayload"
@@ -50,7 +49,11 @@ import { deeplinkPaylinkUrl } from "../../src/utils/paylinkUrl"
 import { useQRHandshakeShare } from "../../src/hooks/useQRHandshakeShare"
 import { useQRHandshakeScan } from "../../src/hooks/useQRHandshakeScan"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
-import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
+import {
+  WithdrawFlowNative,
+  type WithdrawFlowHandle,
+  buildRecentWithdrawWallets,
+} from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
@@ -318,53 +321,10 @@ function HomeWithAccount() {
   )
   const terminalFlashTick = useBridgeTerminalFlashTick(visibleDeposits, withdrawals)
 
-  const recentWithdrawWallets = useMemo<NativeOnchainWithdrawRecentWallet[]>(() => {
-    const byAddress = new Map<string, NativeOnchainWithdrawRecentWallet & { startTime: number }>()
-
-    for (const contact of l1WalletContacts) {
-      // Skip any stale zero-address (mint) contact — a faucet drip is not a
-      // routable withdrawal recipient.
-      if (!contact.address || isZeroAddress(contact.address)) continue
-      const provider = contact.l1Wallet?.provider ?? "unknown"
-      const key = `${provider}:${contact.address.toLowerCase()}`
-      byAddress.set(key, {
-        id: key,
-        address: contact.address,
-        alias: contact.name || contact.l1Wallet?.walletName || "",
-        imageUrl: contact.avatar?.url ?? contact.l1Wallet?.imageUrl,
-        provenance: contact.l1Wallet?.provenance ?? "saved-recipient",
-        startTime: contact.l1Wallet?.lastUsedAt ?? 0,
-      })
-    }
-
-    for (const deposit of visibleDeposits) {
-      // A mint-funded deposit's walletAddress is the zero address — not a
-      // routable withdrawal recipient, so keep it out of the recents.
-      if (!deposit.walletAddress || isZeroAddress(deposit.walletAddress)) continue
-      const provider = deposit.walletProvider ?? "unknown"
-      const key = `${provider}:${deposit.walletAddress.toLowerCase()}`
-      const existing = byAddress.get(key)
-      if (existing && existing.startTime >= deposit.startTime) continue
-      byAddress.set(key, {
-        id: key,
-        address: deposit.walletAddress,
-        alias: deposit.walletName || "",
-        imageUrl: deposit.walletImageUrl,
-        provenance: "deposit-attested",
-        startTime: deposit.startTime,
-      })
-    }
-    return Array.from(byAddress.values())
-      .sort((a, b) => b.startTime - a.startTime)
-      .slice(0, 5)
-      .map((wallet) => ({
-        id: wallet.id,
-        address: wallet.address,
-        alias: wallet.alias,
-        imageUrl: wallet.imageUrl,
-        provenance: wallet.provenance,
-      }))
-  }, [l1WalletContacts, visibleDeposits])
+  const recentWithdrawWallets = useMemo(
+    () => buildRecentWithdrawWallets(l1WalletContacts, visibleDeposits),
+    [l1WalletContacts, visibleDeposits],
+  )
 
   const contactsDirectoryForTx = useContactsDirectory()
   const { lookupByAddress, refresh: refreshContacts } = contactsDirectoryForTx
