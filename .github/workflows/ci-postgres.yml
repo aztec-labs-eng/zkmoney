@@ -144,6 +144,11 @@ jobs:
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
         with:
+          # Pin to a release that still ships anvil's `--odyssey` flag (the P256
+          # precompile at 0x100, required by the e2e). Later foundry removed
+          # `--odyssey`; `latest` (1.7.x) errors "unexpected argument '--odyssey'",
+          # anvil never starts, and the e2e silently skips. See the Start Anvil step.
+          version: v1.3.0
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Get pnpm store directory
@@ -175,10 +180,23 @@ jobs:
 
       # The OxideAccount verifies WebAuthn via the P256 precompile; Odyssey provides
       # it at 0x100 (else every onboarding reverts AA23 out-of-gas in validation).
-      - name: Start Anvil (Odyssey — P256 precompile)
+      # Wait for anvil and assert the precompile is live — a silent anvil startup
+      # failure (e.g. an unsupported flag) must fail HERE, not skip the e2e green.
+      - name: Start Anvil (Odyssey — P256 precompile at 0x100)
         run: |
           anvil --odyssey --host 0.0.0.0 -p 8545 &
-          sleep 3
+          for i in $(seq 1 30); do
+            cast chain-id --rpc-url http://127.0.0.1:8545 >/dev/null 2>&1 && break || sleep 1
+          done
+          cast chain-id --rpc-url http://127.0.0.1:8545 \
+            || { echo "::error::anvil did not become reachable at 127.0.0.1:8545"; exit 1; }
+          probe=$(cast call 0x0000000000000000000000000000000000000100 \
+            0x0b92600a3fc4f95111f4db01f5fff1d12fe27e40eb0d5ed003eca1746f890f9b881b0bf21e93b9d34dad9aa4258ebec86511cd417a77436689005006fef395db57e868579b1a3910ed9c8749f92948479afb2ff15c4904be4528ac00f3262a02946ae9bb523d43b8fbbe919389395edcacc95308085c450db20e3c0149a6b415a13929f9cf60c8b9f706c77cbca623dd430029547228f6315345f706c1b35709 \
+            --rpc-url http://127.0.0.1:8545 || true)
+          if [ "$probe" != "0x0000000000000000000000000000000000000000000000000000000000000001" ]; then
+            echo "::error::P256 precompile absent at 0x100 (got '$probe') — anvil --odyssey not active"
+            exit 1
+          fi
 
       # Run the e2e AND assert it actually executed — a silent skip must fail CI,
       # not pass green.
