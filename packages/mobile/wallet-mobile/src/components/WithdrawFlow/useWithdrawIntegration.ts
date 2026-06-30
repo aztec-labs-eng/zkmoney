@@ -4,9 +4,11 @@
  *   - NativeOnchainWithdrawView  — recipient picker (frame 02) + address form
  *                                  (03/04)
  *   - NativeReceiveWalletPickerView — reused for the "Connect your mobile
- *                                  wallet" picker (frame 05); on the send side
- *                                  tapping a wallet just routes to the manual
- *                                  address form (live WalletConnect deferred)
+ *                                  wallet" picker (frame 05); tapping a wallet
+ *                                  runs the live Reown/WalletConnect connect
+ *                                  (same context as the deposit flow) and lands
+ *                                  the address form with the connected account
+ *                                  as the recipient
  *   - NativeWithdrawFundsView    — amount (08/09) → confirm (10) → sending
  *                                  (11, 40s cancel countdown) → detail (12/13)
  *                                  / failed
@@ -15,8 +17,9 @@
  * sees the imperative handle exposed via ref + the rendered component.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Linking } from "react-native"
+import { useRouter } from "expo-router"
 import { isAddress, getAddress } from "viem"
 
 import { asyncStorageAdapter } from "../../platform/adapters"
@@ -24,6 +27,12 @@ import { upsertSavedL1WalletContact } from "../../platform/bridge/l1WalletContac
 import { WithdrawalStorage, WithdrawalTrackingService } from "@obsidion/front-core"
 import { RELAYER_URL, RELAYER_HEADERS } from "../../config"
 import { useWithdrawFlow, type UseWithdrawFlowResult } from "../../hooks/useWithdrawFlow"
+import { useWalletConnect } from "../../contexts/WalletConnectContext"
+import {
+  markWithdrawReturnPending,
+  clearWithdrawReturnPending,
+} from "../../wallet/pendingWithdrawReturn"
+import { clearReceiveEthReturnPending } from "../../wallet/pendingReceiveEthReturn"
 import { l1ExplorerTxUrl } from "../../utils/explorer"
 import { WALLETS } from "../../wallet/wallets"
 import { COINBASE_WALLET_ID } from "../../utils/deposit/depositFlowHelpers"
@@ -41,6 +50,15 @@ export type WithdrawTxStatus = "pending" | "completed" | "failed"
 export interface UseWithdrawIntegrationOptions {
   /** Current L2 balance in token units (USDC). Passed through to the amount screen. */
   balance: number
+  /**
+   * expo-router path to route the external-wallet deep-link return back to (the
+   * "Connect your mobile wallet" path launches a wallet, which re-opens us via
+   * the bare `wallet-mobile://` redirect — see `pendingWithdrawReturn` +
+   * `app/+native-intent.tsx`). Set it on mounts living off the default tab (the
+   * Send landing passes `/payments`); omit on the Home-tab mount, whose bare
+   * return already resolves to Home.
+   */
+  returnRoute?: string
 }
 
 export interface UseWithdrawIntegrationResult {
@@ -89,16 +107,32 @@ export interface UseWithdrawIntegrationResult {
 export function useWithdrawIntegration(
   options: UseWithdrawIntegrationOptions,
 ): UseWithdrawIntegrationResult {
+  const { returnRoute } = options
+  const router = useRouter()
   const withdrawFlow = useWithdrawFlow()
+
+  // Live external-wallet connection (Reown/WalletConnect) — the same global
+  // context the deposit + receive-from-eth flows use. The withdraw side reads
+  // `connectedAddress` to use the connected wallet as the withdrawal RECIPIENT.
+  const walletConnect = useWalletConnect()
+
+  // Tracks the previous connectionStatus so the auto-navigate effect fires on
+  // the not-connected → connected TRANSITION only (a stale "connected" from a
+  // prior session must not auto-advance — mirrors useReceiveFromEth/useDepositFlow).
+  const prevConnectionStatus = useRef(walletConnect.connectionStatus)
+  // True only between THIS picker initiating a connect and the resulting address
+  // being consumed — scopes the shared global WC state's transition to the
+  // instance that asked for it (Home + Send each mount their own integration).
+  const connectInitiatedRef = useRef(false)
 
   const [onchainWithdrawVisible, setOnchainWithdrawVisibleRaw] = useState(false)
   const [walletPickerVisible, setWalletPickerVisibleRaw] = useState(false)
   const [withdrawFundsVisible, setWithdrawFundsVisibleRaw] = useState(false)
 
   // Landing mode for the OnchainWithdraw screen: "recent" (the picker, default
-  // for the "To an Ethereum address" entry) or "form" (chat-bubble entry with
-  // a prefilled address, or the connect-mobile-wallet entry with a prefilled
-  // wallet name).
+  // for the "To an Ethereum address" entry) or "form" (chat-bubble entry with a
+  // prefilled address, or the connect-mobile-wallet entry with the connected
+  // wallet's address prefilled).
   const [onchainStartMode, setOnchainStartMode] = useState<"recent" | "form">("recent")
 
   // Prefill applied when OnchainWithdraw lands in `.form`.
@@ -137,7 +171,11 @@ export function useWithdrawIntegration(
       id: w.id,
       name: w.name,
       imageUrl: w.image_url,
-      isConnected: false,
+      // Badge the live session so a re-tap of it skips the deep-link round-trip
+      // (handleWalletPickerTap uses the cached address — see its same-wallet path).
+      isConnected:
+        walletConnect.connectionStatus === "connected" &&
+        walletConnect.connectedWalletId === w.id,
       isRecent: false,
       // Coinbase's WalletConnect-CDN logo is a solid-blue placeholder — render
       // the bundled Figma Coinbase mark instead.
@@ -153,12 +191,7 @@ export function useWithdrawIntegration(
         logoName: "wallet-walletconnect",
       },
     ]
-  }, [])
-
-  const walletNameForId = useCallback((id: string): string => {
-    if (id === WALLETCONNECT_ROW_ID) return ""
-    return WALLETS.find((w) => w.id === id)?.name ?? ""
-  }, [])
+  }, [walletConnect.connectionStatus, walletConnect.connectedWalletId])
 
   // ── Detail status subscription (frames 12/13) ────────────────────────────
   // While on the in-flow detail step, mirror the active WithdrawalRecord's
@@ -184,6 +217,83 @@ export function useWithdrawIntegration(
     return store.onListChanged(apply)
   }, [withdrawFlow.step, withdrawFlow.activeKey])
 
+  // ── Live wallet connect → recipient form ─────────────────────────────────
+  // Land the OnchainWithdraw `.form` (frame 03/04) on a connected wallet's
+  // address. Reuses handleWalletPickerTap's proven prop ordering: set the
+  // prefill in THIS commit, hide the picker (uncovering the recipient screen
+  // already mounted underneath in `.recent`), then flip startMode recent→form
+  // on the next frame so the prefill props reach the native VM first (the
+  // startMode `.onChange` reads prefillAddress/prefillAlias to apply it; the
+  // Expo bridge gives no inter-prop ordering guarantee within one commit).
+  // Provenance is "deposit-attested" — the address came from a wallet the user
+  // just authenticated in, not a free-typed string.
+  const landConnectedRecipient = useCallback(
+    (address: string, alias: string) => {
+      if (!isAddress(address)) return
+      // Re-focus the tab that hosts this flow. The external wallet re-foregrounds
+      // the app via a bare `wallet-mobile://` redirect that `app/+native-intent.tsx`
+      // tries to route back to the flow's tab — but that out-of-React redirect
+      // does not reliably re-focus the tab for every wallet (MetaMask returns the
+      // user to the default Home tab). So drive the navigation here too,
+      // deterministically: this runs on the same event that fetched the address,
+      // so a successful connect always lands the user back on the flow's tab.
+      // `returnRoute` is the canonical URL path ("/payments") used by the
+      // deep-link redirect, where route groups are transparent. Programmatic
+      // navigation to a NativeTab, though, needs the explicit "(tabs)" group
+      // segment — the codebase navigates to tabs via "/(tabs)/payments", and the
+      // bare "/payments" does NOT focus the native tab. Build that form here.
+      if (returnRoute) {
+        const navTarget = `/(tabs)${returnRoute}`
+        console.log("[withdraw-return] landConnectedRecipient → navigate", navTarget)
+        router.navigate(navTarget)
+      }
+      setPrefillAddress(getAddress(address))
+      setPrefillAlias(alias)
+      setPrefillProvenance("deposit-attested")
+      setWalletPickerVisible(false)
+      requestAnimationFrame(() => setOnchainStartMode("form"))
+    },
+    [returnRoute, router, setWalletPickerVisible],
+  )
+
+  // Auto-navigate: once the WC handshake initiated from this picker completes
+  // (connectionStatus disconnected/connecting → connected, with an address),
+  // land the recipient form. Mirrors useReceiveFromEth's picker→amount effect:
+  // `prevConnectionStatus` gates it to the transition (a stale "connected" never
+  // fires), `connectInitiatedRef` scopes the shared global WC state to the
+  // instance that asked, and `walletPickerVisible` ensures the picker is still
+  // up (it stays visible while the app backgrounds to the wallet — there is no
+  // intermediate spinner screen, same as the deposit flow).
+  useEffect(() => {
+    const wasConnected = prevConnectionStatus.current === "connected"
+    prevConnectionStatus.current = walletConnect.connectionStatus
+    if (
+      walletPickerVisible &&
+      connectInitiatedRef.current &&
+      !wasConnected &&
+      walletConnect.connectionStatus === "connected" &&
+      walletConnect.connectedAddress
+    ) {
+      connectInitiatedRef.current = false
+      // Do NOT clear the return flag here. A wallet round-trip can deliver more
+      // than one `wallet-mobile://` foreground; a later one arriving after a
+      // clear would fall through `app/+native-intent.tsx` to the bare path and
+      // bounce the user to Home. Mirror the Receive-from-Eth flow's
+      // non-consuming model — the flag is disarmed on flow open/close (and on
+      // Home-deposit open), with the TTL as the backstop.
+      landConnectedRecipient(
+        walletConnect.connectedAddress,
+        walletConnect.connectedWalletName ?? "",
+      )
+    }
+  }, [
+    walletPickerVisible,
+    walletConnect.connectionStatus,
+    walletConnect.connectedAddress,
+    walletConnect.connectedWalletName,
+    landConnectedRecipient,
+  ])
+
   // ── Imperative entry points ──────────────────────────────────────────────
 
   const openForLinkedWallet = useCallback(
@@ -192,6 +302,11 @@ export function useWithdrawIntegration(
         Alert.alert("Invalid recipient", "This linked wallet has no valid L1 address.")
         return
       }
+      // Fresh entry — drop any abandoned external-wallet return arm (ours and a
+      // stale receive-eth one, which app/+native-intent.tsx checks first).
+      connectInitiatedRef.current = false
+      clearWithdrawReturnPending()
+      clearReceiveEthReturnPending()
       withdrawFlow.reset()
       setWalletPickerVisible(false)
       setWithdrawFundsVisible(false)
@@ -212,6 +327,11 @@ export function useWithdrawIntegration(
   )
 
   const openSendToL1 = useCallback(() => {
+    // Fresh entry — drop any abandoned external-wallet return arm (ours and a
+    // stale receive-eth one, which app/+native-intent.tsx checks first).
+    connectInitiatedRef.current = false
+    clearWithdrawReturnPending()
+    clearReceiveEthReturnPending()
     setWalletPickerVisible(false)
     setWithdrawFundsVisible(false)
     withdrawFlow.reset()
@@ -258,6 +378,10 @@ export function useWithdrawIntegration(
   // ── OnchainWithdraw (picker + form) handlers ─────────────────────────────
 
   const handleOnchainWithdrawBack = useCallback(() => {
+    // Closing the flow — disarm any external-wallet return so a late deep-link
+    // can't pull the user back here.
+    connectInitiatedRef.current = false
+    clearWithdrawReturnPending()
     setOnchainWithdrawVisible(false)
     withdrawFlow.reset()
     clearPrefill()
@@ -312,29 +436,68 @@ export function useWithdrawIntegration(
 
   const handleConnectWallet = useCallback(() => {
     // Open the reused wallet picker over the OnchainWithdraw screen (which
-    // stays mounted in `.recent` underneath).
+    // stays mounted in `.recent` underneath). Reset the connect guard so a stale
+    // arm from an abandoned earlier tap can't auto-land on the next connection.
+    connectInitiatedRef.current = false
     setWalletPickerVisible(true)
   }, [setWalletPickerVisible])
 
   const handleWalletPickerTap = useCallback(
-    (event: { nativeEvent: { id: string } }) => {
-      // Live WalletConnect is deferred — tapping a wallet routes to the manual
-      // address form with the wallet's name pre-filled (the user pastes the
-      // address). OnchainWithdraw stays mounted underneath; flip its startMode
-      // recent → form on the next frame so the prefillAlias prop lands first
-      // (avoids a startMode/alias prop-ordering race across the bridge).
-      const name = walletNameForId(event.nativeEvent.id)
-      setPrefillAddress("")
-      setPrefillAlias(name)
-      setPrefillProvenance("saved-recipient")
-      setWalletPickerVisible(false)
-      requestAnimationFrame(() => setOnchainStartMode("form"))
+    async (event: { nativeEvent: { id: string } }) => {
+      // Live external-wallet connect: open the wallet app, let the user approve,
+      // and use the connected account address as the withdrawal recipient.
+      // Mirrors useReceiveFromEth.handleWalletTap. The picker stays visible
+      // while the app backgrounds to the wallet; the auto-navigate effect above
+      // lands the recipient form once `connectedAddress` arrives on return.
+      const id = event.nativeEvent.id
+
+      // Generic "Wallet Connect" row → open the AppKit modal (no specific wallet).
+      if (id === WALLETCONNECT_ROW_ID) {
+        if (walletConnect.connectionStatus === "connected") {
+          await walletConnect.disconnect()
+        }
+        if (returnRoute) markWithdrawReturnPending(returnRoute)
+        connectInitiatedRef.current = true
+        walletConnect.connect()
+        return
+      }
+
+      const wallet = WALLETS.find((w) => w.id === id)
+      if (!wallet) return
+
+      // Same wallet already connected → reuse its address, skip the round-trip.
+      if (
+        walletConnect.connectionStatus === "connected" &&
+        walletConnect.connectedWalletId === wallet.id &&
+        walletConnect.connectedAddress
+      ) {
+        landConnectedRecipient(
+          walletConnect.connectedAddress,
+          walletConnect.connectedWalletName ?? wallet.name,
+        )
+        return
+      }
+
+      // Otherwise (re)connect: drop any stale session first so a leftover
+      // address from a different wallet can't be mistaken for this one, arm the
+      // deep-link return, then deep-link out (fire-and-forget — the effect picks
+      // up the connection transition). Coinbase routes through AppKit's
+      // CoinbaseConnector, which returns an account just like the WC v2 wallets.
+      if (walletConnect.connectionStatus === "connected") {
+        await walletConnect.disconnect()
+      }
+      if (returnRoute) markWithdrawReturnPending(returnRoute)
+      connectInitiatedRef.current = true
+      walletConnect.connect(wallet)
     },
-    [walletNameForId, setWalletPickerVisible],
+    [walletConnect, returnRoute, landConnectedRecipient],
   )
 
   const handleWalletPickerBack = useCallback(() => {
     // Dismiss the picker; OnchainWithdraw remains visible underneath in `.recent`.
+    // Disarm any in-flight connect so a late return can't surprise-land the form.
+    connectInitiatedRef.current = false
+    clearWithdrawReturnPending()
     setWalletPickerVisible(false)
   }, [setWalletPickerVisible])
 
@@ -395,6 +558,8 @@ export function useWithdrawIntegration(
     // (`handleWithdrawAmountEntered`), so hiding it here is a defensive no-op;
     // the key is that it is NOT visible at this point, so dismissing
     // WithdrawFunds doesn't briefly uncover the picker.
+    connectInitiatedRef.current = false
+    clearWithdrawReturnPending()
     setOnchainWithdrawVisible(false)
     setWithdrawFundsVisible(false)
     withdrawFlow.reset()

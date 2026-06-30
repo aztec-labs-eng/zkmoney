@@ -19,16 +19,21 @@
  * normal `wallet-mobile://` / handshake (`<tag>.zk.money/connect`) routing is
  * unaffected.
  *
- * Exception: the WalletConnect return for the Receive-from-Eth flow. That flow
- * lives on the (non-default) Receive tab, but the wallet re-opens us via the
- * bare `wallet-mobile://` redirect, which would otherwise resolve to the default
- * Home tab and strand the user off the flow. When that flow armed the return
- * (`markReceiveEthReturnPending`), route back to `/receive` so its still-mounted
- * overlay resumes. The flag scopes this strictly to that flow — the Home deposit
- * flow returns via the same `wallet-mobile://` URL but never arms the flag, so it
- * keeps landing on Home.
+ * Exception: the WalletConnect return for the Receive-from-Eth and L2→L1
+ * withdraw flows. Both live on a (non-default) tab — Receive (`/receive`) and
+ * Send (`/payments`) respectively — but the wallet re-opens us via the bare
+ * `wallet-mobile://` redirect, which would otherwise resolve to the default Home
+ * tab and strand the user off the flow. When such a flow armed its return
+ * (`markReceiveEthReturnPending` / `markWithdrawReturnPending`), route back to
+ * the armed tab so the still-mounted overlay resumes. The flags scope this
+ * strictly to those flows — the Home deposit flow returns via the same
+ * `wallet-mobile://` URL but never arms a flag, so it keeps landing on Home.
+ * Receive-from-Eth is checked FIRST so an active receive flow always wins over a
+ * stale withdraw arm (the withdraw flow conversely clears the receive flag on
+ * open — see `useWithdrawIntegration`).
  */
 import { isReceiveEthReturnPending } from "../src/wallet/pendingReceiveEthReturn"
+import { withdrawReturnRoute } from "../src/wallet/pendingWithdrawReturn"
 
 export function redirectSystemPath({
   path,
@@ -37,8 +42,13 @@ export function redirectSystemPath({
   initial: boolean
 }): string | null {
   if (path && isPaylinkDeeplink(path)) return null
-  if (path && isWalletConnectReturn(path) && isReceiveEthReturnPending()) {
-    return "/receive"
+  if (path && isWalletConnectReturn(path)) {
+    const receivePending = isReceiveEthReturnPending()
+    const withdrawRoute = withdrawReturnRoute()
+    // Temporary diagnostic (withdraw connect-return routing) — remove once confirmed.
+    console.log("[withdraw-return] native-intent wc-return", { path, receivePending, withdrawRoute })
+    if (receivePending) return "/receive"
+    if (withdrawRoute) return withdrawRoute
   }
   return path
 }

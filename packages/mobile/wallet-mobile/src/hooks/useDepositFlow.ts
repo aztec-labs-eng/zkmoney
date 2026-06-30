@@ -29,6 +29,7 @@ import { WALLETS, walletProviderSlug, type ListedWallet } from "../wallet/wallet
 import { getL1TokenAddress, TARGET_CHAIN } from "../wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { clearReceiveEthReturnPending } from "../wallet/pendingReceiveEthReturn"
+import { clearWithdrawReturnPending } from "../wallet/pendingWithdrawReturn"
 import { NETWORK } from "../config"
 import { asyncStorageAdapter } from "../platform"
 import {
@@ -210,9 +211,11 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
       JSON.stringify(userTag),
     )
     // This flow lives on Home; its `wallet-mobile://` return must land on Home.
-    // Disarm any redirect the Receive-from-Eth flow left armed (e.g. a launch the
-    // user cancelled and abandoned) so it can't yank this return onto /receive.
+    // Disarm any redirect the Receive-from-Eth or withdraw flow left armed (e.g.
+    // a launch the user cancelled and abandoned) so it can't yank this return
+    // onto /receive or /payments.
     clearReceiveEthReturnPending()
+    clearWithdrawReturnPending()
     try {
       await walletConnect.disconnect()
     } catch (err) {

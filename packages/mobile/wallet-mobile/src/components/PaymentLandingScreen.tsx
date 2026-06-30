@@ -1042,6 +1042,10 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
           recentWallets={recentWithdrawWallets}
           currentUserName={currentUserName}
           currentUserHandle={currentUserHandle}
+          // This mount lives on the Send tab (off the default Home tab), so the
+          // "Connect your mobile wallet" deep-link return must be routed back
+          // here — a bare wallet-mobile:// return otherwise lands on Home.
+          returnRoute="/payments"
           onActiveChange={setWithdrawActive}
         />
       )}

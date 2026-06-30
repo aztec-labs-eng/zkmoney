@@ -46,6 +46,16 @@ export interface WithdrawFlowNativeProps {
   currentUserName?: string
   currentUserHandle?: string
   /**
+   * expo-router path the external-wallet ("Connect your mobile wallet") deep-link
+   * return should land on. The connect path launches a wallet app, which
+   * re-foregrounds us via the bare `wallet-mobile://` redirect — that resolves to
+   * the default (Home) tab, so a mount living off Home must arm a redirect back
+   * to its own route (see `pendingWithdrawReturn` + `app/+native-intent.tsx`).
+   * The Send-landing mount passes `/payments`; the Home-tab mount omits it (its
+   * bare return already resolves to Home).
+   */
+  returnRoute?: string
+  /**
    * Fires `true` whenever any withdraw surface (picker / form / wallet picker /
    * amount-confirm-detail) is open and `false` when they all close. The Home
    * tab (where this is mounted) feeds it into its single-writer tab-bar effect
@@ -65,11 +75,12 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
       recentWallets = [],
       currentUserName = "You",
       currentUserHandle = "@",
+      returnRoute,
       onActiveChange,
     },
     ref,
   ) => {
-    const integration = useWithdrawIntegration({ balance })
+    const integration = useWithdrawIntegration({ balance, returnRoute })
 
     // Report active state up so the Home tab's single-writer effect hides the
     // bottom tab bar while any withdraw surface is open.
