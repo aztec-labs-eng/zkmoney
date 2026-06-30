@@ -57,17 +57,20 @@ export {
   type SpendMetadataResolver,
   type NullificationEffectData,
   type InsertionEffectData,
+  type ClaimEffectData,
 } from "@oxide/oxide-client/token_operations_collector.js"
 
 import type {
   NullificationEffectData,
   InsertionEffectData,
+  ClaimEffectData,
   SpendMetadata,
 } from "@oxide/oxide-client/token_operations_collector.js"
 
 const NULLIFICATION_EFFECT_TYPE = 1
 const INSERTION_EFFECT_TYPE = 2
 const WITHDRAWAL_EFFECT_TYPE = 3
+const CLAIM_EFFECT_TYPE = 4
 
 /**
  * Mirror of `NoteStage` from `aztec-nr/aztec/src/note/note_metadata.nr`. A nullification
@@ -104,6 +107,11 @@ const INSERTION_EFFECT_LEN = 5
 //   [3] processor_tip (u128), [4] prover_tip (u128), [5] randomness (Field)
 const WITHDRAWAL_EFFECT_LEN = 6
 
+// ClaimEffect serialization layout (from effects.nr):
+//   [0] typ (u8), [1] recipient (AztecAddress), [2] amount (u128),
+//   [3] message_secret (Field), [4] inbox_index (Field), [5] message_hash (Field)
+const CLAIM_EFFECT_LEN = 6
+
 export interface CollectedTokenEffects {
   nullifiedNotes: NullificationEffectData[]
   createdNotes: NoteData[]
@@ -113,6 +121,12 @@ export interface CollectedTokenEffects {
    * content hash is computed from.
    */
   withdrawals: OutboxWithdrawal[]
+  /**
+   * Lazy-claimed L1 deposits the spend consumed, parsed from the contract's `CLAIM_EFFECT`
+   * stream. `buildTeeOperation` turns each into a `DepositClaim` (fetching the L1->L2 inbox
+   * membership witness) so the TEE operation balances created notes against claimed deposits.
+   */
+  claims: ClaimEffectData[]
   /**
    * Notes whose insertion was squashed against a same-tx, same-phase nullification. The kernel
    * makes these transient (never lands them in the note hash tree), but the contract still
@@ -158,6 +172,7 @@ export function collectTokenEffects(
   const nullifiedNotes: NullificationEffectData[] = []
   const createdNotes: NoteData[] = []
   const withdrawals: OutboxWithdrawal[] = []
+  const claims: ClaimEffectData[] = []
 
   for (const effect of tokenOffchainEffects) {
     if (effect.data.length === 0) {
@@ -181,12 +196,15 @@ export function collectTokenEffects(
       case WITHDRAWAL_EFFECT_TYPE:
         withdrawals.push(parseWithdrawalEffect(effect.data))
         break
+      case CLAIM_EFFECT_TYPE:
+        claims.push(parseClaimEffect(effect.data))
+        break
       default:
         throw new Error(`Unknown effect type ${typ}`)
     }
   }
 
-  return squashTransientPairs(nullifiedNotes, createdNotes, withdrawals)
+  return squashTransientPairs(nullifiedNotes, createdNotes, withdrawals, claims)
 }
 
 /**
@@ -286,7 +304,8 @@ function isTokenAccountingEffect(data: Fr[]): boolean {
   return (
     (typ === NULLIFICATION_EFFECT_TYPE && data.length === NULLIFICATION_EFFECT_LEN) ||
     (typ === INSERTION_EFFECT_TYPE && data.length === INSERTION_EFFECT_LEN) ||
-    (typ === WITHDRAWAL_EFFECT_TYPE && data.length === WITHDRAWAL_EFFECT_LEN)
+    (typ === WITHDRAWAL_EFFECT_TYPE && data.length === WITHDRAWAL_EFFECT_LEN) ||
+    (typ === CLAIM_EFFECT_TYPE && data.length === CLAIM_EFFECT_LEN)
   )
 }
 
@@ -337,6 +356,19 @@ function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
   }
 }
 
+function parseClaimEffect(data: Fr[]): ClaimEffectData {
+  if (data.length !== CLAIM_EFFECT_LEN) {
+    throw new Error(`Expected ${CLAIM_EFFECT_LEN} fields for ClaimEffect, got ${data.length}`)
+  }
+  return {
+    recipient: AztecAddress.fromField(data[1]!),
+    amount: data[2]!.toBigInt(),
+    messageSecret: data[3]!,
+    inboxIndex: data[4]!.toBigInt(),
+    messageHash: data[5]!,
+  }
+}
+
 /**
  * Drop create+nullify pairs that target a note created in this same tx in the same execution
  * phase. See `collectTokenEffects` for the predicate.
@@ -349,6 +381,7 @@ function squashTransientPairs(
   nullifiedNotes: NullificationEffectData[],
   createdNotes: NoteData[],
   withdrawals: OutboxWithdrawal[],
+  claims: ClaimEffectData[],
 ): CollectedTokenEffects {
   const insertionsByKey = new Map<string, number[]>()
   createdNotes.forEach((note, i) => {
@@ -396,6 +429,7 @@ function squashTransientPairs(
     nullifiedNotes: remainingNullified,
     createdNotes: remainingCreated,
     withdrawals,
+    claims,
     squashedTransientNotes,
   }
 }

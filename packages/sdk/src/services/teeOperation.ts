@@ -256,8 +256,8 @@ export function requireSpendMetadataResolver(
  * authwit-capture / gas-estimation pass, plus the PXE sync point and the
  * gas pricing of the finalize delta (see `obsidion/stagedExecution.ts`).
  *
- * For the `Operation` variants this helper batches (`claim` / `transfer` /
- * `withdraw` / `outerCall`), see the canonical type definition at
+ * For the `Operation` variants this helper batches (`transfer` / `withdraw` /
+ * `outerCall`), see the canonical type definition at
  * `src/oxide/l2_operations.ts` — in particular the `outerCall` JSDoc, which
  * documents the cross-contract dispatch contract (no `from` field,
  * `additionalScopes` for outer-contract-owned notes, etc.).
@@ -337,8 +337,9 @@ export async function buildTeeOperation(
     /** Resolves a nullification effect into the spend metadata the TEE needs.
      *  Optional — only required when the simulated batch produces at least
      *  one nullification (e.g. transfer or withdraw spends an existing note).
-     *  A claim-only batch can omit it; `buildTeeOperation` throws a clear
-     *  error if a nullification shows up without a resolver. */
+     *  A batch that only consumes a lazy-claimed deposit (no note spend) can
+     *  omit it; `buildTeeOperation` throws a clear error if a nullification
+     *  shows up without a resolver. */
     resolveSpendMetadata?: SpendMetadataResolver
     /** Extra addresses whose private state PXE should expose during the
      *  simulation. Required for paylink flavour where `batchSender =
@@ -413,26 +414,24 @@ export async function buildTeeOperation(
     // hand-rolled withdrawals accumulator here — `buildTokenOperation` sources them from
     // `collected.withdrawals`.
     const deposits: DepositClaim[] = []
-    for (const op of operations) {
-      if (op.kind === "claim") {
-        const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, op.messageKey)
-        if (!witness) {
-          throw new Error(`No L1->L2 membership witness for deposit message ${op.messageKey}`)
-        }
-        const [witnessLeafIndex, siblingPath] = witness
-        if (witnessLeafIndex !== op.messageLeafIndex) {
-          throw new Error(
-            `Deposit witness leaf index ${witnessLeafIndex} does not match event leaf index ${op.messageLeafIndex}`,
-          )
-        }
-        deposits.push({
-          recipient: op.recipient,
-          amount: op.amount,
-          messageSecret: op.messageSecret,
-          messageLeafIndex: op.messageLeafIndex,
-          siblingPath: siblingPath.toTuple(),
-        })
+    for (const claim of collected.claims) {
+      const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, claim.messageHash)
+      if (!witness) {
+        throw new Error(`No L1->L2 membership witness for deposit message ${claim.messageHash}`)
       }
+      const [witnessLeafIndex, siblingPath] = witness
+      if (witnessLeafIndex !== claim.inboxIndex) {
+        throw new Error(
+          `Deposit witness leaf index ${witnessLeafIndex} does not match claim effect leaf index ${claim.inboxIndex}`,
+        )
+      }
+      deposits.push({
+        recipient: claim.recipient,
+        amount: claim.amount,
+        messageSecret: claim.messageSecret,
+        messageLeafIndex: claim.inboxIndex,
+        siblingPath: siblingPath.toTuple(),
+      })
     }
 
     // Spend metadata for nullified notes.
