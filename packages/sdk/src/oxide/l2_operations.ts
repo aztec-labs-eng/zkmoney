@@ -53,24 +53,13 @@ export interface L2SubmitContext {
 }
 
 /**
- * One contract call within a submission's operation list. The `claim` /
- * `transfer` / `withdraw` variants map to `AssertedTokenContract` methods
- * directly; the `outerCall` variant carries an arbitrary outer-contract
- * interaction whose nested call into the token contract emits the
- * offchain effects the TEE signs over.
+ * One contract call within a submission's operation list. The `transfer` /
+ * `withdraw` variants map to `AssertedTokenContract` methods directly; the
+ * `outerCall` variant carries an arbitrary outer-contract interaction whose
+ * nested call into the token contract emits the offchain effects the TEE
+ * signs over.
  */
 export type Operation =
-  | {
-      kind: "claim"
-      /** L2 account that receives the minted note. */
-      recipient: AztecAddress
-      amount: bigint
-      messageSecret: Fr
-      /** Index of the L1 -> L2 message leaf returned by the inbox. */
-      messageLeafIndex: bigint
-      /** Message-key hash the inbox emitted; used to fetch the membership witness. */
-      messageKey: Fr
-    }
   | {
       kind: "transfer"
       /** Owner of the notes being spent. Must equal the batch `from`. */
@@ -103,7 +92,7 @@ export type Operation =
        * emits; it neither knows nor cares about the outer contract. `args.tokenContract` is still the
        * token contract — used by `collectTokenEffects` (filtering by token address) and by capsule
        * slot derivation. The outer call DOES NOT contribute to `deposits` / `withdrawals`; if you need
-       * a bridge claim or withdraw, use the dedicated `claim` / `withdraw` operation kinds.
+       * a bridge withdraw, use the dedicated `withdraw` operation kind.
        *
        * This variant carries no `from` field — the kernel-level batch sender is the only
        * identity, and the nested token call enforces its own `from == msg_sender()` via authwit

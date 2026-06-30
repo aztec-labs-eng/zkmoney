@@ -108,10 +108,7 @@ export class TokenService extends ServiceContractBase {
     }
 
     // Fetch the relayer's L2 sender address and register it so the PXE
-    // can discover incoming claim notes from the bridge-relayer. Ported
-    // verbatim from the legacy `TokenBridgeService.create` so the
-    // relayer-sender registration side effect is preserved once
-    // `TokenBridgeService` is deleted in U7.
+    // can discover incoming claim notes from the bridge-relayer.
     if (relayerUrl) {
       try {
         const res = await fetch(
@@ -207,10 +204,6 @@ export class TokenService extends ServiceContractBase {
     capsules: Capsule[],
   ): ContractFunctionInteraction {
     switch (op.kind) {
-      case "claim":
-        return tokenContract.methods
-          .claim!(op.recipient, op.amount, op.messageSecret, new Fr(op.messageLeafIndex))
-          .with({ capsules })
       case "transfer":
         return tokenContract.methods.transfer_private_to_private!(
           op.from,
@@ -471,8 +464,7 @@ export class TokenService extends ServiceContractBase {
    * the burn internally and emits the L2->L1 message. obsidion is compat-only:
    * both tips are passed as `0n`.
    *
-   * Ported from the legacy `TokenBridgeService.exitToL1Private` and routed
-   * through `buildTeeOperation + sendAndWait` (U4), so the final
+   * Routed through `buildTeeOperation + sendAndWait`, so the final
    * `BatchCall.send` flows back through `wallet.sendTx` and the
    * proving-progress + persist + cancel pipeline fires.
    */
@@ -665,8 +657,6 @@ export class TokenService extends ServiceContractBase {
    * Deploy a fresh bridge instance. The consolidated bridge takes only the L1
    * portal address; chain id is read from `context.chain_id()` at call time
    * (matches oxide). Returned bridge owns balance storage directly.
-   *
-   * Ported from the legacy `TokenBridgeService.deployBridge`.
    *
    * Registry-key concern: the inherited `ServiceBase.deployContract` writes
    * the deployed address under `this.contractName`, which is always the
