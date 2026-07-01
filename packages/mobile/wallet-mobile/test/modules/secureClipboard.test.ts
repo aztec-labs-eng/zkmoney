@@ -1,5 +1,5 @@
 /**
- * SecureClipboard wrapper routing (ULT-93 / #475): native present → native
+ * SecureClipboard wrapper routing: native present → native
  * helper; native missing → dev falls back to expo-clipboard, release throws
  * (never a plain cross-device write). Resolution is lazy + memoized, so each
  * case resets modules and re-imports (mirrors config.releaseMode.test).
