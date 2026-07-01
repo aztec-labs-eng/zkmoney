@@ -63,6 +63,24 @@ if (!__DEV__ && readTimingBenchFlag() && !IS_BENCHMARK_BUILD) {
   )
 }
 
+/**
+ * U9 live send-smoke: gates the on-device `store_unclaimed_deposit` panel
+ * (`U9SmokePanel`), which records a direct-`TEEPortal.deposit` funding into this
+ * PXE from the params the off-device `@obsidion/sdk` `u9:fund` script prints. The
+ * smoke needs a Release build (native proving), so `__DEV__` can't gate it. Unlike
+ * IS_TEST_ACCOUNT this is a loud WARN, not a crash: the panel can only record a
+ * REAL L1 deposit (the contract verifies the L1->L2 message membership) — it mints
+ * no value. Real prod-safety is the flag never being in committed `.env`.
+ */
+export const U9_SMOKE = process.env.EXPO_PUBLIC_U9_SMOKE === "true"
+if (!__DEV__ && U9_SMOKE) {
+  console.warn(
+    "[U9SmokePanel] EXPO_PUBLIC_U9_SMOKE=true is active in a Release build. It exposes the " +
+      "store-unclaimed-deposit smoke panel; this must NOT be a production/store build — unset " +
+      "the flag before shipping.",
+  )
+}
+
 export const IS_SIMULATOR = !Device.isDevice
 
 /**
@@ -152,13 +170,13 @@ export const RELAYER_HEADERS: Record<string, string> = RELAYER_CLIENT_SECRET
 
 export const NODE_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
-    ? (process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL)
-    : (process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL),
+    ? process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL
+    : process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL,
 )
 export const L1_RPC_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
-    ? (process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL)
-    : (process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? ""),
+    ? process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL
+    : process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "",
 )
 
 // Set on process.env so SDK constants pick them up
@@ -200,8 +218,16 @@ const effectiveAddressRegistryUrl = ADDRESS_REGISTRY_URL || CORE_ADDRESS_REGISTR
 // resolve a manifest whose deployed bytecode the app can't match — fail fast at
 // config load rather than silently resolving then falling back to the registry.
 const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4"]
+const OXIDE_ENV_SELECTOR = process.env.EXPO_PUBLIC_OXIDE_ENV ?? "staging"
+if (OXIDE_ENV_SELECTOR !== "dev" && OXIDE_ENV_SELECTOR !== "staging") {
+  throw new Error(
+    `EXPO_PUBLIC_OXIDE_ENV=${OXIDE_ENV_SELECTOR} is not a valid oxide env selector ` +
+      `(expected "dev" or "staging"). Failing fast so a typo cannot silently resolve ` +
+      `staging during a dev smoke.`,
+  )
+}
 export const OXIDE_ENV_OVERRIDE: OxideEnvProfile | undefined =
-  (process.env.EXPO_PUBLIC_OXIDE_ENV ?? "staging") === "dev"
+  OXIDE_ENV_SELECTOR === "dev"
     ? {
         ...OXIDE_DEV_ENV_PROFILE,
         version: process.env.EXPO_PUBLIC_OXIDE_VERSION || OXIDE_DEV_ENV_PROFILE.version,
@@ -210,7 +236,9 @@ export const OXIDE_ENV_OVERRIDE: OxideEnvProfile | undefined =
 if (OXIDE_ENV_OVERRIDE && !OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
   throw new Error(
     `EXPO_PUBLIC_OXIDE_VERSION=${OXIDE_ENV_OVERRIDE.version} is not a parity-verified oxide stream. ` +
-      `Only ${OXIDE_VERSION_ALLOWLIST.join(", ")} matches the pinned vendored artifacts; other streams ` +
+      `Only ${OXIDE_VERSION_ALLOWLIST.join(
+        ", ",
+      )} matches the pinned vendored artifacts; other streams ` +
       `(v4new / v5 / mitch-* / vtest) resolve a manifest whose deployed bytecode the app's class IDs ` +
       `do not match. Unset EXPO_PUBLIC_OXIDE_VERSION or pin a parity-verified stream.`,
   )

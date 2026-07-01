@@ -1,11 +1,5 @@
 import React, { useEffect, useRef, useState } from "react"
-import {
-  StyleSheet,
-  Alert,
-  AppState,
-  type AppStateStatus,
-  DevSettings,
-} from "react-native"
+import { StyleSheet, Alert, AppState, type AppStateStatus, DevSettings } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import { SafeAreaProvider } from "react-native-safe-area-context"
@@ -75,7 +69,9 @@ import {
   RELAYER_URL,
   RELAYER_HEADERS,
   OXIDE_ENV_OVERRIDE,
+  U9_SMOKE,
 } from "../src/config"
+import { U9SmokePanel } from "../src/dev/U9SmokePanel"
 import { TARGET_CHAIN } from "../src/wallet/config"
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
@@ -179,7 +175,10 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             }
           }
           const authService = IS_TEST_ACCOUNT
-            ? TestAlphaAuthService.get(asyncStorageAdapter, new TestModeAsyncStorageMasterKeyVault())
+            ? TestAlphaAuthService.get(
+                asyncStorageAdapter,
+                new TestModeAsyncStorageMasterKeyVault(),
+              )
             : MobileAlphaAuthService.get()
           const cryptoProvider = new MskDerivedCryptoProvider(authService)
           const encryptedAdapter = new EncryptedStorageAdapter(asyncStorageAdapter, cryptoProvider)
@@ -356,6 +355,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
               {children}
               <AppKitModal />
               <BootOverlay />
+              {U9_SMOKE ? <U9SmokePanel /> : null}
             </WalletConnectProvider>
           </AppKitProvider>
         </FeeServiceProvider>
@@ -403,8 +403,7 @@ function BootOverlay() {
   // a local account; once it's `true` we're waiting on Face ID / MSK-gated
   // account hydration. Distinct labels so the user sees the boot progressing
   // rather than stuck on a single message across the two phases.
-  const stage =
-    accountExists === undefined ? "Loading account…" : "Unlocking account…"
+  const stage = accountExists === undefined ? "Loading account…" : "Unlocking account…"
 
   return (
     <NativeBootLoadingView
@@ -501,9 +500,9 @@ function TxLifecycleBoot() {
           raceStorage,
           node: {
             getTxReceipt: async (txHash: string) =>
-              obsidionWallet.node.getTxReceipt(txHash as unknown as Parameters<
-                typeof obsidionWallet.node.getTxReceipt
-              >[0]),
+              obsidionWallet.node.getTxReceipt(
+                txHash as unknown as Parameters<typeof obsidionWallet.node.getTxReceipt>[0],
+              ),
           },
         })
         lifecycleRef.current = lifecycle
@@ -563,9 +562,7 @@ function TxLifecycleBoot() {
           .load()
           .then(async () => {
             if (cancelled) return
-            const terminalRaces = raceStorage
-              .list()
-              .filter((r) => r.terminalState !== undefined)
+            const terminalRaces = raceStorage.list().filter((r) => r.terminalState !== undefined)
             await replayTerminalRaceRecords(
               terminalRaces,
               { storage: withdrawalStorage, tracker },

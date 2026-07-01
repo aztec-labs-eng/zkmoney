@@ -23,6 +23,7 @@
   "scripts": {
     "build": "pnpm --filter @obsidion/proving-progress build && pnpm --filter @obsidion/contracts build && pnpm --filter @obsidion/l1-bridge build && rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
+    "u9:fund": "tsx scripts/u9-fund-live.ts",
     "generate:malformed-jwt": "tsx scripts/generate-malformed-jwt-fixtures.mjs",
     "sync:malformed-jwt": "tsx scripts/sync-malformed-jwt-to-noir.mjs",
     "prove:zkjwt": "node scripts/generate-zkjwt-proof.mjs",
