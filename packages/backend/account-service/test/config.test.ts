@@ -77,4 +77,11 @@ describe("loadConfig — live-dev a1 stack", () => {
     process.env.ALLOW_RAW_KEYS = "true"
     expect(loadConfig().paymasterSignerPrivateKey).toBe(RAW_KEY)
   })
+
+  it("refuses IS_TEST_MODE with OXIDE_ACCOUNT_CHAIN_ID unset (the 31337 default would bypass auth)", () => {
+    setDevLiveKmsEnv()
+    process.env.IS_TEST_MODE = "true"
+    delete process.env.OXIDE_ACCOUNT_CHAIN_ID
+    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_CHAIN_ID unset/)
+  })
 })

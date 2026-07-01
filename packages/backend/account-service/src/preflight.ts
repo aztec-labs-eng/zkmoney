@@ -64,3 +64,8 @@ export async function readPaymasterSigner(
     functionName: "signer",
   } as any)) as Address
 }
+
+/** Case-insensitive address equality for the paymaster-signer preflight (checksummed vs lowercase). */
+export function paymasterSignerMatches(onChainSigner: Address, expectedSigner: Address): boolean {
+  return onChainSigner.toLowerCase() === expectedSigner.toLowerCase()
+}

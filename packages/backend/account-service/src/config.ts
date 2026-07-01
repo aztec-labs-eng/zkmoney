@@ -164,6 +164,17 @@ const DEV_CHAIN_IDS = new Set<bigint>([31337n])
 function assertTestModeAllowed(chainId: bigint, isTestMode: boolean): void {
   if (!isTestMode) return
   if (process.env.ALLOW_TEST_MODE === "true") return
+  // The dev-chain allowlist is only fail-closed when chainId is EXPLICIT: OXIDE_ACCOUNT_CHAIN_ID
+  // defaults to 31337 (the sole allowlisted dev chain), so an operator who sets IS_TEST_MODE=true
+  // but forgets chainId would silently satisfy the allowlist and run the App-Attest bypass on a
+  // funded service. Require it explicitly under test mode.
+  if (!process.env.OXIDE_ACCOUNT_CHAIN_ID) {
+    throw new Error(
+      "refusing IS_TEST_MODE=true with OXIDE_ACCOUNT_CHAIN_ID unset — it defaults to the dev chain " +
+        "(31337) and would silently satisfy the test-mode allowlist, bypassing App-Attest. Set " +
+        "OXIDE_ACCOUNT_CHAIN_ID explicitly (or ALLOW_TEST_MODE=true to override).",
+    )
+  }
   const nodeEnv = process.env.NODE_ENV
   const deployedTier = !!nodeEnv && nodeEnv !== "test" && nodeEnv !== "development"
   if (!DEV_CHAIN_IDS.has(chainId) || deployedTier) {

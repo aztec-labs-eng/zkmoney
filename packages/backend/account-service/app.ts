@@ -35,7 +35,12 @@ import { createAttestRouter } from "./src/services/attest/router.js"
 import { getPaymasterDeposit } from "@oxide/l1-contracts"
 
 import { ENTRYPOINT, createBundlerWalletClient, createL1PublicClient } from "./src/clients.js"
-import { hasP256Precompile, isBundlerAllowlisted, readPaymasterSigner } from "./src/preflight.js"
+import {
+  hasP256Precompile,
+  isBundlerAllowlisted,
+  paymasterSignerMatches,
+  readPaymasterSigner,
+} from "./src/preflight.js"
 import { freezeGate } from "./src/gating/freeze.js"
 import { OperatorMonitor, thresholdsFromOps } from "./src/funding/operatorMonitor.js"
 import { AppAttestVerifier } from "./src/gating/AppAttestVerifier.js"
@@ -121,7 +126,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     // its on-chain `signer`, so a mismatch reverts every sponsored op at validation. This is
     // an environment-correctness check like the P-256 + bundler-allowlist preflights.
     const onChainSigner = await readPaymasterSigner(publicClient, paymasterAddr)
-    if (onChainSigner.toLowerCase() !== signer.address.toLowerCase()) {
+    if (!paymasterSignerMatches(onChainSigner, signer.address)) {
       throw new Error(
         `OxidePaymaster ${paymasterAddr} verifies sponsorships against ${onChainSigner}, but the service ` +
           `signs with ${signer.address} — every sponsored op would revert at validation. Point ` +

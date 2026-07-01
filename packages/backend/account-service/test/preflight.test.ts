@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address, PublicClient } from "viem"
 
-import { isBundlerAllowlisted, readPaymasterSigner } from "../src/preflight.js"
+import { isBundlerAllowlisted, paymasterSignerMatches, readPaymasterSigner } from "../src/preflight.js"
 
 const PAYMASTER = "0x3333333333333333333333333333333333333333" as Address
 const SIGNER = "0x4444444444444444444444444444444444444444" as Address
@@ -31,5 +31,13 @@ describe("isBundlerAllowlisted", () => {
   it("returns false when the bundler is not allowlisted", async () => {
     const client = { readContract: vi.fn().mockResolvedValue(false) } as unknown as PublicClient
     expect(await isBundlerAllowlisted(client, PAYMASTER, BUNDLER)).toBe(false)
+  })
+})
+
+describe("paymasterSignerMatches", () => {
+  it("compares signer addresses case-insensitively", () => {
+    expect(paymasterSignerMatches(SIGNER, SIGNER)).toBe(true)
+    expect(paymasterSignerMatches(SIGNER.toUpperCase() as Address, SIGNER)).toBe(true)
+    expect(paymasterSignerMatches(SIGNER, BUNDLER)).toBe(false)
   })
 })
