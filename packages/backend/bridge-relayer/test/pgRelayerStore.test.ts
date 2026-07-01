@@ -76,10 +76,10 @@ const ALICE_EOA = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Address
 const BOB_EOA = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as Address
 
 // A valid 32-byte AztecAddress in hex form
-const ALICE_AZTEC = AztecAddress.fromBigInt(
+const ALICE_AZTEC = AztecAddress.fromBigIntUnsafe(
   0x1111111111111111111111111111111111111111111111111111111111111111n,
 )
-const BOB_AZTEC = AztecAddress.fromBigInt(
+const BOB_AZTEC = AztecAddress.fromBigIntUnsafe(
   0x2222222222222222222222222222222222222222222222222222222222222222n,
 )
 
@@ -202,7 +202,7 @@ describe("user registrations", () => {
   })
 
   it("happy path: AztecAddress with non-trivial bigint value round-trips correctly", async () => {
-    const bigAddress = AztecAddress.fromBigInt(
+    const bigAddress = AztecAddress.fromBigIntUnsafe(
       0x0f1e2d3c4b5a6978879665544332211000ffeeddccbbaa9988776655443322n,
     )
     await store.registerUser(makeUser({ recipient: bigAddress }))

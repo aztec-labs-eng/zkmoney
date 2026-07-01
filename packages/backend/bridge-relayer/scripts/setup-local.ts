@@ -141,7 +141,7 @@ async function main() {
   const draftBridgeContext = {
     l1Portal: TeeEthAddress.ZERO,
     l1ChainId: L1_CHAIN_ID,
-    l2Bridge: AztecAddress.ZERO,
+    l2Portal: AztecAddress.ZERO,
     rollupVersion: BigInt(nodeInfo.rollupVersion),
   }
   const teeSigner = process.env.TEE_SECP_SK?.trim()
@@ -322,7 +322,7 @@ async function main() {
   const reifiedSigner = teeSigner.withBridgeContext({
     l1Portal: TeeEthAddress.fromString(portalAddress),
     l1ChainId: L1_CHAIN_ID,
-    l2Bridge: l2BridgeAddress,
+    l2Portal: l2BridgeAddress,
     rollupVersion: BigInt(nodeInfo.rollupVersion),
   })
   await bridgeService.setTeeSigner(reifiedSigner)

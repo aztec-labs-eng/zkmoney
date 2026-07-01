@@ -15,7 +15,7 @@ export async function registerContracts(
 
   const bridgeAddress = process.env.BRIDGE_ADDRESS
   assert(bridgeAddress, "BRIDGE_ADDRESS is not set")
-  const bridgeInstance = await wallet.node.getContract(AztecAddress.fromString(bridgeAddress))
+  const bridgeInstance = await wallet.node.getContract(AztecAddress.fromStringUnsafe(bridgeAddress))
   if (bridgeInstance) {
     await wallet.pxe.registerContract({ instance: bridgeInstance, artifact: bridgeArtifact })
   }
@@ -24,7 +24,7 @@ export async function registerContracts(
   const tokenArtifact = await contractService.getArtifactForContract("assertedToken")
   const tokenAddress = process.env.TOKEN_ADDRESS
   assert(tokenAddress, "TOKEN_ADDRESS is not set")
-  const tokenInstance = await wallet.node.getContract(AztecAddress.fromString(tokenAddress))
+  const tokenInstance = await wallet.node.getContract(AztecAddress.fromStringUnsafe(tokenAddress))
   if (tokenInstance) {
     await wallet.pxe.registerContract({ instance: tokenInstance, artifact: tokenArtifact })
   }

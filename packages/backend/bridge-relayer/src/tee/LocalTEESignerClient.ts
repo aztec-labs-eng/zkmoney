@@ -19,7 +19,9 @@
 import { Buffer32 } from "@aztec/foundation/buffer"
 
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
-import type { BridgeContext } from "@oxide/oxide-lib/types.js"
+// v5 renamed BridgeContext → PortalContext; obsidion keeps `bridgeContext` as the
+// consumer-facing name but binds the same underlying (l1Portal, l2Portal, rollupVersion).
+import type { PortalContext as BridgeContext } from "@oxide/oxide-lib/types.js"
 
 import type { ITEESigner } from "./ITEESigner.js"
 
@@ -84,20 +86,24 @@ export class LocalTEESignerClient implements ITEESigner {
     return this.inner.tokenAddress
   }
   get bridgeContext(): BridgeContext {
-    return (this.inner as unknown as { bridgeContext: BridgeContext }).bridgeContext
+    return (this.inner as unknown as { portalContext: BridgeContext }).portalContext
   }
 
   withBridgeContext(bridgeContext: BridgeContext): LocalTEESignerClient {
-    return new LocalTEESignerClient(this.inner.withBridgeContext(bridgeContext))
+    return new LocalTEESignerClient(this.inner.withPortalContext(bridgeContext))
   }
 
   // Delegate every oxide TeeSigner method through the inner signer.
   signTokenOperation: LocalTeeSigner["signTokenOperation"] = (...args) =>
     this.inner.signTokenOperation(...args)
-  signExitFinalization: LocalTeeSigner["signExitFinalization"] = (...args) =>
-    this.inner.signExitFinalization(...args)
-  signFrozenNotesEscapeDoorFinalization: LocalTeeSigner["signFrozenNotesEscapeDoorFinalization"] =
-    (...args) => this.inner.signFrozenNotesEscapeDoorFinalization(...args)
-  signFrozenMessageEscapeDoorFinalization: LocalTeeSigner["signFrozenMessageEscapeDoorFinalization"] =
-    (...args) => this.inner.signFrozenMessageEscapeDoorFinalization(...args)
+  signWithdrawalFinalization: LocalTeeSigner["signWithdrawalFinalization"] = (...args) =>
+    this.inner.signWithdrawalFinalization(...args)
+  signFrozenNotesRefundFinalization: LocalTeeSigner["signFrozenNotesRefundFinalization"] = (
+    ...args
+  ) => this.inner.signFrozenNotesRefundFinalization(...args)
+  signFrozenDepositRefundFinalization: LocalTeeSigner["signFrozenDepositRefundFinalization"] = (
+    ...args
+  ) => this.inner.signFrozenDepositRefundFinalization(...args)
+  signUnprocessedDepositRefundFinalization: LocalTeeSigner["signUnprocessedDepositRefundFinalization"] =
+    (...args) => this.inner.signUnprocessedDepositRefundFinalization(...args)
 }

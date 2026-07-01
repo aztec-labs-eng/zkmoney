@@ -12,7 +12,7 @@
  *   native bigint, we use serializeJson/deserializeJson helpers that convert
  *   bigint ↔ string with a tagged wrapper so precision is never lost.
  * - AztecAddress is stored as its hex string representation and reconstructed
- *   on read via AztecAddress.fromString().
+ *   on read via AztecAddress.fromStringUnsafe().
  */
 
 import type { Pool } from "pg"
@@ -114,7 +114,7 @@ function rowToJob(row: JobRow): Job {
  */
 function rowToUser(row: UserRow): UserRegistration {
   return {
-    recipient: AztecAddress.fromString(row.recipient),
+    recipient: AztecAddress.fromStringUnsafe(row.recipient),
     depositEOA: row.deposit_eoa as Address,
     derivationIndex: BigInt(row.derivation_index),
   }

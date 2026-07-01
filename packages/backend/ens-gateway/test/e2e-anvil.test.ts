@@ -80,7 +80,7 @@ const userKeys: Record<string, UserKeyMaterial> = {
   frank: deriveUserKeys(5),
 }
 
-const DUMMY_L2_ADDRESS = AztecAddress.fromString(
+const DUMMY_L2_ADDRESS = AztecAddress.fromStringUnsafe(
   "0x00000000000000000000000000000000000000000000000000000000deadbeef",
 )
 const DUMMY_RESOLVER = "0x1111111111111111111111111111111111111111" as Address

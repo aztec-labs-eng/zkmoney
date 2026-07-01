@@ -68,7 +68,7 @@ export function createRegisterTagRouter(
 
           let sig: SchnorrSignature
           try {
-            sig = SchnorrSignature.fromString(signature)
+            sig = new SchnorrSignature(Buffer.from(signature.replace(/^0x/, ""), "hex"))
           } catch (err) {
             res.status(400).json({
               error: `Invalid signature format: ${

@@ -25,7 +25,7 @@ import { SponsoredFPCContractArtifact as LocalSponsorFPCContractArtifact } from 
 // match the deployment target.
 import TestnetSponsorFPCArtifactJson from "../../../contracts/src/artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
 import { SponsoredFeePaymentMethod, type FeePaymentMethod } from "@aztec/aztec.js/fee"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import assert from "assert"
@@ -320,7 +320,7 @@ export class FPCDeployer {
 
     if (overrideAddress) {
       // Use the provided address directly (e.g., Aztec team's announced address)
-      const address = AztecAddress.fromString(overrideAddress)
+      const address = AztecAddress.fromStringUnsafe(overrideAddress)
       console.log(`   Using override FPC address: ${address.toString()}`)
 
       // Still need to register the contract on PXE so simulation can resolve it
@@ -338,6 +338,7 @@ export class FPCDeployer {
 
       const gasSettings = GasSettings.fallback({
         maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
+        gasLimits: Gas.from((await this.wallet.node.getNodeInfo()).txsLimits.gas),
       })
       return new ObsidionFeeJuicePaymentMethod(address, gasSettings)
     }

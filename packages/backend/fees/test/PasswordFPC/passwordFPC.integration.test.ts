@@ -45,7 +45,7 @@ describe("FeeJuiceBridgeHandler", () => {
   })
 
   it("encodes the password as a Noir str<31> argument", async () => {
-    const paymentContract = AztecAddress.fromBigInt(123n)
+    const paymentContract = AztecAddress.fromBigIntUnsafe(123n)
     const paymentMethod = new PasswordFPCPaymentMethod(
       "password",
       paymentContract,

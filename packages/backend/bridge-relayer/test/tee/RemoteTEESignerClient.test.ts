@@ -35,7 +35,7 @@ function makeBridgeContext(overrides: Partial<BridgeContext> = {}): BridgeContex
   return {
     l1Portal: { toString: () => FAKE_PORTAL_ADDRESS } as any,
     l1ChainId: 11155111n,
-    l2Bridge: { toString: () => "0x0179ec8d15e0c2714a598fe64207275a9233dfff43e6e6da6c6ad4f6e2b23c83" } as any,
+    l2Portal: { toString: () => "0x0179ec8d15e0c2714a598fe64207275a9233dfff43e6e6da6c6ad4f6e2b23c83" } as any,
     rollupVersion: 1n,
     ...overrides,
   }
@@ -46,9 +46,10 @@ type FakeInnerSigner = {
   ethAddress: any
   encryptionPublicKey: any
   signTokenOperation: ReturnType<typeof vi.fn>
-  signExitFinalization: ReturnType<typeof vi.fn>
-  signFrozenNotesEscapeDoorFinalization: ReturnType<typeof vi.fn>
-  signFrozenMessageEscapeDoorFinalization: ReturnType<typeof vi.fn>
+  signWithdrawalFinalization: ReturnType<typeof vi.fn>
+  signFrozenNotesRefundFinalization: ReturnType<typeof vi.fn>
+  signFrozenDepositRefundFinalization: ReturnType<typeof vi.fn>
+  signUnprocessedDepositRefundFinalization: ReturnType<typeof vi.fn>
 }
 
 function makeFakeInnerSigner(overrides: Partial<FakeInnerSigner> = {}): FakeInnerSigner {
@@ -57,9 +58,10 @@ function makeFakeInnerSigner(overrides: Partial<FakeInnerSigner> = {}): FakeInne
     ethAddress: { toString: () => "0xenclave-eth" },
     encryptionPublicKey: {},
     signTokenOperation: vi.fn(async () => "tokenOpSig"),
-    signExitFinalization: vi.fn(async () => "exitFinSig"),
-    signFrozenNotesEscapeDoorFinalization: vi.fn(async () => "frozenNotesEscapeDoorSig"),
-    signFrozenMessageEscapeDoorFinalization: vi.fn(async () => "frozenMessageEscapeDoorSig"),
+    signWithdrawalFinalization: vi.fn(async () => "exitFinSig"),
+    signFrozenNotesRefundFinalization: vi.fn(async () => "frozenNotesRefundSig"),
+    signFrozenDepositRefundFinalization: vi.fn(async () => "frozenDepositRefundSig"),
+    signUnprocessedDepositRefundFinalization: vi.fn(async () => "unprocessedDepositRefundSig"),
     ...overrides,
   }
 }
@@ -184,19 +186,24 @@ describe("RemoteTEESignerClient", () => {
       // signTokenOperation
       await expect(client.signTokenOperation({} as any)).resolves.toBe("tokenOpSig")
       expect(fakeInner.signTokenOperation).toHaveBeenCalledTimes(1)
-      // signExitFinalization
-      await expect(client.signExitFinalization({} as any)).resolves.toBe("exitFinSig")
-      expect(fakeInner.signExitFinalization).toHaveBeenCalledTimes(1)
-      // signFrozenNotesEscapeDoorFinalization
-      await expect(client.signFrozenNotesEscapeDoorFinalization({} as any)).resolves.toBe(
-        "frozenNotesEscapeDoorSig",
+      // signWithdrawalFinalization
+      await expect(client.signWithdrawalFinalization({} as any)).resolves.toBe("exitFinSig")
+      expect(fakeInner.signWithdrawalFinalization).toHaveBeenCalledTimes(1)
+      // signFrozenNotesRefundFinalization
+      await expect(client.signFrozenNotesRefundFinalization({} as any)).resolves.toBe(
+        "frozenNotesRefundSig",
       )
-      expect(fakeInner.signFrozenNotesEscapeDoorFinalization).toHaveBeenCalledTimes(1)
-      // signFrozenMessageEscapeDoorFinalization
-      await expect(client.signFrozenMessageEscapeDoorFinalization({} as any)).resolves.toBe(
-        "frozenMessageEscapeDoorSig",
+      expect(fakeInner.signFrozenNotesRefundFinalization).toHaveBeenCalledTimes(1)
+      // signFrozenDepositRefundFinalization
+      await expect(client.signFrozenDepositRefundFinalization({} as any)).resolves.toBe(
+        "frozenDepositRefundSig",
       )
-      expect(fakeInner.signFrozenMessageEscapeDoorFinalization).toHaveBeenCalledTimes(1)
+      expect(fakeInner.signFrozenDepositRefundFinalization).toHaveBeenCalledTimes(1)
+      // signUnprocessedDepositRefundFinalization
+      await expect(client.signUnprocessedDepositRefundFinalization({} as any)).resolves.toBe(
+        "unprocessedDepositRefundSig",
+      )
+      expect(fakeInner.signUnprocessedDepositRefundFinalization).toHaveBeenCalledTimes(1)
     })
   })
 

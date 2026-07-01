@@ -209,7 +209,7 @@ function makeParams(overrides: Partial<WithdrawParams> = {}): WithdrawParams {
     amount: 1_000_000_000_000_000_000n,
     recipient: RECIPIENT,
     // Top byte 0x00 keeps us below the BN254 field modulus.
-    l2BridgeAddress: AztecAddress.fromString("0x00" + "cc".repeat(31)),
+    l2BridgeAddress: AztecAddress.fromStringUnsafe("0x00" + "cc".repeat(31)),
     l2TxHash: L2_TX_HASH,
     ...overrides,
   }
@@ -467,7 +467,7 @@ describe("L1Withdrawer withdrawFunds path", () => {
     )
     // L2 bridge address is forwarded from withdrawParams.l2BridgeAddress.
     expect((ctx as any).contract.toString()).toBe(
-      AztecAddress.fromString("0x00" + "cc".repeat(31)).toString(),
+      AztecAddress.fromStringUnsafe("0x00" + "cc".repeat(31)).toString(),
     )
     // payload: txHash + archiveRoot (derived from the burn block's checkpoint).
     expect(payload).toEqual(

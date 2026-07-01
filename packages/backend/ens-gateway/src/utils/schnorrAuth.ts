@@ -54,7 +54,11 @@ export async function verifyTagSignature(
   pubKey: Point,
   sig: SchnorrSignature,
 ): Promise<boolean> {
-  return schnorr.verifySignature(msg, pubKey, sig)
+  // v5 Schnorr verifies over a 32-byte field element (Poseidon2 challenge),
+  // not a raw byte buffer. The tag-auth message is a SHA-256 digest, reduced
+  // into the field. The signing side (mobile native schnorr) must match this
+  // encoding — coordinate + verify against a real signature before shipping.
+  return schnorr.verifySignature(Fr.fromBufferReduce(msg), pubKey, sig)
 }
 
 // ── Warmup ──────────────────────────────────────────────────────────────────────

@@ -19,7 +19,7 @@
 
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { GasFees, GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
 import { TxReceipt } from "@aztec/stdlib/tx"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 
@@ -28,7 +28,7 @@ import { Network, AssertedTokenContract, PasswordFPCPaymentMethod } from "@obsid
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
-import { buildTeeOperation, sendEmptyTxs } from "@obsidion/sdk"
+import { buildTeeOperation, sendEmptyTxs, getBlockBaseMaxFees } from "@obsidion/sdk"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { Capsule } from "@aztec/stdlib/tx"
 import { MAX_CLAIM_ATTEMPTS, MIN_FEE_FLOOR, PER_ATTEMPT_TIMEOUT_MS } from "./constants.js"
@@ -222,14 +222,20 @@ export class L2Claimer {
       // the submit then rejects with `Invalid tx: Insufficient fee per gas`
       // and the retry loop repeats the same race shape. 4× gives enough
       // ceiling to ride the prove window through a moving floor.
-      const minFees = await this.wallet.node.getCurrentMinFees()
+      // Base off the block base fee, not just the min-fee floor — the floor alone underprices
+      // and the sequencer drops the tx; see getBlockBaseMaxFees.
+      const minFees = await getBlockBaseMaxFees(this.wallet.node)
       // Apply fee floor (never submit with fee=0) + exponential escalation per retry
       const multiplier = 2 ** attempt
       const bumpedFees = new GasFees(
         BigInt(Math.max(Number(minFees.feePerDaGas), Number(MIN_FEE_FLOOR))) * BigInt(multiplier),
         BigInt(Math.max(Number(minFees.feePerL2Gas), Number(MIN_FEE_FLOOR))) * BigInt(multiplier),
       )
-      const gasSettings = GasSettings.fallback({ maxFeesPerGas: bumpedFees })
+      const { txsLimits } = await this.wallet.node.getNodeInfo()
+      const gasSettings = GasSettings.fallback({
+        maxFeesPerGas: bumpedFees,
+        gasLimits: Gas.from(txsLimits.gas),
+      })
 
       // Fee method, resolved per attempt so the embedded max_fee tracks the escalated gas.
       // testnet+: rebuild the PasswordFPC method with THIS attempt's gasSettings (so the in-circuit

@@ -127,7 +127,7 @@ export class FPCManager {
       options?.sponsoredFpcAddress,
     )
     if (options?.sponsoredFpcAddress) {
-      wallet.setOwnSponsorFPCAddress(AztecAddress.fromString(options.sponsoredFpcAddress))
+      wallet.setOwnSponsorFPCAddress(AztecAddress.fromStringUnsafe(options.sponsoredFpcAddress))
     } else {
       const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
       const sponsoredFPCInstance = await getSponsoredFPCInstance()

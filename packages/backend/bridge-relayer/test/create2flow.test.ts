@@ -96,6 +96,7 @@ function makeSchnorrFixtureResolver(account: InitialAccountData): SpendMetadataR
       salt: account.salt,
       signingKey: account.signingKey,
       creationTxHash: nullified.creationTxHash,
+      initializerless: account.type === "schnorr_initializerless",
     })
 }
 
@@ -320,7 +321,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     const draftBridgeContext = {
       l1Portal: TeeEthAddress.ZERO,
       l1ChainId: L1_CHAIN_ID,
-      l2Bridge: AztecAddress.ZERO,
+      l2Portal: AztecAddress.ZERO,
       rollupVersion: BigInt(nodeInfo.rollupVersion),
     }
     const teeSigner = await LocalTEESignerClient.ephemeral(draftBridgeContext)
@@ -412,7 +413,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     const reifiedSigner = teeSigner.withBridgeContext({
       l1Portal: TeeEthAddress.fromString(portalAddress),
       l1ChainId: L1_CHAIN_ID,
-      l2Bridge: l2BridgeAddress,
+      l2Portal: l2BridgeAddress,
       rollupVersion: BigInt(nodeInfo.rollupVersion),
     })
     await bridgeService.setTeeSigner(reifiedSigner)
@@ -461,11 +462,14 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     aliceData = accountsData[1]
     bobData = accountsData[2]
 
+    // v5 genesis funded accounts are `schnorr_initializerless` and carry their own signing key
+    // (not derived from the secret) — reproduce them with both to match the canonical address.
     const aliceDeploy = await obsidionWallet.createAdminAccount(
       aliceData.secret,
       aliceData.salt,
-      undefined,
+      aliceData.signingKey,
       sponsoredFeePaymentMethod,
+      true,
     )
     aliceSigningAccount = aliceDeploy.account as BaseAccount
     aliceL2Address = aliceSigningAccount.getAddress()
@@ -479,8 +483,9 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     const bobDeploy = await obsidionWallet.createAdminAccount(
       bobData.secret,
       bobData.salt,
-      undefined,
+      bobData.signingKey,
       sponsoredFeePaymentMethod,
+      true,
     )
     bobSigningAccount = bobDeploy.account as BaseAccount
     bobL2Address = bobSigningAccount.getAddress()

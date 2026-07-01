@@ -32,14 +32,17 @@
  * loud fail, no silent degradation.
  */
 
-import { Buffer32 } from "@aztec/foundation/buffer"
 import type { EthAddress } from "@aztec/foundation/eth-address"
 import type { ViemClient } from "@aztec/ethereum/types"
 import type { Hex } from "viem"
 
 import { TEEPortalContract } from "@oxide/l1-contracts/tee_portal.js"
 import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
-import type { BridgeContext, SecpPublicKey } from "@oxide/oxide-lib/types.js"
+import type {
+  PortalContext as BridgeContext,
+  P256PublicKey,
+  SecpPublicKey,
+} from "@oxide/oxide-lib/types.js"
 
 import type { ITEESigner } from "./ITEESigner.js"
 
@@ -67,7 +70,7 @@ function bridgeContextsEqual(a: BridgeContext, b: BridgeContext): boolean {
   return (
     a.l1Portal.toString() === b.l1Portal.toString() &&
     a.l1ChainId === b.l1ChainId &&
-    a.l2Bridge.toString() === b.l2Bridge.toString() &&
+    a.l2Portal.toString() === b.l2Portal.toString() &&
     a.rollupVersion === b.rollupVersion
   )
 }
@@ -109,7 +112,7 @@ export class RemoteTEESignerClient implements ITEESigner {
     return this.inner.ethAddress
   }
 
-  get encryptionPublicKey(): Buffer32 {
+  get encryptionPublicKey(): P256PublicKey {
     return this.inner.encryptionPublicKey
   }
 
@@ -134,9 +137,9 @@ export class RemoteTEESignerClient implements ITEESigner {
     throw new Error(
       "RemoteTEESignerClient: bridgeContext is baked at enclave boot and cannot be rebound. " +
         `Got l1Portal=${newContext.l1Portal.toString()}, l1ChainId=${newContext.l1ChainId}, ` +
-        `l2Bridge=${newContext.l2Bridge.toString()}, rollupVersion=${newContext.rollupVersion}; ` +
+        `l2Portal=${newContext.l2Portal.toString()}, rollupVersion=${newContext.rollupVersion}; ` +
         `expected l1Portal=${this._bridgeContext.l1Portal.toString()}, l1ChainId=${this._bridgeContext.l1ChainId}, ` +
-        `l2Bridge=${this._bridgeContext.l2Bridge.toString()}, rollupVersion=${this._bridgeContext.rollupVersion}.`,
+        `l2Portal=${this._bridgeContext.l2Portal.toString()}, rollupVersion=${this._bridgeContext.rollupVersion}.`,
     )
   }
 
@@ -144,10 +147,14 @@ export class RemoteTEESignerClient implements ITEESigner {
 
   signTokenOperation: RemoteTeeSigner["signTokenOperation"] = (...args) =>
     this.inner.signTokenOperation(...args)
-  signExitFinalization: RemoteTeeSigner["signExitFinalization"] = (...args) =>
-    this.inner.signExitFinalization(...args)
-  signFrozenNotesEscapeDoorFinalization: RemoteTeeSigner["signFrozenNotesEscapeDoorFinalization"] =
-    (...args) => this.inner.signFrozenNotesEscapeDoorFinalization(...args)
-  signFrozenMessageEscapeDoorFinalization: RemoteTeeSigner["signFrozenMessageEscapeDoorFinalization"] =
-    (...args) => this.inner.signFrozenMessageEscapeDoorFinalization(...args)
+  signWithdrawalFinalization: RemoteTeeSigner["signWithdrawalFinalization"] = (...args) =>
+    this.inner.signWithdrawalFinalization(...args)
+  signFrozenNotesRefundFinalization: RemoteTeeSigner["signFrozenNotesRefundFinalization"] = (
+    ...args
+  ) => this.inner.signFrozenNotesRefundFinalization(...args)
+  signFrozenDepositRefundFinalization: RemoteTeeSigner["signFrozenDepositRefundFinalization"] = (
+    ...args
+  ) => this.inner.signFrozenDepositRefundFinalization(...args)
+  signUnprocessedDepositRefundFinalization: RemoteTeeSigner["signUnprocessedDepositRefundFinalization"] =
+    (...args) => this.inner.signUnprocessedDepositRefundFinalization(...args)
 }

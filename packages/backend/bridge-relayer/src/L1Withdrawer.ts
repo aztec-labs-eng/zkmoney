@@ -163,7 +163,7 @@ export class L1Withdrawer {
 
     const tryGetProvenBlock = async (): Promise<number | null> => {
       try {
-        const n = await this.aztecNode.getProvenBlockNumber()
+        const n = await this.aztecNode.getBlockNumber("proven")
         consecutiveErrors = 0
         return n
       } catch (err) {
@@ -224,7 +224,8 @@ export class L1Withdrawer {
    * poll briefly in case the proof landed at the exact tip.
    */
   private async ensureWitnessReferenceBlock(archiveRoot: Fr): Promise<void> {
-    const checkpointEndBlock = await this.aztecNode.getBlockByArchive(archiveRoot)
+    // v5 consolidated block lookups into getBlock; archive root is a BlockParameter variant.
+    const checkpointEndBlock = await this.aztecNode.getBlock({ archive: archiveRoot })
     if (!checkpointEndBlock) {
       throw new Error(`No L2 block found whose archive matches ${archiveRoot.toString()}`)
     }
@@ -369,10 +370,11 @@ export class L1Withdrawer {
     )
 
     // Call oxide's withdrawPublished — runs the full flow:
-    //   fetchPublishedWithdrawal(node, txHash) → (l1Recipient, amount, exitSig, anchorBlockHash)
-    //   computeWithdrawalWitness (outbox membership witness)
-    //   signer.signExitFinalization({ archiveRoot, withdrawalDigest, messageHash }) → finalDigest + ECDSA
-    //   portal.withdraw(...) with all 8 args
+    //   fetchPublishedWithdrawal(node, txHash) → (l1Recipient, amount, tips, randomness, sig, anchorBlockHash)
+    //   computeWithdrawalWitness (outbox membership witness, with numCheckpointsInEpoch)
+    //   signer.signWithdrawalFinalization(...) → finalDigest + ECDSA
+    //   portal.withdraw(...)
+    // obsidion emits exactly one `publish_withdrawal` per burn tx, so withdrawalIndex is 0.
     const writeResult = await withdrawPublished(
       {
         portal: teePortal,
@@ -380,7 +382,7 @@ export class L1Withdrawer {
         signer: this.teeSigner,
         contract: l2BridgeAddress,
       },
-      { txHash: burnTxHash, archiveRoot },
+      { txHash: burnTxHash, archiveRoot, withdrawalIndex: 0 },
       { waitForReceipt: true },
     )
 

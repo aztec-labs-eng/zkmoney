@@ -24,7 +24,7 @@ import {
   RemoteTEESignerClient,
   type ITEESigner,
 } from "./tee/index.js"
-import type { BridgeContext } from "@oxide/oxide-lib/types.js"
+import type { PortalContext as BridgeContext } from "@oxide/oxide-lib/types.js"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import {
@@ -179,7 +179,7 @@ export async function resolveTeeSigner(args: ResolveTeeSignerArgs): Promise<ITEE
     logger.info(
       `Using remote TEE signer at ${url}: ethAddress=${signer.ethAddress.toString()} ` +
         `chainId=${bridgeContext.l1ChainId} portal=${portalAddress} ` +
-        `l2Bridge=${bridgeContext.l2Bridge.toString().slice(0, 10)}... ` +
+        `l2Portal=${bridgeContext.l2Portal.toString().slice(0, 10)}... ` +
         `rollupVersion=${bridgeContext.rollupVersion}`,
     )
     return signer
@@ -456,7 +456,8 @@ export async function createRelayerBackend(
   const draftBridgeContext: BridgeContext = {
     l1Portal: EthAddress.fromString(config.portalAddress),
     l1ChainId: config.l1ChainId,
-    l2Bridge: config.l2BridgeAddress ?? l2BridgePlaceholder,
+    // v5 PortalContext field: l2Bridge → l2Portal.
+    l2Portal: config.l2BridgeAddress ?? l2BridgePlaceholder,
     rollupVersion,
   }
   const teeSigner = await resolveTeeSigner({

@@ -49,7 +49,7 @@ export function createSweepWorker(
   feePaymentMethod?: any,
 ): () => Promise<SweepJobResult> {
   return async () => {
-    const recipientAddress = AztecAddress.fromString(params.recipient)
+    const recipientAddress = AztecAddress.fromStringUnsafe(params.recipient)
 
     assert(recipientAddress.isValid, "Invalid recipient address")
 

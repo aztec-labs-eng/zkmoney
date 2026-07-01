@@ -33,7 +33,7 @@
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { Hex } from "viem"
@@ -43,10 +43,16 @@ import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import type { TEEPortalContract } from "@oxide/l1-contracts"
 import { NitroValidatorAbi } from "@oxide/l1-contracts"
 import { splitSecpCoord } from "@oxide/oxide-lib/types.js"
-import type { TestAttestationFixture } from "@oxide/tee-attestation/fixtures/gen_test_attestation.js"
-import { hashPcr0 } from "@oxide/tee-attestation/pcr0.js"
+import type { TestAttestationFixture } from "@oxide/end-to-end/dest/src/test_utils/gen_test_attestation.js"
+import { hashPcr0 } from "@oxide/oxide-lib/attestation/pcr0.js"
 
-import { AssertedTokenContract, sendEmptyTxs, Network, type NetworkType } from "@obsidion/sdk"
+import {
+  AssertedTokenContract,
+  sendEmptyTxs,
+  getBlockBaseMaxFees,
+  Network,
+  type NetworkType,
+} from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
@@ -114,7 +120,7 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   // matches what `TEERegistrationLib._verifyAttestationTbs` recomputes.
   const pcr0Hash = hashPcr0(pcr0)
   logger.info(`Allowlisting PCR0 ${pcr0Hash.toString()} on portal ${portal.address.toString()}`)
-  await portal.setApprovedTeePcr0(pcr0Hash, true, { waitForReceipt: true })
+  await portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true })
 
   // Step 3: register on L1. Decoded TEEAdded event carries the inbox key+leaf
   // we need to consume on L2. The portal derives the eth address on-chain
@@ -127,7 +133,9 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
     signature,
     signer.publicKey.x,
     signer.publicKey.y,
-    signer.encryptionPublicKey,
+    // v5 registers the P-256 encryption key as its two affine coordinates.
+    signer.encryptionPublicKey.x,
+    signer.encryptionPublicKey.y,
     { waitForReceipt: true },
   )
   if (!teeAdded) {
@@ -161,9 +169,14 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
     params.wallet,
   )
 
-  // Match L2Claimer's fee shape: use current minimum fees with a small buffer.
-  const minFees = await params.wallet.node.getCurrentMinFees()
-  const gasSettings = GasSettings.fallback({ maxFeesPerGas: minFees })
+  // Price against the block base fee, not just the min-fee floor, or the sequencer drops the
+  // L2 consume tx as underpriced; see getBlockBaseMaxFees.
+  const maxFeesPerGas = await getBlockBaseMaxFees(params.wallet.node)
+  const { txsLimits } = await params.wallet.node.getNodeInfo()
+  const gasSettings = GasSettings.fallback({
+    maxFeesPerGas,
+    gasLimits: Gas.from(txsLimits.gas),
+  })
   const sendOptions = {
     from: params.relayerAccount.getAddress(),
     fee: params.feePaymentMethod

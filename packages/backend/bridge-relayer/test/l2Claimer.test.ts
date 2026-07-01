@@ -40,7 +40,7 @@ import { Network, PasswordFPCPaymentMethod } from "@obsidion/sdk"
 
 // ── Test Fixtures ──────────────────────────────────────────────────────────
 
-const MOCK_ADDRESS = AztecAddress.fromBigInt(0x1234n)
+const MOCK_ADDRESS = AztecAddress.fromBigIntUnsafe(0x1234n)
 const MOCK_RECIPIENT_HASH = ("0x00" + "ab".repeat(31)) as `0x${string}`
 
 function makeClaimParams(overrides?: Partial<ClaimParams>): ClaimParams {

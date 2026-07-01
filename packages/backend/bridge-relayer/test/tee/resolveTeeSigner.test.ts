@@ -34,7 +34,7 @@ function makeBridgeContext(overrides: Partial<BridgeContext> = {}): BridgeContex
   return {
     l1Portal: { toString: () => FAKE_PORTAL } as any,
     l1ChainId: 11155111n,
-    l2Bridge: {
+    l2Portal: {
       toString: () => "0x0179ec8d15e0c2714a598fe64207275a9233dfff43e6e6da6c6ad4f6e2b23c83",
     } as any,
     rollupVersion: 1n,

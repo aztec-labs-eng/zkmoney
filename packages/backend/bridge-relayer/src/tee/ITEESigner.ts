@@ -17,15 +17,11 @@
  *     manifest tuple (the enclave IP rolls on every oxide redeploy).
  */
 
-import type { Buffer32 } from "@aztec/foundation/buffer"
-
-import type { BridgeContext, TeeSigner } from "@oxide/oxide-lib/types.js"
+import type { PortalContext as BridgeContext, TeeSigner } from "@oxide/oxide-lib/types.js"
 
 export interface ITEESigner extends TeeSigner {
-  /** Curve25519 public key published in `user_data` and recorded in `TEEAdded`.
-   *  `LocalTEESignerClient` returns `Buffer32.ZERO` (no encryption keypair in
-   *  process); the remote enclave returns the real value. */
-  readonly encryptionPublicKey: Buffer32
+  // `encryptionPublicKey` (v5: a P-256 point published in `user_data` and recorded in
+  // `TEEAdded`) is inherited from `TeeSigner` — no longer redeclared here.
   /** L1 portal + L2 bridge identities the signer is currently bound to. */
   readonly bridgeContext: BridgeContext
 
