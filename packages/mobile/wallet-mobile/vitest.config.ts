@@ -44,6 +44,14 @@ export default defineConfig({
       "@obsidion/l1-bridge/stealth": path.resolve(__dirname, "../../l1-bridge/src/stealth.ts"),
       "@obsidion/contracts": path.resolve(__dirname, "./test/shims/contracts.ts"),
       "@obsidion/l1-bridge": path.resolve(__dirname, "../../l1-bridge/src/index.ts"),
+      // @oxide/l1-contracts isn't installed in the mobile workspace (Metro maps it
+      // at bundle time; a mobile wrapper handles tsc). For Vitest, resolve the built
+      // vendor output directly so the a1 onboarding hook + its tests can use the
+      // oxide encoders without a workspace install.
+      "@oxide/l1-contracts": path.resolve(
+        __dirname,
+        "../../../vendor/oxide/yarn-project/l1-contracts/dest/index.js",
+      ),
       "@obsidion/sdk": path.resolve(__dirname, "../../sdk/src/index.ts"),
       "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
       // CI runs wallet-mobile tests without building the mobile foundation fork.

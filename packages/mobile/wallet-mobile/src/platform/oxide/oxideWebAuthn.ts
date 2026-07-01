@@ -1,0 +1,70 @@
+/**
+ * Maps the device passkey into the shapes OxideAccount's on-chain WebAuthn verifier
+ * expects: the stored P-256 public key → oxide `R1KeyArg` (for `upgradeToR1`), and a
+ * `PasskeyAPIMobile.sign` result → oxide `WebAuthnAuthArg` (the UserOp signature).
+ *
+ * The one non-obvious step is low-`s` normalization: the OZ/oxide P-256 path is
+ * signature-malleability-safe and rejects `s > n/2`, but a real authenticator may
+ * return the high-`s` sibling — so the adapter folds it back to `n - s`. The
+ * challenge/type indices are passed through from the authenticator (computed by
+ * `indexOf` over the real clientDataJSON), NOT hardcoded, since iOS may add fields.
+ */
+
+import { p256 } from "@noble/curves/p256"
+import type { Hex } from "viem"
+import type { R1KeyArg, WebAuthnAuthArg } from "@oxide/l1-contracts"
+
+import { bytes32 } from "./oxideAccountKeys"
+
+/** The subset of `PasskeyAPIMobile.sign()` output the oxide UserOp signature consumes. */
+export interface PasskeySignResult {
+  /** 0x-prefixed 64-byte compact ECDSA signature (r ‖ s). */
+  signature: string
+  webauthn: {
+    authenticatorData: string
+    clientDataJSON: string
+    challengeIndex: number
+    typeIndex: number
+  }
+}
+
+/** Signs the a1 UserOp with the device passkey; the hook injects a fake in tests. */
+export interface OxideWebAuthnSigner {
+  /** The passkey's P-256 public key as oxide's R1 key arg (registered via `upgradeToR1`). */
+  getR1Key(): R1KeyArg
+  /** WebAuthn-sign a 32-byte challenge (the sponsored `userOpHash`) → the on-chain auth arg. */
+  sign(challenge: Hex): Promise<WebAuthnAuthArg>
+}
+
+/** Fold a possibly-high `s` into its canonical low-`s` form (`s <= n/2`). */
+function lowS(s: bigint): bigint {
+  const n = p256.CURVE.n
+  return s > n / 2n ? n - s : s
+}
+
+/** Split the stored `x ‖ y` passkey public key (0x + 128 hex) into oxide `R1KeyArg{qx,qy}`. */
+export function pubkeyToR1KeyArg(pubkeyHex: string): R1KeyArg {
+  const raw = pubkeyHex.startsWith("0x") ? pubkeyHex.slice(2) : pubkeyHex
+  if (raw.length !== 128) {
+    throw new Error(`pubkeyToR1KeyArg: expected a 64-byte (x‖y) passkey key, got ${raw.length / 2} bytes`)
+  }
+  return { qx: `0x${raw.slice(0, 64)}`, qy: `0x${raw.slice(64, 128)}` }
+}
+
+/** Map a `PasskeyAPIMobile.sign` result into the on-chain `WebAuthnAuthArg`, normalizing `s` to low-`s`. */
+export function toWebAuthnAuthArg(result: PasskeySignResult): WebAuthnAuthArg {
+  const raw = result.signature.startsWith("0x") ? result.signature.slice(2) : result.signature
+  if (raw.length !== 128) {
+    throw new Error(`toWebAuthnAuthArg: expected a 64-byte (r‖s) signature, got ${raw.length / 2} bytes`)
+  }
+  const r = BigInt(`0x${raw.slice(0, 64)}`)
+  const s = lowS(BigInt(`0x${raw.slice(64, 128)}`))
+  return {
+    r: bytes32(r),
+    s: bytes32(s),
+    challengeIndex: BigInt(result.webauthn.challengeIndex),
+    typeIndex: BigInt(result.webauthn.typeIndex),
+    authenticatorData: result.webauthn.authenticatorData as Hex,
+    clientDataJSON: result.webauthn.clientDataJSON,
+  }
+}
