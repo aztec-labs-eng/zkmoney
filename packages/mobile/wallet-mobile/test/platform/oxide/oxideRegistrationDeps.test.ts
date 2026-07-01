@@ -33,4 +33,13 @@ describe("oxideEnvFromTuple", () => {
       /a1 shared block/,
     )
   })
+
+  it("throws on a missing or non-numeric rollupVersion instead of coercing to 0", () => {
+    for (const rollupVersion of ["", "abc", undefined]) {
+      const tuple = { ...DEV_TUPLE, rollupVersion } as unknown as OxideEnvTuple
+      expect(() => oxideEnvFromTuple(tuple, { resolver: RESOLVER, l1ChainId: 11155111 })).toThrow(
+        /rollupVersion/,
+      )
+    }
+  })
 })

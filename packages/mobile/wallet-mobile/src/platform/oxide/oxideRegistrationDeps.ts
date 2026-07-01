@@ -29,6 +29,14 @@ export function oxideEnvFromTuple(
         "a1 onboarding requires a dev.json-shaped deployment",
     )
   }
+  // rollupVersion binds the name to a specific rollup (it feeds SP-B's SIPA derivation), so a
+  // missing/blank value must fail hard rather than coerce to BigInt("") === 0n and record a 0.
+  if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
+    throw new Error(
+      `oxide manifest has a missing or non-numeric rollupVersion ("${tuple.rollupVersion}") — ` +
+        "a1 onboarding needs it to bind the name to the rollup",
+    )
+  }
   return {
     registry: registry as Address,
     factory: accountFactory as Address,

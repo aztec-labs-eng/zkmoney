@@ -65,8 +65,11 @@ export interface OxideRegistrationDeps {
   attest: { ensureRegisteredKey(): Promise<string> }
   webAuthn: OxideWebAuthnSigner
   l1: OxideL1Reader
-  /** Persist the stealth scalar before spending gas — SP-B spends the user's SIPAs from it. */
+  /** Optional: persist the stealth scalar. SP-B can also re-derive it from the wallet secret,
+   *  so an unset persister is a supported (re-derivable) configuration, not a gap. */
   persistStealthScalar?: (scalar: bigint) => Promise<void>
+  /** Delay between post-verify polls; defaults to real setTimeout, injectable for tests. */
+  sleep?: (ms: number) => Promise<void>
 }
 
 export type OxideRegistrationResult =
@@ -74,6 +77,11 @@ export type OxideRegistrationResult =
   | { status: "taken" }
 
 const eqAddr = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+
+// Post-verify polls the Registry read: the bundler waited for the receipt on ITS node, but the
+// mobile reads on its own (possibly lagging) RPC, so tolerate cross-provider propagation.
+const POST_VERIFY_MAX_RETRIES = 5
+const POST_VERIFY_RETRY_DELAY_MS = 2000
 
 /** PackedUserOperation → the account-service JSON wire shape (bigints → decimal strings). */
 function packedToJson(op: PackedUserOperation): UserOpJson {
@@ -151,7 +159,16 @@ export async function runOxideRegistration(deps: OxideRegistrationDeps): Promise
   try {
     sponsored = await accountService.sponsor({ keyId, userOp: packedToJson(userOp) })
   } catch (err) {
-    if (err instanceof AccountServiceError && err.status === 409) return { status: "taken" }
+    // The sponsor ledger 409s for BOTH a genuinely-claimed name and transient contention (an
+    // in-flight / superseded grant for the same name). Disambiguate on-chain: only a real
+    // claimant is terminal — our own late-landed registration is "registered", a different
+    // claimant is "taken", and a still-unclaimed name is transient contention that re-throws
+    // (retryable) rather than a silently-permanent (mislabeled) "taken".
+    if (err instanceof AccountServiceError && err.status === 409) {
+      const claimant = await l1.readUserAddress(env.registry, nameHash)
+      if (eqAddr(claimant, oxideAccount)) return { status: "registered", name, oxideAccount }
+      if (claimant !== zeroAddress) return { status: "taken" }
+    }
     throw err
   }
 
@@ -163,10 +180,16 @@ export async function runOxideRegistration(deps: OxideRegistrationDeps): Promise
   }
   await accountService.bundle({ keyId, userOp: signedOp, userOpHash: sponsored.userOpHash })
 
-  // Success bar: the Registry now resolves the name to our L1 account.
-  const owner = await l1.readUserAddress(env.registry, nameHash)
-  if (!eqAddr(owner, oxideAccount)) {
-    throw new Error(`userSignup landed but Registry resolves ${name} to ${owner}, not ${oxideAccount}`)
+  // Success bar: the Registry now resolves the name to our L1 account. Poll briefly so the
+  // mobile's own RPC lagging the block the bundler already confirmed doesn't false-negative a
+  // registration that actually landed (it self-heals next launch, but shouldn't log a failure).
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+  for (let attempt = 0; ; attempt++) {
+    const owner = await l1.readUserAddress(env.registry, nameHash)
+    if (eqAddr(owner, oxideAccount)) return { status: "registered", name, oxideAccount }
+    if (attempt >= POST_VERIFY_MAX_RETRIES) {
+      throw new Error(`userSignup landed but Registry resolves ${name} to ${owner}, not ${oxideAccount}`)
+    }
+    await sleep(POST_VERIFY_RETRY_DELAY_MS)
   }
-  return { status: "registered", name, oxideAccount }
 }

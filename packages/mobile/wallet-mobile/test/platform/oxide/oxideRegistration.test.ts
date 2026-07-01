@@ -100,6 +100,7 @@ function makeDeps() {
     attest,
     webAuthn,
     l1,
+    sleep: async () => {},
   } as unknown as OxideRegistrationDeps
   return { deps, accountService, webAuthn, l1, attest }
 }
@@ -196,11 +197,37 @@ describe("runOxideRegistration — resume + contention", () => {
 })
 
 describe("runOxideRegistration — failure mapping", () => {
-  it("maps sponsor 409 to taken and never bundles", async () => {
-    const { deps, accountService } = makeDeps()
-    accountService.sponsor.mockRejectedValueOnce(new AccountServiceError(409, "name taken"))
+  it("maps a sponsor 409 to taken when a different account already holds the name on-chain", async () => {
+    const { deps, accountService, l1 } = makeDeps()
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValueOnce(zeroAddress).mockResolvedValue(OTHER_ACCOUNT)
+    accountService.sponsor.mockRejectedValueOnce(new AccountServiceError(409, "name already registered"))
     const result = await runOxideRegistration(deps)
     expect(result).toEqual({ status: "taken" })
+    expect(accountService.bundle).not.toHaveBeenCalled()
+  })
+
+  it("treats a sponsor 409 as registered when our own account already landed on-chain", async () => {
+    const { deps, accountService, l1 } = makeDeps()
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValueOnce(zeroAddress).mockResolvedValue(OXIDE_ACCOUNT)
+    accountService.sponsor.mockRejectedValueOnce(new AccountServiceError(409, "name already registered"))
+    const result = await runOxideRegistration(deps)
+    expect(result).toEqual({
+      status: "registered",
+      name: "alice.oxidedev.eth",
+      oxideAccount: OXIDE_ACCOUNT,
+    })
+    expect(accountService.bundle).not.toHaveBeenCalled()
+  })
+
+  it("re-throws a sponsor 409 as transient when the name is still unclaimed on-chain", async () => {
+    const { deps, accountService, l1 } = makeDeps()
+    l1.readUserAddress.mockReset().mockResolvedValue(zeroAddress)
+    accountService.sponsor.mockRejectedValueOnce(
+      new AccountServiceError(409, "a sponsorship for this device/name is in flight"),
+    )
+    await expect(runOxideRegistration(deps)).rejects.toBeInstanceOf(AccountServiceError)
     expect(accountService.bundle).not.toHaveBeenCalled()
   })
 
@@ -215,5 +242,20 @@ describe("runOxideRegistration — failure mapping", () => {
     l1.readUserAddress.mockReset()
     l1.readUserAddress.mockResolvedValueOnce(zeroAddress).mockResolvedValue(OTHER_ACCOUNT)
     await expect(runOxideRegistration(deps)).rejects.toThrow(/Registry resolves/)
+  })
+
+  it("polls the post-verify read and registers once a lagging reader catches up", async () => {
+    const { deps, l1 } = makeDeps()
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress
+      .mockResolvedValueOnce(zeroAddress) // pre-check: not yet registered
+      .mockResolvedValueOnce(zeroAddress) // post-verify attempt 0: RPC still lagging the block
+      .mockResolvedValue(OXIDE_ACCOUNT) // attempt 1: caught up
+    const result = await runOxideRegistration(deps)
+    expect(result).toEqual({
+      status: "registered",
+      name: "alice.oxidedev.eth",
+      oxideAccount: OXIDE_ACCOUNT,
+    })
   })
 })
