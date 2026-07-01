@@ -7,7 +7,7 @@ pub contract SponsorFPC {
             functions::{allow_phase_change, external, initializer, view},
             storage::storage,
         },
-        messages::message_delivery::MessageDelivery,
+        messages::delivery::MessageDelivery,
         protocol::address::AztecAddress,
         state_vars::{PrivateImmutable, Owned},
     };
@@ -28,7 +28,7 @@ pub contract SponsorFPC {
     fn constructor() {
         let admin = self.msg_sender();
         let note = AddressNote { address: admin };
-        self.storage.admin.at(admin).initialize(note).deliver(MessageDelivery.ONCHAIN_CONSTRAINED);
+        self.storage.admin.at(admin).initialize(note).deliver(MessageDelivery::onchain_constrained());
     }
 
 

@@ -11,7 +11,7 @@ pub contract ObsidionAccountAlpha {
             functions::{allow_phase_change, external, view},
             storage::storage,
         },
-        messages::message_delivery::MessageDelivery,
+        messages::delivery::MessageDelivery,
         oracle::logging::{debug_log, debug_log_format},
         protocol::{
             address::AztecAddress,
@@ -136,7 +136,7 @@ pub contract ObsidionAccountAlpha {
             let intents_hash = compute_intents_hash(intent_hashes);
             let bool_note = BoolNote { boolean: true };
             storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
-                MessageDelivery.ONCHAIN_UNCONSTRAINED,
+                MessageDelivery::onchain_unconstrained(),
             );
         }
 
@@ -200,7 +200,7 @@ pub contract ObsidionAccountAlpha {
         let key_id = compute_key_id(pub_key_x, pub_key_y);
         let bool_note = BoolNote { boolean: true };
         storage.enabled_keys.at(key_id).initialize(bool_note).deliver(
-            MessageDelivery.ONCHAIN_UNCONSTRAINED,
+            MessageDelivery::onchain_unconstrained(),
         );
     }
 

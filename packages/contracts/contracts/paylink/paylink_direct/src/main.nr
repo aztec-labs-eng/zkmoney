@@ -7,7 +7,7 @@ pub contract PaylinkDirect {
             functions::{external, initializer},
             storage::storage,
         },
-        messages::message_delivery::MessageDelivery,
+        messages::delivery::MessageDelivery,
         protocol::{
             address::AztecAddress,
             traits::ToField,
@@ -20,7 +20,7 @@ pub contract PaylinkDirect {
         PaylinkNote, pack_data,
         execute_claim, execute_refund, transfer,
     };
-    use public_checks::utils::privately_check_timestamp;
+    use aztec::public_checks::privately_check_timestamp;
     use poseidon::poseidon2::Poseidon2;
 
     /// Fixed commitment hash -- anyone who holds the link can claim.
@@ -53,7 +53,7 @@ pub contract PaylinkDirect {
         };
 
         self.storage.paylink_direct_note.initialize(paylink_direct_note).deliver(
-            MessageDelivery.OFFCHAIN,
+            MessageDelivery::offchain(),
         );
 
         transfer(sender, self.address, amount, self.context);

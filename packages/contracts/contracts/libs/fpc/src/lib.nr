@@ -110,5 +110,5 @@ pub fn assert_valid_quote(
 
     schnorr::assert_valid_signature(operator_pubkey, quote_sig, quote_hash.to_be_bytes::<32>());
 
-    context.push_nullifier(quote_hash);
+    context.push_nullifier_unsafe(quote_hash);
 }

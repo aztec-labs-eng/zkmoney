@@ -10,7 +10,7 @@ contract PaylinkZKPName {
             functions::{external, initializer},
             storage::storage,
         },
-        messages::message_delivery::MessageDelivery,
+        messages::delivery::MessageDelivery,
         protocol::{
             address::AztecAddress,
             traits::ToField,
@@ -26,7 +26,7 @@ contract PaylinkZKPName {
 
     use crate::utils::verify_subproofs;
 
-    use public_checks::utils::privately_check_timestamp;
+    use aztec::public_checks::privately_check_timestamp;
 
     #[storage]
     struct Storage<Context> {
@@ -54,7 +54,7 @@ contract PaylinkZKPName {
 
         // Emit the note
         self.storage.paylink_zkp_name_note.initialize(paylink_zkp_name_note).deliver(
-            MessageDelivery.OFFCHAIN,
+            MessageDelivery::offchain(),
         );
 
         transfer(sender, self.address, amount, self.context);

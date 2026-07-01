@@ -4,7 +4,7 @@ use aztec::macros::aztec;
 pub contract PaylinkEmail {
     use aztec::{
         macros::{functions::{external, initializer}, storage::storage},
-        messages::message_delivery::MessageDelivery,
+        messages::delivery::MessageDelivery,
         protocol::{address::AztecAddress, traits::{FromField, ToField}},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
@@ -26,7 +26,7 @@ pub contract PaylinkEmail {
     use email_registry::EmailRegistry;
     use paylink_note::{execute_claim, execute_refund, pack_data, PaylinkNote, transfer};
     use poseidon::poseidon2::Poseidon2;
-    use public_checks::utils::privately_check_timestamp;
+    use aztec::public_checks::privately_check_timestamp;
 
     #[storage]
     struct Storage<Context> {
@@ -47,7 +47,7 @@ pub contract PaylinkEmail {
         let paylink_email_note = PaylinkNote { hash: emailhash, sender_hash, data };
 
         self.storage.paylink_email_note.initialize(paylink_email_note).deliver(
-            MessageDelivery.OFFCHAIN,
+            MessageDelivery::offchain(),
         );
 
         transfer(sender, self.address, amount, self.context);

@@ -8,7 +8,7 @@ pub contract PaylinkTwitter {
         functions::{external, initializer, internal,},
         storage::storage,
     },
-    messages::message_delivery::MessageDelivery,
+    messages::delivery::MessageDelivery,
     protocol::{
         address::AztecAddress,
         traits::ToField,
@@ -22,7 +22,7 @@ pub contract PaylinkTwitter {
     execute_claim, execute_refund, transfer,
   };
   use att_verifier_lib::{verify_attestation_hashing};
-  use public_checks::utils::privately_check_timestamp;
+  use aztec::public_checks::privately_check_timestamp;
 
 
 
@@ -59,7 +59,7 @@ pub contract PaylinkTwitter {
 
     // Emit the note
     self.storage.paylink_twitter_note.initialize(paylink_twitter_note).deliver(
-        MessageDelivery.OFFCHAIN,
+        MessageDelivery::offchain(),
     );
 
     transfer(sender, self.address, amount, self.context);
