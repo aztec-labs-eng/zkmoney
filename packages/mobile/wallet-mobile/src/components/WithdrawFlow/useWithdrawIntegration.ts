@@ -242,11 +242,7 @@ export function useWithdrawIntegration(
       // navigation to a NativeTab, though, needs the explicit "(tabs)" group
       // segment — the codebase navigates to tabs via "/(tabs)/payments", and the
       // bare "/payments" does NOT focus the native tab. Build that form here.
-      if (returnRoute) {
-        const navTarget = `/(tabs)${returnRoute}`
-        console.log("[withdraw-return] landConnectedRecipient → navigate", navTarget)
-        router.navigate(navTarget)
-      }
+      if (returnRoute) router.navigate(`/(tabs)${returnRoute}`)
       setPrefillAddress(getAddress(address))
       setPrefillAlias(alias)
       setPrefillProvenance("deposit-attested")

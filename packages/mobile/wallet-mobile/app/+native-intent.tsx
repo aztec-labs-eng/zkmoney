@@ -43,11 +43,8 @@ export function redirectSystemPath({
 }): string | null {
   if (path && isPaylinkDeeplink(path)) return null
   if (path && isWalletConnectReturn(path)) {
-    const receivePending = isReceiveEthReturnPending()
+    if (isReceiveEthReturnPending()) return "/receive"
     const withdrawRoute = withdrawReturnRoute()
-    // Temporary diagnostic (withdraw connect-return routing) — remove once confirmed.
-    console.log("[withdraw-return] native-intent wc-return", { path, receivePending, withdrawRoute })
-    if (receivePending) return "/receive"
     if (withdrawRoute) return withdrawRoute
   }
   return path
