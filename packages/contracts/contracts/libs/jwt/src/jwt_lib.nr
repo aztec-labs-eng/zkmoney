@@ -109,10 +109,18 @@ impl<let N: u32> JwtPayload<N> {
             assert(haystack.body[index_after_value - 1] == 34); // closing '"'
         }
 
-        // Assert each byte of the extracted value matches the payload
+        // Match each value byte, and forbid value terminators inside the value so
+        // value.len() is pinned to the first boundary (a longer len would otherwise
+        // absorb later payload bytes). Mirrors extract_claim_unconstrained.
         for i in 0..MAX_VAL_LEN {
             if i < value.len() {
-                assert(haystack.body[value_start_index + i] == value.storage()[i]);
+                let b = value.storage()[i];
+                assert(haystack.body[value_start_index + i] == b);
+                if is_value_quoted {
+                    assert(b != 34); // '"'
+                } else {
+                    assert((b != 34) & (b != 44) & (b != 125)); // '"' ',' '}'
+                }
             }
         }
 
@@ -179,4 +187,37 @@ impl<let N: u32> JwtPayload<N> {
 
         value
     }
+}
+
+/// A value followed by more string fields still extracts to the first boundary,
+/// and the no-terminator constraint accepts a legitimate email. (The forged
+/// longer-len attack needs an ACVM witness override, unreachable from an honest test.)
+#[test]
+fn get_claim_pins_first_boundary() {
+    let json = "{\"email\":\"alice@gmail.com\",\"email_verified\":true,\"name\":\"John Doe\"}"
+        .as_bytes();
+    let mut payload: [u8; 768] = [0; 768];
+    for i in 0..json.len() {
+        payload[i] = json[i];
+    }
+    let email: BoundedVec<u8, 64> =
+        JwtPayload::new(payload).get_claim_string_unique("email".as_bytes());
+
+    let expected = "alice@gmail.com".as_bytes();
+    assert(email.len() == expected.len(), "email must be canonical length");
+    for i in 0..expected.len() {
+        assert(email.storage()[i] == expected[i], "email byte mismatch");
+    }
+}
+
+/// Unquoted branch: a number followed by another field extracts to the first boundary.
+#[test]
+fn get_claim_number_pins_first_boundary() {
+    let json = "{\"iat\":1234567890,\"exp\":9999999999}".as_bytes();
+    let mut payload: [u8; 768] = [0; 768];
+    for i in 0..json.len() {
+        payload[i] = json[i];
+    }
+    let iat = JwtPayload::new(payload).get_claim_number("iat".as_bytes());
+    assert(iat == 1234567890, "iat must be canonical value");
 }
