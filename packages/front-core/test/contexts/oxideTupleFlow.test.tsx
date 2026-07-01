@@ -174,7 +174,7 @@ beforeEach(() => {
   fakeOxideClient.reset()
   fakeOxideClient.initializeMock = vi.fn()
   oxideClientHolder.current = fakeOxideClient
-  getRegistryContractAddressMock.mockResolvedValue(AztecAddress.fromString(STORED_L2))
+  getRegistryContractAddressMock.mockResolvedValue(AztecAddress.fromStringUnsafe(STORED_L2))
   getL1AddressesMock.mockResolvedValue({
     token: "0xtok",
     portal: PORTAL_A,

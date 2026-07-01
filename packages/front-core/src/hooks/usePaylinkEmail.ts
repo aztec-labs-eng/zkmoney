@@ -206,7 +206,7 @@ export const usePaylinkEmail = () => {
         const initParams: PaylinkInitParams = {
           amount: amountBigInt,
           hash: emailHash,
-          token: AztecAddress.fromString(selectedAsset.address),
+          token: AztecAddress.fromStringUnsafe(selectedAsset.address),
           from_claimable: fromClaimable,
           until_claimable: untilClaimable,
           registry_address: emailRegistryAddress,

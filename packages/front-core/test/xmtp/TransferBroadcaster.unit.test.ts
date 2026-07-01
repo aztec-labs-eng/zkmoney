@@ -24,10 +24,10 @@ function paddedCiphertext(): Fr[] {
 function sampleEvent(): TokenTransferEventMessage {
   return {
     ciphertext: paddedCiphertext(),
-    recipient: AztecAddress.fromString(
+    recipient: AztecAddress.fromStringUnsafe(
       "0x00000000000000000000000000000000000000000000000000000000feedface",
     ),
-    contractAddress: AztecAddress.fromString(
+    contractAddress: AztecAddress.fromStringUnsafe(
       "0x00000000000000000000000000000000000000000000000000000000deadbeef",
     ),
     txHash: TxHash.fromString("0x00" + "ab".repeat(31)),

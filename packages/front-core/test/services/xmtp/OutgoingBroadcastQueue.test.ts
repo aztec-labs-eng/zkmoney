@@ -500,8 +500,8 @@ describe("OutgoingBroadcastQueue", () => {
     function makeTransferEventMessage() {
       return {
         ciphertext: Array.from({ length: 15 }, (_, i) => new Fr(BigInt(i + 1))),
-        recipient: AztecAddress.fromBigInt(0xaabbn),
-        contractAddress: AztecAddress.fromBigInt(0xccddn),
+        recipient: AztecAddress.fromBigIntUnsafe(0xaabbn),
+        contractAddress: AztecAddress.fromBigIntUnsafe(0xccddn),
         txHash: TxHash.fromString("0x" + "11".repeat(32)),
         anchorBlockTimestamp: 1_700_000_000n,
         blockNumber: 42,
