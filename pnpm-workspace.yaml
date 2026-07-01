@@ -18,7 +18,7 @@ packages:
   - packages/web-faucet
   # Mobile packages are managed by nested monorepo at packages/mobile/
   # Vendored oxide TS packages. The nested aztec_packages workspace inside vendor/oxide is intentionally NOT added
-  # to avoid duplicate @aztec/* installs. Five packages are included:
+  # to avoid duplicate @aztec/* installs. Six packages are included:
   #   - oxide-lib: protocol library (codec, encryption, framing,
   #     content_hash, types, da_extractors) + attestation verification
   #     (src/attestation/: pcr0, nitro_attestation, user_data). Every
@@ -31,6 +31,10 @@ packages:
   #     refund path isn't exercised here.
   #   - oxide-client: canonical claim/transfer/withdraw orchestration
   #     (`submit()`); L2Claimer + the SDK's token-operation path call into it directly.
+  #   - resolver-lib: TS mirror of resolver_circuit / content_hash.nr
+  #     (computeSharedSecret / deriveRecipientHash / deriveRecoveryAddress);
+  #     consumed by the l1-bridge SIPA-resolution parity test. Node-only
+  #     (native secp256k1).
   # `tee-attestation`, `tee-local`, `tee-proxy` exist upstream but are NOT
   # imported by any workspace consumer (attestation moved into oxide-lib;
   # `generateTestAttestation` is vendored into packages/l1-bridge/test-utils),
@@ -44,3 +48,4 @@ packages:
   - vendor/oxide/yarn-project/l1-contracts
   - vendor/oxide/yarn-project/refund-proof
   - vendor/oxide/yarn-project/oxide-client
+  - vendor/oxide/yarn-project/resolver-lib

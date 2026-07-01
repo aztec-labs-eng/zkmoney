@@ -79,10 +79,12 @@ const SENTINELS = {
 
 // Topological order: leaves first. oxide-lib has no @oxide/* deps; everything
 // else depends on it (attestation verification now lives at oxide-lib/src/attestation/).
+// resolver-lib mirrors resolver_circuit/content_hash.nr (SIPA-resolution parity) and depends on oxide-lib.
 // tee-enclave hosts LocalTeeSigner (the sandbox in-process signer) and depends on oxide-lib.
 // refund-proof bundles the frozen/unprocessed refund circuits oxide-client re-exports.
 const PACKAGES = [
   "oxide-lib",
+  "resolver-lib",
   "tee-enclave",
   "l1-contracts",
   "refund-proof",
