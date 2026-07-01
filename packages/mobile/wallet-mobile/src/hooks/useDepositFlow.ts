@@ -20,7 +20,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Share } from "react-native"
-import * as Clipboard from "expo-clipboard"
+import { setSecureClipboardString } from "../../modules/secure-clipboard"
 import type { Address } from "viem"
 
 import { useBottomSheet } from "../contexts/BottomSheetContext"
@@ -330,7 +330,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     const address = walletConnect.depositAddress?.address
     if (!address) return
     try {
-      await Clipboard.setStringAsync(address)
+      await setSecureClipboardString(address)
     } catch (err) {
       console.warn("[Manual] Clipboard copy failed:", err)
     }
