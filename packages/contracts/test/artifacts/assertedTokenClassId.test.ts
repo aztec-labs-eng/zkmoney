@@ -30,8 +30,11 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 
+// v5 (oxide 21b3620 @ aztec 20260701, with the wallet's note_handler patch).
+// MUST match the class id oxide deploys on-chain for v5; re-pin if oxide ships
+// a different v5 token build.
 const EXPECTED_CLASS_ID =
-  "0x160e213d31f66f66a0cb1233857c57734d9e5563d8e527ba155cc84dc742eb14"
+  "0x24e3ec7c336f21834049f1ec4291036fe716164d4190976b8dfed62d50ef6d36"
 
 const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =

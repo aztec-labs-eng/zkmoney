@@ -86,20 +86,26 @@ addressToZKPassportID: {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** constructor(admin: struct) */
-    constructor: ((admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** __aztec_nr_internals__constructor(admin: struct) */
+    __aztec_nr_internals__constructor: ((admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** get_address_from_zkID(zkID: field) */
-    get_address_from_zkID: ((zkID: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** __aztec_nr_internals__get_address_from_zkID(zkID: field) */
+    __aztec_nr_internals__get_address_from_zkID: ((zkID: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** get_zkID_from_address(address: struct) */
-    get_zkID_from_address: ((address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** __aztec_nr_internals__get_zkID_from_address(address: struct) */
+    __aztec_nr_internals__get_zkID_from_address: ((address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** is_valid_address(address: struct) */
-    is_valid_address: ((address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** __aztec_nr_internals__is_valid_address(address: struct) */
+    __aztec_nr_internals__is_valid_address: ((address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** is_valid_zkID(zkID: field) */
-    is_valid_zkID: ((zkID: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** __aztec_nr_internals__is_valid_zkID(zkID: field) */
+    __aztec_nr_internals__is_valid_zkID: ((zkID: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** __aztec_nr_internals__remove_zkID_with_address() */
+    __aztec_nr_internals__remove_zkID_with_address: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** __aztec_nr_internals__verify_zkID(circuitInputs: struct, zk_id: field, add_zkID: boolean, remove_zkID: boolean) */
+    __aztec_nr_internals__verify_zkID: ((circuitInputs: { vkey: FieldLike[], vkey_hash: FieldLike, proof: FieldLike[], public_inputs: FieldLike[] }, zk_id: FieldLike, add_zkID: boolean, remove_zkID: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -107,14 +113,8 @@ addressToZKPassportID: {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** remove_zkID_with_address() */
-    remove_zkID_with_address: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** verify_zkID(circuitInputs: struct, zk_id: field, add_zkID: boolean, remove_zkID: boolean) */
-    verify_zkID: ((circuitInputs: { vkey: FieldLike[], vkey_hash: FieldLike, proof: FieldLike[], public_inputs: FieldLike[] }, zk_id: FieldLike, add_zkID: boolean, remove_zkID: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   

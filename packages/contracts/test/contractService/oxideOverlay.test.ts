@@ -167,7 +167,7 @@ describe("ContractService oxide overlay", () => {
     expect(service.getOxideClient()).toBeNull()
 
     const { AztecAddress } = await import("@aztec/stdlib/aztec-address")
-    const local = AztecAddress.fromString(ROLLED_L2_TOKEN)
+    const local = AztecAddress.fromStringUnsafe(ROLLED_L2_TOKEN)
     await storage.setContractAddress(DEFAULT_CONTRACTS.assertedToken, local)
     const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
     expect(read?.equals(local)).toBe(true)
@@ -182,7 +182,7 @@ describe("ContractService oxide overlay", () => {
     expect(service.getOxideClient()).toBeNull()
 
     const { AztecAddress } = await import("@aztec/stdlib/aztec-address")
-    const local = AztecAddress.fromString(ROLLED_L2_TOKEN)
+    const local = AztecAddress.fromStringUnsafe(ROLLED_L2_TOKEN)
     await storage.setContractAddress(DEFAULT_CONTRACTS.assertedToken, local)
     const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
     expect(read?.equals(local)).toBe(true)

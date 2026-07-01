@@ -80,23 +80,23 @@ export class PaylinkEmailContract extends ContractBase {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim(zkjwt_vkey: array, zkjwt_proof: array, caller: field, email_hash: field, pre_email_hash: field, aud_hash: field, iat: field, jwk_id: field) */
-    claim: ((zkjwt_vkey: FieldLike[], zkjwt_proof: FieldLike[], caller: FieldLike, email_hash: FieldLike, pre_email_hash: FieldLike, aud_hash: FieldLike, iat: FieldLike, jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** __aztec_nr_internals__claim(zkjwt_vkey: array, zkjwt_proof: array, caller: field, email_hash: field, pre_email_hash: field, aud_hash: field, iat: field, jwk_id: field) */
+    __aztec_nr_internals__claim: ((zkjwt_vkey: FieldLike[], zkjwt_proof: FieldLike[], caller: FieldLike, email_hash: FieldLike, pre_email_hash: FieldLike, aud_hash: FieldLike, iat: FieldLike, jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** deposit(amount: integer, emailhash: field, from_claimable: integer, until_claimable: integer) */
-    deposit: ((amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** __aztec_nr_internals__deposit(amount: integer, emailhash: field, from_claimable: integer, until_claimable: integer) */
+    __aztec_nr_internals__deposit: ((amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** __aztec_nr_internals__refund_post_claim() */
+    __aztec_nr_internals__refund_post_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** __aztec_nr_internals__refund_pre_claim() */
+    __aztec_nr_internals__refund_pre_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** refund_post_claim() */
-    refund_post_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** refund_pre_claim() */
-    refund_pre_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
