@@ -337,6 +337,24 @@ const createCustomResolver = (defaultResolver) => {
       return { type: "sourceFile", filePath: mockPath }
     }
 
+    // l1-bridge's vendored test-attestation utilities (barrel-reexported from
+    // @obsidion/l1-bridge/src/index.ts). `gen_test_attestation` runs a top-level
+    // CLI `main()` guard + uses node:crypto/fs/child_process + openssl;
+    // `deploy_test_cert_manager` pulls @oxide/l1-contracts bytecode. Both are
+    // backend/script-only — no mobile code calls them, but the barrel drags them
+    // into the bundle (gen_test_attestation's top-level guard throws at load).
+    // Route them to a fail-loud stub so bare imports build. See
+    // mocks/l1-bridge-test-attestation-mock.js.
+    if (
+      moduleName.includes("testAttestation/gen_test_attestation") ||
+      moduleName.includes("testAttestation/deploy_test_cert_manager")
+    ) {
+      const mockPath = path.resolve(__dirname, "../mocks/l1-bridge-test-attestation-mock.js")
+      if (DEBUG)
+        console.log(`[resolver:l1-bridge-test-attestation-mock] ${moduleName} -> ${mockPath}`)
+      return { type: "sourceFile", filePath: mockPath }
+    }
+
     // Handle @oxide/* packages — vendored under vendor/oxide/yarn-project/<pkg>/.
     // These are pure-TS vendor libs (no mobile-specific runtime, no aztec-version
     // forks needed at the package level — the existing pnpm.overrides on
