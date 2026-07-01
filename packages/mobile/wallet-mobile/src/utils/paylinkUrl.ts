@@ -9,10 +9,10 @@
  *   • Universal link — `https://claim.zk.money/<hash>#<key>`
  *   • Custom scheme  — `zkmoney://claim/<hash>#<key>` (testable without AASA)
  *
- * `<hash>` is stable across both shapes, so it's the dedupe key for the
- * "Decline + remember" dismissal store. Everything here is pure string work —
- * no decryption, no network — so the deeplink handler can recognise + gate a
- * link cheaply before deciding to present the claim sheet.
+ * `<hash>` is stable across both shapes and is what the canonical/deeplink
+ * rewriters key off. Everything here is pure string work — no decryption, no
+ * network — so the deeplink handler can recognise + normalise a link cheaply
+ * before deciding to present the claim sheet.
  */
 
 const PAYLINK_HOST = "claim.zk.money"
@@ -56,11 +56,6 @@ export function isPaylinkUrl(url: string): boolean {
   } catch {
     return false
   }
-}
-
-/** The stable per-link hash (last path segment), or `null` if unparseable. */
-export function paylinkHashFromUrl(url: string): string | null {
-  return parts(url)?.hash ?? null
 }
 
 /**

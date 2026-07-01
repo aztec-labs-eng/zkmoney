@@ -6,7 +6,6 @@ import { NativeClaimPaylinkView } from "../../modules/native-ui"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
   TxLifecycleService,
-  PaylinkDismissalStore,
   usePaylinkEmail,
   usePaylink,
   useAccountContext,
@@ -23,9 +22,8 @@ import {
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GOOGLE_IOS_CLIENT_ID } from "@/config"
-import { asyncStorageAdapter, createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/platform"
+import { createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/platform"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
-import { paylinkHashFromUrl } from "../utils/paylinkUrl"
 
 type ClaimStep = "input" | "confirm" | "claiming" | "cleaning-up" | "success" | "error"
 
@@ -71,10 +69,6 @@ export function ClaimPaylinkNative({
   const [cachedEmail, setCachedEmail] = useState("")
   const provingStartRef = useRef<number>(0)
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
-  // The URL of the link currently being confirmed (deeplink or manual paste).
-  // Captured at parse so `handleDecline` can derive the dismissal-store hash.
-  const currentUrlRef = useRef<string | null>(null)
 
   const parsedParamsRef = useRef<PaylinkParams | null>(null)
   const nonceRef = useRef<{ preimage: bigint; nonce: string } | null>(null)
@@ -146,7 +140,6 @@ export function ClaimPaylinkNative({
     setProvingElapsed(0)
     setSigning(false)
     setCachedEmail("")
-    currentUrlRef.current = null
     parsedParamsRef.current = null
     nonceRef.current = null
     cachedZkProofRef.current = null
@@ -465,7 +458,6 @@ export function ClaimPaylinkNative({
   // stays on `input` so the error renders under the paste field.
   const parsePaylink = useCallback(
     async (url: string, deeplink: boolean) => {
-      currentUrlRef.current = url
       setErrorMessage("")
       setParsedAmount("")
       setParsedType("")
@@ -523,22 +515,6 @@ export function ClaimPaylinkNative({
     setStep("confirm")
     void parsePaylink(initialUrl, true)
   }, [visible, initialUrl, parsePaylink])
-
-  // Decline: record the link's hash so a future deeplink won't auto-prompt,
-  // then close. No on-chain action — the escrow stays until the sender
-  // reclaims it after the grace period. Manual paste of a declined link still
-  // works (the dismissal set is only consulted by the deeplink handler).
-  const handleDecline = useCallback(() => {
-    const url = currentUrlRef.current
-    const hash = url ? paylinkHashFromUrl(url) : null
-    if (hash) {
-      void PaylinkDismissalStore.get(asyncStorageAdapter)
-        .add(hash)
-        .catch((err) => console.warn("[ClaimPaylink] dismissal persist failed:", err))
-    }
-    resetAll()
-    onDone()
-  }, [resetAll, onDone])
 
   // small helper used by every handler post-Symbol-mismatch — close the
   // pre-minted queue entry (started by `startTrackingTx`) as CANCELLED so
@@ -1183,7 +1159,6 @@ export function ClaimPaylinkNative({
       onClaimWithApple={handleClaimWithApple}
       onClaimWithGoogle={handleClaimWithGoogle}
       onCancelClaim={handleCancelClaim}
-      onDecline={handleDecline}
       onDone={handleDone}
       onRetry={handleRetry}
     />

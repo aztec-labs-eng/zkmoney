@@ -11,7 +11,6 @@ struct ClaimPaylinkContentView: View {
     var onClaimWithApple: (() -> Void)?
     var onClaimWithGoogle: (() -> Void)?
     var onCancelClaim: (() -> Void)?
-    var onDecline: (() -> Void)?
     var onDone: (() -> Void)?
     var onRetry: (() -> Void)?
 
@@ -413,13 +412,13 @@ struct ClaimPaylinkContentView: View {
     }
 
     /// Close (glass) + Accept (gradient). The leading button reads "Close" (you
-    /// don't *decline* a paylink, you just ignore it) but still fires
-    /// `onDecline` — which records the link's dismissal hash so a future deeplink
-    /// of the same link won't auto-prompt. Accept routes by flavor: direct /
-    /// cached → claim immediately; email/ZK → reveal the Apple/Google choice.
+    /// don't *decline* a paylink, you just ignore it) and simply dismisses the
+    /// sheet via `onBack` — closing a link isn't remembered, so opening the same
+    /// deeplink again re-presents it. Accept routes by flavor: direct / cached →
+    /// claim immediately; email/ZK → reveal the Apple/Google choice.
     private var confirmButtonRow: some View {
         HStack(spacing: 12) {
-            Button(action: { onDecline?() }) {
+            Button(action: { onBack?() }) {
                 Text("Close")
                     .font(.scaledSen(18, weight: .semibold))
                     .foregroundColor(.white)
@@ -588,7 +587,6 @@ struct ClaimPaylinkContentView: View {
             onClaimCached: { print("claim_cached") },
             onClaimWithApple: { print("claim_apple") },
             onClaimWithGoogle: { print("claim_google") },
-            onDecline: { print("decline") },
             onDone: { print("done") },
             onRetry: { print("retry") }
         )
@@ -612,7 +610,6 @@ struct ClaimPaylinkContentView: View {
             onClaimCached: { print("claim_cached") },
             onClaimWithApple: { print("claim_apple") },
             onClaimWithGoogle: { print("claim_google") },
-            onDecline: { print("decline") },
             onDone: { print("done") },
             onRetry: { print("retry") }
         )

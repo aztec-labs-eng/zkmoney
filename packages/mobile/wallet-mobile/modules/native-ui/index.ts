@@ -968,12 +968,6 @@ export interface NativeClaimPaylinkViewProps extends ViewProps {
    * Parity with `onRefundCancel` on the send-funds-link view.
    */
   onCancelClaim?: () => void
-  /**
-   * Fired by the confirm sheet's "Decline" button. Wires to
-   * ClaimPaylinkNative.tsx's `handleDecline` — records the link's hash in the
-   * dismissal store (so a future deeplink won't auto-prompt) and closes.
-   */
-  onDecline?: () => void
   onDone?: () => void
   onRetry?: () => void
 }

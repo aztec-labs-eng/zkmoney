@@ -1,8 +1,6 @@
 import { useEffect, useRef } from "react"
 import { Linking } from "react-native"
-import { PaylinkDismissalStore } from "@obsidion/front-core"
-import { asyncStorageAdapter } from "@/platform"
-import { canonicalPaylinkUrl, isPaylinkUrl, paylinkHashFromUrl } from "../utils/paylinkUrl"
+import { canonicalPaylinkUrl, isPaylinkUrl } from "../utils/paylinkUrl"
 
 /**
  * Listens for inbound paylink deeplinks — both shapes:
@@ -10,9 +8,9 @@ import { canonicalPaylinkUrl, isPaylinkUrl, paylinkHashFromUrl } from "../utils/
  *   • `zkmoney://claim/<hash>#<key>`        (custom scheme, testable now)
  *   • `https://claim.zk.money/<hash>#<key>` (universal link, needs AASA)
  *
- * Handles the cold-launch initial URL and warm `url` events. A recognised,
- * not-previously-declined link is normalised to the canonical https form and
- * handed to `openClaim`, which surfaces the global Accept/Decline sheet.
+ * Handles the cold-launch initial URL and warm `url` events. A recognised link
+ * is normalised to the canonical https form and handed to `openClaim`, which
+ * surfaces the global claim sheet.
  *
  * Unmatched deeplinks fall through to expo-router (which ignores them — there's
  * no `+not-found` route), so this listener and the router coexist.
@@ -29,20 +27,10 @@ export function usePaylinkDeeplink(
   useEffect(() => {
     let cancelled = false
 
-    const handle = async (url: string | null) => {
+    const handle = (url: string | null) => {
       if (!url || cancelled || !isPaylinkUrl(url)) return
       const canonical = canonicalPaylinkUrl(url)
-      const hash = paylinkHashFromUrl(url)
-      if (!canonical || !hash) return
-      try {
-        const dismissed = await PaylinkDismissalStore.get(asyncStorageAdapter).has(hash)
-        if (dismissed || cancelled) return
-      } catch (err) {
-        // A dismissal-store read failure shouldn't swallow the link — fall
-        // through and present it (better to re-prompt than to drop a claim).
-        console.warn("[usePaylinkDeeplink] dismissal check failed:", err)
-        if (cancelled) return
-      }
+      if (!canonical) return
       openClaimRef.current(canonical)
     }
 
@@ -52,7 +40,7 @@ export function usePaylinkDeeplink(
       .catch((err) => console.warn("[usePaylinkDeeplink] getInitialURL failed:", err))
 
     // Warm: app already running.
-    const sub = Linking.addEventListener("url", ({ url }) => void handle(url))
+    const sub = Linking.addEventListener("url", ({ url }) => handle(url))
 
     return () => {
       cancelled = true

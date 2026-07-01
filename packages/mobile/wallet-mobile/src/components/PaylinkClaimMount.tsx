@@ -5,7 +5,7 @@ import { usePaylinkDeeplink } from "../hooks/usePaylinkDeeplink"
 
 /**
  * Global mount for the paylink-claim sheet. Lives at the root (over every tab)
- * so a deeplinked link surfaces the Accept/Decline sheet over Home — not just
+ * so a deeplinked link surfaces the claim sheet over Home — not just
  * inside the Send tab where the overlay used to live. Reads open/close intent
  * from `PaylinkClaimContext` and subscribes to inbound paylink deeplinks.
  *

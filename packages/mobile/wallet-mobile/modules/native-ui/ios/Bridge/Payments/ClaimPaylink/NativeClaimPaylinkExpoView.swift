@@ -12,7 +12,6 @@ public final class NativeClaimPaylinkExpoView: ExpoView {
     let onClaimWithApple = EventDispatcher()
     let onClaimWithGoogle = EventDispatcher()
     let onCancelClaim = EventDispatcher()
-    let onDecline = EventDispatcher()
     let onDone = EventDispatcher()
     let onRetry = EventDispatcher()
 
@@ -30,7 +29,6 @@ public final class NativeClaimPaylinkExpoView: ExpoView {
                 onClaimWithApple: { [weak self] in self?.onClaimWithApple() },
                 onClaimWithGoogle: { [weak self] in self?.onClaimWithGoogle() },
                 onCancelClaim: { [weak self] in self?.onCancelClaim() },
-                onDecline: { [weak self] in self?.onDecline() },
                 onDone: { [weak self] in self?.onDone() },
                 onRetry: { [weak self] in self?.onRetry() }
             )
