@@ -2,7 +2,7 @@
 
 Aztec-based privacy wallet. Mobile-first (full PXE on-device with native ZK proving), backed by a small fleet of Express services and a Solidity L1 bridge.
 
-- **Aztec SDK:** `v4.3.0-nightly.20260513`
+- **Aztec SDK:** `v5.0.0-nightly.20260701`
 - **Default network:** testnet (`v4.testnet.rpc.aztec-labs.com`)
 - **Repo layout:** strict layered monorepo, six on-tree layers (`core → contracts → sdk → front-core → wallet-mobile`) plus backend services and `l1-bridge` (Solidity + TS).
 - **This doc reflects branch `alpha`.** Cross-impl parity vectors and the selector-parity gates referenced in some commits live on `mitch/match-oxide-interface` and are not yet on `alpha`.
@@ -109,7 +109,7 @@ master_secret_key
 `recover_account` takes `(ovsk_m, tsk_m)` as secret scalars and `(npk_m, ivpk_m)` as public-key *hints*. In-circuit:
 
 1. Derive `ovpk_m = G * ovsk_m`, `tpk_m = G * tsk_m` (fixed-base scalar mul).
-2. Recompute `AztecAddress::compute({npk_m, ivpk_m, ovpk_m, tpk_m}, partial_address)`.
+2. Recompute `AztecAddress::compute(public_keys, partial_address)`, where `public_keys` carries the account's master keys as the single-key hashes the protocol commits to: `npk_m_hash`, `ivpk_m` (the one key that remains a point), `mspk_m_hash`, and `fbpk_m_hash` come from the PXE key oracle, while `ovpk_m_hash` and `tpk_m_hash` are the hashes of the points derived in step 1.
 3. Assert it equals `self.address`.
 4. `_enable_key(new_pub_key_x, new_pub_key_y)`.
 
@@ -133,7 +133,7 @@ Goal: same outcome, no backend in the loop. The device proves it owns a Grumpkin
 Per-tx the FPC verifies:
 
 1. `gas ≤ max_fee`.
-2. `tpkMHash` derived from `msg_sender()` matches the one bound in the proof.
+2. The canonical `tpk_m_hash` that `msg_sender()`'s on-chain master keys commit to (the single-public-key hash the protocol exposes for the tagging key) matches the one bound in the proof.
 3. `certChainVkeyHash ∈ trusted_vkeys` (delayed-mutable list).
 4. `rootCaHash ∈ trusted_roots` (delayed-mutable list).
 5. Recursive UltraHonk proof of the cert chain (500 Fields).
