@@ -59,7 +59,7 @@ function recipientHashFor(
 ): `0x${string}` {
   return computeStealthRecipientHash(
     derivationIndex,
-    AztecAddress.fromString(recipient),
+    AztecAddress.fromStringUnsafe(recipient),
     portal,
     chainId,
   ) as `0x${string}`

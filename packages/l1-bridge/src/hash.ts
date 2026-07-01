@@ -28,17 +28,18 @@ import {
   getClaimContentHash as oxideGetClaimContentHash,
   getWithdrawContentHash as oxideGetWithdrawContentHash,
 } from "@oxide/oxide-lib/content_hash.js"
-import { BRIDGE_CONSTANT_SECRET_HASH } from "@oxide/oxide-lib/types.js"
+import { PORTAL_CONSTANT_SECRET_HASH } from "@oxide/oxide-lib/constants.js"
 
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Address, Hex } from "viem"
 
 /**
  * Constant secret hash for the NO_SECRET design — re-exported from oxide
- * as the single source of truth. `BRIDGE_CONSTANT_SECRET_HASH` equals
- * `poseidon2Hash([Fr.ZERO], DomainSeparator.SECRET_HASH)`.
+ * as the single source of truth. `PORTAL_CONSTANT_SECRET_HASH` equals
+ * `computeSecretHash(PORTAL_CONSTANT_SECRET)` (mirrored on L1 as
+ * `TEEPortal.CONSTANT_SECRET_HASH`).
  */
-export const CONSTANT_SECRET_HASH = BRIDGE_CONSTANT_SECRET_HASH.toString() as Hex
+export const CONSTANT_SECRET_HASH = PORTAL_CONSTANT_SECRET_HASH.toString() as Hex
 
 /**
  * Constant secret preimage for L2 claim. Aztec protocol internally computes
@@ -70,7 +71,7 @@ function ethAddressFromHex(address: Address): EthAddress {
  * Normalize at the adapter boundary so loose call shapes keep working.
  */
 function aztecAddressFrom(value: AztecAddress | `0x${string}`): AztecAddress {
-  return typeof value === "string" ? AztecAddress.fromString(value) : value
+  return typeof value === "string" ? AztecAddress.fromStringUnsafe(value) : value
 }
 
 // ---------------------------------------------------------------------------
@@ -127,7 +128,7 @@ export function computeRecipientHash(
 ): Hex {
   return computeStealthRecipientHash(
     derivationIndex,
-    AztecAddress.fromString(recipient),
+    AztecAddress.fromStringUnsafe(recipient),
     portal,
     chainId,
   )
@@ -141,8 +142,24 @@ export function computeClaimContentHash(recipientHash: Hex, amount: bigint): Hex
   return oxideGetClaimContentHash(Fr.fromHexString(recipientHash), amount).toString() as Hex
 }
 
-export function computeWithdrawContentHash(l1Recipient: Address, amount: bigint): Hex {
-  return oxideGetWithdrawContentHash(ethAddressFromHex(l1Recipient), amount).toString() as Hex
+export function computeWithdrawContentHash(
+  l1Recipient: Address,
+  amount: bigint,
+  // v5 binds the withdrawal-fee tips + per-withdrawal randomness into the content hash
+  // (selector `tippedWithdraw(address,uint256,uint256,uint256,uint256)`). Direct obsidion
+  // withdrawals carry zero tips; `randomness` is the value the L2 token emitted for the
+  // withdrawal (seed-derived via `next_randomness`).
+  processorTip: bigint,
+  proverTip: bigint,
+  randomness: Fr,
+): Hex {
+  return oxideGetWithdrawContentHash(
+    ethAddressFromHex(l1Recipient),
+    amount,
+    processorTip,
+    proverTip,
+    randomness,
+  ).toString() as Hex
 }
 
 // ---------------------------------------------------------------------------

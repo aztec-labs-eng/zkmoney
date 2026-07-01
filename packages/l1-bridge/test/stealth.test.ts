@@ -164,7 +164,7 @@ describe("Stealth Recipient Hash", () => {
   // recipient_hash signature matches the oxide shape:
   // `(sharedSecret, recipient, portal, l1ChainId)`. Nonce doesn't feed the
   // on-chain commitment; per-deposit uniqueness comes from sharedSecret freshness.
-  const SAMPLE_RECIPIENT = AztecAddress.fromString(TEST_RECIPIENT)
+  const SAMPLE_RECIPIENT = AztecAddress.fromStringUnsafe(TEST_RECIPIENT)
 
   it("stealth.ts and hash.ts produce the same recipientHash", () => {
     const sharedSecret = 0xfeedfacecafebeefn
@@ -303,7 +303,7 @@ describe("Full Stealth Flow", () => {
     // Verify recipientHash matches (recompute via the new oxide-shaped signature)
     const recomputedHash = computeStealthRecipientHash(
       recovered,
-      AztecAddress.fromString(TEST_RECIPIENT),
+      AztecAddress.fromStringUnsafe(TEST_RECIPIENT),
       TEST_PORTAL,
       TEST_CHAIN_ID,
     )

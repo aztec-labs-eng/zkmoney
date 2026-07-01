@@ -62,24 +62,29 @@ const SENTINELS = {
   l1Forge: resolve(L1_CONTRACTS, "out/TEEPortal.sol/TEEPortal.json"),
   frozenNotesArtifact: resolve(
     VENDOR_ROOT,
-    "noir-projects/frozen_notes_escape_door/target/frozen_notes_escape_door.json",
+    "noir-projects/frozen_notes_refund/target/frozen_notes_refund.json",
   ),
   frozenMessageArtifact: resolve(
     VENDOR_ROOT,
-    "noir-projects/frozen_message_escape_door/target/frozen_message_escape_door.json",
+    "noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json",
+  ),
+  unprocessedDepositArtifact: resolve(
+    VENDOR_ROOT,
+    "noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json",
   ),
 }
 
-// Topological order: leaves first. oxide-lib has no @oxide/* deps; everything
-// else depends on it. tee-enclave hosts LocalTeeSigner (replaces the deleted
-// @oxide/tee/signer.js) and depends on oxide-lib + tee-attestation.
+// Topological order: leaves first. oxide-lib has no @oxide/* deps and now hosts
+// the TEE attestation subtree (formerly the standalone tee-attestation package);
+// everything else depends on it. tee-enclave hosts LocalTeeSigner. end-to-end-oxide
+// carries the `generateTestAttestation` fixture consumed by registerTeeSigner + deploy.
 const PACKAGES = [
-  "tee-attestation",
   "oxide-lib",
   "tee-enclave",
   "l1-contracts",
-  "escape-door-proof",
+  "refund-proof",
   "oxide-client",
+  "end-to-end-oxide",
 ]
 
 function newestMtime(dir) {
@@ -110,8 +115,27 @@ if (!existsSync(SENTINELS.nitroForge)) {
 }
 
 if (!existsSync(SENTINELS.l1Forge)) {
-  console.error("vendor/oxide/l1-contracts: forge build")
-  run("forge", ["build"], L1_CONTRACTS)
+  console.error("vendor/oxide/l1-contracts: forge build (production + fixtures)")
+  // gen_abis consumes production artifacts plus a few test fixtures (MockCertManager,
+  // MockNitroValidator, TestCertManager, OxideTestERC20). Skip oxide's own `.t.sol`
+  // suites and the MockOutbox fixture — they exercise the withdrawal protocol and
+  // haven't been re-migrated to the 20260701 outbox interface, and gen_abis doesn't
+  // need them.
+  run("forge", ["build", "--skip", ".t.sol", "--skip", "MockOutbox", "--skip", "script/**"], L1_CONTRACTS)
+  // The concrete cert manager / nitro validator forks and the test ERC20 live under
+  // the shared-l1 lib and are only reachable from the skipped `.t.sol` suites, so the
+  // production build won't emit them. gen_abis needs CertManager + NitroValidator, and
+  // the obsidion web-faucet needs OxideTestERC20 — compile all three explicitly.
+  run(
+    "forge",
+    [
+      "build",
+      "lib/oxide-infra/shared-l1/src/oxide/lib/CertManager.sol",
+      "lib/oxide-infra/shared-l1/src/oxide/lib/NitroValidator.sol",
+      "lib/oxide-infra/shared-l1/src/oxide/mocks/OxideTestERC20.sol",
+    ],
+    L1_CONTRACTS,
+  )
 }
 
 const allAbisExist = ABI_TARGETS.every((name) => existsSync(resolve(ABI_DIR, name)))
@@ -125,7 +149,11 @@ if (!allAbisExist) {
 // the vendor bump to f3dab94 split the circuit into frozen_notes and
 // frozen_message variants. Runtime values are unused here — the
 // frozen-archive path isn't exercised by the wallet.
-for (const stub of [SENTINELS.frozenNotesArtifact, SENTINELS.frozenMessageArtifact]) {
+for (const stub of [
+  SENTINELS.frozenNotesArtifact,
+  SENTINELS.frozenMessageArtifact,
+  SENTINELS.unprocessedDepositArtifact,
+]) {
   if (!existsSync(stub)) {
     console.error(`Stubbing ${stub} (frozen-archive path; unused here)`)
     mkdirSync(dirname(stub), { recursive: true })

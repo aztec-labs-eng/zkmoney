@@ -44,9 +44,9 @@ const EXPECTED_CONSTRUCTOR_INPUTS: Array<{
   components?: Array<{ name: string; type: string }>
 }> = [
   { name: "_owner", type: "address" },
+  { name: "_pool", type: "address" },
   { name: "_certManager", type: "address" },
   { name: "_nitroValidator", type: "address" },
-  { name: "_predicate", type: "address" },
   { name: "_underlying", type: "address" },
   {
     name: "_aztec",
@@ -56,8 +56,9 @@ const EXPECTED_CONSTRUCTOR_INPUTS: Array<{
       { name: "outbox", type: "address" },
       { name: "rollup", type: "address" },
       { name: "registry", type: "address" },
-      { name: "frozenNotesEscapeDoorVerifier", type: "address" },
-      { name: "frozenMessageEscapeDoorVerifier", type: "address" },
+      { name: "frozenNotesRefundVerifier", type: "address" },
+      { name: "frozenDepositRefundVerifier", type: "address" },
+      { name: "unprocessedDepositRefundVerifier", type: "address" },
       { name: "rollupVersion", type: "uint256" },
     ],
   },

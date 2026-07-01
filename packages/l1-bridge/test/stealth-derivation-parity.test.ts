@@ -49,7 +49,7 @@ function deriveChain(nonce: bigint) {
 
   const stealthParams = generateStealthDeposit(
     inputs.spendingPublicKey,
-    AztecAddress.fromString(inputs.l2Address),
+    AztecAddress.fromStringUnsafe(inputs.l2Address),
     nonce,
     inputs.portal,
     BigInt(inputs.chainId),

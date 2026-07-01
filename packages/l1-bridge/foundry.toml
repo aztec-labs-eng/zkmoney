@@ -15,6 +15,8 @@ remappings = [
   "forge-std/=lib/forge-std/src/",
   # Vendored oxide sources.
   "@oxide/=../../vendor/oxide/l1-contracts/src/oxide/",
+  # v5 ITEEPortal extends @atlatl's ITippedPortal (Pool + tip architecture).
+  "@atlatl/=../../vendor/oxide/l1-contracts/src/atlatl/",
   # @aztec/* + @oz/* + @nitro-validator/* are reached transitively from
   # oxide sources. Path matches oxide's own foundry.toml resolution, but
   # routed through obsidion's pnpm-installed @aztec/l1-artifacts so we

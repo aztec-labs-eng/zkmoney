@@ -65,7 +65,7 @@ export function deriveStealthDepositAddress(
 
   const stealthParams = generateStealthDeposit(
     input.spendingPublicKey,
-    AztecAddress.fromString(input.l2Address),
+    AztecAddress.fromStringUnsafe(input.l2Address),
     input.nonce,
     input.portal,
     input.chainId,

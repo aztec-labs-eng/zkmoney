@@ -45,9 +45,9 @@ contract StealthDeposit {
 
         if (balance > 0) {
             token.forceApprove(_portal, balance);
-            // `deposit(bytes32,uint256,bytes)`. Pass empty predicateAuth — the
-            // vendored MockPredicate accepts any caller in sandbox/test deploys.
-            ITEEPortal(_portal).deposit(_recipientHash, balance, "");
+            // Pool-gated portal: deposit(bytes32 recipientHash, uint256 amount). Admission is
+            // enforced by the portal's Pool + rate/limit checks; there is no per-call predicate.
+            ITEEPortal(_portal).deposit(_recipientHash, balance);
         }
     }
 
