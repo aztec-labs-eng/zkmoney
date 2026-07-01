@@ -370,6 +370,7 @@ Consumers of the canonical parser:
 - `@obsidion/front-core` → `front-core-mobile` wrapper.
 - `@obsidion/sdk` → `sdk-mobile` wrapper.
 - `@obsidion/l1-bridge` → `l1-bridge-mobile` wrapper.
+- `@oxide/l1-contracts` → `l1-contracts-mobile` wrapper (the `userSignup` encoders + `OxideAccount` reads for the a1 path, §3.4.3).
 - `@obsidion/core`, `@obsidion/contracts`, `@obsidion/proving-progress` are consumed directly (no env-specific code).
 
 **Wrappers** (`packages/mobile/obsidion/*`) re-export the corresponding upstream package after the overrides have re-pointed `@aztec/*` to forks — which is what gives the upstream code mobile-compatible deps without source modification.
@@ -408,6 +409,15 @@ index.ts                                    // requireNativeViewManager + TS int
 ViewModels are *never* defined inside ExpoView files — that is what lets `modules/native-ui/PreviewApp/` compile screens for Xcode SwiftUI Previews without pulling in `ExpoModulesCore` (which would crash the preview respawner). A migration helper exists; the convention is enforced socially.
 
 Screens are layered with `StyleSheet.absoluteFill` in tab pages; navigation state lives in React, rendering is in SwiftUI.
+
+#### 3.4.3 a1 gasless onboarding (client)
+
+When the wallet resolves the `dev` oxide env (§3.4 selector; `staging` carries no a1 shared block, so the flow is skipped), first-run onboarding registers the user's chosen label on oxide's `Registry` in the **background, best-effort** — it never blocks the create-account flow or the legacy tag claim, and failures are logged, not surfaced. `useOxideAccountRegistration` (`wallet-mobile/src/hooks/`) assembles the collaborators from the resolved `OxideEnvTuple` (§3.2.1) and `runOxideRegistration` (`src/platform/oxide/`) drives two on-chain phases, both sponsored by `account-service` (§3.5) so the phone spends no gas:
+
+1. **Bootstrap → R1.** Derive the deterministic bootstrap EOA and stealth key from the wallet master secret, mirroring oxide's `account_keys.ts` (`deriveBootstrapKey` / `deriveStealthKey`; the stealth scalar is re-derivable, so it is not persisted). Predict the counterfactual `OxideAccount` from factory + bootstrap key, sign the `upgradeToR1` digest with the bootstrap key, and hand it to `account-service`'s `bootstrap` route, which deploys the account and swaps its authority to the device passkey (R1). A `409` (already bootstrapped) is treated as success.
+2. **`userSignup` UserOp.** Compose the wire nameHash `<label>.<ensDomain>` (§3.2), build the ERC-4337 `userSignup` call, fetch the account nonce, and — after `account-service` signs the EIP-712 `NameClaim` domain and sponsors the op — sign the userOpHash with the passkey (WebAuthn P-256, high-s folded to low-s) and submit through the bundler route. Success is `Registry.readUserAddress(nameHash) == OxideAccount`.
+
+The client talks to `account-service` through `AccountServiceClient` (pure viem, five routes) with a per-route App-Attest assertion over a service-namespaced preimage; the device's account-service App-Attest key is registered once via `AccountServiceAttestClient` (`/attest/key`) and persisted. The `userSignup` encoders + `OxideAccount` reads come from `@oxide/l1-contracts` via the `l1-contracts-mobile` wrapper, and a preimage-parity test pins the client's hashes against account-service's so the two viem copies (mobile `viem`, backend `@aztec/viem`) can never drift silently.
 
 ### 3.5 Backend services
 

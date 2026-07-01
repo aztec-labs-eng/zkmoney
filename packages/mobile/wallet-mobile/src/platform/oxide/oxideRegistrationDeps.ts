@@ -1,0 +1,54 @@
+/**
+ * Wiring helpers that assemble the real collaborators `runOxideRegistration`
+ * consumes: the a1 environment from the resolved OxideEnvTuple, and the L1 reads
+ * backed by a viem PublicClient + @oxide/l1-contracts.
+ */
+
+import type { Address, PublicClient } from "viem"
+import { getAccountNonce, predictAccountAddress, readUserAddress } from "@oxide/l1-contracts"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+
+import type { OxideL1Reader, OxideRegistrationEnv } from "./oxideRegistration"
+
+/** The dev resolver recorded in `User.resolver` (live-v4 `Registry.getResolvers()`). */
+export const OXIDE_DEV_RESOLVER: Address = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
+
+/**
+ * Map a resolved OxideEnvTuple into the a1 registration env. The tuple's a1 block
+ * (registry / accountFactory / entryPoint / ensDomain) is optional — absent on
+ * staging.json — so a missing field means this deployment isn't a1-capable.
+ */
+export function oxideEnvFromTuple(
+  tuple: OxideEnvTuple,
+  opts: { resolver: Address; l1ChainId: number },
+): OxideRegistrationEnv {
+  const { registry, accountFactory, entryPoint, ensDomain } = tuple
+  if (!registry || !accountFactory || !entryPoint || !ensDomain) {
+    throw new Error(
+      "oxide manifest lacks the a1 shared block (registry / accountFactory / entryPoint / ensDomain) — " +
+        "a1 onboarding requires a dev.json-shaped deployment",
+    )
+  }
+  return {
+    registry: registry as Address,
+    factory: accountFactory as Address,
+    entryPoint: entryPoint as Address,
+    ensDomain,
+    resolver: opts.resolver,
+    rollupVersion: BigInt(tuple.rollupVersion),
+    l1ChainId: opts.l1ChainId,
+  }
+}
+
+/** Wrap a viem L1 PublicClient in the reads the registration flow needs. */
+export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
+  // @oxide/l1-contracts is typed against @aztec/viem; the mobile app uses viem
+  // directly. The two viem copies are runtime-identical but nominally distinct to
+  // tsc, so bridge the client at the call boundary.
+  const client = publicClient as unknown as Parameters<typeof predictAccountAddress>[0]
+  return {
+    predictAccountAddress: (factory, bootstrap) => predictAccountAddress(client, factory, bootstrap),
+    getAccountNonce: (entryPoint, account) => getAccountNonce(client, entryPoint, account),
+    readUserAddress: (registry, nameHash) => readUserAddress(client, registry, nameHash),
+  }
+}

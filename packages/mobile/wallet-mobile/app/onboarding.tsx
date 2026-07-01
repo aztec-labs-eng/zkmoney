@@ -9,7 +9,7 @@ import {
   OnboardingV3Phase,
   OnboardingV3WelcomeVariant,
 } from "../modules/native-ui"
-import { ENS_GATEWAY_URL, WAITLIST_URL } from "../src/config"
+import { ENS_GATEWAY_URL, OXIDE_ENV_OVERRIDE, WAITLIST_URL } from "../src/config"
 import { TagAttestService } from "../src/platform/TagAttestService"
 import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
 import { PasskeyIdentityMapStore } from "../src/platform/passkey/PasskeyIdentityMapStore"
@@ -17,6 +17,7 @@ import { isSecurityKeyPrfSupported } from "../src/platform/passkey/prfOsFloor"
 import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
 import { generate } from "random-words"
 import { useOnboardingTagRegistration } from "../src/hooks/useOnboardingTagRegistration"
+import { useOxideAccountRegistration } from "../src/hooks/useOxideAccountRegistration"
 import { useShakeOverride } from "../src/hooks/useShakeToReset"
 import { claimRandomTag, resolveAvailableTag } from "../src/onboarding/claimRandomTag"
 import { logUnknownProvider, resolveCreateError } from "../src/onboarding/resolveCreateError"
@@ -38,6 +39,7 @@ export default function OnboardingScreen() {
   const router = useRouter()
   const { createAccount } = useAccountContext()
   const registerAvailableTag = useOnboardingTagRegistration()
+  const registerOxideAccount = useOxideAccountRegistration()
   const [step, setStep] = useState<Step>("welcome")
   const [phase, setPhase] = useState<OnboardingV3Phase>("idle")
   // TODO: select "waitlist" when the user has no usertag claimed from their X
@@ -194,6 +196,17 @@ export default function OnboardingScreen() {
         throw new Error("Could not find an available tag")
       }
 
+      // Best-effort a1 gasless registration of the same label on oxide's Registry
+      // (dev oxide env only). Fired in the background so it never blocks onboarding;
+      // failures are logged, not surfaced.
+      if (OXIDE_ENV_OVERRIDE) {
+        void registerOxideAccount(result.tag, freshAccount)
+          .then((r) =>
+            console.log(`[oxide-a1] ${r.status}`, r.status === "registered" ? r.oxideAccount : ""),
+          )
+          .catch((err) => console.warn("[oxide-a1] registration failed:", err))
+      }
+
       setStep("tutorial")
     } catch (err) {
       if (err instanceof Error && err.name === "SecurityKeyWarningDeclined") {
@@ -214,7 +227,7 @@ export default function OnboardingScreen() {
     } finally {
       inFlightCreateRef.current = false
     }
-  }, [createAccount, registerAvailableTag, usertag, onSecurityKeyDetected])
+  }, [createAccount, registerAvailableTag, registerOxideAccount, usertag, onSecurityKeyDetected])
 
   const handleLetsGo = useCallback(async () => {
     if (phase !== "idle") return
