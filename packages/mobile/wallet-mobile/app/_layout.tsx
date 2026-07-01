@@ -29,6 +29,7 @@ import {
   TxRaceStorage,
   EncryptedStorageAdapter,
   PendingTxStore,
+  ZkJwtStorage,
   TestAlphaAuthService,
   type UseAssetOptions,
 } from "@obsidion/front-core"
@@ -180,6 +181,10 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // Side effect: also construct the TxRaceStorage singleton so
           // TxLifecycleBoot picks up the same instance.
           TxRaceStorage.get(encryptedAdapter)
+          // Prime the ZkJwtStorage singleton so createZkJwtService (lazily
+          // built in the claim screen) encrypts the proof cache at rest with
+          // this same mode-resolved crypto provider.
+          ZkJwtStorage.get(encryptedAdapter)
           // Build a MasterKeyProvider that derives ovsk + tsk from the
           // unlocked MSK via the same recovery helpers used by
           // `recover_account`.

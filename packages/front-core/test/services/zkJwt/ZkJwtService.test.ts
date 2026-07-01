@@ -15,6 +15,8 @@ vi.mock("@obsidion/sdk", () => ({
 
 import { ZkJwtService } from "../../../src/core/services/zkJwt/ZkJwtService"
 import { ZkJwtStorage } from "../../../src/core/services/zkJwt/ZkJwtStorage"
+import { EncryptedStorageAdapter } from "../../../src/core/storages/EncryptedStorageAdapter"
+import { passThroughProvider } from "../../__test-helpers__/cryptoProviders"
 import type {
   IZkJwtProver,
   ZkJwtProofResult,
@@ -42,7 +44,7 @@ function build(opts: BuildOpts = {}): {
   proveMock: ReturnType<typeof vi.fn>
 } {
   const adapter = new InMemoryStorageAdapter()
-  const storage = new ZkJwtStorage(adapter)
+  const storage = new ZkJwtStorage(new EncryptedStorageAdapter(adapter, passThroughProvider()))
   const proveMock = vi.fn(async () => makeProverResult())
   const prover: IZkJwtProver = { prove: proveMock }
   const service = new ZkJwtService({ prover, storage, registry: opts.registry })

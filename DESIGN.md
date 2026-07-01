@@ -316,7 +316,7 @@ A new piece of code lands in the deepest layer that fits:
 
 `packages/front-core/src/core/`:
 
-- **Storage:** `IStorageAdapter` interface plus `AccountStorage`, `TransactionStorage`, `BalanceStorage`, `TokenStorage`, `TokenPriceStorage`, `ContactStorage`, `DepositStorage`, `WithdrawalStorage`, `TxRaceStorage`, `PendingTxStore`. `EncryptedStorageAdapter` wraps any adapter with derived-key encryption.
+- **Storage:** `IStorageAdapter` interface plus `AccountStorage`, `TransactionStorage`, `BalanceStorage`, `TokenStorage`, `TokenPriceStorage`, `ContactStorage`, `DepositStorage`, `WithdrawalStorage`, `TxRaceStorage`, `PendingTxStore`, `ZkJwtStorage`. `EncryptedStorageAdapter` wraps any adapter with derived-key encryption.
 - **NetworkStorage** is special: it calls `createAztecNodeClient` to validate a node URL via RPC. That is node RPC, not contract interaction, so it stays here.
 - **Services:** `DepositTrackingService`, `WithdrawalTrackingService`, `BridgeActivityFeed`, `TxLifecycleService`, `TagService`, `MasterKeyVault`, `TestAlphaAuthService`, `GlobalEventEmitter`.
 - **React hooks:** thin wrappers over the storage and services, used identically from any React surface.
@@ -359,7 +359,7 @@ const store     = await createStore("pxe_data", { dataDirectory })   // SQLite (
 await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
 ```
 
-The encrypted `PendingTxStore` and `TxRaceStorage` use `EncryptedStorageAdapter` + `MskDerivedCryptoProvider`, which derives the storage key from the unlocked master secret key. `TxLifecycleService.attach` wires `provingProgress` events into the React UI and resumes any pending transactions and races from the previous session.
+The encrypted `PendingTxStore`, `TxRaceStorage`, and `ZkJwtStorage` (whose proof cache holds the user's OIDC email + Aztec address) use `EncryptedStorageAdapter` + `MskDerivedCryptoProvider`, which derives the storage key from the unlocked master secret key. `ZkJwtStorage` refuses a plain adapter via the same `EncryptedStorageAdapter.isEncrypted` brand check. `TxLifecycleService.attach` wires `provingProgress` events into the React UI and resumes any pending transactions and races from the previous session.
 
 In test mode the auth service is `TestAlphaAuthService` + `TestModeAsyncStorageMasterKeyVault` (plain AsyncStorage, ECDSA K256). In production it's `MobileAlphaAuthService` → `SecureKeys.*` JSI bindings → iOS Keychain (Face-ID-gated).
 
