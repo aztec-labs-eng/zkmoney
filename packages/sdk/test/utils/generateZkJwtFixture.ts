@@ -114,10 +114,18 @@ export async function regenerateZkJwtFixture(callerHex: string): Promise<ZkJwtFi
   return generateZkJwtFixtureForCaller(callerHex)
 }
 
+// A committed fixture's `iat` (public_inputs[4]) is frozen at generation time.
+// PaylinkEmail::claim now rejects proofs whose iat is older than IAT_ALLOWED_DELAY
+// (2 weeks), so a stale committed fixture fails every *successful*-claim test.
+// Regenerate once the fixture ages past this threshold — kept well under the
+// 2-week gate to leave margin for the sandbox clock drift + test-run duration.
+const FIXTURE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
+
 /**
- * Returns a fixture whose `public_inputs[0]` equals `callerHex`. If the on-disk
- * fixture already matches, it's returned as-is; otherwise the full pipeline runs
- * and the fixture is rewritten.
+ * Returns a fixture whose `public_inputs[0]` equals `callerHex` AND whose `iat`
+ * is fresh enough to pass PaylinkEmail's on-chain freshness gate. Regenerates
+ * (full prove) on caller mismatch or when the on-disk fixture's iat is stale;
+ * otherwise returns the on-disk fixture as-is.
  */
 export async function ensureZkJwtFixtureForCaller(callerHex: string): Promise<ZkJwtFixture> {
   const want = normalizeCaller(callerHex)
@@ -130,8 +138,14 @@ export async function ensureZkJwtFixtureForCaller(callerHex: string): Promise<Zk
       return regenerateZkJwtFixture(callerHex)
     }
     const have = normalizeCaller(existing.public_inputs[0]!)
-    if (have === want) return existing
-    console.log(`[zkJWT fixture] caller mismatch (have=${have}, want=${want}); regenerating`)
+    const iat = Number(BigInt(existing.public_inputs[4]!))
+    const ageSeconds = Math.floor(Date.now() / 1000) - iat
+    if (have === want && ageSeconds < FIXTURE_MAX_AGE_SECONDS) return existing
+    if (have !== want) {
+      console.log(`[zkJWT fixture] caller mismatch (have=${have}, want=${want}); regenerating`)
+    } else {
+      console.log(`[zkJWT fixture] iat stale (age=${ageSeconds}s >= ${FIXTURE_MAX_AGE_SECONDS}s); regenerating`)
+    }
   } else {
     console.log(`[zkJWT fixture] no fixture on disk; generating for ${want}`)
   }
