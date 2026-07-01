@@ -35,7 +35,7 @@ import { createAttestRouter } from "./src/services/attest/router.js"
 import { getPaymasterDeposit } from "@oxide/l1-contracts"
 
 import { ENTRYPOINT, createBundlerWalletClient, createL1PublicClient } from "./src/clients.js"
-import { hasP256Precompile, isBundlerAllowlisted } from "./src/preflight.js"
+import { hasP256Precompile, isBundlerAllowlisted, readPaymasterSigner } from "./src/preflight.js"
 import { freezeGate } from "./src/gating/freeze.js"
 import { OperatorMonitor, thresholdsFromOps } from "./src/funding/operatorMonitor.js"
 import { AppAttestVerifier } from "./src/gating/AppAttestVerifier.js"
@@ -108,11 +108,27 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   let paymasterService: PaymasterService | null = null
   if (config.enabledServices.includes("paymaster")) {
     if (!publicClient) throw new Error("paymaster service requires OXIDE_ACCOUNT_L1_RPC_URL")
+    const paymasterAddr = config.paymaster
+    if (!paymasterAddr) throw new Error("paymaster service requires OXIDE_ACCOUNT_PAYMASTER")
     const signer = await OperatorSigner.fromKeyMaterial({
       label: "paymasterSigner",
       privateKey: config.paymasterSignerPrivateKey,
       kmsKeyArn: config.paymasterSignerKmsKeyArn,
     })
+
+    // Fail closed if the deployed paymaster verifies against a different signer than the one
+    // we sign with: OxidePaymaster recovers the sponsorship signature and checks it against
+    // its on-chain `signer`, so a mismatch reverts every sponsored op at validation. This is
+    // an environment-correctness check like the P-256 + bundler-allowlist preflights.
+    const onChainSigner = await readPaymasterSigner(publicClient, paymasterAddr)
+    if (onChainSigner.toLowerCase() !== signer.address.toLowerCase()) {
+      throw new Error(
+        `OxidePaymaster ${paymasterAddr} verifies sponsorships against ${onChainSigner}, but the service ` +
+          `signs with ${signer.address} — every sponsored op would revert at validation. Point ` +
+          `OXIDE_ACCOUNT_PAYMASTER_SIGNER_* at the paymaster's signer (or redeploy the paymaster with it).`,
+      )
+    }
+
     paymasterService = new PaymasterService(paymasterConfigFrom(config), signer, claimStore, publicClient)
     app.use("/paymaster", createPaymasterRouter(paymasterService, gateDeps))
   }

@@ -1,0 +1,80 @@
+import { afterEach, describe, expect, it } from "vitest"
+
+import { loadConfig } from "../src/config.js"
+
+const ADDR = {
+  registry: "0x1111111111111111111111111111111111111111",
+  factory: "0x2222222222222222222222222222222222222222",
+  paymaster: "0x3333333333333333333333333333333333333333",
+}
+const RAW_KEY = "0x" + "1".repeat(64)
+
+const ORIGINAL_ENV = { ...process.env }
+
+// Keys loadConfig reads — cleared before each scenario so a dev's shell env can't
+// leak into the assertions, and restored afterEach.
+function clearAccountEnv() {
+  for (const k of Object.keys(process.env)) {
+    if (
+      k.startsWith("OXIDE_ACCOUNT_") ||
+      k === "ENABLED_SERVICES" ||
+      k === "IS_TEST_MODE" ||
+      k === "ALLOW_RAW_KEYS" ||
+      k === "ALLOW_TEST_MODE"
+    ) {
+      delete process.env[k]
+    }
+  }
+}
+
+// A live-dev (Sepolia) environment with all three operator keys sourced from KMS —
+// the production-shaped happy path: no raw keys, not IS_TEST_MODE.
+function setDevLiveKmsEnv() {
+  clearAccountEnv()
+  Object.assign(process.env, {
+    ENABLED_SERVICES: "domain,paymaster,bundler",
+    IS_TEST_MODE: "false",
+    OXIDE_ACCOUNT_CHAIN_ID: "11155111",
+    OXIDE_ACCOUNT_REGISTRY: ADDR.registry,
+    OXIDE_ACCOUNT_L1_RPC_URL: "https://sepolia.example/rpc",
+    OXIDE_ACCOUNT_FACTORY: ADDR.factory,
+    OXIDE_ACCOUNT_PAYMASTER: ADDR.paymaster,
+    OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN: "arn:aws:kms:us-east-1:0:key/domain",
+    OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN: "arn:aws:kms:us-east-1:0:key/paymaster",
+    OXIDE_ACCOUNT_BUNDLER_KMS_KEY_ARN: "arn:aws:kms:us-east-1:0:key/bundler",
+  })
+}
+
+afterEach(() => {
+  clearAccountEnv()
+  Object.assign(process.env, ORIGINAL_ENV)
+})
+
+describe("loadConfig — live-dev a1 stack", () => {
+  it("loads the full paymaster+bundler config from a Sepolia KMS environment", () => {
+    setDevLiveKmsEnv()
+    const config = loadConfig()
+    expect(config.chainId).toBe(11155111n)
+    expect(config.enabledServices).toEqual(["domain", "paymaster", "bundler"])
+    expect(config.IS_TEST_MODE).toBe(false)
+    expect(config.paymaster).toBe(ADDR.paymaster)
+    expect(config.factory).toBe(ADDR.factory)
+    expect(config.paymasterSignerKmsKeyArn).toBe("arn:aws:kms:us-east-1:0:key/paymaster")
+    expect(config.paymasterSignerPrivateKey).toBeUndefined()
+  })
+
+  it("refuses a raw paymaster signer key outside IS_TEST_MODE without ALLOW_RAW_KEYS", () => {
+    setDevLiveKmsEnv()
+    delete process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN
+    process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = RAW_KEY
+    expect(() => loadConfig()).toThrow(/refusing a raw/)
+  })
+
+  it("permits the raw key with the explicit ALLOW_RAW_KEYS override", () => {
+    setDevLiveKmsEnv()
+    delete process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN
+    process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = RAW_KEY
+    process.env.ALLOW_RAW_KEYS = "true"
+    expect(loadConfig().paymasterSignerPrivateKey).toBe(RAW_KEY)
+  })
+})

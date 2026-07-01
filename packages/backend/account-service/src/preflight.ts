@@ -46,3 +46,21 @@ export async function isBundlerAllowlisted(
     args: [bundler],
   } as any)) as boolean
 }
+
+/**
+ * The OxidePaymaster's configured verifying signer. `_validatePaymasterUserOp` recovers the
+ * sponsorship signature and checks it against this address, so if it differs from the
+ * operator's paymaster signer (a wrong key, or a paymaster redeployed under a new signer)
+ * every sponsored op reverts at validation. Returned (not compared) so the caller can name
+ * both sides in the failure message.
+ */
+export async function readPaymasterSigner(
+  publicClient: PublicClient,
+  paymaster: Address,
+): Promise<Address> {
+  return (await publicClient.readContract({
+    address: paymaster,
+    abi: OxidePaymasterAbi,
+    functionName: "signer",
+  } as any)) as Address
+}

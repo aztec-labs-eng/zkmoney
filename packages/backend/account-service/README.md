@@ -9,9 +9,9 @@ Design: [`docs/plans/2026-06-26-002-design-account-service-productionization-pla
 This package is being built **bottom-up, unblocked-first** (plan D3/Q1 rollout sequencing):
 
 - ✅ **domain-signer (a2 path)** — the standalone EIP-712 `NameClaim` signer. Self-contained: needs only the `Registry` address, the `domainOwner` signer, and `buildNameClaimTypedData`. Includes the durable two-phase `domain_claims` ledger (§4.6) with a reservation lease (U5), per-device rate-limiting (§4.2), and the App-Attest gating middleware with the CAS counter hardening (§4.1).
-- ⏳ **paymaster + bundler (a1 path)** — deferred behind **Q1** (oxide intent: is `OxideAccount` mandatory? does a meaningfully-lighter a2 preserve user ownership?). The modular `ENABLED_SERVICES` structure layers them on without re-architecting.
+- ✅ **paymaster + bundler (a1 gasless path)** — the op-allowlisted `OxidePaymaster` sponsor (durable one-shot `sponsorship_claims` ledger + per-device signup quota) and the single-EOA `handleOps` bundler + two-tx `bootstrap` (deploy `OxideAccount` → `upgradeToR1`, advisory-locked per predicted account), enabled via `ENABLED_SERVICES=domain,paymaster,bundler`. Three startup preflights fail closed: the EIP-7951 P-256 precompile, the bundler-EOA allowlist on the paymaster, and the paymaster's on-chain `signer` matching the operator sponsor key.
 - ⏳ **production App-Attest verifier** — the cert-chain/OID/assertion verifier is a port of `ens-gateway/src/services/AppAttestVerifier.ts`, gated on **Q4** (share the store vs scope per service). Under `IS_TEST_MODE` the gate is a pass-through, which is the locally-testable slice (plan D4).
-- ⏳ **local-anvil harness e2e** (§5) — the centerpiece test; lands with the a1 path.
+- ✅ **local-anvil harness e2e** (§5) — proves the full gasless flow end-to-end against `anvil --odyssey` (the EIP-7951 P-256 precompile at 0x100).
 
 ## Run (domain-signer, local)
 
@@ -35,6 +35,26 @@ curl -s -X POST localhost:5060/domain/sign \
 ```
 
 Under `IS_TEST_MODE=true` the App-Attest gate is bypassed; outside test mode every mutating endpoint requires an `x-app-attest-assertion` header (and the production verifier, pending Q4).
+
+## Run (a1 gasless, live-dev)
+
+The full onboarding path (domain + paymaster + bundler) against oxide's live-v4 `dev.json` (Sepolia). Copy `.env.example` and fill in the deployed addresses + operator keys:
+
+```sh
+cp .env.example .env             # edit: registry/factory/paymaster + operator keys
+docker compose up -d                 # postgres:16-alpine
+pnpm db:migrate
+pnpm start                           # ENABLED_SERVICES=domain,paymaster,bundler
+```
+
+The service refuses to boot unless three environment invariants hold (all fail closed): the L1 chain exposes the EIP-7951 P-256 precompile, the bundler EOA is allowlisted on the paymaster, and the paymaster's on-chain `signer` equals the operator's paymaster-signer key. The allowlist is a one-time step from the paymaster owner:
+
+```sh
+cast send <OXIDE_ACCOUNT_PAYMASTER> "setBundlerAllowed(address,bool)" <BUNDLER_EOA> true \
+  --rpc-url <OXIDE_ACCOUNT_L1_RPC_URL> --private-key <PAYMASTER_OWNER_KEY>
+```
+
+Operator keys are root keys (§4.7): a raw `*_PRIVATE_KEY` is refused outside `IS_TEST_MODE` unless `ALLOW_RAW_KEYS=true` — staging/prod use `*_KMS_KEY_ARN`.
 
 ## Layout
 
