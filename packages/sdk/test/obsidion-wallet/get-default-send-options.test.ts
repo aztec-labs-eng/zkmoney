@@ -79,8 +79,8 @@ function makeWallet(feeService: ClientFeeService | null) {
 const passOpts = (extra?: Partial<{ fpcPaymentType: FPCPaymentType; visibility: Visibility }>) =>
   ({ gasSettings: stubGas, ...(extra ?? {}) }) as any
 
-const OBSIDION_FPC_ADDR = AztecAddress.fromBigInt(0x10n)
-const SPONSOR_FPC_ADDR = AztecAddress.fromBigInt(0x20n)
+const OBSIDION_FPC_ADDR = AztecAddress.fromBigIntUnsafe(0x10n)
+const SPONSOR_FPC_ADDR = AztecAddress.fromBigIntUnsafe(0x20n)
 
 // ─── ContractService mock ──────────────────────────────────────────────────
 
@@ -92,7 +92,7 @@ beforeEach(() => {
     if (name.toLowerCase().includes("obsidion")) return OBSIDION_FPC_ADDR
     if (name.toLowerCase().includes("sponsor")) return SPONSOR_FPC_ADDR
     // USDC / EURC / any other FPC contract — return a sentinel address.
-    return AztecAddress.fromBigInt(0x30n)
+    return AztecAddress.fromBigIntUnsafe(0x30n)
   }
   vi.spyOn(ContractService, "getInstance").mockImplementation(
     () =>
@@ -109,7 +109,7 @@ afterEach(() => {
 // ─── Tests ────────────────────────────────────────────────────────────────
 
 describe("ObsidionWallet.getDefaultSendOptions — typed fail-closed", () => {
-  const from = AztecAddress.fromBigInt(0x42n)
+  const from = AztecAddress.fromBigIntUnsafe(0x42n)
 
   it("throws FeeUnavailableError('feeService-not-configured') when feeService is null", async () => {
     const wallet = makeWallet(null)

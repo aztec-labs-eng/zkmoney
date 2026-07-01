@@ -18,6 +18,7 @@
 // type and don't drift apart.
 import { ARCHIVE_HEIGHT } from "@aztec/constants"
 import { Fr } from "@aztec/foundation/curves/bn254"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { MembershipWitness } from "@aztec/foundation/trees"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { AztecNode } from "@aztec/stdlib/interfaces/client"
@@ -32,7 +33,7 @@ import { extractMetadata } from "@oxide/oxide-lib/da_extractors.js"
 import type {
   DepositClaim,
   NoteData,
-  OutboxExit,
+  OutboxWithdrawal,
   SpendValidationData,
   TokenOperation,
 } from "@oxide/oxide-lib/types.js"
@@ -92,7 +93,8 @@ const INSERTION_EFFECT_LEN = 5
 
 // WithdrawalEffect serialization layout (from effects.nr):
 //   [0] typ (u8), [1] recipient (EthAddress), [2] amount (u128)
-const WITHDRAWAL_EFFECT_LEN = 3
+// v5 WithdrawalEffect: [typ, recipient, amount, processor_tip, prover_tip, randomness].
+const WITHDRAWAL_EFFECT_LEN = 6
 
 export interface CollectedTokenEffects {
   nullifiedNotes: NullificationEffectData[]
@@ -106,6 +108,14 @@ export interface CollectedTokenEffects {
    * `signature.unwrap()` in `AssertedNote::create` finds something.
    */
   squashedTransientNotes: NoteData[]
+  /**
+   * L2->L1 withdrawals the operation emitted, in contract-walk order, each carrying the
+   * contract-derived `randomness` (from the token's `next_randomness` sequence) plus the
+   * withdrawal-fee tips. The TEE signs these and the client keys the withdrawal-signature
+   * capsules off their content hashes, so the slot the client picks matches the slot the
+   * contract's submit-pass lands on.
+   */
+  withdrawals: OutboxWithdrawal[]
 }
 
 /**
@@ -141,6 +151,7 @@ export function collectTokenEffects(
 
   const nullifiedNotes: NullificationEffectData[] = []
   const createdNotes: NoteData[] = []
+  const withdrawals: OutboxWithdrawal[] = []
 
   for (const effect of tokenOffchainEffects) {
     if (effect.data.length === 0) {
@@ -162,14 +173,14 @@ export function collectTokenEffects(
         break
       }
       case WITHDRAWAL_EFFECT_TYPE:
-        // TODO: Not necessary to collect withdrawal effects for now.
+        withdrawals.push(parseWithdrawalEffect(effect.data))
         break
       default:
         throw new Error(`Unknown effect type ${typ}`)
     }
   }
 
-  return squashTransientPairs(nullifiedNotes, createdNotes)
+  return { ...squashTransientPairs(nullifiedNotes, createdNotes), withdrawals }
 }
 
 /**
@@ -184,7 +195,8 @@ export function collectTokenEffects(
  */
 export interface BridgeAssertions {
   deposits: DepositClaim[]
-  exits: OutboxExit[]
+  // v5: withdrawals are collected from the token's offchain effects (with contract-derived
+  // randomness), not asserted by the caller — see `CollectedTokenEffects.withdrawals`.
 }
 
 export async function buildTokenOperation(
@@ -255,7 +267,7 @@ export async function buildTokenOperation(
     spentNotes,
     createdNotes: collected.createdNotes,
     deposits: bridge?.deposits ?? [],
-    exits: bridge?.exits ?? [],
+    withdrawals: collected.withdrawals,
   }
 }
 
@@ -280,7 +292,7 @@ function parseNullificationEffect(data: Fr[]): NullificationEffectData {
   }
   return {
     amount: data[1]!,
-    owner: AztecAddress.fromField(data[2]!),
+    owner: AztecAddress.fromFieldUnsafe(data[2]!),
     randomness: data[3]!,
     storageSlot: data[4]!,
     provenNoteHash: data[5]!,
@@ -302,9 +314,25 @@ function parseInsertionEffect(data: Fr[]): InsertionEffectData {
   }
   return {
     amount: data[1]!,
-    owner: AztecAddress.fromField(data[2]!),
+    owner: AztecAddress.fromFieldUnsafe(data[2]!),
     randomness: data[3]!,
     storageSlot: data[4]!,
+  }
+}
+
+// v5 WithdrawalEffect serialized layout:
+//   [0] typ (u8), [1] recipient (EthAddress), [2] amount (u128),
+//   [3] processor_tip (u128), [4] prover_tip (u128), [5] randomness (Field)
+function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
+  if (data.length !== WITHDRAWAL_EFFECT_LEN) {
+    throw new Error(`Expected ${WITHDRAWAL_EFFECT_LEN} fields for WithdrawalEffect, got ${data.length}`)
+  }
+  return {
+    l1Recipient: EthAddress.fromField(data[1]!),
+    amount: data[2]!.toBigInt(),
+    processorTip: data[3]!.toBigInt(),
+    proverTip: data[4]!.toBigInt(),
+    randomness: data[5]!,
   }
 }
 
@@ -319,7 +347,7 @@ function parseInsertionEffect(data: Fr[]): InsertionEffectData {
 function squashTransientPairs(
   nullifiedNotes: NullificationEffectData[],
   createdNotes: NoteData[],
-): CollectedTokenEffects {
+): Omit<CollectedTokenEffects, "withdrawals"> {
   const insertionsByKey = new Map<string, number[]>()
   createdNotes.forEach((note, i) => {
     const key = noteKey(note)

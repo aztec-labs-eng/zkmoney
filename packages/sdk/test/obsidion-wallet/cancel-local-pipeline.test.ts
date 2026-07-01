@@ -154,9 +154,9 @@ const sampleInputs = (
   overrides: Partial<Extract<ParkedProveInputs, { kind: "send" }>> = {},
 ): ParkedProveInputs => ({
   kind: "send",
-  recipient: overrides.recipient ?? AztecAddress.fromBigInt(1n),
+  recipient: overrides.recipient ?? AztecAddress.fromBigIntUnsafe(1n),
   amount: overrides.amount ?? 100n,
-  assetAddress: overrides.assetAddress ?? AztecAddress.fromBigInt(2n),
+  assetAddress: overrides.assetAddress ?? AztecAddress.fromBigIntUnsafe(2n),
   note: overrides.note,
   feeMethodKind: overrides.feeMethodKind ?? "sponsored",
 })

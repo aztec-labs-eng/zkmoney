@@ -119,7 +119,7 @@ export class TokenService extends ServiceContractBase {
         if (res.ok) {
           const { address } = (await res.json()) as { address: string }
           if (address) {
-            await wallet.pxe.registerSender(AztecAddress.fromString(address))
+            await wallet.registerSender(AztecAddress.fromStringUnsafe(address))
             console.log(
               "[TokenService] Registered relayer as sender:",
               address.slice(0, 10) + "...",
@@ -214,8 +214,11 @@ export class TokenService extends ServiceContractBase {
           .transfer_private_to_private!(op.from, op.to, op.amount, 0)
           .with({ capsules })
       case "withdraw":
+        // v5 `withdraw(from, l1_recipient, amount, processor_tip, prover_tip)`. Obsidion does
+        // direct user withdrawals with no relayer tips, so both are 0; the withdrawal
+        // `randomness` is seed-derived by the token (collected from effects), not a param.
         return tokenContract.methods
-          .withdraw!(op.from, op.l1Recipient, op.amount)
+          .withdraw!(op.from, op.l1Recipient, op.amount, 0, 0)
           .with({ capsules })
       case "outerCall":
         throw new Error(

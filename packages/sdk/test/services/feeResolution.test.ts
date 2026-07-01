@@ -34,7 +34,7 @@ function makeWallet(defaultPm: FeePaymentMethod | undefined): ObsidionWallet {
   } as unknown as ObsidionWallet
 }
 
-const sender = AztecAddress.fromBigInt(1n)
+const sender = AztecAddress.fromBigIntUnsafe(1n)
 
 describe("resolveFeePaymentMethod — 3-step chain", () => {
   it("returns caller-explicit paymentMethod (step 1 wins)", async () => {

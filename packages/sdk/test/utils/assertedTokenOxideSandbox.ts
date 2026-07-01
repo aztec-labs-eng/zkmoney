@@ -350,7 +350,7 @@ export async function setupAssertedTokenSandbox(
   let teeSigner = await LocalTeeSigner.random({
     l1Portal: TeeEthAddress.ZERO,
     l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
-    l2Bridge: AztecAddress.ZERO,
+    l2Portal: AztecAddress.ZERO,
     rollupVersion,
   })
 
@@ -386,10 +386,10 @@ export async function setupAssertedTokenSandbox(
     { deployerAccount: relayerAccount },
   )
 
-  teeSigner = teeSigner.withBridgeContext({
+  teeSigner = teeSigner.withPortalContext({
     l1Portal: TeeEthAddress.fromString(oxideStack.l1Deployment.tokenPortal),
     l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
-    l2Bridge: tokenContract.address,
+    l2Portal: tokenContract.address,
     rollupVersion,
   })
   tokenService.setTeeSigner(teeSigner)

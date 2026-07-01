@@ -10,14 +10,14 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import { type ViemClient } from "@aztec/ethereum/types"
 import type { Hex } from "viem"
 import {
-  NOTE_SIGNATURE_CAPSULE_SLOT,
-  WITHDRAWAL_SIGNATURE_CAPSULE_SLOT,
+  buildNoteSignatureCapsule,
   buildSeedCapsule,
   buildStrictModeCapsule,
-  buildTeeExitMessageHashesCapsule,
+  buildTeeWithdrawalMessageHashesCapsule,
   buildTeeMetadataCapsule,
   buildTeeNotesCapsule,
   buildTeeRequiredNullifiersCapsule,
+  buildWithdrawalSignatureCapsule,
 } from "@oxide/oxide-client/capsules.js"
 import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
 import { TEEPortalContract } from "@oxide/l1-contracts/tee_portal.js"
@@ -28,13 +28,7 @@ import {
   type L2SubmitContext,
   type Operation,
 } from "../oxide/index.js"
-import { getWithdrawContentHash } from "@oxide/oxide-lib/content_hash.js"
-import {
-  TEEMetadata,
-  type DepositClaim,
-  type OutboxExit,
-  type TeeSigner,
-} from "@oxide/oxide-lib/types.js"
+import { TEEMetadata, type DepositClaim, type TeeSigner } from "@oxide/oxide-lib/types.js"
 import {
   priceDeclaredEffectDeltas,
   type FinalizedPayload,
@@ -119,7 +113,7 @@ export async function loadTeeSigner(
 /**
  * Dedupe `AztecAddress[]` by stringified hex. Object-identity dedupe would
  * miss two `AztecAddress` instances built from the same hex (each call to
- * `AztecAddress.fromString(...)` returns a fresh object), so callers (this
+ * `AztecAddress.fromStringUnsafe(...)` returns a fresh object), so callers (this
  * module and `sendAndWait` in `ServiceBase.ts`) canonicalize via
  * `.toString()` before keying.
  */
@@ -301,7 +295,7 @@ export function requireSpendMetadataResolver(
  *   6. Renamed `args.contract` → `args.tokenContract` throughout the function
  *      signature, body destructure, and every internal reference. Clarifies
  *      that this is always the asserted-token contract (which still owns
- *      `reset_note_index` and `publish_da`), even when the per-op call goes
+ *      `reset_randomness_index` and `publish_da`), even when the per-op call goes
  *      through a different contract (paylink) supplied by the
  *      `buildOperationCall` closure.
  *   7. The upstream pre-simulation (`wallet.simulateTx` on the
@@ -311,7 +305,7 @@ export function requireSpendMetadataResolver(
  *      (block sync + private execution + public simulation) per TEE
  *      dispatch. The TEE pipeline instead lives in `sendOpts.finalize`,
  *      which consumes the wallet's simulation result. Determinism makes
- *      this sound: the seed capsule + `reset_note_index` derive note
+ *      this sound: the seed capsule + `reset_randomness_index` derive note
  *      randomness from the seed, not the tx nonce, so the finalized batch
  *      reproduces exactly the notes the wallet's simulation produced and
  *      the TEE attested.
@@ -384,13 +378,13 @@ export async function buildTeeOperation(
   ])
 
   const seedCapsule = buildSeedCapsule(tokenContract.address)
-  const resetCall = tokenContract.methods.reset_note_index!()
+  const resetCall = tokenContract.methods.reset_randomness_index!()
 
-  // 1. Simulation-shape batch: [reset_note_index, ...ops] with only the
+  // 1. Simulation-shape batch: [reset_randomness_index, ...ops] with only the
   // deterministic-randomness seed capsule. The wallet simulates this shape
   // exactly once inside `sendTx`; that single pass is its authwit/gas source
   // AND the offchain-effects feed the TEE attests over. The seed capsule +
-  // `reset_note_index` derive note randomness from the seed (not the tx
+  // `reset_randomness_index` derive note randomness from the seed (not the tx
   // nonce), so the finalized batch below reproduces these notes bit-exactly.
   const simBatchCalls: ContractFunctionInteraction[] = [resetCall]
   for (const op of operations) {
@@ -410,10 +404,10 @@ export async function buildTeeOperation(
     // 2a. Effects collection (filters offchain effects by contract address).
     const collected = collectTokenEffects(tokenContract.address, simResult.offchainEffects)
 
-    // Bridge assertions: claims need an inbox membership witness; withdraws flatten straight
-    // into the exit list.
+    // Bridge assertions: claims need an inbox membership witness. Withdrawals are collected
+    // from the token's offchain effects (with contract-derived randomness) in `collected`,
+    // not asserted here.
     const deposits: DepositClaim[] = []
-    const exits: OutboxExit[] = []
     for (const op of operations) {
       if (op.kind === "claim") {
         const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, op.messageKey)
@@ -429,12 +423,11 @@ export async function buildTeeOperation(
         deposits.push({
           recipient: op.recipient,
           amount: op.amount,
-          sharedSecret: op.sharedSecret,
+          // v5 DepositClaim renamed shared_secret → message_secret.
+          messageSecret: op.sharedSecret,
           messageLeafIndex: op.messageLeafIndex,
           siblingPath: siblingPath.toTuple(),
         })
-      } else if (op.kind === "withdraw") {
-        exits.push({ l1Recipient: op.l1Recipient, amount: op.amount })
       }
     }
 
@@ -463,7 +456,6 @@ export async function buildTeeOperation(
       spendMetadata,
       {
         deposits,
-        exits,
       },
     )
     // Pre-sign: confidence log that we routed through the oxide pipeline
@@ -475,7 +467,7 @@ export async function buildTeeOperation(
       createdNotes: tokenOperation.createdNotes.length,
       nullifiedNotes: collected.nullifiedNotes.length,
       deposits: deposits.length,
-      exits: exits.length,
+      withdrawals: tokenOperation.withdrawals.length,
       anchorBlockHash: (await tokenOperation.anchorBlockHeader.hash()).toString(),
     })
     const t_enclave = timingBench ? benchNow() : 0
@@ -486,13 +478,13 @@ export async function buildTeeOperation(
     // not be logged.
     teeOpLogger.info("TEE signature received", {
       noteSignatures: signOutput.signatures.length,
-      exitSignatures: signOutput.exitSignatures.length,
+      withdrawalSignatures: signOutput.withdrawalSignatures.length,
       requiredNullifiers: signOutput.requiredNullifiers.length,
       teeNotes: signOutput.teeNotes.length,
-      exitMessageHashes: signOutput.exitMessageHashes.length,
+      withdrawalMessageHashes: signOutput.withdrawalMessageHashes.length,
       signerEthAddress: signer.ethAddress.toString(),
     })
-    const { signatures, requiredNullifiers, teeNotes, exitMessageHashes, exitSignatures } =
+    const { signatures, requiredNullifiers, teeNotes, withdrawalMessageHashes, withdrawalSignatures } =
       signOutput
     const { createdNotes } = tokenOperation
     const opAnchorBlockHeader = tokenOperation.anchorBlockHeader
@@ -500,41 +492,37 @@ export async function buildTeeOperation(
     // 2c. Assemble the production batch.
     // Real signature capsules cover post-squash insertions; dummies cover transient pairs.
     const sigCapsules = await Promise.all(
-      createdNotes.map(async (note, j) => {
-        const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness])
-        const sig = signatures[j]!
-        return new Capsule(tokenContract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi])
-      }),
+      createdNotes.map((note, j) =>
+        buildNoteSignatureCapsule(tokenContract.address, note.randomness, signatures[j]!),
+      ),
     )
     const dummyCapsules = await Promise.all(
-      collected.squashedTransientNotes.map(async (note) => {
-        const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness])
-        return new Capsule(tokenContract.address, slot, [
-          Fr.zero(),
-          Fr.zero(),
-          Fr.zero(),
-          Fr.zero(),
-        ])
-      }),
+      collected.squashedTransientNotes.map((note) =>
+        buildNoteSignatureCapsule(tokenContract.address, note.randomness, {
+          sLo: Fr.zero(),
+          sHi: Fr.zero(),
+          rLo: Fr.zero(),
+          rHi: Fr.zero(),
+        }),
+      ),
     )
 
-    // `publish_withdrawal` (called from `withdraw`) reads the exit signature from a capsule
+    // `publish_withdrawal` (called from `withdraw`) reads the withdrawal signature from a capsule
     // keyed by the withdraw content hash and emits it in the public withdrawal log, so a third
-    // party can finalize on L1 from just the burn tx hash. Exit signatures are emitted by the
-    // TEE in the same order as the withdraw operations in `operations`. NOTE for the gas
-    // delta: `publish_withdrawal` emits its private log in BOTH the simulation shape (zeroed
-    // signature) and this production shape (real signature) — same emittedLength — so it does
-    // not contribute to `gasDelta`.
-    const withdrawOps = operations.filter(
-      (op): op is Extract<Operation, { kind: "withdraw" }> => op.kind === "withdraw",
-    )
+    // party can finalize on L1 from just the burn tx hash. Source the withdrawals (with their
+    // contract-derived randomness) from `tokenOperation.withdrawals` — collected in contract-walk
+    // order — so the slot picked here matches the contract's submit-pass. NOTE for the gas delta:
+    // `publish_withdrawal` emits its private log in BOTH the simulation shape (zeroed signature)
+    // and this production shape (real signature) — same emittedLength — so it does not contribute
+    // to `gasDelta`.
     const withdrawalSigCapsules = await Promise.all(
-      withdrawOps.map(async (op, k) => {
-        const contentHash = getWithdrawContentHash(op.l1Recipient, op.amount)
-        const slot = await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, contentHash])
-        const sig = exitSignatures[k]!
-        return new Capsule(tokenContract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi])
-      }),
+      tokenOperation.withdrawals.map((withdrawal, k) =>
+        buildWithdrawalSignatureCapsule(
+          tokenContract.address,
+          withdrawal,
+          withdrawalSignatures[k]!,
+        ),
+      ),
     )
 
     const realCallCapsules = [
@@ -559,7 +547,7 @@ export async function buildTeeOperation(
           buildTeeNotesCapsule(tokenContract.address, teeNotes),
           buildTeeRequiredNullifiersCapsule(tokenContract.address, requiredNullifiers),
           buildTeeMetadataCapsule(tokenContract.address, teeMetadata),
-          buildTeeExitMessageHashesCapsule(tokenContract.address, exitMessageHashes),
+          buildTeeWithdrawalMessageHashesCapsule(tokenContract.address, withdrawalMessageHashes),
         ],
       }),
     )
@@ -577,14 +565,14 @@ export async function buildTeeOperation(
     const publishDaLogLengths = computePublishDaLogEmittedLengths({
       teeNotes: teeNotes.length,
       requiredNullifiers: requiredNullifiers.length,
-      exitMessageHashes: exitMessageHashes.length,
+      exitMessageHashes: withdrawalMessageHashes.length,
       metadataFields: teeMetadata.toFields().length,
     })
     const gasDelta = priceDeclaredEffectDeltas({
       privateLogEmittedLengths: publishDaLogLengths,
     })
 
-    // Pre-return: confirms the assembled exec payload includes `reset_note_index`,
+    // Pre-return: confirms the assembled exec payload includes `reset_randomness_index`,
     // the per-op call(s), and the closing `publish_da` (which fans out the four
     // DA capsules — TEE notes, required nullifiers, TEE metadata, exit message
     // hashes). If `publish_da` is missing from the layout below, the tx is NOT
@@ -595,7 +583,7 @@ export async function buildTeeOperation(
     // confidence log to be lazy).
     teeOpLogger.info("assembled exec payload", {
       tokenContract: tokenContract.address.toString(),
-      callLayout: ["reset_note_index", ...operations.map((op) => `op:${op.kind}`), "publish_da"],
+      callLayout: ["reset_randomness_index", ...operations.map((op) => `op:${op.kind}`), "publish_da"],
       totalCalls: realBatchCalls.length,
       perCallCapsulesOnOps: realCallCapsules.length,
       publishDaCapsules: 4, // teeNotes, requiredNullifiers, teeMetadata, exitMessageHashes

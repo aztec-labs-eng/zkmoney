@@ -71,12 +71,14 @@ export class ObsidionAccountContractManager {
     const contractClass = await getContractClassFromArtifact(manager.artifact)
 
     manager.instance = {
-      version: 1,
+      version: 2,
       salt: DEFAULT_ACCOUNT_SALT,
       deployer: AztecAddress.ZERO,
       currentContractClassId: contractClass.id,
       originalContractClassId: contractClass.id,
       initializationHash: Fr.ZERO,
+      // v5 folds immutables into address derivation; accounts carry none.
+      immutablesHash: Fr.ZERO,
       publicKeys: completeAddress.publicKeys,
       address: completeAddress.address,
     }

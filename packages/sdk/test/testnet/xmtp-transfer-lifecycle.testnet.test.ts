@@ -782,15 +782,15 @@ class TestnetTokenServiceVerifier {
     try {
       message = {
         ciphertext: envelope.ciphertext.map((hex: string) => this.runtime.Fr.fromString(hex)),
-        recipient: this.runtime.AztecAddress.fromString(envelope.recipient),
-        contractAddress: this.runtime.AztecAddress.fromString(envelope.contractAddress),
+        recipient: this.runtime.AztecAddress.fromStringUnsafe(envelope.recipient),
+        contractAddress: this.runtime.AztecAddress.fromStringUnsafe(envelope.contractAddress),
         txHash: this.runtime.TxHash.fromString(envelope.txHash),
         anchorBlockTimestamp: BigInt(envelope.anchorBlockTimestamp),
         blockNumber: envelope.blockNumber,
       }
       sdkClaims = {
-        sender: this.runtime.AztecAddress.fromString(claims.sender),
-        recipient: this.runtime.AztecAddress.fromString(claims.recipient),
+        sender: this.runtime.AztecAddress.fromStringUnsafe(claims.sender),
+        recipient: this.runtime.AztecAddress.fromStringUnsafe(claims.recipient),
         amount: BigInt(claims.amount),
         blockNumber: claims.blockNumber,
         txHash: this.runtime.TxHash.fromString(claims.txHash),

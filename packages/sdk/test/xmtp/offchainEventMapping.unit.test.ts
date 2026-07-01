@@ -9,10 +9,10 @@ import {
 } from "../../src/xmtp/index.js"
 import type { TokenTransferEventMessage } from "../../src/services/TokenService.js"
 
-const RECIPIENT = AztecAddress.fromString(
+const RECIPIENT = AztecAddress.fromStringUnsafe(
   "0x00000000000000000000000000000000000000000000000000000000feedface",
 )
-const CONTRACT = AztecAddress.fromString(
+const CONTRACT = AztecAddress.fromStringUnsafe(
   "0x00000000000000000000000000000000000000000000000000000000deadbeef",
 )
 const TX = TxHash.fromString("0x00" + "ab".repeat(31))

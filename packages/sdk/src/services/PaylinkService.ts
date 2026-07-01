@@ -621,7 +621,8 @@ export class PaylinkService extends ServiceBase {
       publicKeys,
       salt: new Fr(0n),
       deployer: AztecAddress.ZERO,
-      version: 1,
+      version: 2,
+      immutablesHash: Fr.ZERO,
     }
 
     return computeContractAddressFromInstance(preInstance)
@@ -690,7 +691,9 @@ export class PaylinkService extends ServiceBase {
 
     // anchor_block_timestamp is the timestamp of the block the tx landed in —
     // used by offchain.nr::sync_inbox for message TTL (MAX_MSG_TTL = MAX_TX_LIFETIME + 2h).
-    const blockHeader = await this.wallet.node.getBlockHeader(indexTxEffect.l2BlockNumber)
+    // v5 removed node.getBlockHeader(); getBlockData carries the header.
+    const blockHeader = (await this.wallet.node.getBlockData(indexTxEffect.l2BlockNumber))
+      ?.header
     assert(blockHeader, `No block header at ${indexTxEffect.l2BlockNumber}`)
     const anchorBlockTimestamp = blockHeader.globalVariables.timestamp
 
@@ -870,7 +873,8 @@ export class PaylinkService extends ServiceBase {
       publicKeys: publicKeys,
       salt: new Fr(0n),
       deployer: AztecAddress.ZERO,
-      version: 1,
+      version: 2,
+      immutablesHash: Fr.ZERO,
     }
     const address = await computeContractAddressFromInstance(preInstance)
 

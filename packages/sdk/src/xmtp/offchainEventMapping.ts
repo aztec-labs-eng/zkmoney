@@ -55,8 +55,8 @@ export function toTransferEventMessage(
 ): TokenTransferEventMessage {
   return {
     ciphertext: encoded.ciphertext.map((hex) => Fr.fromString(hex)),
-    recipient: AztecAddress.fromString(encoded.recipient),
-    contractAddress: AztecAddress.fromString(encoded.contractAddress),
+    recipient: AztecAddress.fromStringUnsafe(encoded.recipient),
+    contractAddress: AztecAddress.fromStringUnsafe(encoded.contractAddress),
     txHash: TxHash.fromString(encoded.txHash),
     anchorBlockTimestamp: BigInt(encoded.anchorBlockTimestamp),
     blockNumber: encoded.blockNumber,
