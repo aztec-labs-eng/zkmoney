@@ -60,7 +60,9 @@ async function signRegisterMessage(
     identity.persisted.xmtpAddress,
   )
   const schnorr = new Schnorr()
-  const sig = await schnorr.constructSignature(msg, signingKey)
+  // v5 Schnorr signs over a 32-byte field element; the tag message is a
+  // SHA-256 digest reduced into the field (matches the gateway's verify).
+  const sig = await schnorr.constructSignature(Fr.fromBufferReduce(msg), signingKey)
   return { signatureHex: "0x" + sig.toBuffer().toString("hex"), pubKeyHex }
 }
 

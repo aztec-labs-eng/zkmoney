@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Schnorr, SchnorrSignature } from "@aztec/foundation/crypto/schnorr"
 import { Point } from "@aztec/foundation/curves/grumpkin"
+import { Fr } from "@aztec/foundation/curves/bn254"
 import { computeRegisterMessage as serverComputeRegisterMessage } from "../../../backend/ens-gateway/src/utils/schnorrAuth.ts"
 import { loadOrCreateIdentity } from "../src/identity.ts"
 import { computeRegisterMessage, registerTag, resolveTag } from "../src/ens.ts"
@@ -97,9 +98,9 @@ describe("registerTag (signature verification)", () => {
       body.taggingPublicKey,
       body.xmtpAddress,
     )
-    const sig = SchnorrSignature.fromString(body.signature)
+    const sig = new SchnorrSignature(Buffer.from(body.signature.replace(/^0x/, ""), "hex"))
     const pubKey = Point.fromString(body.taggingPublicKey)
-    const valid = await new Schnorr().verifySignature(msg, pubKey, sig)
+    const valid = await new Schnorr().verifySignature(Fr.fromBufferReduce(msg), pubKey, sig)
     expect(valid).toBe(true)
   })
 
