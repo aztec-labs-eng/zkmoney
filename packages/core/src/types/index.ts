@@ -119,6 +119,17 @@ export interface OxideEnvTuple {
   rollupVersion: string
   certManager?: string
   nitroValidator?: string
+  /**
+   * Schema-v2 `shared` account-abstraction + ENS block — present on `dev.json`,
+   * absent on `staging.json`, sourced `shared ?? current` (so `undefined` when
+   * the block is absent). The a1 gasless-onboarding path is the first consumer;
+   * `entryPoint` echoes the canonical ERC-4337 EntryPoint.
+   */
+  registry?: string
+  accountFactory?: string
+  paymaster?: string
+  entryPoint?: string
+  ensDomain?: string
   frozenNotesRefundVerifier?: string
   frozenDepositRefundVerifier?: string
   unprocessedDepositRefundVerifier?: string
