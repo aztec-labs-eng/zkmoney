@@ -24,7 +24,7 @@ struct PaymentLinkConfirmSheet: View {
             }
             .padding(.top, 8)
 
-            PrimaryGradientButton(title: "Create & copy link", action: onCreateAndCopy)
+            PrimaryGradientButton(title: "Create link", action: onCreateAndCopy)
                 .accessibilityIdentifier("paylink-confirm-create-cta")
         }
         .padding(.horizontal, 24)
