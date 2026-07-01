@@ -36,8 +36,8 @@
   },
   "dependencies": {
     "@aws-sdk/client-kms": "^3.658.0",
-    "@aztec/foundation": "v4.3.0",
-    "@aztec/stdlib": "v4.3.0",
+    "@aztec/foundation": "v5.0.0-nightly.20260701",
+    "@aztec/stdlib": "v5.0.0-nightly.20260701",
     "@ensdomains/dnsprovejs": "^0.5.4",
     "@ensdomains/ens-contracts": "^1.7.0",
     "@noble/curves": "^1.9.0",

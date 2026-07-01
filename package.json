@@ -8,7 +8,7 @@
   "scripts": {
     "prepare": "if [ -z \"$CI\" ] && git rev-parse --git-dir > /dev/null 2>&1; then git submodule update --init --recursive; fi",
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
-    "update-versions": "scripts/update_versions.sh --oldVersion v4.3.0 --newVersion v4.3.0",
+    "update-versions": "scripts/update_versions.sh --oldVersion v4.3.0 --newVersion v5.0.0-nightly.20260701",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
     "preview:backend": "pnpm --filter ./packages/backend preview",
@@ -32,8 +32,6 @@
       "react": "19.2.0",
       "react-dom": "19.2.0"
     },
-    "patchedDependencies": {
-      "@aztec/pxe@4.3.0": "patches/@aztec__pxe@4.3.0.patch"
-    }
+    "patchedDependencies": {}
   }
 }
