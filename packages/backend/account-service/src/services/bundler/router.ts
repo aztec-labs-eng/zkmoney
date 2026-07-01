@@ -53,7 +53,7 @@ export const BUNDLER_BUNDLE_PREIMAGE = (userOpHash: string) =>
   `OBSIDION_ACCT_AUTH_V1:BUNDLE:${userOpHash.toLowerCase()}`
 
 /** A deterministic hash over every bootstrap field, so a replayed assertion can't swap one. */
-function bootstrapCanonicalHash(body: z.infer<typeof BootstrapSchema>): Hex {
+export function bootstrapCanonicalHash(body: z.infer<typeof BootstrapSchema>): Hex {
   return keccak256(
     encodeAbiParameters(parseAbiParameters("address, bytes32, bytes32, bytes, bytes"), [
       body.bootstrap as Hex,

@@ -123,6 +123,11 @@ export const ADDRESS_REGISTRY_URL = toDeviceUrl(
 )
 export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
 export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
+// Obsidion's productionized account-service (a1 gasless onboarding: bundler +
+// paymaster-signer + domain-signer). OUR service at OUR URL — never the
+// manifest's `accountServiceUrl` (oxide's reference service). HTTPS-guarded in
+// release below like the other backend URLs.
+export const ACCOUNT_SERVICE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL ?? "")
 // External Sepolia USDC faucet website (packages/web-faucet). Not a dev-machine
 // URL, so no toDeviceUrl. Bundled default points at the live Vercel deploy;
 // override via EXPO_PUBLIC_FAUCET_URL, or set to "" to hide the in-app "Dev
@@ -290,6 +295,7 @@ if (!__DEV__) {
     ADDRESS_REGISTRY_URL,
     ENS_GATEWAY_URL,
     RELAYER_URL,
+    ACCOUNT_SERVICE_URL,
     FAUCET_URL,
     NODE_URL,
     L1_RPC_URL,
