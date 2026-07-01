@@ -21,6 +21,7 @@ const KEY_SPONSOR_STATE = "@obsidion/sponsor-zk/state"
 const KEY_PROOF_CACHE = "@obsidion/sponsor-zk/proof-fields"
 const KEY_TX_INDEXES = "@obsidion/sponsor-zk/tx-indexes"
 const KEY_TAG_KEY_ID = "@obsidion/app-attest/tag-key-id"
+const KEY_ACCOUNT_KEY_ID = "@obsidion/app-attest/account-key-id"
 const LEGACY_TAG_KEY = "app_attest_key_id"
 
 function utcDateKey(d: Date): number {
@@ -253,6 +254,29 @@ describe("AppAttestStorage.tag key", () => {
   })
 })
 
+describe("AppAttestStorage.account key", () => {
+  it("round-trips and clears the account-service key id", async () => {
+    const { storage } = freshStore()
+    expect(await storage.getAccountKeyId()).toBeNull()
+    await storage.saveAccountKeyId("acct-key-1")
+    expect(await storage.getAccountKeyId()).toBe("acct-key-1")
+    await storage.clearAccountKey()
+    expect(await storage.getAccountKeyId()).toBeNull()
+  })
+
+  it("keeps the account key and the tag key in separate slots", async () => {
+    const { storage } = freshStore()
+    await storage.saveTagKeyId("tag-1")
+    await storage.saveAccountKeyId("acct-1")
+    expect(await storage.getTagKeyId()).toBe("tag-1")
+    expect(await storage.getAccountKeyId()).toBe("acct-1")
+    // Clearing the account key must not disturb the tag key
+    await storage.clearAccountKey()
+    expect(await storage.getTagKeyId()).toBe("tag-1")
+    expect(await storage.getAccountKeyId()).toBeNull()
+  })
+})
+
 describe("AppAttestStorage.migrateGrumpkinKeyToKeychain", () => {
   it("migrates grumpkinPrivKey from AsyncStorage to Keychain", async () => {
     const { adapter, storage } = freshStore()
@@ -346,6 +370,7 @@ describe("AppAttestStorage.clearAll", () => {
     await storage.setCachedProof(sampleProof)
     await storage.setTxIndex(3)
     await storage.saveTagKeyId("tag-1")
+    await storage.saveAccountKeyId("acct-1")
 
     await storage.clearAll()
 
@@ -355,6 +380,7 @@ describe("AppAttestStorage.clearAll", () => {
       KEY_PROOF_CACHE,
       KEY_TX_INDEXES,
       KEY_TAG_KEY_ID,
+      KEY_ACCOUNT_KEY_ID,
     ]) {
       expect(await adapter.getItem(k)).toBeNull()
     }
