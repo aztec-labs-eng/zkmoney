@@ -1,15 +1,8 @@
 /**
- * SecureClipboard wrapper — the fail-closed routing that keeps bearer values
- * (paylink claim URLs, one-time L1 receive addresses) off the plain,
- * cross-device-syncing pasteboard. See ULT-93 / #475.
- *
- * The native write itself (UIPasteboard `localOnly` + `expirationDate`) is
- * exercised on-device; here we pin the JS decision only: native present → the
- * native helper; native missing → dev degrades to expo-clipboard, release
- * throws rather than ever performing a plain `Clipboard.setStringAsync` write.
- *
- * Resolution is lazy + memoized, so each case `vi.resetModules()` and
- * re-imports to get a fresh, unresolved module (mirrors config.releaseMode.test).
+ * SecureClipboard wrapper routing (ULT-93 / #475): native present → native
+ * helper; native missing → dev falls back to expo-clipboard, release throws
+ * (never a plain cross-device write). Resolution is lazy + memoized, so each
+ * case resets modules and re-imports (mirrors config.releaseMode.test).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
