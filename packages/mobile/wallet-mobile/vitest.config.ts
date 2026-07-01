@@ -61,6 +61,11 @@ export default defineConfig({
         "./test/shims/reactNativeKeys.ts",
       ),
       "react-native": path.resolve(__dirname, "./test/shims/reactNative.ts"),
+      // Bare `expo` boots a native runtime that references `__DEV__` and can't
+      // load under Vitest. Our wrappers only use `requireNativeModule`; the shim
+      // stubs it so they fall back. (`expo-*` packages are unaffected — the
+      // alias matches only the exact `expo` specifier and `expo/…` subpaths.)
+      "expo": path.resolve(__dirname, "./test/shims/expo.ts"),
     },
   },
 })

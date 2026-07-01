@@ -38,7 +38,7 @@ function getNativeModule(): SecureClipboardNative | null {
 export async function setSecureClipboardString(value: string): Promise<void> {
   const native = getNativeModule()
   if (native) return native.setString(value)
-  if (__DEV__) {
+  if (typeof __DEV__ !== "undefined" && __DEV__) {
     await Clipboard.setStringAsync(value)
     return
   }
