@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => {
     setAmount: vi.fn(),
     goToConfirm: vi.fn(),
     goToAmount: vi.fn(),
-    startWithdrawWithWindow: vi.fn(),
+    startWithdraw: vi.fn(),
     submit: vi.fn(() => Promise.resolve()),
     retry: vi.fn(() => Promise.resolve()),
     reset: vi.fn(),
@@ -49,8 +49,40 @@ vi.mock("react-native", () => ({
   Linking: { openURL: mocks.openURL },
 }))
 
+// The hook imports `useRouter` from expo-router (for external-wallet deep-link
+// return routing). Without this mock, importing the hook pulls in expo-router's
+// RN/JSX source, which Vitest can't parse ("Unexpected token '<'").
+vi.mock("expo-router", () => ({
+  useRouter: () => ({ navigate: vi.fn() }),
+}))
+
+// `useWalletConnect` transitively imports wallet/appkit.ts → the AppKit /
+// @walletconnect/react-native-compat native stack, which can't resolve under
+// Vitest. Stub the context to a stable "disconnected" state; these tests
+// exercise the address-validation / prefill / withdraw-handler paths, not the
+// WalletConnect connection lifecycle.
+vi.mock("../../src/contexts/WalletConnectContext", () => ({
+  useWalletConnect: () => ({
+    connectionStatus: "disconnected",
+    connectedAddress: null,
+    connectedWalletId: null,
+    connectedWalletName: null,
+    connect: vi.fn(),
+    disconnect: vi.fn(() => Promise.resolve()),
+  }),
+}))
+
 vi.mock("../../src/platform/adapters", () => ({
   asyncStorageAdapter: { kind: "async-storage" },
+}))
+
+// handleOnchainWithdrawSubmit fire-and-forgets upsertSavedL1WalletContact (a
+// best-effort contact-save side effect). It reaches into @obsidion/front-core
+// (isZeroAddress / ContactStorage), which this file's front-core mock doesn't
+// provide; stub it so the unawaited promise can't surface as an unhandled
+// rejection (which would fail the run even with all assertions passing).
+vi.mock("../../src/platform/bridge/l1WalletContacts", () => ({
+  upsertSavedL1WalletContact: vi.fn(() => Promise.resolve()),
 }))
 
 vi.mock("../../src/utils/explorer", () => ({
@@ -253,10 +285,12 @@ describe("handleOnchainWithdrawSubmit", () => {
     expect(flowMethods.initiate).not.toHaveBeenCalled()
   })
 
-  it("initiates flow, opens withdraw funds, and clears prefill", () => {
+  it("initiates flow, opens withdraw funds, and keeps the prefill", () => {
     const { result } = render()
 
-    // Seed prefill via openForLinkedWallet so we can verify it's cleared.
+    // Seed prefill via openForLinkedWallet so we can verify submit keeps it
+    // (prefill is only cleared on back-out / fresh entry, not on submit — see
+    // handleOnchainWithdrawSubmit's comment and handleOnchainWithdrawBack test).
     act(() => result.current.openForLinkedWallet({ address: VALID_L1, alias: "Eve" }))
     expect(result.current.prefillAddress).not.toBe("")
 
@@ -280,7 +314,7 @@ describe("handleOnchainWithdrawSubmit", () => {
     expect(flowMethods.goToConfirm).not.toHaveBeenCalled()
     expect(result.current.onchainWithdrawVisible).toBe(false)
     expect(result.current.withdrawFundsVisible).toBe(true)
-    expect(result.current.prefillAddress).toBe("")
+    expect(result.current.prefillAddress).toBe(VALID_L1)
   })
 
   it("checksum-normalises the recipient address", () => {
@@ -339,14 +373,14 @@ describe("withdraw-funds handlers", () => {
     expect(flowMethods.goToConfirm).toHaveBeenCalledWith("12.34")
   })
 
-  it("handleWithdrawConfirm starts the burn pipeline with the 5s undo window", () => {
+  it("handleWithdrawConfirm starts the burn pipeline via startWithdraw", () => {
     const { result } = render()
 
     act(() => result.current.handleWithdrawConfirm())
 
-    // Confirm now opens the 5s undo window + kicks off the burn concurrently
-    // via startWithdrawWithWindow, not a bare submit().
-    expect(flowMethods.startWithdrawWithWindow).toHaveBeenCalledOnce()
+    // Confirm hands off to the burn pipeline via startWithdraw (the undo window
+    // is now a SwiftUI-local countdown), not a bare submit().
+    expect(flowMethods.startWithdraw).toHaveBeenCalledOnce()
     expect(flowMethods.submit).not.toHaveBeenCalled()
   })
 

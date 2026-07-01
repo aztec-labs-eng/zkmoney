@@ -565,30 +565,30 @@ const DEFAULT_OPTS = {
 }
 
 describe("transformTransactions — paylink-claim / paylink-refund admission and projection", () => {
-  it("admits a paylink-claim (email flavor) and projects as received with flavor-suffixed counterparty", () => {
+  it("admits a paylink-claim (email flavor) and projects as received via link", () => {
     const [dto] = transformTransactions([paylinkClaim()], undefined, DEFAULT_OPTS)
     expect(dto).toBeDefined()
     expect(dto!.kind).toBe("received")
-    expect(dto!.counterparty).toBe("Paylink (email)")
+    expect(dto!.counterparty).toBe("Received via link")
     expect(dto!.amountFormatted.startsWith("+")).toBe(true)
     expect(dto!.flowKind).toBeUndefined()
     expect(dto!.canShowCancel).toBe(false)
     expect(dto!.legKind).toBe("send")
   })
 
-  it("admits a paylink-claim (zk flavor) and renders the zk suffix", () => {
+  it("admits a paylink-claim (zk flavor) and projects as received via link", () => {
     const [dto] = transformTransactions([paylinkClaim({ flavor: "zk" })], undefined, DEFAULT_OPTS)
-    expect(dto!.counterparty).toBe("Paylink (zk)")
+    expect(dto!.counterparty).toBe("Received via link")
     expect(dto!.kind).toBe("received")
   })
 
-  it("admits a paylink-claim (direct flavor) and renders the link suffix", () => {
+  it("admits a paylink-claim (direct flavor) and projects as received via link", () => {
     const [dto] = transformTransactions(
       [paylinkClaim({ flavor: "direct" })],
       undefined,
       DEFAULT_OPTS,
     )
-    expect(dto!.counterparty).toBe("Paylink (link)")
+    expect(dto!.counterparty).toBe("Received via link")
     expect(dto!.kind).toBe("received")
   })
 
@@ -599,7 +599,7 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
       DEFAULT_OPTS,
     )
     expect(dto!.kind).toBe("received")
-    expect(dto!.counterparty).toBe("Paylink refund (email)")
+    expect(dto!.counterparty).toBe("Refunded via link")
     expect(dto!.amountFormatted.startsWith("+")).toBe(true)
     expect(dto!.flowKind).toBeUndefined()
     expect(dto!.canShowCancel).toBe(false)
