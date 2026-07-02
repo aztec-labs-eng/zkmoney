@@ -62,6 +62,8 @@ export const profile = async (
   console.log(`│     │ TOTAL                                │ ${totalStr} │`)
   console.log("└─────┴──────────────────────────────────────┴─────────────┘")
   console.log("=".repeat(80) + "\n")
+
+  return { steps, totalGateCount }
 }
 
 /**
