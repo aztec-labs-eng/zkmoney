@@ -173,12 +173,9 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   })
   await publicClient.waitForTransactionReceipt({ hash: approveHash })
 
-  const { event } = await l1Deployment.portal.deposit(
-    recipientHashFr,
-    params.amount,
-    Buffer.alloc(0),
-    { waitForReceipt: true },
-  )
+  const { event } = await l1Deployment.portal.deposit(recipientHashFr, params.amount, {
+    waitForReceipt: true,
+  })
   if (!event) {
     throw new Error("l1DepositAndClaimPrivateBalance: Deposit event missing from L1 receipt")
   }
@@ -212,7 +209,7 @@ export async function l1DepositAndClaimPrivateBalance(params: {
           kind: "claim",
           recipient: params.recipient,
           amount: params.amount,
-          sharedSecret: params.sharedSecretFr,
+          messageSecret: params.sharedSecretFr,
           messageLeafIndex: event.leafIndex,
           messageKey: event.messageKey,
         },
