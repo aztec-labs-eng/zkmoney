@@ -73,8 +73,25 @@ export interface SipaDepositSyncResult {
   pendingSettlement: number
   /** SIPAs stuck under the fee floor — recoverERC20 is the exit. */
   recoverable: number
-  /** Notes that failed this run (isolated; retried next sync). */
+  /**
+   * Sweeps the PXE had already claimed but the local record hadn't marked
+   * (crash between claim and store write, store restore) — reconciled, not
+   * re-claimed.
+   */
+  reconciled: number
+  /** Notes or sweeps that failed this run (isolated; retried next sync). */
   failed: number
+}
+
+/**
+ * The contract's duplicate signals: `store_unclaimed_deposit` asserts
+ * "deposit already stored" (capsule holds this inbox index) and "deposit
+ * already claimed" (nullifier spent). Both mean the deposit needs no further
+ * claim work — retrying forever would wedge every later sweep on the SIPA.
+ */
+function isAlreadyClaimedError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err)
+  return message.includes("deposit already stored") || message.includes("deposit already claimed")
 }
 
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
@@ -97,6 +114,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     claimed: 0,
     pendingSettlement: 0,
     recoverable: 0,
+    reconciled: 0,
     failed: 0,
   }
 
@@ -170,49 +188,67 @@ async function syncOneNote(
     return
   }
 
+  // Per-SWEEP isolation: one sweep's failure must not block the SIPA's other
+  // sweeps (a re-used SIPA accumulates several), and a deposit the PXE
+  // already holds — claimed before the store write landed — is reconciled
+  // into the record instead of retried forever.
   const claimedIndexes = new Set(deps.store.get(sipaAddress)?.claimedInboxIndexes ?? [])
   for (const sweep of sweeps) {
     const indexKey = sweep.index.toString()
     if (claimedIndexes.has(indexKey)) continue
 
-    const messageKey = await readDepositMessageKey(
-      deps.publicClient as never,
-      tuple.portal as never,
-      sweep.txHash as never,
-      sweep.index,
-    )
-    if (!messageKey) {
-      throw new Error(
-        `sweep tx ${sweep.txHash} has no portal Deposit event for inbox index ${indexKey}`,
-      )
-    }
-
-    if (!(await isL1ToL2MessageReady(deps.node, messageKey as never))) {
+    const markClaimed = async () => {
+      claimedIndexes.add(indexKey)
       await deps.store.upsert(sipaAddress, {
-        phase: "pendingClaim",
+        phase: "claimed",
         inboxIndex: indexKey,
+        claimedInboxIndexes: Array.from(claimedIndexes),
         netAmount: sweep.amount.toString(),
+        amount: formatUnits(sweep.amount, deps.token.decimals),
         sweepTxHash: sweep.txHash,
       })
-      result.pendingSettlement += 1
-      continue
     }
 
-    await deps.tokenService.claimSweptDeposit({
-      inboxIndex: sweep.index,
-      amount: sweep.amount,
-      recipient: deps.recipient,
-      messageSecret,
-    })
-    claimedIndexes.add(indexKey)
-    await deps.store.upsert(sipaAddress, {
-      phase: "claimed",
-      inboxIndex: indexKey,
-      claimedInboxIndexes: Array.from(claimedIndexes),
-      netAmount: sweep.amount.toString(),
-      amount: formatUnits(sweep.amount, deps.token.decimals),
-      sweepTxHash: sweep.txHash,
-    })
-    result.claimed += 1
+    try {
+      const messageKey = await readDepositMessageKey(
+        deps.publicClient as never,
+        tuple.portal as never,
+        sweep.txHash as never,
+        sweep.index,
+      )
+      if (!messageKey) {
+        throw new Error(
+          `sweep tx ${sweep.txHash} has no portal Deposit event for inbox index ${indexKey}`,
+        )
+      }
+
+      if (!(await isL1ToL2MessageReady(deps.node, messageKey as never))) {
+        await deps.store.upsert(sipaAddress, {
+          phase: "pendingClaim",
+          inboxIndex: indexKey,
+          netAmount: sweep.amount.toString(),
+          sweepTxHash: sweep.txHash,
+        })
+        result.pendingSettlement += 1
+        continue
+      }
+
+      await deps.tokenService.claimSweptDeposit({
+        inboxIndex: sweep.index,
+        amount: sweep.amount,
+        recipient: deps.recipient,
+        messageSecret,
+      })
+      await markClaimed()
+      result.claimed += 1
+    } catch (err) {
+      if (isAlreadyClaimedError(err)) {
+        await markClaimed()
+        result.reconciled += 1
+        continue
+      }
+      result.failed += 1
+      console.warn(`[sipaClaims] sweep ${indexKey} failed (will retry next sync):`, err)
+    }
   }
 }

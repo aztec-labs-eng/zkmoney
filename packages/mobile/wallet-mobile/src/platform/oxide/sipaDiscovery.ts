@@ -28,6 +28,8 @@ import {
   type SipaResolverRecord,
 } from "@obsidion/sdk"
 
+import { OXIDE_DEV_RESOLVER } from "./oxideRegistrationDeps"
+
 /** The narrow PXE surface the setup drives. */
 export interface SipaDiscoveryPxe {
   registerSender(sender: AztecAddress): Promise<unknown>
@@ -75,7 +77,15 @@ export async function setupSipaDiscovery(deps: {
     publicClient as unknown as Parameters<typeof fetchSipaResolverRecords>[0],
     registry as Parameters<typeof fetchSipaResolverRecords>[1],
   )
-  const resolver = selectManifestSipaResolver(records, { pool, depositFeeStore })
+  // resolverSignup is permissionless, so match the gateway URL too and prefer
+  // the known Labs operator EOA — a squatter can copy every record field
+  // except the owner key.
+  const resolver = selectManifestSipaResolver(records, {
+    pool,
+    depositFeeStore,
+    resolverGatewayUrl: tuple.resolverGatewayUrl,
+    preferredOwner: OXIDE_DEV_RESOLVER,
+  })
   await pxe.registerSender(AztecAddress.fromString(resolver.l2Address))
 
   const broadcaster = AztecAddress.fromString(l2SipaBroadcaster)

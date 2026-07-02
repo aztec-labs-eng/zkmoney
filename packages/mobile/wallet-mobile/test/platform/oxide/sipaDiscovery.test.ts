@@ -71,6 +71,8 @@ describe("setupSipaDiscovery", () => {
     expect(selectResolverMock).toHaveBeenCalledWith([RESOLVER_RECORD], {
       pool: TUPLE.pool,
       depositFeeStore: TUPLE.depositFeeStore,
+      resolverGatewayUrl: TUPLE.resolverGatewayUrl,
+      preferredOwner: "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871",
     })
 
     expect(pxe.registerSender).toHaveBeenCalledTimes(1)

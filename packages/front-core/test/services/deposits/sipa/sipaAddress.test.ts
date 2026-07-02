@@ -21,9 +21,12 @@ import { Fr } from "@aztec/foundation/curves/bn254"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { predictSIPA } from "@obsidion/sdk"
-// The vendored source of the fixture — test-only reach into vendor/oxide's
-// built output; front-core itself carries no dependency on it.
-import { SIPABytecode } from "../../../../../../vendor/oxide/yarn-project/l1-contracts/dest/abis/SIPA.js"
+// The vendored source of the fixture — test-only reach into vendor/oxide;
+// front-core itself carries no dependency on it. `src/abis/SIPA.ts` is
+// emitted by gen_abis during the l1-bridge prebuild, which front-core's
+// `pnpm test` guarantees via its `build:sdk` step (unlike the vendored
+// package's tsc `dest/` output, which needs a further build step).
+import { SIPABytecode } from "../../../../../../vendor/oxide/yarn-project/l1-contracts/src/abis/SIPA"
 import { SIPA_CREATION_CODE, computeSIPAAddress } from "../../../../src/core/services/deposits/sipa"
 
 const INPUTS = {

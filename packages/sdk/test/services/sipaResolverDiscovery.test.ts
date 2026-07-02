@@ -118,6 +118,44 @@ describe("selectManifestSipaResolver", () => {
       }),
     ).toThrow(/no resolver record matches/)
   })
+
+  it("also matches the gateway URL when the manifest carries one", () => {
+    expect(() =>
+      selectManifestSipaResolver(records, {
+        pool: POOL_LIVE,
+        depositFeeStore: FEE_STORE,
+        resolverGatewayUrl: "https://gw.other/{sender}/{data}.json",
+      }),
+    ).toThrow(/no resolver record matches/)
+    const chosen = selectManifestSipaResolver(records, {
+      pool: POOL_LIVE,
+      depositFeeStore: FEE_STORE,
+      resolverGatewayUrl: "https://gw.live/{sender}/{data}.json",
+    })
+    expect(chosen.owner).toBe(OWNER_LIVE)
+  })
+
+  it("prefers the known operator over an earlier squatter with identical record fields", () => {
+    const squatter: SipaResolverRecord = {
+      owner: "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0",
+      l2Address: L2_STALE,
+      url: "https://gw.live/{sender}/{data}.json",
+      depositPool: POOL_LIVE,
+      depositFeeStore: FEE_STORE,
+    } as SipaResolverRecord
+    const chosen = selectManifestSipaResolver([squatter, ...records], {
+      pool: POOL_LIVE,
+      depositFeeStore: FEE_STORE,
+      preferredOwner: OWNER_LIVE.toLowerCase(),
+    })
+    expect(chosen.owner).toBe(OWNER_LIVE)
+    // without the preference, ordering would have picked the squatter
+    const unpreferred = selectManifestSipaResolver([squatter, ...records], {
+      pool: POOL_LIVE,
+      depositFeeStore: FEE_STORE,
+    })
+    expect(unpreferred.owner).toBe(squatter.owner)
+  })
 })
 
 describe.runIf(process.env.LIVE_OXIDE === "1")("live dev.json resolver discovery", () => {

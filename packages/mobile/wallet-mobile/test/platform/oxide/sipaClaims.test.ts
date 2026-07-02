@@ -227,4 +227,45 @@ describe("syncSipaDeposits", () => {
     const tuple = { ...TUPLE, pool: undefined } as unknown as OxideEnvTuple
     await expect(syncSipaDeposits({ ...deps, tuple })).rejects.toThrow(/SIPA surface/)
   })
+
+  it("reconciles a deposit the PXE already holds instead of wedging the SIPA's later sweeps", async () => {
+    const { deps, store, tokenService } = makeDeps()
+    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
+      { index: 9n, amount: 500_000n, blockNumber: 2n, txHash: TX_HASH },
+    ])
+    // index 7 was claimed before the store write landed (crash) — the
+    // contract rejects the retry; index 9 must still claim.
+    tokenService.claimSweptDeposit
+      .mockRejectedValueOnce(new Error("Assertion failed: deposit already stored"))
+      .mockResolvedValueOnce(undefined)
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ reconciled: 1, claimed: 1, failed: 0 })
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "claimed",
+      claimedInboxIndexes: ["7", "9"],
+    })
+  })
+
+  it("isolates a failing sweep so the SIPA's other sweeps still claim", async () => {
+    const { deps, store, tokenService } = makeDeps()
+    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
+      { index: 9n, amount: 500_000n, blockNumber: 2n, txHash: TX_HASH },
+    ])
+    // index 7's message key is unreadable this run (rpc trouble); 9 claims.
+    mocks.readDepositMessageKey
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(fr(`0x${"0a".repeat(32)}`))
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ claimed: 1, failed: 1 })
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(1)
+    expect(store.records.get(SIPA_A)).toMatchObject({ claimedInboxIndexes: ["9"] })
+  })
 })

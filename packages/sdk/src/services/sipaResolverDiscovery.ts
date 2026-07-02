@@ -47,26 +47,41 @@ export async function fetchSipaResolverRecords(
 }
 
 /**
- * Pick the resolver whose record matches the manifest's pool + fee store —
- * i.e. the resolver publishing for the CURRENT deployment. Resolver records
- * survive deployment rolls, so a multi-record array can contain stale entries
- * pointing at retired pools; selecting one of those would register a sender
- * that never broadcasts for deposits on the live pool.
+ * Pick the resolver whose record matches the manifest's pool + fee store (+
+ * gateway URL when the manifest carries one) — i.e. the resolver publishing
+ * for the CURRENT deployment. Resolver records survive deployment rolls, so
+ * a multi-record array can contain stale entries pointing at retired pools;
+ * selecting one of those would register a sender that never broadcasts for
+ * deposits on the live pool. `resolverSignup` is permissionless, so a
+ * squatter can also register manifest-matching values — callers that know
+ * the operator's EOA pass it as `preferredOwner`, which wins over any other
+ * candidate (a squatter can copy every record field except the owner key).
  */
 export function selectManifestSipaResolver(
   records: SipaResolverRecord[],
-  manifest: { pool: string; depositFeeStore: string },
+  manifest: {
+    pool: string
+    depositFeeStore: string
+    resolverGatewayUrl?: string
+    preferredOwner?: string
+  },
 ): SipaResolverRecord {
-  const match = records.find(
+  const candidates = records.filter(
     (record) =>
       record.depositPool.toLowerCase() === manifest.pool.toLowerCase() &&
-      record.depositFeeStore.toLowerCase() === manifest.depositFeeStore.toLowerCase(),
+      record.depositFeeStore.toLowerCase() === manifest.depositFeeStore.toLowerCase() &&
+      (!manifest.resolverGatewayUrl || record.url === manifest.resolverGatewayUrl),
   )
-  if (!match) {
+  if (candidates.length === 0) {
     throw new Error(
       `no resolver record matches the manifest pool ${manifest.pool} + fee store ` +
         `${manifest.depositFeeStore} (${records.length} registered resolver(s))`,
     )
   }
-  return match
+  const preferred =
+    manifest.preferredOwner &&
+    candidates.find(
+      (record) => record.owner.toLowerCase() === manifest.preferredOwner!.toLowerCase(),
+    )
+  return preferred || candidates[0]!
 }
