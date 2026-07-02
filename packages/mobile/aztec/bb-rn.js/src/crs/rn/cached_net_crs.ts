@@ -3,8 +3,52 @@
  * Adapted from browser/cached_net_crs.ts to use react-native-fs instead of IndexedDB
  */
 
+import { Platform } from 'react-native';
 import RNFS from 'react-native-fs';
 import type { BarretenbergApiNative } from '../../barretenberg_api/native.js';
+
+// Library dir is iOS-only in react-native-fs; Android uses the app files dir.
+const CRS_CACHE_ROOT =
+  Platform.OS === 'android' ? RNFS.DocumentDirectoryPath : RNFS.LibraryDirectoryPath;
+
+/**
+ * Resolve a bundled .local CRS file to a real filesystem path the native
+ * side can read. iOS: the file ships in the main bundle. Android: it ships
+ * as an APK asset and is copied to the files dir on first use (the Rust
+ * loader needs a plain std::fs path, not an asset:// URI).
+ */
+async function resolveBundledCrsPath(fileName: string): Promise<string | undefined> {
+  if (Platform.OS === 'android') {
+    try {
+      const dest = `${RNFS.DocumentDirectoryPath}/${fileName}`;
+      if (await RNFS.exists(dest)) {
+        return dest;
+      }
+      // existsAssets/copyFileAssets are Android-only and missing from the
+      // react-native-fs type definitions (same situation as MainBundlePath).
+      const rnfsAndroid = RNFS as any as {
+        existsAssets(path: string): Promise<boolean>;
+        copyFileAssets(assetPath: string, destPath: string): Promise<void>;
+      };
+      if (!(await rnfsAndroid.existsAssets(fileName))) {
+        return undefined;
+      }
+      await rnfsAndroid.copyFileAssets(fileName, dest);
+      return dest;
+    } catch {
+      return undefined;
+    }
+  }
+
+  // Note: On iOS, RNFS doesn't expose MainBundlePath directly in TypeScript types
+  // but it exists at runtime. We cast to any to access it.
+  const MainBundlePath = (RNFS as any).MainBundlePath as string | undefined;
+  if (!MainBundlePath) {
+    return undefined;
+  }
+  const bundlePath = `${MainBundlePath}/${fileName}`;
+  return (await RNFS.exists(bundlePath)) ? bundlePath : undefined;
+}
 
 const CRS_URLS = {
   BN254_G1: 'https://crs.aztec.network/g1.dat',
@@ -30,7 +74,7 @@ export class CachedNetCrs {
     public readonly numPoints: number,
     api?: BarretenbergApiNative,
   ) {
-    this.cacheDir = `${RNFS.LibraryDirectoryPath}/aztec-crs`;
+    this.cacheDir = `${CRS_CACHE_ROOT}/aztec-crs`;
     this.api = api;
   }
 
@@ -49,19 +93,8 @@ export class CachedNetCrs {
       return false;
     }
 
-    // Note: On iOS, RNFS doesn't expose MainBundlePath directly in TypeScript types
-    // but it exists at runtime. We cast to any to access it.
-    const MainBundlePath = (RNFS as any).MainBundlePath as string | undefined;
-    if (!MainBundlePath) {
-      // console.log(`[CachedNetCrs] 📦 MainBundlePath not available (non-iOS platform?)`)
-      return false;
-    }
-
-    const bundlePath = `${MainBundlePath}/bn254.local`;
-    const exists = await RNFS.exists(bundlePath);
-
-    if (!exists) {
-      // console.log(`[CachedNetCrs] 📦 No bundled CRS found at ${bundlePath}`)
+    const bundlePath = await resolveBundledCrsPath('bn254.local');
+    if (!bundlePath) {
       return false;
     }
 
@@ -285,7 +318,7 @@ export class CachedNetGrumpkinCrs {
     public readonly numPoints: number,
     api?: BarretenbergApiNative,
   ) {
-    this.cacheDir = `${RNFS.LibraryDirectoryPath}/aztec-crs`;
+    this.cacheDir = `${CRS_CACHE_ROOT}/aztec-crs`;
     this.api = api;
   }
 
@@ -304,19 +337,8 @@ export class CachedNetGrumpkinCrs {
       return false;
     }
 
-    // Note: On iOS, RNFS doesn't expose MainBundlePath directly in TypeScript types
-    // but it exists at runtime. We cast to any to access it.
-    const MainBundlePath = (RNFS as any).MainBundlePath as string | undefined;
-    if (!MainBundlePath) {
-      // console.log(`[CachedNetGrumpkinCrs] 📦 MainBundlePath not available (non-iOS platform?)`);
-      return false;
-    }
-
-    const bundlePath = `${MainBundlePath}/grumpkin.local`;
-    const exists = await RNFS.exists(bundlePath);
-
-    if (!exists) {
-      console.log(`[CachedNetGrumpkinCrs] 📦 No bundled CRS found at ${bundlePath}`);
+    const bundlePath = await resolveBundledCrsPath('grumpkin.local');
+    if (!bundlePath) {
       return false;
     }
 

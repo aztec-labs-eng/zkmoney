@@ -2,3 +2,7 @@ Frameworks
 .DS_Store
 target
 tsconfig.tsbuildinfo
+# Android build outputs
+android/build/
+android/.cxx/
+native/Android/libs/

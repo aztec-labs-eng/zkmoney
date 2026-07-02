@@ -19,9 +19,9 @@ Pod::Spec.new do |s|
   s.source       = { :git => "https://github.com/obsidionlabs/obsidion-wallet.git", :tag => "#{s.version}" }
 
   s.source_files = [
-    # Nitro HybridObject implementation (legacy BBRN.mm removed)
-    "ios/HybridBBRN.hpp",
-    "ios/HybridBBRN.mm",
+    # Nitro HybridObject implementation (shared C++, also compiled on Android)
+    "cpp/HybridBBRN.hpp",
+    "cpp/HybridBBRN.cpp",
     # Nitrogen generated specs
     "nitrogen/generated/shared/c++/*.hpp",
     "nitrogen/generated/shared/c++/*.cpp",

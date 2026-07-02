@@ -1,7 +1,6 @@
-#import "HybridBBRN.hpp"
-#import <dispatch/dispatch.h>
-#import <vector>
-#import <cstring>
+#include "HybridBBRN.hpp"
+#include <vector>
+#include <cstring>
 
 namespace margelo::nitro::bbrn {
 
@@ -264,7 +263,6 @@ HybridBBRN::poseidon2Hash(const std::shared_ptr<ArrayBuffer>& inputs) {
       
       if (!success) {
         std::string errMsg = getLastError("bb_poseidon2_hash failed");
-        NSLog(@"[HybridBBRN:poseidon2Hash] ERROR: %s", errMsg.c_str());
         throw std::runtime_error(errMsg);
       }
       

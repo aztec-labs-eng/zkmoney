@@ -1,7 +1,7 @@
 {
   "name": "@aztec/bb.js",
   "version": "0.1.0",
-  "description": "React Native JSI bindings for Barretenberg cryptographic library (iOS only)",
+  "description": "React Native JSI bindings for Barretenberg cryptographic library",
   "type": "module",
   "main": "./dest/index.js",
   "types": "./dest/index.d.ts",
@@ -17,7 +17,8 @@
     "clean:native": "cd native && ./Scripts/clean.sh",
     "codegen": "nitrogen",
     "start": "react-native start",
-    "test": "jest"
+    "test": "jest",
+    "build:native:android": "cd native && ./Scripts/build-android.sh all"
   },
   "jest": {
     "preset": "react-native",

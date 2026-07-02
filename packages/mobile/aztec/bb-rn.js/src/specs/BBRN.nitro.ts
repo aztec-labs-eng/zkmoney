@@ -12,7 +12,7 @@ import type { HybridObject } from 'react-native-nitro-modules';
  * - Sync methods (blake2s, etc.) are for fast operations only
  * - Uses "chonk" naming (replaces legacy "clientIvc" names)
  */
-export interface BBRN extends HybridObject<{ ios: 'c++' }> {
+export interface BBRN extends HybridObject<{ ios: 'c++'; android: 'c++' }> {
   // ============================================================================
   // SRS Initialization
   // ============================================================================
