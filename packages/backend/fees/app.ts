@@ -4,6 +4,7 @@ import cors from "cors"
 import dotenv from "dotenv"
 import { logger, Network } from "@obsidion/sdk"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
+import { createAndroidAttestationRouter } from "./src/routes/verifyAndroidAttestation.js"
 
 dotenv.config({ path: [".env", "../.env"] })
 
@@ -36,6 +37,9 @@ app.use(express.json())
 app.get(["/health", "/fees/api/health"], (req, res) => {
   res.json({ status: "ok", service: "fees", timestamp: new Date().toISOString() })
 })
+
+// Android Play Integrity + Key Attestation gate for fee-sponsorship enrollment
+app.use("/attestation/android", createAndroidAttestationRouter())
 
 app.listen(PORT, () => {
   logger.log(`Fees service running on port ${PORT} (${NETWORK})`)
