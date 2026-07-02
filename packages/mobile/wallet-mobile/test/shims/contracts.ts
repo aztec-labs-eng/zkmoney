@@ -21,5 +21,10 @@ export class IdentityRegistryContract {}
 export class ObsidionTokenBridgeContract {}
 export class ObsidionTokenContract {}
 export class AssertedTokenContract {}
+export class SIPABroadcasterContract {}
+
+export function getSipaBroadcasterArtifact(): never {
+  return unsupportedContractsExport("getSipaBroadcasterArtifact")
+}
 
 export type TransferEvent = unknown

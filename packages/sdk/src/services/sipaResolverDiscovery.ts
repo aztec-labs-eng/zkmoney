@@ -1,0 +1,72 @@
+/**
+ * SIPA resolver discovery — the L1 `Registry` reads that locate the Labs
+ * resolver's L2 broadcast account. The env manifest does not carry that
+ * address; the on-chain resolver record is the only source
+ * (`Registry.getResolvers()` → `resolvers(owner).l2Address`). The caller
+ * (wallet-mobile discovery setup) feeds `l2Address` to `pxe.registerSender`
+ * so the PXE can discover the resolver's broadcast SIPA notes.
+ *
+ * Lives in sdk because these are contract reads; front-core never originates
+ * a contract call.
+ */
+
+import type { Address, Hex, PublicClient } from "viem"
+import { RegistryAbi, readResolver } from "@oxide/l1-contracts"
+
+export interface SipaResolverRecord {
+  /** The resolver's L1 record-owner EOA (the `resolverSignup` caller). */
+  owner: Address
+  /** The L2 account the resolver broadcasts SIPA notes from — the `registerSender` target. */
+  l2Address: Hex
+  /** The resolver's CCIP gateway URL template. */
+  url: string
+  depositPool: Address
+  depositFeeStore: Address
+}
+
+/** Read every registered resolver record off the Registry. */
+export async function fetchSipaResolverRecords(
+  publicClient: PublicClient,
+  registry: Address,
+): Promise<SipaResolverRecord[]> {
+  const owners = (await publicClient.readContract({
+    address: registry,
+    abi: RegistryAbi,
+    functionName: "getResolvers",
+  } as any)) as Address[]
+  return Promise.all(
+    owners.map(async (owner) => {
+      const { l2Address, url, depositPool, depositFeeStore } = await readResolver(
+        publicClient,
+        registry,
+        owner,
+      )
+      return { owner, l2Address, url, depositPool, depositFeeStore }
+    }),
+  )
+}
+
+/**
+ * Pick the resolver whose record matches the manifest's pool + fee store —
+ * i.e. the resolver publishing for the CURRENT deployment. Resolver records
+ * survive deployment rolls, so a multi-record array can contain stale entries
+ * pointing at retired pools; selecting one of those would register a sender
+ * that never broadcasts for deposits on the live pool.
+ */
+export function selectManifestSipaResolver(
+  records: SipaResolverRecord[],
+  manifest: { pool: string; depositFeeStore: string },
+): SipaResolverRecord {
+  const match = records.find(
+    (record) =>
+      record.depositPool.toLowerCase() === manifest.pool.toLowerCase() &&
+      record.depositFeeStore.toLowerCase() === manifest.depositFeeStore.toLowerCase(),
+  )
+  if (!match) {
+    throw new Error(
+      `no resolver record matches the manifest pool ${manifest.pool} + fee store ` +
+        `${manifest.depositFeeStore} (${records.length} registered resolver(s))`,
+    )
+  }
+  return match
+}

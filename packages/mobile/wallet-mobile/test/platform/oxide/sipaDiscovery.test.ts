@@ -1,0 +1,110 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+
+const { fetchRecordsMock, selectResolverMock, FAKE_ARTIFACT } = vi.hoisted(() => ({
+  fetchRecordsMock: vi.fn(),
+  selectResolverMock: vi.fn(),
+  FAKE_ARTIFACT: { name: "SIPABroadcaster", functions: [] },
+}))
+
+// The composition's collaborators: the sdk reads are unit-tested in the sdk
+// package; the bundled artifact loader needs no real artifact here. The
+// mobile @aztec/foundation fork isn't built in CI, so AztecAddress gets a
+// minimal fromString/toString fake instead of the real aztec.js module.
+vi.mock("@obsidion/sdk", () => ({
+  fetchSipaResolverRecords: fetchRecordsMock,
+  selectManifestSipaResolver: selectResolverMock,
+}))
+vi.mock("@obsidion/contracts", () => ({
+  getSipaBroadcasterArtifact: () => FAKE_ARTIFACT,
+}))
+vi.mock("@aztec/aztec.js/addresses", () => ({
+  AztecAddress: {
+    fromString: (value: string) => ({ toString: () => value.toLowerCase() }),
+  },
+}))
+
+import { setupSipaDiscovery } from "../../../src/platform/oxide/sipaDiscovery"
+
+const TUPLE = {
+  registry: "0x86e84e3f8cd4a562087982f10046c3356a96b5bf",
+  pool: "0xE3DA16A0419FCa74BDeC9c7B318E51c61ec55AFb",
+  depositFeeStore: "0x6c5e28bf57af042295dd2614958da23c870f3b4c",
+  l2SipaBroadcaster: "0x29c4d02a2e26828eb5efb19467719a8430b7993ce18f4a6506f79f6ce072f796",
+} as unknown as OxideEnvTuple
+
+const RESOLVER_RECORD = {
+  owner: "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871",
+  l2Address: "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456",
+  url: "https://gw.example/{sender}/{data}.json",
+  depositPool: "0xE3DA16A0419FCa74BDeC9c7B318E51c61ec55AFb",
+  depositFeeStore: "0x6c5e28bf57af042295dd2614958da23c870f3b4c",
+}
+
+const INSTANCE = { address: "instance-marker" }
+const CLIENT = { readContract: vi.fn() } as never
+
+function makePxe() {
+  return {
+    registerSender: vi.fn(async (sender: AztecAddress) => sender),
+    registerContract: vi.fn(async () => undefined),
+  }
+}
+
+function makeNode(instance: unknown = INSTANCE) {
+  return { getContract: vi.fn(async () => instance as never) }
+}
+
+beforeEach(() => {
+  fetchRecordsMock.mockReset().mockResolvedValue([RESOLVER_RECORD])
+  selectResolverMock.mockReset().mockReturnValue(RESOLVER_RECORD)
+})
+
+describe("setupSipaDiscovery", () => {
+  it("registers the selected resolver's L2 sender, then the Publisher instance + artifact", async () => {
+    const pxe = makePxe()
+    const node = makeNode()
+
+    const result = await setupSipaDiscovery({ pxe, node, publicClient: CLIENT, tuple: TUPLE })
+
+    expect(fetchRecordsMock).toHaveBeenCalledWith(CLIENT, TUPLE.registry)
+    expect(selectResolverMock).toHaveBeenCalledWith([RESOLVER_RECORD], {
+      pool: TUPLE.pool,
+      depositFeeStore: TUPLE.depositFeeStore,
+    })
+
+    expect(pxe.registerSender).toHaveBeenCalledTimes(1)
+    const sender = pxe.registerSender.mock.calls[0][0]
+    expect(sender.toString()).toBe(RESOLVER_RECORD.l2Address)
+
+    expect(node.getContract).toHaveBeenCalledTimes(1)
+    expect(node.getContract.mock.calls[0][0].toString()).toBe(TUPLE.l2SipaBroadcaster)
+    expect(pxe.registerContract).toHaveBeenCalledWith({
+      instance: INSTANCE,
+      artifact: FAKE_ARTIFACT,
+    })
+
+    expect(result.resolver).toBe(RESOLVER_RECORD)
+    expect(result.broadcaster.toString()).toBe(TUPLE.l2SipaBroadcaster)
+  })
+
+  it("throws on a staging-shaped tuple (no SIPA surface) before any PXE call", async () => {
+    for (const missing of ["registry", "pool", "depositFeeStore", "l2SipaBroadcaster"]) {
+      const pxe = makePxe()
+      const tuple = { ...TUPLE, [missing]: undefined } as unknown as OxideEnvTuple
+      await expect(
+        setupSipaDiscovery({ pxe, node: makeNode(), publicClient: CLIENT, tuple }),
+      ).rejects.toThrow(/SIPA surface/)
+      expect(pxe.registerSender).not.toHaveBeenCalled()
+      expect(pxe.registerContract).not.toHaveBeenCalled()
+    }
+  })
+
+  it("throws when the node has no instance at l2SipaBroadcaster; the Publisher stays unregistered", async () => {
+    const pxe = makePxe()
+    await expect(
+      setupSipaDiscovery({ pxe, node: makeNode(null), publicClient: CLIENT, tuple: TUPLE }),
+    ).rejects.toThrow(/SIPABroadcaster instance not found/)
+    expect(pxe.registerContract).not.toHaveBeenCalled()
+  })
+})
