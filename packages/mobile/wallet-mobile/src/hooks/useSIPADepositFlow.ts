@@ -51,6 +51,7 @@ import {
 import type { WalletItemData } from "../../modules/native-ui"
 
 import { COINBASE_WALLET_ID, truncateAddress } from "../utils/deposit/depositFlowHelpers"
+import { upsertDepositL1WalletContact } from "../platform/bridge"
 import { deriveStealthKey } from "../platform/oxide/oxideAccountKeys"
 import { setupSipaDiscovery } from "../platform/oxide/sipaDiscovery"
 import { syncSipaDeposits } from "../platform/oxide/sipaClaims"
@@ -520,11 +521,24 @@ export function useSIPADepositFlow({
         // didn't have (it ran before the wallet connected); the receipt
         // confirms it to funded (or fails it) behind the navigation.
         // broadcast/sweep/claim progression comes from the sync loop.
+        const identity = senderWalletIdentity()
         await SIPADepositStore.get(asyncStorageAdapter).upsert(fundedAddress, {
           phase: "funding",
           amount,
-          ...senderWalletIdentity(),
+          ...identity,
         })
+        // Persist the funding wallet as a deposit-attested contact — the
+        // legacy tracker did this via the gateway's funding detection; on
+        // SIPA the send itself is the proof of who funded.
+        if (identity.walletAddress) {
+          void upsertDepositL1WalletContact({
+            address: identity.walletAddress,
+            walletName: identity.walletName,
+            walletImageUrl: identity.walletImageUrl,
+            walletProvider: identity.walletProvider,
+            lastUsedAt: Date.now(),
+          }).catch((err) => console.warn("[SIPADepositFlow] contact upsert failed:", err))
+        }
         void publicClient
           .waitForTransactionReceipt({ hash: hash as Hex })
           .then(async (receipt) => {

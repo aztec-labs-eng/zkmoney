@@ -349,6 +349,23 @@ function HomeWithAccount() {
         startTime: deposit.startTime,
       })
     }
+    // SIPA deposits attest the funding wallet the same way (identity stamped
+    // at send time); third-party deposits carry no wallet and are skipped.
+    for (const record of sipaDepositFlow.sipaRecords) {
+      if (!record.walletAddress) continue
+      const provider = record.walletProvider ?? "unknown"
+      const key = `${provider}:${record.walletAddress.toLowerCase()}`
+      const existing = byAddress.get(key)
+      if (existing && existing.startTime >= record.startTime) continue
+      byAddress.set(key, {
+        id: key,
+        address: record.walletAddress,
+        alias: record.walletName || "",
+        imageUrl: record.walletImageUrl,
+        provenance: "deposit-attested",
+        startTime: record.startTime,
+      })
+    }
     return Array.from(byAddress.values())
       .sort((a, b) => b.startTime - a.startTime)
       .slice(0, 5)
@@ -359,7 +376,7 @@ function HomeWithAccount() {
         imageUrl: wallet.imageUrl,
         provenance: wallet.provenance,
       }))
-  }, [l1WalletContacts, visibleDeposits])
+  }, [l1WalletContacts, visibleDeposits, sipaDepositFlow.sipaRecords])
 
   const contactsDirectoryForTx = useContactsDirectory()
   const { lookupByAddress, refresh: refreshContacts } = contactsDirectoryForTx
