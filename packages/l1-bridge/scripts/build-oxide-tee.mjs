@@ -166,14 +166,25 @@ if (!tsc) {
 // pnpm-workspace level (oxide's CI yarn-install does), so test files trip
 // "Cannot find name 'describe'". The override is idempotent and lives inside
 // the submodule tree (untracked); cleaner than editing the vendored tsconfig.
-function writeBuildConfig(pkgDir) {
+//
+// EXTRA_EXCLUDES drops files that pull in an @oxide package we deliberately
+// don't build. oxide-client's sipa.ts wraps the SIPABroadcaster L2 contract
+// from @oxide/noir-contracts.js — a generated package we don't vendor, and the
+// SIPA deposit path is frozen here — and the barrel index.ts re-exports
+// sipa.js, so both drop out. Consumers import oxide-client via subpaths
+// (remote_signer.js, token_operations_collector.js, …), never the barrel.
+const EXTRA_EXCLUDES = {
+  "oxide-client": ["src/sipa.ts", "src/index.ts"],
+}
+
+function writeBuildConfig(pkgDir, pkg) {
   const overridePath = resolve(pkgDir, "tsconfig.build.json")
   writeFileSync(
     overridePath,
     JSON.stringify(
       {
         extends: "./tsconfig.json",
-        exclude: ["**/*.test.ts"],
+        exclude: ["**/*.test.ts", ...(EXTRA_EXCLUDES[pkg] ?? [])],
       },
       null,
       2,
@@ -190,6 +201,6 @@ for (const pkg of PACKAGES) {
     continue
   }
   console.error(`Building @oxide/${pkg} dest/ ...`)
-  const buildConfig = writeBuildConfig(dir)
+  const buildConfig = writeBuildConfig(dir, pkg)
   execFileSync(tsc, ["-p", buildConfig], { stdio: "inherit" })
 }

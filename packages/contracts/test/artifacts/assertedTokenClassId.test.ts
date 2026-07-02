@@ -1,28 +1,22 @@
 /**
  * AssertedToken class-id drift sentinel.
  *
- * Currently pinned to
- *   `0x2ab4b132a4c89ec2566a4c0e120329645d0721332c1058bcd6dc1faed34ef74a`
- * matching the LOCAL-build class id (`vendor/oxide` at commit `8df683a`,
- * oxide main — the lazy-claim refactor changed the class id). The on-chain
- * instance at
- * `TESTNET_ASSERTED_TOKEN_ADDRESS = 0x0c633683...` is oxide's `v4.current`
- * deployment (gitSha `6f6eb28b`), which still carries the prior class id
- * `0x160e213d...` — local build and on-chain DIVERGE until the next oxide
- * deployment lands. Until then `VERIFY_ONCHAIN_CLASS_ID=1` is expected to
- * fail; re-pin `TESTNET_ASSERTED_TOKEN_ADDRESS` and re-run it once the new
- * deployment is published.
+ * Pinned to
+ *   `0x06aa88e2bde3956602d138a226ffd9b5c5f67feb0e8af885605d2fa5552cf625`
+ * — the LOCAL-build class id of `vendor/oxide`'s asserted_token_contract at the
+ * pinned commit (`594695e7`, oxide `arv/deployments`), compiled with the same
+ * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. It matches the
+ * on-chain instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` (oxide's `v4.current`
+ * deployment, same gitSha), so `VERIFY_ONCHAIN_CLASS_ID=1` passes: the artifact
+ * the wallet bundles registers against the live class id.
  *
- * Next-bump procedure (see git log for the full history of
- * divergence-and-realignment events):
- * 1. Bump `vendor/oxide` submodule pointer to the new oxide commit.
+ * Re-pin per oxide deployment roll:
+ * 1. Bump `vendor/oxide` to the new deploy commit.
  * 2. Run `pnpm build-contracts -c asserted_token_contract`.
- * 3. Run with `VERIFY_ONCHAIN_CLASS_ID=1` to confirm the local-build
- *    class id matches the on-chain instance.
- * 4. Update `EXPECTED_CLASS_ID` + `TESTNET_ASSERTED_TOKEN_ADDRESS` if
- *    the new deploy changed either. If local and on-chain diverge with
- *    no pending redeploy, investigate (toolchain drift or genuine
- *    source-level change).
+ * 3. Run with `VERIFY_ONCHAIN_CLASS_ID=1` to confirm local-build == on-chain.
+ * 4. Update `EXPECTED_CLASS_ID` + `TESTNET_ASSERTED_TOKEN_ADDRESS` to the new
+ *    deploy. If they diverge with no pending redeploy, investigate (toolchain
+ *    drift or a genuine source-level change).
  */
 
 import { describe, expect, it } from "vitest"
@@ -32,11 +26,11 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 
 const EXPECTED_CLASS_ID =
-  "0x2ab4b132a4c89ec2566a4c0e120329645d0721332c1058bcd6dc1faed34ef74a"
+  "0x06aa88e2bde3956602d138a226ffd9b5c5f67feb0e8af885605d2fa5552cf625"
 
 const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =
-  "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517"
+  "0x0c1bf17cc85e9c64bd81d1a04efe139c8a789be54f2e89fef57d065ab20776dc"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

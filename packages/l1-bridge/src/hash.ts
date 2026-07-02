@@ -24,7 +24,7 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import { hexToBytes } from "@noble/hashes/utils"
 
 import {
-  computeStealthRecipientHash as oxideComputeStealthRecipientHash,
+  computeRecipientHash as oxideComputeStealthRecipientHash,
   getClaimContentHash as oxideGetClaimContentHash,
   getWithdrawContentHash as oxideGetWithdrawContentHash,
 } from "@oxide/oxide-lib/content_hash.js"

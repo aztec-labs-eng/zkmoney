@@ -7,7 +7,7 @@
  * `resolver_circuit` fixture byte-for-byte.
  *
  * NOTE: the pinned bytes are PROVISIONAL against this branch's vendored oxide
- * (3c74266) — a copy of the `valid()` fixture in
+ * (594695e7) — a copy of the `valid()` fixture in
  * vendor/oxide/noir-projects/resolver_circuit/src/main.nr. If this suite fails
  * after an oxide bump, re-read that fixture rather than assuming a bug.
  */
@@ -17,11 +17,8 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { toBufferBE } from "@aztec/foundation/bigint-buffer"
 
 import { MAX_NONCE } from "@oxide/oxide-lib/oxide_constants.gen.js"
-import {
-  computeSharedSecret,
-  deriveRecipientHash,
-  deriveRecoveryAddress,
-} from "@oxide/resolver-lib/resolution.js"
+import { computeSharedSecret, deriveRecoveryAddress } from "@oxide/resolver-lib/resolution.js"
+import { computeRecipientHash } from "@oxide/oxide-lib/content_hash.js"
 import { Secp256k1Point } from "@oxide/resolver-lib/secp256k1_point.js"
 
 const FIXTURE = {
@@ -49,7 +46,7 @@ describe("oxide resolver-lib consumability + fixture parity", () => {
       FIXTURE.nonce,
     )
 
-    const recipientHash = deriveRecipientHash(
+    const recipientHash = computeRecipientHash(
       sharedSecret,
       AztecAddress.fromBigInt(FIXTURE.userL2Address),
     )
