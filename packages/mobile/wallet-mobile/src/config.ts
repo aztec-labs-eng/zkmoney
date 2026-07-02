@@ -283,6 +283,23 @@ if (
   )
 }
 
+// Loopback / private-LAN hosts (localhost + RFC1918) are exempt from the release
+// HTTPS guard below: a physical-device dev smoke reaches the account-service at the dev
+// machine's LAN IP, which can't present a public TLS cert, and that traffic never leaves
+// for the public internet — the plaintext leak this guard targets. A shipped build
+// carries no localhost/LAN URLs (DEV_MACHINE_IP + local service URLs are dev-only), so
+// this exemption never fires in a real release.
+const isPrivateHostUrl = (url: string): boolean => {
+  const host = url.replace(/^https?:\/\//, "").split(/[:/]/)[0]
+  return (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(host)
+  )
+}
+
 // ATS is NSAllowsArbitraryLoads=true (interim — the enclave endpoint is a
 // plain-HTTP rolling IP resolved at runtime), so iOS no longer enforces TLS
 // for us. Keep the practical blast radius enclave-only by asserting every
@@ -302,7 +319,7 @@ if (!__DEV__) {
     OXIDE_MANIFEST_URL: oxideEnvProfile?.manifestUrl ?? "",
   }
   const insecure = Object.entries(nonEnclaveOutbound)
-    .filter(([, url]) => url !== "" && !url.startsWith("https://"))
+    .filter(([, url]) => url !== "" && !url.startsWith("https://") && !isPrivateHostUrl(url))
     .map(([name, url]) => `${name}=${url}`)
   if (insecure.length > 0) {
     throw new Error(
