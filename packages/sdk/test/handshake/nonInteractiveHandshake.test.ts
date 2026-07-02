@@ -1,97 +1,68 @@
 /**
- * Leg 1 of the HandshakeRegistry spike (docs/plans/2026-07-01-001): non-interactive send to a
- * brand-new user.
+ * Non-interactive send-to-new-user on the production AssertedToken (HandshakeRegistry spike,
+ * docs/plans/2026-07-01-001; adoption decision in docs/handshake/handshake-registry-evaluation.md).
  *
- * Fresh sender on PXE A transfers a constrained-delivery token (→ HandshakeRegistry) to a fresh
- * recipient whose keys exist only on PXE B. The recipient discovers the note via pure PXE sync —
- * no recipient transaction, no offchain message, no registerSender — then spends back in their
- * first (sponsored) transaction.
+ * AssertedToken delivers its notes AND its TransferEvent `onchain_constrained` (the two flips
+ * adopted from the spike), so a fresh sender's TEE-attested transfer to a fresh recipient whose
+ * keys exist only on a second PXE is discovered by pure PXE sync — no recipient transaction, no
+ * offchain message, no registerSender — from the very first payment, event included. The
+ * recipient then spends back in their first (sponsored) transaction, and the sender discovers the
+ * return the same way.
  *
- * DEVIATION from the plan's R3: this leg runs on the upstream v5 `Token` (also
- * `onchain_constrained` delivery) instead of `wonderland_token`. Wonderland's packed public
- * bytecode (54296 bytes) cannot be published on a default sandbox — the class-publication tx
- * needs 56480 DA gas against a 55882 admission limit — and unpublished private-only usage is
- * rejected at initialization ("Contract ... is not deployed"). The protocol behavior under test
- * (handshake bootstrap + tag-based discovery) is identical; the deploy ceiling is recorded as an
- * evaluation finding in its own right.
- *
- * Requires a live sandbox: `aztec start --local-network`.
+ * Requires a live sandbox (`aztec start --local-network`, which includes Anvil for the L1
+ * portal + TEE stack). Bring-up shape: see assertedTokenBringUp.ts.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { AztecNode } from "@aztec/aztec.js/node"
-import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
+import { parseUnits } from "viem"
+import { BlockNumber } from "@aztec/foundation/branded-types"
+import { AssertedTokenContract, type TransferEvent } from "@obsidion/contracts"
+import { ContractService } from "../../src/index.js"
 import { TIMEOUT } from "../utils/index.js"
-import { setupTest, setupAdditionalPXE } from "../utils/helper.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { ContractService, ObsidionAccount } from "../../src/index.js"
-import { createFreshAccount, ensureHandshakeRegistryPublished, TxTally } from "./helpers.js"
+import { TxTally } from "./helpers.js"
+import {
+  bringUpAssertedTokenSpike,
+  SPIKE_DECIMALS,
+  type AssertedTokenSpike,
+} from "./assertedTokenBringUp.js"
 
-const MINT = 100n * 10n ** 18n
-const SEND_1 = 10n * 10n ** 18n
-const SPEND_BACK = 4n * 10n ** 18n
-const SEND_2 = 5n * 10n ** 18n
+const FUND_HUMAN = "100"
+const SEND_HUMAN = "25"
+const SPEND_BACK_HUMAN = "10"
 
-let node: AztecNode
-let walletA: ObsidionWalletTest
-let walletB: ObsidionWalletTest
-let funder: ObsidionAccount
-let sender: ObsidionAccount
-let recipient: ObsidionAccount
-let tokenA: TokenContract
-let tokenB: TokenContract
+let spike: AssertedTokenSpike
+let sendRaw: bigint
+let spendBackRaw: bigint
 const tally = new TxTally()
 
-async function privateBalance(token: TokenContract, owner: { toString(): string }) {
-  const res: any = await token.methods
-    .balance_of_private(owner as any)
-    .simulate({ from: owner as any })
-  return BigInt(res?.result ?? res)
+async function discoveredEventCount(): Promise<number> {
+  const currentBlock = await spike.node.getBlockNumber()
+  const events = await spike.walletB.getPrivateEvents<TransferEvent>(
+    AssertedTokenContract.events.TransferEvent,
+    {
+      contractAddress: spike.recipientTokenService.tokenAddress!,
+      fromBlock: BlockNumber(1),
+      toBlock: BlockNumber(currentBlock + 1),
+      scopes: [spike.recipient.getAddress()],
+    },
+  )
+  return events.filter(
+    ({ event }) =>
+      event.to.toString() === spike.recipient.getAddress().toString() &&
+      BigInt(event.amount) === sendRaw,
+  ).length
 }
 
 beforeAll(async () => {
-  const setup = await setupTest()
-  node = setup.node
-  walletA = setup.wallet
-
-  // A fresh alpha "funder" account deploys the token and mints — all sponsored. (The Schnorr
-  // fixture accounts cannot drive the upstream Token's PUBLIC initializer through this wallet:
-  // the entrypoint simulation dies with "Failed to get a note"; alpha accounts handle it fine.)
-  ;({ account: funder } = await createFreshAccount(walletA))
-  const deployment = Contract.deploy(
-    walletA,
-    TokenContractArtifact,
-    [funder.getAddress(), "Spike Token", "SPK", 18n],
-    "constructor",
-  )
-  const deployResult = await deployment.send({ from: funder.getAddress() } as any)
-  tokenA = deployResult.contract as TokenContract
-  const tokenInstance = await deployment.getInstance()
-  tally.record("infra", "token deploy (one-time setup, funder-signed, sponsored)")
-
-  // Fresh sender lives on PXE A; the funder mints to it. The mint is itself a
-  // constrained-delivery note (funder → sender), delivered in-PXE.
-  ;({ account: sender } = await createFreshAccount(walletA))
-
-  await tokenA.methods
-    .mint_to_private(sender.getAddress(), MINT)
-    .send({ from: funder.getAddress() } as any)
-  tally.record("infra", "mint to fresh sender (one-time setup, funder-signed, sponsored)")
-
-  // One-time infrastructure: publish the HandshakeRegistry class + standard instance on-chain.
-  await ensureHandshakeRegistryPublished(walletA, funder.getAddress())
-  tally.record("infra", "HandshakeRegistry publish (one-time, idempotent)")
-
-  // PXE B shares the node; the fresh recipient's keys exist only here.
-  const setupB = await setupAdditionalPXE(node)
-  walletB = setupB.wallet
-  ;({ account: recipient } = await createFreshAccount(walletB))
-
-  // Registry + token registered on PXE B (registration is local PXE state, not a transaction).
-  await ensureHandshakeRegistryPublished(walletB, setupB.accounts[0]!.getAddress())
-  await walletB.pxe.registerContract({ instance: tokenInstance, artifact: TokenContractArtifact })
-  tokenB = TokenContract.at(tokenA.address, walletB)
-}, TIMEOUT)
+  // Constrained delivery routes through the HandshakeRegistry — publish it before any send
+  // (the deploy/claim sends route through it too).
+  spike = await bringUpAssertedTokenSpike({
+    fundHuman: FUND_HUMAN,
+    publishHandshakeRegistry: true,
+    tally,
+  })
+  sendRaw = await spike.recipientTokenService.parseAmount(SEND_HUMAN)
+  spendBackRaw = await spike.recipientTokenService.parseAmount(SPEND_BACK_HUMAN)
+}, TIMEOUT * 2)
 
 // createFreshAccount re-points the global ContractService singleton (see helpers.ts); reset it so
 // nothing leaks into later files in the shared vitest worker (alpha_account.test.ts pattern).
@@ -99,55 +70,81 @@ afterAll(() => {
   ContractService.resetInstance()
 })
 
-describe("leg 1: non-interactive handshake via constrained delivery", () => {
+describe("non-interactive handshake on AssertedToken (constrained delivery)", () => {
   it(
-    "delivers a first-contact transfer that PXE B discovers via pure sync",
+    "first-contact transfer is discovered by pure sync — note AND event, no offchain anything",
     async () => {
       // Sender's FIRST transaction: account init (entrypoint_setup) + transfer + handshake
-      // bootstrap all fold into this single sponsored tx.
-      await tokenA.methods
-        .transfer_in_private(sender.getAddress(), recipient.getAddress(), SEND_1, 0)
-        .send({ from: sender.getAddress() })
+      // bootstrap all fold into this single sponsored, TEE-attested tx.
+      const transfer = await spike.senderTokenService.sendToken(
+        spike.recipient.getAddress(),
+        SEND_HUMAN,
+        { userAccount: spike.sender, resolveSpendMetadata: spike.senderResolver },
+      )
+      const result = await transfer.txPromise
       tally.record("sender", "transfer #1 (bootstraps handshake, first sender tx)")
 
-      // Discovery: the balance read syncs PXE B first (wallet wraps utility calls in syncPXE).
-      // The recipient has sent no tx and received no offchain message — addresses only.
+      // No offchain envelope exists — XMTP carries a notification hint at most.
+      expect(result.transferEventMessage).toBeUndefined()
+
+      // Discovery: the balance read syncs PXE B first. The recipient has sent no tx, received no
+      // offchain message, and registered no sender — addresses only. TEE validate_note runs at
+      // discovery time.
       expect(tally.get("recipient")).toBe(0)
-      const balance = await privateBalance(tokenB, recipient.getAddress())
-      expect(balance).toBe(SEND_1)
+      expect(await spike.recipientTokenService.getBalance(spike.recipient)).toBe(sendRaw)
+
+      // The TransferEvent feeds the wallet's incoming-transfer flow — with both deliveries
+      // constrained it is discovered from the very first payment (the in-tx bootstrap covers it).
+      expect(await discoveredEventCount()).toBe(1)
     },
     TIMEOUT,
   )
 
   it(
-    "lets the recipient spend back in their first sponsored transaction",
+    "recipient spends back in their first sponsored tx; sender discovers the return via sync",
     async () => {
-      await tokenB.methods
-        .transfer_in_private(recipient.getAddress(), sender.getAddress(), SPEND_BACK, 0)
-        .send({ from: recipient.getAddress() })
+      const spendBack = await spike.recipientTokenService.sendToken(
+        spike.sender.getAddress(),
+        SPEND_BACK_HUMAN,
+        {
+          userAccount: spike.recipient,
+          resolveSpendMetadata: await spike.recipient.makeSpendMetadataResolver(),
+        },
+      )
+      await spendBack.txPromise
       tally.record("recipient", "spend-back (first recipient tx, folds account init)")
 
-      expect(await privateBalance(tokenB, recipient.getAddress())).toBe(SEND_1 - SPEND_BACK)
-      expect(await privateBalance(tokenA, sender.getAddress())).toBe(MINT - SEND_1 + SPEND_BACK)
+      // Reverse direction bootstraps its own handshake inside the spend-back tx — the original
+      // sender discovers the return by pure sync too, no registerSender.
+      expect(await spike.senderTokenService.getBalance(spike.sender)).toBe(
+        parseUnits(FUND_HUMAN, SPIKE_DECIMALS) - sendRaw + spendBackRaw,
+      )
+      expect(await spike.recipientTokenService.getBalance(spike.recipient)).toBe(
+        sendRaw - spendBackRaw,
+      )
     },
     TIMEOUT,
   )
 
   it(
-    "reuses the established handshake for a second transfer with no extra setup",
+    "second transfer reuses the established handshake — no extra setup, both events visible",
     async () => {
-      await tokenA.methods
-        .transfer_in_private(sender.getAddress(), recipient.getAddress(), SEND_2, 0)
-        .send({ from: sender.getAddress() })
+      const transfer2 = await spike.senderTokenService.sendToken(
+        spike.recipient.getAddress(),
+        SEND_HUMAN,
+        { userAccount: spike.sender, resolveSpendMetadata: spike.senderResolver },
+      )
+      await transfer2.txPromise
       tally.record("sender", "transfer #2 (reuses handshake)")
 
-      expect(await privateBalance(tokenB, recipient.getAddress())).toBe(
-        SEND_1 - SPEND_BACK + SEND_2,
+      expect(await spike.recipientTokenService.getBalance(spike.recipient)).toBe(
+        sendRaw - spendBackRaw + sendRaw,
       )
+      expect(await discoveredEventCount()).toBe(2)
 
       // CI-backed tally: the evaluation doc's tx-count table cites these exact numbers.
-      expect(tally.summary()).toEqual({ infra: 3, sender: 2, recipient: 1 })
-      console.log("[leg-1 tally]", JSON.stringify(tally.summary()))
+      expect(tally.summary()).toEqual({ infra: 5, sender: 2, recipient: 1 })
+      console.log("[handshake tally]", JSON.stringify(tally.summary()))
     },
     TIMEOUT,
   )

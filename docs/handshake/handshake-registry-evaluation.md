@@ -13,8 +13,17 @@ FPC. Every number below comes from the tests' tx-tally recorder in green runs.
 
 ## Verdict
 
-Adopt constrained delivery for AssertedToken's notes **and** its `TransferEvent`. The stretch
-test proved the entire adoption cost on the contract side is **two one-word flips** —
+Adopt constrained delivery for AssertedToken's notes **and** its `TransferEvent`. **Adopted
+2026-07-02:** both flips are applied in the `vendor/oxide` working tree (commit pending on the
+oxide side, alongside the in-flight v5 migration WIP), and
+`packages/sdk/test/handshake/nonInteractiveHandshake.test.ts` now runs the full non-interactive
+journey on the production AssertedToken as regular, CI-runnable coverage — including a fact the
+spike's stretch never exercised: the reverse-direction spend-back bootstraps its own handshake,
+so the original sender discovers the return by pure sync as well. The pre-adoption contrast tests
+(unconstrained leg 2, env-gated stretch) are retired; their measured behavior is preserved below
+and in git history.
+
+The stretch test proved the entire adoption cost on the contract side is **two one-word flips** —
 `MessageDelivery::onchain_unconstrained()` → `onchain_constrained()` in `deliver_note`
 (`vendor/oxide/noir-projects/asserted_token_contract/src/delivery.nr`) and in the TransferEvent's
 `deliver_to` (`main.nr`, `transfer_private_to_private`) — after which a brand-new user on a
@@ -138,6 +147,7 @@ The flips (`RUN_STRETCH=1`, `assertedConstrained.stretch.test.ts`) passed with n
 1. Flip AssertedToken's note delivery AND its TransferEvent delivery to `onchain_constrained` in
    oxide and redeploy (two words + class ID change; pre-release posture makes this the cheapest
    it will ever be). Note-only is not enough — the first payment's event would not surface.
+   **Done in the vendored working tree 2026-07-02; commit the oxide side and redeploy.**
 2. Publish the HandshakeRegistry in every network bootstrap (idempotent, two txs, one-time).
 3. Add a per-recipient send queue (or reuse the existing tx-queue semantics) to respect strict
    per-pair ordering; never batch multiple sends to a brand-new recipient in one tx.
