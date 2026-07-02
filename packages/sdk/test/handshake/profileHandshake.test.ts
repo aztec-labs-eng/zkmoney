@@ -16,15 +16,16 @@
 import { writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { BlockNumber } from "@aztec/foundation/branded-types"
-import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
+import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { TIMEOUT } from "../utils/index.js"
-import { profile } from "../utils/profiler.js"
-import { setupTest, setupAdditionalPXE } from "../utils/helper.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { ContractService, ObsidionAccount } from "../../src/index.js"
-import { createFreshAccount, ensureHandshakeRegistryPublished } from "./helpers.js"
+import { profile, renderProfileMarkdown as renderProfile } from "../utils/profiler.js"
+import { ContractService } from "../../src/index.js"
+import {
+  findIncomingTransfers,
+  privateBalance,
+  setupUpstreamTokenTwoPxe,
+  type UpstreamTokenTwoPxe,
+} from "./helpers.js"
 
 const MINT = 100n * 10n ** 18n
 const SEND_1 = 10n * 10n ** 18n
@@ -35,72 +36,10 @@ const OUTPUT_PATH = fileURLToPath(
   new URL("../../../../docs/handshake/leg1-tx-profiles.md", import.meta.url),
 )
 
-interface TransferEventFields {
-  from: { toString(): string }
-  to: { toString(): string }
-  amount: bigint
-}
-
-type Profiled = { steps: { id: number; method: string; gateCount: number }[]; totalGateCount: number }
-
-let node: Awaited<ReturnType<typeof setupTest>>["node"]
-let walletA: ObsidionWalletTest
-let walletB: ObsidionWalletTest
-let funder: ObsidionAccount
-let sender: ObsidionAccount
-let recipient: ObsidionAccount
-let tokenA: TokenContract
-let tokenB: TokenContract
-
-async function privateBalance(token: TokenContract, owner: { toString(): string }) {
-  const res: any = await token.methods
-    .balance_of_private(owner as any)
-    .simulate({ from: owner as any })
-  return BigInt(res?.result ?? res)
-}
-
-function renderProfile(title: string, profiled: Profiled): string {
-  const rows = profiled.steps
-    .map((s) => `| ${s.id} | \`${s.method}\` | ${s.gateCount.toLocaleString("en-US")} |`)
-    .join("\n")
-  return [
-    `## ${title}`,
-    "",
-    "| # | Step | Gates |",
-    "|---|------|------:|",
-    rows,
-    `| | **TOTAL** | **${profiled.totalGateCount.toLocaleString("en-US")}** |`,
-    "",
-  ].join("\n")
-}
+let t: UpstreamTokenTwoPxe
 
 beforeAll(async () => {
-  const setup = await setupTest()
-  node = setup.node
-  walletA = setup.wallet
-  ;({ account: funder } = await createFreshAccount(walletA))
-  const deployment = Contract.deploy(
-    walletA,
-    TokenContractArtifact,
-    [funder.getAddress(), "Spike Token", "SPK", 18n],
-    "constructor",
-  )
-  const deployResult = await deployment.send({ from: funder.getAddress() } as any)
-  tokenA = deployResult.contract as TokenContract
-  const tokenInstance = await deployment.getInstance()
-  ;({ account: sender } = await createFreshAccount(walletA))
-  await tokenA.methods
-    .mint_to_private(sender.getAddress(), MINT)
-    .send({ from: funder.getAddress() } as any)
-  await ensureHandshakeRegistryPublished(walletA, funder.getAddress())
-
-  // Recipient keys live on PXE B only — same first-contact shape as leg 1.
-  const setupB = await setupAdditionalPXE(node)
-  walletB = setupB.wallet
-  ;({ account: recipient } = await createFreshAccount(walletB))
-  await ensureHandshakeRegistryPublished(walletB, setupB.accounts[0]!.getAddress())
-  await walletB.pxe.registerContract({ instance: tokenInstance, artifact: TokenContractArtifact })
-  tokenB = TokenContract.at(tokenA.address, walletB)
+  t = await setupUpstreamTokenTwoPxe(MINT)
 }, TIMEOUT)
 
 afterAll(() => {
@@ -112,29 +51,29 @@ describe("profile: leg-1 handshake txs", () => {
     "profiles first contact, discovery + sender-identification on PXE B, spend-back, steady state",
     async () => {
       // --- Tx 1: first contact (account init + handshake bootstrap fold into this one tx) ---
-      const transfer1 = tokenA.methods.transfer_in_private(
-        sender.getAddress(),
-        recipient.getAddress(),
+      const transfer1 = t.tokenA.methods.transfer_in_private(
+        t.sender.getAddress(),
+        t.recipient.getAddress(),
         SEND_1,
         0,
       )
-      const profile1 = await profile(transfer1, { from: sender.getAddress() })
-      await transfer1.send({ from: sender.getAddress() })
+      const profile1 = await profile(transfer1, { from: t.sender.getAddress() })
+      await transfer1.send({ from: t.sender.getAddress() })
 
       // --- Discovery on PXE B: balance via pure sync ---
-      const recipientBalance = await privateBalance(tokenB, recipient.getAddress())
+      const recipientBalance = await privateBalance(t.tokenB, t.recipient.getAddress())
       expect(recipientBalance).toBe(SEND_1)
 
       // --- Tx 2: spend-back — recipient's first tx, sent from PXE B ---
-      const spendBack = tokenB.methods.transfer_in_private(
-        recipient.getAddress(),
-        sender.getAddress(),
+      const spendBack = t.tokenB.methods.transfer_in_private(
+        t.recipient.getAddress(),
+        t.sender.getAddress(),
         SPEND_BACK,
         0,
       )
-      const profileSpendBack = await profile(spendBack, { from: recipient.getAddress() })
-      await spendBack.send({ from: recipient.getAddress() })
-      const senderBalanceAfterReturn = await privateBalance(tokenA, sender.getAddress())
+      const profileSpendBack = await profile(spendBack, { from: t.recipient.getAddress() })
+      await spendBack.send({ from: t.recipient.getAddress() })
+      const senderBalanceAfterReturn = await privateBalance(t.tokenA, t.sender.getAddress())
       expect(senderBalanceAfterReturn).toBe(MINT - SEND_1 + SPEND_BACK)
 
       // --- Tx 3: steady state — sender reuses the established handshake, this time via
@@ -142,31 +81,24 @@ describe("profile: leg-1 handshake txs", () => {
       // delivered onchain_unconstrained, which tags onto the handshake committed by tx 1 —
       // making it (and the notes) pure-sync discoverable. (`transfer_in_private` emits no
       // event, and a FIRST-contact `transfer` would fall back to legacy sender-scoped tags.)
-      const transfer2 = tokenA.methods.transfer(recipient.getAddress(), SEND_2)
-      const profile2 = await profile(transfer2, { from: sender.getAddress() })
-      await transfer2.send({ from: sender.getAddress() })
-      const recipientFinal = await privateBalance(tokenB, recipient.getAddress())
+      const transfer2 = t.tokenA.methods.transfer(t.recipient.getAddress(), SEND_2)
+      const profile2 = await profile(transfer2, { from: t.sender.getAddress() })
+      await transfer2.send({ from: t.sender.getAddress() })
+      const recipientFinal = await privateBalance(t.tokenB, t.recipient.getAddress())
       expect(recipientFinal).toBe(SEND_1 - SPEND_BACK + SEND_2)
 
       // --- Sender identification on PXE B: recover who paid from the Transfer event alone ---
-      const currentBlock = await node.getBlockNumber()
-      const events = await walletB.getPrivateEvents<TransferEventFields>(
+      const incoming = await findIncomingTransfers(
+        t.walletB,
+        t.node,
         TokenContract.events.Transfer,
-        {
-          contractAddress: tokenA.address,
-          fromBlock: BlockNumber(1),
-          toBlock: BlockNumber(currentBlock + 1),
-          scopes: [recipient.getAddress()],
-        },
-      )
-      const incoming = events.filter(
-        ({ event }) =>
-          event.to.toString() === recipient.getAddress().toString() &&
-          BigInt(event.amount) === SEND_2,
+        t.tokenA.address,
+        t.recipient.getAddress(),
+        SEND_2,
       )
       expect(incoming).toHaveLength(1)
-      const senderFromEvent = incoming[0]!.event.from.toString()
-      expect(senderFromEvent).toBe(sender.getAddress().toString())
+      const senderFromEvent = incoming[0]!.from.toString()
+      expect(senderFromEvent).toBe(t.sender.getAddress().toString())
 
       // --- Results file ---
       const doc = [

@@ -14,11 +14,10 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
-import { BlockNumber } from "@aztec/foundation/branded-types"
-import { AssertedTokenContract, type TransferEvent } from "@obsidion/contracts"
+import { AssertedTokenContract } from "@obsidion/contracts"
 import { ContractService } from "../../src/index.js"
 import { TIMEOUT } from "../utils/index.js"
-import { TxTally } from "./helpers.js"
+import { findIncomingTransfers, TxTally } from "./helpers.js"
 import {
   bringUpAssertedTokenSpike,
   SPIKE_DECIMALS,
@@ -35,21 +34,15 @@ let spendBackRaw: bigint
 const tally = new TxTally()
 
 async function discoveredEventCount(): Promise<number> {
-  const currentBlock = await spike.node.getBlockNumber()
-  const events = await spike.walletB.getPrivateEvents<TransferEvent>(
+  const incoming = await findIncomingTransfers(
+    spike.walletB,
+    spike.node,
     AssertedTokenContract.events.TransferEvent,
-    {
-      contractAddress: spike.recipientTokenService.tokenAddress!,
-      fromBlock: BlockNumber(1),
-      toBlock: BlockNumber(currentBlock + 1),
-      scopes: [spike.recipient.getAddress()],
-    },
+    spike.recipientTokenService.tokenAddress!,
+    spike.recipient.getAddress(),
+    sendRaw,
   )
-  return events.filter(
-    ({ event }) =>
-      event.to.toString() === spike.recipient.getAddress().toString() &&
-      BigInt(event.amount) === sendRaw,
-  ).length
+  return incoming.length
 }
 
 beforeAll(async () => {
