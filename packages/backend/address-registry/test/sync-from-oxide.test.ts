@@ -9,6 +9,10 @@ import {
   TARGET_NETWORK,
   type OxideAddresses,
 } from "../sync-from-oxide.js"
+// The canonical runtime extractor lives in the aztec-free leaf (@obsidion/core),
+// so a TEST may import it for a direct cross-extractor comparison even though the
+// tsx-run sync script deliberately keeps its own narrow copy.
+import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 
 const L1_TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
 const L1_PORTAL = "0xd0f9d0c24acd6374a654c61cb2662e6250cdb4f1"
@@ -151,17 +155,18 @@ describe("validator parity with the canonical runtime extractor", () => {
     "../../../contracts/test/oxide/fixtures/manifest.json",
   )
 
-  it("agrees with the canonical fixture's v4 values", () => {
+  it("agrees with the canonical runtime extractor on the shared address fields", () => {
     const canonical = JSON.parse(readFileSync(CANONICAL_FIXTURE, "utf8"))
     const lifted = extractOxideAddresses(canonical, "v4")
-    const current = canonical.versions.v4.current
-    // The canonical fixture is dev-shaped: `token` lives in the top-level
-    // `shared` block, `portal` / `l2Token` stay per-version in `current`.
-    const shared = canonical.shared ?? {}
+    // Compare the narrow backend extractor DIRECTLY against the canonical one
+    // (not against values re-derived from the JSON): if the two ever disagree on
+    // a shared address field — sourcing, normalization, future fields — this
+    // fails. That direct comparison is the real anti-divergence tripwire.
+    const { tuple } = extractOxideEnvTuple(canonical, "v4")
     expect(lifted).toEqual<OxideAddresses>({
-      token: shared.token ?? current.token,
-      portal: current.portal,
-      l2Token: current.l2Token,
+      token: tuple.token,
+      portal: tuple.portal,
+      l2Token: tuple.l2Token,
     })
   })
 })
