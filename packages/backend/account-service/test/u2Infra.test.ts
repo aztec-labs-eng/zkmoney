@@ -23,6 +23,7 @@ afterEach(resetEnv)
 describe("loadConfig — a1 fields + custody gate", () => {
   it("populates every a1 field when paymaster + bundler are enabled", () => {
     process.env.IS_TEST_MODE = "true"
+    process.env.OXIDE_ACCOUNT_CHAIN_ID = "31337"
     process.env.ENABLED_SERVICES = "domain,paymaster,bundler"
     process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
     process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
@@ -81,6 +82,7 @@ describe("loadConfig — a1 fields + custody gate", () => {
 
   it("requires OXIDE_ACCOUNT_PAYMASTER when bundler is enabled (it re-validates the sponsor)", () => {
     process.env.IS_TEST_MODE = "true"
+    process.env.OXIDE_ACCOUNT_CHAIN_ID = "31337"
     process.env.ENABLED_SERVICES = "domain,bundler"
     process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
     process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
