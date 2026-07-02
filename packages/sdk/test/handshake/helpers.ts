@@ -26,7 +26,9 @@ export async function ensureHandshakeRegistryPublished(
   from: AztecAddress,
 ): Promise<void> {
   const { instance, contractClass } = await getStandardHandshakeRegistry()
-  if (!(await wallet.getContractClassMetadata(contractClass.id)).isContractClassPubliclyRegistered) {
+  if (
+    !(await wallet.getContractClassMetadata(contractClass.id)).isContractClassPubliclyRegistered
+  ) {
     await (await publishContractClass(wallet, HandshakeRegistryArtifact)).send({ from })
   }
   if (!(await wallet.getContractMetadata(instance.address)).isContractPublished) {

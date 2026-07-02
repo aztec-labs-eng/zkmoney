@@ -17,14 +17,14 @@
  *
  * Requires a live sandbox: `aztec start --local-network`.
  */
-import { beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest, setupAdditionalPXE } from "../utils/helper.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { ObsidionAccount } from "../../src/index.js"
+import { ContractService, ObsidionAccount } from "../../src/index.js"
 import { createFreshAccount, ensureHandshakeRegistryPublished, TxTally } from "./helpers.js"
 
 const MINT = 100n * 10n ** 18n
@@ -43,7 +43,9 @@ let tokenB: TokenContract
 const tally = new TxTally()
 
 async function privateBalance(token: TokenContract, owner: { toString(): string }) {
-  const res: any = await token.methods.balance_of_private(owner as any).simulate({ from: owner as any })
+  const res: any = await token.methods
+    .balance_of_private(owner as any)
+    .simulate({ from: owner as any })
   return BigInt(res?.result ?? res)
 }
 
@@ -91,6 +93,12 @@ beforeAll(async () => {
   tokenB = TokenContract.at(tokenA.address, walletB)
 }, TIMEOUT)
 
+// createFreshAccount re-points the global ContractService singleton (see helpers.ts); reset it so
+// nothing leaks into later files in the shared vitest worker (alpha_account.test.ts pattern).
+afterAll(() => {
+  ContractService.resetInstance()
+})
+
 describe("leg 1: non-interactive handshake via constrained delivery", () => {
   it(
     "delivers a first-contact transfer that PXE B discovers via pure sync",
@@ -136,6 +144,9 @@ describe("leg 1: non-interactive handshake via constrained delivery", () => {
       expect(await privateBalance(tokenB, recipient.getAddress())).toBe(
         SEND_1 - SPEND_BACK + SEND_2,
       )
+
+      // CI-backed tally: the evaluation doc's tx-count table cites these exact numbers.
+      expect(tally.summary()).toEqual({ infra: 3, sender: 2, recipient: 1 })
       console.log("[leg-1 tally]", JSON.stringify(tally.summary()))
     },
     TIMEOUT,
