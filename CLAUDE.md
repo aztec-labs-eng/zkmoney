@@ -102,6 +102,7 @@ cd packages/backend/email-registry && pnpm start    # Email registry (localhost:
 cd packages/backend/fees && pnpm start              # Fee payment service (localhost:5040)
 cd packages/backend/ens-gateway && pnpm start       # ENS CCIP-Read gateway + L2 tag resolver (localhost:5030)
 cd packages/backend/bridge-relayer && pnpm start    # L1 deposit sweeper (localhost:3457)
+cd packages/backend/oxide-relayer && pnpm start     # oxide SIPA deposits-mode relayer (upstream at the vendor pin; L1_PRIVATE_KEY required; `pnpm start:dry` never signs). NOT a pnpm workspace member — see its run.sh.
 ```
 
 For local testnet wiring of all services together, see
