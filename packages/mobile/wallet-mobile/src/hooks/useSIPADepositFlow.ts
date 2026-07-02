@@ -59,6 +59,8 @@ import type { DepositStep } from "./useDepositFlow"
 
 /** How often the discovery→claim sync runs while the app is mounted. */
 const SYNC_INTERVAL_MS = 20_000
+/** Hard deadline on the CCIP resolve (the resolver proves per resolution). */
+const RESOLVE_TIMEOUT_MS = 60_000
 /** How often the freshly-resolved address is polled for funding while open. */
 const FUNDING_POLL_MS = 10_000
 
@@ -329,23 +331,50 @@ export function useSIPADepositFlow({
     return address
   }, [tuple, publicClient, walletConnect, selectedExternalWallet, obsidionAccount])
 
-  const enterDepositDetail = useCallback(async () => {
-    try {
-      await resolveFreshAddress()
-      setDepositStep("detail")
-    } catch (err) {
+  /**
+   * Deduplicated resolve with a hard deadline. The CCIP resolve is SLOW —
+   * the resolver generates a ZK proof per resolution (tens of seconds) — so
+   * navigation must never block on it, concurrent callers must share one
+   * resolution (each resolve mints a fresh single-use address; racing two
+   * would fork the flow across two addresses), and a hung resolver fetch
+   * must surface as an error instead of wedging the flow.
+   */
+  const resolveInFlightRef = useRef<Promise<Address> | null>(null)
+  const ensureResolvedAddress = useCallback((): Promise<Address> => {
+    if (resolveInFlightRef.current) return resolveInFlightRef.current
+    const deadline = new Promise<never>((_, reject) =>
+      setTimeout(
+        () => reject(new Error("Deposit address resolution timed out")),
+        RESOLVE_TIMEOUT_MS,
+      ),
+    )
+    const attempt = Promise.race([resolveFreshAddress(), deadline]).finally(() => {
+      resolveInFlightRef.current = null
+    })
+    resolveInFlightRef.current = attempt
+    return attempt
+  }, [resolveFreshAddress])
+
+  const enterDepositDetail = useCallback(() => {
+    // Navigate immediately (parity with the legacy flow's instant
+    // connect → amount transition); the resolve continues in the background
+    // and the send path awaits it.
+    setDepositStep("detail")
+    void ensureResolvedAddress().catch((err) => {
       console.error("[SIPADepositFlow] resolve failed:", err)
       Alert.alert(
         "Error",
         "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
       )
-    }
-  }, [resolveFreshAddress])
+      // Only unwind if the user is still on this attempt's amount screen.
+      setDepositStep((step) => (step === "detail" ? "connect" : step))
+    })
+  }, [ensureResolvedAddress])
 
   const handleTransferManually = useCallback(async () => {
     setManualIsGenerating(true)
     try {
-      await resolveFreshAddress()
+      await ensureResolvedAddress()
       setDepositStep("manual")
     } catch (err) {
       console.error("[SIPADepositFlow] manual resolve failed:", err)
@@ -356,7 +385,7 @@ export function useSIPADepositFlow({
     } finally {
       setManualIsGenerating(false)
     }
-  }, [resolveFreshAddress])
+  }, [ensureResolvedAddress])
 
   const openDepositFlow = useCallback(async () => {
     try {
@@ -368,6 +397,7 @@ export function useSIPADepositFlow({
     setResolvedName(null)
     setViewingSipaAddress(null)
     setSelectedExternalWallet(null)
+    resolveInFlightRef.current = null
     walletConnect.resetTransaction()
     setDepositStep("connect")
     setDepositFlowVisible(true)
@@ -421,19 +451,22 @@ export function useSIPADepositFlow({
   const handleDepositAddFunds = useCallback(
     async (event: { nativeEvent: { amount: string } }) => {
       const amount = event.nativeEvent.amount
-      if (!sipaAddress) {
-        Alert.alert("Error", "No deposit address resolved yet.")
-        return
-      }
       if (!checkFeeFloor(amount)) return
       try {
+        // The background resolve started on connect may still be running —
+        // show the pending state and wait for it rather than bailing.
+        let address = sipaAddress
+        if (!address) {
+          walletConnect.beginAwaitingSignature(amount)
+          address = await ensureResolvedAddress()
+        }
         if (selectedExternalWallet) {
           // EIP-681 deeplink path (Coinbase, etc.) — no callback; funding is
           // observed by the flow's polling / the broadcast note.
           const uri = buildErc20TransferUri({
             token: (tuple?.token ?? "") as Address,
             chainId: TARGET_CHAIN.id,
-            to: sipaAddress,
+            to: address,
             amount,
             decimals: TOKEN_DECIMALS,
           })
@@ -447,14 +480,15 @@ export function useSIPADepositFlow({
           return
         }
 
-        const hash = await walletConnect.sendErc20Transfer(sipaAddress, amount)
+        const fundedAddress = address
+        const hash = await walletConnect.sendErc20Transfer(fundedAddress, amount)
         // Patch the record to funded once the transfer confirms; the
         // broadcast/sweep/claim progression comes from the sync loop.
         void publicClient
           .waitForTransactionReceipt({ hash: hash as Hex })
           .then(async (receipt) => {
             if (receipt.status !== "success") return
-            await SIPADepositStore.get(asyncStorageAdapter).upsert(sipaAddress, {
+            await SIPADepositStore.get(asyncStorageAdapter).upsert(fundedAddress, {
               phase: "funded",
               amount,
             })
@@ -467,10 +501,19 @@ export function useSIPADepositFlow({
           (err as { shortMessage?: string; message?: string })?.shortMessage ??
           (err as { message?: string })?.message ??
           "Transaction failed"
+        walletConnect.markTxFailed(message)
         Alert.alert("Transaction Error", message)
       }
     },
-    [sipaAddress, checkFeeFloor, selectedExternalWallet, tuple, walletConnect, publicClient],
+    [
+      sipaAddress,
+      checkFeeFloor,
+      ensureResolvedAddress,
+      selectedExternalWallet,
+      tuple,
+      walletConnect,
+      publicClient,
+    ],
   )
 
   // ────────────────────────────────────────────────────────────────────────
@@ -507,20 +550,29 @@ export function useSIPADepositFlow({
     return () => clearInterval(interval)
   }, [enabled, depositFlowVisible, depositStep, sipaAddress, tuple, publicClient])
 
-  // Auto-navigate connect → detail on WalletConnect handshake (transition only).
+  // Auto-navigate connect → detail on WalletConnect handshake (transition
+  // only — returning to the connect step while still connected must not
+  // bounce forward). The ref latches to "connected" ONLY when the navigation
+  // actually fires: `connectionStatus` and `connectedAddress` arrive in
+  // separate context updates, so an unconditional latch consumes the rising
+  // edge on the status-only render and the address render then sees
+  // wasConnected=true — the flow wedges on the connect screen.
   const prevConnectionStatus = useRef(walletConnect.connectionStatus)
   useEffect(() => {
     const wasConnected = prevConnectionStatus.current === "connected"
-    prevConnectionStatus.current = walletConnect.connectionStatus
+    if (walletConnect.connectionStatus !== "connected") {
+      prevConnectionStatus.current = walletConnect.connectionStatus
+      return
+    }
     if (
       enabled &&
       depositFlowVisible &&
       depositStep === "connect" &&
       !wasConnected &&
-      walletConnect.connectionStatus === "connected" &&
       walletConnect.connectedAddress
     ) {
-      void enterDepositDetail()
+      prevConnectionStatus.current = "connected"
+      enterDepositDetail()
     }
   }, [
     enabled,
@@ -605,14 +657,14 @@ export function useSIPADepositFlow({
           await walletConnect.disconnect()
         }
         setSelectedExternalWallet(wallet)
-        void enterDepositDetail()
+        enterDepositDetail()
         return
       }
       if (
         walletConnect.connectionStatus === "connected" &&
         walletConnect.connectedWalletId === wallet.id
       ) {
-        void enterDepositDetail()
+        enterDepositDetail()
       } else {
         if (walletConnect.connectionStatus === "connected") {
           await walletConnect.disconnect()
@@ -658,10 +710,13 @@ export function useSIPADepositFlow({
     }
   }, [manualTransferQrPayload])
 
-  const handleDepositAgain = useCallback(async () => {
+  const handleDepositAgain = useCallback(() => {
     walletConnect.resetTransaction()
     setViewingSipaAddress(null)
-    await enterDepositDetail()
+    // Each deposit gets a fresh single-use address — drop the previous one
+    // before re-entering so the send path resolves anew.
+    setSipaAddress(null)
+    enterDepositDetail()
   }, [walletConnect, enterDepositDetail])
 
   const handleDepositBack = useCallback(() => {
