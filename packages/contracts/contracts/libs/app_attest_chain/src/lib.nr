@@ -9,5 +9,6 @@ pub mod utils;
 pub mod sig_check;
 pub mod tbs_pubkey;
 pub mod ios;
+pub mod android;
 pub mod cert_chain;
 pub mod public_values;
