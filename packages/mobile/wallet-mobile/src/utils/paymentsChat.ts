@@ -45,7 +45,9 @@ export function buildNativeContactPayload(
   return {
     id: selectedContact.id,
     name: selectedContact.name,
-    tag: isL1 ? selectedContact.address ?? selectedContact.tag : `@${selectedContact.tag}.zk.money`,
+    tag: isL1
+      ? (selectedContact.address ?? selectedContact.tag)
+      : `@${selectedContact.tag}.zk.money`,
     address: selectedContact.address,
     addressKind: selectedContact.addressKind ?? "aztec-l2",
     provenance: selectedContact.provenance,
@@ -120,20 +122,15 @@ export function buildChatMessages(
       // XMTP receives write `from` as the sender's tag and the canonical L2
       // address as `senderL2Address` — match the latter so they land in the
       // matching contact's chat history.
-      const senderL2 =
-        !isSend && "senderL2Address" in tx ? (tx as any).senderL2Address : undefined
-      return (
-        toAddr === contactAddress ||
-        fromAddr === contactAddress ||
-        senderL2 === contactAddress
-      )
+      const senderL2 = !isSend && "senderL2Address" in tx ? (tx as any).senderL2Address : undefined
+      return toAddr === contactAddress || fromAddr === contactAddress || senderL2 === contactAddress
     })
 
     for (const tx of filtered) {
       const isSend = tx.action === "send"
       const status = transactionStatus(tx)
       const role = transferRole(isSend ? "sent" : "received", status)
-      const fiat = "token" in tx ? tx.token?.amount ?? 0 : 0
+      const fiat = "token" in tx ? (tx.token?.amount ?? 0) : 0
       const sign = isSend ? "-" : "+"
       messages.push({
         id: tx.txHash || tx.queueId || String(tx.timestamp),
@@ -163,7 +160,7 @@ export function buildChatMessages(
   for (const r of requests) {
     if (r.contactTag.toLowerCase() !== tag) continue
 
-    // Map the request's lifecycle to a bubble (frames 11 + 13). Only outgoing
+    // Map the request's lifecycle to a bubble. Only outgoing
     // requests (the ones the user creates) have terminal renderings today;
     // incoming (requestee-side) requests stay pending-only until that flow ships.
     // NOTE: terminal states are driven by the local RequestStorage status —

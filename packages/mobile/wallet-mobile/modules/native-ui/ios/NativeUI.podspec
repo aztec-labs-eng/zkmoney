@@ -12,8 +12,8 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
-  # Lottie powers the paylink "Creating link…" / "Link ready" proving sheets
-  # (Screens/Payments/SendFundsLink). The animation JSONs are bundled below and
+  # Lottie powers some animations throughout the app, e.g. the paylink "Creating link…" / "Link ready" proving sheets
+  # The animation JSONs are bundled below and
   # loaded via NativeUIBundle.bundle. The live LottieAnimationView is gated
   # behind `#if canImport(Lottie)` so the standalone PreviewApp (which doesn't
   # link Lottie) still compiles with a static placeholder.

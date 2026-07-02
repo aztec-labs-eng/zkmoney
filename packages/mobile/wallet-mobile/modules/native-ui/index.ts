@@ -175,7 +175,6 @@ export interface NativeTabBarViewProps extends ViewProps {
 
 // ─── NativeAddFundsSheetView ─────────────────────────────────────────────────
 
-// Despite the legacy name, this is the frame-2 "Receive funds" options sheet.
 export interface NativeAddFundsSheetViewProps extends ViewProps {
   visible: boolean
   onDismiss?: () => void
@@ -217,8 +216,8 @@ export interface NativeOnchainWithdrawViewProps extends ViewProps {
   tokenSymbol?: string
   etaText?: string
   /**
-   * Landing mode: "recent" (the picker, frame 02 — default) or "form" (the
-   * address form, frames 03/04). "form" is used by the chat-bubble Withdraw
+   * Landing mode: "recent" (the picker, default) or "form" (the
+   * address form). "form" is used by the chat-bubble Withdraw
    * entry (with `prefillAddress`) and the connect-mobile-wallet entry (with
    * `prefillAlias` = the wallet name + empty `prefillAddress`).
    */
@@ -236,7 +235,7 @@ export interface NativeOnchainWithdrawViewProps extends ViewProps {
       provenance: NativeOnchainWithdrawProvenance
     }
   }) => void
-  /** "Connect your mobile wallet" card tap → opens the wallet picker (frame 05). */
+  /** "Connect your mobile wallet" card tap → opens the wallet picker. */
   onConnectWallet?: () => void
 }
 
@@ -267,7 +266,7 @@ export interface NativeWithdrawFundsViewProps extends ViewProps {
    * Mirrors the paylink proving sheet's `signing`.
    */
   signing?: boolean
-  /** Sent-transfer detail status (7585-9703 pending / 7585-9891 completed). */
+  /** Sent-transfer detail status. */
   txStatus?: "pending" | "completed" | "failed"
   /** Best-effort pending ETA text ("3 minutes...") on the detail Status row. */
   statusRemaining?: string
@@ -460,7 +459,7 @@ export interface NativeContactDetailViewProps extends ViewProps {
   /** Fires when user confirms cancellation of an outgoing request from the bubble detail sheet. */
   onCancelRequest?: (event: { nativeEvent: { id: string } }) => void
   /** Fires when the user taps "Cancel payment" on a pending sent-transfer detail
-   *  sheet (frame 7458-6276). Carries the bubble id. React aborts the in-flight
+   *  sheet. Carries the bubble id. React aborts the in-flight
    *  send via the existing off-chain cancel path. */
   onCancelPayment?: (event: { nativeEvent: { id: string } }) => void
   /** Fires when user accepts an incoming request from the bubble detail sheet. */
@@ -477,7 +476,7 @@ export interface NativeContactDetailViewProps extends ViewProps {
    *  directory, and closes the chat back to the contacts list. */
   onDeleteContact?: () => void
   /** Fires when the user taps "See all N transactions" on the received-transfer
-   *  detail sheet (frame 14). React navigates to the Activity tab. */
+   *  detail sheet. React navigates to the Activity tab. */
   onSeeAllTransactions?: () => void
 }
 
@@ -494,13 +493,7 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
    *   (post-submit + post-persist). Modal dismisses; activity row tracks
    *   mining via the polling loop.
    */
-  step:
-    | "amount"
-    | "confirm"
-    | "sending"
-    | "handed-off"
-    | "success"
-    | "failed"
+  step: "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed"
   /** JSON-encoded `NativeContactPayload`. */
   contact: string
   currentUserName: string
@@ -517,7 +510,7 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
    * mirroring the paylink proving sheet. Send-only; ignored by request mode.
    */
   signing?: boolean
-  /** Request-only: seconds left in the "Cancel (Ns)" undo window (frame 10). */
+  /** Request-only: seconds left in the "Cancel (Ns)" undo window. */
   cancelCountdown?: number
   /** Override the success-screen copy when needed (e.g. "Request sent!"). */
   successTitle?: string
@@ -873,14 +866,7 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    * sheet (which triggers a refund); the modal sits in `refunding` during
    * the refund prove (with its own Cancel button).
    */
-  step:
-    | "intro"
-    | "amount"
-    | "confirm"
-    | "sending"
-    | "success"
-    | "share"
-    | "refunding"
+  step: "intro" | "amount" | "confirm" | "sending" | "success" | "share" | "refunding"
   amount: string
   provingStage: string
   provingElapsed: number

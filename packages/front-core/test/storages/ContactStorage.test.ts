@@ -54,11 +54,11 @@ const setup = () => {
 }
 
 describe("ContactStorage (flat single-network shape)", () => {
-  it("CONTACT_STORAGE_KEY pins to the literal string \"obsidion_contacts\"", () => {
+  it('CONTACT_STORAGE_KEY pins to the literal string "obsidion_contacts"', () => {
     expect(CONTACT_STORAGE_KEY).toBe("obsidion_contacts")
   })
 
-  it("addEntry persists under the literal key \"obsidion_contacts\"", async () => {
+  it('addEntry persists under the literal key "obsidion_contacts"', async () => {
     resetSingletons()
     const adapter = new InMemoryStorage()
     const contactStorage = ContactStorage.get(adapter)
@@ -209,7 +209,11 @@ describe("ContactStorage (flat single-network shape)", () => {
 
     it("re-adding the same address is a no-op (no throw) and keeps a single row", async () => {
       const { contactStorage } = setup()
-      await contactStorage.addOrMergeContact({ name: "Alice", address: ADDR_A, provenance: "qr-scan" })
+      await contactStorage.addOrMergeContact({
+        name: "Alice",
+        address: ADDR_A,
+        provenance: "qr-scan",
+      })
       // Re-add the same address (different name/tag) — must not throw, must not duplicate.
       const result = await contactStorage.addOrMergeContact({
         name: "Alice2",
@@ -470,10 +474,7 @@ describe("ContactStorage (flat single-network shape)", () => {
 
     it("clear() concurrent with a pending load does not leave stale data on disk", async () => {
       const { adapter, contactStorage } = setup()
-      adapter.seed(
-        CONTACT_STORAGE_KEY,
-        JSON.stringify([{ name: "Alice", address: ADDR_A }]),
-      )
+      adapter.seed(CONTACT_STORAGE_KEY, JSON.stringify([{ name: "Alice", address: ADDR_A }]))
 
       const initP = contactStorage.initialize()
       const clearP = contactStorage.clear()
@@ -670,6 +671,9 @@ describe("ContactStorage (flat single-network shape)", () => {
       const contactStorage = ContactStorage.get(adapter)
       const entries = await contactStorage.getEntries()
       expect(entries).toHaveLength(2)
+      // The two distinct real providers survive the merge.
+      const providers = entries.map((e) => e.l1Wallet?.provider).sort()
+      expect(providers).toEqual(["metamask", "rainbow"])
     })
 
     it("removeEntry deletes a collapsed L1 row even when the target provider is the generic deposit slug", async () => {
@@ -690,7 +694,11 @@ describe("ContactStorage (flat single-network shape)", () => {
       expect(await contactStorage.getEntries()).toHaveLength(1)
       // The deposit-thread delete handler targets by the record's provider
       // ("unknown"); a strict provider match would silently no-op the delete.
-      await contactStorage.removeEntry({ address: ETH_A, addressKind: "ethereum-l1", provider: "unknown" })
+      await contactStorage.removeEntry({
+        address: ETH_A,
+        addressKind: "ethereum-l1",
+        provider: "unknown",
+      })
       expect(await contactStorage.getEntries()).toHaveLength(0)
     })
 
@@ -709,7 +717,11 @@ describe("ContactStorage (flat single-network shape)", () => {
         provenance: "deposit-attested",
       })
       expect(await contactStorage.getEntries()).toHaveLength(1)
-      await contactStorage.removeEntry({ address: ETH_A, addressKind: "ethereum-l1", provider: "rainbow" })
+      await contactStorage.removeEntry({
+        address: ETH_A,
+        addressKind: "ethereum-l1",
+        provider: "rainbow",
+      })
       expect(await contactStorage.getEntries()).toHaveLength(0)
     })
 
@@ -728,7 +740,11 @@ describe("ContactStorage (flat single-network shape)", () => {
         provenance: "deposit-attested",
       })
       expect(await contactStorage.getEntries()).toHaveLength(2)
-      await contactStorage.removeEntry({ address: ETH_A, addressKind: "ethereum-l1", provider: "rainbow" })
+      await contactStorage.removeEntry({
+        address: ETH_A,
+        addressKind: "ethereum-l1",
+        provider: "rainbow",
+      })
       const remaining = await contactStorage.getEntries()
       expect(remaining).toHaveLength(1)
       expect(remaining[0]?.l1Wallet?.provider).toBe("metamask")

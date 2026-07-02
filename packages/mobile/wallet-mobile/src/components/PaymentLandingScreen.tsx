@@ -280,14 +280,14 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   useTabBarFocusReset(
     contactDetailVisible ||
-      amountFlowVisible ||
-      sendLinkVisible ||
-      paymentLinkIntroVisible ||
-      receiveEthVisible ||
-      receiveLinkVisible ||
-      onchainTransferVisible ||
-      withdrawActive ||
-      qrVisible,
+    amountFlowVisible ||
+    sendLinkVisible ||
+    paymentLinkIntroVisible ||
+    receiveEthVisible ||
+    receiveLinkVisible ||
+    onchainTransferVisible ||
+    withdrawActive ||
+    qrVisible,
   )
 
   const paymentsOverlayHidesTabBar =
@@ -448,7 +448,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   }, [openPaylinkParam])
 
   // Receive sheet → "From a zk.money user": land directly on the Contacts
-  // screen (frame 3) and mark this as a receive-entry so back-out returns to
+  // screen and mark this as a receive-entry so back-out returns to
   // Home rather than the NewPayment landing. Navigated as
   // `/(tabs)/payments?openContacts=1`; clear the param after handling.
   const handledOpenContactsRef = useRef(false)
@@ -849,14 +849,14 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
           }
           if (id === "payment-link") {
             // Open the redesigned "Send money via link" escrow flow directly
-            // (Figma frame 01 → 02). The legacy intro bottom-sheet
+            // The legacy intro bottom-sheet
             // (NativePaymentLinkIntroSheetView) is bypassed — the new design
             // goes straight from the card to the create form — and is left as
             // dead code (same pattern as the withdraw entry-routing fix).
             setSendLinkVisible(true)
           } else if (id === "onchain-transfer") {
             // Send landing: "To an Ethereum address" goes straight to the
-            // withdraw recipient picker (Figma frame 01 → 02). The legacy
+            // withdraw recipient picker. The legacy
             // Deposit/Withdraw chooser sheet (NativeOnchainTransferSheetView)
             // is skipped — it's obsolete now that deposit lives on the Receive
             // landing ("From an Ethereum address") and "To an Ethereum address"
@@ -974,7 +974,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         onBack={() => {
           setContactDetailVisible(false)
           setSelectedContact(null)
-          // Receive-entry: step back to the Contacts list (frame 3), not the
+          // Receive-entry: step back to the Contacts list, not the
           // NewPayment landing.
           if (receiveEntry) setContactsViewVisible(true)
         }}

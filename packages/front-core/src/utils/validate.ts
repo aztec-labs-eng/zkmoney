@@ -15,13 +15,8 @@ export const validateAddress = (address: string): boolean => {
 const ALL_ZEROS_REGEX = /^0+$/
 
 /**
- * True when `value` is an all-zeros address — the sender of a token MINT.
- * Matches both the 32-byte Aztec-native zero (`0x` + 64 zeros, which
- * `validateAddress` accepts and would otherwise label as a normal address)
- * and the 20-byte Ethereum-style zero (`0x` + 40 zeros, which fails
- * `validateAddress` and would otherwise pass through as a raw hex string).
- * Case-insensitive on the `0x` prefix; the prefix is optional. Callers use
- * this to surface a mint as "Faucet" instead of a bare zero address.
+ * True when `value` is an all-zeros address (both Aztec and Ethereum)
+ * Case-insensitive on the `0x` prefix; the prefix is optional
  */
 export const isZeroAddress = (value: string | undefined | null): boolean => {
   if (!value) return false

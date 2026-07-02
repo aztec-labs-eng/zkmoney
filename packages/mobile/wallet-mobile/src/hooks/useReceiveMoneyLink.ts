@@ -1,7 +1,7 @@
 /**
- * useReceiveMoneyLink — owns the "Receive money via link" flow (Figma nodes
- * 7406:7050 form / 7406:7051 result): a link that lets ANYONE pay the current
- * user's @tag, with an OPTIONAL amount/note and a 7/15/30/60-day expiry.
+ * useReceiveMoneyLink — owns the "Receive money via link" flow:
+ * a link that lets ANYONE pay the current user's @tag,
+ * with an OPTIONAL amount/note and a 7/15/30/60-day expiry.
  *
  * SCOPE (requester-side UI only — see DESIGN.md §3.4): "Create link" generates a
  * REPRESENTATIVE shareable link string CLIENT-SIDE. It does NOT write to the
@@ -73,7 +73,6 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
       const tag = userTag || "you"
       const id = randomLinkId()
       setLinkUrl(`https://${tag}.zk.money/${id}`)
-      // Figma shows the link truncated with a literal "(...)" marker.
       setLinkDisplay(`${tag}.zk.money/(...)`)
       const parsed = parseFloat(amount)
       setAmountLabel(Number.isFinite(parsed) && parsed > 0 ? `$${amount}` : "Any amount")

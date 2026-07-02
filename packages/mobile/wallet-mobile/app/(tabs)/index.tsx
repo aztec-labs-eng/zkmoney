@@ -91,12 +91,9 @@ registerBridgeNotificationTargets()
 // useState calls would produce.
 
 // TODO(receive-flow cleanup): the "qr" (Home QR-display) and "story" overlays are
-// now unreachable after the redesign — nothing dispatches SHOW for them. Their
-// render branches, the qrPayload/handleQrShare/handleStoryComplete helpers, the
-// STORY_COMPLETE action, the Home Scan/Send wiring (onScanTap/onSendTap/
-// handleScanTap), and the hasUnviewedStory prop chain (down through HomeTopBar +
-// the Home bridge) are all dead. Remove in the dedicated cleanup pass. (QR-display
-// still lives in Profile; "qrScanner" + handleScannedQrPayload remain live.)
+// now unreachable after the redesign — nothing dispatches SHOW for them. 
+// In a dedicated cleanup PR, story should be removed.
+// TBD determined if QR should be added again on the home screen
 type TopOverlay = "notifications" | "qr" | "qrScanner" | "story" | "txDetail" | null
 
 interface TopOverlayState {
@@ -239,8 +236,6 @@ function HomeWithAccount() {
     depositFlow.depositFlowVisible && depositFlow.depositStep === "connect"
 
   const withdrawRef = useRef<WithdrawFlowHandle>(null)
-  // Driven by WithdrawFlowNative.onActiveChange — feeds the single-writer
-  // tab-bar effect below so the bar hides over the withdraw flow.
   const [withdrawFlowActive, setWithdrawFlowActive] = useState(false)
 
   useEffect(() => {
@@ -375,13 +370,9 @@ function HomeWithAccount() {
   )
 
   // Partition the merged feed into the two Home tabs. The "Pending" tab
-  // surfaces every unsettled item — pending P2P transfers (from the merged
-  // feed) plus the live in-flight deposits/withdrawals (which carry bridge
-  // phase + cancel affordances; money requests / paylink-awaiting-claim rows
-  // slot in here too once wired). The "Transactions" tab is the complement:
-  // settled rows only, with the pending ids excluded so a pending tx never
-  // double-shows in both tabs. `terminalFlashTick` keeps the dep array honest
-  // across the in-flight transformer's ~1.5s terminal-flash window.
+  // surfaces every unsettled item — pending P2P transfers, deposits, withdrawals and unclaimed paylinks. 
+  // The "Transactions" tab surfaces settled rows only, with the pending ids excluded so a pending tx never double-shows in both tabs.
+  // `terminalFlashTick` keeps the dep array honest across the in-flight transformer's ~1.5s terminal-flash window.
   const homeFeedSplit = useMemo(() => {
     const now = Date.now()
     return splitHomeTransactions(
@@ -522,18 +513,11 @@ function HomeWithAccount() {
     }
   }, [pullInFlight, loadAssets])
 
-  // Avatar (top-left) opens Profile — the entry point now that Profile is no
-  // longer a tab (see (tabs)/_layout.tsx). The Story overlay is still mounted
-  // below but no longer reachable from the avatar; its entry point is revisited
-  // when the Home header is reworked for the new design (frame 1).
   const handleAvatarTap = useCallback(() => {
     router.navigate("/profile")
   }, [router])
 
   const handleReceiveTap = useCallback(() => {
-    // The Home "Receive funds" card navigates to the Receive tab/page (Figma
-    // frame 2 is now a real screen, not a modal) — same destination as the
-    // Receive tab.
     router.navigate("/(tabs)/receive")
   }, [router])
 
@@ -738,9 +722,8 @@ function HomeWithAccount() {
     // a truncated zero address.
     const isMint = isZeroAddress(walletAddressFull)
     // Prefer the saved L1 contact label (resolved by address) over the
-    // deposit-derived walletName / "External Wallet" placeholder, so this
-    // post-deposit landing thread matches the canonical Payments-tab contact
-    // thread and the other label surfaces. Unknown wallets keep the deposit name.
+    // deposit-derived walletName / "External Wallet" placeholder
+    // Unknown wallets keep the deposit name.
     const label = isMint ? "Faucet" : resolveWalletLabel(walletAddressFull) ?? walletName
     return {
       id: `l1:${walletProvider ?? "unknown"}:${walletAddressFull.toLowerCase()}`,

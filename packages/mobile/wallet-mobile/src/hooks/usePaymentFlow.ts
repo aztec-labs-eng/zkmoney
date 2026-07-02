@@ -271,7 +271,7 @@ export function usePaymentFlow({
   // user-paced and shouldn't count against the estimate (mirrors paylink).
   const [signing, setSigning] = useState(false)
   const [flowContact, setFlowContact] = useState<SelectedContact | null>(null)
-  // Seconds left in the request "Cancel (Ns)" undo window (frame 7458-3457).
+  // Seconds left in the request "Cancel (Ns)" undo window.
   // Request-only — the send flow no longer uses a timed undo window (it shows
   // the paylink-style Cancel button and hands off at signature instead).
   // 0 when not in a window. Drives the request `.sending` CTA.
@@ -1090,7 +1090,7 @@ export function usePaymentFlow({
     finalizeRequestRef.current = finalizeRequest
   }, [finalizeRequest])
 
-  // Confirm & request → open the 5s undo window (frame 10) rather than
+  // Confirm & request → open the 5s undo window rather than
   // persisting immediately. The countdown ticks 5→0; at 0 the request is
   // finalized. Tapping "Cancel (Ns)" within the window aborts it.
   const handleConfirmRequest = useCallback(() => {
@@ -1351,8 +1351,8 @@ export function usePaymentFlow({
     flowError.startsWith("Submitted; tracking failed")
       ? "submitted-tracking-failed"
       : flowError.startsWith("Cancel failed") || flowError.startsWith("[cancel-failed]")
-      ? "cancel-failed"
-      : "generic"
+        ? "cancel-failed"
+        : "generic"
 
   // "View in Activity" handler for the
   // submitted-tracking-failed failure UI. Dismisses the modal and routes

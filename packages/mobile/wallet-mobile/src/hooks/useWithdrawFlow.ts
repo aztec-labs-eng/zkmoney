@@ -86,11 +86,6 @@ export type WithdrawStep =
   | "amount"
   | "confirm"
   | "sending"
-  // In-flow sent-transfer detail (Figma 7585-9703 pending / 7585-9891 completed).
-  // Replaces the old dismiss-to-home `success` hand-off: once the L2 burn is
-  // submitted (the txHash hand-off), the modal stays mounted on `detail` and
-  // live-tracks the withdrawal record (pending → completed) instead of
-  // returning to Home.
   | "detail"
   | "success"
   | "failed"
@@ -152,7 +147,7 @@ export interface UseWithdrawFlowResult extends WithdrawFlowState {
   initiate: (params: WithdrawInitiateParams) => void
   setAmount: (amount: string) => void
   goToConfirm: (amount: string) => void
-  /** Return from the confirm sheet to the amount step (back chevron, Figma 7585-9420). */
+  /** Return from the confirm sheet to the amount step. */
   goToAmount: () => void
   submit: () => Promise<void>
   /**
@@ -331,9 +326,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         "[useWithdrawFlow] cancelPreSubmitByQueueId failed; surfacing inline error:",
         err,
       )
-      setErrorMessage(
-        `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
-      )
+      setErrorMessage(`Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`)
     }, []),
   })
 
@@ -531,11 +524,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       // doesn't write `l2TxHash` until AFTER the L2 mine, which is too late
       // for the early-cancel window.
       const detailedStatusOff = (() => {
-        const handler = (e: {
-          stage: ProvingStage
-          operationId?: string
-          txHash?: string
-        }) => {
+        const handler = (e: { stage: ProvingStage; operationId?: string; txHash?: string }) => {
           if (e.operationId !== operationId) return
           const mapped = mapProvingStageToWithdrawStatus(e.stage)
           if (mapped === undefined) return
@@ -634,15 +623,10 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
               settled?.blockNumber !== undefined && settled.blockNumber !== null
                 ? Number(settled.blockNumber)
                 : NaN
-            if (
-              !settled?.txHash ||
-              Number.isNaN(blockNumber) ||
-              settled?.amount === undefined
-            ) {
-              console.warn(
-                "[useWithdrawFlow] detached: SDK returned incomplete settled payload",
-                { settled },
-              )
+            if (!settled?.txHash || Number.isNaN(blockNumber) || settled?.amount === undefined) {
+              console.warn("[useWithdrawFlow] detached: SDK returned incomplete settled payload", {
+                settled,
+              })
               detachedDetailedStatusOff()
               lifecycle.unregisterRowSource(detachedDraft.localId)
               return
@@ -664,10 +648,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
                 try {
                   await tracker.submit(minedRecord)
                 } catch (trackerErr) {
-                  console.warn(
-                    "[useWithdrawFlow] detached: tracker.submit failed:",
-                    trackerErr,
-                  )
+                  console.warn("[useWithdrawFlow] detached: tracker.submit failed:", trackerErr)
                   setTimeout(() => {
                     void tracker.submit(minedRecord).catch((retryErr) => {
                       console.warn(
@@ -686,10 +667,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
             // record stays at phase: "submitting"; resumeAll picks up
             // on next app launch. Don't surface to UI — modal already
             // dismissed.
-            console.warn(
-              "[useWithdrawFlow] detached: mining wait failed:",
-              txPromiseErr,
-            )
+            console.warn("[useWithdrawFlow] detached: mining wait failed:", txPromiseErr)
           } finally {
             detachedDetailedStatusOff()
             lifecycle.unregisterRowSource(detachedDraft.localId)
@@ -818,12 +796,6 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
 
       // ─── Hand off — flip to the in-flow `detail` step; mining runs detached ──
       //
-      // The L2 burn is submitted (post-persist); the detached IIFE above
-      // continues markMined + tracker.submit in the background. Instead of the
-      // old dismiss-to-home `success`, the modal stays mounted on `detail`
-      // (Figma 7585-9703 pending) and the integration's WithdrawalStorage
-      // subscription live-tracks it to completed (7585-9891).
-      //
       // The L2 burn is submitted — THIS is the sole `sending → detail`
       // trigger (the SwiftUI cancel countdown is purely cosmetic and never
       // transitions). Guard on `stepRef === "sending"` (mirrors usePaymentFlow's
@@ -838,15 +810,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     } finally {
       inFlightRef.current = false
     }
-  }, [
-    amount,
-    tokenService,
-    recipient,
-    recipientAlias,
-    recipientProvenance,
-    step,
-    tokenSymbol,
-  ])
+  }, [amount, tokenService, recipient, recipientAlias, recipientProvenance, step, tokenSymbol])
 
   // Confirm → kick off the real burn pipeline. `submit()` synchronously flips
   // step → "sending" before its first await, so the sheet shows the gradient
@@ -932,8 +896,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       return
     }
     // Cancel is meaningful during the 5s window (`sending`) and on the in-flow
-    // `detail` step ("Cancel transaction", Figma 7585-9703). Outside those the
-    // integration-layer reset()/back behavior applies.
+    // `detail` step. Outside those the integration-layer reset()/back behavior applies.
     if (step !== "sending" && step !== "detail") {
       return
     }

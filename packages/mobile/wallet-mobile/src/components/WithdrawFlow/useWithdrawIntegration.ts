@@ -1,17 +1,15 @@
 /**
  * Internal hook for <WithdrawFlowNative />. Owns every piece of state,
  * effect, and handler needed to drive the underlying Expo views:
- *   - NativeOnchainWithdrawView  — recipient picker (frame 02) + address form
- *                                  (03/04)
+ *   - NativeOnchainWithdrawView  — recipient picker + address form
  *   - NativeReceiveWalletPickerView — reused for the "Connect your mobile
- *                                  wallet" picker (frame 05); tapping a wallet
+ *                                  wallet" picker; tapping a wallet
  *                                  runs the live Reown/WalletConnect connect
  *                                  (same context as the deposit flow) and lands
  *                                  the address form with the connected account
  *                                  as the recipient
- *   - NativeWithdrawFundsView    — amount (08/09) → confirm (10) → sending
- *                                  (11, 40s cancel countdown) → detail (12/13)
- *                                  / failed
+ *   - NativeWithdrawFundsView    — amount → confirm → sending (40s cancel countdown)
+ *                                → detail / failed
  *
  * Kept private to the WithdrawFlow folder — the parent app surface only
  * sees the imperative handle exposed via ref + the rendered component.
@@ -44,7 +42,7 @@ import type { WalletItemData } from "../../../modules/native-ui"
 const TRUST_WALLET_ID = "4622a2b2d6af1c9844944291e5e7351a6aa24cd7b23099efac1b2fd875da31a0"
 const WALLETCONNECT_ROW_ID = "walletconnect"
 
-/** Sent-transfer detail status (Figma 7585-9703 pending / 7585-9891 completed). */
+/** Sent-transfer detail status */
 export type WithdrawTxStatus = "pending" | "completed" | "failed"
 
 export interface UseWithdrawIntegrationOptions {
@@ -87,7 +85,7 @@ export interface UseWithdrawIntegrationResult {
   }) => void
   handleConnectWallet: () => void
 
-  // Wallet picker (frame 05, reused ReceiveWalletPicker) props.
+  // Wallet picker (reused ReceiveWalletPicker) props.
   walletPickerVisible: boolean
   walletPickerItems: WalletItemData[]
   handleWalletPickerTap: (event: { nativeEvent: { id: string } }) => void
@@ -142,7 +140,7 @@ export function useWithdrawIntegration(
     "deposit-attested" | "saved-recipient"
   >("deposit-attested")
 
-  // Live sent-transfer detail status, fed from WithdrawalStorage (frames 12/13).
+  // Live sent-transfer detail status, fed from WithdrawalStorage
   const [txStatus, setTxStatus] = useState<WithdrawTxStatus>("pending")
 
   const clearPrefill = useCallback(() => {
@@ -164,7 +162,7 @@ export function useWithdrawIntegration(
   // Any withdraw surface open → the Home tab hides the bar (see onActiveChange).
   const active = onchainWithdrawVisible || walletPickerVisible || withdrawFundsVisible
 
-  // ── Wallet picker list (frame 05) — mirrors useReceiveFromEth.walletsForUI ──
+  // ── Wallet picker list — mirrors useReceiveFromEth.walletsForUI ──
 
   const walletPickerItems = useMemo<WalletItemData[]>(() => {
     const named: WalletItemData[] = WALLETS.filter((w) => w.id !== TRUST_WALLET_ID).map((w) => ({
@@ -174,11 +172,8 @@ export function useWithdrawIntegration(
       // Badge the live session so a re-tap of it skips the deep-link round-trip
       // (handleWalletPickerTap uses the cached address — see its same-wallet path).
       isConnected:
-        walletConnect.connectionStatus === "connected" &&
-        walletConnect.connectedWalletId === w.id,
+        walletConnect.connectionStatus === "connected" && walletConnect.connectedWalletId === w.id,
       isRecent: false,
-      // Coinbase's WalletConnect-CDN logo is a solid-blue placeholder — render
-      // the bundled Figma Coinbase mark instead.
       ...(w.id === COINBASE_WALLET_ID ? { logoName: "wallet-coinbase" } : {}),
     }))
     return [
@@ -193,12 +188,12 @@ export function useWithdrawIntegration(
     ]
   }, [walletConnect.connectionStatus, walletConnect.connectedWalletId])
 
-  // ── Detail status subscription (frames 12/13) ────────────────────────────
+  // ── Detail status subscription ────────────────────────────
   // While on the in-flow detail step, mirror the active WithdrawalRecord's
   // phase onto txStatus (pending → completed/failed). The detached mining wait
   // + WithdrawalTrackingService drive the phase forward; onListChanged fires on
   // each transition. statusRemaining is a best-effort ETA fed from etaText at
-  // the view layer (no authoritative remaining-time source — see DESIGN §3.4).
+  // the view layer.
   useEffect(() => {
     if (withdrawFlow.step !== "detail" || !withdrawFlow.activeKey) {
       setTxStatus("pending")
@@ -218,7 +213,7 @@ export function useWithdrawIntegration(
   }, [withdrawFlow.step, withdrawFlow.activeKey])
 
   // ── Live wallet connect → recipient form ─────────────────────────────────
-  // Land the OnchainWithdraw `.form` (frame 03/04) on a connected wallet's
+  // Land the OnchainWithdraw `.form` on a connected wallet's
   // address. Reuses handleWalletPickerTap's proven prop ordering: set the
   // prefill in THIS commit, hide the picker (uncovering the recipient screen
   // already mounted underneath in `.recent`), then flip startMode recent→form

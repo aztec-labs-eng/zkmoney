@@ -18,7 +18,7 @@ import { NativeTxDetailView, type NativeTxDetailDTO } from "../../modules/native
  * `now < from_claimable` (`refund_pre_claim`) or `now > until_claimable`
  * (`refund_post_claim`). The create flow sets `from_claimable = creation`, so
  * the pre-claim path is never satisfiable, and a depositor can only reclaim an
- * unclaimed link AFTER it expires. The Figma's "Cancel link" sits on *active*
+ * unclaimed link AFTER it expires. The "Cancel link" sits on *active*
  * unclaimed links, which the contract can't refund yet — and the claim-window
  * timestamps aren't persisted or in the URL, so expiry isn't even detectable
  * client-side. (The create-time modal's hardcoded `gracePeriod=true` is
@@ -103,8 +103,7 @@ export function PaylinkRefundController(props: {
     setRefunding(true)
 
     try {
-      // Decrypt the stored URL back into the full escrow params (incl. the
-      // ciphertext fetched from the paylink backend).
+      // Decrypt the stored URL back into the full escrow params.
       const params = await PaylinkService.parsePaylinkUrl(url)
 
       const txLifecycleService = TxLifecycleService.getInstance()
@@ -159,14 +158,14 @@ export function PaylinkRefundController(props: {
   const detailJson = useMemo(() => {
     const forRender: NativeTxDetailDTO = refunding
       ? {
-          ...detail,
-          bottomAction: "none",
-          remediation: {
-            inFlight: "cancel",
-            provingPhase: "submitting",
-            transitionalCopy: "Cancelling link…",
-          },
-        }
+        ...detail,
+        bottomAction: "none",
+        remediation: {
+          inFlight: "cancel",
+          provingPhase: "submitting",
+          transitionalCopy: "Cancelling link…",
+        },
+      }
       : detail
     return JSON.stringify(forRender)
   }, [detail, refunding])

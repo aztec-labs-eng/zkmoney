@@ -443,9 +443,6 @@ export function SendFundsLinkNative({
   }
 
   // Face amount of the link for the result's Amount row (e.g. "$25.00").
-  // The ledger sign (a debit on the sender) lives in the Activity tx rows;
-  // the result screen describes the link's value, so it reads positive — see
-  // the redesign plan (send-adapted copy).
   const formatAmountDisplay = (amount: string): string => {
     const n = Number(amount)
     if (!Number.isFinite(n)) return `$${amount}`

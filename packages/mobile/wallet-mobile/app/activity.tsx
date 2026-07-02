@@ -90,18 +90,14 @@ function resolveCounterparty(value: string | undefined, resolveTag?: Counterpart
 }
 
 /**
- * Counterparty label for *received* rows. Aztec receives are private — the
- * sender is often unknown, or an address with no saved contact. Rather than
- * surface a bare "Unknown" / truncated hex (which reads like a bug), such
- * rows are labelled "Private Money" per the Figma. Receives from a known tag
- * still resolve to "@tag"; an explicit non-address label (e.g. an alias
+ * Counterparty label for *received* rows. Receives from a known tag
+ * resolve to "@tag"; an explicit non-address label (e.g. an alias
  * already resolved upstream) passes through unchanged.
+ * Default to "Private Money" for unknown or unlabelled addresses.
  *
  * A receive whose sender is the zero address is a MINT (faucet drip from the
  * token contract). The zero-address guard runs first so the row reads
- * "Faucet" rather than the bare zero hex — this covers both zero forms,
- * since the 64-hex Aztec zero would otherwise fall through to "Private Money"
- * and the 40-hex Ethereum-style zero would pass through as a raw "0x000…".
+ * "Faucet" rather than the bare zero hex.
  */
 function resolveReceiveCounterparty(
   value: string | undefined,
@@ -278,9 +274,8 @@ function isInFlightBridgeRecord(
 
 function terminalFlashKey(record: BridgeRecord): string | null {
   if (!isTerminalBridgePhase(record.phase) || record.endTime == null) return null
-  return `${"depositAddress" in record ? "deposit" : "withdrawal"}:${bridgeRecordId(record)}:${
-    record.phase
-  }:${record.endTime}`
+  return `${"depositAddress" in record ? "deposit" : "withdrawal"}:${bridgeRecordId(record)}:${record.phase
+    }:${record.endTime}`
 }
 
 export function useBridgeTerminalFlashTick(
@@ -347,10 +342,10 @@ export function transformTransactions(
      *  same `GradientInitialAvatar` the tx-details hero renders. */
     resolveContactAvatar?: ContactAvatarResolver
   } = {
-    pendingTxHashes: new Set(),
-    pendingRecordsByHash: new Map(),
-    now: Date.now(),
-  },
+      pendingTxHashes: new Set(),
+      pendingRecordsByHash: new Map(),
+      now: Date.now(),
+    },
 ): NativeHomeTransactionDTO[] {
   return transactions.filter(isVisibleActivityRow).map((tx) => {
     const isSend = tx.action === "send"
@@ -368,31 +363,29 @@ export function transformTransactions(
     // paylink-create rows project to `outgoingLink` (kindMap routes to
     // `transferSent` SwiftUI-side); paylink-claim / paylink-refund project to
     // `received`. All three render a "… via link" title + the chain-link
-    // glyph avatar, matching the Figma (7693-7508). The flavor (direct /
-    // email / zk) and any email recipient are no longer surfaced on the row
-    // title — they live on the detail sheet's claim-method copy.
+    // glyph avatar. The flavor (direct / email / zk) and any email recipient 
+    // are no longer surfaced on the row
     const kind: HomeTransactionKind = isPaylinkCreate
       ? "outgoingLink"
       : isSend
-      ? "sent"
-      : "received"
+        ? "sent"
+        : "received"
     const counterparty = isPaylinkCreate
       ? "Sent via link"
       : isPaylinkClaim
-      ? "Received via link"
-      : isPaylinkRefund
-      ? "Refunded via link"
-      : isFaucet
-      ? "Faucet drip"
-      : isSend
-      ? resolveCounterparty(toAddress, resolveTag)
-      : resolveReceiveCounterparty(fromAddress, resolveTag)
+        ? "Received via link"
+        : isPaylinkRefund
+          ? "Refunded via link"
+          : isFaucet
+            ? "Faucet drip"
+            : isSend
+              ? resolveCounterparty(toAddress, resolveTag)
+              : resolveReceiveCounterparty(fromAddress, resolveTag)
 
-    // Every row now renders a signed fiat figure (`+$47.63` / `-$25.00`) to
-    // match the Figma. The receive pipeline doesn't always populate
-    // `tx.token.price`, so fall back to a 1:1 rate — the wallet's assets are
-    // USD-pegged (USDC), the same assumption the bridge rows already make
-    // (`formatFiat(amount, 1, …)`).
+    // Every row now renders a signed fiat figure (`+$47.63` / `-$25.00`). 
+    // The receive pipeline doesn't always populate `tx.token.price`, 
+    // so fall back to a 1:1 rate. The wallet's assets are
+    // USD-pegged (USDC).
     const amountFormatted =
       isSend || isPaylinkCreate
         ? formatFiat(tx.token?.amount ?? 0, tx.token?.price ?? 0, "-")
@@ -459,8 +452,8 @@ export function transformTransactions(
       isPaylinkClaim || isPaylinkRefund
         ? undefined
         : tx.kind === "withdraw" || tx.kind === "paylink-create"
-        ? tx.kind
-        : "send"
+          ? tx.kind
+          : "send"
     // paylink-create rows carry the share-sheet payload so taps from
     // history can re-open the same SwiftUI sheet that appeared at
     // creation. Pure pass-through from `tx.paylink` (the claim URL
@@ -468,11 +461,11 @@ export function transformTransactions(
     // this undefined.
     const paylinkDetail = isPaylinkCreate
       ? buildPaylinkHistoryDetail(
-          tx as PaylinkTransaction,
-          amountFormatted,
-          counterparty,
-          undefined,
-        )
+        tx as PaylinkTransaction,
+        amountFormatted,
+        counterparty,
+        undefined,
+      )
       : null
     const highLevelStatus = deriveHighLevelStatus({
       detailedStatus: tx.detailedStatus,
@@ -483,22 +476,20 @@ export function transformTransactions(
     // they don't look identical to successful rows. A created-but-unclaimed
     // paylink (the escrow create tx succeeded but no one has claimed or
     // refunded yet) carries "Pending" so it reads as awaiting claim on the
-    // list — the Figma "Sent via link" row (7693-7508); its Cancel/Share
-    // actions live on the detail sheet. Otherwise `phaseLabel` is undefined:
-    // settled-success rows show no badge, and generic in-flight rows are
-    // driven by the `pending` flag on the Swift side.
+    // list. Its Cancel/Share actions live on the detail sheet. 
+    // Otherwise `phaseLabel` is undefined.
     const terminalNonSuccessLabel =
       highLevelStatus === "failed"
         ? "Failed"
         : highLevelStatus === "cancelled"
-        ? "Cancelled"
-        : highLevelStatus === "replaced"
-        ? "Replaced"
-        : undefined
+          ? "Cancelled"
+          : highLevelStatus === "replaced"
+            ? "Replaced"
+            : undefined
     const paylinkAwaitingClaimLabel =
       isPaylinkCreate &&
-      !(tx as PaylinkTransaction).isClaimed &&
-      !(tx as PaylinkTransaction).isRefunded
+        !(tx as PaylinkTransaction).isClaimed &&
+        !(tx as PaylinkTransaction).isRefunded
         ? "Pending"
         : undefined
     // Row avatar — for transfer rows whose counterparty address resolves
@@ -510,11 +501,11 @@ export function transformTransactions(
     const isPaylinkRow = isPaylinkCreate || isPaylinkClaim || isPaylinkRefund
     const avatar: NativeHomeTransactionAvatar | undefined = isPaylinkRow
       ? // Paylink rows ("Sent via link" / "Requested via link") use the
-        // brand-gradient chain-link glyph.
-        { type: "linkGlyph" }
+      // brand-gradient chain-link glyph.
+      { type: "linkGlyph" }
       : isFaucet
-      ? undefined // Faucet drip → default brand-gradient circle.
-      : (() => {
+        ? undefined // Faucet drip → default brand-gradient circle.
+        : (() => {
           const c = counterpartyAddress
             ? opts.resolveContactAvatar?.(counterpartyAddress)
             : undefined
@@ -604,11 +595,9 @@ function deriveHighLevelStatus(args: {
   }
 }
 
-// Row avatar for bridge deposit/withdrawal rows: the brand-gradient circle
-// with the Figma wallet glyph. Bridge rows represent value moving to/from a
-// linked external wallet, so they read as a wallet rather than a contact
-// letter avatar (matches the Figma "Rainbow" row). The wallet name is the
-// row title; the glyph is fixed, so no per-record seed is needed.
+// Row avatar for bridge deposit/withdrawal rows: the brand-gradient circle. 
+// Bridge rows represent value moving to/from a linked external wallet. 
+// The wallet name is the row title.
 function bridgeAvatarFromWallet(): NativeHomeTransactionAvatar {
   return { type: "walletGlyph" }
 }
@@ -629,8 +618,8 @@ export function transformInFlightDeposits(
         counterparty: isZeroAddress(d.fundingFromAddress ?? d.walletAddress)
           ? "Faucet"
           : resolveWalletLabel?.(d.fundingFromAddress ?? d.walletAddress) ??
-            d.walletName ??
-            "Stealth deposit",
+          d.walletName ??
+          "Stealth deposit",
         timestampMs: d.startTime,
         amountFormatted: formatFiat(amount, 1, "+"),
         kind: "deposit" as const,
@@ -664,8 +653,8 @@ export function transformDeposits(
       counterparty: isZeroAddress(d.fundingFromAddress ?? d.walletAddress)
         ? "Faucet"
         : resolveWalletLabel?.(d.fundingFromAddress ?? d.walletAddress) ??
-          d.walletName ??
-          "Stealth deposit",
+        d.walletName ??
+        "Stealth deposit",
       timestampMs: d.startTime,
       amountFormatted: formatFiat(amount, 1, "+"),
       kind: "deposit",
@@ -793,13 +782,10 @@ export function transformWithdrawals(
 /**
  * Partitions the merged Home feed into the two Home transaction tabs so a row
  * lands in exactly one of them. The **"Pending"** tab owns every unsettled
- * item — pending P2P transfers (from the merged feed) plus the live in-flight
- * deposits / withdrawals (passed in already transformed, since they need
- * `now` + resolvers the caller holds). The **"Transactions"** tab shows only
+ * item — pending P2P transfers plus the live in-flight
+ * deposits / withdrawals. The **"Transactions"** tab shows only
  * settled rows: it excludes any merged row whose `id` appears in the pending
- * list (pending transfers and in-flight bridge rows share their `id` with the
- * merged feed — `depositAddress` / `l2TxHash ?? localId` / txHash), so a
- * pending tx is never shown in both tabs. The settled list is capped to
+ * list, so a pending tx is never shown in both tabs. The settled list is capped to
  * `settledLimit` (the Home card shows the most-recent few; "See all" routes to
  * the full Activity screen). Both lists come back newest-first.
  *
@@ -867,10 +853,10 @@ function buildTxDetailDTO(
     state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : isTerminal && tx.highLevelStatus === "cancelled"
-      ? { kind: "cancelled" }
-      : isTerminal && tx.highLevelStatus === "replaced"
-      ? { kind: "replaced" }
-      : { kind: "completed" },
+        ? { kind: "cancelled" }
+        : isTerminal && tx.highLevelStatus === "replaced"
+          ? { kind: "replaced" }
+          : { kind: "completed" },
     steps: [],
     // C3 (cancel-tx review): preserve the row's per-tx visibility flag +
     // leg classification on the detail DTO so the SwiftUI sheet's Cancel
@@ -1012,11 +998,11 @@ function TxDetailWithRemediation(props: {
       synthRow:
         baseDetail.queueId !== undefined
           ? {
-              queueId: baseDetail.queueId,
-              operationId: baseDetail.operationId,
-              detailedStatus: liveDetailedStatus,
-              txHash: liveTxHash,
-            }
+            queueId: baseDetail.queueId,
+            operationId: baseDetail.operationId,
+            detailedStatus: liveDetailedStatus,
+            txHash: liveTxHash,
+          }
           : undefined,
     },
   })
@@ -1107,26 +1093,26 @@ function TxDetailWithRemediation(props: {
         // with the same shape, no flicker.
         terminal: remediation.terminalState
           ? {
-              state: mapTerminalForNative(remediation.terminalState),
-              // FIX-MED2 (cancel-tx review): use the persisted race
-              // kind so terminal copy renders the replacement leg even after
-              // `inFlight` goes null. `inFlight` is the in-flight indicator
-              // and is correctly null once the race is terminal — using it
-              // would make every terminal row look like a regular send.
-              leg: remediation.terminalLeg ?? baseDetail.leg,
-              // Pass flowKind so the SwiftUI
-              // pill renders flow-aware copy.
-              flowKind: baseDetail.flowKind,
-              reason: remediation.errorReason,
-            }
+            state: mapTerminalForNative(remediation.terminalState),
+            // FIX-MED2 (cancel-tx review): use the persisted race
+            // kind so terminal copy renders the replacement leg even after
+            // `inFlight` goes null. `inFlight` is the in-flight indicator
+            // and is correctly null once the race is terminal — using it
+            // would make every terminal row look like a regular send.
+            leg: remediation.terminalLeg ?? baseDetail.leg,
+            // Pass flowKind so the SwiftUI
+            // pill renders flow-aware copy.
+            flowKind: baseDetail.flowKind,
+            reason: remediation.errorReason,
+          }
           : remediation.terminalLeg !== undefined && baseDetail.highLevelStatus === "successful"
-          ? {
+            ? {
               state: "minedAsOriginal" as const,
               leg: remediation.terminalLeg,
               flowKind: baseDetail.flowKind,
               reason: undefined,
             }
-          : null,
+            : null,
         transitionalCopy: friendlyTransitionalCopy(
           remediation.transitionalSignal,
           (remediation.inFlight ?? remediation.terminalLeg) === "cancel" ? "cancel" : undefined,
@@ -1535,8 +1521,6 @@ export default function ActivityTab() {
   // ── Callbacks ─────────────────────────────────────────────────────────
 
   const handleBack = useCallback(() => {
-    // Activity is a stack screen pushed over the tabs (reached from the Home
-    // header's history icon) — pop back to wherever we came from.
     router.back()
   }, [router])
 
@@ -1777,10 +1761,10 @@ export default function ActivityTab() {
   // is redundant-but-harmless for them.
   const remediationOriginalTxHash =
     liveSelectedTx !== null &&
-    isTransferKind &&
-    ((liveSelectedTx.state.kind === "pending" &&
-      (hasLivePendingRecord || hasActiveSynthRow || liveSelectedTx.canShowCancel === true)) ||
-      isTerminalRaceState)
+      isTransferKind &&
+      ((liveSelectedTx.state.kind === "pending" &&
+        (hasLivePendingRecord || hasActiveSynthRow || liveSelectedTx.canShowCancel === true)) ||
+        isTerminalRaceState)
       ? liveSelectedTx.id
       : null
 
@@ -1834,15 +1818,15 @@ export default function ActivityTab() {
           liveDetailedStatus={
             (liveSelectedTx as NativeTxDetailDTO).queueId !== undefined
               ? mergedTransactions.find(
-                  (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
-                )?.detailedStatus
+                (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
+              )?.detailedStatus
               : undefined
           }
           liveTxHash={
             (liveSelectedTx as NativeTxDetailDTO).queueId !== undefined
               ? mergedTransactions.find(
-                  (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
-                )?.txHash
+                (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
+              )?.txHash
               : undefined
           }
         />

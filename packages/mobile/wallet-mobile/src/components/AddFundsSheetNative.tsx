@@ -6,7 +6,7 @@ import { NativeAddFundsSheetView } from "../../modules/native-ui"
 import { useBottomSheet } from "../contexts/BottomSheetContext"
 
 /**
- * Host for the frame-2 "Receive funds" options sheet (legacy module name
+ * Host for the "Receive funds" options sheet (legacy module name
  * `NativeAddFundsSheet`). Three rows:
  * - From a zk.money user → lands on the Contacts screen (Payments route via
  *   `openContacts`) → contact chat → request; back-out returns to Home.
@@ -23,7 +23,7 @@ export function AddFundsSheetNative() {
 
   const handleSelectZkUser = useCallback(() => {
     setSheetVisible(false)
-    // Land directly on the Contacts screen (frame 3); payments.tsx treats this
+    // Land directly on the Contacts screen; payments.tsx treats this
     // as a receive-entry so back-out returns to Home.
     router.navigate({ pathname: "/(tabs)/payments", params: { openContacts: "1" } })
   }, [setSheetVisible, router])

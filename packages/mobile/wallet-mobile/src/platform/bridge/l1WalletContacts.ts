@@ -69,7 +69,7 @@ export async function upsertDepositL1WalletContact({
 
 export interface UpsertSavedL1WalletContactParams {
   address: string
-  /** User-typed "Wallet name" from the withdraw address form (frames 03/04). */
+  /** User-typed "Wallet name" from the withdraw address form */
   name?: string | null
   lastUsedAt?: number
 }

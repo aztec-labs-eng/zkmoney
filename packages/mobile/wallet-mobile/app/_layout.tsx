@@ -665,12 +665,6 @@ export default function RootLayout() {
         isTestAccount={IS_TEST_ACCOUNT}
       >
         <PXEInitializer>
-          {/* UserProfile + BottomSheet providers live here (not in
-              (tabs)/_layout) so the screens promoted out of the tab group —
-              Activity / Profile / Settings, now pushed over the tabs because
-              NativeTabs can't host hidden-but-navigable tabs — can still read
-              them. Both no-op without an active account, so onboarding is
-              unaffected. */}
           <UserProfileProvider>
             <BottomSheetProvider>
               <PaylinkClaimProvider>

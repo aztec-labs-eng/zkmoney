@@ -93,11 +93,11 @@ const addressKindOf = (entry: Contact): AddressKind => entry.addressKind ?? "azt
  * `"unknown"` for unresolved senders and the withdraw-save path uses `"manual"`
  * for user-typed recipients. An L1 contact carrying one of these is treated as
  * "the same wallet" as any other row for the same address, so a user-saved
- * recipient and a later deposit-attested row (with the real slug) collapse into
+ * recipient and a later deposit-attested row collapse into
  * one contact instead of forking a duplicate. Two genuinely-different real
  * providers for one address stay distinct.
  */
-/** Canonical sentinel for an unresolved provider (mirrors the mobile `UNKNOWN_PROVIDER_SLUG`). */
+/** Unresolved provider (mirrors the mobile `UNKNOWN_PROVIDER_SLUG`). */
 const UNKNOWN_PROVIDER_SLUG = "unknown"
 const GENERIC_L1_PROVIDERS: ReadonlySet<string> = new Set(["", UNKNOWN_PROVIDER_SLUG, "manual"])
 const isGenericProvider = (provider: string | undefined): boolean =>
@@ -107,7 +107,7 @@ const isGenericProvider = (provider: string | undefined): boolean =>
 const L1_PLACEHOLDER_NAME = "External Wallet"
 /**
  * Whether an L1 wallet name is a real user label — non-empty (after trimming) and
- * not the "External Wallet" placeholder. The dedup source of truth for the "show
+ * not the "External Wallet" placeholder. The deduplication source of truth for the "show
  * the label, else the address" rule; the mobile `isRealWalletLabel` and the
  * SwiftUI `isUserWalletLabel` mirror this exact rule (kept in lockstep by hand —
  * a one-line predicate isn't worth a cross-package runtime import).
@@ -158,14 +158,11 @@ const mergeL1Name = (existing: Contact, incoming: Contact): string => {
  * row keeps a stable, real-provider identity (and a stable row id); the incoming
  * side wins when both are real.
  */
-const mergeProvider = (
-  existing: string | undefined,
-  incoming: string | undefined,
-): string => {
+const mergeProvider = (existing: string | undefined, incoming: string | undefined): string => {
   if (!isGenericProvider(incoming)) return incoming as string
   if (!isGenericProvider(existing)) return existing as string
-  // Both generic: canonicalize to the single `"unknown"` sentinel so the
-  // derived row id (`l1:<provider>:<address>`) is stable regardless of
+  // Both generic: canonicalize to `"unknown"` so the derived
+  // row id (`l1:<provider>:<address>`) is stable regardless of
   // write/load order ("manual" vs "unknown" would otherwise flip the id).
   return UNKNOWN_PROVIDER_SLUG
 }
@@ -246,12 +243,6 @@ const matchesIdentity = (entry: Contact, target: ContactIdentity): boolean => {
   const targetKind = target.addressKind ?? "aztec-l2"
   if (addressKindOf(entry) !== targetKind) return false
   if (targetKind === "ethereum-l1") {
-    // Use the SAME generic-provider wildcard as the merge predicate. A delete /
-    // modify whose target provider was derived from the source record (e.g. the
-    // deposit-thread's `walletProvider`, often `"unknown"`) must still target the
-    // collapsed row even after `mergeProvider` upgraded it to a real slug — a
-    // strict `===` here silently no-ops the delete. Two genuinely-different real
-    // providers for one address stay separately targetable.
     if (!l1ProvidersMatch(entry.l1Wallet?.provider, target.provider)) return false
   }
   return normalizeAddress(entry.address) === normalizeAddress(target.address)
@@ -652,9 +643,7 @@ export class ContactStorage {
 
   private validateDuplicateNameExcluding(name: string, excludeEntry: Contact): void {
     const normalized = normalizeName(name)
-    if (
-      this.entries.some((e) => normalizeName(e.name) === normalized && e !== excludeEntry)
-    ) {
+    if (this.entries.some((e) => normalizeName(e.name) === normalized && e !== excludeEntry)) {
       throw new Error("Duplicate entry - name")
     }
   }

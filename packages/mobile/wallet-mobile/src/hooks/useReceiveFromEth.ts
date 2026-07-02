@@ -1,6 +1,6 @@
 /**
- * useReceiveFromEth — owns the "Receive from an Ethereum address" flow (the new
- * Figma redesign), an ADDITIVE sibling of `useDepositFlow`. It reuses the real
+ * useReceiveFromEth — owns the "Receive from an Ethereum address" flow,
+ * an ADDITIVE sibling of `useDepositFlow`. It reuses the real
  * backend wholesale (`useWalletConnect` for the one-time stealth address,
  * WalletConnect connect, and `sendDeposit`; `registerAwaitingFundsDeposit` +
  * `DepositStorage`/`DepositTrackingService` for lifecycle tracking) but drives
@@ -11,11 +11,8 @@
  *
  * Unlike `useDepositFlow` this does NOT register a BottomSheet start handler —
  * its only entry is the Receive page's "From an Ethereum address" card, which
- * mounts `ReceiveFromEthNative` with a `visible` prop. The legacy Home deposit
- * flow is left untouched.
+ * mounts `ReceiveFromEthNative` with a `visible` prop.
  *
- * No 5s undo window: "Confirm & Send" hands off to the external wallet
- * immediately (an L1 transfer can't be aborted once signed).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -194,10 +191,7 @@ export function useReceiveFromEth({
         }
       } catch (err) {
         console.error("[ReceiveEth] Failed to generate deposit address:", err)
-        Alert.alert(
-          "Error",
-          "Failed to get deposit address. Make sure the ENS gateway is running.",
-        )
+        Alert.alert("Error", "Failed to get deposit address. Make sure the ENS gateway is running.")
       } finally {
         if (!cancelled) setIsGenerating(false)
       }
@@ -290,7 +284,7 @@ export function useReceiveFromEth({
   }, [])
 
   // ── Screen B (picker) handler ───────────────────────────────────────────────
-  // Figma's picker = Rainbow / MetaMask / Coinbase + a generic "Wallet Connect"
+  // Rainbow / MetaMask / Coinbase + a generic "Wallet Connect"
   // row (Trust Wallet is dropped). The WC row opens the generic WalletConnect modal.
   const walletsForUI: WalletItemData[] = useMemo(() => {
     const named = WALLETS.filter((w) => w.id !== TRUST_WALLET_ID).map((w) => ({
@@ -298,11 +292,8 @@ export function useReceiveFromEth({
       name: w.name,
       imageUrl: w.image_url,
       isConnected:
-        walletConnect.connectionStatus === "connected" &&
-        walletConnect.connectedWalletId === w.id,
+        walletConnect.connectionStatus === "connected" && walletConnect.connectedWalletId === w.id,
       isRecent: false,
-      // Coinbase's WalletConnect-CDN logo is a solid-blue placeholder square, so
-      // render the bundled Figma Coinbase mark instead.
       ...(w.id === COINBASE_WALLET_ID ? { logoName: "wallet-coinbase" } : {}),
     }))
     return [

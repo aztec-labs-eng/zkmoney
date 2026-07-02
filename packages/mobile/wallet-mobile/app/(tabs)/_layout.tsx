@@ -4,19 +4,6 @@ import React from "react"
 import { AddFundsSheetNative } from "../../src/components/AddFundsSheetNative"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 
-// The native tab bar shows three tabs — Home / Send / Receive — each navigating
-// to a real screen (Figma frame 1). Send routes to the existing "New payment"
-// landing (`payments`); Receive to the new "Receive money" page (`receive`).
-// (`NativeTabs` renders the iOS liquid-glass bar natively on iOS 26+.)
-//
-// Activity / Profile / Settings are NOT tabs: they're stack screens pushed over
-// the tabs (reached from the Home header icons), registered in the root
-// `app/_layout.tsx` Stack. NativeTabs can't host hidden-but-navigable tabs — a
-// `hidden` trigger throws when navigated to — so they must live outside this
-// group. The `UserProfileProvider` / `BottomSheetProvider` were lifted to the
-// root layout for the same reason (those screens read them too).
-//
-// Tab icons are Figma-exact PNGs in `assets/tabs/` (active + `-inactive`).
 function TabsNavigator() {
   const { tabBarHidden } = useBottomSheet()
   return (

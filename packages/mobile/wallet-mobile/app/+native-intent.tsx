@@ -59,6 +59,7 @@ function isPaylinkDeeplink(path: string): boolean {
 }
 
 /** The bare native redirect a wallet uses to re-foreground us (APP_METADATA.redirect.native). */
+// TODO: this should be zkmoney://, confirm this can be changed without breaking anything
 function isWalletConnectReturn(path: string): boolean {
   return path.startsWith("wallet-mobile://")
 }
