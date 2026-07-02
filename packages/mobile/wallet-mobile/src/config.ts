@@ -59,6 +59,16 @@ if (!__DEV__ && readTimingBenchFlag() && !IS_BENCHMARK_BUILD) {
 
 export const IS_SIMULATOR = !Device.isDevice
 
+// Dev-only short claim window (~5 min) for the paylink test-expiry option, so
+// the creator expired-refund flow is exercisable without the 7-day minimum.
+// See docs/plans/2026-06-22-002-feat-paylink-test-expiry-plan.md.
+export const PAYLINK_TEST_EXPIRY_SECONDS = 300
+
+// TEMPORARY: exposes the ~5-min test expiry option in RELEASE builds so the
+// creator refund flow can be exercised on prod. Flip back to false (restoring
+// the __DEV__-only gate) once the prod refund test is done.
+export const FORCE_TEST_EXPIRY_OPTION = true
+
 /**
  * When true, the wallet skips the App Attest / ZK Sponsor enrollment flow
  * and uses Obsidion's simple sponsorFPC (`fee_entrypoint_private`) as the
@@ -85,7 +95,6 @@ const toDeviceUrl = (url: string) =>
 // Bridge EXPO_PUBLIC_ env vars to non-prefixed names for SDK consumption
 export const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? ""
 export const EMAIL_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_EMAIL_REGISTRY_URL ?? "")
-export const PAYLINK_STORAGE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_PAYLINK_STORAGE_URL ?? "")
 // Sandbox default is filled in HERE (not left to ContractService's
 // undefined→localhost fallback) so it goes through toDeviceUrl(): on a
 // physical device with EXPO_PUBLIC_DEV_MACHINE_IP set, "localhost" must be
@@ -147,18 +156,17 @@ export const RELAYER_HEADERS: Record<string, string> = RELAYER_CLIENT_SECRET
 
 export const NODE_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
-    ? (process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL)
-    : (process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL),
+    ? process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL
+    : process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL,
 )
 export const L1_RPC_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
-    ? (process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL)
-    : (process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? ""),
+    ? process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL
+    : process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "",
 )
 
 // Set on process.env so SDK constants pick them up
 if (EMAIL_REGISTRY_URL) process.env.EMAIL_REGISTRY_URL = EMAIL_REGISTRY_URL
-if (PAYLINK_STORAGE_URL) process.env.PAYLINK_STORAGE_URL = PAYLINK_STORAGE_URL
 if (ADDRESS_REGISTRY_URL) process.env.ADDRESS_REGISTRY_URL = ADDRESS_REGISTRY_URL
 
 // ─── Release guards (mirrors the IS_TEST_ACCOUNT pattern above) ─────────────
@@ -218,7 +226,6 @@ if (
 if (!__DEV__) {
   const nonEnclaveOutbound: Record<string, string> = {
     EMAIL_REGISTRY_URL,
-    PAYLINK_STORAGE_URL,
     ADDRESS_REGISTRY_URL,
     ENS_GATEWAY_URL,
     RELAYER_URL,

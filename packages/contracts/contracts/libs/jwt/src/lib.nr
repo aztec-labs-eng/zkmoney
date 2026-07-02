@@ -51,6 +51,35 @@ pub fn bytes_to_fields<let N: u32>(bytes: [u8; N]) -> [Field; N] {
     fields
 }
 
+/// Hash a bounded byte array using Poseidon2 with 31-byte little-endian field packing.
+///
+/// Bytes at indexes greater than or equal to `data_len` are ignored while packing each chunk.
+/// The hash arity is the fixed max chunk count for `N`, so callers with the same max length share
+/// one domain while still binding only the actual bounded-vector bytes.
+pub fn poseidon2_hash_packed<let N: u32>(data: [u8; N], data_len: u32) -> Field {
+    let FIELDS_NEEDED: u32 = (N + 30) / 31;
+    let mut fields: [Field; (N + 30) / 31] = [0; (N + 30) / 31];
+    for i in 0..FIELDS_NEEDED {
+        let mut field_val: Field = 0;
+        for j in 0..31 {
+            let byte_idx = i * 31 + j;
+            if byte_idx < data_len {
+                field_val = field_val + (data[byte_idx] as Field) * pow_256(j);
+            }
+        }
+        fields[i] = field_val;
+    }
+    dep::poseidon::poseidon2::Poseidon2::hash(fields, FIELDS_NEEDED)
+}
+
+fn pow_256(exp: u32) -> Field {
+    let mut result: Field = 1;
+    for _ in 0..exp {
+        result = result * 256;
+    }
+    result
+}
+
 // This will work the same for Google and Apple,
 // Both use the same pub key format
 //     RSA 256, e: 65537 (AQAB)
@@ -77,10 +106,6 @@ pub fn derive_JWK(
     hash
 }
 
-pub fn emailHashFromBytes(email_bytes: [u8; EMAIL_LEN]) -> Field {
-    let email_bytes_to_field: [Field; EMAIL_LEN] = bytes_to_fields(email_bytes);
-    let email_hash = dep::poseidon::poseidon2::Poseidon2::hash(email_bytes_to_field, EMAIL_LEN);
-
-    email_hash
+pub fn emailHashFromBytes(email_bytes: [u8; EMAIL_LEN], email_len: u32) -> Field {
+    poseidon2_hash_packed(email_bytes, email_len)
 }
-

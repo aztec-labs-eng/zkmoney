@@ -65,6 +65,8 @@ import { useInlineAddContact } from "../hooks/useInlineAddContact"
 import { usePaymentRequests } from "../hooks/usePaymentRequests"
 import { usePaymentFlow } from "../hooks/usePaymentFlow"
 import { asyncStorageAdapter } from "../platform"
+import { useRefundFlow } from "../refund/useRefundFlow"
+import { RefundProgressOverlay } from "../refund/RefundProgressOverlay"
 import {
   DepositStorage,
   type DepositRecord,
@@ -234,6 +236,15 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   )
   const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
   const onchainTransferHandoffRef = useRef(false)
+  const { startRefund } = useRefundFlow()
+
+  // Keep tx-detail behind the confirm sheet; close only when refund is confirmed.
+  const handleRefund = useCallback(() => {
+    const url = selectedTx?.paylink?.claimURL
+    const amount = selectedTx?.amountFormatted ?? ""
+    if (!url) return
+    startRefund(url, amount, { onConfirmed: () => setSelectedTx(null) })
+  }, [selectedTx, startRefund])
 
   // ─── In-page withdraw (L2→L1) flow ──────────────────────────────────────
   // The Send landing's "To an Ethereum address" card opens the withdraw flow
@@ -280,14 +291,14 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   useTabBarFocusReset(
     contactDetailVisible ||
-    amountFlowVisible ||
-    sendLinkVisible ||
-    paymentLinkIntroVisible ||
-    receiveEthVisible ||
-    receiveLinkVisible ||
-    onchainTransferVisible ||
-    withdrawActive ||
-    qrVisible,
+      amountFlowVisible ||
+      sendLinkVisible ||
+      paymentLinkIntroVisible ||
+      receiveEthVisible ||
+      receiveLinkVisible ||
+      onchainTransferVisible ||
+      withdrawActive ||
+      qrVisible,
   )
 
   const paymentsOverlayHidesTabBar =
@@ -1056,8 +1067,11 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         detail={selectedTx ? JSON.stringify(selectedTx) : ""}
         onClose={handleTxDetailClose}
         onOpenExplorer={handleOpenExplorer}
+        onRefund={handleRefund}
         onShowContact={handleTxDetailShowContact}
       />
+
+      <RefundProgressOverlay />
     </View>
   )
 }

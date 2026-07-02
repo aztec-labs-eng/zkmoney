@@ -43,7 +43,7 @@ import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 //
 // This patches ONLY the oxide-owned fields of a pinned version into the testnet
 // slot. obsidion stays authoritative over its served file: factory, the FPCs,
-// paylink, emailRegistry, etc. are never touched. The write is atomic and
+// paylink, oidcKeyRegistry, etc. are never touched. The write is atomic and
 // fail-closed — on any malformed/missing input nothing is written, so the
 // last-good file keeps serving.
 //

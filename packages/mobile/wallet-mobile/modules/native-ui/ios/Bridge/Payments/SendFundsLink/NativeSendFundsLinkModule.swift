@@ -12,6 +12,7 @@ public class NativeSendFundsLinkModule: Module {
                 "onShareLink",
                 "onCancelPaylink",
                 "onRefundCancel",
+                "onConfirmRefund",
                 "onDone"
             )
 
@@ -96,6 +97,12 @@ public class NativeSendFundsLinkModule: Module {
             Prop("successDetail") { (view, detail: [String: Any]?) in
                 DispatchQueue.main.async {
                     view.viewModel.successDetail = NativeSendFundsLinkExpoView.parseSuccessDetail(detail)
+                }
+            }
+
+            Prop("showTestExpiryOption") { (view, show: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.showTestExpiryOption = show ?? false
                 }
             }
         }

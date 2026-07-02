@@ -22,6 +22,9 @@ struct PaymentLinkAmountView: View {
     /// The user's own pay-to identity, e.g. "honktheg00se.zk.money".
     var userAddress: String
     var balance: Double = 0
+    /// Dev-only: offer the short-window `.testShort` expiry option. Set from
+    /// `__DEV__` at the RN layer; false (and absent) in release.
+    var showTestExpiryOption: Bool = false
 
     var onBack: () -> Void = {}
     var onHelp: () -> Void = {}
@@ -302,7 +305,10 @@ struct PaymentLinkAmountView: View {
 
                 if expiryExpanded {
                     VStack(spacing: 12) {
-                        ForEach(PaymentLinkExpiration.allCases, id: \.self) { option in
+                        ForEach(
+                            PaymentLinkExpiration.allCases.filter { $0 != .testShort || showTestExpiryOption },
+                            id: \.self
+                        ) { option in
                             Button(action: {
                                 expiration = option
                                 withAnimation(.easeInOut(duration: 0.2)) { expiryExpanded = false }

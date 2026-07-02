@@ -14,7 +14,7 @@ import { ContractArtifact } from "@aztec/stdlib/abi"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractService } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
-import type { EmailRegistryServer } from "../../../backend/email-registry/src/services/EmailRegistryServer"
+import type { OidcKeyRegistryServer } from "../../../backend/email-registry/src/services/OidcKeyRegistryServer"
 
 const FIXTURE_PATH = resolve(__dirname, "../fixtures/zkjwt/fixture.json")
 
@@ -46,6 +46,10 @@ export function vkeyHash(vkey: Fr[]): bigint {
   return poseidon2Hash(vkey.map((f) => f.toBigInt()))
 }
 
+export function fixtureVkeyHash(fixture: ZkJwtFixture): bigint {
+  return vkeyHash(vkBase64ToFields(fixture.vk_base64))
+}
+
 /**
  * Build the zkProof argument that `claimPaylink` expects. Fr-encodes vkey +
  * proof; public_inputs stay as hex strings (what the contract ABI expects).
@@ -63,19 +67,19 @@ export function toZkProofClaimInput(fixture: ZkJwtFixture): {
 }
 
 /**
- * Registers the fixture's jwk_id (public_inputs[5]) and aud_hash
- * (public_inputs[3]) against the on-chain EmailRegistry so is_valid_jwk_id
- * and is_allowed_aud pass during the zkProof claim.
+ * Registers the fixture's issuer-scoped jwk_id (public_inputs[6], public_inputs[5])
+ * and aud_hash (public_inputs[3]) against the on-chain OidcKeyRegistry so
+ * is_valid_jwk and is_aud_allowed pass during the zkProof claim.
  *
  * `add_aud` is called directly with the poseidon2 hash (not a string) because
  * the fixture already exposes the hash via public_inputs[3] — running it back
  * through `processAud` would re-hash a string that doesn't exist.
  */
 export async function registerFixtureRegistryEntries(params: {
-  emailRegistryServer: EmailRegistryServer
+  emailRegistryServer: OidcKeyRegistryServer
   contractService: ContractService
   wallet: ObsidionWalletTest
-  emailRegistryAddress: AztecAddress
+  oidcKeyRegistryAddress: AztecAddress
   emailRegistryArtifact: ContractArtifact
   deployerAccount: BaseAccount
   fixture: ZkJwtFixture
@@ -84,16 +88,18 @@ export async function registerFixtureRegistryEntries(params: {
     emailRegistryServer,
     contractService,
     wallet,
-    emailRegistryAddress,
+    oidcKeyRegistryAddress,
     emailRegistryArtifact,
     deployerAccount,
     fixture,
   } = params
 
-  await emailRegistryServer.addJWK(BigInt(fixture.public_inputs[5]!))
+  await emailRegistryServer.setIssuerJwks(fixture.public_inputs[6]!, [
+    BigInt(fixture.public_inputs[5]!),
+  ])
 
   const emailRegistry = await contractService.getContractWithArtifactAndAddress(
-    emailRegistryAddress,
+    oidcKeyRegistryAddress,
     wallet,
     emailRegistryArtifact,
   )

@@ -36,7 +36,7 @@ export class PaylinkEmailClaimService extends ServiceBase implements ClaimServic
 
     assert(proof.zkProof, "zkProof is required")
     const { vkey, proof: proofFields, public_inputs } = proof.zkProof
-    const [caller, emailHash, preEmailHash, audHash, iat, jwkId] = public_inputs.map(
+    const [caller, emailHash, preEmailHash, audHash, iat, jwkId, hIss] = public_inputs.map(
       (hex: string) => Fr.fromHexString(hex),
     )
 
@@ -49,6 +49,7 @@ export class PaylinkEmailClaimService extends ServiceBase implements ClaimServic
       audHash,
       iat,
       jwkId,
+      hIss,
     )
 
     const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({

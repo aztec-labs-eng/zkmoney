@@ -49,14 +49,6 @@ services:
         awslogs-group: /obsidion/dev/email-registry-jwk-cron
         awslogs-create-group: "false"
 
-  paylink-storage:
-    logging:
-      driver: awslogs
-      options:
-        awslogs-region: ${AWS_REGION:-eu-west-2}
-        awslogs-group: /obsidion/dev/paylink-storage
-        awslogs-create-group: "false"
-
   ens-gateway:
     logging:
       driver: awslogs

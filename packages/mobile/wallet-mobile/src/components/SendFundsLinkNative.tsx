@@ -8,19 +8,19 @@ import {
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
   TxLifecycleService,
+  TransactionStorage,
+  refundParamsFromRow,
+  isPaylinkWithinGracePeriod,
   usePaylinkEmail,
   usePaylink,
   useAssetContext,
   useAztecContext,
 } from "@obsidion/front-core"
-import {
-  nextOperationId,
-  PaylinkActionEnum,
-  QueueStatus,
-  type PaylinkParams,
-} from "@obsidion/sdk"
+import type { PaylinkTransaction } from "@obsidion/front-core"
+import { nextOperationId, PaylinkActionEnum, QueueStatus, type PaylinkParams } from "@obsidion/sdk"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
+import { PAYLINK_TEST_EXPIRY_SECONDS, FORCE_TEST_EXPIRY_OPTION } from "../config"
 import { deeplinkPaylinkUrl } from "../utils/paylinkUrl"
 
 // "amount" → "confirm" → "sending" → "success".
@@ -42,14 +42,7 @@ import { deeplinkPaylinkUrl } from "../utils/paylinkUrl"
 // dedicated Cancel button is wired to the second `useInFlowCancel` mount
 // (`kind: "paylink-refund"`); cancel synchronously returns to `"success"`
 // (URL/QR remain visible).
-type SendLinkStep =
-  | "intro"
-  | "amount"
-  | "confirm"
-  | "sending"
-  | "success"
-  | "share"
-  | "refunding"
+type SendLinkStep = "intro" | "amount" | "confirm" | "sending" | "success" | "share" | "refunding"
 
 interface SendFundsLinkNativeProps {
   visible: boolean
@@ -120,12 +113,8 @@ export function SendFundsLinkNative({
 
   const { obsidionWallet } = useAztecContext()
   const paylinkHook = usePaylinkEmail()
-  const {
-    createEmailPaylink,
-    refundPayment,
-    scheduleEmailNotificationOnSuccess,
-    paylinkService,
-  } = paylinkHook
+  const { createEmailPaylink, refundPayment, scheduleEmailNotificationOnSuccess, paylinkService } =
+    paylinkHook
   const directHook = usePaylink()
   const { createDirectPaylink, refundPaylink: refundDirectPaylink } = directHook
   const { assets } = useAssetContext()
@@ -146,7 +135,7 @@ export function SendFundsLinkNative({
   }, [assets])
 
   // Re-render on service/asset changes
-  useEffect(() => { }, [paylinkService, assets])
+  useEffect(() => {}, [paylinkService, assets])
 
   // Reset state when hidden. Preserve `paylinkParamsRef` while proving so the
   // cancel-reclaim handle survives a transient hide (e.g. backgrounding).
@@ -219,6 +208,17 @@ export function SendFundsLinkNative({
       startTime: number
       operationId?: string
     }) => {
+      // Gate stage/elapsed updates on this instance's own operation. The
+      // create instance subscribes to the global proving emitter; an
+      // unrelated from-history refund's events (a different operationId,
+      // owned by the shared RefundFlowProvider) must NOT repaint an open
+      // post-create success screen. The refund flow is matched on the
+      // refund attempt's id below.
+      const isOwnOp =
+        operationId === paylinkIdsRef.current?.operationId ||
+        operationId === refundIdsRef.current?.operationId
+      if (!isOwnOp) return
+
       setProvingStage(stage)
       provingStartRef.current = startTime
       setProvingElapsed(0)
@@ -243,11 +243,25 @@ export function SendFundsLinkNative({
       }
     }
 
-    const handleStageComplete = ({ stage }: { stage: string }) => {
-      if (stage === ProvingStage.Mining) {
-        setProvingStage("")
-        if (provingTimerRef.current) clearInterval(provingTimerRef.current)
-      }
+    const handleStageComplete = ({
+      stage,
+      operationId,
+    }: {
+      stage: string
+      operationId?: string
+    }) => {
+      if (stage !== ProvingStage.Mining) return
+      // Skip a definitively-foreign op's Mining-complete (a from-history refund
+      // owned by RefundFlowProvider) so it can't blank this instance's stage.
+      // Unscoped completes (no operationId) still clear, preserving prior
+      // behavior — mirrors the `isOwnOp` gate on `handleStageStart`.
+      const isForeignOp =
+        operationId !== undefined &&
+        operationId !== paylinkIdsRef.current?.operationId &&
+        operationId !== refundIdsRef.current?.operationId
+      if (isForeignOp) return
+      setProvingStage("")
+      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
     }
 
     const handleReset = () => {
@@ -332,13 +346,8 @@ export function SendFundsLinkNative({
       // (re-tap Send) clears the message via the existing setErrorMessage("")
       // at the top of handleSendTap. The hook's auto-drain subscription
       // independently fires onAbortDrained when BB drains to clean refs.
-      console.warn(
-        "[SendFundsLink] cancelPreSubmitByQueueId failed; surfacing inline error:",
-        err,
-      )
-      setErrorMessage(
-        `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
-      )
+      console.warn("[SendFundsLink] cancelPreSubmitByQueueId failed; surfacing inline error:", err)
+      setErrorMessage(`Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`)
     }, []),
   })
 
@@ -417,9 +426,7 @@ export function SendFundsLinkNative({
         "[SendFundsLink] refund cancelPreSubmitByQueueId failed; surfacing inline error:",
         err,
       )
-      setErrorMessage(
-        `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
-      )
+      setErrorMessage(`Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`)
     }, []),
     onWalletMissing: useCallback(() => {
       setLinkStep("success")
@@ -428,7 +435,7 @@ export function SendFundsLinkNative({
   })
 
   // synchronous predicate threaded into the refund hook's `isCancelled`
-  // opts. A Back / Cancel tap during the pre-`consumeNote` await flips this
+  // opts. A Back / Cancel tap during the pre-`reconstructPaylinkContract` await flips this
   // to true so both the hook's pre-dispatch gate AND the SDK-layer
   // `isCancelled` gate observe the cancellation request.
   const refundIsCancelled = useCallback(() => refundCancelRequestedRef.current, [])
@@ -439,7 +446,9 @@ export function SendFundsLinkNative({
 
   const formatTimestamp = (date: Date): string => {
     const pad = (n: number) => n.toString().padStart(2, "0")
-    return `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+    return `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()} ${pad(
+      date.getHours(),
+    )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
   }
 
   // Face amount of the link for the result's Amount row (e.g. "$25.00").
@@ -474,6 +483,10 @@ export function SendFundsLinkNative({
       note: string,
     ): NativeSendFundsLinkSuccessDetail => {
       const { claimURL, claimURLSuffix } = splitClaimUrl(paymentLink)
+      // Short-window option: `expirationDays === 0` is the sentinel set by the
+      // picker's `.testShort` case. Normally `__DEV__`-only;
+      // FORCE_TEST_EXPIRY_OPTION temporarily opens it in release.
+      const isTestExpiry = (__DEV__ || FORCE_TEST_EXPIRY_OPTION) && expirationDays === 0
       return {
         claimURL,
         claimURLSuffix,
@@ -483,8 +496,10 @@ export function SendFundsLinkNative({
         note,
         counterparty: senderHandle || senderName,
         createdOn: formatTimestamp(new Date()),
-        expiryDuration: `${expirationDays} days`,
-        expirationStatus: `Expires in ${expirationDays} days`,
+        expiryDuration: isTestExpiry ? "~5 min (test)" : `${expirationDays} days`,
+        expirationStatus: isTestExpiry
+          ? "Expires in ~5 min (test)"
+          : `Expires in ${expirationDays} days`,
       }
     },
     [senderHandle, senderName],
@@ -514,6 +529,15 @@ export function SendFundsLinkNative({
         event.nativeEvent
       setLinkAmount(amount)
       setErrorMessage("")
+
+      // Short claim window. The picker's `.testShort` case sends
+      // `expirationDays === 0` (sentinel), mapped here to a ~5-min override
+      // forwarded to the create hooks. Normally `__DEV__`-only;
+      // FORCE_TEST_EXPIRY_OPTION temporarily opens it in release. The sentinel
+      // is self-protecting: if `0` ever reached create ungated, `until = now + 0`
+      // would fail the `until_claimable > from_claimable` assert and reject.
+      const isTestExpiry = (__DEV__ || FORCE_TEST_EXPIRY_OPTION) && expirationDays === 0
+      const expirySecondsOverride = isTestExpiry ? PAYLINK_TEST_EXPIRY_SECONDS : undefined
 
       // claim an attempt token BEFORE any
       // await so a Back tap during the pre-mint window can invalidate this
@@ -550,9 +574,7 @@ export function SendFundsLinkNative({
           )
         } catch (mintErr) {
           console.log("[SendFundsLink] startTrackingTx failed:", mintErr)
-          setErrorMessage(
-            mintErr instanceof Error ? mintErr.message : "Failed to start paylink",
-          )
+          setErrorMessage(mintErr instanceof Error ? mintErr.message : "Failed to start paylink")
           setLinkStep("amount")
           inFlightAttemptRef.current = null
           return
@@ -602,6 +624,7 @@ export function SendFundsLinkNative({
             expirationDays,
             usdcAsset,
             createOpts,
+            expirySecondsOverride,
           )
         } else if (validationType === "email") {
           result = await createEmailPaylink(
@@ -611,6 +634,7 @@ export function SendFundsLinkNative({
             validationValue,
             usdcAsset,
             createOpts,
+            expirySecondsOverride,
           )
         } else {
           console.log("[SendFundsLink] ERROR: unsupported validationType:", validationType)
@@ -646,10 +670,7 @@ export function SendFundsLinkNative({
           // double-escrow. Mirror the `'too-late'` UX from handleBack:
           // alert the user, dismiss to home, surface in Activity.
           if (result?.submittedTrackingFailed) {
-            console.log(
-              "[SendFundsLink] paylink submitted but tracking failed:",
-              result.error,
-            )
+            console.log("[SendFundsLink] paylink submitted but tracking failed:", result.error)
             paylinkIdsRef.current = null
             inFlightAttemptRef.current = null
             Alert.alert(
@@ -721,12 +742,7 @@ export function SendFundsLinkNative({
         // invalidate. `scheduleEmailNotificationOnSuccess` subscribes to the
         // row's terminal state and only fires on SUCCESS — never on
         // CANCELLED/FAILED/REPLACED.
-        if (
-          protectionEnabled &&
-          validationType === "email" &&
-          result.txHash &&
-          result.queueId
-        ) {
+        if (protectionEnabled && validationType === "email" && result.txHash && result.queueId) {
           scheduleEmailNotificationOnSuccess(
             result.queueId,
             validationValue,
@@ -741,8 +757,7 @@ export function SendFundsLinkNative({
         // falling through would clobber error/state cleanup with a redundant
         // "amount" set after BB native finishes draining.
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort) {
           return
         }
@@ -788,17 +803,39 @@ export function SendFundsLinkNative({
   // prove via the dedicated Cancel button rendered on the `"refunding"`
   // step. Mirrors `handleSendTap`'s Symbol-guarded pre-mint + SDK dispatch.
   const handleCancelPaylink = useCallback(async () => {
-    if (!paylinkParamsRef.current) {
-      onDone()
-      return
-    }
-
     // synchronous double-tap guard (mirror handleSendTap:291-293).
     if (refundInFlightAttemptRef.current !== null) {
       return
     }
-    const paylinkParams = paylinkParamsRef.current
     setErrorMessage("")
+
+    // Resolve the backing row from storage by its link. Storage is the source
+    // of truth for refund: it carries the claim-window timestamps (to pick
+    // grace-vs-expired) and, after a restart when the in-memory ref is null,
+    // the persisted params decoded from the row's own link.
+    let backingRow: PaylinkTransaction | undefined
+    try {
+      const txs = await TransactionStorage.get().getTransactions()
+      backingRow = txs.find((t) => (t as PaylinkTransaction).paylink === paylinkUrl) as
+        | PaylinkTransaction
+        | undefined
+    } catch (lookupErr) {
+      console.log("[SendFundsLink] refund row lookup failed:", lookupErr)
+    }
+
+    // Fast path: same-session ref. Otherwise reconstruct from the row's own
+    // persisted link (creator-side decode, never an external share URL).
+    const paylinkParams =
+      paylinkParamsRef.current ?? (backingRow ? await refundParamsFromRow(backingRow) : null)
+    if (!paylinkParams) {
+      onDone()
+      return
+    }
+
+    // Grace vs expired from the persisted window; default `true` (just-created,
+    // same-session) when the row/timestamp isn't available.
+    const nowSec = Math.floor(Date.now() / 1000)
+    const gracePeriod = backingRow ? isPaylinkWithinGracePeriod(backingRow, nowSec) : true
 
     // mint per-attempt Symbol synchronously at function entry; reset
     // ALL four refund-flow refs so a prior hung-attempt's lingering refs
@@ -880,13 +917,15 @@ export function SendFundsLinkNative({
     refundIdsRef.current = ids
 
     try {
-      // Refund with gracePeriod = true (we just created it, claim window
-      // hasn't opened). The hook owns `kind: "paylink-refund"` internally;
-      // we forward the cancel predicate + the pre-dispatch terminalize
-      // callback so an in-flow Cancel during the SDK pre-leaf
-      // (`consumeNote`) window is observed at all three layers.
+      // `gracePeriod` is derived from the row's persisted claim window
+      // (`now < fromClaimable`), so the hook picks `refund_pre_claim` vs
+      // `refund_post_claim` correctly after a restart. The hook owns
+      // `kind: "paylink-refund"` internally; we forward the cancel predicate +
+      // the pre-dispatch terminalize callback so an in-flow Cancel during the
+      // SDK pre-leaf (`reconstructPaylinkContract`) window is observed at all
+      // three layers.
       if (paylinkParams.paylinkType === "paylinkDirect") {
-        const result = await refundDirectPaylink(ids, paylinkParams, true, {
+        const result = await refundDirectPaylink(ids, paylinkParams, gracePeriod, {
           isCancelled: refundIsCancelled,
           onPreDispatchAbortTerminalized: onRefundPreDispatchAbortTerminalized,
         })
@@ -927,7 +966,7 @@ export function SendFundsLinkNative({
         Alert.alert("Refund failed", result.error ?? "Failed to refund paylink")
         return
       }
-      const result = await refundPayment(ids, paylinkParams, true, {
+      const result = await refundPayment(ids, paylinkParams, gracePeriod, {
         isCancelled: refundIsCancelled,
         onPreDispatchAbortTerminalized: onRefundPreDispatchAbortTerminalized,
       })
@@ -956,8 +995,7 @@ export function SendFundsLinkNative({
       Alert.alert("Refund failed", result.error ?? "Failed to refund paylink")
     } catch (error) {
       const isAbort =
-        error instanceof Error &&
-        (error.name === "AbortError" || error.message === "AbortError")
+        error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
       if (isAbort) {
         // Symmetric with result-AbortError paths: clear stranded refs if
         // SDK threw without firing the terminalize
@@ -968,15 +1006,13 @@ export function SendFundsLinkNative({
       console.error("Failed to cancel paylink:", error)
       clearAllRefundRefs()
       setLinkStep("success")
-      Alert.alert(
-        "Refund failed",
-        error instanceof Error ? error.message : "Unknown error",
-      )
+      Alert.alert("Refund failed", error instanceof Error ? error.message : "Unknown error")
     }
   }, [
     refundPayment,
     refundDirectPaylink,
     paylinkService,
+    paylinkUrl,
     onDone,
     refundIsCancelled,
     onRefundPreDispatchAbortTerminalized,
@@ -1095,6 +1131,7 @@ export function SendFundsLinkNative({
       balance={balance}
       userAddress={userTag ? `${userTag}.zk.money` : "zk.money"}
       successDetail={successDetail}
+      showTestExpiryOption={__DEV__ || FORCE_TEST_EXPIRY_OPTION}
       onBack={handleBack}
       onSendTap={handleSendTap}
       onCopyLink={handleCopyLink}

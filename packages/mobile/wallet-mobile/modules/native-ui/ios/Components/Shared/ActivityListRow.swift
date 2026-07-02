@@ -71,7 +71,9 @@ struct ActivityListRow: View {
     /// phase label, and kind. Settled successful rows return `nil` (no badge,
     /// matching the Figma). Money-request rows ("Owes you" / "You owe")
     /// render in gold; generic in-flight rows render "Pending" in orange;
-    /// terminal non-success states render in their status colour.
+    /// terminal non-success states render in their status colour. Sent-paylink
+    /// rows carry the claim lifecycle ("Awaiting claim" / "Claimed" /
+    /// "Refunded" / "Expired") in `phaseLabel`.
     private var statusBadge: (label: String, style: StatusBadgeStyle)? {
         if let label = transaction.phaseLabel {
             switch label {
@@ -79,8 +81,10 @@ struct ActivityListRow: View {
             case "Cancelled": return ("Cancelled", .cancelled)
             case "Replaced": return ("Replaced", .replaced)
             case "Owes you", "You owe": return (label, .request)
-            case "Pending": return ("Pending", .pending)  // e.g. paylink awaiting claim
-            case "Complete": return nil
+            case "Pending", "Awaiting claim": return ("Pending", .pending)
+            case "Claimed", "Complete": return nil  // settled success — no badge
+            case "Refunded": return ("Refunded", .cancelled)
+            case "Expired": return ("Expired", .failed)
             default: break  // bridge phase sublines fall through to "Pending"
             }
         }

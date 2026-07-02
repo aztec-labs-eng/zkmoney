@@ -14,10 +14,6 @@ describe("RegistryStore (PostgreSQL)", () => {
   const TEST_JWK_ID = BigInt("1".repeat(77))
   const TEST_JWK_ID_2 = BigInt("2".repeat(77))
   const TEST_JWK_ID_3 = BigInt("3".repeat(77))
-  const TEST_EMAIL_HASH = "0x" + "e".repeat(64)
-  const TEST_EMAIL_HASH_2 = "0x" + "f".repeat(64)
-  const TEST_SUB_HASH = "0x" + "1".repeat(64)
-  const TEST_SUB_HASH_2 = "0x" + "2".repeat(64)
 
   let dbAvailable = false
 
@@ -134,97 +130,6 @@ describe("RegistryStore (PostgreSQL)", () => {
         expect(result2.value).toHaveLength(1)
         expect(result1.value[0].id).toBe(TEST_JWK_ID)
         expect(result2.value[0].id).toBe(TEST_JWK_ID_2)
-      }
-    })
-  })
-
-  describe("SubHash Mapping Management", () => {
-    it("should add a subHash mapping with string inputs", async () => {
-      const addResult = await RegistryStore.addSubHashMapping(
-        TEST_EMAIL_HASH,
-        TEST_SUB_HASH,
-        TEST_NETWORK_ID,
-      )
-      expect(addResult.isOk()).toBe(true)
-
-      const getResult = await RegistryStore.getSubHashMapping(TEST_EMAIL_HASH, TEST_NETWORK_ID)
-      expect(getResult.isOk()).toBe(true)
-      if (getResult.isOk()) {
-        expect(getResult.value).toBeDefined()
-        expect(getResult.value?.emailHash).toBe(TEST_EMAIL_HASH)
-        expect(getResult.value?.subHash).toBe(TEST_SUB_HASH)
-        expect(getResult.value?.timestamp).toBeDefined()
-      }
-    })
-
-    it("should not add a subHash mapping with bigint inputs", async () => {
-      const bigintEmailHash = BigInt(TEST_EMAIL_HASH)
-      const bigintSubHash = BigInt(TEST_SUB_HASH)
-
-      const addResult = await RegistryStore.addSubHashMapping(
-        bigintEmailHash as unknown as string,
-        bigintSubHash as unknown as string,
-        TEST_NETWORK_ID,
-      )
-      expect(addResult.isErr()).toBe(true)
-      if (addResult.isErr()) {
-        expect(addResult.error.code).toBe("VALIDATION_ERROR")
-      }
-    })
-
-    it("should update existing mapping (upsert)", async () => {
-      await RegistryStore.addSubHashMapping(TEST_EMAIL_HASH, TEST_SUB_HASH, TEST_NETWORK_ID)
-      let getResult = await RegistryStore.getSubHashMapping(TEST_EMAIL_HASH, TEST_NETWORK_ID)
-      expect(getResult.isOk()).toBe(true)
-      if (getResult.isOk()) {
-        expect(getResult.value?.subHash).toBe(TEST_SUB_HASH)
-      }
-
-      await RegistryStore.addSubHashMapping(TEST_EMAIL_HASH, TEST_SUB_HASH_2, TEST_NETWORK_ID)
-      getResult = await RegistryStore.getSubHashMapping(TEST_EMAIL_HASH, TEST_NETWORK_ID)
-      expect(getResult.isOk()).toBe(true)
-      if (getResult.isOk()) {
-        expect(getResult.value?.subHash).toBe(TEST_SUB_HASH_2)
-      }
-    })
-
-    it("should return undefined for non-existent mapping", async () => {
-      const result = await RegistryStore.getSubHashMapping(TEST_EMAIL_HASH_2, TEST_NETWORK_ID)
-      expect(result.isOk()).toBe(true)
-      if (result.isOk()) {
-        expect(result.value).toBeUndefined()
-      }
-    })
-
-    it("should check if email hash exists", async () => {
-      const notExistsResult = await RegistryStore.hasEmailHash(TEST_EMAIL_HASH_2, TEST_NETWORK_ID)
-      expect(notExistsResult.isOk()).toBe(true)
-      if (notExistsResult.isOk()) {
-        expect(notExistsResult.value).toBe(false)
-      }
-
-      await RegistryStore.addSubHashMapping(TEST_EMAIL_HASH, TEST_SUB_HASH, TEST_NETWORK_ID)
-
-      const existsResult = await RegistryStore.hasEmailHash(TEST_EMAIL_HASH, TEST_NETWORK_ID)
-      expect(existsResult.isOk()).toBe(true)
-      if (existsResult.isOk()) {
-        expect(existsResult.value).toBe(true)
-      }
-    })
-
-    it("should isolate subHash mappings by network", async () => {
-      await RegistryStore.addSubHashMapping(TEST_EMAIL_HASH, TEST_SUB_HASH, TEST_NETWORK_ID)
-      await RegistryStore.addSubHashMapping(TEST_EMAIL_HASH, TEST_SUB_HASH_2, TEST_NETWORK_ID_2)
-
-      const result1 = await RegistryStore.getSubHashMapping(TEST_EMAIL_HASH, TEST_NETWORK_ID)
-      const result2 = await RegistryStore.getSubHashMapping(TEST_EMAIL_HASH, TEST_NETWORK_ID_2)
-
-      expect(result1.isOk()).toBe(true)
-      expect(result2.isOk()).toBe(true)
-
-      if (result1.isOk() && result2.isOk()) {
-        expect(result1.value?.subHash).toBe(TEST_SUB_HASH)
-        expect(result2.value?.subHash).toBe(TEST_SUB_HASH_2)
       }
     })
   })

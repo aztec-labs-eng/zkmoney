@@ -11,6 +11,7 @@ public class NativeTxDetailModule: Module {
                 "onOpenExplorer",
                 "onCopyLink",
                 "onShareLink",
+                "onRefund",
                 "onShowContact",
                 "onCancelReclaim"
             )

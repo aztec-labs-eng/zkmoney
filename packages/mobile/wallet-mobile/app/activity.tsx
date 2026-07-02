@@ -39,6 +39,7 @@ import {
 import { truncateMiddle } from "@/utils/helpers"
 import { avatarColorsForTag } from "../src/utils/avatarColors"
 import { buildPaylinkHistoryDetail } from "@/utils/paylinkHistoryDetail"
+import { recheckPaylinkClaim } from "@/backend/paylink/PaylinkClaimReconcilerMount"
 import { deeplinkPaylinkUrl } from "@/utils/paylinkUrl"
 import { asyncStorageAdapter } from "../src/platform"
 import {
@@ -66,6 +67,8 @@ import { buildErc20TransferUriWithoutAmount } from "../src/wallet/eip681"
 import { USE_SPONSOR_FPC } from "../src/config"
 import { useContactsDirectory } from "../src/hooks/useContactsDirectory"
 import { useUserProfile } from "../src/profile/useUserProfile"
+import { useRefundFlow } from "../src/refund/useRefundFlow"
+import { RefundProgressOverlay } from "../src/refund/RefundProgressOverlay"
 
 /**
  * Resolve a counterparty field to a display string for the activity feed.
@@ -248,7 +251,7 @@ function isTerminalBridgePhase(phase: BridgeRecord["phase"]): phase is "done" | 
 }
 
 function bridgeRecordId(record: BridgeRecord): string {
-  return "depositAddress" in record ? record.depositAddress : record.l2TxHash ?? record.localId
+  return "depositAddress" in record ? record.depositAddress : (record.l2TxHash ?? record.localId)
 }
 
 function terminalPhaseLabel(phase: "done" | "failed"): string {
@@ -274,8 +277,9 @@ function isInFlightBridgeRecord(
 
 function terminalFlashKey(record: BridgeRecord): string | null {
   if (!isTerminalBridgePhase(record.phase) || record.endTime == null) return null
-  return `${"depositAddress" in record ? "deposit" : "withdrawal"}:${bridgeRecordId(record)}:${record.phase
-    }:${record.endTime}`
+  return `${"depositAddress" in record ? "deposit" : "withdrawal"}:${bridgeRecordId(record)}:${
+    record.phase
+  }:${record.endTime}`
 }
 
 export function useBridgeTerminalFlashTick(
@@ -342,10 +346,10 @@ export function transformTransactions(
      *  same `GradientInitialAvatar` the tx-details hero renders. */
     resolveContactAvatar?: ContactAvatarResolver
   } = {
-      pendingTxHashes: new Set(),
-      pendingRecordsByHash: new Map(),
-      now: Date.now(),
-    },
+    pendingTxHashes: new Set(),
+    pendingRecordsByHash: new Map(),
+    now: Date.now(),
+  },
 ): NativeHomeTransactionDTO[] {
   return transactions.filter(isVisibleActivityRow).map((tx) => {
     const isSend = tx.action === "send"
@@ -363,7 +367,7 @@ export function transformTransactions(
     // paylink-create rows project to `outgoingLink` (kindMap routes to
     // `transferSent` SwiftUI-side); paylink-claim / paylink-refund project to
     // `received`. All three render a "… via link" title + the chain-link
-    // glyph avatar. The flavor (direct / email / zk) and any email recipient 
+    // glyph avatar. The flavor (direct / email / zk) and any email recipient
     // are no longer surfaced on the row
     const kind: HomeTransactionKind = isPaylinkCreate
       ? "outgoingLink"
@@ -382,8 +386,8 @@ export function transformTransactions(
               ? resolveCounterparty(toAddress, resolveTag)
               : resolveReceiveCounterparty(fromAddress, resolveTag)
 
-    // Every row now renders a signed fiat figure (`+$47.63` / `-$25.00`). 
-    // The receive pipeline doesn't always populate `tx.token.price`, 
+    // Every row now renders a signed fiat figure (`+$47.63` / `-$25.00`).
+    // The receive pipeline doesn't always populate `tx.token.price`,
     // so fall back to a 1:1 rate. The wallet's assets are
     // USD-pegged (USDC).
     const amountFormatted =
@@ -461,11 +465,12 @@ export function transformTransactions(
     // this undefined.
     const paylinkDetail = isPaylinkCreate
       ? buildPaylinkHistoryDetail(
-        tx as PaylinkTransaction,
-        amountFormatted,
-        counterparty,
-        undefined,
-      )
+          tx as PaylinkTransaction,
+          amountFormatted,
+          counterparty,
+          undefined,
+          Math.floor(opts.now / 1000),
+        )
       : null
     const highLevelStatus = deriveHighLevelStatus({
       detailedStatus: tx.detailedStatus,
@@ -476,7 +481,7 @@ export function transformTransactions(
     // they don't look identical to successful rows. A created-but-unclaimed
     // paylink (the escrow create tx succeeded but no one has claimed or
     // refunded yet) carries "Pending" so it reads as awaiting claim on the
-    // list. Its Cancel/Share actions live on the detail sheet. 
+    // list. Its Cancel/Share actions live on the detail sheet.
     // Otherwise `phaseLabel` is undefined.
     const terminalNonSuccessLabel =
       highLevelStatus === "failed"
@@ -486,12 +491,6 @@ export function transformTransactions(
           : highLevelStatus === "replaced"
             ? "Replaced"
             : undefined
-    const paylinkAwaitingClaimLabel =
-      isPaylinkCreate &&
-        !(tx as PaylinkTransaction).isClaimed &&
-        !(tx as PaylinkTransaction).isRefunded
-        ? "Pending"
-        : undefined
     // Row avatar — for transfer rows whose counterparty address resolves
     // to a saved contact, emit a `GradientInitialAvatar`-shaped payload
     // matching the tx-details hero. Faucets, paylinks, and unresolved
@@ -501,29 +500,31 @@ export function transformTransactions(
     const isPaylinkRow = isPaylinkCreate || isPaylinkClaim || isPaylinkRefund
     const avatar: NativeHomeTransactionAvatar | undefined = isPaylinkRow
       ? // Paylink rows ("Sent via link" / "Requested via link") use the
-      // brand-gradient chain-link glyph.
-      { type: "linkGlyph" }
+        // brand-gradient chain-link glyph.
+        { type: "linkGlyph" }
       : isFaucet
         ? undefined // Faucet drip → default brand-gradient circle.
         : (() => {
-          const c = counterpartyAddress
-            ? opts.resolveContactAvatar?.(counterpartyAddress)
-            : undefined
-          if (c) return { type: "contact" as const, name: c.name, colorHex: c.colorHex }
-          // Private receives (no resolvable sender) get a labelled letter
-          // avatar matching the "Private Money" counterparty so the row
-          // isn't a blank gradient circle. Zero-address mints get the same
-          // treatment under the "Faucet" label, with a distinct gradient seed
-          // so the two read as different counterparties.
-          if (!isSend && (counterparty === "Private Money" || counterparty === "Faucet")) {
-            return {
-              type: "contact" as const,
-              name: counterparty,
-              colorHex: avatarColorsForTag(counterparty === "Faucet" ? "faucet" : "private-money"),
+            const c = counterpartyAddress
+              ? opts.resolveContactAvatar?.(counterpartyAddress)
+              : undefined
+            if (c) return { type: "contact" as const, name: c.name, colorHex: c.colorHex }
+            // Private receives (no resolvable sender) get a labelled letter
+            // avatar matching the "Private Money" counterparty so the row
+            // isn't a blank gradient circle. Zero-address mints get the same
+            // treatment under the "Faucet" label, with a distinct gradient seed
+            // so the two read as different counterparties.
+            if (!isSend && (counterparty === "Private Money" || counterparty === "Faucet")) {
+              return {
+                type: "contact" as const,
+                name: counterparty,
+                colorHex: avatarColorsForTag(
+                  counterparty === "Faucet" ? "faucet" : "private-money",
+                ),
+              }
             }
-          }
-          return undefined
-        })()
+            return undefined
+          })()
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
@@ -531,7 +532,11 @@ export function transformTransactions(
       amountFormatted,
       kind,
       pending,
-      phaseLabel: terminalNonSuccessLabel ?? paylinkAwaitingClaimLabel,
+      // For sent paylinks, surface the claim lifecycle (Awaiting claim / Claimed
+      // / Refunded / Expired) on the row's secondary line; other kinds keep the
+      // terminal-non-success label. `expirationStatus` is the status label
+      // computed by buildPaylinkHistoryDetail.
+      phaseLabel: paylinkDetail?.expirationStatus ?? terminalNonSuccessLabel,
       avatar,
       legKind: toNativeLegKind(tx.kind),
       flowKind,
@@ -595,8 +600,8 @@ function deriveHighLevelStatus(args: {
   }
 }
 
-// Row avatar for bridge deposit/withdrawal rows: the brand-gradient circle. 
-// Bridge rows represent value moving to/from a linked external wallet. 
+// Row avatar for bridge deposit/withdrawal rows: the brand-gradient circle.
+// Bridge rows represent value moving to/from a linked external wallet.
 // The wallet name is the row title.
 function bridgeAvatarFromWallet(): NativeHomeTransactionAvatar {
   return { type: "walletGlyph" }
@@ -617,9 +622,9 @@ export function transformInFlightDeposits(
         id: d.depositAddress,
         counterparty: isZeroAddress(d.fundingFromAddress ?? d.walletAddress)
           ? "Faucet"
-          : resolveWalletLabel?.(d.fundingFromAddress ?? d.walletAddress) ??
-          d.walletName ??
-          "Stealth deposit",
+          : (resolveWalletLabel?.(d.fundingFromAddress ?? d.walletAddress) ??
+            d.walletName ??
+            "Stealth deposit"),
         timestampMs: d.startTime,
         amountFormatted: formatFiat(amount, 1, "+"),
         kind: "deposit" as const,
@@ -645,16 +650,14 @@ export function transformDeposits(
     // Terminal deposits aren't covered by `transformInFlightDeposits`,
     // so the failed / done label has to come from here to render on the
     // row's secondary line. Mirrors the withdraw treatment.
-    const phaseLabel = isTerminalBridgePhase(d.phase)
-      ? terminalPhaseLabel(d.phase)
-      : undefined
+    const phaseLabel = isTerminalBridgePhase(d.phase) ? terminalPhaseLabel(d.phase) : undefined
     return {
       id: d.depositAddress,
       counterparty: isZeroAddress(d.fundingFromAddress ?? d.walletAddress)
         ? "Faucet"
-        : resolveWalletLabel?.(d.fundingFromAddress ?? d.walletAddress) ??
-        d.walletName ??
-        "Stealth deposit",
+        : (resolveWalletLabel?.(d.fundingFromAddress ?? d.walletAddress) ??
+          d.walletName ??
+          "Stealth deposit"),
       timestampMs: d.startTime,
       amountFormatted: formatFiat(amount, 1, "+"),
       kind: "deposit",
@@ -961,6 +964,7 @@ function TxDetailWithRemediation(props: {
    */
   onCopyLink?: () => void
   onShareLink?: () => void
+  onRefund?: () => void
   /**
    * Forwarded from the consumer. Fires when the user taps the
    * contact-identity hero on a contact-bearing tx-detail. Only
@@ -978,6 +982,7 @@ function TxDetailWithRemediation(props: {
     onOpenExplorer,
     onCopyLink,
     onShareLink,
+    onRefund,
     onShowContact,
   } = props
   const txLifecycleService = TxLifecycleService.getInstance()
@@ -998,11 +1003,11 @@ function TxDetailWithRemediation(props: {
       synthRow:
         baseDetail.queueId !== undefined
           ? {
-            queueId: baseDetail.queueId,
-            operationId: baseDetail.operationId,
-            detailedStatus: liveDetailedStatus,
-            txHash: liveTxHash,
-          }
+              queueId: baseDetail.queueId,
+              operationId: baseDetail.operationId,
+              detailedStatus: liveDetailedStatus,
+              txHash: liveTxHash,
+            }
           : undefined,
     },
   })
@@ -1093,25 +1098,25 @@ function TxDetailWithRemediation(props: {
         // with the same shape, no flicker.
         terminal: remediation.terminalState
           ? {
-            state: mapTerminalForNative(remediation.terminalState),
-            // FIX-MED2 (cancel-tx review): use the persisted race
-            // kind so terminal copy renders the replacement leg even after
-            // `inFlight` goes null. `inFlight` is the in-flight indicator
-            // and is correctly null once the race is terminal — using it
-            // would make every terminal row look like a regular send.
-            leg: remediation.terminalLeg ?? baseDetail.leg,
-            // Pass flowKind so the SwiftUI
-            // pill renders flow-aware copy.
-            flowKind: baseDetail.flowKind,
-            reason: remediation.errorReason,
-          }
+              state: mapTerminalForNative(remediation.terminalState),
+              // FIX-MED2 (cancel-tx review): use the persisted race
+              // kind so terminal copy renders the replacement leg even after
+              // `inFlight` goes null. `inFlight` is the in-flight indicator
+              // and is correctly null once the race is terminal — using it
+              // would make every terminal row look like a regular send.
+              leg: remediation.terminalLeg ?? baseDetail.leg,
+              // Pass flowKind so the SwiftUI
+              // pill renders flow-aware copy.
+              flowKind: baseDetail.flowKind,
+              reason: remediation.errorReason,
+            }
           : remediation.terminalLeg !== undefined && baseDetail.highLevelStatus === "successful"
             ? {
-              state: "minedAsOriginal" as const,
-              leg: remediation.terminalLeg,
-              flowKind: baseDetail.flowKind,
-              reason: undefined,
-            }
+                state: "minedAsOriginal" as const,
+                leg: remediation.terminalLeg,
+                flowKind: baseDetail.flowKind,
+                reason: undefined,
+              }
             : null,
         transitionalCopy: friendlyTransitionalCopy(
           remediation.transitionalSignal,
@@ -1159,6 +1164,7 @@ function TxDetailWithRemediation(props: {
       onOpenExplorer={onOpenExplorer}
       onCopyLink={onCopyLink}
       onShareLink={onShareLink}
+      onRefund={onRefund}
       onShowContact={onShowContact}
     />
   )
@@ -1253,6 +1259,10 @@ export default function ActivityTab() {
   const router = useRouter()
   const walletConnect = useWalletConnect()
   const { setTabBarHidden } = useBottomSheet()
+
+  // Creator-side refund for the "Reclaim funds" CTA on the paylink detail
+  // sheet routes through the shared `RefundFlowProvider`
+  const { startRefund } = useRefundFlow()
 
   const contactsDirectoryForTx = useContactsDirectory()
   const { lookupByAddress } = contactsDirectoryForTx
@@ -1376,11 +1386,7 @@ export default function ActivityTab() {
       resolveContactAvatar,
       resolveWalletLabel,
     )
-    const inFlightWithdrawals = transformInFlightWithdrawals(
-      withdrawals,
-      now,
-      resolveContactAvatar,
-    )
+    const inFlightWithdrawals = transformInFlightWithdrawals(withdrawals, now, resolveContactAvatar)
     return [
       ...transformTransactions(transactions, resolveTag, {
         pendingTxHashes,
@@ -1543,15 +1549,17 @@ export default function ActivityTab() {
       const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
       if (withdrawal) {
         const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
-        setSelectedTx(
-          enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
-        )
+        setSelectedTx(enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx))
         return
       }
 
       // Token/faucet transfer rows open the new TxDetail overlay.
       const tx = mergedTransactions.find((t) => t.id === id)
       if (tx) {
+        // Best-effort single-row claim recheck for a tapped paylink (R2
+        // on-demand). Fire-and-forget: the isClaimed write -> transactionsUpdated
+        // path refreshes the open sheet's pill without blocking the open.
+        if ("emailPaymentAction" in tx && tx.txHash) recheckPaylinkClaim(tx.txHash)
         const dto = buildTxDetailDTO(tx)
         setSelectedTx(enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx))
       }
@@ -1602,6 +1610,14 @@ export default function ActivityTab() {
     if (!url) return
     await Share.share({ message: deeplinkPaylinkUrl(url) })
   }, [liveSelectedTx])
+
+  // Creator-side refund from the paylink detail sheet's "Reclaim funds" CTA.
+  const handleRefundFromActivity = useCallback(() => {
+    const url = liveSelectedTx?.paylink?.claimURL
+    const amount = liveSelectedTx?.amountFormatted ?? ""
+    if (!url) return
+    startRefund(url, amount, { onConfirmed: () => setSelectedTx(null) })
+  }, [liveSelectedTx, startRefund])
 
   useFocusEffect(
     useCallback(() => {
@@ -1761,10 +1777,10 @@ export default function ActivityTab() {
   // is redundant-but-harmless for them.
   const remediationOriginalTxHash =
     liveSelectedTx !== null &&
-      isTransferKind &&
-      ((liveSelectedTx.state.kind === "pending" &&
-        (hasLivePendingRecord || hasActiveSynthRow || liveSelectedTx.canShowCancel === true)) ||
-        isTerminalRaceState)
+    isTransferKind &&
+    ((liveSelectedTx.state.kind === "pending" &&
+      (hasLivePendingRecord || hasActiveSynthRow || liveSelectedTx.canShowCancel === true)) ||
+      isTerminalRaceState)
       ? liveSelectedTx.id
       : null
 
@@ -1809,6 +1825,7 @@ export default function ActivityTab() {
           onOpenExplorer={handleOpenExplorer}
           onCopyLink={handlePaylinkCopy}
           onShareLink={handlePaylinkShare}
+          onRefund={handleRefundFromActivity}
           onShowContact={handleTxDetailShowContact}
           // read the live detailedStatus + real txHash from the most
           // recent merge so the cancel router sees the up-to-date stage
@@ -1818,15 +1835,15 @@ export default function ActivityTab() {
           liveDetailedStatus={
             (liveSelectedTx as NativeTxDetailDTO).queueId !== undefined
               ? mergedTransactions.find(
-                (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
-              )?.detailedStatus
+                  (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
+                )?.detailedStatus
               : undefined
           }
           liveTxHash={
             (liveSelectedTx as NativeTxDetailDTO).queueId !== undefined
               ? mergedTransactions.find(
-                (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
-              )?.txHash
+                  (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
+                )?.txHash
               : undefined
           }
         />
@@ -1839,9 +1856,12 @@ export default function ActivityTab() {
           onOpenExplorer={handleOpenExplorer}
           onCopyLink={handlePaylinkCopy}
           onShareLink={handlePaylinkShare}
+          onRefund={handleRefundFromActivity}
           onShowContact={handleTxDetailShowContact}
         />
       )}
+
+      <RefundProgressOverlay />
     </View>
   )
 }

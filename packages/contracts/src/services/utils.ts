@@ -4,7 +4,7 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractServiceOptions, ContractName } from "@obsidion/core/types"
 
-import EmailRegistryContractArtifactJson from "../artifacts/target/email_registry/email_registry-EmailRegistry.json" with { type: "json" }
+import OidcKeyRegistryContractArtifactJson from "../artifacts/target/oidc_key_registry/oidc_key_registry-OidcKeyRegistry.json" with { type: "json" }
 import IdentityRegistryContractArtifactJson from "../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json" with { type: "json" }
 import SponsorFPCContractArtifactJson from "../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
 import AssertedTokenContractArtifactJson from "../artifacts/target/asserted_token_contract/asserted_token_contract-AssertedToken.json" with { type: "json" }
@@ -28,8 +28,8 @@ export const getHardcodedArtifact = async (
 ) => {
   let artifactJson = null
 
-  if (contract === DEFAULT_CONTRACTS.emailRegistry) {
-    artifactJson = EmailRegistryContractArtifactJson
+  if (contract === DEFAULT_CONTRACTS.oidcKeyRegistry) {
+    artifactJson = OidcKeyRegistryContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.identityRegistry) {
     artifactJson = IdentityRegistryContractArtifactJson

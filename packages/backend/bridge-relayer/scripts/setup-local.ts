@@ -33,7 +33,7 @@ import { createApp } from "../app.js"
 import { deployTestToken } from "../../../sdk/test/utils/helper.js"
 import type { ObsidionWalletTest } from "../../../sdk/src/obsidion/ObsidionWalletTest.js"
 import { Network } from "@obsidion/sdk"
-import { EmailRegistryServer } from "../../email-registry/src/services/EmailRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../email-registry/src/services/OidcKeyRegistryServer.js"
 import {
   AZTEC_NODE_URL as CORE_AZTEC_NODE_URL,
   L1_CHAIN_ID as CORE_L1_CHAIN_ID,
@@ -283,24 +283,24 @@ async function main() {
   }
 
   // Deploy the email registry contract. The admin-side deploy + AUD/JWK
-  // management lives in EmailRegistryServer (backend); the SDK's
-  // EmailRegistryService is query-only.
+  // management lives in OidcKeyRegistryServer (backend); the SDK's
+  // OidcKeyRegistryService is query-only.
   const GOOGLE_OAUTH_CLIENT_ID =
     "608497417676-1jr8bn7tg7bjochd9glr9cmg1pj7ufq2.apps.googleusercontent.com"
-  const emailRegistryServer = new EmailRegistryServer(
+  const emailRegistryServer = new OidcKeyRegistryServer(
     relayer.backend,
     adminAccount,
     String(CORE_L1_CHAIN_ID.LOCAL),
   )
-  const emailRegistry = await emailRegistryServer.deployEmailRegistryAndInitialize(
+  const emailRegistry = await emailRegistryServer.deployOidcKeyRegistryAndInitialize(
     GOOGLE_OAUTH_CLIENT_ID,
     {
       from: adminAccount.getAddress(),
       fee: { paymentMethod: sponsoredFeePaymentMethod },
     },
   )
-  const emailRegistryAddress = emailRegistry.address
-  console.log(`  Email Registry: ${emailRegistryAddress.toString()}`)
+  const oidcKeyRegistryAddress = emailRegistry.address
+  console.log(`  Email Registry: ${oidcKeyRegistryAddress.toString()}`)
 
   // ── STEP 5: Set token + initialize L1 portal ───────────────────────────
 

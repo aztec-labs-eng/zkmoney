@@ -2,42 +2,40 @@
  * Paylink-URL helpers shared between the deeplink handler
  * (`usePaylinkDeeplink`) and the claim sheet (`ClaimPaylinkNative`).
  *
- * A payment link is `<DOMAIN>/<hash>#<key>` where `<hash>` is the base64url
- * truncated commitment (the last path segment) and `<key>` is the base64url
- * AES key (the fragment). Two entry shapes resolve to the same link:
+ * A payment link is `<DOMAIN>/#<payload>` where `<payload>` is the base64url
+ * inline-CBOR paylink params (see `PaylinkService.parsePaylinkUrl`, which
+ * decodes the fragment and nothing else). The payload rides entirely in the
+ * URL **fragment** so it never reaches any server. Two entry shapes resolve
+ * to the same link:
  *
- *   • Universal link — `https://claim.zk.money/<hash>#<key>`
- *   • Custom scheme  — `zkmoney://claim/<hash>#<key>` (testable without AASA)
+ *   • Universal link — `https://claim.zk.money/#<payload>`
+ *   • Custom scheme  — `zkmoney://claim/#<payload>` (testable without AASA)
  *
- * `<hash>` is stable across both shapes and is what the canonical/deeplink
- * rewriters key off. Everything here is pure string work — no decryption, no
- * network — so the deeplink handler can recognise + normalise a link cheaply
- * before deciding to present the claim sheet.
+ * Everything here is pure string work — no decryption, no network — so the
+ * deeplink handler can recognise + normalise a link cheaply before deciding
+ * to present the claim sheet.
  */
 
 const PAYLINK_HOST = "claim.zk.money"
 const CANONICAL_BASE = "https://claim.zk.money"
 
 /**
- * Rewrite the `zkmoney://[claim/]<hash>#<key>` custom scheme to its canonical
+ * Rewrite the `zkmoney://[claim/]#<payload>` custom scheme to its canonical
  * https form BEFORE parsing. RN's `URL` is reliable on https but flaky on
  * non-special custom schemes, so we never hand it a `zkmoney://` URL directly.
  */
 function toHttpsForParse(raw: string): string {
   if (raw.startsWith("zkmoney://")) {
-    const rest = raw.slice("zkmoney://".length).replace(/^claim\//, "")
+    const rest = raw.slice("zkmoney://".length).replace(/^claim\/?/, "")
     return `${CANONICAL_BASE}/${rest}`
   }
   return raw
 }
 
-function parts(raw: string): { hash: string; key: string } | null {
+function payload(raw: string): string | null {
   try {
-    const u = new URL(toHttpsForParse(raw))
-    const hash = u.pathname.split("/").filter(Boolean).pop() ?? ""
-    const key = u.hash.replace(/^#/, "")
-    if (!hash || !key) return null
-    return { hash, key }
+    const fragment = new URL(toHttpsForParse(raw)).hash.replace(/^#/, "")
+    return fragment || null
   } catch {
     return null
   }
@@ -60,20 +58,20 @@ export function isPaylinkUrl(url: string): boolean {
 
 /**
  * Normalise any accepted paylink shape to the canonical
- * `https://claim.zk.money/<hash>#<key>` form so the claim sheet always feeds
+ * `https://claim.zk.money/#<payload>` form so the claim sheet always feeds
  * `PaylinkService.parsePaylinkUrl` the same (proven) https input regardless of
  * whether the link arrived via universal link or the `zkmoney://` scheme.
  * Returns `null` if the URL isn't a recognisable paylink.
  */
 export function canonicalPaylinkUrl(url: string): string | null {
   if (!isPaylinkUrl(url)) return null
-  const p = parts(url)
+  const p = payload(url)
   if (!p) return null
-  return `${CANONICAL_BASE}/${p.hash}#${p.key}`
+  return `${CANONICAL_BASE}/#${p}`
 }
 
 /**
- * The **actionable** form of a paylink — the `zkmoney://claim/<hash>#<key>`
+ * The **actionable** form of a paylink — the `zkmoney://claim/#<payload>`
  * custom scheme — used wherever the link is handed to another app/person
  * (copy, share) so it opens the app directly. The UI keeps **displaying** the
  * clean `https://claim.zk.money/…` form; only the copied/shared value differs.
@@ -85,7 +83,7 @@ export function canonicalPaylinkUrl(url: string): string | null {
  */
 export function deeplinkPaylinkUrl(url: string): string {
   if (!isPaylinkUrl(url)) return url
-  const p = parts(url)
+  const p = payload(url)
   if (!p) return url
-  return `zkmoney://claim/${p.hash}#${p.key}`
+  return `zkmoney://claim/#${p}`
 }
