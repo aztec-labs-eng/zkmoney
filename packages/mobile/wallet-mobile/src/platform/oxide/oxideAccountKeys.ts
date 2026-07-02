@@ -43,8 +43,14 @@ export function bytes32(value: bigint): Hex {
  * 1. Same secret + label always yields the same scalar.
  */
 function deriveScalar(masterSecret: FieldLike, label: string, order: bigint): bigint {
-  const scalar =
-    BigInt(keccak256(concat([masterSecret.toString() as Hex, bytesToHex(toBytes(label))]))) % order
+  const secretHex = masterSecret.toString()
+  // Registration derived from the Fr's 0x-hex form; any other stringification
+  // (a bigint's decimal digits are still valid hex chars!) would silently
+  // derive a DIFFERENT key. Fail loud instead.
+  if (!/^0x[0-9a-fA-F]+$/.test(secretHex)) {
+    throw new Error(`deriveScalar: input.toString() must be 0x-hex, got "${secretHex.slice(0, 12)}…"`)
+  }
+  const scalar = BigInt(keccak256(concat([secretHex as Hex, bytesToHex(toBytes(label))]))) % order
   return scalar === 0n ? 1n : scalar
 }
 

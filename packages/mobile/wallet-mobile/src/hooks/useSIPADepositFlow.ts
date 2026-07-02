@@ -139,6 +139,9 @@ export function useSIPADepositFlow({
       const key = `${record.sipaAddress}:${record.inboxIndex ?? ""}`
       if (record.phase === "claimed" && !completedRef.current.has(key)) {
         completedRef.current.add(key)
+        console.log(
+          `[SIPADepositFlow] deposit ${record.sipaAddress.slice(0, 10)}… claimed → firing onDepositComplete (balance refresh)`,
+        )
         onDepositComplete()
       }
     }
@@ -183,7 +186,16 @@ export function useSIPADepositFlow({
     if (!stealthKeyRef.current) {
       const masterSecret = await getSecretKey()
       if (!masterSecret) throw new Error("Secret key not available")
-      stealthKeyRef.current = deriveStealthKey(masterSecret.toBigInt())
+      // Pass the Fr itself: deriveStealthKey hashes `input.toString()` and
+      // needs the 0x-hex form the registration path used — a bigint's
+      // decimal toString() silently derives a DIFFERENT key (recipientHash
+      // mismatch → derived SIPA never matches the funded one).
+      stealthKeyRef.current = deriveStealthKey(masterSecret)
+      console.log(
+        "[SIPADepositFlow] stealth key derived, pubkey.x",
+        `0x${stealthKeyRef.current.publicKey.x.toString(16).slice(0, 12)}…`,
+        "(must match the registered User.stealthPublicKey)",
+      )
     }
     return stealthKeyRef.current
   }, [getSecretKey])
@@ -196,13 +208,19 @@ export function useSIPADepositFlow({
     const runSync = async () => {
       try {
         if (!discoveryDoneRef.current) {
-          await setupSipaDiscovery({
+          const setup = await setupSipaDiscovery({
             pxe: obsidionWallet.pxe as never,
             node: obsidionWallet.node as never,
             publicClient: publicClient as never,
             tuple,
           })
           discoveryDoneRef.current = true
+          console.log(
+            "[SIPADepositFlow] discovery wired: sender",
+            setup.resolver.l2Address.slice(0, 12) + "…",
+            "publisher",
+            setup.broadcaster.toString().slice(0, 12) + "…",
+          )
         }
         if (cancelled || !tuple.l2SipaBroadcaster || !tuple.token) return
         const stealthKey = await getStealthKey()
@@ -211,7 +229,7 @@ export function useSIPADepositFlow({
           getSipaBroadcasterArtifact(),
           obsidionWallet as never,
         )
-        await syncSipaDeposits({
+        const result = await syncSipaDeposits({
           publicClient: publicClient as never,
           node: obsidionWallet.node as never,
           broadcaster: broadcaster as never,
@@ -227,6 +245,13 @@ export function useSIPADepositFlow({
           },
           l1ChainId: TARGET_CHAIN.id,
         })
+        // Always log the counts: `discovered: 0` is the note-not-found case,
+        // which would otherwise be indistinguishable from a healthy idle.
+        console.log(
+          `[SIPADepositFlow] sync: discovered=${result.discovered} claimed=${result.claimed} ` +
+            `pendingSettlement=${result.pendingSettlement} recoverable=${result.recoverable} ` +
+            `reconciled=${result.reconciled} failed=${result.failed}`,
+        )
       } catch (err) {
         console.warn("[SIPADepositFlow] sync failed (will retry):", err)
       }

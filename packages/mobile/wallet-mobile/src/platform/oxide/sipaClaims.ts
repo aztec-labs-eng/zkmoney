@@ -153,6 +153,14 @@ async function syncOneNote(
   })
   const sipaAddress = sipa.toString() as Address
   result.discovered += 1
+  // The derived SIPA MUST equal the funded address the resolver predicted; a
+  // mismatch (wrong stealth key / tuple input) shows up here as a derived
+  // address with zero sweeps while the real SIPA sits swept-but-unclaimed.
+  console.log(
+    "[sipaClaims] note → SIPA",
+    sipaAddress,
+    deps.store.get(sipaAddress) ? "(known record)" : "(new record)",
+  )
 
   const fallback: Omit<SIPADepositRecord, "sipaAddress" | "phase"> = {
     recipientL2Address: deps.recipient.toString(),
@@ -171,6 +179,7 @@ async function syncOneNote(
   }
 
   const sweeps = await readSweepEvents(deps.publicClient as never, sipaAddress as never)
+  console.log(`[sipaClaims] ${sipaAddress.slice(0, 10)}… sweeps on L1: ${sweeps.length}`)
 
   if (sweeps.length === 0) {
     const funding = await readSipaFundingStatus(deps.publicClient as never, {
@@ -223,6 +232,9 @@ async function syncOneNote(
       }
 
       if (!(await isL1ToL2MessageReady(deps.node, messageKey as never))) {
+        console.log(
+          `[sipaClaims] sweep ${indexKey}: message ${String(messageKey).slice(0, 10)}… not yet settled on L2 — will retry`,
+        )
         await deps.store.upsert(sipaAddress, {
           phase: "pendingClaim",
           inboxIndex: indexKey,
@@ -233,6 +245,7 @@ async function syncOneNote(
         continue
       }
 
+      console.log(`[sipaClaims] sweep ${indexKey}: settled — claiming into PXE…`)
       await deps.tokenService.claimSweptDeposit({
         inboxIndex: sweep.index,
         amount: sweep.amount,
@@ -241,6 +254,9 @@ async function syncOneNote(
       })
       await markClaimed()
       result.claimed += 1
+      console.log(
+        `[sipaClaims] sweep ${indexKey}: CLAIMED ${formatUnits(sweep.amount, deps.token.decimals)} ${deps.token.symbol} — balance should reflect it`,
+      )
     } catch (err) {
       if (isAlreadyClaimedError(err)) {
         await markClaimed()
