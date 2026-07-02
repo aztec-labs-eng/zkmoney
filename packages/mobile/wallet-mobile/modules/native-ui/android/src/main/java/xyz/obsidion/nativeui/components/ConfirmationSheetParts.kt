@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -60,13 +61,53 @@ import xyz.obsidion.nativeui.theme.AppTypography
  * spacing across confirmation surfaces, not a single fixed layout.
  *
  * N/A pieces from the iOS file:
- * - `appSheetPresentation()` styles the system SwiftUI `.sheet` platter —
- *   Android sheets in this module are custom overlays, so use [SheetSurface]
- *   / [FloatingSheet] instead.
+ * - `appSheetPresentation()` and `FixedHeightSheetPresentationModifier` style
+ *   the system SwiftUI `.sheet` platter — Android sheets in this module are
+ *   custom overlays, so use [SheetSurface] / [FloatingSheet] instead.
  * - `SheetScrollDismissBridge` introspects the backing `UIScrollView`; its
  *   behaviour (scroll ↔ drag-to-dismiss in one pan) is folded directly into
  *   [ScrollableSheetBody]'s drag handling here.
  */
+
+// MARK: - Shell
+
+/**
+ * Standard confirmation sheet chrome: handle, header, body, and bottom action.
+ * Kotlin port of the iOS `ConfirmationSheetShell`.
+ */
+@Composable
+fun ConfirmationSheetShell(
+    title: String,
+    onClose: (() -> Unit)? = {},
+    accessibilityIdentifier: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+    primaryAction: @Composable () -> Unit,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp)
+            .padding(bottom = 48.dp)
+            .testTag(accessibilityIdentifier),
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            SheetDragHandle(opacity = 0.35f)
+        }
+
+        ConfirmationSheetHeader(title = title, onClose = onClose)
+
+        Box(modifier = Modifier.padding(top = 8.dp)) {
+            content()
+        }
+
+        primaryAction()
+    }
+}
 
 // MARK: - Header
 

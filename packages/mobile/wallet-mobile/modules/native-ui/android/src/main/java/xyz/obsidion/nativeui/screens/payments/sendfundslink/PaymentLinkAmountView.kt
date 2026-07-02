@@ -84,6 +84,11 @@ fun PaymentLinkAmountView(
     /** The user's own pay-to identity, e.g. "honktheg00se.zk.money". */
     userAddress: String,
     balance: Double = 0.0,
+    /**
+     * Dev-only: offer the short-window [PaymentLinkExpiration.TestShort] expiry
+     * option. Set from `__DEV__` at the RN layer; false (and absent) in release.
+     */
+    showTestExpiryOption: Boolean = false,
     onBack: () -> Unit = {},
     onHelp: () -> Unit = {},
     /** (amount, note, expirationDays, protectionEnabled, validationType, validationValue) */
@@ -199,6 +204,9 @@ fun PaymentLinkAmountView(
                     PaymentLinkExpiryField(
                         expiration = expiration,
                         expanded = expiryExpanded,
+                        options = PaymentLinkExpiration.entries.filter {
+                            it != PaymentLinkExpiration.TestShort || showTestExpiryOption
+                        },
                         onToggleExpanded = {
                             dismissKeyboard()
                             expiryExpanded = !expiryExpanded
@@ -538,6 +546,13 @@ internal fun PaymentLinkExpiryField(
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     onSelect: (PaymentLinkExpiration) -> Unit,
+    /**
+     * Options offered in the expanded list. The send-link form filters
+     * [PaymentLinkExpiration.TestShort] behind its dev-only prop; the
+     * receive-money-link form keeps the unfiltered default (mirrors the iOS
+     * `ForEach(PaymentLinkExpiration.allCases)` there).
+     */
+    options: List<PaymentLinkExpiration> = PaymentLinkExpiration.entries,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -589,7 +604,7 @@ internal fun PaymentLinkExpiryField(
                         .background(AppTheme.cardSurface)
                         .padding(12.dp),
                 ) {
-                    PaymentLinkExpiration.entries.forEach { option ->
+                    options.forEach { option ->
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier

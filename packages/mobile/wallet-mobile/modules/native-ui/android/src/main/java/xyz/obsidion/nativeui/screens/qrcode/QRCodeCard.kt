@@ -62,21 +62,23 @@ import xyz.obsidion.nativeui.theme.CopyFeedbackButton
  */
 
 /**
- * Convert a claim paylink (`https://claim.zk.money/<hash>#<key>`) to its
- * actionable `zkmoney://claim/<hash>#<key>` deeplink — used as the QR payload
- * so a scan opens the app directly. A non-paylink URL (or one missing the
- * hash/key) is returned unchanged (safe no-op). Mirrors the TS
- * `deeplinkPaylinkUrl` (`src/utils/paylinkUrl.ts`).
+ * Convert a claim paylink (`https://claim.zk.money/#<payload>` — the whole
+ * inline-CBOR payload rides in the fragment) to its actionable
+ * `zkmoney://claim/#<payload>` deeplink — used as the QR payload so a scan
+ * opens the app directly, while the displayed link text keeps the clean
+ * `claim.zk.money` form. Mirrors the TS `deeplinkPaylinkUrl`
+ * (`src/utils/paylinkUrl.ts`).
  *
  * TEMPORARY: stopgap until the `claim.zk.money` universal/app link is set up.
+ * A non-paylink URL (or one missing the payload) is returned unchanged (safe
+ * no-op).
  */
 fun paylinkDeeplink(url: String): String {
     val uri = runCatching { android.net.Uri.parse(url) }.getOrNull() ?: return url
     if (!uri.host.orEmpty().equals("claim.zk.money", ignoreCase = true)) return url
-    val hash = uri.pathSegments.lastOrNull().orEmpty()
-    val key = uri.fragment.orEmpty()
-    if (hash.isEmpty() || key.isEmpty()) return url
-    return "zkmoney://claim/$hash#$key"
+    val payload = uri.fragment.orEmpty()
+    if (payload.isEmpty()) return url
+    return "zkmoney://claim/#$payload"
 }
 
 @Composable

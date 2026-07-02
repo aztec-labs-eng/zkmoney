@@ -26,6 +26,7 @@ import xyz.obsidion.nativeui.screens.activity.transactiondetail.ActivityTxPaylin
 import xyz.obsidion.nativeui.screens.activity.transactiondetail.ActivityTxState
 import xyz.obsidion.nativeui.screens.activity.transactiondetail.ActivityTxStep
 import xyz.obsidion.nativeui.screens.activity.transactiondetail.ActivityTxStepStatus
+import xyz.obsidion.nativeui.screens.activity.transactiondetail.PaylinkStatusKind
 import xyz.obsidion.nativeui.screens.activity.transactiondetail.ProvingPhase
 import xyz.obsidion.nativeui.screens.activity.transactiondetail.RowRemediationState
 
@@ -45,6 +46,7 @@ class NativeTxDetailExpoView(context: Context, appContext: AppContext) :
   private val onOpenExplorer by EventDispatcher()
   private val onCopyLink by EventDispatcher()
   private val onShareLink by EventDispatcher()
+  private val onRefund by EventDispatcher()
   private val onShowContact by EventDispatcher()
   private val onCancelReclaim by EventDispatcher()
 
@@ -57,7 +59,13 @@ class NativeTxDetailExpoView(context: Context, appContext: AppContext) :
         onClose = { onClose(emptyMap()) },
         onCopyLink = { onCopyLink(emptyMap()) },
         onShareLink = { onShareLink(emptyMap()) },
-        onCancelReclaim = { onCancelReclaim(emptyMap()) },
+        // One sheet slot, two RN events: the live refund flow listens on
+        // `onRefund`; the dormant PaylinkRefundController on `onCancelReclaim`.
+        // Consumers subscribe to exactly one, so firing both is safe.
+        onCancelReclaim = {
+          onRefund(emptyMap())
+          onCancelReclaim(emptyMap())
+        },
         onRequestRowCancel = { onRequestRowCancel(emptyMap()) },
         onOpenExplorer = { url -> onOpenExplorer(mapOf("url" to url)) },
         onShowContact = { onShowContact(emptyMap()) },
@@ -148,6 +156,10 @@ class NativeTxDetailExpoView(context: Context, appContext: AppContext) :
           claimableBy = p.getString("claimableBy"),
           createdAt = p.getString("createdOn"),
           expirationStatus = p.getString("expirationStatus"),
+          refundEligible = p.optBoolean("refundEligible", false),
+          refundLabel = p.optStringOrNull("refundLabel"),
+          refundDisabledReason = p.optStringOrNull("refundDisabledReason"),
+          paylinkStatus = PaylinkStatusKind.fromWire(p.optStringOrNull("paylinkStatus")),
         )
       }
 
@@ -261,6 +273,7 @@ class NativeTxDetailModule : Module() {
         "onOpenExplorer",
         "onCopyLink",
         "onShareLink",
+        "onRefund",
         "onShowContact",
         "onCancelReclaim",
       )

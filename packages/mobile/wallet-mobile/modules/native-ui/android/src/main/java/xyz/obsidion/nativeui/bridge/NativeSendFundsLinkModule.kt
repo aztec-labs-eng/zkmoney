@@ -27,6 +27,7 @@ class NativeSendFundsLinkExpoView(context: Context, appContext: AppContext) :
   private val onShareLink by EventDispatcher()
   private val onCancelPaylink by EventDispatcher()
   private val onRefundCancel by EventDispatcher()
+  private val onConfirmRefund by EventDispatcher()
   private val onDone by EventDispatcher()
 
   @Composable
@@ -50,6 +51,7 @@ class NativeSendFundsLinkExpoView(context: Context, appContext: AppContext) :
       onShareLink = { onShareLink(emptyMap()) },
       onCancelPaylink = { onCancelPaylink(emptyMap()) },
       onRefundCancel = { onRefundCancel(emptyMap()) },
+      onConfirmRefund = { onConfirmRefund(emptyMap()) },
       onDone = { onDone(emptyMap()) },
     )
   }
@@ -92,6 +94,7 @@ class NativeSendFundsLinkModule : Module() {
         "onShareLink",
         "onCancelPaylink",
         "onRefundCancel",
+        "onConfirmRefund",
         "onDone",
       )
 
@@ -149,6 +152,10 @@ class NativeSendFundsLinkModule : Module() {
 
       Prop("successDetail") { view: NativeSendFundsLinkExpoView, detail: Map<String, Any?>? ->
         view.viewModel.successDetail = NativeSendFundsLinkExpoView.parseSuccessDetail(detail)
+      }
+
+      Prop("showTestExpiryOption") { view: NativeSendFundsLinkExpoView, show: Boolean? ->
+        view.viewModel.showTestExpiryOption = show ?: false
       }
     }
   }

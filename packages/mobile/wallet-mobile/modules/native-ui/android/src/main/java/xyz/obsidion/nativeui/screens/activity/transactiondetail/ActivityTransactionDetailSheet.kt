@@ -659,6 +659,7 @@ private fun PaylinkStatusBadge(status: String) {
     val (color, label) = when (status) {
         "Claimed" -> AppTheme.accentGreen to "Claimed"
         "Refunded" -> AppTheme.accentPink to "Refunded"
+        "Expired" -> AppTheme.accentPink to "Expired"
         else -> AppTheme.accentGold to "Pending"
     }
     DotBadge(color, label)
@@ -882,6 +883,40 @@ private fun resolvedBottomAction(detail: ActivityTxDetail): ActivityTxBottomActi
     return ActivityTxBottomAction.None
 }
 
+/**
+ * Creator-side refund affordance for a paylink-create row shown in activity
+ * history. Eligibility is computed React-side from cheap row fields and
+ * carried on `detail.paylink`. Distinct from the in-session `CancelReclaim`
+ * bottom action (the success-sheet "Cancel & reclaim funds" right after
+ * create): here the row is terminal and the CTA reads "Reclaim funds" for
+ * both the grace and expired windows.
+ */
+@Composable
+private fun PaylinkRefundView(detail: ActivityTxDetail, onCancelReclaim: () -> Unit) {
+    val p = detail.paylink ?: return
+    if (p.refundEligible) {
+        DestructiveCapsuleButton(
+            label = p.refundLabel ?: "Reclaim funds",
+            testTag = "tx-detail-reclaim-funds",
+            action = onCancelReclaim,
+        )
+    } else {
+        val reason = p.refundDisabledReason
+        if (reason != null) {
+            BasicText(
+                text = reason,
+                style = AppTypography.appCaption.copy(
+                    color = AppTheme.secondaryText,
+                    textAlign = TextAlign.Center,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tx-detail-reclaim-disabled"),
+            )
+        }
+    }
+}
+
 @Composable
 private fun BottomActionView(
     detail: ActivityTxDetail,
@@ -891,6 +926,7 @@ private fun BottomActionView(
     onDecline: () -> Unit,
     onOpenExplorer: (String) -> Unit,
 ) {
+    PaylinkRefundView(detail, onCancelReclaim)
     when (resolvedBottomAction(detail)) {
         ActivityTxBottomAction.CancelReclaim -> DestructiveCapsuleButton(
             label = "Cancel link",

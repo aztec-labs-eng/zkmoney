@@ -68,23 +68,39 @@ enum class PaymentLinkExpiration(val days: Int) {
     SevenDays(7),
     FifteenDays(15),
     ThirtyDays(30),
-    SixtyDays(60);
+    SixtyDays(60),
+
+    /**
+     * Dev-only short window. [days] is the sentinel `0` carried across the
+     * bridge; the RN boundary (`__DEV__`-gated) maps it to a ~5-min
+     * `expirySecondsOverride`. Offered only when `showTestExpiryOption` is
+     * set, and never produced by [fromDays] (the sentinel never round-trips
+     * back into the day path).
+     */
+    TestShort(0),
+    ;
 
     companion object {
         /** Bridge int → enum. Falls back to [SevenDays] on unknown input. */
         fun fromDays(days: Int): PaymentLinkExpiration =
-            entries.firstOrNull { it.days == days } ?: run {
+            entries.firstOrNull { it != TestShort && it.days == days } ?: run {
                 Log.w("PaymentLinkDomain", "Unknown expirationDays '$days', defaulting to 7")
                 SevenDays
             }
     }
 
     val label: String
-        get() = "Expire in $days days"
+        get() = when (this) {
+            TestShort -> "Expire in ~5 min (test)"
+            else -> "Expire in $days days"
+        }
 
     /** Short form used in confirmation summary rows. */
     val shortLabel: String
-        get() = "in $days days"
+        get() = when (this) {
+            TestShort -> "~5 min (test)"
+            else -> "in $days days"
+        }
 }
 
 /** Draft passed from `PaymentLinkAmountView` → `PaymentLinkConfirmSheet`. */

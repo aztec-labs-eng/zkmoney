@@ -8,6 +8,7 @@ import xyz.obsidion.nativeui.components.HomeTransactionKind
 import xyz.obsidion.nativeui.components.TimestampDisplay
 import xyz.obsidion.nativeui.components.TxRaceTerminalKind
 import xyz.obsidion.nativeui.models.PaymentContact
+import xyz.obsidion.nativeui.theme.AppTheme
 
 /**
  * Kotlin port of ios/Screens/Activity/TransactionDetail/ActivityTxDetailModels.swift.
@@ -85,7 +86,63 @@ data class ActivityTxPaylinkInfo(
     val claimableBy: String, // e.g. "@michaelliot"; empty when unprotected
     val createdAt: String, // e.g. "25-02-2026 20:54:26"
     val expirationStatus: String, // e.g. "Expires in 3 days · 16 Feb, 16:42"
+    /**
+     * Creator-side refund eligibility. When true the detail sheet shows an
+     * enabled "Reclaim funds" CTA; when false it shows a disabled CTA with
+     * [refundDisabledReason].
+     */
+    val refundEligible: Boolean = false,
+    val refundLabel: String? = null,
+    val refundDisabledReason: String? = null,
+    /**
+     * Coarse claim-lifecycle state for the status pill. Null for legacy rows
+     * whose DTO predates the field.
+     */
+    val paylinkStatus: PaylinkStatusKind? = null,
 )
+
+/**
+ * Claim-lifecycle state for a sent paylink, mirrored from the wire DTO's
+ * `paylinkStatus` string. Drives the status pill's label, icon, and accent.
+ */
+enum class PaylinkStatusKind(val rawValue: String) {
+    AwaitingClaim("awaitingClaim"),
+    Claimed("claimed"),
+    Refunded("refunded"),
+    Expired("expired"),
+    ;
+
+    companion object {
+        /** Lenient decode from the optional wire string; null for missing/unknown. */
+        fun fromWire(wire: String?): PaylinkStatusKind? =
+            wire?.let { raw -> entries.firstOrNull { it.rawValue == raw } }
+    }
+
+    val label: String
+        get() = when (this) {
+            AwaitingClaim -> "Awaiting claim"
+            Claimed -> "Claimed"
+            Refunded -> "Refunded"
+            Expired -> "Expired"
+        }
+
+    /** SF Symbol name (iOS parity; map through SFSymbols on use). */
+    val icon: String
+        get() = when (this) {
+            AwaitingClaim -> "clock.fill"
+            Claimed -> "checkmark.circle.fill"
+            Refunded -> "arrow.uturn.backward.circle.fill"
+            Expired -> "exclamationmark.circle.fill"
+        }
+
+    val accent: Color
+        get() = when (this) {
+            AwaitingClaim -> AppTheme.accentGold
+            Claimed -> AppTheme.accentGreen
+            Refunded -> Color.White
+            Expired -> AppTheme.accentPink
+        }
+}
 
 /**
  * Compact row model for a cancel-leg sibling under the original tx.

@@ -80,6 +80,7 @@ fun SendFundsLinkContentView(
     onShareLink: (() -> Unit)? = null,
     onCancelPaylink: (() -> Unit)? = null,
     onRefundCancel: (() -> Unit)? = null,
+    onConfirmRefund: (() -> Unit)? = null,
     onDone: (() -> Unit)? = null,
 ) {
     // Pattern matching `NewPaymentContentView` / `ContactsView` /
@@ -133,7 +134,8 @@ fun SendFundsLinkContentView(
                 celebrating = false
             }
             else -> {
-                // amount / sending: neither result nor celebration on screen.
+                // amount / sending / refund-confirm: neither result nor
+                // celebration on screen.
                 celebrating = false
                 resultReady = false
             }
@@ -144,10 +146,21 @@ fun SendFundsLinkContentView(
     /** Whether the base layer is the share-link result (vs the create form). */
     val showResult = (viewModel.step == "success" && resultReady) || viewModel.step == "refunding"
 
+    /**
+     * True when the refund flow was entered from history via the shared
+     * `RefundFlowProvider` overlay (vs the in-create "Cancel link" path, which
+     * has a `successDetail` result to sit behind its proving sheet).
+     * History-driven steps render only the floating sheets over the dim — no
+     * base content — so the screen the user was on shows through, matching the
+     * create flow's dim-over-content look.
+     */
+    val isHistoryRefund = viewModel.step == "refund-confirm" ||
+        (viewModel.step == "refunding" && viewModel.successDetail == null)
+
     Box(modifier = Modifier.fillMaxSize()) {
         // Base content: form or result. Crossfade keeps the one form→result
         // swap animated while amount→sending→celebration stay on the form.
-        Crossfade(
+        if (!isHistoryRefund) Crossfade(
             targetState = showResult,
             animationSpec = tween(300),
             label = "sendFundsLinkBase",
@@ -172,6 +185,7 @@ fun SendFundsLinkContentView(
                         senderHandle = viewModel.senderHandle,
                         userAddress = viewModel.userAddress,
                         balance = viewModel.balance,
+                        showTestExpiryOption = viewModel.showTestExpiryOption,
                         onBack = { onBack?.invoke() },
                         onHelp = {},
                         onCreateLink = { amount, note, days, protectionEnabled, validationType, validationValue ->
@@ -206,6 +220,21 @@ fun SendFundsLinkContentView(
                     }
                 }
             }
+        }
+
+        // From-history refund confirmation — floating card over the dim, same
+        // chrome as the proving sheets. Close/dim-tap routes to `onBack` (the
+        // provider's `cancelConfirm`); Confirm dispatches.
+        AnimatedVisibility(
+            visible = viewModel.step == "refund-confirm",
+            enter = fadeIn(tween(250)),
+            exit = fadeOut(tween(250)),
+        ) {
+            RefundConfirmSheet(
+                amount = viewModel.amount,
+                onClose = { onBack?.invoke() },
+                onConfirm = { onConfirmRefund?.invoke() },
+            )
         }
 
         // Proving sheet over the dimmed form while creating the link.

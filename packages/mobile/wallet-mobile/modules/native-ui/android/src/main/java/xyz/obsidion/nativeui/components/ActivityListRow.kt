@@ -123,7 +123,9 @@ private fun TopRow(transaction: HomeTransaction) {
  * label, and kind. Settled successful rows return `null` (no badge, matching
  * the Figma). Money-request rows ("Owes you" / "You owe") render in gold;
  * generic in-flight rows render "Pending" in orange; terminal non-success
- * states render in their status colour.
+ * states render in their status colour. Sent-paylink rows carry the claim
+ * lifecycle ("Awaiting claim" / "Claimed" / "Refunded" / "Expired") in
+ * `phaseLabel`.
  */
 private fun statusBadge(transaction: HomeTransaction): Pair<String, StatusBadgeStyle>? {
     val label = transaction.phaseLabel
@@ -133,8 +135,10 @@ private fun statusBadge(transaction: HomeTransaction): Pair<String, StatusBadgeS
             "Cancelled" -> return "Cancelled" to StatusBadgeStyle.Cancelled
             "Replaced" -> return "Replaced" to StatusBadgeStyle.Replaced
             "Owes you", "You owe" -> return label to StatusBadgeStyle.Request
-            "Pending" -> return "Pending" to StatusBadgeStyle.Pending // e.g. paylink awaiting claim
-            "Complete" -> return null
+            "Pending", "Awaiting claim" -> return "Pending" to StatusBadgeStyle.Pending
+            "Claimed", "Complete" -> return null // settled success — no badge
+            "Refunded" -> return "Refunded" to StatusBadgeStyle.Cancelled
+            "Expired" -> return "Expired" to StatusBadgeStyle.Failed
             else -> Unit // bridge phase sublines fall through to "Pending"
         }
     }
