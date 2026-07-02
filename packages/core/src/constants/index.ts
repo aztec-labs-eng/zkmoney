@@ -259,7 +259,7 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
 export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
   manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
   version: "v4",
-  expectedGitSha: "594695e7e2fb692974777d7d0a7c8d77dc1807ec",
+  expectedGitSha: "d860a516a3ca81f0db66e876c5f873822fd76913",
 }
 
 // ── Service ports ────────────────────────────────────────────────────

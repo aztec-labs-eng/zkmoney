@@ -5,16 +5,18 @@
  * anvil the test owns. This is the substrate every a2/a1 e2e flow runs against.
  *
  * Forked from the pin's end-to-end/src/account.test.ts deploy choreography
- * (vendor/oxide/yarn-project/end-to-end); the pin signatures need no
- * reconciliation since we fork from the pin itself.
+ * (vendor/oxide/yarn-project/end-to-end), tracking the pin's deploy-helper
+ * signatures — several return structured results (e.g. deployResolverVerifierAndZkTranscriptLib
+ * → { verifier, ... }, deployRegistryAndSIPAFactory → { registry, ... }), so destructure the
+ * address each caller needs.
  */
 
 import {
   deployEntryPoint,
   deployOxideAccountFactory,
   deployOxidePaymaster,
-  deployRegistry,
-  deployResolverVerifier,
+  deployRegistryAndSIPAFactory,
+  deployResolverVerifierAndZkTranscriptLib,
   fundPaymaster,
 } from "@oxide/l1-contracts"
 import {
@@ -123,7 +125,7 @@ export async function deployCanonicalEntryPoint(
 
 /**
  * Deploys the full registration set. The resolver verifier is deployed but never
- * exercised (the service never calls `resolveWithProof`); `deployRegistry`
+ * exercised (the service never calls `resolveWithProof`); `deployRegistryAndSIPAFactory`
  * transitively deploys the SIPAFactory it links against.
  */
 export async function deployRegistrationSet(params: {
@@ -142,8 +144,8 @@ export async function deployRegistrationSet(params: {
   const paymaster = await deployOxidePaymaster(deployerWallet, publicClient, entryPoint, sponsor, bundler)
   await fundPaymaster(deployerWallet, publicClient, paymaster, params.paymasterFunding ?? parseEther("1"))
 
-  const verifier = await deployResolverVerifier(deployerWallet, publicClient)
-  const registry = await deployRegistry(deployerWallet, publicClient, verifier, domainOwner)
+  const { verifier } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient)
+  const { registry } = await deployRegistryAndSIPAFactory(deployerWallet, publicClient, verifier, domainOwner)
 
   return { entryPoint, factory, paymaster, registry }
 }

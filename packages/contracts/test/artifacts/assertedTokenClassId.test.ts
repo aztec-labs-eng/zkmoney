@@ -2,9 +2,9 @@
  * AssertedToken class-id drift sentinel.
  *
  * Pinned to
- *   `0x06aa88e2bde3956602d138a226ffd9b5c5f67feb0e8af885605d2fa5552cf625`
+ *   `0x1c3e522046090c815e5114654b8b4292fd3becf721cd5c978b7b3ac988a705c9`
  * — the LOCAL-build class id of `vendor/oxide`'s asserted_token_contract at the
- * pinned commit (`594695e7`, oxide `arv/deployments`), compiled with the same
+ * pinned commit (`d860a516`, oxide `main`), compiled with the same
  * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. It matches the
  * on-chain instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` (oxide's `v4.current`
  * deployment, same gitSha), so `VERIFY_ONCHAIN_CLASS_ID=1` passes: the artifact
@@ -26,11 +26,11 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 
 const EXPECTED_CLASS_ID =
-  "0x06aa88e2bde3956602d138a226ffd9b5c5f67feb0e8af885605d2fa5552cf625"
+  "0x1c3e522046090c815e5114654b8b4292fd3becf721cd5c978b7b3ac988a705c9"
 
 const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =
-  "0x0c1bf17cc85e9c64bd81d1a04efe139c8a789be54f2e89fef57d065ab20776dc"
+  "0x1e3946ea94b923f81e234eae1f8428873771588422e4f1002e6cea39162a04db"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 
