@@ -11,7 +11,10 @@ import {
   CONTRACT_SERVICE_VERSION,
   ContractService,
   Network,
+  DEFAULT_CONTRACTS,
+  ObsidionFPCContract,
 } from "@obsidion/sdk"
+import assert from "assert"
 import {
   ANVIL_TEST_MNEMONIC,
   AZTEC_NODE_URL,
@@ -403,6 +406,37 @@ export class FPCManager {
     logger.info(`ObsidionFPC balance: ${fpcBalance}`)
 
     return fpc
+  }
+
+  /**
+   * Trust an additional cert-chain (vkey hash, root CA hash) pair on a
+   * deployed ObsidionFPC via the admin functions. Used to enable a second
+   * attestation platform (e.g. the Android circuit + Google root) beyond the
+   * pair seeded in the constructor. Both maps are DelayedPublicMutable, so
+   * the change activates after the on-chain delay.
+   */
+  async trustAdditionalCertChain(
+    fpcAddress: AztecAddress,
+    certChainVkeyHash: Fr,
+    certChainRootCaHash: Fr,
+    options?: { existingSponsoredPaymentMethod?: FeePaymentMethod },
+  ): Promise<void> {
+    assert(this.contractService, "Contract service is required")
+    const artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.obsidionFPC,
+    )
+    const fpc = ObsidionFPCContract.at(fpcAddress, artifact, this.wallet)
+
+    const adminAddress = this.adminAccount.getAddress()
+    const sendOptions: SendInteractionOptions = { from: adminAddress }
+    if (options?.existingSponsoredPaymentMethod) {
+      sendOptions.fee = { paymentMethod: options.existingSponsoredPaymentMethod }
+    }
+
+    logger.info(`Trusting additional cert-chain vkey ${certChainVkeyHash.toString()} on ObsidionFPC...`)
+    await fpc.methods.trust_vkey(certChainVkeyHash).send(sendOptions).wait({ timeout: TESTNET_TIMEOUT })
+    logger.info(`Trusting additional root CA ${certChainRootCaHash.toString()} on ObsidionFPC...`)
+    await fpc.methods.trust_root_ca(certChainRootCaHash).send(sendOptions).wait({ timeout: TESTNET_TIMEOUT })
   }
 
   /**

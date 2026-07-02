@@ -42,6 +42,9 @@ import {
   ObsidionFeeJuicePaymentMethod,
   getAppAttestCertChainVkeyHash,
   getAppAttestRootCaHash,
+  getAppAttestAndroidCertChainVkBase64,
+  getAppAttestAndroidCertChainVkeyHash,
+  getAppAttestAndroidRootCaHash,
   Network,
   L1_RPC_URL,
 } from "@obsidion/sdk"
@@ -1499,6 +1502,24 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
           },
         )
+
+        // The constructor seeds the iOS pair; the Android circuit + Google
+        // root go in via the admin fns. Skipped while the Android VK constant
+        // is ungenerated.
+        if (getAppAttestAndroidCertChainVkBase64()) {
+          try {
+            await fpcManager.trustAdditionalCertChain(
+              obsidionFPC.address,
+              await getAppAttestAndroidCertChainVkeyHash(),
+              await getAppAttestAndroidRootCaHash(),
+              { existingSponsoredPaymentMethod: obsidionFpcFeeMethod },
+            )
+            console.log("   ✅ Android cert-chain vkey + Google root trusted on ObsidionFPC")
+          } catch (error) {
+            const errorMsg = error instanceof Error ? error.message : String(error)
+            console.error(`   ⚠️ Failed to trust Android cert chain on ObsidionFPC: ${errorMsg}`)
+          }
+        }
 
         saveDeploymentProgress(
           DEFAULT_CONTRACTS.obsidionFPC,
