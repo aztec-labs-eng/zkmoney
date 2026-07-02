@@ -47,12 +47,14 @@ the FPC to collect — i.e. it is rugable. It has been removed.
 | Platform   | Status      | Attestation    | Notes                                                                                                                                                                            |
 | ---------- | ----------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Apple iOS  | **Shipped** | App Attest     | Single fixed cert chain (1 root, 1 intermediate, credential). This spec describes this flow.                                                                                    |
-| Android    | Planned     | Play Integrity | Variable cert chain → needs a circuit builder fetched per device; the Play Integrity token is verified server-side. The credential key signs `client_data` with a separate P-256 sig the circuit verifies. |
+| Android    | Implemented (unverified on hardware) | Play Integrity + Key Attestation | Keystore attestation chain proven in-circuit (`app_attest_chain_android`); the Play Integrity token is verified server-side by the fees service (§2.7). The credential key signs `client_data` with a separate P-256 sig the circuit verifies. Needs Play Console keys + a real device to verify end-to-end. |
 | GrapheneOS | Future      | TBD            | Open question.                                                                                                                                                                  |
 
-Only the Apple flow is implemented today. The goal is a single sponsorship
-entrypoint that serves all platforms; the current `sponsor_zk` entrypoints are
-Apple-shaped and will be generalized for Android.
+Both platforms feed the same sponsorship entrypoints: the enrollment proof
+always exposes the same 4 public outputs, and a platform is enabled on-chain by
+trusting its circuit vkey hash (`trust_vkey`) and its attestation-root hash
+(`trust_root_ca`). Only a fixed Android chain shape is supported so far (§2.7);
+the per-device circuit-builder for arbitrary chain shapes remains future work.
 
 > **Backend services** (as opposed to end-user devices) use a separate
 > **password-gated FPC** (`packages/contracts/contracts/fee_paying/password_fpc`),
@@ -168,6 +170,48 @@ This prevents a transaction's private execution from being provable if it could
 exceed the FPC's configured `max_fee`. Without this check, an over-budget
 transaction could be proven, included in a block, and the FPC would be forced
 to pay more than `max_fee`.
+
+### 2.7 Android: Key Attestation Proof + Server-Verified Play Integrity
+
+The Android enrollment proof (`packages/contracts/circuits/app_attest_chain_android/`)
+plays the role §2.1's Apple proof plays, with the same 4 public outputs and the
+same client_data v2 layout. Differences:
+
+- **Chain**: Google Hardware Attestation Root (RSA-4096, e=65537) → one ECDSA
+  P-256 intermediate → AndroidKeyStore credential cert (P-256). Each pubkey is
+  pinned inside its chain-signed TBS. This is the only chain shape supported
+  so far; 2–3-intermediate chains and the Feb-2026 ECDSA P-384 root need their
+  own circuit variants. The circuit also asserts the attestation extension's
+  key origin is GENERATED (TEE/StrongBox-created, never imported).
+  `root_ca_hash` is Poseidon2 over the root RSA modulus packed into 17
+  31-byte-chunk Fields (vs Apple's 4-Field packed P-384 coordinates — the
+  preimage lengths differ, so the two platforms' trusted roots can never
+  collide in `trusted_roots`).
+- **client_data binding**: Android Keystore key attestation has no Apple-style
+  nonce path from client data into the credential cert. Instead the hardware
+  key signs the 32-byte Poseidon2-packed `client_data` hash (`SHA256withECDSA`),
+  and the circuit verifies that P-256 signature against the credential cert's
+  public key, plus asserts the attestation extension's
+  `attestationApplicationId` is the Obsidion package.
+- **Play Integrity is NOT in-circuit.** Enrollment posts the encrypted token,
+  cert chain, `clientDataHash`, and hardware signature to the fees service
+  (`POST /attestation/android/verify-token`,
+  `packages/backend/fees/src/attestation/`). The server decrypts the token
+  locally (AES-KW + AES-GCM with the Play Console keys), verifies Google's
+  ES256 signature, enforces `PLAY_RECOGNIZED` +
+  `MEETS_DEVICE_INTEGRITY`/`MEETS_STRONG_INTEGRITY` + package name, checks the
+  nonce binding `base64url(SHA256(clientDataHash ‖ signature))`, pins the chain
+  to the published Google roots, and rejects chains containing certificates on
+  Google's attestation revocation list
+  (`https://android.googleapis.com/attestation/status`). This is an enrollment
+  gate only: the server can refuse Android enrollment but contributes nothing
+  to on-chain trust, which rests entirely on the ZK proof.
+- **Device side**: Kotlin `AppAttestModule`
+  (`modules/native-ui/android/.../bridge/`), same JS interface as iOS. Env:
+  `PLAY_INTEGRITY_ENCRYPTION_KEY`, `PLAY_INTEGRITY_SIGNING_KEY`,
+  `ANDROID_PACKAGE_NAME`, `PLAY_INTEGRITY_ALLOW_DEV`, `SKIP_REVOCATION_CHECK`
+  (fees service); the app manifest needs the Play Console
+  `cloud_project_number`.
 
 ## 3. Flow 1: `fee_entrypoint_sponsor_zk`
 

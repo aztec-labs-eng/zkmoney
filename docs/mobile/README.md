@@ -325,5 +325,7 @@ cd .. && pnpm ios
   JDK 17 + `ANDROID_HOME`: `cd packages/mobile/wallet-mobile/android && ./gradlew
   :app:assembleDebug`. bb-rn.js links Aztec's zig-built Barretenberg archive via staged zig
   libc++ archives + bionic compat shims — see [bb-rn-js.md](bb-rn-js.md). Caveats: dev-client
-  debug builds are verified on an arm64 emulator only; App Attest has no Android analog (fee
-  sponsorship falls back; Play Integrity planned); x86_64 ABIs and release builds are pending.
+  debug builds are verified on an arm64 emulator only; the Android attestation path (Play
+  Integrity + Keystore Key Attestation via the Kotlin `AppAttest` module — see
+  docs/fees/fpc.md §2.7) needs a Play Console cloud project number + token keys and a real
+  device (emulators fall back to SponsorFPC); x86_64 ABIs and release builds are pending.
