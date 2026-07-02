@@ -7,3 +7,7 @@ node_modules
 .env
 .DS_Store
 
+
+# Android build outputs
+android/.cxx/
+native/Android/libs/
