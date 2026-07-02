@@ -116,9 +116,10 @@ bb-rn.js/
 │   │       ├── index.ts
 │   │       └── cached_net_crs.ts
 │   └── types/                 # Type definitions
-├── ios/
-│   ├── HybridBBRN.hpp         # JSI interface header
-│   └── HybridBBRN.mm          # Objective-C++ JSI implementation
+├── cpp/
+│   ├── HybridBBRN.hpp         # JSI interface header (shared iOS + Android)
+│   └── HybridBBRN.cpp         # C++ JSI implementation (shared iOS + Android)
+├── android/                   # Gradle + CMake module (links libbbrn.a + compat archives)
 └── native/
     ├── Rust/                  # Rust source code
     │   └── src/
@@ -127,7 +128,8 @@ bb-rn.js/
     │       └── witness_processing.rs
     ├── Frameworks/            # Pre-built XCFramework
     │   └── BBRN.xcframework/
-    └── Scripts/               # Build scripts
+    ├── Android/               # Android static libs (libs/<abi>/) incl. zig-built libc++
+    └── Scripts/               # Build scripts (build.sh iOS, build-android.sh Android)
 ```
 
 ---
@@ -187,6 +189,30 @@ The mobile foundation fork uses `BarretenbergApiNative` for crypto operations. S
 
 The `BBRNPrivateKernelProver` uses `BarretenbergApiNative` directly for proof generation. See
 [native-prover.md](native-prover.md).
+
+---
+
+## Android
+
+The module builds for Android (arm64-v8a; x86_64 pending). The Nitro spec declares
+`{ ios: 'c++', android: 'c++' }`, so the JSI implementation is shared `cpp/HybridBBRN.{hpp,cpp}`,
+and `android/` holds the Gradle + CMake module. Rust static libs are cross-compiled with cargo-ndk:
+
+```bash
+pnpm build:native:android   # runs native/Scripts/build-android.sh
+```
+
+Linking is nonstandard: Aztec's prebuilt `barretenberg-static-arm64-android.tar.gz` is zig-built
+against LLVM libc++ (`std::__1`), which is link-incompatible with the NDK's `std::__ndk1` libc++.
+The module therefore links zig-built static libc++/libc++abi archives staged in
+`native/Android/libs/<abi>/` (`build-android.sh` assumes they are already staged; producing them
+requires zig), plus `bionic-compat.c` shims for glibc/musl symbols bionic lacks
+(`__errno_location`, `__ctype_b_loc`/`__ctype_tolower_loc`, `__res_init`, `aligned_alloc`, `bcmp`,
+`getrandom`, `strtod_l`/`strtof_l`) and a `libcxx-compat-thunks.S` mangling alias. The
+zig-namespaced libc++ coexists with the app's `c++_shared`.
+
+On Android the CRS loader (`src/crs/rn/cached_net_crs.ts` → `resolveBundledCrsPath`) copies the
+bundled `bn254.local` / `grumpkin.local` APK assets into the app files directory on first use.
 
 ---
 

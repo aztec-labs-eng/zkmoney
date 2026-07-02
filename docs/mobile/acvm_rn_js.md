@@ -143,11 +143,15 @@ acvm_rn_js/
 ├── ios/
 │   ├── ACVMRN.h              # JSI interface header
 │   └── ACVMRN.mm             # Objective-C++ JSI implementation
+├── cpp/
+│   └── ACVMRNBindings.{hpp,cpp}  # Portable C++ JSI bindings (std::thread, used on Android)
+├── android/                  # Gradle + CMake module (com.acvmrn, fbjni CallInvokerHolder)
 ├── native/
-│   └── rust/
-│       ├── src/lib.rs        # Rust ACVM bindings
-│       ├── Cargo.toml
-│       └── include/acvmrn.h  # C ABI header
+│   ├── rust/
+│   │   ├── src/lib.rs        # Rust ACVM bindings
+│   │   ├── Cargo.toml
+│   │   └── include/acvmrn.h  # C ABI header
+│   └── Android/              # Android static libs (libs/<abi>/libacvmrn.a)
 ├── XCFrameworks/
 │   └── ACVMRN.xcframework/   # Pre-built iOS framework
 └── acvm-rn.podspec           # CocoaPods spec
@@ -179,6 +183,9 @@ pnpm run build:ios
 
 # Full XCFramework (ios_sim + ios)
 pnpm run build:native
+
+# Android static libs (arm64-v8a; x86_64 pending)
+sh ./Scripts/build-android.sh all
 ```
 
 Requires:
@@ -189,6 +196,13 @@ Requires:
   rustup target add aarch64-apple-ios-sim aarch64-apple-ios
   ```
 - Optional: `sccache` for faster rebuilds
+
+### Android
+
+The Android module (`android/`, `com.acvmrn.ACVMRNPackage`) installs the shared `cpp/` JSI
+bindings (std::thread instead of GCD) through an fbjni `CallInvokerHolder` JNI adapter. Building
+the Rust static lib requires `cargo-ndk` and the Android targets
+(`rustup target add aarch64-linux-android`); output is staged in `native/Android/libs/<abi>/`.
 
 ---
 

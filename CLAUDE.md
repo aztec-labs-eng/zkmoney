@@ -38,18 +38,19 @@ long lines and the editor handles soft-wrap. Preserve that style on edits.
 
 ## Tech Stack
 
-| Layer                | Tech                     | Version          |
-| -------------------- | ------------------------ | ---------------- |
-| Package Manager      | pnpm                     | 9.14.4           |
-| Node.js              | required                 | >= 20.10.0       |
-| TypeScript           | strict, ES2022           | 5.7.3            |
-| Backend              | Express.js               | 4.21.2           |
-| Mobile               | React Native + Expo      | 0.81.5 / 54.0.33 |
-| L2 Contracts         | Noir (Aztec)             | —                |
-| L1 Contracts         | Solidity (Foundry/Forge) | —                |
-| Testing              | Vitest                   | —                |
-| iOS minimum          | iOS 15.1                 | Xcode 15+        |
-| Rust (mobile native) | required for JSI modules | 1.89.0           |
+| Layer                | Tech                      | Version           |
+| -------------------- | ------------------------- | ----------------- |
+| Package Manager      | pnpm                      | 9.14.4            |
+| Node.js              | required                  | >= 20.10.0        |
+| TypeScript           | strict, ES2022            | 5.7.3             |
+| Backend              | Express.js                | 4.21.2            |
+| Mobile               | React Native + Expo       | 0.81.5 / 54.0.33  |
+| L2 Contracts         | Noir (Aztec)              | —                 |
+| L1 Contracts         | Solidity (Foundry/Forge)  | —                 |
+| Testing              | Vitest                    | —                 |
+| iOS minimum          | iOS 15.1                  | Xcode 15+         |
+| Android minimum      | minSdk 24, arm64-v8a      | NDK 27.1, JDK 17  |
+| Rust (mobile native) | required for JSI modules  | 1.89.0            |
 
 ## Commands
 
@@ -81,6 +82,14 @@ pnpm build:all             # Build chain: bb-rn.js → foundation → pxe → @o
 pnpm start --reset-cache   # Start Metro dev server (Debug mode only)
 pnpm ios                   # Run on iOS device
 npx expo run:ios --device  # Alternative: build + install via Expo CLI
+pnpm android               # Run on Android (needs JDK 17 + ANDROID_HOME)
+cd android && ./gradlew :app:assembleDebug   # Direct Android debug APK build
+
+# Android native Rust libs (cargo-ndk; arm64-v8a only for now):
+#   pnpm build:native:android           in aztec/bb-rn.js and noir/noirc_abi_rn
+#   sh ./Scripts/build-android.sh all   in noir/acvm_rn_js
+# bb-rn.js's script assumes the zig-built libc++ archives are already staged in
+# native/Android/libs/<abi>/ (rebuilding those requires zig).
 ```
 
 ### Per-package
@@ -523,7 +532,8 @@ and resolve through hoisting from the root workspace. `@obsidion/core/types` and
 ### iOS build notes
 
 - Platform: iOS 15.1+ (ARM64 device + simulator)
-- Android: not yet implemented
+- Android: ported (arm64-v8a, minSdk 24, Compose UI). Debug builds verified on emulator only;
+  App Attest absent (fee sponsorship falls back; Play Integrity planned); x86_64 + release pending
 - C++20 required (React Native New Architecture + Fabric)
 - CRS files (bn254.local, grumpkin.local) must be manually added to Xcode project
 - Use Release mode for proving performance; Debug mode for hot reload

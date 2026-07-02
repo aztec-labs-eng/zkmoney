@@ -111,11 +111,15 @@ noirc_abi_rn/
 ├── ios/
 │   ├── NoircAbiRN.h          # JSI interface header
 │   └── NoircAbiRN.mm         # Objective-C++ JSI implementation
+├── cpp/
+│   └── NoircAbiRNBindings.{hpp,cpp}  # Portable C++ JSI bindings (std::thread, used on Android)
+├── android/                  # Gradle + CMake module (com.noircabirn, fbjni CallInvokerHolder)
 ├── native/
-│   └── rust/
-│       ├── src/lib.rs        # Rust ABI bindings
-│       ├── Cargo.toml
-│       └── native/rust/include/noircabirn.h  # C ABI header
+│   ├── rust/
+│   │   ├── src/lib.rs        # Rust ABI bindings
+│   │   ├── Cargo.toml
+│   │   └── native/rust/include/noircabirn.h  # C ABI header
+│   └── Android/              # Android static libs (libs/<abi>/libnoirc_abi_rn.a)
 ├── XCFrameworks/
 │   └── NoircAbiRN.xcframework/   # Pre-built iOS framework
 └── noirc-abi-rn.podspec      # CocoaPods spec
@@ -150,6 +154,9 @@ pnpm run build:ios
 
 # Full XCFramework
 pnpm run build:native
+
+# Android static libs (arm64-v8a; x86_64 pending)
+pnpm run build:native:android
 ```
 
 Requires:
@@ -160,6 +167,13 @@ Requires:
   rustup target add aarch64-apple-ios-sim aarch64-apple-ios
   ```
 - Optional: `sccache` for faster rebuilds
+
+### Android
+
+The Android module (`android/`, `com.noircabirn.NoircAbiRNPackage`) installs the shared `cpp/`
+JSI bindings (std::thread instead of GCD) through an fbjni `CallInvokerHolder` JNI adapter.
+Building the Rust static lib requires `cargo-ndk` and the Android targets
+(`rustup target add aarch64-linux-android`); output is staged in `native/Android/libs/<abi>/`.
 
 ---
 

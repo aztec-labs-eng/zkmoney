@@ -318,4 +318,12 @@ cd .. && pnpm ios
 ## Platform Support
 
 - **iOS:** Fully supported (ARM64 device + simulator)
-- **Android:** Not yet implemented
+- **Android:** Ported (arm64-v8a). All JSI modules build for Android via cargo-ndk
+  (`pnpm build:native:android` in bb-rn.js / noirc_abi_rn, `sh ./Scripts/build-android.sh all` in
+  acvm_rn_js), the UI is a full Jetpack Compose port of the SwiftUI screens, and
+  react-native-keys has an AndroidKeyStore + BiometricPrompt implementation. Build the app with
+  JDK 17 + `ANDROID_HOME`: `cd packages/mobile/wallet-mobile/android && ./gradlew
+  :app:assembleDebug`. bb-rn.js links Aztec's zig-built Barretenberg archive via staged zig
+  libc++ archives + bionic compat shims — see [bb-rn-js.md](bb-rn-js.md). Caveats: dev-client
+  debug builds are verified on an arm64 emulator only; App Attest has no Android analog (fee
+  sponsorship falls back; Play Integrity planned); x86_64 ABIs and release builds are pending.
