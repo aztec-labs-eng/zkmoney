@@ -25,6 +25,9 @@
     "dest",
     "src",
     "ios",
+    "android",
+    "!android/build",
+    "!android/.cxx",
     "!*.test.*"
   ]
 }

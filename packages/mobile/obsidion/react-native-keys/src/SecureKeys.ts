@@ -6,8 +6,10 @@ import type {
 } from "./types.js"
 
 // Platform.OS triggers PlatformConstants TurboModule which isn't registered in bridgeless mode.
-// Hardcode since this is an iOS-only app.
-const Platform = { OS: "ios" as const, select: <T>(obj: { ios?: T; default?: T }) => obj.ios ?? obj.default }
+// The native SecureKeys module ships for both iOS (ios/SecureKeys.mm) and Android
+// (android/, com.obsidionkeys), so instead of consulting Platform.OS we treat the
+// platform as supported whenever the native module is registered.
+const isSupportedPlatform = NativeModules.SecureKeys != null
 
 const LOG_PREFIX = "[SecureKeys]"
 
@@ -126,7 +128,9 @@ function ensureJSI(): NonNullable<typeof jsi> {
  * Signing is now handled via passkeys using react-native-passkey.
  *
  * This module now only provides MSK (Master Secret Key) operations for storing
- * the Aztec secret key in the iOS Keychain with biometric protection.
+ * the Aztec secret key in the iOS Keychain (biometric-gated reads) or, on
+ * Android, encrypted at rest with an AndroidKeyStore AES-GCM key and gated by
+ * BiometricPrompt on read.
  *
  * Implements ISecureKeysMSKAPI from types.ts
  */
@@ -142,8 +146,8 @@ export const SecureKeys: ISecureKeysMSKAPI = {
   async storeMasterSecret(mskHex: string): Promise<void> {
     console.log(`${LOG_PREFIX} ➡️ storeMasterSecret() called`)
 
-    if (Platform.OS !== "ios") {
-      throw new Error("SecureKeys is only available on iOS")
+    if (!isSupportedPlatform) {
+      throw new Error("SecureKeys is only available on iOS and Android")
     }
 
     try {
@@ -164,8 +168,8 @@ export const SecureKeys: ISecureKeysMSKAPI = {
   async loadMasterSecret(): Promise<string> {
     console.log(`${LOG_PREFIX} ➡️ loadMasterSecret() called`)
 
-    if (Platform.OS !== "ios") {
-      throw new Error("SecureKeys is only available on iOS")
+    if (!isSupportedPlatform) {
+      throw new Error("SecureKeys is only available on iOS and Android")
     }
 
     try {
@@ -189,7 +193,7 @@ export const SecureKeys: ISecureKeysMSKAPI = {
   async deleteMasterSecret(): Promise<boolean> {
     console.log(`${LOG_PREFIX} ➡️ deleteMasterSecret() called`)
 
-    if (Platform.OS !== "ios") {
+    if (!isSupportedPlatform) {
       return false
     }
 
@@ -218,8 +222,8 @@ export const SecureMsk = {
    * Expects a Uint8Array; value is encoded as hex string before passing to native.
    */
   async store(msk: Uint8Array): Promise<void> {
-    if (Platform.OS !== "ios") {
-      throw new Error("SecureMsk is only available on iOS")
+    if (!isSupportedPlatform) {
+      throw new Error("SecureMsk is only available on iOS and Android")
     }
 
     const secureKeys = ensureJSI()
@@ -232,8 +236,8 @@ export const SecureMsk = {
    * Returns a 32-byte Uint8Array.
    */
   async load(): Promise<Uint8Array> {
-    if (Platform.OS !== "ios") {
-      throw new Error("SecureMsk is only available on iOS")
+    if (!isSupportedPlatform) {
+      throw new Error("SecureMsk is only available on iOS and Android")
     }
 
     const secureKeys = ensureJSI()
@@ -249,7 +253,7 @@ export const SecureMsk = {
    * Delete the master secret key from the Keychain.
    */
   async delete(): Promise<void> {
-    if (Platform.OS !== "ios") {
+    if (!isSupportedPlatform) {
       return
     }
 
@@ -263,11 +267,12 @@ export const SecureMsk = {
  *
  * Stored in iOS Keychain with kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
  * and NO biometric flags — reads never trigger FaceID. Device-only, no iCloud sync.
+ * On Android: AndroidKeyStore-AES-GCM-encrypted, never biometric-gated.
  */
 export const SecureGrumpkinKey: ISecureKeysGrumpkinAPI = {
   async storeGrumpkinKey(hex: string): Promise<void> {
-    if (Platform.OS !== "ios") {
-      throw new Error("SecureGrumpkinKey is only available on iOS")
+    if (!isSupportedPlatform) {
+      throw new Error("SecureGrumpkinKey is only available on iOS and Android")
     }
 
     const secureKeys = ensureJSI()
@@ -275,8 +280,8 @@ export const SecureGrumpkinKey: ISecureKeysGrumpkinAPI = {
   },
 
   async loadGrumpkinKey(): Promise<string | null> {
-    if (Platform.OS !== "ios") {
-      throw new Error("SecureGrumpkinKey is only available on iOS")
+    if (!isSupportedPlatform) {
+      throw new Error("SecureGrumpkinKey is only available on iOS and Android")
     }
 
     const secureKeys = ensureJSI()
@@ -284,7 +289,7 @@ export const SecureGrumpkinKey: ISecureKeysGrumpkinAPI = {
   },
 
   async grumpkinKeyExists(): Promise<boolean> {
-    if (Platform.OS !== "ios") {
+    if (!isSupportedPlatform) {
       return false
     }
 
@@ -297,7 +302,7 @@ export const SecureGrumpkinKey: ISecureKeysGrumpkinAPI = {
   },
 
   async deleteGrumpkinKey(): Promise<boolean> {
-    if (Platform.OS !== "ios") {
+    if (!isSupportedPlatform) {
       return false
     }
 
@@ -312,11 +317,13 @@ export const SecureGrumpkinKey: ISecureKeysGrumpkinAPI = {
  * Stored in iOS Keychain with kSecAttrSynchronizable + AfterFirstUnlock and
  * NO biometric flags — reads never trigger FaceID, and the item syncs via
  * iCloud Keychain (survives reinstall / new device on the same Apple account).
+ * On Android there is no keychain-sync equivalent: the map is stored locally
+ * only (does NOT survive reinstall or reach other devices).
  */
 export const SecurePasskeyIdentityMap: ISecureKeysPasskeyIdentityMapAPI = {
   async storePasskeyIdentityMap(json: string): Promise<void> {
-    if (Platform.OS !== "ios") {
-      throw new Error("SecurePasskeyIdentityMap is only available on iOS")
+    if (!isSupportedPlatform) {
+      throw new Error("SecurePasskeyIdentityMap is only available on iOS and Android")
     }
 
     const secureKeys = ensureJSI()
@@ -324,8 +331,8 @@ export const SecurePasskeyIdentityMap: ISecureKeysPasskeyIdentityMapAPI = {
   },
 
   async loadPasskeyIdentityMap(): Promise<string | null> {
-    if (Platform.OS !== "ios") {
-      throw new Error("SecurePasskeyIdentityMap is only available on iOS")
+    if (!isSupportedPlatform) {
+      throw new Error("SecurePasskeyIdentityMap is only available on iOS and Android")
     }
 
     const secureKeys = ensureJSI()
@@ -333,7 +340,7 @@ export const SecurePasskeyIdentityMap: ISecureKeysPasskeyIdentityMapAPI = {
   },
 
   async deletePasskeyIdentityMap(): Promise<boolean> {
-    if (Platform.OS !== "ios") {
+    if (!isSupportedPlatform) {
       return false
     }
 
