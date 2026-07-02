@@ -1,7 +1,7 @@
 import type { Transaction } from "@obsidion/front-core"
 import { QueueStatus } from "@obsidion/core/constants"
 import type { NativeContactChatMessageDTO, NativeContactPayload } from "../../modules/native-ui"
-import type { DepositRecord, WithdrawalRecord } from "@obsidion/front-core"
+import type { DepositRecord, SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 import type { PaymentRequest } from "./requestStorage"
 
 export interface SelectedContact {
@@ -30,6 +30,8 @@ export interface BuildChatMessageSources {
   requests?: PaymentRequest[]
   bridge?: {
     deposits?: DepositRecord[]
+    /** SIPA-path deposits; self-initiated records match by sender walletAddress. */
+    sipaDeposits?: SIPADepositRecord[]
     withdrawals?: WithdrawalRecord[]
   }
   paylinks?: PaylinkChatItem[]
@@ -88,6 +90,22 @@ export function buildChatMessages(
       })
     }
 
+    for (const deposit of bridgeHistory.sipaDeposits ?? []) {
+      if (deposit.walletAddress?.toLowerCase() !== contactAddressLower) continue
+      // resolved: the address was minted but nothing observable happened yet —
+      // hidden like the legacy awaiting_funds until funding/broadcast lands.
+      if (deposit.phase === "resolved") continue
+      const status = sipaDepositStatus(deposit)
+      messages.push({
+        id: deposit.sipaAddress,
+        dateLabel: formatDateLabel(deposit.startTime),
+        timeLabel: sipaTimeLabel(deposit, status),
+        amount: `+$${formatAmount(deposit.amount)}`,
+        role: transferRole("received", status),
+        _ts: deposit.startTime,
+      })
+    }
+
     for (const withdrawal of bridgeHistory.withdrawals ?? []) {
       if (withdrawal.recipient?.toLowerCase() !== contactAddressLower) continue
       const status = bridgeWithdrawalStatus(withdrawal)
@@ -120,13 +138,8 @@ export function buildChatMessages(
       // XMTP receives write `from` as the sender's tag and the canonical L2
       // address as `senderL2Address` — match the latter so they land in the
       // matching contact's chat history.
-      const senderL2 =
-        !isSend && "senderL2Address" in tx ? (tx as any).senderL2Address : undefined
-      return (
-        toAddr === contactAddress ||
-        fromAddr === contactAddress ||
-        senderL2 === contactAddress
-      )
+      const senderL2 = !isSend && "senderL2Address" in tx ? (tx as any).senderL2Address : undefined
+      return toAddr === contactAddress || fromAddr === contactAddress || senderL2 === contactAddress
     })
 
     for (const tx of filtered) {
@@ -187,6 +200,21 @@ function bridgeDepositStatus(record: DepositRecord): ChatTransferStatus {
 function bridgeWithdrawalStatus(record: WithdrawalRecord): ChatTransferStatus {
   if (record.phase === "failed") return "failed"
   return record.phase === "done" ? "confirmed" : "pending"
+}
+
+function sipaDepositStatus(record: SIPADepositRecord): ChatTransferStatus {
+  if (record.phase === "failed") return "failed"
+  // recovered = the funds left the SIPA back to an L1 wallet — settled, not pending.
+  if (record.phase === "claimed" || record.phase === "recovered") return "confirmed"
+  return "pending"
+}
+
+function sipaTimeLabel(record: SIPADepositRecord, status: ChatTransferStatus): string {
+  // A recoverable deposit is permanently stuck for the sweep path (e.g. at or
+  // below the fee floor) — "Pending" would promise progress that will never come.
+  if (record.phase === "recoverable") return "Needs recovery"
+  if (record.phase === "recovered") return "Recovered"
+  return transferTimeLabel(status, record.startTime)
 }
 
 function transactionStatus(tx: Transaction): ChatTransferStatus {

@@ -17,6 +17,7 @@ import {
   parseUnits,
   type Address,
   type Hash,
+  type Hex,
 } from "viem"
 
 // The Reown AppKit types and modules trip Metro's type resolver in React Native/Expo
@@ -191,6 +192,19 @@ interface WalletConnectContextValue extends WalletConnectState {
   refreshBalance: () => Promise<void>
   generateDepositAddress: (tag: string) => Promise<DepositAddress>
   sendDeposit: (amount: string) => Promise<Hash>
+  /**
+   * Send a raw L1 transaction (`to` + calldata) through the connected wallet
+   * and return the tx hash. Drives the same awaiting-signature/pending/failed
+   * txStatus the deposit UI renders, but writes NO deposit record and hands
+   * off to NO tracker — record lifecycle belongs to the calling flow. The
+   * SIPA path submits self-sweeps and recoverERC20 exits through this.
+   */
+  sendL1Transaction: (to: Address, data: Hex, statusAmount?: string) => Promise<Hash>
+  /**
+   * ERC-20 `transfer(to, amount)` sugar over {@link sendL1Transaction}. The
+   * SIPA deposit path sends to CCIP-resolved addresses through this.
+   */
+  sendErc20Transfer: (to: Address, amount: string) => Promise<Hash>
   /**
    * Flip the reducer's txStatus to `awaiting_signature`. Exposed so
    * non-WC deposit hand-off flows (EIP-681 deeplink, etc.) can drive the
@@ -617,6 +631,93 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
     ],
   )
 
+  /**
+   * Raw L1 send through the connected wallet — the SIPA path's submission
+   * channel (deposit transfers, self-sweeps, recoverERC20 exits). Same
+   * chain-switch + deeplink dance as `sendDeposit` (kept self-contained:
+   * `sendDeposit` retires with the legacy stealth stack), but deliberately
+   * record-free — the calling flow owns its store.
+   */
+  const sendL1Transaction = useCallback(
+    async (to: Address, data: Hex, statusAmount = ""): Promise<Hash> => {
+      if (!walletProvider) throw new Error("Wallet not connected")
+
+      dispatch({ type: "SET_TX_AWAITING_SIGNATURE", amount: statusAmount })
+
+      try {
+        // Best-effort chain nudge; the sendTransaction below carries the
+        // chainId per-request regardless (see sendDeposit for the full story).
+        const chainIdHex = `0x${TARGET_CHAIN.id.toString(16)}`
+        const currentChainHex = (await walletProvider.request({ method: "eth_chainId" })) as string
+        const alreadyOnTarget = currentChainHex && parseInt(currentChainHex, 16) === TARGET_CHAIN.id
+        try {
+          if (!alreadyOnTarget) {
+            const switchPromise = walletProvider.request({
+              method: "wallet_switchEthereumChain",
+              params: [{ chainId: chainIdHex }],
+            })
+            const deepLinkForSwitch = await StorageUtil.getWalletConnectDeepLink()
+            if (deepLinkForSwitch?.href) {
+              CoreHelperUtil.openLink(deepLinkForSwitch.href)
+            }
+            await switchPromise
+          }
+        } catch (switchErr) {
+          console.warn("[WalletConnect] chain switch failed (non-fatal):", switchErr)
+        }
+
+        const walletClient = createWalletClient({
+          chain: TARGET_CHAIN,
+          transport: custom(walletProvider),
+        })
+        const [account] = await walletClient.getAddresses()
+
+        const txPromise = walletClient.sendTransaction({ account, to, data })
+
+        const deepLink = await StorageUtil.getWalletConnectDeepLink()
+        if (deepLink?.href) {
+          CoreHelperUtil.openLink(deepLink.href)
+        }
+
+        const hash = await txPromise
+        dispatch({ type: "SET_TX_PENDING", hash })
+        return hash
+      } catch (err: any) {
+        const message = err?.message ?? "Transaction failed"
+        dispatch({ type: "SET_TX_FAILED", error: message })
+        throw err
+      }
+    },
+    [walletProvider],
+  )
+
+  const sendErc20Transfer = useCallback(
+    async (to: Address, amount: string): Promise<Hash> => {
+      const ERC20_TRANSFER_ABI = [
+        {
+          name: "transfer",
+          type: "function",
+          inputs: [
+            { name: "to", type: "address" },
+            { name: "amount", type: "uint256" },
+          ],
+          outputs: [{ name: "", type: "bool" }],
+          stateMutability: "nonpayable",
+        },
+      ] as const
+      return sendL1Transaction(
+        getL1TokenAddress(),
+        encodeFunctionData({
+          abi: ERC20_TRANSFER_ABI,
+          functionName: "transfer",
+          args: [to, parseUnits(amount, TOKEN_DECIMALS)],
+        }),
+        amount,
+      )
+    },
+    [sendL1Transaction],
+  )
+
   // ---------------------------------------------------------------------------
   // Non-WC deposit hand-off hooks
   // ---------------------------------------------------------------------------
@@ -770,6 +871,8 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
       refreshBalance: fetchBalance,
       generateDepositAddress,
       sendDeposit,
+      sendL1Transaction,
+      sendErc20Transfer,
       beginAwaitingSignature,
       markTxFailed,
       watchTransaction,
@@ -782,6 +885,8 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
       fetchBalance,
       generateDepositAddress,
       sendDeposit,
+      sendL1Transaction,
+      sendErc20Transfer,
       beginAwaitingSignature,
       markTxFailed,
       watchTransaction,

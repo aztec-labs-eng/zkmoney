@@ -17,6 +17,7 @@ import {
   DepositStorage,
   DepositTrackingService,
   ActivityFeed,
+  SIPADepositStore,
   WithdrawalStorage,
   WithdrawalTrackingService,
   TxLifecycleService,
@@ -207,7 +208,11 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           try {
             const depositStore = DepositStorage.get(asyncStorageAdapter)
             const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
-            const activityFeed = ActivityFeed.get(depositStore, withdrawalStore)
+            // The SIPA store rides as the feed's third source from first
+            // construction — it only contributes rows once SIPA deposits exist.
+            const sipaDepositStore = SIPADepositStore.get(asyncStorageAdapter)
+            void sipaDepositStore.load()
+            const activityFeed = ActivityFeed.get(depositStore, withdrawalStore, sipaDepositStore)
             const notificationStore = AppNotificationStore.get(asyncStorageAdapter)
             const notificationProducers = NotificationProducerRegistry.get()
             notificationProducers.register(

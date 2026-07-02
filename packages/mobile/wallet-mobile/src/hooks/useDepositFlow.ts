@@ -38,8 +38,9 @@ import {
   groupBridgeHistory,
   type DepositRecord,
   registerAwaitingFundsDeposit,
-  type ActivityItem,
+  SIPADepositStore,
   WithdrawalStorage,
+  type ActivityItem,
 } from "@obsidion/front-core"
 import type { WalletItemData } from "../../modules/native-ui"
 
@@ -54,9 +55,19 @@ interface UseDepositFlowArgs {
   userTag: string
   /** Called when a deposit completes — trigger balance refresh. */
   onDepositComplete?: () => void
+  /**
+   * Whether this flow owns the cross-tab entry handlers (Activity tab /
+   * NewPayment "Deposit"). Off when another deposit flow (the SIPA path) is
+   * the active one — both hooks stay mounted, one set of handlers wins.
+   */
+  registerHandlers?: boolean
 }
 
-export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArgs) {
+export function useDepositFlow({
+  userTag,
+  onDepositComplete,
+  registerHandlers = true,
+}: UseDepositFlowArgs) {
   // Ref keeps the latest identity so callbacks never read a stale closure.
   const userTagRef = useRef(userTag)
   useEffect(() => {
@@ -99,6 +110,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     const feed = ActivityFeed.get(
       DepositStorage.get(asyncStorageAdapter),
       WithdrawalStorage.get(asyncStorageAdapter),
+      SIPADepositStore.get(asyncStorageAdapter),
     )
     return feed.list()
   })
@@ -126,6 +138,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     const feed = ActivityFeed.get(
       DepositStorage.get(asyncStorageAdapter),
       WithdrawalStorage.get(asyncStorageAdapter),
+      SIPADepositStore.get(asyncStorageAdapter),
     )
     setFeedItems(feed.list())
     const unsubscribe = feed.onChanged((items) => setFeedItems(items))
@@ -228,12 +241,14 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
   // Register the deposit flow start handler for the BottomSheet context
   // so the Activity tab can re-open the flow.
   useEffect(() => {
+    if (!registerHandlers) return
     setDepositFlowStartHandler(openDepositFlow)
-  }, [setDepositFlowStartHandler, openDepositFlow])
+  }, [registerHandlers, setDepositFlowStartHandler, openDepositFlow])
 
   // Register the deposit-with-wallet handler so the Activity tab can open
   // the deposit flow pre-connected to a specific WC wallet (skip picker).
   useEffect(() => {
+    if (!registerHandlers) return
     setDepositFlowStartWithWalletHandler(async (wallet) => {
       try {
         await walletConnect.disconnect()
@@ -246,7 +261,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
       // The auto-navigate effect will pick up the connection transition
       // and call enterDepositDetail() once the WC handshake completes.
     })
-  }, [setDepositFlowStartWithWalletHandler, walletConnect, setDepositFlowVisible])
+  }, [registerHandlers, setDepositFlowStartWithWalletHandler, walletConnect, setDepositFlowVisible])
 
   // ────────────────────────────────────────────────────────────────────────
   // Callbacks

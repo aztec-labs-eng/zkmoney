@@ -50,6 +50,13 @@ vi.mock("@obsidion/front-core", () => ({
       onListChanged: vi.fn(() => vi.fn()),
     }),
   },
+  SIPADepositStore: {
+    get: () => ({
+      list: () => [],
+      load: vi.fn(async () => undefined),
+      onListChanged: vi.fn(() => vi.fn()),
+    }),
+  },
   registerAwaitingFundsDeposit: vi.fn(),
   useAccountContext: () => ({ obsidionAccount: null }),
   useTransactions: () => ({ transactions: [] }),

@@ -14,8 +14,6 @@ const { fetchRecordsMock, selectResolverMock, FAKE_ARTIFACT } = vi.hoisted(() =>
 vi.mock("@obsidion/sdk", () => ({
   fetchSipaResolverRecords: fetchRecordsMock,
   selectManifestSipaResolver: selectResolverMock,
-}))
-vi.mock("@obsidion/contracts", () => ({
   getSipaBroadcasterArtifact: () => FAKE_ARTIFACT,
 }))
 vi.mock("@aztec/aztec.js/addresses", () => ({

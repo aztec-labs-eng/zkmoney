@@ -18,11 +18,7 @@ export type HomeTransactionKind =
   | "incomingRequest"
   | "outgoingLink"
 
-export type HomeTransactionAvatarType =
-  | "brandGradient"
-  | "brandGradientIcon"
-  | "image"
-  | "contact"
+export type HomeTransactionAvatarType = "brandGradient" | "brandGradientIcon" | "image" | "contact"
 
 export interface NativeHomeTransactionAvatar {
   type: HomeTransactionAvatarType
@@ -455,13 +451,7 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
    *   (post-submit + post-persist). Modal dismisses; activity row tracks
    *   mining via the polling loop.
    */
-  step:
-    | "amount"
-    | "confirm"
-    | "sending"
-    | "handed-off"
-    | "success"
-    | "failed"
+  step: "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed"
   /** JSON-encoded `NativeContactPayload`. */
   contact: string
   currentUserName: string
@@ -819,14 +809,7 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    * sheet (which triggers a refund); the modal sits in `refunding` during
    * the refund prove (with its own Cancel button).
    */
-  step:
-    | "intro"
-    | "amount"
-    | "confirm"
-    | "sending"
-    | "success"
-    | "share"
-    | "refunding"
+  step: "intro" | "amount" | "confirm" | "sending" | "success" | "share" | "refunding"
   amount: string
   provingStage: string
   provingElapsed: number
@@ -1257,6 +1240,12 @@ export interface NativeManualTransferViewProps extends ViewProps {
    * is shared from the Share button so the QR and Share flow stay in sync.
    */
   qrPayload: string
+  /**
+   * Address-lifetime caveat rendered under the warning banner (e.g. the SIPA
+   * path's single-use, ~24h-validity framing). Empty/omitted hides the row —
+   * legacy stealth addresses have no expiry to warn about.
+   */
+  validityNote?: string
   onCopyTap?: () => void
   onShareTap?: () => void
   onRefreshTap?: () => void

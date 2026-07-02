@@ -25,7 +25,7 @@ import {
   type Contact,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
-import { IS_TEST_ACCOUNT } from "../../src/config"
+import { IS_TEST_ACCOUNT, OXIDE_ENV_OVERRIDE } from "../../src/config"
 import { seedTestTags } from "../../src/utils/seedTestTags"
 import {
   NativeHomeView,
@@ -52,6 +52,7 @@ import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/component
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
+import { useSIPADepositFlow } from "../../src/hooks/useSIPADepositFlow"
 import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
 import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import {
@@ -217,10 +218,21 @@ function HomeWithAccount() {
     }
   }, [loadAssets])
 
-  const depositFlow = useDepositFlow({
+  // SIPA deposit path on a dev.json-shaped oxide env; the legacy stealth
+  // stack everywhere else. Both hooks stay mounted (hooks-order rule) — the
+  // gate decides which one owns the screens and the cross-tab handlers.
+  const sipaDepositEnabled = OXIDE_ENV_OVERRIDE != null
+  const legacyDepositFlow = useDepositFlow({
     userTag,
     onDepositComplete: handleDepositComplete,
+    registerHandlers: !sipaDepositEnabled,
   })
+  const sipaDepositFlow = useSIPADepositFlow({
+    userTag,
+    onDepositComplete: handleDepositComplete,
+    enabled: sipaDepositEnabled,
+  })
+  const depositFlow = sipaDepositEnabled ? sipaDepositFlow : legacyDepositFlow
   const connectWalletVisible =
     depositFlow.depositFlowVisible && depositFlow.depositStep === "connect"
 
@@ -577,9 +589,35 @@ function HomeWithAccount() {
           type: "TX_DETAIL_SELECT",
           tx: enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
         })
+        return
+      }
+      // SIPA rows (bubble id = the SIPA address). A stuck deposit offers the
+      // recoverERC20 exit; anything else gets a phase summary.
+      const sipaRecord = sipaDepositFlow.sipaRecords.find(
+        (r) => r.sipaAddress.toLowerCase() === id.toLowerCase(),
+      )
+      if (sipaRecord) {
+        if (sipaRecord.phase === "recoverable") {
+          Alert.alert(
+            "Deposit needs recovery",
+            "This deposit can't be swept (it's at or below the protocol fee). Recover it back to your connected wallet?",
+            [
+              { text: "Not now", style: "cancel" },
+              {
+                text: "Recover",
+                onPress: () => void sipaDepositFlow.recoverDeposit(sipaRecord),
+              },
+            ],
+          )
+          return
+        }
+        Alert.alert(
+          "SIPA deposit",
+          `Status: ${sipaRecord.phase}\nAmount: ${sipaRecord.amount} ${sipaRecord.tokenSymbol}`,
+        )
       }
     },
-    [visibleDeposits, withdrawals, contactsDirectoryForTx],
+    [visibleDeposits, withdrawals, contactsDirectoryForTx, sipaDepositFlow],
   )
 
   // Fires when the user taps the contact-identity hero in the tx-detail
@@ -732,11 +770,11 @@ function HomeWithAccount() {
     () =>
       JSON.stringify(
         buildChatMessages(walletThreadContact, {
-          bridge: { deposits, withdrawals },
+          bridge: { deposits, sipaDeposits: sipaDepositFlow.sipaRecords, withdrawals },
           paylinks: [],
         }),
       ),
-    [walletThreadContact, deposits, withdrawals],
+    [walletThreadContact, deposits, sipaDepositFlow.sipaRecords, withdrawals],
   )
 
   // ─── Tap handlers ────────────────────────────────────────────────────────

@@ -161,10 +161,52 @@ export async function readSipaFundingStatus(
   return { balance, fee, sweepable: balance > fee }
 }
 
+/**
+ * The protocol deposit-fee floor for `token`. The receive UX pre-checks
+ * `amount > fee` before any send — `Pool.tippedDeposit` hard-reverts at or
+ * below it, and a third-party sender has no client guard, which is why the
+ * recovery affordance exists.
+ */
+export async function readDepositFee(
+  publicClient: PublicClient,
+  depositFeeStore: Address,
+  token: Address,
+): Promise<bigint> {
+  return (await publicClient.readContract({
+    address: depositFeeStore,
+    abi: DepositFeeStoreAbi,
+    functionName: "depositFee",
+    args: [token],
+  } as never)) as bigint
+}
+
 /** The L1 transaction target + calldata for a recipient-self-sweep. */
 export interface SipaSweepCall {
   to: Address
   data: Hex
+}
+
+/**
+ * `SIPA.recoverERC20(signature, target, token, nonce)` calldata — the
+ * escape hatch for funds that cannot be swept (sub-fee funding, over-cap).
+ * The signature comes from the derived recovery key (front-core
+ * `signSipaRecovery`); any EOA can submit the transaction.
+ */
+export function encodeRecoverErc20Call(params: {
+  sipa: Address
+  signature: Hex
+  target: Address
+  token: Address
+  nonce: Hex
+}): SipaSweepCall {
+  return {
+    to: params.sipa,
+    data: encodeFunctionData({
+      abi: SIPAAbi,
+      functionName: "recoverERC20",
+      args: [params.signature, params.target, params.token, params.nonce],
+    } as never),
+  }
 }
 
 /**

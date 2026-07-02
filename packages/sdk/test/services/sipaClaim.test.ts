@@ -30,7 +30,9 @@ import {
 import {
   MULTICALL3_ADDRESS,
   buildSipaSweepCall,
+  encodeRecoverErc20Call,
   fetchSipaNoteSecrets,
+  readDepositFee,
   readDepositMessageKey,
   readSipaFundingStatus,
   readSweepEvents,
@@ -123,6 +125,47 @@ describe("readSipaFundingStatus", () => {
     expect((await readSipaFundingStatus(client(100n, 100n), params)).sweepable).toBe(false)
     expect((await readSipaFundingStatus(client(101n, 100n), params)).sweepable).toBe(true)
     expect((await readSipaFundingStatus(client(0n, 100n), params)).sweepable).toBe(false)
+  })
+})
+
+describe("encodeRecoverErc20Call", () => {
+  it("targets the SIPA with recoverERC20(signature, target, token, nonce) calldata", async () => {
+    const { decodeFunctionData: decode } = await import("viem")
+    const { SIPAAbi } = await import("@oxide/l1-contracts")
+    const signature = `0x${"cd".repeat(65)}` as Hex
+    const call = encodeRecoverErc20Call({
+      sipa: SIPA,
+      signature,
+      target: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b",
+      token: "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e",
+      nonce: `0x${"ab".repeat(32)}`,
+    })
+    expect(call.to).toBe(SIPA)
+    const decoded = decode({ abi: SIPAAbi, data: call.data }) as {
+      functionName: string
+      args: readonly unknown[]
+    }
+    expect(decoded.functionName).toBe("recoverERC20")
+    expect(decoded.args[0]).toBe(signature)
+    expect(String(decoded.args[1]).toLowerCase()).toBe("0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b")
+  })
+})
+
+describe("readDepositFee", () => {
+  it("reads DepositFeeStore.depositFee(token)", async () => {
+    const client = {
+      readContract: async (params: { functionName: string; args: unknown[] }) => {
+        expect(params.functionName).toBe("depositFee")
+        return 250_000n
+      },
+    } as unknown as PublicClient
+    expect(
+      await readDepositFee(
+        client,
+        "0x6c5e28bf57af042295dd2614958da23c870f3b4c",
+        "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e",
+      ),
+    ).toBe(250_000n)
   })
 })
 

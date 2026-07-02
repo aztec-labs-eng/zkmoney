@@ -53,6 +53,7 @@ import {
   type DepositRecord,
   type ActivityItem,
   registerAwaitingFundsDeposit,
+  SIPADepositStore,
   WithdrawalStorage,
   type WithdrawalRecord,
   PendingTxStore,
@@ -815,7 +816,8 @@ function buildTxDetailDTO(
 
 const depositStore = DepositStorage.get(asyncStorageAdapter)
 const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
-const activityFeed = ActivityFeed.get(depositStore, withdrawalStore)
+const sipaDepositStore = SIPADepositStore.get(asyncStorageAdapter)
+const activityFeed = ActivityFeed.get(depositStore, withdrawalStore, sipaDepositStore)
 
 /**
  * Best-effort lookup of the wallet's already-constructed `PendingTxStore`

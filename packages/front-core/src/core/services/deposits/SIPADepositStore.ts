@@ -78,6 +78,16 @@ export interface SIPADepositRecord {
   recoveryTxHash?: Hash
   /** Error message when phase === "failed". */
   error?: string
+  /**
+   * Sender-wallet display identity, present only on self-initiated deposits
+   * (the device is also the sender, via a connected wallet). Third-party
+   * deposits have no sender identity — their first observable signal is the
+   * broadcast note.
+   */
+  walletName?: string
+  walletAddress?: string
+  walletProvider?: string
+  walletImageUrl?: string
 }
 
 const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"

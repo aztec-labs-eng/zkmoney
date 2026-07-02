@@ -107,6 +107,11 @@ struct ManualTransferContentView: View {
 
             warningBanner
                 .padding(.top, 12)
+
+            if !viewModel.validityNote.isEmpty {
+                validityBanner
+                    .padding(.top, 4)
+            }
         }
     }
 
@@ -136,6 +141,28 @@ struct ManualTransferContentView: View {
         }
         .padding(10)
         .background(Color(hex: "#F8E083").opacity(0.1))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    /// Address-lifetime caveat (single-use, short validity). Rendered only
+    /// when the React side supplies a note — the legacy stealth addresses
+    /// have no expiry and pass none.
+    private var validityBanner: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "clock.fill")
+                .font(.appBody)
+                .foregroundColor(Color(hex: "#8FB8F8"))
+                .padding(.top, 2)
+
+            Text(viewModel.validityNote)
+                .font(.appCaption)
+                .foregroundColor(Color(hex: "#B4B4B4"))
+                .lineSpacing(4)
+
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(Color(hex: "#8FB8F8").opacity(0.1))
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 

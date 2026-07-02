@@ -21,9 +21,12 @@ import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import type { PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { getSipaBroadcasterArtifact } from "@obsidion/contracts"
+// getSipaBroadcasterArtifact comes through the sdk barrel (which re-exports
+// @obsidion/contracts) — the contracts package itself is not tsc-resolvable
+// in wallet-mobile; Metro and tsc both resolve the sdk wrapper.
 import {
   fetchSipaResolverRecords,
+  getSipaBroadcasterArtifact,
   selectManifestSipaResolver,
   type SipaResolverRecord,
 } from "@obsidion/sdk"
