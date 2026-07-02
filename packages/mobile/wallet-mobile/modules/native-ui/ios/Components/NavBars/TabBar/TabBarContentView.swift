@@ -341,8 +341,7 @@ private extension Array {
 class TabBarViewModel: ObservableObject {
     @Published var activeTab: String = "index"
     @Published var tabs: [TabConfig] = []
-    /// When true, the shell slides the tab bar off-screen and fades it out.
-    /// Driven from React via the `isHidden` prop on `<NativeTabBarView>`
+    /// When true, the shell slides the tab bar off-screen and fades it out
     /// (e.g. while a bottom sheet is open).
     @Published var isHidden: Bool = false
 }
