@@ -5,7 +5,14 @@ import {
   HandshakeRegistryArtifact,
   getStandardHandshakeRegistry,
 } from "@aztec/standard-contracts/handshake-registry"
-import { EcdsaK256AlphaAuthProvider, ObsidionAccount } from "../../src/index.js"
+import {
+  ContractService,
+  CONTRACT_SERVICE_VERSION,
+  EcdsaK256AlphaAuthProvider,
+  Network,
+  NodeContractServiceStorage,
+  ObsidionAccount,
+} from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 
 /**
@@ -38,6 +45,21 @@ export async function createFreshAccount(wallet: ObsidionWalletTest): Promise<{
   authProvider: EcdsaK256AlphaAuthProvider
   secretKey: Fr
 }> {
+  // Re-point the ContractService singleton at THIS wallet's PXE before creating the account:
+  // ObsidionAccountContractManager captures ContractService.getInstance() and registers the
+  // account contract + keys on the singleton's PXE. Without this, a second-PXE account silently
+  // registers on the first PXE (see the proving-PXE note in alpha_account.test.ts). Captured
+  // references in previously created managers keep pointing at their original instance.
+  ContractService.resetInstance()
+  ContractService.getInstance(
+    new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX),
+    wallet.node,
+    wallet.pxe,
+    Network.SANDBOX,
+    { useHardcodedArtifact: true, useLocalArtifactForToken: true },
+    "",
+  )
+
   const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
   const authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
   const secretKey = Fr.random()
