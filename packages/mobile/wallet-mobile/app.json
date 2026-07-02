@@ -16,7 +16,9 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "xyz.obsidion.mobile",
-      "associatedDomains": ["applinks:claim.zk.money"]
+      "associatedDomains": [
+        "applinks:claim.zk.money"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -30,6 +32,12 @@
     },
     "android": {
       "package": "xyz.obsidion.mobile"
-    }
+    },
+    "plugins": [
+      "expo-asset",
+      "expo-font",
+      "expo-router",
+      "expo-web-browser"
+    ]
   }
 }

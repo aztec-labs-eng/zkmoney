@@ -24,6 +24,16 @@ echo "🚀 Running CRS downloader..."
 cd $DIR
 cargo run --manifest-path ./srs_downloader/Cargo.toml
 
+# Also stage the CRS files as Android APK assets (loaded via
+# copyFileAssets in bb-rn.js's cached_net_crs.ts)
+ANDROID_ASSETS="$DIR/../wallet-mobile/android/app/src/main/assets"
+if [ -d "$(dirname "$ANDROID_ASSETS")" ]; then
+    mkdir -p "$ANDROID_ASSETS"
+    cp "$DIR/../wallet-mobile/ios/bn254.local" "$ANDROID_ASSETS/" 2>/dev/null || true
+    cp "$DIR/../wallet-mobile/ios/grumpkin.local" "$ANDROID_ASSETS/" 2>/dev/null || true
+    echo "🤖 Copied CRS files to Android assets: $ANDROID_ASSETS"
+fi
+
 echo ""
 echo "✅ CRS download complete!"
 echo ""
