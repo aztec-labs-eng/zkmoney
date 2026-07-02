@@ -184,7 +184,7 @@ describe("config.ts release-mode assertion", () => {
     )
     expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v4")
     expect(config.OXIDE_ENV_OVERRIDE?.expectedGitSha).toBe(
-      "5ddc96541fcae55470ff7f5529b6bc2c7e219904",
+      "d860a516a3ca81f0db66e876c5f873822fd76913",
     )
   })
 

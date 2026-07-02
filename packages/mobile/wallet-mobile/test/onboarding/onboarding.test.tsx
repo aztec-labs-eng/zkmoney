@@ -58,6 +58,7 @@ const mocks = vi.hoisted(() => {
   })
   // Latest handler passed to useShakeOverride (null = default shake-to-reset).
   const shakeOverride = { handler: null as (() => void) | null }
+  const registerOxideAccount = vi.fn(async () => undefined)
   return {
     ensGatewayUrl,
     l2Address,
@@ -86,6 +87,7 @@ const mocks = vi.hoisted(() => {
     storedAccount,
     updateAccount,
     shakeOverride,
+    registerOxideAccount,
   }
 })
 
@@ -232,6 +234,9 @@ vi.mock("../../modules/native-ui", () => ({
 vi.mock("../../src/config", () => ({
   ENS_GATEWAY_URL: mocks.ensGatewayUrl,
   IS_SIMULATOR: true,
+  // The create flow reads OXIDE_ENV_OVERRIDE to gate the best-effort a1 oxide
+  // registration; undefined skips that background path and exercises the core flow.
+  OXIDE_ENV_OVERRIDE: undefined,
   WAITLIST_URL: mocks.waitlistUrl,
 }))
 
@@ -262,6 +267,13 @@ vi.mock("../../src/hooks/useShakeToReset", () => ({
   useShakeOverride: (handler: (() => void) | null) => {
     mocks.shakeOverride.handler = handler
   },
+}))
+
+// The real hook drags the a1 oxide-registration chain (wallet/config → viem,
+// Expo runtime) into the module graph. Onboarding fires it best-effort, so a
+// stable no-op stub preserves the create flow without loading those deps.
+vi.mock("../../src/hooks/useOxideAccountRegistration", () => ({
+  useOxideAccountRegistration: () => mocks.registerOxideAccount,
 }))
 
 vi.mock("../../src/platform/passkey/PasskeyIdentityMapStore", () => ({
