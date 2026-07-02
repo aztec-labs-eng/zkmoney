@@ -7,6 +7,9 @@ struct HomeTopBar: View {
     var hasUnreadNotifications: Bool = false
     var onAvatarTap: () -> Void = {}
     var onNotificationTap: () -> Void
+    /// History / clock icon → Activity (frame 1 top bar). Defaults to a no-op so
+    /// existing previews that don't wire it still compile.
+    var onHistoryTap: () -> Void = {}
 
     private let nameGradient = LinearGradient(
         colors: [.white, Color(hex: "#DEDEDE")],
@@ -32,18 +35,17 @@ struct HomeTopBar: View {
         HStack {
             HStack(spacing: 8) {
                 Button(action: onAvatarTap) {
-                    StoryRingAvatar(
+                    // Plain gradient avatar (frame 1). The Story ring was dropped
+                    // — the avatar now opens Profile, not the story.
+                    GradientInitialAvatar(
                         name: userName,
-                        size: 48,
-                        hasUnviewedStory: hasUnviewedStory,
-                        showNotificationDot: hasUnviewedStory,
-                        notificationDotColor: AppTheme.accentPink,
-                        unviewedRingColor: AppTheme.cardGradientStart
+                        colors: [AppTheme.purpleAccent, AppTheme.cyanAccent],
+                        size: 40
                     )
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(hasUnviewedStory ? "\(userName), story available" : userName)
-                .accessibilityHint(hasUnviewedStory ? "Double-tap to view" : "")
+                .accessibilityLabel("\(userName), profile")
+                .accessibilityHint("Double-tap to open your profile")
                 .accessibilityIdentifier("home-avatar")
 
                 VStack(alignment: .leading, spacing: 0) {
@@ -58,7 +60,14 @@ struct HomeTopBar: View {
 
             Spacer()
 
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
+                GlassCircleButton(action: onHistoryTap, accessibilityLabel: "Activity") {
+                    HistoryClockIconShape()
+                        .fill(Color.white, style: FillStyle(eoFill: true))
+                        .frame(width: 24, height: 24)
+                }
+                .accessibilityIdentifier("home-history")
+
                 GlassCircleButton(action: onNotificationTap, accessibilityLabel: "Notifications") {
                     BellIconShape()
                         .fill(Color.white)

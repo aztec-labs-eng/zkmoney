@@ -150,6 +150,7 @@ struct NativeTxDetailContentView: View {
     var onShareLink: () -> Void = {}
     var onRefund: () -> Void = {}
     var onShowContact: () -> Void = {}
+    var onCancelReclaim: () -> Void = {}
 
     var body: some View {
         if let detail = viewModel.detail {
@@ -158,7 +159,10 @@ struct NativeTxDetailContentView: View {
                 onClose: onClose,
                 onCopyLink: onCopyLink,
                 onShareLink: onShareLink,
-                onCancelReclaim: onRefund,
+                // One sheet slot, two RN events: the live refund flow listens on
+                // `onRefund`; the dormant PaylinkRefundController on `onCancelReclaim`.
+                // Consumers subscribe to exactly one, so firing both is safe.
+                onCancelReclaim: { onRefund(); onCancelReclaim() },
                 onRequestRowCancel: onRequestRowCancel,
                 onOpenExplorer: onOpenExplorer,
                 onShowContact: onShowContact
@@ -180,6 +184,7 @@ public final class NativeTxDetailExpoView: ExpoView {
     let onShareLink = EventDispatcher()
     let onRefund = EventDispatcher()
     let onShowContact = EventDispatcher()
+    let onCancelReclaim = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -192,7 +197,8 @@ public final class NativeTxDetailExpoView: ExpoView {
                 onCopyLink: { [weak self] in self?.onCopyLink() },
                 onShareLink: { [weak self] in self?.onShareLink() },
                 onRefund: { [weak self] in self?.onRefund() },
-                onShowContact: { [weak self] in self?.onShowContact() }
+                onShowContact: { [weak self] in self?.onShowContact() },
+                onCancelReclaim: { [weak self] in self?.onCancelReclaim() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
@@ -298,6 +304,7 @@ public final class NativeTxDetailExpoView: ExpoView {
             switch dto.bottomAction {
             case "none": return ActivityTxBottomAction.none
             case "viewOnEtherscan": return .viewOnEtherscan
+            case "cancelReclaim": return .cancelReclaim
             default: return nil
             }
         }()

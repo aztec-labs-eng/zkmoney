@@ -107,8 +107,9 @@ export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_U
 export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
 // External Sepolia USDC faucet website (packages/web-faucet). Not a dev-machine
 // URL, so no toDeviceUrl. Bundled default points at the live Vercel deploy;
-// override via EXPO_PUBLIC_FAUCET_URL, or set to "" to hide the in-app "Dev
-// faucet" row (see AddFundsSheetNative).
+// override via EXPO_PUBLIC_FAUCET_URL. The in-app "Dev faucet" row was removed
+// in the Receive-funds redesign; this export is still consumed by the
+// release-build HTTPS guard (`nonEnclaveOutbound` below).
 export const FAUCET_URL = process.env.EXPO_PUBLIC_FAUCET_URL ?? "https://obsidion-faucet.vercel.app"
 
 // External waitlist signup, opened from the onboarding "Join waitlist" button

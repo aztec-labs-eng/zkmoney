@@ -126,6 +126,25 @@ struct ActivityRecoveryCard: View {
             // gradient-initial avatar shared across every surface that
             // renders a counterparty.
             GradientInitialAvatar(name: name, colors: colors, size: 44)
+
+        case .linkGlyph:
+            ZStack {
+                Circle().fill(Self.brandGradient)
+                ChainLinkIconShape()
+                    .fill(Color.white)
+                    .frame(width: 20, height: 20)
+            }
+
+        case .walletGlyph:
+            ZStack {
+                Circle().fill(Self.brandGradient)
+                Image("icon-wallet-line", bundle: NativeUIBundle.bundle)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 20, height: 20)
+                    .foregroundColor(.white)
+            }
         }
     }
 }

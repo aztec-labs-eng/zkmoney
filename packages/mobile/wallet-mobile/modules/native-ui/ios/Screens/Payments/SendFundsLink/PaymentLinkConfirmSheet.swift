@@ -11,20 +11,28 @@ struct PaymentLinkConfirmSheet: View {
     var onCreateAndCopy: () -> Void = {}
 
     var body: some View {
-        ConfirmationSheetShell(
-            title: "Confirm & create link",
-            onClose: onClose,
-            accessibilityIdentifier: "paylink-confirm-sheet"
-        ) {
+        VStack(spacing: 24) {
+            SheetDragHandle(opacity: 0.3)
+                .padding(.top, 16)
+
+            ConfirmationSheetHeader(title: "Confirm & create link", onClose: onClose)
+
             VStack(alignment: .leading, spacing: 24) {
                 fromBlock
                 Divider().background(AppTheme.divider)
                 detailsBlock
             }
-        } primaryAction: {
+            .padding(.top, 8)
+
             PrimaryGradientButton(title: "Create & copy link", action: onCreateAndCopy)
                 .accessibilityIdentifier("paylink-confirm-create-cta")
         }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 24)
+        // Hug content so the floating card (see `floatingSheet`) sizes to it.
+        .frame(maxWidth: .infinity)
+        .colorScheme(.dark)
+        .accessibilityIdentifier("paylink-confirm-sheet")
     }
 
     // MARK: - From card

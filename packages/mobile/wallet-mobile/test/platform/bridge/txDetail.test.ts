@@ -43,11 +43,11 @@ describe("buildBridgeTxDetailDTO", () => {
 
     expect(detail.state.kind).toBe("pending")
     expect(detail.infoRows).toEqual(
-      expect.arrayContaining([
-        { label: "Status", value: "Sweeping" },
-        { label: "Provider", value: "Rainbow", opensExplorer: true },
-      ]),
+      expect.arrayContaining([{ label: "Status", value: "Sweeping" }]),
     )
+    // The "Provider" row was removed from the deposit detail (it duplicated the
+    // wallet name / "Account" row).
+    expect(detail.infoRows?.some((r) => r.label === "Provider")).toBe(false)
     expect(detail.steps).toEqual(
       expect.arrayContaining([
         { label: "L1 confirmed", status: "done", trailing: undefined },
@@ -74,6 +74,37 @@ describe("buildBridgeTxDetailDTO", () => {
     )
     expect(detail.steps?.every((step) => step.status === "done")).toBe(true)
     expect(detail.bottomAction).toBe("viewOnEtherscan")
+  })
+
+  it("labels a mint-funded deposit (zero funder) as Faucet and drops the zero address row", () => {
+    const detail = buildBridgeTxDetailDTO({
+      kind: "deposit",
+      record: {
+        ...baseDeposit,
+        // A mint reports the zero address as its funder. Even with a stale
+        // wallet name/provider on the record, a zero funder reads as "Faucet".
+        fundingFromAddress: "0x0000000000000000000000000000000000000000",
+        walletAddress: "0x0000000000000000000000000000000000000000",
+      },
+    })
+
+    expect(detail.counterparty).toBe("Faucet")
+    expect(detail.infoRows).toEqual(
+      expect.arrayContaining([{ label: "Account", value: "Faucet" }]),
+    )
+    // The "Provider" row was removed from the deposit detail.
+    expect(detail.infoRows?.some((r) => r.label === "Provider")).toBe(false)
+    // The meaningless truncated zero address row is dropped for a mint.
+    expect(detail.infoRows?.some((r) => r.label === "Address")).toBe(false)
+  })
+
+  it("treats a zero walletAddress as a mint when fundingFromAddress is absent", () => {
+    const detail = buildBridgeTxDetailDTO({
+      kind: "deposit",
+      record: { ...baseDeposit, walletAddress: "0x0000000000000000000000000000000000000000" },
+    })
+
+    expect(detail.counterparty).toBe("Faucet")
   })
 
   it("falls back to zero progress for unknown withdrawal phases", () => {

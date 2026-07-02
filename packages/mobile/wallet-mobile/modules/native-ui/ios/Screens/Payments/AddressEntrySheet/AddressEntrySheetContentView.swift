@@ -140,14 +140,7 @@ struct AddressEntrySheetContentView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Drag handle
-            Capsule()
-                .fill(Color.white.opacity(0.3))
-                .frame(width: 36, height: 5)
-                .padding(.top, 8)
-                .padding(.bottom, 12)
-
+        SheetSurface {
             VStack(alignment: .leading, spacing: 20) {
                 // Title
                 VStack(alignment: .leading, spacing: 4) {
@@ -199,13 +192,14 @@ struct AddressEntrySheetContentView: View {
                     : "Continue (disabled, enter a valid L1 address first)")
             }
             .padding(.horizontal, 24)
-            .padding(.top, 4)
-            .padding(.bottom, safeAreaBottom + 24)
+            // Clears the floating drag handle (SheetSurface overlays it 8pt from
+            // the top; content needs ≥ ~20pt so the title isn't crowded).
+            .padding(.top, 24)
+            .padding(.bottom, 32)
         }
-        .frame(maxWidth: .infinity)
-        .background(Color(hex: "#121212"))
-        .clipShape(TopRoundedRectangle(radius: 24))
-        .shadow(color: .black.opacity(0.5), radius: 26, x: 0, y: 0)
+        // Float above the bottom (rounded all corners, side + bottom margins).
+        .padding(.horizontal, 12)
+        .padding(.bottom, safeAreaBottom + 12)
     }
 
     // MARK: - Fields

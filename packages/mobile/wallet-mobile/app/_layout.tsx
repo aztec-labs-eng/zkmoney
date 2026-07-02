@@ -1,11 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react"
-import {
-  StyleSheet,
-  Alert,
-  AppState,
-  type AppStateStatus,
-  DevSettings,
-} from "react-native"
+import { StyleSheet, Alert, AppState, type AppStateStatus, DevSettings } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import { SafeAreaProvider } from "react-native-safe-area-context"
@@ -20,6 +14,7 @@ import {
   useAccountContext,
   useAztecContext,
   useStorageContext,
+  AccountStorage,
   DepositStorage,
   DepositTrackingService,
   ActivityFeed,
@@ -89,6 +84,10 @@ import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxRecei
 import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaimReconcilerMount"
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
 import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
+import { BottomSheetProvider } from "../src/contexts/BottomSheetContext"
+import { PaylinkClaimProvider } from "../src/contexts/PaylinkClaimContext"
+import { PaylinkClaimMount } from "../src/components/PaylinkClaimMount"
+import { UserProfileProvider } from "../src/profile/useUserProfile"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
@@ -131,7 +130,9 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // Narrowed cast: mobile pulls `viem@2.47.12` while front-core targets
           // `@aztec/viem@2.38.2`. `TARGET_CHAIN` is identical at runtime; the TS
           // mismatch is the two `Chain` types from different node_modules copies.
-          l1Chain: TARGET_CHAIN as unknown as Parameters<typeof createOxideTeeSignerSource>[0]["l1Chain"],
+          l1Chain: TARGET_CHAIN as unknown as Parameters<
+            typeof createOxideTeeSignerSource
+          >[0]["l1Chain"],
         })
       : undefined
   }, [])
@@ -199,8 +200,42 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             }
           }
           const authService = IS_TEST_ACCOUNT
-            ? TestAlphaAuthService.get(asyncStorageAdapter, new TestModeAsyncStorageMasterKeyVault())
+            ? TestAlphaAuthService.get(
+                asyncStorageAdapter,
+                new TestModeAsyncStorageMasterKeyVault(),
+              )
             : MobileAlphaAuthService.get()
+
+          // Surface the Face ID unlock prompt at the START of the loading
+          // screen instead of near its end. Reading the MSK from the iOS
+          // Keychain is what triggers Face ID (the slot's `.biometryAny`
+          // access control)
+          //
+          // Correctness: `MobileAlphaAuthService.get()` is the SAME singleton
+          // `useAuthenticator` later hands to `useAccount`, and
+          // `getSecretKey()` caches the MSK for the process + de-dups
+          // in-flight reads — so the later `useAccount` read (and any
+          // encrypted-store consumer that races us) collapses onto this one
+          // Keychain round-trip and never re-prompts. We call the singleton
+          // DIRECTLY (never via the `useAuthenticator` React hook) to keep
+          // the FIX-CRIT1 boot-deadlock guard above intact. Gated on
+          // `hasAccount()` so a fresh-install / onboarding device (no stored
+          // account, hence no MSK) never prompts. On Face ID cancel
+          // `getSecretKey()` resolves `undefined` (it does not throw) and
+          // leaves the cache cold, so the existing `useAccount` retry path
+          // re-prompts exactly as before — no behavior regression. The
+          // warm-up is best-effort: any failure just falls back to the lazy
+          // read and must never block or fail boot.
+          void (async () => {
+            try {
+              if (await AccountStorage.get(asyncStorageAdapter).hasAccount()) {
+                await authService.getSecretKey()
+              }
+            } catch (err) {
+              console.warn("[_layout.tsx] MSK biometric warm-up skipped:", err)
+            }
+          })()
+
           const cryptoProvider = new MskDerivedCryptoProvider(authService)
           const encryptedAdapter = new EncryptedStorageAdapter(asyncStorageAdapter, cryptoProvider)
           const pendingTxStore = PendingTxStore.get(encryptedAdapter)
@@ -381,9 +416,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           <TxLifecycleBoot />
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
-              <RefundFlowProvider>
-                {children}
-              </RefundFlowProvider>
+              <RefundFlowProvider>{children}</RefundFlowProvider>
               <AppKitModal />
               <BootOverlay />
             </WalletConnectProvider>
@@ -433,8 +466,7 @@ function BootOverlay() {
   // a local account; once it's `true` we're waiting on Face ID / MSK-gated
   // account hydration. Distinct labels so the user sees the boot progressing
   // rather than stuck on a single message across the two phases.
-  const stage =
-    accountExists === undefined ? "Loading account…" : "Unlocking account…"
+  const stage = accountExists === undefined ? "Loading account…" : "Unlocking account…"
 
   return (
     <NativeBootLoadingView
@@ -531,9 +563,9 @@ function TxLifecycleBoot() {
           raceStorage,
           node: {
             getTxReceipt: async (txHash: string) =>
-              obsidionWallet.node.getTxReceipt(txHash as unknown as Parameters<
-                typeof obsidionWallet.node.getTxReceipt
-              >[0]),
+              obsidionWallet.node.getTxReceipt(
+                txHash as unknown as Parameters<typeof obsidionWallet.node.getTxReceipt>[0],
+              ),
           },
         })
         lifecycleRef.current = lifecycle
@@ -593,9 +625,7 @@ function TxLifecycleBoot() {
           .load()
           .then(async () => {
             if (cancelled) return
-            const terminalRaces = raceStorage
-              .list()
-              .filter((r) => r.terminalState !== undefined)
+            const terminalRaces = raceStorage.list().filter((r) => r.terminalState !== undefined)
             await replayTerminalRaceRecords(
               terminalRaces,
               { storage: withdrawalStorage, tracker },
@@ -666,10 +696,25 @@ export default function RootLayout() {
         isTestAccount={IS_TEST_ACCOUNT}
       >
         <PXEInitializer>
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="onboarding" />
-          </Stack>
+          <UserProfileProvider>
+            <BottomSheetProvider>
+              <PaylinkClaimProvider>
+                <Stack screenOptions={{ headerShown: false }}>
+                  <Stack.Screen name="(tabs)" />
+                  <Stack.Screen name="activity" />
+                  <Stack.Screen name="profile" />
+                  <Stack.Screen name="settings" />
+                  <Stack.Screen name="onboarding" />
+                </Stack>
+                {/* Global paylink-claim sheet + deeplink listener. Lives over
+                    every tab (inside BottomSheetProvider for tab-bar hiding and
+                    ObsidionAppProvider for the claim hooks) so a deeplinked
+                    link surfaces the Accept/Decline sheet over Home, not just
+                    inside the Send tab. */}
+                <PaylinkClaimMount />
+              </PaylinkClaimProvider>
+            </BottomSheetProvider>
+          </UserProfileProvider>
           <StatusBar style="light" />
         </PXEInitializer>
       </ObsidionCoreProvider>

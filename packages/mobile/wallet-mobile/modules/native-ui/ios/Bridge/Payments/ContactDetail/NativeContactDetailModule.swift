@@ -13,10 +13,12 @@ public class NativeContactDetailModule: Module {
                 "onDeposit",
                 "onWithdraw",
                 "onCancelRequest",
+                "onCancelPayment",
                 "onAcceptRequest",
                 "onDeclineRequest",
                 "onBridgeTxTap",
-                "onDeleteContact"
+                "onDeleteContact",
+                "onSeeAllTransactions"
             )
 
             Prop("visible") { (view, visible: Bool?) in

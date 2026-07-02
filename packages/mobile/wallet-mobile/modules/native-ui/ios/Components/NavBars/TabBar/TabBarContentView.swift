@@ -318,6 +318,12 @@ struct TabBarContentView: View {
             ProfileSilhouetteIconShape()
                 .fill(color, style: FillStyle(eoFill: true))
                 .frame(width: 16, height: 21)
+        case "arrow.down":
+            // Native glyph bbox is 15.556×16; frame at that aspect (not square)
+            // so the arrow keeps its Figma proportions, like the sibling icons.
+            ReceiveIconShape()
+                .fill(color)
+                .frame(width: 15.55638, height: 16)
         default:
             Image(systemName: key)
                 .font(.appSectionHeadMedium)

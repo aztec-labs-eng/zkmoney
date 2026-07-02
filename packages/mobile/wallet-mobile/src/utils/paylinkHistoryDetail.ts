@@ -67,8 +67,14 @@ export function buildPaylinkHistoryDetail(
     claimMethod: claimMethodForFlavor(tx.flavor),
     claimableBy: tx.to ?? "",
     amountFormatted,
+    // Notes are display-only at creation time and not persisted on the tx
+    // row, so a re-opened history detail has none.
+    note: "",
     counterparty: senderHandle ?? counterparty,
     createdOn: new Date(tx.timestamp).toLocaleString(),
+    // No expiry-duration is stored on the row; the status string carries the
+    // lifecycle state instead.
+    expiryDuration: "",
     expirationStatus: PAYLINK_STATUS_LABEL[status],
     paylinkStatus: status,
     refundEligible: eligibility.eligible,

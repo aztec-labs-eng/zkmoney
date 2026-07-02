@@ -5,6 +5,13 @@ class NewPaymentViewModel: ObservableObject {
     @Published var contacts: [ContactOption] = []
     @Published var showBack: Bool = true
 
+    /// `"send"` (default) or `"receive"`. Drives the nav title and which
+    /// "other ways" cards render. The contact picker (search + recents + view
+    /// all + tap-to-chat) is shared across both — the Send and Receive pages
+    /// are the same screen with a different frame. Set by the parent
+    /// (`PaymentLandingScreen` via the `variant` prop).
+    @Published var variant: String = "send"
+
     /// The tag the parent (`payments.tsx`) currently has resolution state for.
     /// `nil` when nothing is in flight. The view only trusts `resolveStatus`
     /// when this matches its current `trimmedQuery`.

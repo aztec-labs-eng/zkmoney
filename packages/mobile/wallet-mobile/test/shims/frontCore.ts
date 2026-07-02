@@ -77,6 +77,16 @@ export type {
 
 export { normalizeTag, validateTag } from "../../../../front-core/src/utils/normalizeTag"
 
+// Self-contained copy of front-core's `isZeroAddress` (validate.ts), inlined
+// here rather than re-exported so the shim doesn't pull validate.ts's
+// `@aztec/stdlib` AztecAddress import into the mobile test env. Keep in sync
+// with packages/front-core/src/utils/validate.ts.
+export function isZeroAddress(value: string | undefined | null): boolean {
+  if (!value) return false
+  const hex = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value
+  return (hex.length === 40 || hex.length === 64) && /^0+$/.test(hex)
+}
+
 export { DepositStorage } from "../../../../front-core/src/core/services/deposits/DepositStorage"
 export type {
   DepositPhase,

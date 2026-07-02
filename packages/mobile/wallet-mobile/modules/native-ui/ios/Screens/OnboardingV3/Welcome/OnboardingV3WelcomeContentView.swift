@@ -285,43 +285,37 @@ private struct OnboardingV3ProgressSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 24) {
-            Capsule()
-                .fill(Color.white.opacity(0.3))
-                .frame(width: 64, height: 4)
+        SheetSurface {
+            VStack(spacing: 24) {
+                VStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(AppTheme.purpleCyanGradient)
+                            .frame(width: 64, height: 64)
+                        onboardingV3Icon("onboarding-v3-icon-key", size: 30, color: .white)
+                    }
 
-            VStack(spacing: 12) {
-                ZStack {
-                    Circle()
-                        .fill(AppTheme.purpleCyanGradient)
-                        .frame(width: 64, height: 64)
-                    onboardingV3Icon("onboarding-v3-icon-key", size: 30, color: .white)
+                    VStack(spacing: 2) {
+                        Text("You're almost in")
+                            .tracking(0.3)
+                        if !displayedUsertag.isEmpty {
+                            Text("@\(displayedUsertag)")
+                                .tracking(0.3)
+                        }
+                    }
+                    .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
+                    .foregroundStyle(titleGradient)
+                    .multilineTextAlignment(.center)
                 }
 
-                VStack(spacing: 2) {
-                    Text("You're almost in")
-                        .tracking(0.3)
-                    if !displayedUsertag.isEmpty {
-                        Text("@\(displayedUsertag)")
-                            .tracking(0.3)
+                VStack(spacing: 8) {
+                    ForEach(rows.indices, id: \.self) { i in
+                        row(label: rows[i].label, state: rows[i].state)
                     }
                 }
-                .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
-                .foregroundStyle(titleGradient)
-                .multilineTextAlignment(.center)
             }
-
-            VStack(spacing: 8) {
-                ForEach(rows.indices, id: \.self) { i in
-                    row(label: rows[i].label, state: rows[i].state)
-                }
-            }
+            .padding(24)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity)
-        .background(Color(hex: "#212121"))
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .shadow(color: Color.black.opacity(0.25), radius: 50, x: 0, y: 4)
     }
 
     private func row(label: String, state: RowState) -> some View {
@@ -381,69 +375,63 @@ private struct OnboardingV3AccountPickerSheet: View {
     )
 
     var body: some View {
-        VStack(spacing: 24) {
-            Capsule()
-                .fill(Color.white.opacity(0.3))
-                .frame(width: 64, height: 4)
-
-            VStack(spacing: 12) {
-                ZStack {
-                    Circle()
-                        .fill(AppTheme.purpleCyanGradient)
-                        .frame(width: 64, height: 64)
-                    onboardingV3Icon("onboarding-v3-icon-user-search", size: 30, color: .white)
-                }
-
-                Text("Pick an account to continue")
-                    .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
-                    .tracking(0.3)
-                    .foregroundStyle(tagGradient)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            VStack(spacing: 8) {
-                ForEach(usertags, id: \.self) { tag in
-                    pickerRow(action: { onSelect(tag) }) {
-                        HStack(spacing: 0) {
-                            Text("@\(tag)")
-                                .font(.scaledSen(18, weight: .medium, relativeTo: .body))
-                                .tracking(0.3)
-                                .foregroundStyle(tagGradient)
-                            Text(".zk.money")
-                                .font(.scaledSen(18, weight: .medium, relativeTo: .body))
-                                .tracking(0.3)
-                                .foregroundColor(AppTheme.secondaryText)
-                        }
+        SheetSurface {
+            VStack(spacing: 24) {
+                VStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(AppTheme.purpleCyanGradient)
+                            .frame(width: 64, height: 64)
+                        onboardingV3Icon("onboarding-v3-icon-user-search", size: 30, color: .white)
                     }
-                }
 
-                orDivider
-
-                pickerRow(action: onTypeTagManually) {
-                    Text("Type @tag manually")
-                        .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                    Text("Pick an account to continue")
+                        .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
                         .tracking(0.3)
                         .foregroundStyle(tagGradient)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Button(action: onShowAllPasskeys) {
-                    (Text("Can't find your account? ")
-                        .font(.scaledSen(12, weight: .regular, relativeTo: .footnote))
-                        .foregroundColor(AppTheme.secondaryText)
-                        + Text("Show passkeys")
-                            .font(.scaledSen(12, weight: .bold, relativeTo: .footnote))
-                            .foregroundColor(.white))
+                VStack(spacing: 8) {
+                    ForEach(usertags, id: \.self) { tag in
+                        pickerRow(action: { onSelect(tag) }) {
+                            HStack(spacing: 0) {
+                                Text("@\(tag)")
+                                    .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                                    .tracking(0.3)
+                                    .foregroundStyle(tagGradient)
+                                Text(".zk.money")
+                                    .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                                    .tracking(0.3)
+                                    .foregroundColor(AppTheme.secondaryText)
+                            }
+                        }
+                    }
+
+                    orDivider
+
+                    pickerRow(action: onTypeTagManually) {
+                        Text("Type @tag manually")
+                            .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                            .tracking(0.3)
+                            .foregroundStyle(tagGradient)
+                    }
+
+                    Button(action: onShowAllPasskeys) {
+                        (Text("Can't find your account? ")
+                            .font(.scaledSen(12, weight: .regular, relativeTo: .footnote))
+                            .foregroundColor(AppTheme.secondaryText)
+                            + Text("Show passkeys")
+                                .font(.scaledSen(12, weight: .bold, relativeTo: .footnote))
+                                .foregroundColor(.white))
+                    }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, minHeight: 44)
             }
+            .padding(24)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity)
-        .background(Color(hex: "#212121"))
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .shadow(color: Color.black.opacity(0.25), radius: 50, x: 0, y: 4)
     }
 
     /// A tappable list row: leading content + trailing chevron, on the standard
@@ -510,51 +498,45 @@ private struct OnboardingV3IntroSheet: View {
     )
 
     var body: some View {
-        VStack(spacing: 24) {
-            Capsule()
-                .fill(Color.white.opacity(0.3))
-                .frame(width: 64, height: 4)
+        SheetSurface {
+            VStack(spacing: 24) {
+                VStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(AppTheme.purpleCyanGradient)
+                            .frame(width: 64, height: 64)
+                        onboardingV3Icon("onboarding-v3-icon-user-follow", size: 30, color: .white)
+                    }
 
-            VStack(spacing: 12) {
-                ZStack {
-                    Circle()
-                        .fill(AppTheme.purpleCyanGradient)
-                        .frame(width: 64, height: 64)
-                    onboardingV3Icon("onboarding-v3-icon-user-follow", size: 30, color: .white)
+                    Text("Welcome\n@\(usertag)")
+                        .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
+                        .tracking(0.3)
+                        .foregroundStyle(titleGradient)
+                        .multilineTextAlignment(.center)
                 }
 
-                Text("Welcome\n@\(usertag)")
-                    .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
-                    .tracking(0.3)
-                    .foregroundStyle(titleGradient)
-                    .multilineTextAlignment(.center)
-            }
+                VStack(spacing: 16) {
+                    infoRow(
+                        icon: "onboarding-v3-icon-key",
+                        text: "Create your account with passkeys."
+                    )
+                    infoRow(
+                        icon: "onboarding-v3-icon-install",
+                        text: "Backed up automatically via iCloud. Nothing to write down or remember."
+                    )
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity)
+                .background(Color.white.opacity(0.05))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
 
-            VStack(spacing: 16) {
-                infoRow(
-                    icon: "onboarding-v3-icon-key",
-                    text: "Create your account with passkeys."
-                )
-                infoRow(
-                    icon: "onboarding-v3-icon-install",
-                    text: "Backed up automatically via iCloud. Nothing to write down or remember."
-                )
+                PrimaryGradientButton(
+                    title: "Create account",
+                    isLoading: isCreating
+                ) { onCreateAccount() }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity)
-            .background(Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-
-            PrimaryGradientButton(
-                title: "Create account",
-                isLoading: isCreating
-            ) { onCreateAccount() }
+            .padding(24)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity)
-        .background(Color(hex: "#212121"))
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .shadow(color: Color.black.opacity(0.25), radius: 50, x: 0, y: 4)
     }
 
     private func infoRow(icon: String, text: String) -> some View {
@@ -599,76 +581,70 @@ private struct OnboardingV3TypeTagSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 24) {
-            Capsule()
-                .fill(Color.white.opacity(0.3))
-                .frame(width: 64, height: 4)
+        SheetSurface {
+            VStack(spacing: 24) {
+                VStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(AppTheme.purpleCyanGradient)
+                            .frame(width: 64, height: 64)
+                        onboardingV3Icon("onboarding-v3-icon-user-search", size: 30, color: .white)
+                    }
 
-            VStack(spacing: 12) {
-                ZStack {
-                    Circle()
-                        .fill(AppTheme.purpleCyanGradient)
-                        .frame(width: 64, height: 64)
-                    onboardingV3Icon("onboarding-v3-icon-user-search", size: 30, color: .white)
+                    Text("Search account by typing your @tag")
+                        .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
+                        .tracking(0.3)
+                        .foregroundStyle(titleGradient)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 250)
                 }
 
-                Text("Search account by typing your @tag")
-                    .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
-                    .tracking(0.3)
-                    .foregroundStyle(titleGradient)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 250)
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Your tag")
-                    .font(.scaledSen(12, weight: .medium, relativeTo: .footnote))
-                    .foregroundColor(AppTheme.secondaryText)
-
-                HStack(spacing: 0) {
-                    Text("@")
-                        .foregroundColor(AppTheme.primaryText)
-                    TextField("tag", text: $tag)
-                        .focused($fieldFocused)
-                        .foregroundColor(AppTheme.primaryText)
-                        .tint(AppTheme.primaryText)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.go)
-                        .onSubmit(submit)
-                    Spacer(minLength: 4)
-                    Text(".zk.money")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Your tag")
+                        .font(.scaledSen(12, weight: .medium, relativeTo: .footnote))
                         .foregroundColor(AppTheme.secondaryText)
+
+                    HStack(spacing: 0) {
+                        Text("@")
+                            .foregroundColor(AppTheme.primaryText)
+                        TextField("tag", text: $tag)
+                            .focused($fieldFocused)
+                            .foregroundColor(AppTheme.primaryText)
+                            .tint(AppTheme.primaryText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.go)
+                            .onSubmit(submit)
+                        Spacer(minLength: 4)
+                        Text(".zk.money")
+                            .foregroundColor(AppTheme.secondaryText)
+                    }
+                    .font(.scaledSen(14, weight: .medium, relativeTo: .footnote))
+                    .padding(12)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.white.opacity(0.05))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .font(.scaledSen(14, weight: .medium, relativeTo: .footnote))
-                .padding(12)
-                .frame(maxWidth: .infinity)
-                .background(Color.white.opacity(0.05))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
 
-            PrimaryGradientButton(
-                title: "Continue",
-                isDisabled: trimmedTag.isEmpty
-            ) { submit() }
+                PrimaryGradientButton(
+                    title: "Continue",
+                    isDisabled: trimmedTag.isEmpty
+                ) { submit() }
 
-            Button(action: onShowAllPasskeys) {
-                (Text("Can't find your account? ")
-                    .font(.scaledSen(12, weight: .regular, relativeTo: .footnote))
-                    .foregroundColor(AppTheme.secondaryText)
-                    + Text("Show passkeys")
-                        .font(.scaledSen(12, weight: .bold, relativeTo: .footnote))
-                        .foregroundColor(.white))
+                Button(action: onShowAllPasskeys) {
+                    (Text("Can't find your account? ")
+                        .font(.scaledSen(12, weight: .regular, relativeTo: .footnote))
+                        .foregroundColor(AppTheme.secondaryText)
+                        + Text("Show passkeys")
+                            .font(.scaledSen(12, weight: .bold, relativeTo: .footnote))
+                            .foregroundColor(.white))
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(24)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity)
-        .background(Color(hex: "#212121"))
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .shadow(color: Color.black.opacity(0.25), radius: 50, x: 0, y: 4)
         // Delay focus past the sheet's present transition (0.25s) — requesting
         // it mid-animation drops the request and the keyboard never raises.
         // Same workaround as EditTagSheet / AddContactSheet / AddressEntrySheet.
@@ -698,42 +674,36 @@ private struct OnboardingV3NoAccountFoundSheet: View {
     )
 
     var body: some View {
-        VStack(spacing: 24) {
-            Capsule()
-                .fill(Color.white.opacity(0.3))
-                .frame(width: 64, height: 4)
+        SheetSurface {
+            VStack(spacing: 24) {
+                VStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(AppTheme.purpleCyanGradient)
+                            .frame(width: 64, height: 64)
+                        onboardingV3Icon("onboarding-v3-icon-user-shared", size: 30, color: .white)
+                    }
 
-            VStack(spacing: 12) {
-                ZStack {
-                    Circle()
-                        .fill(AppTheme.purpleCyanGradient)
-                        .frame(width: 64, height: 64)
-                    onboardingV3Icon("onboarding-v3-icon-user-shared", size: 30, color: .white)
+                    Text("No account found")
+                        .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
+                        .tracking(0.3)
+                        .foregroundStyle(titleGradient)
+                        .multilineTextAlignment(.center)
+
+                    Text("We couldn't find a saved account on this device.")
+                        .font(.scaledSen(16, weight: .regular, relativeTo: .body))
+                        .foregroundColor(AppTheme.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Text("No account found")
-                    .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
-                    .tracking(0.3)
-                    .foregroundStyle(titleGradient)
-                    .multilineTextAlignment(.center)
-
-                Text("We couldn't find a saved account on this device.")
-                    .font(.scaledSen(16, weight: .regular, relativeTo: .body))
-                    .foregroundColor(AppTheme.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                PrimaryGradientButton(
+                    title: "Claim your tag",
+                    trailingAsset: "onboarding-v3-icon-share-box"
+                ) { onClaimTag() }
             }
-
-            PrimaryGradientButton(
-                title: "Claim your tag",
-                trailingAsset: "onboarding-v3-icon-share-box"
-            ) { onClaimTag() }
+            .padding(24)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity)
-        .background(Color(hex: "#212121"))
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .shadow(color: Color.black.opacity(0.25), radius: 50, x: 0, y: 4)
     }
 }
 

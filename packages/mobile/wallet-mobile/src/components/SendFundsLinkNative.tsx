@@ -21,6 +21,7 @@ import { nextOperationId, PaylinkActionEnum, QueueStatus, type PaylinkParams } f
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 import { PAYLINK_TEST_EXPIRY_SECONDS } from "../config"
+import { deeplinkPaylinkUrl } from "../utils/paylinkUrl"
 
 // "amount" → "confirm" → "sending" → "success".
 // "share" is the legacy step (no longer entered on the happy path; the
@@ -45,11 +46,18 @@ type SendLinkStep = "intro" | "amount" | "confirm" | "sending" | "success" | "sh
 
 interface SendFundsLinkNativeProps {
   visible: boolean
+  /** Current wallet tag (bare, no `@`) — becomes the "<tag>.zk.money" pay-to address shown in the create form. */
+  userTag?: string
   onBack: () => void
   onDone: () => void
 }
 
-export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNativeProps) {
+export function SendFundsLinkNative({
+  visible,
+  userTag,
+  onBack,
+  onDone,
+}: SendFundsLinkNativeProps) {
   // First step shown is `amount`. The `intro` step previously hosted here
   // moved out into its own `NativePaymentLinkIntroSheetView` overlay on
   // the NewPayment page (presented at the payments.tsx level), so this
@@ -58,6 +66,11 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   const [linkAmount, setLinkAmount] = useState("")
   const [provingStage, setProvingStage] = useState("")
   const [provingElapsed, setProvingElapsed] = useState(0)
+  // True while a native passkey/WebAuthn signing modal is up (bracketed by
+  // `provingProgress.signing-start`/`signing-end`). The native proving sheet
+  // freezes its "Cancel (Ns)" countdown while this is set, since the manual
+  // signature is user-paced and shouldn't count against the estimate.
+  const [signing, setSigning] = useState(false)
   const [paylinkUrl, setPaylinkUrl] = useState("")
   const [createdTimestamp, setCreatedTimestamp] = useState("")
   const [errorMessage, setErrorMessage] = useState("")
@@ -139,6 +152,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       setLinkAmount("")
       setProvingStage("")
       setProvingElapsed(0)
+      setSigning(false)
       setErrorMessage("")
       // Three independent protection windows. The two ref sets are
       // orthogonal — each is protected only by its own state predicate, not
@@ -253,17 +267,36 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     const handleReset = () => {
       setProvingStage("")
       setProvingElapsed(0)
+      setSigning(false)
       if (provingTimerRef.current) clearInterval(provingTimerRef.current)
     }
+
+    // Freeze / resume the native countdown around the passkey signing modal.
+    // `provingProgress` is a global singleton and `createSignFn` is shared by
+    // every WebAuthn flow, so gate the *pause* on this flow actually proving
+    // (`sending`/`refunding`) — single-flight already prevents concurrent
+    // proves, but this keeps an unrelated flow's signing from touching our
+    // state. End always clears (idempotent, safe). Sequential assertions in one
+    // prove emit start→end→start→end (never nested), so a boolean is enough.
+    const handleSigningStart = () => {
+      if (linkStepRef.current === "sending" || linkStepRef.current === "refunding") {
+        setSigning(true)
+      }
+    }
+    const handleSigningEnd = () => setSigning(false)
 
     provingProgress.on("stage-start", handleStageStart)
     provingProgress.on("stage-complete", handleStageComplete)
     provingProgress.on("reset", handleReset)
+    provingProgress.on("signing-start", handleSigningStart)
+    provingProgress.on("signing-end", handleSigningEnd)
 
     return () => {
       provingProgress.off("stage-start", handleStageStart)
       provingProgress.off("stage-complete", handleStageComplete)
       provingProgress.off("reset", handleReset)
+      provingProgress.off("signing-start", handleSigningStart)
+      provingProgress.off("signing-end", handleSigningEnd)
       // Intentionally NOT clearing `provingTimerRef.current` here — see
       // mirror comment in `ClaimPaylinkNative.tsx`. Clearing on every
       // listener-re-subscribe (which fires whenever `onDone` identity
@@ -418,10 +451,11 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
   }
 
+  // Face amount of the link for the result's Amount row (e.g. "$25.00").
   const formatAmountDisplay = (amount: string): string => {
     const n = Number(amount)
-    if (!Number.isFinite(n)) return `-$${amount}`
-    return `-$${n.toFixed(2)}`
+    if (!Number.isFinite(n)) return `$${amount}`
+    return `$${n.toFixed(2)}`
   }
 
   const claimMethodLabel = (protectionEnabled: boolean, validationType: string): string => {
@@ -446,6 +480,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       validationValue: string,
       expirationDays: number,
       amount: string,
+      note: string,
     ): NativeSendFundsLinkSuccessDetail => {
       const { claimURL, claimURLSuffix } = splitClaimUrl(paymentLink)
       // Dev-only short-window option: `expirationDays === 0` is the sentinel set
@@ -458,8 +493,10 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         claimMethod: claimMethodLabel(protectionEnabled, validationType),
         claimableBy: protectionEnabled ? validationValue : "",
         amountFormatted: formatAmountDisplay(amount),
+        note,
         counterparty: senderHandle || senderName,
         createdOn: formatTimestamp(new Date()),
+        expiryDuration: isTestExpiry ? "~5 min (test)" : `${expirationDays} days`,
         expirationStatus: isTestExpiry
           ? "Expires in ~5 min (test)"
           : `Expires in ${expirationDays} days`,
@@ -472,6 +509,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     async (event: {
       nativeEvent: {
         amount: string
+        note: string
         expirationDays: number
         protectionEnabled: boolean
         validationType: string
@@ -487,7 +525,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       if (inFlightAttemptRef.current !== null) {
         return
       }
-      const { amount, expirationDays, protectionEnabled, validationType, validationValue } =
+      const { amount, note, expirationDays, protectionEnabled, validationType, validationValue } =
         event.nativeEvent
       setLinkAmount(amount)
       setErrorMessage("")
@@ -658,9 +696,11 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         // Auto-copy first so the link is in the paste-buffer even if the user
         // dismisses the success sheet immediately. Failure here is a hard
         // error — we don't want to surface a "success" surface without the
-        // clipboard side of the contract honored.
+        // clipboard side of the contract honored. Copy the actionable
+        // `zkmoney://` deeplink (see deeplinkPaylinkUrl) — the UI still shows
+        // the clean `claim.zk.money` form.
         try {
-          await Clipboard.setStringAsync(result.paymentLink)
+          await Clipboard.setStringAsync(deeplinkPaylinkUrl(result.paymentLink))
         } catch (clipboardError) {
           console.log("[SendFundsLink] Clipboard write failed:", clipboardError)
           setErrorMessage("Failed to copy link")
@@ -686,6 +726,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
             validationValue,
             expirationDays,
             amount,
+            note,
           ),
         )
         // clear the cancel-routing ids on success — there's no longer
@@ -739,10 +780,12 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     ],
   )
 
+  // Copy/share the actionable `zkmoney://` deeplink (see deeplinkPaylinkUrl);
+  // the success screen keeps displaying the clean `claim.zk.money` form.
   const handleCopyLink = useCallback(async () => {
     if (paylinkUrl) {
       try {
-        await Clipboard.setStringAsync(paylinkUrl)
+        await Clipboard.setStringAsync(deeplinkPaylinkUrl(paylinkUrl))
       } catch (e) {
         console.log("[SendFundsLink] Clipboard.setStringAsync failed:", e)
       }
@@ -751,7 +794,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
 
   const handleShareLink = useCallback(async () => {
     if (paylinkUrl) {
-      await Share.share({ url: paylinkUrl })
+      await Share.share({ url: deeplinkPaylinkUrl(paylinkUrl) })
     }
   }, [paylinkUrl])
 
@@ -1080,12 +1123,14 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       amount={linkAmount}
       provingStage={provingStage}
       provingElapsed={provingElapsed}
+      signing={signing}
       paylinkUrl={paylinkUrl}
       createdTimestamp={createdTimestamp}
       errorMessage={errorMessage}
       senderName={senderName}
       senderHandle={senderHandle}
       balance={balance}
+      userAddress={userTag ? `${userTag}.zk.money` : "zk.money"}
       successDetail={successDetail}
       showTestExpiryOption={__DEV__}
       onBack={handleBack}
