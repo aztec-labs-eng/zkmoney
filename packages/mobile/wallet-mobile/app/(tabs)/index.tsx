@@ -59,6 +59,7 @@ import {
   transformDeposits,
   transformInFlightDeposits,
   transformInFlightWithdrawals,
+  transformSipaDeposits,
   transformTransactions,
   transformWithdrawals,
   useBridgeTerminalFlashTick,
@@ -243,7 +244,7 @@ function HomeWithAccount() {
       withdrawRef.current?.openForLinkedWallet(params)
     })
     return () => {
-      setWithdrawFlowStartForLinkedWalletHandler(() => { })
+      setWithdrawFlowStartForLinkedWalletHandler(() => {})
     }
   }, [setWithdrawFlowStartForLinkedWalletHandler])
 
@@ -252,7 +253,7 @@ function HomeWithAccount() {
       withdrawRef.current?.openSendToL1()
     })
     return () => {
-      setWithdrawFlowStartHandler(() => { })
+      setWithdrawFlowStartHandler(() => {})
     }
   }, [setWithdrawFlowStartHandler])
 
@@ -362,10 +363,7 @@ function HomeWithAccount() {
 
   const contactsDirectoryForTx = useContactsDirectory()
   const { lookupByAddress, refresh: refreshContacts } = contactsDirectoryForTx
-  const resolveTag = useCallback(
-    (addr: string) => lookupByAddress(addr)?.tag,
-    [lookupByAddress],
-  )
+  const resolveTag = useCallback((addr: string) => lookupByAddress(addr)?.tag, [lookupByAddress])
   // Row-avatar resolver — see `ContactAvatarResolver`. Emits the saved
   // contact's name + stable colour gradient seed so the list-row avatar
   // matches the tx-details hero. Tolerates both address- and tag-shaped
@@ -380,6 +378,11 @@ function HomeWithAccount() {
     [contactsDirectoryForTx],
   )
 
+  const sipaRows = useMemo(
+    () => transformSipaDeposits(sipaDepositFlow.sipaRecords, resolveContactAvatar),
+    [sipaDepositFlow.sipaRecords, resolveContactAvatar],
+  )
+
   const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
     () => [
       ...transformTransactions(transactions, resolveTag, {
@@ -389,8 +392,9 @@ function HomeWithAccount() {
       }),
       ...transformDeposits(visibleDeposits, resolveContactAvatar),
       ...transformWithdrawals(withdrawals, resolveContactAvatar),
+      ...sipaRows,
     ],
-    [transactions, visibleDeposits, withdrawals, resolveTag, resolveContactAvatar],
+    [transactions, visibleDeposits, withdrawals, sipaRows, resolveTag, resolveContactAvatar],
   )
 
   const homeTransactionsJson = useMemo(
@@ -406,9 +410,11 @@ function HomeWithAccount() {
     const pendingTransactions = [
       ...transformInFlightDeposits(visibleDeposits, now),
       ...transformInFlightWithdrawals(withdrawals, now),
+      // In-flight SIPA deposits — same rows as the Activity tab, pending only.
+      ...sipaRows.filter((row) => row.pending),
     ].sort((a, b) => b.timestampMs - a.timestampMs)
     return JSON.stringify(pendingTransactions)
-  }, [visibleDeposits, withdrawals, terminalFlashTick])
+  }, [visibleDeposits, withdrawals, sipaRows, terminalFlashTick])
 
   const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])
@@ -557,6 +563,17 @@ function HomeWithAccount() {
         })
         return
       }
+      const sipaRecord = sipaDepositFlow.sipaRecords.find(
+        (r) => r.sipaAddress.toLowerCase() === id.toLowerCase(),
+      )
+      if (sipaRecord) {
+        const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: sipaRecord })
+        dispatchTopOverlay({
+          type: "TX_DETAIL_SELECT",
+          tx: enrichTxDetailWithContact(dto, sipaRecord.walletAddress, contactsDirectoryForTx),
+        })
+        return
+      }
       const tx = mergedTransactions.find((t) => t.id === id)
       if (!tx) return
       const dto = buildTxDetailDTO(tx)
@@ -565,7 +582,7 @@ function HomeWithAccount() {
         tx: enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx),
       })
     },
-    [mergedTransactions, visibleDeposits, withdrawals, contactsDirectoryForTx],
+    [mergedTransactions, visibleDeposits, withdrawals, sipaDepositFlow, contactsDirectoryForTx],
   )
 
   const handleBridgeBubbleTap = useCallback(
@@ -709,9 +726,7 @@ function HomeWithAccount() {
       )
     }
     if (sel.kind === "withdrawal") {
-      const w = withdrawals.find(
-        (record) => (record.l2TxHash ?? record.localId) === sel.id,
-      )
+      const w = withdrawals.find((record) => (record.l2TxHash ?? record.localId) === sel.id)
       if (!w) return sel
       return enrichTxDetailWithContact(
         buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }),
@@ -1078,10 +1093,10 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : isTerminal && tx.highLevelStatus === "cancelled"
-        ? { kind: "cancelled" }
-        : isTerminal && tx.highLevelStatus === "replaced"
-          ? { kind: "replaced" }
-          : { kind: "completed" },
+      ? { kind: "cancelled" }
+      : isTerminal && tx.highLevelStatus === "replaced"
+      ? { kind: "replaced" }
+      : { kind: "completed" },
     steps: [],
     highLevelStatus: tx.highLevelStatus,
     paylink: tx.paylink,
