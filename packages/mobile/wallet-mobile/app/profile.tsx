@@ -13,13 +13,14 @@ import {
 } from "react-native"
 import { useRouter } from "expo-router"
 import { Buffer } from "buffer"
+import * as Clipboard from "expo-clipboard"
 import { useAccountContext, TagService, normalizeTag } from "@obsidion/front-core"
 
-import { signTagUpdate, computeUpdateMessage } from "../../src/utils/tagAuth"
-import { resetApp } from "../../src/utils/resetApp"
-import { TagAttestService } from "../../src/platform/TagAttestService"
-import { classifyTagError } from "../../src/profile/classifyTagError"
-import { ENS_GATEWAY_URL } from "../../src/config"
+import { signTagUpdate, computeUpdateMessage } from "../src/utils/tagAuth"
+import { resetApp } from "../src/utils/resetApp"
+import { TagAttestService } from "../src/platform/TagAttestService"
+import { classifyTagError } from "../src/profile/classifyTagError"
+import { ENS_GATEWAY_URL } from "../src/config"
 
 import {
   NativeProfileTabView,
@@ -27,26 +28,26 @@ import {
   NativeAccountPrivacyView,
   NativeEditTagSheetView,
   NativeQRView,
-} from "../../modules/native-ui"
-import { qrPayloadDisplayLabel } from "../../src/utils/qrPayload"
-import { useQRHandshakeShare } from "../../src/hooks/useQRHandshakeShare"
-import { useQRHandshakeScan } from "../../src/hooks/useQRHandshakeScan"
+} from "../modules/native-ui"
+import { qrPayloadDisplayLabel } from "../src/utils/qrPayload"
+import { useQRHandshakeShare } from "../src/hooks/useQRHandshakeShare"
+import { useQRHandshakeScan } from "../src/hooks/useQRHandshakeScan"
 import type {
   ProfileOpenExternalUrlKind,
   SecurityItemKey,
-} from "../../modules/native-ui"
+} from "../modules/native-ui"
 import {
   useUserProfile,
   computeSecurityHasIssues,
-} from "../../src/profile/useUserProfile"
-import { recordCurrentWalletIdentityTag } from "../../src/profile/currentWalletIdentity"
-import { recordPasskeyIdentityMapping } from "../../src/platform/passkey/passkeyIdentityMapping"
-import { INITIAL_PROFILE_STATE, profileReducer } from "../../src/profile/profileReducer"
-import { sanitizeRecoveryStatus } from "../../src/profile/sanitizeRecoveryStatus"
-import { maskedEmail } from "../../src/profile/maskedEmail"
-import { PROFILE_EXTERNAL_URLS } from "../../src/config"
-import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
-import type { UserProfileSettings } from "../../src/profile/types"
+} from "../src/profile/useUserProfile"
+import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
+import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
+import { INITIAL_PROFILE_STATE, profileReducer } from "../src/profile/profileReducer"
+import { sanitizeRecoveryStatus } from "../src/profile/sanitizeRecoveryStatus"
+import { maskedEmail } from "../src/profile/maskedEmail"
+import { PROFILE_EXTERNAL_URLS } from "../src/config"
+import { useBottomSheet } from "../src/contexts/BottomSheetContext"
+import type { UserProfileSettings } from "../src/profile/types"
 
 // ─── Route ──────────────────────────────────────────────────────────────────
 // `UserProfileProvider` is mounted at `(tabs)/_layout.tsx` so every tab
@@ -123,11 +124,6 @@ function ProfileTabContent() {
   // show retry copy. Scanning another user's QR from inside this sheet does
   // the same parse + handoff to the payments tab the home tab does.
   const userTag = currentWalletIdentity.tag
-  const qrUserHandle = useMemo(
-    () => (userTag ? `@${userTag}.zk.money` : "@"),
-    [userTag],
-  )
-  const qrUserName = useMemo(() => (userTag || "you"), [userTag])
 
   const handshakeQr = useQRHandshakeShare({
     visible: qrVisible,
@@ -167,6 +163,15 @@ function ProfileTabContent() {
     onError: (message) => Alert.alert("Couldn't add contact", message),
   })
 
+  const handleQrCopy = useCallback(async () => {
+    if (!handshakeQr.payload) return
+    try {
+      await Clipboard.setStringAsync(handshakeQr.payload)
+    } catch (error) {
+      console.warn("[Profile] qr-copy failed", error)
+    }
+  }, [handshakeQr.payload])
+
   const handleQrScanResult = useCallback(
     (payload: string) => {
       setQrVisible(false)
@@ -193,9 +198,19 @@ function ProfileTabContent() {
     Alert.alert("Coming soon", "Account backup isn't available yet")
   }, [])
 
-  // Wipes all local data and reloads. `resetApp` shows its own confirmation
-  // prompt before doing anything destructive. (Moved here from the Home tab.)
-  const handleResetApp = useCallback(() => resetApp(), [])
+  // "Log out" reuses the reset machinery: it wipes local data and reloads, but
+  // preserves the passkey, so the user can sign back in with it. `resetApp`
+  // shows its own confirmation prompt — relabelled here for the logout framing.
+  const handleResetApp = useCallback(
+    () =>
+      resetApp({
+        title: "Log out",
+        message:
+          "You'll be signed out on this device. You can sign back in anytime with your passkey.",
+        confirmLabel: "Log out",
+      }),
+    [],
+  )
 
   const handleBack = useCallback(() => {
     dispatch({ type: "NAVIGATE", to: "root" })
@@ -415,6 +430,7 @@ function ProfileTabContent() {
         notificationsEnabled={notificationsEnabled}
         appVersion={appVersion}
         securityHasIssues={securityHasIssues}
+        onBack={() => router.back()}
         onShowTagQR={handleShowTagQR}
         onReferralTap={handleReferralTap}
         onAccountPrivacyTap={handleAccountPrivacyTap}
@@ -479,14 +495,11 @@ function ProfileTabContent() {
         <NativeQRView
           style={[styles.layer, { zIndex: 99 }]}
           visible
-          userName={qrUserName}
-          userHandle={qrUserHandle}
           payload={handshakeQr.payload}
           displayLabel={qrDisplayLabel}
           onBack={handleCloseQR}
-          onHelp={() => Alert.alert("Coming soon", "QR help isn't available yet")}
           onShare={handleQrShare}
-          onScan={() => {}}
+          onCopy={handleQrCopy}
           onScanResult={(e) => handleQrScanResult(e.nativeEvent.payload)}
         />
       )}

@@ -67,7 +67,7 @@ struct HomeGetStartedView: View {
 
                 VStack(spacing: 0) {
                     HomeBalanceSection(
-                        label: "Available Balance",
+                        label: "Balance",
                         amount: balanceAmount,
                         isHidden: balanceHidden,
                         isLoading: isLoading,
@@ -75,7 +75,7 @@ struct HomeGetStartedView: View {
                         onToggleVisibility: { balanceHidden.toggle() }
                     )
                     .padding(.top, 12)
-                    .padding(.bottom, balanceError != nil ? 12 : 24)
+                    .padding(.bottom, balanceError != nil ? 12 : 32)
 
                     if let balanceError {
                         HomeBalanceErrorTab(
@@ -85,17 +85,6 @@ struct HomeGetStartedView: View {
                         )
                         .padding(.bottom, 24)
                     }
-
-                    // Quick actions now render in every state (including the
-                    // unfunded "get started" state), per the redesign. Scan
-                    // replaced "More" as the 4th action and moved off the top bar.
-                    HomeQuickActionsRow(actions: [
-                        HomeQuickAction(title: "Deposit", assetName: "action-deposit", action: { onDepositTap?() }),
-                        HomeQuickAction(title: "Send", assetName: "action-send", action: { onSendTap?() }),
-                        HomeQuickAction(title: "Receive", assetName: "action-receive", action: { onReceiveTap?() }),
-                        HomeQuickAction(title: "Scan", assetName: "action-scan", action: { onScanTap?() }),
-                    ])
-                    .padding(.bottom, 32)
 
                     if showInviteCard {
                         HomeInviteCard(
@@ -110,19 +99,33 @@ struct HomeGetStartedView: View {
                         .padding(.bottom, 32)
                     }
 
-                    HomeTransactionsCard(
-                        tabs: ["Transactions", "Pending"],
-                        activeTab: $activeTransactionTab,
-                        transactions: transactions,
-                        pendingTransactions: pendingTransactions,
-                        showDepositOverlay: !userHasFunded,
-                        emptyTitle: "Deposit Funds",
-                        emptyDescription: "Add funds to get started with private payments",
-                        ctaTitle: "Deposit",
-                        onCTATap: { onDepositTap?() },
-                        onSeeAllTap: { onSeeAllTap?() },
-                        onTransactionTap: { id in onTransactionTap?(id) }
-                    )
+                    // Redesign (frame 1): the quick-action row is gone — Send /
+                    // Receive live in the tab bar now. Unfunded users get the
+                    // "Get your first funds in" card; funded users get the
+                    // transactions list.
+                    // TODO(receive-flow cleanup): the funded card's Deposit-CTA
+                    // args (onCTATap/ctaTitle/emptyTitle/emptyDescription) are dead
+                    // since showDepositOverlay is false, and a funded user with no
+                    // local history currently sees a blank list. Wire the dedicated
+                    // empty-state design (Figma 7406-7618) and drop the dead
+                    // onDepositTap chain in the cleanup pass.
+                    if userHasFunded {
+                        HomeTransactionsCard(
+                            tabs: ["Transactions", "Pending"],
+                            activeTab: $activeTransactionTab,
+                            transactions: transactions,
+                            pendingTransactions: pendingTransactions,
+                            showDepositOverlay: false,
+                            emptyTitle: "Deposit Funds",
+                            emptyDescription: "Add funds to get started with private payments",
+                            ctaTitle: "Deposit",
+                            onCTATap: { onDepositTap?() },
+                            onSeeAllTap: { onSeeAllTap?() },
+                            onTransactionTap: { id in onTransactionTap?(id) }
+                        )
+                    } else {
+                        HomeReceiveFundsCard(onReceive: { onReceiveTap?() })
+                    }
 
                     Color.clear.frame(height: 140)
                 }
@@ -139,11 +142,64 @@ struct HomeGetStartedView: View {
                 hasUnviewedStory: hasUnviewedStory,
                 hasUnreadNotifications: hasUnreadNotifications,
                 onAvatarTap: { onAvatarTap?() },
-                onNotificationTap: { onNotificationTap?() }
+                onNotificationTap: { onNotificationTap?() },
+                onHistoryTap: { onSeeAllTap?() }
             )
         }
         .colorScheme(.dark)
         .disableScrollViewTouchDelay()
+    }
+}
+
+// MARK: - Receive-funds card (unfunded state)
+
+/// Unfunded-state Home card (Figma frame 7406:7618): wallet illustration,
+/// "Get your first funds in" copy, and a gradient "Receive funds" button that
+/// opens the Receive-options flow. Replaces the old quick-action row + deposit
+/// empty-state for users who haven't funded yet. Screen-local helper, colocated
+/// with the ContentView per the SwiftUI screen convention.
+private struct HomeReceiveFundsCard: View {
+    var onReceive: (() -> Void)?
+
+    var body: some View {
+        VStack(spacing: 24) {
+            VStack(spacing: 8) {
+                Image("home-empty-deposit", bundle: NativeUIBundle.bundle)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 54, height: 40)
+
+                VStack(spacing: 4) {
+                    Text("Get your first funds in")
+                        .font(.scaledSen(16, weight: .semibold, relativeTo: .headline))
+                        .foregroundColor(AppTheme.primaryText)
+                    Text("Receive funds from your MetaMask, Coinbase, or any other wallet.")
+                        .font(.scaledSen(12, weight: .regular, relativeTo: .caption))
+                        .foregroundColor(AppTheme.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 211)
+                }
+            }
+
+            Button(action: { onReceive?() }) {
+                Text("Receive funds")
+                    .font(.scaledSen(18, weight: .semibold, relativeTo: .headline))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 56)
+                    .background(AppTheme.purpleCyanGradient)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(ScaleButtonStyle())
+            .accessibilityIdentifier("home-receive-funds-cta")
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.white.opacity(0.03))
+        )
+        .shadow(color: Color.black.opacity(0.05), radius: 11.2, x: 0, y: 0)
     }
 }
 
@@ -157,9 +213,8 @@ private func previewTabBarViewModel(activeTab: String) -> TabBarViewModel {
     vm.activeTab = activeTab
     vm.tabs = [
         TabConfig(name: "index", label: "Home", icon: "house.fill"),
-        TabConfig(name: "activity", label: "Activity", icon: "clock.fill"),
-        TabConfig(name: "payments", label: "Payments", icon: "arrow.up.arrow.down"),
-        TabConfig(name: "profile", label: "Profile", icon: "person.crop.circle.fill"),
+        TabConfig(name: "send", label: "Send", icon: "paperplane.fill"),
+        TabConfig(name: "receive", label: "Receive", icon: "arrow.down"),
     ]
     return vm
 }

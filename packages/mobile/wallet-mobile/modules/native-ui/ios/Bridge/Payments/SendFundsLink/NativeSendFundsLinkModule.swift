@@ -45,6 +45,12 @@ public class NativeSendFundsLinkModule: Module {
                 }
             }
 
+            Prop("signing") { (view, signing: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.signing = signing ?? false
+                }
+            }
+
             Prop("paylinkUrl") { (view, url: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.paylinkUrl = url ?? ""
@@ -78,6 +84,12 @@ public class NativeSendFundsLinkModule: Module {
             Prop("balance") { (view, balance: Double?) in
                 DispatchQueue.main.async {
                     view.viewModel.balance = balance ?? 0
+                }
+            }
+
+            Prop("userAddress") { (view, userAddress: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.userAddress = userAddress ?? ""
                 }
             }
 

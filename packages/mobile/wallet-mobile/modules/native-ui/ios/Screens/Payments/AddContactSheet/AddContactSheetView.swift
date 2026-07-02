@@ -79,34 +79,13 @@ struct AddContactSheetView: View {
                         // optimistically would hide the in-flight resolve and
                         // any error state surfaced inside the manual-add card.
                         onSubmit?(tag, name)
-                    }
+                    },
+                    dragOffset: $dragOffset,
+                    onDismiss: animateDismiss
                 )
+                // The scroll ↔ drag-to-dismiss coordination now lives inside the
+                // content view's `ScrollableSheetBody`; the wrapper just slides.
                 .offset(y: sheetOffset + max(dragOffset, 0))
-                .gesture(
-                    DragGesture()
-                        .onChanged { value in
-                            if value.translation.height > 0 && !viewModel.isResolving {
-                                dragOffset = value.translation.height
-                            }
-                        }
-                        .onEnded { value in
-                            if viewModel.isResolving {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
-                                    dragOffset = 0
-                                }
-                                return
-                            }
-                            if value.translation.height > 100
-                                || value.predictedEndTranslation.height > 200
-                            {
-                                animateDismiss()
-                            } else {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
-                                    dragOffset = 0
-                                }
-                            }
-                        }
-                )
             }
         }
         .ignoresSafeArea()
@@ -173,6 +152,11 @@ private struct AddContactSheetContentView: View {
     var onContactTap: ((_ id: String, _ name: String, _ tag: String) -> Void)?
     var onDirectoryTap: ((_ id: String, _ name: String, _ tag: String) -> Void)?
     var onSubmit: ((_ tag: String, _ name: String) -> Void)?
+    /// Sheet-drag offset, written by the shared `ScrollableSheetBody` and read
+    /// by the wrapper's `.offset`.
+    @Binding var dragOffset: CGFloat
+    /// Dismiss the sheet (the wrapper's `animateDismiss`).
+    var onDismiss: () -> Void
 
     @FocusState private var isSearchFocused: Bool
     @State private var showingScanner: Bool = false
@@ -212,26 +196,28 @@ private struct AddContactSheetContentView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            dragHandle
-
-            ScrollView(.vertical, showsIndicators: false) {
+        SheetSurface {
+            // Shared scrollable body: hugs short content, caps + scrolls when the
+            // contact list is long, coordinates the scroll ↔ drag-to-dismiss, and
+            // fades in a subtle top blur as the list scrolls. No top accessory.
+            ScrollableSheetBody(
+                dragOffset: $dragOffset,
+                isDismissing: viewModel.isResolving,
+                topInset: 24,
+                onDismiss: onDismiss
+            ) {
                 VStack(spacing: 24) {
                     titleBlock
                     searchRow
                     content
                 }
                 .padding(.horizontal, 24)
-                .padding(.top, 4)
-                .padding(.bottom, safeAreaBottom + 24)
+                .padding(.bottom, 32)
             }
-            .scrollDismissesKeyboardCompat(.immediately)
         }
-        .frame(maxWidth: .infinity)
-        .frame(maxHeight: UIScreen.main.bounds.height * 0.92)
-        .background(AppTheme.background)
-        .clipShape(TopRoundedRectangle(radius: 24))
-        .shadow(color: .black.opacity(0.5), radius: 26, x: 0, y: 0)
+        // Float above the bottom (rounded all corners, side + bottom margins).
+        .padding(.horizontal, 12)
+        .padding(.bottom, safeAreaBottom + 12)
         // Tap on any empty area of the sheet dismisses the search keyboard.
         .contentShape(Rectangle())
         .onTapGesture { isSearchFocused = false }
@@ -247,16 +233,6 @@ private struct AddContactSheetContentView: View {
                 isSearchFocused = false
             }
         }
-    }
-
-    // MARK: - Drag handle
-
-    private var dragHandle: some View {
-        Capsule()
-            .fill(Color.white.opacity(0.3))
-            .frame(width: 36, height: 5)
-            .padding(.top, 8)
-            .padding(.bottom, 12)
     }
 
     // MARK: - Title
@@ -537,7 +513,11 @@ private struct AddContactSheetContentView: View {
                         onContactTap?(contact.id, contact.name, contact.tag)
                     }
                 }) {
-                    ContactRowView(name: contact.name, tag: contact.tag)
+                    ContactRowView(
+                        tag: contact.tag,
+                        name: contact.name,
+                        isL1: contact.addressKind == "ethereum-l1"
+                    )
                 }
                 .buttonStyle(ScaleButtonStyle())
                 .accessibilityLabel(isDirectory ? "Add \(contact.name)" : "Open \(contact.name)")

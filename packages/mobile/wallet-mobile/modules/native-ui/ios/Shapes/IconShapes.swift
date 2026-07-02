@@ -364,6 +364,35 @@ struct HistoryClockIconShape: Shape {
     }
 }
 
+/// Receive (download) arrow icon — exact Figma vector (frame 1 "Receive" tab,
+/// node 7074:18061). A vertical stem with a downward chevron. Source path lives
+/// in Figma's 24x24 box; its natural bounds (15.556 x 16) are normalized here so
+/// the glyph fills whatever frame it's given.
+struct ReceiveIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let minX: CGFloat = 4.22192
+        let minY: CGFloat = 4
+        let sx = rect.width / 15.55638  // 19.7783 - 4.22192
+        let sy = rect.height / 16       // 20 - 4
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + (x - minX) * sx, y: rect.minY + (y - minY) * sy)
+        }
+        var p = Path()
+        p.move(to: pt(13.0001, 16.1716))
+        p.addLine(to: pt(18.3641, 10.8076))
+        p.addLine(to: pt(19.7783, 12.2218))
+        p.addLine(to: pt(12.0001, 20))
+        p.addLine(to: pt(4.22192, 12.2218))
+        p.addLine(to: pt(5.63614, 10.8076))
+        p.addLine(to: pt(11.0001, 16.1716))
+        p.addLine(to: pt(11.0001, 4))
+        p.addLine(to: pt(13.0001, 4))
+        p.addLine(to: pt(13.0001, 16.1716))
+        p.closeSubpath()
+        return p
+    }
+}
+
 /// Payments icon (viewBox 20 x 18) — filled up-arrow on the left + filled
 /// down-arrow on the right, side-by-side. Used by the Payments tab.
 struct PaymentsArrowsIconShape: Shape {

@@ -23,6 +23,10 @@ export type HomeTransactionAvatarType =
   | "brandGradientIcon"
   | "image"
   | "contact"
+  /** Brand-gradient circle + chain-link glyph — paylink rows. */
+  | "linkGlyph"
+  /** Brand-gradient circle + wallet glyph — bridge deposit/withdraw rows. */
+  | "walletGlyph"
 
 export interface NativeHomeTransactionAvatar {
   type: HomeTransactionAvatarType
@@ -109,7 +113,7 @@ export interface NativeHomeTransactionDTO {
   paylink?: NativeSendFundsLinkSuccessDetail
 }
 
-export type ActivityFilter = "pending" | "received" | "sent" | "deposit" | "withdrawal"
+export type ActivityFilter = "received" | "sent" | "pending"
 
 // ─── NativeHomeView ──────────────────────────────────────────────────────────
 
@@ -173,12 +177,13 @@ export interface NativeTabBarViewProps extends ViewProps {
 
 export interface NativeAddFundsSheetViewProps extends ViewProps {
   visible: boolean
-  /// Whether to render the "Dev faucet" row. Driven from FAUCET_URL on the
-  /// React side; the faucet URL itself never crosses into native.
-  showFaucet?: boolean
   onDismiss?: () => void
+  /// "From a zk.money user" → contacts/request flow.
+  onSelectZkUser?: () => void
+  /// "From an Ethereum address" → onchain deposit flow.
   onConnectWalletTap?: () => void
-  onFaucetTap?: () => void
+  /// "Via payment link" → paylink-create flow.
+  onSelectPaymentLink?: () => void
 }
 
 // ─── NativeOnchainTransferSheetView ───────────────────────────────────────────
@@ -211,23 +216,27 @@ export interface NativeOnchainWithdrawViewProps extends ViewProps {
   tokenSymbol?: string
   etaText?: string
   /**
-   * When non-empty, the screen lands directly in `.form` mode with the
-   * address pre-populated and the amount field focused — used for the
-   * chat-bubble Withdraw entry. Empty/undefined preserves the existing
-   * `.recent` landing for the `openSendToL1` entry path.
+   * Landing mode: "recent" (the picker, default) or "form" (the
+   * address form). "form" is used by the chat-bubble Withdraw
+   * entry (with `prefillAddress`) and the connect-mobile-wallet entry (with
+   * `prefillAlias` = the wallet name + empty `prefillAddress`).
    */
+  startMode?: "recent" | "form"
+  /** Prefill applied when landing in `.form` (`startMode === "form"`). */
   prefillAddress?: string
   prefillAlias?: string
   prefillProvenance?: NativeOnchainWithdrawProvenance
   onBack?: () => void
+  /** (address, alias/walletName, provenance) — amount is collected on the next screen. */
   onSubmit?: (event: {
     nativeEvent: {
       address: string
       alias: string
-      amount: string
       provenance: NativeOnchainWithdrawProvenance
     }
   }) => void
+  /** "Connect your mobile wallet" card tap → opens the wallet picker. */
+  onConnectWallet?: () => void
 }
 
 // ─── NativeWithdrawFundsView ─────────────────────────────────────────────────
@@ -240,7 +249,7 @@ export interface NativeWithdrawFundsViewProps extends ViewProps {
   recipientAlias?: string
   /** "deposit-attested" (verified by a prior deposit) vs "saved-recipient" (user-pasted). */
   recipientProvenance?: "deposit-attested" | "saved-recipient"
-  step: "amount" | "confirm" | "sending" | "success" | "failed"
+  step: "amount" | "confirm" | "sending" | "detail" | "success" | "failed"
   amount: string
   balance?: string
   balanceRaw?: number
@@ -250,16 +259,28 @@ export interface NativeWithdrawFundsViewProps extends ViewProps {
   l1TxHash?: string
   currentUserName?: string
   currentUserHandle?: string
+  /**
+   * True while a native passkey/WebAuthn modal is up during the `sending`
+   * step. The SwiftUI view freezes its fixed 40s "Cancel (Ns)" countdown while
+   * set, so the user-paced manual signature isn't counted against the estimate.
+   * Mirrors the paylink proving sheet's `signing`.
+   */
+  signing?: boolean
+  /** Sent-transfer detail status. */
+  txStatus?: "pending" | "completed" | "failed"
+  /** Best-effort pending ETA text ("3 minutes...") on the detail Status row. */
+  statusRemaining?: string
   onBack?: () => void
   onAmountEntered?: (event: { nativeEvent: { amount: string } }) => void
   onConfirmTap?: () => void
   onDone?: () => void
   onRetry?: () => void
   /**
-   * Smoke-feedback round-1: explicit Cancel callback wired to the SwiftUI
-   * in-flow Cancel button. Fires `withdrawFlow.cancel()` directly — does
-   * NOT dismiss the modal. Distinct from `onBack` which dismisses the
-   * modal entirely (X close button).
+   * Explicit Cancel callback wired to the SwiftUI "Cancel (Ns)" CTA (a fixed
+   * 40s proving-estimate countdown on the `sending` step) AND the pending
+   * detail's "Cancel transaction" button. Fires `withdrawFlow.cancel()`
+   * directly (off-chain abort if still pre-submit, else the "view in Activity"
+   * pointer) — does NOT dismiss via `onBack`.
    */
   onRequestLocalCancel?: () => void
 }
@@ -293,6 +314,10 @@ export interface NativeNewPaymentViewProps extends ViewProps {
    *  when rendering as a tab root (Payments tab) so there's no dead back
    *  affordance. */
   showBack?: boolean
+  /** `"send"` (default) or `"receive"`. Switches the nav title ("New payment"
+   *  vs "Receive money") and the "other ways" cards. The contact picker is
+   *  shared — Send and Receive are the same screen in a different frame. */
+  variant?: "send" | "receive"
   contacts?: string
   onBack?: () => void
   onContactTap?: (event: { nativeEvent: NativeContactTapPayload }) => void
@@ -359,6 +384,8 @@ export interface NativeContactsViewProps extends ViewProps {
   onBack?: () => void
   onContactTap?: (event: { nativeEvent: NativeContactTapPayload }) => void
   onAddContactTap?: () => void
+  /** Top-right QR button → opens the shared "Share link to get paid" sheet. */
+  onShowMyCode?: () => void
 }
 
 export interface NativeContactTapPayload {
@@ -375,8 +402,11 @@ export interface NativeContactTapPayload {
  * Wire shape for one contact-chat row. Roles encode both direction and status:
  *   - "received-confirmed" / "received-pending" / "received-failed" / "received-cancelled" — incoming transfer from contact
  *   - "sent-confirmed" / "sent-pending" / "sent-failed" / "sent-cancelled"                  — outgoing transfer to contact
- *   - "request-out"                              — outgoing request you created
+ *   - "request-out"                              — outgoing request you created (pending)
  *   - "request-in"                               — incoming request from contact
+ *   - "request-declined"                         — your outgoing request the contact rejected
+ *     (rendered as a strikethrough "Rejected" bubble; a fulfilled outgoing
+ *     request instead renders as "received-confirmed")
  */
 export interface NativeContactChatMessageDTO {
   id: string
@@ -397,6 +427,7 @@ export interface NativeContactChatMessageDTO {
     | "sent-cancelled"
     | "request-out"
     | "request-in"
+    | "request-declined"
 }
 
 /** Identity shape for the contact rendered by ContactDetail / ContactAmountFlow. */
@@ -427,6 +458,10 @@ export interface NativeContactDetailViewProps extends ViewProps {
   onWithdraw?: () => void
   /** Fires when user confirms cancellation of an outgoing request from the bubble detail sheet. */
   onCancelRequest?: (event: { nativeEvent: { id: string } }) => void
+  /** Fires when the user taps "Cancel payment" on a pending sent-transfer detail
+   *  sheet. Carries the bubble id. React aborts the in-flight
+   *  send via the existing off-chain cancel path. */
+  onCancelPayment?: (event: { nativeEvent: { id: string } }) => void
   /** Fires when user accepts an incoming request from the bubble detail sheet. */
   onAcceptRequest?: (event: { nativeEvent: { id: string } }) => void
   /** Fires when user declines an incoming request from the bubble detail sheet. */
@@ -440,6 +475,9 @@ export interface NativeContactDetailViewProps extends ViewProps {
    *  React removes the entry from `ContactStorage`, refreshes the contacts
    *  directory, and closes the chat back to the contacts list. */
   onDeleteContact?: () => void
+  /** Fires when the user taps "See all N transactions" on the received-transfer
+   *  detail sheet. React navigates to the Activity tab. */
+  onSeeAllTransactions?: () => void
 }
 
 // ─── NativeContactAmountFlowView ────────────────────────────────────────────
@@ -455,13 +493,7 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
    *   (post-submit + post-persist). Modal dismisses; activity row tracks
    *   mining via the polling loop.
    */
-  step:
-    | "amount"
-    | "confirm"
-    | "sending"
-    | "handed-off"
-    | "success"
-    | "failed"
+  step: "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed"
   /** JSON-encoded `NativeContactPayload`. */
   contact: string
   currentUserName: string
@@ -472,6 +504,14 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   errorMessage?: string
   provingStage?: string
   provingElapsed?: number
+  /**
+   * True while the native passkey/WebAuthn modal is up. Freezes the send
+   * `.sending` Cancel-button countdown (the manual signature is user-paced),
+   * mirroring the paylink proving sheet. Send-only; ignored by request mode.
+   */
+  signing?: boolean
+  /** Request-only: seconds left in the "Cancel (Ns)" undo window. */
+  cancelCountdown?: number
   /** Override the success-screen copy when needed (e.g. "Request sent!"). */
   successTitle?: string
   successSubtitle?: string
@@ -761,6 +801,8 @@ export interface NativeProfileTabViewProps extends ViewProps {
   notificationsEnabled: boolean
   appVersion: string
   securityHasIssues: boolean
+  /** Pops the Profile stack screen (back chevron in the nav bar). */
+  onBack?: () => void
   onShowTagQR?: () => void
   onReferralTap?: () => void
   onAccountPrivacyTap?: () => void
@@ -802,9 +844,14 @@ export interface NativeSendFundsLinkSuccessDetail {
   claimURLSuffix: string
   claimMethod: string
   claimableBy: string
+  /** Face amount of the link, e.g. "$25.00" (shown in the result Amount row). */
   amountFormatted: string
+  /** Optional note; empty string hides the Note row. */
+  note: string
   counterparty: string
   createdOn: string
+  /** Short expiry duration for the details row, e.g. "7 days". */
+  expiryDuration: string
   expirationStatus: string
 }
 
@@ -819,17 +866,16 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    * sheet (which triggers a refund); the modal sits in `refunding` during
    * the refund prove (with its own Cancel button).
    */
-  step:
-    | "intro"
-    | "amount"
-    | "confirm"
-    | "sending"
-    | "success"
-    | "share"
-    | "refunding"
+  step: "intro" | "amount" | "confirm" | "sending" | "success" | "share" | "refunding"
   amount: string
   provingStage: string
   provingElapsed: number
+  /**
+   * True while a native passkey/WebAuthn signing modal is up. The native
+   * proving sheet freezes its fixed "Cancel (Ns)" countdown while set, so the
+   * user-paced manual signature isn't counted against the estimate.
+   */
+  signing?: boolean
   paylinkUrl: string
   createdTimestamp: string
   errorMessage: string
@@ -839,16 +885,19 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
   senderHandle?: string
   /** Sender's USD-equivalent balance, shown on the `amount` step's From card. */
   balance?: number
+  /** The user's pay-to identity, e.g. "honktheg00se.zk.money" — shown in the create form's "Your address" row. */
+  userAddress?: string
   /**
    * Populated when proving completes successfully. The `success` step renders
-   * the transaction-detail sheet using these values. Set this **before**
-   * flipping `step` to `"success"`.
+   * the result screen using these values. Set this **before** flipping `step`
+   * to `"success"`.
    */
   successDetail?: NativeSendFundsLinkSuccessDetail
   onBack?: () => void
   onSendTap?: (event: {
     nativeEvent: {
       amount: string
+      note: string
       expirationDays: number
       protectionEnabled: boolean
       validationType: string
@@ -871,14 +920,27 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
 
 export interface NativeClaimPaylinkViewProps extends ViewProps {
   visible: boolean
-  step: "input" | "claiming" | "cleaning-up" | "success" | "error"
+  step: "input" | "confirm" | "claiming" | "cleaning-up" | "success" | "error"
   parsedAmount: string
   parsedType: string
   provingStage: string
   provingElapsed: number
+  /**
+   * True while a native passkey/WebAuthn signing modal is up during the claim
+   * prove. The inline "Accept" button's fixed "40s" countdown freezes while
+   * set, so the user-paced manual signature isn't counted against the estimate
+   * (mirrors the send flow's proving sheet).
+   */
+  signing?: boolean
   errorMessage: string
   hasCachedProof: boolean
   cachedEmail: string
+  /**
+   * Best-effort sender label shown in the confirm sheet's "Sent from" card.
+   * A cold deeplink can't resolve the real sender, so this is "Someone" by
+   * default; a future claim-from-contact-chat path can pass the real `@tag`.
+   */
+  counterparty: string
   onBack?: () => void
   onUrlPasted?: (event: { nativeEvent: { url: string } }) => void
   onClaimDirect?: () => void
@@ -934,15 +996,19 @@ export interface NativeNotificationsViewProps extends ViewProps {
 // ─── NativeQRView ───────────────────────────────────────────────────────────
 
 export interface NativeQRViewProps extends ViewProps {
+  /**
+   * Drives the bottom-sheet present/dismiss animation. The view stays mounted
+   * and toggles this so both the entrance and exit animations play.
+   */
   visible: boolean
-  userName: string
-  userHandle: string
+  /** The QR payload — a full `https://<tag>.zk.money` URL. */
   payload: string
+  /** Human-readable label shown under the QR (scheme stripped). */
   displayLabel?: string
+  /** Fired after the dismiss animation completes (scrim tap / drag / hide). */
   onBack?: () => void
-  onHelp?: () => void
   onShare?: () => void
-  onScan?: () => void
+  onCopy?: () => void
   onScanResult?: (event: { nativeEvent: { payload: string } }) => void
 }
 
@@ -1057,7 +1123,7 @@ export interface NativeTxDetailDTO {
    */
   highLevelStatus?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
   infoRows?: NativeTxDetailInfoRowDTO[]
-  bottomAction?: "none" | "viewOnEtherscan"
+  bottomAction?: "none" | "viewOnEtherscan" | "cancelReclaim"
   explorerUrl?: string
   /**
    * Drives the SwiftUI side to render `ActivityTransactionDetailSheet`
@@ -1195,6 +1261,13 @@ export interface NativeTxDetailViewProps extends ViewProps {
    * `?openContactId=<id>` URL handoff.
    */
   onShowContact?: () => void
+  /**
+   * Fires when the user taps "Cancel link" on an unclaimed paylink detail
+   * (`detail.kind === "paylink"` with `bottomAction === "cancelReclaim"`).
+   * The React side reconstructs the paylink params from the stored URL and
+   * runs the escrow refund. See `PaylinkRefundController`.
+   */
+  onCancelReclaim?: () => void
 }
 
 // ─── NativeConnectWalletView ────────────────────────────────────────────────
@@ -1205,6 +1278,10 @@ export interface WalletItemData {
   imageUrl?: string
   isConnected?: boolean
   isRecent?: boolean
+  /** Bundled asset-catalog logo name. When set, the row renders this asset
+   *  instead of fetching `imageUrl` (for wallets whose remote logo is a
+   *  placeholder, e.g. Coinbase, and the synthetic WalletConnect row). */
+  logoName?: string
 }
 
 export interface NativeConnectWalletViewProps extends ViewProps {
@@ -1260,6 +1337,100 @@ export interface NativeManualTransferViewProps extends ViewProps {
   onCopyTap?: () => void
   onShareTap?: () => void
   onRefreshTap?: () => void
+  onBack?: () => void
+}
+
+// ─── NativeReceiveEthAddressView ────────────────────────────────────────────
+
+export interface NativeReceiveEthAddressViewProps extends ViewProps {
+  visible: boolean
+  /** Full 0x CREATE2 stealth deposit address. Empty while generating. */
+  depositAddress: string
+  /** Display ticker for the supported token, e.g. "USDC". */
+  tokenSymbol: string
+  /** Display name for the supported chain, e.g. "Ethereum (ERC20)". */
+  networkName: string
+  /** True while a regenerate call is in flight. */
+  isGenerating: boolean
+  onCopyTap?: () => void
+  onShareTap?: () => void
+  onConnectWalletTap?: () => void
+  onHelpTap?: () => void
+  onBack?: () => void
+}
+
+// ─── NativeReceiveWalletPickerView ──────────────────────────────────────────
+
+export interface NativeReceiveWalletPickerViewProps extends ViewProps {
+  visible: boolean
+  /** Wallets to list (Rainbow / MetaMask / Coinbase / WalletConnect). */
+  wallets: WalletItemData[]
+  onWalletTap?: (event: { nativeEvent: { id: string } }) => void
+  onHelpTap?: () => void
+  onBack?: () => void
+}
+
+// ─── NativeReceiveEthAmountView ─────────────────────────────────────────────
+
+export interface NativeReceiveEthAmountViewProps extends ViewProps {
+  visible: boolean
+  /** Connected wallet name (nav title), e.g. "Rainbow". */
+  walletName: string
+  /** Connected wallet address, pre-truncated for display. */
+  walletAddress: string
+  /** Connected wallet balance string, e.g. "$200". */
+  balance: string
+  currency: string
+  networkName: string
+  /** "idle" | "awaiting_signature" — drives the CTA loading state. */
+  txStatus: string
+  onSendMoney?: (event: { nativeEvent: { amount: string } }) => void
+  onBack?: () => void
+}
+
+// ─── NativeReceiveDetailView ────────────────────────────────────────────────
+
+export interface NativeReceiveDetailViewProps extends ViewProps {
+  visible: boolean
+  /** "pending" | "completed" — in-progress (gold spinner) vs Completed (green). */
+  status: string
+  /** Formatted amount, e.g. "$100". */
+  amount: string
+  /** Connected wallet address funds came from, pre-truncated. */
+  fromAddress: string
+  /** Formatted record date, e.g. "Today, 14:32". */
+  dateText: string
+  estimatedTime: string
+  /** In-progress remaining-time text, e.g. "3 minutes...". */
+  statusRemaining: string
+  currency: string
+  networkName: string
+  onClose?: () => void
+}
+
+// ─── NativeReceiveMoneyLinkView ─────────────────────────────────────────────
+
+export interface NativeReceiveMoneyLinkViewProps extends ViewProps {
+  visible: boolean
+  /** "form" (collect amount/note/expiry) | "result" (QR + share/copy). */
+  step: "form" | "result"
+  /** The user's pay-to identity, e.g. "honktheg00se.zk.money". */
+  userAddress: string
+  /** Full generated link the QR encodes (set by React after "Create link"). */
+  linkUrl: string
+  /** Truncated link for display, e.g. "honktheg00se.zk.money/(...)". */
+  linkDisplay: string
+  /** Result details: formatted amount ("$10" or "Any amount"). */
+  amountLabel: string
+  /** Result details: optional note (empty hides the row). */
+  note: string
+  /** Result details: expiry duration, e.g. "7 days". */
+  expiryLabel: string
+  onCreateLink?: (event: {
+    nativeEvent: { amount: string; note: string; expirationDays: number }
+  }) => void
+  onCopyLink?: () => void
+  onShareLink?: () => void
   onBack?: () => void
 }
 
@@ -1378,6 +1549,21 @@ function resolveViews() {
       manualTransfer: requireNativeViewManager<NativeManualTransferViewProps>(
         "NativeManualTransfer",
       ) as React.ComponentType<NativeManualTransferViewProps>,
+      receiveEthAddress: requireNativeViewManager<NativeReceiveEthAddressViewProps>(
+        "NativeReceiveEthAddress",
+      ) as React.ComponentType<NativeReceiveEthAddressViewProps>,
+      receiveWalletPicker: requireNativeViewManager<NativeReceiveWalletPickerViewProps>(
+        "NativeReceiveWalletPicker",
+      ) as React.ComponentType<NativeReceiveWalletPickerViewProps>,
+      receiveEthAmount: requireNativeViewManager<NativeReceiveEthAmountViewProps>(
+        "NativeReceiveEthAmount",
+      ) as React.ComponentType<NativeReceiveEthAmountViewProps>,
+      receiveDetail: requireNativeViewManager<NativeReceiveDetailViewProps>(
+        "NativeReceiveDetail",
+      ) as React.ComponentType<NativeReceiveDetailViewProps>,
+      receiveMoneyLink: requireNativeViewManager<NativeReceiveMoneyLinkViewProps>(
+        "NativeReceiveMoneyLink",
+      ) as React.ComponentType<NativeReceiveMoneyLinkViewProps>,
       errorScreen: requireNativeViewManager<NativeErrorScreenViewProps>(
         "NativeErrorScreen",
       ) as React.ComponentType<NativeErrorScreenViewProps>,
@@ -1428,6 +1614,11 @@ function resolveViews() {
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
     walletDetail: Fallback as React.ComponentType<NativeWalletDetailViewProps>,
     manualTransfer: Fallback as React.ComponentType<NativeManualTransferViewProps>,
+    receiveEthAddress: Fallback as React.ComponentType<NativeReceiveEthAddressViewProps>,
+    receiveWalletPicker: Fallback as React.ComponentType<NativeReceiveWalletPickerViewProps>,
+    receiveEthAmount: Fallback as React.ComponentType<NativeReceiveEthAmountViewProps>,
+    receiveDetail: Fallback as React.ComponentType<NativeReceiveDetailViewProps>,
+    receiveMoneyLink: Fallback as React.ComponentType<NativeReceiveMoneyLinkViewProps>,
     errorScreen: Fallback as React.ComponentType<NativeErrorScreenViewProps>,
     notifications: Fallback as React.ComponentType<NativeNotificationsViewProps>,
     qr: Fallback as React.ComponentType<NativeQRViewProps>,
@@ -1468,6 +1659,11 @@ export const NativeClaimPaylinkView = views.claimPaylink
 export const NativeConnectWalletView = views.connectWallet
 export const NativeWalletDetailView = views.walletDetail
 export const NativeManualTransferView = views.manualTransfer
+export const NativeReceiveEthAddressView = views.receiveEthAddress
+export const NativeReceiveWalletPickerView = views.receiveWalletPicker
+export const NativeReceiveEthAmountView = views.receiveEthAmount
+export const NativeReceiveDetailView = views.receiveDetail
+export const NativeReceiveMoneyLinkView = views.receiveMoneyLink
 export const NativeErrorScreenView = views.errorScreen
 export const NativeNotificationsView = views.notifications
 export const NativeQRView = views.qr

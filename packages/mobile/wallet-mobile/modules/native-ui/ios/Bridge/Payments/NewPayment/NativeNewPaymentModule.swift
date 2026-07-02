@@ -27,6 +27,12 @@ public class NativeNewPaymentModule: Module {
                 }
             }
 
+            Prop("variant") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.variant = (value?.isEmpty == false) ? value! : "send"
+                }
+            }
+
             Prop("resolvedTag") { (view, value: String?) in
                 DispatchQueue.main.async {
                     let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)

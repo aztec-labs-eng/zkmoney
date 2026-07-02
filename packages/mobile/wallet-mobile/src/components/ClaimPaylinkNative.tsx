@@ -25,10 +25,18 @@ import { GOOGLE_IOS_CLIENT_ID } from "@/config"
 import { createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/platform"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 
-type ClaimStep = "input" | "claiming" | "cleaning-up" | "success" | "error"
+type ClaimStep = "input" | "confirm" | "claiming" | "cleaning-up" | "success" | "error"
 
 interface ClaimPaylinkNativeProps {
   visible: boolean
+  /**
+   * Deeplink entry: a canonical paylink URL to auto-parse + present in the
+   * confirm sheet on open. When unset (manual "Claim a link" entry), the flow
+   * starts on the URL-paste `input` step.
+   */
+  initialUrl?: string
+  /** Best-effort sender label for the confirm sheet's "Sent from" card. */
+  counterparty?: string
   onBack: () => void
   onDone: () => void
 }
@@ -40,13 +48,24 @@ const PAYLINK_TYPE_LABELS: Record<string, string> = {
   paylinkDirect: "Direct",
 }
 
-export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNativeProps) {
+export function ClaimPaylinkNative({
+  visible,
+  initialUrl,
+  counterparty,
+  onBack,
+  onDone,
+}: ClaimPaylinkNativeProps) {
   const [step, setStep] = useState<ClaimStep>("input")
   const [parsedAmount, setParsedAmount] = useState("")
   const [parsedType, setParsedType] = useState("")
   const [errorMessage, setErrorMessage] = useState("")
   const [provingStage, setProvingStage] = useState("")
   const [provingElapsed, setProvingElapsed] = useState(0)
+  // True while a native passkey/WebAuthn signing modal is up during the claim
+  // prove (bracketed by `provingProgress.signing-start`/`signing-end`). The
+  // native confirm sheet's inline "Accept" countdown freezes while this is set,
+  // since the manual signature is user-paced. Mirrors SendFundsLinkNative.tsx.
+  const [signing, setSigning] = useState(false)
   const [cachedEmail, setCachedEmail] = useState("")
   const provingStartRef = useRef<number>(0)
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -119,6 +138,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     setErrorMessage("")
     setProvingStage("")
     setProvingElapsed(0)
+    setSigning(false)
     setCachedEmail("")
     parsedParamsRef.current = null
     nonceRef.current = null
@@ -140,6 +160,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       setErrorMessage("")
       setProvingStage("")
       setProvingElapsed(0)
+      setSigning(false)
       setCachedEmail("")
       parsedParamsRef.current = null
       nonceRef.current = null
@@ -253,17 +274,31 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     const handleReset = () => {
       setProvingStage("")
       setProvingElapsed(0)
+      setSigning(false)
       if (provingTimerRef.current) clearInterval(provingTimerRef.current)
     }
+
+    // Freeze / resume the inline "Accept" countdown around the passkey signing
+    // modal. `provingProgress` is a global singleton and the WebAuthn sign fn is
+    // shared by every flow, so gate the *pause* on this flow actually claiming;
+    // `signing-end` always clears (idempotent). Mirror SendFundsLinkNative.tsx.
+    const handleSigningStart = () => {
+      if (stepRef.current === "claiming") setSigning(true)
+    }
+    const handleSigningEnd = () => setSigning(false)
 
     provingProgress.on("stage-start", handleStageStart)
     provingProgress.on("stage-complete", handleStageComplete)
     provingProgress.on("reset", handleReset)
+    provingProgress.on("signing-start", handleSigningStart)
+    provingProgress.on("signing-end", handleSigningEnd)
 
     return () => {
       provingProgress.off("stage-start", handleStageStart)
       provingProgress.off("stage-complete", handleStageComplete)
       provingProgress.off("reset", handleReset)
+      provingProgress.off("signing-start", handleSigningStart)
+      provingProgress.off("signing-end", handleSigningEnd)
       // Intentionally NOT clearing `provingTimerRef.current` here. This
       // effect re-runs whenever `onDone` identity changes — which the
       // parent (`payments.tsx`) does on every render because it passes
@@ -417,9 +452,12 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     [assets],
   )
 
-  const handleUrlPasted = useCallback(
-    async (event: { nativeEvent: { url: string } }) => {
-      const url = event.nativeEvent.url
+  // Parse a paylink URL → populate the confirm sheet. `deeplink` controls the
+  // error fallback: a deeplink stays on the `confirm` step and surfaces the
+  // error inline (the user never saw the URL field), whereas a manual paste
+  // stays on `input` so the error renders under the paste field.
+  const parsePaylink = useCallback(
+    async (url: string, deeplink: boolean) => {
       setErrorMessage("")
       setParsedAmount("")
       setParsedType("")
@@ -448,14 +486,35 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
             )
           }
         }
+
+        setStep("confirm")
       } catch (error) {
         console.error("[ClaimPaylink] Failed to parse URL:", error)
         setErrorMessage(error instanceof Error ? error.message : "Invalid payment link")
         parsedParamsRef.current = null
+        if (deeplink) setStep("confirm")
       }
     },
     [formatAmount, obsidionAccount, zkJwtService],
   )
+
+  // Manual paste from the input step's URL field.
+  const handleUrlPasted = useCallback(
+    (event: { nativeEvent: { url: string } }) => {
+      void parsePaylink(event.nativeEvent.url, false)
+    },
+    [parsePaylink],
+  )
+
+  // Deeplink entry: when opened with an `initialUrl`, present the confirm sheet
+  // immediately (shell → loading) and parse the link. Skipped while a claim is
+  // actually in flight so a transient hide/reopen can't restart it.
+  useEffect(() => {
+    if (!visible || !initialUrl) return
+    if (stepRef.current === "claiming" || stepRef.current === "cleaning-up") return
+    setStep("confirm")
+    void parsePaylink(initialUrl, true)
+  }, [visible, initialUrl, parsePaylink])
 
   // small helper used by every handler post-Symbol-mismatch — close the
   // pre-minted queue entry (started by `startTrackingTx`) as CANCELLED so
@@ -1088,9 +1147,11 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       parsedType={parsedType}
       provingStage={provingStage}
       provingElapsed={provingElapsed}
+      signing={signing}
       errorMessage={errorMessage}
       hasCachedProof={!!cachedZkProofRef.current}
       cachedEmail={cachedEmail}
+      counterparty={counterparty ?? ""}
       onBack={handleBack}
       onUrlPasted={handleUrlPasted}
       onClaimDirect={handleClaimDirect}

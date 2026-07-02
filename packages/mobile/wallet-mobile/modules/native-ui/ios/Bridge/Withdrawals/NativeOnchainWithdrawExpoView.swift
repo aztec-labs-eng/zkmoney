@@ -7,6 +7,7 @@ public final class NativeOnchainWithdrawExpoView: ExpoView {
 
     let onBack = EventDispatcher()
     let onSubmit = EventDispatcher()
+    let onConnectWallet = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -14,14 +15,14 @@ public final class NativeOnchainWithdrawExpoView: ExpoView {
             let contentView = OnchainWithdrawContentView(
                 viewModel: viewModel,
                 onBack: { [weak self] in self?.onBack() },
-                onSubmit: { [weak self] address, alias, amount, provenance in
+                onSubmit: { [weak self] address, alias, provenance in
                     self?.onSubmit([
                         "address": address,
                         "alias": alias,
-                        "amount": amount,
                         "provenance": provenance,
                     ])
-                }
+                },
+                onConnectWallet: { [weak self] in self?.onConnectWallet() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

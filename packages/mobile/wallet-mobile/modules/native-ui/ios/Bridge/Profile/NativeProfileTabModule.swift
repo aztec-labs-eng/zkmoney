@@ -6,6 +6,7 @@ public class NativeProfileTabModule: Module {
 
         View(NativeProfileTabExpoView.self) {
             Events(
+                "onBack",
                 "onShowTagQR",
                 "onReferralTap",
                 "onAccountPrivacyTap",

@@ -6,6 +6,9 @@ class SendFundsLinkViewModel: ObservableObject {
     @Published var amount: String = ""
     @Published var provingStage: String = ""
     @Published var provingElapsed: Int = 0
+    /// True while a native passkey/WebAuthn signing modal is up. The proving
+    /// sheet's "Cancel (Ns)" countdown freezes while this is set.
+    @Published var signing: Bool = false
     @Published var paylinkUrl: String = ""
     @Published var createdTimestamp: String = ""
     @Published var errorMessage: String = ""
@@ -15,10 +18,9 @@ class SendFundsLinkViewModel: ObservableObject {
     @Published var senderHandle: String = ""
     @Published var balance: Double = 0
 
-    /// Internal state — the draft built by `PaymentLinkAmountView` and
-    /// consumed by the `confirm` step. Not exposed via the bridge; lives
-    /// purely in Swift between the amount and confirm transitions.
-    @Published var pendingDraft: PaymentLinkDraft? = nil
+    /// The user's own pay-to identity, e.g. "honktheg00se.zk.money" — shown in
+    /// the "Your address" row of the create form.
+    @Published var userAddress: String = ""
 
     /// Paylink-success detail bundle delivered from TS for the `success` step.
     /// Set **before** transitioning to `step = "success"`.

@@ -1,0 +1,1102 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  ActivityIndicator,
+  Alert,
+  Linking,
+  Share,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native"
+import * as Clipboard from "expo-clipboard"
+import {
+  useAccountContext,
+  useAztecContext,
+  useBalance,
+  useTransactions,
+  useAssetContext,
+  useTokenAction,
+  TagService,
+  normalizeTag,
+  ContactStorage,
+} from "@obsidion/front-core"
+import { useLocalSearchParams, useRouter } from "expo-router"
+import { ENS_GATEWAY_URL } from "../config"
+import {
+  NativeNewPaymentView,
+  NativeOnchainTransferSheetView,
+  NativeAddContactSheetView,
+  NativePaymentLinkIntroSheetView,
+  NativeContactsView,
+  NativeContactDetailView,
+  NativeContactAmountFlowView,
+  NativeTxDetailView,
+  NativeQRView,
+  type NativeContactPayload,
+  type NativeContactTapPayload,
+  type NativeTxDetailDTO,
+} from "../../modules/native-ui"
+import { qrPayloadDisplayLabel } from "../utils/qrPayload"
+import { useQRHandshakeShare } from "../hooks/useQRHandshakeShare"
+import { useQRHandshakeScan } from "../hooks/useQRHandshakeScan"
+import { buildBridgeTxDetailDTO, enrichTxDetailWithContact } from "../platform/bridge"
+import { SendFundsLinkNative } from "./SendFundsLinkNative"
+import { ReceiveFromEthNative } from "./ReceiveFromEthNative"
+import { ReceiveMoneyLinkNative } from "./ReceiveMoneyLinkNative"
+import {
+  WithdrawFlowNative,
+  type WithdrawFlowHandle,
+  buildRecentWithdrawWallets,
+} from "./WithdrawFlow"
+import { useBottomSheet } from "../contexts/BottomSheetContext"
+import { usePaylinkClaim } from "../contexts/PaylinkClaimContext"
+import { useCurrentWalletIdentity } from "../profile/useUserProfile"
+import { avatarColorsForTag } from "../utils/avatarColors"
+import {
+  buildChatMessages,
+  buildNativeContactPayload,
+  type SelectedContact,
+} from "../utils/paymentsChat"
+import { useOverlayVisibility, useTabBarFocusReset } from "../hooks/useOverlayVisibility"
+import { useContactsDirectory } from "../hooks/useContactsDirectory"
+import { useAddContactSheet } from "../hooks/useAddContactSheet"
+import { useInlineAddContact } from "../hooks/useInlineAddContact"
+import { usePaymentRequests } from "../hooks/usePaymentRequests"
+import { usePaymentFlow } from "../hooks/usePaymentFlow"
+import { asyncStorageAdapter } from "../platform"
+import {
+  DepositStorage,
+  type DepositRecord,
+  WithdrawalStorage,
+  type WithdrawalRecord,
+  type Contact,
+} from "@obsidion/front-core"
+
+const paymentsDepositStore = DepositStorage.get(asyncStorageAdapter)
+const paymentsWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
+
+/**
+ * Shared contact-picker landing screen, mounted as the root of both the
+ * **Send** (`payments.tsx`) and **Receive** (`receive.tsx`) tabs. The two are
+ * the same screen in a different frame — identical search / recent contacts /
+ * "view all contacts" / tap-to-chat and the identical downstream overlay flow
+ * (contact detail, amount/request, paylink, tx detail). `variant` selects the
+ * native title ("New payment" vs "Receive money") and which "other ways" cards
+ * the native `NativeNewPaymentView` renders, and routes the method taps.
+ *
+ * The deep-link param handling (`openTag` from QR scan, `openContactId` from a
+ * tx-detail → chat hand-off, plus the legacy `openContacts`/`openPaylink` from
+ * the Add-funds sheet) all target `/(tabs)/payments`, so they only ever fire on
+ * the Send instance — `useLocalSearchParams` is route-scoped, so the Receive
+ * instance never sees them.
+ */
+export interface PaymentLandingScreenProps {
+  variant: "send" | "receive"
+}
+
+export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
+  const { obsidionAccount } = useAccountContext()
+  const { rollupAddress, obsidionWallet } = useAztecContext()
+  const { usdcAsset, totalBalanceUsd } = useBalance()
+  const { tokenService, loadAssets } = useAssetContext()
+  const { sendToken } = useTokenAction(tokenService)
+  const { refresh: refreshTransactions, transactions } = useTransactions(obsidionAccount)
+  const {
+    onDepositFlowStart,
+    onWithdrawFlowStart,
+    onWithdrawFlowStartForLinkedWallet,
+    setTabBarHidden,
+  } = useBottomSheet()
+  const { openClaimManual } = usePaylinkClaim()
+  const router = useRouter()
+  const contactsDirectory = useContactsDirectory()
+  const { contactsJson } = contactsDirectory
+
+  const tagService = useMemo(() => new TagService(ENS_GATEWAY_URL), [])
+
+  const addContact = useCallback(
+    async (name: string, address: string, _email?: string, _verified?: boolean, tag?: string) => {
+      try {
+        await ContactStorage.get().addEntry({ name, address, tag })
+        return { success: true }
+      } catch (err) {
+        return { success: false, errors: err instanceof Error ? err.message : "Could not add" }
+      }
+    },
+    [],
+  )
+
+  const getContacts = useCallback(() => ContactStorage.get().getEntries(), [])
+
+  const addContactSheet = useAddContactSheet({
+    rollupAddress,
+    tagService,
+    addContact,
+    getContacts,
+    refreshContacts: contactsDirectory.refresh,
+  })
+
+  // Inline add-contact pipeline used by NewPayment's "Add @<tag> as a new
+  // contact" CTA — same resolve+save as `addContactSheet`, but no sheet:
+  // we run it on tap and jump straight into the new contact's chat on
+  // success. `addContactSheet` is still used by the full ContactsView page.
+  const inlineAddContact = useInlineAddContact({
+    rollupAddress,
+    tagService,
+    addContact,
+    getContacts,
+    refreshContacts: contactsDirectory.refresh,
+  })
+
+  // ─── Current wallet identity ────────────────────────────────────────────
+
+  const currentWalletIdentity = useCurrentWalletIdentity()
+  const currentUserName = currentWalletIdentity.name
+  const currentUserHandle = currentWalletIdentity.handle
+  const currentUserTag = currentWalletIdentity.tag || normalizeTag(currentUserHandle) || "you"
+  const currentUserAvatarColors = useMemo(
+    () => avatarColorsForTag(currentUserTag),
+    [currentUserTag],
+  )
+
+  // ─── Share-my-QR sheet ──────────────────────────────────────────────────
+  // The Contacts header QR button opens the same "Share link to get paid"
+  // sheet used on Profile and Home. Showing it mints a FRESH single-use
+  // serverless handshake link (`{tag}.zk.money/connect#…`) via
+  // `useQRHandshakeShare`; scanning someone else's code is owned by
+  // `useQRHandshakeScan` (handshake `/connect#…` first, bare-tag `openTag`
+  // fallback) — the same handoff Home and Profile use.
+  const [qrVisible, setQrVisible] = useState(false)
+  const qrTag = currentWalletIdentity.tag
+  const handshakeQr = useQRHandshakeShare({
+    visible: qrVisible,
+    name: qrTag || undefined,
+    l2Address: obsidionAccount?.getAddress().toString(),
+  })
+  const qrDisplayLabel = useMemo(
+    () => (handshakeQr.payload ? qrPayloadDisplayLabel(handshakeQr.payload) : ""),
+    [handshakeQr.payload],
+  )
+
+  const handleQrShare = useCallback(async () => {
+    if (!handshakeQr.payload) return
+    try {
+      await Share.share({ message: handshakeQr.payload })
+    } catch (error) {
+      console.warn("[payments] qr-share failed", error)
+    }
+  }, [handshakeQr.payload])
+
+  const handleQrCopy = useCallback(async () => {
+    if (!handshakeQr.payload) return
+    try {
+      await Clipboard.setStringAsync(handshakeQr.payload)
+    } catch (error) {
+      console.warn("[payments] qr-copy failed", error)
+    }
+  }, [handshakeQr.payload])
+
+  const qrHandshake = useQRHandshakeScan({
+    ownTag: qrTag || undefined,
+    ownL2Address: obsidionAccount?.getAddress().toString(),
+    onError: (message) => Alert.alert("Couldn't add contact", message),
+  })
+
+  const handleQrScanResult = useCallback(
+    (payload: string) => {
+      setQrVisible(false)
+      void qrHandshake.scan(payload).catch((err) => {
+        console.warn("[payments] qr-scan failed", err)
+      })
+    },
+    [qrHandshake],
+  )
+
+  // ─── Page-owned UI state (cross-hook) ───────────────────────────────────
+
+  const [selectedContact, setSelectedContact] = useState<SelectedContact | null>(null)
+  const [contactsViewVisible, setContactsViewVisible] = useState(false)
+  // True when this Contacts session was entered from the Receive sheet
+  // (`?openContacts`). Drives back-out to return to Home instead of revealing
+  // the NewPayment landing underneath. Reset when entered any other way.
+  const [receiveEntry, setReceiveEntry] = useState(false)
+  const [contactDetailVisible, setContactDetailVisible] = useOverlayVisibility()
+  const [amountFlowVisible, setAmountFlowVisible] = useOverlayVisibility()
+  const [paymentLinkIntroVisible, setPaymentLinkIntroVisible] = useState(false)
+  const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
+  const [receiveEthVisible, setReceiveEthVisible] = useOverlayVisibility()
+  const [receiveLinkVisible, setReceiveLinkVisible] = useOverlayVisibility()
+  const [onchainTransferVisible, setOnchainTransferVisible] = useState(false)
+  const [deposits, setDeposits] = useState<DepositRecord[]>(() => paymentsDepositStore.list())
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
+    paymentsWithdrawalStore.list(),
+  )
+  const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
+  const onchainTransferHandoffRef = useRef(false)
+
+  // ─── In-page withdraw (L2→L1) flow ──────────────────────────────────────
+  // The Send landing's "To an Ethereum address" card opens the withdraw flow
+  // in place (via this ref) instead of routing to the Home tab — see
+  // `onPaymentMethodTap` below. Mounting `WithdrawFlowNative` here (send
+  // variant only) keeps the push transitions consistent with the other in-page
+  // flows and returns the user to the Send landing on back, not Home.
+  const withdrawRef = useRef<WithdrawFlowHandle>(null)
+  // Driven by `WithdrawFlowNative.onActiveChange` — folded into the tab-bar
+  // booleans below so the bottom bar hides over the withdraw flow (mirrors the
+  // Home tab's single-writer pattern; the flow must NOT call setTabBarHidden).
+  const [withdrawActive, setWithdrawActive] = useState(false)
+  // L1-wallet contacts feed the withdraw recipient picker's "Recent" list (the
+  // same source the Home tab uses). Refreshed whenever deposits change.
+  const [l1WalletContacts, setL1WalletContacts] = useState<Contact[]>([])
+
+  const refreshL1WalletContacts = useCallback(async () => {
+    const contactStorage = ContactStorage.get()
+    await contactStorage.initialize()
+    const entries = await contactStorage.getEntries()
+    setL1WalletContacts(
+      entries.filter((entry) => (entry.addressKind ?? "aztec-l2") === "ethereum-l1"),
+    )
+  }, [])
+
+  useEffect(() => {
+    refreshL1WalletContacts().catch(console.warn)
+  }, [deposits, refreshL1WalletContacts])
+
+  const visibleDeposits = useMemo(
+    () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
+    [deposits],
+  )
+
+  const recentWithdrawWallets = useMemo(
+    () => buildRecentWithdrawWallets(l1WalletContacts, visibleDeposits),
+    [l1WalletContacts, visibleDeposits],
+  )
+
+  const l2UsdcBalance = useMemo(() => {
+    const parsed = parseFloat(totalBalanceUsd)
+    return Number.isFinite(parsed) ? parsed : 0
+  }, [totalBalanceUsd])
+
+  useTabBarFocusReset(
+    contactDetailVisible ||
+    amountFlowVisible ||
+    sendLinkVisible ||
+    paymentLinkIntroVisible ||
+    receiveEthVisible ||
+    receiveLinkVisible ||
+    onchainTransferVisible ||
+    withdrawActive ||
+    qrVisible,
+  )
+
+  const paymentsOverlayHidesTabBar =
+    contactDetailVisible ||
+    amountFlowVisible ||
+    sendLinkVisible ||
+    paymentLinkIntroVisible ||
+    receiveEthVisible ||
+    receiveLinkVisible ||
+    onchainTransferVisible ||
+    withdrawActive ||
+    addContactSheet.sheetProps.visible ||
+    qrVisible ||
+    selectedTx !== null
+
+  useEffect(() => {
+    setTabBarHidden(paymentsOverlayHidesTabBar)
+    return () => setTabBarHidden(false)
+  }, [paymentsOverlayHidesTabBar, setTabBarHidden])
+
+  const paymentRequests = usePaymentRequests()
+  const { requests } = paymentRequests
+
+  useEffect(() => {
+    let cancelled = false
+    void paymentsDepositStore.load().then(() => {
+      if (!cancelled) setDeposits(paymentsDepositStore.list())
+    })
+    const unsubscribe = paymentsDepositStore.onListChanged((records) => {
+      if (!cancelled) setDeposits(records)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void paymentsWithdrawalStore.load().then(() => {
+      if (!cancelled) setWithdrawals(paymentsWithdrawalStore.list())
+    })
+    const unsubscribe = paymentsWithdrawalStore.onListChanged((records) => {
+      if (!cancelled) setWithdrawals(records)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
+  // ─── QR-scan handoff ─────────────────────────────────────────────────────
+  // The home tab parses a tag out of a scanned QR code and routes to
+  // `/(tabs)/payments?openTag=<tag>`. When we see that param we resolve
+  // the tag, add the contact (if new), open the chat, then clear the
+  // param so re-navigating to /payments doesn't re-trigger the flow.
+  const searchParams = useLocalSearchParams<{
+    openTag?: string
+    openContactId?: string
+    openPaylink?: string
+    openContacts?: string
+  }>()
+  const openTagParam = searchParams.openTag
+  const openContactIdParam = searchParams.openContactId
+  const openPaylinkParam = searchParams.openPaylink
+  const openContactsParam = searchParams.openContacts
+  // Guard against handling the same param twice (StrictMode double-invoke,
+  // re-renders before the param clears, etc.).
+  const handledOpenTagRef = useRef<string | null>(null)
+  const handledOpenContactIdRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!openTagParam) {
+      handledOpenTagRef.current = null
+      return
+    }
+    if (handledOpenTagRef.current === openTagParam) return
+    handledOpenTagRef.current = openTagParam
+
+    const bareTag = normalizeTag(openTagParam) ?? openTagParam
+    if (!bareTag) {
+      router.setParams({ openTag: undefined })
+      return
+    }
+
+    void (async () => {
+      try {
+        // Existing contact: skip the on-chain resolve + add, jump straight
+        // into their chat.
+        const existing = contactsDirectory.lookup(bareTag)
+        if (existing && existing.addressKind !== "ethereum-l1") {
+          setSelectedContact({
+            id: existing.id,
+            name: existing.name,
+            tag: existing.tag,
+            address: existing.address,
+            addressKind: "aztec-l2",
+          })
+          setContactDetailVisible(true)
+          return
+        }
+
+        // Resolve on-chain. If the tag has been retired (no current
+        // owner) we silently drop the scan — the user just sees the
+        // scanner close with no chat opened.
+        const result = await tagService.resolveL2(bareTag, rollupAddress ?? "")
+        if ("retired" in result) {
+          console.warn("[payments] qr-scan: tag not found", bareTag)
+          return
+        }
+        const address = result.l2Address
+
+        // Add to ContactStorage so the user sees them in the contact list
+        // afterwards. If the storage write fails we still open the chat
+        // — payment send/request will still work because we pass the
+        // resolved address through `selectedContact`.
+        const response = await addContact(bareTag, address, undefined, undefined, bareTag)
+        if (response.success) {
+          await contactsDirectory.refresh()
+        } else {
+          console.warn("[payments] qr-scan: addContact failed", response.errors)
+        }
+
+        setSelectedContact({
+          id: bareTag,
+          name: bareTag,
+          tag: bareTag,
+          address,
+          addressKind: "aztec-l2",
+        })
+        setContactDetailVisible(true)
+      } catch (err) {
+        console.warn("[payments] qr-scan handoff failed", err)
+      } finally {
+        router.setParams({ openTag: undefined })
+      }
+    })()
+    // We intentionally narrow to `openTagParam` — the other deps are
+    // stable for this hook's lifetime and including them would cause
+    // double-runs on every re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openTagParam])
+
+  // Receive sheet → "Via payment link": opens the payment-link intro sheet
+  // (then SendFundsLinkNative). Navigated here as
+  // `/(tabs)/payments?openPaylink=1`; clear the param after handling.
+  const handledOpenPaylinkRef = useRef(false)
+  useEffect(() => {
+    if (!openPaylinkParam) {
+      handledOpenPaylinkRef.current = false
+      return
+    }
+    if (handledOpenPaylinkRef.current) return
+    handledOpenPaylinkRef.current = true
+    setPaymentLinkIntroVisible(true)
+    router.setParams({ openPaylink: undefined })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openPaylinkParam])
+
+  // Receive sheet → "From a zk.money user": land directly on the Contacts
+  // screen and mark this as a receive-entry so back-out returns to
+  // Home rather than the NewPayment landing. Navigated as
+  // `/(tabs)/payments?openContacts=1`; clear the param after handling.
+  const handledOpenContactsRef = useRef(false)
+  useEffect(() => {
+    if (!openContactsParam) {
+      handledOpenContactsRef.current = false
+      return
+    }
+    if (handledOpenContactsRef.current) return
+    handledOpenContactsRef.current = true
+    setReceiveEntry(true)
+    setContactsViewVisible(true)
+    router.setParams({ openContacts: undefined })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openContactsParam])
+
+  // tx-detail → chat handoff. The activity and home tabs fire `onShowContact`
+  // when the user taps the contact-identity hero in `ActivityTransactionDetailSheet`;
+  // they close the tx-detail sheet and navigate here with
+  // `?openContactId=<contact.id>`. We resolve any kind of contact (L1
+  // or L2) via the directory's `lookup` (matches by `c.id === id || c.tag === id`)
+  // and open its chat. Distinct from the QR-handoff `openTag` flow above:
+  // that flow accepts an arbitrary tag string and falls through to an
+  // on-chain `tagService.resolveL2` + auto-add when no saved contact
+  // matches. Here the contact is known to exist (we built the contact
+  // payload from it during tx-detail enrichment) so the fallback is just
+  // a no-op + param clear.
+  useEffect(() => {
+    if (!openContactIdParam) {
+      handledOpenContactIdRef.current = null
+      return
+    }
+    if (handledOpenContactIdRef.current === openContactIdParam) return
+
+    const existing = contactsDirectory.lookup(openContactIdParam)
+    if (!existing) {
+      // Cold-start race: when the user lands here via a cross-tab
+      // navigation (activity → payments?openContactId=…) before
+      // `ContactStorage.initialize()` has finished populating the
+      // directory, the lookup will miss. Don't mark the id as handled
+      // and don't clear the route param — the effect re-runs when
+      // `contactsDirectory.contacts` updates and the retry succeeds.
+      return
+    }
+
+    handledOpenContactIdRef.current = openContactIdParam
+    setSelectedContact({
+      id: existing.id,
+      name: existing.name,
+      tag: existing.tag,
+      address: existing.address,
+      addressKind: existing.addressKind,
+      provenance: existing.provenance,
+    })
+    setContactDetailVisible(true)
+    router.setParams({ openContactId: undefined })
+    // Re-run when the directory's `contacts` array populates so the
+    // cold-start retry above lands. `contacts` is a stable reference
+    // until the underlying state updates — no spurious re-runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openContactIdParam, contactsDirectory.contacts])
+
+  const selectedContactPayload: NativeContactPayload | null = useMemo(() => {
+    return buildNativeContactPayload(selectedContact, avatarColorsForTag)
+  }, [selectedContact])
+
+  const selectedContactPayloadJson = useMemo(
+    () => (selectedContactPayload ? JSON.stringify(selectedContactPayload) : "null"),
+    [selectedContactPayload],
+  )
+
+  const chatMessagesJson = useMemo(
+    () =>
+      JSON.stringify(
+        buildChatMessages(selectedContact, {
+          transactions,
+          requests,
+          bridge: { deposits, withdrawals },
+          paylinks: [],
+        }),
+      ),
+    [selectedContact, transactions, requests, deposits, withdrawals],
+  )
+
+  // ─── Send / Request flow ────────────────────────────────────────────────
+
+  const onSendComplete = useCallback(() => {
+    // Close the amount-entry sheet but keep `selectedContact` so the user
+    // lands back on `ContactDetail` for the same contact — they can see
+    // the new transaction appear in the chat history. Previously this
+    // also cleared `selectedContact` and hid `ContactDetail`, which
+    // bounced the user all the way back to the NewPayment root.
+    setAmountFlowVisible(false)
+    setContactDetailVisible(true)
+  }, [setAmountFlowVisible, setContactDetailVisible])
+
+  const onRequestComplete = useCallback(() => {
+    setAmountFlowVisible(false)
+    setContactDetailVisible(true)
+  }, [setAmountFlowVisible, setContactDetailVisible])
+
+  const paymentFlow = usePaymentFlow({
+    obsidionAccount,
+    usdcAsset,
+    tokenService,
+    sendToken,
+    rollupAddress,
+    tagService,
+    refreshTransactions,
+    loadAssets,
+    addOutgoingRequest: paymentRequests.addOutgoing,
+    onSendComplete,
+    onRequestComplete,
+    senderTag: currentWalletIdentity.tag,
+    // Off-chain Cancel surface. Without this prop,
+    // `paymentFlow.cancel()` falls into the no-wallet fallback that just
+    // clears UI state — proving keeps running and the proven tx submits.
+    wallet: obsidionWallet,
+  })
+
+  // ─── Cross-hook glue handlers ────────────────────────────────────────────
+
+  const handleContactTap = useCallback(
+    (event: { nativeEvent: NativeContactTapPayload }) => {
+      const { id, name, tag, address, addressKind } = event.nativeEvent
+      if (addressKind === "ethereum-l1") {
+        const stored = contactsDirectory.lookup(id)
+        const targetAddress = address || stored?.address
+        if (!targetAddress) return
+
+        const l1Tag = stored?.tag ?? tag
+        setContactsViewVisible(false)
+        setSelectedContact({
+          id,
+          name,
+          tag: l1Tag,
+          address: targetAddress,
+          addressKind: "ethereum-l1",
+          provenance: stored?.provenance,
+        })
+        setContactDetailVisible(true)
+        return
+      }
+
+      const bare = normalizeTag(tag) || id
+      const stored = contactsDirectory.lookup(bare)
+      setSelectedContact({
+        id,
+        name,
+        tag: bare,
+        address: stored?.address,
+        addressKind: "aztec-l2",
+      })
+      setContactsViewVisible(false)
+      setContactDetailVisible(true)
+    },
+    [contactsDirectory, setContactDetailVisible],
+  )
+
+  // NewPayment's debounced resolve: the user is typing a query with no local
+  // match, the native side fires this so we can do the on-chain lookup and
+  // reflect the outcome via the `resolvedTag` / `resolveStatus` props.
+  const handleResolveTagRequest = useCallback(
+    (event: { nativeEvent: { tag: string } }) => {
+      void inlineAddContact.resolveTag(event.nativeEvent.tag)
+    },
+    [inlineAddContact],
+  )
+
+  // NewPayment's inline add: only fired after `resolveStatus === "found"`,
+  // so the address is already cached on the hook and we go straight to
+  // ContactStorage + open the new contact's chat.
+  const handleInlineAddContactTap = useCallback(
+    async (event: { nativeEvent: { tag: string } }) => {
+      const added = await inlineAddContact.saveResolvedTag(event.nativeEvent.tag)
+      if (!added) return
+      setSelectedContact({
+        id: added.tag,
+        name: added.tag,
+        tag: added.tag,
+        address: added.address,
+        addressKind: "aztec-l2",
+      })
+      setContactDetailVisible(true)
+    },
+    [inlineAddContact, setContactDetailVisible],
+  )
+
+  const handleStartFlow = useCallback(
+    (mode: "send" | "request") => {
+      if (!selectedContact) return
+      paymentFlow.startAmount({ mode, contact: selectedContact })
+      setContactDetailVisible(false)
+      setAmountFlowVisible(true)
+    },
+    [paymentFlow, selectedContact, setContactDetailVisible, setAmountFlowVisible],
+  )
+
+  const handleAcceptRequest = useCallback(
+    async (event: { nativeEvent: { id: string } }) => {
+      const target = paymentRequests.findById(event.nativeEvent.id)
+      if (!target || !selectedContact) return
+      // Pre-fill the send flow with the requested amount and jump straight
+      // into the confirm step. The bubble's status stays `pending` until the
+      // send completes successfully (status update is wired in a follow-up
+      // when we know the tx-hash → request-id mapping).
+      paymentFlow.startConfirm({
+        mode: "send",
+        contact: selectedContact,
+        amount: target.amount.toString(),
+      })
+      setContactDetailVisible(false)
+      setAmountFlowVisible(true)
+    },
+    [paymentFlow, paymentRequests, selectedContact, setContactDetailVisible, setAmountFlowVisible],
+  )
+
+  const handleAmountFlowBack = useCallback(() => {
+    paymentFlow.cancel()
+    setAmountFlowVisible(false)
+    setContactDetailVisible(true)
+  }, [paymentFlow, setAmountFlowVisible, setContactDetailVisible])
+
+  const openOnchainTransferSheet = useCallback(() => {
+    setOnchainTransferVisible(true)
+    setTabBarHidden(true)
+  }, [setTabBarHidden])
+
+  const dismissOnchainTransferSheet = useCallback(() => {
+    setOnchainTransferVisible(false)
+    if (onchainTransferHandoffRef.current) {
+      onchainTransferHandoffRef.current = false
+      return
+    }
+    setTabBarHidden(false)
+  }, [setTabBarHidden])
+
+  const handleOnchainDeposit = useCallback(() => {
+    onchainTransferHandoffRef.current = true
+    setOnchainTransferVisible(false)
+    setTabBarHidden(false)
+    router.navigate("/(tabs)/")
+    requestAnimationFrame(() => onDepositFlowStart())
+  }, [onDepositFlowStart, router, setTabBarHidden])
+
+  const handleOnchainWithdraw = useCallback(() => {
+    onchainTransferHandoffRef.current = true
+    setOnchainTransferVisible(false)
+    setTabBarHidden(false)
+    router.navigate("/(tabs)/")
+    requestAnimationFrame(() => onWithdrawFlowStart())
+  }, [onWithdrawFlowStart, router, setTabBarHidden])
+
+  const handleContactDeposit = useCallback(() => {
+    if (selectedContact?.addressKind !== "ethereum-l1") return
+    // Open the redesigned "Receive from an Ethereum address" flow
+    // (ReceiveFromEthNative, mounted on this page) instead of the legacy Home
+    // deposit flow. Both reuse the same WalletConnect / stealth-address backend;
+    // routing here previously fell through to `onDepositFlowStart()` (the
+    // useDepositFlow handler on the Home tab), which surfaced the old deposit UI.
+    // The overlay-visibility effect hides the tab bar while `receiveEthVisible`,
+    // so no manual tab-bar/navigation handling is needed.
+    setContactDetailVisible(false)
+    setSelectedContact(null)
+    setReceiveEthVisible(true)
+  }, [selectedContact, setContactDetailVisible, setReceiveEthVisible])
+
+  const handleContactWithdraw = useCallback(() => {
+    if (selectedContact?.addressKind !== "ethereum-l1" || !selectedContact.address) return
+    const targetAddress = selectedContact.address
+    const alias = selectedContact.name
+    setContactDetailVisible(false)
+    setSelectedContact(null)
+    setTabBarHidden(false)
+    router.navigate("/(tabs)/")
+    requestAnimationFrame(() =>
+      onWithdrawFlowStartForLinkedWallet({
+        address: targetAddress,
+        alias,
+      }),
+    )
+  }, [
+    onWithdrawFlowStartForLinkedWallet,
+    router,
+    selectedContact,
+    setContactDetailVisible,
+    setTabBarHidden,
+  ])
+
+  // Fired by ContactProfileSheet's "Delete contact" → confirm flow. The
+  // SwiftUI side has already shown the two-stage confirmation, so by the
+  // time this lands the user has committed; we just need to remove the
+  // entry and close the chat. L1 contacts need the `provider` slug to
+  // disambiguate same-address rows from different wallets — we recover
+  // it via the contacts directory (the `id` field also encodes it, but
+  // the directory row is the source of truth).
+  const handleDeleteContact = useCallback(async () => {
+    if (!selectedContact) return
+    const addressKind = selectedContact.addressKind ?? "aztec-l2"
+    const row = contactsDirectory.lookup(selectedContact.id)
+    const address = selectedContact.address ?? row?.address
+    if (!address) {
+      console.warn("[payments] delete contact: missing address for", selectedContact.id)
+      return
+    }
+    try {
+      await ContactStorage.get().removeEntry({
+        address,
+        addressKind,
+        provider: addressKind === "ethereum-l1" ? row?.provider : undefined,
+      })
+      await contactsDirectory.refresh()
+    } catch (err) {
+      console.warn("[payments] delete contact failed", err)
+    } finally {
+      setContactDetailVisible(false)
+      setSelectedContact(null)
+    }
+  }, [selectedContact, contactsDirectory, setContactDetailVisible])
+
+  const handleBridgeTxTap = useCallback(
+    (event: { nativeEvent: { id: string } }) => {
+      const id = event.nativeEvent.id
+      const idLower = id.toLowerCase()
+      const deposit = deposits.find((d) => d.depositAddress.toLowerCase() === idLower)
+      if (deposit) {
+        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
+        setSelectedTx(enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectory))
+        return
+      }
+      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
+      if (withdrawal) {
+        const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
+        setSelectedTx(enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectory))
+      }
+    },
+    [deposits, withdrawals, contactsDirectory],
+  )
+
+  // Fires when the user taps the contact-identity hero in the tx-detail
+  // sheet. In the payments tab the user is already in this contact's
+  // chat (tx-detail is reached from a bridge bubble inside the chat), so
+  // navigating again would be a no-op. We just close the tx-detail sheet.
+  const handleTxDetailShowContact = useCallback(() => {
+    setSelectedTx(null)
+  }, [])
+
+  const handleTxDetailClose = useCallback(() => {
+    setSelectedTx(null)
+  }, [])
+
+  const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {
+    void Linking.openURL(event.nativeEvent.url).catch((err) => {
+      console.warn("[Payments] open explorer failed:", err)
+    })
+  }, [])
+
+  // ─── Render ──────────────────────────────────────────────────────────────
+
+  return (
+    <View style={styles.container}>
+      <NativeNewPaymentView
+        style={[StyleSheet.absoluteFill, { zIndex: 0 }]}
+        visible={true}
+        showBack={false}
+        variant={variant}
+        contacts={contactsJson}
+        onContactTap={handleContactTap}
+        onAddContactTap={handleInlineAddContactTap}
+        onResolveTagRequest={handleResolveTagRequest}
+        resolvedTag={inlineAddContact.lastResolved?.tag ?? ""}
+        resolveStatus={inlineAddContact.lastResolved?.status}
+        isSavingContact={inlineAddContact.isSaving}
+        saveErrorMessage={inlineAddContact.saveError}
+        onGoToContactsTap={() => {
+          // Opened from the NewPayment landing — not a receive-entry, so back
+          // returns here, not Home.
+          setReceiveEntry(false)
+          setContactsViewVisible(true)
+        }}
+        onPaymentMethodTap={(event) => {
+          const id = event.nativeEvent.id
+          if (variant === "receive") {
+            // Receive frame's "other ways to receive" cards.
+            if (id === "ethereum-address") {
+              // Open the dedicated Receive-from-Ethereum flow (the new Figma
+              // redesign), hosted by ReceiveFromEthNative on this page. It
+              // reuses the real WalletConnect / stealth-address backend; the
+              // legacy Home deposit flow is left untouched (additive scope).
+              setReceiveEthVisible(true)
+            } else if (id === "payment-link") {
+              // Open the dedicated "Receive money via link" flow (the
+              // requester-side payment-link redesign). NOT the send-side escrow
+              // paylink intro sheet — that sheet is send-only ("Send payment").
+              setReceiveLinkVisible(true)
+            }
+            return
+          }
+          if (id === "payment-link") {
+            // Open the redesigned "Send money via link" escrow flow directly
+            // The legacy intro bottom-sheet
+            // (NativePaymentLinkIntroSheetView) is bypassed — the new design
+            // goes straight from the card to the create form — and is left as
+            // dead code (same pattern as the withdraw entry-routing fix).
+            setSendLinkVisible(true)
+          } else if (id === "onchain-transfer") {
+            // Send landing: "To an Ethereum address" goes straight to the
+            // withdraw recipient picker. The legacy
+            // Deposit/Withdraw chooser sheet (NativeOnchainTransferSheetView)
+            // is skipped — it's obsolete now that deposit lives on the Receive
+            // landing ("From an Ethereum address") and "To an Ethereum address"
+            // here is withdraw-only. `WithdrawFlowNative` is mounted in place on
+            // this screen (send variant), so open it directly via the ref — the
+            // push transitions match the other in-page flows and back returns to
+            // the Send landing, not Home. (Previously this routed to the Home
+            // tab, where the only withdraw mount lived, so back landed on Home.)
+            withdrawRef.current?.openSendToL1()
+          } else if (id === "claim-paylink") {
+            // The claim sheet now lives at the root (PaylinkClaimMount) so it
+            // can also open over Home on a deeplink — open it via the context.
+            openClaimManual()
+          }
+        }}
+      />
+
+      <NativeOnchainTransferSheetView
+        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
+        pointerEvents={onchainTransferVisible ? "auto" : "none"}
+        visible={onchainTransferVisible}
+        onDismiss={dismissOnchainTransferSheet}
+        onDepositTap={handleOnchainDeposit}
+        onWithdrawTap={handleOnchainWithdraw}
+      />
+
+      <NativeContactsView
+        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
+        pointerEvents={contactsViewVisible ? "auto" : "none"}
+        visible={contactsViewVisible}
+        contacts={contactsJson}
+        onBack={() => {
+          setContactsViewVisible(false)
+          // Receive-entry: return to Home rather than reveal the NewPayment
+          // landing that sits underneath this route.
+          if (receiveEntry) {
+            setReceiveEntry(false)
+            router.navigate("/(tabs)")
+          }
+        }}
+        onContactTap={(event) => {
+          setContactsViewVisible(false)
+          handleContactTap(event)
+        }}
+        onAddContactTap={() => addContactSheet.open()}
+        onShowMyCode={() => setQrVisible(true)}
+      />
+
+      {/* Shared "Share link to get paid" sheet (same as Profile / Home).
+          Rendered only once the handshake link is minted; a minting/failure
+          overlay covers the not-ready state. */}
+      {qrVisible && handshakeQr.status === "ready" && handshakeQr.payload && (
+        <NativeQRView
+          style={[StyleSheet.absoluteFill, { zIndex: 102 }]}
+          visible
+          payload={handshakeQr.payload}
+          displayLabel={qrDisplayLabel}
+          onBack={() => setQrVisible(false)}
+          onShare={handleQrShare}
+          onCopy={handleQrCopy}
+          onScanResult={(e) => handleQrScanResult(e.nativeEvent.payload)}
+        />
+      )}
+
+      {qrVisible && handshakeQr.status !== "ready" && (
+        <View style={[StyleSheet.absoluteFill, styles.qrPlaceholder, { zIndex: 102 }]}>
+          <TouchableOpacity
+            style={styles.qrPlaceholderBack}
+            onPress={() => setQrVisible(false)}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Text style={styles.qrPlaceholderBackText}>Back</Text>
+          </TouchableOpacity>
+          {handshakeQr.status === "error" ? (
+            <>
+              <Text style={styles.qrPlaceholderError}>
+                {handshakeQr.error ?? "Couldn't generate code — check your connection"}
+              </Text>
+              <TouchableOpacity style={styles.qrRetryButton} onPress={handshakeQr.retry}>
+                <Text style={styles.qrRetryText}>Try again</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <ActivityIndicator size="large" color="#FFFFFF" />
+          )}
+        </View>
+      )}
+
+      <NativeAddContactSheetView
+        style={[StyleSheet.absoluteFill, { zIndex: 2 }]}
+        pointerEvents={addContactSheet.sheetProps.visible ? "auto" : "none"}
+        {...addContactSheet.sheetProps}
+      />
+
+      <NativePaymentLinkIntroSheetView
+        style={[StyleSheet.absoluteFill, { zIndex: 2 }]}
+        pointerEvents={paymentLinkIntroVisible ? "auto" : "none"}
+        visible={paymentLinkIntroVisible}
+        onDismiss={() => setPaymentLinkIntroVisible(false)}
+        onSendPayment={() => {
+          setPaymentLinkIntroVisible(false)
+          setSendLinkVisible(true)
+        }}
+      />
+
+      <NativeContactDetailView
+        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
+        pointerEvents={contactDetailVisible ? "auto" : "none"}
+        visible={contactDetailVisible}
+        contact={selectedContactPayloadJson}
+        messages={chatMessagesJson}
+        currentUserName={currentUserName}
+        currentUserHandle={currentUserHandle}
+        currentUserAvatarColorHex={currentUserAvatarColors}
+        onBack={() => {
+          setContactDetailVisible(false)
+          setSelectedContact(null)
+          // Receive-entry: step back to the Contacts list, not the
+          // NewPayment landing.
+          if (receiveEntry) setContactsViewVisible(true)
+        }}
+        onSend={() => handleStartFlow("send")}
+        onRequest={() => handleStartFlow("request")}
+        onDeposit={handleContactDeposit}
+        onWithdraw={handleContactWithdraw}
+        onCancelRequest={paymentRequests.cancel}
+        onCancelPayment={() => {
+          // "Cancel payment" on a pending sent-transfer detail (Figma 13).
+          // Reuse the existing off-chain abort: it cancels the send while it's
+          // still proving (the realistic window right after the 5s hand-off).
+          // An already-submitted tx is remediated from the Activity tab's
+          // tx-detail (the existing on-chain replacement-cancel surface).
+          paymentFlow.cancel()
+        }}
+        onAcceptRequest={handleAcceptRequest}
+        onDeclineRequest={paymentRequests.decline}
+        onBridgeTxTap={handleBridgeTxTap}
+        onDeleteContact={handleDeleteContact}
+        onSeeAllTransactions={() => router.navigate("/activity")}
+      />
+
+      <NativeContactAmountFlowView
+        style={[StyleSheet.absoluteFill, { zIndex: 2 }]}
+        pointerEvents={amountFlowVisible ? "auto" : "none"}
+        visible={amountFlowVisible}
+        contact={selectedContactPayloadJson}
+        currentUserName={currentUserName}
+        currentUserHandle={currentUserHandle}
+        currentUserAvatarColorHex={currentUserAvatarColors}
+        onBack={handleAmountFlowBack}
+        {...paymentFlow.amountFlowProps}
+      />
+
+      <SendFundsLinkNative
+        visible={sendLinkVisible}
+        userTag={currentUserTag}
+        onBack={() => setSendLinkVisible(false)}
+        onDone={() => setSendLinkVisible(false)}
+      />
+
+      <ReceiveFromEthNative
+        visible={receiveEthVisible}
+        userTag={currentUserTag}
+        onClose={() => setReceiveEthVisible(false)}
+      />
+
+      <ReceiveMoneyLinkNative
+        visible={receiveLinkVisible}
+        userTag={currentUserTag}
+        onClose={() => setReceiveLinkVisible(false)}
+      />
+
+      {/* In-page L2→L1 withdraw flow. Mounted on the Send landing only (the
+          "To an Ethereum address" card is send-only); opened imperatively via
+          `withdrawRef.openSendToL1()`. Reports its own active state through
+          `onActiveChange`, which the tab-bar effect above maps to the bottom
+          bar. Mirrors the Home-tab mount — recipient picker → wallet picker →
+          amount → confirm → sending → detail, all as absoluteFill overlays. */}
+      {variant === "send" && (
+        <WithdrawFlowNative
+          ref={withdrawRef}
+          balance={l2UsdcBalance}
+          recentWallets={recentWithdrawWallets}
+          currentUserName={currentUserName}
+          currentUserHandle={currentUserHandle}
+          // This mount lives on the Send tab (off the default Home tab), so the
+          // "Connect your mobile wallet" deep-link return must be routed back
+          // here — a bare wallet-mobile:// return otherwise lands on Home.
+          returnRoute="/payments"
+          onActiveChange={setWithdrawActive}
+        />
+      )}
+
+      <NativeTxDetailView
+        style={[StyleSheet.absoluteFill, { zIndex: 3 }]}
+        pointerEvents={selectedTx !== null ? "auto" : "none"}
+        detail={selectedTx ? JSON.stringify(selectedTx) : ""}
+        onClose={handleTxDetailClose}
+        onOpenExplorer={handleOpenExplorer}
+        onShowContact={handleTxDetailShowContact}
+      />
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: "#0B0B0B",
+  },
+  qrPlaceholder: {
+    backgroundColor: "#070707",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 32,
+  },
+  qrPlaceholderBack: {
+    position: "absolute",
+    top: 60,
+    left: 20,
+  },
+  qrPlaceholderBackText: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 16,
+  },
+  qrPlaceholderError: {
+    color: "rgba(255,255,255,0.85)",
+    fontSize: 15,
+    textAlign: "center",
+    marginBottom: 20,
+  },
+  qrRetryButton: {
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: "rgba(255,255,255,0.12)",
+  },
+  qrRetryText: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "600",
+  },
+})
