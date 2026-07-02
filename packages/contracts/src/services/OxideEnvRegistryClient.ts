@@ -90,6 +90,9 @@ export class OxideEnvRegistryClient {
   private source: OxideResolutionSource = null
   private failureMode: OxideFailureMode = null
   private fetchedAt: number | null = null
+  /** Last gitSha a deployment-identity drift WARN was emitted for — dedups the
+   *  warning so a steady-state poll loop does not spam it (see warnOnGitShaDrift). */
+  private lastWarnedGitSha: string | null = null
 
   private subscribers = new Set<(tuple: OxideEnvTuple) => void>()
   private inFlight: Promise<void> | null = null
@@ -239,6 +242,9 @@ export class OxideEnvRegistryClient {
       this.appliedTimestampMs = timestampMs
       this.source = "cache"
       this.fetchedAt = cached.fetchedAt
+      // A cached tuple can already be a rolled cut (boot-against-an-already-
+      // rolled-cut) — drift-check it here, not only on a live apply.
+      this.warnOnGitShaDrift(this.appliedTuple)
       this.notify(this.appliedTuple)
     } catch (error) {
       console.warn("[OxideEnvRegistryClient] tuple cache read failed:", error)
@@ -264,30 +270,43 @@ export class OxideEnvRegistryClient {
     this.fetchedAt = Date.now()
     this.cancelRetry()
     void this.persistCache()
+    // Drift-check on EVERY apply, not only when `changed`: the
+    // boot-against-an-already-rolled-cut case applies a live tuple that equals
+    // the cache-hydrated one (changed === false), and it must still warn.
+    // warnOnGitShaDrift dedups so a steady-state poll loop stays quiet.
+    if (this.appliedTuple) this.warnOnGitShaDrift(this.appliedTuple)
     if (changed && this.appliedTuple) {
       console.log(
         `[OxideEnvRegistryClient] applied tuple for "${this.profile.version}": ` +
           `gitSha=${this.appliedTuple.gitSha} rollupVersion=${this.appliedTuple.rollupVersion} ` +
           `portal=${this.appliedTuple.portal} enclaveUrl=${this.appliedTuple.enclaveUrl}`,
       )
-      // Deployment-identity drift (origin D6, part i): when the profile pins an
-      // expected deploy sha, a live tuple on a DIFFERENT non-empty gitSha means
-      // the running cut has rolled away from the vendored/pinned artifacts. Loud
-      // but NON-BLOCKING — the tuple still applies above; this only tells the
-      // operator to re-pin (vendor/oxide + the profile's expectedGitSha) before
-      // trusting a smoke. Skipped when the manifest omits gitSha (the parser
-      // defaults it to "") so an absent value is a no-op, not a false mismatch;
-      // staging carries no expectedGitSha and is therefore silent.
-      const expectedGitSha = this.profile.expectedGitSha
-      if (expectedGitSha && this.appliedTuple.gitSha && this.appliedTuple.gitSha !== expectedGitSha) {
-        console.warn(
-          `[OxideEnvRegistryClient] live cut gitSha=${this.appliedTuple.gitSha} != pinned ` +
-            `expectedGitSha=${expectedGitSha} — the deployment rolled away from the vendored pin; ` +
-            `re-pin vendor/oxide + the profile's expectedGitSha before trusting a smoke (non-blocking).`,
-        )
-      }
       this.notify(this.appliedTuple)
     }
+  }
+
+  /**
+   * Deployment-identity drift (origin D6, part i): when the profile pins an
+   * expectedGitSha, an APPLIED tuple on a DIFFERENT non-empty gitSha means the
+   * running cut has rolled away from the vendored/pinned artifacts. Loud but
+   * NON-BLOCKING — the tuple still applies; this only tells the operator to
+   * re-pin (vendor/oxide + the profile's expectedGitSha) before trusting a
+   * smoke. Called on EVERY apply (live AND cache hydration) so a rolled cut is
+   * visible even when the live re-fetch is unchanged, and deduped on the warned
+   * gitSha so a steady-state poll loop does not spam. Skipped when the manifest
+   * omits gitSha (the parser defaults it to "") so an absent value is a no-op,
+   * not a false mismatch; staging carries no expectedGitSha and is silent.
+   */
+  private warnOnGitShaDrift(tuple: OxideEnvTuple): void {
+    const expectedGitSha = this.profile.expectedGitSha
+    if (!expectedGitSha || !tuple.gitSha || tuple.gitSha === expectedGitSha) return
+    if (tuple.gitSha === this.lastWarnedGitSha) return
+    this.lastWarnedGitSha = tuple.gitSha
+    console.warn(
+      `[OxideEnvRegistryClient] applied gitSha=${tuple.gitSha} != pinned ` +
+        `expectedGitSha=${expectedGitSha} — the deployment rolled away from the vendored pin; ` +
+        `re-pin vendor/oxide + the profile's expectedGitSha before trusting a smoke (non-blocking).`,
+    )
   }
 
   private async persistCache(): Promise<void> {

@@ -297,6 +297,25 @@ describe("OxideEnvRegistryClient", () => {
       expect(driftWarnings()).toHaveLength(1)
     })
 
+    it("warns at boot when a cache-hydrated tuple is already a rolled cut (live re-fetch unchanged)", async () => {
+      // boot-against-an-already-rolled-cut: the cache holds the rolled tuple and
+      // the live re-fetch returns the SAME tuple (changed === false), so the WARN
+      // must come from the cache-hydration path — not be skipped with the live log.
+      const profile: OxideEnvProfile = { ...PROFILE, expectedGitSha: "0".repeat(40) }
+      const cachedTuple = extractOxideEnvTuple(fixture, "v4").tuple
+      const { storage } = makeCacheStorage({
+        tuple: cachedTuple,
+        manifestVersion: "v4",
+        fetchedAt: 1000,
+      })
+      const client = makeClient({ profile, fetchFunction: fetchReturning(fixture), storage })
+
+      await client.initialize()
+
+      expect(client.getCurrentTuple()?.gitSha).toBe(FIXTURE_GIT_SHA)
+      expect(driftWarnings()).toHaveLength(1) // once at boot, and deduped on the unchanged live apply
+    })
+
     it("is silent when the live gitSha matches expectedGitSha (full-sha)", async () => {
       const profile: OxideEnvProfile = { ...PROFILE, expectedGitSha: FIXTURE_GIT_SHA }
       const client = makeClient({ profile, fetchFunction: fetchReturning(fixture) })
