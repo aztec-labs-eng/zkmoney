@@ -6,6 +6,11 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import { TokenService } from "../../src/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 
+// A non-zero L1 recipient. The AssertedToken `withdraw` circuit rejects a zero
+// recipient; these tests only assert the recipient round-trips through the SDK
+// and never claim it on L1, so a fixed placeholder suffices.
+const L1_RECIPIENT = EthAddress.fromString(`0x${"11".repeat(20)}`)
+
 describe("TokenService — exitToL1Private", () => {
   let tokenService: TokenService
   let deployerAccount: BaseAccount
@@ -24,7 +29,7 @@ describe("TokenService — exitToL1Private", () => {
     const balanceBefore = await tokenService.getBalance(deployerAccount)
     expect(balanceBefore).toBeGreaterThanOrEqual(exitRawAmount)
 
-    const result = await tokenService.exitToL1Private(EthAddress.ZERO, exitRawAmount.toString(), {
+    const result = await tokenService.exitToL1Private(L1_RECIPIENT,exitRawAmount.toString(), {
       userAccount: deployerAccount,
       useRawAmount: true,
       resolveSpendMetadata,
@@ -46,7 +51,7 @@ describe("TokenService — exitToL1Private", () => {
     expect(typeof settled.humanReadableAmount).toBe("string")
     expect(settled.humanReadableAmount.length).toBeGreaterThan(0)
     expect(typeof settled.l1Recipient).toBe("string")
-    expect(settled.l1Recipient.toLowerCase()).toBe(EthAddress.ZERO.toString().toLowerCase())
+    expect(settled.l1Recipient.toLowerCase()).toBe(L1_RECIPIENT.toString().toLowerCase())
     expect(typeof settled.txHash).toBe("string")
     expect(settled.txHash).toMatch(/^0x[0-9a-fA-F]+$/)
 
@@ -58,7 +63,7 @@ describe("TokenService — exitToL1Private", () => {
     const balanceBefore = await tokenService.getBalance(deployerAccount)
     expect(balanceBefore).toBeGreaterThan(0n)
 
-    const result = await tokenService.exitToL1Private(EthAddress.ZERO, balanceBefore.toString(), {
+    const result = await tokenService.exitToL1Private(L1_RECIPIENT,balanceBefore.toString(), {
       userAccount: deployerAccount,
       useRawAmount: true,
       resolveSpendMetadata,
@@ -71,7 +76,7 @@ describe("TokenService — exitToL1Private", () => {
 
   it("should fail when exiting more than available balance", async () => {
     // Balance is 0 after previous test — any amount should fail
-    const result = await tokenService.exitToL1Private(EthAddress.ZERO, "1", {
+    const result = await tokenService.exitToL1Private(L1_RECIPIENT,"1", {
       userAccount: deployerAccount,
       useRawAmount: true,
       resolveSpendMetadata,
