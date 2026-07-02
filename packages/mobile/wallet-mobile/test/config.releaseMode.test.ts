@@ -228,6 +228,13 @@ describe("config.ts release-mode assertion", () => {
     await expect(importConfig()).rejects.toThrow(/not a parity-verified oxide stream/)
   })
 
+  it("THROWS: an invalid EXPO_PUBLIC_OXIDE_ENV (typo) fails fast, never silently staging", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_OXIDE_ENV = "deev" // typo for "dev"
+    setDev(true)
+    await expect(importConfig()).rejects.toThrow(/not a valid oxide env selector/)
+  })
+
   it("THROWS: release + dev selector, no escape hatch — guard sees the selected dev.json", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_OXIDE_ENV = "dev"
