@@ -326,13 +326,14 @@ Two blocks carry the values:
 ```jsonc
 {
   "schemaVersion": "2",
-  "shared":   { "token": "0x…", "certManager": "0x…", "nitroValidator": "0x…", "registry": "0x…", "accountFactory": "0x…", "paymaster": "0x…", "entryPoint": "0x…", "ensDomain": "…" }, // deployment-wide (dev.json)
-  "versions": { "v4": { "current": { "portal": "0x…", "l2Token": "0x…", "enclaveUrl": "…", "pcr0": "…" }, "history": [] } }
+  "shared":   { "token": "0x…", "certManager": "0x…", "nitroValidator": "0x…", "registry": "0x…", "accountFactory": "0x…", "paymaster": "0x…", "entryPoint": "0x…", "ensDomain": "…", "sipaFactory": "0x…", "depositFeeStore": "0x…", "resolverProofVerifier": "0x…", "resolverGatewayUrl": "…" }, // deployment-wide (dev.json)
+  "versions": { "v4": { "current": { "portal": "0x…", "l2Token": "0x…", "enclaveUrl": "…", "pcr0": "…", "pool": "0x…", "subsidyManager": "0x…", "l2SipaBroadcaster": "0x…" }, "history": [] } }
 }
 ```
 
 - **Atomic triple — `enclaveUrl ↔ portal ↔ pcr0`.** Attestation couples the enclave to its on-chain portal binding, so these three are read ONLY from `current` and never mixed across manifest instances; `history[]` entries point at enclaves that die within hours.
-- **Shared block.** `dev.json` relocated the deployment-wide `token` (required) / `certManager` / `nitroValidator` (optional) into a top-level `shared` block (sibling of `versions`); they are sourced `shared ?? current`, where the `current` fallback covers `staging.json`'s flat layout. Taking them from `shared` within one fetch is safe — they are not part of the attestation triple. The same block also carries the optional account-abstraction + ENS addresses `registry` / `accountFactory` / `paymaster` / `entryPoint` / `ensDomain` (present on `dev.json`, absent on `staging.json`), sourced the same `shared ?? current` way and consumed by the a1 gasless-onboarding path (§3.4).
+- **Shared block.** `dev.json` relocated the deployment-wide `token` (required) / `certManager` / `nitroValidator` (optional) into a top-level `shared` block (sibling of `versions`); they are sourced `shared ?? current`, where the `current` fallback covers `staging.json`'s flat layout. Taking them from `shared` within one fetch is safe — they are not part of the attestation triple. The same block also carries the optional account-abstraction + ENS addresses `registry` / `accountFactory` / `paymaster` / `entryPoint` / `ensDomain` (present on `dev.json`, absent on `staging.json`), sourced the same `shared ?? current` way and consumed by the a1 gasless-onboarding path (§3.4), plus the optional SIPA stealth-deposit surface `sipaFactory` / `depositFeeStore` / `resolverProofVerifier` / `resolverGatewayUrl` (same sourcing), consumed by the wallet's integration of oxide's SIPA deposit pipeline.
+- **Deployment-coupled SIPA values.** The optional `pool` / `subsidyManager` / `l2SipaBroadcaster` roll with every redeploy, so — like the attestation triple — they are read from `current` only; a stray `shared` copy is ignored.
 
 Consumers of the canonical parser:
 

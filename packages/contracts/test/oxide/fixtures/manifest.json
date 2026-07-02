@@ -3,7 +3,11 @@
   "shared": {
     "token": "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
     "certManager": "0xdc25e0563bf6461ff8de03e8a6d99ec48e10a1ca",
-    "nitroValidator": "0xdff96f42bd7be2c7eb6b2653008f4bc14f8982d1"
+    "nitroValidator": "0xdff96f42bd7be2c7eb6b2653008f4bc14f8982d1",
+    "sipaFactory": "0xd4e2f82e98580a159125e47e24690cd02e32a357",
+    "depositFeeStore": "0x6c5e28bf57af042295dd2614958da23c870f3b4c",
+    "resolverProofVerifier": "0x9e571441cd0d7d893b9643218c9acae1e19f0c7c",
+    "resolverGatewayUrl": "https://d1f430a0t5jubf.cloudfront.net/{sender}/{data}.json"
   },
   "versions": {
     "v4": {
@@ -19,7 +23,10 @@
         "enclaveUrl": "http://54.235.34.228:8080/rpc",
         "rollupVersion": "4127419662",
         "frozenNotesRefundVkSha256": "afe20c745e1d06b41534fa1d7d8c8b00339e877d749c57c1964e171854858988",
-        "frozenDepositRefundVkSha256": "418408ba77d17a4ea786df82bbf882ba46d9b929725a9a655e48fefcca00db65"
+        "frozenDepositRefundVkSha256": "418408ba77d17a4ea786df82bbf882ba46d9b929725a9a655e48fefcca00db65",
+        "pool": "0xE3DA16A0419FCa74BDeC9c7B318E51c61ec55AFb",
+        "subsidyManager": "0x6Ed42113fbC1645823662fe5F86f0608dEEc9294",
+        "l2SipaBroadcaster": "0x29c4d02a2e26828eb5efb19467719a8430b7993ce18f4a6506f79f6ce072f796"
       },
       "history": [
         {

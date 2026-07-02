@@ -130,6 +130,19 @@ export interface OxideEnvTuple {
   paymaster?: string
   entryPoint?: string
   ensDomain?: string
+  /**
+   * SIPA stealth-deposit surface. The first four live in the `shared` block
+   * (dev.json), sourced `shared ?? current`; `pool` / `subsidyManager` /
+   * `l2SipaBroadcaster` are deployment-coupled — they roll with every
+   * redeploy — and are read from `current` only.
+   */
+  sipaFactory?: string
+  depositFeeStore?: string
+  resolverProofVerifier?: string
+  resolverGatewayUrl?: string
+  pool?: string
+  subsidyManager?: string
+  l2SipaBroadcaster?: string
   frozenNotesRefundVerifier?: string
   frozenDepositRefundVerifier?: string
   unprocessedDepositRefundVerifier?: string

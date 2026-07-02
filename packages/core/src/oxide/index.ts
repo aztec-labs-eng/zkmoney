@@ -74,7 +74,9 @@ function requireHttpUrl(value: unknown, field: string): string {
     if (protocol !== "https:" && protocol !== "http:") throw new Error()
   } catch {
     throw new OxideManifestValidationError(
-      `oxide env registry: ${field} is not a well-formed http(s) URL (got ${JSON.stringify(value)})`,
+      `oxide env registry: ${field} is not a well-formed http(s) URL (got ${JSON.stringify(
+        value,
+      )})`,
     )
   }
   return value
@@ -104,7 +106,9 @@ export function extractOxideEnvTuple(
   }
   if (manifest.schemaVersion !== "2") {
     throw new OxideManifestValidationError(
-      `oxide env registry: unsupported schemaVersion ${JSON.stringify(manifest.schemaVersion)} (expected "2")`,
+      `oxide env registry: unsupported schemaVersion ${JSON.stringify(
+        manifest.schemaVersion,
+      )} (expected "2")`,
     )
   }
   if (!isRecord(manifest.versions)) {
@@ -113,7 +117,9 @@ export function extractOxideEnvTuple(
   const versionBlock = manifest.versions[version]
   if (!isRecord(versionBlock)) {
     throw new OxideManifestValidationError(
-      `oxide env registry: no entry for pinned version ${JSON.stringify(version)} — app update may be required`,
+      `oxide env registry: no entry for pinned version ${JSON.stringify(
+        version,
+      )} — app update may be required`,
     )
   }
   if (!isRecord(versionBlock.current)) {
@@ -153,6 +159,15 @@ export function extractOxideEnvTuple(
     paymaster: optionalString(shared.paymaster ?? current.paymaster),
     entryPoint: optionalString(shared.entryPoint ?? current.entryPoint),
     ensDomain: optionalString(shared.ensDomain ?? current.ensDomain),
+    sipaFactory: optionalString(shared.sipaFactory ?? current.sipaFactory),
+    depositFeeStore: optionalString(shared.depositFeeStore ?? current.depositFeeStore),
+    resolverProofVerifier: optionalString(
+      shared.resolverProofVerifier ?? current.resolverProofVerifier,
+    ),
+    resolverGatewayUrl: optionalString(shared.resolverGatewayUrl ?? current.resolverGatewayUrl),
+    pool: optionalString(current.pool),
+    subsidyManager: optionalString(current.subsidyManager),
+    l2SipaBroadcaster: optionalString(current.l2SipaBroadcaster),
     frozenNotesRefundVerifier: optionalString(current.frozenNotesRefundVerifier),
     frozenDepositRefundVerifier: optionalString(current.frozenDepositRefundVerifier),
     unprocessedDepositRefundVerifier: optionalString(current.unprocessedDepositRefundVerifier),
