@@ -7,6 +7,7 @@
     "build": "pnpm --filter @obsidion/l1-bridge build && tsc --noEmit",
     "start": "tsx app.ts",
     "dev": "tsx watch app.ts",
+    "allowlist-bundler": "tsx scripts/allowlist-bundler.ts",
     "test": "vitest run",
     "pretest:ts": "pnpm --filter @obsidion/l1-bridge build",
     "test:ts": "vitest run",
