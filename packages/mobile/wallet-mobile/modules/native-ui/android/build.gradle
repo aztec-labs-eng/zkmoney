@@ -59,4 +59,8 @@ dependencies {
   implementation 'androidx.camera:camera-lifecycle:1.3.4'
   implementation 'androidx.camera:camera-view:1.3.4'
   implementation 'com.google.mlkit:barcode-scanning:17.3.0'
+  // App Attest counterpart (AppAttestModule) — Play Integrity + hardware Keystore attestation
+  implementation 'com.google.android.play:integrity:1.3.0'
+  implementation 'com.google.android.gms:play-services-base:18.3.0'
+  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3'
 }

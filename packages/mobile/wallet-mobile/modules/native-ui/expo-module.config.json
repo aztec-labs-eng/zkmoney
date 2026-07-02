@@ -43,7 +43,8 @@
       "xyz.obsidion.nativeui.bridge.NativeAddressEntrySheetModule",
       "xyz.obsidion.nativeui.bridge.NativeProfileTabModule",
       "xyz.obsidion.nativeui.bridge.NativeSecurityPrivacyModule",
-      "xyz.obsidion.nativeui.bridge.NativeAccountPrivacyModule"
+      "xyz.obsidion.nativeui.bridge.NativeAccountPrivacyModule",
+      "xyz.obsidion.nativeui.bridge.AppAttestModule"
     ]
   },
   "ios": {
