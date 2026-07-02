@@ -441,6 +441,8 @@ The recipient-side offline stealth crypto lives in front-core (`core/services/de
 
 The address-registry pattern decouples deploys from code: services read contract addresses at startup from `ADDRESS_REGISTRY_URL`, not from hard-coded constants.
 
+**SIPA deposits-mode relayer (oxide upstream, ops).** The SIPA deposit path's sweeper is oxide's own `@oxide/oxide-relayer`, run from source at the `vendor/oxide` pin — configuration only, no fork. `scripts/run-oxide-relayer.sh` builds an out-of-tree copy of the vendored yarn workspace and runs it `--modes deposits`. The copy is load-bearing: the wallet's pnpm install plants node_modules inside the vendored packages, so an in-tree yarn build mixes two `@aztec/foundation` realms and cross-package `instanceof` checks fail at runtime — one module realm per process. The run is pinned to the Labs resolver (`--resolver-scope allowlist`), discovery is broadcaster-log-gated (`KnownSIPA`s come only from `broadcast_sipa` logs of in-scope resolvers, read via `node_getPrivateLogsByTags`), `--subsidy-manager` is re-read from live dev.json at every start (it rolls with each deployment; a stale value points at a retired contract), and `--allow-unprofitable true` keeps the dev economics floor off. `--disable-submission true` gives a signerless boot/idle check; real sweeps need the relayer EOA funded with Sepolia ETH.
+
 ### 3.6 L1 contracts
 
 `packages/l1-bridge/contracts/` (Solidity, Forge):
