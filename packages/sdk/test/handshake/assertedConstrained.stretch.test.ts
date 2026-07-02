@@ -4,16 +4,22 @@
  *
  * SKIPPED by default — requires a locally modified oxide contract. To run:
  *
- *   1. Flip `vendor/oxide/noir-projects/asserted_token_contract/src/delivery.nr`
- *      `MessageDelivery::onchain_unconstrained()` → `MessageDelivery::onchain_constrained()`
+ *   1. Flip `MessageDelivery::onchain_unconstrained()` → `onchain_constrained()` in BOTH:
+ *      - `vendor/oxide/noir-projects/asserted_token_contract/src/delivery.nr` (`deliver_note`)
+ *      - `vendor/oxide/noir-projects/asserted_token_contract/src/main.nr` (the TransferEvent
+ *        `deliver_to` in `transfer_private_to_private`)
  *   2. `./scripts/build_contracts.sh -contract asserted_token_contract`
  *   3. `cd packages/contracts && pnpm build`
  *   4. `cd packages/sdk && RUN_STRETCH=1 pnpm vitest run test/handshake/assertedConstrained.stretch.test.ts`
- *   5. Revert the oxide edit and the regenerated artifacts (nothing lands).
+ *   5. Revert the oxide edits and the regenerated artifacts (nothing lands).
  *
- * Pass = the fresh recipient on PXE B discovers the TEE-attested transfer via pure sync (no
- * registerSender, no offchain message) — leg 1 semantics on the production token. A discovery
- * failure here is a *result* to record in the evaluation, not a bug to debug.
+ * Pass = the fresh recipient on PXE B discovers the TEE-attested transfer AND its TransferEvent
+ * via pure sync (no registerSender, no offchain message) — leg 1 semantics on the production
+ * token, from the very first payment. With only the note flipped (event left unconstrained), the
+ * FIRST payment's event stays undiscoverable by sync: its tag derivation reads committed
+ * handshake state, which the same tx's bootstrap has not committed yet, so it falls back to
+ * legacy sender-scoped tags (observed 2026-07-02). A discovery failure here is a *result* to
+ * record in the evaluation, not a bug to debug.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -24,6 +30,8 @@ import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import { parseUnits } from "viem"
+import { BlockNumber } from "@aztec/foundation/branded-types"
+import { AssertedTokenContract, type TransferEvent } from "@obsidion/contracts"
 import { DEFAULT_CONTRACTS, ObsidionAccount, TokenService } from "../../src/index.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest, setupAdditionalPXE } from "../utils/helper.js"
@@ -50,6 +58,24 @@ let senderResolver: SpendMetadataResolver
 let senderTokenService: TokenService
 let recipientTokenService: TokenService
 let sendRaw: bigint
+
+async function discoveredEventCount(): Promise<number> {
+  const currentBlock = await node.getBlockNumber()
+  const events = await walletB.getPrivateEvents<TransferEvent>(
+    AssertedTokenContract.events.TransferEvent,
+    {
+      contractAddress: recipientTokenService.tokenAddress!,
+      fromBlock: BlockNumber(1),
+      toBlock: BlockNumber(currentBlock + 1),
+      scopes: [recipient.getAddress()],
+    },
+  )
+  return events.filter(
+    ({ event }) =>
+      event.to.toString() === recipient.getAddress().toString() &&
+      BigInt(event.amount) === sendRaw,
+  ).length
+}
 
 describe.skipIf(!runStretch)("stretch: AssertedToken with onchain_constrained delivery", () => {
   beforeAll(async () => {
@@ -155,6 +181,21 @@ describe.skipIf(!runStretch)("stretch: AssertedToken with onchain_constrained de
       // the handshake bootstrapped inside the sender's tx is all discovery needs. TEE
       // validate_note runs at discovery time (proven to work under sync in leg 2).
       expect(await recipientTokenService.getBalance(recipient)).toBe(sendRaw)
+
+      // Load-bearing for the product: the TransferEvent feeds the wallet's incoming-transfer
+      // flow. With BOTH deliveries constrained, the first payment's event is discovered too
+      // (the in-tx bootstrap covers it; per the vendored e2e it may sit on a separate handshake
+      // secret in the bootstrap tx, which does not affect discoverability).
+      expect(await discoveredEventCount()).toBe(1)
+
+      // Second transfer rides the now-committed handshake; both events are visible.
+      const transfer2 = await senderTokenService.sendToken(recipient.getAddress(), SEND_HUMAN, {
+        userAccount: sender,
+        resolveSpendMetadata: senderResolver,
+      })
+      await transfer2.txPromise
+      expect(await recipientTokenService.getBalance(recipient)).toBe(sendRaw * 2n)
+      expect(await discoveredEventCount()).toBe(2)
     },
     TIMEOUT,
   )

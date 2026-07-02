@@ -27,6 +27,8 @@ import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import { parseUnits } from "viem"
+import { BlockNumber } from "@aztec/foundation/branded-types"
+import { AssertedTokenContract, type TransferEvent } from "@obsidion/contracts"
 import { DEFAULT_CONTRACTS, ObsidionAccount, TokenService } from "../../src/index.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest, setupAdditionalPXE } from "../utils/helper.js"
@@ -186,6 +188,25 @@ describe("leg 2: interactive flow on AssertedToken (current contract shape)", ()
       await walletB.registerSender(sender.getAddress())
       expect(await recipientTokenService.getBalance(recipient)).toBe(sendRaw)
       expect(tally.get("recipient")).toBe(0)
+
+      // The TransferEvent is what the wallet's incoming-transfer flow feeds on — assert it is
+      // discovered alongside the note (same registerSender-gated unconstrained tags).
+      const currentBlock = await node.getBlockNumber()
+      const events = await walletB.getPrivateEvents<TransferEvent>(
+        AssertedTokenContract.events.TransferEvent,
+        {
+          contractAddress: recipientTokenService.tokenAddress!,
+          fromBlock: BlockNumber(1),
+          toBlock: BlockNumber(currentBlock + 1),
+          scopes: [recipient.getAddress()],
+        },
+      )
+      const discovered = events.some(
+        ({ event }) =>
+          event.to.toString() === recipient.getAddress().toString() &&
+          BigInt(event.amount) === sendRaw,
+      )
+      expect(discovered).toBe(true)
     },
     TIMEOUT,
   )
