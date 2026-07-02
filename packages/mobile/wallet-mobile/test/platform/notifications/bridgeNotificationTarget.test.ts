@@ -8,6 +8,21 @@ vi.mock("../../../src/utils/explorer", () => ({
   l2ExplorerTxEffectsBase: () => "https://l2.example/tx/",
 }))
 
+// The SIPA fall-through reads the store singleton via the RN AsyncStorage
+// adapter — mock the adapter module (RN package doesn't parse under node)
+// and give the store an empty view unless a test seeds it.
+vi.mock("../../../src/platform/adapters", () => ({
+  asyncStorageAdapter: {},
+}))
+const sipaStoreGet = vi.fn<(address: string) => unknown>(() => undefined)
+vi.mock("@obsidion/front-core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@obsidion/front-core")>()
+  return {
+    ...actual,
+    SIPADepositStore: { get: () => ({ get: sipaStoreGet }) },
+  }
+})
+
 import { NotificationTargetRegistry } from "../../../src/platform/notifications"
 import {
   registerBridgeNotificationTargets,
@@ -19,9 +34,7 @@ const WALLET_ADDRESS = "0x0000000000000000000000000000000000000002"
 const WITHDRAWAL_RECIPIENT = "0x0000000000000000000000000000000000000003"
 const L2_HASH = "0x0000000000000000000000000000000000000000000000000000000000000004"
 
-function notification(
-  target: AppNotificationEntry["target"],
-): AppNotificationEntry {
+function notification(target: AppNotificationEntry["target"]): AppNotificationEntry {
   return {
     id: "notification",
     producer: "bridge",
@@ -119,6 +132,35 @@ describe("resolveBridgeNotificationTxDetail", () => {
     )
 
     expect(detail).toBeNull()
+  })
+
+  it("falls through to a SIPA record when no legacy deposit matches the sourceId", () => {
+    const SIPA_ADDRESS = "0x00000000000000000000000000000000000000aa"
+    sipaStoreGet.mockReturnValueOnce({
+      sipaAddress: SIPA_ADDRESS,
+      recipientL2Address: "0x1",
+      messageSecret: "0x2",
+      recipientHash: "0x3",
+      recoveryAddress: "0x4",
+      l1ChainId: 11155111,
+      amount: "1",
+      tokenSymbol: "USDC",
+      phase: "claimed",
+      startTime: 1_700_000_000_000,
+    })
+
+    const detail = resolveBridgeNotificationTxDetail(
+      notification({
+        type: "bridge.txDetail",
+        bridgeKind: "deposit",
+        sourceId: SIPA_ADDRESS,
+      }),
+      [],
+      [],
+    )
+
+    expect(sipaStoreGet).toHaveBeenCalledWith(SIPA_ADDRESS)
+    expect(detail).toEqual(expect.objectContaining({ id: SIPA_ADDRESS, kind: "deposit" }))
   })
 })
 
