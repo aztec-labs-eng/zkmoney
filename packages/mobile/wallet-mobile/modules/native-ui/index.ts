@@ -1504,129 +1504,102 @@ export interface NativeErrorScreenViewProps extends ViewProps {
 
 const Fallback = (props: ViewProps) => React.createElement(View, props)
 
+// Views with a Compose implementation in android/src/main/java/xyz/obsidion/nativeui.
+// Add a view name here when its Android port lands; unported views fall back to
+// an empty View so the app still runs during the incremental Android rollout.
+const ANDROID_READY = new Set([
+  "NativeErrorScreen",
+  "NativeActivity",
+  "NativeTxDetail",
+  "NativeHome",
+  "NativeTabBar",
+  "NativeNotifications",
+  "NativeStory",
+  "NativeNewPayment",
+  "NativeContacts",
+  "NativeContactDetail",
+  "NativeAddContactSheet",
+  "NativeBootLoading",
+  "NativeOnboarding",
+  "NativeOnboardingV2Verify",
+  "NativeOnboardingV2Welcome",
+  "NativeOnboardingV3Welcome",
+  "NativeOnboardingV3Tutorial",
+  "NativeConnectWallet",
+  "NativeContactAmountFlow",
+  "NativeOnchainTransferSheet",
+  "NativeQR",
+  "NativeQRScanner",
+  "NativeSendFundsLink",
+  "NativeClaimPaylink",
+  "NativeReceiveMoneyLink",
+  "NativePaymentLinkIntroSheet",
+  "NativeEditTagSheet",
+  "NativeAddFundsSheet",
+  "NativeManualTransfer",
+  "NativeReceiveEthAddress",
+  "NativeReceiveWalletPicker",
+  "NativeReceiveEthAmount",
+  "NativeReceiveDetail",
+  "NativeWalletDetail",
+  "NativeOnchainWithdraw",
+  "NativeWithdrawFunds",
+  "NativeAddressEntrySheet",
+  "NativeProfileTab",
+  "NativeSecurityPrivacy",
+  "NativeAccountPrivacy",
+])
+
+function nv<P>(name: string): React.ComponentType<P> {
+  if (Platform.OS === "android" && !ANDROID_READY.has(name)) {
+    return Fallback as unknown as React.ComponentType<P>
+  }
+  return requireNativeViewManager<P>(name) as React.ComponentType<P>
+}
+
 function resolveViews() {
-  if (Platform.OS === "ios") {
+  if (Platform.OS === "ios" || Platform.OS === "android") {
     return {
-      home: requireNativeViewManager<NativeHomeViewProps>(
-        "NativeHome",
-      ) as React.ComponentType<NativeHomeViewProps>,
-      tabBar: requireNativeViewManager<NativeTabBarViewProps>(
-        "NativeTabBar",
-      ) as React.ComponentType<NativeTabBarViewProps>,
-      addFundsSheet: requireNativeViewManager<NativeAddFundsSheetViewProps>(
-        "NativeAddFundsSheet",
-      ) as React.ComponentType<NativeAddFundsSheetViewProps>,
-      onchainTransferSheet: requireNativeViewManager<NativeOnchainTransferSheetViewProps>(
-        "NativeOnchainTransferSheet",
-      ) as React.ComponentType<NativeOnchainTransferSheetViewProps>,
-      onchainWithdraw: requireNativeViewManager<NativeOnchainWithdrawViewProps>(
-        "NativeOnchainWithdraw",
-      ) as React.ComponentType<NativeOnchainWithdrawViewProps>,
-      addressEntrySheet: requireNativeViewManager<NativeAddressEntrySheetViewProps>(
-        "NativeAddressEntrySheet",
-      ) as React.ComponentType<NativeAddressEntrySheetViewProps>,
-      withdrawFunds: requireNativeViewManager<NativeWithdrawFundsViewProps>(
-        "NativeWithdrawFunds",
-      ) as React.ComponentType<NativeWithdrawFundsViewProps>,
-      newPayment: requireNativeViewManager<NativeNewPaymentViewProps>(
-        "NativeNewPayment",
-      ) as React.ComponentType<NativeNewPaymentViewProps>,
-      addContactSheet: requireNativeViewManager<NativeAddContactSheetViewProps>(
-        "NativeAddContactSheet",
-      ) as React.ComponentType<NativeAddContactSheetViewProps>,
-      contacts: requireNativeViewManager<NativeContactsViewProps>(
-        "NativeContacts",
-      ) as React.ComponentType<NativeContactsViewProps>,
-      contactDetail: requireNativeViewManager<NativeContactDetailViewProps>(
-        "NativeContactDetail",
-      ) as React.ComponentType<NativeContactDetailViewProps>,
-      contactAmountFlow: requireNativeViewManager<NativeContactAmountFlowViewProps>(
-        "NativeContactAmountFlow",
-      ) as React.ComponentType<NativeContactAmountFlowViewProps>,
-      activity: requireNativeViewManager<NativeActivityViewProps>(
-        "NativeActivity",
-      ) as React.ComponentType<NativeActivityViewProps>,
-      bootLoading: requireNativeViewManager<NativeBootLoadingViewProps>(
-        "NativeBootLoading",
-      ) as React.ComponentType<NativeBootLoadingViewProps>,
-      onboarding: requireNativeViewManager<NativeOnboardingViewProps>(
-        "NativeOnboarding",
-      ) as React.ComponentType<NativeOnboardingViewProps>,
-      onboardingV2Verify: requireNativeViewManager<NativeOnboardingV2VerifyViewProps>(
-        "NativeOnboardingV2Verify",
-      ) as React.ComponentType<NativeOnboardingV2VerifyViewProps>,
-      onboardingV2Welcome: requireNativeViewManager<NativeOnboardingV2WelcomeViewProps>(
-        "NativeOnboardingV2Welcome",
-      ) as React.ComponentType<NativeOnboardingV2WelcomeViewProps>,
-      onboardingV3Welcome: requireNativeViewManager<NativeOnboardingV3WelcomeViewProps>(
-        "NativeOnboardingV3Welcome",
-      ) as React.ComponentType<NativeOnboardingV3WelcomeViewProps>,
-      onboardingV3Tutorial: requireNativeViewManager<NativeOnboardingV3TutorialViewProps>(
-        "NativeOnboardingV3Tutorial",
-      ) as React.ComponentType<NativeOnboardingV3TutorialViewProps>,
-      profileTab: requireNativeViewManager<NativeProfileTabViewProps>(
-        "NativeProfileTab",
-      ) as React.ComponentType<NativeProfileTabViewProps>,
-      securityPrivacy: requireNativeViewManager<NativeSecurityPrivacyViewProps>(
-        "NativeSecurityPrivacy",
-      ) as React.ComponentType<NativeSecurityPrivacyViewProps>,
-      accountPrivacy: requireNativeViewManager<NativeAccountPrivacyViewProps>(
-        "NativeAccountPrivacy",
-      ) as React.ComponentType<NativeAccountPrivacyViewProps>,
-      editTagSheet: requireNativeViewManager<NativeEditTagSheetViewProps>(
-        "NativeEditTagSheet",
-      ) as React.ComponentType<NativeEditTagSheetViewProps>,
-      paymentLinkIntroSheet: requireNativeViewManager<NativePaymentLinkIntroSheetViewProps>(
-        "NativePaymentLinkIntroSheet",
-      ) as React.ComponentType<NativePaymentLinkIntroSheetViewProps>,
-      sendFundsLink: requireNativeViewManager<NativeSendFundsLinkViewProps>(
-        "NativeSendFundsLink",
-      ) as React.ComponentType<NativeSendFundsLinkViewProps>,
-      claimPaylink: requireNativeViewManager<NativeClaimPaylinkViewProps>(
-        "NativeClaimPaylink",
-      ) as React.ComponentType<NativeClaimPaylinkViewProps>,
-      connectWallet: requireNativeViewManager<NativeConnectWalletViewProps>(
-        "NativeConnectWallet",
-      ) as React.ComponentType<NativeConnectWalletViewProps>,
-      walletDetail: requireNativeViewManager<NativeWalletDetailViewProps>(
-        "NativeWalletDetail",
-      ) as React.ComponentType<NativeWalletDetailViewProps>,
-      manualTransfer: requireNativeViewManager<NativeManualTransferViewProps>(
-        "NativeManualTransfer",
-      ) as React.ComponentType<NativeManualTransferViewProps>,
-      receiveEthAddress: requireNativeViewManager<NativeReceiveEthAddressViewProps>(
-        "NativeReceiveEthAddress",
-      ) as React.ComponentType<NativeReceiveEthAddressViewProps>,
-      receiveWalletPicker: requireNativeViewManager<NativeReceiveWalletPickerViewProps>(
-        "NativeReceiveWalletPicker",
-      ) as React.ComponentType<NativeReceiveWalletPickerViewProps>,
-      receiveEthAmount: requireNativeViewManager<NativeReceiveEthAmountViewProps>(
-        "NativeReceiveEthAmount",
-      ) as React.ComponentType<NativeReceiveEthAmountViewProps>,
-      receiveDetail: requireNativeViewManager<NativeReceiveDetailViewProps>(
-        "NativeReceiveDetail",
-      ) as React.ComponentType<NativeReceiveDetailViewProps>,
-      receiveMoneyLink: requireNativeViewManager<NativeReceiveMoneyLinkViewProps>(
-        "NativeReceiveMoneyLink",
-      ) as React.ComponentType<NativeReceiveMoneyLinkViewProps>,
-      errorScreen: requireNativeViewManager<NativeErrorScreenViewProps>(
-        "NativeErrorScreen",
-      ) as React.ComponentType<NativeErrorScreenViewProps>,
-      notifications: requireNativeViewManager<NativeNotificationsViewProps>(
-        "NativeNotifications",
-      ) as React.ComponentType<NativeNotificationsViewProps>,
-      qr: requireNativeViewManager<NativeQRViewProps>(
-        "NativeQR",
-      ) as React.ComponentType<NativeQRViewProps>,
-      qrScanner: requireNativeViewManager<NativeQRScannerViewProps>(
-        "NativeQRScanner",
-      ) as React.ComponentType<NativeQRScannerViewProps>,
-      story: requireNativeViewManager<NativeStoryViewProps>(
-        "NativeStory",
-      ) as React.ComponentType<NativeStoryViewProps>,
-      txDetail: requireNativeViewManager<NativeTxDetailViewProps>(
-        "NativeTxDetail",
-      ) as React.ComponentType<NativeTxDetailViewProps>,
+      home: nv<NativeHomeViewProps>("NativeHome") as React.ComponentType<NativeHomeViewProps>,
+      tabBar: nv<NativeTabBarViewProps>("NativeTabBar") as React.ComponentType<NativeTabBarViewProps>,
+      addFundsSheet: nv<NativeAddFundsSheetViewProps>("NativeAddFundsSheet") as React.ComponentType<NativeAddFundsSheetViewProps>,
+      onchainTransferSheet: nv<NativeOnchainTransferSheetViewProps>("NativeOnchainTransferSheet") as React.ComponentType<NativeOnchainTransferSheetViewProps>,
+      onchainWithdraw: nv<NativeOnchainWithdrawViewProps>("NativeOnchainWithdraw") as React.ComponentType<NativeOnchainWithdrawViewProps>,
+      addressEntrySheet: nv<NativeAddressEntrySheetViewProps>("NativeAddressEntrySheet") as React.ComponentType<NativeAddressEntrySheetViewProps>,
+      withdrawFunds: nv<NativeWithdrawFundsViewProps>("NativeWithdrawFunds") as React.ComponentType<NativeWithdrawFundsViewProps>,
+      newPayment: nv<NativeNewPaymentViewProps>("NativeNewPayment") as React.ComponentType<NativeNewPaymentViewProps>,
+      addContactSheet: nv<NativeAddContactSheetViewProps>("NativeAddContactSheet") as React.ComponentType<NativeAddContactSheetViewProps>,
+      contacts: nv<NativeContactsViewProps>("NativeContacts") as React.ComponentType<NativeContactsViewProps>,
+      contactDetail: nv<NativeContactDetailViewProps>("NativeContactDetail") as React.ComponentType<NativeContactDetailViewProps>,
+      contactAmountFlow: nv<NativeContactAmountFlowViewProps>("NativeContactAmountFlow") as React.ComponentType<NativeContactAmountFlowViewProps>,
+      activity: nv<NativeActivityViewProps>("NativeActivity") as React.ComponentType<NativeActivityViewProps>,
+      bootLoading: nv<NativeBootLoadingViewProps>("NativeBootLoading") as React.ComponentType<NativeBootLoadingViewProps>,
+      onboarding: nv<NativeOnboardingViewProps>("NativeOnboarding") as React.ComponentType<NativeOnboardingViewProps>,
+      onboardingV2Verify: nv<NativeOnboardingV2VerifyViewProps>("NativeOnboardingV2Verify") as React.ComponentType<NativeOnboardingV2VerifyViewProps>,
+      onboardingV2Welcome: nv<NativeOnboardingV2WelcomeViewProps>("NativeOnboardingV2Welcome") as React.ComponentType<NativeOnboardingV2WelcomeViewProps>,
+      onboardingV3Welcome: nv<NativeOnboardingV3WelcomeViewProps>("NativeOnboardingV3Welcome") as React.ComponentType<NativeOnboardingV3WelcomeViewProps>,
+      onboardingV3Tutorial: nv<NativeOnboardingV3TutorialViewProps>("NativeOnboardingV3Tutorial") as React.ComponentType<NativeOnboardingV3TutorialViewProps>,
+      profileTab: nv<NativeProfileTabViewProps>("NativeProfileTab") as React.ComponentType<NativeProfileTabViewProps>,
+      securityPrivacy: nv<NativeSecurityPrivacyViewProps>("NativeSecurityPrivacy") as React.ComponentType<NativeSecurityPrivacyViewProps>,
+      accountPrivacy: nv<NativeAccountPrivacyViewProps>("NativeAccountPrivacy") as React.ComponentType<NativeAccountPrivacyViewProps>,
+      editTagSheet: nv<NativeEditTagSheetViewProps>("NativeEditTagSheet") as React.ComponentType<NativeEditTagSheetViewProps>,
+      paymentLinkIntroSheet: nv<NativePaymentLinkIntroSheetViewProps>("NativePaymentLinkIntroSheet") as React.ComponentType<NativePaymentLinkIntroSheetViewProps>,
+      sendFundsLink: nv<NativeSendFundsLinkViewProps>("NativeSendFundsLink") as React.ComponentType<NativeSendFundsLinkViewProps>,
+      claimPaylink: nv<NativeClaimPaylinkViewProps>("NativeClaimPaylink") as React.ComponentType<NativeClaimPaylinkViewProps>,
+      connectWallet: nv<NativeConnectWalletViewProps>("NativeConnectWallet") as React.ComponentType<NativeConnectWalletViewProps>,
+      walletDetail: nv<NativeWalletDetailViewProps>("NativeWalletDetail") as React.ComponentType<NativeWalletDetailViewProps>,
+      manualTransfer: nv<NativeManualTransferViewProps>("NativeManualTransfer") as React.ComponentType<NativeManualTransferViewProps>,
+      receiveEthAddress: nv<NativeReceiveEthAddressViewProps>("NativeReceiveEthAddress") as React.ComponentType<NativeReceiveEthAddressViewProps>,
+      receiveWalletPicker: nv<NativeReceiveWalletPickerViewProps>("NativeReceiveWalletPicker") as React.ComponentType<NativeReceiveWalletPickerViewProps>,
+      receiveEthAmount: nv<NativeReceiveEthAmountViewProps>("NativeReceiveEthAmount") as React.ComponentType<NativeReceiveEthAmountViewProps>,
+      receiveDetail: nv<NativeReceiveDetailViewProps>("NativeReceiveDetail") as React.ComponentType<NativeReceiveDetailViewProps>,
+      receiveMoneyLink: nv<NativeReceiveMoneyLinkViewProps>("NativeReceiveMoneyLink") as React.ComponentType<NativeReceiveMoneyLinkViewProps>,
+      errorScreen: nv<NativeErrorScreenViewProps>("NativeErrorScreen") as React.ComponentType<NativeErrorScreenViewProps>,
+      notifications: nv<NativeNotificationsViewProps>("NativeNotifications") as React.ComponentType<NativeNotificationsViewProps>,
+      qr: nv<NativeQRViewProps>("NativeQR") as React.ComponentType<NativeQRViewProps>,
+      qrScanner: nv<NativeQRScannerViewProps>("NativeQRScanner") as React.ComponentType<NativeQRScannerViewProps>,
+      story: nv<NativeStoryViewProps>("NativeStory") as React.ComponentType<NativeStoryViewProps>,
+      txDetail: nv<NativeTxDetailViewProps>("NativeTxDetail") as React.ComponentType<NativeTxDetailViewProps>,
     }
   }
   return {
