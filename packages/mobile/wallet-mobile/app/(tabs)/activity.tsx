@@ -54,6 +54,7 @@ import {
   type ActivityItem,
   registerAwaitingFundsDeposit,
   SIPADepositStore,
+  type SIPADepositRecord,
   WithdrawalStorage,
   type WithdrawalRecord,
   PendingTxStore,
@@ -609,6 +610,64 @@ export function transformInFlightDeposits(
     .sort((a, b) => b.timestampMs - a.timestampMs)
 }
 
+/** SIPA in-flight phases → the row's secondary line (mirrors bridgePhaseSubline). */
+function sipaPhaseSubline(phase: SIPADepositRecord["phase"]): string | undefined {
+  switch (phase) {
+    case "funding":
+      return "Waiting for L1 confirmation..."
+    case "funded":
+    case "broadcast":
+      return "Detecting funds..."
+    case "sweeping":
+      return "Sweeping into Aztec..."
+    case "pendingClaim":
+      return "Claiming on Aztec..."
+    case "recoverable":
+      return "Needs recovery"
+    case "claimed":
+      return "Complete"
+    case "recovered":
+      return "Recovered"
+    case "failed":
+      return "Failed"
+    default:
+      return undefined
+  }
+}
+
+/**
+ * SIPA deposits as activity rows — same shape and copy as legacy deposit
+ * rows (kind "deposit", "Stealth deposit" counterparty), phases projected
+ * onto the row's pending/terminal vocabulary. `resolved` is hidden like the
+ * legacy `awaiting_funds` (nothing observable yet).
+ */
+export function transformSipaDeposits(
+  records: SIPADepositRecord[],
+  resolveContactAvatar?: ContactAvatarResolver,
+): NativeHomeTransactionDTO[] {
+  return records
+    .filter((r) => r.phase !== "resolved")
+    .map((r) => {
+      const amountNumber = Number(r.amount)
+      const amount = Number.isFinite(amountNumber) ? amountNumber : 0
+      const isPending = r.phase !== "claimed" && r.phase !== "failed" && r.phase !== "recovered"
+      return {
+        id: r.sipaAddress,
+        counterparty: "Stealth deposit",
+        timestampMs: r.startTime,
+        amountFormatted: formatFiat(amount, 1, "+"),
+        kind: "deposit" as const,
+        pending: isPending,
+        phaseLabel: sipaPhaseSubline(r.phase),
+        avatar: bridgeAvatarFromWallet(
+          r.walletName,
+          r.walletAddress ?? r.sipaAddress,
+          resolveContactAvatar,
+        ),
+      }
+    })
+}
+
 export function transformDeposits(
   deposits: DepositRecord[],
   resolveContactAvatar?: ContactAvatarResolver,
@@ -620,9 +679,7 @@ export function transformDeposits(
     // Terminal deposits aren't covered by `transformInFlightDeposits`,
     // so the failed / done label has to come from here to render on the
     // row's secondary line. Mirrors the withdraw treatment.
-    const phaseLabel = isTerminalBridgePhase(d.phase)
-      ? terminalPhaseLabel(d.phase)
-      : undefined
+    const phaseLabel = isTerminalBridgePhase(d.phase) ? terminalPhaseLabel(d.phase) : undefined
     return {
       id: d.depositAddress,
       counterparty: "Stealth deposit",
@@ -1257,6 +1314,16 @@ export default function ActivityTab() {
     }
   }, [])
 
+  // SIPA rows come from the feed union already subscribed above — the
+  // SIPADepositStore rides the ActivityFeed as its third source, so no
+  // separate store subscription is needed here (and the legacy
+  // deposits/withdrawals states collapse into this same feed when the old
+  // stealth stack retires).
+  const sipaDeposits = useMemo(
+    () => feedItems.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
+    [feedItems],
+  )
+
   useEffect(() => {
     setFeedItems(activityFeed.list())
     const unsubscribe = activityFeed.onChanged((items) => setFeedItems(items))
@@ -1283,11 +1350,7 @@ export default function ActivityTab() {
     // refresh window of becoming eligible. No dedicated interval needed.
     const now = Date.now()
     const inFlightDeposits = transformInFlightDeposits(visibleDeposits, now, resolveContactAvatar)
-    const inFlightWithdrawals = transformInFlightWithdrawals(
-      withdrawals,
-      now,
-      resolveContactAvatar,
-    )
+    const inFlightWithdrawals = transformInFlightWithdrawals(withdrawals, now, resolveContactAvatar)
     return [
       ...transformTransactions(transactions, resolveTag, {
         pendingTxHashes,
@@ -1303,11 +1366,13 @@ export default function ActivityTab() {
         transformWithdrawals(withdrawals, resolveContactAvatar),
         inFlightWithdrawals,
       ),
+      ...transformSipaDeposits(sipaDeposits, resolveContactAvatar),
     ]
   }, [
     transactions,
     visibleDeposits,
     withdrawals,
+    sipaDeposits,
     pendingTxHashes,
     pendingRecordsByHash,
     terminalFlashTick,
@@ -1351,10 +1416,22 @@ export default function ActivityTab() {
       const d = deposits.find(
         (record) => record.depositAddress.toLowerCase() === selectedTx.id.toLowerCase(),
       )
-      if (!d) return selectedTx
+      if (d) {
+        return enrichTxDetailWithContact(
+          buildBridgeTxDetailDTO({ kind: "deposit", record: d }),
+          d.walletAddress,
+          contactsDirectoryForTx,
+        )
+      }
+      // SIPA rows share kind "deposit" (identical sheet); their id is the
+      // SIPA address, so the fall-through lookup keeps the sheet live.
+      const s = sipaDeposits.find(
+        (record) => record.sipaAddress.toLowerCase() === selectedTx.id.toLowerCase(),
+      )
+      if (!s) return selectedTx
       return enrichTxDetailWithContact(
-        buildBridgeTxDetailDTO({ kind: "deposit", record: d }),
-        d.walletAddress,
+        buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: s }),
+        s.walletAddress,
         contactsDirectoryForTx,
       )
     }
@@ -1393,7 +1470,7 @@ export default function ActivityTab() {
       undefined,
       contactsDirectoryForTx,
     )
-  }, [selectedTx, mergedTransactions, deposits, withdrawals, contactsDirectoryForTx])
+  }, [selectedTx, mergedTransactions, deposits, sipaDeposits, withdrawals, contactsDirectoryForTx])
 
   const selectedTxJson = useMemo(
     () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
@@ -1437,17 +1514,21 @@ export default function ActivityTab() {
       const deposit = deposits.find((d) => d.depositAddress.toLowerCase() === id.toLowerCase())
       if (deposit) {
         const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
+        setSelectedTx(enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx))
+        return
+      }
+      const sipaDeposit = sipaDeposits.find((r) => r.sipaAddress.toLowerCase() === id.toLowerCase())
+      if (sipaDeposit) {
+        const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: sipaDeposit })
         setSelectedTx(
-          enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
+          enrichTxDetailWithContact(dto, sipaDeposit.walletAddress, contactsDirectoryForTx),
         )
         return
       }
       const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
       if (withdrawal) {
         const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
-        setSelectedTx(
-          enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
-        )
+        setSelectedTx(enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx))
         return
       }
 
@@ -1458,7 +1539,7 @@ export default function ActivityTab() {
         setSelectedTx(enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx))
       }
     },
-    [deposits, withdrawals, mergedTransactions, contactsDirectoryForTx],
+    [deposits, sipaDeposits, withdrawals, mergedTransactions, contactsDirectoryForTx],
   )
 
   // Fires when the user taps the contact-identity hero in the tx-detail

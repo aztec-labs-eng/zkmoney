@@ -260,13 +260,14 @@ function buildDepositDetail(record: DepositRecord): NativeTxDetailDTO {
 /**
  * SIPA phases mapped onto the legacy deposit step ladder so the tracking
  * sheet renders identically for both stacks:
- * resolved → 0 (address minted, funds not seen), funded → 1,
+ * resolved/funding → 0 (address minted / L1 transfer in flight), funded → 1,
  * broadcast/sweeping → 2, pendingClaim → 3 (swept, settling),
  * claimed/recovered → done. failed/recoverable park at their last stage.
  */
 function sipaDepositActiveIndex(phase: SIPADepositRecord["phase"]): number {
   switch (phase) {
     case "resolved":
+    case "funding":
       return 0
     case "funded":
       return 1
@@ -291,6 +292,8 @@ function sipaDepositStatusDetailLabel(record: SIPADepositRecord): string {
   switch (record.phase) {
     case "resolved":
       return "Awaiting funds"
+    case "funding":
+      return "L1 pending"
     case "funded":
     case "broadcast":
       return "Waiting for relayer"

@@ -494,16 +494,30 @@ export function useSIPADepositFlow({
 
         const fundedAddress = address
         const hash = await walletConnect.sendErc20Transfer(fundedAddress, amount)
-        // Patch the record to funded once the transfer confirms; the
-        // broadcast/sweep/claim progression comes from the sync loop.
+        // The hash is enough to show the pending card in the thread — flip
+        // the record visible NOW (mirrors the legacy l1_pending record on
+        // send); the receipt confirms it to funded (or fails it) behind the
+        // navigation. broadcast/sweep/claim progression comes from the sync
+        // loop.
+        await SIPADepositStore.get(asyncStorageAdapter).upsert(fundedAddress, {
+          phase: "funding",
+          amount,
+        })
         void publicClient
           .waitForTransactionReceipt({ hash: hash as Hex })
           .then(async (receipt) => {
-            if (receipt.status !== "success") return
-            await SIPADepositStore.get(asyncStorageAdapter).upsert(fundedAddress, {
-              phase: "funded",
-              amount,
-            })
+            // Only settle the funding stage — the sync loop may already have
+            // advanced the record (broadcast/sweeping/claimed) and a late
+            // receipt must not drag it backwards.
+            const store = SIPADepositStore.get(asyncStorageAdapter)
+            const current = store.get(fundedAddress)?.phase
+            if (current !== "funding" && current !== "resolved") return
+            await store.upsert(
+              fundedAddress,
+              receipt.status === "success"
+                ? { phase: "funded", amount }
+                : { phase: "failed", error: "Funding transaction reverted" },
+            )
           })
           .catch((err) => console.warn("[SIPADepositFlow] receipt wait failed:", err))
         setViewingSipaAddress(null)

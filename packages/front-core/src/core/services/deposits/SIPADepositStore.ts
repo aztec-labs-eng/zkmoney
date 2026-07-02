@@ -19,6 +19,7 @@ import { RecordStorage } from "../bridge/RecordStorage"
 
 export type SIPADepositPhase =
   | "resolved" // self-initiated flow only: the name was resolved to a SIPA address
+  | "funding" // self-initiated flow only: the sender's L1 transfer is broadcast, awaiting receipt
   | "funded" // self-initiated flow only: the sender's L1 transfer landed
   | "broadcast" // the resolver's SIPANote was discovered (primary-flow creation phase)
   | "sweeping" // a relayer is deploying the SIPA + sweeping into the pool
