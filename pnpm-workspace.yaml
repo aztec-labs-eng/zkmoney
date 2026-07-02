@@ -18,7 +18,7 @@ packages:
   - packages/web-faucet
   # Mobile packages are managed by nested monorepo at packages/mobile/
   # Vendored oxide TS packages. The nested aztec_packages workspace inside vendor/oxide is intentionally NOT added
-  # to avoid duplicate @aztec/* installs. Six packages are included:
+  # to avoid duplicate @aztec/* installs. Seven packages are included:
   #   - oxide-lib: protocol library (codec, encryption, framing,
   #     content_hash, types, da_extractors) + attestation verification
   #     (src/attestation/: pcr0, nitro_attestation, user_data). Every
@@ -29,6 +29,11 @@ packages:
   #   - refund-proof: frozen/unprocessed refund circuits oxide-client
   #     re-exports; we stub the Noir artifact JSON since the frozen-archive
   #     refund path isn't exercised here.
+  #   - noir-contracts.js: oxide-client declares this as a workspace dep (its
+  #     sipa.ts imports SIPABroadcaster). Listed only so pnpm can resolve the
+  #     `workspace:^` spec under --frozen-lockfile; it's never built or imported
+  #     — build-oxide-tee.mjs excludes sipa.ts and the barrel index.ts (its
+  #     only consumers), and the SIPA broadcaster path is frozen here.
   #   - oxide-client: canonical claim/transfer/withdraw orchestration
   #     (`submit()`); L2Claimer + the SDK's token-operation path call into it directly.
   #   - resolver-lib: TS mirror of resolver_circuit / content_hash.nr
@@ -39,7 +44,9 @@ packages:
   # imported by any workspace consumer (attestation moved into oxide-lib;
   # `generateTestAttestation` is vendored into packages/l1-bridge/test-utils),
   # so they're omitted from this list.
-  # build-oxide-tee.mjs handles the build order + the refund-circuit stubs.
+  # build-oxide-tee.mjs handles the build order + the refund-circuit stubs +
+  # the oxide-client sipa.ts/barrel exclusion that drops the unbuilt
+  # noir-contracts.js dependency.
   # The nitro-validator pre-built `out/` and the parent l1-contracts forge
   # build must run once before `gen_abis.mjs` emits `l1-contracts/src/abis/`;
   # the script orchestrates that too.
@@ -47,5 +54,6 @@ packages:
   - vendor/oxide/yarn-project/tee-enclave
   - vendor/oxide/yarn-project/l1-contracts
   - vendor/oxide/yarn-project/refund-proof
+  - vendor/oxide/yarn-project/noir-contracts.js
   - vendor/oxide/yarn-project/oxide-client
   - vendor/oxide/yarn-project/resolver-lib
