@@ -186,6 +186,32 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
+   * Record a swept SIPA deposit into THIS PXE as an `UnclaimedDeposit`. The
+   * utility `store_unclaimed_deposit` verifies the deposit's L1→L2 message
+   * against the synced settled root and writes a capsule hint under
+   * `recipient`'s scope — no tx, no gas, no proving; the recipient's next
+   * transfer/withdraw consumes it on-chain. It must run in the recipient's
+   * PXE and fails until the message settles. The claim inputs (`inboxIndex`,
+   * net `amount`) come from the SIPA's L1 `Sweep` event (`readSweepEvents`);
+   * the contract reads its own portal binding, and re-storing an
+   * already-claimed index is rejected by the contract's inbox-index dedup.
+   */
+  public async claimSweptDeposit(params: {
+    inboxIndex: bigint
+    amount: bigint
+    recipient: AztecAddress
+    messageSecret: Fr
+  }): Promise<void> {
+    const tokenContract = await this.requireBridgeContract()
+    await tokenContract
+      .withWallet(this.wallet)
+      .methods.store_unclaimed_deposit(new Fr(params.inboxIndex), params.amount, params.recipient, {
+        message_secret: params.messageSecret,
+      })
+      .simulate({ from: params.recipient })
+  }
+
+  /**
    * Per-operation call builder for the asserted-token contract. Mirrors oxide's
    * internal `buildOperationCall` switch at
    * `oxide/yarn-project/oxide-client/src/l2_operations.ts:86-97`. Passed (after
@@ -212,9 +238,13 @@ export class TokenService extends ServiceContractBase {
           0,
         ).with({ capsules })
       case "withdraw":
-        return tokenContract.methods
-          .withdraw!(op.from, op.l1Recipient, op.amount, op.processorTip, op.proverTip)
-          .with({ capsules })
+        return tokenContract.methods.withdraw!(
+          op.from,
+          op.l1Recipient,
+          op.amount,
+          op.processorTip,
+          op.proverTip,
+        ).with({ capsules })
       case "outerCall":
         throw new Error(
           "TokenService.buildTokenOperationCall: outerCall operations are routed through PaylinkService's own builder, not the token-side builder",

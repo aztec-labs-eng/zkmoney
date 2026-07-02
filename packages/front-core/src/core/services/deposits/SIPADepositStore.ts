@@ -62,6 +62,12 @@ export interface SIPADepositRecord {
   tokenAddress?: Address
   /** Sweep log values — the claim inputs. Strings for JSON-safe bigints. */
   inboxIndex?: string
+  /**
+   * Inbox indexes already claimed off this SIPA. A re-used/topped-up SIPA is
+   * re-swept (never re-broadcast), so later `Sweep` events surface only via
+   * the known-SIPA scan and each claims independently — this is its dedup.
+   */
+  claimedInboxIndexes?: string[]
   /** Net amount forwarded to the portal (gross − fee), raw token units. */
   netAmount?: string
   /** L1 deploy-and-sweep tx hash. */
