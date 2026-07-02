@@ -18,13 +18,9 @@
  */
 
 import type { ActivityItem, BridgeActivityItem } from "./BridgeActivityFeed"
-import {
-  isBridgeActivityItem,
-  itemWalletAddress,
-  itemWalletProvider,
-} from "./BridgeActivityFeed"
+import { isBridgeActivityItem, itemWalletAddress, itemWalletProvider } from "./BridgeActivityFeed"
 
-export type GroupProvenance = "deposit-attested" | "saved-recipient"
+export type GroupProvenance = "deposit-attested" | "saved-recipient" | "sipa-recipient"
 
 export interface BridgeGroup {
   /** Stable key: `${provider}:${addressLower}`. */
@@ -87,6 +83,21 @@ export function groupBridgeHistory(items: ActivityItem[]): BridgeGroup[] {
 }
 
 function applyLabelPrecedence(group: BridgeGroup): void {
+  // SIPA groups are keyed under the reserved `sipa` provider, so they contain
+  // only SIPA items: the group is the recipient's own deposit thread, labeled
+  // by the newest resolved name when one exists (self-initiated flow), else
+  // the truncated recipient identity that is already the default.
+  if (group.provider === "sipa") {
+    group.provenance = "sipa-recipient"
+    for (const item of group.items) {
+      if (item.kind === "bridge.sipaDeposit" && item.record.resolvedName) {
+        group.label = item.record.resolvedName
+        return
+      }
+    }
+    return
+  }
+
   // Pass 1: any deposit with a walletName → deposit-attested, take the newest.
   for (const item of group.items) {
     if (item.kind === "bridge.deposit" && item.record.walletName) {
@@ -117,7 +128,9 @@ function applyLabelPrecedence(group: BridgeGroup): void {
 }
 
 function primaryAddress(item: BridgeActivityItem): string {
-  return item.kind === "bridge.deposit" ? item.record.walletAddress : item.record.recipient
+  if (item.kind === "bridge.deposit") return item.record.walletAddress
+  if (item.kind === "bridge.sipaDeposit") return item.record.recipientL2Address
+  return item.record.recipient
 }
 
 function truncate(addr: string): string {

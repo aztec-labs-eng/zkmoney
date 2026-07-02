@@ -345,9 +345,10 @@ Consumers of the canonical parser:
 
 `packages/front-core/src/core/`:
 
-- **Storage:** `IStorageAdapter` interface plus `AccountStorage`, `TransactionStorage`, `BalanceStorage`, `TokenStorage`, `TokenPriceStorage`, `ContactStorage`, `DepositStorage`, `WithdrawalStorage`, `TxRaceStorage`, `PendingTxStore`. `EncryptedStorageAdapter` wraps any adapter with derived-key encryption.
+- **Storage:** `IStorageAdapter` interface plus `AccountStorage`, `TransactionStorage`, `BalanceStorage`, `TokenStorage`, `TokenPriceStorage`, `ContactStorage`, `DepositStorage`, `SIPADepositStore`, `WithdrawalStorage`, `TxRaceStorage`, `PendingTxStore`. `EncryptedStorageAdapter` wraps any adapter with derived-key encryption.
 - **NetworkStorage** is special: it calls `createAztecNodeClient` to validate a node URL via RPC. That is node RPC, not contract interaction, so it stays here.
 - **Services:** `DepositTrackingService`, `WithdrawalTrackingService`, `BridgeActivityFeed`, `TxLifecycleService`, `TagService`, `MasterKeyVault`, `TestAlphaAuthService`, `GlobalEventEmitter`.
+- **SIPA deposits** ride a dedicated additive store: `SIPADepositStore` (keyed by the counterfactual SIPA address; phases `resolved / funded / broadcast / sweeping / pendingClaim / claimed / failed / recoverable / recovered`, terminal = `{claimed, failed, recovered}` with `endTime` stamping). In the primary third-party flow a record is created at `broadcast` — note discovery is the recipient's first observable signal; `resolved`/`funded` occur only when this device is also the sender. `BridgeActivityFeed` unions it as a third source next to `DepositStorage` + `WithdrawalStorage` (feeds wired without it keep the two-store behavior), and `groupBridgeHistory` keys SIPA items under the recipient's own identity (`sipa:<recipientL2>`, provenance `sipa-recipient`, labeled by the newest resolved name) rather than a linked-wallet `provider:address` thread.
 - **React hooks:** thin wrappers over the storage and services, used identically from any React surface.
 
 ### 3.4 Mobile

@@ -1,0 +1,173 @@
+/**
+ * SIPADepositStore — standalone storage for oxide SIPA deposit tracking, the
+ * additive second deposit store next to the legacy stealth-stack
+ * DepositStorage (which stays wired until the old path is removed).
+ *
+ * Records are keyed by the counterfactual SIPA address. In the primary
+ * third-party flow the record is created at `broadcast` — note discovery is
+ * the recipient's first observable signal (`resolved`/`funded` are reachable
+ * only in the self-initiated flow where this device is also the sender; the
+ * receive screen is a passive share surface, not a phase renderer).
+ *
+ * Singleton + IStorageAdapter pattern and the RecordStorage kernel match
+ * DepositStorage.
+ */
+
+import type { IStorageAdapter } from "../../storages/adapter"
+import type { Address, Hash } from "viem"
+import { RecordStorage } from "../bridge/RecordStorage"
+
+export type SIPADepositPhase =
+  | "resolved" // self-initiated flow only: the name was resolved to a SIPA address
+  | "funded" // self-initiated flow only: the sender's L1 transfer landed
+  | "broadcast" // the resolver's SIPANote was discovered (primary-flow creation phase)
+  | "sweeping" // a relayer is deploying the SIPA + sweeping into the pool
+  | "pendingClaim" // Sweep log read; waiting for the L1→L2 message to settle
+  | "claimed" // store_unclaimed_deposit succeeded — balance-visible. Terminal.
+  | "failed" // Terminal.
+  | "recoverable" // sweep cannot proceed (e.g. sub-fee funding) — recoverERC20 is the exit
+  | "recovered" // recoverERC20 completed. Terminal.
+
+export interface SIPADepositRecord {
+  /** Counterfactual SIPA address (canonical key, lowercased on store). */
+  sipaAddress: Address
+  /** The recipient's L2 account — the feed's group identity for SIPA deposits. */
+  recipientL2Address: string
+  /**
+   * The note's message_secret (Fr hex). Everything else re-derives from it;
+   * persisting it lets a claim resume across restarts. Device-local like the
+   * rest of the store; it is half the recovery key (the other half is the
+   * user's stealth scalar, which is never persisted).
+   */
+  messageSecret: string
+  /** Derived recipient hash (Fr hex) the SIPA is bound to. */
+  recipientHash: string
+  /** Derived recovery address (the recoverERC20 signer identity). */
+  recoveryAddress: string
+  /** L1 chain the SIPA lives on. */
+  l1ChainId: number
+  /** Decimal display amount (gross before the sweep, net once known). */
+  amount: string
+  /** Token ticker for display ("USDC"). */
+  tokenSymbol: string
+  /** Current phase. */
+  phase: SIPADepositPhase
+  /** ms epoch when the record was created. */
+  startTime: number
+  /** ms epoch when the record reached a terminal phase. */
+  endTime?: number
+  /** The resolved name (self-initiated flow), e.g. "alice.oxidedev.eth". */
+  resolvedName?: string
+  /** L1 token address of the funding transfer. */
+  tokenAddress?: Address
+  /** Sweep log values — the claim inputs. Strings for JSON-safe bigints. */
+  inboxIndex?: string
+  /** Net amount forwarded to the portal (gross − fee), raw token units. */
+  netAmount?: string
+  /** L1 deploy-and-sweep tx hash. */
+  sweepTxHash?: Hash
+  /** L2 claim (store_unclaimed_deposit consumer) tx hash, once one exists. */
+  claimTxHash?: string
+  /** L1 recoverERC20/recoverETH tx hash. */
+  recoveryTxHash?: Hash
+  /** Error message when phase === "failed". */
+  error?: string
+}
+
+const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
+
+type UpdatedListener = (record: SIPADepositRecord) => void
+type ListChangedListener = (records: SIPADepositRecord[]) => void
+
+const TERMINAL_ENDTIME_PHASES: ReadonlySet<SIPADepositPhase> = new Set([
+  "claimed",
+  "failed",
+  "recovered",
+])
+
+export class SIPADepositStore {
+  private static instance: SIPADepositStore | null = null
+  private store: RecordStorage<SIPADepositRecord>
+
+  private constructor(storage: IStorageAdapter) {
+    this.store = new RecordStorage<SIPADepositRecord>({
+      storage,
+      storageKey: KEY_SIPA_DEPOSITS,
+      keyOf: (r) => r.sipaAddress.toLowerCase(),
+      sortBy: (r) => r.startTime,
+      label: "SIPADepositStore",
+    })
+  }
+
+  static get(storage?: IStorageAdapter): SIPADepositStore {
+    if (!SIPADepositStore.instance) {
+      if (!storage) {
+        throw new Error("First call to SIPADepositStore.get() requires a storage adapter")
+      }
+      SIPADepositStore.instance = new SIPADepositStore(storage)
+    }
+    return SIPADepositStore.instance
+  }
+
+  async load(): Promise<void> {
+    return this.store.load()
+  }
+
+  get(sipaAddress: Address): SIPADepositRecord | null {
+    return this.store.getByKey(sipaAddress.toLowerCase())
+  }
+
+  list(): SIPADepositRecord[] {
+    return this.store.list()
+  }
+
+  /**
+   * Insert or merge a record. Partial updates are shallow-merged onto the
+   * existing record; sets endTime automatically when transitioning into a
+   * terminal phase.
+   */
+  async upsert(
+    sipaAddress: Address,
+    patch: Partial<SIPADepositRecord> & Pick<SIPADepositRecord, "phase">,
+    fallback?: Omit<SIPADepositRecord, "sipaAddress" | "phase">,
+  ): Promise<SIPADepositRecord> {
+    await this.store.load()
+
+    const key = sipaAddress.toLowerCase()
+    const existing = this.store.getByKey(key)
+
+    let next: SIPADepositRecord
+    if (existing) {
+      next = { ...existing, ...patch, sipaAddress }
+    } else {
+      if (!fallback) {
+        throw new Error(
+          `SIPADepositStore.upsert: no existing record for ${sipaAddress} and no fallback supplied`,
+        )
+      }
+      next = { ...fallback, ...patch, sipaAddress }
+    }
+
+    if (TERMINAL_ENDTIME_PHASES.has(next.phase) && !next.endTime) {
+      next.endTime = Date.now()
+    }
+
+    return this.store.setRecord(key, next)
+  }
+
+  async remove(sipaAddress: Address): Promise<void> {
+    await this.store.removeByKey(sipaAddress.toLowerCase())
+  }
+
+  async clearAll(): Promise<void> {
+    await this.store.clearAll()
+  }
+
+  onUpdated(listener: UpdatedListener): () => void {
+    return this.store.onUpdated(listener)
+  }
+
+  onListChanged(listener: ListChangedListener): () => void {
+    return this.store.onListChanged(listener)
+  }
+}
