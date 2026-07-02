@@ -355,6 +355,18 @@ export function useSIPADepositFlow({
     return attempt
   }, [resolveFreshAddress])
 
+  // Pre-warm the resolve the moment the flow needs an address (open,
+  // deposit-again): the resolver proves per resolution (tens of seconds), so
+  // starting here overlaps the wait with the wallet handshake + amount entry
+  // and the confirm tap usually finds the address already resolved. Failures
+  // only warn — the confirm/manual paths re-resolve and own the error UX.
+  useEffect(() => {
+    if (!enabled || !depositFlowVisible || !tuple || sipaAddress) return
+    void ensureResolvedAddress().catch((err) =>
+      console.warn("[SIPADepositFlow] pre-warm resolve failed (will retry on demand):", err),
+    )
+  }, [enabled, depositFlowVisible, tuple, sipaAddress, ensureResolvedAddress])
+
   const enterDepositDetail = useCallback(() => {
     // Navigate immediately (parity with the legacy flow's instant
     // connect → amount transition); the resolve continues in the background
