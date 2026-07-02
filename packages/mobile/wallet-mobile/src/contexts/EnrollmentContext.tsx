@@ -20,7 +20,9 @@ import { SponsorZkService, type SponsorZkState, type EnrollmentProgress } from "
 import {
   getAppAttestCircuitManifest,
   getAppAttestVkBase64,
+  isAppAttestCircuitAvailable,
 } from "../platform/appAttest/appAttestCircuit"
+import { AppAttest } from "../../modules/app-attest"
 import type { PackagedCircuit } from "../../modules/noir-prover"
 import { USE_SPONSOR_FPC } from "../config"
 import { decideAutoEnrollAction } from "./autoEnroll"
@@ -117,9 +119,20 @@ export function EnrollmentProvider({ children }: { children: React.ReactNode }) 
   // Auto-enroll with exponential backoff retry.
   const attemptRef = useRef(0)
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const skipLoggedRef = useRef(false)
 
   useEffect(() => {
     if (!service) return
+
+    // No attestation hardware or no bundled VK for this platform's circuit:
+    // fee payment falls back, don't spin the enroll/retry loop.
+    if (!isAppAttestCircuitAvailable() || !AppAttest.isSupported()) {
+      if (!skipLoggedRef.current) {
+        console.log("[AutoEnroll] skipped: attestation unsupported or cert-chain VK missing")
+        skipLoggedRef.current = true
+      }
+      return
+    }
 
     const decision = decideAutoEnrollAction({
       accountExists,

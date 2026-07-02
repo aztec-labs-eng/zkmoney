@@ -49,6 +49,13 @@ import {
   buildCircuitInputs,
   getAsn1ElementLength,
 } from "./appAttestUtils"
+import {
+  isAndroidAttestation,
+  parseAndroidAttestation,
+  verifyAndroidAttestation,
+  buildAndroidCircuitInputs,
+} from "./androidAttestUtils"
+import { FEES_SERVICE_URL } from "../../config"
 
 export interface TaggingPublicKey {
   x: Fr
@@ -119,9 +126,27 @@ export class AppAttestService {
       const keyId = await AppAttest.generateKey()
       const attestationB64 = await AppAttest.attestKey(keyId, clientDataHashB64)
 
-      // 5. Parse attestation and build circuit inputs
-      const attestation = parseAppleKeyAttestation(attestationB64)
-      const inputs = buildCircuitInputs(attestation, clientData)
+      // 5. Parse attestation and build circuit inputs (platform-specific)
+      let inputs: { [key: string]: any }
+      if (isAndroidAttestation(attestationB64)) {
+        const envelope = parseAndroidAttestation(attestationB64)
+        const envelopeHash = Uint8Array.from(atob(envelope.clientDataHash), (c) => c.charCodeAt(0))
+        if (Buffer.from(envelopeHash).compare(Buffer.from(clientDataHash)) !== 0) {
+          throw new Error("AppAttestService: Android envelope clientDataHash mismatch")
+        }
+        // Server gate before the (minutes-long) proving step
+        const verdict = await verifyAndroidAttestation(envelope, FEES_SERVICE_URL)
+        if (!verdict.ok) {
+          throw new Error(
+            `AppAttestService: Play Integrity verification failed: ${verdict.error ?? "unknown"}` +
+              (verdict.detail ? ` (${verdict.detail})` : ""),
+          )
+        }
+        inputs = buildAndroidCircuitInputs(envelope, clientData)
+      } else {
+        const attestation = parseAppleKeyAttestation(attestationB64)
+        inputs = buildCircuitInputs(attestation, clientData)
+      }
       // 6. Generate UltraHonk proof via noir-prover
       // (handles: ABI encode → ACVM execute → prove, all with native Rust backends)
       const circuitId = await setupCircuit(circuitManifest)

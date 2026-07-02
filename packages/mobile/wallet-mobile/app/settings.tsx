@@ -13,6 +13,7 @@ import {
   getAppAttestCircuitManifest,
   getAppAttestVkBase64,
   getAppAttestVkey,
+  isAppAttestCircuitAvailable,
 } from "../src/platform/appAttest/appAttestCircuit"
 import { Fieldable } from "@aztec/foundation/serialize"
 
@@ -45,11 +46,13 @@ export default function SettingsScreen() {
     // the bundled vkey (useful pre-enrollment or when the cache is empty).
     if (cached?.vkeyHash) {
       setVkeyHash(cached.vkeyHash)
-    } else {
+    } else if (isAppAttestCircuitAvailable()) {
       const hash = await poseidon2Hash(getAppAttestVkey() as unknown as Fieldable[])
       const hashStr = (hash as any).toString()
       setVkeyHash(hashStr)
       console.log(`[Settings] VKey hash (computed): ${hashStr}`)
+    } else {
+      setVkeyHash(null)
     }
   }, [])
 
@@ -154,9 +157,11 @@ export default function SettingsScreen() {
   }, [refreshStatus, reset])
 
   const handleEnroll = useCallback(() => {
-    const manifest = getAppAttestCircuitManifest()
-    const vk = getAppAttestVkBase64()
-    enroll(manifest, vk)
+    if (!isAppAttestCircuitAvailable()) {
+      Alert.alert("Unavailable", "Cert-chain VK not generated for this platform.")
+      return
+    }
+    enroll(getAppAttestCircuitManifest(), getAppAttestVkBase64())
   }, [enroll])
 
   const enrolled = state === "enrolled"

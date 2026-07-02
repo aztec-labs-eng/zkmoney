@@ -108,6 +108,12 @@ export const ADDRESS_REGISTRY_URL = toDeviceUrl(
 )
 export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
 export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
+// Fees service — Android sponsor-ZK enrollment posts the Play Integrity token
+// here for server-side verification (iOS enrollment never talks to a backend).
+export const FEES_SERVICE_URL = toDeviceUrl(
+  (process.env.EXPO_PUBLIC_FEES_URL ?? "") ||
+    (NETWORK === Network.SANDBOX ? `http://localhost:${SERVICE_PORTS.fees}` : ""),
+)
 // External Sepolia USDC faucet website (packages/web-faucet). Not a dev-machine
 // URL, so no toDeviceUrl. Bundled default points at the live Vercel deploy;
 // override via EXPO_PUBLIC_FAUCET_URL. The in-app "Dev faucet" row was removed
@@ -229,6 +235,7 @@ if (!__DEV__) {
     ADDRESS_REGISTRY_URL,
     ENS_GATEWAY_URL,
     RELAYER_URL,
+    FEES_SERVICE_URL,
     FAUCET_URL,
     NODE_URL,
     L1_RPC_URL,
