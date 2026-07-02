@@ -285,6 +285,28 @@ export function useSIPADepositFlow({
    * stealth address), and a stale resolution may have aged past the
    * resolver's retention window.
    */
+  /**
+   * The sender-wallet display identity as currently known. Evaluated at
+   * resolve time AND again at send time — the pre-warm resolve usually runs
+   * before any wallet is connected (openDepositFlow even disconnects first),
+   * so the resolve-time snapshot is typically empty and the send-time stamp
+   * is what threads the record under the funding wallet.
+   */
+  const senderWalletIdentity = useCallback(() => {
+    const walletImageUrl = walletConnect.connectedWalletId
+      ? WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url
+      : selectedExternalWallet?.image_url
+    return {
+      walletName: selectedExternalWallet?.name ?? walletConnect.connectedWalletName ?? undefined,
+      walletAddress: walletConnect.connectedAddress ?? undefined,
+      walletProvider:
+        walletProviderSlug(
+          selectedExternalWallet?.id ?? walletConnect.connectedWalletId ?? undefined,
+        ) ?? undefined,
+      walletImageUrl,
+    }
+  }, [walletConnect, selectedExternalWallet])
+
   const resolveFreshAddress = useCallback(async (): Promise<Address> => {
     const tag = userTagRef.current
     if (!tag) throw new Error("Tag not ready yet")
@@ -300,9 +322,6 @@ export function useSIPADepositFlow({
     // until something observable happens), attributed to the sender wallet
     // when one is connected.
     const store = SIPADepositStore.get(asyncStorageAdapter)
-    const walletImageUrl = walletConnect.connectedWalletId
-      ? WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url
-      : selectedExternalWallet?.image_url
     await store.upsert(
       address,
       { phase: "resolved" },
@@ -319,17 +338,11 @@ export function useSIPADepositFlow({
         startTime: Date.now(),
         resolvedName: name,
         tokenAddress: tuple.token as Address | undefined,
-        walletName: selectedExternalWallet?.name ?? walletConnect.connectedWalletName ?? undefined,
-        walletAddress: walletConnect.connectedAddress ?? undefined,
-        walletProvider:
-          walletProviderSlug(
-            selectedExternalWallet?.id ?? walletConnect.connectedWalletId ?? undefined,
-          ) ?? undefined,
-        walletImageUrl,
+        ...senderWalletIdentity(),
       },
     )
     return address
-  }, [tuple, publicClient, walletConnect, selectedExternalWallet, obsidionAccount])
+  }, [tuple, publicClient, senderWalletIdentity, obsidionAccount])
 
   /**
    * Deduplicated resolve with a hard deadline. The CCIP resolve is SLOW —
@@ -474,7 +487,14 @@ export function useSIPADepositFlow({
         }
         if (selectedExternalWallet) {
           // EIP-681 deeplink path (Coinbase, etc.) — no callback; funding is
-          // observed by the flow's polling / the broadcast note.
+          // observed by the flow's polling / the broadcast note. Stamp the
+          // sender identity now (the pre-warm resolve ran before the wallet
+          // was chosen, so the record is unattributed until here).
+          const store = SIPADepositStore.get(asyncStorageAdapter)
+          await store.upsert(address, {
+            phase: store.get(address)?.phase ?? "resolved",
+            ...senderWalletIdentity(),
+          })
           const uri = buildErc20TransferUri({
             token: (tuple?.token ?? "") as Address,
             chainId: TARGET_CHAIN.id,
@@ -496,12 +516,14 @@ export function useSIPADepositFlow({
         const hash = await walletConnect.sendErc20Transfer(fundedAddress, amount)
         // The hash is enough to show the pending card in the thread — flip
         // the record visible NOW (mirrors the legacy l1_pending record on
-        // send); the receipt confirms it to funded (or fails it) behind the
-        // navigation. broadcast/sweep/claim progression comes from the sync
-        // loop.
+        // send), stamped with the sender identity the pre-warm resolve
+        // didn't have (it ran before the wallet connected); the receipt
+        // confirms it to funded (or fails it) behind the navigation.
+        // broadcast/sweep/claim progression comes from the sync loop.
         await SIPADepositStore.get(asyncStorageAdapter).upsert(fundedAddress, {
           phase: "funding",
           amount,
+          ...senderWalletIdentity(),
         })
         void publicClient
           .waitForTransactionReceipt({ hash: hash as Hex })
@@ -535,6 +557,7 @@ export function useSIPADepositFlow({
       sipaAddress,
       checkFeeFloor,
       ensureResolvedAddress,
+      senderWalletIdentity,
       selectedExternalWallet,
       tuple,
       walletConnect,
