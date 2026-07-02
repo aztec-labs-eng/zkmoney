@@ -1,0 +1,68 @@
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/aztec.js/fields"
+import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
+import {
+  HandshakeRegistryArtifact,
+  getStandardHandshakeRegistry,
+} from "@aztec/standard-contracts/handshake-registry"
+import { EcdsaK256AlphaAuthProvider, ObsidionAccount } from "../../src/index.js"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+
+/**
+ * Publishes the HandshakeRegistry standard contract on-chain (class + instance) if not already
+ * present, and registers the artifact with the wallet's PXE. Idempotent — safe to call from every
+ * test file that exercises constrained delivery. Mirrors the vendored upstream helper
+ * (end-to-end/src/fixtures/setup.ts `ensureHandshakeRegistryPublished`).
+ */
+export async function ensureHandshakeRegistryPublished(
+  wallet: ObsidionWalletTest,
+  from: AztecAddress,
+): Promise<void> {
+  const { instance, contractClass } = await getStandardHandshakeRegistry()
+  if (!(await wallet.getContractClassMetadata(contractClass.id)).isContractClassPubliclyRegistered) {
+    await (await publishContractClass(wallet, HandshakeRegistryArtifact)).send({ from })
+  }
+  if (!(await wallet.getContractMetadata(instance.address)).isContractPublished) {
+    await publishInstance(wallet, instance).send({ from })
+  }
+  await wallet.registerContract(instance, HandshakeRegistryArtifact)
+}
+
+/**
+ * Creates a fresh (non-genesis-funded) Obsidion account on the given wallet's PXE. The account is
+ * initializerless: it deploys/initializes itself via `entrypoint_setup` inside its first
+ * (sponsored) transaction. Mirrors alpha_account.test.ts `createAlphaTestAccount`.
+ */
+export async function createFreshAccount(wallet: ObsidionWalletTest): Promise<{
+  account: ObsidionAccount
+  authProvider: EcdsaK256AlphaAuthProvider
+  secretKey: Fr
+}> {
+  const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+  const authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
+  const secretKey = Fr.random()
+  const account = await wallet.createObsidionAccount(secretKey, authProvider)
+  return { account, authProvider, secretKey }
+}
+
+/**
+ * Per-role transaction tally the spike legs feed and the evaluation doc reads. Roles are
+ * free-form ("sender", "recipient", "infra"). Log the summary at the end of each leg so the
+ * numbers in docs/handshake/handshake-registry-evaluation.md come from real runs.
+ */
+export class TxTally {
+  private counts = new Map<string, number>()
+
+  record(role: string, label: string): void {
+    this.counts.set(role, (this.counts.get(role) ?? 0) + 1)
+    console.log(`[tx-tally] ${role}: ${label}`)
+  }
+
+  get(role: string): number {
+    return this.counts.get(role) ?? 0
+  }
+
+  summary(): Record<string, number> {
+    return Object.fromEntries(this.counts)
+  }
+}
