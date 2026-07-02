@@ -139,9 +139,6 @@ export function useSIPADepositFlow({
       const key = `${record.sipaAddress}:${record.inboxIndex ?? ""}`
       if (record.phase === "claimed" && !completedRef.current.has(key)) {
         completedRef.current.add(key)
-        console.log(
-          `[SIPADepositFlow] deposit ${record.sipaAddress.slice(0, 10)}… claimed → firing onDepositComplete (balance refresh)`,
-        )
         onDepositComplete()
       }
     }
@@ -191,11 +188,6 @@ export function useSIPADepositFlow({
       // decimal toString() silently derives a DIFFERENT key (recipientHash
       // mismatch → derived SIPA never matches the funded one).
       stealthKeyRef.current = deriveStealthKey(masterSecret)
-      console.log(
-        "[SIPADepositFlow] stealth key derived, pubkey.x",
-        `0x${stealthKeyRef.current.publicKey.x.toString(16).slice(0, 12)}…`,
-        "(must match the registered User.stealthPublicKey)",
-      )
     }
     return stealthKeyRef.current
   }, [getSecretKey])
@@ -245,13 +237,20 @@ export function useSIPADepositFlow({
           },
           l1ChainId: TARGET_CHAIN.id,
         })
-        // Always log the counts: `discovered: 0` is the note-not-found case,
-        // which would otherwise be indistinguishable from a healthy idle.
-        console.log(
-          `[SIPADepositFlow] sync: discovered=${result.discovered} claimed=${result.claimed} ` +
-            `pendingSettlement=${result.pendingSettlement} recoverable=${result.recoverable} ` +
-            `reconciled=${result.reconciled} failed=${result.failed}`,
-        )
+        // Log only when the tick did something — a quiet loop stays quiet.
+        if (
+          result.claimed ||
+          result.pendingSettlement ||
+          result.recoverable ||
+          result.reconciled ||
+          result.failed
+        ) {
+          console.log(
+            `[SIPADepositFlow] sync: discovered=${result.discovered} claimed=${result.claimed} ` +
+              `pendingSettlement=${result.pendingSettlement} recoverable=${result.recoverable} ` +
+              `reconciled=${result.reconciled} failed=${result.failed}`,
+          )
+        }
       } catch (err) {
         console.warn("[SIPADepositFlow] sync failed (will retry):", err)
       }

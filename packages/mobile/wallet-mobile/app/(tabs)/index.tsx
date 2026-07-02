@@ -591,30 +591,36 @@ function HomeWithAccount() {
         })
         return
       }
-      // SIPA rows (bubble id = the SIPA address). A stuck deposit offers the
-      // recoverERC20 exit; anything else gets a phase summary.
+      // SIPA rows (bubble id = the SIPA address) open the same tracking
+      // sheet as legacy deposit rows. `recoverable` — a state the legacy
+      // flow never had — additionally offers the recoverERC20 exit first.
       const sipaRecord = sipaDepositFlow.sipaRecords.find(
         (r) => r.sipaAddress.toLowerCase() === id.toLowerCase(),
       )
       if (sipaRecord) {
+        const openDetail = () => {
+          const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: sipaRecord })
+          dispatchTopOverlay({
+            type: "TX_DETAIL_SELECT",
+            tx: enrichTxDetailWithContact(dto, sipaRecord.walletAddress, contactsDirectoryForTx),
+          })
+        }
         if (sipaRecord.phase === "recoverable") {
           Alert.alert(
             "Deposit needs recovery",
             "This deposit can't be swept (it's at or below the protocol fee). Recover it back to your connected wallet?",
             [
-              { text: "Not now", style: "cancel" },
+              { text: "View details", onPress: openDetail },
               {
                 text: "Recover",
                 onPress: () => void sipaDepositFlow.recoverDeposit(sipaRecord),
               },
+              { text: "Not now", style: "cancel" },
             ],
           )
           return
         }
-        Alert.alert(
-          "SIPA deposit",
-          `Status: ${sipaRecord.phase}\nAmount: ${sipaRecord.amount} ${sipaRecord.tokenSymbol}`,
-        )
+        openDetail()
       }
     },
     [visibleDeposits, withdrawals, contactsDirectoryForTx, sipaDepositFlow],

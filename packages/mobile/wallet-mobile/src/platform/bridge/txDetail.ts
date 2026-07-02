@@ -1,9 +1,10 @@
 import type { NativeTxDetailDTO, NativeTxDetailStepDTO } from "../../../modules/native-ui"
-import type { DepositRecord, WithdrawalRecord } from "@obsidion/front-core"
+import type { DepositRecord, SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 import { l1ExplorerTxUrl, l2ExplorerTxEffectsBase } from "../../utils/explorer"
 
 type BridgeDetailSource =
   | { kind: "deposit"; record: DepositRecord }
+  | { kind: "sipaDeposit"; record: SIPADepositRecord }
   | { kind: "withdrawal"; record: WithdrawalRecord }
 
 const L2_EXPLORER = l2ExplorerTxEffectsBase()
@@ -256,6 +257,109 @@ function buildDepositDetail(record: DepositRecord): NativeTxDetailDTO {
   }
 }
 
+/**
+ * SIPA phases mapped onto the legacy deposit step ladder so the tracking
+ * sheet renders identically for both stacks:
+ * resolved → 0 (address minted, funds not seen), funded → 1,
+ * broadcast/sweeping → 2, pendingClaim → 3 (swept, settling),
+ * claimed/recovered → done. failed/recoverable park at their last stage.
+ */
+function sipaDepositActiveIndex(phase: SIPADepositRecord["phase"]): number {
+  switch (phase) {
+    case "resolved":
+      return 0
+    case "funded":
+      return 1
+    case "broadcast":
+    case "sweeping":
+      return 2
+    case "pendingClaim":
+      return 3
+    case "claimed":
+    case "recovered":
+      return 5
+    case "recoverable":
+      return 1
+    case "failed":
+      return 1
+    default:
+      return 0
+  }
+}
+
+function sipaDepositStatusDetailLabel(record: SIPADepositRecord): string {
+  switch (record.phase) {
+    case "resolved":
+      return "Awaiting funds"
+    case "funded":
+    case "broadcast":
+      return "Waiting for relayer"
+    case "sweeping":
+      return "Sweeping"
+    case "pendingClaim":
+      return "Claiming"
+    case "claimed":
+      return "Completed"
+    case "recovered":
+      return "Recovered"
+    case "recoverable":
+      return "Needs recovery"
+    case "failed":
+      return record.error ?? "Failed"
+    default:
+      return "Bridge in progress"
+  }
+}
+
+function buildSipaDepositDetail(record: SIPADepositRecord): NativeTxDetailDTO {
+  const isPending =
+    record.phase !== "claimed" && record.phase !== "failed" && record.phase !== "recovered"
+  const timeRemaining = "3 minutes remaining..."
+  const txHash = record.claimTxHash || record.sweepTxHash || record.recoveryTxHash
+  const explorerUrl = record.sweepTxHash
+    ? l1ExplorerTxUrl(record.sweepTxHash)
+    : record.recoveryTxHash
+    ? l1ExplorerTxUrl(record.recoveryTxHash)
+    : undefined
+
+  return {
+    id: record.sipaAddress,
+    kind: "deposit",
+    counterparty: providerLabel(record.walletProvider, record.walletName),
+    amountFormatted: formatCurrency(record.amount, "+"),
+    createdOn: formatDateTime(record.startTime),
+    transactionId: terminalOrPendingId(isPending, txHash),
+    state: isPending
+      ? { kind: "pending", progress: sipaDepositActiveIndex(record.phase) / 5, timeRemaining }
+      : { kind: "completed" },
+    infoRows: [
+      { label: "Status", value: sipaDepositStatusDetailLabel(record) },
+      {
+        label: "Provider",
+        value: providerLabel(record.walletProvider, record.walletName),
+        opensExplorer: true,
+      },
+      { label: "Account", value: record.walletName ?? "External Wallet" },
+      {
+        label: "Address",
+        value: truncateMiddle(record.walletAddress || record.sipaAddress, 12),
+        opensExplorer: true,
+      },
+      { label: "Created on", value: formatDateTime(record.startTime) },
+      { label: "Transaction ID", value: terminalOrPendingId(isPending, txHash) },
+    ],
+    steps: buildSteps(
+      ["L1 confirmed", "Detected", "Swept", "Received", "Completed"],
+      sipaDepositActiveIndex(record.phase),
+      record.phase === "claimed" || record.phase === "recovered",
+      timeRemaining,
+      record.endTime,
+    ),
+    bottomAction: explorerUrl ? "viewOnEtherscan" : "none",
+    explorerUrl,
+  }
+}
+
 function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
   const isPending = record.phase !== "done" && record.phase !== "failed"
   const timeRemaining = "15 minutes remaining..."
@@ -272,8 +376,8 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
   const state: NativeTxDetailDTO["state"] = isPending
     ? { kind: "pending", progress: withdrawalActiveIndex(record.phase) / 5, timeRemaining }
     : isCancelled
-      ? { kind: "cancelled" }
-      : { kind: "completed" }
+    ? { kind: "cancelled" }
+    : { kind: "completed" }
 
   // the detail-sheet Cancel button is
   // post-submit-only after the hook collapse — pre-submit Cancel is
@@ -285,16 +389,15 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
   // pre-finalize window (phase ∈ {submitting, l2_mined}); past
   // `awaiting_proven`/`finalizing_l1`/`done`/`failed`, the L1 outbox is
   // settling and a race-tx is meaningless.
-  const inCancelWindow =
-    record.phase === "submitting" || record.phase === "l2_mined"
+  const inCancelWindow = record.phase === "submitting" || record.phase === "l2_mined"
   const canShowCancel = inCancelWindow && Boolean(record.l2TxHash)
   const highLevelStatus: NativeTxDetailDTO["highLevelStatus"] = isPending
     ? "pending"
     : record.phase === "done"
-      ? "successful"
-      : isCancelled
-        ? "cancelled"
-        : "failed"
+    ? "successful"
+    : isCancelled
+    ? "cancelled"
+    : "failed"
 
   return {
     id: record.l2TxHash ?? record.localId,
@@ -335,7 +438,7 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
 }
 
 export function buildBridgeTxDetailDTO(source: BridgeDetailSource): NativeTxDetailDTO {
-  return source.kind === "deposit"
-    ? buildDepositDetail(source.record)
-    : buildWithdrawalDetail(source.record)
+  if (source.kind === "deposit") return buildDepositDetail(source.record)
+  if (source.kind === "sipaDeposit") return buildSipaDepositDetail(source.record)
+  return buildWithdrawalDetail(source.record)
 }
