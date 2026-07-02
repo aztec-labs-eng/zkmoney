@@ -20,7 +20,7 @@ import type { PaylinkTransaction } from "@obsidion/front-core"
 import { nextOperationId, PaylinkActionEnum, QueueStatus, type PaylinkParams } from "@obsidion/sdk"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
-import { PAYLINK_TEST_EXPIRY_SECONDS } from "../config"
+import { PAYLINK_TEST_EXPIRY_SECONDS, FORCE_TEST_EXPIRY_OPTION } from "../config"
 import { deeplinkPaylinkUrl } from "../utils/paylinkUrl"
 
 // "amount" → "confirm" → "sending" → "success".
@@ -483,10 +483,10 @@ export function SendFundsLinkNative({
       note: string,
     ): NativeSendFundsLinkSuccessDetail => {
       const { claimURL, claimURLSuffix } = splitClaimUrl(paymentLink)
-      // Dev-only short-window option: `expirationDays === 0` is the sentinel set
-      // by the picker's `.testShort` case. `__DEV__`-gated so the branch (and
-      // its copy) is stripped from release; production day copy unchanged.
-      const isTestExpiry = __DEV__ && expirationDays === 0
+      // Short-window option: `expirationDays === 0` is the sentinel set by the
+      // picker's `.testShort` case. Normally `__DEV__`-only;
+      // FORCE_TEST_EXPIRY_OPTION temporarily opens it in release.
+      const isTestExpiry = (__DEV__ || FORCE_TEST_EXPIRY_OPTION) && expirationDays === 0
       return {
         claimURL,
         claimURLSuffix,
@@ -530,14 +530,13 @@ export function SendFundsLinkNative({
       setLinkAmount(amount)
       setErrorMessage("")
 
-      // Dev-only short claim window. The picker's `.testShort` case sends
-      // `expirationDays === 0` (sentinel); under `__DEV__` we map it to a
-      // ~5-min override forwarded to the create hooks. The whole branch is
-      // dead-code-stripped from release, so the override is always `undefined`
-      // there and the day path is taken. The sentinel is self-protecting: if
-      // `0` ever reached create in release, `until = now + 0` would fail the
-      // `until_claimable > from_claimable` assert and the create would reject.
-      const isTestExpiry = __DEV__ && expirationDays === 0
+      // Short claim window. The picker's `.testShort` case sends
+      // `expirationDays === 0` (sentinel), mapped here to a ~5-min override
+      // forwarded to the create hooks. Normally `__DEV__`-only;
+      // FORCE_TEST_EXPIRY_OPTION temporarily opens it in release. The sentinel
+      // is self-protecting: if `0` ever reached create ungated, `until = now + 0`
+      // would fail the `until_claimable > from_claimable` assert and reject.
+      const isTestExpiry = (__DEV__ || FORCE_TEST_EXPIRY_OPTION) && expirationDays === 0
       const expirySecondsOverride = isTestExpiry ? PAYLINK_TEST_EXPIRY_SECONDS : undefined
 
       // claim an attempt token BEFORE any
@@ -1132,7 +1131,7 @@ export function SendFundsLinkNative({
       balance={balance}
       userAddress={userTag ? `${userTag}.zk.money` : "zk.money"}
       successDetail={successDetail}
-      showTestExpiryOption={__DEV__}
+      showTestExpiryOption={__DEV__ || FORCE_TEST_EXPIRY_OPTION}
       onBack={handleBack}
       onSendTap={handleSendTap}
       onCopyLink={handleCopyLink}

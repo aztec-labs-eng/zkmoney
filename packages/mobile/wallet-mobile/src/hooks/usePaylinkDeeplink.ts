@@ -5,8 +5,8 @@ import { canonicalPaylinkUrl, isPaylinkUrl } from "../utils/paylinkUrl"
 /**
  * Listens for inbound paylink deeplinks — both shapes:
  *
- *   • `zkmoney://claim/<hash>#<key>`        (custom scheme, testable now)
- *   • `https://claim.zk.money/<hash>#<key>` (universal link, needs AASA)
+ *   • `zkmoney://claim/#<payload>`          (custom scheme, testable now)
+ *   • `https://claim.zk.money/#<payload>` (universal link, needs AASA)
  *
  * Handles the cold-launch initial URL and warm `url` events. A recognised link
  * is normalised to the canonical https form and handed to `openClaim`, which
@@ -15,9 +15,7 @@ import { canonicalPaylinkUrl, isPaylinkUrl } from "../utils/paylinkUrl"
  * Unmatched deeplinks fall through to expo-router (which ignores them — there's
  * no `+not-found` route), so this listener and the router coexist.
  */
-export function usePaylinkDeeplink(
-  openClaim: (url: string, counterparty?: string) => void,
-): void {
+export function usePaylinkDeeplink(openClaim: (url: string, counterparty?: string) => void): void {
   // Keep the latest `openClaim` without re-subscribing the listener.
   const openClaimRef = useRef(openClaim)
   useEffect(() => {

@@ -229,7 +229,7 @@ function flushAnimationFrame() {
 // ─── Tests ─────────────────────────────────────────────────────────────
 
 describe("RefundFlowProvider — happy path", () => {
-  it("step transitions idle → confirm → refunding → success → idle; ids minted before any honored event", async () => {
+  it("step transitions idle → confirm → refunding → idle; ids minted before any honored event", async () => {
     renderProvider()
     expect(captured!.step).toBe("idle")
 
@@ -264,7 +264,7 @@ describe("RefundFlowProvider — happy path", () => {
     expect(captured!.provingStage).toBe("")
   })
 
-  it("a matching-op Mining event flips step to success (handoff)", async () => {
+  it("a matching-op Mining event dismisses the modal (handoff to the activity feed)", async () => {
     renderProvider()
     startAndConfirm("claim.zk.money/abc")
     act(() => {
@@ -274,7 +274,8 @@ describe("RefundFlowProvider — happy path", () => {
     act(() => {
       mocks.driveStageStart("mining", IDS.operationId)
     })
-    expect(captured!.step).toBe("success")
+    expect(captured!.step).toBe("idle")
+    expect(captured!.provingStage).toBe("")
   })
 })
 

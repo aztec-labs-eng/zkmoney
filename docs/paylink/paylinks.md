@@ -89,7 +89,7 @@ The reconstruction payload rides inline in the URL fragment — there is no back
   oversized, or out-of-range input throws a single opaque error.
 
 ```
-https://paylink.zk.money/#<base64url-cbor>
+https://claim.zk.money/#<base64url-cbor>
                           └ decode → reconstruct ┘
 ```
 

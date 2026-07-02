@@ -3,9 +3,10 @@ import { createContext, useContext } from "react"
 /**
  * Lifecycle of a from-row paylink refund driven by `RefundFlowProvider`.
  * `confirm` is the pre-prove confirmation sheet; only on `confirmRefund` does
- * the flow advance to `refunding` (the SDK dispatch).
+ * the flow advance to `refunding` (the SDK dispatch). The modal dismisses back
+ * to `idle` at the Mining handoff — the activity feed owns the rest.
  */
-export type RefundStep = "idle" | "confirm" | "refunding" | "success" | "error"
+export type RefundStep = "idle" | "confirm" | "refunding"
 
 export interface StartRefundOptions {
   onConfirmed?: () => void

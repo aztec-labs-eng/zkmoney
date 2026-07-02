@@ -1,10 +1,11 @@
 import SwiftUI
 
 /// Confirmation surface shown before a from-history paylink refund proves.
-/// Presented as a real system `.sheet()` from `SendFundsLinkContentView`'s
-/// `refund-confirm` step, layering on the refund proving backdrop. Mirrors
-/// `PaymentLinkConfirmSheet` but with refund copy: the user is reclaiming the
-/// escrowed funds back to their own wallet.
+/// Rendered inline by `SendFundsLinkContentView`'s `refund-confirm` step as a
+/// floating bottom card over a 75% dim — the same chrome as
+/// `PaylinkAnimationSheet`, so the refund flow reads like the create flow.
+/// (Not a system `.sheet()`: presenting one in the same transaction the
+/// overlay becomes visible is unreliable and left the screen stuck.)
 struct RefundConfirmSheet: View {
     /// Pre-formatted amount string from the tapped row (e.g. "-$25.00").
     let amount: String
@@ -13,19 +14,39 @@ struct RefundConfirmSheet: View {
     var onConfirm: () -> Void = {}
 
     var body: some View {
-        ConfirmationSheetShell(
-            title: "Confirm refund",
-            onClose: onClose,
-            accessibilityIdentifier: "refund-confirm-sheet"
-        ) {
-            VStack(alignment: .leading, spacing: 24) {
-                amountBlock
-                Divider().background(AppTheme.divider)
-                detailsBlock
+        ZStack(alignment: .bottom) {
+            Color(hex: "#030303")
+                .opacity(0.75)
+                .ignoresSafeArea()
+                .onTapGesture { onClose() }
+
+            VStack(spacing: 24) {
+                ConfirmationSheetHeader(title: "Confirm refund", onClose: onClose)
+
+                VStack(alignment: .leading, spacing: 24) {
+                    amountBlock
+                    Divider().background(AppTheme.divider)
+                    detailsBlock
+                }
+
+                PrimaryGradientButton(title: "Reclaim funds", action: onConfirm)
+                    .accessibilityIdentifier("refund-confirm-reclaim-cta")
             }
-        } primaryAction: {
-            PrimaryGradientButton(title: "Reclaim funds", action: onConfirm)
-                .accessibilityIdentifier("refund-confirm-reclaim-cta")
+            .padding(24)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .top) {
+                SheetDragHandle(opacity: 0.3)
+                    .padding(.top, 8)
+            }
+            .background(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(AppTheme.sheetSurface)
+            )
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+            .colorScheme(.dark)
+            .transition(.move(edge: .bottom))
+            .accessibilityIdentifier("refund-confirm-sheet")
         }
     }
 

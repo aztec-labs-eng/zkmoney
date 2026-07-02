@@ -187,7 +187,7 @@ pipeline:
 2. Deploys a small per-paylink escrow contract via `PaylinkService`. The constructor takes
    `(amount, commitment_hash, token, [registry,] from_claimable, until_claimable)` and emits a
    private log containing the ciphertext payload.
-3. Generates a self-contained sharable URL: `https://paylink.zk.money/#<base64url-cbor>` (host
+3. Generates a self-contained sharable URL: `https://claim.zk.money/#<base64url-cbor>` (host
    overridable via `PAYLINK_DOMAIN`). The minimal reconstruction payload —
    `{secret, initHash, txHash, paylinkType, amount, commitment?, taggingPublicKey}` — rides inline
    in the URL fragment as plaintext CBOR

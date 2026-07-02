@@ -64,32 +64,52 @@ struct SendFundsLinkContentView: View {
         return AnyView(body_)
     }
 
+    /// True when the refund flow was entered from history via the shared
+    /// `RefundFlowProvider` overlay (vs the in-create "Cancel link" path,
+    /// which has a `successDetail` result to sit behind its proving sheet).
+    /// History-driven steps render only the floating sheets over the dim —
+    /// no Aurora base — so the screen the user was on shows through, matching
+    /// the create flow's dim-over-content look.
+    private var isHistoryRefund: Bool {
+        viewModel.step == "refund-confirm"
+            || (viewModel.step == "refunding" && viewModel.successDetail == nil)
+    }
+
     private var body_: some View {
         ZStack(alignment: .top) {
-            AuroraBackground()
+            if !isHistoryRefund {
+                AuroraBackground()
 
-            // Base content. The create form is the base for amount / sending /
-            // the link-ready celebration (each animation sheet floats over the
-            // *dimmed form*, matching Figma 8208-6529 / 8208-6746); the
-            // share-link result is the base once revealed and behind the refund
-            // sheet. A single if/else (not a per-step switch) keeps the form's
-            // identity across amount→sending→celebration so it never transitions
-            // — only the one form→result swap does, and that's done instantly
-            // (see the celebration's onFinished) so the form is never exposed as
-            // the "Link ready" dim lifts.
-            ZStack {
-                if showResult {
-                    successView()
-                        .transition(.opacity)
-                } else if viewModel.step == "refund-confirm" {
-                    // From-history refund (RefundFlowProvider): the overlay owns
-                    // the whole screen, so nothing renders behind the confirm
-                    // sheet — the create form would be wrong here.
-                    Color.clear
-                } else {
-                    amountView
-                        .transition(.opacity)
+                // Base content. The create form is the base for amount / sending /
+                // the link-ready celebration (each animation sheet floats over the
+                // *dimmed form*, matching Figma 8208-6529 / 8208-6746); the
+                // share-link result is the base once revealed and behind the refund
+                // sheet. A single if/else (not a per-step switch) keeps the form's
+                // identity across amount→sending→celebration so it never transitions
+                // — only the one form→result swap does, and that's done instantly
+                // (see the celebration's onFinished) so the form is never exposed as
+                // the "Link ready" dim lifts.
+                ZStack {
+                    if showResult {
+                        successView()
+                            .transition(.opacity)
+                    } else {
+                        amountView
+                            .transition(.opacity)
+                    }
                 }
+            }
+
+            // From-history refund confirmation — floating card over the dim,
+            // same chrome as the proving sheets. Close/dim-tap routes to
+            // `onBack` (the provider's `cancelConfirm`); Confirm dispatches.
+            if viewModel.step == "refund-confirm" {
+                RefundConfirmSheet(
+                    amount: viewModel.amount,
+                    onClose: { onBack?() },
+                    onConfirm: { onConfirmRefund?() }
+                )
+                .transition(.opacity)
             }
 
             // Proving sheet over the dimmed form while creating the link.
@@ -132,14 +152,6 @@ struct SendFundsLinkContentView: View {
                 .transition(.opacity)
             }
         }
-        .sheet(isPresented: refundConfirmBinding) {
-            RefundConfirmSheet(
-                amount: viewModel.amount,
-                onClose: { onBack?() },
-                onConfirm: { onConfirmRefund?() }
-            )
-            .modifier(FixedHeightSheetPresentationModifier(height: 360))
-        }
         .animation(.spring(response: 0.35, dampingFraction: 0.88), value: viewModel.step)
         .onChange(of: viewModel.step) { newStep in
             switch newStep {
@@ -178,20 +190,6 @@ struct SendFundsLinkContentView: View {
             resultReady = viewModel.step == "success"
             previousStep = viewModel.step
         }
-    }
-
-    /// Drives the system `.sheet()` for the from-history refund-confirm step.
-    /// A swipe-down dismissal (`false` write) routes through `onBack`, the
-    /// shared provider's `cancelConfirm`.
-    private var refundConfirmBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.step == "refund-confirm" },
-            set: { newValue in
-                if !newValue && viewModel.step == "refund-confirm" {
-                    onBack?()
-                }
-            }
-        )
     }
 
     // MARK: - Amount Step (create form)

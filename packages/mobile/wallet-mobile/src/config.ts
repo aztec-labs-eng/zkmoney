@@ -61,10 +61,13 @@ export const IS_SIMULATOR = !Device.isDevice
 
 // Dev-only short claim window (~5 min) for the paylink test-expiry option, so
 // the creator expired-refund flow is exercisable without the 7-day minimum.
-// Referenced only inside the `__DEV__` branch in SendFundsLinkNative, so it is
-// dead-code-stripped from release bundles. See
-// docs/plans/2026-06-22-002-feat-paylink-test-expiry-plan.md.
+// See docs/plans/2026-06-22-002-feat-paylink-test-expiry-plan.md.
 export const PAYLINK_TEST_EXPIRY_SECONDS = 300
+
+// TEMPORARY: exposes the ~5-min test expiry option in RELEASE builds so the
+// creator refund flow can be exercised on prod. Flip back to false (restoring
+// the __DEV__-only gate) once the prod refund test is done.
+export const FORCE_TEST_EXPIRY_OPTION = true
 
 /**
  * When true, the wallet skips the App Attest / ZK Sponsor enrollment flow

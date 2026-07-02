@@ -206,15 +206,18 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
         ev.operationId === active.operationId &&
         !refundCancelRequestedRef.current
       ) {
-        // Mining started → refund tx is in flight; the activity feed tracks
-        // the rest. Guard against an account switch landing mid-prove: the
-        // front-core hook already wrote refund state to the captured account,
-        // so here we just refuse to flip UI on a stale wallet.
+        // Mining started → refund tx is in flight; dismiss the proving modal
+        // and let the activity feed track the rest (mirrors the claim flow's
+        // Mining→close handoff). The dispatch keeps running behind the scenes;
+        // its refs are cleared when it resolves. Guard against an account
+        // switch landing mid-prove: the front-core hook already wrote refund
+        // state to the captured account, so here we just refuse to flip UI on
+        // a stale wallet.
         const accountNow = obsidionAccount?.getAddress().toString() ?? null
         if (refundAccountRef.current !== null && refundAccountRef.current !== accountNow) {
           return
         }
-        setStep("success")
+        dismissToIdle()
       }
     }
 
@@ -225,7 +228,7 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
       provingProgress.off("stage-start", handleStageStart)
       provingProgress.off("stage-complete", handleStage)
     }
-  }, [applySnapshot, obsidionAccount])
+  }, [applySnapshot, obsidionAccount, dismissToIdle])
 
   useEffect(() => () => stopTimer(), [stopTimer])
 
@@ -300,11 +303,9 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
         })
 
         if (result.success) {
-          // The hook awaited `markTransactionAsRefunded` before resolving,
-          // so storage already reflects the refund; flip to success then
-          // dismiss. The Mining handoff may have set "success" already —
-          // setting it again is idempotent.
-          setStep("success")
+          // The hook awaited `markTransactionAsRefunded` before resolving, so
+          // storage already reflects the refund. The Mining handoff usually
+          // dismissed the modal already; this covers a missed Mining event.
           clearRefundRefs()
           dismissToIdle()
           return
