@@ -283,6 +283,8 @@ fn email_verified_rejects_false() {
         json[i] = src[i];
     }
     JwtPayload::new(json).assert_email_verified(true);
+}
+
 /// A value followed by more string fields still extracts to the first boundary,
 /// and the no-terminator constraint accepts a legitimate email. (The forged
 /// longer-len attack needs an ACVM witness override, unreachable from an honest test.)
@@ -314,6 +316,8 @@ fn get_claim_number_pins_first_boundary() {
     }
     let iat = JwtPayload::new(payload).get_claim_number("iat".as_bytes());
     assert(iat == 1234567890, "iat must be canonical value");
+}
+
 // An honest #[test] can't reach the tail forgery (the extractor zero-fills
 // the tail), so these hit assert_claim_tail_zero directly.
 
