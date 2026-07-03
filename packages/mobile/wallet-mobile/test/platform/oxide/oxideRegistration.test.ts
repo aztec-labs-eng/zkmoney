@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
 import { type Address, type Hex, zeroAddress } from "viem"
 import {
+  encodeAddAuthKey,
   encodeExecuteBatch,
-  encodeUserOpSignature,
   encodeUserSignup,
+  signK1UserOpHash,
   type DomainAuthArg,
   type UserArg,
-  type WebAuthnAuthArg,
 } from "@oxide/l1-contracts"
 
 import {
@@ -17,7 +17,7 @@ import {
   AccountServiceError,
   type UserOpJson,
 } from "../../../src/platform/accountService/AccountServiceClient"
-import { deriveStealthKey } from "../../../src/platform/oxide/oxideAccountKeys"
+import { deriveBootstrapKey, deriveStealthKey } from "../../../src/platform/oxide/oxideAccountKeys"
 import { composeWireNameHash } from "@obsidion/front-core"
 
 // AccountServiceClient (imported for AccountServiceError/UserOpJson) transitively
@@ -42,19 +42,16 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const SECRET = { toString: () => `0x${"11".repeat(32)}` }
 
 const R1KEY = { qx: `0x${"33".repeat(32)}` as Hex, qy: `0x${"44".repeat(32)}` as Hex }
-const WEBAUTHN_AUTH: WebAuthnAuthArg = {
-  r: `0x${"55".repeat(32)}`,
-  s: `0x${"66".repeat(32)}`,
-  challengeIndex: 23n,
-  typeIndex: 1n,
-  authenticatorData: `0x${"77".repeat(37)}`,
-  clientDataJSON: `{"type":"webauthn.get","challenge":"AAAA"}`,
-}
+// The value the sponsor returns AND the local reader re-derives — equal, so signing proceeds.
+// A real 32-byte hash: the k1 signer actually hashes it (unlike the old WebAuthn mock).
+const USER_OP_HASH = `0x${"ab".repeat(32)}` as Hex
+const AUTH_KEY_ENTRY = { key: R1KEY, metadata: "0x" as Hex }
 const CANONICAL_OP: UserOpJson = {
   sender: OXIDE_ACCOUNT,
   nonce: "0",
-  initCode: "0x",
+  // Deliberately NOT our local callData: the client must adopt only paymasterAndData.
   callData: "0xf00d",
+  initCode: "0x",
   accountGasLimits: `0x${"00".repeat(32)}`,
   preVerificationGas: "0",
   gasFees: `0x${"00".repeat(32)}`,
@@ -66,21 +63,23 @@ function makeDeps() {
   const readUserAddress = vi.fn<[Address, Hex], Promise<Address>>()
   readUserAddress.mockResolvedValueOnce(zeroAddress).mockResolvedValue(OXIDE_ACCOUNT)
   const accountService = {
-    bootstrap: vi.fn(async () => ({ account: OXIDE_ACCOUNT, deployed: true })),
+    deploy: vi.fn(async () => ({ account: OXIDE_ACCOUNT, deployed: true })),
     signDomain: vi.fn(async () => ({ signature: "0xsig" as Hex, nonce: "1", deadline: "999" })),
     sponsor: vi.fn(async () => ({
       userOp: CANONICAL_OP,
-      userOpHash: "0xhash" as Hex,
+      userOpHash: USER_OP_HASH,
       validUntil: "1",
       validAfter: "0",
     })),
     bundle: vi.fn(async () => ({ success: true })),
   }
-  const webAuthn = { getR1Key: vi.fn(() => R1KEY), sign: vi.fn(async () => WEBAUTHN_AUTH) }
   const l1 = {
     predictAccountAddress: vi.fn(async () => OXIDE_ACCOUNT),
     getAccountNonce: vi.fn(async () => 0n),
     readUserAddress,
+    // The local re-derivation equals the sponsor's hash → the client signs.
+    getUserOpHash: vi.fn(async () => USER_OP_HASH),
+    getAuthKeys: vi.fn(async () => [AUTH_KEY_ENTRY]),
   }
   const attest = { ensureRegisteredKey: vi.fn(async () => "k1") }
   const deps = {
@@ -98,16 +97,21 @@ function makeDeps() {
     l2Address: L2_ADDRESS,
     accountService,
     attest,
-    webAuthn,
+    r1Key: R1KEY,
     l1,
     sleep: async () => {},
   } as unknown as OxideRegistrationDeps
-  return { deps, accountService, webAuthn, l1, attest }
+  return { deps, accountService, l1, attest }
 }
 
-describe("runOxideRegistration — happy path", () => {
-  it("drives attest → bootstrap → domain/sign → sponsor → webauthn → bundle and registers", async () => {
-    const { deps, accountService, webAuthn } = makeDeps()
+/** The exact k1 signature the flow produces for a given userOpHash (bootstrap key over the hash). */
+async function expectedK1Signature(hash: Hex): Promise<Hex> {
+  return signK1UserOpHash(deriveBootstrapKey(SECRET), hash)
+}
+
+describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", () => {
+  it("drives attest → deploy → domain/sign → sponsor → k1-sign → bundle and registers", async () => {
+    const { deps, accountService } = makeDeps()
     const result = await runOxideRegistration(deps)
 
     expect(result).toEqual({
@@ -116,28 +120,26 @@ describe("runOxideRegistration — happy path", () => {
       oxideAccount: OXIDE_ACCOUNT,
     })
 
-    // Phase 1: bootstrap carries the passkey R1 key + a bootstrap-signed upgrade.
-    expect(accountService.bootstrap).toHaveBeenCalledWith(
-      expect.objectContaining({
-        keyId: "k1",
-        r1Key: R1KEY,
-        metadata: "0x",
-        bootstrap: expect.stringMatching(/^0x[0-9a-fA-F]{40}$/),
-        upgradeSignature: expect.stringMatching(/^0x[0-9a-fA-F]+$/),
-      }),
-    )
+    // Phase 1: idempotent deploy carries only the bootstrap address (no r1 key, no upgrade sig).
+    expect(accountService.deploy).toHaveBeenCalledWith({
+      keyId: "k1",
+      bootstrap: expect.stringMatching(/^0x[0-9a-fA-F]{40}$/),
+    })
 
-    // The sponsored op is signed with the WebAuthn auth over the sponsor's userOpHash.
-    expect(webAuthn.sign).toHaveBeenCalledWith("0xhash")
+    // The bundled op is signed with a 65-byte k1 signature over the locally-recomputed hash —
+    // no WebAuthn ceremony anywhere in the flow.
     expect(accountService.bundle).toHaveBeenCalledWith({
       keyId: "k1",
-      userOp: { ...CANONICAL_OP, signature: encodeUserOpSignature(0n, WEBAUTHN_AUTH) },
-      userOpHash: "0xhash",
+      userOpHash: USER_OP_HASH,
+      userOp: expect.objectContaining({
+        paymasterAndData: "0xbeef",
+        signature: await expectedK1Signature(USER_OP_HASH),
+      }),
     })
   })
 
-  it("composes a single userSignup call to the Registry with the full User record", async () => {
-    const { deps, accountService } = makeDeps()
+  it("composes a two-call batch (userSignup + addAuthKey on the account) and post-checks the key", async () => {
+    const { deps, accountService, l1 } = makeDeps()
     await runOxideRegistration(deps)
 
     const nameHash = composeWireNameHash("alice", "oxidedev.eth")
@@ -152,12 +154,24 @@ describe("runOxideRegistration — happy path", () => {
     const expectedDomainAuth: DomainAuthArg = { nonce: 1n, deadline: 999n, signature: "0xsig" }
     const expectedCallData = encodeExecuteBatch([
       { target: REGISTRY, value: 0n, data: encodeUserSignup(expectedUser, expectedDomainAuth) },
+      { target: OXIDE_ACCOUNT, value: 0n, data: encodeAddAuthKey(R1KEY, "0x") },
     ])
 
     expect(accountService.sponsor).toHaveBeenCalledWith({
       keyId: "k1",
       userOp: expect.objectContaining({ callData: expectedCallData, paymasterAndData: "0x" }),
     })
+    // Post-verify confirms the r1 key landed.
+    expect(l1.getAuthKeys).toHaveBeenCalledWith(OXIDE_ACCOUNT)
+  })
+
+  it("adopts ONLY the server paymasterAndData — bundles our op fields, not the server's", async () => {
+    const { deps, accountService } = makeDeps()
+    await runOxideRegistration(deps)
+    const bundled = accountService.bundle.mock.calls[0][0] as { userOp: UserOpJson }
+    // Our local callData is the real batch, never the server's "0xf00d".
+    expect(bundled.userOp.callData).not.toBe("0xf00d")
+    expect(bundled.userOp.paymasterAndData).toBe("0xbeef")
   })
 
   it("persists the stealth scalar before the gas-burning bundle", async () => {
@@ -168,13 +182,54 @@ describe("runOxideRegistration — happy path", () => {
   })
 })
 
+describe("runOxideRegistration — no r1 key (k1-only, 1-call batch)", () => {
+  it("composes a single userSignup call and skips the auth-key post-check", async () => {
+    const { deps, accountService, l1 } = makeDeps()
+    const result = await runOxideRegistration({ ...deps, r1Key: undefined })
+    expect(result.status).toBe("registered")
+
+    const nameHash = composeWireNameHash("alice", "oxidedev.eth")
+    const stealth = deriveStealthKey(SECRET)
+    const expectedCallData = encodeExecuteBatch([
+      {
+        target: REGISTRY,
+        value: 0n,
+        data: encodeUserSignup(
+          {
+            nameHash,
+            l2Address: L2_ADDRESS,
+            rollupVersion: 3n,
+            stealthPublicKey: stealth.publicKey,
+            resolver: RESOLVER,
+          },
+          { nonce: 1n, deadline: 999n, signature: "0xsig" },
+        ),
+      },
+    ])
+    expect(accountService.sponsor).toHaveBeenCalledWith({
+      keyId: "k1",
+      userOp: expect.objectContaining({ callData: expectedCallData }),
+    })
+    expect(l1.getAuthKeys).not.toHaveBeenCalled()
+  })
+})
+
+describe("runOxideRegistration — sponsor-response integrity", () => {
+  it("aborts before signing when the local userOpHash differs from the server's (tampered op)", async () => {
+    const { deps, accountService, l1 } = makeDeps()
+    l1.getUserOpHash.mockReset().mockResolvedValue(`0x${"cc".repeat(32)}` as Hex)
+    await expect(runOxideRegistration(deps)).rejects.toThrow(/userOpHash does not match/i)
+    expect(accountService.bundle).not.toHaveBeenCalled()
+  })
+})
+
 describe("runOxideRegistration — resume + contention", () => {
   it("short-circuits to registered when the name already resolves to our account", async () => {
     const { deps, accountService, l1 } = makeDeps()
     l1.readUserAddress.mockReset().mockResolvedValue(OXIDE_ACCOUNT)
     const result = await runOxideRegistration(deps)
     expect(result).toEqual({ status: "registered", name: "alice.oxidedev.eth", oxideAccount: OXIDE_ACCOUNT })
-    expect(accountService.bootstrap).not.toHaveBeenCalled()
+    expect(accountService.deploy).not.toHaveBeenCalled()
     expect(accountService.sponsor).not.toHaveBeenCalled()
   })
 
@@ -183,16 +238,7 @@ describe("runOxideRegistration — resume + contention", () => {
     l1.readUserAddress.mockReset().mockResolvedValue(OTHER_ACCOUNT)
     const result = await runOxideRegistration(deps)
     expect(result).toEqual({ status: "taken" })
-    expect(accountService.bootstrap).not.toHaveBeenCalled()
-  })
-
-  it("continues to signup when bootstrap 409s (already upgraded on retry)", async () => {
-    const { deps, accountService } = makeDeps()
-    accountService.bootstrap.mockRejectedValueOnce(new AccountServiceError(409, "already upgraded"))
-    const result = await runOxideRegistration(deps)
-    expect(result.status).toBe("registered")
-    expect(accountService.signDomain).toHaveBeenCalled()
-    expect(accountService.bundle).toHaveBeenCalled()
+    expect(accountService.deploy).not.toHaveBeenCalled()
   })
 })
 

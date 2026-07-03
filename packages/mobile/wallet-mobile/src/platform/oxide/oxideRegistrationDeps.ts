@@ -5,10 +5,19 @@
  */
 
 import type { Address, PublicClient } from "viem"
-import { getAccountNonce, predictAccountAddress, readUserAddress } from "@oxide/l1-contracts"
+import {
+  type R1PublicKeyArg,
+  getAccountNonce,
+  getAuthKeys,
+  getUserOpHash,
+  predictAccountAddress,
+  readUserAddress,
+} from "@oxide/l1-contracts"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { AccountStorage } from "@obsidion/front-core"
 
 import type { OxideL1Reader, OxideRegistrationEnv } from "./oxideRegistration"
+import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
 
 /** The dev resolver recorded in `User.resolver` (live-v4 `Registry.getResolvers()`). */
 export const OXIDE_DEV_RESOLVER: Address = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
@@ -58,5 +67,18 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
     predictAccountAddress: (factory, bootstrap) => predictAccountAddress(client, factory, bootstrap),
     getAccountNonce: (entryPoint, account) => getAccountNonce(client, entryPoint, account),
     readUserAddress: (registry, nameHash) => readUserAddress(client, registry, nameHash),
+    getUserOpHash: (entryPoint, op) =>
+      getUserOpHash(client, entryPoint, op as unknown as Parameters<typeof getUserOpHash>[2]),
+    getAuthKeys: (account) => getAuthKeys(client, account),
   }
+}
+
+/**
+ * The current account's passkey public key as an oxide r1 key, or undefined if none is
+ * stored yet. Reads the STORED key only — no passkey ceremony — so registration installs
+ * the first r1 key popup-free in the sponsored batch.
+ */
+export async function resolveStoredR1Key(): Promise<R1PublicKeyArg | undefined> {
+  const data = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
+  return data ? pubkeyToR1KeyArg(data.pubkey) : undefined
 }

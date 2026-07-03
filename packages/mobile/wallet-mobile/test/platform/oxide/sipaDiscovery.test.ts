@@ -15,6 +15,13 @@ vi.mock("@obsidion/sdk", () => ({
   fetchSipaResolverRecords: fetchRecordsMock,
   selectManifestSipaResolver: selectResolverMock,
   getSipaBroadcasterArtifact: () => FAKE_ARTIFACT,
+  // Enums re-exported by front-core's transactions barrel, which loads transitively here
+  // (its constants module reads these at import time). Not exercised by discovery.
+  TokenActionEnum: { SEND: "send", RECEIVE: "receive" },
+  OtherActionEnum: { FAUCET: "faucet", CONTRACT_CALL: "contract_call" },
+  TransactionStatusEnum: { PENDING: "pending", SUCCESS: "success", FAILED: "failed" },
+  QueueStatus: { PENDING: "pending", SUCCESS: "success", FAILED: "failed" },
+  Network: { TESTNET: "testnet", SANDBOX: "sandbox", MAINNET: "mainnet" },
 }))
 vi.mock("@aztec/aztec.js/addresses", () => ({
   AztecAddress: {

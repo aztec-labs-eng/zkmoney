@@ -2,13 +2,13 @@
  * AssertedToken class-id drift sentinel.
  *
  * Pinned to
- *   `0x1c3e522046090c815e5114654b8b4292fd3becf721cd5c978b7b3ac988a705c9`
+ *   `0x276e3b3a71937b995333e0df41a6022065e525b20d4356301ebdf1eb7c3413cf`
  * — the LOCAL-build class id of `vendor/oxide`'s asserted_token_contract at the
- * pinned commit (`d860a516`, oxide `main`), compiled with the same
+ * pinned commit (`fa29149`, oxide `main`), compiled with the same
  * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. It matches the
- * on-chain instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` (oxide's `v4.current`
- * deployment, same gitSha), so `VERIFY_ONCHAIN_CLASS_ID=1` passes: the artifact
- * the wallet bundles registers against the live class id.
+ * on-chain instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` (the STAGING
+ * `v4.current` l2Token, same gitSha), so `VERIFY_ONCHAIN_CLASS_ID=1` passes: the
+ * artifact the wallet bundles registers against the live class id.
  *
  * Re-pin per oxide deployment roll:
  * 1. Bump `vendor/oxide` to the new deploy commit.
@@ -26,11 +26,11 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 
 const EXPECTED_CLASS_ID =
-  "0x1c3e522046090c815e5114654b8b4292fd3becf721cd5c978b7b3ac988a705c9"
+  "0x276e3b3a71937b995333e0df41a6022065e525b20d4356301ebdf1eb7c3413cf"
 
 const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =
-  "0x1e3946ea94b923f81e234eae1f8428873771588422e4f1002e6cea39162a04db"
+  "0x0168fbc23985fa2ba6aa80fcf96adae1abc276f1b7fbcf847998cd102731f846"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

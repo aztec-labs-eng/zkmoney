@@ -1,13 +1,13 @@
 /**
  * Bundler sub-service routes:
- *   GET  /bundler/info       - open
- *   POST /bundler/bootstrap  - gated; deploy + upgradeToR1 (409 if already upgraded)
- *   POST /bundler/bundle     - gated; allowlisted inline handleOps relay
+ *   GET  /bundler/info     - open
+ *   POST /bundler/deploy   - gated; idempotent CREATE2 deploy of the account
+ *   POST /bundler/bundle   - gated; allowlisted inline handleOps relay
  *
- * The bootstrap preimage binds a deterministic full-body encoding so a replayed
- * assertion can't swap metadata/k1Sig. The bundle preimage binds a router-computed
- * getUserOpHash (a pre-gate async middleware stashes it on req) — never a
- * body-supplied hash, so the assertion binds the op actually relayed (plan §4.1).
+ * The deploy preimage binds the bootstrap address so a replayed assertion can't swap
+ * the account being deployed. The bundle preimage binds a router-computed getUserOpHash
+ * (a pre-gate async middleware stashes it on req) — never a body-supplied hash, so the
+ * assertion binds the op actually relayed (plan §4.1).
  */
 
 import { Router, type RequestHandler } from "express"
@@ -21,8 +21,6 @@ import { onboardingLimiter } from "../../gating/rateLimiting.js"
 import { UserOpSchema, toPackedUserOp } from "../userOp.js"
 import { BundlerService } from "./bundler_service.js"
 
-const HEX = /^0x[0-9a-fA-F]*$/
-const BYTES32 = /^0x[0-9a-fA-F]{64}$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
 const KeyIdSchema = z
@@ -31,38 +29,22 @@ const KeyIdSchema = z
   .max(64)
   .regex(/^[A-Za-z0-9+/_=-]+$/, "keyId must be a base64/base64url App-Attest key id")
 
-const R1KeySchema = z.object({
-  qx: z.string().regex(BYTES32, "qx must be 0x 32-byte hex"),
-  qy: z.string().regex(BYTES32, "qy must be 0x 32-byte hex"),
-})
-
-const BootstrapSchema = z.object({
+const DeploySchema = z.object({
   keyId: KeyIdSchema,
   bootstrap: z.string().regex(ADDRESS, "bootstrap must be a 0x 20-byte address"),
-  r1Key: R1KeySchema,
-  metadata: z.string().regex(HEX, "metadata must be hex"),
-  upgradeSignature: z.string().regex(HEX, "upgradeSignature must be hex"),
 })
 
 const BundleSchema = z.object({ keyId: KeyIdSchema, userOp: UserOpSchema })
 
-export const BUNDLER_BOOTSTRAP_PREIMAGE = (canonicalHash: string) =>
-  `OBSIDION_ACCT_AUTH_V1:BOOTSTRAP:${canonicalHash.toLowerCase()}`
+export const BUNDLER_DEPLOY_PREIMAGE = (canonicalHash: string) =>
+  `OBSIDION_ACCT_AUTH_V1:DEPLOY:${canonicalHash.toLowerCase()}`
 
 export const BUNDLER_BUNDLE_PREIMAGE = (userOpHash: string) =>
   `OBSIDION_ACCT_AUTH_V1:BUNDLE:${userOpHash.toLowerCase()}`
 
-/** A deterministic hash over every bootstrap field, so a replayed assertion can't swap one. */
-export function bootstrapCanonicalHash(body: z.infer<typeof BootstrapSchema>): Hex {
-  return keccak256(
-    encodeAbiParameters(parseAbiParameters("address, bytes32, bytes32, bytes, bytes"), [
-      body.bootstrap as Hex,
-      body.r1Key.qx as Hex,
-      body.r1Key.qy as Hex,
-      body.metadata as Hex,
-      body.upgradeSignature as Hex,
-    ]),
-  )
+/** Binds the bootstrap address, so a replayed assertion can't swap the account being deployed. */
+export function deployCanonicalHash(body: z.infer<typeof DeploySchema>): Hex {
+  return keccak256(encodeAbiParameters(parseAbiParameters("address"), [body.bootstrap as Hex]))
 }
 
 export function createBundlerRouter(
@@ -75,27 +57,22 @@ export function createBundlerRouter(
     res.json({ service: "bundler", bundlerEOA: service.bundlerEOA })
   })
 
-  const bootstrapGate: RequestHandler = requireAppAttest({
+  const deployGate: RequestHandler = requireAppAttest({
     ...gateDeps,
-    preimage: (req) => BUNDLER_BOOTSTRAP_PREIMAGE(bootstrapCanonicalHash(req.body)),
+    preimage: (req) => BUNDLER_DEPLOY_PREIMAGE(deployCanonicalHash(req.body)),
   })
 
   router.post(
-    "/bootstrap",
+    "/deploy",
     onboardingLimiter(gateDeps.testMode),
-    validateRequest(BootstrapSchema),
-    bootstrapGate,
+    validateRequest(DeploySchema),
+    deployGate,
     async (req, res) => {
       try {
-        const out = await service.bootstrap({
-          bootstrap: req.body.bootstrap,
-          r1Key: req.body.r1Key,
-          metadata: req.body.metadata,
-          upgradeSignature: req.body.upgradeSignature,
-        })
+        const out = await service.deploy(req.body.bootstrap)
         res.json(out)
       } catch (err) {
-        respondError(res, err, "bundler/bootstrap")
+        respondError(res, err, "bundler/deploy")
       }
     },
   )

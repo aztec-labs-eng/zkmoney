@@ -6,7 +6,7 @@
  *
  * Every mutating route is App-Attest gated: the client builds a service-namespaced
  * preimage, `sha256`es it, and sends the base64 digest as an Apple assertion in
- * `x-app-attest-assertion`. Two preimages (`SPONSOR`, `BOOTSTRAP`) are keccak
+ * `x-app-attest-assertion`. Two preimages (`SPONSOR`, `DEPLOY`) are keccak
  * fingerprints the backend keeps un-exported, so they are replicated here
  * byte-for-byte and pinned by a parity test against the server.
  *
@@ -33,11 +33,8 @@ export interface UserOpJson {
   signature: Hex
 }
 
-export interface BootstrapArgs {
+export interface DeployArgs {
   bootstrap: Hex
-  r1Key: { qx: Hex; qy: Hex }
-  metadata: Hex
-  upgradeSignature: Hex
 }
 
 export interface NameClaimResponse {
@@ -54,7 +51,7 @@ export interface SponsorResponse {
   validAfter: string
 }
 
-export interface BootstrapResponse {
+export interface DeployResponse {
   account: Hex
   deployed: boolean
 }
@@ -75,8 +72,8 @@ export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): str
 export const PAYMASTER_SPONSOR_PREIMAGE = (fingerprint: string): string =>
   `OBSIDION_ACCT_AUTH_V1:SPONSOR:${fingerprint.toLowerCase()}`
 
-export const BUNDLER_BOOTSTRAP_PREIMAGE = (canonicalHash: string): string =>
-  `OBSIDION_ACCT_AUTH_V1:BOOTSTRAP:${canonicalHash.toLowerCase()}`
+export const BUNDLER_DEPLOY_PREIMAGE = (canonicalHash: string): string =>
+  `OBSIDION_ACCT_AUTH_V1:DEPLOY:${canonicalHash.toLowerCase()}`
 
 export const BUNDLER_BUNDLE_PREIMAGE = (userOpHash: string): string =>
   `OBSIDION_ACCT_AUTH_V1:BUNDLE:${userOpHash.toLowerCase()}`
@@ -100,17 +97,9 @@ export function sponsorRequestFingerprint(op: UserOpJson): Hex {
   )
 }
 
-/** Replica of the backend's private `bootstrapCanonicalHash` (deploy+upgrade binding). Pinned by the parity test. */
-export function bootstrapCanonicalHash(body: BootstrapArgs): Hex {
-  return keccak256(
-    encodeAbiParameters(parseAbiParameters("address, bytes32, bytes32, bytes, bytes"), [
-      body.bootstrap,
-      body.r1Key.qx,
-      body.r1Key.qy,
-      body.metadata,
-      body.upgradeSignature,
-    ]),
-  )
+/** Replica of the backend's private `deployCanonicalHash` (binds the bootstrap address). Pinned by the parity test. */
+export function deployCanonicalHash(body: DeployArgs): Hex {
+  return keccak256(encodeAbiParameters(parseAbiParameters("address"), [body.bootstrap]))
 }
 
 /** A typed error carrying the server status so callers can branch (409/502/503). */
@@ -154,10 +143,10 @@ export class AccountServiceClient {
     return this.postGated("/paymaster/sponsor", req.keyId, preimage, req)
   }
 
-  /** POST /bundler/bootstrap — gated; deploy + upgradeToR1 (waits server-side), returns {account, deployed}. */
-  async bootstrap(req: { keyId: string } & BootstrapArgs): Promise<BootstrapResponse> {
-    const preimage = BUNDLER_BOOTSTRAP_PREIMAGE(bootstrapCanonicalHash(req))
-    return this.postGated("/bundler/bootstrap", req.keyId, preimage, req)
+  /** POST /bundler/deploy — gated; idempotent CREATE2 deploy (waits server-side), returns {account, deployed}. */
+  async deploy(req: { keyId: string } & DeployArgs): Promise<DeployResponse> {
+    const preimage = BUNDLER_DEPLOY_PREIMAGE(deployCanonicalHash(req))
+    return this.postGated("/bundler/deploy", req.keyId, preimage, req)
   }
 
   /** POST /bundler/bundle — gated; the preimage binds the sponsor-returned `userOpHash`. */

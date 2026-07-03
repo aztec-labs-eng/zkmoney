@@ -1,44 +1,51 @@
 /**
  * The a1 gasless-onboarding orchestration: deploy the per-user L1 OxideAccount and
- * land `Registry.userSignup` gaslessly, sponsored by our account-service. Mirrors
- * oxide's `register_name.ts`, adapted to our service (bootstrap waits + verifies
- * server-side, so there is NO client-side receipt wait).
+ * land `Registry.userSignup` gaslessly, sponsored by our account-service. The account
+ * is bootstrapped by a secp256k1 key that signs its own UserOps until the first r1 key
+ * is installed, so onboarding is one k1-signed sponsored `[userSignup, addAuthKey]`
+ * batch — no passkey ceremony, no popup. When no r1 key is available yet, the batch is
+ * `[userSignup]` alone and control stays with the bootstrap key.
  *
- * Pure over injected collaborators (account-service client, WebAuthn signer, L1
- * reader) so the full request sequence is testable without HTTP/RPC/native passkeys.
- * Deterministic key material makes it 409-resumable: a crash between bootstrap and
- * signup re-derives the SAME account and picks up where it left off.
+ * Pure over injected collaborators (account-service client, L1 reader) so the full
+ * request sequence is testable without HTTP/RPC/native passkeys. Deterministic key
+ * material makes it resumable: a crash between deploy and signup re-derives the SAME
+ * account and picks up where it left off.
  */
 
 import { type Address, type Hex, zeroAddress } from "viem"
 import {
+  type AuthKeyEntry,
   type DomainAuthArg,
   type PackedUserOperation,
+  type R1PublicKeyArg,
   type UserArg,
-  buildUpgradeDigest,
   buildUserOp,
+  encodeAddAuthKey,
   encodeExecuteBatch,
-  encodeUserOpSignature,
   encodeUserSignup,
+  signK1UserOpHash,
 } from "@oxide/l1-contracts"
 
 import type { AccountServiceClient, UserOpJson } from "../accountService/AccountServiceClient"
 import { AccountServiceError } from "../accountService/AccountServiceClient"
 import { composeWireNameHash } from "@obsidion/front-core"
 import { deriveBootstrapKey, deriveStealthKey, type FieldLike } from "./oxideAccountKeys"
-import type { OxideWebAuthnSigner } from "./oxideWebAuthn"
 
 /** L1 reads the flow needs; the real impl wraps @oxide/l1-contracts + a viem PublicClient. */
 export interface OxideL1Reader {
   predictAccountAddress(factory: Address, bootstrap: Address): Promise<Address>
   getAccountNonce(entryPoint: Address, account: Address): Promise<bigint>
   readUserAddress(registry: Address, nameHash: Hex): Promise<Address>
+  /** EntryPoint.getUserOpHash over a locally-built op — the value we independently re-derive and sign. */
+  getUserOpHash(entryPoint: Address, op: PackedUserOperation): Promise<Hex>
+  /** The account's installed r1 keys; used to confirm the addAuthKey landed. */
+  getAuthKeys(account: Address): Promise<readonly AuthKeyEntry[]>
 }
 
 /** The account-service routes the flow drives (the attest key is registered separately). */
 export type OxideAccountServiceRoutes = Pick<
   AccountServiceClient,
-  "signDomain" | "sponsor" | "bootstrap" | "bundle"
+  "signDomain" | "sponsor" | "deploy" | "bundle"
 >
 
 /** Resolved a1 environment (from the OxideEnvTuple + the known dev resolver). */
@@ -63,7 +70,12 @@ export interface OxideRegistrationDeps {
   accountService: OxideAccountServiceRoutes
   /** Registers/returns this device's account-service App-Attest keyId (gates every route). */
   attest: { ensureRegisteredKey(): Promise<string> }
-  webAuthn: OxideWebAuthnSigner
+  /**
+   * The device passkey's P-256 public key. When present, it is installed as the account's
+   * first r1 key in the same sponsored batch (popup-free — the stored key, no ceremony).
+   * When absent, onboarding claims the name k1-only and control stays with the bootstrap key.
+   */
+  r1Key?: R1PublicKeyArg
   l1: OxideL1Reader
   /** Optional: persist the stealth scalar. SP-B can also re-derive it from the wallet secret,
    *  so an unset persister is a supported (re-derivable) configuration, not a gap. */
@@ -99,13 +111,12 @@ function packedToJson(op: PackedUserOperation): UserOpJson {
 }
 
 export async function runOxideRegistration(deps: OxideRegistrationDeps): Promise<OxideRegistrationResult> {
-  const { env, masterSecret, l1, accountService, webAuthn } = deps
+  const { env, masterSecret, l1, accountService, r1Key } = deps
   const name = `${deps.tag}.${env.ensDomain}`
 
   const keyId = await deps.attest.ensureRegisteredKey()
   const bootstrap = deriveBootstrapKey(masterSecret)
   const stealth = deriveStealthKey(masterSecret)
-  const r1Key = webAuthn.getR1Key()
 
   const oxideAccount = await l1.predictAccountAddress(env.factory, bootstrap.address as Address)
   const nameHash = composeWireNameHash(deps.tag, env.ensDomain)
@@ -116,22 +127,10 @@ export async function runOxideRegistration(deps: OxideRegistrationDeps): Promise
   if (eqAddr(existing, oxideAccount)) return { status: "registered", name, oxideAccount }
   if (existing !== zeroAddress) return { status: "taken" }
 
-  // Phase 1 — deploy + upgradeToR1. A 409 means already upgraded (crash-resume): continue.
-  const upgradeDigest = buildUpgradeDigest(env.l1ChainId, oxideAccount, r1Key, "0x")
-  const upgradeSignature = await bootstrap.signMessage({ message: { raw: upgradeDigest } })
-  try {
-    await accountService.bootstrap({
-      keyId,
-      bootstrap: bootstrap.address as Hex,
-      r1Key,
-      metadata: "0x",
-      upgradeSignature,
-    })
-  } catch (err) {
-    if (!(err instanceof AccountServiceError && err.status === 409)) throw err
-  }
+  // Phase 1 — deploy the account (idempotent; the service waits + verifies server-side).
+  await accountService.deploy({ keyId, bootstrap: bootstrap.address as Hex })
 
-  // Phase 2 — name claim → userSignup UserOp → sponsor → WebAuthn-sign → bundle.
+  // Phase 2 — name claim → build the k1-signed batch → sponsor → adopt paymasterAndData → bundle.
   const claim = await accountService.signDomain({ keyId, nameHash, userAddress: oxideAccount })
   const domainAuth: DomainAuthArg = {
     nonce: BigInt(claim.nonce),
@@ -146,9 +145,11 @@ export async function runOxideRegistration(deps: OxideRegistrationDeps): Promise
     stealthPublicKey: stealth.publicKey,
     resolver: env.resolver,
   }
-  const callData = encodeExecuteBatch([
-    { target: env.registry, value: 0n, data: encodeUserSignup(user, domainAuth) },
-  ])
+  // The account signs with the bootstrap key at validation (r1 keys are still empty then), so the
+  // r1 key is INSTALLED by this same op via a second addAuthKey call — one popup-free sponsored batch.
+  const calls = [{ target: env.registry, value: 0n, data: encodeUserSignup(user, domainAuth) }]
+  if (r1Key) calls.push({ target: oxideAccount, value: 0n, data: encodeAddAuthKey(r1Key, "0x") })
+  const callData = encodeExecuteBatch(calls)
   const nonce = await l1.getAccountNonce(env.entryPoint, oxideAccount)
   const userOp = buildUserOp({ sender: oxideAccount, nonce, callData })
 
@@ -172,21 +173,38 @@ export async function runOxideRegistration(deps: OxideRegistrationDeps): Promise
     throw err
   }
 
-  // Sign + bundle the CANONICAL sponsor-returned op (paymasterAndData already set).
-  const webAuthnAuth = await webAuthn.sign(sponsored.userOpHash)
-  const signedOp: UserOpJson = {
-    ...sponsored.userOp,
-    signature: encodeUserOpSignature(0n, webAuthnAuth),
+  // Adopt ONLY the server's paymasterAndData into OUR locally-built op, then independently
+  // re-derive the userOpHash and require it to equal the server's. Hashing the server-returned op
+  // wholesale would be vacuous (it always hashes to its own hash); this instead proves the server
+  // did not swap any field we didn't send. Only then do we sign — with the bootstrap k1 key.
+  const localOp: PackedUserOperation = { ...userOp, paymasterAndData: sponsored.userOp.paymasterAndData }
+  const localHash = await l1.getUserOpHash(env.entryPoint, localOp)
+  if (localHash.toLowerCase() !== sponsored.userOpHash.toLowerCase()) {
+    throw new Error("sponsor response altered the op: locally-derived userOpHash does not match the server's")
   }
-  await accountService.bundle({ keyId, userOp: signedOp, userOpHash: sponsored.userOpHash })
+  const signedOp: UserOpJson = {
+    ...packedToJson(localOp),
+    // deriveBootstrapKey yields a mobile-viem account; @oxide/l1-contracts is typed against
+    // @aztec/viem. The two are runtime-identical but nominally distinct to tsc, so bridge here.
+    signature: await signK1UserOpHash(
+      bootstrap as unknown as Parameters<typeof signK1UserOpHash>[0],
+      localHash,
+    ),
+  }
+  await accountService.bundle({ keyId, userOp: signedOp, userOpHash: localHash })
 
-  // Success bar: the Registry now resolves the name to our L1 account. Poll briefly so the
-  // mobile's own RPC lagging the block the bundler already confirmed doesn't false-negative a
-  // registration that actually landed (it self-heals next launch, but shouldn't log a failure).
+  // Success bar: the Registry now resolves the name to our L1 account (and, when an r1 key was sent,
+  // it landed atomically in the same op). Poll briefly so the mobile's own RPC lagging the block the
+  // bundler already confirmed doesn't false-negative a registration that actually landed.
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   for (let attempt = 0; ; attempt++) {
     const owner = await l1.readUserAddress(env.registry, nameHash)
-    if (eqAddr(owner, oxideAccount)) return { status: "registered", name, oxideAccount }
+    if (eqAddr(owner, oxideAccount)) {
+      if (r1Key && (await l1.getAuthKeys(oxideAccount)).length === 0) {
+        throw new Error(`userSignup landed for ${name} but no r1 key was installed on ${oxideAccount}`)
+      }
+      return { status: "registered", name, oxideAccount }
+    }
     if (attempt >= POST_VERIFY_MAX_RETRIES) {
       throw new Error(`userSignup landed but Registry resolves ${name} to ${owner}, not ${oxideAccount}`)
     }

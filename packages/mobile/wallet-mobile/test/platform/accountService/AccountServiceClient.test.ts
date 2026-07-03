@@ -5,13 +5,13 @@ import {
   AccountServiceClient,
   AccountServiceError,
   ATTEST_KEY_PREIMAGE,
-  BUNDLER_BOOTSTRAP_PREIMAGE,
+  BUNDLER_DEPLOY_PREIMAGE,
   BUNDLER_BUNDLE_PREIMAGE,
   DOMAIN_SIGN_PREIMAGE,
   PAYMASTER_SPONSOR_PREIMAGE,
-  bootstrapCanonicalHash,
+  deployCanonicalHash,
   sponsorRequestFingerprint,
-  type BootstrapArgs,
+  type DeployArgs,
   type UserOpJson,
 } from "../../../src/platform/accountService/AccountServiceClient"
 
@@ -37,19 +37,16 @@ const FIXED_OP: UserOpJson = {
   signature: "0x",
 }
 
-const FIXED_BOOTSTRAP: BootstrapArgs = {
+const FIXED_DEPLOY: DeployArgs = {
   bootstrap: "0x1111111111111111111111111111111111111111",
-  r1Key: { qx: `0x${"22".repeat(32)}`, qy: `0x${"33".repeat(32)}` },
-  metadata: "0x",
-  upgradeSignature: `0x${"44".repeat(65)}`,
 }
 
 // Pinned in BOTH this test and the account-service backend parity test; drift on
-// either side fails CI rather than on-device at /paymaster/sponsor or /bundler/bootstrap.
+// either side fails CI rather than on-device at /paymaster/sponsor or /bundler/deploy.
 const EXPECTED_SPONSOR_FINGERPRINT: Hex =
   "0x0f63d8034a723ba3b141ed26eda7ab966e268c9ee54150f8f0a03a1a03606fc9"
-const EXPECTED_BOOTSTRAP_CANONICAL_HASH: Hex =
-  "0x6e38639306ab52b8b21df7cab44b19887298e4758b27c453b8dcb5a333173351"
+const EXPECTED_DEPLOY_CANONICAL_HASH: Hex =
+  "0xaafae41182fdefb0af836c3b506e127c7f229f33360c66de1139f4b0316f09d8"
 
 describe("account-service preimages", () => {
   it("builds the five service-namespaced preimages, lowercasing hex", () => {
@@ -58,7 +55,7 @@ describe("account-service preimages", () => {
       "OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:0xab:0xcd",
     )
     expect(PAYMASTER_SPONSOR_PREIMAGE("0xFF")).toBe("OBSIDION_ACCT_AUTH_V1:SPONSOR:0xff")
-    expect(BUNDLER_BOOTSTRAP_PREIMAGE("0xFF")).toBe("OBSIDION_ACCT_AUTH_V1:BOOTSTRAP:0xff")
+    expect(BUNDLER_DEPLOY_PREIMAGE("0xFF")).toBe("OBSIDION_ACCT_AUTH_V1:DEPLOY:0xff")
     expect(BUNDLER_BUNDLE_PREIMAGE("0xFF")).toBe("OBSIDION_ACCT_AUTH_V1:BUNDLE:0xff")
   })
 })
@@ -68,8 +65,8 @@ describe("account-service preimage parity (pinned)", () => {
     expect(sponsorRequestFingerprint(FIXED_OP)).toBe(EXPECTED_SPONSOR_FINGERPRINT)
   })
 
-  it("bootstrapCanonicalHash matches the pinned vector", () => {
-    expect(bootstrapCanonicalHash(FIXED_BOOTSTRAP)).toBe(EXPECTED_BOOTSTRAP_CANONICAL_HASH)
+  it("deployCanonicalHash matches the pinned vector", () => {
+    expect(deployCanonicalHash(FIXED_DEPLOY)).toBe(EXPECTED_DEPLOY_CANONICAL_HASH)
   })
 
   it("the sponsor fingerprint ignores paymasterAndData + signature", () => {

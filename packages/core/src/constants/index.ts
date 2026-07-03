@@ -244,6 +244,7 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
   [Network.TESTNET]: {
     manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
     version: "v4",
+    expectedGitSha: "fa29149ef74b790fe983dee1b489e250a82ccd81",
   },
   // sandbox / mainnet: no manifest — the oxide code path never runs there.
 }
@@ -255,11 +256,14 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
 // escape hatch (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE) is set.
 // `expectedGitSha` is the FULL 40-char deploy sha of the pinned cut; the
 // boot-time drift WARN (OxideEnvRegistryClient) compares the live tuple.gitSha
-// against it full-to-full. Re-pin it alongside vendor/oxide (§5.5) per roll.
+// against it full-to-full. Both the shipped staging profile and this dev
+// override carry it, and the pin follows STAGING rolls — dev.json and
+// staging.json currently deploy the same cut. Re-pin both alongside
+// vendor/oxide (§5.5) per staging roll.
 export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
   manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
   version: "v4",
-  expectedGitSha: "d860a516a3ca81f0db66e876c5f873822fd76913",
+  expectedGitSha: "fa29149ef74b790fe983dee1b489e250a82ccd81",
 }
 
 // ── Service ports ────────────────────────────────────────────────────

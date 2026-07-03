@@ -9,8 +9,10 @@ import {
 import {
   OxideAccountAbi,
   buildUserOp,
+  encodeAddAuthKey,
   encodeExecuteBatch,
   encodeOxidePaymasterData,
+  encodeSetData,
   encodeUserSignup,
   packPaymasterAndData,
   type Call,
@@ -57,6 +59,14 @@ function userSignupCall(target: Address = REGISTRY, value = 0n): Call {
   return { target, value, data }
 }
 
+// The allowlist never checks r1-point validity (that is the contract's job at
+// runtime), so any 32-byte coords encode a well-formed addAuthKey call.
+const R1_KEY = { qx: `0x${"aa".repeat(32)}` as Hex, qy: `0x${"bb".repeat(32)}` as Hex }
+
+function addAuthKeyCall(target: Address = SENDER, metadata: Hex = "0x", value = 0n): Call {
+  return { target, value, data: encodeAddAuthKey(R1_KEY, metadata) }
+}
+
 function opOf(calls: Call[], over: Partial<PackedUserOperation> = {}): PackedUserOperation {
   const op = buildUserOp({ sender: SENDER, nonce: 0n, callData: encodeExecuteBatch(calls) })
   return { ...op, paymasterAndData: VALID_PM, ...over }
@@ -96,8 +106,50 @@ describe("opAllowlist", () => {
     expect(opAllowlist(opOf([]), CONFIG).ok).toBe(false)
   })
 
-  it("rejects a smuggled second inner call", () => {
+  it("accepts [userSignup, addAuthKey@sender] and extracts the same name_hash", () => {
+    const res = opAllowlist(opOf([userSignupCall(), addAuthKeyCall()]), CONFIG)
+    expect(res.ok).toBe(true)
+    if (res.ok) expect(res.nameHash?.toLowerCase()).toBe(NAME_HASH.toLowerCase())
+  })
+
+  it("rejects the two calls in swapped order", () => {
+    expect(opAllowlist(opOf([addAuthKeyCall(), userSignupCall()]), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects an addAuthKey targeting an address other than the sender", () => {
+    expect(opAllowlist(opOf([userSignupCall(), addAuthKeyCall(REGISTRY)]), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects a second call with a non-addAuthKey selector", () => {
+    const setData: Call = { target: SENDER, value: 0n, data: encodeSetData(`0x${"11".repeat(32)}` as Hex, "0x") }
+    expect(opAllowlist(opOf([userSignupCall(), setData]), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects an addAuthKey carrying non-zero value", () => {
+    expect(opAllowlist(opOf([userSignupCall(), addAuthKeyCall(SENDER, "0x", parseEther("1"))]), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects a duplicate userSignup as the second call", () => {
     expect(opAllowlist(opOf([userSignupCall(), userSignupCall()]), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects a three-call batch", () => {
+    expect(opAllowlist(opOf([userSignupCall(), addAuthKeyCall(), addAuthKeyCall()]), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects an addAuthKey with non-empty metadata", () => {
+    expect(opAllowlist(opOf([userSignupCall(), addAuthKeyCall(SENDER, `0x${"cd".repeat(4)}`)]), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects an addAuthKey with oversized metadata without crashing", () => {
+    expect(opAllowlist(opOf([userSignupCall(), addAuthKeyCall(SENDER, `0x${"ef".repeat(4096)}`)]), CONFIG).ok).toBe(
+      false,
+    )
+  })
+
+  it("rejects a second call whose data is shorter than a selector", () => {
+    const stub: Call = { target: SENDER, value: 0n, data: "0x00" }
+    expect(opAllowlist(opOf([userSignupCall(), stub]), CONFIG).ok).toBe(false)
   })
 
   it("rejects a non-empty initCode", () => {

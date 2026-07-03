@@ -4,11 +4,17 @@
  * sites can never drift. It is the security core: it bounds *what op* the
  * paymaster will pay for and *at what gas*.
  *
- * A sponsorable op is a single-call ERC-7821 batch (`execute(mode, executionData)`)
- * whose one inner call is `Registry.userSignup` — the only op this service ever
- * sponsors. A single call (not just non-empty) is required so a multi-`userSignup`
- * batch can't claim several names against one ledgered `name_hash`, and so empty /
- * smuggled / mixed batches are all rejected.
+ * A sponsorable op is an ERC-7821 batch (`execute(mode, executionData)`) in one
+ * of exactly two shapes:
+ *   1. `[userSignup]` — a lone `Registry.userSignup`, and
+ *   2. `[userSignup, addAuthKey]` — `userSignup` followed by an `addAuthKey` on
+ *      the sender account itself with empty metadata.
+ * The second shape lets a k1-bootstrapped account claim its name and install its
+ * first r1 key in one sponsored op (popup-free onboarding). Call 0 is always the
+ * name claim (its `name_hash` is ledgered), so a swapped or duplicated
+ * `userSignup`, a wrong-target/selector second call, a non-empty `addAuthKey`
+ * metadata (which would be an arbitrary sponsored storage write), extra calls,
+ * and empty / smuggled / mixed batches are all rejected.
  */
 
 import {
@@ -49,6 +55,7 @@ const sel = (abi: readonly unknown[], name: string): Hex =>
   toFunctionSelector(getAbiItem({ abi, name } as any) as AbiFunction)
 
 const USER_SIGNUP_SELECTOR = sel(RegistryAbi, "userSignup")
+const ADD_AUTH_KEY_SELECTOR = sel(OxideAccountAbi, "addAuthKey")
 
 const reject = (reason: string): OpAllowlistResult => ({ ok: false, reason })
 
@@ -69,7 +76,8 @@ export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConf
   // A sponsored op never deploys — the account is bootstrapped before signup.
   if (size(userOp.initCode) !== 0) return reject("initCode must be empty")
 
-  // 2. Exactly one inner call: userSignup on the Registry.
+  // 2. One or two inner calls: userSignup on the Registry, optionally followed
+  //    by addAuthKey on the sender.
   let calls: readonly { target: Address; value: bigint; data: Hex }[]
   try {
     ;[calls] = decodeAbiParameters(
@@ -79,23 +87,47 @@ export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConf
   } catch {
     return reject("executionData is not a decodable call batch")
   }
-  if (calls.length !== 1) return reject(`batch must hold exactly one call (got ${calls.length})`)
+  if (calls.length < 1 || calls.length > 2) {
+    return reject(`batch must hold one or two calls (got ${calls.length})`)
+  }
 
-  const call = calls[0]
-  if (call.value !== 0n) return reject("sponsored call must carry zero value")
-  const callSelector = size(call.data) >= 4 ? slice(call.data, 0, 4) : "0x"
+  // Call 0: userSignup on the Registry. Its nameHash is the one this service ledgers.
+  const signupCall = calls[0]
+  if (signupCall.value !== 0n) return reject("sponsored call must carry zero value")
+  const signupSelector = size(signupCall.data) >= 4 ? slice(signupCall.data, 0, 4) : "0x"
 
   let nameHash: Hex | null = null
-  if (getAddress(call.target) !== getAddress(config.registry)) {
+  if (getAddress(signupCall.target) !== getAddress(config.registry)) {
     return reject("userSignup target is not the Registry")
   }
-  if (callSelector !== USER_SIGNUP_SELECTOR) return reject("inner selector is not userSignup")
+  if (signupSelector !== USER_SIGNUP_SELECTOR) return reject("inner selector is not userSignup")
   try {
-    const inner = decodeFunctionData({ abi: RegistryAbi, data: call.data })
+    const inner = decodeFunctionData({ abi: RegistryAbi, data: signupCall.data })
     const user = inner.args[0] as { nameHash: Hex }
     nameHash = user.nameHash
   } catch {
     return reject("userSignup calldata is not decodable")
+  }
+
+  // Call 1 (optional): addAuthKey on the sender account, empty metadata. The
+  // metadata bound is load-bearing — addAuthKey stores it verbatim, so without
+  // it the second shape would smuggle an arbitrary sponsored storage write.
+  if (calls.length === 2) {
+    const keyCall = calls[1]
+    if (keyCall.value !== 0n) return reject("addAuthKey call must carry zero value")
+    if (getAddress(keyCall.target) !== getAddress(userOp.sender)) {
+      return reject("addAuthKey target is not the sender account")
+    }
+    const keySelector = size(keyCall.data) >= 4 ? slice(keyCall.data, 0, 4) : "0x"
+    if (keySelector !== ADD_AUTH_KEY_SELECTOR) return reject("second call selector is not addAuthKey")
+    try {
+      const decoded = decodeFunctionData({ abi: OxideAccountAbi, data: keyCall.data })
+      if (decoded.functionName !== "addAuthKey") return reject("second call is not addAuthKey")
+      const metadata = decoded.args[1] as Hex
+      if (size(metadata) !== 0) return reject("addAuthKey metadata must be empty")
+    } catch {
+      return reject("addAuthKey calldata is not decodable")
+    }
   }
 
   // 3. Cap every client-controlled packed gas field.

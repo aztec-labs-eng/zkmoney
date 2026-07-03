@@ -12,4 +12,3 @@ export {
   buildRecoverEthDigest,
   signSipaRecovery,
 } from "./recoverySignature"
-export { SIPA_CREATION_CODE } from "./sipaCreationCode"

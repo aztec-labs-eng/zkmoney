@@ -94,6 +94,34 @@ function isAlreadyClaimedError(err: unknown): boolean {
   return message.includes("deposit already stored") || message.includes("deposit already claimed")
 }
 
+const SIPA_IMPLEMENTATION_ABI = [
+  {
+    type: "function",
+    name: "sipaImplementation",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "address" }],
+  },
+] as const
+
+// The shared SIPA implementation every clone delegates to is an immutable of the Registry,
+// so it never changes for a given registry — memoize the read across syncs, keyed by address.
+const sipaImplementationCache = new Map<string, Promise<Address>>()
+
+function readSipaImplementation(publicClient: PublicClient, registry: Address): Promise<Address> {
+  const key = registry.toLowerCase()
+  let cached = sipaImplementationCache.get(key)
+  if (!cached) {
+    cached = publicClient.readContract({
+      address: registry,
+      abi: SIPA_IMPLEMENTATION_ABI,
+      functionName: "sipaImplementation",
+    })
+    sipaImplementationCache.set(key, cached)
+  }
+  return cached
+}
+
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
   const { tuple } = deps
   if (!tuple.registry || !tuple.pool || !tuple.depositFeeStore || !tuple.portal) {
@@ -118,6 +146,12 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     failed: 0,
   }
 
+  // Each SIPA is an ERC-1167 clone of the Registry's implementation; the offline address
+  // derivation needs that implementation, read once per sync (memoized across syncs).
+  const sipaImplementation = EthAddress.fromString(
+    await readSipaImplementation(deps.publicClient, tuple.registry as Address),
+  )
+
   const secrets = await fetchSipaNoteSecrets(deps.broadcaster, deps.recipient)
   const seen = new Set<string>()
 
@@ -126,7 +160,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     if (seen.has(secretHex)) continue
     seen.add(secretHex)
     try {
-      await syncOneNote(deps, secret, result)
+      await syncOneNote(deps, secret, sipaImplementation, result)
     } catch (err) {
       result.failed += 1
       console.warn("[sipaClaims] note sync failed (will retry next sync):", err)
@@ -138,6 +172,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
 async function syncOneNote(
   deps: SipaDepositSyncDeps,
   messageSecret: Fr,
+  sipaImplementation: EthAddress,
   result: SipaDepositSyncResult,
 ): Promise<void> {
   const { tuple } = deps
@@ -145,6 +180,7 @@ async function syncOneNote(
   const recoveryAddress = deriveRecoveryAddress(deps.stealthPublicKey, messageSecret)
   const sipa = computeSIPAAddress({
     registry: EthAddress.fromString(tuple.registry!),
+    sipaImplementation,
     recipientHash,
     recoveryAddress,
     rollupVersion: BigInt(tuple.rollupVersion),

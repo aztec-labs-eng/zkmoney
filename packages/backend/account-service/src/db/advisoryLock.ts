@@ -1,7 +1,7 @@
 /**
- * Cross-process serialization for bootstrap. The in-process NonceLock only orders
- * the bundler EOA's txs within one process; two replicas can still both predict the
- * same CREATE2 account, both see no code, and race deployAccount/upgradeToR1. A
+ * Cross-process serialization for the account deploy. The in-process NonceLock only
+ * orders the bundler EOA's txs within one process; two replicas can still both predict
+ * the same CREATE2 account, both see no code, and race deployAccount into a collision. A
  * transaction-scoped Postgres advisory lock keyed by the predicted account closes
  * that race across every process sharing the DB.
  */
@@ -13,7 +13,7 @@ export type AccountLock = <T>(account: Address, fn: () => Promise<T>) => Promise
 
 /**
  * Run `fn` while holding a `pg_advisory_xact_lock` keyed by `account`. The lock is
- * transaction-scoped, so it auto-releases on COMMIT/ROLLBACK — a crash mid-bootstrap
+ * transaction-scoped, so it auto-releases on COMMIT/ROLLBACK — a crash mid-deploy
  * frees it rather than wedging the account forever. `hashtext` folds the address into
  * int4 space; an occasional collision over-serializes two unrelated accounts (safe),
  * never under-serializes. Contention is bounded by the per-account onboarding rate,

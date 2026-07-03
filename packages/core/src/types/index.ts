@@ -83,7 +83,9 @@ export interface OxideEnvProfile {
    * the boot-time apply path logs a drift WARN if the live `tuple.gitSha` is
    * non-empty and differs (observability only, non-blocking — see
    * OxideEnvRegistryClient). Compared full-to-full, so it must be the complete
-   * sha the manifest carries, not an abbreviation. Unset on staging.
+   * sha the manifest carries, not an abbreviation. Optional: set on the shipped
+   * staging profile and the dev override, omittable for any profile that opts
+   * out of drift observability.
    */
   expectedGitSha?: string
 }

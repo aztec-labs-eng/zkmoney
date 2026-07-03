@@ -180,7 +180,7 @@ describe("config.ts release-mode assertion", () => {
     )
     expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v4")
     expect(config.OXIDE_ENV_OVERRIDE?.expectedGitSha).toBe(
-      "d860a516a3ca81f0db66e876c5f873822fd76913",
+      "fa29149ef74b790fe983dee1b489e250a82ccd81",
     )
   })
 
@@ -195,6 +195,11 @@ describe("config.ts release-mode assertion", () => {
       OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES],
     )
     expect(config.OXIDE_ENV_OVERRIDE.manifestUrl).toContain("staging.json")
+    // The shipped staging profile now carries the pinned deploy sha for the
+    // boot-time drift WARN (staging is the channel that actually ships).
+    expect(config.OXIDE_ENV_OVERRIDE.expectedGitSha).toBe(
+      "fa29149ef74b790fe983dee1b489e250a82ccd81",
+    )
   })
 
   it("staging (explicit) → the same shipped per-network profile", async () => {

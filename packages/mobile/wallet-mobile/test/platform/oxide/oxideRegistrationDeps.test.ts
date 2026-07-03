@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { AccountStorage } from "@obsidion/front-core"
 
-import { oxideEnvFromTuple } from "../../../src/platform/oxide/oxideRegistrationDeps"
+import { oxideEnvFromTuple, resolveStoredR1Key } from "../../../src/platform/oxide/oxideRegistrationDeps"
 
 const DEV_TUPLE = {
   rollupVersion: "3",
@@ -41,5 +42,27 @@ describe("oxideEnvFromTuple", () => {
         /rollupVersion/,
       )
     }
+  })
+})
+
+describe("resolveStoredR1Key", () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  const stubStorage = (data: { pubkey: string } | null) =>
+    vi
+      .spyOn(AccountStorage, "get")
+      .mockReturnValue({ getWebAuthnDataForCurrentAccount: async () => data } as never)
+
+  it("maps a stored passkey public key to an oxide r1 key (no ceremony)", async () => {
+    stubStorage({ pubkey: `0x${"ab".repeat(32)}${"cd".repeat(32)}` })
+    expect(await resolveStoredR1Key()).toEqual({
+      qx: `0x${"ab".repeat(32)}`,
+      qy: `0x${"cd".repeat(32)}`,
+    })
+  })
+
+  it("returns undefined when no passkey is stored (k1-only onboarding)", async () => {
+    stubStorage(null)
+    expect(await resolveStoredR1Key()).toBeUndefined()
   })
 })

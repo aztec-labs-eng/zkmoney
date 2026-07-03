@@ -26,17 +26,22 @@ import { type PrivateKeyAccount, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import {
   type PackedUserOperation,
-  type R1KeyArg,
-  buildUpgradeDigest,
+  type R1PublicKeyArg,
   buildUserOp,
+  encodeAddAuthKey,
   encodeExecuteBatch,
-  encodeUserOpSignature,
+  encodeR1UserOpSignature,
+  encodeSetData,
   encodeUserSignup,
+  getAccountData,
   getAccountNonce,
+  getAuthKeys,
   getUser,
   getUserOpHash,
+  handleOps,
   predictAccountAddress,
   readUserAddress,
+  signK1UserOpHash,
   userSignup,
   type UserArg,
 } from "@oxide/l1-contracts"
@@ -208,10 +213,10 @@ describe("a2 domain-signer (local anvil)", () => {
 
 interface A1Device {
   keyId: string
-  /** The bootstrap EOA (CREATE2 salt). Only signs the upgrade digest — never funded. */
+  /** The bootstrap EOA (CREATE2 salt). Signs the onboarding UserOp until its r1 key is installed; never funded. */
   bootstrap: PrivateKeyAccount
   r1Scalar: bigint
-  r1Key: R1KeyArg
+  r1Key: R1PublicKeyArg
 }
 
 /** A fresh device with a unique bootstrap EOA (so each onboards a distinct account). */
@@ -223,32 +228,28 @@ function makeDevice(keyId: string, seed: string): A1Device {
 
 interface OnboardResult {
   account: Address
-  bootstrap: { status: number; json: any }
+  deploy: { status: number; json: any }
   sponsor: { status: number; json: any }
   bundle: { status: number; json: any }
 }
 
 /**
- * The full a1 flow: bootstrap (deploy + upgrade) -> domain.sign -> build the
- * userSignup UserOp -> sponsor -> r1-sign via synthetic WebAuthn -> bundle.
- * `signWith` overrides the r1 scalar used to sign (for the bad-sig case).
+ * The full a1 flow: deploy -> domain.sign -> build the k1-signed batched
+ * `[userSignup, addAuthKey]` UserOp -> sponsor -> k1-sign with the bootstrap key ->
+ * bundle. The op is signed BEFORE execution, when `authKeys` is still empty, so the
+ * account validates it against the bootstrap key; the addAuthKey installs the r1 key
+ * as that same op executes. `signBootstrap` overrides the signing key (bad-sig case).
  */
 async function onboardA1(
   app: RunningApp,
   device: A1Device,
   nameHash: Hex,
-  signWith?: bigint,
+  signBootstrap: PrivateKeyAccount = device.bootstrap,
 ): Promise<OnboardResult> {
   const account = await predictAccountAddress(clients.publicClient, set.factory, device.bootstrap.address)
-  const upgradeSignature = await device.bootstrap.signMessage({
-    message: { raw: buildUpgradeDigest(foundry.id, account, device.r1Key, "0x") },
-  })
-  const bootstrap = await postJson(app.baseUrl, "/bundler/bootstrap", {
+  const deploy = await postJson(app.baseUrl, "/bundler/deploy", {
     keyId: device.keyId,
     bootstrap: device.bootstrap.address,
-    r1Key: device.r1Key,
-    metadata: "0x",
-    upgradeSignature,
   })
 
   const sign = await postJson(app.baseUrl, "/domain/sign", {
@@ -267,6 +268,7 @@ async function onboardA1(
         signature: sign.json.signature as Hex,
       }),
     },
+    { target: account, value: 0n, data: encodeAddAuthKey(device.r1Key, "0x") },
   ])
   const nonce = await getAccountNonce(clients.publicClient, ENTRYPOINT, account)
   const op = buildUserOp({ sender: account, nonce, callData })
@@ -279,7 +281,7 @@ async function onboardA1(
   const sponsoredOp: PackedUserOperation = toPackedUserOp(sponsor.json.userOp)
   const signedOp: PackedUserOperation = {
     ...sponsoredOp,
-    signature: encodeUserOpSignature(0n, webAuthnSign(signWith ?? device.r1Scalar, sponsor.json.userOpHash)),
+    signature: await signK1UserOpHash(signBootstrap, sponsor.json.userOpHash),
   }
 
   const bundle = await postJson(app.baseUrl, "/bundler/bundle", {
@@ -287,7 +289,7 @@ async function onboardA1(
     userOp: serializeUserOp(signedOp),
   })
 
-  return { account, bootstrap, sponsor, bundle }
+  return { account, deploy, sponsor, bundle }
 }
 
 async function startA1App(): Promise<RunningApp> {
@@ -312,48 +314,135 @@ describe("a1 gasless onboarding tracer (local anvil)", () => {
     await running?.shutdown()
   })
 
-  it("sponsors a full userSignup onboarding — name claimed, user paid no L1 gas", async () => {
+  it("sponsors a batched signup+addAuthKey onboarding — name claimed, r1 key installed, no L1 gas", async () => {
     const device = makeDevice("device-tracer", "tracer")
     const nameHash = keccak256(toBytes("namehash(tracer.oxide.eth)"))
 
     const out = await onboardA1(running, device, nameHash)
-    expect(out.bootstrap.status).toBe(200)
+    expect(out.deploy.status).toBe(200)
     expect(out.sponsor.status).toBe(200)
     expect(out.bundle.status).toBe(200)
     expect(out.bundle.json.success).toBe(true)
 
+    // Both effects of the 2-call batch landed atomically: name claimed AND the first
+    // r1 key installed (handover complete).
     const stored = await getUser(clients.publicClient, set.registry, out.account)
     expect(stored.nameHash.toLowerCase()).toBe(nameHash.toLowerCase())
+    const authKeys = await getAuthKeys(clients.publicClient, out.account)
+    expect(authKeys.length).toBe(1)
+    expect(authKeys[0].key.qx.toLowerCase()).toBe(device.r1Key.qx.toLowerCase())
     expect(await clients.publicClient.getBalance({ address: out.account })).toBe(0n)
   })
 
-  it("a deliberately-broken WebAuthn sig reverts the handleOps tx (no false success)", async () => {
+  it("post-handover, an r1/WebAuthn-signed UserOp validates (the account accepts the installed key)", async () => {
+    const device = makeDevice("device-handover", "handover")
+    const nameHash = keccak256(toBytes("namehash(handover.oxide.eth)"))
+    const out = await onboardA1(running, device, nameHash)
+    expect(out.bundle.json.success).toBe(true)
+
+    // The account now validates against its r1 key, not the bootstrap key. Fund it so
+    // it can pay its own prefund (no paymaster), then relay an r1-signed self-call.
+    await clients.deployerWallet.sendTransaction({
+      account: clients.accounts.deployer,
+      chain: foundry,
+      to: out.account,
+      value: 10n ** 17n,
+    })
+    const kvKey = keccak256(toBytes("handover-marker")) as Hex
+    const kvValue = "0xabcd" as Hex
+    const callData = encodeExecuteBatch([{ target: out.account, value: 0n, data: encodeSetData(kvKey, kvValue) }])
+    const nonce = await getAccountNonce(clients.publicClient, ENTRYPOINT, out.account)
+    const op = buildUserOp({ sender: out.account, nonce, callData })
+    const userOpHash = await getUserOpHash(clients.publicClient, ENTRYPOINT, op)
+    const signedOp: PackedUserOperation = {
+      ...op,
+      signature: encodeR1UserOpSignature(0n, webAuthnSign(device.r1Scalar, userOpHash)),
+    }
+
+    const bundlerWallet: WalletClient = createWalletClient({
+      account: clients.accounts.bundler,
+      chain: foundry,
+      transport: http(ANVIL_RPC_URL),
+    })
+    const { receipt } = await handleOps(
+      bundlerWallet,
+      clients.publicClient,
+      ENTRYPOINT,
+      [signedOp],
+      clients.accounts.bundler.address,
+      { waitForReceipt: true },
+    )
+    expect(receipt?.status).toBe("success")
+    expect((await getAccountData(clients.publicClient, out.account, kvKey)).toLowerCase()).toBe(kvValue)
+  })
+
+  it("a deliberately-wrong bootstrap sig reverts the handleOps tx (no false success)", async () => {
     const device = makeDevice("device-badsig", "badsig")
     const nameHash = keccak256(toBytes("namehash(badsig.oxide.eth)"))
-    // Sign with a different r1 scalar than the account's key -> validation reverts.
-    const out = await onboardA1(running, device, nameHash, hashToScalar("r1:wrong", P256_N))
+    // Sign the op with an unrelated bootstrap key -> the account's k1 check reverts validation.
+    const wrongBootstrap = privateKeyToAccount(keccak256(toBytes("bootstrap:wrong")))
+    const out = await onboardA1(running, device, nameHash, wrongBootstrap)
     expect(out.bundle.status).toBe(502)
+  })
+
+  it("a repeated deploy for the same bootstrap is idempotent (deployed:false, no revert)", async () => {
+    const device = makeDevice("device-iddeploy", "iddeploy")
+    const body = { keyId: device.keyId, bootstrap: device.bootstrap.address }
+    const first = await postJson(running.baseUrl, "/bundler/deploy", body)
+    expect(first.status).toBe(200)
+    expect(first.json.deployed).toBe(true)
+    const second = await postJson(running.baseUrl, "/bundler/deploy", body)
+    expect(second.status).toBe(200)
+    expect(second.json.deployed).toBe(false)
+    expect(second.json.account).toBe(first.json.account)
+  })
+
+  it("refuses to sponsor a fresh name for a sender that already holds a user record", async () => {
+    const device = makeDevice("device-rereg", "rereg")
+    const first = await onboardA1(running, device, keccak256(toBytes("namehash(rereg.oxide.eth)")))
+    expect(first.bundle.json.success).toBe(true)
+
+    // Same (now-registered) account requesting a different name. userSignup would revert
+    // UserAlreadyExists on-chain, so the sponsor must reject before reserving or signing.
+    const otherName = keccak256(toBytes("namehash(rereg2.oxide.eth)"))
+    const sign = await postJson(running.baseUrl, "/domain/sign", {
+      keyId: device.keyId,
+      nameHash: otherName,
+      userAddress: first.account,
+    })
+    const callData = encodeExecuteBatch([
+      {
+        target: set.registry,
+        value: 0n,
+        data: encodeUserSignup(userRecord(otherName), {
+          nonce: BigInt(sign.json.nonce),
+          deadline: BigInt(sign.json.deadline),
+          signature: sign.json.signature as Hex,
+        }),
+      },
+    ])
+    const nonce = await getAccountNonce(clients.publicClient, ENTRYPOINT, first.account)
+    const op = buildUserOp({ sender: first.account, nonce, callData })
+    const sponsor = await postJson(running.baseUrl, "/paymaster/sponsor", {
+      keyId: device.keyId,
+      userOp: serializeUserOp(op),
+    })
+    expect(sponsor.status).toBe(400)
   })
 })
 
 // ── a1 Tier-A negatives + ledger one-shot ───────────────────────────────────
 
-/** bootstrap + domain.sign + build the userSignup op (unsigned, unsponsored). */
+/** deploy + domain.sign + build the userSignup op (unsigned, unsponsored). */
 async function prepareSignupOp(
   app: RunningApp,
   device: A1Device,
   nameHash: Hex,
 ): Promise<{ account: Address; op: PackedUserOperation }> {
   const account = await predictAccountAddress(clients.publicClient, set.factory, device.bootstrap.address)
-  const upgradeSignature = await device.bootstrap.signMessage({
-    message: { raw: buildUpgradeDigest(foundry.id, account, device.r1Key, "0x") },
-  })
-  await postJson(app.baseUrl, "/bundler/bootstrap", {
+  await postJson(app.baseUrl, "/bundler/deploy", {
     keyId: device.keyId,
     bootstrap: device.bootstrap.address,
-    r1Key: device.r1Key,
-    metadata: "0x",
-    upgradeSignature,
   })
   const sign = await postJson(app.baseUrl, "/domain/sign", { keyId: device.keyId, nameHash, userAddress: account })
   const callData = encodeExecuteBatch([
@@ -487,7 +576,7 @@ describe("a1 Tier-A negatives + ledger one-shot (local anvil)", () => {
       const sponsoredOp = toPackedUserOp(sponsor.json.userOp)
       const signedOp: PackedUserOperation = {
         ...sponsoredOp,
-        signature: encodeUserOpSignature(0n, webAuthnSign(device.r1Scalar, sponsor.json.userOpHash)),
+        signature: await signK1UserOpHash(device.bootstrap, sponsor.json.userOpHash),
       }
 
       // Let the 1s window lapse; the handleOps block is mined past validUntil, so the
@@ -543,7 +632,7 @@ describe("a1 bundler allowlist (local anvil)", () => {
       const device = makeDevice("device-wrongbundler", "wrongbundler")
       const nameHash = keccak256(toBytes("namehash(wrongbundler.oxide.eth)"))
       const out = await onboardA1(app, device, nameHash)
-      expect(out.bootstrap.status).toBe(200)
+      expect(out.deploy.status).toBe(200)
       expect(out.sponsor.status).toBe(200)
       expect(out.bundle.status).toBe(502)
     } finally {

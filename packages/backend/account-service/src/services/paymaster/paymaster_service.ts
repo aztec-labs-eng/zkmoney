@@ -23,6 +23,7 @@ import {
   type PackedUserOperation,
   encodeOxidePaymasterData,
   getPaymasterHash,
+  getUser,
   getUserOpHash,
   packPaymasterAndData,
   readUserAddress,
@@ -34,6 +35,8 @@ import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore } from "../../stores/PgClaimStore.js"
 import { opAllowlist } from "../opAllowlist.js"
 import type { PaymasterConfig } from "./config.js"
+
+const ZERO_NAME_HASH = `0x${"0".repeat(64)}` as Hex
 
 export interface SponsorInput {
   keyId: string
@@ -142,6 +145,14 @@ export class PaymasterService {
     })
     if (!probe.ok) throw new HttpError(400, `op not allowlisted: ${probe.reason}`)
     const nameHash = probe.nameHash as Hex
+
+    // A sender that already holds a user record can never complete userSignup — the
+    // Registry reverts UserAlreadyExists — so sponsoring it would only burn paymaster
+    // deposit on a doomed op. Reject before reserving or signing.
+    const existing = await getUser(this.publicClient, this.config.registry, userOp.sender)
+    if (existing.nameHash !== ZERO_NAME_HASH) {
+      throw new HttpError(400, "sender account already holds a registry user record")
+    }
 
     const fingerprint = sponsorRequestFingerprint(userOp)
     const nowSeconds = Math.floor(Date.now() / 1000)

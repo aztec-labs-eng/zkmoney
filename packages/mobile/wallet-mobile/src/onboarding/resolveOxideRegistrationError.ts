@@ -21,8 +21,11 @@ import { AccountServiceError } from "../platform/accountService/AccountServiceCl
  *     escaped on-chain disambiguation, or the post-bundle Registry read still
  *     resolving to a different owner)
  *   - env-guard misconfiguration (account-service URL absent from the build)
- * Anything unclassified falls back to a generic retry steer — never a raw
- * diagnostic string.
+ * The local-vs-server `userOpHash` mismatch (a tampered sponsor response) and the
+ * post-verify "no r1 key installed" anomaly deliberately fall through to the generic
+ * retry steer: a retry re-derives the SAME account and either self-heals (the name is
+ * already ours) or re-attempts cleanly, so no bespoke copy is warranted. Anything
+ * unclassified likewise falls back to that steer — never a raw diagnostic string.
  */
 export function resolveOxideRegistrationError(err: unknown): string {
   if (err instanceof AccountServiceError) {

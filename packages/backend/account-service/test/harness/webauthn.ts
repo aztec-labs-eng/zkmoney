@@ -9,7 +9,7 @@
 import { p256 } from "@noble/curves/p256"
 import { createHash } from "node:crypto"
 import { type Hex, bytesToHex, hexToBytes, keccak256, toBytes } from "viem"
-import type { R1KeyArg, WebAuthnAuthArg } from "@oxide/l1-contracts"
+import type { R1PublicKeyArg, WebAuthnAuthArg } from "@oxide/l1-contracts"
 
 /** The P-256 curve order, for reducing label-derived scalars into the field. */
 export const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n
@@ -50,7 +50,7 @@ export function webAuthnSign(privateKey: bigint, challenge: Hex): WebAuthnAuthAr
 }
 
 /** The R-1 public key (qx, qy) for a raw P-256 scalar. */
-export function p256R1Key(privateKey: bigint): R1KeyArg {
+export function p256R1Key(privateKey: bigint): R1PublicKeyArg {
   const publicKey = p256.getPublicKey(privateKey, false)
   return {
     qx: bytes32(BigInt(bytesToHex(publicKey.subarray(1, 33)))),

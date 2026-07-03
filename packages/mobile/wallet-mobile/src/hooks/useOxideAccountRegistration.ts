@@ -19,11 +19,11 @@ import { TARGET_CHAIN } from "../wallet/config"
 import { AccountServiceClient } from "../platform/accountService/AccountServiceClient"
 import { AccountServiceAttestClient } from "../platform/accountService/AccountServiceAttestClient"
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
-import { createPasskeyWebAuthnSigner } from "../platform/oxide/passkeyWebAuthnSigner"
 import {
   OXIDE_DEV_RESOLVER,
   createOxideL1Reader,
   oxideEnvFromTuple,
+  resolveStoredR1Key,
 } from "../platform/oxide/oxideRegistrationDeps"
 import {
   runOxideRegistration,
@@ -79,7 +79,10 @@ export function useOxideAccountRegistration() {
         getAccountKeyId: () => AppAttestStorage.get().getAccountKeyId(),
         saveAccountKeyId: (keyId) => AppAttestStorage.get().saveAccountKeyId(keyId),
       })
-      const webAuthn = await createPasskeyWebAuthnSigner()
+      // The stored passkey key, installed as the first r1 key in the same sponsored batch
+      // (no ceremony — popup-free). Undefined until a passkey exists; then the account
+      // onboards k1-only and control stays with the bootstrap key.
+      const r1Key = await resolveStoredR1Key()
 
       // The stealth scalar is deterministically re-derivable from the wallet secret
       // (deriveStealthKey), so SP-B recovers it without persistence here.
@@ -90,7 +93,7 @@ export function useOxideAccountRegistration() {
         l2Address: l2Address as Hex,
         accountService,
         attest,
-        webAuthn,
+        r1Key,
         l1: createOxideL1Reader(publicClient),
       })
     },
