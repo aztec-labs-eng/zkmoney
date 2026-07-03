@@ -9,7 +9,7 @@ const DEV_TUPLE = {
   registry: "0x0000000000000000000000000000000000000001",
   accountFactory: "0x0000000000000000000000000000000000000002",
   entryPoint: "0x0000000000000000000000000000000000000003",
-  ensDomain: "oxidedev.eth",
+  ensDomain: "oxidestaging.eth",
 } as unknown as OxideEnvTuple
 
 const RESOLVER = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
@@ -21,7 +21,7 @@ describe("oxideEnvFromTuple", () => {
       registry: "0x0000000000000000000000000000000000000001",
       factory: "0x0000000000000000000000000000000000000002",
       entryPoint: "0x0000000000000000000000000000000000000003",
-      ensDomain: "oxidedev.eth",
+      ensDomain: "oxidestaging.eth",
       resolver: RESOLVER,
       rollupVersion: 3n,
       l1ChainId: 11155111,

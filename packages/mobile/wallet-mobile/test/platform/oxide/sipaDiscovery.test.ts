@@ -32,9 +32,9 @@ vi.mock("@aztec/aztec.js/addresses", () => ({
 import { setupSipaDiscovery } from "../../../src/platform/oxide/sipaDiscovery"
 
 const TUPLE = {
-  registry: "0x86e84e3f8cd4a562087982f10046c3356a96b5bf",
-  pool: "0xE3DA16A0419FCa74BDeC9c7B318E51c61ec55AFb",
-  depositFeeStore: "0x6c5e28bf57af042295dd2614958da23c870f3b4c",
+  registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
+  pool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
+  depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
   l2SipaBroadcaster: "0x29c4d02a2e26828eb5efb19467719a8430b7993ce18f4a6506f79f6ce072f796",
 } as unknown as OxideEnvTuple
 
@@ -42,8 +42,8 @@ const RESOLVER_RECORD = {
   owner: "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871",
   l2Address: "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456",
   url: "https://gw.example/{sender}/{data}.json",
-  depositPool: "0xE3DA16A0419FCa74BDeC9c7B318E51c61ec55AFb",
-  depositFeeStore: "0x6c5e28bf57af042295dd2614958da23c870f3b4c",
+  depositPool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
+  depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
 }
 
 const INSTANCE = { address: "instance-marker" }

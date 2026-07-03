@@ -26,7 +26,7 @@ export interface RegistryTagResolverConfig {
   /** viem read client for the Registry's chain (passed opaquely to the sdk read). */
   client: PublicClient
   registry: Address
-  /** Wire domain (manifest `tuple.ensDomain`, dev `oxidedev.eth`) — NOT `zk.money`. */
+  /** Wire domain (manifest `tuple.ensDomain`, dev `oxidestaging.eth`) — NOT `zk.money`. */
   ensDomain: string
 }
 

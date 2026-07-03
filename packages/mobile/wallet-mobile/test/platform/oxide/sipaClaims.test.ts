@@ -44,10 +44,10 @@ const RECIPIENT_HEX = "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaa
 const TX_HASH = `0x${"ab".repeat(32)}`
 
 const TUPLE = {
-  registry: "0x86e84e3f8cd4a562087982f10046c3356a96b5bf",
-  pool: "0xE3DA16A0419FCa74BDeC9c7B318E51c61ec55AFb",
-  depositFeeStore: "0x6c5e28bf57af042295dd2614958da23c870f3b4c",
-  portal: "0x711ccbbd6c3dca31989f303fb02dc8793a7b1ccc",
+  registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
+  pool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
+  depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
+  portal: "0x7992CD55908B19b60bc46926dEb9B1f1DFb6E0A9",
   rollupVersion: "4127419662",
 } as unknown as OxideEnvTuple
 
@@ -93,7 +93,7 @@ function makeDeps(store = makeStore()) {
     recipient: { toString: () => RECIPIENT_HEX } as never,
     stealthPublicKey: { x: 1n, y: 2n },
     token: {
-      address: "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e" as Address,
+      address: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address,
       symbol: "USDC",
       decimals: 6,
     },

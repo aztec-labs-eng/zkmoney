@@ -91,7 +91,7 @@ describe("groupBridgeHistory (SIPA-only)", () => {
     )
     await sipaDeposits.upsert(
       "0xcccccccccccccccccccccccccccccccccccccccc" as Address,
-      { phase: "broadcast", resolvedName: "alice.oxidedev.eth" },
+      { phase: "broadcast", resolvedName: "alice.oxidestaging.eth" },
       sipaFallback(400),
     )
 
@@ -103,6 +103,6 @@ describe("groupBridgeHistory (SIPA-only)", () => {
     expect(sipaGroup?.items).toHaveLength(2)
     expect(sipaGroup?.provider).toBe("sipa")
     expect(sipaGroup?.provenance).toBe("sipa-recipient")
-    expect(sipaGroup?.label).toBe("alice.oxidedev.eth")
+    expect(sipaGroup?.label).toBe("alice.oxidestaging.eth")
   })
 })

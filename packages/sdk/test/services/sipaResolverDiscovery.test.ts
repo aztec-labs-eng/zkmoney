@@ -14,14 +14,14 @@ import {
   type SipaResolverRecord,
 } from "../../src/services/sipaResolverDiscovery.js"
 
-const REGISTRY = "0x86e84e3f8cd4a562087982f10046c3356a96b5bf"
+const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const OWNER_LIVE = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
 const OWNER_STALE = "0x1111111111111111111111111111111111111111"
 const L2_LIVE = "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456"
 const L2_STALE = "0x1e3946ea94b923f81e234eae1f8428873771588422e4f1002e6cea39162a04db"
-const POOL_LIVE = "0xE3DA16A0419FCa74BDeC9c7B318E51c61ec55AFb"
+const POOL_LIVE = "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF"
 const POOL_STALE = "0xe49aBA0d10B72b11bd39a2E204f4d3aA9C466f78"
-const FEE_STORE = "0x6c5e28bf57af042295dd2614958da23c870f3b4c"
+const FEE_STORE = "0x6f94c6c6014199ae899e086ec75b6a2245371ce3"
 
 /** resolvers(owner) tuple as the Registry ABI returns it (positional). */
 const RECORDS: Record<string, [unknown, string, string, string, string]> = {

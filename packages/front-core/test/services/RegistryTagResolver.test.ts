@@ -13,15 +13,15 @@ import {
 } from "../../src/core/services/RegistryTagResolver"
 import { composeWireNameHash } from "../../src/core/services/wireDomain"
 
-const REGISTRY = "0x86e84e3f8cd4a562087982f10046c3356a96b5bf" as Address
-const ENS_DOMAIN = "oxidedev.eth"
+const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
+const ENS_DOMAIN = "oxidestaging.eth"
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const ZERO = "0x0000000000000000000000000000000000000000"
 const L2_ADDRESS = `0x${"11".repeat(32)}` as Hex
 const STEALTH = { x: 0x1234n, y: 0x5678n }
 
-// `cast namehash "alice.oxidedev.eth"` — the byte-exact wire node.
-const ALICE_NAME_HASH = "0xb7d6f0b63c4bf46885e85b261ff4f8d4c2461b29c6159fd239426d839b9e1d3c"
+// `cast namehash "alice.oxidestaging.eth"` — the byte-exact wire node.
+const ALICE_NAME_HASH = "0x362ff52ec1322af82c3743567f194601ce6513a0f846f8851a1334e3bdd706cd"
 
 function userRecord(overrides: { rollupVersion?: bigint } = {}) {
   return {

@@ -29,7 +29,7 @@ import { runSipaRecovery } from "../../../src/platform/oxide/sipaRecovery"
 const SIPA = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const RECOVERY = "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a"
 const TARGET = "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b"
-const TOKEN = "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e"
+const TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
 const HASH = `0x${"ab".repeat(32)}`
 
 function makeDeps(overrides: Record<string, unknown> = {}) {

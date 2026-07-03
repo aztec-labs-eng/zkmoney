@@ -18,7 +18,7 @@ import { resolveName } from "@oxide/l1-contracts"
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
 /**
- * CCIP-resolve `name` (e.g. `alice.oxidedev.eth`) to a SIPA deposit address.
+ * CCIP-resolve `name` (e.g. `alice.oxidestaging.eth`) to a SIPA deposit address.
  * Throws on a zero-address result — funding the zero address is
  * unrecoverable, so an unresolvable name must never reach the send path.
  * The resolved address is single-use and short-lived (the resolver's

@@ -13,8 +13,8 @@ import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { getUser, readUserAddress } from "@oxide/l1-contracts"
 import { readUserByNameHash } from "../../src/services/registryUserResolver.js"
 
-const REGISTRY = "0x86e84e3f8cd4a562087982f10046c3356a96b5bf" as Address
-const NAME_HASH = "0xb7d6f0b63c4bf46885e85b261ff4f8d4c2461b29c6159fd239426d839b9e1d3c" as Hex
+const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
+const NAME_HASH = "0x362ff52ec1322af82c3743567f194601ce6513a0f846f8851a1334e3bdd706cd" as Hex
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
 const ZERO = "0x0000000000000000000000000000000000000000"
 

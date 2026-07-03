@@ -40,7 +40,7 @@ import {
 import type { SIPABroadcasterContract } from "../../src/index.js"
 
 const SIPA = "0x1234567890abcdef1234567890abcdef12345678" as Address
-const PORTAL = "0x711ccbbd6c3dca31989f303fb02dc8793a7b1ccc" as Address
+const PORTAL = "0x7992CD55908B19b60bc46926dEb9B1f1DFb6E0A9" as Address
 const TX_HASH = `0x${"ab".repeat(32)}` as Hex
 
 function depositLog(portal: Address, key: Hex, index: bigint) {
@@ -117,8 +117,8 @@ describe("readSipaFundingStatus", () => {
   }
   const params = {
     sipa: SIPA,
-    token: "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e" as Address,
-    depositFeeStore: "0x6c5e28bf57af042295dd2614958da23c870f3b4c" as Address,
+    token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address,
+    depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3" as Address,
   }
 
   it("balance must strictly exceed the fee to be sweepable (Pool.tippedDeposit floor)", async () => {
@@ -137,7 +137,7 @@ describe("encodeRecoverErc20Call", () => {
       sipa: SIPA,
       signature,
       target: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b",
-      token: "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e",
+      token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
       nonce: `0x${"ab".repeat(32)}`,
     })
     expect(call.to).toBe(SIPA)
@@ -162,8 +162,8 @@ describe("readDepositFee", () => {
     expect(
       await readDepositFee(
         client,
-        "0x6c5e28bf57af042295dd2614958da23c870f3b4c",
-        "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e",
+        "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
+        "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
       ),
     ).toBe(250_000n)
   })
@@ -174,11 +174,11 @@ describe("buildSipaSweepCall", () => {
     recipientHash: `0x${"11".repeat(32)}`,
     recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
     rollupVersion: 4127419662n,
-    depositPool: "0xE3DA16A0419FCa74BDeC9c7B318E51c61ec55AFb",
-    depositFeeStore: "0x6c5e28bf57af042295dd2614958da23c870f3b4c",
+    depositPool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
+    depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
   } as never
   const sweepArgs: SweepArgs = {
-    token: "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e",
+    token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
     relayer: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b",
     subsidyManager: "0x6Ed42113fbC1645823662fe5F86f0608dEEc9294",
   } as never
@@ -186,7 +186,7 @@ describe("buildSipaSweepCall", () => {
   it("sweeps a deployed SIPA directly (a second deploy would revert on the CREATE2 collision)", () => {
     const call = buildSipaSweepCall({
       deployed: true,
-      registry: "0x86e84e3f8cd4a562087982f10046c3356a96b5bf",
+      registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
       sipa: SIPA,
       deployArgs,
       sweepArgs,
@@ -196,7 +196,7 @@ describe("buildSipaSweepCall", () => {
   })
 
   it("deploys and sweeps an undeployed SIPA atomically through Multicall3 aggregate3", () => {
-    const registry = "0x86e84e3f8cd4a562087982f10046c3356a96b5bf" as Address
+    const registry = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
     const call = buildSipaSweepCall({
       deployed: false,
       registry,

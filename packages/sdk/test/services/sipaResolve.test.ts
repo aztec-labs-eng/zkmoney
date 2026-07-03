@@ -11,11 +11,11 @@ import { createPublicClient, http, type Address, type PublicClient } from "viem"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { predictSIPA, resolveSipaAddress } from "../../src/services/sipaResolve.js"
 
-const REGISTRY = "0x86e84e3f8cd4a562087982f10046c3356a96b5bf"
+const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const SIPA = "0x1234567890abcdef1234567890abcdef12345678" as Address
 
-/** DNS-packet encoding of "alice.oxidedev.eth" (length-prefixed labels). */
-const ALICE_PACKET = "0x05616c696365086f786964656465760365746800"
+/** DNS-packet encoding of "alice.oxidestaging.eth" (length-prefixed labels). */
+const ALICE_PACKET = "0x05616c6963650c6f7869646573746167696e670365746800"
 /** `addr(bytes32)` — the ENS getter the resolve payload wraps. */
 const ADDR_SELECTOR = "0x3b3b57de"
 
@@ -36,7 +36,7 @@ function stubClient(resolveResult: string) {
 describe("resolveSipaAddress", () => {
   it("resolves a name to the SIPA address via the Registry's resolve", async () => {
     const { client, calls } = stubClient(abiEncodedAddress(SIPA))
-    const resolved = await resolveSipaAddress(client, REGISTRY, "alice.oxidedev.eth")
+    const resolved = await resolveSipaAddress(client, REGISTRY, "alice.oxidestaging.eth")
     expect(resolved.toLowerCase()).toBe(SIPA.toLowerCase())
 
     expect(calls).toHaveLength(1)
@@ -48,7 +48,7 @@ describe("resolveSipaAddress", () => {
 
   it("throws on a zero-address result instead of handing it to the send path", async () => {
     const { client } = stubClient(abiEncodedAddress(`0x${"0".repeat(40)}`))
-    await expect(resolveSipaAddress(client, REGISTRY, "ghost.oxidedev.eth")).rejects.toThrow(
+    await expect(resolveSipaAddress(client, REGISTRY, "ghost.oxidestaging.eth")).rejects.toThrow(
       /zero address/,
     )
   })

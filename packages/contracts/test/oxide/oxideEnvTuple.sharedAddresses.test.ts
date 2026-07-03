@@ -28,7 +28,7 @@ const SHARED_AA = {
   accountFactory: "0xb22f566d8dc7b00d26fe4269e671a4afddce4999",
   paymaster: "0x4c0dbf07e878743aa46fbdeba20a967fe0fa0076",
   entryPoint: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108",
-  ensDomain: "oxidedev.eth",
+  ensDomain: "oxidestaging.eth",
 }
 
 const manifest = (shared: Record<string, unknown>) => ({

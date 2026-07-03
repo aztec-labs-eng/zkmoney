@@ -88,7 +88,7 @@ function makeDeps() {
       registry: REGISTRY,
       factory: FACTORY,
       entryPoint: ENTRYPOINT,
-      ensDomain: "oxidedev.eth",
+      ensDomain: "oxidestaging.eth",
       resolver: RESOLVER,
       rollupVersion: 3n,
       l1ChainId: 11155111,
@@ -116,7 +116,7 @@ describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", 
 
     expect(result).toEqual({
       status: "registered",
-      name: "alice.oxidedev.eth",
+      name: "alice.oxidestaging.eth",
       oxideAccount: OXIDE_ACCOUNT,
     })
 
@@ -142,7 +142,7 @@ describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", 
     const { deps, accountService, l1 } = makeDeps()
     await runOxideRegistration(deps)
 
-    const nameHash = composeWireNameHash("alice", "oxidedev.eth")
+    const nameHash = composeWireNameHash("alice", "oxidestaging.eth")
     const stealth = deriveStealthKey(SECRET)
     const expectedUser: UserArg = {
       nameHash,
@@ -188,7 +188,7 @@ describe("runOxideRegistration — no r1 key (k1-only, 1-call batch)", () => {
     const result = await runOxideRegistration({ ...deps, r1Key: undefined })
     expect(result.status).toBe("registered")
 
-    const nameHash = composeWireNameHash("alice", "oxidedev.eth")
+    const nameHash = composeWireNameHash("alice", "oxidestaging.eth")
     const stealth = deriveStealthKey(SECRET)
     const expectedCallData = encodeExecuteBatch([
       {
@@ -228,7 +228,7 @@ describe("runOxideRegistration — resume + contention", () => {
     const { deps, accountService, l1 } = makeDeps()
     l1.readUserAddress.mockReset().mockResolvedValue(OXIDE_ACCOUNT)
     const result = await runOxideRegistration(deps)
-    expect(result).toEqual({ status: "registered", name: "alice.oxidedev.eth", oxideAccount: OXIDE_ACCOUNT })
+    expect(result).toEqual({ status: "registered", name: "alice.oxidestaging.eth", oxideAccount: OXIDE_ACCOUNT })
     expect(accountService.deploy).not.toHaveBeenCalled()
     expect(accountService.sponsor).not.toHaveBeenCalled()
   })
@@ -261,7 +261,7 @@ describe("runOxideRegistration — failure mapping", () => {
     const result = await runOxideRegistration(deps)
     expect(result).toEqual({
       status: "registered",
-      name: "alice.oxidedev.eth",
+      name: "alice.oxidestaging.eth",
       oxideAccount: OXIDE_ACCOUNT,
     })
     expect(accountService.bundle).not.toHaveBeenCalled()
@@ -300,7 +300,7 @@ describe("runOxideRegistration — failure mapping", () => {
     const result = await runOxideRegistration(deps)
     expect(result).toEqual({
       status: "registered",
-      name: "alice.oxidedev.eth",
+      name: "alice.oxidestaging.eth",
       oxideAccount: OXIDE_ACCOUNT,
     })
   })

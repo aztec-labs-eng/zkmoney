@@ -55,7 +55,7 @@ export interface SIPADepositRecord {
   startTime: number
   /** ms epoch when the record reached a terminal phase. */
   endTime?: number
-  /** The resolved name (self-initiated flow), e.g. "alice.oxidedev.eth". */
+  /** The resolved name (self-initiated flow), e.g. "alice.oxidestaging.eth". */
   resolvedName?: string
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address

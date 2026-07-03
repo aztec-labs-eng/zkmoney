@@ -6,7 +6,7 @@ import type { Hex } from "viem"
  *
  * Tags are stored bare (`"alice"`); the `@alice.zk.money` form is display chrome
  * only. The Registry registration/resolution node is built here from the bare tag
- * plus the manifest wire domain (`tuple.ensDomain`, dev `oxidedev.eth`) — never
+ * plus the manifest wire domain (`tuple.ensDomain`, dev `oxidestaging.eth`) — never
  * from the `zk.money` display brand. Raw `namehash` (no ENS normalize) to stay
  * byte-identical with the oxide `register_name` reference flow.
  */

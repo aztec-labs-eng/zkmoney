@@ -31,8 +31,8 @@ const INPUTS = {
   recipientHash: new Fr(0x00bad08cfd16a87a055afdad9a391e990146b5b50fd279d125bc113570d2c724n),
   recoveryAddress: EthAddress.fromString("0xfd9df8ea9d7350063da52e60e7e1b6d78449786a"),
   rollupVersion: 4127419662n,
-  depositPool: EthAddress.fromString("0xE3DA16A0419FCa74BDeC9c7B318E51c61ec55AFb"),
-  depositFeeStore: EthAddress.fromString("0x6c5e28bf57af042295dd2614958da23c870f3b4c"),
+  depositPool: EthAddress.fromString("0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF"),
+  depositFeeStore: EthAddress.fromString("0x6f94c6c6014199ae899e086ec75b6a2245371ce3"),
 }
 
 /** Independent viem reconstruction of the OZ `Clones._cloneCodeWithImmutableArgs` init code. */
