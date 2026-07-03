@@ -271,6 +271,14 @@ export async function prepareJwtFromProvider(
   const signature_limbs = bnToLimbStrArray(sigHex, Hex.size(sigHex) * 8)
 
   const jwtDecoded = provider === "google" ? decodeJwt(jwt) : decodeAppleJwt(jwt)
+
+  // Fail fast before proof work; the circuit re-enforces this authoritatively.
+  // Apple may send the string "true"; Google sends a boolean (schema-enforced).
+  const emailVerified = jwtDecoded.payload.email_verified
+  if (emailVerified !== true && emailVerified !== "true") {
+    throw new Error("Provider did not mark the email as verified (email_verified is not true)")
+  }
+
   const publicKey =
     provider === "google"
       ? await publicKeyRegistry.getPublicKeyByJwt(jwt)
@@ -314,6 +322,7 @@ export function decodeJwt(jwt: string) {
     iss: z.string(),
     iat: z.number(),
     email: z.string(),
+    email_verified: z.boolean(),
   })
   return {
     header: HeaderSchema.parse(header),
@@ -335,7 +344,8 @@ export function decodeAppleJwt(jwt: string) {
     iat: z.number(),
     sub: z.string(),
     email: z.string(),
-    email_verified: z.boolean(),
+    // Apple deviates from OIDC and may send email_verified as the string "true".
+    email_verified: z.union([z.boolean(), z.enum(["true", "false"])]),
     auth_time: z.number(),
   })
   return {

@@ -127,7 +127,8 @@ pub fn verify_jwt(jwt: JWTInput, address: AztecAddress) -> VerifiedJwtClaims {
     // 5. Check issuer - accept Google or Apple
     let iss_bv: BoundedVec<u8, JWT_ISS_MAX_LEN> = payload.get_claim_string("iss".as_bytes());
     let iss_bytes: [u8; JWT_ISS_MAX_LEN] = iss_bv.storage();
-    assert((iss_bytes == GOOGLE_ISS_BYTES) | (iss_bytes == APPLE_ISS_BYTES), "invalid iss");
+    let is_apple = iss_bytes == APPLE_ISS_BYTES;
+    assert((iss_bytes == GOOGLE_ISS_BYTES) | is_apple, "invalid iss");
 
     // 5b. Derive iss_hash over packed issuer bytes so the on-chain OidcKeyRegistry can scope
     //     trusted keys per issuer.
@@ -136,6 +137,8 @@ pub fn verify_jwt(jwt: JWTInput, address: AztecAddress) -> VerifiedJwtClaims {
     // 6. Extract email, sub, aud, iat
     let email_bv: BoundedVec<u8, EMAIL_LEN> = payload.get_claim_string_unique("email".as_bytes());
     assert(email_bv.len() > 0, "email claim is empty");
+    // Provider must have verified the email before we bind it (fail-closed).
+    payload.assert_email_verified(is_apple);
     let sub_bv: BoundedVec<u8, JWT_SUB_MAX_LEN> = payload.get_claim_string_unique("sub".as_bytes());
     assert(sub_bv.len() > 0, "sub claim is empty");
     let aud_bv: BoundedVec<u8, JWT_AUD_MAX_LEN> = payload.get_claim_string("aud".as_bytes());

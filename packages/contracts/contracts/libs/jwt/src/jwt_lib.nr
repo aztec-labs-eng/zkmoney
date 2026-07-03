@@ -77,6 +77,37 @@ impl<let N: u32> JwtPayload<N> {
         is_true
     }
 
+    /// Assert the `email_verified` claim is true. Google must send the JSON
+    /// boolean `true`; Apple may send either the boolean `true` or the string
+    /// `"true"` (a documented deviation from the OIDC spec), so the string form
+    /// is accepted only when `is_apple`. `false`, `"false"`, a missing claim, a
+    /// Google string form, or anything else reverts. The payload is signed and
+    /// compact JSON, so an exact key:value match is provider-authored; the
+    /// trailing ',' / '}' check rejects values like `truer`.
+    pub fn assert_email_verified(self, is_apple: bool) {
+        // `"email_verified":true` (21 bytes) and `"email_verified":"true"` (23).
+        let bool_ok = self.claim_pair_present("\"email_verified\":true".as_bytes());
+        let str_ok = self.claim_pair_present("\"email_verified\":\"true\"".as_bytes());
+        assert(bool_ok | (is_apple & str_ok), "email not verified by provider");
+    }
+
+    /// True iff `needle` occurs in the payload immediately followed by a ','
+    /// or '}' delimiter. A plain scan (mirrors the duplicate-key scan below):
+    /// `substring_match` reverts when the needle is absent, so it cannot be
+    /// used to test "is one of two forms present".
+    fn claim_pair_present<let NL: u32>(self, needle: [u8; NL]) -> bool {
+        let mut found = false;
+        for i in 0..(N - NL) {
+            let mut bytes_match = true;
+            for j in 0..NL {
+                bytes_match = bytes_match & (self.payload_json[i + j] == needle[j]);
+            }
+            let after = self.payload_json[i + NL];
+            found = found | (bytes_match & ((after == 44) | (after == 125)));
+        }
+        found
+    }
+
     /// Internal: extract and constrain a claim from the payload.
     /// When check_no_duplicate is true, asserts the key does not appear again after its value (prevents duplicate-key injection).
     fn get_claim<let KEY_LEN: u32, let MAX_VAL_LEN: u32>(
@@ -203,6 +234,55 @@ impl<let N: u32> JwtPayload<N> {
     }
 }
 
+// Boolean `true` is accepted for both providers; the string `"true"` only for
+// Apple; everything else reverts. A full verify_jwt path needs a signed fixture.
+#[test]
+fn email_verified_accepts_bool_and_apple_string() {
+    // Google boolean `true`.
+    let mut g: [u8; 768] = [32; 768];
+    let gs = "{\"email_verified\":true}".as_bytes();
+    for i in 0..gs.len() {
+        g[i] = gs[i];
+    }
+    JwtPayload::new(g).assert_email_verified(false);
+
+    // Apple boolean `true` (Apple may send either encoding).
+    let mut ab: [u8; 768] = [32; 768];
+    let abs = "{\"email_verified\":true}".as_bytes();
+    for i in 0..abs.len() {
+        ab[i] = abs[i];
+    }
+    JwtPayload::new(ab).assert_email_verified(true);
+
+    // Apple string `"true"`.
+    let mut a: [u8; 768] = [32; 768];
+    let ap = "{\"email_verified\":\"true\"}".as_bytes();
+    for i in 0..ap.len() {
+        a[i] = ap[i];
+    }
+    JwtPayload::new(a).assert_email_verified(true);
+}
+
+// The string form is Apple-only: a Google (is_apple=false) string reverts.
+#[test(should_fail_with = "email not verified by provider")]
+fn email_verified_rejects_google_string() {
+    let mut json: [u8; 768] = [32; 768];
+    let src = "{\"email_verified\":\"true\"}".as_bytes();
+    for i in 0..src.len() {
+        json[i] = src[i];
+    }
+    JwtPayload::new(json).assert_email_verified(false);
+}
+
+// A false value reverts for either provider.
+#[test(should_fail_with = "email not verified by provider")]
+fn email_verified_rejects_false() {
+    let mut json: [u8; 768] = [32; 768];
+    let src = "{\"email_verified\":false}".as_bytes();
+    for i in 0..src.len() {
+        json[i] = src[i];
+    }
+    JwtPayload::new(json).assert_email_verified(true);
 /// A value followed by more string fields still extracts to the first boundary,
 /// and the no-terminator constraint accepts a legitimate email. (The forged
 /// longer-len attack needs an ACVM witness override, unreachable from an honest test.)
