@@ -50,13 +50,15 @@ import {
 } from "@obsidion/sdk"
 import type { WalletItemData } from "../../modules/native-ui"
 
-import { COINBASE_WALLET_ID, truncateAddress } from "../utils/deposit/depositFlowHelpers"
+import { COINBASE_WALLET_ID, truncateAddress } from "../wallet/wallets"
 import { upsertDepositL1WalletContact } from "../platform/bridge"
 import { deriveStealthKey } from "../platform/oxide/oxideAccountKeys"
 import { setupSipaDiscovery } from "../platform/oxide/sipaDiscovery"
 import { syncSipaDeposits } from "../platform/oxide/sipaClaims"
 import { runSipaRecovery } from "../platform/oxide/sipaRecovery"
-import type { DepositStep } from "./useDepositFlow"
+
+/** The four native deposit screens this hook drives (owned here since the legacy hook retired). */
+export type DepositStep = "connect" | "detail" | "history" | "manual"
 
 /** How often the discovery→claim sync runs while the app is mounted. */
 const SYNC_INTERVAL_MS = 20_000

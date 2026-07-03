@@ -77,6 +77,20 @@ export const WALLETS: ListedWallet[] = [
 ]
 
 /**
+ * Canonical Reown Coinbase wallet ID — the `id` of the Coinbase entry above.
+ * Used by the deposit flow to detect a Coinbase pick and route through the
+ * EIP-681 deeplink path instead of WalletConnect (Coinbase doesn't speak WC
+ * v2; its MWP requires a Universal Link callback we don't have set up).
+ */
+export const COINBASE_WALLET_ID = "fd20dc426fb37566d803205b19bbc1d4096b248ac04548e3cfb6b3a38bd033aa"
+
+/** Short display form for a wallet address (0x12...abcd). */
+export function truncateAddress(addr: string): string {
+  if (addr.length <= 10) return addr
+  return `${addr.slice(0, 4)}...${addr.slice(-4)}`
+}
+
+/**
  * Resolve a wallet provider slug from its Reown content-hash id. Returns
  * `UNKNOWN_PROVIDER_SLUG` for unknown/missing inputs — never throws, since
  * this runs against legacy records and arbitrary WC peer metadata.
