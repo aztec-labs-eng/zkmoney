@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { composeWireNameHash } from "../../../src/platform/oxide/wireDomain"
+import { composeWireNameHash } from "../../src/core/services/wireDomain"
 
 // `cast namehash "alice.oxidedev.eth"` — the byte-exact wire node.
 const ALICE_OXIDEDEV = "0xb7d6f0b63c4bf46885e85b261ff4f8d4c2461b29c6159fd239426d839b9e1d3c"

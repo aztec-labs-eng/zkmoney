@@ -69,6 +69,8 @@ export type {
 
 export { normalizeTag, validateTag } from "../../../../front-core/src/utils/normalizeTag"
 
+export { composeWireNameHash } from "../../../../front-core/src/core/services/wireDomain"
+
 export { DepositStorage } from "../../../../front-core/src/core/services/deposits/DepositStorage"
 export type {
   DepositPhase,

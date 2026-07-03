@@ -24,9 +24,9 @@ import {
 
 import type { AccountServiceClient, UserOpJson } from "../accountService/AccountServiceClient"
 import { AccountServiceError } from "../accountService/AccountServiceClient"
+import { composeWireNameHash } from "@obsidion/front-core"
 import { deriveBootstrapKey, deriveStealthKey, type FieldLike } from "./oxideAccountKeys"
 import type { OxideWebAuthnSigner } from "./oxideWebAuthn"
-import { composeWireNameHash } from "./wireDomain"
 
 /** L1 reads the flow needs; the real impl wraps @oxide/l1-contracts + a viem PublicClient. */
 export interface OxideL1Reader {

@@ -18,7 +18,7 @@ import {
   type UserOpJson,
 } from "../../../src/platform/accountService/AccountServiceClient"
 import { deriveStealthKey } from "../../../src/platform/oxide/oxideAccountKeys"
-import { composeWireNameHash } from "../../../src/platform/oxide/wireDomain"
+import { composeWireNameHash } from "@obsidion/front-core"
 
 // AccountServiceClient (imported for AccountServiceError/UserOpJson) transitively
 // pulls in modules/app-attest → expo; the orchestration never calls AppAttest
