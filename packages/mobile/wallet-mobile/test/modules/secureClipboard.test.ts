@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const { nativeHolder } = vi.hoisted(() => ({
   nativeHolder: {
-    module: null as { setString: (v: string) => Promise<void> } | null,
+    module: null as {
+      setString: (v: string, localOnly: boolean, expirySeconds: number) => Promise<void>
+    } | null,
     throws: false,
   },
 }))
@@ -51,8 +53,19 @@ describe("setSecureClipboardString", () => {
 
     await setSecureClipboardString("bearer-url")
 
-    expect(setString).toHaveBeenCalledWith("bearer-url")
+    // secure defaults: local-only, 120s expiry
+    expect(setString).toHaveBeenCalledWith("bearer-url", true, 120)
     expect(Clipboard.setStringAsync).not.toHaveBeenCalled()
+  })
+
+  it("forwards localOnly + duration overrides to the native helper", async () => {
+    const setString = vi.fn().mockResolvedValue(undefined)
+    nativeHolder.module = { setString }
+    const { setSecureClipboardString } = await importHelper()
+
+    await setSecureClipboardString("bearer-url", { localOnly: false, durationSeconds: 300 })
+
+    expect(setString).toHaveBeenCalledWith("bearer-url", false, 300)
   })
 
   it("falls back to expo-clipboard in dev when the native module is missing", async () => {

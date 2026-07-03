@@ -1,21 +1,23 @@
 import ExpoModulesCore
 import UIKit
 
-// Pasteboard write with cross-device sync off (`localOnly`) and a short expiry,
-// so bearer values (paylink URLs, receive addresses) don't reach Universal
-// Clipboard or linger. expo-clipboard's JS API can't set these options.
+// Pasteboard write for bearer values (paylink URLs, receive addresses). The
+// caller sets both `localOnly` (cross-device Universal Clipboard sync) and the
+// expiry — expo-clipboard's JS API can't set either — so callers that want the
+// value to sync across the user's devices can opt in; the TS wrapper defaults
+// them to local-only and a short expiry.
 public class SecureClipboardModule: Module {
   public func definition() -> ModuleDefinition {
     Name("SecureClipboard")
 
-    AsyncFunction("setString") { (value: String, promise: Promise) in
+    AsyncFunction("setString") { (value: String, localOnly: Bool, expirySeconds: Double, promise: Promise) in
       // UIKit on main — Expo runs AsyncFunction bodies off the main thread.
       DispatchQueue.main.async {
         UIPasteboard.general.setItems(
           [["public.utf8-plain-text": value]],
           options: [
-            .localOnly: true,
-            .expirationDate: Date(timeIntervalSinceNow: 120),
+            .localOnly: localOnly,
+            .expirationDate: Date(timeIntervalSinceNow: expirySeconds),
           ]
         )
         promise.resolve(nil)
