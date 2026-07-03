@@ -98,8 +98,8 @@ aud_allowlist: {
     /** add_aud(aud: field) */
     add_aud: ((aud: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** assert_valid(h_iss: field, aud: field, pubkey_hash: field) */
-    assert_valid: ((h_iss: FieldLike, aud: FieldLike, pubkey_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** assert_valid(h_iss: field, aud: field, pubkey_hash: field, iat: integer) */
+    assert_valid: ((h_iss: FieldLike, aud: FieldLike, pubkey_hash: FieldLike, iat: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** constructor(operator: struct, guardian: struct) */
     constructor: ((operator: AztecAddressLike, guardian: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

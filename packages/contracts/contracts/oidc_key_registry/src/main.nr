@@ -37,6 +37,12 @@ pub contract OidcKeyRegistry {
     // rather than silently dropping a key.
     global MAX_KEYS_PER_ISSUER: u32 = 10;
 
+    // Max age of a zkJWT's iat for a claim proof to be accepted (14 days). Bounds how long a cached
+    // proof stays claimable, so a stale login token cannot claim after the email is reassigned to a
+    // new owner (ULT-149). Enforced here rather than in the caller because assert_valid is already an
+    // enqueued public call, so claim() pays no extra call to read the block timestamp.
+    global IAT_ALLOWED_DELAY: u64 = 1_209_600; // 14 * 24 * 60 * 60
+
     #[storage]
     struct Storage<Context> {
         operator: PublicMutable<AztecAddress, Context>,
@@ -119,16 +125,19 @@ pub contract OidcKeyRegistry {
 
     //--------------------------CLAIM-TIME CHECK--------------------------
 
-    // Assert (issuer, pubkey) is trusted at the current generation and the aud is allowed.
-    // Called by PaylinkEmail.claim; h_iss and pubkey_hash come from the verified zkJWT proof.
+    // Assert (issuer, pubkey) is trusted at the current generation, the aud is allowed, and the login
+    // token is still fresh. Called by PaylinkEmail.claim; h_iss, pubkey_hash and iat come from the
+    // verified zkJWT proof. Freshness is checked last so the aud / jwk revert reasons still surface
+    // first when a proof is both untrusted and stale.
     #[external("public")]
     #[view]
-    fn assert_valid(h_iss: Field, aud: Field, pubkey_hash: Field) {
+    fn assert_valid(h_iss: Field, aud: Field, pubkey_hash: Field, iat: u64) {
         assert(!self.storage.paused.read(), "registry paused");
         assert(self.storage.aud_allowlist.at(aud).read(), "invalid aud");
         let gen = self.storage.update_index.at(h_iss).read();
         let scoped = Poseidon2::hash([h_iss, gen as Field, pubkey_hash], 3);
         assert(self.storage.jwks_allowlist.at(scoped).read(), "invalid jwk");
+        assert(self.context.timestamp() <= iat + IAT_ALLOWED_DELAY, "stale zkJWT proof");
     }
 
     //--------------------------VIEWS--------------------------

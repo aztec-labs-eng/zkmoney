@@ -263,8 +263,13 @@ no writes (O(1)). The generation lives on-chain only and is never a proof input,
 re-sync that re-lists the same keys keeps already-issued proofs valid. Two roles: a hot **operator**
 (the backend JWK cron) rotates keys/auds; a cold **guardian** can invalidate issuers, pause claims,
 and rotate the operator, but cannot write keys. `PaylinkEmail` binds the registry address + zkJWT
-`vkey_hash` at deposit and reads them at claim. (The contract is `OidcKeyRegistry`; the backend
-service that maintains it keeps the deployment name `email-registry` — see §3.5.)
+`vkey_hash` at deposit and reads them at claim. The claim-time check `assert_valid(h_iss, aud,
+jwk_id, iat)` also gates token freshness — it asserts `now <= iat + IAT_ALLOWED_DELAY` (14 days) so a
+cached zkJWT proof cannot claim indefinitely after the email is reassigned to a new owner (ULT-149).
+Freshness lives here, folded into the single enqueued public view `claim` already makes, so `claim`
+pays no extra public call to read the block timestamp; it runs after the aud/jwk asserts so those
+revert reasons surface first. (The contract is `OidcKeyRegistry`; the backend service that maintains
+it keeps the deployment name `email-registry` — see §3.5.)
 
 **Claim status model:** "claimed" is _not_ a stored bit. It's `nullifierExists(paylinkNullifier)` —
 derived from the nullifier tree. This prevents double-claim trivially.

@@ -125,9 +125,11 @@ pub contract PaylinkEmail {
             self.context,
         );
 
-        // Verify (issuer, aud, jwk) against the bound OidcKeyRegistry at its current generation.
+        // Verify (issuer, aud, jwk) against the bound OidcKeyRegistry at its current generation, and
+        // reject a stale login token. iat is bound by the proof verified above; the freshness gate
+        // rides on this already-enqueued view so claim() adds no extra public call (ULT-149).
         OidcKeyRegistry::at(note.oidc_key_registry)
-            .assert_valid(h_iss, aud_hash, jwk_id)
+            .assert_valid(h_iss, aud_hash, jwk_id, iat as u64)
             .enqueue_view_incognito(self.context);
     }
 
