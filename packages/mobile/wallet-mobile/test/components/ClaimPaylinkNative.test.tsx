@@ -160,7 +160,7 @@ vi.mock("@/config", () => ({ GOOGLE_IOS_CLIENT_ID: "test-client-id" }))
 
 vi.mock("@/platform", () => ({
   createZkJwtService: () => ({
-    checkAndRecoverProving: () => undefined,
+    checkAndRecoverProving: async () => false,
     matchProofForPaylink: async () => null,
     proveInBackground: () => undefined,
     getCachedZkProof: async () => null,

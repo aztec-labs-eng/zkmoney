@@ -190,9 +190,11 @@ export function ClaimPaylinkNative({
     transitionedToSuccessRef.current = false
   }, [visible])
 
-  // Check for interrupted zkJWT proving on mount
+  // Check for interrupted zkJWT proving on mount. Fire-and-forget: swallow
+  // errors (e.g. a decrypt failure reading cached state) so this recovery
+  // probe can't surface as an unhandled promise rejection.
   useEffect(() => {
-    zkJwtService.checkAndRecoverProving()
+    zkJwtService.checkAndRecoverProving().catch(() => {})
   }, [zkJwtService])
 
   // Listen to proving progress events. Gate updates by our in-flight

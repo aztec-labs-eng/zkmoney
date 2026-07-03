@@ -5,11 +5,16 @@ import {
   type IStorageAdapter,
 } from "@obsidion/front-core"
 
-import { asyncStorageAdapter } from "../adapters/AsyncStorageAdapter"
 import { MobileZkJwtProver } from "./MobileZkJwtProver"
 
 export interface CreateZkJwtServiceOptions {
-  /** Persistent storage adapter; defaults to the shared AsyncStorage singleton. */
+  /**
+   * Persistent storage adapter. When omitted, the boot-primed
+   * `ZkJwtStorage.get()` singleton (backed by the MSK-derived
+   * EncryptedStorageAdapter) is used. Must be an EncryptedStorageAdapter —
+   * the proof cache persists the user's email + Aztec address, so
+   * ZkJwtStorage refuses a plain adapter.
+   */
   adapter?: IStorageAdapter
   /**
    * Optional EmailRegistry gate. When supplied, cached proofs are validated
@@ -25,10 +30,13 @@ export interface CreateZkJwtServiceOptions {
  * given persistent storage adapter.
  */
 export function createZkJwtService(opts: CreateZkJwtServiceOptions = {}): ZkJwtService {
-  const adapter = opts.adapter ?? asyncStorageAdapter
+  // Default to the boot-primed singleton; an explicit adapter (tests / web)
+  // gets its own instance. Both paths run ZkJwtStorage's encrypted-adapter
+  // brand check.
+  const storage = opts.adapter ? new ZkJwtStorage(opts.adapter) : ZkJwtStorage.get()
   return new ZkJwtService({
     prover: new MobileZkJwtProver(),
-    storage: new ZkJwtStorage(adapter),
+    storage,
     registry: opts.registry,
   })
 }
