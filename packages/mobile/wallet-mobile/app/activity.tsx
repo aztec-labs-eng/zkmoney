@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { View, StyleSheet, Alert, Share, Linking } from "react-native"
 import { useFocusEffect, useRouter } from "expo-router"
-import { setSecureClipboardString } from "../../modules/secure-clipboard"
+import { setSecureClipboardString } from "../modules/secure-clipboard"
 import type { Address } from "viem"
 import {
   useAccountContext,
