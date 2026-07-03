@@ -962,6 +962,8 @@ export interface NativeClaimPaylinkViewProps extends ViewProps {
   step: "input" | "confirm" | "claiming" | "cleaning-up" | "success" | "error"
   parsedAmount: string
   parsedType: string
+  /** Plaintext claim email from email-flavor links; empty for other flavors. */
+  parsedEmail: string
   provingStage: string
   provingElapsed: number
   /**

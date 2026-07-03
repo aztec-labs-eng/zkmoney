@@ -295,8 +295,7 @@ export const usePaylinkEmail = () => {
           untilClaimable: Number(untilClaimable),
         })
 
-        // Generate encrypted payment link
-        const paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
+        const paymentLink = await paylinkService.generatePaymentLink({ ...paylinkParams, email })
         await txLifecycleService.patchPaylinkSynthRow(queueId, {
           paylink: paymentLink,
         })

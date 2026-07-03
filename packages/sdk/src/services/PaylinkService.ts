@@ -90,6 +90,9 @@ export type PaylinkParams = {
   paylinkType: string
   amount: bigint
   commitment?: FieldLike
+  // Plaintext claim email (email flavor). Display hint so the claimer knows which
+  // account to sign in with; the commitment is what the contract enforces.
+  email?: string
   // The only public key a paylink can't derive from `secret`
   taggingPublicKey: PublicKey
   // Creator-only: the tagging secret behind `taggingPublicKey`.
