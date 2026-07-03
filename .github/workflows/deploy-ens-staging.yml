@@ -30,7 +30,7 @@ env:
   # Baked into the OffchainResolver constructor on-chain; a wrong domain
   # bricks every external CCIP-Read resolution.
   GATEWAY_URL: https://ens-gateway.staging.zk.money/ccip/{sender}/{data}
-  AZTEC_VERSION: 4.3.0
+  AZTEC_VERSION: 5.0.0-nightly.20260701
   # Alias created by iac/modules/kms-signing-key. Address-only — no signing
   # rights granted to the workflow's OIDC role; kms:Sign stays on the
   # runtime ens-gateway task role.

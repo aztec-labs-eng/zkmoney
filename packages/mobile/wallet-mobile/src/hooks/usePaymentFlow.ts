@@ -721,7 +721,7 @@ export function usePaymentFlow({
           const { TxHash } = await import("@aztec/stdlib/tx")
           const transferEventMessage = tokenService?.buildPreMineTransferEventMessage?.({
             offchainMessages,
-            recipient: AztecAddress.fromString(recipientAddress),
+            recipient: AztecAddress.fromStringUnsafe(recipientAddress),
             txHash: TxHash.fromString(txHash),
             blockNumber: Number(currentHead),
           })

@@ -21,7 +21,7 @@ packages:
   #   - oxide-lib: protocol library (codec, encryption, framing, content_hash,
   #     types, da_extractors) plus the TEE attestation subtree (`attestation/*`,
   #     including `pcr0`); every workspace consumer imports from a subpath here.
-  #   - end-to-end-oxide (@oxide/end-to-end): holds `generateTestAttestation`
+  #   - end-to-end (@oxide/end-to-end): holds `generateTestAttestation`
   #     (`test_utils/gen_test_attestation`) used by registerTeeSigner + deploy.
   #   - tee-enclave: hosts `LocalTeeSigner` (sandbox in-process signer).
   #     Requires native `secp256k1@5.0.1` build at install time.
@@ -32,9 +32,18 @@ packages:
   # build-oxide-tee.mjs handles the build order. The nitro-validator pre-built
   # `out/` and the parent l1-contracts forge build must run once before
   # `gen_abis.mjs` emits `l1-contracts/src/abis/`; the script orchestrates that.
+  # The remaining entries (atlatl-*, noir-contracts.js, oxide-relayer,
+  # resolver-*) are pulled in transitively as workspace deps of end-to-end.
   - vendor/oxide/yarn-project/oxide-lib
-  - vendor/oxide/yarn-project/end-to-end-oxide
+  - vendor/oxide/yarn-project/end-to-end
   - vendor/oxide/yarn-project/tee-enclave
   - vendor/oxide/yarn-project/l1-contracts
   - vendor/oxide/yarn-project/refund-proof
   - vendor/oxide/yarn-project/oxide-client
+  - vendor/oxide/yarn-project/atlatl-js
+  - vendor/oxide/yarn-project/atlatl-oxide
+  - vendor/oxide/yarn-project/noir-contracts.js
+  - vendor/oxide/yarn-project/oxide-relayer
+  - vendor/oxide/yarn-project/resolver-lib
+  - vendor/oxide/yarn-project/resolver-proof
+  - vendor/oxide/yarn-project/resolver-service

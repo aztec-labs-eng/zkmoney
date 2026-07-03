@@ -80,13 +80,9 @@ export function EnrollmentProvider({ children }: { children: React.ReactNode }) 
             throw new Error("EnrollmentContext: account is not ready")
           }
 
-          const accountAddress = obsidionAccount.getAddress()
-          const registeredAccounts = await obsidionWallet.pxe.getRegisteredAccounts()
-          const accountInfo = registeredAccounts.find((a: any) => a.address.equals(accountAddress))
-          const taggingPublicKey = accountInfo?.publicKeys?.masterTaggingPublicKey
-          if (!taggingPublicKey) {
-            throw new Error("EnrollmentContext: account tagging public key is not registered")
-          }
+          // v5 PublicKeys only carries the tagging key hash; re-derive the
+          // raw point from the account secret.
+          const taggingPublicKey = await obsidionAccount.getTaggingPublicKey()
 
           service.enrollInBackground(circuitManifest, vk, taggingPublicKey, {
             onProgress: (p) => {

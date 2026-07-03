@@ -161,9 +161,7 @@ export default function OnboardingScreen() {
 
         setPhase("preparingWallet")
         try {
-          const taggingPubKey = account
-            .getCompleteAddress()
-            .publicKeys.masterTaggingPublicKey.toString()
+          const taggingPubKey = (await account.getTaggingPublicKey()).toString()
           const tagAttestService = new TagAttestService()
           await tagAttestService.attestForAccount(
             account.getAddress().toString(),

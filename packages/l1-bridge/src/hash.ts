@@ -24,22 +24,22 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import { hexToBytes } from "@noble/hashes/utils"
 
 import {
-  computeStealthRecipientHash as oxideComputeStealthRecipientHash,
+  computeRecipientHash as oxideComputeStealthRecipientHash,
   getClaimContentHash as oxideGetClaimContentHash,
   getWithdrawContentHash as oxideGetWithdrawContentHash,
 } from "@oxide/oxide-lib/content_hash.js"
-import { PORTAL_CONSTANT_SECRET_HASH } from "@oxide/oxide-lib/constants.js"
+import { PORTAL_CONSTANT_SECRET_HASH } from "@oxide/oxide-lib/oxide_constants.gen.js"
 
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { Address, Hex } from "viem"
+import { Address, Hex, toHex } from "viem"
 
 /**
  * Constant secret hash for the NO_SECRET design — re-exported from oxide
- * as the single source of truth. `PORTAL_CONSTANT_SECRET_HASH` equals
- * `computeSecretHash(PORTAL_CONSTANT_SECRET)` (mirrored on L1 as
- * `TEEPortal.CONSTANT_SECRET_HASH`).
+ * as the single source of truth. `PORTAL_CONSTANT_SECRET_HASH` is the bigint
+ * `poseidon2Hash([Fr.ZERO], DomainSeparator.SECRET_HASH)`, rendered as a
+ * 32-byte hex string.
  */
-export const CONSTANT_SECRET_HASH = PORTAL_CONSTANT_SECRET_HASH.toString() as Hex
+export const CONSTANT_SECRET_HASH = toHex(PORTAL_CONSTANT_SECRET_HASH, { size: 32 })
 
 /**
  * Constant secret preimage for L2 claim. Aztec protocol internally computes

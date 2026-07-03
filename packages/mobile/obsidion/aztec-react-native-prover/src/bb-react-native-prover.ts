@@ -5,7 +5,11 @@ import type {
   HidingKernelToRollupPrivateInputs,
   PrivateExecutionStep,
   PrivateKernelCircuitPublicInputs,
+  PrivateKernelInit2CircuitPrivateInputs,
+  PrivateKernelInit3CircuitPrivateInputs,
   PrivateKernelInitCircuitPrivateInputs,
+  PrivateKernelInner2CircuitPrivateInputs,
+  PrivateKernelInner3CircuitPrivateInputs,
   PrivateKernelInnerCircuitPrivateInputs,
   PrivateKernelResetCircuitPrivateInputs,
   PrivateKernelSimulateOutput,
@@ -39,8 +43,16 @@ import type { NoirCompiledCircuitWithName } from '@aztec/stdlib/noir';
 import {
   convertHidingKernelPublicInputsToWitnessMapWithAbi,
   convertHidingKernelToRollupInputsToWitnessMapWithAbi,
+  convertPrivateKernelInit2InputsToWitnessMapWithAbi,
+  convertPrivateKernelInit2OutputsFromWitnessMapWithAbi,
+  convertPrivateKernelInit3InputsToWitnessMapWithAbi,
+  convertPrivateKernelInit3OutputsFromWitnessMapWithAbi,
   convertPrivateKernelInitInputsToWitnessMapWithAbi,
   convertPrivateKernelInitOutputsFromWitnessMapWithAbi,
+  convertPrivateKernelInner2InputsToWitnessMapWithAbi,
+  convertPrivateKernelInner2OutputsFromWitnessMapWithAbi,
+  convertPrivateKernelInner3InputsToWitnessMapWithAbi,
+  convertPrivateKernelInner3OutputsFromWitnessMapWithAbi,
   convertPrivateKernelInnerInputsToWitnessMapWithAbi,
   convertPrivateKernelInnerOutputsFromWitnessMapWithAbi,
   convertPrivateKernelResetInputsToWitnessMapWithAbi,
@@ -139,6 +151,60 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     );
   }
 
+  public async generateInit2Output(
+    inputs: PrivateKernelInit2CircuitPrivateInputs,
+  ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
+    const opId = currentOpId();
+    provingProgress.emitStageComplete(ProvingStage.Simulating, opId);
+    provingProgress.emitStageStart(ProvingStage.Witgen, opId);
+    return await this.generateCircuitOutput(
+      inputs,
+      'PrivateKernelInit2Artifact',
+      convertPrivateKernelInit2InputsToWitnessMapWithAbi,
+      convertPrivateKernelInit2OutputsFromWitnessMapWithAbi,
+    );
+  }
+
+  public async simulateInit2(
+    inputs: PrivateKernelInit2CircuitPrivateInputs,
+  ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
+    return await this.simulateCircuitOutput(
+      inputs,
+      'PrivateKernelInit2Artifact',
+      convertPrivateKernelInit2InputsToWitnessMapWithAbi,
+      convertPrivateKernelInit2OutputsFromWitnessMapWithAbi,
+    );
+  }
+
+  public async generateInit3Output(
+    inputs: PrivateKernelInit3CircuitPrivateInputs,
+  ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
+    const opId = currentOpId();
+    provingProgress.emitStageComplete(ProvingStage.Simulating, opId);
+    provingProgress.emitStageStart(ProvingStage.Witgen, opId);
+    return await this.generateCircuitOutput(
+      inputs,
+      'PrivateKernelInit3Artifact',
+      convertPrivateKernelInit3InputsToWitnessMapWithAbi,
+      convertPrivateKernelInit3OutputsFromWitnessMapWithAbi,
+    );
+  }
+
+  public async simulateInit3(
+    inputs: PrivateKernelInit3CircuitPrivateInputs,
+  ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
+    return await this.simulateCircuitOutput(
+      inputs,
+      'PrivateKernelInit3Artifact',
+      convertPrivateKernelInit3InputsToWitnessMapWithAbi,
+      convertPrivateKernelInit3OutputsFromWitnessMapWithAbi,
+    );
+  }
+
   public async generateInnerOutput(
     inputs: PrivateKernelInnerCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
@@ -148,6 +214,54 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
       'PrivateKernelInnerArtifact',
       convertPrivateKernelInnerInputsToWitnessMapWithAbi,
       convertPrivateKernelInnerOutputsFromWitnessMapWithAbi,
+    );
+  }
+
+  public async generateInner2Output(
+    inputs: PrivateKernelInner2CircuitPrivateInputs,
+  ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
+    return await this.generateCircuitOutput(
+      inputs,
+      'PrivateKernelInner2Artifact',
+      convertPrivateKernelInner2InputsToWitnessMapWithAbi,
+      convertPrivateKernelInner2OutputsFromWitnessMapWithAbi,
+    );
+  }
+
+  public async simulateInner2(
+    inputs: PrivateKernelInner2CircuitPrivateInputs,
+  ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
+    return await this.simulateCircuitOutput(
+      inputs,
+      'PrivateKernelInner2Artifact',
+      convertPrivateKernelInner2InputsToWitnessMapWithAbi,
+      convertPrivateKernelInner2OutputsFromWitnessMapWithAbi,
+    );
+  }
+
+  public async generateInner3Output(
+    inputs: PrivateKernelInner3CircuitPrivateInputs,
+  ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
+    return await this.generateCircuitOutput(
+      inputs,
+      'PrivateKernelInner3Artifact',
+      convertPrivateKernelInner3InputsToWitnessMapWithAbi,
+      convertPrivateKernelInner3OutputsFromWitnessMapWithAbi,
+    );
+  }
+
+  public async simulateInner3(
+    inputs: PrivateKernelInner3CircuitPrivateInputs,
+  ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
+    return await this.simulateCircuitOutput(
+      inputs,
+      'PrivateKernelInner3Artifact',
+      convertPrivateKernelInner3InputsToWitnessMapWithAbi,
+      convertPrivateKernelInner3OutputsFromWitnessMapWithAbi,
     );
   }
 
@@ -271,8 +385,11 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   ): Promise<PrivateKernelSimulateOutput<O>> {
     const compiledCircuit: NoirCompiledCircuitWithName =
       await this.artifactProvider.getSimulatedClientCircuitArtifactByName(circuitType);
+    // stdlib's NoirFunctionAbi and noir-types' Abi describe the same JSON;
+    // the declarations diverged nominally in v5.
+    const abi = compiledCircuit.abi as unknown as Abi;
     const t0 = Date.now();
-    const witnessMap = await convertInputs(inputs, compiledCircuit.abi);
+    const witnessMap = await convertInputs(inputs, abi);
     const t1 = Date.now();
     const outputWitness = await this.simulator
       .executeProtocolCircuit(witnessMap, compiledCircuit, foreignCallHandler)
@@ -286,7 +403,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     const t2 = Date.now();
 
     // Pass entire outputWitness object to enable binary path if available
-    const output = await convertOutputs(outputWitness as any, compiledCircuit.abi);
+    const output = await convertOutputs(outputWitness as any, abi);
     const t3 = Date.now();
 
     const abiEncodeMs = t1 - t0;
@@ -310,13 +427,15 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     this.log.debug(`Generating witness for ${circuitType}`);
     const compiledCircuit: NoirCompiledCircuitWithName =
       await this.artifactProvider.getClientCircuitArtifactByName(circuitType);
+    // See simulateCircuitOutput — same nominal NoirFunctionAbi/Abi divergence.
+    const abi = compiledCircuit.abi as unknown as Abi;
     const t0 = Date.now();
-    const witnessMap = await convertInputs(inputs, compiledCircuit.abi);
+    const witnessMap = await convertInputs(inputs, abi);
     const t1 = Date.now();
     const outputWitness = await this.simulator.executeProtocolCircuit(witnessMap, compiledCircuit, foreignCallHandler);
     const t2 = Date.now();
     // Pass entire outputWitness object to enable binary path if available
-    const output = await convertOutputs(outputWitness as any, compiledCircuit.abi);
+    const output = await convertOutputs(outputWitness as any, abi);
     const t3 = Date.now();
     const abiEncodeMs = t1 - t0;
     const execMs = (outputWitness as any).duration ?? t2 - t1;

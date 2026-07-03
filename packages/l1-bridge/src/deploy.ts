@@ -48,12 +48,12 @@ export const MOCK_TOKEN_DECIMALS = 6
 
 const ZERO_ADDRESS: Address = "0x0000000000000000000000000000000000000000"
 // Caps values mirroring oxide's `TEEPortalBase.t.sol`: refill 1e18 per second
-// up to a 500_000e18 ceiling, with a per-tx cap of 2500e18. Easily covers
-// USDC-decimal test deposits without triggering Caps math.
+// up to a 500_000e18 ceiling (the per-tx cap was dropped from the portal at
+// oxide 2212e8f). Easily covers USDC-decimal test deposits without
+// triggering Caps math.
 const ONE_ETH = 10n ** 18n
 const CAPS_RATE = ONE_ETH
 const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
-const CAPS_TX_LIMIT = 2_500n * ONE_ETH
 
 /**
  * Load compiled contract artifact from Foundry output. `solFile` lets the
@@ -212,7 +212,6 @@ export async function deployBridgeContracts(
     aztecStruct,
     CAPS_RATE,
     CAPS_GLOBAL_LIMIT,
-    CAPS_TX_LIMIT,
   ])
   console.log(`  TEEPortal deployed at: ${tokenPortal}`)
 
@@ -483,11 +482,11 @@ export async function deployBridgeContractsWithRealNitro(
   const frozenDepositVerifierEth = await deployFrozenDepositRefundVerifier(extendedClient)
   const unprocessedDepositVerifierEth = await deployUnprocessedDepositRefundVerifier(extendedClient)
 
-  // 6. Pool + SubsidyManager. v5 escrows via a Pool the portal registers on; the
-  //    subsidy manager backs prover-claim tips. The obsidion bringup does not use
-  //    tips, but the portal constructor requires a pool.
-  console.log("Deploying SubsidyManager + Pool...")
-  const subsidyManagerEth = await deploySubsidyManager(extendedClient)
+  // 6. Pool. v5 escrows via a Pool the portal registers on; the portal
+  //    constructor requires it, so it precedes the portal. The SubsidyManager
+  //    (prover-claim tips; unused by this bringup) now takes the portal
+  //    address in its constructor, so it moves to after the portal deploy.
+  console.log("Deploying Pool...")
   const poolEth = await deployPool(extendedClient, EthAddress.fromString(aztec.rollup), owner)
 
   // 7. TEEPortal (typed wrapper return).
@@ -510,9 +509,12 @@ export async function deployBridgeContractsWithRealNitro(
     },
     rate: CAPS_RATE,
     globalLimit: CAPS_GLOBAL_LIMIT,
-    txLimit: CAPS_TX_LIMIT,
   })
   console.log(`  TEEPortal: ${portal.address.toString()}`)
+
+  console.log("Deploying SubsidyManager...")
+  const subsidyManagerEth = await deploySubsidyManager(extendedClient, owner, portal.address)
+  console.log(`  SubsidyManager: ${subsidyManagerEth.toString()}`)
 
   // 8. Register the portal on the pool so escrow/withdraw route through it.
   const pool = new PoolContract(extendedClient, poolEth)

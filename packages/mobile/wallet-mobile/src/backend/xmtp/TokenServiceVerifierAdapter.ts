@@ -58,15 +58,15 @@ export class TokenServiceVerifierAdapter implements ITokenTransferVerifier {
     try {
       message = {
         ciphertext: envelope.ciphertext.map((hex) => Fr.fromString(hex)),
-        recipient: AztecAddress.fromString(envelope.recipient),
-        contractAddress: AztecAddress.fromString(envelope.contractAddress),
+        recipient: AztecAddress.fromStringUnsafe(envelope.recipient),
+        contractAddress: AztecAddress.fromStringUnsafe(envelope.contractAddress),
         txHash: TxHash.fromString(envelope.txHash),
         anchorBlockTimestamp: BigInt(envelope.anchorBlockTimestamp),
         blockNumber: envelope.blockNumber,
       }
       sdkClaims = {
-        sender: AztecAddress.fromString(claims.sender),
-        recipient: AztecAddress.fromString(claims.recipient),
+        sender: AztecAddress.fromStringUnsafe(claims.sender),
+        recipient: AztecAddress.fromStringUnsafe(claims.recipient),
         amount: BigInt(claims.amount),
         blockNumber: claims.blockNumber,
         txHash: TxHash.fromString(claims.txHash),
@@ -91,11 +91,13 @@ export class TokenServiceVerifierAdapter implements ITokenTransferVerifier {
       // Same pattern as `TokenBridgeService.ts:35` registers the relayer.
       // Idempotent on PXE side; cheap to repeat.
       try {
-        // await this.tokenService.registerSender(sdkClaims.sender)
-        await this.wallet.pxe.registerSender(sdkClaims.sender)
+        await this.wallet.pxe.registerTaggingSecretSource({
+          kind: "address-derived",
+          sender: sdkClaims.sender,
+        })
       } catch (err) {
         console.warn(
-          "[TokenServiceVerifierAdapter] registerSender failed; consume will still run but the note may not ingest",
+          "[TokenServiceVerifierAdapter] sender registration failed; consume will still run but the note may not ingest",
           err,
         )
       }

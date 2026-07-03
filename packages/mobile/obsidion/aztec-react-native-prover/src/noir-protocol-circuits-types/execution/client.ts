@@ -12,7 +12,11 @@ import type {
   HidingKernelToPublicPrivateInputs,
   HidingKernelToRollupPrivateInputs,
   PrivateKernelCircuitPublicInputs,
+  PrivateKernelInit2CircuitPrivateInputs,
+  PrivateKernelInit3CircuitPrivateInputs,
   PrivateKernelInitCircuitPrivateInputs,
+  PrivateKernelInner2CircuitPrivateInputs,
+  PrivateKernelInner3CircuitPrivateInputs,
   PrivateKernelInnerCircuitPrivateInputs,
   PrivateKernelResetCircuitPrivateInputsVariants,
   PrivateKernelTailCircuitPrivateInputs,
@@ -92,6 +96,56 @@ export async function convertPrivateKernelInitInputsToWitnessMapWithAbi(
 }
 
 /**
+ * Converts the inputs of the batched private kernel init-2 circuit (two app calls) into a witness map.
+ * Mirrors upstream v5 `execution/client.ts`; typed as InputMap because the internalized
+ * conversion/types.ts predates the batched variants.
+ */
+export async function convertPrivateKernelInit2InputsToWitnessMapWithAbi(
+  inputs: PrivateKernelInit2CircuitPrivateInputs,
+  privateKernelInit2Abi: Abi,
+): Promise<WitnessMap> {
+  const mapped: InputMap = {
+    tx_request: mapTxRequestToNoir(inputs.txRequest),
+    vk_tree_root: mapFieldToNoir(inputs.vkTreeRoot),
+    protocol_contracts: mapProtocolContractsToNoir(inputs.protocolContracts),
+    private_call_0: mapPrivateCallDataToNoir(inputs.privateCall0),
+    private_call_1: mapPrivateCallDataToNoir(inputs.privateCall1),
+    is_private_only: inputs.isPrivateOnly,
+    first_nullifier_hint: mapFieldToNoir(inputs.firstNullifierHint),
+    revertible_counter_hint: mapNumberToNoir(inputs.revertibleCounterHint),
+    app_public_inputs_0: mapPrivateCircuitPublicInputsToNoir(inputs.privateCall0.publicInputs),
+    app_public_inputs_1: mapPrivateCircuitPublicInputsToNoir(inputs.privateCall1.publicInputs),
+  };
+  pushTestData('private-kernel-init-2', mapped);
+  return await abiEncode(privateKernelInit2Abi, mapped);
+}
+
+/**
+ * Converts the inputs of the batched private kernel init-3 circuit (three app calls) into a witness map.
+ */
+export async function convertPrivateKernelInit3InputsToWitnessMapWithAbi(
+  inputs: PrivateKernelInit3CircuitPrivateInputs,
+  privateKernelInit3Abi: Abi,
+): Promise<WitnessMap> {
+  const mapped: InputMap = {
+    tx_request: mapTxRequestToNoir(inputs.txRequest),
+    vk_tree_root: mapFieldToNoir(inputs.vkTreeRoot),
+    protocol_contracts: mapProtocolContractsToNoir(inputs.protocolContracts),
+    private_call_0: mapPrivateCallDataToNoir(inputs.privateCall0),
+    private_call_1: mapPrivateCallDataToNoir(inputs.privateCall1),
+    private_call_2: mapPrivateCallDataToNoir(inputs.privateCall2),
+    is_private_only: inputs.isPrivateOnly,
+    first_nullifier_hint: mapFieldToNoir(inputs.firstNullifierHint),
+    revertible_counter_hint: mapNumberToNoir(inputs.revertibleCounterHint),
+    app_public_inputs_0: mapPrivateCircuitPublicInputsToNoir(inputs.privateCall0.publicInputs),
+    app_public_inputs_1: mapPrivateCircuitPublicInputsToNoir(inputs.privateCall1.publicInputs),
+    app_public_inputs_2: mapPrivateCircuitPublicInputsToNoir(inputs.privateCall2.publicInputs),
+  };
+  pushTestData('private-kernel-init-3', mapped);
+  return await abiEncode(privateKernelInit3Abi, mapped);
+}
+
+/**
  * Converts the inputs of the private kernel inner circuit into a witness map
  * @param inputs - The private kernel inputs.
  * @returns The witness map
@@ -113,6 +167,50 @@ export async function convertPrivateKernelInnerInputsToWitnessMapWithAbi(
   pushTestData('private-kernel-inner', mapped);
   const initialWitnessMap = await abiEncode(privateKernelInnerAbi, mapped);
   return initialWitnessMap;
+}
+
+/**
+ * Converts the inputs of the batched private kernel inner-2 circuit (two app calls) into a witness map.
+ */
+export async function convertPrivateKernelInner2InputsToWitnessMapWithAbi(
+  inputs: PrivateKernelInner2CircuitPrivateInputs,
+  privateKernelInner2Abi: Abi,
+): Promise<WitnessMap> {
+  const mapped: InputMap = {
+    previous_kernel: mapPrivateKernelDataToNoir(inputs.previousKernel),
+    previous_kernel_public_inputs: mapPrivateKernelCircuitPublicInputsToNoir(
+      inputs.previousKernel.publicInputs,
+    ),
+    private_call_0: mapPrivateCallDataToNoir(inputs.privateCall0),
+    private_call_1: mapPrivateCallDataToNoir(inputs.privateCall1),
+    app_public_inputs_0: mapPrivateCircuitPublicInputsToNoir(inputs.privateCall0.publicInputs),
+    app_public_inputs_1: mapPrivateCircuitPublicInputsToNoir(inputs.privateCall1.publicInputs),
+  };
+  pushTestData('private-kernel-inner-2', mapped);
+  return await abiEncode(privateKernelInner2Abi, mapped);
+}
+
+/**
+ * Converts the inputs of the batched private kernel inner-3 circuit (three app calls) into a witness map.
+ */
+export async function convertPrivateKernelInner3InputsToWitnessMapWithAbi(
+  inputs: PrivateKernelInner3CircuitPrivateInputs,
+  privateKernelInner3Abi: Abi,
+): Promise<WitnessMap> {
+  const mapped: InputMap = {
+    previous_kernel: mapPrivateKernelDataToNoir(inputs.previousKernel),
+    previous_kernel_public_inputs: mapPrivateKernelCircuitPublicInputsToNoir(
+      inputs.previousKernel.publicInputs,
+    ),
+    private_call_0: mapPrivateCallDataToNoir(inputs.privateCall0),
+    private_call_1: mapPrivateCallDataToNoir(inputs.privateCall1),
+    private_call_2: mapPrivateCallDataToNoir(inputs.privateCall2),
+    app_public_inputs_0: mapPrivateCircuitPublicInputsToNoir(inputs.privateCall0.publicInputs),
+    app_public_inputs_1: mapPrivateCircuitPublicInputsToNoir(inputs.privateCall1.publicInputs),
+    app_public_inputs_2: mapPrivateCircuitPublicInputsToNoir(inputs.privateCall2.publicInputs),
+  };
+  pushTestData('private-kernel-inner-3', mapped);
+  return await abiEncode(privateKernelInner3Abi, mapped);
 }
 
 /**
@@ -234,6 +332,30 @@ export async function convertPrivateKernelInitOutputsFromWitnessMapWithAbi(
 }
 
 /**
+ * Converts the outputs of the batched private kernel init-2 circuit from a witness map.
+ */
+export async function convertPrivateKernelInit2OutputsFromWitnessMapWithAbi(
+  outputs: WitnessInput,
+  privateKernelInit2Abi: Abi,
+): Promise<PrivateKernelCircuitPublicInputs> {
+  const decodedInputs: DecodedInputs = await abiDecode(privateKernelInit2Abi, outputs);
+  const returnType = decodedInputs.return_value as PrivateKernelInitReturnType;
+  return mapPrivateKernelCircuitPublicInputsFromNoir(returnType);
+}
+
+/**
+ * Converts the outputs of the batched private kernel init-3 circuit from a witness map.
+ */
+export async function convertPrivateKernelInit3OutputsFromWitnessMapWithAbi(
+  outputs: WitnessInput,
+  privateKernelInit3Abi: Abi,
+): Promise<PrivateKernelCircuitPublicInputs> {
+  const decodedInputs: DecodedInputs = await abiDecode(privateKernelInit3Abi, outputs);
+  const returnType = decodedInputs.return_value as PrivateKernelInitReturnType;
+  return mapPrivateKernelCircuitPublicInputsFromNoir(returnType);
+}
+
+/**
  * Converts the outputs of the private kernel inner circuit from a witness map.
  * @param outputs - The private kernel outputs (WitnessMap, binary, or object with witnessBinary)
  * @returns The public inputs.
@@ -243,6 +365,30 @@ export async function convertPrivateKernelInnerOutputsFromWitnessMapWithAbi(
   privateKernelInnerAbi: Abi,
 ): Promise<PrivateKernelCircuitPublicInputs> {
   const decodedInputs: DecodedInputs = await abiDecode(privateKernelInnerAbi, outputs);
+  const returnType = decodedInputs.return_value as PrivateKernelInnerReturnType;
+  return mapPrivateKernelCircuitPublicInputsFromNoir(returnType);
+}
+
+/**
+ * Converts the outputs of the batched private kernel inner-2 circuit from a witness map.
+ */
+export async function convertPrivateKernelInner2OutputsFromWitnessMapWithAbi(
+  outputs: WitnessInput,
+  privateKernelInner2Abi: Abi,
+): Promise<PrivateKernelCircuitPublicInputs> {
+  const decodedInputs: DecodedInputs = await abiDecode(privateKernelInner2Abi, outputs);
+  const returnType = decodedInputs.return_value as PrivateKernelInnerReturnType;
+  return mapPrivateKernelCircuitPublicInputsFromNoir(returnType);
+}
+
+/**
+ * Converts the outputs of the batched private kernel inner-3 circuit from a witness map.
+ */
+export async function convertPrivateKernelInner3OutputsFromWitnessMapWithAbi(
+  outputs: WitnessInput,
+  privateKernelInner3Abi: Abi,
+): Promise<PrivateKernelCircuitPublicInputs> {
+  const decodedInputs: DecodedInputs = await abiDecode(privateKernelInner3Abi, outputs);
   const returnType = decodedInputs.return_value as PrivateKernelInnerReturnType;
   return mapPrivateKernelCircuitPublicInputsFromNoir(returnType);
 }

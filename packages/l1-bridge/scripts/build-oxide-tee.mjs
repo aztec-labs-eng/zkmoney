@@ -26,7 +26,14 @@
 // the script is idempotent and a full from-cold run is ~60-120s.
 
 import { execFileSync } from "node:child_process"
-import { existsSync, statSync, readdirSync, mkdirSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  statSync,
+  readdirSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -37,22 +44,25 @@ const YARN_PROJECT = resolve(VENDOR_ROOT, "yarn-project")
 const L1_CONTRACTS = resolve(VENDOR_ROOT, "l1-contracts")
 const NITRO = resolve(L1_CONTRACTS, "lib/nitro-validator")
 
-// All ABI .ts files gen_abis.mjs writes. The sentinel for the abi step
-// checks every file exists, not just TEEPortal.ts — gen_abis.mjs writes one
-// at a time and a partial run (e.g. crashed on a missing forge artifact)
-// would otherwise let a subsequent run skip ABI generation entirely.
-const ABI_TARGETS = [
-  "TEEPortal.ts",
-  "MockCertManager.ts",
-  "MockNitroValidator.ts",
-  "MockPredicate.ts",
-  "OxideTestERC20.ts",
-  "TestCertManager.ts",
-  "FrozenNotesEscapeDoorVerifier.ts",
-  "FrozenMessageEscapeDoorVerifier.ts",
-  "CertManager.ts",
-  "NitroValidator.ts",
-]
+// The ABI .ts files gen_abis.mjs writes — derived from its own TARGETS map so
+// the sentinel never under-covers when oxide adds a contract. gen_abis.mjs
+// emits one `<sym>.ts` per TARGETS key; its generation loop runs at module
+// load, so we parse the keys from its source instead of importing it. The
+// completeness check matters because gen_abis.mjs writes one file at a time:
+// a partial run (crashed on a missing forge artifact) must not let a later run
+// skip ABI generation entirely.
+const GEN_ABIS = resolve(YARN_PROJECT, "l1-contracts/scripts/gen_abis.mjs")
+const ABI_TARGETS = (() => {
+  const src = readFileSync(GEN_ABIS, "utf8")
+  const start = src.indexOf("const TARGETS = {")
+  const block = src.slice(start, src.indexOf("\n};", start))
+  const targets = [...block.matchAll(/(\w+):\s*\{/g)].map((m) => `${m[1]}.ts`)
+  if (targets.length === 0) {
+    console.error(`ERROR: could not derive ABI targets from ${GEN_ABIS}`)
+    process.exit(1)
+  }
+  return targets
+})()
 const ABI_DIR = resolve(YARN_PROJECT, "l1-contracts/src/abis")
 
 // Sentinel files that mark each upstream-build step as done.
@@ -76,16 +86,26 @@ const SENTINELS = {
 
 // Topological order: leaves first. oxide-lib has no @oxide/* deps and now hosts
 // the TEE attestation subtree (formerly the standalone tee-attestation package);
-// everything else depends on it. tee-enclave hosts LocalTeeSigner. end-to-end-oxide
-// carries the `generateTestAttestation` fixture consumed by registerTeeSigner + deploy.
+// everything else depends on it. tee-enclave hosts LocalTeeSigner. end-to-end
+// (renamed from end-to-end-oxide at oxide 2212e8f) is oxide's full E2E suite;
+// we consume ONLY dest/src/test_utils/gen_test_attestation.js from it, so it
+// gets a narrowed include (see writeBuildConfig) — its atlatl/resolver/relayer
+// workspace siblings exist for pnpm install but are never built or imported.
 const PACKAGES = [
   "oxide-lib",
   "tee-enclave",
   "l1-contracts",
   "refund-proof",
+  "noir-contracts.js",
   "oxide-client",
-  "end-to-end-oxide",
+  "end-to-end",
 ]
+
+// Per-package include override: limit end-to-end to the one entrypoint we
+// consume (tsc pulls its transitive imports in automatically).
+const PACKAGE_INCLUDE = {
+  "end-to-end": ["src/test_utils/gen_test_attestation.ts"],
+}
 
 function newestMtime(dir) {
   let newest = 0
@@ -182,13 +202,14 @@ if (!tsc) {
 // pnpm-workspace level (oxide's CI yarn-install does), so test files trip
 // "Cannot find name 'describe'". The override is idempotent and lives inside
 // the submodule tree (untracked); cleaner than editing the vendored tsconfig.
-function writeBuildConfig(pkgDir) {
+function writeBuildConfig(pkgDir, include) {
   const overridePath = resolve(pkgDir, "tsconfig.build.json")
   writeFileSync(
     overridePath,
     JSON.stringify(
       {
         extends: "./tsconfig.json",
+        ...(include ? { include } : {}),
         exclude: ["**/*.test.ts"],
       },
       null,
@@ -206,6 +227,6 @@ for (const pkg of PACKAGES) {
     continue
   }
   console.error(`Building @oxide/${pkg} dest/ ...`)
-  const buildConfig = writeBuildConfig(dir)
+  const buildConfig = writeBuildConfig(dir, PACKAGE_INCLUDE[pkg])
   execFileSync(tsc, ["-p", buildConfig], { stdio: "inherit" })
 }

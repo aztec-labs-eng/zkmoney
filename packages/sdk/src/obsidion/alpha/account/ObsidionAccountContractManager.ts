@@ -145,6 +145,15 @@ export class ObsidionAccountContractManager {
     )
   }
 
+  /**
+   * Raw master tagging public key point. v5 `PublicKeys` carries only the
+   * domain-separated hash, so consumers that need the point (tag attestation,
+   * app-attest enrollment) re-derive it from the account secret here.
+   */
+  public async getMasterTaggingPublicKey() {
+    return (await deriveKeys(this.secretKey)).masterTaggingPublicKey
+  }
+
   private async registerAccount(): Promise<void> {
     const instance = await this.getContractInstance()
     await this.contractService.registerUserAccount(instance, this.secretKey, this.contractName)
