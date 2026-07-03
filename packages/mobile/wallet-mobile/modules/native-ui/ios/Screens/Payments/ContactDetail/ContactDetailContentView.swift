@@ -13,10 +13,14 @@ struct ContactDetailContentView: View {
     var onDeposit: () -> Void = {}
     var onWithdraw: () -> Void = {}
     var onCancelRequest: (String) -> Void = { _ in }
+    /// "Cancel payment" on a pending sent-transfer detail (frame 7458-6276).
+    var onCancelPayment: (String) -> Void = { _ in }
     var onAcceptRequest: (String) -> Void = { _ in }
     var onDeclineRequest: (String) -> Void = { _ in }
     var onBridgeTxTap: (String) -> Void = { _ in }
     var onDeleteContact: () -> Void = {}
+    /// "See all N transactions" tap on the received-transfer detail (frame 14).
+    var onSeeAllTransactions: () -> Void = {}
 
     @State private var selectedMessage: ContactChatMessage? = nil
     @State private var profileSheetVisible: Bool = false
@@ -25,6 +29,10 @@ struct ContactDetailContentView: View {
     /// dismiss the detail sheet (clear `selectedMessage`) and re-open the
     /// profile sheet from the `.sheet(onDismiss:)` callback.
     @State private var pendingShowProfile: Bool = false
+    /// The message the detail overlay renders. Held separately from
+    /// `selectedMessage` so the card keeps its content through the slide-down
+    /// dismiss transition after `selectedMessage` clears to nil.
+    @State private var lastDetailMessage: ContactChatMessage? = nil
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -58,6 +66,9 @@ struct ContactDetailContentView: View {
                             if viewModel.contact.isL1Address {
                                 onBridgeTxTap(message.id)
                             } else {
+                                // Declined requests are now tappable too (frame
+                                // 7579-5613 → declined detail sheet 7579-5675).
+                                lastDetailMessage = message
                                 selectedMessage = message
                             }
                         }
@@ -93,25 +104,23 @@ struct ContactDetailContentView: View {
         // delay on every UIScrollView in the hierarchy makes button taps
         // register immediately.
         .disableScrollViewTouchDelay()
-        .opacity(viewModel.visible ? 1 : 0)
-        .sheet(
-            item: $selectedMessage,
-            onDismiss: {
-                if pendingShowProfile {
-                    pendingShowProfile = false
-                    // Tiny delay so the system has a frame to clean up the
-                    // first sheet's host before mounting the next; without
-                    // it, iOS occasionally cancels the second presentation.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                        profileSheetVisible = true
-                    }
-                }
+        // Floating overlays, not system `.sheet`s (see `floatingSheet`). The
+        // detail sheet is item-driven via `selectedMessage`; `lastDetailMessage`
+        // keeps the card painted through the slide-out after it clears. Applied
+        // *before* `.opacity` so the scrim + card fade with the screen if it
+        // hides while a sheet is open (an overlay isn't window-level like a
+        // system `.sheet`).
+        .floatingSheet(
+            isPresented: Binding(
+                get: { selectedMessage != nil },
+                set: { if !$0 { selectedMessage = nil } }
+            )
+        ) {
+            if let message = lastDetailMessage {
+                detailSheet(for: message)
             }
-        ) { message in
-            detailSheet(for: message)
-                .modifier(SheetPresentationModifier())
         }
-        .sheet(isPresented: $profileSheetVisible) {
+        .floatingSheet(isPresented: $profileSheetVisible) {
             ContactProfileSheet(
                 contact: viewModel.contact,
                 onClose: { profileSheetVisible = false },
@@ -120,7 +129,19 @@ struct ContactDetailContentView: View {
                     onDeleteContact()
                 }
             )
-            .modifier(SheetPresentationModifier())
+        }
+        .opacity(viewModel.visible ? 1 : 0)
+        // Chain detail → profile: tapping the in-sheet identity hero clears
+        // `selectedMessage` (dismissing the detail overlay) with
+        // `pendingShowProfile` latched; once it lands on nil, open the profile
+        // overlay after the slide-out so the two don't visually overlap.
+        .onChange(of: selectedMessage?.id) { id in
+            if id == nil && pendingShowProfile {
+                pendingShowProfile = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    profileSheetVisible = true
+                }
+            }
         }
     }
 
@@ -128,7 +149,7 @@ struct ContactDetailContentView: View {
 
     private var topBar: some View {
         TopNavBar(
-            title: { TopNavBarStackedTitle(name: viewModel.contact.name, handle: viewModel.contact.displayHandle) },
+            title: { TopNavBarStackedTitle(name: viewModel.contact.handleName, handle: viewModel.contact.handleSuffix) },
             leading: {
                 TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: onBack)
             },
@@ -181,27 +202,49 @@ struct ContactDetailContentView: View {
         switch message.role {
         case .incomingReceive:
             ContactChatDetailSheet(
-                variant: .transfer(isSent: false),
+                variant: .receivedTransfer,
                 amount: message.amount.replacingOccurrences(of: "-", with: "+"),
                 contact: viewModel.contact,
                 date: dateString,
+                transactionId: message.id.count > 12
+                    ? "\(message.id.prefix(6))...\(message.id.suffix(4))"
+                    : message.id,
+                transactionCount: viewModel.messages.count,
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
                 currentUserAvatarColors: viewModel.currentUserAvatarColors,
                 onClose: { selectedMessage = nil },
-                onShowProfile: showProfile
+                onShowProfile: showProfile,
+                onSeeAll: {
+                    selectedMessage = nil
+                    onSeeAllTransactions()
+                }
             )
-        case .outgoingSend:
+        case .outgoingSend(let status):
+            // Frames 7458-6276 (pending) / 7458-6488 (completed) / 7585-7142
+            // (canceled) — the status-driven sent-transfer detail.
             ContactChatDetailSheet(
-                variant: .transfer(isSent: true),
-                amount: message.amount,
+                variant: .sentTransfer(status: sentDetailStatus(status)),
+                amount: message.amount.replacingOccurrences(of: "-", with: ""),
                 contact: viewModel.contact,
                 date: dateString,
+                transactionId: message.id.count > 12
+                    ? "\(message.id.prefix(6))...\(message.id.suffix(4))"
+                    : message.id,
+                transactionCount: viewModel.messages.count,
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
                 currentUserAvatarColors: viewModel.currentUserAvatarColors,
                 onClose: { selectedMessage = nil },
-                onShowProfile: showProfile
+                onCancelPayment: {
+                    onCancelPayment(message.id)
+                    selectedMessage = nil
+                },
+                onShowProfile: showProfile,
+                onSeeAll: {
+                    selectedMessage = nil
+                    onSeeAllTransactions()
+                }
             )
         case .outgoingRequest:
             ContactChatDetailSheet(
@@ -209,6 +252,9 @@ struct ContactDetailContentView: View {
                 amount: message.amount,
                 contact: viewModel.contact,
                 date: dateString,
+                transactionId: message.id.count > 12
+                    ? "\(message.id.prefix(6))...\(message.id.suffix(4))"
+                    : message.id,
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
                 currentUserAvatarColors: viewModel.currentUserAvatarColors,
@@ -239,6 +285,28 @@ struct ContactDetailContentView: View {
                 },
                 onShowProfile: showProfile
             )
+        case .declinedRequest:
+            // Frame 7579-5675: declined request detail — strikethrough amount,
+            // red "✕ Declined" status. Reuses the request-detail layout.
+            ContactChatDetailSheet(
+                variant: .declined,
+                amount: message.amount,
+                contact: viewModel.contact,
+                date: dateString,
+                transactionId: message.id.count > 12
+                    ? "\(message.id.prefix(6))...\(message.id.suffix(4))"
+                    : message.id,
+                transactionCount: viewModel.messages.count,
+                currentUserName: viewModel.currentUserName,
+                currentUserHandle: viewModel.currentUserHandle,
+                currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                onClose: { selectedMessage = nil },
+                onShowProfile: showProfile,
+                onSeeAll: {
+                    selectedMessage = nil
+                    onSeeAllTransactions()
+                }
+            )
         case .withdrawal:
             // Onchain withdrawal — reuse the outgoing transfer detail sheet.
             ContactChatDetailSheet(
@@ -267,28 +335,16 @@ struct ContactDetailContentView: View {
             )
         }
     }
-}
 
-/// Applies iOS 16+ presentation niceties (height detent, custom background)
-/// while staying compatible with iOS 15 — the system default sheet height is
-/// fine on older OSes.
-private struct SheetPresentationModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        // System drag indicator is hidden — `ContactChatDetailSheet`
-        // renders its own `SheetDragHandle`, matching the convention used
-        // by every other sheet in the app (`ContactConfirmationSheet`,
-        // `CancelConfirmSheet`, `AddContactSheetView`, etc.).
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDetents([.large])
-                .presentationDragIndicator(.hidden)
-                .presentationBackground(AppTheme.background)
-        } else if #available(iOS 16.0, *) {
-            content
-                .presentationDetents([.large])
-                .presentationDragIndicator(.hidden)
-        } else {
-            content
+    /// Map a chat message's transfer status to the sent-detail sheet status.
+    private func sentDetailStatus(
+        _ status: ContactChatMessage.Status
+    ) -> ContactChatDetailSheet.SentStatus {
+        switch status {
+        case .pending: return .pending
+        case .confirmed: return .completed
+        case .cancelled: return .canceled
+        case .failed: return .failed
         }
     }
 }
@@ -316,16 +372,18 @@ private func makePreviewContactDetailVM(empty: Bool = false, l1: Bool = false) -
     let vm = ContactDetailViewModel()
     vm.visible = true
     vm.contact = PaymentContact(
-        id: "alice",
-        name: "Alice Anderson",
-        tag: "@alice",
-        address: l1 ? "0x1234abcd5678ef90" : nil,
+        id: l1 ? "l1:rainbow:0x1234abcd5678ef90abcdef0123456789abcdef01" : "cyphergirl",
+        // L1 wallets show the user's saved label as the title (address moves to
+        // the profile sheet); L2 contacts show their @handle.
+        name: l1 ? "My cold wallet" : "cyphergirl",
+        tag: l1 ? "0x1234...ef01" : "@cyphergirl.zk.money",
+        address: l1 ? "0x1234abcd5678ef90abcdef0123456789abcdef01" : nil,
         addressKind: l1 ? "ethereum-l1" : "aztec-l2",
-        provenance: nil,
+        provenance: l1 ? "saved-recipient" : nil,
         avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
     )
     vm.currentUserName = "Honk"
-    vm.currentUserHandle = "@honktheg00se"
+    vm.currentUserHandle = "@honktheg00se.zk.money"
     if !empty {
         vm.messages = [
             ContactChatMessage(

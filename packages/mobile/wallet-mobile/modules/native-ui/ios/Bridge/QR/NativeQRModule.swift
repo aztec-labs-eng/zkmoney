@@ -7,20 +7,13 @@ public class NativeQRModule: Module {
         View(NativeQRExpoView.self) {
             Events(
                 "onBack",
-                "onHelp",
                 "onShare",
-                "onScan",
+                "onCopy",
                 "onScanResult"
             )
 
             Prop("visible") { (view, value: Bool?) in
                 DispatchQueue.main.async { view.viewModel.visible = value ?? false }
-            }
-            Prop("userName") { (view, value: String?) in
-                DispatchQueue.main.async { view.viewModel.userName = value ?? "" }
-            }
-            Prop("userHandle") { (view, value: String?) in
-                DispatchQueue.main.async { view.viewModel.userHandle = value ?? "" }
             }
             Prop("payload") { (view, value: String?) in
                 DispatchQueue.main.async { view.viewModel.payload = value ?? "" }

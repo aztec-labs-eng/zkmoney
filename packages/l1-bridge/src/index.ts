@@ -75,6 +75,7 @@ export {
   deployBridgeContractsWithRealNitro,
   initializePortal,
   mintTestTokens,
+  transferTestTokens,
   loadArtifact,
   MOCK_TOKEN_DECIMALS,
   type DeploymentResult,

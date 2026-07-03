@@ -273,12 +273,6 @@ if [[ $RESET_DB -eq 1 ]]; then
   else
     warn "docker not in PATH — skipping docker volume wipe"
   fi
-
-  # Wipe file-based paylink state (clean-db.sh's responsibility — covered here so
-  # --reset-db is a complete state reset).
-  rm_path \
-    "$REPO_ROOT/packages/backend/paylinkStorage/data/sandbox" \
-    "$REPO_ROOT/packages/backend/paylinkStorage/data/testnet"
 fi
 
 if [[ $RESET_XCODE -eq 1 ]]; then

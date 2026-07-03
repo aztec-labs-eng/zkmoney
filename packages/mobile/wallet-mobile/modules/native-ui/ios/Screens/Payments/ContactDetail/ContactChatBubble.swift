@@ -19,9 +19,11 @@ struct ContactChatBubble: View {
         case .outgoingSend(let status):
             outgoingSendBubble(status: status)
         case .outgoingRequest:
-            outgoingRequestBubble(onCancel: onTap ?? {})
+            outgoingRequestBubble()
         case .incomingRequest:
             incomingRequestBubble(onView: onTap ?? {})
+        case .declinedRequest:
+            declinedRequestBubble()
         case .withdrawal(let status):
             withdrawalBubble(status: status)
         case .deposit(let status):
@@ -50,7 +52,7 @@ struct ContactChatBubble: View {
             avatar(party: .contact)
             tappableBubble {
                 VStack(alignment: .leading, spacing: 8) {
-                    pill(label: "You receive", direction: .left, color: transferPillColor(status))
+                    pill(label: "Received", direction: .left, color: transferPillColor(status))
                     Text(message.amount)
                         .font(.appTitleMedium)
                         .foregroundColor(AppTheme.primaryText)
@@ -73,12 +75,19 @@ struct ContactChatBubble: View {
             Spacer(minLength: 0)
             tappableBubble {
                 VStack(alignment: .trailing, spacing: 8) {
-                    pill(label: "You sent", direction: .right, color: transferPillColor(status))
+                    pill(label: "Sent", direction: .right, color: transferPillColor(status))
                     Text(message.amount)
                         .font(.appTitleMedium)
                         .foregroundColor(AppTheme.primaryText)
                         .lineLimit(1)
-                    footer(status: status, alignment: .trailing)
+                    // Figma 12: the in-flight sent bubble reads "Sending..." with
+                    // a light spinner on the bright gradient (not a timestamp).
+                    footer(
+                        status: status,
+                        alignment: .trailing,
+                        pendingLabel: "Sending...",
+                        pendingTint: .white
+                    )
                 }
                 .padding(12)
                 .background(
@@ -89,42 +98,36 @@ struct ContactChatBubble: View {
         }
     }
 
-    // MARK: - Outgoing request (right, golden)
+    // MARK: - Outgoing request (right, purple→cyan gradient — frame 7458-3532)
 
-    private func outgoingRequestBubble(onCancel: @escaping () -> Void) -> some View {
+    /// Tappable (opens the request detail sheet). Per the revised Figma the
+    /// outgoing request bubble matches the Send-bubble treatment — a purple→cyan
+    /// gradient with a white "Requested" pill — and no longer carries an inline
+    /// Cancel button (cancel moved to the detail sheet).
+    private func outgoingRequestBubble() -> some View {
         HStack(alignment: .bottom, spacing: 4) {
             Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 8) {
-                pill(label: "You requested", direction: .right, color: AppTheme.accentGold)
-                Text(message.amount)
-                    .font(.appTitleMedium)
-                    .foregroundColor(AppTheme.primaryText)
-                    .lineLimit(1)
-                Text(message.timeLabel)
-                    .font(.appMicro)
-                    .tracking(-0.121)
-                    .foregroundColor(AppTheme.secondaryText)
-                    .padding(.horizontal, 4)
-
-                Button(action: onCancel) {
-                    Text("Cancel request")
-                        .font(.appBodySemibold)
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 32)
-                        .padding(.vertical, 8)
-                        .background(
-                            Capsule().fill(AppTheme.primaryText.opacity(0.05))
-                        )
+            tappableBubble {
+                VStack(alignment: .trailing, spacing: 8) {
+                    pill(label: "Requested", direction: .right, color: .white)
+                    Text(message.amount)
+                        .font(.appTitleMedium)
+                        .foregroundColor(AppTheme.primaryText)
+                        .lineLimit(1)
+                    Text(message.timeLabel)
+                        .font(.appMicro)
+                        .tracking(-0.121)
+                        .foregroundColor(AppTheme.secondaryText)
+                        .padding(.horizontal, 4)
                 }
-                .buttonStyle(ScaleButtonStyle())
-            }
-            .padding(12)
-            .background(
-                bubbleBackground(
-                    corners: .outgoingShape,
-                    fill: AppTheme.accentGold.opacity(0.1)
+                .padding(12)
+                .background(
+                    bubbleBackground(
+                        corners: .outgoingShape,
+                        fill: AppTheme.purpleCyanGradient
+                    )
                 )
-            )
+            }
             avatar(party: .currentUser)
         }
     }
@@ -167,6 +170,51 @@ struct ContactChatBubble: View {
                     fill: AppTheme.accentGold.opacity(0.1)
                 )
             )
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: - Declined request (left, strikethrough — frame 7579-5613)
+
+    /// Tappable (opens the declined request detail sheet, frame 7579-5675).
+    private func declinedRequestBubble() -> some View {
+        HStack(alignment: .bottom, spacing: 4) {
+            avatar(party: .contact)
+            tappableBubble {
+                VStack(alignment: .leading, spacing: 8) {
+                    LiquidGlassPill(
+                        label: "Declined",
+                        icon: "",
+                        customIcon: AnyView(
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundColor(AppTheme.accentPink)
+                        ),
+                        iconLeading: true,
+                        foreground: AppTheme.accentPink,
+                        fallbackFill: Color(hex: "#FDFDFD").opacity(0.03),
+                        labelTracking: -0.11,
+                        shadowRadius: 10.9
+                    )
+                    Text(message.amount)
+                        .font(.appTitleMedium)
+                        .foregroundColor(AppTheme.primaryText)
+                        .strikethrough(true, color: AppTheme.primaryText)
+                        .lineLimit(1)
+                    Text(message.timeLabel)
+                        .font(.appMicro)
+                        .tracking(-0.121)
+                        .foregroundColor(AppTheme.secondaryText)
+                        .padding(.horizontal, 4)
+                }
+                .padding(12)
+                .background(
+                    bubbleBackground(
+                        corners: .incomingShape,
+                        fill: AppTheme.primaryText.opacity(0.1)
+                    )
+                )
+            }
             Spacer(minLength: 0)
         }
     }
@@ -309,7 +357,12 @@ struct ContactChatBubble: View {
     // MARK: - Footer (time + status)
 
     @ViewBuilder
-    private func footer(status: ContactChatMessage.Status, alignment: HorizontalAlignment) -> some View {
+    private func footer(
+        status: ContactChatMessage.Status,
+        alignment: HorizontalAlignment,
+        pendingLabel: String? = nil,
+        pendingTint: Color? = nil
+    ) -> some View {
         HStack(spacing: 8) {
             switch status {
             case .confirmed:
@@ -320,11 +373,14 @@ struct ContactChatBubble: View {
                 DoubleCheckIcon()
                     .frame(width: 14, height: 10)
             case .pending:
-                Text(message.timeLabel)
+                // `pendingLabel`/`pendingTint` let the outgoing-send bubble show
+                // "Sending..." in white on its gradient (Figma 12); other
+                // callers fall back to the timestamp in muted secondaryText.
+                Text(pendingLabel ?? message.timeLabel)
                     .font(.appMicro)
                     .tracking(-0.121)
-                    .foregroundColor(AppTheme.secondaryText)
-                RotatingSpinnerIcon()
+                    .foregroundColor(pendingTint ?? AppTheme.secondaryText)
+                RotatingSpinnerIcon(color: pendingTint ?? AppTheme.secondaryText)
                     .frame(width: 11, height: 11)
             case .failed:
                 Text("Failed")
@@ -452,9 +508,9 @@ struct ContactChatBubble: View {
 // MARK: - Preview
 
 private let previewChatContact = PaymentContact(
-    id: "alice",
-    name: "Alice Anderson",
-    tag: "@alice",
+    id: "cyphergirl",
+    name: "cyphergirl",
+    tag: "@cyphergirl.zk.money",
     address: nil,
     addressKind: "aztec-l2",
     provenance: nil,
@@ -493,6 +549,16 @@ private let previewChatContact = PaymentContact(
                         timeLabel: "11:18",
                         amount: "-$23.57",
                         role: .outgoingSend(status: .confirmed)
+                    ),
+                    contact: previewChatContact
+                )
+                ContactChatBubble(
+                    message: ContactChatMessage(
+                        id: "3b",
+                        dateLabel: "03 February",
+                        timeLabel: "Pending",
+                        amount: "-$23.00",
+                        role: .outgoingSend(status: .pending)
                     ),
                     contact: previewChatContact
                 )

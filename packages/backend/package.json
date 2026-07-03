@@ -7,13 +7,14 @@
   "type": "module",
   "scripts": {
     "build": "pnpm clean && pnpm build:sdk && pnpm typecheck",
-    "typecheck": "pnpm --prefix address-registry typecheck && pnpm --prefix bridge-relayer typecheck && pnpm --prefix email-registry typecheck && pnpm --prefix ens-gateway typecheck && pnpm --prefix fees typecheck && pnpm --prefix paylinkStorage typecheck",
+    "typecheck": "pnpm --prefix address-registry typecheck && pnpm --prefix bridge-relayer typecheck && pnpm --prefix email-registry typecheck && pnpm --prefix ens-gateway typecheck && pnpm --prefix fees typecheck",
     "build:sdk": "pnpm --prefix ../sdk build",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "run:deploy": "rm -rf pxe-* && tsx scripts/deploy.ts",
     "run:deploy:sandbox": "rm -rf pxe-* && tsx scripts/deploy.ts --network sandbox",
     "run:deploy:testnet": "rm -rf pxe-* && tsx scripts/deploy.ts --network testnet",
     "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts",
+    "fund:testnet": "tsx scripts/fundTestnetAddress.ts",
     "test": "vitest run",
     "serve:registry": "node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./address-registry/serve.ts"
   },
@@ -27,6 +28,7 @@
     "@aztec/pxe": "v4.3.0",
     "@aztec/stdlib": "v4.3.0",
     "@aws-sdk/client-ssm": "^3.620.0",
+    "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/l1-bridge": "workspace:*",
     "@obsidion/sdk": "workspace:*",

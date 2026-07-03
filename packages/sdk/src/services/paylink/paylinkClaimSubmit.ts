@@ -77,7 +77,7 @@ export interface PreparedPaylinkClaimSubmit {
  * recipient's PXE.
  *
  * The nullified note belongs to the paylink contract; the spend-metadata
- * resolver is derived from `submitContext.paylinkSecret` +
+ * resolver is derived from `submitContext.paylinkKeys` +
  * `submitContext.paylinkInstance` + `submitContext.depositTxHash`.
  *
  * Each leaf service (email / direct / twitter / zkpName) builds its own
@@ -115,9 +115,9 @@ export async function preparePaylinkClaimSubmit(args: {
   // overrides the nullification effect's `creationTxHash` (which can be
   // `TxHash.zero()` if the paylink contract hasn't synced its own note).
   const resolveSpendMetadata = makePaylinkSpendMetadataResolver(
-    submitContext.paylinkSecret,
     submitContext.paylinkInstance,
     submitContext.depositTxHash,
+    submitContext.paylinkKeys,
   )
 
   // Step 3. Token contract + TEE signer come from the router-prepared
@@ -167,13 +167,10 @@ export async function preparePaylinkClaimSubmit(args: {
   // don't need offchain effects extracted by the caller — that's the
   // deposit-only path, which reads `offchainMessages` from its
   // `wallet.sendTx` result.
-  const buildResult = ({
+  const buildResult = ({ txHash, receipt }: { txHash: string; receipt: TxReceipt }) => ({
     txHash,
     receipt,
-  }: {
-    txHash: string
-    receipt: TxReceipt
-  }) => ({ txHash, receipt })
+  })
 
   // Step 7. sendOptions baseline: caller-supplied `sendOptions` (with `from`
   // forced to `batchSender` and the paylink scope added) wins over the

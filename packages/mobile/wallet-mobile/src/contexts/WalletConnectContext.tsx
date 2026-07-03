@@ -190,7 +190,14 @@ interface WalletConnectContextValue extends WalletConnectState {
   disconnect: () => Promise<void>
   refreshBalance: () => Promise<void>
   generateDepositAddress: (tag: string) => Promise<DepositAddress>
-  sendDeposit: (amount: string) => Promise<Hash>
+  /**
+   * Send an ERC20 deposit to the stealth address. The recipient defaults to the
+   * reducer's `depositAddress`, but callers that hold a one-time stealth address
+   * themselves (the Receive-from-Eth flow, whose reducer copy can be transiently
+   * nulled by a `disconnect()` or overwritten by the concurrent Home deposit
+   * flow) may pass it explicitly so funds always go to the address the user saw.
+   */
+  sendDeposit: (amount: string, recipientOverride?: Address) => Promise<Hash>
   /**
    * Flip the reducer's txStatus to `awaiting_signature`. Exposed so
    * non-WC deposit hand-off flows (EIP-681 deeplink, etc.) can drive the
@@ -441,9 +448,13 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
   // ---------------------------------------------------------------------------
 
   const sendDeposit = useCallback(
-    async (amount: string): Promise<Hash> => {
+    async (amount: string, recipientOverride?: Address): Promise<Hash> => {
       if (!walletProvider) throw new Error("Wallet not connected")
-      if (!state.depositAddress) throw new Error("No deposit address generated")
+      // Prefer an explicit recipient (the caller's authoritative one-time
+      // address) over the reducer copy, which a disconnect or a concurrent
+      // deposit flow may have nulled/overwritten since it was generated.
+      const recipient = recipientOverride ?? state.depositAddress?.address
+      if (!recipient) throw new Error("No deposit address generated")
 
       dispatch({ type: "SET_TX_AWAITING_SIGNATURE", amount })
 
@@ -539,7 +550,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
           data: encodeFunctionData({
             abi: ERC20_TRANSFER_ABI,
             functionName: "transfer",
-            args: [state.depositAddress.address, parseUnits(amount, TOKEN_DECIMALS)],
+            args: [recipient, parseUnits(amount, TOKEN_DECIMALS)],
           }),
         })
 
@@ -557,9 +568,9 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
         // the Activity tab even if the user closes the WalletHistory screen
         // before the receipt confirms. The bridge tracker will upgrade the
         // phase as the deposit progresses.
-        if (state.depositAddress) {
+        if (recipient) {
           console.log("[WalletConnect] Persisting l1_pending deposit record:", {
-            depositAddress: state.depositAddress.address,
+            depositAddress: recipient,
             l1TxHash: hash,
             amount,
           })
@@ -568,24 +579,43 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
               ? WALLETS.find((w) => w.id === state.connectedWalletId)?.image_url
               : undefined
             const walletProviderValue = walletProviderSlug(state.connectedWalletId)
-            await depositStore.upsert(
-              state.depositAddress.address,
-              { phase: "l1_pending" },
-              {
-                l1TxHash: hash,
-                l1ChainId: TARGET_CHAIN.id,
-                amount,
-                tokenSymbol: "USDC",
-                startTime: Date.now(),
-                walletName: state.connectedWalletName ?? undefined,
-                // Default to "unknown" rather than undefined so the deposit
-                // groups deterministically (DepositRecord.walletAddress is a
-                // required string and groupDeposits keys on it).
-                walletAddress: state.connectedAddress ?? "unknown",
-                walletImageUrl,
-                walletProvider: walletProviderValue,
-              },
-            )
+            // The receive-from-Ethereum flow pre-registers an `awaiting_funds`
+            // placeholder (registerAwaitingFundsDeposit) the moment its address is
+            // generated — before a wallet is picked or an amount typed — so that
+            // record carries walletName "External Wallet" and an empty amount.
+            // `DepositStorage.upsert` only applies its third `fallback` arg when it
+            // CREATES a record, so the authoritative wallet metadata MUST live in the
+            // always-merged `patch` (2nd arg) here. If it sat in `fallback`, the
+            // pre-existing placeholder would keep "External Wallet"/"$0" the instant
+            // the deposit becomes visible (l1_pending), only correcting seconds later
+            // once the gateway backfills fundingAmount/fundingFromAddress. The
+            // `fallback` is retained for the no-placeholder path (a deposit that was
+            // never pre-registered).
+            const depositPatch: Parameters<typeof depositStore.upsert>[1] = {
+              phase: "l1_pending",
+              l1TxHash: hash,
+              amount,
+              // Default to "unknown" rather than undefined so the deposit groups
+              // deterministically (DepositRecord.walletAddress is a required string
+              // and groupDeposits keys on it).
+              walletAddress: state.connectedAddress ?? "unknown",
+              walletProvider: walletProviderValue,
+            }
+            // Only set when known, so an undefined value never clobbers a good
+            // placeholder label/icon already on the record.
+            if (state.connectedWalletName) depositPatch.walletName = state.connectedWalletName
+            if (walletImageUrl) depositPatch.walletImageUrl = walletImageUrl
+            await depositStore.upsert(recipient, depositPatch, {
+              l1TxHash: hash,
+              l1ChainId: TARGET_CHAIN.id,
+              amount,
+              tokenSymbol: "USDC",
+              startTime: Date.now(),
+              walletName: state.connectedWalletName ?? undefined,
+              walletAddress: state.connectedAddress ?? "unknown",
+              walletImageUrl,
+              walletProvider: walletProviderValue,
+            })
             if (state.connectedAddress) {
               await upsertDepositL1WalletContact({
                 address: state.connectedAddress,

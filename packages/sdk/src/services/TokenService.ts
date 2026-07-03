@@ -67,6 +67,9 @@ const TOKEN_DISPLAY_METADATA: Omit<Token, "address"> = {
 export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
   private bridgeContract?: AssertedTokenContract
+  private relayerUrl?: string
+  private relayerHeaders?: Record<string, string>
+  private relayerSenderAddress?: AztecAddress
 
   private constructor(wallet: ObsidionWallet, public account: Account, teeSigner?: TeeSigner) {
     // Single-asset by construction: the contract binding is always the
@@ -105,31 +108,9 @@ export class TokenService extends ServiceContractBase {
       }
     }
 
-    // Fetch the relayer's L2 sender address and register it so the PXE
-    // can discover incoming claim notes from the bridge-relayer. Ported
-    // verbatim from the legacy `TokenBridgeService.create` so the
-    // relayer-sender registration side effect is preserved once
-    // `TokenBridgeService` is deleted in U7.
-    if (relayerUrl) {
-      try {
-        const res = await fetch(
-          `${relayerUrl}/relayer-address`,
-          relayerHeaders ? { headers: relayerHeaders } : undefined,
-        )
-        if (res.ok) {
-          const { address } = (await res.json()) as { address: string }
-          if (address) {
-            await wallet.pxe.registerSender(AztecAddress.fromString(address))
-            console.log(
-              "[TokenService] Registered relayer as sender:",
-              address.slice(0, 10) + "...",
-            )
-          }
-        }
-      } catch (err) {
-        console.warn("[TokenService] Could not register relayer sender:", err)
-      }
-    }
+    service.relayerUrl = relayerUrl
+    service.relayerHeaders = relayerHeaders
+    await service.ensureRelayerSenderRegistered()
 
     return service
   }
@@ -137,6 +118,44 @@ export class TokenService extends ServiceContractBase {
   // ============================================================
   // PUBLIC LIFECYCLE / SETUP
   // ============================================================
+
+  /**
+   * Register the bridge-relayer's L2 account as a PXE sender so claim notes
+   * minted by `/sweep` jobs become visible to `balance_of_private`. Safe to
+   * call repeatedly (e.g. on pull-to-refresh if the relayer wasn't up at
+   * first TokenService.create).
+   */
+  public async ensureRelayerSenderRegistered(
+    relayerUrl?: string,
+    relayerHeaders?: Record<string, string>,
+  ): Promise<void> {
+    const url = relayerUrl ?? this.relayerUrl
+    const headers = relayerHeaders ?? this.relayerHeaders
+    if (!url) return
+
+    try {
+      const res = await fetch(`${url}/relayer-address`, headers ? { headers } : undefined)
+      if (!res.ok) {
+        console.warn(
+          `[TokenService] relayer-address fetch failed (${res.status}); claim notes may stay invisible`,
+        )
+        return
+      }
+      const { address } = (await res.json()) as { address: string }
+      if (!address) return
+
+      const sender = AztecAddress.fromString(address)
+      await this.wallet.pxe.registerSender(sender)
+      if (!this.relayerSenderAddress?.equals(sender)) {
+        console.log("[TokenService] Registered relayer as sender:", address.slice(0, 10) + "...")
+      }
+      this.relayerSenderAddress = sender
+      this.relayerUrl = url
+      this.relayerHeaders = headers
+    } catch (err) {
+      console.warn("[TokenService] Could not register relayer sender:", err)
+    }
+  }
 
   public get tokenAddress(): AztecAddress {
     if (!this.contractAddress) {

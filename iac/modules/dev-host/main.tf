@@ -61,7 +61,7 @@ data "aws_subnet" "selected" {
 }
 
 # CloudFront's managed list of origin-facing IP ranges. Same name in every
-# region. Restricting inbound 5010-5050 to this list means the compose
+# region. Restricting inbound service ports to this list means the compose
 # services are reachable only when traffic enters via CloudFront.
 data "aws_ec2_managed_prefix_list" "cloudfront_origin" {
   name = "com.amazonaws.global.cloudfront.origin-facing"
@@ -179,12 +179,6 @@ resource "aws_security_group" "this" {
   description = "dev host: SSM-only management; service ports reachable only from CloudFront origin-facing range"
   vpc_id      = data.aws_vpc.default.id
 
-  # Compose services bind in the 5010-5040 range (email-registry 5010,
-  # paylink-storage 5020, ens-gateway 5030, fees 5040).
-  # bridge-relayer binds 3457 but is intentionally not in the ingress range —
-  # it has no public CloudFront route and is only reached intra-host. Inbound
-  # is scoped to the CloudFront origin-facing prefix list — no port 22 rule
-  # by design.
   ingress {
     description     = "CloudFront to backend services"
     from_port       = 5010
@@ -206,6 +200,26 @@ resource "aws_security_group" "this" {
   lifecycle { create_before_destroy = true }
 }
 
+resource "aws_security_group" "relayer_edge" {
+  name_prefix = "${var.name_prefix}-relayer-edge-"
+  description = "dev relayer: CloudFront-origin ingress for the shared-secret edge route"
+  vpc_id      = data.aws_vpc.default.id
+
+  # CloudFront's managed prefix list is quota-weighted. Keep relayer in a
+  # separate SG so each group has only one CloudFront prefix-list ingress rule.
+  ingress {
+    description     = "CloudFront to bridge relayer"
+    from_port       = 3457
+    to_port         = 3457
+    protocol        = "tcp"
+    prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront_origin.id]
+  }
+
+  tags = merge(var.tags, { Name = "${var.name_prefix}-relayer-edge-sg" })
+
+  lifecycle { create_before_destroy = true }
+}
+
 # ─── Compute ─────────────────────────────────────────────────────────────────
 
 resource "aws_instance" "this" {
@@ -213,7 +227,7 @@ resource "aws_instance" "this" {
   instance_type          = var.instance_type
   subnet_id              = tolist(data.aws_subnets.default_public.ids)[0]
   iam_instance_profile   = aws_iam_instance_profile.this.name
-  vpc_security_group_ids = [aws_security_group.this.id]
+  vpc_security_group_ids = [aws_security_group.this.id, aws_security_group.relayer_edge.id]
   user_data              = file("${path.module}/cloud-init.yml")
 
   # The compose stack builds Docker images on the host (no registry), so the

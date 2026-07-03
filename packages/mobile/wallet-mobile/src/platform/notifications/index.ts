@@ -13,6 +13,7 @@ export type {
   CreateAppNotificationResult,
   NativeNotificationProjection,
   TransferNotificationTarget,
+  PaylinkClaimedNotificationTarget,
 } from "./AppNotificationStore"
 export { BridgeNotificationProducer } from "./BridgeNotificationProducer"
 export type { BridgeNotificationFeed } from "./BridgeNotificationProducer"
@@ -25,6 +26,15 @@ export {
 export type {
   TransferReceiveNotificationProducerOptions,
 } from "./TransferReceiveNotificationProducer"
+export {
+  PaylinkClaimedNotificationProducer,
+  buildPaylinkClaimTxDetailDTO,
+  registerPaylinkClaimedNotificationTargets,
+  resolvePaylinkClaimedTarget,
+} from "./PaylinkClaimedNotificationProducer"
+export type {
+  PaylinkClaimedNotificationProducerOptions,
+} from "./PaylinkClaimedNotificationProducer"
 export {
   NotificationProducerRegistry,
   SnapshotNotificationProducer,

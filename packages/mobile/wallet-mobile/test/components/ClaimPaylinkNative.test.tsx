@@ -127,8 +127,8 @@ vi.mock("@obsidion/front-core", () => ({
   useAztecContext: () => ({
     obsidionWallet: { requestLocalCancel: mocks.requestLocalCancel },
   }),
-  usePaylinkRegistryContext: () => ({
-    emailRegistryService: null,
+  useOidcKeyRegistryContext: () => ({
+    oidcKeyRegistryService: null,
   }),
 }))
 
@@ -160,7 +160,7 @@ vi.mock("@/config", () => ({ GOOGLE_IOS_CLIENT_ID: "test-client-id" }))
 
 vi.mock("@/platform", () => ({
   createZkJwtService: () => ({
-    checkAndRecoverProving: () => undefined,
+    checkAndRecoverProving: async () => false,
     matchProofForPaylink: async () => null,
     proveInBackground: () => undefined,
     getCachedZkProof: async () => null,
@@ -261,7 +261,10 @@ describe("ClaimPaylinkNative — cancel-orchestrator wiring", () => {
     await flushMicrotasks()
 
     await pasteDirectPaylinkUrl()
-    expect(getProps().step).toBe("input")
+    // Pasting a valid link parses it and presents the confirm sheet (the
+    // redesigned claim flow reviews before claiming — ClaimPaylinkNative
+    // `setStep("confirm")` on parse success).
+    expect(getProps().step).toBe("confirm")
 
     // Trigger handleClaimDirect — Symbol minted, startTrackingTx mints queueId,
     // claimDirectPaylink dispatched (and pending).

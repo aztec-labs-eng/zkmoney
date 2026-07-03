@@ -17,9 +17,14 @@ enum HomeTransactionAvatar {
     /// contact's initial centred. Matches the avatar used in the
     /// transaction-details / contact-profile heroes so a row and its
     /// detail surface use the same visual identity. Populated by the
-    /// React layer from `ContactStorage` lookups (transfers) or bridge
-    /// record metadata (deposits / withdrawals).
+    /// React layer from `ContactStorage` lookups (transfers).
     case contact(name: String, colors: [Color])
+    /// Brand-gradient circle with the Figma chain-link glyph centred —
+    /// used by paylink rows ("Sent via link" / "Requested via link").
+    case linkGlyph
+    /// Brand-gradient circle with the Figma wallet glyph centred — used by
+    /// bridge rows (deposits / withdrawals to a linked external wallet).
+    case walletGlyph
 }
 
 struct TransactionRowAction {

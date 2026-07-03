@@ -7,8 +7,7 @@ import {
   isZkProofClaimInput,
   ZkProofClaimInput,
 } from "../types.js"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { bytesToFields, EMAIL_LEN, stringToFixedByteArray } from "../../../email/utils.js"
+import { EMAIL_LEN, poseidon2HashPackedString } from "../../../email/utils.js"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import assert from "assert"
 
@@ -38,12 +37,7 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
     const emailByteLength = new TextEncoder().encode(email).length
     assert(emailByteLength <= EMAIL_LEN, `Email exceeds ${EMAIL_LEN} byte limit`)
 
-    // Hash the email using poseidon
-    const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-    const emailFields = bytesToFields(emailBytes)
-    const emailHash = poseidon2Hash(emailFields)
-
-    return emailHash
+    return poseidon2HashPackedString(email, EMAIL_LEN)
   }
 
   /**
@@ -58,7 +52,23 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
    * Includes registry_address for email verification
    */
   getConstructorArgs(args: PaylinkConstructorArgs): unknown[] {
-    return [args.amount, args.hash, args.from_claimable, args.until_claimable]
+    // Matches PaylinkEmail.deposit(amount, oidc_key_registry, vkey_hash, emailhash,
+    // from_claimable, until_claimable, token_address). registry + vkey are per-paylink init
+    // args (ULT-79); token is per-paylink and read from the note at claim.
+    assert(
+      args.registry_address !== undefined,
+      "email paylink requires an oidc_key_registry address",
+    )
+    assert(args.vkey_hash !== undefined, "email paylink requires a vkey_hash")
+    return [
+      args.amount,
+      args.registry_address,
+      args.vkey_hash,
+      args.hash,
+      args.from_claimable,
+      args.until_claimable,
+      args.token,
+    ]
   }
 
   /**
@@ -71,7 +81,7 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
     const input = proof
     assert(input.zkProof.vkey?.length === 115, "vkey must have 115 fields")
     assert(input.zkProof.proof?.length === 500, "proof must have 500 fields")
-    assert(input.zkProof.public_inputs?.length === 6, "public_inputs must have 6 entries")
+    assert(input.zkProof.public_inputs?.length === 7, "public_inputs must have 7 entries")
     return input
   }
 }

@@ -21,15 +21,18 @@ struct DoubleCheckIcon: View {
 struct RotatingSpinnerIcon: View {
     var size: CGFloat = 10
     var color: Color = AppTheme.secondaryText
-    var systemName: String = "arrow.trianglehead.2.clockwise.rotate.90"
     var period: Double = 1.4
 
     @State private var rotate = false
 
     var body: some View {
-        Image(systemName: systemName)
-            .font(.system(size: size, weight: .medium))
-            .foregroundColor(color)
+        // Open-arc loading ring (Figma): a circle with ~20% trimmed away so the
+        // gap reads as "spinning". Replaces the old SF-Symbol two-arrow glyph so
+        // the cancel-window spinner matches the chat-pending spinner exactly.
+        Circle()
+            .trim(from: 0, to: 0.8)
+            .stroke(color, style: StrokeStyle(lineWidth: max(1.5, size * 0.12), lineCap: .round))
+            .frame(width: size, height: size)
             .rotationEffect(.degrees(rotate ? 360 : 0))
             .animation(.linear(duration: period).repeatForever(autoreverses: false), value: rotate)
             .onAppear { rotate = true }

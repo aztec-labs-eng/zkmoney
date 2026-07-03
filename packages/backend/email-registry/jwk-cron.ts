@@ -61,7 +61,7 @@ async function main() {
   // (CI, local dev) that may shim @aztec/* differently.
   const { createAztecNodeClient } = await import("@aztec/aztec.js/node")
   const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
-  const { EmailRegistryServer } = await import("./src/services/EmailRegistryServer.js")
+  const { OidcKeyRegistryServer } = await import("./src/services/OidcKeyRegistryServer.js")
   const { JWKSyncService } = await import("./src/services/JWKSyncService.js")
   const {
     ContractService,
@@ -129,7 +129,7 @@ async function main() {
   )
   logger.log(`  PasswordFPC: ${passwordFpcAddress.toString()}`)
 
-  const emailRegistryServer = new EmailRegistryServer(
+  const emailRegistryServer = new OidcKeyRegistryServer(
     wallet,
     adminAccount,
     networkId,

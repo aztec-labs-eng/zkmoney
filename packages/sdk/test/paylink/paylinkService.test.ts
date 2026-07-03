@@ -1,23 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
+import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
-import { bytesToFields, EMAIL_LEN, stringToFixedByteArray } from "../../src/email/utils.js"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { EMAIL_LEN, poseidon2HashPackedString } from "../../src/email/utils.js"
 import { DEFAULT_CONTRACTS, hashAndTruncate, ZKPassportHelper } from "../../src/index.js"
+import { ZKJWT_VKEY_HASH } from "../../../core/src/constants/index.js"
 import { getDiscloseParameterCommitment } from "@zkpassport/utils"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-
-// Mock PaylinkStorageClient
-vi.mock("../../src/services/paylink/PaylinkStorageClient.js", () => ({
-  PaylinkStorageClient: vi.fn().mockImplementation(() => ({
-    storePaylink: vi.fn().mockResolvedValue(undefined),
-    fetchPaylink: vi.fn().mockResolvedValue(""),
-    setBaseUrl: vi.fn(),
-    getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"), // mock fixture, not a config read
-  })),
-}))
 
 describe("PaylinkService Encryption and URL Tests", () => {
   const mockPaylinkParams = {
@@ -38,256 +29,38 @@ describe("PaylinkService Encryption and URL Tests", () => {
     vi.restoreAllMocks()
   })
 
-  describe("Encryption and Decryption", () => {
-    it("should encrypt and decrypt paylink data successfully", async () => {
-      const aesKey = Buffer.from("1234567890123456") // 16 bytes
-
-      // Access private method via any casting for testing
-      const PaylinkServiceAny = PaylinkService as any
-
-      const encrypted = await PaylinkServiceAny.encryptPaylinkData(mockPaylinkParams, aesKey)
-
-      expect(encrypted).toBeInstanceOf(Buffer)
-      expect(encrypted.length).toBeGreaterThan(16) // At least IV + some encrypted data
-
-      // Decrypt and verify
-      const decrypted = await PaylinkServiceAny.decryptPaylinkData(encrypted, aesKey)
-
-      expect(decrypted.secret.toString()).toBe(mockPaylinkParams.secret.toString())
-      expect(decrypted.initHash.toString()).toBe(mockPaylinkParams.initHash.toString())
-      expect(decrypted.txHash).toBe(mockPaylinkParams.txHash)
-      expect(decrypted.paylinkType).toBe(mockPaylinkParams.paylinkType)
-      expect(decrypted.amount).toBe(mockPaylinkParams.amount)
-    })
-
-    it("should fail decryption with wrong key", async () => {
-      const correctKey = Buffer.from("1234567890123456")
-      const wrongKey = Buffer.from("wrongkey12345678")
-
-      const PaylinkServiceAny = PaylinkService as any
-
-      const encrypted = await PaylinkServiceAny.encryptPaylinkData(mockPaylinkParams, correctKey)
-
-      // Decryption with wrong key should throw or return garbage
-      await expect(PaylinkServiceAny.decryptPaylinkData(encrypted, wrongKey)).rejects.toThrow()
-    })
-
-    it("should produce different ciphertext with same data and different keys", async () => {
-      const key1 = Buffer.from("1234567890123456")
-      const key2 = Buffer.from("6543210987654321")
-
-      const PaylinkServiceAny = PaylinkService as any
-
-      const encrypted1 = await PaylinkServiceAny.encryptPaylinkData(mockPaylinkParams, key1)
-      const encrypted2 = await PaylinkServiceAny.encryptPaylinkData(mockPaylinkParams, key2)
-
-      expect(encrypted1.toString("hex")).not.toBe(encrypted2.toString("hex"))
-    })
-
-    it("should produce different ciphertext on each encryption (different IV)", async () => {
-      const key = Buffer.from("1234567890123456")
-
-      const PaylinkServiceAny = PaylinkService as any
-
-      const encrypted1 = await PaylinkServiceAny.encryptPaylinkData(mockPaylinkParams, key)
-      const encrypted2 = await PaylinkServiceAny.encryptPaylinkData(mockPaylinkParams, key)
-
-      // Different IVs should produce different ciphertexts
-      expect(encrypted1.toString("hex")).not.toBe(encrypted2.toString("hex"))
-    })
-  })
-
-  describe("generatePaymentLink (mocked client)", () => {
-    async function createMockStorageClient(overrides?: Record<string, any>) {
-      const mod = await import("../../src/services/paylink/PaylinkStorageClient.js")
-      const MockedClient = vi.mocked(mod.PaylinkStorageClient)
-      const mockImpl = {
-        storePaylink: vi.fn().mockResolvedValue(undefined),
-        fetchPaylink: vi.fn().mockResolvedValue(""),
-        setBaseUrl: vi.fn(),
-        getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"), // mock fixture, not a config read
-        ...overrides,
-      }
-      MockedClient.mockImplementationOnce(() => mockImpl as any)
-      return mockImpl
-    }
-
-    it("should generate payment link successfully", async () => {
-      const mockImpl = await createMockStorageClient()
-
-      const service = new PaylinkService(null as any, null as any, null as any, null as any)
-
-      const url = await service.generatePaymentLink(mockPaylinkParams)
-
-      expect(url).toContain("claim.zk.money/")
-      expect(url).toContain("#")
-
-      // Verify client was called
-      expect(mockImpl.storePaylink).toHaveBeenCalledTimes(1)
-      const storeCall = mockImpl.storePaylink.mock.calls[0]
-      expect(storeCall[0]).toBeTruthy() // hash
-      expect(storeCall[1]).toBeTruthy() // encrypted data
-    })
-
-    it("should throw error when backend storage fails", async () => {
-      await createMockStorageClient({
-        storePaylink: vi
-          .fn()
-          .mockRejectedValue(new Error("Failed to store paylink: Internal Server Error")),
-      })
-
-      const service = new PaylinkService(null as any, null as any, null as any, null as any)
-
-      await expect(service.generatePaymentLink(mockPaylinkParams)).rejects.toThrow(
-        "Failed to store paylink",
-      )
-    })
-
-    it("should include hash and AES key in URL", async () => {
-      await createMockStorageClient()
-
-      const service = new PaylinkService(null as any, null as any, null as any, null as any)
-      const url = await service.generatePaymentLink(mockPaylinkParams)
-
-      // URL format: claim.zk.money/{hash}#{aesKey}
-      const parts = url.split("#")
-      expect(parts).toHaveLength(2)
-      expect(parts[0]).toContain("claim.zk.money/")
-      expect(parts[1]).toBeTruthy() // AES key part
-    })
-  })
-
-  describe("parsePaylinkUrl (mocked client)", () => {
-    it("should parse and decrypt paylink URL successfully", async () => {
-      const aesKey = Buffer.from("1234567890123456")
-      const PaylinkServiceAny = PaylinkService as any
-
-      // Create encrypted data
-      const encrypted = await PaylinkServiceAny.encryptPaylinkData(mockPaylinkParams, aesKey)
-      const hash = hashAndTruncate(encrypted)
-      // Must match PaylinkService's URL encoding: base64 -> base64url (replace +/ and strip padding).
-      // Otherwise a "/" in the hash's base64 gets interpreted as a path separator and truncated.
-      const toBase64Url = (b64: string) =>
-        b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
-      const hashEncoded = toBase64Url(Buffer.from(hash, "hex").toString("base64"))
-      const keyEncoded = toBase64Url(aesKey.toString("base64"))
-
-      const testUrl = `https://claim.zk.money/${hashEncoded}#${keyEncoded}`
-
-      // Mock client response with encrypted data
-      const mockClient = {
-        storePaylink: vi.fn(),
-        fetchPaylink: vi.fn().mockResolvedValue(encrypted.toString("base64")),
-        setBaseUrl: vi.fn(),
-        getBaseUrl: vi.fn(),
+  describe("serverless link (generate + parse)", () => {
+    it("generates an inline link and parses it back to the original params", async () => {
+      const params = {
+        secret: Fr.random(),
+        initHash: Fr.random(),
+        txHash: Fr.random().toString(),
+        paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
+        amount: 1_000_000n,
+        commitment: Fr.random(),
+        taggingPublicKey: (await derivePaylinkKeys()).publicKeys.masterTaggingPublicKey,
       }
 
-      const decrypted = await PaylinkService.parsePaylinkUrl(testUrl, mockClient as any)
+      const service = new PaylinkService(null as any, null as any, null as any, null as any)
+      const url = await service.generatePaymentLink(params)
 
-      expect(decrypted.secret.toString()).toBe(mockPaylinkParams.secret.toString())
-      expect(decrypted.initHash.toString()).toBe(mockPaylinkParams.initHash.toString())
-      expect(decrypted.txHash).toBe(mockPaylinkParams.txHash)
-      expect(decrypted.paylinkType).toBe(mockPaylinkParams.paylinkType)
-      expect(decrypted.amount).toBe(mockPaylinkParams.amount)
+      expect(url).toContain("claim.zk.money/#")
+      expect(url.split("#")).toHaveLength(2)
+
+      const parsed = await PaylinkService.parsePaylinkUrl(url)
+      expect(parsed.secret.toString()).toBe(params.secret.toString())
+      expect(parsed.initHash.toString()).toBe(params.initHash.toString())
+      expect(Fr.fromString(parsed.txHash).toString()).toBe(Fr.fromString(params.txHash).toString())
+      expect(parsed.paylinkType).toBe(params.paylinkType)
+      expect(parsed.amount).toBe(params.amount)
+      expect(parsed.commitment?.toString()).toBe(params.commitment.toString())
+      expect(parsed.taggingPublicKey?.equals(params.taggingPublicKey)).toBe(true)
     })
 
-    it("should throw error for invalid URL format", async () => {
-      const invalidUrl = "https://claim.zk.money/invalid"
-
-      await expect(PaylinkService.parsePaylinkUrl(invalidUrl)).rejects.toThrow(
+    it("throws on a URL with no fragment", async () => {
+      await expect(PaylinkService.parsePaylinkUrl("https://claim.zk.money/")).rejects.toThrow(
         "Invalid paylink URL format",
       )
-    })
-
-    it("should throw error when fetch fails", async () => {
-      const testUrl = "https://claim.zk.money/somehash#somekey"
-
-      const mockClient = {
-        storePaylink: vi.fn(),
-        fetchPaylink: vi.fn().mockRejectedValue(new Error("Failed to fetch paylink: Not Found")),
-        setBaseUrl: vi.fn(),
-        getBaseUrl: vi.fn(),
-      }
-
-      await expect(PaylinkService.parsePaylinkUrl(testUrl, mockClient as any)).rejects.toThrow(
-        "Failed to fetch paylink",
-      )
-    })
-
-    it("should throw error on hash verification failure (tampering)", async () => {
-      const aesKey = Buffer.from("1234567890123456")
-      const PaylinkServiceAny = PaylinkService as any
-
-      const encrypted = await PaylinkServiceAny.encryptPaylinkData(mockPaylinkParams, aesKey)
-      const hash = hashAndTruncate(encrypted)
-      const hashEncoded = Buffer.from(hash, "hex").toString("base64")
-      const keyEncoded = aesKey.toString("base64")
-
-      const testUrl = `https://claim.zk.money/${hashEncoded}#${keyEncoded}`
-
-      // Return different encrypted data (tampered)
-      const tamperedData = Buffer.from("tampered data")
-      const mockClient = {
-        storePaylink: vi.fn(),
-        fetchPaylink: vi.fn().mockResolvedValue(tamperedData.toString("base64")),
-        setBaseUrl: vi.fn(),
-        getBaseUrl: vi.fn(),
-      }
-
-      await expect(PaylinkService.parsePaylinkUrl(testUrl, mockClient as any)).rejects.toThrow(
-        "Hash verification failed",
-      )
-    })
-
-    it("should handle URL with query parameters gracefully", async () => {
-      const testUrl = "https://claim.zk.money/somehash?extra=param#somekey"
-
-      const mockClient = {
-        storePaylink: vi.fn(),
-        fetchPaylink: vi.fn().mockRejectedValue(new Error("Failed to fetch paylink: Not Found")),
-        setBaseUrl: vi.fn(),
-        getBaseUrl: vi.fn(),
-      }
-
-      // Should still attempt to parse, even with query params
-      await expect(PaylinkService.parsePaylinkUrl(testUrl, mockClient as any)).rejects.toThrow()
-    })
-  })
-
-  describe("End-to-End: Generate and Parse", () => {
-    it("should generate a URL and parse it back to original data", async () => {
-      let capturedEncryptedData: string = ""
-
-      const mod = await import("../../src/services/paylink/PaylinkStorageClient.js")
-      const MockedClient = vi.mocked(mod.PaylinkStorageClient)
-      const mockImpl = {
-        storePaylink: vi.fn().mockImplementation((hash: string, encryptedData: string) => {
-          capturedEncryptedData = encryptedData
-          return Promise.resolve()
-        }),
-        fetchPaylink: vi.fn().mockImplementation(() => {
-          return Promise.resolve(capturedEncryptedData)
-        }),
-        setBaseUrl: vi.fn(),
-        getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"), // mock fixture, not a config read
-      }
-      // Override mock to capture stored data for round-trip
-      MockedClient.mockImplementationOnce(() => mockImpl as any)
-
-      const service = new PaylinkService(null as any, null as any, null as any, null as any)
-
-      // Generate URL
-      const url = await service.generatePaymentLink(mockPaylinkParams)
-
-      // Parse URL back using the same mock instance
-      const parsed = await PaylinkService.parsePaylinkUrl(url, mockImpl as any)
-
-      // Verify data matches
-      expect(parsed.secret.toString()).toBe(mockPaylinkParams.secret.toString())
-      expect(parsed.initHash.toString()).toBe(mockPaylinkParams.initHash.toString())
-      expect(parsed.txHash).toBe(mockPaylinkParams.txHash)
-      expect(parsed.paylinkType).toBe(mockPaylinkParams.paylinkType)
-      expect(parsed.amount).toBe(mockPaylinkParams.amount)
     })
   })
 
@@ -307,9 +80,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
       expect(commitmentHash).toBeDefined()
 
       // reconstruct the commitment by hand
-      const emailBytes = stringToFixedByteArray(input.email, EMAIL_LEN)
-      const emailFields = bytesToFields(emailBytes)
-      const emailHash = poseidon2Hash(emailFields)
+      const emailHash = poseidon2HashPackedString(input.email, EMAIL_LEN)
       expect(emailHash).toBe(commitmentHash)
     })
 
@@ -624,6 +395,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
       from_claimable: BigInt(1718582400),
       until_claimable: BigInt(1718582400) + BigInt(86400),
       registry_address: await AztecAddress.random(),
+      vkey_hash: Fr.fromHexString(ZKJWT_VKEY_HASH),
     }
 
     beforeEach(() => {
@@ -634,9 +406,12 @@ describe("PaylinkService Encryption and URL Tests", () => {
       const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, mockEmailInput)
       expect(args).toEqual([
         mockEmailInput.amount,
+        mockEmailInput.registry_address,
+        mockEmailInput.vkey_hash,
         mockEmailInput.hash,
         mockEmailInput.from_claimable,
         mockEmailInput.until_claimable,
+        mockEmailInput.token,
       ])
     })
 
@@ -760,12 +535,13 @@ describe("PaylinkService Encryption and URL Tests", () => {
         until_claimable: 1000n,
       }
       const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkTwitter, twitterInput)
-      expect(args).toHaveLength(4)
+      expect(args).toHaveLength(5)
       expect(args).toEqual([
         twitterInput.amount,
         twitterInput.hash,
         twitterInput.from_claimable,
         twitterInput.until_claimable,
+        twitterInput.token,
       ])
     })
   })

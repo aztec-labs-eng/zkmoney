@@ -60,6 +60,10 @@ enum NativeHomeTransactionMapper {
         switch dto.type {
         case "brandGradientIcon":
             return .brandGradientIcon(systemName: dto.name ?? "arrow.up")
+        case "linkGlyph":
+            return .linkGlyph
+        case "walletGlyph":
+            return .walletGlyph
         case "image":
             return .image(assetName: dto.name ?? "")
         case "contact":

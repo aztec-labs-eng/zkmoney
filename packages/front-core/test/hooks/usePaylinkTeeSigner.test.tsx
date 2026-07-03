@@ -28,8 +28,7 @@ const {
   mockTokenService: { _id: "tokenService" } as unknown,
   setTeeSignerMock: vi.fn(),
   paylinkRegistryCtx: {
-    emailRegistryAddress: undefined,
-    paylinkStorageUrl: "http://paylink-storage",
+    oidcKeyRegistryAddress: undefined,
   },
   assetCtx: {
     tokenService: undefined as unknown,
@@ -83,8 +82,8 @@ vi.mock("src/contexts/useAssetContext", () => ({
   useAssetContext: () => assetCtx,
 }))
 
-vi.mock("src/contexts/usePaylinkRegistryContext", () => ({
-  usePaylinkRegistryContext: () => paylinkRegistryCtx,
+vi.mock("src/contexts/useOidcKeyRegistryContext", () => ({
+  useOidcKeyRegistryContext: () => paylinkRegistryCtx,
 }))
 
 import { usePaylink } from "../../src/hooks/usePaylink"
@@ -200,11 +199,11 @@ describe("usePaylinkEmail — TEE signer fan-in (regression: own PaylinkService 
     assetCtx.tokenService = mockTokenService
     assetCtx.teeSigner = undefined
     // usePaylinkEmail gates service creation on a present registry address.
-    paylinkRegistryCtx.emailRegistryAddress = "0xemailregistry" as any
+    paylinkRegistryCtx.oidcKeyRegistryAddress = "0xemailregistry" as any
   })
 
   afterEach(() => {
-    paylinkRegistryCtx.emailRegistryAddress = undefined
+    paylinkRegistryCtx.oidcKeyRegistryAddress = undefined
     vi.restoreAllMocks()
   })
 

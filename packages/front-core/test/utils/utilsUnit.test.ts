@@ -7,6 +7,7 @@ import {
   validateAddress,
   validateAmount,
   validateEthereumAddress,
+  isZeroAddress,
 } from "../../src/utils"
 
 const VALID_ADDRESS = "0x2b9d7dc8dea863ae525610940367c386cdbad3e4c693802e0d9cb5c0509e5380"
@@ -20,6 +21,35 @@ describe("utilsUnitTests", () => {
 
     it("should NOT validate invalid address", () => {
       expect(validateAddress(INVALID_ADDRESS)).toBe(false)
+    })
+  })
+
+  describe("isZeroAddress", () => {
+    it("matches the 64-hex Aztec-native zero address", () => {
+      expect(isZeroAddress("0x" + "0".repeat(64))).toBe(true)
+    })
+
+    it("matches the 40-hex Ethereum-style zero address", () => {
+      expect(isZeroAddress("0x" + "0".repeat(40))).toBe(true)
+    })
+
+    it("matches without the 0x prefix and is case-insensitive on it", () => {
+      expect(isZeroAddress("0".repeat(64))).toBe(true)
+      expect(isZeroAddress("0X" + "0".repeat(40))).toBe(true)
+    })
+
+    it("does not match a non-zero address", () => {
+      expect(isZeroAddress(VALID_ADDRESS)).toBe(false)
+    })
+
+    it("does not match a wrong-length all-zeros string", () => {
+      expect(isZeroAddress("0x" + "0".repeat(10))).toBe(false)
+    })
+
+    it("does not match undefined / null / empty", () => {
+      expect(isZeroAddress(undefined)).toBe(false)
+      expect(isZeroAddress(null)).toBe(false)
+      expect(isZeroAddress("")).toBe(false)
     })
   })
 

@@ -5,7 +5,7 @@ public class NativeContactsModule: Module {
         Name("NativeContacts")
 
         View(NativeContactsExpoView.self) {
-            Events("onBack", "onContactTap", "onAddContactTap")
+            Events("onBack", "onContactTap", "onAddContactTap", "onShowMyCode")
 
             Prop("visible") { (view, visible: Bool?) in
                 DispatchQueue.main.async {

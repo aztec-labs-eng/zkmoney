@@ -5,11 +5,17 @@ public class NativeOnchainWithdrawModule: Module {
         Name("NativeOnchainWithdraw")
 
         View(NativeOnchainWithdrawExpoView.self) {
-            Events("onBack", "onSubmit")
+            Events("onBack", "onSubmit", "onConnectWallet")
 
             Prop("visible") { (view, visible: Bool?) in
                 DispatchQueue.main.async {
                     view.viewModel.visible = visible ?? false
+                }
+            }
+
+            Prop("startMode") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.startMode = value ?? "recent"
                 }
             }
 

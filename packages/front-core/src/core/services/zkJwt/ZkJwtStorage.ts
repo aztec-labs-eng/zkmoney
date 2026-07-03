@@ -1,15 +1,19 @@
 import type { IStorageAdapter } from "../../storages/adapter"
+import { EncryptedStorageAdapter } from "../../storages/EncryptedStorageAdapter"
 
 const KEY_STATE = "@obsidion/zkjwt/state"
 const KEY_PROOF_CACHE = "@obsidion/zkjwt/proof-cache"
 
 const MAX_CACHED_PROOFS = 10
+export const ZKJWT_EMAIL_HASH_VERSION = 2
 
 export type ZkJwtState = "idle" | "proving" | "cached" | "error"
 
 export interface ZkJwtCacheMetadata {
+  hashVersion: number // email/JWT commitment hash version
   iat: number // unix timestamp
   jwkId: string // identifier for the keys used to sign the jwt
+  issHash: string // issuer hash from public_inputs[6]
   audHash: string // registry-allowlisted aud_hash that the proof was bound to
   commitment: string // hash of the commitment to the identity
   callerAddress: string // address of the caller
@@ -28,10 +32,64 @@ export interface ProofBundle {
 type ProofCacheMap = Record<string, ProofBundle>
 
 export class ZkJwtStorage {
-  constructor(private readonly adapter: IStorageAdapter) {}
+  private static instance: ZkJwtStorage | null = null
+
+  constructor(private readonly adapter: IStorageAdapter) {
+    // Brand check — refuse a plain adapter. The proof cache persists the
+    // user's email + Aztec address (see ZkJwtCacheMetadata), so it must be
+    // encrypted at rest, matching PendingTxStore/TxRaceStorage.
+    if (!EncryptedStorageAdapter.isEncrypted(adapter)) {
+      throw new Error(
+        "ZkJwtStorage requires an EncryptedStorageAdapter — passing a plain " +
+          "IStorageAdapter is rejected because the persisted proof cache " +
+          "contains the user's email and Aztec address.",
+      )
+    }
+  }
+
+  /**
+   * Process-wide accessor mirroring `PendingTxStore.get`/`TxRaceStorage.get`.
+   * Boot (app/_layout.tsx) primes it with the MSK-derived
+   * `EncryptedStorageAdapter`; lazily-constructed consumers (e.g.
+   * `createZkJwtService` inside a claim screen) call `get()` with no arg.
+   * First call must supply an adapter; the brand check runs in the constructor.
+   */
+  static get(adapter?: IStorageAdapter): ZkJwtStorage {
+    if (!ZkJwtStorage.instance) {
+      if (!adapter) {
+        throw new Error(
+          "First call to ZkJwtStorage.get() requires a storage adapter",
+        )
+      }
+      ZkJwtStorage.instance = new ZkJwtStorage(adapter)
+    }
+    return ZkJwtStorage.instance
+  }
+
+  /**
+   * Read a key tolerating a decrypt failure. Once the adapter is encrypted,
+   * `getItem` runs `crypto.decrypt`, which throws on a value it can't
+   * decrypt — a pre-encryption plaintext blob, a rotated MSK, or tampering.
+   * On failure we scrub the unreadable key (so a stale/plaintext bundle
+   * doesn't linger — this self-heals residual cleartext) and return null so
+   * the caller falls back to its default → a fresh OAuth proof. Mirrors
+   * PendingTxStore's drop-on-decrypt-failure behavior.
+   */
+  private async safeRead(key: string): Promise<string | null> {
+    try {
+      return await this.adapter.getItem(key)
+    } catch {
+      try {
+        await this.adapter.removeItem(key)
+      } catch {
+        // best-effort scrub; ignore
+      }
+      return null
+    }
+  }
 
   async getState(): Promise<ZkJwtState> {
-    const val = await this.adapter.getItem(KEY_STATE)
+    const val = await this.safeRead(KEY_STATE)
     if (val === "proving" || val === "cached" || val === "error") return val
     return "idle"
   }
@@ -41,7 +99,7 @@ export class ZkJwtStorage {
   }
 
   private async loadCache(): Promise<ProofCacheMap> {
-    const stored = await this.adapter.getItem(KEY_PROOF_CACHE)
+    const stored = await this.safeRead(KEY_PROOF_CACHE)
     if (!stored) return {}
     try {
       return JSON.parse(stored) as ProofCacheMap

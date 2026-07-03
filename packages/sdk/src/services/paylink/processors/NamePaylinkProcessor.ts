@@ -55,16 +55,11 @@ export class NamePaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
-   * Get constructor arguments for paylinkZKPName contract (deposit initializer)
-   * Token is hardcoded in the contract — not passed as a constructor arg.
+   * Get constructor arguments for paylinkZKPName contract (deposit initializer).
+   * Matches PaylinkZKPName.deposit(amount, name_hash, from_claimable, until_claimable, token_address).
    */
   getConstructorArgs(args: PaylinkConstructorArgs): unknown[] {
-    return [
-      args.amount,
-      args.hash,
-      args.from_claimable,
-      args.until_claimable,
-    ]
+    return [args.amount, args.hash, args.from_claimable, args.until_claimable, args.token]
   }
 
   /**

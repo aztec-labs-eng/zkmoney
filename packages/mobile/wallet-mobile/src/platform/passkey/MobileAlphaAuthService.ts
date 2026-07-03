@@ -9,6 +9,7 @@ import {
   CommitSecretInput,
 } from "@obsidion/sdk"
 import { AccountStorage, DOMAIN_SEPARATORS, deriveKeyFromSecret } from "@obsidion/front-core"
+import { provingProgress } from "@obsidion/proving-progress"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import { PasskeyAPIMobile, type GetDispatchMode } from "./PasskeyAPIMobile"
 import { PasskeyIdentityMapStore, type PasskeyIdentityEntry } from "./PasskeyIdentityMapStore"
@@ -472,9 +473,19 @@ export class MobileAlphaAuthService implements AlphaAuthService {
       // create/recover, or local WebAuthnData on the restart path) so it
       // survives an app restart. The ongoing signer always FORCES the account's
       // authenticator (never a combined sheet).
-      const result = await this.passkeyAPI.sign(challengeHex, credentialId, {
-        mode: authenticatorType,
-      })
+      // Bracket the native passkey assertion (a user-paced system modal) so
+      // time-based proving affordances can pause — e.g. the paylink "Cancel
+      // (Ns)" countdown. `try/finally` guarantees `signing-end` fires even if
+      // the user cancels the sheet or the assertion throws.
+      provingProgress.emitSigningStart()
+      let result
+      try {
+        result = await this.passkeyAPI.sign(challengeHex, credentialId, {
+          mode: authenticatorType,
+        })
+      } finally {
+        provingProgress.emitSigningEnd()
+      }
 
       const stripHex = (s: string) => (s.startsWith("0x") ? s.slice(2) : s)
 

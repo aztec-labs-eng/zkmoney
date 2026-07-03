@@ -58,13 +58,21 @@ vi.mock("@obsidion/front-core", () => ({
   // 0x-prefixed 64-hex) so the counterparty tests exercise the
   // address-shaped vs tag-shaped branches realistically.
   validateAddress: (value: string) => /^0x[0-9a-fA-F]{1,64}$/.test(value),
+  // Mirror the real `isZeroAddress` (front-core): all-zeros, 40- or 64-hex,
+  // optional 0x prefix. The receive-counterparty resolver calls this first to
+  // label zero-address mints "Faucet".
+  isZeroAddress: (value: string | undefined | null) => {
+    if (!value) return false
+    const hex = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value
+    return (hex.length === 40 || hex.length === 64) && /^0+$/.test(hex)
+  },
   // Numeric constant — `transformTransactions`'s `canShowCancel` threshold
   // math (`now - submittedAtMs >= CANCEL_VISIBLE_THRESHOLD_MS`) silently
   // degrades to false when this is undefined, which would mask every
   // past-threshold test assertion. Pin to a small positive value so
   // threshold-crossing scenarios are actually exercised.
   CANCEL_VISIBLE_THRESHOLD_MS: 5_000,
-  // Hooks / classes that `app/(tabs)/activity.tsx` imports at module load
+  // Hooks / classes that `app/activity.tsx` imports at module load
   // time. None of them are invoked by the pure transform functions
   // under test; the stubs just prevent ReferenceError at module
   // evaluation.
@@ -156,12 +164,15 @@ vi.mock("../../src/utils/explorer", () => ({
 }))
 
 import {
+  splitHomeTransactions,
   transformDeposits,
   transformInFlightDeposits,
   transformInFlightWithdrawals,
   transformTransactions,
-} from "../../app/(tabs)/activity"
+  transformWithdrawals,
+} from "../../app/activity"
 import type { Transaction } from "@obsidion/front-core"
+import type { NativeHomeTransactionDTO } from "../../modules/native-ui"
 
 const NOW = 1_700_000_010_000
 const DEPOSIT_ADDRESS = "0x0000000000000000000000000000000000000001"
@@ -202,6 +213,37 @@ function withdrawal(overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord
 
 afterEach(() => {
   vi.restoreAllMocks()
+})
+
+describe("mint-funded deposits render Faucet (zero-address funder)", () => {
+  const ZERO_FUNDER = "0x0000000000000000000000000000000000000000"
+
+  it("transformDeposits: a zero fundingFromAddress reads Faucet, overriding the walletName fallback", () => {
+    const result = transformDeposits([
+      deposit({
+        phase: "done",
+        endTime: NOW,
+        fundingFromAddress: ZERO_FUNDER,
+        walletName: "External Wallet",
+      }),
+    ])
+    expect(result[0].counterparty).toBe("Faucet")
+  })
+
+  it("transformDeposits: a zero walletAddress (no fundingFromAddress) reads Faucet", () => {
+    const result = transformDeposits([
+      deposit({ phase: "done", endTime: NOW, walletAddress: ZERO_FUNDER }),
+    ])
+    expect(result[0].counterparty).toBe("Faucet")
+  })
+
+  it("transformInFlightDeposits: a zero funder reads Faucet", () => {
+    const result = transformInFlightDeposits(
+      [deposit({ phase: "sweeping", fundingFromAddress: ZERO_FUNDER })],
+      NOW,
+    )
+    expect(result[0].counterparty).toBe("Faucet")
+  })
 })
 
 describe("transformInFlightDeposits", () => {
@@ -396,6 +438,47 @@ describe("transformTransactions counterparty resolution", () => {
     const result = transformTransactions([tokenTx({ action: "faucet" })], () => "ignored")
     expect(result[0].counterparty).toBe("Faucet drip")
   })
+
+  it("receive from the 64-hex (Aztec-native) zero address renders Faucet (mint)", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: "0x" + "0".repeat(64) })],
+      () => undefined,
+    )
+    expect(result[0].counterparty).toBe("Faucet")
+    expect(result[0].kind).toBe("received")
+  })
+
+  it("receive from the 40-hex (Ethereum-style) zero address renders Faucet (mint)", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: "0x" + "0".repeat(40) })],
+      () => undefined,
+    )
+    expect(result[0].counterparty).toBe("Faucet")
+  })
+
+  it("zero-address mint guard precedes the tag resolver (never resolves a contact)", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: "0x" + "0".repeat(64) })],
+      () => "should-not-be-used",
+    )
+    expect(result[0].counterparty).toBe("Faucet")
+  })
+
+  it("a normal unknown receive still renders Private Money (guard ordering)", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: UNKNOWN_ADDRESS })],
+      () => undefined,
+    )
+    expect(result[0].counterparty).toBe("Private Money")
+  })
+
+  it("a zero-address mint receive gets a Faucet labelled avatar", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: "0x" + "0".repeat(64) })],
+      () => undefined,
+    )
+    expect(result[0].avatar).toMatchObject({ type: "contact", name: "Faucet" })
+  })
 })
 
 describe("bridge in-flight progression", () => {
@@ -482,30 +565,30 @@ const DEFAULT_OPTS = {
 }
 
 describe("transformTransactions — paylink-claim / paylink-refund admission and projection", () => {
-  it("admits a paylink-claim (email flavor) and projects as received with flavor-suffixed counterparty", () => {
+  it("admits a paylink-claim (email flavor) and projects as received via link", () => {
     const [dto] = transformTransactions([paylinkClaim()], undefined, DEFAULT_OPTS)
     expect(dto).toBeDefined()
     expect(dto!.kind).toBe("received")
-    expect(dto!.counterparty).toBe("Paylink (email)")
+    expect(dto!.counterparty).toBe("Received via link")
     expect(dto!.amountFormatted.startsWith("+")).toBe(true)
     expect(dto!.flowKind).toBeUndefined()
     expect(dto!.canShowCancel).toBe(false)
     expect(dto!.legKind).toBe("send")
   })
 
-  it("admits a paylink-claim (zk flavor) and renders the zk suffix", () => {
+  it("admits a paylink-claim (zk flavor) and projects as received via link", () => {
     const [dto] = transformTransactions([paylinkClaim({ flavor: "zk" })], undefined, DEFAULT_OPTS)
-    expect(dto!.counterparty).toBe("Paylink (zk)")
+    expect(dto!.counterparty).toBe("Received via link")
     expect(dto!.kind).toBe("received")
   })
 
-  it("admits a paylink-claim (direct flavor) and renders the link suffix", () => {
+  it("admits a paylink-claim (direct flavor) and projects as received via link", () => {
     const [dto] = transformTransactions(
       [paylinkClaim({ flavor: "direct" })],
       undefined,
       DEFAULT_OPTS,
     )
-    expect(dto!.counterparty).toBe("Paylink (link)")
+    expect(dto!.counterparty).toBe("Received via link")
     expect(dto!.kind).toBe("received")
   })
 
@@ -516,7 +599,7 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
       DEFAULT_OPTS,
     )
     expect(dto!.kind).toBe("received")
-    expect(dto!.counterparty).toBe("Paylink refund (email)")
+    expect(dto!.counterparty).toBe("Refunded via link")
     expect(dto!.amountFormatted.startsWith("+")).toBe(true)
     expect(dto!.flowKind).toBeUndefined()
     expect(dto!.canShowCancel).toBe(false)
@@ -582,5 +665,130 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
     expect(dto!.kind).toBe("outgoingLink")
     expect(dto!.amountFormatted.startsWith("-")).toBe(true)
     expect(dto!.flowKind).toBe("paylink-create")
+  })
+})
+
+describe("splitHomeTransactions — Home tab partitioning", () => {
+  function transfer(overrides: Partial<NativeHomeTransactionDTO> = {}): NativeHomeTransactionDTO {
+    return {
+      id: "transfer-default",
+      counterparty: "Alice",
+      timestampMs: NOW,
+      amountFormatted: "+$5.00",
+      kind: "received",
+      pending: false,
+      ...overrides,
+    }
+  }
+
+  const idsOf = (rows: NativeHomeTransactionDTO[]) => rows.map((r) => r.id)
+
+  it("keeps a pending transfer out of the settled tab and a settled transfer out of pending", () => {
+    const merged = [
+      transfer({ id: "pending-t", kind: "sent", pending: true }),
+      transfer({ id: "done-t", pending: false }),
+    ]
+
+    const { pending, settled } = splitHomeTransactions(merged, [], [])
+
+    expect(idsOf(pending)).toEqual(["pending-t"])
+    expect(idsOf(settled)).toEqual(["done-t"])
+  })
+
+  it("treats a phaseLabel='Pending' transfer as pending even when the flag is unset", () => {
+    const merged = [transfer({ id: "p", pending: false, phaseLabel: "Pending" })]
+
+    const { pending, settled } = splitHomeTransactions(merged, [], [])
+
+    expect(idsOf(pending)).toEqual(["p"])
+    expect(settled).toEqual([])
+  })
+
+  it("routes in-flight bridge rows to pending only and terminal bridge rows to settled", () => {
+    const inFlightDep = deposit({ depositAddress: DEPOSIT_ADDRESS_2, phase: "sweeping" })
+    const doneDep = deposit({
+      depositAddress: DEPOSIT_ADDRESS_3,
+      phase: "done",
+      endTime: NOW - 5_000, // outside the ~1.5s terminal-flash window
+    })
+    const inFlightWd = withdrawal({
+      localId: "wd-inflight",
+      l2TxHash: "0x00000000000000000000000000000000000000000000000000000000000000a1",
+      phase: "awaiting_proven",
+    })
+    const doneWd = withdrawal({
+      localId: "wd-done",
+      l2TxHash: "0x00000000000000000000000000000000000000000000000000000000000000a2",
+      phase: "done",
+      endTime: NOW - 5_000,
+    })
+
+    const merged = [
+      ...transformDeposits([inFlightDep, doneDep]),
+      ...transformWithdrawals([inFlightWd, doneWd]),
+    ]
+    const inFlightDeposits = transformInFlightDeposits([inFlightDep, doneDep], NOW)
+    const inFlightWithdrawals = transformInFlightWithdrawals([inFlightWd, doneWd], NOW)
+
+    const { pending, settled } = splitHomeTransactions(merged, inFlightDeposits, inFlightWithdrawals)
+
+    expect(idsOf(pending).sort()).toEqual([DEPOSIT_ADDRESS_2, inFlightWd.l2TxHash].sort())
+    expect(idsOf(settled).sort()).toEqual([DEPOSIT_ADDRESS_3, doneWd.l2TxHash].sort())
+
+    // No id is shared between the two tabs (the reported double-show bug).
+    const overlap = idsOf(settled).filter((id) => idsOf(pending).includes(id))
+    expect(overlap).toEqual([])
+  })
+
+  it("shows a just-completed deposit in the flash window under pending ONLY (no double-show)", () => {
+    const flashing = deposit({ phase: "done", endTime: NOW - 500 })
+
+    const merged = transformDeposits([flashing]) // pending: false (phase terminal)
+    const inFlightDeposits = transformInFlightDeposits([flashing], NOW) // kept by the flash window
+
+    const { pending, settled } = splitHomeTransactions(merged, inFlightDeposits, [])
+
+    expect(idsOf(pending)).toEqual([DEPOSIT_ADDRESS])
+    expect(settled).toEqual([])
+  })
+
+  it("caps the settled tab to the limit and returns it newest-first", () => {
+    const merged = Array.from({ length: 7 }, (_, i) =>
+      transfer({ id: `t-${i}`, timestampMs: NOW + i * 1_000, pending: false }),
+    )
+
+    const { settled } = splitHomeTransactions(merged, [], [])
+
+    expect(settled).toHaveLength(5)
+    expect(idsOf(settled)).toEqual(["t-6", "t-5", "t-4", "t-3", "t-2"])
+  })
+
+  it("honors a custom settledLimit", () => {
+    const merged = Array.from({ length: 4 }, (_, i) =>
+      transfer({ id: `t-${i}`, timestampMs: NOW + i, pending: false }),
+    )
+
+    const { settled } = splitHomeTransactions(merged, [], [], 2)
+
+    expect(idsOf(settled)).toEqual(["t-3", "t-2"])
+  })
+
+  it("returns the pending tab newest-first across transfers + bridge rows", () => {
+    const inFlightDep = deposit({
+      depositAddress: DEPOSIT_ADDRESS_2,
+      phase: "sweeping",
+      startTime: NOW - 1_000,
+    })
+    const merged = [
+      transfer({ id: "old-pending", pending: true, timestampMs: NOW - 9_000 }),
+      transfer({ id: "new-pending", pending: true, timestampMs: NOW - 100 }),
+      ...transformDeposits([inFlightDep]),
+    ]
+    const inFlightDeposits = transformInFlightDeposits([inFlightDep], NOW)
+
+    const { pending } = splitHomeTransactions(merged, inFlightDeposits, [])
+
+    // newest (NOW-100) → deposit (NOW-1000) → oldest (NOW-9000)
+    expect(idsOf(pending)).toEqual(["new-pending", DEPOSIT_ADDRESS_2, "old-pending"])
   })
 })

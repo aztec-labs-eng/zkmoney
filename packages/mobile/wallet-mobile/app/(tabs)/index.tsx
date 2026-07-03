@@ -23,6 +23,7 @@ import {
   WithdrawalStorage,
   type WithdrawalRecord,
   type Contact,
+  isZeroAddress,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import { IS_TEST_ACCOUNT } from "../../src/config"
@@ -41,36 +42,44 @@ import {
   type NativeContactPayload,
   type NativeTxDetailDTO,
   type NativeHomeTransactionDTO,
-  type NativeOnchainWithdrawRecentWallet,
 } from "../../modules/native-ui"
 import { buildChatMessages, type SelectedContact } from "../../src/utils/paymentsChat"
 import { qrPayloadDisplayLabel } from "../../src/utils/qrPayload"
+import { deeplinkPaylinkUrl } from "../../src/utils/paylinkUrl"
 import { useQRHandshakeShare } from "../../src/hooks/useQRHandshakeShare"
 import { useQRHandshakeScan } from "../../src/hooks/useQRHandshakeScan"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
-import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
+import {
+  WithdrawFlowNative,
+  type WithdrawFlowHandle,
+  buildRecentWithdrawWallets,
+} from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
 import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
 import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import {
+  splitHomeTransactions,
   transformDeposits,
   transformInFlightDeposits,
   transformInFlightWithdrawals,
   transformTransactions,
   transformWithdrawals,
   useBridgeTerminalFlashTick,
-} from "./activity"
+} from "../activity"
 import { asyncStorageAdapter } from "../../src/platform"
 import { runReceiveCatchUp } from "../../src/backend/receiveCatchUp"
 import { registerBridgeNotificationTargets } from "../../src/platform/notifications/bridgeNotificationTarget"
 import {
   buildBridgeTxDetailDTO,
   enrichTxDetailWithContact,
+  isRealWalletLabel,
   resolveContactByCounterparty,
 } from "../../src/platform/bridge"
 import { useUserProfile } from "../../src/profile/useUserProfile"
+import { useRefundFlow } from "../../src/refund/useRefundFlow"
+import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
 
 registerBridgeNotificationTargets()
 
@@ -83,6 +92,10 @@ registerBridgeNotificationTargets()
 // lands in one render batch without the intermediate frame that separate
 // useState calls would produce.
 
+// TODO(receive-flow cleanup): the "qr" (Home QR-display) and "story" overlays are
+// now unreachable after the redesign — nothing dispatches SHOW for them. 
+// In a dedicated cleanup PR, story should be removed.
+// TBD determined if QR should be added again on the home screen
 type TopOverlay = "notifications" | "qr" | "qrScanner" | "story" | "txDetail" | null
 
 interface TopOverlayState {
@@ -225,6 +238,7 @@ function HomeWithAccount() {
     depositFlow.depositFlowVisible && depositFlow.depositStep === "connect"
 
   const withdrawRef = useRef<WithdrawFlowHandle>(null)
+  const [withdrawFlowActive, setWithdrawFlowActive] = useState(false)
 
   useEffect(() => {
     setWithdrawFlowStartForLinkedWalletHandler((params) => {
@@ -304,49 +318,10 @@ function HomeWithAccount() {
   )
   const terminalFlashTick = useBridgeTerminalFlashTick(visibleDeposits, withdrawals)
 
-  const recentWithdrawWallets = useMemo<NativeOnchainWithdrawRecentWallet[]>(() => {
-    const byAddress = new Map<string, NativeOnchainWithdrawRecentWallet & { startTime: number }>()
-
-    for (const contact of l1WalletContacts) {
-      if (!contact.address) continue
-      const provider = contact.l1Wallet?.provider ?? "unknown"
-      const key = `${provider}:${contact.address.toLowerCase()}`
-      byAddress.set(key, {
-        id: key,
-        address: contact.address,
-        alias: contact.name || contact.l1Wallet?.walletName || "",
-        imageUrl: contact.avatar?.url ?? contact.l1Wallet?.imageUrl,
-        provenance: contact.l1Wallet?.provenance ?? "saved-recipient",
-        startTime: contact.l1Wallet?.lastUsedAt ?? 0,
-      })
-    }
-
-    for (const deposit of visibleDeposits) {
-      if (!deposit.walletAddress) continue
-      const provider = deposit.walletProvider ?? "unknown"
-      const key = `${provider}:${deposit.walletAddress.toLowerCase()}`
-      const existing = byAddress.get(key)
-      if (existing && existing.startTime >= deposit.startTime) continue
-      byAddress.set(key, {
-        id: key,
-        address: deposit.walletAddress,
-        alias: deposit.walletName || "",
-        imageUrl: deposit.walletImageUrl,
-        provenance: "deposit-attested",
-        startTime: deposit.startTime,
-      })
-    }
-    return Array.from(byAddress.values())
-      .sort((a, b) => b.startTime - a.startTime)
-      .slice(0, 5)
-      .map((wallet) => ({
-        id: wallet.id,
-        address: wallet.address,
-        alias: wallet.alias,
-        imageUrl: wallet.imageUrl,
-        provenance: wallet.provenance,
-      }))
-  }, [l1WalletContacts, visibleDeposits])
+  const recentWithdrawWallets = useMemo(
+    () => buildRecentWithdrawWallets(l1WalletContacts, visibleDeposits),
+    [l1WalletContacts, visibleDeposits],
+  )
 
   const contactsDirectoryForTx = useContactsDirectory()
   const { lookupByAddress, refresh: refreshContacts } = contactsDirectoryForTx
@@ -368,6 +343,21 @@ function HomeWithAccount() {
     [contactsDirectoryForTx],
   )
 
+  // Deposit-row label resolver — see `WalletLabelResolver`. Resolves a deposit's
+  // funding wallet to its saved L1 contact label so a deposit from a saved
+  // wallet reads with the user's label, mirroring the withdrawal side.
+  const resolveWalletLabel = useCallback(
+    (address: string | undefined): string | undefined => {
+      if (!address) return undefined
+      const needle = address.toLowerCase()
+      const row = contactsDirectoryForTx.contacts.find(
+        (c) => c.addressKind === "ethereum-l1" && c.address.toLowerCase() === needle,
+      )
+      return row && isRealWalletLabel(row.name) ? row.name : undefined
+    },
+    [contactsDirectoryForTx],
+  )
+
   const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
     () => [
       ...transformTransactions(transactions, resolveTag, {
@@ -375,28 +365,34 @@ function HomeWithAccount() {
         now: Date.now(),
         resolveContactAvatar,
       }),
-      ...transformDeposits(visibleDeposits, resolveContactAvatar),
+      ...transformDeposits(visibleDeposits, resolveContactAvatar, resolveWalletLabel),
       ...transformWithdrawals(withdrawals, resolveContactAvatar),
     ],
-    [transactions, visibleDeposits, withdrawals, resolveTag, resolveContactAvatar],
+    [transactions, visibleDeposits, withdrawals, resolveTag, resolveContactAvatar, resolveWalletLabel],
   )
+
+  // Partition the merged feed into the two Home tabs. The "Pending" tab
+  // surfaces every unsettled item — pending P2P transfers, deposits, withdrawals and unclaimed paylinks. 
+  // The "Transactions" tab surfaces settled rows only, with the pending ids excluded so a pending tx never double-shows in both tabs.
+  // `terminalFlashTick` keeps the dep array honest across the in-flight transformer's ~1.5s terminal-flash window.
+  const homeFeedSplit = useMemo(() => {
+    const now = Date.now()
+    return splitHomeTransactions(
+      mergedTransactions,
+      transformInFlightDeposits(visibleDeposits, now, undefined, resolveWalletLabel),
+      transformInFlightWithdrawals(withdrawals, now),
+    )
+  }, [mergedTransactions, visibleDeposits, withdrawals, terminalFlashTick, resolveWalletLabel])
 
   const homeTransactionsJson = useMemo(
-    () =>
-      JSON.stringify(
-        [...mergedTransactions].sort((a, b) => b.timestampMs - a.timestampMs).slice(0, 5),
-      ),
-    [mergedTransactions],
+    () => JSON.stringify(homeFeedSplit.settled),
+    [homeFeedSplit],
   )
 
-  const pendingTransactionsJson = useMemo(() => {
-    const now = Date.now()
-    const pendingTransactions = [
-      ...transformInFlightDeposits(visibleDeposits, now),
-      ...transformInFlightWithdrawals(withdrawals, now),
-    ].sort((a, b) => b.timestampMs - a.timestampMs)
-    return JSON.stringify(pendingTransactions)
-  }, [visibleDeposits, withdrawals, terminalFlashTick])
+  const pendingTransactionsJson = useMemo(
+    () => JSON.stringify(homeFeedSplit.pending),
+    [homeFeedSplit],
+  )
 
   const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])
@@ -414,6 +410,8 @@ function HomeWithAccount() {
     [l2UsdcBalance, mergedTransactions.length],
   )
 
+  const { startRefund } = useRefundFlow()
+
   // ─── Top-overlay coordinator ────────────────────────────────────────────
 
   const [topOverlay, dispatchTopOverlay] = useReducer(topOverlayReducer, initialTopOverlay)
@@ -421,19 +419,29 @@ function HomeWithAccount() {
   // Single-writer tab-bar sync — hide the tab bar whenever a full-screen
   // overlay or sheet is presented over the Home dashboard. Notifications
   // is intentionally excluded: the user can still navigate elsewhere while
-  // reading their notifications. WithdrawFlow already manages its own
-  // tab-bar visibility via `useWithdrawIntegration`.
+  // reading their notifications. The withdraw flow (mounted on this tab and
+  // reached cross-tab from the Send landing) reports its visibility via
+  // `WithdrawFlowNative.onActiveChange` → `withdrawFlowActive`, so it routes
+  // through this single writer too (it must NOT call setTabBarHidden itself —
+  // a second writer would race this effect and leave the bar showing).
   useEffect(() => {
     const shouldHide =
       connectWalletVisible ||
       depositFlow.depositFlowVisible ||
+      withdrawFlowActive ||
       topOverlay.active === "qr" ||
       topOverlay.active === "qrScanner" ||
       topOverlay.active === "story" ||
       topOverlay.active === "txDetail"
     setTabBarHidden(shouldHide)
     return () => setTabBarHidden(false)
-  }, [connectWalletVisible, depositFlow.depositFlowVisible, topOverlay.active, setTabBarHidden])
+  }, [
+    connectWalletVisible,
+    depositFlow.depositFlowVisible,
+    withdrawFlowActive,
+    topOverlay.active,
+    setTabBarHidden,
+  ])
 
   const {
     notificationsJson,
@@ -510,13 +518,12 @@ function HomeWithAccount() {
   }, [pullInFlight, loadAssets])
 
   const handleAvatarTap = useCallback(() => {
-    if (!topOverlay.hasUnviewedStory) return
-    dispatchTopOverlay({ type: "SHOW", overlay: "story" })
-  }, [topOverlay.hasUnviewedStory])
+    router.navigate("/profile")
+  }, [router])
 
   const handleReceiveTap = useCallback(() => {
-    dispatchTopOverlay({ type: "SHOW", overlay: "qr" })
-  }, [])
+    router.navigate("/(tabs)/receive")
+  }, [router])
 
   const handleStubbedTap = useCallback((label: string) => {
     console.warn(`[stubbed] ${label}`)
@@ -532,7 +539,11 @@ function HomeWithAccount() {
         const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
         dispatchTopOverlay({
           type: "TX_DETAIL_SELECT",
-          tx: enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
+          tx: enrichTxDetailWithContact(
+            dto,
+            deposit.fundingFromAddress ?? deposit.walletAddress,
+            contactsDirectoryForTx,
+          ),
         })
         return
       }
@@ -566,7 +577,11 @@ function HomeWithAccount() {
         const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
         dispatchTopOverlay({
           type: "TX_DETAIL_SELECT",
-          tx: enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
+          tx: enrichTxDetailWithContact(
+            dto,
+            deposit.fundingFromAddress ?? deposit.walletAddress,
+            contactsDirectoryForTx,
+          ),
         })
         return
       }
@@ -609,17 +624,27 @@ function HomeWithAccount() {
     })
   }, [])
 
+  // Copy/share the actionable `zkmoney://` deeplink (see deeplinkPaylinkUrl);
+  // the detail sheet keeps displaying the clean `claim.zk.money` form.
   const handlePaylinkCopy = useCallback(async () => {
     const url = topOverlay.selectedTx?.paylink?.claimURL
     if (!url) return
-    await Clipboard.setStringAsync(url)
+    await Clipboard.setStringAsync(deeplinkPaylinkUrl(url))
   }, [topOverlay.selectedTx])
 
   const handlePaylinkShare = useCallback(async () => {
     const url = topOverlay.selectedTx?.paylink?.claimURL
     if (!url) return
-    await Share.share({ message: url })
+    await Share.share({ message: deeplinkPaylinkUrl(url) })
   }, [topOverlay.selectedTx])
+
+  // Keep tx-detail behind the confirm sheet; close only when refund is confirmed.
+  const handleRefund = useCallback(() => {
+    const url = topOverlay.selectedTx?.paylink?.claimURL
+    const amount = topOverlay.selectedTx?.amountFormatted ?? ""
+    if (!url) return
+    startRefund(url, amount, { onConfirmed: handleTopOverlayClose })
+  }, [topOverlay.selectedTx, handleTopOverlayClose, startRefund])
 
   const handleStoryComplete = useCallback(() => {
     dispatchTopOverlay({ type: "STORY_COMPLETE" })
@@ -660,7 +685,7 @@ function HomeWithAccount() {
       if (!d) return sel
       return enrichTxDetailWithContact(
         buildBridgeTxDetailDTO({ kind: "deposit", record: d }),
-        d.walletAddress,
+        d.fundingFromAddress ?? d.walletAddress,
         contactsDirectoryForTx,
       )
     }
@@ -704,15 +729,23 @@ function HomeWithAccount() {
   const walletThreadContact = useMemo<SelectedContact | null>(() => {
     const { walletAddressFull, walletProvider, walletName } = depositFlow.walletThreadIdentity
     if (!walletAddressFull) return null
+    // A mint-funded deposit carries the zero address as its funder — read it as
+    // "Faucet" (name + handle) instead of the "External Wallet" placeholder over
+    // a truncated zero address.
+    const isMint = isZeroAddress(walletAddressFull)
+    // Prefer the saved L1 contact label (resolved by address) over the
+    // deposit-derived walletName / "External Wallet" placeholder
+    // Unknown wallets keep the deposit name.
+    const label = isMint ? "Faucet" : resolveWalletLabel(walletAddressFull) ?? walletName
     return {
       id: `l1:${walletProvider ?? "unknown"}:${walletAddressFull.toLowerCase()}`,
-      name: walletName,
-      tag: walletAddressFull,
+      name: label,
+      tag: isMint ? "Faucet" : walletAddressFull,
       address: walletAddressFull,
       addressKind: "ethereum-l1",
       provenance: "deposit-attested",
     } satisfies SelectedContact
-  }, [depositFlow.walletThreadIdentity])
+  }, [depositFlow.walletThreadIdentity, resolveWalletLabel])
 
   const walletThreadContactPayloadJson = useMemo(() => {
     if (!walletThreadContact) return ""
@@ -773,6 +806,15 @@ function HomeWithAccount() {
       await Share.share({ message: handshakeQr.payload })
     } catch (error) {
       console.warn("[Home] qr-share failed", error)
+    }
+  }, [handshakeQr.payload])
+
+  const handleQrCopy = useCallback(async () => {
+    if (!handshakeQr.payload) return
+    try {
+      await Clipboard.setStringAsync(handshakeQr.payload)
+    } catch (error) {
+      console.warn("[Home] qr-copy failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -872,7 +914,9 @@ function HomeWithAccount() {
           if (!walletAddressFull) return
           withdrawRef.current?.openForLinkedWallet({
             address: walletAddressFull,
-            alias: walletName,
+            // Pre-fill the withdraw form with the saved label when known, so the
+            // alias matches what's shown in the thread (not "External Wallet").
+            alias: resolveWalletLabel(walletAddressFull) ?? walletName,
           })
         }}
         onBridgeTxTap={handleBridgeBubbleTap}
@@ -909,6 +953,7 @@ function HomeWithAccount() {
         recentWallets={recentWithdrawWallets}
         currentUserName={userName}
         currentUserHandle={userHandle}
+        onActiveChange={setWithdrawFlowActive}
       />
 
       {/* V2 top-overlays */}
@@ -928,14 +973,11 @@ function HomeWithAccount() {
         <NativeQRView
           style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
           visible
-          userName={userName}
-          userHandle={userHandle}
           payload={handshakeQr.payload}
           displayLabel={qrDisplayLabel}
           onBack={handleTopOverlayClose}
-          onHelp={() => handleStubbedTap("qr-help")}
           onShare={handleQrShare}
-          onScan={() => console.log("[Home] qr-scan button tapped")}
+          onCopy={handleQrCopy}
           onScanResult={(e) => handleScannedQrPayload(e.nativeEvent.payload)}
         />
       )}
@@ -993,9 +1035,12 @@ function HomeWithAccount() {
           onOpenExplorer={handleOpenExplorer}
           onCopyLink={handlePaylinkCopy}
           onShareLink={handlePaylinkShare}
+          onRefund={handleRefund}
           onShowContact={handleTxDetailShowContact}
         />
       )}
+
+      <RefundProgressOverlay />
     </View>
   )
 }
@@ -1041,6 +1086,9 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     steps: [],
     highLevelStatus: tx.highLevelStatus,
     paylink: tx.paylink,
+    // "Cancel link" CTA held — see activity.tsx's buildTxDetailDTO +
+    // PaylinkRefundController.tsx. The escrow only allows reclaim post-expiry,
+    // so the refund wiring stays dormant and the modal is view-only.
   }
 }
 

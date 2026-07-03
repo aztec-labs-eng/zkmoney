@@ -46,6 +46,7 @@ WORKDIR /repo
 # both so we don't capture stale build artifacts as manifests.
 RUN --mount=type=bind,source=.,target=/src,readonly \
     cp /src/pnpm-lock.yaml /src/pnpm-workspace.yaml /src/package.json /repo/ \
+ && if [ -d /src/patches ]; then cp -r /src/patches /repo/; fi \
  && cd /src \
  && find packages vendor/oxide -name 'package.json' \
       -not -path '*/node_modules/*' \

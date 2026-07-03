@@ -65,7 +65,8 @@ function readSandboxTokenAddress(): Address {
 async function main() {
   const rpcUrl = process.env.ANVIL_RPC_URL ?? L1_RPC_URL.LOCAL
   const funderKey = (process.env.FUNDER_PRIVATE_KEY as Hex | undefined) ?? DEFAULT_ANVIL_KEY
-  const mintTo = (process.env.MINT_TO ?? process.argv[2]) as Address | undefined
+  const mintTo = (process.env.MINT_TO ??
+    process.argv.slice(2).find((arg) => arg !== "--" && isAddress(arg))) as Address | undefined
   const mintAmount = BigInt(process.env.MINT_AMOUNT ?? "1000000000") // 1000e6
   const ethAmount = BigInt(process.env.ETH_AMOUNT ?? parseEther("1").toString())
 

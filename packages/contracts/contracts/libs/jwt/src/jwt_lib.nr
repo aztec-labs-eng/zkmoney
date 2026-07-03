@@ -13,6 +13,17 @@ pub fn parse_decimal_field<let N: u32>(bytes: [u8; N], len: u32) -> Field {
     result
 }
 
+/// Pin every byte of a claim-value buffer at or past `len` to zero. verifyJwt
+/// hashes the full buffer, so an unconstrained tail lets a prover forge a
+/// canonical aud/email/sub hash from a shorter value.
+pub fn assert_claim_tail_zero<let MAX_LEN: u32>(storage: [u8; MAX_LEN], len: u32) {
+    for i in 0..MAX_LEN {
+        if i >= len {
+            assert(storage[i] == 0, "claim value tail must be zero-padded");
+        }
+    }
+}
+
 /// Wrapper around decoded JWT payload JSON bytes providing typed claim extraction.
 /// Uses the unconstrained-extraction + constrained-verification pattern from string_search.
 ///
@@ -124,6 +135,9 @@ impl<let N: u32> JwtPayload<N> {
             }
         }
 
+        // Pin the tail to zero so it can't leak into the full-buffer hashes.
+        assert_claim_tail_zero(value.storage(), value.len());
+
         // Assert the character after the value is ',' or '}' (valid JSON delimiter)
         let char_after_value = haystack.body[index_after_value];
         assert((char_after_value == 44) | (char_after_value == 125)); // ',' or '}'
@@ -220,4 +234,29 @@ fn get_claim_number_pins_first_boundary() {
     }
     let iat = JwtPayload::new(payload).get_claim_number("iat".as_bytes());
     assert(iat == 1234567890, "iat must be canonical value");
+// An honest #[test] can't reach the tail forgery (the extractor zero-fills
+// the tail), so these hit assert_claim_tail_zero directly.
+
+#[test]
+fn claim_tail_zero_padded_ok() {
+    // Short value (len 3) with a zero tail, and a full-length value: both pass.
+    let mut storage: [u8; 8] = [0; 8];
+    storage[0] = 120;
+    storage[1] = 121;
+    storage[2] = 122;
+    assert_claim_tail_zero(storage, 3);
+
+    let full: [u8; 3] = [65, 66, 67];
+    assert_claim_tail_zero(full, 3);
+}
+
+// A non-zero byte past `len` (the forged tail) must be rejected.
+#[test(should_fail_with = "claim value tail must be zero-padded")]
+fn claim_tail_forgery_rejected() {
+    let mut storage: [u8; 8] = [0; 8];
+    storage[0] = 120;
+    storage[1] = 121;
+    storage[2] = 122;
+    storage[3] = 46;
+    assert_claim_tail_zero(storage, 3);
 }
