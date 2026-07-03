@@ -4,6 +4,13 @@ import React from "react"
 import { AddFundsSheetNative } from "../../src/components/AddFundsSheetNative"
 import { BottomSheetProvider, useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { UserProfileProvider } from "../../src/profile/useUserProfile"
+import { useLegacyInstallReset } from "../../src/hooks/useLegacyInstallReset"
+
+/** Render-less mount for the launch-time legacy-install reset (runs once per account). */
+function LegacyInstallResetMount() {
+  useLegacyInstallReset()
+  return null
+}
 
 function TabsNavigator() {
   const { tabBarHidden } = useBottomSheet()
@@ -67,6 +74,7 @@ export default function TabLayout() {
   return (
     <UserProfileProvider>
       <BottomSheetProvider>
+        <LegacyInstallResetMount />
         <TabsNavigator />
         <AddFundsSheetNative />
       </BottomSheetProvider>
