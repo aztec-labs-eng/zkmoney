@@ -152,7 +152,7 @@ export function useSIPADepositFlow({
   // ────────────────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    if (!enabled || !OXIDE_ENV_OVERRIDE) return
+    if (!enabled) return
     let cancelled = false
     void (async () => {
       try {

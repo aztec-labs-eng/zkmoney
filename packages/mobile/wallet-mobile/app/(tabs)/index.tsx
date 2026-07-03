@@ -25,7 +25,6 @@ import {
   type Contact,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
-import { OXIDE_ENV_OVERRIDE } from "../../src/config"
 import {
   NativeHomeView,
   NativeConnectWalletView,
@@ -50,7 +49,6 @@ import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 
-import { useDepositFlow } from "../../src/hooks/useDepositFlow"
 import { useSIPADepositFlow } from "../../src/hooks/useSIPADepositFlow"
 import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
 import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
@@ -210,21 +208,14 @@ function HomeWithAccount() {
     }
   }, [loadAssets])
 
-  // SIPA deposit path on a dev.json-shaped oxide env; the legacy stealth
-  // stack everywhere else. Both hooks stay mounted (hooks-order rule) — the
-  // gate decides which one owns the screens and the cross-tab handlers.
-  const sipaDepositEnabled = OXIDE_ENV_OVERRIDE != null
-  const legacyDepositFlow = useDepositFlow({
+  // SIPA is the ONLY deposit flow post-cutover — the legacy CREATE2 stealth
+  // entry is unreachable from this build. Its store/trackers stay mounted at
+  // the root until the deletion so in-flight legacy deposits keep rendering.
+  const depositFlow = useSIPADepositFlow({
     userTag,
     onDepositComplete: handleDepositComplete,
-    registerHandlers: !sipaDepositEnabled,
+    enabled: true,
   })
-  const sipaDepositFlow = useSIPADepositFlow({
-    userTag,
-    onDepositComplete: handleDepositComplete,
-    enabled: sipaDepositEnabled,
-  })
-  const depositFlow = sipaDepositEnabled ? sipaDepositFlow : legacyDepositFlow
   const connectWalletVisible =
     depositFlow.depositFlowVisible && depositFlow.depositStep === "connect"
 
@@ -342,7 +333,7 @@ function HomeWithAccount() {
     }
     // SIPA deposits attest the funding wallet the same way (identity stamped
     // at send time); third-party deposits carry no wallet and are skipped.
-    for (const record of sipaDepositFlow.sipaRecords) {
+    for (const record of depositFlow.sipaRecords) {
       if (!record.walletAddress) continue
       const provider = record.walletProvider ?? "unknown"
       const key = `${provider}:${record.walletAddress.toLowerCase()}`
@@ -367,7 +358,7 @@ function HomeWithAccount() {
         imageUrl: wallet.imageUrl,
         provenance: wallet.provenance,
       }))
-  }, [l1WalletContacts, visibleDeposits, sipaDepositFlow.sipaRecords])
+  }, [l1WalletContacts, visibleDeposits, depositFlow.sipaRecords])
 
   const contactsDirectoryForTx = useContactsDirectory()
   const { lookupByAddress, refresh: refreshContacts } = contactsDirectoryForTx
@@ -387,8 +378,8 @@ function HomeWithAccount() {
   )
 
   const sipaRows = useMemo(
-    () => transformSipaDeposits(sipaDepositFlow.sipaRecords, resolveContactAvatar),
-    [sipaDepositFlow.sipaRecords, resolveContactAvatar],
+    () => transformSipaDeposits(depositFlow.sipaRecords, resolveContactAvatar),
+    [depositFlow.sipaRecords, resolveContactAvatar],
   )
 
   const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
@@ -571,7 +562,7 @@ function HomeWithAccount() {
         })
         return
       }
-      const sipaRecord = sipaDepositFlow.sipaRecords.find(
+      const sipaRecord = depositFlow.sipaRecords.find(
         (r) => r.sipaAddress.toLowerCase() === id.toLowerCase(),
       )
       if (sipaRecord) {
@@ -590,7 +581,7 @@ function HomeWithAccount() {
         tx: enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx),
       })
     },
-    [mergedTransactions, visibleDeposits, withdrawals, sipaDepositFlow, contactsDirectoryForTx],
+    [mergedTransactions, visibleDeposits, withdrawals, depositFlow, contactsDirectoryForTx],
   )
 
   const handleBridgeBubbleTap = useCallback(
@@ -619,7 +610,7 @@ function HomeWithAccount() {
       // SIPA rows (bubble id = the SIPA address) open the same tracking
       // sheet as legacy deposit rows. `recoverable` — a state the legacy
       // flow never had — additionally offers the recoverERC20 exit first.
-      const sipaRecord = sipaDepositFlow.sipaRecords.find(
+      const sipaRecord = depositFlow.sipaRecords.find(
         (r) => r.sipaAddress.toLowerCase() === id.toLowerCase(),
       )
       if (sipaRecord) {
@@ -638,7 +629,7 @@ function HomeWithAccount() {
               { text: "View details", onPress: openDetail },
               {
                 text: "Recover",
-                onPress: () => void sipaDepositFlow.recoverDeposit(sipaRecord),
+                onPress: () => void depositFlow.recoverDeposit(sipaRecord),
               },
               { text: "Not now", style: "cancel" },
             ],
@@ -648,7 +639,7 @@ function HomeWithAccount() {
         openDetail()
       }
     },
-    [visibleDeposits, withdrawals, contactsDirectoryForTx, sipaDepositFlow],
+    [visibleDeposits, withdrawals, contactsDirectoryForTx, depositFlow],
   )
 
   // Fires when the user taps the contact-identity hero in the tx-detail
@@ -799,11 +790,11 @@ function HomeWithAccount() {
     () =>
       JSON.stringify(
         buildChatMessages(walletThreadContact, {
-          bridge: { deposits, sipaDeposits: sipaDepositFlow.sipaRecords, withdrawals },
+          bridge: { deposits, sipaDeposits: depositFlow.sipaRecords, withdrawals },
           paylinks: [],
         }),
       ),
-    [walletThreadContact, deposits, sipaDepositFlow.sipaRecords, withdrawals],
+    [walletThreadContact, deposits, depositFlow.sipaRecords, withdrawals],
   )
 
   // ─── Tap handlers ────────────────────────────────────────────────────────
