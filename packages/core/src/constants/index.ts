@@ -276,7 +276,6 @@ export const SERVICE_PORTS = {
   senderDiscovery: 5050,
   accountService: 5060,
   addressRegistry: 8082,
-  bridgeRelayer: 3457,
 } as const
 
 // ── BEGIN AUTO-GEN: contract class ids ──

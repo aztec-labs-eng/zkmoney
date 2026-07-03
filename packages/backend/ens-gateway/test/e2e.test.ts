@@ -61,7 +61,7 @@ function mockConfig(): GatewayConfig {
     factoryAddress: DUMMY_FACTORY,
     portalAddress: DUMMY_PORTAL,
     tokenAddress: DUMMY_TOKEN,
-    relayerUrl: `http://localhost:${SERVICE_PORTS.bridgeRelayer}`,
+    relayerUrl: "http://localhost:3457",
     port: 0,
     responseTtl: 300,
     sweepStaleAfterMs: 999_999_999,

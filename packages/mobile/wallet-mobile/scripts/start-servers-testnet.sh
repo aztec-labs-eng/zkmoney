@@ -39,7 +39,6 @@ echo "Ensuring DB tables exist..."
   "$BACKEND_DIR/ens-gateway/src/db/migrations/004_add_xmtp_identity.sql" 2>/dev/null) || echo "  ENS gateway migration 004 already applied"
 (docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
   "$BACKEND_DIR/ens-gateway/src/db/migrations/005_drop_stealth_tag.sql" 2>/dev/null) || echo "  ENS gateway migration 005 already applied"
-(docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE bridge_relayer" 2>/dev/null) || echo "  bridge_relayer DB already exists"
 (docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE account_service" 2>/dev/null) || echo "  account_service DB already exists"
 
 echo ""
@@ -49,17 +48,15 @@ echo "  Email Registry     → localhost:5010 (with JWK sync)"
 echo "  Paylink Storage    → localhost:5020"
 echo "  ENS Gateway        → localhost:5030"
 echo "  Fees Service       → localhost:5040"
-echo "  Bridge Relayer     → localhost:3457"
 echo "  Account Service    → localhost:5060 (opt-in; set OXIDE_ACCOUNT_REGISTRY)"
 echo ""
 
 # Kill any existing processes on these ports
-for port in 5010 5020 5030 5040 5060 8082 3457; do
+for port in 5010 5020 5030 5040 5060 8082; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
-# Clean stale relayer/PXE state from previous runs
-rm -rf "$BACKEND_DIR/bridge-relayer/pxe-"*
+# Clean stale PXE state from previous runs
 rm -rf "$BACKEND_DIR/ens-gateway/data/stealth-addresses.json"
 sleep 1
 
@@ -119,14 +116,6 @@ PID_ENS=$!
   npx tsx app.ts) &
 PID_FEES=$!
 
-(cd "$BACKEND_DIR/bridge-relayer" && \
-  NETWORK=$NETWORK \
-  AZTEC_NODE_URL=$AZTEC_NODE_URL \
-  ADDRESS_REGISTRY_URL=$ADDRESS_REGISTRY_URL \
-  L1_CHAIN_ID=11155111 \
-  npx tsx app.ts) &
-PID_RELAYER=$!
-
 echo ""
 echo "All services started ($NETWORK)"
 echo "  Address Registry PID: $PID_ADDR"
@@ -134,10 +123,9 @@ echo "  Email Registry   PID: $PID_EMAIL"
 echo "  Paylink Storage  PID: $PID_PAYLINK"
 echo "  ENS Gateway      PID: $PID_ENS"
 echo "  Fees Service     PID: $PID_FEES"
-echo "  Bridge Relayer   PID: $PID_RELAYER"
 [ -n "$PID_ACCOUNT" ] && echo "  Account Service  PID: $PID_ACCOUNT"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_ENS $PID_FEES $PID_ADDR $PID_RELAYER $PID_ACCOUNT 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_ENS $PID_FEES $PID_ADDR $PID_ACCOUNT 2>/dev/null; exit" SIGINT SIGTERM
 wait

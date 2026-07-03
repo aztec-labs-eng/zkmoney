@@ -115,7 +115,7 @@ command -v pnpm >/dev/null || fail "pnpm not found in PATH"
 # Ensure the vendored oxide submodule is checked out. The @oxide/* workspace
 # packages (oxide-lib, tee-attestation, tee-enclave, l1-contracts, oxide-client,
 # escape-door-proof) live in vendor/oxide and are real workspace:* deps of sdk /
-# l1-bridge / bridge-relayer. The root `prepare` hook would init the submodule on
+# l1-bridge. The root `prepare` hook would init the submodule on
 # `pnpm install` — but install resolves the workspace BEFORE prepare runs, so a
 # never-initialized submodule makes install die with
 # ERR_PNPM_WORKSPACE_PKG_NOT_FOUND before prepare can help. Bootstrap it here,

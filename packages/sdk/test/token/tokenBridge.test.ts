@@ -37,8 +37,8 @@ describe("TokenService — exitToL1Private", () => {
     const settled = await result.txPromise
 
     expect(result.txHash).toBeDefined()
-    // Unit 1: result must surface the L2 blockNumber so the mobile client can POST
-    // it to the bridge-relayer's /withdraw endpoint.
+    // The settled result must surface the L2 blockNumber so callers can
+    // hand it to whatever finalizes the exit on L1.
     expect(typeof settled.blockNumber).toBe("number")
     expect(settled.blockNumber).toBeGreaterThan(0)
 

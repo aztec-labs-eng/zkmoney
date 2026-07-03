@@ -108,7 +108,7 @@ export class TokenService extends ServiceContractBase {
     }
 
     // Fetch the relayer's L2 sender address and register it so the PXE
-    // can discover incoming claim notes from the bridge-relayer.
+    // can discover incoming claim notes from a relayer service.
     if (relayerUrl) {
       try {
         const res = await fetch(

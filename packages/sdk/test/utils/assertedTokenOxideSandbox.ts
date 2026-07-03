@@ -3,8 +3,8 @@
  * TEE Grumpkin pubkey to appear in L2 `approved_signers` (`consume_signer_registration`),
  * otherwise note discovery rejects the operation's notes and `balance_of_private` stays 0.
  *
- * This helper mirrors the L1 Nitro portal deploy + `registerTeeSigner` choreography from
- * `packages/backend/bridge-relayer/test/create2flow.test.ts`, trimmed for token-only tests.
+ * This helper drives the L1 Nitro portal deploy + `registerTeeSigner` choreography
+ * (see `./tee/registerTeeSigner.ts`), trimmed for token-only tests.
  */
 
 import type { BaseAccount } from "@aztec/aztec.js/account"
@@ -43,11 +43,11 @@ import {
 } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
-import type { ITEESigner } from "../../../backend/bridge-relayer/src/tee/ITEESigner.js"
-import { registerTeeSigner } from "../../../backend/bridge-relayer/src/tee/registerTeeSigner.js"
+import type { ITEESigner } from "./tee/ITEESigner.js"
+import { registerTeeSigner } from "./tee/registerTeeSigner.js"
 import { setupTest } from "./helper.js"
 
-/** Anvil account #0 — matches bridge-relayer oxide sandbox tests. */
+/** Anvil account #0 — the sandbox portal admin/relayer key. */
 export const OXIDE_SANDBOX_RELAYER_PRIVATE_KEY =
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
 

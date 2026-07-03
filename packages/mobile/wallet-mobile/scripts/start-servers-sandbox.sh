@@ -32,7 +32,6 @@ echo "Ensuring DB tables exist..."
   "$BACKEND_DIR/ens-gateway/src/db/migrations/004_add_xmtp_identity.sql" 2>/dev/null) || echo "  ENS gateway migration 004 already applied"
 (docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
   "$BACKEND_DIR/ens-gateway/src/db/migrations/005_drop_stealth_tag.sql" 2>/dev/null) || echo "  ENS gateway migration 005 already applied"
-(docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE bridge_relayer" 2>/dev/null) || echo "  bridge_relayer DB already exists"
 
 echo ""
 echo "Starting services..."
@@ -41,20 +40,18 @@ echo "  Paylink Storage     → localhost:5020"
 echo "  ENS Gateway         → localhost:5030"
 echo "  Fees Service        → localhost:5040"
 echo "  Address Registry    → localhost:8082"
-echo "  Bridge Relayer      → localhost:3457"
 echo ""
 
 # Kill any existing processes on these ports
-for port in 5010 5020 5030 5040 8082 3457; do
+for port in 5010 5020 5030 5040 8082; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
-# Clean stale relayer/PXE state from previous runs
-rm -rf "$BACKEND_DIR/bridge-relayer/pxe-"*
+# Clean stale PXE state from previous runs
 rm -rf "$BACKEND_DIR/ens-gateway/data/stealth-addresses.json"
 sleep 1
 
-# 3. Start address registry first — ens-gateway and bridge-relayer fetch L1 addresses from it
+# 3. Start address registry first — ens-gateway fetches L1 addresses from it
 (cd "$BACKEND_DIR/address-registry" && \
   PORT=8082 npx tsx serve.ts) &
 PID_ADDR=$!
@@ -82,11 +79,6 @@ PID_ENS=$!
   npx tsx app.ts) &
 PID_FEES=$!
 
-(cd "$BACKEND_DIR/bridge-relayer" && \
-  NETWORK=$NETWORK \
-  npx tsx app.ts) &
-PID_RELAYER=$!
-
 echo ""
 echo "All services started ($NETWORK)"
 echo "  Email Registry   PID: $PID_EMAIL"
@@ -94,9 +86,8 @@ echo "  Paylink Storage  PID: $PID_PAYLINK"
 echo "  ENS Gateway      PID: $PID_ENS"
 echo "  Fees Service     PID: $PID_FEES"
 echo "  Address Registry PID: $PID_ADDR"
-echo "  Bridge Relayer   PID: $PID_RELAYER"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_ENS $PID_FEES $PID_ADDR $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_ENS $PID_FEES $PID_ADDR 2>/dev/null; exit" SIGINT SIGTERM
 wait

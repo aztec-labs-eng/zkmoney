@@ -1,7 +1,7 @@
 /**
  * TEE signer-registration choreography.
  *
- * Drives the L1 → L2 round trip that takes a `LocalTEESignerClient` from
+ * Drives the L1 → L2 round trip that takes a `LocalTeeSigner` from
  * "key material exists in process" to "approved on L2 and ready to attest
  * notes / withdrawals":
  *
@@ -27,7 +27,7 @@
  *   5. Wait for the L1→L2 message to be consumable (sandbox: advance blocks
  *      by submitting empty txs; testnet: poll readiness).
  *   6. `bridge.consume_signer_registration(xHi, xLo, yHi, yLo, leafIndex)` from
- *      the relayer L2 account — writes `approved_signers[poseidon2(x,y)] = true`
+ *      the admin L2 account — writes `approved_signers[poseidon2(x,y)] = true`
  *      at storage slot 4. The secp256k1 coordinates are split into (hi, lo)
  *      128-bit-bounded field halves via `splitSecpCoord`.
  *
@@ -35,8 +35,8 @@
  * `vendor/oxide/yarn-project/end-to-end-oxide/src/test_utils/portal_factory.ts`.
  * Differs in two places: (a) we use `waitForL1ToL2MessageConsumable` rather than
  * oxide's rollup-aware `makeInboxMessageConsumable` because obsidion's
- * sandbox infra is RollupSetup-free; (b) the relayer account, not a
- * test-fixture deployer, sends the L2 consume tx.
+ * sandbox infra is RollupSetup-free; (b) the caller-supplied admin account,
+ * not a test-fixture deployer, sends the L2 consume tx.
  */
 
 import { AztecAddress } from "@aztec/aztec.js/addresses"
@@ -55,8 +55,10 @@ import { getCertStagingEntries } from "@oxide/oxide-lib/attestation/cabundle.js"
 import { hashPcr0 } from "@oxide/oxide-lib/attestation/pcr0.js"
 import type { TestAttestationFixture } from "@obsidion/l1-bridge"
 
-import { AssertedTokenContract, sendEmptyTxs, Network, type NetworkType } from "@obsidion/sdk"
-import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import { AssertedTokenContract } from "@obsidion/contracts"
+import { Network, type NetworkType } from "../../../src/index.js"
+import { sendEmptyTxs } from "../../../src/utils/helper.js"
+import type { ObsidionWalletBackend } from "../../../src/obsidion/ObsidionWalletBackend.js"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 

@@ -1,6 +1,6 @@
 /**
- * TEE signer abstraction used by L2Claimer (note attestation) and L1Withdrawer
- * (withdrawal finalization ECDSA).
+ * TEE signer abstraction used by the sandbox portal test stack (note
+ * attestation during `registerTeeSigner`).
  *
  * Wraps oxide's `TeeSigner` interface from `@oxide/oxide-lib/types.js` plus the
  * side data we need: the active `PortalContext` (the L1 portal + L2 portal
@@ -9,12 +9,8 @@
  * P256PublicKey` directly — the wallet inherits those rather than re-declaring
  * them.
  *
- * Two implementations:
- *   - `LocalTEESignerClient` — in-process secp256k1 keypair, used for sandbox
- *     + testnet. Key comes from `TEE_SECP_SK` env var.
- *   - `RemoteTEESignerClient` — HTTP enclave client. Connects to an
- *     enclave-attested signer at the URL resolved from oxide's env-registry
- *     manifest tuple (the enclave IP rolls on every oxide redeploy).
+ * In these tests the implementation is always `LocalTeeSigner`
+ * (`@oxide/tee-enclave/signer.js`) — an in-process secp256k1 keypair.
  */
 
 import type { PortalContext, TeeSigner } from "@oxide/oxide-lib/types.js"

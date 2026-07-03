@@ -7,7 +7,6 @@ packages:
   - packages/backend
   - packages/backend/account-service
   - packages/backend/address-registry
-  - packages/backend/bridge-relayer
   - packages/backend/email-registry
   - packages/backend/ens-gateway
   - packages/backend/fees

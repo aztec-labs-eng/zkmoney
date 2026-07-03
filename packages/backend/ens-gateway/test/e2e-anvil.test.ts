@@ -250,7 +250,7 @@ beforeAll(async () => {
     factoryAddress,
     portalAddress,
     tokenAddress,
-    relayerUrl: `http://localhost:${SERVICE_PORTS.bridgeRelayer}`, // not used in these tests
+    relayerUrl: "http://localhost:3457", // not used in these tests
     port: 0,
     responseTtl: 300,
     sweepStaleAfterMs: 999_999_999,

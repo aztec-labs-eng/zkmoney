@@ -81,7 +81,6 @@
   },
   "devDependencies": {
     "@aztec/bb.js": "v4.3.0",
-    "@obsidion/bridge-relayer": "workspace:*",
     "@obsidion/fees-service": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",
     "@types/jsonwebtoken": "^9.0.10",

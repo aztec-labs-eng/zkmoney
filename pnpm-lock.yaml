@@ -221,124 +221,6 @@ importers:
         specifier: ^2.1.9
         version: 2.1.9(@edge-runtime/vm@3.2.0)(@types/node@18.19.130)(jsdom@25.0.1)
 
-  packages/backend/bridge-relayer:
-    dependencies:
-      '@aws-sdk/client-kms':
-        specifier: ^3.658.0
-        version: 3.1063.0
-      '@aztec/accounts':
-        specifier: v4.3.0
-        version: 4.3.0(@types/pg@8.20.0)(typescript@5.7.3)
-      '@aztec/aztec.js':
-        specifier: v4.3.0
-        version: 4.3.0(@types/pg@8.20.0)(typescript@5.7.3)
-      '@aztec/ethereum':
-        specifier: v4.3.0
-        version: 4.3.0(typescript@5.7.3)
-      '@aztec/foundation':
-        specifier: v4.3.0
-        version: 4.3.0
-      '@aztec/l1-artifacts':
-        specifier: v4.3.0
-        version: 4.3.0
-      '@aztec/noir-contracts.js':
-        specifier: v4.3.0
-        version: 4.3.0(@types/pg@8.20.0)(typescript@5.7.3)
-      '@aztec/pxe':
-        specifier: v4.3.0
-        version: 4.3.0(patch_hash=oyivxr5ogbvcasuyy4ivu47ghu)(@types/pg@8.20.0)(typescript@5.7.3)(zod@3.25.76)
-      '@aztec/stdlib':
-        specifier: v4.3.0
-        version: 4.3.0(@types/pg@8.20.0)(typescript@5.7.3)
-      '@noble/curves':
-        specifier: ^1.9.0
-        version: 1.9.7
-      '@noble/hashes':
-        specifier: ^1.4.0
-        version: 1.8.0
-      '@obsidion/contracts':
-        specifier: workspace:*
-        version: link:../../contracts
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@obsidion/l1-bridge':
-        specifier: workspace:*
-        version: link:../../l1-bridge
-      '@obsidion/sdk':
-        specifier: workspace:*
-        version: link:../../sdk
-      '@oxide/l1-contracts':
-        specifier: workspace:*
-        version: link:../../../vendor/oxide/yarn-project/l1-contracts
-      '@oxide/oxide-client':
-        specifier: workspace:*
-        version: link:../../../vendor/oxide/yarn-project/oxide-client
-      '@oxide/oxide-lib':
-        specifier: workspace:*
-        version: link:../../../vendor/oxide/yarn-project/oxide-lib
-      '@oxide/tee-enclave':
-        specifier: workspace:*
-        version: link:../../../vendor/oxide/yarn-project/tee-enclave
-      '@zkpassport/poseidon2':
-        specifier: 0.6.2
-        version: 0.6.2
-      cors:
-        specifier: ^2.8.5
-        version: 2.8.6
-      crypto-js:
-        specifier: ^4.2.0
-        version: 4.2.0
-      dotenv:
-        specifier: ^16.4.7
-        version: 16.6.1
-      express:
-        specifier: ^4.21.2
-        version: 4.22.2
-      oauth-1.0a:
-        specifier: ^2.2.6
-        version: 2.2.6
-      pg:
-        specifier: ^8.13.1
-        version: 8.21.0
-      tsx:
-        specifier: ^4.19.3
-        version: 4.22.4
-      typescript:
-        specifier: 5.7.3
-        version: 5.7.3
-      viem:
-        specifier: npm:@aztec/viem@2.38.2
-        version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@3.25.76)'
-      zod:
-        specifier: ^3.23.8
-        version: 3.25.76
-    devDependencies:
-      '@types/cors':
-        specifier: ^2.8.17
-        version: 2.8.19
-      '@types/crypto-js':
-        specifier: ^4.2.2
-        version: 4.2.2
-      '@types/express':
-        specifier: ^5.0.0
-        version: 5.0.6
-      '@types/node':
-        specifier: ^22.10.5
-        version: 22.19.20
-      '@types/pg':
-        specifier: ^8.11.11
-        version: 8.20.0
-      '@types/supertest':
-        specifier: ^6.0.3
-        version: 6.0.3
-      supertest:
-        specifier: ^7.1.4
-        version: 7.2.2
-      vitest:
-        specifier: ^2.1.9
-        version: 2.1.9(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jsdom@25.0.1)
-
   packages/backend/email-registry:
     dependencies:
       '@aws-sdk/client-sqs':
@@ -1123,9 +1005,6 @@ importers:
       '@aztec/bb.js':
         specifier: v4.3.0
         version: 4.3.0
-      '@obsidion/bridge-relayer':
-        specifier: workspace:*
-        version: link:../backend/bridge-relayer
       '@obsidion/fees-service':
         specifier: workspace:*
         version: link:../backend/fees
@@ -3879,9 +3758,6 @@ packages:
   '@types/cors@2.8.19':
     resolution: {integrity: sha512-mFNylyeyqN93lfe/9CSxOGREz8cpzAhH+E93xJ4xWQf62V8sQ/24reV2nyzUWM6H6Xji+GGHpkbLe7pVoUEskg==}
 
-  '@types/crypto-js@4.2.2':
-    resolution: {integrity: sha512-sDOLlVbHhXpAUAL0YHDUUwDZf3iN4Bwi4W6a0W0b+QcAezUbRtH4FVb+9J4h+XFPW7l/gQ9F8qC7P+Ec4k8QVQ==}
-
   '@types/deep-eql@4.0.2':
     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
 
@@ -5486,9 +5362,6 @@ packages:
   crypto-browserify@3.12.1:
     resolution: {integrity: sha512-r4ESw/IlusD17lgQi1O20Fa3qNnsckR126TdUuBgAu7GBYSIPvdNyONd3Zrxh0xCwA4+6w/TDArBPsMvhur+KQ==}
     engines: {node: '>= 0.10'}
-
-  crypto-js@4.2.0:
-    resolution: {integrity: sha512-KALDyEYgpY+Rlob/iriUtjV6d5Eq+Y191A5g4UqLAi8CyGP9N1+FdVbkc1SxKc2r4YAYqG8JzO2KGL+AizD70Q==}
 
   cssesc@3.0.0:
     resolution: {integrity: sha512-/Tb/JcjK111nNScGob5MNtsntNM1aCNUDipB/TkwZFhyDrrE47SOx/18wF2bbjgc3ZzCSKW1T5nt5EbFoAz/Vg==}
@@ -8352,9 +8225,6 @@ packages:
 
   nwsapi@2.2.24:
     resolution: {integrity: sha512-7YRhZ3jS45LwmSCT4b2sVFHt/WuovaktDU07QrtOBY2PXskss5a9jfmR9jptyumwXST+rFjrmppMY1KT/yn35A==}
-
-  oauth-1.0a@2.2.6:
-    resolution: {integrity: sha512-6bkxv3N4Gu5lty4viIcIAnq5GbxECviMBeKR3WX/q87SPQ8E8aursPZUtsXDnxCs787af09WPRBLqYrf/lwoYQ==}
 
   object-assign@4.1.1:
     resolution: {integrity: sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg==}
@@ -13391,8 +13261,6 @@ snapshots:
     dependencies:
       '@types/node': 22.19.20
 
-  '@types/crypto-js@4.2.2': {}
-
   '@types/deep-eql@4.0.2': {}
 
   '@types/estree@1.0.9': {}
@@ -15687,8 +15555,6 @@ snapshots:
       public-encrypt: 4.0.3
       randombytes: 2.1.0
       randomfill: 1.0.4
-
-  crypto-js@4.2.0: {}
 
   cssesc@3.0.0: {}
 
@@ -19156,8 +19022,6 @@ snapshots:
   number-is-nan@1.0.1: {}
 
   nwsapi@2.2.24: {}
-
-  oauth-1.0a@2.2.6: {}
 
   object-assign@4.1.1: {}
 

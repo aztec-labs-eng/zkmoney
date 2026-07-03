@@ -218,7 +218,9 @@ export async function loadConfig(): Promise<GatewayConfig> {
     factoryAddress: l1.factory as `0x${string}`,
     portalAddress: l1.portal as `0x${string}`,
     tokenAddress: l1.token as `0x${string}`,
-    relayerUrl: process.env.RELAYER_URL ?? `http://localhost:${SERVICE_PORTS.bridgeRelayer}`,
+    // Frozen stealth-deposit infra only (SweepPoller/TransferListener); the
+    // bridge-relayer package is deleted, so the port is a plain literal here.
+    relayerUrl: process.env.RELAYER_URL ?? "http://localhost:3457",
     relayerHeaders: process.env.RELAYER_CLIENT_SECRET
       ? { "X-Obsidion-Client": process.env.RELAYER_CLIENT_SECRET }
       : undefined,
