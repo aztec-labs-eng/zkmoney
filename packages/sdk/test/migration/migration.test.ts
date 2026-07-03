@@ -3,80 +3,45 @@
  *
  * Runs against the oxide migration harness (vendor/oxide/migration/harness): one anvil L1,
  * two rollups in one registry, node-v4 on :8080 and node-v5 on :8081. The v4 phase
- * (`v4-seed.test.ts`, executed in a v4-pinned worktree) has already created an alpha
- * account and sent a few transfers on v4, recording everything in a handoff JSON.
+ * (`v4-asserted-seed.test.ts`, executed in a v4-pinned worktree) created an alpha account
+ * and sent AssertedToken transfers on v4 — the constrained-delivery token is the ONLY
+ * substrate in this suite — recording everything in the asserted handoff JSON.
  *
  * This suite then, in order (harness state is global, so steps are one ordered file):
  *   1. validates the handoff,
  *   2. runs the governance cutover (`make upgrade`) and asserts v5 is canonical,
- *   3. asserts the demoted v4 chain still serves the seeded history,
- *   4. re-establishes the SAME account keys on v5 and transacts with them.
+ *   3. asserts the demoted v4 chain still serves the seeded transfer history,
+ *   4. asserts the SAME account keys derive a v5 account (different address — different
+ *      contract class; key continuity, not address continuity).
  *
- * Migration semantics: key continuity, not address continuity — the v5-compiled account
- * artifact has a different class, so `createObsidionAccount(sameSecret)` derives a
- * different address on v5. What migrates is the user's secret + signing key.
+ * The funds themselves migrate in `v4-exit.test.ts` (frozen-notes escape to L1) and
+ * `reclaim.test.ts` (same-ERC20 deposit + claim on v5) — the reclaim is also what proves
+ * the re-established account can transact on v5.
  *
  * Run via `test/migration/run-migration-tests.sh` (sets AZTEC_NODE_URL=:8081,
- * MIGRATION_HANDOFF, MIGRATION_HARNESS_DIR). Skipped entirely when the handoff is absent.
+ * MIGRATION_ASSERTED_HANDOFF, MIGRATION_HARNESS_DIR). Skipped when the handoff is absent.
  */
 import { describe, it, expect } from "vitest"
 import { execSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import {
-  ContractService,
-  CONTRACT_SERVICE_VERSION,
-  NodeContractServiceStorage,
-  Network,
-  getSponsoredFPCInstance,
-} from "../../src/index.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { deployTestToken } from "../utils/helper.js"
-import { SANDBOX_URL } from "../utils/constants.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { setupHarnessWallet } from "./oxideStackHarness.js"
 
-const HANDOFF = process.env.MIGRATION_HANDOFF
+const HANDOFF = process.env.MIGRATION_ASSERTED_HANDOFF
 const HARNESS_DIR = process.env.MIGRATION_HARNESS_DIR
 const L1_RPC = process.env.MIGRATION_L1_RPC ?? "http://localhost:8545"
 const ENABLED = !!HANDOFF && existsSync(HANDOFF)
 
-// Real client proving (harness nodes verify Chonk proofs) + 24s slots.
 const STEP_TIMEOUT = 3_600_000
-
-/** setupTest minus genesis schnorr accounts (harness never deploys them), real proving on. */
-async function setupHarnessWallet() {
-  const node = createAztecNodeClient(SANDBOX_URL)
-  const wallet = await ObsidionWalletTest.create(node, { proverEnabled: true })
-
-  ContractService.resetInstance()
-  ContractService.getInstance(
-    new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX),
-    wallet.node,
-    wallet.pxe,
-    Network.SANDBOX,
-    { useHardcodedArtifact: true, useLocalArtifactForToken: true },
-    "",
-  )
-
-  await wallet.pxe.registerContract({
-    instance: await getSponsoredFPCInstance(),
-    artifact: SponsoredFPCContractArtifact,
-  })
-
-  return { node, wallet }
-}
 
 interface Handoff {
   nodeUrl: string
   secretKey: string
   signingKey: string
   accountAddress: string
-  tokenAddress: string
   txHashes: string[]
-  balance: string
+  remainingBalance: string
   l2BlockHeight: number
 }
 
@@ -100,12 +65,12 @@ describe.skipIf(!ENABLED)("migration: v4 → v5 alpha account", () => {
     expect(process.env.AZTEC_NODE_URL).not.toBe(v4Url)
   })
 
-  it("handoff records a v4 alpha account that sent a few transactions", () => {
+  it("handoff records a v4 alpha account that sent asserted transfers", () => {
     expect(handoff.accountAddress).toBeTruthy()
     expect(handoff.secretKey).toBeTruthy()
     expect(handoff.signingKey).toBeTruthy()
-    expect(handoff.txHashes.length).toBeGreaterThanOrEqual(3)
-    expect(BigInt(handoff.balance)).toBeGreaterThan(0n)
+    expect(handoff.txHashes.length).toBeGreaterThanOrEqual(2)
+    expect(BigInt(handoff.remainingBalance)).toBeGreaterThan(0n)
   })
 
   it.skipIf(!HARNESS_DIR)(
@@ -143,45 +108,16 @@ describe.skipIf(!ENABLED)("migration: v4 → v5 alpha account", () => {
   )
 
   it(
-    "same keys re-establish a working alpha account on v5",
+    "same keys derive an account on v5 (different address — key continuity, not address continuity)",
     async () => {
-      const { wallet } = await setupHarnessWallet()
-
-      const secretKey = Fr.fromString(handoff.secretKey)
-      const authProvider = new EcdsaK256AlphaAuthProvider(Buffer.from(handoff.signingKey, "hex"))
-      const account = await wallet.createObsidionAccount(secretKey, authProvider)
-
-      // Key continuity, not address continuity: the v5 artifact is a different class,
-      // so the same secret derives a different address on the v5 chain.
-      expect(account.getAddress().toString()).not.toBe(handoff.accountAddress)
-
-      // Alpha account is admin/minter/holder — the harness genesis test accounts
-      // are funded but never deployed, so their schnorr entrypoints are unusable.
-      const mint = 10n * 10n ** 18n
-      const transfer = 10n ** 18n
-      const { contract: token } = await deployTestToken(
-        wallet,
-        account.getAddress(),
-        account.getAddress(),
-        account.getAddress(),
-        mint,
-        undefined,
-        "Test Token",
-        "TT",
-        18n,
-        { from: account.getAddress() },
+      const { wallet } = await setupHarnessWallet({ proverEnabled: true })
+      const account = await wallet.createObsidionAccount(
+        Fr.fromString(handoff.secretKey),
+        new EcdsaK256AlphaAuthProvider(Buffer.from(handoff.signingKey, "hex")),
       )
-
-      const recipient = await AztecAddress.random()
-      const result: any = await (token.methods as any)
-        .transfer_private_to_private(account.getAddress(), recipient, transfer, 0)
-        .send({ from: account.getAddress() })
-      expect(String(result?.receipt?.status ?? result?.status).toLowerCase()).toMatch(/success|proven|finalized/)
-
-      const balRes: any = await (token.methods as any)
-        .balance_of_private(account.getAddress())
-        .simulate({ from: account.getAddress() })
-      expect(BigInt(balRes?.result ?? balRes)).toBe(mint - transfer)
+      // The v5-compiled account artifact is a different class, so the same secret
+      // derives a different address. The reclaim spec proves this account transacts.
+      expect(account.getAddress().toString()).not.toBe(handoff.accountAddress)
     },
     STEP_TIMEOUT,
   )

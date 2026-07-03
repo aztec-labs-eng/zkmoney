@@ -26,14 +26,11 @@ First run is slow: v4 worktree `pnpm install`, v4 Noir contract compile (~10–2
 
 ## How it works
 
-Two Aztec protocol versions can never share one `node_modules`, so the v4 phase runs as a **subprocess in a v4-pinned worktree** of this repo (default `../obsidion-wallet-migration-v4`, branch `alpha`, whose SDK test helpers are API-identical):
+Two Aztec protocol versions can never share one `node_modules`, so the v4 phases run as **subprocesses in a v4-pinned worktree** of this repo (default `../obsidion-wallet-migration-v4`, branch `alpha`, whose SDK test helpers are API-identical). **AssertedToken — the constrained-delivery token — is the suite's only substrate**; every v4 transaction is the real portal-backed thing.
 
-1. `v4-seed.test.ts` (copied into the worktree, run there against `:8080`): creates an alpha account, deploys + mints the wonderland test token, sends 3 private transfers, writes `state/handoff.json` (secret key, signing key, addresses, tx hashes, balance, block height).
-2. `migration.test.ts` (this tree, against `:8081`), ordered steps in one file since harness state is global:
-   - validates the handoff,
-   - `make upgrade` (governance cutover) and asserts `getCanonicalRollup()` == v5,
-   - asserts the demoted v4 chain retains the seeded height and serves success receipts for all seeded tx hashes (raw JSON-RPC — no v4 SDK in this process),
-   - `createObsidionAccount` with the **same** secret + signing key on v5, funds it, transfers, asserts balance.
+1. `v4-asserted-seed.test.ts` (copied into the worktree, run there against `:8080`): deploys the local TEE portal stack (LocalTeeSigner, no enclave), funds a fresh alpha account via a real L1 deposit → L2 claim, sends asserted transfers, writes `state/asserted-handoff.json` (secrets, TEE key, portal/ERC20/token addresses, tx hashes, balance, PXE dir).
+2. `migration.test.ts` (this tree, against `:8081`): validates the handoff, `make upgrade` + asserts `getCanonicalRollup()` == v5, asserts the demoted v4 chain retains the seeded height and serves finalized receipts for the asserted transfers (raw JSON-RPC — no v4 SDK in this process), and asserts the same keys derive a (different-address) account on v5.
+3. `v4-exit.test.ts` + `reclaim.test.ts` migrate the funds themselves (see Phase 2 below); the reclaim is also what proves the re-established account transacts on v5.
 
 **Migration semantics: key continuity, not address continuity.** The v5-compiled account artifact is a different contract class, so the same secret derives a different address on v5 — asserted explicitly. What the user carries across the migration is their keys.
 
@@ -51,3 +48,7 @@ Planned flow, extending the same wrapper:
 4. **v5 reclaim (this tree):** deploy the v5 portal stack against node-v5 bound to the *same* L1 ERC20, deposit the recovered funds for the re-established account, claim, assert the private balance survived the migration.
 
 One-time prep the wrapper must add for phase 2: build the escape-door/refund circuit artifact in the v4 tree's vendored oxide (`noir-projects/bootstrap.sh` under the 4.3.0 toolchain — the artifact JSON is gitignored). L1 txs for the exit leg must come from a dedicated anvil EOA (not acct0 — it's the sequencers' publisher and its nonce space races; see report §8).
+
+**Recovery rule:** if the reclaim leg fails *between* its L1 deposit and the L2 claim, the recovered ERC20 is stranded in that attempt's (now-orphaned) v5 portal — each attempt deploys a fresh portal, so the deposit is not resumable. Re-run with `FORCE_SEED=1` to regenerate the whole phase-2 pipeline from a fresh account.
+
+**Note on the rebased oxide claim API:** the 2026-07-03 vendored-oxide rebase removed `submit({ kind: "claim" })`; the current flow is `l1Ops.deposit` → `store_unclaimed_deposit(...).simulate()` (balance materializes; the on-chain claim is consumed lazily by the next spend). `oxideStackHarness.ts#depositExistingAndClaim` implements it; `test/utils/assertedTokenOxideSandbox.ts` (and the handshake bring-up that uses it) still call the removed API and need the same migration.

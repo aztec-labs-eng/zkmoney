@@ -5,9 +5,11 @@
 #      v4 rollup canonical on :8080, v5 rollup registered on :8081
 #   2. prepare a v4-pinned worktree of this repo (branch $V4_REF, own node_modules —
 #      two Aztec versions can never share one dependency tree)
-#   3. seed: run v4-seed.test.ts INSIDE the v4 tree against :8080 (creates an alpha
-#      account, sends a few transfers, writes state/handoff.json)
-#   4. run migration.test.ts in THIS tree against :8081 (cutover + v5 assertions)
+#   3. asserted seed (v4 tree, :8080): alpha account funded with portal-backed
+#      AssertedToken (the constrained-delivery token — the suite's only substrate)
+#      via a real L1 deposit → L2 claim, plus transfers
+#   4. governance cutover, then v4-exit (freeze + frozen-notes escape to L1)
+#   5. migration.test.ts + reclaim.test.ts in THIS tree against :8081
 #
 # Every step is idempotent; re-running skips completed work. See README.md for
 # prerequisites (docker, foundry, jq, both aztec-up toolchains).
@@ -25,7 +27,6 @@ HARNESS_DIR="${HARNESS_DIR:-$REPO_ROOT/vendor/oxide/migration/harness}"
 V4_REF="${V4_REF:-alpha}"
 V4_TREE="${V4_TREE:-$REPO_ROOT/../obsidion-wallet-migration-v4}"
 STATE_DIR="$SDK_DIR/test/migration/state"
-HANDOFF="$STATE_DIR/handoff.json"
 
 log() { printf '\033[1;35m[migration]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[migration] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -104,30 +105,72 @@ if [[ ! -d "$V4_TREE/packages/sdk/dist" ]]; then
   (cd "$V4_TREE/packages/sdk" && pnpm build)
 fi
 
-# ---------------------------------------------------------------- 3. seed on v4
-if [[ -f "$HANDOFF" && "${FORCE_SEED:-0}" != "1" ]]; then
-  log "handoff exists, skipping seed (FORCE_SEED=1 to re-seed)"
+# ---------------------------------------------------------------- 3. asserted seed on v4
+# AssertedToken (the constrained-delivery token) is the ONLY substrate in this suite.
+ASSERTED_HANDOFF="$STATE_DIR/asserted-handoff.json"
+PXE_DIR="$V4_TREE/packages/sdk/pxe-migration-asserted"
+mkdir -p "$V4_TREE/packages/sdk/test/migration" "$STATE_DIR"
+
+# Forge artifacts (loadMockERC20Artifact reads out/); l1-bridge's pnpm build is tsc-only.
+if [[ ! -f "$V4_TREE/packages/l1-bridge/out/StealthDeposit.t.sol/MockERC20.json" ]]; then
+  log "forge build in v4 l1-bridge"
+  (cd "$V4_TREE/packages/l1-bridge" && forge build)
+fi
+
+# Escape-door circuit artifact (proof-generation input; gitignored upstream). Gate on
+# bytecode, not file presence — a failed compile can leave an empty {} stub. Direct
+# nargo compile: bootstrap.sh needs a yarn-layout aztec CLI this pnpm tree lacks, and
+# its bb write_vk step only feeds verifier regen (the .sol verifier is committed).
+ESC_JSON="$V4_TREE/vendor/oxide/noir-projects/frozen_notes_escape_door/target/frozen_notes_escape_door.json"
+if ! jq -e '.bytecode' "$ESC_JSON" >/dev/null 2>&1; then
+  log "compiling frozen_notes_escape_door circuit (aztec-nargo $V4_VER)"
+  (cd "$V4_TREE/vendor/oxide/noir-projects/frozen_notes_escape_door" &&
+    "$HOME/.aztec/versions/$V4_VER/bin/aztec-nargo" compile --silence-warnings \
+      --package frozen_notes_escape_door)
+  jq -e '.bytecode' "$ESC_JSON" >/dev/null || die "escape-door circuit compile produced no bytecode"
+fi
+
+cp "$SDK_DIR/test/migration/oxideStackHarness.ts" \
+  "$SDK_DIR/test/migration/v4-asserted-seed.test.ts" \
+  "$SDK_DIR/test/migration/v4-exit.test.ts" \
+  "$V4_TREE/packages/sdk/test/migration/"
+
+if [[ -f "$ASSERTED_HANDOFF" && "${FORCE_SEED:-0}" != "1" ]]; then
+  log "asserted handoff exists, skipping phase-2 seed"
 else
-  # Seed must run while v4 is canonical, i.e. before migration.test.ts's cutover step
-  # on a fresh harness (on re-runs after a cutover it still works: node-v4 keeps
-  # sequencing its own rollup).
-  mkdir -p "$V4_TREE/packages/sdk/test/migration" "$STATE_DIR"
-  cp "$SDK_DIR/test/migration/v4-seed.test.ts" "$V4_TREE/packages/sdk/test/migration/"
-  log "seeding alpha account activity on v4 (:8080)"
+  log "phase-2 seed: portal-backed AssertedToken balance on v4"
   (cd "$V4_TREE/packages/sdk" &&
     AZTEC_NODE_URL="http://localhost:8080" \
-    MIGRATION_SEED=1 \
-    MIGRATION_HANDOFF="$HANDOFF" \
-    npx vitest run test/migration/v4-seed.test.ts)
+    MIGRATION_ASSERTED_SEED=1 \
+    MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
+    MIGRATION_PXE_DIR="$PXE_DIR" \
+    npx vitest run test/migration/v4-asserted-seed.test.ts)
 fi
-[[ -f "$HANDOFF" ]] || die "seed did not produce $HANDOFF"
+[[ -f "$ASSERTED_HANDOFF" ]] || die "phase-2 seed did not produce $ASSERTED_HANDOFF"
 
-# ---------------------------------------------------------------- 4. migrate to v5
-log "running v5 migration suite (:8081)"
+# ---------------------------------------------------------------- 5. cutover
+log "governance cutover (make upgrade; idempotent)"
+make -C "$HARNESS_DIR" upgrade
+
+# ---------------------------------------------------------------- 6. phase 2: exit from demoted v4
+if jq -e '.exitedAmount' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
+  log "exit already recorded, skipping frozen-notes escape"
+else
+  log "phase-2 exit: freeze v4 portal + frozen-notes escape to L1"
+  (cd "$V4_TREE/packages/sdk" &&
+    AZTEC_NODE_URL="http://localhost:8080" \
+    MIGRATION_EXIT=1 \
+    MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
+    npx vitest run test/migration/v4-exit.test.ts)
+fi
+jq -e '.exitedAmount' "$ASSERTED_HANDOFF" >/dev/null || die "exit did not record exitedAmount"
+
+# ---------------------------------------------------------------- 7. v5 suite + reclaim
+log "running v5 migration suite + reclaim (:8081)"
 (cd "$SDK_DIR" &&
   AZTEC_NODE_URL="http://localhost:8081" \
-  MIGRATION_HANDOFF="$HANDOFF" \
+  MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
   MIGRATION_HARNESS_DIR="$HARNESS_DIR" \
-  npx vitest run test/migration/migration.test.ts)
+  npx vitest run test/migration/migration.test.ts test/migration/reclaim.test.ts)
 
-log "done — v4-seeded account re-established and transacting on v5"
+log "done — key continuity + exit-and-reclaim verified: v4 balance lives on v5"

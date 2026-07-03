@@ -419,6 +419,8 @@ export async function deployBridgeContractsWithRealNitro(
     l1Chain: Chain
     l1RpcUrl: string
     l1ChainTimestampMillis?: number
+    /** Bind the portal to an already-deployed underlying ERC20 instead of a fresh MockERC20 (cross-rollup migration tests: the v5 portal must accept the exact tokens exited from v4). */
+    existingTestToken?: Address
   },
 ): Promise<DeploymentResultWithNitro> {
   const account = walletClient.account!
@@ -436,18 +438,24 @@ export async function deployBridgeContractsWithRealNitro(
   )
 
   // 1. MockERC20 underlying — re-uses obsidion's existing artifact path.
-  console.log("Deploying MockERC20 underlying token...")
-  const mockERC20Artifact = loadMockERC20Artifact()
-  const tokenHash = await walletClient.deployContract({
-    account,
-    chain: walletClient.chain!,
-    abi: mockERC20Artifact.abi,
-    bytecode: mockERC20Artifact.bytecode,
-    args: [],
-  })
-  const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
-  const testToken = tokenReceipt.contractAddress!
-  console.log(`  MockERC20 deployed at: ${testToken}`)
+  let testToken: Address
+  if (options.existingTestToken) {
+    testToken = options.existingTestToken
+    console.log(`  Using existing underlying ERC20 at: ${testToken}`)
+  } else {
+    console.log("Deploying MockERC20 underlying token...")
+    const mockERC20Artifact = loadMockERC20Artifact()
+    const tokenHash = await walletClient.deployContract({
+      account,
+      chain: walletClient.chain!,
+      abi: mockERC20Artifact.abi,
+      bytecode: mockERC20Artifact.bytecode,
+      args: [],
+    })
+    const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
+    testToken = tokenReceipt.contractAddress!
+    console.log(`  MockERC20 deployed at: ${testToken}`)
+  }
 
   // 2. Generate fixture pinned to the TEE keys (no portal/L2 binding yet —
   //    PCR0 already commits to the bridge context via the enclave image, so
