@@ -692,7 +692,12 @@ export function SendFundsLinkNative({
           return
         }
 
-        // No auto-copy
+        // Auto-copy the deeplink; a toast should confirm the copy to the user.
+        try {
+          await setSecureClipboardString(deeplinkPaylinkUrl(result.paymentLink))
+        } catch (e) {
+          console.log("[SendFundsLink] auto-copy failed:", e)
+        }
         setPaylinkUrl(result.paymentLink)
         setCreatedTimestamp(formatTimestamp(new Date()))
         paylinkParamsRef.current = result.paylinkParams ?? null
