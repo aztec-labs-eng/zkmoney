@@ -11,7 +11,7 @@ and reuses it**: one sign-in can settle many claims to the same identity, OAuth-
 
 The catch is that a cached proof can silently go stale — Google/Apple rotate their signing keys, or
 governance delists an OAuth client — and the on-chain `PaylinkEmail.claim` would then **revert** on
-`assert_aud_and_jwk_id`. The caching layer's re-validates a cached proof **against the same registry
+`assert_valid(h_iss, aud_hash, jwk_id)`. The caching layer re-validates a cached proof **against the same registry
 the contract checks, before spending a claim transaction on it.**
 
 For the contract side of that check see `[paylink-contracts.md](paylink-contracts.md)` §5. For
@@ -22,14 +22,16 @@ higher level architecture `[paylinks.md](paylinks.md)`.
 The prover returns, and the cache stores, one bundle per proof (`ZkJwtStorage.ProofBundle`):
 
 ```ts
-{ proof: string[/* 500 */], vkey: string[/* 115 */], publicInputs: string[/* 6 */], metadata }
+{ proof: string[/* 500 */], vkey: string[/* 115 */], publicInputs: string[/* 7 */], metadata }
 ```
 
-The six public inputs are the bridge to the contract — they become the `claim` arguments verbatim:
+The seven public inputs are the bridge to the contract — they become the `claim` arguments verbatim:
 
 ```
-[ caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id ]
+[ caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss ]
 ```
+
+`pre_email_hash`, the intermediate `sub_hash` used inside `email_hash`, `aud_hash`, and `h_iss` are packed Poseidon2 commitments: the JWT claim bytes are packed little-endian into 31-byte field chunks, the hash arity is fixed by the claim's max length (`iss`: 2 fields, `sub`/`email`: 3 fields, `aud`: 5 fields), and bytes at or beyond the actual claim length are ignored. This is a breaking cache/registry migration: bundles or allowlist rows created before packed hashing are intentionally not reusable.
 
 Alongside the raw fields the cache keeps decoded `metadata` (`ZkJwtCacheMetadata`) so it can reason
 about validity without re-parsing:
@@ -37,10 +39,12 @@ about validity without re-parsing:
 
 | Field           | Source                                | Used for                                     |
 | --------------- | ------------------------------------- | -------------------------------------------- |
+| `hashVersion`   | client constant                       | invalidates legacy byte-per-field caches     |
 | `commitment`    | `public_inputs[2]` (`pre_email_hash`) | **cache key** — matches the paylink's note   |
 | `audHash`       | `public_inputs[3]`                    | registry re-check (`isAudAllowed`)           |
 | `iat`           | `public_inputs[4]`                    | freshness TTL                                |
 | `jwkId`         | from JWK lookup at prove time         | registry re-check (`isValidJwk`)             |
+| `issHash`       | `public_inputs[6]` (`h_iss`)          | current zkJWT public-input layout marker     |
 | `callerAddress` | the claiming account                  | caller binding (proofs are address-specific) |
 | `cachedAt`      | wall clock at prove time              | cache TTL                                    |
 | `provider`      | `google` or `apple`                   | which OAuth button to skip on reuse          |
@@ -85,7 +89,7 @@ which returns one of three verdicts:
 
 `classifyBundle` checks, in order:
 
-1. **Legacy bundle** missing `audHash` → invalid.
+1. **Legacy bundle** with the wrong `hashVersion`, a non-7-field public-input layout, or missing `issHash`/`audHash` → invalid.
 2. **Registry pre-check** — `isValidJwk(jwkId)` and `isAudAllowed(audHash)` run concurrently
   (`Promise.allSettled`): This is done to avoid the reverting of the transaction.
 
@@ -122,7 +126,7 @@ sequenceDiagram
   App->>Svc: getCachedZkProof caller, commitment
   Svc-->>App: vkey, proof, public_inputs
   App->>C: claim with proof
-  C->>Reg: assert_aud_and_jwk_id
+  C->>Reg: assert_valid(h_iss, aud_hash, jwk_id)
   C-->>U: funds released
 ```
 
@@ -147,7 +151,8 @@ calls; those concerns are out of scope here.
 | Cached longer than 1 week (`cachedAt`)   | TTL check                    | evict, re-OAuth |
 | Different claiming address               | `callerAddress` mismatch     | not reused      |
 | Wrong paylink                            | commitment is the cache key  | not found       |
-| Legacy bundle without `audHash`          | presence check               | evict           |
+| Legacy byte-per-field hash bundle        | `hashVersion` / 7-input check | evict           |
+| Legacy bundle without `issHash`/`audHash` | presence check               | evict           |
 | Registry RPC error                       | `allSettled` rejection       | retained, retry |
 
 
@@ -165,5 +170,3 @@ calls; those concerns are out of scope here.
 | Claim UI + flow      | `packages/mobile/wallet-mobile/src/components/ClaimPaylinkNative.tsx`         |
 | Registry allowlist   | `packages/sdk/src/services/EmailRegistryService.ts`                           |
 | Email claim service  | `packages/sdk/src/services/paylink/claimServices/PaylinkEmailClaimService.ts` |
-
-

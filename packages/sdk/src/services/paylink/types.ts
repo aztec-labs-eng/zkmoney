@@ -30,6 +30,7 @@ import type { MethodOptions } from "../ServiceBase.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import type { TokenService } from "../TokenService.js"
+import type { PaylinkKeyMaterial } from "./paylinkKeys.js"
 import type {
   BaseClaimInput,
   EmailClaimInput,
@@ -78,8 +79,8 @@ export interface ClaimPaymentTeeContext {
 export interface ClaimSubmitContext {
   tokenService: TokenService
   teeSigner: TeeSigner
-  paylinkSecret: Fr
   paylinkInstance: ContractInstanceWithAddress
+  paylinkKeys: PaylinkKeyMaterial
   depositTxHash: TxHash
   feePaymentMethod?: FeePaymentMethod
 }

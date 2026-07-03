@@ -11,24 +11,27 @@ import {
   useAccountContext,
   useAssetContext,
   useAztecContext,
-  usePaylinkRegistryContext,
+  useOidcKeyRegistryContext,
 } from "@obsidion/front-core"
-import {
-  nextOperationId,
-  PaylinkActionEnum,
-  PaylinkService,
-  QueueStatus,
-} from "@obsidion/sdk"
+import { nextOperationId, PaylinkActionEnum, PaylinkService, QueueStatus } from "@obsidion/sdk"
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GOOGLE_IOS_CLIENT_ID } from "@/config"
 import { createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/platform"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 
-type ClaimStep = "input" | "claiming" | "cleaning-up" | "success" | "error"
+type ClaimStep = "input" | "confirm" | "claiming" | "cleaning-up" | "success" | "error"
 
 interface ClaimPaylinkNativeProps {
   visible: boolean
+  /**
+   * Deeplink entry: a canonical paylink URL to auto-parse + present in the
+   * confirm sheet on open. When unset (manual "Claim a link" entry), the flow
+   * starts on the URL-paste `input` step.
+   */
+  initialUrl?: string
+  /** Best-effort sender label for the confirm sheet's "Sent from" card. */
+  counterparty?: string
   onBack: () => void
   onDone: () => void
 }
@@ -40,13 +43,24 @@ const PAYLINK_TYPE_LABELS: Record<string, string> = {
   paylinkDirect: "Direct",
 }
 
-export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNativeProps) {
+export function ClaimPaylinkNative({
+  visible,
+  initialUrl,
+  counterparty,
+  onBack,
+  onDone,
+}: ClaimPaylinkNativeProps) {
   const [step, setStep] = useState<ClaimStep>("input")
   const [parsedAmount, setParsedAmount] = useState("")
   const [parsedType, setParsedType] = useState("")
   const [errorMessage, setErrorMessage] = useState("")
   const [provingStage, setProvingStage] = useState("")
   const [provingElapsed, setProvingElapsed] = useState(0)
+  // True while a native passkey/WebAuthn signing modal is up during the claim
+  // prove (bracketed by `provingProgress.signing-start`/`signing-end`). The
+  // native confirm sheet's inline "Accept" countdown freezes while this is set,
+  // since the manual signature is user-paced. Mirrors SendFundsLinkNative.tsx.
+  const [signing, setSigning] = useState(false)
   const [cachedEmail, setCachedEmail] = useState("")
   const provingStartRef = useRef<number>(0)
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -68,7 +82,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // this ref so the resuming closure bails before the SDK is touched.
   const inFlightAttemptRef = useRef<symbol | null>(null)
   // synchronous predicate read by the hooks' `isCancelled` callback. A
-  // Back tap during the post-`startTrackingTx` / pre-`consumeNote` window
+  // Back tap during the post-`startTrackingTx` / pre-`reconstructPaylinkContract` window
   // flips this to true so the hook's pre-dispatch gate AND the SDK-layer
   // `isCancelled` gate both fire.
   const cancelRequestedRef = useRef<boolean>(false)
@@ -90,20 +104,20 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   const { assets } = useAssetContext()
   const { claimPayment, claimZkPayment, paylinkService } = usePaylinkEmail()
   const { claimDirectPaylink } = usePaylink()
-  const { emailRegistryService } = usePaylinkRegistryContext()
+  const { oidcKeyRegistryService } = useOidcKeyRegistryContext()
 
   const zkJwtService = useMemo(() => {
-    if (!emailRegistryService || !obsidionAccount) {
+    if (!oidcKeyRegistryService || !obsidionAccount) {
       return createZkJwtService()
     }
     const account = obsidionAccount
     return createZkJwtService({
       registry: {
-        isValidJwk: (jwkId) => emailRegistryService.isValidJwk(jwkId, account),
-        isAudAllowed: (audHash) => emailRegistryService.isAudAllowed(audHash, account),
+        isValidJwk: (jwkId, issHash) => oidcKeyRegistryService.isValidJwk(jwkId, account, issHash),
+        isAudAllowed: (audHash) => oidcKeyRegistryService.isAudAllowed(audHash, account),
       },
     })
-  }, [emailRegistryService, obsidionAccount])
+  }, [oidcKeyRegistryService, obsidionAccount])
 
   // Tracks current step for the visibility-reset effect — reads the latest
   // value without needing to subscribe step as a dep.
@@ -119,6 +133,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     setErrorMessage("")
     setProvingStage("")
     setProvingElapsed(0)
+    setSigning(false)
     setCachedEmail("")
     parsedParamsRef.current = null
     nonceRef.current = null
@@ -140,6 +155,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       setErrorMessage("")
       setProvingStage("")
       setProvingElapsed(0)
+      setSigning(false)
       setCachedEmail("")
       parsedParamsRef.current = null
       nonceRef.current = null
@@ -255,17 +271,31 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     const handleReset = () => {
       setProvingStage("")
       setProvingElapsed(0)
+      setSigning(false)
       if (provingTimerRef.current) clearInterval(provingTimerRef.current)
     }
+
+    // Freeze / resume the inline "Accept" countdown around the passkey signing
+    // modal. `provingProgress` is a global singleton and the WebAuthn sign fn is
+    // shared by every flow, so gate the *pause* on this flow actually claiming;
+    // `signing-end` always clears (idempotent). Mirror SendFundsLinkNative.tsx.
+    const handleSigningStart = () => {
+      if (stepRef.current === "claiming") setSigning(true)
+    }
+    const handleSigningEnd = () => setSigning(false)
 
     provingProgress.on("stage-start", handleStageStart)
     provingProgress.on("stage-complete", handleStageComplete)
     provingProgress.on("reset", handleReset)
+    provingProgress.on("signing-start", handleSigningStart)
+    provingProgress.on("signing-end", handleSigningEnd)
 
     return () => {
       provingProgress.off("stage-start", handleStageStart)
       provingProgress.off("stage-complete", handleStageComplete)
       provingProgress.off("reset", handleReset)
+      provingProgress.off("signing-start", handleSigningStart)
+      provingProgress.off("signing-end", handleSigningEnd)
       // Intentionally NOT clearing `provingTimerRef.current` here. This
       // effect re-runs whenever `onDone` identity changes — which the
       // parent (`payments.tsx`) does on every render because it passes
@@ -318,13 +348,8 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       // aborted prove. Stay in cleaning-up; surface the failure inline as
       // an "error" step with a `"Cancel failed:"` prefix so `handleRetry`
       // can route into `retryWriteback` instead of the normal reset path.
-      console.warn(
-        "[ClaimPaylink] cancelPreSubmitByQueueId failed; showing retry surface:",
-        err,
-      )
-      setErrorMessage(
-        `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
-      )
+      console.warn("[ClaimPaylink] cancelPreSubmitByQueueId failed; showing retry surface:", err)
+      setErrorMessage(`Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`)
       setStep("error")
     }, []),
     onWalletMissing: useCallback(() => {
@@ -347,7 +372,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // draining the aborted prove. Mirrors SendFundsLinkNative.tsx:201-224.
   //
   // Critical edge case: when the cancel happened during the SDK pre-
-  // dispatch window (consumeNote phase), `withProvingScope` never opened,
+  // dispatch window (reconstructPaylinkContract phase), `withProvingScope` never opened,
   // so `getCurrentOperationContext()` is already `undefined` — releasing
   // here would clear refs before the hook's catch terminalizes the row.
   // The `awaitingPreDispatchAbortRef` flag (set by `handleBack`'s ids-
@@ -379,7 +404,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   }, [step])
 
   // synchronous predicate threaded into the hooks' `isCancelled` opts.
-  // A Back tap during the pre-`consumeNote` await flips this to true so
+  // A Back tap during the pre-`reconstructPaylinkContract` await flips this to true so
   // both the hook's pre-dispatch gate AND the SDK-layer `isCancelled`
   // gate observe the cancellation request.
   const isCancelled = useCallback(() => cancelRequestedRef.current, [])
@@ -387,7 +412,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // hook callback fired after the SDK pre-dispatch abort path
   // terminalizes the synth row. Synchronously releases the React state
   // (the operation-context-change release effect won't fire here because
-  // `withProvingScope` never opened in the consumeNote window).
+  // `withProvingScope` never opened in the reconstructPaylinkContract window).
   const onPreDispatchAbortTerminalized = useCallback(() => {
     awaitingPreDispatchAbortRef.current = false
     claimIdsRef.current = null
@@ -419,9 +444,12 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     [assets],
   )
 
-  const handleUrlPasted = useCallback(
-    async (event: { nativeEvent: { url: string } }) => {
-      const url = event.nativeEvent.url
+  // Parse a paylink URL → populate the confirm sheet. `deeplink` controls the
+  // error fallback: a deeplink stays on the `confirm` step and surfaces the
+  // error inline (the user never saw the URL field), whereas a manual paste
+  // stays on `input` so the error renders under the paste field.
+  const parsePaylink = useCallback(
+    async (url: string, deeplink: boolean) => {
       setErrorMessage("")
       setParsedAmount("")
       setParsedType("")
@@ -450,14 +478,35 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
             )
           }
         }
+
+        setStep("confirm")
       } catch (error) {
         console.error("[ClaimPaylink] Failed to parse URL:", error)
         setErrorMessage(error instanceof Error ? error.message : "Invalid payment link")
         parsedParamsRef.current = null
+        if (deeplink) setStep("confirm")
       }
     },
     [formatAmount, obsidionAccount, zkJwtService],
   )
+
+  // Manual paste from the input step's URL field.
+  const handleUrlPasted = useCallback(
+    (event: { nativeEvent: { url: string } }) => {
+      void parsePaylink(event.nativeEvent.url, false)
+    },
+    [parsePaylink],
+  )
+
+  // Deeplink entry: when opened with an `initialUrl`, present the confirm sheet
+  // immediately (shell → loading) and parse the link. Skipped while a claim is
+  // actually in flight so a transient hide/reopen can't restart it.
+  useEffect(() => {
+    if (!visible || !initialUrl) return
+    if (stepRef.current === "claiming" || stepRef.current === "cleaning-up") return
+    setStep("confirm")
+    void parsePaylink(initialUrl, true)
+  }, [visible, initialUrl, parsePaylink])
 
   // small helper used by every handler post-Symbol-mismatch — close the
   // pre-minted queue entry (started by `startTrackingTx`) as CANCELLED so
@@ -476,9 +525,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // AFTER the post-await Symbol check. Returns null on mint failure or
   // Symbol mismatch (the latter case closes the orphan queue entry first).
   const mintAndStoreClaimIds = useCallback(
-    async (
-      capturedSymbol: symbol,
-    ): Promise<{ queueId: string; operationId: string } | null> => {
+    async (capturedSymbol: symbol): Promise<{ queueId: string; operationId: string } | null> => {
       if (!paylinkService) {
         setErrorMessage("Payment service not initialized")
         setStep("input")
@@ -495,9 +542,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         )
       } catch (mintErr) {
         console.log("[ClaimPaylink] startTrackingTx failed:", mintErr)
-        setErrorMessage(
-          mintErr instanceof Error ? mintErr.message : "Failed to start claim",
-        )
+        setErrorMessage(mintErr instanceof Error ? mintErr.message : "Failed to start claim")
         setStep("input")
         inFlightAttemptRef.current = null
         return null
@@ -590,8 +635,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         }
       } catch (error) {
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort) return
         console.error("[ClaimPaylink] Claim failed:", error)
         claimIdsRef.current = null
@@ -709,8 +753,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         }
       } catch (error) {
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort) return
         console.error("[ClaimPaylink] ZK claim failed:", error)
         claimIdsRef.current = null
@@ -779,8 +822,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       }
     } catch (error) {
       const isAbort =
-        error instanceof Error &&
-        (error.name === "AbortError" || error.message === "AbortError")
+        error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
       if (isAbort) return
       console.error("[ClaimPaylink] Direct claim failed:", error)
       claimIdsRef.current = null
@@ -1090,9 +1132,11 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       parsedType={parsedType}
       provingStage={provingStage}
       provingElapsed={provingElapsed}
+      signing={signing}
       errorMessage={errorMessage}
       hasCachedProof={!!cachedZkProofRef.current}
       cachedEmail={cachedEmail}
+      counterparty={counterparty ?? ""}
       onBack={handleBack}
       onUrlPasted={handleUrlPasted}
       onClaimDirect={handleClaimDirect}

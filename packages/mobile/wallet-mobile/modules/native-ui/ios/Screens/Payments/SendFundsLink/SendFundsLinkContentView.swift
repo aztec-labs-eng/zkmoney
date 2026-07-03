@@ -1,183 +1,211 @@
 import SwiftUI
-import CoreImage.CIFilterBuiltins
+import Combine
+
+#if canImport(Lottie)
+import Lottie
+import UIKit
+#endif
 
 // MARK: - Send Funds Link Content View
 
+/// Routing shell for the redesigned "Send money via link" escrow paylink flow.
+/// Switches between the create form (`PaymentLinkAmountView`), the proving
+/// states (`sending` / `refunding`), and the result (`PaymentLinkSuccessStep`)
+/// over a shared `AuroraBackground`. The previous amount → confirm-sheet →
+/// success round-trip was dropped in the redesign: "Create link" on the form
+/// fires `onSendTap` directly (the React layer flips to `sending`).
 struct SendFundsLinkContentView: View {
     @ObservedObject var viewModel: SendFundsLinkViewModel
     var onBack: (() -> Void)?
-    var onSendTap: ((String, Int, Bool, String, String) -> Void)?
+    /// (amount, note, expirationDays, protectionEnabled, validationType, validationValue)
+    var onSendTap: ((String, String, Int, Bool, String, String) -> Void)?
     var onCopyLink: (() -> Void)?
     var onShareLink: (() -> Void)?
     var onCancelPaylink: (() -> Void)?
     var onRefundCancel: (() -> Void)?
+    var onConfirmRefund: (() -> Void)?
     var onDone: (() -> Void)?
 
-    // Amount-step state lives in PaymentLinkAmountView. The two below are
-    // only consumed by the legacy `shareView` (now unreachable on the happy
-    // path; kept for follow-up cleanup per plan
-    // 2026-04-25-003-feat-mobile-paylink-create-redesign-plan.md).
-    @State private var linkCopied: Bool = false
-    @State private var showQRCode: Bool = false
+    /// True while the "Link ready" celebration is playing over the dimmed form,
+    /// before the share-link result is revealed. Set on a fresh `sending →
+    /// success` transition and cleared when the success Lottie finishes.
+    @State private var celebrating = false
+    /// Previous `viewModel.step` value, so we only celebrate on a genuine create
+    /// (`sending → success`) and not when the refund flow returns to `success`.
+    @State private var previousStep = "amount"
 
-    private let purpleCyanGradient = AppTheme.purpleCyanGradient
+    /// Gates the share-link **result** (`PaymentLinkSuccessStep`). Defaults to
+    /// hidden and is flipped on ONLY when the result should actually display:
+    /// after the "Link ready" celebration finishes, or immediately on a
+    /// return-to-`success` that isn't a fresh create (e.g. a refund cancel). It
+    /// is an explicit latch rather than a derived value so the result can never
+    /// "leak" for a frame at the instant `step` becomes `"success"` (the cause
+    /// of the flash-then-reappear): `.onChange(of: step)` runs *after* the body
+    /// that first sees `step == "success"`, but because this stays `false`
+    /// across that frame the base shows the form, not the result.
+    @State private var resultReady = false
+
+    /// Whether the base layer should be the share-link **result** (vs the create
+    /// form). True once the celebration has revealed the result, and during the
+    /// `refunding` step (the result sits behind the refund sheet). Kept as one
+    /// boolean so the base is a single `if/else` — `amount → sending →
+    /// celebration` all stay on the `else` (form) branch with stable identity,
+    /// so the form never transitions and only the one form→result swap animates.
+    private var showResult: Bool {
+        (viewModel.step == "success" && resultReady) || viewModel.step == "refunding"
+    }
 
     var body: some View {
         // Pattern matching `NewPaymentContentView` / `ContactsView` /
-        // `ClaimPaylinkContentView` — gate on `viewModel.visible` with
-        // no `ModalContainerView` wrapper so the screen uses the same
-        // `AuroraBackground` as the rest of the app instead of the
-        // modal's dark + radial-purple stack.
+        // `ClaimPaylinkContentView` — gate on `viewModel.visible` with no
+        // `ModalContainerView` wrapper so the screen uses the same
+        // `AuroraBackground` as the rest of the app.
         if !viewModel.visible { return AnyView(EmptyView()) }
         return AnyView(body_)
     }
 
+    /// True when the refund flow was entered from history via the shared
+    /// `RefundFlowProvider` overlay (vs the in-create "Cancel link" path,
+    /// which has a `successDetail` result to sit behind its proving sheet).
+    /// History-driven steps render only the floating sheets over the dim —
+    /// no Aurora base — so the screen the user was on shows through, matching
+    /// the create flow's dim-over-content look.
+    private var isHistoryRefund: Bool {
+        viewModel.step == "refund-confirm"
+            || (viewModel.step == "refunding" && viewModel.successDetail == nil)
+    }
+
     private var body_: some View {
         ZStack(alignment: .top) {
-            AuroraBackground()
+            if !isHistoryRefund {
+                AuroraBackground()
 
-            VStack(spacing: 0) {
+                // Base content. The create form is the base for amount / sending /
+                // the link-ready celebration (each animation sheet floats over the
+                // *dimmed form*, matching Figma 8208-6529 / 8208-6746); the
+                // share-link result is the base once revealed and behind the refund
+                // sheet. A single if/else (not a per-step switch) keeps the form's
+                // identity across amount→sending→celebration so it never transitions
+                // — only the one form→result swap does, and that's done instantly
+                // (see the celebration's onFinished) so the form is never exposed as
+                // the "Link ready" dim lifts.
                 ZStack {
-                    switch viewModel.step {
-                    // The intro step is no longer hosted here — it lives in
-                    // `NativePaymentLinkIntroSheetView`, presented from
-                    // `payments.tsx` as a bottom-sheet overlay on the NewPayment
-                    // page. The first step shown inside this full-screen modal
-                    // is `amount`.
-                    case "sending":
-                        sendingView
-                            .transition(.opacity)
-                    case "refunding":
-                        // refund proving state with an
-                        // explicit Cancel button that fires `onRefundCancel`.
-                        // Mirrors `sendingView` shell but with refund copy.
-                        refundingView
-                            .transition(.opacity)
-                    case "success":
+                    if showResult {
                         successView()
-                            .transition(.asymmetric(
-                                insertion: .move(edge: .trailing).combined(with: .opacity),
-                                removal: .opacity
-                            ))
-                    case "share":
-                        // Legacy share screen — unreachable on the happy path
-                        // (replaced by `success`). Kept for follow-up cleanup.
-                        shareView
-                            .transition(.asymmetric(
-                                insertion: .move(edge: .trailing).combined(with: .opacity),
-                                removal: .move(edge: .leading).combined(with: .opacity)
-                            ))
-                    // step == "confirm" intentionally falls through to the
-                    // default `amountView` so the amount entry stays mounted
-                    // *underneath* the confirm sheet (presented as a real
-                    // `.sheet()` below). Previously this case rendered
-                    // `confirmView()` here, which removed the amount view
-                    // and left the user looking at a blank surface behind
-                    // the fake-bottom-sheet content.
-                    default:
+                            .transition(.opacity)
+                    } else {
                         amountView
-                            .transition(.asymmetric(
-                                insertion: .move(edge: .leading).combined(with: .opacity),
-                                removal: .move(edge: .trailing).combined(with: .opacity)
-                            ))
+                            .transition(.opacity)
                     }
                 }
-                .animation(.spring(response: 0.35, dampingFraction: 0.88), value: viewModel.step)
             }
-            .sheet(isPresented: confirmBinding) {
-                confirmView()
-                    .modifier(PaymentLinkConfirmSheetPresentationModifier())
+
+            // From-history refund confirmation — floating card over the dim,
+            // same chrome as the proving sheets. Close/dim-tap routes to
+            // `onBack` (the provider's `cancelConfirm`); Confirm dispatches.
+            if viewModel.step == "refund-confirm" {
+                RefundConfirmSheet(
+                    amount: viewModel.amount,
+                    onClose: { onBack?() },
+                    onConfirm: { onConfirmRefund?() }
+                )
+                .transition(.opacity)
+            }
+
+            // Proving sheet over the dimmed form while creating the link.
+            if viewModel.step == "sending" {
+                PaylinkProvingSheet(
+                    paused: viewModel.signing,
+                    onCancel: { onBack?() }
+                )
+                .transition(.opacity)
+            }
+
+            // Refund proving sheet over the dimmed result while cancelling the
+            // link — same chrome/animation as create, fires `onRefundCancel`
+            // (routed through the second `useInFlowCancel` mount).
+            if viewModel.step == "refunding" {
+                PaylinkProvingSheet(
+                    title: "Cancelling link...",
+                    paused: viewModel.signing,
+                    cancelAccessibilityId: "paylink-cancel-during-refunding",
+                    onCancel: { onRefundCancel?() }
+                )
+                .transition(.opacity)
+            }
+
+            // Link-ready celebration over the dimmed form on a fresh create;
+            // when its checkmark finishes it auto-advances to the result.
+            if celebrating {
+                PaylinkLinkReadySheet(onFinished: {
+                    // Place the result FIRST, with no animation, so it's fully
+                    // opaque underneath the still-present celebration. Then, on
+                    // the next runloop tick, fade the celebration out over it —
+                    // the form is never exposed as the dim lifts (this was the
+                    // flash). `resultReady` is intentionally NOT animated (no
+                    // `.animation(value:)` for it) so the swap is instant.
+                    resultReady = true
+                    DispatchQueue.main.async {
+                        withAnimation(.easeInOut(duration: 0.3)) { celebrating = false }
+                    }
+                })
+                .transition(.opacity)
             }
         }
-    }
-
-    /// Drives the system `.sheet()` for the confirm step. The setter only
-    /// reacts to a `false` write coming from a swipe-down dismissal — taps
-    /// on the X-close button route through `onClose` inside the sheet body
-    /// and already reset the draft + step there.
-    private var confirmBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.step == "confirm" },
-            set: { newValue in
-                if !newValue && viewModel.step == "confirm" {
-                    viewModel.pendingDraft = nil
-                    viewModel.step = "amount"
+        .animation(.spring(response: 0.35, dampingFraction: 0.88), value: viewModel.step)
+        .onChange(of: viewModel.step) { newStep in
+            switch newStep {
+            case "success":
+                if previousStep == "sending" {
+                    // Fresh create: play the celebration and keep the result
+                    // hidden (resultReady stays false) until the checkmark
+                    // finishes. The result swap is instant; only the sheet fades.
+                    withAnimation(.easeInOut(duration: 0.3)) { celebrating = true }
+                    resultReady = false
+                } else {
+                    // Returning to success (e.g. after a refund cancel): show
+                    // the result straight away, no celebration replay.
+                    celebrating = false
+                    resultReady = true
                 }
+            case "refunding":
+                // The `refunding` case renders the result behind its own sheet;
+                // keep `resultReady` so returning to success can't flash the form.
+                celebrating = false
+            default:
+                // amount / sending: neither result nor celebration on screen.
+                celebrating = false
+                resultReady = false
             }
-        )
-    }
-
-    // MARK: - Confirm Step
-
-    @ViewBuilder
-    private func confirmView() -> some View {
-        if let draft = viewModel.pendingDraft {
-            PaymentLinkConfirmSheet(
-                draft: draft,
-                onClose: {
-                    viewModel.pendingDraft = nil
-                    viewModel.step = "amount"
-                },
-                onCreateAndCopy: {
-                    onSendTap?(
-                        formatDraftAmount(draft.amount),
-                        draft.expiration.days,
-                        draft.isProtected,
-                        draft.bindingType.bridgeString,
-                        draft.bindingValue
-                    )
-                }
-            )
-        } else {
-            // Defensive: should never happen — pendingDraft is set before
-            // step = "confirm". Fall back to amount step.
-            Color.clear.onAppear { viewModel.step = "amount" }
+            previousStep = newStep
+        }
+        .onAppear {
+            // A fresh appearance (modal open) never starts mid-celebration. Sync
+            // to the current step so a hide *during* the "Link ready" window
+            // can't strand `celebrating`/`previousStep` and replay it on reopen.
+            // `resultReady` follows the step: only an open that lands directly on
+            // `success` should show the result immediately; a normal open (step
+            // `amount`) keeps it hidden until a celebration completes.
+            celebrating = false
+            resultReady = viewModel.step == "success"
+            previousStep = viewModel.step
         }
     }
 
-    private func formatDraftAmount(_ amount: Double) -> String {
-        // Bridge expects a parseable decimal string (TS calls
-        // createDirectPaylink/createEmailPaylink with this). Strip trailing
-        // zeros for whole numbers but always emit a parseable decimal.
-        if amount.truncatingRemainder(dividingBy: 1) == 0 {
-            return String(Int(amount))
-        }
-        return String(format: "%.2f", amount)
-    }
-
-    // MARK: - Success Step
-
-    @ViewBuilder
-    private func successView() -> some View {
-        if let detail = viewModel.successDetail {
-            PaymentLinkSuccessStep(
-                detail: detail,
-                onDone: { onDone?() },
-                onCopyLink: { onCopyLink?() },
-                onShareLink: { onShareLink?() },
-                onCancelReclaim: { onCancelPaylink?() }
-            )
-        } else {
-            // Defensive placeholder while TS populates successDetail. The
-            // bridge sets it before step = "success", so this is a frame
-            // or two at most.
-            Color.clear
-        }
-    }
-
-    // MARK: - Amount Step
+    // MARK: - Amount Step (create form)
 
     private var amountView: some View {
         ZStack(alignment: .bottom) {
             PaymentLinkAmountView(
                 senderName: viewModel.senderName,
                 senderHandle: viewModel.senderHandle,
+                userAddress: viewModel.userAddress,
                 balance: viewModel.balance,
+                showTestExpiryOption: viewModel.showTestExpiryOption,
                 onBack: { onBack?() },
                 onHelp: {},
-                onLinkCreated: { draft in
-                    viewModel.pendingDraft = draft
-                    viewModel.step = "confirm"
+                onCreateLink: { amount, note, days, protectionEnabled, validationType, validationValue in
+                    onSendTap?(amount, note, days, protectionEnabled, validationType, validationValue)
                 }
             )
 
@@ -201,551 +229,287 @@ struct SendFundsLinkContentView: View {
         }
     }
 
-    private var infoTrailingButton: some View {
-        GlassCircleButton {
-            Image(systemName: "info.circle")
-                .font(.appSectionHeadMedium)
-                .foregroundColor(.white.opacity(0.6))
+    // MARK: - Success Step (result)
+
+    @ViewBuilder
+    private func successView() -> some View {
+        if let detail = viewModel.successDetail {
+            PaymentLinkSuccessStep(
+                detail: detail,
+                onDone: { onDone?() },
+                onCopyLink: { onCopyLink?() },
+                onShareLink: { onShareLink?() },
+                onCancelReclaim: { onCancelPaylink?() }
+            )
+        } else {
+            // Defensive placeholder while TS populates successDetail. The bridge
+            // sets it before step = "success", so this is a frame or two at most.
+            Color.clear
         }
     }
 
+}
 
-    // (Amount-step subviews — amountCard, expirationSection, protectionSection,
-    // pillButton, sendButton — were removed when the redesigned amount UI moved
-    // into PaymentLinkAmountView. See plan
-    // 2026-04-25-003-feat-mobile-paylink-create-redesign-plan.md.)
+// MARK: - Paylink animation sheets
 
-    // MARK: - Sending Step (Proving)
+/// Asset names for the bundled Lottie files (NativeUI.bundle, see NativeUI.podspec).
+private enum PaylinkAnimation {
+    /// Looping zk-proof generation animation shown while creating the link.
+    static let proving = "generating-zk-proof"
+    /// One-shot checkmark celebration shown once the link is ready.
+    static let success = "transaction-sent"
+}
 
-    private var sendingView: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                Text("Send Funds Via Link")
-                    .font(.appSectionHead)
-                    .foregroundColor(.white)
-                    .tracking(0.3)
-                Spacer()
-            }
-            .padding(.vertical, 13)
-            .padding(.horizontal, 16)
+/// Loop behaviour for `PaymentLinkLottieView`, kept Lottie-agnostic so the file
+/// compiles in the PreviewApp (which doesn't link Lottie).
+enum PaylinkLottieLoop {
+    case loop
+    case playOnce
+}
 
-            Spacer()
+/// Renders a bundled Lottie animation. In the production NativeUI pod (Lottie
+/// linked) this is a live `LottieAnimationView`; in the standalone PreviewApp
+/// (no Lottie) it degrades to a static placeholder so the sheet layout still
+/// renders in Xcode Previews. `onFinished` fires when a `.playOnce` animation
+/// completes.
+struct PaymentLinkLottieView: View {
+    let name: String
+    var loopMode: PaylinkLottieLoop = .loop
+    var onFinished: (() -> Void)? = nil
 
-            VStack(spacing: 24) {
-                ZStack {
-                    Circle()
-                        .fill(purpleCyanGradient)
-                        .frame(width: 80, height: 80)
+    var body: some View {
+        #if canImport(Lottie)
+        LottieAnimationRepresentable(name: name, loopMode: loopMode, onFinished: onFinished)
+        #else
+        // PreviewApp fallback (Lottie not linked): a representative gradient
+        // motif. Never ships — the production pod always takes the branch above.
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(AppTheme.purpleCyanGradient)
+            .frame(width: 60, height: 60)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .opacity(0.85)
+        #endif
+    }
+}
 
-                    ProgressView()
-                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                        .scaleEffect(1.2)
-                }
+#if canImport(Lottie)
+/// `UIViewRepresentable` wrapper around `LottieAnimationView`, loading the
+/// animation from `NativeUIBundle.bundle`.
+private struct LottieAnimationRepresentable: UIViewRepresentable {
+    let name: String
+    let loopMode: PaylinkLottieLoop
+    let onFinished: (() -> Void)?
 
-                VStack(spacing: 8) {
-                    Text("Creating payment link...")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundColor(.white)
+    func makeUIView(context: Context) -> UIView {
+        let container = UIView()
+        container.backgroundColor = .clear
 
-                    if !viewModel.provingStage.isEmpty {
-                        Text(provingStageText)
-                            .font(.appBodyMedium)
-                            .foregroundColor(AppTheme.secondaryText)
-                    }
-                }
+        let animationView = LottieAnimationView(name: name, bundle: NativeUIBundle.bundle)
+        animationView.contentMode = .scaleAspectFit
+        animationView.loopMode = (loopMode == .loop) ? .loop : .playOnce
+        animationView.backgroundBehavior = .pauseAndRestore
+        animationView.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(animationView)
+        NSLayoutConstraint.activate([
+            animationView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            animationView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            animationView.topAnchor.constraint(equalTo: container.topAnchor),
+            animationView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+        ])
 
-                // explicit Cancel affordance during the
-                // proving stage. Fires `onBack` which the React layer's
-                // `handleBack` routes through `wallet.requestLocalCancel`
-                // (abort, not park). On `aborted-local`, React returns the
-                // modal to `amount` immediately with inputs preserved while
-                // BB drains out-of-band.
-                Button(action: { onBack?() }) {
-                    Text("Cancel")
-                        .font(.appBodyMedium)
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 10)
-                        .background(
-                            Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1)
-                        )
-                }
-                .buttonStyle(ScaleButtonStyle())
-                .accessibilityIdentifier("paylink-cancel-during-sending")
-                .padding(.top, 8)
-            }
-
-            Spacer()
+        animationView.play { finished in
+            if finished { onFinished?() }
         }
+        return container
     }
 
-    // refund-proving view. Mirrors `sendingView` but
-    // with refund-specific copy and a Cancel button that fires
-    // `onRefundCancel` (routed through the second `useInFlowCancel` mount
-    // in `SendFundsLinkNative.tsx`).
-    private var refundingView: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                Text("Cancel Payment Link")
-                    .font(.appSectionHead)
-                    .foregroundColor(.white)
-                    .tracking(0.3)
-                Spacer()
-            }
-            .padding(.vertical, 13)
-            .padding(.horizontal, 16)
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
+#endif
 
-            Spacer()
+/// The exact Figma loading glyph (Remix `loader-4-line`, a 270° open ring),
+/// spun continuously to read as a spinner. Replaces the system `ProgressView`
+/// so the Cancel pill matches the design (Figma 8208-6529). White via template
+/// tint; the rotation is keyed on `spinning` so the countdown's per-second
+/// re-renders don't restart or cancel the animation. Module-internal (not
+/// `private`) so the claim flow's inline "Accept" spinner reuses the same glyph.
+struct PaylinkSpinner: View {
+    var size: CGFloat = 20
+    @State private var spinning = false
 
-            VStack(spacing: 24) {
-                ZStack {
-                    Circle()
-                        .fill(purpleCyanGradient)
-                        .frame(width: 80, height: 80)
-
-                    ProgressView()
-                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                        .scaleEffect(1.2)
-                }
-
-                VStack(spacing: 8) {
-                    Text("Processing refund…")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundColor(.white)
-
-                    if !viewModel.provingStage.isEmpty {
-                        Text(provingStageText)
-                            .font(.appBodyMedium)
-                            .foregroundColor(AppTheme.secondaryText)
-                    }
-                }
-
-                // explicit Cancel affordance during the refund proving
-                // window. Fires `onRefundCancel` which the React layer's
-                // `handleRefundCancel` routes through the second
-                // `useInFlowCancel` mount (kind: "paylink-refund").
-                Button(action: { onRefundCancel?() }) {
-                    Text("Cancel")
-                        .font(.appBodyMedium)
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 10)
-                        .background(
-                            Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1)
-                        )
-                }
-                .buttonStyle(ScaleButtonStyle())
-                .accessibilityIdentifier("paylink-cancel-during-refunding")
-                .padding(.top, 8)
-            }
-
-            Spacer()
-        }
+    var body: some View {
+        Image("icon-loader-4-line", bundle: NativeUIBundle.bundle)
+            .resizable()
+            .renderingMode(.template)
+            .foregroundColor(.white)
+            .frame(width: size, height: size)
+            .rotationEffect(.degrees(spinning ? 360 : 0))
+            .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: spinning)
+            .onAppear { spinning = true }
     }
+}
 
-    private var provingStageText: String {
-        let elapsed = viewModel.provingElapsed
-        switch viewModel.provingStage {
-        case "simulating":
-            return "Simulating transaction... \(elapsed)s"
-        case "witgen":
-            return "Generating witnesses... \(elapsed)s"
-        case "proving":
-            return "Generating proof... \(elapsed)s"
-        case "mining":
-            return "Submitting to network..."
-        default:
-            return ""
-        }
-    }
+/// Shared chrome for the two paylink proving sheets: a 75%-dim backdrop and a
+/// floating bottom sheet with a gradient title, the Lottie card, and an optional
+/// footer (the Cancel button for the proving sheet). Matches Figma 8208-6529 /
+/// 8208-6746.
+struct PaylinkAnimationSheet<Footer: View>: View {
+    let title: String
+    let animationName: String
+    var loopMode: PaylinkLottieLoop = .loop
+    var onFinished: (() -> Void)? = nil
+    /// When the Lottie already bakes in its own rounded `white@10%` card and is
+    /// canvas-trimmed to it (both the proving and the success animations now do),
+    /// it fills the frame on its own — so we drop our redundant card + inset to
+    /// avoid a double card and the large transparent margin. Off by default for
+    /// any future animation that doesn't fill its own canvas and still needs our
+    /// card behind it.
+    var contentFillsFrame: Bool = false
+    @ViewBuilder var footer: Footer
 
-    // MARK: - Share Step
-
-    private var shareView: some View {
-        ZStack {
-            VStack(spacing: 0) {
-                ScreenNavBar(
-                    title: "Send Funds Via Link",
-                    leadingIcon: .close,
-                    onLeading: { onDone?() }
-                ) {
-                    infoTrailingButton
-                }
-                .padding(.horizontal, 16)
-
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 24) {
-                        // "You sent" card
-                        sentCard
-                            .padding(.top, 24)
-
-                        GradientText(
-                            text: "zk.money",
-                            font: .system(size: 12, weight: .medium)
-                        )
-
-                        // Protection info — disabled in the unreachable
-                        // legacy share view (state lives in PaymentLinkAmountView now).
-                        EmptyView()
-
-                        // Share section
-                        shareSection
-
-                        // Divider
-                        Rectangle()
-                            .fill(AppTheme.divider)
-                            .frame(height: 1)
-
-                        // Payment tracking
-                        trackingSection
-
-                        // Cancel button
-                        cancelButton
-                            .padding(.bottom, 40)
-                    }
-                    .padding(.horizontal, 24)
-                }
-            }
-
-            if showQRCode {
-                qrCodeOverlay
-                    .transition(.opacity)
-                    .zIndex(10)
-            }
-        }
-        .animation(.easeInOut(duration: 0.25), value: showQRCode)
-    }
-
-    // MARK: - Sent Card
-
-    private var sentCard: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("You sent")
-                    .font(.appCaption)
-                    .foregroundColor(.white.opacity(0.8))
-
-                Text("$\(viewModel.amount)")
-                    .font(.system(size: 40, weight: .semibold))
-                    .modifier(GradientTextModifier())
-
-                HStack(spacing: 4) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 16, height: 16)
-                        .clipShape(Circle())
-
-                    Text("USD")
-                        .font(.appCaptionMedium)
-                        .foregroundColor(.white)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.white.opacity(0.15))
-                .clipShape(Capsule())
-            }
-
-            Spacer()
-
-            // Gem illustration placeholder
-            Image("gem-illustration", bundle: NativeUIBundle.bundle)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 120, height: 120)
-        }
-        .padding(20)
-        .background(purpleCyanGradient)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-    }
-
-    // MARK: - Protection Info Card
-
-    private var protectionInfoCard: some View {
-        // Unreachable in the redesigned flow. Kept as a stub so the legacy
-        // share view still compiles for follow-up cleanup.
-        EmptyView()
-    }
-
-    // MARK: - Share Section
-
-    private var shareSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Share the QR code or link to get paid")
-                .font(.appCaption)
-                .foregroundColor(AppTheme.secondaryText)
-
-            HStack(spacing: 10) {
-                Text(viewModel.paylinkUrl.isEmpty ? "claim.zk.money/..." : viewModel.paylinkUrl)
-                    .font(.appBodySemibold)
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-
-                Button(action: { showQRCode = true }) {
-                    Image(systemName: "qrcode")
-                        .font(.system(size: 16))
-                        .foregroundColor(.white.opacity(0.6))
-                }
-                .accessibilityIdentifier("qr-code-button")
-            }
-
-            HStack(spacing: 8) {
-                // Copy link button
-                Button(action: {
-                    let fullUrl = "https://\(viewModel.paylinkUrl)"
-                    UIPasteboard.general.string = fullUrl
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                        linkCopied = true
-                    }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                        withAnimation { linkCopied = false }
-                    }
-                    onCopyLink?()
-                }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: linkCopied ? "checkmark" : "doc.on.doc")
-                            .font(.appBodyMedium)
-                        Text(linkCopied ? "Copied!" : "Copy link")
-                            .font(.appCardTitle)
-                    }
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(linkCopied ? Color.green.opacity(0.2) : Color.white.opacity(0.06))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(ScaleButtonStyle())
-
-                // Share button
-                Button(action: {
-                    let fullUrl = "https://\(viewModel.paylinkUrl)"
-                    shareURL(fullUrl)
-                    onShareLink?()
-                }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.appBodyMedium)
-                        Text("Share")
-                            .font(.appCardTitle)
-                    }
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(purpleCyanGradient)
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(ScaleButtonStyle())
-            }
-        }
-    }
-
-    // MARK: - Tracking Section
-
-    private var trackingSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Payment tracking")
-                .font(.appCaptionMedium)
-                .foregroundColor(AppTheme.secondaryText)
-
-            VStack(spacing: 0) {
-                // Link created
-                HStack(spacing: 12) {
-                    Circle()
-                        .fill(purpleCyanGradient)
-                        .frame(width: 8, height: 8)
-
-                    Text("Link created")
-                        .font(.appCaptionMedium)
-                        .foregroundColor(.white)
-
-                    Spacer()
-
-                    Text(viewModel.createdTimestamp.isEmpty ? formattedNow : viewModel.createdTimestamp)
-                        .font(.appCaption)
-                        .foregroundColor(AppTheme.secondaryText)
-                }
-                .padding(.vertical, 12)
-
-                // Payment claimed
-                HStack(spacing: 12) {
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.2), lineWidth: 1)
-                        .frame(width: 8, height: 8)
-
-                    Text("Payment claimed")
-                        .font(.appCaptionMedium)
-                        .foregroundColor(AppTheme.secondaryText)
-
-                    Spacer()
-
-                    Text("—")
-                        .font(.appCaption)
-                        .foregroundColor(AppTheme.secondaryText)
-                }
-                .padding(.vertical, 12)
-            }
-            .padding(.horizontal, 16)
-            .cardContainer()
-        }
-    }
-
-    private var formattedNow: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd-MM-yyyy HH:mm:ss"
-        return formatter.string(from: Date())
-    }
-
-    // MARK: - Share Helper
-
-    private func shareURL(_ urlString: String) {
-        guard let url = URL(string: urlString) else { return }
-        let activityVC = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-           let rootVC = windowScene.windows.first?.rootViewController {
-            var topVC = rootVC
-            while let presented = topVC.presentedViewController {
-                topVC = presented
-            }
-            activityVC.popoverPresentationController?.sourceView = topVC.view
-            activityVC.popoverPresentationController?.sourceRect = CGRect(x: topVC.view.bounds.midX, y: topVC.view.bounds.midY, width: 0, height: 0)
-            topVC.present(activityVC, animated: true)
-        }
-    }
-
-    // MARK: - QR Code
-
-    private func generateQRCode(from string: String) -> UIImage? {
-        guard let data = string.data(using: .utf8),
-              let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
-        filter.setValue(data, forKey: "inputMessage")
-        filter.setValue("M", forKey: "inputCorrectionLevel")
-
-        guard let ciImage = filter.outputImage else { return nil }
-        let scale = 10.0
-        let transformed = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        let context = CIContext()
-        guard let cgImage = context.createCGImage(transformed, from: transformed.extent) else { return nil }
-        return UIImage(cgImage: cgImage)
-    }
-
-    private var qrCodeOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.85)
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color(hex: "#030303")
+                .opacity(0.75)
                 .ignoresSafeArea()
-                .onTapGesture { showQRCode = false }
 
-            VStack(spacing: 24) {
-                Text("Scan to claim")
-                    .font(.appTitleSmall)
-                    .foregroundColor(.white)
+            VStack(spacing: 16) {
+                TitleGradientText(
+                    text: title,
+                    font: .scaledSen(24, weight: .semibold, relativeTo: .title2)
+                )
+                .frame(height: 40)
 
-                if let qrImage = generateQRCode(from: "https://\(viewModel.paylinkUrl)") {
-                    Image(uiImage: qrImage)
-                        .interpolation(.none)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 240, height: 240)
-                        .padding(20)
-                        .background(Color.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                ZStack {
+                    if !contentFillsFrame {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.white.opacity(0.1))
+                    }
+                    PaymentLinkLottieView(
+                        name: animationName,
+                        loopMode: loopMode,
+                        onFinished: onFinished
+                    )
+                    .padding(contentFillsFrame ? 0 : 10)
                 }
+                .frame(width: 160, height: 164)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                Text(viewModel.paylinkUrl)
-                    .font(.appBodyMedium)
-                    .foregroundColor(.white.opacity(0.7))
+                footer
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .top) {
+                SheetDragHandle(opacity: 0.3)
+                    .padding(.top, 8)
+            }
+            .background(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(AppTheme.sheetSurface)
+            )
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+            .colorScheme(.dark)
+            .transition(.move(edge: .bottom))
+        }
+    }
+}
 
-                Text("$\(viewModel.amount) USD")
-                    .font(.appTitleMedium)
-                    .foregroundColor(.white)
+/// Proving sheet shared by link **creation** ("Creating link…") and **refund**
+/// ("Cancelling link…"): the looping zk-proof animation + a gradient Cancel
+/// button showing the elapsed proving time (count-up). Cancel fires `onCancel`
+/// — for create that's the React `handleBack` abort; for refund the second
+/// `useInFlowCancel` mount (`kind: "paylink-refund"`).
+struct PaylinkProvingSheet: View {
+    var title: String = "Creating link..."
+    /// Freezes the countdown while a native passkey/WebAuthn modal is up — the
+    /// manual signature is user-paced and shouldn't count against the estimate.
+    var paused: Bool = false
+    var cancelAccessibilityId: String = "paylink-cancel-during-sending"
+    var onCancel: () -> Void
 
-                Button(action: { showQRCode = false }) {
-                    Text("Close")
-                        .font(.appCardTitle)
+    /// Seconds left in the fixed proving estimate (~how long a prove takes).
+    /// Counts down to 0, then the label drops the parenthetical and just reads
+    /// "Cancel" (proving is taking longer than estimated). `@State` so it
+    /// survives parent re-renders; a fresh sheet (new proving) starts at 40.
+    @State private var remaining = 40
+    /// Held in `@State` so the publisher is created once and the 1s cadence
+    /// isn't reset by re-renders (an inline `Timer.publish` would restart the
+    /// interval on every render).
+    @State private var timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        PaylinkAnimationSheet(
+            title: title,
+            animationName: PaylinkAnimation.proving,
+            loopMode: .loop,
+            contentFillsFrame: true
+        ) {
+            Button(action: onCancel) {
+                ZStack {
+                    Text(remaining > 0 ? "Cancel (\(remaining)s)" : "Cancel")
+                        .font(.scaledSen(18, weight: .semibold, relativeTo: .headline))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Color.white.opacity(0.1))
-                        .clipShape(Capsule())
+                    HStack {
+                        PaylinkSpinner()
+                        Spacer()
+                    }
                 }
-                .padding(.horizontal, 40)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity)
+                .background(Capsule().fill(AppTheme.purpleCyanGradient))
             }
+            .buttonStyle(ScaleButtonStyle())
+            .accessibilityIdentifier(cancelAccessibilityId)
         }
-    }
-
-    // MARK: - Cancel Button
-
-    private var cancelButton: some View {
-        Button(action: { onCancelPaylink?() }) {
-            HStack {
-                Text("Cancel payment link")
-                    .font(.appCardTitle)
-                    .foregroundColor(AppTheme.accentPink)
-
-                Spacer()
-
-                Image(systemName: "trash")
-                    .font(.appCardTitleMedium)
-                    .foregroundColor(AppTheme.accentPink)
-            }
-            .padding(16)
-            .background(AppTheme.pinkSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-        }
-        .buttonStyle(ScaleButtonStyle())
-    }
-}
-
-// MARK: - Scroll Dismisses Keyboard (iOS 16+)
-
-private struct ScrollDismissesKeyboardModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 16.0, *) {
-            content.scrollDismissesKeyboard(.interactively)
-        } else {
-            content
+        .onReceive(timer) { _ in
+            guard !paused, remaining > 0 else { return }
+            remaining -= 1
         }
     }
 }
 
-// MARK: - Confirm sheet presentation
+/// One-shot checkmark celebration sheet: plays the success Lottie once, no
+/// button, then fires `onFinished`. Shared by link **creation** ("Link ready",
+/// auto-advancing to the share result) and the paylink **claim** ("Money
+/// received", Figma 8233-8023, closing the modal). A 3.5s fallback covers the
+/// case where the Lottie completion never fires (e.g. a missing asset, or the
+/// PreviewApp placeholder).
+struct PaylinkLinkReadySheet: View {
+    /// Sheet caption. Defaults to the send-side "Link ready"; the claim flow
+    /// passes "Money received".
+    var title: String = "Link ready"
+    var onFinished: () -> Void
 
-/// Drives the system `.sheet()` chrome for `PaymentLinkConfirmSheet`:
-/// fixed-height detent, hidden system drag indicator (the sheet renders
-/// its own `SheetDragHandle`), dark-theme background. Mirrors
-/// `ConfirmSheetPresentationModifier` in `ContactAmountFlowContentView`.
-private struct PaymentLinkConfirmSheetPresentationModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDetents([.height(560)])
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(24)
-                .presentationBackground(AppTheme.background)
-        } else if #available(iOS 16.0, *) {
-            content
-                .presentationDetents([.height(560)])
-                .presentationDragIndicator(.hidden)
-        } else {
-            content
-        }
+    /// One-shot guard so `onFinished` fires at most once — the Lottie completion
+    /// and the 3.5s fallback below race to call it, and on the claim side
+    /// `onFinished` closes the modal, which must not double-fire.
+    @State private var didFinish = false
+
+    private func finishOnce() {
+        guard !didFinish else { return }
+        didFinish = true
+        onFinished()
     }
-}
 
-// MARK: - Gradient Text Modifier
-
-private struct GradientTextModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .overlay(
-                LinearGradient(
-                    colors: [.white, Color(hex: "#CACACA")],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .mask(content)
-            )
+    var body: some View {
+        PaylinkAnimationSheet(
+            title: title,
+            animationName: PaylinkAnimation.success,
+            loopMode: .playOnce,
+            onFinished: finishOnce,
+            // The redesigned success Lottie bakes in its own rounded card and is
+            // canvas-trimmed to it, so it fills the frame like the proving one —
+            // no extra card/inset behind it.
+            contentFillsFrame: true
+        ) {
+            EmptyView()
+        }
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { finishOnce() }
+        }
     }
 }
 
@@ -757,71 +521,96 @@ private struct GradientTextModifier: ViewModifier {
     vm.step = "amount"
     vm.senderName = "Honk"
     vm.senderHandle = "@honktheg00se"
+    vm.userAddress = "honktheg00se.zk.money"
     vm.balance = 1234.56
-    return ZStack {
-        AppTheme.backgroundGradient.ignoresSafeArea()
-        SendFundsLinkContentView(
-            viewModel: vm,
-            onBack: { print("back") },
-            onSendTap: { amount, days, prot, kind, val in
-                print("send \(amount) \(days) \(prot) \(kind) \(val)")
-            },
-            onCopyLink: { print("copy") },
-            onShareLink: { print("share") },
-            onCancelPaylink: { print("cancel") },
-            onDone: { print("done") }
-        )
-    }
-}
-
-#Preview("Confirm Step") {
-    let vm = SendFundsLinkViewModel()
-    vm.visible = true
-    vm.step = "confirm"
-    vm.amount = "25"
-    vm.senderName = "Honk"
-    vm.senderHandle = "@honktheg00se"
-    vm.balance = 1234.56
-    vm.pendingDraft = PaymentLinkDraft(
-        amount: 25,
-        senderName: "Honk",
-        senderHandle: "@honktheg00se",
-        isProtected: false,
-        bindingType: .email,
-        bindingValue: "",
-        expiration: .sevenDays
+    return SendFundsLinkContentView(
+        viewModel: vm,
+        onBack: { print("back") },
+        onSendTap: { amount, note, days, prot, kind, val in
+            print("send \(amount) \(note) \(days) \(prot) \(kind) \(val)")
+        },
+        onCopyLink: { print("copy") },
+        onShareLink: { print("share") },
+        onCancelPaylink: { print("cancel") },
+        onRefundCancel: { print("refund-cancel") },
+        onDone: { print("done") }
     )
-    return ZStack {
-        AppTheme.backgroundGradient.ignoresSafeArea()
-        SendFundsLinkContentView(
-            viewModel: vm,
-            onBack: { print("back") },
-            onSendTap: { _, _, _, _, _ in },
-            onCopyLink: {},
-            onShareLink: {},
-            onCancelPaylink: {},
-            onDone: {}
-        )
-    }
 }
 
 #Preview("Sending Step") {
     let vm = SendFundsLinkViewModel()
     vm.visible = true
     vm.step = "sending"
+    vm.senderName = "Honk"
+    vm.senderHandle = "@honktheg00se"
+    vm.userAddress = "honktheg00se.zk.money"
+    vm.balance = 1234.56
     vm.amount = "25"
     vm.provingStage = "proving"
     vm.provingElapsed = 8
-    return ZStack {
-        AppTheme.backgroundGradient.ignoresSafeArea()
-        SendFundsLinkContentView(
-            viewModel: vm,
-            onBack: { print("back") },
-            onSendTap: { _, _, _, _, _ in },
-            onCopyLink: {},
-            onShareLink: {},
-            onCancelPaylink: {},
-            onDone: {}
+    return SendFundsLinkContentView(
+        viewModel: vm,
+        onBack: { print("back") },
+        onSendTap: { _, _, _, _, _, _ in },
+        onCopyLink: {},
+        onShareLink: {},
+        onCancelPaylink: {},
+        onRefundCancel: {},
+        onDone: {}
+    )
+}
+
+#Preview("Proving sheet") {
+    ZStack {
+        AppTheme.background.ignoresSafeArea()
+        PaylinkProvingSheet(onCancel: { print("cancel") })
+    }
+}
+
+#Preview("Link ready sheet") {
+    ZStack {
+        AppTheme.background.ignoresSafeArea()
+        PaylinkLinkReadySheet(onFinished: { print("finished") })
+    }
+}
+
+#Preview("Success Step") {
+    let vm = SendFundsLinkViewModel()
+    vm.visible = true
+    vm.step = "success"
+    vm.senderName = "Honk"
+    vm.senderHandle = "@honktheg00se"
+    vm.successDetail = PaylinkSuccessDetail(
+        claimURL: "claim.zk.money/TqJhPA29zWKU5",
+        claimURLSuffix: "(...)",
+        claimMethod: "Email address",
+        claimableBy: "maria@zkpassport.id",
+        amountFormatted: "$25.00",
+        note: "Pizza dinner",
+        counterparty: "@honktheg00se",
+        createdOn: "25-02-2026 20:54:26",
+        expiryDuration: "7 days",
+        expirationStatus: "Expires in 7 days"
+    )
+    return SendFundsLinkContentView(
+        viewModel: vm,
+        onBack: {},
+        onSendTap: { _, _, _, _, _, _ in },
+        onCopyLink: { print("copy") },
+        onShareLink: { print("share") },
+        onCancelPaylink: { print("cancel") },
+        onRefundCancel: {},
+        onDone: { print("done") }
+    )
+}
+
+#Preview("Refunding sheet") {
+    ZStack {
+        AppTheme.background.ignoresSafeArea()
+        PaylinkProvingSheet(
+            title: "Cancelling link...",
+            cancelAccessibilityId: "paylink-cancel-during-refunding",
+            onCancel: { print("refund-cancel") }
         )
     }
 }

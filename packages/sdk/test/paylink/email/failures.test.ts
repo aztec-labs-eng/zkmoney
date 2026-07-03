@@ -28,8 +28,8 @@ import {
 } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
+  fixtureVkeyHash,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
@@ -43,14 +43,10 @@ import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { EmailRegistryServer } from "../../../../backend/email-registry/src/services/EmailRegistryServer"
+import { OidcKeyRegistryServer } from "../../../../backend/email-registry/src/services/OidcKeyRegistryServer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
-import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { readFileSync } from "fs"
-import { resolve } from "path"
-import { PublicKeyRegistry } from "../../../src/email"
+import { ContractArtifact } from "@aztec/stdlib/abi"
 import { shouldProfile } from "../../utils/testFlags.js"
 
 const profile = shouldProfile()
@@ -65,7 +61,7 @@ describe("PaylinkEmail: failure cases", () => {
   let tokenService: TokenService
   let node: AztecNode
   let paylinkService: PaylinkService
-  let emailRegistryAddress: AztecAddress
+  let oidcKeyRegistryAddress: AztecAddress
   let receiverWallet: ObsidionWalletTest
   let receiverTokenService: TokenService
   let receiverPaylinkService: PaylinkService
@@ -73,7 +69,6 @@ describe("PaylinkEmail: failure cases", () => {
   let tokenArtifact: ContractArtifact
   let emailRegistryInstance: ContractInstanceWithAddress
   let emailRegistryArtifact: ContractArtifact
-  let restorePatch: (() => void) | undefined
   let fixture: ZkJwtFixture
   let resolveSpendMetadata: SpendMetadataResolver
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
@@ -109,57 +104,35 @@ describe("PaylinkEmail: failure cases", () => {
     tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
-
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
-    const emailRegistryServer = new EmailRegistryServer(
+    const emailRegistryServer = new OidcKeyRegistryServer(
       // @ts-ignore
       wallet,
       deployerAccount,
       networkID.toString(),
       contractService,
     )
-    const emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(
+    const emailRegistryContract = await emailRegistryServer.deployOidcKeyRegistryAndInitialize(
       GOOGLE_CLIENT_ID,
     )
-    emailRegistryAddress = emailRegistryContract.address
+    oidcKeyRegistryAddress = emailRegistryContract.address
     emailRegistryArtifact = await contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.emailRegistry,
+      DEFAULT_CONTRACTS.oidcKeyRegistry,
     )
     emailRegistryInstance = (await node.getContract(
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
     )!) as ContractInstanceWithAddress
     await emailRegistryServer.addAudToContract(APPLE_AUD)
-    const pkr = new PublicKeyRegistry()
-    const publicKeys = await pkr.getPublicKeys()
-    for (const key of publicKeys) {
-      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
-    }
 
     await registerFixtureRegistryEntries({
       emailRegistryServer,
       contractService,
       wallet,
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
       emailRegistryArtifact,
       deployerAccount,
       fixture,
     })
-
-    restorePatch = await patchAndCompilePaylinkEmailZk({
-      tokenAddress: token.toString(),
-      emailRegistryAddress: emailRegistryAddress.toString(),
-    })
-
-    // Load the freshly patched artifact from disk (bypasses vitest's cached
-    // static import).
-    const artifactJsonPath = resolve(
-      __dirname,
-      "../../../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
-    )
-    const freshArtifact = loadContractArtifact(
-      JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,
-    )
-    contractService.overrideArtifact(DEFAULT_CONTRACTS.paylinkEmail, freshArtifact)
 
     await wallet.setAccounts([senderAccount])
 
@@ -168,8 +141,7 @@ describe("PaylinkEmail: failure cases", () => {
       senderAccount,
       tokenService,
       contractService,
-      emailRegistryAddress,
-      undefined,
+      oidcKeyRegistryAddress,
       teeSigner,
     )
 
@@ -197,16 +169,13 @@ describe("PaylinkEmail: failure cases", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      emailRegistryAddress,
-      undefined,
+      oidcKeyRegistryAddress,
       teeSigner,
     )
-
   }, 600_000)
 
   afterAll(() => {
     restoreFetch()
-    if (restorePatch) restorePatch()
   })
 
   // =============================================
@@ -225,8 +194,9 @@ describe("PaylinkEmail: failure cases", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        registry_address: emailRegistryAddress,
-        from_claimable: BigInt((await getChainTimestamp(node))),
+        registry_address: oidcKeyRegistryAddress,
+        vkey_hash: fixtureVkeyHash(fixture),
+        from_claimable: BigInt(await getChainTimestamp(node)),
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -258,7 +228,8 @@ describe("PaylinkEmail: failure cases", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        registry_address: emailRegistryAddress,
+        registry_address: oidcKeyRegistryAddress,
+        vkey_hash: fixtureVkeyHash(fixture),
         from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         until_claimable: BigInt((await getChainTimestamp(node)) + 172800),
       },
@@ -291,7 +262,8 @@ describe("PaylinkEmail: failure cases", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        registry_address: emailRegistryAddress,
+        registry_address: oidcKeyRegistryAddress,
+        vkey_hash: fixtureVkeyHash(fixture),
         from_claimable: 0n,
         until_claimable: 1n,
       },
@@ -324,7 +296,8 @@ describe("PaylinkEmail: failure cases", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        registry_address: emailRegistryAddress,
+        registry_address: oidcKeyRegistryAddress,
+        vkey_hash: fixtureVkeyHash(fixture),
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
@@ -347,6 +320,7 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.initHash,
       paylinkParams.secret,
+      paylinkParams.taggingPublicKey,
     )
     expect(isClaimed).toBe(true)
 
@@ -379,7 +353,8 @@ describe("PaylinkEmail: failure cases", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        registry_address: emailRegistryAddress,
+        registry_address: oidcKeyRegistryAddress,
+        vkey_hash: fixtureVkeyHash(fixture),
         from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
       },
@@ -393,7 +368,7 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true, // grace period
       { profile },
@@ -415,7 +390,8 @@ describe("PaylinkEmail: failure cases", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        registry_address: emailRegistryAddress,
+        registry_address: oidcKeyRegistryAddress,
+        vkey_hash: fixtureVkeyHash(fixture),
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
@@ -429,7 +405,7 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true, // grace period (refund_pre_claim)
       { profile },
@@ -447,8 +423,9 @@ describe("PaylinkEmail: failure cases", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        registry_address: emailRegistryAddress,
-        from_claimable: BigInt((await getChainTimestamp(node))),
+        registry_address: oidcKeyRegistryAddress,
+        vkey_hash: fixtureVkeyHash(fixture),
+        from_claimable: BigInt(await getChainTimestamp(node)),
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -461,7 +438,7 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false, // post-claim (refund_post_claim)
       { profile },

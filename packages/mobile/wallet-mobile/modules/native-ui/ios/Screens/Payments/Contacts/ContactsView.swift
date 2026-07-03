@@ -9,6 +9,10 @@ struct ContactsView: View {
     var onBack: (() -> Void)?
     var onContactTap: ((ContactOption) -> Void)?
     var onAddContactTap: (() -> Void)?
+    /// Top-right QR button (Figma 7446-*): the "show my QR / @tag" entry.
+    /// Optional — wired from the bridge when a destination exists; the button
+    /// renders regardless so the header matches the design.
+    var onShowMyCode: (() -> Void)?
 
     @State private var searchText: String = ""
     @State private var showingScanner: Bool = false
@@ -53,10 +57,35 @@ struct ContactsView: View {
             }
             .scrollDismissesKeyboardCompat(.immediately)
 
-            ScreenNavBar(title: "Contacts", onLeading: {
-                isSearchFocused = false
-                onBack?()
-            })
+            ScreenNavBar(
+                title: "Contacts",
+                onLeading: {
+                    isSearchFocused = false
+                    onBack?()
+                },
+                trailing: {
+                    // Figma 7446-*: 40pt purple→cyan gradient circle with the
+                    // qr-code-line glyph (exact Figma SVG → icon-qr-code-line).
+                    Button(action: {
+                        isSearchFocused = false
+                        onShowMyCode?()
+                    }) {
+                        Image("icon-qr-code-line", bundle: NativeUIBundle.bundle)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .foregroundColor(.white)
+                            .frame(width: 24, height: 24)
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(AppTheme.purpleCyanGradient))
+                            .clipShape(Circle())
+                            .shadow(color: .black.opacity(0.1), radius: 5.5)
+                    }
+                    .buttonStyle(ScaleButtonStyle())
+                    .accessibilityLabel("Show my QR code")
+                    .accessibilityIdentifier("contacts-my-qr")
+                }
+            )
             .padding(.horizontal, 16)
             .background(alignment: .top) {
                 AuroraTopBarBackdrop(maskFadeStart: 0.5)
@@ -80,7 +109,7 @@ struct ContactsView: View {
 
                 ZStack(alignment: .leading) {
                     if searchText.isEmpty {
-                        Text("Search @tag or name")
+                        Text("Search @tag")
                             .font(.scaledSen(14, weight: .medium, relativeTo: .body))
                             .foregroundColor(AppTheme.secondaryText)
                     }
@@ -165,7 +194,11 @@ struct ContactsView: View {
                     isSearchFocused = false
                     onContactTap?(contact)
                 }) {
-                    ContactRowView(name: contact.name, tag: contact.tag)
+                    ContactRowView(
+                        tag: contact.tag,
+                        name: contact.name,
+                        isL1: contact.addressKind == "ethereum-l1"
+                    )
                 }
                 .buttonStyle(ScaleButtonStyle())
                 .accessibilityLabel("Open \(contact.name)")
@@ -210,7 +243,10 @@ struct ContactsView: View {
     vm.contacts = [
         ContactOption(id: "1", name: "Alice Cooper", tag: "@alice", address: nil, addressKind: nil),
         ContactOption(id: "2", name: "Bob Smith", tag: "@bob", address: nil, addressKind: nil),
-        ContactOption(id: "3", name: "Carol Lee", tag: "@carol", address: "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0", addressKind: "l1"),
+        // Labelled L1 wallet — shows the saved label over the address.
+        ContactOption(id: "l1:rainbow:0x742d", name: "My cold wallet", tag: "0x742d...bEb0", address: "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0", addressKind: "ethereum-l1"),
+        // Unknown L1 wallet (no saved label) — falls back to the address.
+        ContactOption(id: "l1:unknown:0x9aE2", name: "External Wallet", tag: "0x9aE2...1C7d", address: "0x9aE2f1c4b3D6789012345678901234567890C71d", addressKind: "ethereum-l1"),
         ContactOption(id: "4", name: "David Kim", tag: "@davidk", address: nil, addressKind: nil),
     ]
     return ZStack {

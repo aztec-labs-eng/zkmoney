@@ -25,25 +25,9 @@ export const jwkIds = pgTable(
   (table) => [uniqueIndex("jwk_network_id_idx").on(table.networkId, table.jwkId)],
 )
 
-// SubHash Mappings table
-export const subHashMappings = pgTable(
-  "sub_hash_mappings",
-  {
-    id: serial("id").primaryKey(),
-    networkId: varchar("network_id", { length: 255 }).notNull(),
-    emailHash: varchar("email_hash", { length: 66 }).notNull(),
-    subHash: varchar("sub_hash", { length: 66 }).notNull(),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-  },
-  (table) => [uniqueIndex("subhash_network_email_idx").on(table.networkId, table.emailHash)],
-)
-
 // Types inferred from schema
 export type EscrowRecord = typeof escrowRecords.$inferSelect
 export type NewEscrowRecord = typeof escrowRecords.$inferInsert
 
 export type JwkId = typeof jwkIds.$inferSelect
 export type NewJwkId = typeof jwkIds.$inferInsert
-
-export type SubHashMapping = typeof subHashMappings.$inferSelect
-export type NewSubHashMapping = typeof subHashMappings.$inferInsert

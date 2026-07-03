@@ -46,10 +46,12 @@ export function useDepositViaEip681() {
   } = useWalletConnect()
 
   return useCallback(
-    async (amount: string): Promise<void> => {
-      if (!depositAddress) throw new Error("No deposit address generated")
-
-      const stealthAddress = depositAddress.address as Address
+    async (amount: string, recipientOverride?: Address): Promise<void> => {
+      // Prefer an explicit recipient (the caller's authoritative one-time
+      // address) over the reducer copy, which may have been nulled/overwritten
+      // by a disconnect or a concurrent deposit flow since it was generated.
+      const stealthAddress = (recipientOverride ?? depositAddress?.address) as Address | undefined
+      if (!stealthAddress) throw new Error("No deposit address generated")
       const walletImageUrl = WALLETS.find((w) => w.id === connectedWalletId)?.image_url
 
       // Build the EIP-681 URI targeting the stealth address.

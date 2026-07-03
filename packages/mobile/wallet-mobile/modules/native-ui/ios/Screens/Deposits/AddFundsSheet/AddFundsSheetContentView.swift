@@ -2,69 +2,67 @@ import SwiftUI
 
 // MARK: - Wrapper view that observes the ViewModel
 
+/// Frame-2 "Receive funds" sheet. A floating rounded card that animates up from
+/// the bottom and floats above the tab bar over a dark scrim; drag down to
+/// dismiss. Uses the same base-modal chrome as the onboarding sheets (capsule
+/// handle, #212121 card, 24pt corners). Despite the legacy "AddFundsSheet" name,
+/// this is the Receive-options modal (Figma frame 7302:7255).
 struct AddFundsSheetWrapperView: View {
     @ObservedObject var viewModel: AddFundsSheetViewModel
     var onDismiss: (() -> Void)?
+    var onSelectZkUser: (() -> Void)?
     var onConnectWalletTap: (() -> Void)?
-    var onFaucetTap: (() -> Void)?
+    var onSelectPaymentLink: (() -> Void)?
 
     @State private var scrimOpacity: Double = 0
     @State private var sheetOffset: CGFloat = UIScreen.main.bounds.height
     @State private var dragOffset: CGFloat = 0
     @State private var pendingDismissWork: DispatchWorkItem?
 
+    private var safeAreaBottom: CGFloat {
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let window = scene.windows.first else { return 34 }
+        return window.safeAreaInsets.bottom
+    }
+
     var body: some View {
-        ZStack {
-            // Dark scrim
-            Color.black
+        ZStack(alignment: .bottom) {
+            // Dark scrim (frame-2 overlay: #030303 @ 75%).
+            Color(hex: "#030303")
                 .opacity(scrimOpacity)
                 .onTapGesture { animateDismiss() }
 
-            // Bottom sheet
-            VStack {
-                Spacer()
-
-                AddFundsSheetContentView(
-                    onConnectWalletTap: {
-                        onConnectWalletTap?()
-                        animateDismiss()
-                    },
-                    // The row renders only when this is non-nil. Gate on the
-                    // React-driven `showFaucet` flag so an empty FAUCET_URL
-                    // (pre-deploy build) hides it.
-                    onFaucetTap: viewModel.showFaucet
-                        ? onFaucetTap.map { fire in
-                            {
-                                fire()
-                                animateDismiss()
+            AddFundsSheetContentView(
+                onSelectZkUser: { onSelectZkUser?(); animateDismiss() },
+                onConnectWalletTap: { onConnectWalletTap?(); animateDismiss() },
+                onSelectPaymentLink: { onSelectPaymentLink?(); animateDismiss() }
+            )
+            .padding(.horizontal, 24)
+            // Float the card above the bottom tab bar (pill + margin + safe area).
+            .padding(.bottom, safeAreaBottom + 96)
+            .offset(y: sheetOffset + max(dragOffset, 0))
+            .gesture(
+                DragGesture()
+                    .onChanged { value in
+                        if value.translation.height > 0 { dragOffset = value.translation.height }
+                    }
+                    .onEnded { value in
+                        if value.translation.height > 100
+                            || value.predictedEndTranslation.height > 200 {
+                            animateDismiss()
+                        } else {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
+                                dragOffset = 0
                             }
                         }
-                        : nil
-                )
-                .offset(y: sheetOffset + max(dragOffset, 0))
-                .gesture(
-                    DragGesture()
-                        .onChanged { value in
-                            if value.translation.height > 0 {
-                                dragOffset = value.translation.height
-                            }
-                        }
-                        .onEnded { value in
-                            if value.translation.height > 100
-                                || value.predictedEndTranslation.height > 200
-                            {
-                                animateDismiss()
-                            } else {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
-                                    dragOffset = 0
-                                }
-                            }
-                        }
-                )
-            }
+                    }
+            )
         }
         .ignoresSafeArea()
         .allowsHitTesting(scrimOpacity > 0)
+        // VoiceOver: a two-finger "escape" scrub dismisses (the scrim tap and
+        // drag-down are gesture-only and invisible to assistive tech).
+        .accessibilityAction(.escape) { animateDismiss() }
         .onChange(of: viewModel.visible) { newValue in
             if newValue {
                 animateIn()
@@ -77,29 +75,18 @@ struct AddFundsSheetWrapperView: View {
     private func animateIn() {
         pendingDismissWork?.cancel()
         pendingDismissWork = nil
-
-        withAnimation(.easeOut(duration: 0.3)) {
-            scrimOpacity = 0.85
-        }
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.92)) {
-            sheetOffset = 0
-        }
+        withAnimation(.easeOut(duration: 0.3)) { scrimOpacity = 0.75 }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.92)) { sheetOffset = 0 }
     }
 
     private func animateDismiss() {
         pendingDismissWork?.cancel()
-
-        withAnimation(.easeIn(duration: 0.2)) {
-            scrimOpacity = 0
-        }
+        withAnimation(.easeIn(duration: 0.2)) { scrimOpacity = 0 }
         withAnimation(.spring(response: 0.3, dampingFraction: 0.95)) {
             sheetOffset = UIScreen.main.bounds.height
             dragOffset = 0
         }
-
-        let work = DispatchWorkItem { [self] in
-            onDismiss?()
-        }
+        let work = DispatchWorkItem { [self] in onDismiss?() }
         pendingDismissWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
     }
@@ -108,200 +95,137 @@ struct AddFundsSheetWrapperView: View {
 // MARK: - Sheet Content
 
 struct AddFundsSheetContentView: View {
+    var onSelectZkUser: (() -> Void)?
     var onConnectWalletTap: (() -> Void)?
-    var onFaucetTap: (() -> Void)?
-
-    private var safeAreaBottom: CGFloat {
-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let window = windowScene.windows.first else { return 34 }
-        return window.safeAreaInsets.bottom
-    }
+    var onSelectPaymentLink: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Drag handle
-            Capsule()
-                .fill(Color.white.opacity(0.3))
-                .frame(width: 36, height: 5)
-                .padding(.top, 8)
-                .padding(.bottom, 12)
-
-            // Content
-            VStack(alignment: .leading, spacing: 24) {
-                // Title section
-                VStack(alignment: .leading, spacing: 4) {
-                    TitleGradientText(
-                        text: "Fund your account",
-                        font: .appDisplay
+        SheetSurface {
+            VStack(spacing: 24) {
+            // Frame-2 title: white→#DEDEDE near-horizontal gradient + 0.3
+            // tracking. Kept local rather than via the shared TitleGradientText
+            // (white→#CACACA, diagonal, no tracking) so the shared token stays
+            // untouched. `.tracking` is applied to the Text directly (iOS 15-safe).
+            Text("Receive funds")
+                .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
+                .tracking(0.3)
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [.white, Color(hex: "#DEDEDE")],
+                        startPoint: .leading,
+                        endPoint: .trailing
                     )
+                )
+                .multilineTextAlignment(.center)
 
-                    Text("Deposit USDC from your wallet to start sending privately")
-                        // Sen Regular per Figma 2778:11741 — this sheet renders
-                        // body copy in Sen, overriding the app-wide Inter body
-                        // token. Kept inline so the global vocabulary is unchanged.
-                        .font(.scaledSen(14, relativeTo: .body))
+            VStack(spacing: 8) {
+                ReceiveOptionRow(
+                    title: "From a zk.money user",
+                    subtitle: "Share your @tag and let anyone on zk.money send to you privately.",
+                    action: onSelectZkUser
+                ) {
+                    Image("icon-at-line", bundle: NativeUIBundle.bundle)
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundColor(.white)
+                        .frame(width: 24, height: 24)
+                }
+
+                ReceiveOptionRow(
+                    title: "From an Ethereum address",
+                    subtitle: "Receive from MetaMask, Coinbase, or any Ethereum wallet.",
+                    action: onConnectWalletTap
+                ) {
+                    Image("icon-wallet-line", bundle: NativeUIBundle.bundle)
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundColor(.white)
+                        .frame(width: 24, height: 24)
+                }
+
+                ReceiveOptionRow(
+                    title: "Via payment link",
+                    subtitle: "Generate a shareable link. Anyone can pay you, no app needed.",
+                    action: onSelectPaymentLink
+                ) {
+                    ChainLinkIconShape()
+                        .fill(Color.white)
+                        .frame(width: 20, height: 20)
+                }
+            }
+            }
+            .padding(24)
+        }
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
+// MARK: - Row
+
+private struct ReceiveOptionRow<Icon: View>: View {
+    let title: String
+    let subtitle: String
+    var action: (() -> Void)?
+    @ViewBuilder var icon: () -> Icon
+
+    var body: some View {
+        Button(action: { action?() }) {
+            HStack(spacing: 8) {
+                ZStack { icon() }
+                    .frame(width: 48, height: 48)
+                    .background(AppTheme.purpleCyanGradient)
+                    .clipShape(Circle())
+                    .shadow(color: .black.opacity(0.1), radius: 8.5, x: 0, y: 0)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                        .foregroundColor(AppTheme.primaryText)
+                        .multilineTextAlignment(.leading)
+                    Text(subtitle)
+                        .font(.scaledSen(12, weight: .regular, relativeTo: .caption))
                         .foregroundColor(AppTheme.secondaryText)
-                        .lineLimit(nil)
+                        .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.vertical, 4)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                // Fund type options
-                VStack(spacing: 8) {
-                    Button(action: {
-                        onConnectWalletTap?()
-                    }) {
-                        connectWalletRow
-                    }
-                    .buttonStyle(ScaleButtonStyle())
-
-                    if let onFaucetTap {
-                        Button(action: {
-                            onFaucetTap()
-                        }) {
-                            devFaucetRow
-                        }
-                        .buttonStyle(ScaleButtonStyle())
-                    }
-
-                    bankDepositRow
-                }
+                ChevronRightIconShape()
+                    .fill(Color.white.opacity(0.5))
+                    .frame(width: 5, height: 8.5)
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, safeAreaBottom + 24)
+            .padding(12)
+            .frame(maxWidth: .infinity)
+            .background(Color.white.opacity(0.05))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
         }
-        .frame(maxWidth: .infinity)
-        .background(Color(hex: "#121212"))
-        .clipShape(TopRoundedRectangle(radius: 24))
-        .shadow(color: .black.opacity(0.5), radius: 26, x: 0, y: 0)
+        .buttonStyle(ScaleButtonStyle())
+        // Collapse the row to one VoiceOver element (the gradient icon is
+        // decorative); announce the title and read the subtitle as a hint.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityHint(subtitle)
+        .accessibilityAddTraits(.isButton)
     }
-
-    // MARK: - Connect Wallet Row
-
-    private var connectWalletRow: some View {
-        HStack(spacing: 12) {
-            Image("usdc-logo", bundle: NativeUIBundle.bundle)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 44, height: 44)
-                .clipShape(Circle())
-
-            VStack(alignment: .leading, spacing: 4) {
-                TitleGradientText(
-                    text: "Onchain deposit",
-                    font: .appCardTitleMedium
-                )
-                Text("Transfer USDC from your wallet")
-                    .font(.scaledSen(12, relativeTo: .caption))
-                    .foregroundColor(AppTheme.secondaryText)
-            }
-
-            Spacer()
-
-            Image(systemName: "chevron.right")
-                .font(.appCaptionMedium)
-                .foregroundColor(Color.white.opacity(0.5))
-        }
-        .padding(.vertical, 16)
-        .padding(.horizontal, 12)
-        .cardContainer()
-    }
-
-    // MARK: - Dev Faucet Row
-
-    private var devFaucetRow: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Image(systemName: "drop.fill")
-                    .font(.appTitleSmall)
-                    .foregroundStyle(AppTheme.iconGradient)
-            }
-            .frame(width: 44, height: 44)
-            .modifier(LiquidGlassCircleModifier(
-                fallbackColor: AppTheme.sendFundsButtonBackground
-            ))
-
-            VStack(alignment: .leading, spacing: 4) {
-                TitleGradientText(
-                    text: "Dev faucet",
-                    font: .appCardTitleMedium
-                )
-                Text("Mint test USDC for testing on Sepolia")
-                    .font(.scaledSen(12, relativeTo: .caption))
-                    .foregroundColor(AppTheme.secondaryText)
-            }
-
-            Spacer()
-
-            Image(systemName: "chevron.right")
-                .font(.appCaptionMedium)
-                .foregroundColor(Color.white.opacity(0.5))
-        }
-        .padding(.vertical, 16)
-        .padding(.horizontal, 12)
-        .cardContainer()
-    }
-
-    // MARK: - Bank Deposit Row (disabled)
-
-    private var bankDepositRow: some View {
-        HStack(spacing: 12) {
-            DimMethodIconChrome {
-                BankFillIconShape()
-                    .fill(Color(hex: "#565656"), style: FillStyle(eoFill: true))
-                    .frame(width: 18, height: 18)
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Bank Transfer")
-                    .font(.appCardTitleMedium)
-                    .foregroundColor(Color(hex: "#565656"))
-
-                Text("Buy assets directly from your bank")
-                    .font(.scaledSen(12, relativeTo: .caption))
-                    .foregroundColor(Color(hex: "#565656"))
-            }
-
-            Spacer(minLength: 8)
-        }
-        // "Coming soon" floats at the top-right corner so the title/subtitle
-        // use the full row width (matches Figma 2778:11741 and the New Payment
-        // + Payment Link sheets) instead of the badge squeezing the text.
-        .overlay(alignment: .topTrailing) {
-            ComingSoonPill()
-        }
-        .padding(.vertical, 16)
-        .padding(.horizontal, 12)
-        .cardContainer()
-    }
-
 }
 
 // MARK: - Preview
 
-#Preview("Two rows") {
+#Preview {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         VStack {
             Spacer()
             AddFundsSheetContentView(
-                onConnectWalletTap: { print("connect_wallet") }
+                onSelectZkUser: { print("zk_user") },
+                onConnectWalletTap: { print("eth_address") },
+                onSelectPaymentLink: { print("payment_link") }
             )
+            .padding(.horizontal, 24)
+            .padding(.bottom, 96)
         }
-        .ignoresSafeArea()
     }
-}
-
-#Preview("With Dev faucet") {
-    ZStack {
-        AppTheme.backgroundGradient.ignoresSafeArea()
-        VStack {
-            Spacer()
-            AddFundsSheetContentView(
-                onConnectWalletTap: { print("connect_wallet") },
-                onFaucetTap: { print("faucet") }
-            )
-        }
-        .ignoresSafeArea()
-    }
+    .colorScheme(.dark)
 }

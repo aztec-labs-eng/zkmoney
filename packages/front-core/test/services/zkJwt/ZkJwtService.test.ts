@@ -65,6 +65,10 @@ function makeRegistry(over: Partial<IZkJwtRegistryCheck> = {}): {
   return { registry, jwkMock, audMock }
 }
 
+function publicInputs(): string[] {
+  return [...makeProverResult().publicInputs]
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date(NOW))
@@ -138,7 +142,7 @@ describe("ZkJwtService.matchProofForPaylink", () => {
     await storage.saveProofCache(
       ["p"],
       ["v"],
-      ["pi0", "pi1", "pi2", "pi3", "pi4", "pi5"],
+      publicInputs(),
       makeMetadata({ cachedAt: NOW - 1_000 }),
     )
     const result = await service.matchProofForPaylink(
@@ -159,7 +163,7 @@ describe("ZkJwtService.matchProofForPaylink", () => {
       iat: Math.floor((NOW - ONE_WEEK_MS - 1_000) / 1000),
       cachedAt: NOW - 1_000,
     })
-    await storage.saveProofCache(["p"], ["v"], ["pi"], meta)
+    await storage.saveProofCache(["p"], ["v"], publicInputs(), meta)
     expect(
       await service.matchProofForPaylink(DEFAULTS.caller, "paylinkEmail", DEFAULTS.commitment),
     ).toBeNull()
@@ -169,7 +173,12 @@ describe("ZkJwtService.matchProofForPaylink", () => {
 describe("ZkJwtService.getCachedZkProof", () => {
   it("with commitment: returns proof when valid", async () => {
     const { service, storage } = build()
-    await storage.saveProofCache(["p"], ["v"], ["pi"], makeMetadata({ cachedAt: NOW - 1_000 }))
+    await storage.saveProofCache(
+      ["p"],
+      ["v"],
+      publicInputs(),
+      makeMetadata({ cachedAt: NOW - 1_000 }),
+    )
     const proof = await service.getCachedZkProof(DEFAULTS.caller, DEFAULTS.commitment)
     expect(proof).not.toBeNull()
     expect(proof!.email).toBe(DEFAULTS.email)
@@ -185,7 +194,7 @@ describe("ZkJwtService.getCachedZkProof", () => {
     await storage.saveProofCache(
       ["p"],
       ["v"],
-      ["pi"],
+      publicInputs(),
       makeMetadata({
         cachedAt: NOW - 1_000,
         callerAddress: "0xOTHER",
@@ -201,7 +210,7 @@ describe("ZkJwtService.getCachedZkProof", () => {
     await storage.saveProofCache(
       ["p"],
       ["v"],
-      ["pi"],
+      publicInputs(),
       makeMetadata({
         iat: Math.floor((NOW - ONE_WEEK_MS - 1_000) / 1000),
         cachedAt: NOW - 1_000,
@@ -219,14 +228,14 @@ describe("ZkJwtService.pruneExpiredProofs", () => {
     await storage.saveProofCache(
       ["pFresh"],
       ["v"],
-      ["pi"],
+      publicInputs(),
       makeMetadata({ commitment: "0xFRESH", cachedAt: NOW - 1_000 }),
     )
     // Stale bundle (iat expired)
     await storage.saveProofCache(
       ["pStale"],
       ["v"],
-      ["pi"],
+      publicInputs(),
       makeMetadata({
         commitment: "0xSTALE",
         iat: Math.floor((NOW - ONE_WEEK_MS - 1_000) / 1000),
@@ -244,7 +253,7 @@ describe("ZkJwtService.pruneExpiredProofs", () => {
     await storage.saveProofCache(
       ["p"],
       ["v"],
-      ["pi"],
+      publicInputs(),
       makeMetadata({ callerAddress: "0xOTHER", cachedAt: NOW - 1_000 }),
     )
     await service.pruneExpiredProofs()
@@ -257,7 +266,12 @@ describe("ZkJwtService.pruneExpiredProofs", () => {
     const { service, storage } = build({
       registry: { isValidJwk: jwkMock, isAudAllowed: audMock },
     })
-    await storage.saveProofCache(["p"], ["v"], ["pi"], makeMetadata({ cachedAt: NOW - 1_000 }))
+    await storage.saveProofCache(
+      ["p"],
+      ["v"],
+      publicInputs(),
+      makeMetadata({ cachedAt: NOW - 1_000 }),
+    )
     await service.pruneExpiredProofs()
     expect(await storage.hasAnyProof()).toBe(false)
   })
@@ -270,7 +284,12 @@ describe("ZkJwtService.pruneExpiredProofs", () => {
     const { service, storage } = build({
       registry: { isValidJwk: jwkMock, isAudAllowed: audMock },
     })
-    await storage.saveProofCache(["p"], ["v"], ["pi"], makeMetadata({ cachedAt: NOW - 1_000 }))
+    await storage.saveProofCache(
+      ["p"],
+      ["v"],
+      publicInputs(),
+      makeMetadata({ cachedAt: NOW - 1_000 }),
+    )
     await service.pruneExpiredProofs()
     expect(await storage.hasAnyProof()).toBe(true)
   })
@@ -289,6 +308,7 @@ describe("ZkJwtService.runProving / proveInBackground", () => {
           customAud,
           "0x" + DEFAULTS.iat.toString(16),
           DEFAULTS.jwkId,
+          DEFAULTS.issHash,
         ],
       } as Partial<ZkJwtProofResult>),
     )
@@ -371,7 +391,12 @@ describe("ZkJwtService.checkAndRecoverProving", () => {
 describe("ZkJwtService.reset", () => {
   it("clears persisted proofs and state", async () => {
     const { service, storage } = build()
-    await storage.saveProofCache(["p"], ["v"], ["pi"], makeMetadata({ cachedAt: NOW - 1_000 }))
+    await storage.saveProofCache(
+      ["p"],
+      ["v"],
+      publicInputs(),
+      makeMetadata({ cachedAt: NOW - 1_000 }),
+    )
     await storage.setState("cached")
     await service.reset()
     expect(await storage.getState()).toBe("idle")
@@ -388,7 +413,7 @@ describe("ZkJwtService registry pre-check", () => {
     await storage.saveProofCache(
       ["p"],
       ["v"],
-      ["pi0", "pi1", "pi2", "pi3", "pi4", "pi5"],
+      publicInputs(),
       makeMetadata({ cachedAt: NOW - 1_000, ...over }),
     )
   }
@@ -406,7 +431,7 @@ describe("ZkJwtService registry pre-check", () => {
       )
       expect(result).not.toBeNull()
       expect(jwkMock).toHaveBeenCalledTimes(1)
-      expect(jwkMock).toHaveBeenCalledWith(DEFAULTS.jwkId)
+      expect(jwkMock).toHaveBeenCalledWith(DEFAULTS.jwkId, DEFAULTS.issHash)
       expect(audMock).toHaveBeenCalledTimes(1)
       expect(audMock).toHaveBeenCalledWith(DEFAULTS.audHash)
       expect(await storage.hasAnyProof()).toBe(true)
@@ -536,7 +561,7 @@ describe("ZkJwtService registry pre-check", () => {
       await storage.saveProofCache(
         ["p"],
         ["v"],
-        ["pi"],
+        publicInputs(),
         makeMetadata({ callerAddress: "0xOTHER", cachedAt: NOW - 1_000 }),
       )
       const result = await service.matchProofForPaylink(
@@ -555,7 +580,7 @@ describe("ZkJwtService registry pre-check", () => {
       await storage.saveProofCache(
         ["p"],
         ["v"],
-        ["pi"],
+        publicInputs(),
         makeMetadata({
           iat: Math.floor((NOW - ONE_WEEK_MS - 1_000) / 1000),
           cachedAt: NOW - 1_000,
@@ -581,7 +606,7 @@ describe("ZkJwtService registry pre-check", () => {
       await storage.saveProofCache(
         ["pA"],
         ["vA"],
-        ["pi"],
+        publicInputs(),
         makeMetadata({
           commitment: "0xA",
           jwkId: "0xJWK_A",
@@ -591,7 +616,7 @@ describe("ZkJwtService registry pre-check", () => {
       await storage.saveProofCache(
         ["pB"],
         ["vB"],
-        ["pi"],
+        publicInputs(),
         makeMetadata({
           commitment: "0xB",
           jwkId: "0xJWK_B",
@@ -613,7 +638,12 @@ describe("ZkJwtService registry pre-check", () => {
       const { service, storage } = build({
         registry: { isValidJwk: jwkMock, isAudAllowed: audMock },
       })
-      await storage.saveProofCache(["p"], ["v"], ["pi"], makeMetadata({ cachedAt: NOW - 1_000 }))
+      await storage.saveProofCache(
+        ["p"],
+        ["v"],
+        publicInputs(),
+        makeMetadata({ cachedAt: NOW - 1_000 }),
+      )
       await storage.setState("cached")
 
       const proof = await service.getCachedZkProof(DEFAULTS.caller, DEFAULTS.commitment)
@@ -628,7 +658,12 @@ describe("ZkJwtService registry pre-check", () => {
     it("falls back to local-only validation when no registry was injected", async () => {
       // Backward-compat: ZkJwtService remains usable without a registry
       const { service, storage } = build({})
-      await storage.saveProofCache(["p"], ["v"], ["pi"], makeMetadata({ cachedAt: NOW - 1_000 }))
+      await storage.saveProofCache(
+        ["p"],
+        ["v"],
+        publicInputs(),
+        makeMetadata({ cachedAt: NOW - 1_000 }),
+      )
       const result = await service.matchProofForPaylink(
         DEFAULTS.caller,
         "paylinkEmail",

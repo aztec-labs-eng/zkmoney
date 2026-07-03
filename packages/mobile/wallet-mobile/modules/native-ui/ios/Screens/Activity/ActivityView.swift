@@ -36,11 +36,14 @@ struct ActivityView: View {
         guard let filter = activeFilter else { return true }
         switch filter {
         case .pending:
-            return tx.pending || tx.kind == .incomingRequest || tx.kind == .outgoingLink
-        case .received: return tx.kind == .received
-        case .sent: return tx.kind == .sent
-        case .deposit: return tx.kind == .deposit
-        case .withdrawal: return tx.kind == .withdraw
+            // Unsettled / actionable: in-flight rows, an awaiting-claim
+            // paylink (phaseLabel "Pending"), or a money request.
+            return tx.pending || tx.phaseLabel == "Pending" || tx.kind == .incomingRequest
+        // Deposits are incoming, withdrawals outgoing — they fold into the
+        // Received / Sent facets (the dedicated bridge filters were dropped
+        // to match the 3-chip Figma).
+        case .received: return tx.kind == .received || tx.kind == .deposit
+        case .sent: return tx.kind == .sent || tx.kind == .withdraw
         }
     }
 
@@ -206,75 +209,80 @@ private struct ActivityViewPreviewHost: View {
 }
 
 #Preview("With Transactions") {
-    ActivityViewPreviewHost(
+    let contactColors = [Color(hex: "#A000FF"), Color(hex: "#0099FF")]
+    return ActivityViewPreviewHost(
         transactions: [
-            // Today — .received + .incomingRequest (gold "You owe") +
-            // .outgoingLink (gold "You send", with Decline/Send actions) + .deposit
-            // (with the gold "Linked" counterparty badge).
+            // Today — settled contact send, an "Owes you" money request (gold
+            // badge + Cancel/Remind), a private receive, and a bridge deposit
+            // (wallet glyph + gold "Linked" badge).
             HomeTransaction(
                 id: "tx-1",
-                counterparty: "Alice",
+                counterparty: "@cyphergirl",
                 timestamp: Date().addingTimeInterval(-1800),
-                amount: "+$120.00",
-                kind: .received
+                amount: "-$37.25",
+                kind: .sent,
+                avatar: .contact(name: "Cypher Girl", colors: contactColors)
             ),
             HomeTransaction(
                 id: "tx-2",
-                counterparty: "Niall",
+                counterparty: "@theo",
                 timestamp: Date().addingTimeInterval(-3600),
-                amount: "-$37.25",
-                kind: .incomingRequest
+                amount: "+$250.00",
+                kind: .incomingRequest,
+                avatar: .contact(name: "Theo", colors: contactColors),
+                phaseLabel: "Owes you",
+                actions: [
+                    TransactionRowAction(title: "Cancel", style: .neutral, onTap: {}),
+                    TransactionRowAction(title: "Remind", style: .gradient, onTap: {}),
+                ]
             ),
             HomeTransaction(
                 id: "tx-3",
                 counterparty: "Private Money",
                 timestamp: Date().addingTimeInterval(-5400),
-                amount: "-$50.25",
-                kind: .outgoingLink,
-                actions: [
-                    TransactionRowAction(title: "Decline", style: .neutral, onTap: {}),
-                    TransactionRowAction(title: "Send", style: .gradient, onTap: {}),
-                ]
+                amount: "+$47.63",
+                kind: .received,
+                avatar: .contact(name: "Private Money", colors: contactColors)
             ),
             HomeTransaction(
                 id: "tx-4",
                 counterparty: "Rainbow",
-                counterpartyBadge: "Linked",
                 timestamp: Date().addingTimeInterval(-7200),
                 amount: "+$250.00",
-                kind: .deposit
+                kind: .deposit,
+                avatar: .walletGlyph
             ),
-            // Yesterday — .sent w/ "Complete" phase indicator + .withdraw row.
+            // Yesterday — an awaiting-claim paylink (link glyph + orange
+            // "Pending" driven by phaseLabel, not the pending flag, + Cancel/
+            // Share), a settled send, and a failed send.
             HomeTransaction(
                 id: "tx-5",
-                counterparty: "Bob",
+                counterparty: "Sent via link",
                 timestamp: Date().addingTimeInterval(-86400),
-                amount: "-$45.00",
-                kind: .sent,
-                phaseLabel: "Complete"
+                amount: "-$50.25",
+                kind: .outgoingLink,
+                avatar: .linkGlyph,
+                phaseLabel: "Pending",
+                actions: [
+                    TransactionRowAction(title: "Cancel", style: .neutral, onTap: {}),
+                    TransactionRowAction(title: "Share", style: .gradient, onTap: {}),
+                ]
             ),
             HomeTransaction(
                 id: "tx-6",
                 counterparty: "0xabc…69db",
                 timestamp: Date().addingTimeInterval(-90000),
                 amount: "-$50.25",
-                kind: .withdraw
+                kind: .sent,
+                phaseLabel: "Complete"
             ),
-            // Older — exercise the remaining phase indicators (Pending spinner + Failed).
             HomeTransaction(
                 id: "tx-7",
-                counterparty: "Théo",
-                timestamp: Date().addingTimeInterval(-86400 * 5),
-                amount: "+$88.92",
-                kind: .received,
-                phaseLabel: "Pending"
-            ),
-            HomeTransaction(
-                id: "tx-8",
                 counterparty: "Michael",
                 timestamp: Date().addingTimeInterval(-86400 * 6),
                 amount: "-$92.01",
                 kind: .sent,
+                avatar: .contact(name: "Michael", colors: contactColors),
                 phaseLabel: "Failed"
             ),
         ],

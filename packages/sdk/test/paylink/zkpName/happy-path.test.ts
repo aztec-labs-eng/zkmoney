@@ -6,12 +6,9 @@
  *   - isPaylinkClaimed check
  *
  * Prerequisites: aztec start (sandbox only)
- *
- * Note: PaylinkZKPName uses hardcoded TOKEN_ADDRESS from paylink_note lib.
- * We must deploy a token, patch lib.nr with the real address, and recompile.
  */
 
-import { beforeAll, afterAll, it, describe, expect } from "vitest"
+import { beforeAll, it, describe, expect } from "vitest"
 import {
   DEFAULT_ACCOUNT_INDEX,
   RECEIVER_ACCOUNT_INDEX,
@@ -23,14 +20,8 @@ import {
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { shouldProfile } from "../../utils/testFlags.js"
-import { patchAndCompilePaylink } from "../../utils/patchPaylink"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import {
-  ContractService,
-  DEFAULT_CONTRACTS,
-  sendEmptyTxs,
-  TokenService,
-} from "../../../src"
+import { ContractService, DEFAULT_CONTRACTS, sendEmptyTxs, TokenService } from "../../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -62,7 +53,6 @@ describe("PaylinkZKPName: happy path", () => {
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
   let commitment: FieldLike
-  let restorePatch: (() => void) | undefined
   let resolveSpendMetadata: SpendMetadataResolver
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
@@ -86,12 +76,6 @@ describe("PaylinkZKPName: happy path", () => {
     tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
-
-    // Patch TOKEN_ADDRESS and compile PaylinkZKPName
-    restorePatch = await patchAndCompilePaylink("paylink_zkp_name", {
-      tokenAddress: token.toString(),
-    })
-
     // Load fresh artifact
     const artifactJsonPath = resolve(
       __dirname,
@@ -109,7 +93,6 @@ describe("PaylinkZKPName: happy path", () => {
       senderAccount,
       tokenService,
       contractService,
-      undefined,
       undefined,
       teeSigner,
     )
@@ -136,15 +119,9 @@ describe("PaylinkZKPName: happy path", () => {
       receiverTokenService,
       contractService,
       undefined,
-      undefined,
       teeSigner,
     )
-
   }, 600_000)
-
-  afterAll(() => {
-    if (restorePatch) restorePatch()
-  })
 
   // =============================================
   // deposit -> claim
@@ -175,6 +152,7 @@ describe("PaylinkZKPName: happy path", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       paylinkParams.initHash,
       paylinkParams.secret,
+      paylinkParams.taggingPublicKey,
     )
     expect(isClaimed).toBe(false)
 
@@ -201,6 +179,7 @@ describe("PaylinkZKPName: happy path", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       paylinkParams.initHash,
       paylinkParams.secret,
+      paylinkParams.taggingPublicKey,
     )
     expect(isClaimedAfter).toBe(true)
   })
@@ -235,7 +214,7 @@ describe("PaylinkZKPName: happy path", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
       { profile },
@@ -277,7 +256,7 @@ describe("PaylinkZKPName: happy path", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
       { profile },

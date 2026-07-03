@@ -26,7 +26,6 @@ async function main() {
   // module. Dynamic-import them after secrets load so any future eager init
   // inside the import chain reads the right env.
   const googlePubKeyRouter = (await import("./src/routes/googlePubKey.js")).default
-  const emailRegistryRouter = (await import("./src/routes/emailRegistry.js")).default
   const priceRouter = (await import("./src/routes/priceRouter.js")).default
   const mailgunRouter = (await import("./src/routes/mailgun.js")).default
   const { fetchPrices } = await import("./src/services/priceService.js")
@@ -36,7 +35,7 @@ async function main() {
   // real client IP from X-Forwarded-For instead of the CF edge address. Value
   // of 1 (not `true`) prevents downstream callers from spoofing the header.
   app.set("trust proxy", 1)
-  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.emailRegistry
+  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.oidcKeyRegistry
 
   app.use(
     cors({
@@ -63,7 +62,6 @@ async function main() {
   })
 
   app.use("/email/api/google", googlePubKeyRouter)
-  app.use("/email/api/email-registry", emailRegistryRouter)
   app.use("/email/api/prices", priceRouter)
   app.use("/email/api/mailgun", mailgunRouter)
 

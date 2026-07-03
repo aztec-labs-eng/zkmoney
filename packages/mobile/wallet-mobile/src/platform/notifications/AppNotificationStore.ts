@@ -29,9 +29,15 @@ export type TransferNotificationTarget = {
   txHash: string
 }
 
+export type PaylinkClaimedNotificationTarget = {
+  type: "paylink.claimed"
+  txHash: string
+}
+
 export type AppNotificationTarget =
   | BridgeNotificationTarget
   | TransferNotificationTarget
+  | PaylinkClaimedNotificationTarget
   | {
       type: string
       [key: string]: unknown

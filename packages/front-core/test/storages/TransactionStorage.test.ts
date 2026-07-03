@@ -713,6 +713,164 @@ describe("TransactionStorage", () => {
     })
   })
 
+  describe("paylink creator-refund persistence fields", () => {
+    // Only the claim-window timestamps (+ the link-absent taggingSecret) persist
+    // as dedicated fields. secret/initHash/paylinkType ride inside `paylink` and
+    // are decoded on demand at refund time — never duplicated as row fields.
+    it("round-trips taggingSecret + claim-window timestamps for a created direct paylink", async () => {
+      const { transactions } = setup()
+      stubTracker([
+        {
+          id: "queue-direct",
+          status: QueueStatus.PENDING,
+          progress: 0,
+          startTime: 100,
+          estimatedDuration: 30000,
+          description: "Direct paylink",
+        },
+      ])
+
+      await transactions.createPaylinkTransaction(
+        "queue-direct",
+        "0xtxhash",
+        "Pay To Email" as any,
+        "direct",
+        sampleToken(),
+        undefined,
+        undefined,
+        "0xobsidion",
+        undefined,
+        "0xtoken",
+        "https://paylink.example",
+        {
+          taggingSecret: "0xtag",
+          fromClaimable: 1000,
+          untilClaimable: 2000,
+        },
+      )
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0]).toMatchObject({
+        flavor: "direct",
+        taggingSecret: "0xtag",
+        fromClaimable: 1000,
+        untilClaimable: 2000,
+        paylink: "https://paylink.example",
+        txHash: "0xtxhash",
+      })
+    })
+
+    it("patchPaylinkSynthRow writes the refund fields onto a pre-submit row", async () => {
+      const { transactions } = setup()
+      await transactions.addPreSubmitPaylinkTransaction("queue-patch", "op-patch", {
+        action: "Pay To Email" as any,
+        flavor: "direct",
+        token: sampleToken(),
+        obsidionAccountAddress: "0xobsidion",
+        tokenAddress: "0xtoken",
+      })
+
+      await transactions.patchPaylinkSynthRow("queue-patch", {
+        taggingSecret: "0xtag",
+        paylink: "https://paylink.example",
+        fromClaimable: 1000,
+        untilClaimable: 2000,
+      })
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0]).toMatchObject({
+        taggingSecret: "0xtag",
+        paylink: "https://paylink.example",
+        fromClaimable: 1000,
+        untilClaimable: 2000,
+      })
+    })
+
+    it("loads a legacy paylink row (only payToEmailSecret/partialAddress) without the new fields", async () => {
+      resetSingletons()
+      const adapter = new InMemoryStorageAdapter()
+      const legacyRow = {
+        action: "Pay To Email",
+        emailPaymentAction: "Pay To Email",
+        status: "pending",
+        txHash: "0xlegacy",
+        timestamp: 1,
+        flavor: "direct",
+        payToEmailSecret: "0xsecret",
+        partialAddress: "0xinit",
+      } as any
+      await adapter.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([legacyRow]))
+
+      AccountStorage.get(adapter)
+      const transactions = TransactionStorage.get(adapter)
+      const txs = await transactions.getTransactions()
+
+      expect(txs).toHaveLength(1)
+      const row = txs[0] as any
+      expect(row.payToEmailSecret).toBe("0xsecret")
+      expect(row.partialAddress).toBe("0xinit")
+      expect(row.fromClaimable).toBeUndefined()
+      expect(row.untilClaimable).toBeUndefined()
+    })
+
+    it("scrubs paylink + payToEmailSecret on CANCELLED via updateTransactionCompletion", async () => {
+      const { transactions } = setup()
+      stubTracker([
+        { id: "q-cancel", status: QueueStatus.PENDING, progress: 0, startTime: 1, description: "" },
+      ])
+      await transactions.createPaylinkTransaction(
+        "q-cancel",
+        "0xcancel",
+        "Pay To Email" as any,
+        "direct",
+        sampleToken(),
+        undefined,
+        "0xsecret",
+        undefined,
+        undefined,
+        "0xtoken",
+        "https://paylink.example",
+        { taggingSecret: "0xtag" },
+      )
+
+      await transactions.updateTransactionCompletion("q-cancel", QueueStatus.CANCELLED)
+
+      const txs = await transactions.getTransactions()
+      const row = txs[0] as any
+      // Scrubbing `paylink` removes all link-borne secret material (secret/initHash).
+      expect(row.paylink).toBeUndefined()
+      expect(row.payToEmailSecret).toBeUndefined()
+    })
+
+    it("scrubs paylink + payToEmailSecret on CANCELLED via updateByTxHash (polling path)", async () => {
+      const { transactions } = setup()
+      stubTracker([
+        { id: "q-cancel2", status: QueueStatus.PENDING, progress: 0, startTime: 1, description: "" },
+      ])
+      await transactions.createPaylinkTransaction(
+        "q-cancel2",
+        "0xcancel2",
+        "Pay To Email" as any,
+        "direct",
+        sampleToken(),
+        undefined,
+        "0xsecret",
+        undefined,
+        undefined,
+        "0xtoken",
+        "https://paylink.example",
+        { taggingSecret: "0xtag" },
+      )
+
+      await transactions.updateByTxHash("0xcancel2", QueueStatus.CANCELLED)
+
+      const txs = await transactions.getTransactions()
+      const row = txs[0] as any
+      expect(row.paylink).toBeUndefined()
+      expect(row.payToEmailSecret).toBeUndefined()
+    })
+  })
+
   describe("corrupt data handling", () => {
     it("wipes and returns empty when JSON is corrupt", async () => {
       const { transactions, adapter } = setup()

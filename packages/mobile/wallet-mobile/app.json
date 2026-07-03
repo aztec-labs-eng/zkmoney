@@ -15,7 +15,8 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "xyz.obsidion.mobile"
+      "bundleIdentifier": "xyz.obsidion.mobile",
+      "associatedDomains": ["applinks:claim.zk.money"]
     },
     "web": {
       "favicon": "./assets/favicon.png"

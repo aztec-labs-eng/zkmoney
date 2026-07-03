@@ -6,6 +6,11 @@ vi.mock("expo-router", () => ({
 
 vi.mock("@obsidion/front-core", () => ({
   useAddressBook: vi.fn(),
+  isZeroAddress: (value: string | undefined | null) => {
+    if (!value) return false
+    const hex = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value
+    return (hex.length === 40 || hex.length === 64) && /^0+$/.test(hex)
+  },
 }))
 
 import {
@@ -37,6 +42,20 @@ describe("isPaymentContactEntry", () => {
         },
       }),
     ).toBe(true)
+  })
+
+  it("filters out a zero-address (mint) L1 contact", () => {
+    expect(
+      isPaymentContactEntry({
+        name: "External Wallet",
+        address: "0x0000000000000000000000000000000000000000",
+        addressKind: "ethereum-l1",
+        l1Wallet: {
+          provider: "unknown",
+          provenance: "deposit-attested",
+        },
+      }),
+    ).toBe(false)
   })
 
   it("serializes L1 wallet contacts with address metadata for native routing", () => {

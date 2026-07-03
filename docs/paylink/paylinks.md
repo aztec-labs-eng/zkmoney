@@ -1,55 +1,53 @@
 ---
 title: Payment Links
 ---
+
 # Payment Links
 
-A payment link (or paylink) is a shareable URL that lets a recipient discover an escrow
-contract on Aztec and claim its funds if they satisfy the escrow's condition.
-The link itself carries only a storage key plus an AES key; the funds live in a
-freshly-deployed per-link escrow contract on L2.
+A payment link (or paylink) is a shareable URL that lets a recipient discover an escrow contract on
+Aztec and claim its funds if they satisfy the escrow's condition. The link carries the full
+reconstruction payload inline (no backend); the funds live in a freshly-deployed per-link escrow
+contract on L2.
 
-> See: `packages/sdk/src/services/PaylinkService.ts` + `packages/sdk/src/services/paylink/*`
-> and the Noir contracts under `packages/contracts/contracts/paylink/*`.
+> See: `packages/sdk/src/services/PaylinkService.ts` + `packages/sdk/src/services/paylink/*` and the
+> Noir contracts under `packages/contracts/contracts/paylink/*`.
 >
-> **Deep dives:** [`paylink-contracts.md`](paylink-contracts.md) — on-chain
-> escrow, claim, and refund mechanics; [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md)
-> — how the email zkJWT proof is cached and reuse-validated on-device (its
-> standalone circuit lives under `packages/contracts/circuits/zkJWT`); and
-> [`paylink-storage.md`](paylink-storage.md) — the trustless backend that stores
-> and returns the encrypted link payload, acting as sort of encrypted URL shortening service
+> **Deep dives:** [`paylink-contracts.md`](paylink-contracts.md) — on-chain escrow, claim, and
+> refund mechanics; [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md) — how the email zkJWT proof
+> is cached and reuse-validated on-device (its standalone circuit lives under
+> `packages/contracts/circuits/zkJWT`).
 
 ## 1. Flavours
 
-There are **four**. All share the same shape and lifecycle; they differ only in
-how the recipient proves they are allowed to claim.
+There are **four**. All share the same shape and lifecycle; they differ only in how the recipient
+proves they are allowed to claim.
 
-| Flavour          | Contract        | Identity bound      | Claim proof                        | Registry                         |
-| ---------------- | --------------- | ------------------- | ---------------------------------- | -------------------------------- |
-| `paylinkDirect`  | `PaylinkDirect` | none (bearer)       | none — anyone with the link claims | no                               |
-| `paylinkEmail`   | `PaylinkEmail`  | email address       | zkJWT (Google / Apple sign-in)     | yes — `EmailRegistry`            |
-| `paylinkZKPName` | `PaylinkZKPName`| legal name          | zkPassport proof bundle            | yes — `ZKPassportRegistry` (TBD) |
-| `paylinkTwitter` | `PaylinkTwitter`| X / Twitter handle  | zkTLS attestation                  | no                               |
+| Flavour          | Contract         | Identity bound     | Claim proof                        | Registry                         |
+| ---------------- | ---------------- | ------------------ | ---------------------------------- | -------------------------------- |
+| `paylinkDirect`  | `PaylinkDirect`  | none (bearer)      | none — anyone with the link claims | no                               |
+| `paylinkEmail`   | `PaylinkEmail`   | email address      | zkJWT (Google / Apple sign-in)     | yes — `OidcKeyRegistry`          |
+| `paylinkZKPName` | `PaylinkZKPName` | legal name         | zkPassport proof bundle            | yes — `ZKPassportRegistry` (TBD) |
+| `paylinkTwitter` | `PaylinkTwitter` | X / Twitter handle | zkTLS attestation                  | no                               |
 
 Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email,ZKPName,Twitter}`).
-`PaylinkProcessorFactory` maps each to its processor
-(`DirectPaylinkProcessor`, `EmailPaylinkProcessor`, `NamePaylinkProcessor`,
-`TwitterPaylinkProcessor`).
+`PaylinkProcessorFactory` maps each to its processor (`DirectPaylinkProcessor`,
+`EmailPaylinkProcessor`, `NamePaylinkProcessor`, `TwitterPaylinkProcessor`).
 
-> **Currently in the app:** only the **email** and **direct** flavours are wired
-> into the zkMoney app. The email flavour relies on a zkJWT proof that can be
+> **Currently in the app:** only the **email** and **direct** flavours are wired into the zkMoney
+> app. The email flavour relies on a zkJWT proof that can be
 > [cached and reused](zkjwt-proof-caching.md), reducing repeat-verification cost.
 
 ## 2. Lifecycle
 
-1. **Create** — the sender commits to the recipient identity, deploys the escrow,
-   and funds it in a single tx. The deposit emits an off-chain note.
-2. **Store & share** — the link payload is AES-encrypted client-side and uploaded
-   to the storage backend as an opaque blob.
-3. **Claim** — the recipient fetches the blob, decrypts it, recreates the contract
-   address, and submits the flavour-specific proof. The contract checks the proof
-   against the committed identity and transfers the funds.
-4. **Refund** — the original sender can reclaim the funds before the claim window
-   opens (`refund_pre_claim`) or after it closes (`refund_post_claim`).
+1. **Create** — the sender commits to the recipient identity, deploys the escrow, and funds it in a
+   single tx. The deposit emits an off-chain note.
+2. **Share** — the reconstruction payload is encoded inline into the link fragment (plaintext CBOR,
+   no backend; see §5).
+3. **Claim** — the recipient decodes the link, recreates the contract address, and submits the
+   flavour-specific proof. The contract checks the proof against the committed identity and
+   transfers the funds.
+4. **Refund** — the original sender can reclaim the funds before the claim window opens
+   (`refund_pre_claim`) or after it closes (`refund_post_claim`).
 
 ## 3. Escrow note
 
@@ -65,73 +63,73 @@ struct PaylinkNote {
 
 ## 4. Creation
 
-`PaylinkService.createPaylinkContract(args, flavor)` computes the identity
-commitment, instantiates the escrow, authorizes the funding transfer, and
-submits the deposit.
+`PaylinkService.createPaylinkContract(args, flavor)` computes the identity commitment, instantiates
+the escrow, authorizes the funding transfer, and submits the deposit.
 
-- All four contracts are initialized through an `#[initializer] fn deposit(...)`
-  method (**not** a constructor).
-- The funding transfer (`sender → escrow`) rides on an **auth witness** built for
-  the bound token; `deposit` performs the private-to-private transfer internally
-  (`AssertedToken::transfer_private_to_private(sender, paylink, amount)`), and
-  nullifies the sender's notes as part of the deposit.
+- All four contracts are initialized through an `#[initializer] fn deposit(...)` method (**not** a
+  constructor).
+- The funding transfer (`sender → escrow`) rides on an **auth witness** built for the bound token;
+  `deposit` performs the private-to-private transfer internally
+  (`AssertedToken::transfer_private_to_private(sender, paylink, amount)`), and nullifies the
+  sender's notes as part of the deposit.
 
-## 5. Link & storage
+## 5. Link & encoding
 
-The link payload is protected as follows:
+The reconstruction payload rides inline in the URL fragment — there is no backend.
 
-- **Encrypted client-side** with a random 128-bit AES key (AES-128-CBC, random IV
-  prepended).
-- **Stored by hash** — the ciphertext is uploaded to the
-  [storage backend](paylink-storage.md) (`PaylinkStorageClient`), keyed by
-  SHA-256 of the ciphertext truncated to 14 bytes (112 bits).
-- **Key never leaves the URL** — the AES key sits in the URL **fragment** (`#…`),
-  which browsers never send to the server. The backend only ever sees opaque
-  ciphertext and its hash.
+- **Plaintext CBOR, no encryption** — the fragment is an integer-keyed CBOR map of
+  `{secret, initHash, txHash, paylinkType, amount, commitment?, taggingPublicKey?}`,
+  base64url-encoded (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). The link is a
+  bearer secret, so an encryption layer added no protection. `taggingPublicKey` is included only
+  when the paylink's tagging key is derived from a separate tagging secret; it carries just the
+  master tagging public key, since the other master public keys are reconstructed from `secret`.
+- **Fragment-only** — the payload sits in the URL **fragment** (`#…`), which is never sent to a
+  host, keeping it out of request logs and `Referer` headers.
+- **Fail-closed decode** — a hard ≤512-byte cap is enforced before CBOR decode; malformed,
+  oversized, or out-of-range input throws a single opaque error.
 
 ```
-https://claim.zk.money/{hash}#{aesKey}
-                       └ locate ┘ └ decrypt ┘
+https://claim.zk.money/#<base64url-cbor>
+                          └ decode → reconstruct ┘
 ```
 
-`parsePaylinkUrl` splits the path hash from the fragment key, fetches the blob,
-recomputes the truncated hash to detect tampering, and decrypts with the
-fragment key.
+`parsePaylinkUrl` reads the fragment and calls `decodePaylinkInline` — no network, no decryption.
+Balance, token, and claim window are read from the on-chain note at claim time.
 
 ## 6. Claiming
 
-The recipient app decrypts the link, generates the appropriate proof, and passes
-it into the contract:
+The recipient app decrypts the link, generates the appropriate proof, and passes it into the
+contract:
 
 - **`paylinkDirect`** — no proof; bearer claim.
-- **`paylinkEmail`** — zkJWT derived from a Google/Apple sign-in; verified against
-  the committed email hash and the `EmailRegistry`.
-- **`paylinkZKPName`** — zkPassport outer-circuit proof bundle; verified against
-  the committed name disclosure commitment.
-- **`paylinkTwitter`** — zkTLS attestation over the handle; verified against the
-  committed `SHA-256("handle")`.
+- **`paylinkEmail`** — zkJWT derived from a Google/Apple sign-in; verified against the committed
+  packed email hash and issuer-scoped `OidcKeyRegistry`.
+- **`paylinkZKPName`** — zkPassport outer-circuit proof bundle; verified against the committed name
+  disclosure commitment.
+- **`paylinkTwitter`** — zkTLS attestation over the handle; verified against the committed
+  `SHA-256("handle")`.
 
-Claim status is derived from the paylink note's nullifier: read the deposit tx's
-first note hash, derive the app nullifier, silo it, and query the nullifier
-tree — present ⇒ claimed.
+Claim status is derived from the paylink note's nullifier: read the deposit tx's first note hash,
+derive the app nullifier, silo it, and query the nullifier tree — present ⇒ claimed.
 
 Per-flavour claim orchestration lives in
-`paylink/claimServices/Paylink{Direct,Email,Twitter,ZKPName}ClaimService.ts`,
-with shared submit helpers in `paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts`.
+`paylink/claimServices/Paylink{Direct,Email,Twitter,ZKPName}ClaimService.ts`, with shared submit
+helpers in `paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts`.
 
 ## 7. Known gaps & caveats
 
-- **`PaylinkEmail` hardcodes its verification key and registry address**, and does
-  not yet enforce a freshness window on the JWT's `iat` (open product decision).
+- **`PaylinkEmail` does not yet enforce a freshness window on the JWT's `iat`** (open product
+  decision). Email/JWT commitments use the packed-hash migration described in
+  [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md), so old email links and cached proofs are not
+  compatible.
 
 ## 8. Key files
 
-| Area                 | Path                                                               |
-| -------------------- | ------------------------------------------------------------------ |
-| Service              | `packages/sdk/src/services/PaylinkService.ts`                      |
-| Processor factory    | `packages/sdk/src/services/paylink/PaylinkProcessorFactory.ts`     |
-| Processors           | `packages/sdk/src/services/paylink/processors/*PaylinkProcessor.ts`|
-| Claim services       | `packages/sdk/src/services/paylink/claimServices/Paylink*ClaimService.ts` |
-| Deposit/claim submit | `packages/sdk/src/services/paylink/paylink{Deposit,Claim}Submit.ts`|
-| Storage client       | `packages/sdk/src/services/paylink/PaylinkStorageClient.ts`        |
+| Area                 | Path                                                                           |
+| -------------------- | ------------------------------------------------------------------------------ |
+| Service              | `packages/sdk/src/services/PaylinkService.ts`                                  |
+| Processor factory    | `packages/sdk/src/services/paylink/PaylinkProcessorFactory.ts`                 |
+| Processors           | `packages/sdk/src/services/paylink/processors/*PaylinkProcessor.ts`            |
+| Claim services       | `packages/sdk/src/services/paylink/claimServices/Paylink*ClaimService.ts`      |
+| Deposit/claim submit | `packages/sdk/src/services/paylink/paylink{Deposit,Claim}Submit.ts`            |
 | Noir contracts       | `packages/contracts/contracts/paylink/paylink_{direct,email,zkp_name,twitter}` |

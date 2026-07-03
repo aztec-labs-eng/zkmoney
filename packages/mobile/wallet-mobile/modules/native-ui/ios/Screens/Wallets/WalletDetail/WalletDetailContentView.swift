@@ -100,7 +100,7 @@ struct WalletDetailContentView: View {
                 }
             }
         }
-        .sheet(isPresented: $showDepositConfirmation) {
+        .floatingSheet(isPresented: $showDepositConfirmation) {
             DepositConfirmationSheet(
                 fromPerson: fromPerson,
                 toPerson: toPerson,
@@ -109,7 +109,6 @@ struct WalletDetailContentView: View {
                 onClose: { showDepositConfirmation = false },
                 onConfirm: submitDeposit
             )
-            .modifier(DepositConfirmationSheetPresentationModifier())
         }
         .onChange(of: viewModel.visible) { isVisible in
             if isVisible {
@@ -335,6 +334,13 @@ private struct DepositConfirmationSheet: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 48)
         .colorScheme(.dark)
+        // Floating drag handle — the `.floatingSheet` presenter draws none of its
+        // own, so add the shared SheetSurface handle (64×4, opacity 0.3) as a top
+        // overlay (non-intrusive: it doesn't shift the content layout).
+        .overlay(alignment: .top) {
+            SheetDragHandle(opacity: 0.3)
+                .padding(.top, 8)
+        }
     }
 
     private var fromToBlock: some View {
@@ -405,24 +411,6 @@ private struct DepositWalletAvatar: View {
             colors: person.avatarColors,
             size: 44
         )
-    }
-}
-
-private struct DepositConfirmationSheetPresentationModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDetents([.height(565)])
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(24)
-                .presentationBackground(AppTheme.background)
-        } else if #available(iOS 16.0, *) {
-            content
-                .presentationDetents([.height(565)])
-                .presentationDragIndicator(.hidden)
-        } else {
-            content
-        }
     }
 }
 

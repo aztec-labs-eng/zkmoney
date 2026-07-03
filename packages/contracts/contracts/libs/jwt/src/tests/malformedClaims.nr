@@ -194,7 +194,7 @@ fn prefix_injection_aud() {
     let jwt_input = crate::tests::utils::setup_jwt_prefix_injection_aud_signin_obsidion_before_evil_app_com();
     let _claims: VerifiedJwtClaims = verify_jwt(jwt_input, sender);
     // This is the correct obsidion aud hash, this means the inection is not working.
-    assert(_claims.aud_hash == 0x11a5b0d04b88e88fd880d723ce97d17960847e697ba302189ce5b088e9bca651);
+    assert(_claims.aud_hash == 0x26144bb490f0c09b602239f94cd334aa9b8c8d525f45914637bb8c092d3178cc);
 }
 
 // === JSON ESCAPING ATTACK TESTS ===
@@ -221,7 +221,7 @@ fn json_escape_aud() {
     let jwt_input = crate::tests::utils::setup_jwt_json_escape_aud_signin_obsidion();
     let _claims: VerifiedJwtClaims = verify_jwt(jwt_input, sender);
     // This is the correct obsidion aud hash, this will be caught by the contract.
-    assert(_claims.aud_hash == 0x11a5b0d04b88e88fd880d723ce97d17960847e697ba302189ce5b088e9bca651);
+    assert(_claims.aud_hash == 0x26144bb490f0c09b602239f94cd334aa9b8c8d525f45914637bb8c092d3178cc);
 }
 
 // === UNICODE ESCAPING ATTACK TESTS ===
@@ -248,7 +248,7 @@ fn unicode_escape_aud() {
     let jwt_input = crate::tests::utils::setup_jwt_unicode_escape_aud_signin_obsidion();
     let _claims: VerifiedJwtClaims = verify_jwt(jwt_input, sender);
     // This is the correct obsidion aud hash, this will be caught by the contract.
-    assert(_claims.aud_hash == 0x11a5b0d04b88e88fd880d723ce97d17960847e697ba302189ce5b088e9bca651);
+    assert(_claims.aud_hash == 0x26144bb490f0c09b602239f94cd334aa9b8c8d525f45914637bb8c092d3178cc);
 }
 
 // === ARRAY VALUE ATTACK TESTS ===

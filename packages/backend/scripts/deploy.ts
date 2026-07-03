@@ -3,7 +3,7 @@
  *
  * Usage:
  *   pnpm run:deploy -n sandbox --version 0.6.0
- *   pnpm run:deploy -n testnet --version 0.6.0 --includes emailRegistry
+ *   pnpm run:deploy -n testnet --version 0.6.0 --includes oidcKeyRegistry
  *   pnpm run:deploy -n sandbox --version 0.6.0 --tokens assertedToken
  *   pnpm run:deploy -n sandbox --version 0.6.0 --excludes assertedToken
  *
@@ -23,7 +23,6 @@
  *   --registryPath        Path to deployed-contracts.json
  *   --sponsoredFpcAddress Override sponsored FPC address
  *   --recompilePaylinks   Recompile paylink contracts offline (no on-chain txs)
- *   --allowStalePaylinkClassIds  Skip the post-deploy auto-refresh when token/emailRegistry redeploy
  *   -h, --help            Show help
  *
  * Environment Variables:
@@ -38,7 +37,7 @@
  *   pnpm run:deploy -n sandbox --version 0.6.0
  *
  *   # Deploy only email registry on testnet
- *   pnpm run:deploy -n testnet --version 0.6.0 --includes emailRegistry
+ *   pnpm run:deploy -n testnet --version 0.6.0 --includes oidcKeyRegistry
  *
  *   # Deploy only the token contract
  *   pnpm run:deploy -n sandbox --version 0.6.0 --tokens assertedToken
@@ -74,7 +73,6 @@ const { values } = parseArgs({
     portalAddress: { type: "string" },
     depositorAddress: { type: "string" },
     recompilePaylinks: { type: "boolean", default: false },
-    allowStalePaylinkClassIds: { type: "boolean", default: false },
     dryRun: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
@@ -106,16 +104,13 @@ Options:
   --portalAddress <hex>       L1 TEEPortal address for bridge (default: EthAddress.ZERO)
   --registryPath <path>       Path to deployed-contracts.json
   --recompilePaylinks         Recompile paylink contracts offline (no wallet/PXE/on-chain txs)
-  --allowStalePaylinkClassIds Skip the post-deploy auto-refresh of paylink class ids that
-                              normally fires when the token (assertedToken) or emailRegistry is redeployed.
-                              Operator override only — leaves @obsidion/core/constants stale.
   --dryRun                    Print the resolved deploy params and exit before any
                               network calls or contract deployments. Use to verify
                               workflow inputs before a real apply.
   -h, --help                  Show this help message
 
 Available Contracts:
-  sponsorFPC, obsidionFPC, webauthnModule, devModule, emailRegistry, identityRegistry,
+  sponsorFPC, obsidionFPC, webauthnModule, devModule, oidcKeyRegistry, identityRegistry,
   obsidionAccount, assertedToken, paylinkEmail, paylinkDirect
 
 Environment Variables:
@@ -128,8 +123,8 @@ Examples:
   # Full sandbox deployment
   pnpm run:deploy -n sandbox --version 0.6.0
 
-  # Deploy only email registry on testnet
-  pnpm run:deploy -n testnet --version 0.6.0 --includes emailRegistry
+  # Deploy only OIDC key registry on testnet
+  pnpm run:deploy -n testnet --version 0.6.0 --includes oidcKeyRegistry
 
   # Deploy only the token contract
   pnpm run:deploy -n sandbox --version 0.6.0 --tokens assertedToken
@@ -138,7 +133,7 @@ Examples:
   pnpm run:deploy -n sandbox --version 0.6.0 --excludes assertedToken
 
   # Skip paylink compile + class registration (useful when zkPassport deps drift)
-  pnpm run:deploy -n sandbox --version 0.9.0 --excludes emailRegistry,paylinkEmail,paylinkDirect
+  pnpm run:deploy -n sandbox --version 0.9.0 --excludes oidcKeyRegistry,paylinkEmail,paylinkDirect
 `)
   process.exit(0)
 }
@@ -188,7 +183,6 @@ async function main() {
         l1ChainId: values.l1ChainId,
         registryPath: values.registryPath,
         recompilePaylinks: Boolean(values.recompilePaylinks),
-        allowStalePaylinkClassIds: Boolean(values.allowStalePaylinkClassIds),
         // Secrets intentionally redacted.
         adminSecretKey: values.adminSecretKey ? "<set>" : undefined,
         adminSalt: values.adminSalt ? "<set>" : undefined,
@@ -223,7 +217,6 @@ async function main() {
       portalAddress: values.portalAddress ? String(values.portalAddress) : undefined,
       depositorAddress: values.depositorAddress ? String(values.depositorAddress) : undefined,
       recompilePaylinks: Boolean(values.recompilePaylinks),
-      allowStalePaylinkClassIds: Boolean(values.allowStalePaylinkClassIds),
     })
 
     // Exit with error code if there were errors

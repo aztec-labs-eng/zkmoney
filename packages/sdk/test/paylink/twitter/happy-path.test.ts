@@ -7,11 +7,10 @@
  *
  * Prerequisites: aztec start (sandbox only)
  *
- * Note: PaylinkTwitter uses hardcoded TOKEN_ADDRESS from paylink_note lib.
- * We must deploy a token, patch lib.nr with the real address, and recompile.
+ * Note: PaylinkTwitter takes the token as a runtime deposit arg (the `token` init param).
  */
 
-import { beforeAll, afterAll, it, describe, expect } from "vitest"
+import { beforeAll, it, describe, expect } from "vitest"
 import {
   DEFAULT_ACCOUNT_INDEX,
   RECEIVER_ACCOUNT_INDEX,
@@ -23,7 +22,6 @@ import {
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { shouldProfile } from "../../utils/testFlags.js"
-import { patchAndCompilePaylink } from "../../utils/patchPaylink"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
@@ -58,7 +56,6 @@ describe("PaylinkTwitter: happy path", () => {
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
   let commitment: FieldLike
-  let restorePatch: (() => void) | undefined
   let resolveSpendMetadata: SpendMetadataResolver
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
@@ -82,12 +79,6 @@ describe("PaylinkTwitter: happy path", () => {
     tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
-
-    // Patch TOKEN_ADDRESS and compile PaylinkTwitter
-    restorePatch = await patchAndCompilePaylink("paylink_twitter", {
-      tokenAddress: token.toString(),
-    })
-
     // Load fresh artifact
     const artifactJsonPath = resolve(
       __dirname,
@@ -105,7 +96,6 @@ describe("PaylinkTwitter: happy path", () => {
       senderAccount,
       tokenService,
       contractService,
-      undefined,
       undefined,
       teeSigner,
     )
@@ -132,15 +122,9 @@ describe("PaylinkTwitter: happy path", () => {
       receiverTokenService,
       contractService,
       undefined,
-      undefined,
       teeSigner,
     )
-
   }, 600_000)
-
-  afterAll(() => {
-    if (restorePatch) restorePatch()
-  })
 
   // =============================================
   // deposit -> claim
@@ -170,6 +154,7 @@ describe("PaylinkTwitter: happy path", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       paylinkParams.initHash,
       paylinkParams.secret,
+      paylinkParams.taggingPublicKey,
     )
     expect(isClaimed).toBe(false)
 
@@ -194,6 +179,7 @@ describe("PaylinkTwitter: happy path", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       paylinkParams.initHash,
       paylinkParams.secret,
+      paylinkParams.taggingPublicKey,
     )
     expect(isClaimedAfter).toBe(true)
   })
@@ -228,7 +214,7 @@ describe("PaylinkTwitter: happy path", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
       { profile },
@@ -270,7 +256,7 @@ describe("PaylinkTwitter: happy path", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
       { profile },

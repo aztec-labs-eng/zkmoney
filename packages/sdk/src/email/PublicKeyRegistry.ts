@@ -19,7 +19,7 @@ export type PublicKey = {
   jwk_id?: `0x${string}`
 }
 
-export type EmailRegistryInfo = {
+export type OidcKeyRegistryInfo = {
   address: string
   chainId: number
   deploymentHash?: string
@@ -71,7 +71,7 @@ export class PublicKeyRegistry {
     }
   }
 
-  // used in deployEmailRegistry.ts
+  // used in deployOidcKeyRegistry.ts
   public async deriveJwkId(n: Uint8Array, e: Uint8Array): Promise<`0x${string}`> {
     const publicKey = Bytes.toBigInt(n)
     const eBigInt = Bytes.toBigInt(e)

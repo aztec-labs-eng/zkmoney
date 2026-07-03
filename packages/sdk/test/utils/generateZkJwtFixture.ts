@@ -34,6 +34,7 @@ const TARGET_PROOF_DIR = resolve(CIRCUIT_DIR, "target/proof")
 const TARGET_VK_DIR = resolve(CIRCUIT_DIR, "target/vk")
 const FIXTURE_PATH = resolve(__dirname, "../fixtures/zkjwt/fixture.json")
 const PROVE_SCRIPT = resolve(SDK_ROOT, "scripts/jwt/generate-zkjwt-proof.mjs")
+const ZKJWT_PUBLIC_INPUT_COUNT = 7
 
 function normalizeCaller(callerHex: string): string {
   // Canonicalise to 0x-prefixed 64-char lowercase so string compare is meaningful.
@@ -100,6 +101,12 @@ export async function ensureZkJwtFixtureForCaller(callerHex: string): Promise<Zk
   const want = normalizeCaller(callerHex)
   if (existsSync(FIXTURE_PATH)) {
     const existing = JSON.parse(readFileSync(FIXTURE_PATH, "utf-8")) as ZkJwtFixture
+    if (existing.public_inputs.length !== ZKJWT_PUBLIC_INPUT_COUNT) {
+      console.log(
+        `[zkJWT fixture] public input layout changed (have=${existing.public_inputs.length}, want=${ZKJWT_PUBLIC_INPUT_COUNT}); regenerating`,
+      )
+      return regenerateZkJwtFixture(callerHex)
+    }
     const have = normalizeCaller(existing.public_inputs[0]!)
     if (have === want) return existing
     console.log(`[zkJWT fixture] caller mismatch (have=${have}, want=${want}); regenerating`)

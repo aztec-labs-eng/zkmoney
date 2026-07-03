@@ -2,9 +2,10 @@ import SwiftUI
 import UIKit
 
 /// Send/Request unified amount-entry flow shown after tapping Send or Request
-/// on a contact's detail. Renders two stacked `TwoPartyAmountCard`s and a
-/// numpad-driven amount field. Step transitions are React-driven; this view
-/// just renders the right surface per `step`:
+/// on a contact's detail. Renders a single glass amount card (a "Send"/"Request"
+/// pill over a signless amount) and a numpad-driven amount field. Step
+/// transitions are React-driven; this view just renders the right surface per
+/// `step`:
 ///
 /// - `amount`   → cards + decimal-pad keyboard
 /// - `confirm`  → cards + ContactConfirmationSheet (mode: .confirm)
@@ -36,6 +37,9 @@ struct ContactAmountFlowContentView: View {
 
     @State private var amountText: String = ""
     @FocusState private var isAmountFocused: Bool
+    /// Live downward drag of the confirm overlay card (swipe-to-dismiss). Reset
+    /// to 0 whenever the modal (re)appears.
+    @State private var dragOffset: CGFloat = 0
 
     private var amountValue: Double { Double(amountText) ?? 0 }
     private var canSubmit: Bool { amountValue > 0 }
@@ -48,10 +52,6 @@ struct ContactAmountFlowContentView: View {
             #selector(UIResponder.resignFirstResponder),
             to: nil, from: nil, for: nil
         )
-    }
-
-    private var displayedAmount: String {
-        amountText.isEmpty ? "0.00" : amountText
     }
 
     private var mode: ContactConfirmationSheet.Mode {
@@ -74,7 +74,35 @@ struct ContactAmountFlowContentView: View {
                     onDone: onDone
                 )
             }
+
+            // Confirm modal — a floating custom overlay rather than a system
+            // `.sheet`: on iOS 26 every `.sheet` keeps a Liquid-Glass platter
+            // behind it that a clear `presentationBackground` only reveals, so
+            // floating sheets are drawn as overlays over a dimmed scrim (the
+            // onboarding pattern). Stays mounted across confirm → sending →
+            // failed; the scrim only dismisses while on the confirm step.
+            if confirmBinding.wrappedValue {
+                // Scrim dims a little less as the card is dragged down, for the
+                // "pulling it off" feel.
+                Color.black.opacity(0.6 * (1 - min(dragOffset / 500, 0.6)))
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                    .onTapGesture {
+                        if viewModel.step == "confirm" { onCancelConfirm() }
+                    }
+
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    confirmCard
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 12)
+                        .offset(y: dragOffset)
+                        .gesture(confirmDismissDrag)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.easeOut(duration: 0.25), value: confirmBinding.wrappedValue)
         // Without this gate the aurora background covers NewPayment underneath
         // even while React's `pointerEvents` correctly disables touches. Match
         // ContactDetailContentView's pattern.
@@ -102,32 +130,65 @@ struct ContactAmountFlowContentView: View {
             guard viewModel.visible else { return }
             isAmountFocused = (newStep == "amount")
         }
-        .sheet(isPresented: confirmBinding) {
-            ContactConfirmationSheet(
-                mode: mode,
-                sheetState: sheetState,
-                contact: viewModel.contact,
-                amount: amountValue,
-                currentUserName: viewModel.currentUserName,
-                currentUserHandle: viewModel.currentUserHandle,
-                currentUserAvatarColors: viewModel.currentUserAvatarColors,
-                provingStage: viewModel.provingStage,
-                provingElapsed: viewModel.provingElapsed,
-                errorMessage: viewModel.errorMessage,
-                failureKind: viewModel.failureKind,
-                onClose: { onCancelConfirm() },
-                onConfirm: { onConfirmTap() },
-                onCancel: { onRequestLocalCancel() },
-                onRetry: { onRetry() },
-                onViewActivity: { onViewActivity() },
-                onRetryCancel: { onRetryCancel() }
-            )
-            .modifier(
-                ConfirmSheetPresentationModifier(
-                    interactiveDismissDisabled: viewModel.step == "sending"
-                )
-            )
+        // Reset the swipe offset whenever the modal (re)appears so a fresh
+        // present always starts seated. On dismiss the offset is left where the
+        // finger released it and the `.move(edge: .bottom)` removal transition
+        // carries the card the rest of the way down.
+        .onChange(of: confirmBinding.wrappedValue) { isShown in
+            if isShown { dragOffset = 0 }
         }
+    }
+
+    /// Swipe-to-dismiss for the confirm overlay. Only the confirm step is
+    /// dismissible (sending is locked so a prove can't be torn off; failed
+    /// flows through its CTAs). Downward only; past a distance/velocity
+    /// threshold it dismisses, otherwise it springs back.
+    private var confirmDismissDrag: some Gesture {
+        DragGesture()
+            .onChanged { value in
+                guard viewModel.step == "confirm" else { return }
+                dragOffset = max(0, value.translation.height)
+            }
+            .onEnded { value in
+                guard viewModel.step == "confirm" else { return }
+                if value.translation.height > 140
+                    || value.predictedEndTranslation.height > 320 {
+                    onCancelConfirm()
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        dragOffset = 0
+                    }
+                }
+            }
+    }
+
+    /// The confirm modal card, presented as a custom overlay in `body`. Stays
+    /// mounted from Confirm tap through `result.txHash` resolution; `sheetState`
+    /// swaps the rendering between confirm / sending / failed. The card draws
+    /// its own surface (`ContactConfirmationSheet` → sheetSurface + 28pt
+    /// corners); the overlay only adds the scrim, bottom anchoring, and margins.
+    private var confirmCard: some View {
+        ContactConfirmationSheet(
+            mode: mode,
+            sheetState: sheetState,
+            contact: viewModel.contact,
+            amount: amountValue,
+            currentUserName: viewModel.currentUserName,
+            currentUserHandle: viewModel.currentUserHandle,
+            currentUserAvatarColors: viewModel.currentUserAvatarColors,
+            provingStage: viewModel.provingStage,
+            provingElapsed: viewModel.provingElapsed,
+            errorMessage: viewModel.errorMessage,
+            failureKind: viewModel.failureKind,
+            signing: viewModel.signing,
+            cancelCountdown: viewModel.cancelCountdown,
+            onClose: { onCancelConfirm() },
+            onConfirm: { onConfirmTap() },
+            onCancel: { onRequestLocalCancel() },
+            onRetry: { onRetry() },
+            onViewActivity: { onViewActivity() },
+            onRetryCancel: { onRetryCancel() }
+        )
     }
 
     /// the modal stays mounted across confirm/sending/
@@ -166,8 +227,13 @@ struct ContactAmountFlowContentView: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 4) {
-                    topCard
-                    bottomCard
+                    // Single glass amount card for both modes — Request
+                    // (frames 7458-2881/2991) and Send (frames 7458-5577/5629/5701).
+                    if mode == .request {
+                        requestAmountCard
+                    } else {
+                        sendAmountSection
+                    }
                     if viewModel.step == "failed" && !viewModel.errorMessage.isEmpty {
                         errorBanner
                             .padding(.top, 16)
@@ -199,22 +265,23 @@ struct ContactAmountFlowContentView: View {
     // MARK: - Top bar
 
     private var topBar: some View {
+        // Both send (frames 7458-5577/5629/5701) and request (7458-2881/2991)
+        // show the contact header — stacked "@handle" / ".zk.money" title +
+        // trailing contact avatar — like the contact-detail screen.
         TopNavBar(
-            title: mode == .send ? "Send funds" : "Request funds",
-            leading: {
-                TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: {
-                    // Drop focus *before* navigating back so the decimal-pad
-                    // keyboard dismisses immediately. Otherwise — if React
-                    // doesn't flip `viewModel.visible` to false right away or
-                    // the navigation transition starts before the focus
-                    // change propagates — the keyboard can stay on screen
-                    // after the amount surface is no longer focused.
-                    isAmountFocused = false
-                    onBack()
-                })
+            title: {
+                TopNavBarStackedTitle(
+                    name: viewModel.contact.handleName,
+                    handle: viewModel.contact.handleSuffix
+                )
             },
+            leading: { backButton },
             trailing: {
-                EmptyView()
+                GradientInitialAvatar(
+                    name: viewModel.contact.name,
+                    colors: viewModel.contact.avatarColors,
+                    size: 40
+                )
             }
         )
         .background(alignment: .top) {
@@ -224,103 +291,212 @@ struct ContactAmountFlowContentView: View {
         }
     }
 
-    // MARK: - Cards
-
-    private var topCard: some View {
-        let role: TwoPartyAmountChipRole = (mode == .send) ? .youSend : .send
-        return TwoPartyAmountCard(
-            role: role,
-            person: payingPerson,
-            balance: payingPerson.ringed ? viewModel.balance : nil,
-            cornerStyle: .roundedTop,
-            amount: { negativeAmountField }
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if viewModel.step == "amount" { isAmountFocused = true }
-        }
+    /// Back button. Drops focus *before* navigating so the decimal-pad keyboard
+    /// dismisses immediately even if React is slow to flip `visible`.
+    private var backButton: some View {
+        TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: {
+            isAmountFocused = false
+            onBack()
+        })
     }
 
-    private var bottomCard: some View {
-        let role: TwoPartyAmountChipRole = (mode == .send) ? .receive : .youRequest
-        let isCurrentUserReceiving = (mode == .request) && canSubmit
-        let amountColor: Color = isCurrentUserReceiving
-            ? AppTheme.accentGreen
-            : AppTheme.primaryText
-        return TwoPartyAmountCard(
-            role: role,
-            person: receivingPerson,
-            balance: receivingPerson.ringed ? viewModel.balance : nil,
-            cornerStyle: .roundedBottom,
-            amount: {
-                Text("+$\(displayedAmount)")
-                    .font(.appDisplay)
-                    .foregroundColor(amountColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+    // MARK: - Send amount section (frames 7458-5577/5629/5701)
+
+    /// Send mirror of the request layout: a Balance/MAX row, a single glass
+    /// "Send ↗" card, and (when the amount exceeds the balance) a pink
+    /// "not enough balance" helper (frame 7458-5701).
+    private var sendAmountSection: some View {
+        VStack(spacing: 12) {
+            balanceMaxRow
+            sendAmountCard
+            if isOverspent {
+                Text("You don't have enough balance.")
+                    .font(.appBodySmall)
+                    .foregroundColor(AppTheme.accentPink)
+                    .frame(maxWidth: .infinity, alignment: .center)
             }
+        }
+    }
+
+    /// `Balance: $X` (left) + `MAX` (right). Mirrors the Receive-from-Eth amount
+    /// screen's balance row so the two amount surfaces read identically.
+    private var balanceMaxRow: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 2) {
+                Text("Balance:")
+                Text(formattedBalance)
+            }
+            .font(.scaledSen(12, weight: .medium))
+            .foregroundColor(AppTheme.secondaryText)
+
+            Spacer(minLength: 8)
+
+            Button(action: fillMax) {
+                Text("MAX")
+                    .font(.scaledSen(12, weight: .medium))
+                    .foregroundColor(AppTheme.primaryText)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Use maximum balance")
+        }
+    }
+
+    /// `$200` whole-dollar / `$1,234.56` with-cents, matching `TwoPartyAmountCard`.
+    private var formattedBalance: String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencySymbol = "$"
+        formatter.maximumFractionDigits =
+            viewModel.balance.truncatingRemainder(dividingBy: 1) == 0 ? 0 : 2
+        return formatter.string(from: NSNumber(value: viewModel.balance)) ?? "$0"
+    }
+
+    /// Fill the amount with the full available balance and re-focus the numpad.
+    private func fillMax() {
+        let bal = viewModel.balance
+        guard bal > 0 else { return }
+        amountText = bal == bal.rounded() ? String(Int(bal)) : String(bal)
+        isAmountFocused = true
+    }
+
+    /// True when the typed amount exceeds the spendable balance (frame 7458-5701).
+    /// Gated on a positive balance: a still-loading balance defaults to 0, and
+    /// gating on that would falsely flag every amount with a pink "not enough
+    /// balance" message + a dead CTA. A genuinely-zero balance is left ungated
+    /// too — matching the pre-redesign send, which let the tx attempt and fail
+    /// downstream rather than blocking here.
+    private var isOverspent: Bool {
+        viewModel.balance > 0 && amountValue > viewModel.balance
+    }
+
+    /// Single glass card: a "Send" pill (un-mirrored up-right share arrow) over a
+    /// large signless amount — "$0" muted when empty, "$23" white once entered,
+    /// pink when the amount exceeds the balance.
+    private var sendAmountCard: some View {
+        VStack(spacing: 12) {
+            LiquidGlassPill(
+                label: "Send",
+                icon: "",
+                customIcon: AnyView(
+                    ShareForwardFillIconShape()
+                        .fill(Color.white)
+                        .frame(width: 12, height: 12)
+                ),
+                foreground: .white,
+                fallbackFill: Color(hex: "#FDFDFD").opacity(0.03),
+                labelTracking: -0.11,
+                shadowRadius: 10.9
+            )
+
+            sendAmountField
+        }
+        .frame(maxWidth: .infinity)
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.white.opacity(0.1))
         )
+        .shadow(color: .black.opacity(0.05), radius: 11.2)
         .contentShape(Rectangle())
         .onTapGesture {
             if viewModel.step == "amount" { isAmountFocused = true }
         }
     }
 
-    private var currentUserPerson: TwoPartyAmountPerson {
-        TwoPartyAmountPerson(
-            name: viewModel.currentUserName,
-            handle: viewModel.currentUserHandle,
-            avatarColors: viewModel.currentUserAvatarColors,
-            ringed: true
-        )
-    }
-
-    private var contactPerson: TwoPartyAmountPerson {
-        TwoPartyAmountPerson(
-            name: viewModel.contact.name,
-            handle: viewModel.contact.tag,
-            avatarColors: viewModel.contact.avatarColors
-        )
-    }
-
-    private var payingPerson: TwoPartyAmountPerson {
-        mode == .send ? currentUserPerson : contactPerson
-    }
-
-    private var receivingPerson: TwoPartyAmountPerson {
-        mode == .send ? contactPerson : currentUserPerson
-    }
-
-    private var negativeAmountField: some View {
+    /// Signless amount for the Send card. Mirrors `requestAmountField`'s
+    /// focused/unfocused overlay so the value stays painted when the numpad is
+    /// dismissed; turns pink on overspend.
+    private var sendAmountField: some View {
         HStack(spacing: 0) {
-            Text("-$")
-            ZStack(alignment: .trailing) {
-                // Always-rendered display so the amount stays readable when
-                // the decimal-pad has been dismissed via tap-outside.
-                // SwiftUI's `TextField` with `.fixedSize(horizontal: true)` +
-                // `.multilineTextAlignment(.trailing)` at this display font
-                // size occasionally fails to paint its value when unfocused;
-                // pairing it with a Text overlay sidesteps that.
-                Text(amountText.isEmpty ? "0.00" : amountText)
-                    .foregroundColor(
-                        amountText.isEmpty ? AppTheme.secondaryText : AppTheme.primaryText
-                    )
+            Text("$")
+            ZStack(alignment: .leading) {
+                Text(amountText.isEmpty ? "0" : amountText)
                     .opacity(isAmountFocused ? 0 : 1)
 
-                TextField("0.00", text: $amountText)
+                TextField("0", text: $amountText)
                     .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
+                    .multilineTextAlignment(.leading)
                     .focused($isAmountFocused)
                     .fixedSize(horizontal: true, vertical: false)
                     .opacity(isAmountFocused ? 1 : 0)
                     .disabled(viewModel.step != "amount")
             }
         }
-        .font(.appDisplay)
-        .foregroundColor(AppTheme.primaryText)
+        .font(.scaledSen(50, weight: .semibold, relativeTo: .largeTitle))
+        .foregroundColor(sendAmountColor)
         .tint(AppTheme.purpleAccent)
         .lineLimit(1)
-        .minimumScaleFactor(0.6)
+    }
+
+    private var sendAmountColor: Color {
+        if amountText.isEmpty { return AppTheme.secondaryText }
+        return isOverspent ? AppTheme.accentPink : AppTheme.primaryText
+    }
+
+    // MARK: - Request amount card (frames 7458-2881/2991)
+
+    /// Single glass card: a "Request" pill (mirrored share-forward arrow) over a
+    /// large signless amount — "$0" muted when empty, "$10" white once entered.
+    private var requestAmountCard: some View {
+        VStack(spacing: 12) {
+            LiquidGlassPill(
+                label: "Request",
+                icon: "",
+                customIcon: AnyView(
+                    ShareForwardFillIconShape()
+                        .fill(Color.white)
+                        .frame(width: 12, height: 12)
+                        .scaleEffect(x: -1, y: 1)
+                ),
+                foreground: .white,
+                fallbackFill: Color(hex: "#FDFDFD").opacity(0.03),
+                labelTracking: -0.11,
+                shadowRadius: 10.9
+            )
+
+            requestAmountField
+        }
+        .frame(maxWidth: .infinity)
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.white.opacity(0.1))
+        )
+        .shadow(color: .black.opacity(0.05), radius: 11.2)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if viewModel.step == "amount" { isAmountFocused = true }
+        }
+    }
+
+    /// Signless amount for the Request card. "$0" muted (frame 7458-2881),
+    /// "$10" white (frame 7458-2991). Uses the same focused/unfocused overlay
+    /// as `sendAmountField` so the value stays painted when the numpad is
+    /// dismissed.
+    private var requestAmountField: some View {
+        HStack(spacing: 0) {
+            Text("$")
+            ZStack(alignment: .leading) {
+                Text(amountText.isEmpty ? "0" : amountText)
+                    .opacity(isAmountFocused ? 0 : 1)
+
+                TextField("0", text: $amountText)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.leading)
+                    .focused($isAmountFocused)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .opacity(isAmountFocused ? 1 : 0)
+                    .disabled(viewModel.step != "amount")
+            }
+        }
+        .font(.scaledSen(50, weight: .semibold, relativeTo: .largeTitle))
+        .foregroundColor(amountText.isEmpty ? AppTheme.secondaryText : AppTheme.primaryText)
+        .tint(AppTheme.purpleAccent)
+        .lineLimit(1)
+        // No `minimumScaleFactor`: it maps to `adjustsFontSizeToFitWidth` on the
+        // focused `TextField`, which — combined with `.fixedSize(horizontal:)` —
+        // shrinks the typed value below the 50pt the unfocused `Text` renders at.
+        // Dropping it keeps the amount the same size focused and unfocused.
     }
 
     // MARK: - Bottom bar (CTA + chips)
@@ -362,6 +538,10 @@ struct ContactAmountFlowContentView: View {
                         return
                     }
                     guard canSubmit else { return }
+                    // Overspend (frame 7458-5701): the CTA stays an active
+                    // gradient per Figma, but tapping doesn't proceed — the
+                    // "You don't have enough balance." helper explains why.
+                    guard !(mode == .send && isOverspent) else { return }
                     isAmountFocused = false
                     onAmountEntered(amountValue)
                 }
@@ -374,7 +554,11 @@ struct ContactAmountFlowContentView: View {
             // can fire in the same frame as a chip tap (see comment below),
             // and removing the row mid-touch cancels the chip Button before
             // touch-up, silently dropping the selected amount.
-            AmountChipRow(values: [10, 25, 50, 250]) { value in
+            // Flat pills in both modes: the chips ride the solid action panel
+            // (see `.background` below), so the liquid-glass fill has nothing to
+            // refract over and reads as muddy. Figma 7458-5629 (send) /
+            // 7458-2991 (request) both show flat solid pills.
+            AmountChipRow(values: [10, 25, 50, 250], glass: false) { value in
                 amountText = String(value)
                 // Defer the focus assignment by one runloop tick so it
                 // survives the body-level tap-outside gesture, which may
@@ -394,11 +578,11 @@ struct ContactAmountFlowContentView: View {
         .animation(.easeInOut(duration: 0.2), value: isAmountFocused)
         .padding(.horizontal, 24)
         .padding(.top, 12)
-        // Push the chips/CTA well clear of the iPhone home-indicator gesture
-        // zone (~34pt safe-area inset that iOS extends into for ~10–15pt).
-        // With only 12pt below, the bottom half of the buttons and the entire
-        // chip row sit inside that interactive zone and feel unresponsive.
-        .padding(.bottom, 40)
+        // Focused (keyboard up): a small gap so the chips sit just above the
+        // numpad. Unfocused: a modest gap above the home-indicator safe area —
+        // the large inset the chip row used to need is gone now that the row is
+        // collapsed and the panel is hidden.
+        .padding(.bottom, isAmountFocused ? 16 : 12)
         // The bar is an action tray: swallow taps on its dead space (gaps
         // between the chips, paddings) so a near-miss doesn't fall through to
         // the ScrollView's tap-outside gesture and yank the numpad (and the
@@ -406,14 +590,15 @@ struct ContactAmountFlowContentView: View {
         // can fire alongside a chip Button's action; that's harmless.
         .contentShape(Rectangle())
         .onTapGesture {}
-        // No solid fill per Figma 3717:19267, but when the numpad lifts the
-        // bar mid-screen the form scrolls underneath it and visually collides
-        // with the Send/Request CTA and the chips. The masked aurora backdrop
-        // fades from clear at the top into the screen background below, so
-        // content slips under the bar without a hard surface edge (same
-        // treatment as the ContactDetail action bar).
+        // Both modes (frames 7458-5577/5629 send, 7458-2881/2991 request):
+        // while the numpad is up, the CTA + chips ride a rounded-top solid
+        // panel that rises from the keyboard; when the field is unfocused the
+        // panel fades out so the CTA floats on the screen with no surface behind.
         .background(alignment: .bottom) {
-            AuroraBottomBarBackdrop(maskFadeEnd: 0.3)
+            TopRoundedRectangle(radius: 24)
+                .fill(AppTheme.background)
+                .opacity(isAmountFocused ? 1 : 0)
+                .animation(.easeInOut(duration: 0.2), value: isAmountFocused)
                 // `.container` only: extend under the home indicator, but
                 // never stretch down behind the raised keyboard.
                 .ignoresSafeArea(.container, edges: .bottom)
@@ -423,7 +608,7 @@ struct ContactAmountFlowContentView: View {
 
     private var ctaTitle: String {
         if viewModel.step == "failed" { return "Try again" }
-        return mode == .send ? "Send funds" : "Request funds"
+        return mode == .send ? "Send money" : "Request money"
     }
 
     // MARK: - Error banner
@@ -444,42 +629,6 @@ struct ContactAmountFlowContentView: View {
     // (`ContactConfirmationSheet`) stays mounted across confirm/sending/
     // failed states and renders the proving-stage text + Cancel button +
     // failed-state CTAs inline via its `sheetState` prop.
-}
-
-/// `interactiveDismissDisabled` is set during sending so a swipe-down
-/// gesture can't tear the modal off the screen mid-prove. Without this
-/// gate, iOS's interactive swipe-to-dismiss lets the user swipe the sheet
-/// away during proving, violating the modal-stays-mounted contract.
-private struct ConfirmSheetPresentationModifier: ViewModifier {
-    let interactiveDismissDisabled: Bool
-
-    func body(content: Content) -> some View {
-        // System drag indicator is hidden — `ContactConfirmationSheet`
-        // renders its own `SheetDragHandle` with explicit top padding so
-        // we control the distance from the sheet's top edge (the system
-        // indicator sits at a fixed ~8pt offset that we can't push down).
-        //
-        // 600pt detent fits the tallest variant (`.sending` / `.failed`,
-        // which add a spinner row + Cancel button or an error banner + Try
-        // again button) without iOS having to compress content. The
-        // previous 500pt detent overflowed in those states.
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDetents([.height(600)])
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(24)
-                .presentationBackground(AppTheme.background)
-                .interactiveDismissDisabled(interactiveDismissDisabled)
-        } else if #available(iOS 16.0, *) {
-            content
-                .presentationDetents([.height(600)])
-                .presentationDragIndicator(.hidden)
-                .interactiveDismissDisabled(interactiveDismissDisabled)
-        } else {
-            content
-                .interactiveDismissDisabled(interactiveDismissDisabled)
-        }
-    }
 }
 
 /// matches the hook's `parkedSendButtonState` shape one-for-one.
@@ -512,6 +661,11 @@ class ContactAmountFlowViewModel: ObservableObject {
     @Published var errorMessage: String = ""
     @Published var provingStage: String = ""
     @Published var provingElapsed: Int = 0
+    /// True while the native passkey modal is up — freezes the send `.sending`
+    /// Cancel-button countdown (the manual signature is user-paced). Send-only.
+    @Published var signing: Bool = false
+    /// Request-only: seconds left in the "Cancel (Ns)" undo window (frame 10).
+    @Published var cancelCountdown: Int = 0
     @Published var successTitle: String = "Funds sent!"
     @Published var successSubtitle: String = "Transaction complete, the funds should arrive in seconds"
     /// failure discriminator for the `.failed` mode of
@@ -536,16 +690,16 @@ private func makePreviewContactAmountVM(
     vm.modeKey = mode
     vm.step = step
     vm.contact = PaymentContact(
-        id: "alice",
-        name: "Alice Anderson",
-        tag: "@alice",
+        id: "cyphergirl",
+        name: "cyphergirl",
+        tag: "@cyphergirl.zk.money",
         address: nil,
         addressKind: "aztec-l2",
         provenance: nil,
         avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
     )
     vm.currentUserName = "Honk"
-    vm.currentUserHandle = "@honktheg00se"
+    vm.currentUserHandle = "@honktheg00se.zk.money"
     vm.balance = 1234.56
     return vm
 }
@@ -592,5 +746,13 @@ private func makePreviewContactAmountVM(
     return ContactAmountFlowContentView(
         viewModel: vm,
         onDone: { print("done") }
+    )
+}
+
+#Preview("Request - Confirm") {
+    ContactAmountFlowContentView(
+        viewModel: makePreviewContactAmountVM(mode: "request", step: "confirm"),
+        onConfirmTap: { print("confirm") },
+        onCancelConfirm: { print("cancel_confirm") }
     )
 }

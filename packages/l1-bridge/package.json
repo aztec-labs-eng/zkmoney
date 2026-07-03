@@ -47,6 +47,7 @@
     "build:contracts": "forge build",
     "deploy:factory:sepolia": "tsx scripts/deploy-factory-sepolia.ts",
     "mint:anvil": "tsx scripts/mint-anvil.ts",
+    "transfer:anvil": "tsx scripts/transfer-anvil.ts",
     "test": "forge test -vvv",
     "test:ts": "vitest run",
     "test:ts:watch": "vitest",

@@ -12,6 +12,18 @@ export const validateAddress = (address: string): boolean => {
   }
 }
 
+const ALL_ZEROS_REGEX = /^0+$/
+
+/**
+ * True when `value` is an all-zeros address (both Aztec and Ethereum)
+ * Case-insensitive on the `0x` prefix; the prefix is optional
+ */
+export const isZeroAddress = (value: string | undefined | null): boolean => {
+  if (!value) return false
+  const hex = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value
+  return (hex.length === 40 || hex.length === 64) && ALL_ZEROS_REGEX.test(hex)
+}
+
 export const validateEthereumAddress = (address: string): boolean => {
   return ETHEREUM_ADDRESS_REGEX.test(address)
 }
