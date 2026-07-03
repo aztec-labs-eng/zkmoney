@@ -1,8 +1,24 @@
 import { NativeTabs } from "expo-router/unstable-native-tabs"
 import React from "react"
+import { Platform } from "react-native"
 
 import { AddFundsSheetNative } from "../../src/components/AddFundsSheetNative"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
+
+// Android renders a Material BottomNavigationView (no liquid glass), which defaults to
+// Material's light theme attrs — pin it to the app's dark palette. A translucent white
+// active-indicator pill stands in for the iOS glass pill. Gated to Android so the iOS
+// system bar keeps its native appearance.
+const androidBarProps =
+  Platform.OS === "android"
+    ? ({
+        backgroundColor: "#181818",
+        iconColor: { default: "rgba(253, 253, 253, 0.8)", selected: "#FDFDFD" },
+        indicatorColor: "rgba(255, 255, 255, 0.12)",
+        rippleColor: "rgba(255, 255, 255, 0.15)",
+        labelVisibilityMode: "labeled",
+      } as const)
+    : {}
 
 function TabsNavigator() {
   const { tabBarHidden } = useBottomSheet()
@@ -16,6 +32,7 @@ function TabsNavigator() {
         default: { color: "rgba(253, 253, 253, 0.8)" },
         selected: { color: "#FDFDFD" },
       }}
+      {...androidBarProps}
     >
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Icon
