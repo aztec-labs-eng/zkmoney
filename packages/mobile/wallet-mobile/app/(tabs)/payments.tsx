@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Linking, StyleSheet, View } from "react-native"
+import { Alert, Linking, StyleSheet, View } from "react-native"
 import {
   useAccountContext,
   useAztecContext,
@@ -60,12 +60,7 @@ export default function PaymentsTab() {
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { refresh: refreshTransactions, transactions } = useTransactions(obsidionAccount)
-  const {
-    onDepositFlowStart,
-    onWithdrawFlowStart,
-    onWithdrawFlowStartForLinkedWallet,
-    setTabBarHidden,
-  } = useBottomSheet()
+  const { onDepositFlowStart, setTabBarHidden } = useBottomSheet()
   const router = useRouter()
   const contactsDirectory = useContactsDirectory()
   const { contactsJson } = contactsDirectory
@@ -496,13 +491,14 @@ export default function PaymentsTab() {
     requestAnimationFrame(() => onDepositFlowStart())
   }, [onDepositFlowStart, router, setTabBarHidden])
 
+  // Withdrawal feature killed at the cutover — both withdraw entries show
+  // steering copy; the flow/screens are deleted with the legacy stack.
   const handleOnchainWithdraw = useCallback(() => {
-    onchainTransferHandoffRef.current = true
-    setOnchainTransferVisible(false)
-    setTabBarHidden(false)
-    router.navigate("/(tabs)/")
-    requestAnimationFrame(() => onWithdrawFlowStart())
-  }, [onWithdrawFlowStart, router, setTabBarHidden])
+    Alert.alert(
+      "Withdrawals discontinued",
+      "Withdrawing to an L1 wallet is no longer available in this app. Your balance and history are unaffected.",
+    )
+  }, [])
 
   const handleContactDeposit = useCallback(() => {
     if (selectedContact?.addressKind !== "ethereum-l1") return
@@ -514,26 +510,11 @@ export default function PaymentsTab() {
   }, [onDepositFlowStart, router, selectedContact, setContactDetailVisible, setTabBarHidden])
 
   const handleContactWithdraw = useCallback(() => {
-    if (selectedContact?.addressKind !== "ethereum-l1" || !selectedContact.address) return
-    const targetAddress = selectedContact.address
-    const alias = selectedContact.name
-    setContactDetailVisible(false)
-    setSelectedContact(null)
-    setTabBarHidden(false)
-    router.navigate("/(tabs)/")
-    requestAnimationFrame(() =>
-      onWithdrawFlowStartForLinkedWallet({
-        address: targetAddress,
-        alias,
-      }),
+    Alert.alert(
+      "Withdrawals discontinued",
+      "Withdrawing to an L1 wallet is no longer available in this app. Your balance and history are unaffected.",
     )
-  }, [
-    onWithdrawFlowStartForLinkedWallet,
-    router,
-    selectedContact,
-    setContactDetailVisible,
-    setTabBarHidden,
-  ])
+  }, [])
 
   // Fired by ContactProfileSheet's "Delete contact" → confirm flow. The
   // SwiftUI side has already shown the two-stage confirmation, so by the

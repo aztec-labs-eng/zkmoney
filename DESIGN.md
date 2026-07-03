@@ -227,7 +227,7 @@ On L2 the relayer claims via `bridge.claim_private_stealth_direct(token, portal,
 
 #### 2.4.2 Withdrawals
 
-Symmetric to deposits but in reverse, gated by a `_teeSignature` seam on the L1 portal (currently passed as `"0x"`). The seam exists so that a future TEE attestation can co-sign withdrawals; today it's a no-op. The L2 bridge burns the user's private balance and emits an L2→L1 message; the L1 portal accepts the message + (currently empty) signature and releases tokens.
+**The withdrawal feature is discontinued in this branch's build** (owner decision 2026-07-03): every withdraw entry point (home wallet-thread, payments onchain-transfer sheet, contact detail) shows steering copy instead of opening the flow, so no new withdrawal can be initiated; the client withdrawal stack and the `bridge-relayer` package are deleted with the legacy-stack decommission (the DEPLOYED relayer keeps serving legacy-branch builds). Any future withdraw capability is an oxide-native workstream, not a revival of this path. The retired mechanics, for reference: symmetric to deposits but in reverse, gated by a `_teeSignature` seam on the L1 portal (passed as `"0x"`; the seam existed so a future TEE attestation could co-sign withdrawals). The L2 bridge burns the user's private balance and emits an L2→L1 message; the L1 portal accepts the message + (empty) signature and releases tokens.
 
 ### 2.5 Tag resolution (L2 path)
 

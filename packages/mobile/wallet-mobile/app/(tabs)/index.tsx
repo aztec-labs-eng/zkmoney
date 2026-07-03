@@ -926,12 +926,12 @@ function HomeWithAccount() {
           void depositFlow.handleDepositAgain()
         }}
         onWithdraw={() => {
-          const { walletAddressFull, walletName } = depositFlow.walletThreadIdentity
-          if (!walletAddressFull) return
-          withdrawRef.current?.openForLinkedWallet({
-            address: walletAddressFull,
-            alias: walletName,
-          })
+          // Withdrawal feature killed at the cutover — entry disabled with
+          // steering copy; the flow/screens are deleted with the legacy stack.
+          Alert.alert(
+            "Withdrawals discontinued",
+            "Withdrawing to an L1 wallet is no longer available in this app. Your balance and history are unaffected.",
+          )
         }}
         onBridgeTxTap={handleBridgeBubbleTap}
         onDeleteContact={async () => {
