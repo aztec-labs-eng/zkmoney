@@ -9,8 +9,7 @@
  * (`packages/backend/ens-gateway/src/utils/registerAddress.ts`) byte-for-byte:
  * the preimage construction here MUST stay identical, or signatures won't
  * verify. Parity is pinned by a shared cross-suite vector in the unit tests of
- * both packages. Follows the existing `stealthAuth.ts` precedent (foundation
- * sha256 + instance `sig.recoverPublicKey`).
+ * both packages (foundation sha256 + instance `sig.recoverPublicKey`).
  */
 
 import { sha256 } from "@aztec/foundation/crypto/sha256"

@@ -1,9 +1,12 @@
 /**
  * a1 gasless onboarding: register `<tag>.<ensDomain>` on oxide's Registry by
  * deploying the phone's L1 OxideAccount and landing `userSignup` gaslessly through
- * our account-service. Mirrors `useOnboardingTagRegistration`'s shape (a callback
- * over the create-flow account); the caller fires it best-effort so it never blocks
- * onboarding. Gated on the dev oxide env — a1 targets the live-v4 dev.json.
+ * our account-service. This is the authoritative onboarding registration — the
+ * caller awaits it and blocks completion on the result (failures surface as
+ * mapped copy via `resolveOxideRegistrationError`). Returns the registration
+ * outcome; an interrupted attempt is resumable on the next try because
+ * `runOxideRegistration` re-derives the same account from the wallet secret and
+ * picks up via its `readUserAddress` / `409` pre-checks.
  */
 
 import { useCallback } from "react"
@@ -27,6 +30,12 @@ import {
   type OxideRegistrationResult,
 } from "../platform/oxide/oxideRegistration"
 
+// The bootstrap route deploys the OxideAccount and upgrades it to R1 (waiting on
+// both receipts server-side) and the paymaster sponsorship window is 180s, so a
+// single a1 HTTP call can legitimately take minutes. Size the client timeout
+// comfortably above that window so it never fires before the flow can finish.
+const A1_HTTP_TIMEOUT_MS = 240_000
+
 interface RegistrationAccount {
   getAddress(): { toString(): string }
 }
@@ -36,9 +45,6 @@ export function useOxideAccountRegistration() {
 
   return useCallback(
     async (tag: string, accountOverride?: RegistrationAccount): Promise<OxideRegistrationResult> => {
-      if (!OXIDE_ENV_OVERRIDE) {
-        throw new Error("a1 onboarding requires the dev oxide env (EXPO_PUBLIC_OXIDE_ENV=dev)")
-      }
       if (!ACCOUNT_SERVICE_URL) throw new Error("a1 onboarding requires ACCOUNT_SERVICE_URL")
 
       const masterSecret = await getSecretKey()
@@ -66,7 +72,9 @@ export function useOxideAccountRegistration() {
         chain: TARGET_CHAIN,
         transport: http(L1_RPC_URL),
       }) as PublicClient
-      const accountService = new AccountServiceClient(ACCOUNT_SERVICE_URL)
+      const accountService = new AccountServiceClient(ACCOUNT_SERVICE_URL, {
+        timeoutMs: A1_HTTP_TIMEOUT_MS,
+      })
       const attest = new AccountServiceAttestClient(accountService, {
         getAccountKeyId: () => AppAttestStorage.get().getAccountKeyId(),
         saveAccountKeyId: (keyId) => AppAttestStorage.get().saveAccountKeyId(keyId),

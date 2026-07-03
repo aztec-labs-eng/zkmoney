@@ -12,7 +12,7 @@ import {
 // mocks @obsidion/sdk, so pulling the dev profile straight from the unmocked
 // leaf keeps the test from having to extend that mock. Established mobile
 // pattern (see appAttestCircuit.ts, paymentsChat.ts).
-import { OXIDE_DEV_ENV_PROFILE } from "@obsidion/core/constants"
+import { OXIDE_DEV_ENV_PROFILE, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
 import * as Device from "expo-device"
 import Constants from "expo-constants"
@@ -213,8 +213,9 @@ const effectiveAddressRegistryUrl = ADDRESS_REGISTRY_URL || CORE_ADDRESS_REGISTR
 // the guards inspect the selected URL) AND ContractService at runtime (set on
 // `contractServiceOptions.oxideEnvProfile` in app/_layout.tsx) — one exported
 // value, so the guard and the runtime fetch can never diverge (origin D3). For
-// `staging`/unset the override is `undefined`, preserving the existing default
-// resolution (OXIDE_ENV_PROFILES[network]) unchanged.
+// `staging`/unset the profile is the shipped per-network manifest
+// (OXIDE_ENV_PROFILES[network]) — the same value the default resolution would
+// pick, now materialized eagerly so the exported profile is always concrete.
 //
 // EXPO_PUBLIC_OXIDE_VERSION optionally re-pins the dev stream, but only to a
 // parity-verified one: the vendored oxide artifacts (class IDs / VKs) match
@@ -231,14 +232,32 @@ if (OXIDE_ENV_SELECTOR !== "dev" && OXIDE_ENV_SELECTOR !== "staging") {
       `staging during a dev smoke.`,
   )
 }
-export const OXIDE_ENV_OVERRIDE: OxideEnvProfile | undefined =
-  OXIDE_ENV_SELECTOR === "dev"
-    ? {
-        ...OXIDE_DEV_ENV_PROFILE,
-        version: process.env.EXPO_PUBLIC_OXIDE_VERSION || OXIDE_DEV_ENV_PROFILE.version,
-      }
-    : undefined
-if (OXIDE_ENV_OVERRIDE && !OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
+// The oxide env profile is REQUIRED, not an optional dev override: registration
+// and every tag resolution now run against oxide's Registry (the ens-gateway is
+// gone), so a missing profile is a fatal misconfiguration rather than a
+// silently-disabled feature. `dev` selects the live-v4 dev.json; `staging`/unset
+// selects the shipped per-network manifest. A network with no profile (sandbox /
+// mainnet) has no Registry to reach, so we fail fast at load instead of booting
+// into a state where the first tag operation throws.
+function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
+  if (OXIDE_ENV_SELECTOR === "dev") {
+    return {
+      ...OXIDE_DEV_ENV_PROFILE,
+      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || OXIDE_DEV_ENV_PROFILE.version,
+    }
+  }
+  const shipped = OXIDE_ENV_PROFILES[NETWORK as Network]
+  if (!shipped) {
+    throw new Error(
+      `No oxide env profile is configured for network "${NETWORK}". Registration and tag ` +
+        `resolution run entirely against oxide's Registry, so a profile is required. Use a ` +
+        `network with a shipped profile (testnet) or set EXPO_PUBLIC_OXIDE_ENV=dev.`,
+    )
+  }
+  return shipped
+}
+export const OXIDE_ENV_OVERRIDE: OxideEnvProfile = resolveRequiredOxideEnvProfile()
+if (!OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
   throw new Error(
     `EXPO_PUBLIC_OXIDE_VERSION=${OXIDE_ENV_OVERRIDE.version} is not a parity-verified oxide stream. ` +
       `Only ${OXIDE_VERSION_ALLOWLIST.join(

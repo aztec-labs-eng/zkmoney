@@ -583,6 +583,7 @@ export type OnboardingV3Phase =
   | "introCreate"
   | "creatingAccount"
   | "preparingWallet"
+  | "registeringTag"
   | "loggingIn"
   | "typeTag"
   | "noAccountFound"

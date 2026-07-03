@@ -23,11 +23,6 @@ vi.mock("expo-constants", () => ({
   default: { expoConfig: { extra: { BENCHMARK_BUILD: "false" } } },
 }))
 
-// Per-test control over what the (mocked) resolveOxideEnvProfile returns.
-const { oxideProfileHolder } = vi.hoisted(() => ({
-  oxideProfileHolder: { current: null as { manifestUrl: string; version: string } | null },
-}))
-
 // Stub the SDK exports config.ts pulls — these must resolve for the import
 // to succeed. URLs are https so the release-mode HTTPS assertion passes by
 // default; individual cases override env vars to exercise the guards.
@@ -39,10 +34,9 @@ vi.mock("@obsidion/sdk", () => ({
   Network: { SANDBOX: "sandbox", TESTNET: "testnet" },
   SERVICE_PORTS: { addressRegistry: 8082 },
   TESTNET_NODE_URL: "https://testnet.example",
-  // Honor the `override` arg so the EXPO_PUBLIC_OXIDE_ENV selector (which config.ts
-  // passes as that arg) reaches the guards exactly as the real resolver would.
-  // With no override (staging/unset) it falls back to the per-test holder.
-  resolveOxideEnvProfile: (_net: unknown, override: unknown) => override ?? oxideProfileHolder.current,
+  // Honor the `override` arg: config.ts always passes its (now-required)
+  // OXIDE_ENV_OVERRIDE profile, so the guards see exactly what the runtime sees.
+  resolveOxideEnvProfile: (_net: unknown, override: unknown) => override,
   readTimingBenchFlag: () => false,
 }))
 
@@ -56,10 +50,26 @@ async function importConfig(): Promise<typeof import("../src/config")> {
   return import("../src/config")
 }
 
+// Simulate the time bomb the dev.json guard defends against: the SHIPPED
+// per-network OXIDE_ENV_PROFILES constant resolving dev.json. With the profile
+// now required (never undefined), this is the only non-selector path by which
+// dev.json can reach a release build.
+async function mockShippedTestnetProfile(manifestUrl: string): Promise<void> {
+  const actual = await vi.importActual<typeof import("@obsidion/core/constants")>(
+    "@obsidion/core/constants",
+  )
+  vi.doMock("@obsidion/core/constants", () => ({
+    ...actual,
+    OXIDE_ENV_PROFILES: {
+      ...actual.OXIDE_ENV_PROFILES,
+      testnet: { manifestUrl, version: "v4" },
+    },
+  }))
+}
+
 describe("config.ts release-mode assertion", () => {
   beforeEach(() => {
     vi.resetModules()
-    oxideProfileHolder.current = null
   })
 
   afterEach(() => {
@@ -73,6 +83,7 @@ describe("config.ts release-mode assertion", () => {
     delete process.env.EXPO_PUBLIC_OXIDE_ENV
     delete process.env.EXPO_PUBLIC_OXIDE_VERSION
     delete (globalThis as Record<string, unknown>).__DEV__
+    vi.doUnmock("@obsidion/core/constants")
   })
 
   it("does NOT throw: IS_TEST_ACCOUNT=false, __DEV__=true (dev prod-mode)", async () => {
@@ -101,12 +112,9 @@ describe("config.ts release-mode assertion", () => {
     )
   })
 
-  it("THROWS: release build whose resolved oxide manifest URL is dev.json", async () => {
+  it("THROWS: release build whose SHIPPED per-network profile is dev.json", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
-    oxideProfileHolder.current = {
-      manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
-      version: "v4",
-    }
+    await mockShippedTestnetProfile("https://d1162cdsa8f9md.cloudfront.net/dev.json")
     setDev(false)
     await expect(importConfig()).rejects.toThrow(/dev\.json must never ship/)
   })
@@ -114,10 +122,7 @@ describe("config.ts release-mode assertion", () => {
   it("does NOT throw: release build at dev.json WITH the local-smoke escape hatch", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE = "true"
-    oxideProfileHolder.current = {
-      manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
-      version: "v4",
-    }
+    await mockShippedTestnetProfile("https://d1162cdsa8f9md.cloudfront.net/dev.json")
     setDev(false)
     await expect(importConfig()).resolves.toBeDefined()
   })
@@ -125,32 +130,23 @@ describe("config.ts release-mode assertion", () => {
   it("THROWS: escape hatch set to anything but 'true' still crashes on dev.json", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE = "1"
-    oxideProfileHolder.current = {
-      manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
-      version: "v4",
-    }
+    await mockShippedTestnetProfile("https://d1162cdsa8f9md.cloudfront.net/dev.json")
     setDev(false)
     await expect(importConfig()).rejects.toThrow(/dev\.json must never ship/)
   })
 
   it("does NOT throw: dev build pointed at dev.json (the validation posture)", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
-    oxideProfileHolder.current = {
-      manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
-      version: "v4",
-    }
+    await mockShippedTestnetProfile("https://d1162cdsa8f9md.cloudfront.net/dev.json")
     setDev(true)
     await expect(importConfig()).resolves.toBeDefined()
   })
 
-  it("does NOT throw: release build pointed at a staging manifest", async () => {
+  it("does NOT throw: release build resolves the shipped staging manifest (the default)", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
-    oxideProfileHolder.current = {
-      manifestUrl: "https://staging.example/staging.json",
-      version: "v4",
-    }
     setDev(false)
-    await expect(importConfig()).resolves.toBeDefined()
+    const config = await importConfig()
+    expect(config.OXIDE_ENV_OVERRIDE.manifestUrl).toContain("staging.json")
   })
 
   it("THROWS: release build with a non-HTTPS non-enclave outbound URL", async () => {
@@ -188,19 +184,30 @@ describe("config.ts release-mode assertion", () => {
     )
   })
 
-  it("staging (unset) → no override; default resolution preserved", async () => {
+  it("staging (unset) → the shipped per-network profile is materialized (no undefined)", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     setDev(true)
     const config = await importConfig()
-    expect(config.OXIDE_ENV_OVERRIDE).toBeUndefined()
+    const { OXIDE_ENV_PROFILES } = await vi.importActual<
+      typeof import("@obsidion/core/constants")
+    >("@obsidion/core/constants")
+    expect(config.OXIDE_ENV_OVERRIDE).toEqual(
+      OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES],
+    )
+    expect(config.OXIDE_ENV_OVERRIDE.manifestUrl).toContain("staging.json")
   })
 
-  it("staging (explicit) → no override", async () => {
+  it("staging (explicit) → the same shipped per-network profile", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_OXIDE_ENV = "staging"
     setDev(true)
     const config = await importConfig()
-    expect(config.OXIDE_ENV_OVERRIDE).toBeUndefined()
+    const { OXIDE_ENV_PROFILES } = await vi.importActual<
+      typeof import("@obsidion/core/constants")
+    >("@obsidion/core/constants")
+    expect(config.OXIDE_ENV_OVERRIDE).toEqual(
+      OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES],
+    )
   })
 
   it("dev + EXPO_PUBLIC_OXIDE_VERSION=v4 (allowlisted) is accepted", async () => {

@@ -33,7 +33,7 @@ struct OnboardingV3WelcomeContentView: View {
 
     private var isBusy: Bool {
         switch viewModel.phase {
-        case .introCreate, .creatingAccount, .preparingWallet, .loggingIn:
+        case .introCreate, .creatingAccount, .preparingWallet, .registeringTag, .loggingIn:
             return true
         case .idle, .chooseAccount, .typeTag, .noAccountFound:
             return false
@@ -47,7 +47,7 @@ struct OnboardingV3WelcomeContentView: View {
         switch viewModel.phase {
         case .chooseAccount, .introCreate, .typeTag, .noAccountFound:
             return true
-        case .idle, .creatingAccount, .preparingWallet, .loggingIn:
+        case .idle, .creatingAccount, .preparingWallet, .registeringTag, .loggingIn:
             return false
         }
     }
@@ -263,10 +263,18 @@ private struct OnboardingV3ProgressSheet: View {
     /// second line (e.g. show-all-passkeys log-in, where the tag isn't known yet).
     private var displayedUsertag: String {
         switch phase {
-        case .preparingWallet: return usertag
+        case .preparingWallet, .registeringTag: return usertag
         case .loggingIn: return loginUsertag
         default: return ""
         }
+    }
+
+    /// Duration-expectation copy shown under the rows while a minutes-long step
+    /// is in flight. Empty for the fast phases, which need no reassurance.
+    private var waitNote: String {
+        phase == .registeringTag
+            ? "This can take a couple of minutes. Keep the app open."
+            : ""
     }
 
     private let titleGradient = LinearGradient(
@@ -279,6 +287,8 @@ private struct OnboardingV3ProgressSheet: View {
         switch phase {
         case .loggingIn:
             return [("Account found", .done), ("Preparing your wallet", .active)]
+        case .registeringTag:
+            return [("Account created", .done), ("Registering your tag on-chain", .active)]
         default:
             return [("Account created", .done), ("Preparing your wallet", .active)]
         }
@@ -315,6 +325,14 @@ private struct OnboardingV3ProgressSheet: View {
                 ForEach(rows.indices, id: \.self) { i in
                     row(label: rows[i].label, state: rows[i].state)
                 }
+            }
+
+            if !waitNote.isEmpty {
+                Text(waitNote)
+                    .font(.scaledSen(12, weight: .regular, relativeTo: .footnote))
+                    .foregroundColor(AppTheme.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(24)
@@ -853,6 +871,13 @@ private struct SecurityKeyWarningSheet: View {
     let vm = OnboardingV3WelcomeViewModel()
     vm.usertag = "honktheg00se"
     vm.phase = .preparingWallet
+    return OnboardingV3WelcomeContentView(viewModel: vm)
+}
+
+#Preview("Registering tag") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    vm.phase = .registeringTag
     return OnboardingV3WelcomeContentView(viewModel: vm)
 }
 

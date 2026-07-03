@@ -1,4 +1,7 @@
-import type { OnboardingTagRegistrationResult } from "../hooks/useOnboardingTagRegistration"
+/** Outcome of a single tag-registration attempt driven by `claimRandomTag`. */
+export type OnboardingTagRegistrationResult =
+  | { status: "registered"; tag: string }
+  | { status: "taken" }
 
 export type ClaimRandomTagResult = { status: "registered"; tag: string } | { status: "exhausted" }
 
