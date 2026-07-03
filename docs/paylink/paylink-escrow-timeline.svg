@@ -1,0 +1,95 @@
+<svg width="100%" viewBox="0 0 1040 460" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>Paylink escrow timeline</title>
+<desc>Timeline of an Obsidion paylink's PaylinkNote lifecycle showing three on-chain phases: a grace period from deposit until from_claimable when only the creator can cancel and refund to themselves via refund_pre_claim, a claimable window from from_claimable to until_claimable when only the recipient can call claim, and an expired phase after until_claimable when the recipient can no longer claim and the creator can call refund_post_claim to reclaim the funds again.</desc>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M2 1L8 5L2 9" fill="none" stroke="#9CA3AF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <clipPath id="bandClip">
+    <rect x="60" y="150" width="900" height="64" rx="12"/>
+  </clipPath>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .title { font-size: 21px; font-weight: 600; fill: #111827; }
+    .subtitle { font-size: 12px; fill: #6B7280; }
+    .tick-label { font-size: 11px; fill: #6B7280; }
+    .band-title { font-size: 14px; font-weight: 600; }
+    .band-caption { font-size: 11px; }
+    .actor { font-size: 13px; font-weight: 600; fill: #111827; }
+    .call { font-size: 12px; fill: #111827; }
+    .guard { font-size: 11px; fill: #6B7280; }
+    .result { font-size: 11px; fill: #6B7280; }
+    .legend { font-size: 12px; fill: #374151; }
+    .footnote { font-size: 11px; fill: #6B7280; }
+    .footnote-sm { font-size: 10px; fill: #9CA3AF; }
+    .amber-fill { fill: #FCEEDA; stroke: #E8A23D; stroke-width: 1; }
+    .green-fill { fill: #DFF3E3; stroke: #4CAF6D; stroke-width: 1; }
+    .amber-text { fill: #92400E; }
+    .green-text { fill: #1B5E20; }
+    .tick { stroke: #D1D5DB; stroke-width: 1; }
+    .tick-dash { stroke: #D1D5DB; stroke-width: 1; stroke-dasharray: 3,3; }
+    .seam { stroke: #FFFFFF; stroke-width: 2; }
+    .arrow-line { stroke: #9CA3AF; stroke-width: 1.5; }
+  </style>
+</defs>
+
+<rect x="0.5" y="0.5" width="1039" height="459" rx="16" fill="#FFFFFF" stroke="#E5E7EB"/>
+
+<text class="title" x="40" y="60">Paylink Escrow Timeline</text>
+<text class="subtitle mono" x="40" y="82">PaylinkNote lifecycle — contracts/libs/paylink_note/src/lib.nr</text>
+
+<text class="tick-label mono" x="60" y="130" text-anchor="start">t0 · deposit()</text>
+<text class="tick-label mono" x="340" y="130" text-anchor="middle">from_claimable</text>
+<text class="tick-label mono" x="700" y="130" text-anchor="middle">until_claimable</text>
+
+<line x1="60" y1="134" x2="60" y2="150" class="tick"/>
+<line x1="340" y1="134" x2="340" y2="150" class="tick-dash"/>
+<line x1="700" y1="134" x2="700" y2="150" class="tick-dash"/>
+
+<g class="amber-fill" clip-path="url(#bandClip)">
+  <rect x="60" y="150" width="280" height="64"/>
+</g>
+<g class="green-fill" clip-path="url(#bandClip)">
+  <rect x="340" y="150" width="360" height="64"/>
+</g>
+<g class="amber-fill" clip-path="url(#bandClip)">
+  <rect x="700" y="150" width="260" height="64"/>
+</g>
+
+<line x1="340" y1="150" x2="340" y2="214" class="seam"/>
+<line x1="700" y1="150" x2="700" y2="214" class="seam"/>
+<line x1="960" y1="182" x2="995" y2="182" class="arrow-line" marker-end="url(#arrow)"/>
+
+<text class="band-title amber-text" x="200" y="176" text-anchor="middle">Grace Period</text>
+<text class="band-title green-text" x="520" y="176" text-anchor="middle">Claimable Window</text>
+<text class="band-title amber-text" x="830" y="176" text-anchor="middle">Expired</text>
+
+<text class="band-caption amber-text" x="200" y="196" text-anchor="middle">creator can cancel</text>
+<text class="band-caption green-text" x="520" y="196" text-anchor="middle">recipient can claim</text>
+<text class="band-caption amber-text" x="830" y="196" text-anchor="middle">creator can reclaim</text>
+
+<text class="actor" x="200" y="238" text-anchor="middle">Creator only</text>
+<text class="actor" x="520" y="238" text-anchor="middle">Recipient only</text>
+<text class="actor" x="830" y="238" text-anchor="middle">Creator only</text>
+
+<text class="call mono" x="200" y="260" text-anchor="middle">refund_pre_claim()</text>
+<text class="call mono" x="520" y="260" text-anchor="middle">claim()</text>
+<text class="call mono" x="830" y="260" text-anchor="middle">refund_post_claim()</text>
+
+<text class="guard mono" x="200" y="282" text-anchor="middle">now &lt; from_claimable</text>
+<text class="guard mono" x="520" y="282" text-anchor="middle">from_claimable ≤ now ≤ until_claimable</text>
+<text class="guard mono" x="830" y="282" text-anchor="middle">now &gt; until_claimable</text>
+
+<text class="result" x="200" y="306" text-anchor="middle">→ escrow refunded to creator</text>
+<text class="result" x="520" y="306" text-anchor="middle">→ escrow paid to recipient</text>
+<text class="result" x="830" y="306" text-anchor="middle">→ escrow refunded to creator</text>
+
+<circle cx="60" cy="358" r="5" class="amber-fill"/>
+<text class="legend" x="72" y="362">Funds return to creator</text>
+<circle cx="270" cy="358" r="5" class="green-fill"/>
+<text class="legend" x="282" y="362">Funds go to recipient</text>
+
+<text class="footnote" x="40" y="392">Each PaylinkNote is single-use: whichever call executes first nullifies it — the other two revert afterward.</text>
+<text class="footnote-sm mono" x="40" y="414">Shared logic — used by PaylinkDirect, PaylinkEmail, PaylinkTwitter, PaylinkZKPName</text>
+</svg>

@@ -186,6 +186,8 @@ Verifies a zkTLS attestation over the X/Twitter API response, asserts it came fr
 
 ## 6. Refund
 
+![Paylink escrow timeline: grace period, claimable window, and post-expiry refund](./paylink-escrow-timeline.svg)
+
 Two refund paths, both sender-gated by `execute_refund` and both consuming the same note nullifier
 as a claim would:
 
