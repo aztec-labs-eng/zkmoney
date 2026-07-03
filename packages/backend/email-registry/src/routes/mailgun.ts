@@ -268,17 +268,17 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
     }
 
     const sanitizedEmail = sanitizeEmail(email)
-    const subject = "Obsidion Paylink"
+    const subject = "zk.money Paylink"
     const text = `Hello!
               You have a new paylink!
               ${paylink}
-              Someone has sent you an asset to your email address. Please claim this in the obsidion wallet app!`
+              Someone has sent you an asset to your email address. Please claim this in the zk.money wallet app!`
     const html = `<!DOCTYPE html>
                <html>
                <head>
                  <meta charset="UTF-8">
                  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                 <title>Obsidion Paylink</title>
+                 <title>zk.money Paylink</title>
                </head>
                <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
                  <h2 style="color: #333;">Hello!</h2>
@@ -287,10 +287,10 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
                    <a href="${paylink}"
                       style="display: inline-block; background-color: #007bff; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; font-weight: bold;"
                       target="_blank">
-                     Click here to open your Obsidion paylink
+                     Click here to open your zk.money paylink
                    </a>
                  </div>
-                 <p style="color: #666; line-height: 1.6;">Please claim this in the obsidion wallet app!</p>
+                 <p style="color: #666; line-height: 1.6;">Please claim this in the zk.money wallet app!</p>
                  <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
                  <p style="color: #999; font-size: 12px;">
                    If the button doesn't work, copy and paste this link: <br>
@@ -348,7 +348,7 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
 
     try {
       const data = await mg.messages.create("mg.obsidion.xyz", {
-        from: "Obsidion Wallet <postmaster@mg.obsidion.xyz>",
+        from: "zk.money <postmaster@mg.obsidion.xyz>",
         to: [sanitizedEmail],
         subject,
         text,

@@ -51,7 +51,7 @@ export interface UseWithdrawIntegrationOptions {
   /**
    * expo-router path to route the external-wallet deep-link return back to (the
    * "Connect your mobile wallet" path launches a wallet, which re-opens us via
-   * the bare `wallet-mobile://` redirect — see `pendingWithdrawReturn` +
+   * the bare `zkmoney://` redirect — see `pendingWithdrawReturn` +
    * `app/+native-intent.tsx`). Set it on mounts living off the default tab (the
    * Send landing passes `/payments`); omit on the Home-tab mount, whose bare
    * return already resolves to Home.
@@ -226,7 +226,7 @@ export function useWithdrawIntegration(
     (address: string, alias: string) => {
       if (!isAddress(address)) return
       // Re-focus the tab that hosts this flow. The external wallet re-foregrounds
-      // the app via a bare `wallet-mobile://` redirect that `app/+native-intent.tsx`
+      // the app via a bare `zkmoney://` redirect that `app/+native-intent.tsx`
       // tries to route back to the flow's tab — but that out-of-React redirect
       // does not reliably re-focus the tab for every wallet (MetaMask returns the
       // user to the default Home tab). So drive the navigation here too,
@@ -267,7 +267,7 @@ export function useWithdrawIntegration(
     ) {
       connectInitiatedRef.current = false
       // Do NOT clear the return flag here. A wallet round-trip can deliver more
-      // than one `wallet-mobile://` foreground; a later one arriving after a
+      // than one `zkmoney://` foreground; a later one arriving after a
       // clear would fall through `app/+native-intent.tsx` to the bare path and
       // bounce the user to Home. Mirror the Receive-from-Eth flow's
       // non-consuming model — the flag is disarmed on flow open/close (and on

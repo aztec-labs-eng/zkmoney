@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "zkMoney",
-    "slug": "wallet-mobile",
+    "name": "zk.money",
+    "slug": "zkmoney",
     "version": "0.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "scheme": "wallet-mobile",
+    "scheme": "zkmoney",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {

@@ -5,7 +5,7 @@ title: "ENS Resolution on Sepolia: Architecture & Integration Guide"
 
 ## Overview
 
-This document explains how ENS name resolution works end-to-end for the Obsidion wallet
+This document explains how ENS name resolution works end-to-end for the zk.money wallet
 on Sepolia, what contracts are involved, and how to integrate resolution into frontend
 and mobile clients.
 
@@ -190,7 +190,7 @@ This works because viem automatically:
 
 ## Two Resolution Paths: L1 Stealth vs L2 Tag
 
-The Obsidion wallet has two different ways to resolve a recipient:
+The zk.money wallet has two different ways to resolve a recipient:
 
 | | L1 Stealth (ENS CCIP-Read) | L2 Tag (direct API) |
 |---|---|---|

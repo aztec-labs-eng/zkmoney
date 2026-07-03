@@ -205,8 +205,8 @@ struct QRCodeCard: View {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         QRCodeCard(
-            payload: "https://obsidion.app/pay/honktheg00se",
-            displayLabel: "obsidion.app/honktheg00se"
+            payload: "zkmoney://claim/honktheg00se",
+            displayLabel: "claim.zk.money/honktheg00se"
         )
         .padding(20)
     }

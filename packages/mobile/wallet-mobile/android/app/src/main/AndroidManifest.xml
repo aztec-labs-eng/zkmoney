@@ -24,9 +24,9 @@
         <action android:name="android.intent.action.VIEW"/>
         <category android:name="android.intent.category.DEFAULT"/>
         <category android:name="android.intent.category.BROWSABLE"/>
-        <data android:scheme="wallet-mobile"/>
+        <data android:scheme="zkmoney"/>
         <data android:scheme="xyz.obsidion.mobile"/>
-        <data android:scheme="exp+wallet-mobile"/>
+        <data android:scheme="exp+zkmoney"/>
       </intent-filter>
     </activity>
   </application>

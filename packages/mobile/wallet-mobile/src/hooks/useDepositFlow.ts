@@ -210,7 +210,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
       "userTag:",
       JSON.stringify(userTag),
     )
-    // This flow lives on Home; its `wallet-mobile://` return must land on Home.
+    // This flow lives on Home; its `zkmoney://` return must land on Home.
     // Disarm any redirect the Receive-from-Eth or withdraw flow left armed (e.g.
     // a launch the user cancelled and abandoned) so it can't yank this return
     // onto /receive or /payments.

@@ -77,7 +77,7 @@ async function buildConfig(
 const program = new Command()
 program
   .name("xmtp-bot")
-  .description("Obsidion XMTP test counterparty CLI")
+  .description("zk.money XMTP test counterparty CLI")
   .option("--tag <name>", "persisted identity name (default: sandbox-bot)")
   .option("--ens-gateway-url <url>", "override ens-gateway URL")
   .option("--address-registry-url <url>", "override address-registry URL")

@@ -48,7 +48,7 @@ export interface WithdrawFlowNativeProps {
   /**
    * expo-router path the external-wallet ("Connect your mobile wallet") deep-link
    * return should land on. The connect path launches a wallet app, which
-   * re-foregrounds us via the bare `wallet-mobile://` redirect — that resolves to
+   * re-foregrounds us via the bare `zkmoney://` redirect — that resolves to
    * the default (Home) tab, so a mount living off Home must arm a redirect back
    * to its own route (see `pendingWithdrawReturn` + `app/+native-intent.tsx`).
    * The Send-landing mount passes `/payments`; the Home-tab mount omits it (its

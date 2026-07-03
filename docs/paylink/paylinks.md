@@ -33,7 +33,7 @@ Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email,ZK
 `PaylinkProcessorFactory` maps each to its processor (`DirectPaylinkProcessor`,
 `EmailPaylinkProcessor`, `NamePaylinkProcessor`, `TwitterPaylinkProcessor`).
 
-> **Currently in the app:** only the **email** and **direct** flavours are wired into the zkMoney
+> **Currently in the app:** only the **email** and **direct** flavours are wired into the [zk.money](http://zk.money)
 > app. The email flavour relies on a zkJWT proof that can be
 > [cached and reused](zkjwt-proof-caching.md), reducing repeat-verification cost.
 

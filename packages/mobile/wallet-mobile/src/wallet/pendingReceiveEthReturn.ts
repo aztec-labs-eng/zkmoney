@@ -2,7 +2,7 @@
  * Module-global signal for the Receive-from-Eth deep-link return.
  *
  * When the "Receive from an Ethereum address" flow launches an external wallet
- * over WalletConnect, the wallet re-opens the app via the bare `wallet-mobile://`
+ * over WalletConnect, the wallet re-opens the app via the bare `zkmoney://`
  * redirect (`APP_METADATA.redirect.native` — no path). expo-router resolves that
  * to the DEFAULT tab (Home), which would drop the user off the Receive tab that
  * hosts the flow. The deep-link interceptor (`app/+native-intent.tsx`) reads this
@@ -10,13 +10,13 @@
  * still-mounted overlay resumes at the amount (or detail) step.
  *
  * It lives outside React because `redirectSystemPath` runs outside the React
- * tree. One launch can produce SEVERAL `wallet-mobile://` returns (WC session
+ * tree. One launch can produce SEVERAL `zkmoney://` returns (WC session
  * approval, then again for the chain switch + the transfer signing during the
  * send), so the read is a non-consuming **peek** within a TTL — every return for
  * the round-trip is routed, not just the first.
  *
  * Disarming is what keeps it scoped to this flow only (the Home deposit flow
- * returns via the same `wallet-mobile://` URL and must NOT be redirected). It is
+ * returns via the same `zkmoney://` URL and must NOT be redirected). It is
  * disarmed three ways: (1) the Receive-from-Eth flow clears it on (re)open and
  * close; (2) the Home deposit flow clears it when it opens, so its own return is
  * never hijacked by a stale arm the user abandoned (e.g. cancelled in the wallet
@@ -52,7 +52,7 @@ export function isReceiveEthReturnPending(): boolean {
 /**
  * Disarm. Call when the Receive-from-Eth flow (re)opens or closes, and when the
  * Home deposit flow opens, so an abandoned arm can't hijack an unrelated
- * `wallet-mobile://` return.
+ * `zkmoney://` return.
  */
 export function clearReceiveEthReturnPending(): void {
   armedAt = null
