@@ -13,8 +13,8 @@ packages/
   sdk/               — Wallet SDK on top of contracts (@obsidion/sdk)
   front-core/        — Shared React hooks & services (@obsidion/front-core)
   backend/           — Express API services
-                       (address-registry, fees, bridge-relayer, ens-gateway, email-registry,
-                        paylinkStorage)
+                       (address-registry, account-service, fees,
+                        email-registry, paylinkStorage)
   l1-bridge/         — Solidity L1 bridge (Forge)
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   mobile/            — React Native + Expo mobile app (nested pnpm workspace)
@@ -134,8 +134,6 @@ cd packages/backend/address-registry && pnpm start   # Address registry (localho
 cd packages/backend/paylinkStorage && pnpm start     # Paylink storage (localhost:5020)
 cd packages/backend/email-registry && pnpm start     # Email registry (localhost:5010)
 cd packages/backend/fees && pnpm start               # Fee payment service (localhost:5040)
-cd packages/backend/ens-gateway && pnpm start        # ENS CCIP-Read gateway + L2 tag resolver (localhost:5030)
-cd packages/backend/bridge-relayer && pnpm start     # L1 deposit sweeper (localhost:3457)
 ```
 
 For local testnet wiring of all services together, see

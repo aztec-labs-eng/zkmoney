@@ -100,8 +100,6 @@ cd packages/backend/address-registry && pnpm start  # Address registry (localhos
 cd packages/backend/paylinkStorage && pnpm start    # Paylink storage (localhost:5020)
 cd packages/backend/email-registry && pnpm start    # Email registry (localhost:5010)
 cd packages/backend/fees && pnpm start              # Fee payment service (localhost:5040)
-cd packages/backend/ens-gateway && pnpm start       # ENS CCIP-Read gateway + L2 tag resolver (localhost:5030)
-cd packages/backend/bridge-relayer && pnpm start    # L1 deposit sweeper (localhost:3457)
 cd packages/backend/oxide-relayer && pnpm start     # oxide SIPA deposits-mode relayer (upstream at the vendor pin; L1_PRIVATE_KEY required; `pnpm start:dry` never signs). NOT a pnpm workspace member — see its run.sh.
 ```
 
@@ -135,11 +133,10 @@ packages/
   front-core/        — Shared front-end library (published as @obsidion/front-core)
   backend/           — Express API server
     fees/            — Fee payment contract service
-    bridge-relayer/  — L1 deposit sweeper (Bun runtime)
     email-registry/  — Email verification (Mailgun)
     address-registry/ — Contract deployer registry
     paylinkStorage/  — Paylink storage (Zod validation)
-    ens-gateway/     — ENS CCIP-Read gateway + L2 tag resolver
+    account-service/ — L1 ERC-4337 onboarding operator (gasless tag claim)
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   l1-bridge/         — Solidity L1 bridge + TS utils (Forge)
   mobile/            — React Native app (NESTED monorepo, see below)
@@ -257,16 +254,18 @@ import from the deeper ones, never the reverse.
   with consumers that pull them from `@obsidion/contracts`.
 
 **Belongs in `front-core`:**
-- `DepositStorage` — persists deposit records via `IStorageAdapter`. No
-  contract calls.
+- `SIPADepositStore` — persists SIPA deposit records via `IStorageAdapter`.
+  No contract calls.
 - `NetworkStorage` — persists the active L2 network (sandbox / testnet /
   mainnet). Calls `createAztecNodeClient` against the configured node to
   validate the URL via RPC, but that's node RPC, not contract
   interaction — it stays in front-core.
-- `WithdrawalTrackingService` — polls a relayer HTTP endpoint, patches
-  storage, fires listeners. No node RPC, no contract calls.
-- `BridgeActivityFeed` — in-memory aggregator merging two stores into a
-  unified subscribe-able list. Pure orchestration over storage.
+- `WithdrawalTrackingService` (historic, deleted with the withdrawal
+  feature) — polled a relayer HTTP endpoint, patched storage, fired
+  listeners. No node RPC, no contract calls: the canonical example of an
+  HTTP-service class that belongs here.
+- `BridgeActivityFeed` — in-memory aggregator projecting the SIPA store
+  into a unified subscribe-able list. Pure orchestration over storage.
 
 **Belongs in `sdk`:**
 - `ObsidionAccountEntrypoint` — drives `entrypoint_contract.methods.execute`

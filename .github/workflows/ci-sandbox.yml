@@ -242,7 +242,7 @@ jobs:
       - name: Init l1-bridge submodules
         # `setupAssertedTokenSandbox` (used by every paylink + alpha-account
         # spec) calls `deployBridgeContractsWithRealNitro`, which reads
-        # `packages/l1-bridge/out/StealthDeposit.t.sol/MockERC20.json` —
+        # `packages/l1-bridge/out/MockERC20.sol/MockERC20.json` —
         # produced by `forge build` further down. The Aztec installer
         # ships a bundled `forge` under `~/.aztec/current/internal-bin`
         # (first in PATH), so we deliberately do NOT add `foundry-toolchain`
