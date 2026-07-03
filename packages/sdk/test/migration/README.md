@@ -40,15 +40,19 @@ Both test files are env-gated (`MIGRATION_SEED` / `MIGRATION_HANDOFF`) and skip 
 
 Phase 1 proves key continuity. The *funds* migration per the oxide design is exit-and-reclaim: AssertedToken notes on v4 are refunded out of the frozen v4 portal to L1 (`frozen notes refund`: Noir proof + TEE co-signature verified on L1), then re-deposited and claimed on v5. All of it runs locally with no enclave — oxide's own e2e (`vendor/oxide/yarn-project/end-to-end/src/e2e_frozen_notes_refund.test.ts`) uses `LocalTeeSigner` + in-process WASM UltraHonk proving against the committed L1 verifier.
 
-Planned flow, extending the same wrapper:
+The user-perspective steps (freeze, exit-note enumeration, exit-proof + L1 withdrawal, deposit + claim) live in `packages/sdk/src/services/MigrationService.ts`. It is typed against this tree's oxide and feature-detects the alpha-pinned escape-door API at runtime, so the wrapper copies it into the v4 worktree's `src/services/` alongside the test copies; the specs below are thin wiring around it.
+
+Flow, extending the same wrapper:
 
 1. **v4 seed (v4 tree):** deploy the local TEE portal stack against node-v4 (`assertedTokenOxideSandbox.ts` exists on alpha; harness anvil mirrors the sandbox defaults it hardcodes), fund the alpha account with AssertedToken via deposit→claim, send a few transfers. Persist to the handoff: TEE signer secret key, portal + ERC20 addresses (`LocalTeeSigner` must be reconstructable for the refund co-sig).
 2. **Cutover** (`make upgrade`) — as phase 1.
 3. **v4 exit (v4 tree subprocess):** `portal.freeze()` (as owner; permissionless path also opens once v4 is non-canonical) → enumerate refundable notes → build the frozen-notes refund proof with the reconstructed `LocalTeeSigner` → submit to L1 → assert the ERC20 landed at the L1 recipient. NOTE: on the alpha-pinned oxide commit (`ade5dbd`) the client API uses the older *escape door* names: `getFrozenNotesEscapeDoorCandidates`, `buildFrozenNotesEscapeDoorProof`, `l1_operations.withdrawFrozenNotes`, `signFrozenNotesEscapeDoorFinalization` (`@oxide/escape-door-proof`).
+
+   The version split is absorbed inside `MigrationService`: it imports `@oxide/oxide-client/frozen_notes.js` as a namespace (present on both pins) and picks the refund-era or escape-door-era functions at runtime, so neither the service nor the exit test shows unresolved imports in either tree.
 4. **v5 reclaim (this tree):** deploy the v5 portal stack against node-v5 bound to the *same* L1 ERC20, deposit the recovered funds for the re-established account, claim, assert the private balance survived the migration.
 
 One-time prep the wrapper must add for phase 2: build the escape-door/refund circuit artifact in the v4 tree's vendored oxide (`noir-projects/bootstrap.sh` under the 4.3.0 toolchain — the artifact JSON is gitignored). L1 txs for the exit leg must come from a dedicated anvil EOA (not acct0 — it's the sequencers' publisher and its nonce space races; see report §8).
 
 **Recovery rule:** if the reclaim leg fails *between* its L1 deposit and the L2 claim, the recovered ERC20 is stranded in that attempt's (now-orphaned) v5 portal — each attempt deploys a fresh portal, so the deposit is not resumable. Re-run with `FORCE_SEED=1` to regenerate the whole phase-2 pipeline from a fresh account.
 
-**Note on the rebased oxide claim API:** the 2026-07-03 vendored-oxide rebase removed `submit({ kind: "claim" })`; the current flow is `l1Ops.deposit` → `store_unclaimed_deposit(...).simulate()` (balance materializes; the on-chain claim is consumed lazily by the next spend). `oxideStackHarness.ts#depositExistingAndClaim` implements it; `test/utils/assertedTokenOxideSandbox.ts` (and the handshake bring-up that uses it) still call the removed API and need the same migration.
+**Note on the rebased oxide claim API:** the 2026-07-03 vendored-oxide rebase removed `submit({ kind: "claim" })`; the current flow is `l1Ops.deposit` → `store_unclaimed_deposit(...).simulate()` (balance materializes; the on-chain claim is consumed lazily by the next spend). `MigrationService.reclaimDeposit` implements it; `test/utils/assertedTokenOxideSandbox.ts` (and the handshake bring-up that uses it) still call the removed API and need the same migration.

@@ -134,6 +134,9 @@ cp "$SDK_DIR/test/migration/oxideStackHarness.ts" \
   "$SDK_DIR/test/migration/v4-asserted-seed.test.ts" \
   "$SDK_DIR/test/migration/v4-exit.test.ts" \
   "$V4_TREE/packages/sdk/test/migration/"
+# The exit test consumes the user-perspective migration steps from the SDK service, which the
+# alpha branch doesn't have — copy it in (dual-tree source-compatible, like the harness).
+cp "$SDK_DIR/src/services/MigrationService.ts" "$V4_TREE/packages/sdk/src/services/"
 
 if [[ -f "$ASSERTED_HANDOFF" && "${FORCE_SEED:-0}" != "1" ]]; then
   log "asserted handoff exists, skipping phase-2 seed"

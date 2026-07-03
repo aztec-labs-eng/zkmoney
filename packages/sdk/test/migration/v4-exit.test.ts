@@ -5,8 +5,9 @@
  * "refund" flow on newer oxide): freeze the v4 portal, prove ownership + non-spend of the
  * account's AssertedToken notes against the frozen archive (real UltraHonk proof, verified
  * by the committed HonkVerifier on L1), TEE co-signature from the reconstructed
- * LocalTeeSigner, and `TEEPortal.withdrawFrozenNotes` releases the underlying ERC20 to the
- * exit recipient on L1. The v5 reclaim then re-deposits exactly that balance.
+ * LocalTeeSigner, and the portal releases the underlying ERC20 to the exit recipient on L1.
+ * The user-perspective steps live in `src/services/MigrationService.ts` (copied into this
+ * tree by the runner); this spec wires the harness accounts/keys into them.
  *
  * Reuses the seed's PXE data directory, so the notes are already in the store.
  * Gated on MIGRATION_EXIT=1.
@@ -23,13 +24,9 @@ import { foundry } from "viem/chains"
 import type { Address } from "viem"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { TEEPortalContract } from "@oxide/l1-contracts"
-import { resolveArchive } from "@oxide/oxide-client/archive_ref.js"
-import {
-  buildFrozenNotesEscapeDoorProof,
-  getFrozenNotesEscapeDoorCandidates,
-} from "@oxide/oxide-client/frozen_notes.js"
 import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
 import { getSponsoredFeePaymentMethod, DEFAULT_CONTRACTS } from "../../src/index.js"
+import { MigrationService } from "../../src/services/MigrationService.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
 import {
@@ -52,7 +49,7 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
     async () => {
       const handoff = JSON.parse(readFileSync(HANDOFF!, "utf8"))
 
-      const { node, wallet } = await setupHarnessWallet({
+      const { node, wallet, contractService } = await setupHarnessWallet({
         proverEnabled: true, // only used if we must nudge a post-freeze block
         dataDirectory: handoff.pxeDataDirectory,
       })
@@ -75,58 +72,33 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       const l1Client = createExtendedL1Client([L1_RPC_URL.LOCAL], MIGRATION_RELAYER_KEY, foundry)
       const portal = new TEEPortalContract(l1Client as any, handoff.tokenPortal)
 
-      // Freeze (idempotent for re-runs: skip if already frozen). The relayer key deployed
-      // the portal, so this is the owner path; permissionless freeze also opens once v4 is
-      // non-canonical, but owner-freeze keeps the spec independent of cutover ordering.
-      let frozenRoot: Fr
-      try {
-        frozenRoot = await portal.getFreezeArchive()
-        if (frozenRoot.equals(Fr.ZERO)) throw new Error("not frozen")
-      } catch {
-        await portal.freeze({ waitForReceipt: true })
-        frozenRoot = await portal.getFreezeArchive()
-      }
-      expect(frozenRoot.equals(Fr.ZERO)).toBe(false)
-
-      // The proof builder reads witnesses at the frozen tip and needs the archive to
-      // resolve to an L2 block on the node; nudge a block if the chain hasn't moved
-      // past the freeze checkpoint yet.
-      let freezeBlock = await node.getBlockByArchive(frozenRoot)
-      for (let i = 0; !freezeBlock && i < 5; i++) {
-        await sendEmptyTxs(wallet, account, 1, sponsoredFeePaymentMethod)
-        freezeBlock = await node.getBlockByArchive(frozenRoot)
-      }
-      if (!freezeBlock) throw new Error(`No L2 block matches freeze archive ${frozenRoot}`)
-      if ((await node.getBlockNumber()) <= freezeBlock.number) {
-        await sendEmptyTxs(wallet, account, 1, sponsoredFeePaymentMethod)
-      }
-      const archive = await resolveArchive(node, frozenRoot)
-
-      const tokenArtifact = await (await import("../../src/index.js")).ContractService.getInstance()
-        .getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
+      const tokenArtifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.assertedToken,
+      )
       const token = await Contract.at(
         AztecAddress.fromString(handoff.tokenL2),
         tokenArtifact,
         wallet,
       )
-
-      const notes = await getFrozenNotesEscapeDoorCandidates(token, account.getAddress())
-      const amount = notes.reduce((sum: bigint, n: any) => sum + n.amount.toBigInt(), 0n)
-      expect(amount).toBe(BigInt(handoff.remainingBalance))
-
-      const resolveSpendMetadata = await account.makeSpendMetadataResolver()
-      const l1Recipient = EthAddress.fromString(EXIT_RECIPIENT_ADDRESS)
-
-      const { proof, finalization } = await buildFrozenNotesEscapeDoorProof(portal, {
+      const migration = new MigrationService({
         node,
-        signer: teeSigner,
-        contract: token.address,
-        archive,
-        owner: account.getAddress(),
-        l1Recipient,
-        notes,
-        resolveSpendMetadata,
+        token,
+        exit: {
+          portal,
+          teeSigner,
+          owner: account.getAddress(),
+          resolveSpendMetadata: await account.makeSpendMetadataResolver(),
+        },
       })
+
+      // The relayer key deployed the portal, so this is the owner path; permissionless freeze
+      // also opens once v4 is non-canonical, but owner-freeze keeps the spec independent of
+      // cutover ordering.
+      const frozenRoot = await migration.ensurePortalFrozen()
+      expect(frozenRoot.equals(Fr.ZERO)).toBe(false)
+
+      const { notes, amount } = await migration.getExitableNotes()
+      expect(amount).toBe(BigInt(handoff.remainingBalance))
 
       const publicClient = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL.LOCAL) })
       const balanceBefore = await erc20BalanceOf(
@@ -135,14 +107,12 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
         EXIT_RECIPIENT_ADDRESS,
       )
 
-      await portal.withdrawFrozenNotes(
-        l1Recipient,
-        amount,
-        finalization.nullifiers,
-        proof,
-        finalization.signature,
-        { waitForReceipt: true },
-      )
+      const exit = await migration.exitFrozenNotesToL1({
+        l1Recipient: EthAddress.fromString(EXIT_RECIPIENT_ADDRESS),
+        notes,
+        advanceChain: () => sendEmptyTxs(wallet, account, 1, sponsoredFeePaymentMethod),
+      })
+      expect(exit.amount).toBe(amount)
 
       const balanceAfter = await erc20BalanceOf(
         publicClient,

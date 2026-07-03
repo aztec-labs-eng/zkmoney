@@ -25,14 +25,15 @@ import {
   TokenService,
   getSponsoredFeePaymentMethod,
 } from "../../src/index.js"
+import { MigrationService } from "../../src/services/MigrationService.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { sendEmptyTxs } from "../../src/utils/helper.js"
 import { initializePortalAndRegisterTeeForAssertedToken } from "../utils/assertedTokenOxideSandbox.js"
 import {
   EXIT_RECIPIENT_ADDRESS,
   EXIT_RECIPIENT_KEY,
   MIGRATION_RELAYER_KEY,
   deployHarnessTeePortalStack,
-  depositExistingAndClaim,
   erc20BalanceOf,
   setupHarnessWallet,
 } from "./oxideStackHarness.js"
@@ -122,18 +123,17 @@ describe.skipIf(!ENABLED)("migration phase-2 reclaim: exited v4 balance lands on
       )
       expect(recovered).toBeGreaterThanOrEqual(exitedAmount)
 
-      await depositExistingAndClaim({
-        oxideStack,
-        wallet,
-        feePaymentMethod: sponsoredFeePaymentMethod,
-        claimSender: account,
+      const migration = new MigrationService({ node, token: tokenContract.withWallet(wallet) })
+      await migration.reclaimDeposit({
         recipient: account.getAddress(),
         amount: exitedAmount,
-        sharedSecretFr: Fr.random(),
-        l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
-        teeSigner,
-        tokenContract,
+        messageSecret: Fr.random(),
         depositorKey: EXIT_RECIPIENT_KEY,
+        l1RpcUrl: L1_RPC_URL.LOCAL,
+        l1Chain: foundry,
+        portalAddress: oxideStack.l1Deployment.tokenPortal as Address,
+        erc20Address: oxideStack.l1Deployment.testToken as Address,
+        advanceChain: () => sendEmptyTxs(wallet, account, 2, sponsoredFeePaymentMethod),
       })
 
       // Full circle: the pre-migration v4 balance is spendable on v5.
