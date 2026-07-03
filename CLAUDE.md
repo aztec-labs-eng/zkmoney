@@ -154,6 +154,7 @@ packages/
   l1-bridge/         — Solidity L1 bridge + TS utils (Forge)
   mobile/            — React Native app (NESTED monorepo, see below)
   web-bench/         — Web benchmarking tool
+  landing-page-web/  — Static paylink landing page (claim.zk.money / claim.test.zk.money); serves the iOS apple-app-site-association for universal links
 
 scripts/
   build_contracts.sh    — Compile Noir contracts (supports -contract/-exclude filters)

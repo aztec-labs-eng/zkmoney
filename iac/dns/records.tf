@@ -33,6 +33,10 @@ locals {
       ttl     = 60
       records = ["_59089ad4a6799b1aa24fccb80ea6b844.vhzmpjdqfx.acm-validations.aws."]
     }
+    # Paylink landing page (@obsidion/landing-page-web) on Vercel. "test" is not
+    # a delegated subzone (only dev/staging are), so both are apex-zone CNAMEs.
+    "claim"      = { ttl = 300, records = ["cname.vercel-dns.com."] }
+    "claim.test" = { ttl = 300, records = ["cname.vercel-dns.com."] }
   }
 }
 
