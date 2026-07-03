@@ -25,8 +25,7 @@ import {
   type Contact,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
-import { IS_TEST_ACCOUNT, OXIDE_ENV_OVERRIDE } from "../../src/config"
-import { seedTestTags } from "../../src/utils/seedTestTags"
+import { OXIDE_ENV_OVERRIDE } from "../../src/config"
 import {
   NativeHomeView,
   NativeConnectWalletView,
@@ -136,14 +135,6 @@ function HomeWithAccount() {
     setWithdrawFlowStartHandler,
   } = useBottomSheet()
   const router = useRouter()
-
-  useEffect(() => {
-    if (IS_TEST_ACCOUNT && rollupAddress) {
-      seedTestTags(rollupAddress).catch((err) =>
-        console.warn("[seedTestTags]", err instanceof Error ? err.message : err),
-      )
-    }
-  }, [rollupAddress])
 
   // Cold-start balance fetch. The `useAsset` hook in front-core fires its
   // own `loadAssets` when `tokenService` is first created, but on a fresh

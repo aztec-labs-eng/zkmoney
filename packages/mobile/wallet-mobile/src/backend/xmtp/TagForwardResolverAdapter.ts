@@ -22,17 +22,11 @@
  */
 
 import type { ITagForwardResolver, RegistryTagResolution } from "@obsidion/front-core"
-import type { ContactStorage, TagService } from "@obsidion/front-core"
 import { TagValidationError } from "@obsidion/front-core"
 import { resolveTagViaRegistry } from "../../platform/oxide/registryTagResolution"
 
 export class TagForwardResolverAdapter implements ITagForwardResolver {
   constructor(
-    // Retained for the frozen XmtpInboxReceiverDriverMount construction; both
-    // are unused after the Registry cutover and are removed together with the
-    // mount's TagService wiring when the XMTP construction is cut over.
-    _contactStorage: ContactStorage,
-    _tagService: TagService,
     private readonly resolveTag: (
       tag: string,
     ) => Promise<RegistryTagResolution> = resolveTagViaRegistry,

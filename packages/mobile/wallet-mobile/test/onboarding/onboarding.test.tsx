@@ -6,7 +6,6 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { Platform } from "react-native"
 
 const mocks = vi.hoisted(() => {
-  const ensGatewayUrl = "https://ens-gateway.test"
   const l2Address = "0x" + "11".repeat(32)
   const rollupAddress = "rollup-test"
   const fakeSecret = { toBigInt: () => 1234n }
@@ -34,8 +33,6 @@ const mocks = vi.hoisted(() => {
   // shared helper); registration itself goes through registerOxideAccount
   // below — the ens-gateway is out of the create path entirely.
   const isTagRegisteredOnRegistry = vi.fn(async (tag: string) => lookupResults.get(tag) ?? false)
-  // l2Address (lowercase) -> tag returned by the gateway's /resolve-owner/.
-  const ownerTags = new Map<string, string>()
   const fetchCalls: Array<{ url: string; body?: Record<string, unknown> }> = []
   const identityEntries: Record<string, { usertag: string; l2Address: string; updatedAt: number }> =
     {}
@@ -62,7 +59,6 @@ const mocks = vi.hoisted(() => {
   })
   const registerOxideAccount = vi.fn(oxideRegistered)
   return {
-    ensGatewayUrl,
     l2Address,
     rollupAddress,
     fakeSecret,
@@ -77,7 +73,6 @@ const mocks = vi.hoisted(() => {
     generate,
     lookupResults,
     isTagRegisteredOnRegistry,
-    ownerTags,
     fetchCalls,
     identityEntries,
     recordPasskeyIdentityMapping,
@@ -230,10 +225,6 @@ vi.mock("../../modules/native-ui", () => ({
 }))
 
 vi.mock("../../src/config", () => ({
-  // ENS_GATEWAY_URL survives only for the login-recovery resolveOwner path
-  // (dropped in the U4 self-tag persistence cutover); the create flow makes
-  // zero gateway calls.
-  ENS_GATEWAY_URL: mocks.ensGatewayUrl,
   IS_SIMULATOR: true,
   WAITLIST_URL: mocks.waitlistUrl,
 }))
@@ -312,30 +303,17 @@ function jsonResponse(body: unknown, status = 200): Response {
   })
 }
 
-function mockEnsGatewayFetch() {
+// Onboarding makes ZERO HTTP calls post-cutover (registration + resolution are
+// stubbed at module level). Record anything that slips through and answer 500
+// so a regression that reintroduces a network call fails loudly in the
+// `fetchCalls` assertions instead of silently succeeding.
+function stubRecordingFetch() {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input)
       const parsedBody = init?.body ? JSON.parse(init.body as string) : undefined
       mocks.fetchCalls.push({ url, body: parsedBody })
-
-      if (url.includes("/lookup/")) {
-        const tag = decodeURIComponent(url.split("/lookup/")[1] ?? "")
-        return jsonResponse({
-          exists: mocks.lookupResults.get(tag) ?? false,
-          status: mocks.lookupResults.get(tag) ? "active" : "not_found",
-        })
-      }
-
-      if (url.includes("/resolve-owner/")) {
-        const address = decodeURIComponent(url.split("/resolve-owner/")[1] ?? "")
-        return jsonResponse({
-          tag: mocks.ownerTags.get(address.toLowerCase()) ?? null,
-          xmtpAddress: null,
-        })
-      }
-
       return jsonResponse({ error: `unexpected URL: ${url}` }, 500)
     }),
   )
@@ -346,7 +324,6 @@ function resetSharedMocks() {
   mocks.shakeOverride.handler = null
   mocks.storedAccount.current = { name: "Account 1" }
   mocks.lookupResults.clear()
-  mocks.ownerTags.clear()
   mocks.fetchCalls.length = 0
   for (const key of Object.keys(mocks.identityEntries)) {
     delete mocks.identityEntries[key]
@@ -357,7 +334,7 @@ function resetSharedMocks() {
   mocks.registerOxideAccount.mockReset()
   mocks.registerOxideAccount.mockImplementation(mocks.oxideRegistered)
   vi.clearAllMocks()
-  mockEnsGatewayFetch()
+  stubRecordingFetch()
 }
 
 describe("OnboardingScreen tag registration", () => {
@@ -697,17 +674,18 @@ describe("OnboardingScreen login flow", () => {
     expect(mocks.routerReplace).not.toHaveBeenCalled()
   })
 
-  it("logs in via Show all passkeys and recovers the tag from the gateway", async () => {
+  it("logs in via Show all passkeys; a map-miss lands home tag-less (no reverse lookup exists)", async () => {
     seedSavedAccounts()
 
     // The picked credential is unknown to the identity map: it derives an
-    // address absent from the saved list, and only the gateway knows its tag.
+    // address absent from the saved list. The gateway reverse lookup is gone
+    // (the Registry stores only the one-way nameHash), so the user lands home
+    // tag-less; the profile re-enter/verify affordance is the recovery path.
     const unknownAddress = "0x" + "44".repeat(32)
     mocks.createAccount.mockResolvedValueOnce({
       ...mocks.account,
       getAddress: () => ({ toString: () => unknownAddress }),
     })
-    mocks.ownerTags.set(unknownAddress, "lost-tag")
 
     render(<OnboardingScreen />)
     await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
@@ -721,21 +699,15 @@ describe("OnboardingScreen login flow", () => {
 
     // No credentialId: the iOS sheet must list EVERY passkey for the app.
     expect(mocks.createAccount).toHaveBeenCalledWith(true, "WEB_AUTHN", expect.any(Function))
-    expect(mocks.fetchCalls.map((call) => call.url)).toContain(
-      `${mocks.ensGatewayUrl}/resolve-owner/${encodeURIComponent(unknownAddress)}`,
-    )
-    expect(mocks.recordCurrentWalletIdentityTag).toHaveBeenCalledWith({
-      l2Address: unknownAddress,
-      tag: "lost-tag",
-    })
-    // The map gets healed with the recovered tag.
+    // Zero gateway traffic; no tag recovered, nothing persisted or renamed.
+    expect(mocks.fetchCalls).toHaveLength(0)
+    expect(mocks.recordCurrentWalletIdentityTag).not.toHaveBeenCalled()
+    expect(mocks.updateAccount).not.toHaveBeenCalled()
+    // The map still gets healed with the address (tag unknown).
     expect(mocks.recordPasskeyIdentityMapping).toHaveBeenCalledWith({
       l2Address: unknownAddress,
-      usertag: "lost-tag",
+      usertag: undefined,
     })
-    // The placeholder account name is patched so a future signing-key
-    // rotation labels its replacement passkey with the tag.
-    expect(mocks.updateAccount).toHaveBeenCalledWith(expect.objectContaining({ name: "@lost-tag" }))
     expect(mocks.registerOxideAccount).not.toHaveBeenCalled()
   })
 
@@ -755,9 +727,7 @@ describe("OnboardingScreen login flow", () => {
       l2Address: mocks.l2Address,
       tag: "honk-goose",
     })
-    expect(mocks.fetchCalls.map((call) => call.url)).not.toContain(
-      `${mocks.ensGatewayUrl}/resolve-owner/${encodeURIComponent(mocks.l2Address)}`,
-    )
+    expect(mocks.fetchCalls).toHaveLength(0)
   })
 
   it("returns to the picker when the all-passkeys prompt is cancelled", async () => {

@@ -1,9 +1,7 @@
-import { normalizeTag, type TagService } from "@obsidion/front-core"
+import { normalizeTag } from "@obsidion/front-core"
 
 import { UserProfileStorage } from "./UserProfileStorage"
 import type { CurrentWalletIdentity, PersistedUserProfile } from "./types"
-
-type OwnerResolver = Pick<TagService, "resolveOwner">
 
 interface RecordIdentityTagArgs {
   l2Address: string
@@ -17,11 +15,12 @@ interface LoadArgs {
 }
 
 interface HydrateArgs extends LoadArgs {
-  tagService?: OwnerResolver
   /**
-   * Optional offline tag source — the synced-Keychain passkey identity map.
-   * Consulted after local profile storage and before the gateway, so a
-   * reinstalled app recovers its tag without a network round-trip.
+   * Optional offline tag source — the synced-Keychain passkey identity map,
+   * consulted after local profile storage. This is the LAST resort: the oxide
+   * Registry stores only the one-way nameHash, so no service can reverse an
+   * address to its plaintext tag. On a total miss the identity is tag-less and
+   * the profile re-enter/verify affordance is the recovery path.
    */
   keychainTagResolver?: (l2Address: string) => Promise<string | null>
 }
@@ -77,7 +76,6 @@ export async function loadCurrentWalletIdentity({
 export async function hydrateCurrentWalletIdentity({
   l2Address,
   storage,
-  tagService,
   keychainTagResolver,
 }: HydrateArgs): Promise<CurrentWalletIdentity> {
   if (!l2Address) return emptyCurrentWalletIdentity()
@@ -100,25 +98,12 @@ export async function hydrateCurrentWalletIdentity({
         })
       }
     } catch {
-      // Keychain is a best-effort source — fall through to the gateway.
+      // Keychain is a best-effort source — a failure lands the tag-less
+      // identity below (re-enter/verify is the recovery path).
     }
   }
 
-  if (!tagService) return localIdentity
-
-  try {
-    const owner = await tagService.resolveOwner(normalizedAddress)
-    const tag = tagFromOwnerResolution(owner)
-    if (!tag) return localIdentity
-
-    await saveTagIfChanged(profileStorage, tag)
-    return deriveCurrentWalletIdentity({
-      l2Address: normalizedAddress,
-      tag,
-    })
-  } catch {
-    return localIdentity
-  }
+  return localIdentity
 }
 
 export async function recordCurrentWalletIdentityTag({
@@ -138,12 +123,6 @@ export async function recordCurrentWalletIdentityTag({
     l2Address: normalizedAddress,
     tag: normalizedTag,
   })
-}
-
-function tagFromOwnerResolution(
-  owner: Awaited<ReturnType<OwnerResolver["resolveOwner"]>>,
-): string {
-  return owner.tag ? normalizeTag(owner.tag) : ""
 }
 
 async function saveTagIfChanged(storage: UserProfileStorage, tag: string): Promise<void> {

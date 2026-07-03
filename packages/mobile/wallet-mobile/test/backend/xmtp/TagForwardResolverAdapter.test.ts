@@ -21,20 +21,11 @@ function resolved(l2Address: string): RegistryTagResolution {
   }
 }
 
-// The adapter's first two constructor args are retained only for the frozen
-// XmtpInboxReceiverDriverMount construction; resolution never touches them. A
-// ContactStorage stub whose findByTag would hand back a STALE address lets a
-// test prove the local-first cache fast path is gone.
+// The adapter takes only the resolver: there is structurally no contact-cache
+// fast path anymore (a stale cached tag can never vouch for a sender), and the
+// gateway TagService param died with the ens-gateway cutover.
 function makeAdapter(resolveTag: (tag: string) => Promise<RegistryTagResolution>) {
-  const findByTag = vi.fn(async () => ({
-    address: "0xstale-cached-address",
-    addressKind: "aztec-l2",
-  }))
-  type Args = ConstructorParameters<typeof TagForwardResolverAdapter>
-  const contactStorage = { findByTag } as unknown as Args[0]
-  const tagService = {} as unknown as Args[1]
-  const adapter = new TagForwardResolverAdapter(contactStorage, tagService, resolveTag)
-  return { adapter, findByTag }
+  return { adapter: new TagForwardResolverAdapter(resolveTag) }
 }
 
 describe("TagForwardResolverAdapter", () => {
@@ -68,10 +59,4 @@ describe("TagForwardResolverAdapter", () => {
     expect(await adapter.resolveL2("../evil")).toBeNull()
   })
 
-  it("never consults the contact cache — a stale cached tag cannot vouch; the Registry wins", async () => {
-    const { adapter, findByTag } = makeAdapter(async () => resolved(SENDER_L2))
-    const result = await adapter.resolveL2("alice")
-    expect(result).toEqual({ l2Address: SENDER_L2 })
-    expect(findByTag).not.toHaveBeenCalled()
-  })
 })

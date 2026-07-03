@@ -17,7 +17,7 @@ interface ClaimRandomTagArgs {
 interface ResolveAvailableTagArgs {
   /** The tag already shown to the user on the welcome screen — tried first. */
   preferredTag: string
-  /** Availability probe (e.g. TagService.lookupTag().exists). */
+  /** Availability probe (e.g. isTagRegisteredOnRegistry). */
   isTaken: (tag: string) => Promise<boolean>
   /** Produces a fresh random tag for retries after a taken result. */
   generateTag: () => string

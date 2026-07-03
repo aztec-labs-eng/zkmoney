@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import { View, StyleSheet, Linking } from "react-native"
 import { useRouter } from "expo-router"
-import { AccountStorage, TagService, normalizeTag, useAccountContext } from "@obsidion/front-core"
+import { AccountStorage, normalizeTag, useAccountContext } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import {
   NativeOnboardingV3TutorialView,
@@ -9,7 +9,7 @@ import {
   OnboardingV3Phase,
   OnboardingV3WelcomeVariant,
 } from "../modules/native-ui"
-import { ENS_GATEWAY_URL, WAITLIST_URL } from "../src/config"
+import { WAITLIST_URL } from "../src/config"
 import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
 import { PasskeyIdentityMapStore } from "../src/platform/passkey/PasskeyIdentityMapStore"
 import { isSecurityKeyPrfSupported } from "../src/platform/passkey/prfOsFloor"
@@ -412,20 +412,13 @@ export default function OnboardingScreen() {
       const account = await createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {})
       if (!account) throw new Error("Could not log in to this account")
 
-      // Recover the picked credential's usertag: the saved list first (the
-      // map may know the ADDRESS under another credential), then a gateway
-      // reverse lookup. Best-effort — without a tag the user still lands
-      // home, where identity hydration retries the lookup.
+      // Recover the picked credential's usertag from the saved list (the map
+      // may know the ADDRESS under another credential). There is no reverse
+      // lookup beyond it — the Registry stores only the one-way nameHash — so
+      // on a miss the user lands home tag-less and the profile re-enter/verify
+      // affordance is the recovery path for a remembered tag.
       const l2Address = account.getAddress().toString()
-      let usertag = savedAccounts.find((a) => a.l2Address === l2Address.toLowerCase())?.usertag
-      if (!usertag) {
-        try {
-          const tagService = new TagService(ENS_GATEWAY_URL)
-          usertag = (await tagService.resolveOwner(l2Address)).tag ?? undefined
-        } catch (err) {
-          console.warn("[Onboarding] reverse tag lookup failed:", err)
-        }
-      }
+      const usertag = savedAccounts.find((a) => a.l2Address === l2Address.toLowerCase())?.usertag
 
       if (usertag) {
         await recordCurrentWalletIdentityTag({ l2Address, tag: usertag })
