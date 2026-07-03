@@ -39,7 +39,7 @@ The wallet is "mobile-first": packaging treats the iOS app as the primary runtim
 | `@obsidion/sdk`                  | Direct contract callers: `ObsidionAccountEntrypoint`, `TokenService`, `PaylinkService`, `IdentityRegistryService`, `ClientFeeService`. |
 | `@obsidion/front-core`           | Storage adapters, HTTP service clients, in-memory aggregators, React hooks. No contract calls of its own.                                                    |
 | `@obsidion/proving-progress`     | Standalone `EventEmitter` consumed by SDK + mobile UI to drive proving-stage UI.                                                                             |
-| `packages/l1-bridge`             | Solidity contracts (`StealthDepositFactory`, `StealthDeposit`, `ObsidionTokenPortal`, `EnrollmentPortal`, `ObsidionStealthResolver`) + TS utils.             |
+| `packages/l1-bridge`             | Solidity contracts (`EnrollmentPortal`; the CREATE2 stealth set is deleted) + TS utils (derivation/hash, `TEEPortalAbi` mirror, local test-harness deploys). |
 | `packages/backend/*`             | Five Express services (address-registry, paylinkStorage, email-registry, fees, account-service). The ens-gateway and bridge-relayer packages were deleted with the legacy-stack decommission (their deployed instances keep serving legacy-branch builds).                                                  |
 | `packages/mobile/wallet-mobile`  | Nested pnpm workspace. React Native + Expo + SwiftUI native screens + JSI Rust prover/simulator + on-device SQLite PXE store.                                |
 | `packages/mobile/{aztec,noir}/*` | Forks of `@aztec/{foundation,bb.js,noir-acvm_js,noir-noirc_abi,simulator}` that replace WASM with JSI Rust.                                                  |
@@ -178,7 +178,7 @@ A paylink lets a sender escrow tokens against an off-chain identity claim. All t
 
 ### 2.4 L1↔L2 token bridge
 
-CEX-style deposits: the user transfers tokens to an L1 address; everything else is automated by the bridge-relayer. There is one deposit flow — CREATE2 stealth — described below.
+CEX-style deposits: the user transfers tokens to an L1 address; everything else is automated. The live flow is SIPA (§3.4.4); the retired CREATE2 stealth flow is described below for reference.
 
 > **Transitional (lazy-claim migration):** the relayer-side L2 claim is retired — upstream removed the explicit `asserted_token.claim` entrypoint in favor of **wallet-side lazy-claim**: the SDK records an L1 deposit as an `UnclaimedDeposit` (via `store_unclaimed_deposit`) and absorbs it on the recipient's first transfer/withdraw. The relayer sweep/claim flow described below fails closed pending its Track 2 (SIPA) replacement.
 
@@ -454,14 +454,11 @@ The address-registry pattern decouples deploys from code: services read contract
 
 `packages/l1-bridge/contracts/` (Solidity, Forge):
 
-- `StealthDepositFactory.sol` — CREATE2 factory; salts derived from recipientHash/stealthTag.
-- `StealthDeposit.sol` — single-shot constructor that sweeps + calls the portal's `deposit(bytes32,uint256)` via `ITEEPortal`.
+- `EnrollmentPortal.sol` — stores App Attest pubkeys. The only obsidion-owned L1 contract left: the CREATE2 stealth set (`StealthDepositFactory.sol`, `StealthDeposit.sol`, `ObsidionStealthResolver.sol`) was deleted with the stealth-deposit decommission (the deployed Sepolia instances keep serving legacy-branch builds).
 
 The L1↔L2 deposit portal itself is the **vendored oxide `TEEPortal`** (in `vendor/oxide/l1-contracts`), which builds the Aztec L1→L2 message with a `recipientHash`-bound `contentHash`. obsidion compiles the vendored sources into its own Forge build; the remappings mirror oxide's layout after its `src/{core,periphery,generated}/` split — `@core/`, `@periphery/`, `@generated/` point at the matching `vendor/oxide/l1-contracts/src/` subdirs (the compile gate `TEEPortalCompileGate.t.sol` exercises `@core/TEEPortal.sol` + `@periphery/Pool.sol`).
-- `EnrollmentPortal.sol` — stores App Attest pubkeys.
-- `ObsidionStealthResolver.sol` — ENSIP-10 wildcard resolver, EIP-3668 CCIP-Read.
 
-Deployed via Forge scripts; addresses surface in `deployed-contracts.json` under `l1Addresses`.
+The package's TS side keeps the shared derivation/hash utilities (`derivation.ts`, `hash.ts` — consumed by the SIPA crypto and the SDK), the `TEEPortalAbi` mirror with its oxide ABI-parity tests, and the local/test-harness deploy helpers (`deployBridgeContracts*` — MockERC20 + TEEPortal + Pool on anvil; there is no production L1 deploy surface anymore). Sandbox addresses surface in `deployed-contracts.json` under `l1Addresses`.
 
 ### 3.7 Cross-package data flow examples
 

@@ -1,8 +1,8 @@
 /**
  * L1 Contract Deployment utilities
  *
- * Deploys the oxide TEEPortal, StealthDepositFactory, an Atlatl Pool, and a
- * MockERC20 underlying token for sandbox / testnet bridge bringup.
+ * Deploys the oxide TEEPortal, an Atlatl Pool, and a MockERC20 underlying
+ * token for local sandbox / test-harness bridge bringup.
  *
  * TEE attestation (registerTee + signed withdrawals) is wired separately —
  * the zero-address path here lets the portal accept deposits but `withdraw`
@@ -108,7 +108,6 @@ export interface DeploymentResult {
   registryAddress: Address
   /** Atlatl Pool the portal pins as its `POOL` immutable. */
   pool: Address
-  stealthDepositFactory?: Address
 }
 
 /**
@@ -124,32 +123,11 @@ export interface AztecL1Wiring {
 }
 
 /**
- * Deploy ONLY the StealthDepositFactory — the single obsidion-owned L1
- * contract. This is the production deploy surface: the token and TEEPortal
- * are oxide-deployed (their addresses arrive via oxide's env-registry
- * manifest), so obsidion tooling must never deploy them on shared networks.
- */
-export async function deployStealthDepositFactory(
-  walletClient: WalletClient,
-  publicClient: PublicClient,
-): Promise<Address> {
-  console.log("Deploying StealthDepositFactory...")
-  const stealthDepositFactory = await deployContract(
-    walletClient,
-    publicClient,
-    "StealthDepositFactory",
-    [],
-  )
-  console.log(`  StealthDepositFactory deployed at: ${stealthDepositFactory}`)
-  return stealthDepositFactory
-}
-
-/**
  * LOCAL/TEST HARNESS ONLY: deploy the full L1 bridge stack (MockERC20 +
- * TEEPortal + StealthDepositFactory) on a private chain (anvil/fork). On
- * shared networks the token and portal are oxide-owned — production tooling
- * deploys only the factory via `deployStealthDepositFactory` above. Callers:
- * ens-gateway local-ens setup, l1-bridge TS tests.
+ * TEEPortal + Pool) on a private chain (anvil/fork). On shared networks the
+ * token and portal are oxide-owned — there is no obsidion-owned L1 contract
+ * to deploy anymore (the CREATE2 stealth factory is retired). Callers:
+ * backend sandbox deploy, SDK sandbox test harness.
  *
  * Note: the portal is deployed but NOT initialized. Call `initializePortal`
  * after deploying the L2 bridge to bind it. The refund verifier slots are set
@@ -214,22 +192,11 @@ export async function deployBridgeContracts(
   ])
   console.log(`  TEEPortal deployed at: ${tokenPortal}`)
 
-  // 4. StealthDepositFactory — obsidion-side CREATE2 factory.
-  console.log("Deploying StealthDepositFactory...")
-  const stealthDepositFactory = await deployContract(
-    walletClient,
-    publicClient,
-    "StealthDepositFactory",
-    [],
-  )
-  console.log(`  StealthDepositFactory deployed at: ${stealthDepositFactory}`)
-
   return {
     tokenPortal,
     testToken,
     registryAddress: aztec.registry,
     pool,
-    stealthDepositFactory,
   }
 }
 
@@ -266,7 +233,7 @@ export async function initializePortal(
  * Load MockERC20 artifact from test contract output
  */
 function loadMockERC20Artifact(): { abi: any; bytecode: Hex } {
-  const artifactPath = join(__dirname, "..", "out", "StealthDeposit.t.sol", "MockERC20.json")
+  const artifactPath = join(__dirname, "..", "out", "MockERC20.sol", "MockERC20.json")
   const artifact = JSON.parse(readFileSync(artifactPath, "utf-8"))
   return {
     abi: artifact.abi,
@@ -492,22 +459,11 @@ export async function deployBridgeContractsWithRealNitro(
     waitForReceipt: true,
   })
 
-  // 9. StealthDepositFactory — obsidion-side CREATE2 factory.
-  console.log("Deploying StealthDepositFactory...")
-  const stealthDepositFactory = await deployContract(
-    walletClient,
-    publicClient,
-    "StealthDepositFactory",
-    [],
-  )
-  console.log(`  StealthDepositFactory deployed at: ${stealthDepositFactory}`)
-
   return {
     tokenPortal: portal.address.toString() as Address,
     testToken,
     registryAddress: aztec.registry,
     pool: poolEth.toString() as Address,
-    stealthDepositFactory,
     portal,
     nitroValidatorAddress: nitroValidatorEth.toString() as Address,
     certManagerAddress: certManagerEth.toString() as Address,

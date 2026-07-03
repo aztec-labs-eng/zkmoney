@@ -21,56 +21,17 @@ export {
   CONSTANT_SECRET,
 } from "./hash.js"
 
-// Sweep Manager (CREATE2 stealth flow)
-export { SweepManager, type SweepManagerConfig, type StealthSweepResult } from "./SweepManager.js"
-
-// Stealth key derivation and ECDH
-export {
-  deriveStealthKeys,
-  deriveRefundBaseKeys,
-  generateStealthDeposit,
-  identifyDeposit,
-  recoverSharedSecret,
-  extractViewingKeyNode,
-  generateDeterministicEphemeralKey,
-  generateDeterministicRefundAddress,
-  deriveRefundPrivateKey,
-  scanStealthDeposits,
-  STEALTH_PURPOSE,
-  type StealthKeys,
-  type RefundBaseKeys,
-  type StealthDepositParams,
-  type ScannedStealthDeposit,
-} from "./stealth.js"
-
 // Byte conversion utilities
 export { bigIntToBytes, bigIntToBytes32 } from "./utils.js"
 
-// CREATE2 address computation
-export { computeSalt, computeDepositAddress, loadStealthDepositBytecode } from "./create2.js"
-
-// Canonical full-chain stealth deposit derivation (shared by gateway + client)
-export {
-  deriveStealthDepositAddress,
-  type StealthDepositDerivationInput,
-  type StealthDepositDerivation,
-} from "./deriveStealthDepositAddress.js"
-
 // Contract ABIs
-export {
-  BridgePolicyAbi,
-  TEEPortalAbi,
-  StealthDepositFactoryAbi,
-  StealthDepositAbi,
-  StealthDepositBytecode,
-  ObsidionStealthResolverAbi,
-} from "./contracts/index.js"
+export { TEEPortalAbi } from "./contracts/index.js"
 
-// Deployment utilities. deployStealthDepositFactory is the PRODUCTION deploy
-// surface (the only obsidion-owned L1 contract); the full-stack helpers are
-// local/test harness only — token + portal are oxide-owned on shared networks.
+// Deployment utilities — local/test harness only: token + portal are
+// oxide-owned on shared networks, and the retired CREATE2 stealth factory
+// was the last obsidion-owned L1 contract, so there is no production L1
+// deploy surface anymore.
 export {
-  deployStealthDepositFactory,
   deployBridgeContracts,
   deployBridgeContractsWithRealNitro,
   initializePortal,
@@ -82,7 +43,7 @@ export {
 
 // Vendored test-only attestation utilities (oxide@bd42c7c, formerly the
 // un-exported @oxide/end-to-end-oxide package). Consumed by deploy.ts here and
-// by bridge-relayer's registerTeeSigner via @obsidion/l1-bridge.
+// by the SDK sandbox harness's registerTeeSigner via @obsidion/l1-bridge.
 export {
   generateTestAttestation,
   generateTestCertChain,

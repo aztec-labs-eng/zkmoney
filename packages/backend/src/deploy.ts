@@ -275,15 +275,15 @@ function getSavedArtifactHash(contractName: string, options: DeployOptions): str
  * Save L1 contract addresses to the registry's top-level `l1Addresses`
  * section, keyed by network, merging over existing slots.
  *
- * On testnet+ only the obsidion-owned slots (factory, resolver) may be
- * written — the oxide-owned slots (token, portal) are sync-from-oxide's
- * property (the runtime reads them from the manifest; the file slots are
- * only the fallback tier). On sandbox the full locally-deployed set is
- * written, since the local anvil stack is obsidion-deployed end to end.
+ * Only sandbox writes here now: the local anvil stack is obsidion-deployed
+ * end to end. On testnet+ the L1 contracts (token, portal) are oxide-owned —
+ * the runtime reads them from the manifest, and sync-from-oxide owns the
+ * registry-file fallback slots; obsidion tooling deploys nothing on L1 there
+ * (the CREATE2 stealth factory this used to write is retired).
  */
 function saveL1Addresses(
   network: string,
-  addresses: { factory: string; token?: string; portal?: string; resolver?: string },
+  addresses: { token: string; portal: string },
   registryPath: string = DEFAULT_REGISTRY_PATH,
 ): void {
   let registry: Record<string, unknown> = {}
@@ -1937,7 +1937,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   let l1PortalAddress = options.portalAddress
   let l1TokenAddress: string | undefined
-  let l1FactoryAddress: string | undefined
 
   // Load existing L1 addresses from local registry file (the remote ContractService
   // registry may not have L1 addresses, so read directly from the JSON file).
@@ -1950,27 +1949,21 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     if (l1Addrs && !skipL1Load) {
       if (!l1PortalAddress && l1Addrs.portal) l1PortalAddress = l1Addrs.portal
       if (!l1TokenAddress && l1Addrs.token) l1TokenAddress = l1Addrs.token
-      if (!l1FactoryAddress && l1Addrs.factory) l1FactoryAddress = l1Addrs.factory
     }
   } catch {}
 
-  // Step F0 is per-network:
-  //   - SANDBOX: deploy the FULL local L1 stack (MockERC20 + TEEPortal +
-  //     StealthDepositFactory) on anvil and mint test tokens — the local
-  //     environment is obsidion-deployed end to end (mocked enclave signer).
-  //   - testnet+: deploy ONLY the StealthDepositFactory, the single
-  //     obsidion-owned L1 contract. The L1 token and TEEPortal are
-  //     oxide-owned: their addresses arrive via oxide's env-registry
-  //     manifest (runtime) and sync-from-oxide (registry-file fallback
-  //     slots); obsidion tooling must never deploy them on shared networks.
+  // Step F0 is SANDBOX-ONLY: deploy the local L1 stack (MockERC20 +
+  // TEEPortal + pool) on anvil and mint test tokens — the local environment
+  // is obsidion-deployed end to end (mocked enclave signer). On testnet+
+  // there is nothing left to deploy: the L1 token and TEEPortal are
+  // oxide-owned (addresses arrive via oxide's env-registry manifest at
+  // runtime, sync-from-oxide fills the registry-file fallback slots), and
+  // the CREATE2 stealth factory — formerly the single obsidion-owned L1
+  // contract — is retired.
   const isSandbox = network === Network.SANDBOX
-  const needsL1Deploy = isSandbox ? !l1PortalAddress : !l1FactoryAddress
+  const needsL1Deploy = isSandbox && !l1PortalAddress
   if (options.deployL1 && needsL1Deploy) {
-    console.log(
-      `\n📦 Step F0: Deploying ${
-        isSandbox ? "local L1 bridge stack" : "StealthDepositFactory"
-      } (${network})...`,
-    )
+    console.log(`\n📦 Step F0: Deploying local L1 bridge stack (${network})...`)
 
     try {
       const { createPublicClient, createWalletClient, http } = await import("viem")
@@ -2011,18 +2004,15 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
         l1PortalAddress = l1Deployment.tokenPortal
         l1TokenAddress = l1Deployment.testToken
-        l1FactoryAddress = l1Deployment.stealthDepositFactory
 
         console.log(`   ✅ TokenPortal: ${l1PortalAddress}`)
         console.log(`   ✅ MockERC20:   ${l1TokenAddress}`)
-        console.log(`   ✅ Factory:     ${l1FactoryAddress}`)
 
         saveL1Addresses(
           network,
           {
             token: l1TokenAddress!,
             portal: l1PortalAddress,
-            factory: l1FactoryAddress!,
           },
           options.registryPath,
         )
@@ -2052,14 +2042,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           mintAmount,
         )
         console.log(`   ✅ Minted 10,000 test tokens to depositor ${depositor}`)
-      } else {
-        const { deployStealthDepositFactory } = await import("@obsidion/l1-bridge")
-
-        l1FactoryAddress = await deployStealthDepositFactory(l1Wallet as any, l1Public as any)
-        console.log(`   ✅ Factory: ${l1FactoryAddress}`)
-
-        // Save the factory; oxide-owned token/portal slots are preserved untouched.
-        saveL1Addresses(network, { factory: l1FactoryAddress! }, options.registryPath)
       }
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)

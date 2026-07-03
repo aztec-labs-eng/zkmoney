@@ -9,7 +9,6 @@ import {
   deriveL1Address,
   computeStealthRecipientHash,
   computeClaimContentHash,
-  computeSalt,
   CONSTANT_SECRET_HASH,
   TEEPortalAbi,
 } from "../src/index.js"
@@ -134,40 +133,6 @@ describe("L1 Bridge", () => {
 
       // First byte should be 0 for Field compatibility
       expect(hash.slice(2, 4)).toBe("00")
-    })
-  })
-
-  describe("CREATE2 Salt", () => {
-    it("should compute deterministic salt", () => {
-      const recipientHash = ("0x" + "2a".repeat(32)) as `0x${string}`
-      const refundAddress = "0x1234567890123456789012345678901234567890" as `0x${string}`
-      const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
-
-      const salt1 = computeSalt(recipientHash, refundAddress, tokenAddress)
-      const salt2 = computeSalt(recipientHash, refundAddress, tokenAddress)
-
-      expect(salt1).toBe(salt2)
-      expect(salt1).toMatch(/^0x[a-fA-F0-9]{64}$/)
-    })
-
-    it("should produce different salts for different recipient hashes", () => {
-      const refundAddress = "0x1234567890123456789012345678901234567890" as `0x${string}`
-      const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
-
-      const salt1 = computeSalt(("0x" + "aa".repeat(32)) as `0x${string}`, refundAddress, tokenAddress)
-      const salt2 = computeSalt(("0x" + "bb".repeat(32)) as `0x${string}`, refundAddress, tokenAddress)
-
-      expect(salt1).not.toBe(salt2)
-    })
-
-    it("should produce different salts for different refund addresses", () => {
-      const recipientHash = ("0x" + "2a".repeat(32)) as `0x${string}`
-      const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
-
-      const salt1 = computeSalt(recipientHash, "0x1111111111111111111111111111111111111111", tokenAddress)
-      const salt2 = computeSalt(recipientHash, "0x2222222222222222222222222222222222222222", tokenAddress)
-
-      expect(salt1).not.toBe(salt2)
     })
   })
 

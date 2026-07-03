@@ -64,7 +64,7 @@ function ethAddressFromHex(address: Address): EthAddress {
 }
 
 /**
- * Several obsidion call sites (e.g. `stealth.test.ts`, the test helpers)
+ * Several obsidion call sites (e.g. the bridge test helpers)
  * pass a `0x…` hex string where the TS signature says `AztecAddress`. The
  * pre-vendor hash module silently accepted that via `recipient.toString()`;
  * oxide's vendored helpers call `recipient.toField()` and reject strings.
