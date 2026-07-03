@@ -53,6 +53,7 @@ export function ClaimPaylinkNative({
   const [step, setStep] = useState<ClaimStep>("input")
   const [parsedAmount, setParsedAmount] = useState("")
   const [parsedType, setParsedType] = useState("")
+  const [parsedEmail, setParsedEmail] = useState("")
   const [errorMessage, setErrorMessage] = useState("")
   const [provingStage, setProvingStage] = useState("")
   const [provingElapsed, setProvingElapsed] = useState(0)
@@ -130,6 +131,7 @@ export function ClaimPaylinkNative({
     setStep("input")
     setParsedAmount("")
     setParsedType("")
+    setParsedEmail("")
     setErrorMessage("")
     setProvingStage("")
     setProvingElapsed(0)
@@ -152,6 +154,7 @@ export function ClaimPaylinkNative({
       setStep("input")
       setParsedAmount("")
       setParsedType("")
+      setParsedEmail("")
       setErrorMessage("")
       setProvingStage("")
       setProvingElapsed(0)
@@ -180,6 +183,7 @@ export function ClaimPaylinkNative({
     setStep("input")
     setParsedAmount("")
     setParsedType("")
+    setParsedEmail("")
     setErrorMessage("")
     setProvingStage("")
     setProvingElapsed(0)
@@ -453,6 +457,7 @@ export function ClaimPaylinkNative({
       setErrorMessage("")
       setParsedAmount("")
       setParsedType("")
+      setParsedEmail("")
       setCachedEmail("")
       cachedZkProofRef.current = null
 
@@ -461,6 +466,7 @@ export function ClaimPaylinkNative({
         parsedParamsRef.current = params
         setParsedAmount(formatAmount(params.amount))
         setParsedType(PAYLINK_TYPE_LABELS[params.paylinkType] ?? params.paylinkType)
+        setParsedEmail(params.email ?? "")
 
         if (obsidionAccount) {
           const callerAddress = obsidionAccount.getAddress().toString()
@@ -1130,6 +1136,7 @@ export function ClaimPaylinkNative({
       step={step}
       parsedAmount={parsedAmount}
       parsedType={parsedType}
+      parsedEmail={parsedEmail}
       provingStage={provingStage}
       provingElapsed={provingElapsed}
       signing={signing}

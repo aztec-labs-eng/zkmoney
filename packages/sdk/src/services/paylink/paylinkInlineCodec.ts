@@ -9,6 +9,7 @@ import { FieldLike } from "@aztec/aztec.js/abi"
 import { Buffer } from "buffer"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { Point } from "@aztec/foundation/curves/grumpkin"
+import { EMAIL_LEN } from "../../email/utils.js"
 
 // Bump when the packet layout changes. Decode rejects any other value, so a bump bricks
 // older links (acceptable under the hard-cut, no-back-compat posture).
@@ -23,6 +24,7 @@ const KEY_TX_HASH = 5
 const KEY_AMOUNT = 6
 const KEY_COMMITMENT = 7 // omitted when absent / zero (direct paylinks)
 const KEY_TAGGING_PUBLIC_KEY = 8 // the master tagging public key — the one key not derived from `secret`
+const KEY_EMAIL = 9 // plaintext claim email (email flavor only); display hint for the claimer
 
 // Pinned paylink-type <-> int map, independent of any TS enum declaration order. The strings
 // are the `ContractName` values from `DEFAULT_CONTRACTS`.
@@ -98,6 +100,10 @@ export function encodePaylinkInline(params: PaylinkParams): string {
     const c = fieldLikeToFr(params.commitment)
     if (!c.isZero()) m.set(KEY_COMMITMENT, c.toBuffer())
   }
+  if (params.email) {
+    if (Buffer.byteLength(params.email, "utf8") > EMAIL_LEN) throw new Error("email too long")
+    m.set(KEY_EMAIL, params.email)
+  }
   m.set(KEY_TAGGING_PUBLIC_KEY, params.taggingPublicKey.toBuffer())
 
   const cbor = cborEncode(m)
@@ -140,6 +146,15 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       commitment = Fr.fromBuffer(Buffer.from(commitmentBytes))
     }
 
+    let email: string | undefined
+    const emailVal = m.get(KEY_EMAIL)
+    if (emailVal !== undefined) {
+      if (typeof emailVal !== "string" || Buffer.byteLength(emailVal, "utf8") > EMAIL_LEN) {
+        throw new Error("email")
+      }
+      email = emailVal
+    }
+
     const taggingPublicKeyBytes = m.get(KEY_TAGGING_PUBLIC_KEY)
     if (
       !(taggingPublicKeyBytes instanceof Uint8Array) ||
@@ -156,6 +171,7 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       paylinkType,
       amount: bytesToAmount(amountBytes),
       commitment,
+      email,
       taggingPublicKey,
     }
   } catch {
