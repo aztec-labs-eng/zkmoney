@@ -1,7 +1,7 @@
 import type { Transaction } from "@obsidion/front-core"
 import { QueueStatus } from "@obsidion/core/constants"
 import type { NativeContactChatMessageDTO, NativeContactPayload } from "../../modules/native-ui"
-import type { DepositRecord, SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
+import type { SIPADepositRecord } from "@obsidion/front-core"
 import type { PaymentRequest } from "./requestStorage"
 
 export interface SelectedContact {
@@ -29,10 +29,8 @@ export interface BuildChatMessageSources {
   transactions?: Transaction[]
   requests?: PaymentRequest[]
   bridge?: {
-    deposits?: DepositRecord[]
     /** SIPA-path deposits; self-initiated records match by sender walletAddress. */
     sipaDeposits?: SIPADepositRecord[]
-    withdrawals?: WithdrawalRecord[]
   }
   paylinks?: PaylinkChatItem[]
 }
@@ -72,24 +70,6 @@ export function buildChatMessages(
     if (!contactAddress) return []
     const contactAddressLower = contactAddress.toLowerCase()
 
-    for (const deposit of bridgeHistory.deposits ?? []) {
-      if (deposit.walletAddress?.toLowerCase() !== contactAddressLower) continue
-      // awaiting_funds: EIP-681 deposit whose funds haven't been observed yet —
-      // there's nothing to show in the thread until the gateway sees a Transfer.
-      // expired: user abandoned past the tracker TTL; revived only on next launch.
-      // Both are intentionally hidden in the wallet-history surface.
-      if (deposit.phase === "awaiting_funds" || deposit.phase === "expired") continue
-      const status = bridgeDepositStatus(deposit)
-      messages.push({
-        id: deposit.depositAddress,
-        dateLabel: formatDateLabel(deposit.startTime),
-        timeLabel: transferTimeLabel(status, deposit.startTime),
-        amount: `+$${formatAmount(deposit.amount)}`,
-        role: transferRole("received", status),
-        _ts: deposit.startTime,
-      })
-    }
-
     for (const deposit of bridgeHistory.sipaDeposits ?? []) {
       if (deposit.walletAddress?.toLowerCase() !== contactAddressLower) continue
       // resolved: the address was minted but nothing observable happened yet —
@@ -103,19 +83,6 @@ export function buildChatMessages(
         amount: `+$${formatAmount(deposit.amount)}`,
         role: transferRole("received", status),
         _ts: deposit.startTime,
-      })
-    }
-
-    for (const withdrawal of bridgeHistory.withdrawals ?? []) {
-      if (withdrawal.recipient?.toLowerCase() !== contactAddressLower) continue
-      const status = bridgeWithdrawalStatus(withdrawal)
-      messages.push({
-        id: withdrawal.l2TxHash ?? withdrawal.localId,
-        dateLabel: formatDateLabel(withdrawal.startTime),
-        timeLabel: transferTimeLabel(status, withdrawal.startTime),
-        amount: `-$${formatAmount(withdrawal.amount)}`,
-        role: transferRole("sent", status),
-        _ts: withdrawal.startTime,
       })
     }
 
@@ -190,16 +157,6 @@ export function buildChatMessages(
 
   messages.sort((a, b) => a._ts - b._ts)
   return messages.map(({ _ts: _, ...rest }) => rest)
-}
-
-function bridgeDepositStatus(record: DepositRecord): ChatTransferStatus {
-  if (record.phase === "failed") return "failed"
-  return record.phase === "done" ? "confirmed" : "pending"
-}
-
-function bridgeWithdrawalStatus(record: WithdrawalRecord): ChatTransferStatus {
-  if (record.phase === "failed") return "failed"
-  return record.phase === "done" ? "confirmed" : "pending"
 }
 
 function sipaDepositStatus(record: SIPADepositRecord): ChatTransferStatus {

@@ -1,18 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { ActivityItem, BridgeActivityItem } from "@obsidion/front-core"
+import type { ActivityItem, BridgeActivityItem, SIPADepositRecord } from "@obsidion/front-core"
 import {
   AppNotificationStore,
   BridgeNotificationProducer,
   NotificationProducerRegistry,
 } from "../../../src/platform/notifications"
-import type { DepositRecord } from "@obsidion/front-core"
-import type { WithdrawalRecord } from "@obsidion/front-core"
 import { InMemoryStorage } from "../../helpers/InMemoryStorage"
 
-const DEPOSIT_ADDRESS = "0x0000000000000000000000000000000000000001"
+const SIPA_ADDRESS = "0x00000000000000000000000000000000000000Aa"
 const WALLET_ADDRESS = "0x0000000000000000000000000000000000000002"
-const WITHDRAWAL_RECIPIENT = "0x0000000000000000000000000000000000000003"
-const L2_HASH = "0x0000000000000000000000000000000000000000000000000000000000000004"
 
 class FakeBridgeFeed {
   private listeners = new Set<(items: ActivityItem[]) => void>()
@@ -39,43 +35,29 @@ class FakeBridgeFeed {
   }
 }
 
-function deposit(overrides: Partial<DepositRecord> = {}): BridgeActivityItem {
+function sipaDeposit(overrides: Partial<SIPADepositRecord> = {}): BridgeActivityItem {
   return {
-    kind: "bridge.deposit",
+    kind: "bridge.sipaDeposit",
     record: {
-      depositAddress: DEPOSIT_ADDRESS,
-      l1TxHash: L2_HASH,
-      l1ChainId: 1,
+      sipaAddress: SIPA_ADDRESS,
+      recipientL2Address: "0x" + "11".repeat(32),
+      messageSecret: "0x" + "22".repeat(32),
+      recipientHash: "0x" + "33".repeat(32),
+      recoveryAddress: "0x0000000000000000000000000000000000000009",
+      inboxIndex: 7,
+      l1ChainId: 11155111,
       amount: "10",
       tokenSymbol: "USDC",
       walletAddress: WALLET_ADDRESS,
-      phase: "done",
+      phase: "claimed",
       startTime: 900,
       endTime: 1_100,
       ...overrides,
-    } as DepositRecord,
+    } as SIPADepositRecord,
   }
 }
 
-function withdrawal(overrides: Partial<WithdrawalRecord> = {}): BridgeActivityItem {
-  return {
-    kind: "bridge.withdrawal",
-    record: {
-      localId: "withdraw-local-id",
-      l2TxHash: L2_HASH,
-      recipient: WITHDRAWAL_RECIPIENT,
-      recipientProvenance: "saved-recipient",
-      amount: "4",
-      tokenSymbol: "USDC",
-      phase: "failed",
-      startTime: 900,
-      endTime: 1_100,
-      ...overrides,
-    } as WithdrawalRecord,
-  }
-}
-
-describe("BridgeNotificationProducer", () => {
+describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
   let feed: FakeBridgeFeed
   let notifications: AppNotificationStore
   let producer: BridgeNotificationProducer
@@ -94,15 +76,15 @@ describe("BridgeNotificationProducer", () => {
     vi.restoreAllMocks()
   })
 
-  it("creates one unread success notification for a fresh done deposit", async () => {
+  it("creates one unread success notification for a fresh claimed deposit", async () => {
     producer.start()
 
-    feed.emit([deposit({ phase: "done" })])
+    feed.emit([sipaDeposit({ phase: "claimed" })])
     await producer.flush()
 
     expect(notifications.list()).toEqual([
       expect.objectContaining({
-        id: `bridge:deposit:${DEPOSIT_ADDRESS.toLowerCase()}:done`,
+        id: `bridge:sipaDeposit:${SIPA_ADDRESS.toLowerCase()}:7:done`,
         producer: "bridge",
         domain: "bridge",
         title: "Deposit complete",
@@ -110,43 +92,49 @@ describe("BridgeNotificationProducer", () => {
         target: {
           type: "bridge.txDetail",
           bridgeKind: "deposit",
-          sourceId: DEPOSIT_ADDRESS.toLowerCase(),
+          sourceId: SIPA_ADDRESS.toLowerCase(),
         },
       }),
     ])
   })
 
-  it("creates one unread failure notification for a fresh failed withdrawal", async () => {
+  it("creates a recovered notification with its own title", async () => {
     producer.start()
 
-    feed.emit([withdrawal({ phase: "failed" })])
+    feed.emit([sipaDeposit({ phase: "recovered" })])
     await producer.flush()
 
     expect(notifications.list()).toEqual([
       expect.objectContaining({
-        id: "bridge:withdrawal:withdraw-local-id:failed",
-        title: "Withdrawal failed",
-        severity: "error",
-        target: {
-          type: "bridge.txDetail",
-          bridgeKind: "withdrawal",
-          sourceId: "withdraw-local-id",
-          l2TxHash: L2_HASH,
-        },
+        id: `bridge:sipaDeposit:${SIPA_ADDRESS.toLowerCase()}:7:done`,
+        title: "Deposit recovered",
+        severity: "success",
       }),
     ])
   })
 
-  it("ignores stalled, expired, and in-flight bridge phases", async () => {
+  it("creates one unread failure notification for a fresh failed deposit", async () => {
+    producer.start()
+
+    feed.emit([sipaDeposit({ phase: "failed" })])
+    await producer.flush()
+
+    expect(notifications.list()).toEqual([
+      expect.objectContaining({
+        id: `bridge:sipaDeposit:${SIPA_ADDRESS.toLowerCase()}:7:failed`,
+        title: "Deposit failed",
+        severity: "error",
+      }),
+    ])
+  })
+
+  it("ignores in-flight and parked (recoverable) phases", async () => {
     producer.start()
 
     feed.emit([
-      deposit({ phase: "stalled", endTime: undefined }),
-      deposit({
-        phase: "expired",
-        depositAddress: `${DEPOSIT_ADDRESS.slice(0, -1)}5` as `0x${string}`,
-      }),
-      withdrawal({ phase: "awaiting_proven", endTime: undefined }),
+      sipaDeposit({ phase: "funding", endTime: undefined }),
+      sipaDeposit({ phase: "broadcast", endTime: undefined }),
+      sipaDeposit({ phase: "recoverable", endTime: undefined }),
     ])
     await producer.flush()
 
@@ -157,20 +145,20 @@ describe("BridgeNotificationProducer", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     producer.start()
 
-    feed.emit([deposit({ phase: "done", endTime: undefined })])
+    feed.emit([sipaDeposit({ phase: "claimed", endTime: undefined })])
     await producer.flush()
 
     expect(notifications.list()).toEqual([])
     expect(warn).toHaveBeenCalledWith(
       "[BridgeNotificationProducer] terminal bridge record missing endTime:",
-      expect.objectContaining({ kind: "bridge.deposit", phase: "done" }),
+      expect.objectContaining({ kind: "bridge.sipaDeposit", phase: "done" }),
     )
   })
 
   it("does not create notifications for terminal records older than the startup baseline", async () => {
     producer.start()
 
-    feed.emit([deposit({ phase: "done", endTime: 999 })])
+    feed.emit([sipaDeposit({ phase: "claimed", endTime: 999 })])
     await producer.flush()
 
     expect(notifications.list()).toEqual([])
@@ -178,35 +166,28 @@ describe("BridgeNotificationProducer", () => {
 
   it("dedupes repeated feed snapshots by stable source event id", async () => {
     producer.start()
-    const item = withdrawal({ phase: "done" })
+    const item = sipaDeposit({ phase: "claimed" })
 
     feed.emit([item])
     feed.emit([item])
     await producer.flush()
 
     expect(notifications.list()).toHaveLength(1)
-    expect(notifications.list()[0].id).toBe("bridge:withdrawal:withdraw-local-id:done")
   })
 
-  it("keeps withdrawal dedupe and tap target stable after l2TxHash is recorded", async () => {
+  it("notifies per inbox index so a re-used SIPA notifies once per completed deposit", async () => {
     producer.start()
 
     feed.emit([
-      withdrawal({
-        localId: "original-local-id",
-        l2TxHash: L2_HASH,
-        phase: "done",
-      }),
+      sipaDeposit({ phase: "claimed", inboxIndex: 7 }),
+      sipaDeposit({ phase: "claimed", inboxIndex: 9 }),
     ])
     await producer.flush()
 
-    expect(notifications.list()[0]).toMatchObject({
-      id: "bridge:withdrawal:original-local-id:done",
-      target: {
-        sourceId: "original-local-id",
-        l2TxHash: L2_HASH,
-      },
-    })
+    expect(notifications.list().map((n) => n.id).sort()).toEqual([
+      `bridge:sipaDeposit:${SIPA_ADDRESS.toLowerCase()}:7:done`,
+      `bridge:sipaDeposit:${SIPA_ADDRESS.toLowerCase()}:9:done`,
+    ])
   })
 
   it("starts idempotently", async () => {
@@ -215,7 +196,7 @@ describe("BridgeNotificationProducer", () => {
 
     expect(feed.listenerCount()).toBe(1)
 
-    feed.emit([deposit({ phase: "done" })])
+    feed.emit([sipaDeposit({ phase: "claimed" })])
     await producer.flush()
 
     expect(notifications.list()).toHaveLength(1)
@@ -228,7 +209,7 @@ describe("BridgeNotificationProducer", () => {
 
     expect(feed.listenerCount()).toBe(1)
 
-    feed.emit([deposit({ phase: "done" })])
+    feed.emit([sipaDeposit({ phase: "claimed" })])
     await producer.flush()
 
     expect(notifications.list()).toHaveLength(1)
@@ -239,12 +220,12 @@ describe("BridgeNotificationProducer", () => {
     registry.register(producer)
     registry.start()
 
-    feed.emit([withdrawal({ phase: "done" })])
+    feed.emit([sipaDeposit({ phase: "claimed" })])
     await registry.flush()
 
     expect(notifications.list()[0]).toEqual(
       expect.objectContaining({
-        id: "bridge:withdrawal:withdraw-local-id:done",
+        id: `bridge:sipaDeposit:${SIPA_ADDRESS.toLowerCase()}:7:done`,
       }),
     )
 

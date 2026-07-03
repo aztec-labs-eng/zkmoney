@@ -14,12 +14,8 @@ import {
   useAccountContext,
   useAztecContext,
   useStorageContext,
-  DepositStorage,
-  DepositTrackingService,
   ActivityFeed,
   SIPADepositStore,
-  WithdrawalStorage,
-  WithdrawalTrackingService,
   TxLifecycleService,
   TxRaceStorage,
   EncryptedStorageAdapter,
@@ -45,12 +41,7 @@ import {
   registerTransferNotificationTargets,
 } from "../src/platform"
 import { TransactionStorage } from "@obsidion/front-core"
-import { upsertDepositL1WalletContact } from "../src/platform/bridge"
 import { startBenchmarkRecorder } from "../src/platform/benchmark/startBenchmarkRecorder"
-import {
-  handleWithdrawRaceTerminal,
-  replayTerminalRaceRecords,
-} from "../src/wallet/withdrawRaceHandlers"
 import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
 import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
 import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
@@ -62,17 +53,12 @@ import {
   USE_HARDCODED_ARTIFACT,
   USE_LOCAL_ARTIFACT_FOR_TOKEN,
   EMAIL_REGISTRY_URL,
-  ENS_GATEWAY_URL,
   PAYLINK_STORAGE_URL,
   ADDRESS_REGISTRY_URL,
   NODE_URL,
   L1_RPC_URL,
-  RELAYER_URL,
-  RELAYER_HEADERS,
   OXIDE_ENV_OVERRIDE,
-  U9_SMOKE,
 } from "../src/config"
-import { U9SmokePanel } from "../src/dev/U9SmokePanel"
 import { TARGET_CHAIN } from "../src/wallet/config"
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
@@ -206,13 +192,11 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // call is lazy + idempotent so an earlier-mount screen that already
           // initialized the singletons is unaffected.
           try {
-            const depositStore = DepositStorage.get(asyncStorageAdapter)
-            const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
-            // The SIPA store rides as the feed's third source from first
-            // construction — it only contributes rows once SIPA deposits exist.
+            // The SIPA store is the feed's only bridge source since the legacy
+            // deposit + withdrawal stacks were removed.
             const sipaDepositStore = SIPADepositStore.get(asyncStorageAdapter)
             void sipaDepositStore.load()
-            const activityFeed = ActivityFeed.get(depositStore, withdrawalStore, sipaDepositStore)
+            const activityFeed = ActivityFeed.get(sipaDepositStore)
             const notificationStore = AppNotificationStore.get(asyncStorageAdapter)
             const notificationProducers = NotificationProducerRegistry.get()
             notificationProducers.register(
@@ -251,21 +235,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             // TokenService, obsidionAccount, and rollupAddress the driver's
             // currentAccount resolver needs.
 
-            const depositTracker = DepositTrackingService.get({
-              store: depositStore,
-              gatewayUrl: ENS_GATEWAY_URL,
-              tokenDecimals: TOKEN_DECIMALS,
-              onFundingWalletDetected: upsertDepositL1WalletContact,
-            })
-            await depositTracker.resumeAll()
-            await depositTracker.reviveExpired()
-
-            const withdrawalTracker = WithdrawalTrackingService.get({
-              store: withdrawalStore,
-              relayerUrl: RELAYER_URL,
-              relayerHeaders: RELAYER_HEADERS,
-            })
-            await withdrawalTracker.resumeAll()
           } catch (err) {
             console.warn("[_layout.tsx] bridge resume failed:", err)
           }
@@ -331,8 +300,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       useAuthenticator={useAuthenticator}
       assetOptions={{
         initialTokensToLoad: ["USDC"],
-        relayerUrl: RELAYER_URL,
-        relayerHeaders: RELAYER_HEADERS,
         // The enclave URL is no longer an option: useAsset reads it from the
         // oxide manifest tuple (ContractService.getOxideClient()) together
         // with the portal — one atomic snapshot. With l1RpcUrl + l1Chain set
@@ -360,7 +327,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
               {children}
               <AppKitModal />
               <BootOverlay />
-              {U9_SMOKE ? <U9SmokePanel /> : null}
             </WalletConnectProvider>
           </AppKitProvider>
         </FeeServiceProvider>
@@ -476,7 +442,6 @@ function TxLifecycleBoot() {
     // proving-progress bridge wires inside TxLifecycleService.attach()
     // (driven by the get(opts) call below) for both modes.
     let cancelled = false
-    let raceTerminalUnsub: (() => void) | undefined
     ;(async () => {
       try {
         const pendingTxStore = PendingTxStore.get()
@@ -495,11 +460,7 @@ function TxLifecycleBoot() {
         // Note: TxLifecycleService is a singleton; on a wallet identity
         // change the second `.get(...)` call returns the existing instance
         // and ignores the new opts (its `node` closure captures the first
-        // wallet). The race-terminal subscriber below re-registers fresh
-        // on every effect run so handlers never close over a stale wallet,
-        // even though the lifecycle service's polling loop does. Mid-session
-        // wallet swap is a rare path; the documented mitigation is the
-        // re-registration pattern here, not full singleton reset.
+        // wallet). Mid-session wallet swap is a rare path.
         const lifecycle = TxLifecycleService.get({
           pendingTxStore,
           raceStorage,
@@ -512,71 +473,11 @@ function TxLifecycleBoot() {
         })
         lifecycleRef.current = lifecycle
 
-        // 4. Walk both storages once to catch boot-race writes.
+        // 4. Walk both storages once to catch boot-race writes. (The
+        //    race-terminal withdraw subscriber that used to register here
+        //    died with the withdrawal feature — sends/paylinks consume race
+        //    terminality through the lifecycle service's own writeback.)
         await lifecycle.resumeAll()
-
-        if (cancelled) return
-
-        // 5. Race-terminal subscriber for withdraw rows. Boot-only
-        //    registration site: a component-mount registration would (a)
-        //    miss the activity-tab cold-launch case where WithdrawFlow page
-        //    isn't mounted, and (b) double-fire branches if both boot and
-        //    the component register subscribers concurrently. Single
-        //    registration site = boot. Re-registers on `obsidionWallet`
-        //    change so handlers never reference a stale wallet identity.
-        const withdrawalStorage = WithdrawalStorage.get(asyncStorageAdapter)
-        const tracker = WithdrawalTrackingService.get({
-          store: withdrawalStorage,
-          relayerUrl: RELAYER_URL,
-          relayerHeaders: RELAYER_HEADERS,
-        })
-
-        // Do NOT gate subscriber registration on
-        // the storage load succeeding. A transient `load()` rejection used
-        // to leave the entire session without a race-terminal handler.
-        // Register the subscriber FIRST so events fire reliably; the
-        // handler's `getByL2TxHash` lookup will fail with a clean console
-        // warn if the index isn't built yet (storage load typically retries
-        // on next read), and a separate-best-effort load runs in parallel.
-        if (cancelled) return
-
-        raceTerminalUnsub = lifecycle.subscribe((event) => {
-          if (event.type !== "race-terminal") return
-          void handleWithdrawRaceTerminal(event, {
-            storage: withdrawalStorage,
-            tracker,
-          }).catch((err) => {
-            console.warn("[_layout.tsx] handleWithdrawRaceTerminal threw:", err)
-          })
-        })
-
-        // Best-effort load to build the l2TxHash secondary index. A failure
-        // here is non-blocking — the subscriber is already wired and the
-        // next `getByL2TxHash` read inside the handler will return null
-        // on a missing index, which the handler gracefully no-ops.
-        //
-        // After load, replay any already-terminal
-        // race records persisted from a prior session through the handler.
-        // The polling loop only emits race-terminal events on FRESH
-        // terminalizations; a record that terminalized in a prior session
-        // (and whose writeback didn't land before the app died) needs an
-        // explicit replay or it stays stuck. The handler is idempotent
-        // (cancelByLocalId/tracker.submit/patch all guard against re-fire),
-        // so replay is safe.
-        withdrawalStorage
-          .load()
-          .then(async () => {
-            if (cancelled) return
-            const terminalRaces = raceStorage.list().filter((r) => r.terminalState !== undefined)
-            await replayTerminalRaceRecords(
-              terminalRaces,
-              { storage: withdrawalStorage, tracker },
-              () => cancelled,
-            )
-          })
-          .catch((err) => {
-            console.warn("[_layout.tsx] WithdrawalStorage.load() failed:", err)
-          })
       } catch (err) {
         console.warn("[_layout.tsx] TxLifecycleService boot failed:", err)
       }
@@ -584,7 +485,6 @@ function TxLifecycleBoot() {
 
     return () => {
       cancelled = true
-      raceTerminalUnsub?.()
     }
   }, [obsidionWallet])
 

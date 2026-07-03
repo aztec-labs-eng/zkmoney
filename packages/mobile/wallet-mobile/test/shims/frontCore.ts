@@ -80,34 +80,6 @@ export type {
   RegistryTagResolverConfig,
 } from "../../../../front-core/src/core/services/RegistryTagResolver"
 
-export { DepositStorage } from "../../../../front-core/src/core/services/deposits/DepositStorage"
-export type {
-  DepositPhase,
-  DepositRecord,
-} from "../../../../front-core/src/core/services/deposits/DepositStorage"
-
-export { DepositTrackingService } from "../../../../front-core/src/core/services/deposits/DepositTrackingService"
-export type {
-  DepositFundingWalletContact,
-  DepositTrackingServiceOptions,
-  TrackOptions,
-} from "../../../../front-core/src/core/services/deposits/DepositTrackingService"
-
-export { registerAwaitingFundsDeposit } from "../../../../front-core/src/core/services/deposits/registerDeposit"
-export type {
-  RegisterDepositConfig,
-  RegisterDepositOptions,
-} from "../../../../front-core/src/core/services/deposits/registerDeposit"
-
-export {
-  stallL1PendingDepositAfterReceiptFailure,
-  waitForDepositL1Receipt,
-} from "../../../../front-core/src/core/services/deposits/l1ReceiptWatcher"
-export type {
-  L1ReceiptPublicClient,
-  L1ReceiptWatcherConfig,
-} from "../../../../front-core/src/core/services/deposits/l1ReceiptWatcher"
-
 export { RecordStorage } from "../../../../front-core/src/core/services/bridge/RecordStorage"
 export type { RecordStorageOptions } from "../../../../front-core/src/core/services/bridge/RecordStorage"
 
@@ -127,17 +99,6 @@ export type {
 
 export { TransferBroadcaster } from "../../../../front-core/src/xmtp/TransferBroadcaster"
 export type { BroadcastInput, BroadcastStatus } from "../../../../front-core/src/xmtp/types"
-
-export { WITHDRAWAL_TERMINAL_PHASES } from "../../../../front-core/src/core/services/bridge/types"
-export type {
-  WithdrawalPhase,
-  WithdrawalProvenance,
-  WithdrawalRecord,
-} from "../../../../front-core/src/core/services/bridge/types"
-
-export { WithdrawalStorage } from "../../../../front-core/src/core/services/bridge/WithdrawalStorage"
-export { WithdrawalTrackingService } from "../../../../front-core/src/core/services/bridge/WithdrawalTrackingService"
-export type { WithdrawalTrackingServiceOptions } from "../../../../front-core/src/core/services/bridge/WithdrawalTrackingService"
 
 export {
   ActivityFeed,

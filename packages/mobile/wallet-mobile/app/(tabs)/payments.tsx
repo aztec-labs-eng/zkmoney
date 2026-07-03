@@ -43,15 +43,9 @@ import { useInlineAddContact } from "../../src/hooks/useInlineAddContact"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { usePaymentFlow } from "../../src/hooks/usePaymentFlow"
 import { asyncStorageAdapter } from "../../src/platform"
-import {
-  DepositStorage,
-  type DepositRecord,
-  WithdrawalStorage,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+import { SIPADepositStore } from "@obsidion/front-core"
 
-const paymentsDepositStore = DepositStorage.get(asyncStorageAdapter)
-const paymentsWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
+const paymentsSipaDepositStore = SIPADepositStore.get(asyncStorageAdapter)
 
 export default function PaymentsTab() {
   const { obsidionAccount } = useAccountContext()
@@ -116,10 +110,7 @@ export default function PaymentsTab() {
   const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
   const [claimPaylinkVisible, setClaimPaylinkVisible] = useOverlayVisibility()
   const [onchainTransferVisible, setOnchainTransferVisible] = useState(false)
-  const [deposits, setDeposits] = useState<DepositRecord[]>(() => paymentsDepositStore.list())
-  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
-    paymentsWithdrawalStore.list(),
-  )
+  const [sipaDeposits, setSipaDeposits] = useState(() => paymentsSipaDepositStore.list())
   const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
   const onchainTransferHandoffRef = useRef(false)
 
@@ -152,25 +143,11 @@ export default function PaymentsTab() {
 
   useEffect(() => {
     let cancelled = false
-    void paymentsDepositStore.load().then(() => {
-      if (!cancelled) setDeposits(paymentsDepositStore.list())
+    void paymentsSipaDepositStore.load().then(() => {
+      if (!cancelled) setSipaDeposits(paymentsSipaDepositStore.list())
     })
-    const unsubscribe = paymentsDepositStore.onListChanged((records) => {
-      if (!cancelled) setDeposits(records)
-    })
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
-  }, [])
-
-  useEffect(() => {
-    let cancelled = false
-    void paymentsWithdrawalStore.load().then(() => {
-      if (!cancelled) setWithdrawals(paymentsWithdrawalStore.list())
-    })
-    const unsubscribe = paymentsWithdrawalStore.onListChanged((records) => {
-      if (!cancelled) setWithdrawals(records)
+    const unsubscribe = paymentsSipaDepositStore.onListChanged((records) => {
+      if (!cancelled) setSipaDeposits([...records])
     })
     return () => {
       cancelled = true
@@ -324,11 +301,11 @@ export default function PaymentsTab() {
         buildChatMessages(selectedContact, {
           transactions,
           requests,
-          bridge: { deposits, withdrawals },
+          bridge: { sipaDeposits },
           paylinks: [],
         }),
       ),
-    [selectedContact, transactions, requests, deposits, withdrawals],
+    [selectedContact, transactions, requests, sipaDeposits],
   )
 
   // ─── Send / Request flow ────────────────────────────────────────────────
@@ -551,19 +528,15 @@ export default function PaymentsTab() {
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
       const idLower = id.toLowerCase()
-      const deposit = deposits.find((d) => d.depositAddress.toLowerCase() === idLower)
-      if (deposit) {
-        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
-        setSelectedTx(enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectory))
-        return
-      }
-      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
-      if (withdrawal) {
-        const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
-        setSelectedTx(enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectory))
+      const sipaDeposit = sipaDeposits.find((d) => d.sipaAddress.toLowerCase() === idLower)
+      if (sipaDeposit) {
+        const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: sipaDeposit })
+        setSelectedTx(
+          enrichTxDetailWithContact(dto, sipaDeposit.walletAddress ?? "", contactsDirectory),
+        )
       }
     },
-    [deposits, withdrawals, contactsDirectory],
+    [sipaDeposits, contactsDirectory],
   )
 
   // Fires when the user taps the contact-identity hero in the tx-detail

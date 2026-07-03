@@ -63,24 +63,6 @@ if (!__DEV__ && readTimingBenchFlag() && !IS_BENCHMARK_BUILD) {
   )
 }
 
-/**
- * U9 live send-smoke: gates the on-device `store_unclaimed_deposit` panel
- * (`U9SmokePanel`), which records a direct-`TEEPortal.deposit` funding into this
- * PXE from the params the off-device `@obsidion/sdk` `u9:fund` script prints. The
- * smoke needs a Release build (native proving), so `__DEV__` can't gate it. Unlike
- * IS_TEST_ACCOUNT this is a loud WARN, not a crash: the panel can only record a
- * REAL L1 deposit (the contract verifies the L1->L2 message membership) — it mints
- * no value. Real prod-safety is the flag never being in committed `.env`.
- */
-export const U9_SMOKE = process.env.EXPO_PUBLIC_U9_SMOKE === "true"
-if (!__DEV__ && U9_SMOKE) {
-  console.warn(
-    "[U9SmokePanel] EXPO_PUBLIC_U9_SMOKE=true is active in a Release build. It exposes the " +
-      "store-unclaimed-deposit smoke panel; this must NOT be a production/store build — unset " +
-      "the flag before shipping.",
-  )
-}
-
 export const IS_SIMULATOR = !Device.isDevice
 
 /**
@@ -122,7 +104,6 @@ export const ADDRESS_REGISTRY_URL = toDeviceUrl(
       : ""),
 )
 export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
-export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
 // Obsidion's productionized account-service (a1 gasless onboarding: bundler +
 // paymaster-signer + domain-signer). OUR service at OUR URL — never the
 // manifest's `accountServiceUrl` (oxide's reference service). HTTPS-guarded in
@@ -162,16 +143,6 @@ export const BENCHMARK_POST_URL = toDeviceUrl(
 
 /** Active rollup id used when resolving tags to L2 addresses. */
 export const ROLLUP_ID = process.env.EXPO_PUBLIC_ROLLUP_ID ?? ""
-
-// Shared-secret header for the dev tier's CloudFront edge gate on
-// relayer.<dev_zone>. The edge 401s any request lacking this header; see
-// iac/envs/dev/main.tf (origin_selector function). Collapses to {} when
-// no secret is set, so local sandbox / unauthenticated relayers don't
-// accidentally send an empty "X-Obsidion-Client" the edge would reject.
-const RELAYER_CLIENT_SECRET = process.env.EXPO_PUBLIC_RELAYER_CLIENT_SECRET ?? ""
-export const RELAYER_HEADERS: Record<string, string> = RELAYER_CLIENT_SECRET
-  ? { "X-Obsidion-Client": RELAYER_CLIENT_SECRET }
-  : {}
 
 export const NODE_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
@@ -330,7 +301,6 @@ if (!__DEV__) {
     PAYLINK_STORAGE_URL,
     ADDRESS_REGISTRY_URL,
     ENS_GATEWAY_URL,
-    RELAYER_URL,
     ACCOUNT_SERVICE_URL,
     FAUCET_URL,
     NODE_URL,

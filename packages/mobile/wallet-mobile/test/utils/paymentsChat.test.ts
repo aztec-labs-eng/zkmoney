@@ -1,10 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
-import type {
-  DepositRecord,
-  SIPADepositRecord,
-  Transaction,
-  WithdrawalRecord,
-} from "@obsidion/front-core"
+import type { SIPADepositRecord, Transaction } from "@obsidion/front-core"
 import { QueueStatus } from "@obsidion/core/constants"
 import {
   buildChatMessages,
@@ -67,33 +62,6 @@ function request(overrides: Partial<PaymentRequest>): PaymentRequest {
     createdAt: 1_700_000_000_000,
     ...overrides,
   }
-}
-
-function deposit(overrides: Partial<DepositRecord>): DepositRecord {
-  return {
-    depositAddress: "0x0000000000000000000000000000000000000001",
-    l1TxHash: "0x0000000000000000000000000000000000000000000000000000000000000002",
-    l1ChainId: 1,
-    amount: "10",
-    tokenSymbol: "USDC",
-    walletAddress: MARIA_ADDRESS,
-    phase: "done",
-    startTime: 1_700_000_000_000,
-    ...overrides,
-  } as DepositRecord
-}
-
-function withdrawal(overrides: Partial<WithdrawalRecord>): WithdrawalRecord {
-  return {
-    localId: "withdraw-local",
-    recipient: MARIA_ADDRESS,
-    recipientProvenance: "deposit-attested",
-    amount: "4",
-    tokenSymbol: "USDC",
-    phase: "done",
-    startTime: 1_700_000_001_000,
-    ...overrides,
-  } as WithdrawalRecord
 }
 
 function sipaDeposit(overrides: Partial<SIPADepositRecord>): SIPADepositRecord {
@@ -264,47 +232,6 @@ describe("buildChatMessages", () => {
     expect(result.map((m) => m.id)).toEqual(["0xhash", "queue-1", "3000"])
   })
 
-  it("maps L1 deposits and withdrawals into the shared contact chat", () => {
-    const result = buildChatMessages(l1Wallet, {
-      bridge: {
-        deposits: [deposit({ amount: "12.5", startTime: 1000 })],
-        withdrawals: [withdrawal({ amount: "3.25", startTime: 2000, l2TxHash: "0xwithdraw" })],
-      },
-    })
-
-    expect(result.map((m) => m.role)).toEqual(["received-confirmed", "sent-confirmed"])
-    expect(result.map((m) => m.amount)).toEqual(["+$12.50", "-$3.25"])
-    expect(result.map((m) => m.id)).toEqual([
-      "0x0000000000000000000000000000000000000001",
-      "0xwithdraw",
-    ])
-  })
-
-  it("marks in-flight L1 bridge records as pending", () => {
-    const result = buildChatMessages(l1Wallet, {
-      bridge: {
-        deposits: [deposit({ phase: "sweeping" })],
-        withdrawals: [withdrawal({ phase: "awaiting_proven" })],
-      },
-    })
-
-    expect(result.map((m) => m.role)).toEqual(["received-pending", "sent-pending"])
-    expect(result.map((m) => m.timeLabel)).toEqual(["Pending", "Pending"])
-  })
-
-  it("keeps failed L1 bridge records visible with failed transfer roles", () => {
-    const result = buildChatMessages(l1Wallet, {
-      bridge: {
-        deposits: [deposit({ phase: "failed", startTime: 1000 })],
-        withdrawals: [withdrawal({ phase: "failed", startTime: 2000 })],
-      },
-    })
-
-    expect(result.map((m) => m.role)).toEqual(["received-failed", "sent-failed"])
-    expect(result.map((m) => m.timeLabel)).toEqual(["Failed", "Failed"])
-    expect(result.find((m) => m.id === "withdraw-local")?.role).not.toBe("sent-confirmed")
-  })
-
   it("maps failed L2 token transfers to failed transfer roles", () => {
     const failedSend = tokenTx({
       action: "send",
@@ -348,53 +275,6 @@ describe("buildChatMessages", () => {
         timeLabel: "Failed",
       }),
     ])
-  })
-
-  it("filters L1 bridge chat by address and ignores payment requests", () => {
-    const result = buildChatMessages(l1Wallet, {
-      requests: [request({ id: "l1-request", contactTag: l1Wallet.tag })],
-      bridge: {
-        deposits: [
-          deposit({ depositAddress: "0x0000000000000000000000000000000000000001" }),
-          deposit({
-            depositAddress: "0x0000000000000000000000000000000000000002",
-            walletAddress: THEO_ADDRESS,
-          }),
-        ],
-        withdrawals: [
-          withdrawal({ localId: "for-maria" }),
-          withdrawal({ localId: "for-theo", recipient: THEO_ADDRESS }),
-        ],
-      },
-    })
-
-    expect(result.map((m) => m.id)).toEqual([
-      "0x0000000000000000000000000000000000000001",
-      "for-maria",
-    ])
-  })
-
-  it("hides awaiting_funds and expired deposits from the L1 thread", () => {
-    const result = buildChatMessages(l1Wallet, {
-      bridge: {
-        deposits: [
-          deposit({
-            depositAddress: "0x0000000000000000000000000000000000000010",
-            phase: "awaiting_funds",
-          }),
-          deposit({
-            depositAddress: "0x0000000000000000000000000000000000000011",
-            phase: "expired",
-          }),
-          deposit({
-            depositAddress: "0x0000000000000000000000000000000000000012",
-            phase: "sweeping",
-          }),
-        ],
-      },
-    })
-
-    expect(result.map((m) => m.id)).toEqual(["0x0000000000000000000000000000000000000012"])
   })
 
   it("renders SIPA deposits in the sender-wallet thread with phase-true labels", () => {

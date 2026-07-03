@@ -78,7 +78,7 @@ describe("config.ts release-mode assertion", () => {
     } else {
       process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = ORIGINAL_ENV
     }
-    delete process.env.EXPO_PUBLIC_RELAYER_URL
+    delete process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL
     delete process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE
     delete process.env.EXPO_PUBLIC_OXIDE_ENV
     delete process.env.EXPO_PUBLIC_OXIDE_VERSION
@@ -151,14 +151,14 @@ describe("config.ts release-mode assertion", () => {
 
   it("THROWS: release build with a non-HTTPS non-enclave outbound URL", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
-    process.env.EXPO_PUBLIC_RELAYER_URL = "http://relayer.example"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "http://account.example"
     setDev(false)
     await expect(importConfig()).rejects.toThrow(/non-HTTPS outbound endpoints/)
   })
 
   it("does NOT throw: dev build with a non-HTTPS outbound URL (local dev)", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
-    process.env.EXPO_PUBLIC_RELAYER_URL = "http://localhost:3457"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "http://localhost:5050"
     setDev(true)
     await expect(importConfig()).resolves.toBeDefined()
   })

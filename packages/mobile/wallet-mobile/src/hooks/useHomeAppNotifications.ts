@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import type { NativeTxDetailDTO } from "../../modules/native-ui"
-import type {
-  DepositRecord,
-  Transaction,
-  WithdrawalRecord,
-} from "@obsidion/front-core"
+import type { Transaction } from "@obsidion/front-core"
 import { asyncStorageAdapter } from "../platform"
 import {
   AppNotificationStore,
@@ -22,13 +18,12 @@ function isResolvedTxDetail(
 }
 
 export interface UseHomeAppNotificationsOptions {
-  visibleDeposits: DepositRecord[]
-  withdrawals: WithdrawalRecord[]
   /**
    * Active account's Transaction list (full union). The transfer.txDetail
    * resolver filters down to TokenTransaction with action: "receive"
    * internally. Empty array is fine; transfer-receive notifications just
-   * won't resolve until transactions are passed in.
+   * won't resolve until transactions are passed in. (The bridge resolver
+   * reads the SIPA store singleton directly and needs no inputs here.)
    */
   transactions?: Transaction[]
   openNotificationsOverlay: () => void
@@ -36,8 +31,6 @@ export interface UseHomeAppNotificationsOptions {
 }
 
 export function useHomeAppNotifications({
-  visibleDeposits,
-  withdrawals,
   transactions,
   openNotificationsOverlay,
   openTxDetail,
@@ -89,11 +82,7 @@ export function useHomeAppNotifications({
           return
         }
 
-        const resolved = resolveNotificationTarget(entry, {
-          deposits: visibleDeposits,
-          withdrawals,
-          transactions,
-        })
+        const resolved = resolveNotificationTarget(entry, { transactions })
         if (!resolved) {
           console.warn("[Home] Notification target could not be resolved:", {
             id,
@@ -115,7 +104,7 @@ export function useHomeAppNotifications({
         console.warn("[Home] Notification tap failed:", err)
       })
     },
-    [appNotifications, notificationStore, openTxDetail, visibleDeposits, withdrawals, transactions],
+    [appNotifications, notificationStore, openTxDetail, transactions],
   )
 
   const handleMarkAsRead = useCallback(() => {

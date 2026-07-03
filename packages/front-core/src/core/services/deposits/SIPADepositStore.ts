@@ -1,7 +1,6 @@
 /**
- * SIPADepositStore — standalone storage for oxide SIPA deposit tracking, the
- * additive second deposit store next to the legacy stealth-stack
- * DepositStorage (which stays wired until the old path is removed).
+ * SIPADepositStore — storage for oxide SIPA deposit tracking, the only
+ * deposit store since the legacy stealth stack was removed.
  *
  * Records are keyed by the counterfactual SIPA address. In the primary
  * third-party flow the record is created at `broadcast` — note discovery is
@@ -9,8 +8,7 @@
  * only in the self-initiated flow where this device is also the sender; the
  * receive screen is a passive share surface, not a phase renderer).
  *
- * Singleton + IStorageAdapter pattern and the RecordStorage kernel match
- * DepositStorage.
+ * Singleton + IStorageAdapter pattern over the RecordStorage kernel.
  */
 
 import type { IStorageAdapter } from "../../storages/adapter"

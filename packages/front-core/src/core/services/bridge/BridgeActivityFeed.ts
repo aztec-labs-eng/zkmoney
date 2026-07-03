@@ -2,26 +2,19 @@
  * ActivityFeed — Unified subscribe-able stream of activity items.
  *
  * The Activity tab and linked-wallet detail screen need one chronological feed
- * across multiple domains. Bridge deposits/withdrawals are the first sources;
- * paylink, P2P, and request sources can be added by widening ActivityItem
- * instead of introducing parallel feeds that every consumer must subscribe to.
-
+ * across multiple domains. SIPA deposits are the only bridge source since the
+ * legacy CREATE2 deposit and withdrawal stacks were removed; paylink, P2P, and
+ * request sources can be added by widening ActivityItem instead of introducing
+ * parallel feeds that every consumer must subscribe to.
  *
- * Eventually-consistent by construction — the stores persist independently
- * via single-key IStorageAdapter writes; there is no cross-store atomic
- * transaction. Snapshot consistency within a single render is not required
- * by any current consumer.
+ * Eventually-consistent by construction — the store persists independently
+ * via single-key IStorageAdapter writes. Snapshot consistency within a single
+ * render is not required by any current consumer.
  */
 
-import type { DepositRecord, DepositStorage } from "../deposits/DepositStorage"
 import type { SIPADepositRecord, SIPADepositStore } from "../deposits/SIPADepositStore"
-import type { WithdrawalRecord } from "./types"
-import type { WithdrawalStorage } from "./WithdrawalStorage"
 
-export type BridgeActivityItem =
-  | { kind: "bridge.deposit"; record: DepositRecord }
-  | { kind: "bridge.sipaDeposit"; record: SIPADepositRecord }
-  | { kind: "bridge.withdrawal"; record: WithdrawalRecord }
+export type BridgeActivityItem = { kind: "bridge.sipaDeposit"; record: SIPADepositRecord }
 
 /**
  * Reserved provider namespace for SIPA deposit items: their counterparty is
@@ -45,68 +38,44 @@ type ChangedListener = (items: ActivityItem[]) => void
 
 export class ActivityFeed {
   private static instance: ActivityFeed | null = null
-  private deposits: DepositStorage
-  private withdrawals: WithdrawalStorage
-  private sipaDeposits: SIPADepositStore | null
+  private sipaDeposits: SIPADepositStore
   private changedListeners = new Set<ChangedListener>()
-  private unsubDeposits: (() => void) | null = null
-  private unsubWithdrawals: (() => void) | null = null
   private unsubSipaDeposits: (() => void) | null = null
 
-  private constructor(
-    deposits: DepositStorage,
-    withdrawals: WithdrawalStorage,
-    sipaDeposits: SIPADepositStore | null,
-  ) {
-    this.deposits = deposits
-    this.withdrawals = withdrawals
+  private constructor(sipaDeposits: SIPADepositStore) {
     this.sipaDeposits = sipaDeposits
   }
 
   /**
-   * Singleton accessor. First call must supply both legacy stores; the SIPA
-   * deposit store is an additive third source (callers not yet wired for it
-   * keep the two-store feed). Subsequent calls return the same instance
-   * regardless of arguments.
+   * Singleton accessor. The first call must supply the SIPA deposit store;
+   * subsequent calls return the same instance regardless of arguments.
    */
-  static get(
-    deposits?: DepositStorage,
-    withdrawals?: WithdrawalStorage,
-    sipaDeposits?: SIPADepositStore,
-  ): ActivityFeed {
+  static get(sipaDeposits?: SIPADepositStore): ActivityFeed {
     if (!ActivityFeed.instance) {
-      if (!deposits || !withdrawals) {
-        throw new Error(
-          "First call to ActivityFeed.get() requires both DepositStorage and WithdrawalStorage",
-        )
+      if (!sipaDeposits) {
+        throw new Error("First call to ActivityFeed.get() requires the SIPADepositStore")
       }
-      ActivityFeed.instance = new ActivityFeed(deposits, withdrawals, sipaDeposits ?? null)
+      ActivityFeed.instance = new ActivityFeed(sipaDeposits)
     }
     return ActivityFeed.instance
   }
 
   /**
-   * Returns the merged list newest-first. Every store is read at call time,
-   * so this is always up to date with whatever each store has persisted.
+   * Returns the list newest-first. The store is read at call time, so this is
+   * always up to date with whatever it has persisted.
    */
   list(): ActivityItem[] {
-    const items: ActivityItem[] = [
-      ...this.deposits.list().map<ActivityItem>((record) => ({ kind: "bridge.deposit", record })),
-      ...(this.sipaDeposits
-        ?.list()
-        .map<ActivityItem>((record) => ({ kind: "bridge.sipaDeposit", record })) ?? []),
-      ...this.withdrawals
-        .list()
-        .map<ActivityItem>((record) => ({ kind: "bridge.withdrawal", record })),
-    ]
+    const items: ActivityItem[] = this.sipaDeposits
+      .list()
+      .map<ActivityItem>((record) => ({ kind: "bridge.sipaDeposit", record }))
     items.sort((a, b) => itemStartTime(b) - itemStartTime(a))
     return items
   }
 
   /**
-   * Subscribe to merged-feed changes. Fires when any store emits
-   * onListChanged. Returns an unsubscribe function; the aggregator stays
-   * lazily connected to the stores for the lifetime of the process.
+   * Subscribe to feed changes. Fires when the store emits onListChanged.
+   * Returns an unsubscribe function; the aggregator stays lazily connected to
+   * the store for the lifetime of the process.
    */
   onChanged(listener: ChangedListener): () => void {
     this.changedListeners.add(listener)
@@ -117,13 +86,7 @@ export class ActivityFeed {
   }
 
   private ensureSubscribed(): void {
-    if (!this.unsubDeposits) {
-      this.unsubDeposits = this.deposits.onListChanged(() => this.emit())
-    }
-    if (!this.unsubWithdrawals) {
-      this.unsubWithdrawals = this.withdrawals.onListChanged(() => this.emit())
-    }
-    if (!this.unsubSipaDeposits && this.sipaDeposits) {
+    if (!this.unsubSipaDeposits) {
       this.unsubSipaDeposits = this.sipaDeposits.onListChanged(() => this.emit())
     }
   }
@@ -153,11 +116,7 @@ export function itemEndTime(item: ActivityItem): number | undefined {
 }
 
 export function isBridgeActivityItem(item: ActivityItem): item is BridgeActivityItem {
-  return (
-    item.kind === "bridge.deposit" ||
-    item.kind === "bridge.sipaDeposit" ||
-    item.kind === "bridge.withdrawal"
-  )
+  return item.kind === "bridge.sipaDeposit"
 }
 
 export function bridgeItemStartTime(item: BridgeActivityItem): number {
@@ -171,26 +130,13 @@ export function bridgeItemEndTime(item: BridgeActivityItem): number | undefined 
 /**
  * Normalize the identity-address component of the record kind. SIPA deposits
  * key off the recipient's own L2 account (their counterparty is not a linked
- * wallet); the legacy kinds keep their L1 wallet address.
+ * wallet).
  */
 export function itemWalletAddress(item: BridgeActivityItem): string {
-  const raw =
-    item.kind === "bridge.deposit"
-      ? item.record.walletAddress
-      : item.kind === "bridge.sipaDeposit"
-      ? item.record.recipientL2Address
-      : item.record.recipient
-  return raw?.toLowerCase() ?? ""
+  return item.record.recipientL2Address?.toLowerCase() ?? ""
 }
 
-/**
- * Provider slug for the bridge item. SIPA deposits live in the reserved
- * `sipa` namespace; the legacy kinds read `record.walletProvider` and
- * default to `"unknown"` for records that haven't been backfilled yet (the
- * migration is best-effort and per-record skips already-set fields). Pair
- * with `itemWalletAddress` to build the composite group key.
- */
+/** Provider slug for the bridge item — always the reserved `sipa` namespace. */
 export function itemWalletProvider(item: BridgeActivityItem): string {
-  if (item.kind === "bridge.sipaDeposit") return SIPA_GROUP_PROVIDER
-  return item.record.walletProvider ?? "unknown"
+  return SIPA_GROUP_PROVIDER
 }

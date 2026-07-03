@@ -276,7 +276,7 @@ export function usePaymentFlow({
   //
   // `confirmContextRef`: captures `{ queueId, operationId }` minted at the
   // top of `handleConfirmSend` so `cancel()` can read them after the modal
-  // teardown. Mirrors the `pendingDraftRef` shape in `useWithdrawFlow`.
+  // teardown.
   const confirmInFlightRef = useRef<boolean>(false)
   const confirmContextRef = useRef<{ queueId: string; operationId: string } | null>(null)
   // Per-attempt Symbol token for the pre-context window (between
@@ -566,7 +566,7 @@ export function usePaymentFlow({
       }
 
       // capture {queueId, operationId} into ref so `cancel()` can read
-      // them. Mirror of `pendingDraftRef` in `useWithdrawFlow`.
+      // them.
       confirmContextRef.current = { queueId, operationId }
 
       const resolveResult = await resolveTagViaRegistry(flowContact.tag)

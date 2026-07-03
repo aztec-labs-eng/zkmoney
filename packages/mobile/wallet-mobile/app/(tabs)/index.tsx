@@ -18,10 +18,6 @@ import {
   useTransactions,
   useAssetContext,
   ContactStorage,
-  DepositStorage,
-  type DepositRecord,
-  WithdrawalStorage,
-  type WithdrawalRecord,
   type Contact,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
@@ -39,26 +35,20 @@ import {
   type NativeContactPayload,
   type NativeTxDetailDTO,
   type NativeHomeTransactionDTO,
-  type NativeOnchainWithdrawRecentWallet,
 } from "../../modules/native-ui"
 import { buildChatMessages, type SelectedContact } from "../../src/utils/paymentsChat"
 import { qrPayloadDisplayLabel } from "../../src/utils/qrPayload"
 import { useQRHandshakeShare } from "../../src/hooks/useQRHandshakeShare"
 import { useQRHandshakeScan } from "../../src/hooks/useQRHandshakeScan"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
-import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 
 import { useSIPADepositFlow } from "../../src/hooks/useSIPADepositFlow"
 import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
 import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import {
-  transformDeposits,
-  transformInFlightDeposits,
-  transformInFlightWithdrawals,
   transformSipaDeposits,
   transformTransactions,
-  transformWithdrawals,
   useBridgeTerminalFlashTick,
 } from "./activity"
 import { asyncStorageAdapter } from "../../src/platform"
@@ -115,23 +105,13 @@ const initialTopOverlay: TopOverlayState = {
   selectedTx: null,
 }
 
-// Singletons — shared with the Activity tab; safe to re-fetch here because
-// `DepositStorage.get()` / `WithdrawalStorage.get()` return the same instances.
-const homeDepositStore = DepositStorage.get(asyncStorageAdapter)
-const homeWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
-
 function HomeWithAccount() {
   const { obsidionAccount } = useAccountContext()
   const { rollupAddress } = useAztecContext()
   const { totalBalanceUsd } = useBalance()
   const { loadAssets, assetsLoading, tokenService } = useAssetContext()
   const { transactions } = useTransactions(obsidionAccount)
-  const {
-    setSheetVisible,
-    setTabBarHidden,
-    setWithdrawFlowStartForLinkedWalletHandler,
-    setWithdrawFlowStartHandler,
-  } = useBottomSheet()
+  const { setSheetVisible, setTabBarHidden } = useBottomSheet()
   const router = useRouter()
 
   // Cold-start balance fetch. The `useAsset` hook in front-core fires its
@@ -208,9 +188,8 @@ function HomeWithAccount() {
     }
   }, [loadAssets])
 
-  // SIPA is the ONLY deposit flow post-cutover — the legacy CREATE2 stealth
-  // entry is unreachable from this build. Its store/trackers stay mounted at
-  // the root until the deletion so in-flight legacy deposits keep rendering.
+  // SIPA is the ONLY deposit flow — the legacy CREATE2 stealth stack and the
+  // withdrawal feature were removed with the ens-gateway/bridge decommission.
   const depositFlow = useSIPADepositFlow({
     userTag,
     onDepositComplete: handleDepositComplete,
@@ -219,26 +198,6 @@ function HomeWithAccount() {
   const connectWalletVisible =
     depositFlow.depositFlowVisible && depositFlow.depositStep === "connect"
 
-  const withdrawRef = useRef<WithdrawFlowHandle>(null)
-
-  useEffect(() => {
-    setWithdrawFlowStartForLinkedWalletHandler((params) => {
-      withdrawRef.current?.openForLinkedWallet(params)
-    })
-    return () => {
-      setWithdrawFlowStartForLinkedWalletHandler(() => {})
-    }
-  }, [setWithdrawFlowStartForLinkedWalletHandler])
-
-  useEffect(() => {
-    setWithdrawFlowStartHandler(() => {
-      withdrawRef.current?.openSendToL1()
-    })
-    return () => {
-      setWithdrawFlowStartHandler(() => {})
-    }
-  }, [setWithdrawFlowStartHandler])
-
   const l2UsdcBalance = useMemo(() => {
     const parsed = parseFloat(totalBalanceUsd)
     return Number.isFinite(parsed) ? parsed : 0
@@ -246,10 +205,6 @@ function HomeWithAccount() {
 
   // ─── V2 Home props ──────────────────────────────────────────────────────
 
-  const [deposits, setDeposits] = useState<DepositRecord[]>(() => homeDepositStore.list())
-  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
-    homeWithdrawalStore.list(),
-  )
   const [l1WalletContacts, setL1WalletContacts] = useState<Contact[]>([])
 
   const refreshL1WalletContacts = useCallback(async () => {
@@ -262,103 +217,10 @@ function HomeWithAccount() {
   }, [])
 
   useEffect(() => {
-    let cancelled = false
-    void homeDepositStore.load().then(() => {
-      if (!cancelled) setDeposits(homeDepositStore.list())
-    })
-    const unsubscribe = homeDepositStore.onListChanged((records) => {
-      if (!cancelled) setDeposits(records)
-    })
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
-  }, [])
-
-  useEffect(() => {
     refreshL1WalletContacts().catch(console.warn)
-  }, [deposits, refreshL1WalletContacts])
+  }, [depositFlow.sipaRecords, refreshL1WalletContacts])
 
-  useEffect(() => {
-    let cancelled = false
-    void homeWithdrawalStore.load().then(() => {
-      if (!cancelled) setWithdrawals(homeWithdrawalStore.list())
-    })
-    const unsubscribe = homeWithdrawalStore.onListChanged((records) => {
-      if (!cancelled) setWithdrawals(records)
-    })
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
-  }, [])
-
-  const visibleDeposits = useMemo(
-    () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
-    [deposits],
-  )
-  const terminalFlashTick = useBridgeTerminalFlashTick(visibleDeposits, withdrawals)
-
-  const recentWithdrawWallets = useMemo<NativeOnchainWithdrawRecentWallet[]>(() => {
-    const byAddress = new Map<string, NativeOnchainWithdrawRecentWallet & { startTime: number }>()
-
-    for (const contact of l1WalletContacts) {
-      if (!contact.address) continue
-      const provider = contact.l1Wallet?.provider ?? "unknown"
-      const key = `${provider}:${contact.address.toLowerCase()}`
-      byAddress.set(key, {
-        id: key,
-        address: contact.address,
-        alias: contact.name || contact.l1Wallet?.walletName || "",
-        imageUrl: contact.avatar?.url ?? contact.l1Wallet?.imageUrl,
-        provenance: contact.l1Wallet?.provenance ?? "saved-recipient",
-        startTime: contact.l1Wallet?.lastUsedAt ?? 0,
-      })
-    }
-
-    for (const deposit of visibleDeposits) {
-      if (!deposit.walletAddress) continue
-      const provider = deposit.walletProvider ?? "unknown"
-      const key = `${provider}:${deposit.walletAddress.toLowerCase()}`
-      const existing = byAddress.get(key)
-      if (existing && existing.startTime >= deposit.startTime) continue
-      byAddress.set(key, {
-        id: key,
-        address: deposit.walletAddress,
-        alias: deposit.walletName || "",
-        imageUrl: deposit.walletImageUrl,
-        provenance: "deposit-attested",
-        startTime: deposit.startTime,
-      })
-    }
-    // SIPA deposits attest the funding wallet the same way (identity stamped
-    // at send time); third-party deposits carry no wallet and are skipped.
-    for (const record of depositFlow.sipaRecords) {
-      if (!record.walletAddress) continue
-      const provider = record.walletProvider ?? "unknown"
-      const key = `${provider}:${record.walletAddress.toLowerCase()}`
-      const existing = byAddress.get(key)
-      if (existing && existing.startTime >= record.startTime) continue
-      byAddress.set(key, {
-        id: key,
-        address: record.walletAddress,
-        alias: record.walletName || "",
-        imageUrl: record.walletImageUrl,
-        provenance: "deposit-attested",
-        startTime: record.startTime,
-      })
-    }
-    return Array.from(byAddress.values())
-      .sort((a, b) => b.startTime - a.startTime)
-      .slice(0, 5)
-      .map((wallet) => ({
-        id: wallet.id,
-        address: wallet.address,
-        alias: wallet.alias,
-        imageUrl: wallet.imageUrl,
-        provenance: wallet.provenance,
-      }))
-  }, [l1WalletContacts, visibleDeposits, depositFlow.sipaRecords])
+  const terminalFlashTick = useBridgeTerminalFlashTick(depositFlow.sipaRecords)
 
   const contactsDirectoryForTx = useContactsDirectory()
   const { lookupByAddress, refresh: refreshContacts } = contactsDirectoryForTx
@@ -389,11 +251,9 @@ function HomeWithAccount() {
         now: Date.now(),
         resolveContactAvatar,
       }),
-      ...transformDeposits(visibleDeposits, resolveContactAvatar),
-      ...transformWithdrawals(withdrawals, resolveContactAvatar),
       ...sipaRows,
     ],
-    [transactions, visibleDeposits, withdrawals, sipaRows, resolveTag, resolveContactAvatar],
+    [transactions, sipaRows, resolveTag, resolveContactAvatar],
   )
 
   const homeTransactionsJson = useMemo(
@@ -405,15 +265,12 @@ function HomeWithAccount() {
   )
 
   const pendingTransactionsJson = useMemo(() => {
-    const now = Date.now()
-    const pendingTransactions = [
-      ...transformInFlightDeposits(visibleDeposits, now),
-      ...transformInFlightWithdrawals(withdrawals, now),
-      // In-flight SIPA deposits — same rows as the Activity tab, pending only.
-      ...sipaRows.filter((row) => row.pending),
-    ].sort((a, b) => b.timestampMs - a.timestampMs)
+    // In-flight SIPA deposits — same rows as the Activity tab, pending only.
+    const pendingTransactions = sipaRows
+      .filter((row) => row.pending)
+      .sort((a, b) => b.timestampMs - a.timestampMs)
     return JSON.stringify(pendingTransactions)
-  }, [visibleDeposits, withdrawals, sipaRows, terminalFlashTick])
+  }, [sipaRows, terminalFlashTick])
 
   const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])
@@ -438,7 +295,7 @@ function HomeWithAccount() {
   // Single-writer tab-bar sync — hide the tab bar whenever a full-screen
   // overlay or sheet is presented over the Home dashboard. Notifications
   // is intentionally excluded: the user can still navigate elsewhere while
-  // reading their notifications. WithdrawFlow already manages its own
+  // reading their notifications. The deposit flow already manages its own
   // tab-bar visibility via `useWithdrawIntegration`.
   useEffect(() => {
     const shouldHide =
@@ -459,8 +316,6 @@ function HomeWithAccount() {
     handleNotificationRowTap,
     handleMarkAsRead,
   } = useHomeAppNotifications({
-    visibleDeposits,
-    withdrawals,
     transactions,
     openNotificationsOverlay: () => dispatchTopOverlay({ type: "SHOW", overlay: "notifications" }),
     openTxDetail: (detail) => dispatchTopOverlay({ type: "TX_DETAIL_SELECT", tx: detail }),
@@ -542,26 +397,6 @@ function HomeWithAccount() {
   const handleHomeTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
-      const deposit = visibleDeposits.find(
-        (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
-      )
-      if (deposit) {
-        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
-        dispatchTopOverlay({
-          type: "TX_DETAIL_SELECT",
-          tx: enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
-        })
-        return
-      }
-      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
-      if (withdrawal) {
-        const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
-        dispatchTopOverlay({
-          type: "TX_DETAIL_SELECT",
-          tx: enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
-        })
-        return
-      }
       const sipaRecord = depositFlow.sipaRecords.find(
         (r) => r.sipaAddress.toLowerCase() === id.toLowerCase(),
       )
@@ -581,35 +416,14 @@ function HomeWithAccount() {
         tx: enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx),
       })
     },
-    [mergedTransactions, visibleDeposits, withdrawals, depositFlow, contactsDirectoryForTx],
+    [mergedTransactions, depositFlow, contactsDirectoryForTx],
   )
 
   const handleBridgeBubbleTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
-      const deposit = visibleDeposits.find(
-        (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
-      )
-      if (deposit) {
-        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
-        dispatchTopOverlay({
-          type: "TX_DETAIL_SELECT",
-          tx: enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
-        })
-        return
-      }
-      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
-      if (withdrawal) {
-        const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
-        dispatchTopOverlay({
-          type: "TX_DETAIL_SELECT",
-          tx: enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
-        })
-        return
-      }
-      // SIPA rows (bubble id = the SIPA address) open the same tracking
-      // sheet as legacy deposit rows. `recoverable` — a state the legacy
-      // flow never had — additionally offers the recoverERC20 exit first.
+      // SIPA rows (bubble id = the SIPA address) open the tracking sheet.
+      // `recoverable` additionally offers the recoverERC20 exit first.
       const sipaRecord = depositFlow.sipaRecords.find(
         (r) => r.sipaAddress.toLowerCase() === id.toLowerCase(),
       )
@@ -639,7 +453,7 @@ function HomeWithAccount() {
         openDetail()
       }
     },
-    [visibleDeposits, withdrawals, contactsDirectoryForTx, depositFlow],
+    [contactsDirectoryForTx, depositFlow],
   )
 
   // Fires when the user taps the contact-identity hero in the tx-detail
@@ -691,13 +505,13 @@ function HomeWithAccount() {
   //
   // Two re-derivation paths, keyed off `selectedTx.kind`:
   //
-  // - Bridge rows (deposit/withdrawal): look the record back up in
-  //   `visibleDeposits`/`withdrawals` and rebuild via `buildBridgeTxDetailDTO`
-  //   so alpha's bridge-specific fields (`infoRows`, `steps`, `bottomAction`,
-  //   `explorerUrl`, phase-driven `state.progress` + `timeRemaining`) survive
-  //   the re-derive. Routing a bridge row through `buildTxDetailDTO` below
-  //   would silently strip those fields and the sheet would render the
-  //   token/faucet default (Created on + Transaction ID only).
+  // - Bridge rows (SIPA deposits — DTO kind "deposit", id = the SIPA
+  //   address): look the record back up and rebuild via
+  //   `buildBridgeTxDetailDTO` so the bridge-specific fields (`infoRows`,
+  //   `steps`, `bottomAction`, `explorerUrl`, phase-driven `state.progress`
+  //   + `timeRemaining`) survive the re-derive. Routing a bridge row through
+  //   `buildTxDetailDTO` below would silently strip those fields and the
+  //   sheet would render the token/faucet default.
   //
   // - Token/faucet transfer rows: match by operationId / queueId / id (see
   //   activity.tsx for the rationale). If the row has dropped out of
@@ -714,22 +528,13 @@ function HomeWithAccount() {
     // wiped on the first re-render and the SwiftUI hero falls back to the
     // arrow icon.
     if (sel.kind === "deposit") {
-      const d = visibleDeposits.find(
-        (record) => record.depositAddress.toLowerCase() === sel.id.toLowerCase(),
+      const record = depositFlow.sipaRecords.find(
+        (r) => r.sipaAddress.toLowerCase() === sel.id.toLowerCase(),
       )
-      if (!d) return sel
+      if (!record) return sel
       return enrichTxDetailWithContact(
-        buildBridgeTxDetailDTO({ kind: "deposit", record: d }),
-        d.walletAddress,
-        contactsDirectoryForTx,
-      )
-    }
-    if (sel.kind === "withdrawal") {
-      const w = withdrawals.find((record) => (record.l2TxHash ?? record.localId) === sel.id)
-      if (!w) return sel
-      return enrichTxDetailWithContact(
-        buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }),
-        w.recipient,
+        buildBridgeTxDetailDTO({ kind: "sipaDeposit", record }),
+        record.walletAddress,
         contactsDirectoryForTx,
       )
     }
@@ -741,13 +546,7 @@ function HomeWithAccount() {
     })
     if (!live) return sel
     return enrichTxDetailWithContact(buildTxDetailDTO(live), undefined, contactsDirectoryForTx)
-  }, [
-    topOverlay.selectedTx,
-    mergedTransactions,
-    visibleDeposits,
-    withdrawals,
-    contactsDirectoryForTx,
-  ])
+  }, [topOverlay.selectedTx, mergedTransactions, depositFlow.sipaRecords, contactsDirectoryForTx])
 
   const selectedTxJson = useMemo(
     () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
@@ -790,11 +589,11 @@ function HomeWithAccount() {
     () =>
       JSON.stringify(
         buildChatMessages(walletThreadContact, {
-          bridge: { deposits, sipaDeposits: depositFlow.sipaRecords, withdrawals },
+          bridge: { sipaDeposits: depositFlow.sipaRecords },
           paylinks: [],
         }),
       ),
-    [walletThreadContact, deposits, depositFlow.sipaRecords, withdrawals],
+    [walletThreadContact, depositFlow.sipaRecords],
   )
 
   // ─── Tap handlers ────────────────────────────────────────────────────────
@@ -959,14 +758,6 @@ function HomeWithAccount() {
         }
         visible={depositFlow.depositFlowVisible && depositFlow.depositStep === "manual"}
         {...depositFlow.manualTransferProps}
-      />
-
-      <WithdrawFlowNative
-        ref={withdrawRef}
-        balance={l2UsdcBalance}
-        recentWallets={recentWithdrawWallets}
-        currentUserName={userName}
-        currentUserHandle={userHandle}
       />
 
       {/* V2 top-overlays */}

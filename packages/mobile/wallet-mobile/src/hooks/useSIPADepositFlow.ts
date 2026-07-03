@@ -1,6 +1,6 @@
 /**
  * useSIPADepositFlow — the deposit flow on oxide's SIPA pipeline. Mirrors
- * `useDepositFlow`'s return contract so `app/(tabs)/index.tsx` can drive the
+ * the retired legacy hook's return contract so `app/(tabs)/index.tsx` can drive the
  * same four native screens (connect / detail / history / manual) with either
  * flow; the differences are all in the backing machinery:
  *
@@ -696,7 +696,7 @@ export function useSIPADepositFlow({
   )
 
   // ────────────────────────────────────────────────────────────────────────
-  // Props for the native screens (mirrors useDepositFlow)
+  // Props for the native screens
   // ────────────────────────────────────────────────────────────────────────
 
   const walletsForUI: WalletItemData[] = useMemo(

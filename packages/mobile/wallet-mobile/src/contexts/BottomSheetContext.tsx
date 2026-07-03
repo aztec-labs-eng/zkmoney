@@ -6,11 +6,6 @@ interface WalletInfo {
   image_url?: string
 }
 
-interface WithdrawLinkedWalletParams {
-  address: string
-  alias?: string
-}
-
 interface BottomSheetContextValue {
   sheetVisible: boolean
   setSheetVisible: (visible: boolean) => void
@@ -21,15 +16,6 @@ interface BottomSheetContextValue {
   /** Open the deposit flow pre-connected to a specific wallet (skip picker). */
   onDepositFlowStartWithWallet: (wallet: WalletInfo) => void
   setDepositFlowStartWithWalletHandler: (handler: (wallet: WalletInfo) => void) => void
-  /** Open the L2→L1 withdraw flow pre-targeted at a linked wallet. Fired from
-   *  the Activity tab; handled by the Home tab which hosts WithdrawFlowNative. */
-  onWithdrawFlowStartForLinkedWallet: (params: WithdrawLinkedWalletParams) => void
-  setWithdrawFlowStartForLinkedWalletHandler: (
-    handler: (params: WithdrawLinkedWalletParams) => void,
-  ) => void
-  /** Open the top-level L2→L1 withdraw flow from the Payments onchain sheet. */
-  onWithdrawFlowStart: () => void
-  setWithdrawFlowStartHandler: (handler: () => void) => void
 }
 
 const BottomSheetContext = createContext<BottomSheetContextValue>({
@@ -41,10 +27,6 @@ const BottomSheetContext = createContext<BottomSheetContextValue>({
   setDepositFlowStartHandler: () => {},
   onDepositFlowStartWithWallet: () => {},
   setDepositFlowStartWithWalletHandler: () => {},
-  onWithdrawFlowStartForLinkedWallet: () => {},
-  setWithdrawFlowStartForLinkedWalletHandler: () => {},
-  onWithdrawFlowStart: () => {},
-  setWithdrawFlowStartHandler: () => {},
 })
 
 export function BottomSheetProvider({ children }: { children: React.ReactNode }) {
@@ -52,10 +34,6 @@ export function BottomSheetProvider({ children }: { children: React.ReactNode })
   const [tabBarHidden, setTabBarHiddenRaw] = useState(false)
   const depositFlowHandlerRef = useRef<() => void>(() => {})
   const depositWithWalletHandlerRef = useRef<(wallet: WalletInfo) => void>(() => {})
-  const withdrawForLinkedWalletHandlerRef = useRef<
-    (params: WithdrawLinkedWalletParams) => void
-  >(() => {})
-  const withdrawFlowHandlerRef = useRef<() => void>(() => {})
 
   const setSheetVisible = useCallback((visible: boolean) => {
     setSheetVisibleRaw(visible)
@@ -84,28 +62,6 @@ export function BottomSheetProvider({ children }: { children: React.ReactNode })
     [],
   )
 
-  const onWithdrawFlowStartForLinkedWallet = useCallback(
-    (params: WithdrawLinkedWalletParams) => {
-      withdrawForLinkedWalletHandlerRef.current(params)
-    },
-    [],
-  )
-
-  const setWithdrawFlowStartForLinkedWalletHandler = useCallback(
-    (handler: (params: WithdrawLinkedWalletParams) => void) => {
-      withdrawForLinkedWalletHandlerRef.current = handler
-    },
-    [],
-  )
-
-  const onWithdrawFlowStart = useCallback(() => {
-    withdrawFlowHandlerRef.current()
-  }, [])
-
-  const setWithdrawFlowStartHandler = useCallback((handler: () => void) => {
-    withdrawFlowHandlerRef.current = handler
-  }, [])
-
   return (
     <BottomSheetContext.Provider
       value={{
@@ -117,10 +73,6 @@ export function BottomSheetProvider({ children }: { children: React.ReactNode })
         setDepositFlowStartHandler,
         onDepositFlowStartWithWallet,
         setDepositFlowStartWithWalletHandler,
-        onWithdrawFlowStartForLinkedWallet,
-        setWithdrawFlowStartForLinkedWalletHandler,
-        onWithdrawFlowStart,
-        setWithdrawFlowStartHandler,
       }}
     >
       {children}

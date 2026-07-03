@@ -28,9 +28,9 @@ export interface ListedWallet extends WcWallet {
 }
 
 /** Sentinel slug for any provider we cannot derive (legacy records, peer
- *  metadata that doesn't match the WALLETS table, withdrawals to user-pasted
- *  addresses). Treated as a real provider key so multiple unknown counterparties
- *  with different addresses still produce distinct threads. */
+ *  metadata that doesn't match the WALLETS table). Treated as a real provider
+ *  key so multiple unknown counterparties with different addresses still
+ *  produce distinct threads. */
 export const UNKNOWN_PROVIDER_SLUG = "unknown"
 
 export const WALLETS: ListedWallet[] = [
@@ -103,8 +103,7 @@ export function walletProviderSlug(walletId: string | null | undefined): string 
 
 /**
  * Resolve a wallet provider slug from its display name (case-insensitive).
- * Used for the bridge.migration.v1 backfill where legacy `DepositRecord`s
- * carry `walletName` but no `walletId`.
+ * Fallback for records/contacts that carry a `walletName` but no `walletId`.
  */
 export function walletProviderSlugByName(walletName: string | null | undefined): string {
   if (!walletName) return UNKNOWN_PROVIDER_SLUG

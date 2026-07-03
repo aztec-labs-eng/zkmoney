@@ -1,39 +1,31 @@
 /**
- * groupBridgeHistory — `(provider, address)`-keyed grouping for the merged
- * deposit + withdrawal feed.
- *
- * Keys by `${provider}:${addressLower}` so that the same L1 address linked
- * from two providers (e.g. Rainbow and MetaMask) produces two distinct
- * threads, matching the wallet-counterparty identity model. Records whose
- * `walletProvider` is missing (pre-bridge.migration.v1) or `"unknown"`
- * group together under the `unknown:<addressLower>` key, which the
- * thread-upgrade rule on WC handshake later promotes to the real provider.
- *
- * Group label / provenance precedence (strongest wins):
- *   1. Deposit-attested walletName — the user proved control of this L1 address
- *      by depositing from a connected wallet. Comes from DepositRecord.walletName.
- *   2. User-entered alias — from WithdrawalRecord.recipientAlias on any
- *      saved-recipient record in the group. Most recent wins.
- *   3. Truncated hex fallback (0xABCD…WXYZ).
+ * groupBridgeHistory — `(provider, address)`-keyed grouping for the bridge
+ * feed. Since the legacy deposit + withdrawal stacks were removed, SIPA
+ * deposits are the only bridge source: every group lives in the reserved
+ * `sipa` provider namespace and is the recipient's own deposit thread,
+ * labeled by the newest resolved name when one exists (self-initiated flow),
+ * else the truncated recipient identity. The `(provider, address)` key shape
+ * and the provenance field survive so non-bridge sources can slot in without
+ * consumers re-learning the model.
  */
 
 import type { ActivityItem, BridgeActivityItem } from "./BridgeActivityFeed"
 import { isBridgeActivityItem, itemWalletAddress, itemWalletProvider } from "./BridgeActivityFeed"
 
-export type GroupProvenance = "deposit-attested" | "saved-recipient" | "sipa-recipient"
+export type GroupProvenance = "sipa-recipient"
 
 export interface BridgeGroup {
   /** Stable key: `${provider}:${addressLower}`. */
   key: string
-  /** Provider slug (e.g. "rainbow", "metamask", "unknown"). */
+  /** Provider slug (the reserved `sipa` namespace for SIPA groups). */
   provider: string
-  /** Checksum-preserved address as present on the strongest-provenance record. */
+  /** Checksum-preserved address as present on the newest record. */
   walletAddress: string
-  /** Preferred display label (deposit walletName → alias → truncated hex). */
+  /** Preferred display label (resolved name → truncated hex). */
   label: string
-  /** Optional icon URL from the deposit-attested source, if any. */
+  /** Optional icon URL — unused by SIPA groups, kept for future sources. */
   walletImageUrl?: string
-  /** Strongest provenance present in the group. */
+  /** Provenance of the group's identity. */
   provenance: GroupProvenance
   /** Members, newest-first by startTime. */
   items: BridgeActivityItem[]
@@ -62,9 +54,9 @@ export function groupBridgeHistory(items: ActivityItem[]): BridgeGroup[] {
       group = {
         key,
         provider,
-        walletAddress: primaryAddress(item),
-        label: truncate(primaryAddress(item)),
-        provenance: "saved-recipient",
+        walletAddress: item.record.recipientL2Address,
+        label: truncate(item.record.recipientL2Address),
+        provenance: "sipa-recipient",
         items: [],
         startTime: 0,
       }
@@ -76,61 +68,15 @@ export function groupBridgeHistory(items: ActivityItem[]): BridgeGroup[] {
   for (const group of groups.values()) {
     group.items.sort((a, b) => b.record.startTime - a.record.startTime)
     group.startTime = group.items[0]?.record.startTime ?? 0
-    applyLabelPrecedence(group)
+    for (const item of group.items) {
+      if (item.record.resolvedName) {
+        group.label = item.record.resolvedName
+        break
+      }
+    }
   }
 
   return Array.from(groups.values()).sort((a, b) => b.startTime - a.startTime)
-}
-
-function applyLabelPrecedence(group: BridgeGroup): void {
-  // SIPA groups are keyed under the reserved `sipa` provider, so they contain
-  // only SIPA items: the group is the recipient's own deposit thread, labeled
-  // by the newest resolved name when one exists (self-initiated flow), else
-  // the truncated recipient identity that is already the default.
-  if (group.provider === "sipa") {
-    group.provenance = "sipa-recipient"
-    for (const item of group.items) {
-      if (item.kind === "bridge.sipaDeposit" && item.record.resolvedName) {
-        group.label = item.record.resolvedName
-        return
-      }
-    }
-    return
-  }
-
-  // Pass 1: any deposit with a walletName → deposit-attested, take the newest.
-  for (const item of group.items) {
-    if (item.kind === "bridge.deposit" && item.record.walletName) {
-      group.provenance = "deposit-attested"
-      group.label = item.record.walletName
-      group.walletAddress = item.record.walletAddress || group.walletAddress
-      group.walletImageUrl = item.record.walletImageUrl ?? group.walletImageUrl
-      return
-    }
-    // Even a deposit without a walletName promotes provenance — the user did
-    // prove control by depositing from this address.
-    if (item.kind === "bridge.deposit") {
-      group.provenance = "deposit-attested"
-    }
-  }
-
-  // Pass 2: fall through to a user alias from the newest withdrawal that has one.
-  for (const item of group.items) {
-    if (item.kind === "bridge.withdrawal" && item.record.recipientAlias) {
-      group.label = item.record.recipientAlias
-      // Provenance stays whatever Pass 1 set (may still be deposit-attested
-      // if there's a deposit without a walletName; otherwise saved-recipient).
-      return
-    }
-  }
-
-  // Pass 3: truncated hex fallback is already the default group.label, nothing to do.
-}
-
-function primaryAddress(item: BridgeActivityItem): string {
-  if (item.kind === "bridge.deposit") return item.record.walletAddress
-  if (item.kind === "bridge.sipaDeposit") return item.record.recipientL2Address
-  return item.record.recipient
 }
 
 function truncate(addr: string): string {
