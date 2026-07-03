@@ -285,7 +285,7 @@ export const EXPECTED_TOKEN_CLASS_ID =
 // .deposit binds it per paylink (ULT-79); the SDK reads it to supply the deposit
 // `vkey_hash` arg. Kept in lockstep with circuits/zkJWT/target/vk/vk by Check D in
 // packages/backend/scripts/check-paylink-freshness.ts. Do NOT edit by hand.
-export const ZKJWT_VKEY_HASH = "0x167f71fd754b7484486379795b851ba401e44a622b032c2a9df1b482d62936c4"
+export const ZKJWT_VKEY_HASH = "0x1a5f335c9c5a0a49693fe15f2c382795bfedb7ceb68597d09d10777dec2ccf48"
 // ── END AUTO-GEN: zkjwt vkey hash ──
 
 // ── Test fixtures ────────────────────────────────────────────────────
