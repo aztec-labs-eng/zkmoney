@@ -4,8 +4,6 @@ enum ActivityFilter: String, CaseIterable, Identifiable {
     case received
     case sent
     case pending
-    case withdrawal
-    case deposit
 
     var id: String { rawValue }
     var displayLabel: String { rawValue.capitalized }

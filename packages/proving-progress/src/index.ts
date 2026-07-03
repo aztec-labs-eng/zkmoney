@@ -225,6 +225,23 @@ class ProvingProgressEmitter extends EventEmitter {
   }
 
   /**
+   * Bracket a manual signing ceremony — emitted around the native passkey /
+   * WebAuthn assertion (a system modal whose duration depends on the user, not
+   * the prover). UIs that show a time-based proving affordance (e.g. a fixed
+   * "Cancel (Ns)" countdown) should PAUSE it between `signing-start` and
+   * `signing-end` so the manual signature isn't counted against the estimate.
+   * Best-effort and stage-agnostic; emitted in a `try/finally` so `signing-end`
+   * always fires even if the assertion throws or is cancelled.
+   */
+  emitSigningStart(operationId?: string) {
+    this.emit("signing-start", { operationId })
+  }
+
+  emitSigningEnd(operationId?: string) {
+    this.emit("signing-end", { operationId })
+  }
+
+  /**
    * Per-op-id terminal emission tracker for `cancelled-local` dedupe.
    * The activity-row pre-submit cancel-router emits `cancelled-local` first
    * (with `phase: 'pre-submit'`); the wallet's `sendTx` AbortError catch then

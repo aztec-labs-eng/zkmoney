@@ -92,6 +92,7 @@ struct ScreenNavBar<Trailing: View>: View {
                 .font(.appSectionHead)
                 .foregroundColor(.white)
                 .tracking(0.3)
+                .multilineTextAlignment(titleAlignment == .leading ? .leading : .center)
 
             if let subtitle {
                 Text(subtitle)

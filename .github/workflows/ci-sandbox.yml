@@ -305,11 +305,8 @@ jobs:
       - name: Run Alpha Account Tests
         run: cd packages/sdk && pnpm test -- alpha_account/
 
-      - name: Run Email Registry Tests
-        run: cd packages/sdk && pnpm test -- --allowOnly emailRegistry.test.ts
-
-      - name: Run Email Registry Obsidion Account Tests
-        run: cd packages/sdk && pnpm test -- emailRegistryObsidionAccount.test.ts
+      - name: Run OidcKeyRegistry Tests
+        run: cd packages/sdk && pnpm test -- oidcKeyRegistry.test.ts
 
       - name: Run Identity Registry Tests
         run: cd packages/sdk && pnpm test -- identityRegistry.test.ts

@@ -11,6 +11,7 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
     let onShareLink = EventDispatcher()
     let onCancelPaylink = EventDispatcher()
     let onRefundCancel = EventDispatcher()
+    let onConfirmRefund = EventDispatcher()
     let onDone = EventDispatcher()
 
     public override func didMoveToWindow() {
@@ -19,9 +20,10 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
             let contentView = SendFundsLinkContentView(
                 viewModel: viewModel,
                 onBack: { [weak self] in self?.onBack() },
-                onSendTap: { [weak self] amount, expirationDays, protectionEnabled, validationType, validationValue in
+                onSendTap: { [weak self] amount, note, expirationDays, protectionEnabled, validationType, validationValue in
                     self?.onSendTap([
                         "amount": amount,
+                        "note": note,
                         "expirationDays": expirationDays,
                         "protectionEnabled": protectionEnabled,
                         "validationType": validationType,
@@ -32,6 +34,7 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
                 onShareLink: { [weak self] in self?.onShareLink() },
                 onCancelPaylink: { [weak self] in self?.onCancelPaylink() },
                 onRefundCancel: { [weak self] in self?.onRefundCancel() },
+                onConfirmRefund: { [weak self] in self?.onConfirmRefund() },
                 onDone: { [weak self] in self?.onDone() }
             )
             let hc = UIHostingController(rootView: contentView)
@@ -65,8 +68,10 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
             claimMethod: dict["claimMethod"] as? String ?? "",
             claimableBy: dict["claimableBy"] as? String ?? "",
             amountFormatted: dict["amountFormatted"] as? String ?? "",
+            note: dict["note"] as? String ?? "",
             counterparty: dict["counterparty"] as? String ?? "",
             createdOn: dict["createdOn"] as? String ?? "",
+            expiryDuration: dict["expiryDuration"] as? String ?? "",
             expirationStatus: dict["expirationStatus"] as? String ?? ""
         )
     }

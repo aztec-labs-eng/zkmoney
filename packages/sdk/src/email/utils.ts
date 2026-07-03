@@ -195,6 +195,54 @@ export function computeNonce(nonce_preimage: bigint, address: bigint): string {
   return poseidon2Hash([nonce_preimage, address]).toString(10)
 }
 
+function fieldToHex(field: bigint): `0x${string}` {
+  return ("0x" + field.toString(16).padStart(64, "0")) as `0x${string}`
+}
+
+function stringToBoundedBytes(value: string, maxLen: number): Uint8Array {
+  const encoded = new TextEncoder().encode(value)
+  assert(encoded.length <= maxLen, `String exceeds ${maxLen} byte limit`)
+  return encoded
+}
+
+export function packLeBytesIntoFields(bytes: Uint8Array | number[], maxLen: number): bigint[] {
+  assert(bytes.length <= maxLen, `Byte array exceeds ${maxLen} byte limit`)
+
+  const fieldsNeeded = Math.ceil(maxLen / 31)
+  const fields: bigint[] = []
+
+  for (let i = 0; i < fieldsNeeded; i++) {
+    let fieldValue = 0n
+    let offset = 1n
+
+    for (let j = 0; j < 31; j++) {
+      const byteIdx = i * 31 + j
+      if (byteIdx < bytes.length) {
+        const byte = bytes[byteIdx]!
+        assert(byte >= 0 && byte <= 255, `Invalid byte at index ${byteIdx}: ${byte}`)
+        fieldValue += BigInt(byte) * offset
+      }
+      offset *= 256n
+    }
+
+    fields.push(fieldValue)
+  }
+
+  return fields
+}
+
+export function poseidon2HashPackedBytes(bytes: Uint8Array | number[], maxLen: number): bigint {
+  return poseidon2Hash(packLeBytesIntoFields(bytes, maxLen))
+}
+
+export function poseidon2HashPackedString(value: string, maxLen: number): bigint {
+  return poseidon2HashPackedBytes(stringToBoundedBytes(value, maxLen), maxLen)
+}
+
+export function processIssuer(iss: string): `0x${string}` {
+  return fieldToHex(poseidon2HashPackedString(iss, JWT_ISS_MAX_LEN))
+}
+
 export type JwtProvider = "google" | "apple"
 
 export async function prepareJwtFromProvider(
@@ -239,12 +287,10 @@ export async function prepareJwtFromProvider(
   const jwk_id = publicKey.jwk_id!
 
   const sub = jwtDecoded.payload.sub
-  const subBytes = stringToFixedByteArray(sub, JWT_SUB_MAX_LEN)
-  const subHash = poseidon2Hash(bytesToFields(subBytes))
+  const subHash = poseidon2HashPackedString(sub, JWT_SUB_MAX_LEN)
 
   const email = jwtDecoded.payload.email
-  const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-  const emailHash = poseidon2Hash(bytesToFields(emailBytes))
+  const emailHash = poseidon2HashPackedString(email, EMAIL_LEN)
 
   // Convert Base64 exponent to bigint
   const eBytes = Base64.toBytes(publicKey.e)
@@ -387,10 +433,7 @@ export function bytesToFields(bytes: Uint8Array): bigint[] {
 }
 
 export function processAud(aud: string): `0x${string}` {
-  const audBytes = stringToFixedByteArray(aud, JWT_AUD_MAX_LEN)
-  const audFields = bytesToFields(audBytes)
-  const audHash = poseidon2Hash(audFields)
-  return ("0x" + audHash.toString(16).padStart(64, "0")) as `0x${string}`
+  return fieldToHex(poseidon2HashPackedString(aud, JWT_AUD_MAX_LEN))
 }
 
 export function emailToFixedByteArray(email: string): Uint8Array {

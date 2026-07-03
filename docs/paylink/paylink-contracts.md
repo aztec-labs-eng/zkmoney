@@ -128,34 +128,40 @@ claim. No proof.
 fn claim(
     zkjwt_vkey: [Field; 115],
     zkjwt_proof: [Field; 500],
-    caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id: Field,
+    caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss: Field,
 ) {
     assert(caller == self.msg_sender().to_field(), "caller mismatch");
 
     verify_proof_with_type(
         zkjwt_vkey, zkjwt_proof,
-        [caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id],
-        VKEY_HASH, HONK_IDENTIFIER,
+        [caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss],
+        self.storage.vkey_hash.read(), HONK_IDENTIFIER,
     );
 
     execute_claim(self.msg_sender(), self.address, slot, pre_email_hash, ctx);
 
-    EmailRegistry::at(EMAIL_REGISTRY_ADDRESS)
-        .assert_aud_and_jwk_id(aud_hash, jwk_id)
+    OidcKeyRegistry::at(self.storage.oidc_key_registry.read())
+        .assert_valid(h_iss, aud_hash, jwk_id)
         .enqueue_view_incognito(self.context);
 }
 ```
 
 - The expensive JWT verification (RSA + SHA-256 + JSON parse + base64) runs in a **standalone zkJWT
   circuit off-chain**; the contract only recursively verifies the resulting UltraHonk proof
-  (`verify_proof_with_type`, Honk identifier `6`). The circuit's verifying key is pinned by the
-  `VKEY_HASH` constant.
-- **Public outputs** of the proof are `[caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id]`.
+  (`verify_proof_with_type`, Honk identifier `6`). The circuit's verifying key hash and the
+  `OidcKeyRegistry` address are bound per paylink at deposit, so a claimer cannot substitute a
+  different circuit or registry.
+- **Public outputs** of the proof are `[caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss]`.
   The contract matches `pre_email_hash` against `note.hash` (the committed recipient), and binds
-  `caller == msg_sender` so a proof cannot be replayed by another address.
-- `assert_aud_and_jwk_id` checks the OAuth client (`aud_hash`) and signing key (`jwk_id`) against
-  the on-chain `EmailRegistry`. **This is the on-chain gate the client re-checks before reusing a
-  cached proof** — see `[zkjwt-proof-caching.md](zkjwt-proof-caching.md)`.
+  `caller == msg_sender` so a proof cannot be replayed by another address. `h_iss` scopes the
+  signing-key lookup to the issuer that was checked inside the JWT circuit.
+- The email/JWT claim commitments use Poseidon2 over fixed-count, 31-byte little-endian packed
+  fields: `iss` hashes 32 bytes as 2 fields, `sub` and `email` hash 64 bytes as 3 fields, and `aud`
+  hashes 128 bytes as 5 fields. Packing respects the actual JWT claim length, so bytes beyond the
+  bounded-vector `len` do not affect the final partial chunk.
+- `assert_valid(h_iss, aud_hash, jwk_id)` checks the issuer-scoped signing key and OAuth client
+  against the on-chain `OidcKeyRegistry`. **This is the on-chain gate the client re-checks before
+  reusing a cached proof** — see `[zkjwt-proof-caching.md](zkjwt-proof-caching.md)`.
 - Open TODOs and open design questions. enforce an `iat` freshness window (today the JWT's `iat` is
   verified but not bounded) this is a UX decision.
 
@@ -209,13 +215,13 @@ The deterministic nullifier from §3 is the whole story:
 
 ## 8. Hardcoded values & test patching
 
-These globals are compile-time constants today, not constructor args:
+These values are compile-time constants or per-paylink immutable bindings:
 
 | Constant                 | Where                         | Notes                                        |
 | ------------------------ | ----------------------------- | -------------------------------------------- |
 | `TOKEN_ADDRESS`          | `paylink_note/src/lib.nr`     | The bound token, shared across all flavours. |
-| `EMAIL_REGISTRY_ADDRESS` | `paylink_email/src/main.nr`   | Registry queried by `assert_aud_and_jwk_id`. |
-| `VKEY_HASH`              | `paylink_email/src/main.nr`   | Expected zkJWT circuit verifying-key hash.   |
+| `oidc_key_registry`      | `PaylinkEmail` deposit arg    | Registry queried by `assert_valid`.          |
+| `vkey_hash`              | `PaylinkEmail` deposit arg    | Expected zkJWT circuit verifying-key hash.   |
 | `TWITTER_URL`            | `paylink_twitter/src/main.nr` | Expected attested API URL.                   |
 
 ## 9. Key files

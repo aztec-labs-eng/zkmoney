@@ -24,6 +24,8 @@ export interface LoadedCachedProof {
   publicInputs: Fr[]
 }
 
+const MAX_TX_INDEX = 100
+
 function frToHex(f: Fr): string {
   return "0x" + f.toBuffer().toString("hex")
 }
@@ -195,15 +197,15 @@ export class SponsorZkService {
 
   /**
    * Get the next transaction index for today and increment.
-   * Resets to 0 on new day. Max 20 per day (enforced on-chain).
+   * Resets to 0 on new day. Max MAX_TX_INDEX per day (enforced on-chain).
    */
   private async getAndIncrementTxIndex(): Promise<{ date: number; txIndex: number }> {
     const storage = AppAttestStorage.get()
     const date = getUtcDateInt()
     const txIndex = await storage.getTxIndex(date)
 
-    if (txIndex >= 20) {
-      throw new Error("Daily transaction limit reached (20). Try again tomorrow.")
+    if (txIndex >= MAX_TX_INDEX) {
+      throw new Error(`Daily transaction limit reached (${MAX_TX_INDEX}). Try again tomorrow.`)
     }
 
     if (getUtcDateInt() !== date) {

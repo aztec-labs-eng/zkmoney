@@ -3,6 +3,7 @@ import type {
   ProofBundle,
   ZkJwtCacheMetadata,
 } from "../../../../src/core/services/zkJwt/ZkJwtStorage"
+import { ZKJWT_EMAIL_HASH_VERSION } from "../../../../src/core/services/zkJwt/ZkJwtStorage"
 import type {
   IZkJwtProver,
   ZkJwtProofResult,
@@ -41,6 +42,7 @@ export const DEFAULTS = {
   caller: "0xCALLER",
   commitment: "0xCOMMIT",
   jwkId: "0xJWK",
+  issHash: "0xISS",
   audHash: "0xAUD",
   emailHash: "0xEMAIL",
   preEmailHash: "0xPREEMAIL",
@@ -52,8 +54,10 @@ export const DEFAULTS = {
 
 export function makeMetadata(over: Partial<ZkJwtCacheMetadata> = {}): ZkJwtCacheMetadata {
   return {
+    hashVersion: ZKJWT_EMAIL_HASH_VERSION,
     iat: DEFAULTS.iat,
     jwkId: DEFAULTS.jwkId,
+    issHash: DEFAULTS.issHash,
     audHash: DEFAULTS.audHash,
     commitment: DEFAULTS.commitment,
     callerAddress: DEFAULTS.caller,
@@ -79,6 +83,7 @@ export function makeBundle(
       metadata.audHash,
       "0x" + metadata.iat.toString(16),
       metadata.jwkId,
+      metadata.issHash,
     ],
     metadata,
     ...proofOver,
@@ -96,6 +101,7 @@ export function makeProverResult(over: Partial<ZkJwtProofResult> = {}): ZkJwtPro
       DEFAULTS.audHash,
       "0x" + DEFAULTS.iat.toString(16),
       DEFAULTS.jwkId,
+      DEFAULTS.issHash,
     ],
     ...over,
   }

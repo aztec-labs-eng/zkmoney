@@ -80,7 +80,10 @@ struct NewPaymentContentView: View {
                     searchBar
                     contactsSection
                     otherPaymentMethodsSection
-                    comingSoonSection
+                    // Both the send ("Send money", 7304-7588) and receive
+                    // ("Receive money", 7406-7619) frames show only the two
+                    // "other ways" cards — the legacy "Coming soon" section
+                    // (Bank transfer / Pay to email) is no longer surfaced.
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 100)
@@ -91,8 +94,10 @@ struct NewPaymentContentView: View {
             .scrollDismissesKeyboardCompat(.immediately)
 
             ScreenNavBar(
-                title: "New payment",
-                onLeading: viewModel.showBack
+                title: viewModel.variant == "receive" ? "Receive money" : "Send money",
+                // Receive (frame 7406-7619) is a tab root with a centered title
+                // and NO back chevron; Send/New-payment keeps its back affordance.
+                onLeading: (viewModel.variant != "receive" && viewModel.showBack)
                     ? {
                         isSearchFocused = false
                         onBack?()
@@ -151,7 +156,7 @@ struct NewPaymentContentView: View {
 
                 ZStack(alignment: .leading) {
                     if searchText.isEmpty {
-                        Text("Search @tag, name or wallet")
+                        Text("Search @tag")
                             .font(.scaledSen(14, weight: .medium, relativeTo: .body))
                             .foregroundColor(AppTheme.secondaryText)
                     }
@@ -275,9 +280,11 @@ struct NewPaymentContentView: View {
                     isSearchFocused = false
                     onGoToContactsTap?()
                 }) {
-                    Text("See all")
-                        .font(.appCaption)
-                        .foregroundColor(AppTheme.secondaryText)
+                    // Figma 7406-7619: underlined, centered, white.
+                    Text("View all contacts")
+                        .font(.scaledSen(14, weight: .medium, relativeTo: .body))
+                        .underline()
+                        .foregroundColor(AppTheme.primaryText)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                 }
@@ -559,7 +566,11 @@ struct NewPaymentContentView: View {
                     isSearchFocused = false
                     onContactTap?(contact)
                 }) {
-                    ContactRowView(name: contact.name, tag: contact.tag)
+                    ContactRowView(
+                        tag: contact.tag,
+                        name: contact.name,
+                        isL1: contact.addressKind == "ethereum-l1"
+                    )
                 }
                 .buttonStyle(ScaleButtonStyle())
             }
@@ -570,45 +581,91 @@ struct NewPaymentContentView: View {
 
     // MARK: - Other Payment Methods
 
+    @ViewBuilder
     private var otherPaymentMethodsSection: some View {
+        if viewModel.variant == "receive" {
+            receiveOtherWaysSection
+        } else {
+            sendOtherMethodsSection
+        }
+    }
+
+    // Receive frame: "Other ways to receive" — two cards. Icons + copy mirror
+    // the (now-retired-for-this-entry) AddFundsSheet so the look is identical.
+    private var receiveOtherWaysSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Other payment methods")
+            Text("Other ways to receive money")
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
+                .foregroundColor(AppTheme.secondaryText)
+
+            // Figma 7406-7619: the icon sits in a 48pt purple→cyan gradient
+            // circle (not the translucent-glass chrome the send cards use).
+            paymentMethodCard(
+                id: "ethereum-address",
+                iconGradient: true,
+                customIcon: {
+                    Image("icon-wallet-line", bundle: NativeUIBundle.bundle)
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundColor(.white)
+                        .frame(width: 24, height: 24)
+                },
+                title: "From an Ethereum address",
+                description: "Receive from MetaMask, Coinbase, or any Ethereum wallet."
+            )
+
+            paymentMethodCard(
+                id: "payment-link",
+                iconGradient: true,
+                customIcon: {
+                    ChainLinkIconShape()
+                        .fill(Color.white)
+                        .frame(width: 22, height: 22)
+                },
+                title: "Via payment link",
+                description: "Generate a shareable link. Anyone can pay you, no app needed."
+            )
+        }
+    }
+
+    // Send frame (7304-7588, "Send money"): "Other ways to send" — exactly two
+    // cards, each with a 48pt purple→cyan gradient icon circle (matching the
+    // receive frame's treatment). "Via payment link" routes to the send-side
+    // escrow paylink intro; "To an Ethereum address" routes to the onchain
+    // transfer (withdraw) chooser. The legacy "Claim payment link" card and the
+    // "Coming soon" section are no longer surfaced here.
+    private var sendOtherMethodsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Other ways to send")
                 .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             paymentMethodCard(
                 id: "payment-link",
+                iconGradient: true,
                 customIcon: {
                     ChainLinkIconShape()
                         .fill(Color.white)
-                        .frame(width: 20, height: 20)
+                        .frame(width: 22, height: 22)
                 },
-                title: "Payment link",
-                description: "Send or request a payment to anyone"
+                title: "Via payment link",
+                description: "Generate a shareable link. You can pay anyone, no app needed."
             )
 
             paymentMethodCard(
                 id: "onchain-transfer",
+                iconGradient: true,
                 customIcon: {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                    Image("icon-wallet-line", bundle: NativeUIBundle.bundle)
+                        .renderingMode(.template)
                         .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 44, height: 44)
-                        .clipShape(Circle())
+                        .scaledToFit()
+                        .foregroundColor(.white)
+                        .frame(width: 24, height: 24)
                 },
-                title: "Onchain transfer",
-                description: "Deposit or withdraw USDC to any wallet"
-            )
-
-            paymentMethodCard(
-                id: "claim-paylink",
-                customIcon: {
-                    DepositTrayIconShape()
-                        .fill(Color.white)
-                        .frame(width: 20, height: 20)
-                },
-                title: "Claim payment link",
-                description: "Redeem a link someone sent you"
+                title: "To an Ethereum address",
+                description: "Send to MetaMask, Coinbase, or any Ethereum wallet."
             )
         }
     }
@@ -666,8 +723,34 @@ struct NewPaymentContentView: View {
         .accessibilityLabel("\(title), coming soon")
     }
 
+    /// Icon chrome for `paymentMethodCard`. Send cards use the translucent
+    /// glass circle; receive cards (Figma 7406-7619) use a 48pt purple→cyan
+    /// gradient circle.
+    @ViewBuilder
+    private func methodIconChrome<Icon: View>(
+        gradient: Bool,
+        @ViewBuilder icon: () -> Icon
+    ) -> some View {
+        if gradient {
+            ZStack { icon() }
+                .frame(width: 48, height: 48)
+                .background(Circle().fill(AppTheme.purpleCyanGradient))
+                .clipShape(Circle())
+                .shadow(color: .black.opacity(0.1), radius: 8.6)
+        } else {
+            ZStack { icon() }
+                .frame(width: 44, height: 44)
+                .modifier(LiquidGlassCircleModifier(
+                    fallbackColor: Color.white.opacity(0.2),
+                    shadowColor: .black.opacity(0.1),
+                    shadowRadius: 8.6
+                ))
+        }
+    }
+
     private func paymentMethodCard<Icon: View>(
         id: String,
+        iconGradient: Bool = false,
         @ViewBuilder customIcon: () -> Icon,
         title: String,
         description: String
@@ -676,15 +759,7 @@ struct NewPaymentContentView: View {
             onPaymentMethodTap?(id)
         }) {
             HStack(spacing: 12) {
-                ZStack {
-                    customIcon()
-                }
-                .frame(width: 44, height: 44)
-                .modifier(LiquidGlassCircleModifier(
-                    fallbackColor: Color.white.opacity(0.2),
-                    shadowColor: .black.opacity(0.1),
-                    shadowRadius: 8.6
-                ))
+                methodIconChrome(gradient: iconGradient, icon: customIcon)
 
                 VStack(alignment: .leading, spacing: 4) {
                     TitleGradientText(
@@ -721,11 +796,13 @@ private struct NewPaymentContentViewPreviewHost: View {
     var resolveStatus: String? = nil
     var isSavingContact: Bool = false
     var saveErrorMessage: String? = nil
+    var variant: String = "send"
 
     var body: some View {
         let vm = NewPaymentViewModel()
         vm.visible = true
         vm.showBack = true
+        vm.variant = variant
         vm.contacts = contacts
         vm.resolvedTag = resolvedTag
         vm.resolveStatus = resolveStatus
@@ -793,6 +870,35 @@ private struct NewPaymentContentViewPreviewHost: View {
             addressKind: "tag"
         ),
     ])
+}
+
+#Preview("Receive money") {
+    NewPaymentContentViewPreviewHost(
+        contacts: [
+            ContactOption(
+                id: "1",
+                name: "cyphergirl",
+                tag: "@cyphergirl",
+                address: "0x1234abcd",
+                addressKind: "tag"
+            ),
+            ContactOption(
+                id: "2",
+                name: "theo",
+                tag: "@theo",
+                address: "0xdeadbeef",
+                addressKind: "tag"
+            ),
+            ContactOption(
+                id: "3",
+                name: "niall",
+                tag: "@niall",
+                address: "0xfeedface",
+                addressKind: "tag"
+            ),
+        ],
+        variant: "receive"
+    )
 }
 
 // MARK: Resolve-flow previews

@@ -1,4 +1,4 @@
-import { ContactStorage } from "@obsidion/front-core"
+import { ContactStorage, isZeroAddress } from "@obsidion/front-core"
 import { isAddress, type Address } from "viem"
 
 import { asyncStorageAdapter } from "../adapters"
@@ -26,7 +26,12 @@ export async function upsertDepositL1WalletContact({
   walletProvider,
   lastUsedAt,
 }: UpsertDepositL1WalletContactParams): Promise<void> {
-  if (!isAddress(address)) return
+  // A deposit funded by a token mint reports the zero address as its on-chain
+  // funder. The zero address passes viem's `isAddress`, so without this guard
+  // it would be persisted as a bogus "External Wallet" L1 contact (and then
+  // surface as "External Wallet" / "0x000…" on the deposit row, tx detail, and
+  // the contacts list). A mint has no wallet to save — skip it.
+  if (!isAddress(address) || isZeroAddress(address)) return
 
   const provider =
     walletProvider ??
@@ -59,5 +64,45 @@ export async function upsertDepositL1WalletContact({
     })
   } catch (err) {
     console.warn("[L1WalletContacts] Failed to upsert deposit contact:", err)
+  }
+}
+
+export interface UpsertSavedL1WalletContactParams {
+  address: string
+  /** User-typed "Wallet name" from the withdraw address form */
+  name?: string | null
+  lastUsedAt?: number
+}
+
+/**
+ * Persist a manually-entered withdrawal recipient (provenance "saved-recipient")
+ * so it reappears under "Recent" on the next withdrawal. The withdraw
+ * recipient-picker derives its recents from these `l1WalletContacts` + past
+ * deposits (see `recentWithdrawWallets` in app/(tabs)/index.tsx), so a named
+ * wallet saved here surfaces next time. Sibling to
+ * `upsertDepositL1WalletContact` (which writes deposit-attested entries).
+ */
+export async function upsertSavedL1WalletContact({
+  address,
+  name,
+  lastUsedAt,
+}: UpsertSavedL1WalletContactParams): Promise<void> {
+  if (!isAddress(address) || isZeroAddress(address)) return
+
+  const displayName = name && name.trim() ? name.trim() : "External Wallet"
+
+  try {
+    const contactStorage = ContactStorage.get(asyncStorageAdapter)
+    await contactStorage.initialize()
+    await contactStorage.upsertL1WalletContact({
+      name: displayName,
+      address: address as Address,
+      provider: "manual",
+      walletName: displayName,
+      provenance: "saved-recipient",
+      lastUsedAt: lastUsedAt ?? Date.now(),
+    })
+  } catch (err) {
+    console.warn("[L1WalletContacts] Failed to upsert saved recipient:", err)
   }
 }

@@ -21,11 +21,11 @@ export class DirectPaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
-   * Direct paylink deposit takes only 3 args: amount, from_claimable, until_claimable.
+   * Matches PaylinkDirect.deposit(amount, from_claimable, until_claimable, token_address).
    * No hash parameter — the contract sets hash=0 internally.
    */
   getConstructorArgs(args: PaylinkConstructorArgs): unknown[] {
-    return [args.amount, args.from_claimable, args.until_claimable]
+    return [args.amount, args.from_claimable, args.until_claimable, args.token]
   }
 
   /**

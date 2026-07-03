@@ -53,6 +53,12 @@ public class NativeClaimPaylinkModule: Module {
                 }
             }
 
+            Prop("signing") { (view, signing: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.signing = signing ?? false
+                }
+            }
+
             Prop("errorMessage") { (view, errorMessage: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.errorMessage = errorMessage ?? ""
@@ -68,6 +74,12 @@ public class NativeClaimPaylinkModule: Module {
             Prop("cachedEmail") { (view, cachedEmail: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.cachedEmail = cachedEmail ?? ""
+                }
+            }
+
+            Prop("counterparty") { (view, counterparty: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.counterparty = counterparty ?? ""
                 }
             }
         }

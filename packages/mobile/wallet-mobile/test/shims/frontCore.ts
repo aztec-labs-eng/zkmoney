@@ -37,8 +37,15 @@ export type {
 
 export { globalEventEmitter } from "../../../../front-core/src/core/services/GlobalEventEmitter"
 
-export type { TokenTransaction, Transaction } from "../../../../front-core/src/types/transactions"
+export type {
+  TokenTransaction,
+  Transaction,
+  PaylinkTransaction,
+} from "../../../../front-core/src/types/transactions"
 export type { TokenAction, TokenInTxService } from "../../../../front-core/src/types/tokens"
+
+export { paylinkRefundEligibility } from "../../../../front-core/src/core/services/paylink/refundParamsFromRow"
+export type { PaylinkRefundIneligibleReason } from "../../../../front-core/src/core/services/paylink/refundParamsFromRow"
 
 // XMTP transfer receiver — pure type re-exports (no runtime). Adapters in
 // `wallet-mobile/src/backend/xmtp/` consume these to satisfy the front-core
@@ -69,6 +76,16 @@ export type {
 } from "../../../../front-core/src/core/services/TagService"
 
 export { normalizeTag, validateTag } from "../../../../front-core/src/utils/normalizeTag"
+
+// Self-contained copy of front-core's `isZeroAddress` (validate.ts), inlined
+// here rather than re-exported so the shim doesn't pull validate.ts's
+// `@aztec/stdlib` AztecAddress import into the mobile test env. Keep in sync
+// with packages/front-core/src/utils/validate.ts.
+export function isZeroAddress(value: string | undefined | null): boolean {
+  if (!value) return false
+  const hex = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value
+  return (hex.length === 40 || hex.length === 64) && /^0+$/.test(hex)
+}
 
 export { DepositStorage } from "../../../../front-core/src/core/services/deposits/DepositStorage"
 export type {
@@ -246,6 +263,6 @@ export function usePaylinkEmail(): never {
   return unsupportedFrontCoreExport("usePaylinkEmail")
 }
 
-export function usePaylinkRegistryContext(): never {
-  return unsupportedFrontCoreExport("usePaylinkRegistryContext")
+export function useOidcKeyRegistryContext(): never {
+  return unsupportedFrontCoreExport("useOidcKeyRegistryContext")
 }

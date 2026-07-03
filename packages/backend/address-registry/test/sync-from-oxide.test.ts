@@ -34,7 +34,7 @@ function deployedFixture(): Record<string, unknown> {
       adminAccount: { address: { testnet: "0xadmin", mainnet: "", sandbox: "" }, artifactHash: "0xaaa" },
       sponsorFPC: { address: { testnet: "0xsponsor", mainnet: "", sandbox: "" }, artifactHash: "0xsss" },
       obsidionFPC: { address: { testnet: "0xobsidion", mainnet: "", sandbox: "" }, artifactHash: "0xooo" },
-      emailRegistry: { address: { testnet: "0xemail", mainnet: "", sandbox: "" }, artifactHash: "0xeee" },
+      oidcKeyRegistry: { address: { testnet: "0xemail", mainnet: "", sandbox: "" }, artifactHash: "0xeee" },
       assertedToken: { address: { testnet: "0xstale", mainnet: "", sandbox: "" }, artifactHash: "" },
       USDC: { address: { testnet: "0xstale", mainnet: "", sandbox: "" }, artifactHash: "" },
       passwordFPC: { address: { testnet: "0xfpc", mainnet: "", sandbox: "" }, artifactHash: "0xbbb" },
@@ -154,14 +154,14 @@ describe("applyOxideAddresses", () => {
     expect(out["0.0.1"].adminAccount.artifactHash).toBe("0xaaa")
     expect(out["0.0.1"].sponsorFPC.address.testnet).toBe("0xsponsor")
     expect(out["0.0.1"].obsidionFPC.address.testnet).toBe("0xobsidion")
-    expect(out["0.0.1"].emailRegistry.address.testnet).toBe("0xemail")
+    expect(out["0.0.1"].oidcKeyRegistry.address.testnet).toBe("0xemail")
     expect(out["0.0.1"].passwordFPC.address.testnet).toBe("0xfpc")
     // assertedToken/USDC artifactHash (an oxide-adjacent field) is preserved; only .address.testnet changes.
     expect(out["0.0.1"].assertedToken.artifactHash).toBe("")
     // Same top-level keys; nothing dropped or added (and no enclave section).
     expect(Object.keys(out).sort()).toEqual(["0.0.1", "l1Addresses"])
     expect(Object.keys(out["0.0.1"]).sort()).toEqual(
-      ["USDC", "adminAccount", "assertedToken", "emailRegistry", "obsidionFPC", "passwordFPC", "sponsorFPC"].sort(),
+      ["USDC", "adminAccount", "assertedToken", "obsidionFPC", "oidcKeyRegistry", "passwordFPC", "sponsorFPC"].sort(),
     )
   })
 

@@ -16,7 +16,7 @@ struct ContactProfileSheet: View {
 
     var body: some View {
         VStack(spacing: 24) {
-            SheetDragHandle(opacity: 0.35)
+            SheetDragHandle(opacity: 0.3)
                 .padding(.top, 16)
 
             ConfirmationSheetHeader(title: "Contact", onClose: onClose)
@@ -43,18 +43,17 @@ struct ContactProfileSheet: View {
             .padding(.top, 8)
             .frame(maxWidth: .infinity)
 
-            Spacer(minLength: 0)
-
             DestructiveActionButton(
                 title: "Delete contact",
                 identifier: "contact-profile-delete",
                 action: { showDeleteConfirm = true }
             )
+            .padding(.top, 8)
             .padding(.bottom, 24)
         }
         .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(AppTheme.background.ignoresSafeArea())
+        // Hug content so the floating card (see `floatingSheet`) sizes to it.
+        .frame(maxWidth: .infinity)
         .colorScheme(.dark)
         .sheet(isPresented: $showDeleteConfirm) {
             ContactDeleteConfirmSheet(
@@ -65,7 +64,7 @@ struct ContactProfileSheet: View {
                 },
                 onClose: { showDeleteConfirm = false }
             )
-            .modifier(ContactDeleteConfirmPresentationModifier())
+            .appSheetPresentation(detentHeight: 320)
         }
     }
 }
@@ -109,24 +108,6 @@ struct ContactDeleteConfirmSheet: View {
         .padding(.top, 8)
         .padding(.bottom, 24)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct ContactDeleteConfirmPresentationModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDetents([.height(320)])
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(24)
-                .presentationBackground(AppTheme.background)
-        } else if #available(iOS 16.0, *) {
-            content
-                .presentationDetents([.height(320)])
-                .presentationDragIndicator(.hidden)
-        } else {
-            content
-        }
     }
 }
 

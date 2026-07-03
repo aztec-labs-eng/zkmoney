@@ -13,8 +13,7 @@ packages/
   sdk/               — Wallet SDK on top of contracts (@obsidion/sdk)
   front-core/        — Shared React hooks & services (@obsidion/front-core)
   backend/           — Express API services
-                       (address-registry, fees, bridge-relayer, ens-gateway, email-registry,
-                        paylinkStorage)
+                       (address-registry, fees, bridge-relayer, ens-gateway, email-registry)
   l1-bridge/         — Solidity L1 bridge (Forge)
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   mobile/            — React Native + Expo mobile app (nested pnpm workspace)
@@ -131,7 +130,6 @@ Recovery proves master secret key knowledge via `ovsk`/`tsk` derivation — no s
 
 ```shell
 cd packages/backend/address-registry && pnpm start   # Address registry (localhost:8082)
-cd packages/backend/paylinkStorage && pnpm start     # Paylink storage (localhost:5020)
 cd packages/backend/email-registry && pnpm start     # Email registry (localhost:5010)
 cd packages/backend/fees && pnpm start               # Fee payment service (localhost:5040)
 cd packages/backend/ens-gateway && pnpm start        # ENS CCIP-Read gateway + L2 tag resolver (localhost:5030)
@@ -148,7 +146,7 @@ cd packages/backend
 pnpm run:deploy:testnet --sponsoredFpcAddress <addr>
 ```
 
-Deployed contracts: adminAccount, sponsorFPC, obsidionFPC, obsidionTokenBridge, USDC, emailRegistry,
+Deployed contracts: adminAccount, sponsorFPC, obsidionFPC, obsidionTokenBridge, USDC, oidcKeyRegistry,
 identityRegistry, paylink* contracts, obsidionAccountAlpha. Addresses are committed to
 `packages/backend/address-registry/deployed-contracts.json` and served by the local
 address-registry on port 8082 (point services at `ADDRESS_REGISTRY_URL=http://localhost:8082`).

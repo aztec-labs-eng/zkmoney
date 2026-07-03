@@ -50,53 +50,47 @@ struct ActivityListRow: View {
                     .font(.appCardTitleMedium)
                     .foregroundColor(amountColor)
 
-                TransactionKindChip(kind: transaction.kind)
+                if let badge = statusBadge {
+                    StatusBadgeView(label: badge.label, style: badge.style)
+                }
             }
         }
     }
 
-    @ViewBuilder
+    // The row's secondary line is always the timestamp now. Transaction
+    // status (pending / failed / cancelled / a money request's owe state) is
+    // surfaced as a coloured badge under the amount on the trailing side —
+    // see `statusBadge` / `StatusBadgeView`.
     private var secondaryLine: some View {
-        if let phaseLabel = transaction.phaseLabel {
-            HStack(spacing: 4) {
-                phaseIndicator(for: phaseLabel)
-                Text(phaseLabel)
-            }
+        Text(TimestampDisplay.rowLabel(for: transaction.timestamp))
             .font(.appCaption)
-            .foregroundColor(phaseColor(for: phaseLabel))
-        } else {
-            Text(TimestampDisplay.rowLabel(for: transaction.timestamp))
-                .font(.appCaption)
-                .foregroundColor(AppTheme.secondaryText)
-        }
+            .foregroundColor(AppTheme.secondaryText)
     }
 
-    @ViewBuilder
-    private func phaseIndicator(for label: String) -> some View {
-        switch label {
-        case "Complete":
-            Image(systemName: "checkmark.circle.fill")
-        case "Failed":
-            Image(systemName: "xmark.circle.fill")
-        case "Cancelled":
-            Image(systemName: "xmark.circle.fill")
-        case "Replaced":
-            Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
-        default:
-            ProgressView()
-                .scaleEffect(0.7)
-                .tint(AppTheme.secondaryText)
-                .frame(width: 12, height: 12)
+    /// Trailing status badge derived from the row's pending flag, terminal
+    /// phase label, and kind. Settled successful rows return `nil` (no badge,
+    /// matching the Figma). Money-request rows ("Owes you" / "You owe")
+    /// render in gold; generic in-flight rows render "Pending" in orange;
+    /// terminal non-success states render in their status colour. Sent-paylink
+    /// rows carry the claim lifecycle ("Awaiting claim" / "Claimed" /
+    /// "Refunded" / "Expired") in `phaseLabel`.
+    private var statusBadge: (label: String, style: StatusBadgeStyle)? {
+        if let label = transaction.phaseLabel {
+            switch label {
+            case "Failed": return ("Failed", .failed)
+            case "Cancelled": return ("Cancelled", .cancelled)
+            case "Replaced": return ("Replaced", .replaced)
+            case "Owes you", "You owe": return (label, .request)
+            case "Pending", "Awaiting claim": return ("Pending", .pending)
+            case "Claimed", "Complete": return nil  // settled success — no badge
+            case "Refunded": return ("Refunded", .cancelled)
+            case "Expired": return ("Expired", .failed)
+            default: break  // bridge phase sublines fall through to "Pending"
+            }
         }
-    }
-
-    private func phaseColor(for label: String) -> Color {
-        switch label {
-        case "Complete": return AppTheme.accentGreen
-        case "Failed": return AppTheme.accentPink
-        case "Cancelled", "Replaced": return AppTheme.secondaryText
-        default: return AppTheme.secondaryText
-        }
+        if transaction.kind == .incomingRequest { return ("You owe", .request) }
+        if transaction.pending { return ("Pending", .pending) }
+        return nil
     }
 
     @ViewBuilder
@@ -125,15 +119,33 @@ struct ActivityListRow: View {
             // Row outer frame is 44pt — pass that through so the initial
             // and ring math (in GradientInitialAvatar) scale correctly.
             GradientInitialAvatar(name: name, colors: colors, size: 44)
+
+        case .linkGlyph:
+            ZStack {
+                Circle().fill(Self.brandGradient)
+                ChainLinkIconShape()
+                    .fill(Color.white)
+                    .frame(width: 20, height: 20)
+            }
+
+        case .walletGlyph:
+            ZStack {
+                Circle().fill(Self.brandGradient)
+                Image("icon-wallet-line", bundle: NativeUIBundle.bundle)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 20, height: 20)
+                    .foregroundColor(.white)
+            }
         }
     }
 
+    // Sign-driven: incoming (+) is green, outgoing (−) is white. The signed
+    // string is built React-side, so keying off the prefix keeps the colour
+    // correct for every kind (incl. money requests) without a per-kind map.
     private var amountColor: Color {
-        switch transaction.kind {
-        case .received, .deposit: return AppTheme.accentGreen
-        case .sent, .withdraw, .incomingRequest, .outgoingLink:
-            return AppTheme.primaryText
-        }
+        transaction.amount.hasPrefix("+") ? AppTheme.accentGreen : AppTheme.primaryText
     }
 
     private var actionRow: some View {
@@ -150,7 +162,7 @@ struct ActivityListRow: View {
                 .font(.appBodySemibold)
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
-                .frame(height: 36)
+                .frame(height: 38)
                 .background(actionBackground(action.style))
         }
         .buttonStyle(ScaleButtonStyle())
@@ -160,9 +172,66 @@ struct ActivityListRow: View {
     private func actionBackground(_ style: TransactionRowAction.Style) -> some View {
         switch style {
         case .neutral:
-            Capsule().fill(Color.white.opacity(0.05))
+            Capsule()
+                .fill(Color.white.opacity(0.1))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
         case .gradient:
             Capsule().fill(Self.brandGradient)
+        }
+    }
+}
+
+// MARK: - Status badge
+
+extension ActivityListRow {
+    /// Visual style for the trailing status badge. `pending` (generic
+    /// in-flight, orange) and `request` (a money request's owe state, gold)
+    /// carry the Figma clock glyph; the terminal styles are text-only.
+    enum StatusBadgeStyle {
+        case pending
+        case request
+        case failed
+        case cancelled
+        case replaced
+    }
+}
+
+/// The small amber/status pill rendered under a row's amount. Subtle
+/// `colour@3%` fill + coloured label, matching the Figma "verifier_wrapper".
+private struct StatusBadgeView: View {
+    let label: String
+    let style: ActivityListRow.StatusBadgeStyle
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(label)
+                .font(.appMicro)
+                .foregroundColor(color)
+            if showsClock {
+                ClockIconShape()
+                    .fill(color, style: FillStyle(eoFill: true))
+                    .frame(width: 12, height: 12)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .background(Capsule().fill(color.opacity(0.03)))
+        .shadow(color: .black.opacity(0.1), radius: 5)
+    }
+
+    private var showsClock: Bool {
+        switch style {
+        case .pending, .request: return true
+        case .failed, .cancelled, .replaced: return false
+        }
+    }
+
+    private var color: Color {
+        switch style {
+        case .pending: return Color(hex: "#EE9B4E")
+        case .request: return AppTheme.accentGold
+        case .failed: return AppTheme.accentPink
+        case .cancelled, .replaced: return AppTheme.secondaryText
         }
     }
 }

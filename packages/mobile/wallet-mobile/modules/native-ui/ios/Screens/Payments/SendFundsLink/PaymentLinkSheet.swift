@@ -80,16 +80,18 @@ struct PaymentLinkSheet: View {
             .padding(.bottom, 48)
         }
         .background(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(AppTheme.background)
-                .ignoresSafeArea(edges: .bottom)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(AppTheme.sheetSurface)
         )
+        // Float above the bottom (rounded all corners, side + bottom margins).
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
         .colorScheme(.dark)
         .accessibilityIdentifier("paylink-intro-sheet")
     }
 
     private var dragHandle: some View {
-        SheetDragHandle(opacity: 0.35)
+        SheetDragHandle(opacity: 0.3)
             .padding(.top, 16)
             .padding(.bottom, 16)
             // Make the entire 36pt-wide handle row a draggable hit-target.

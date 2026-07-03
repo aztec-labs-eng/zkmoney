@@ -13,6 +13,17 @@ pub fn parse_decimal_field<let N: u32>(bytes: [u8; N], len: u32) -> Field {
     result
 }
 
+/// Pin every byte of a claim-value buffer at or past `len` to zero. verifyJwt
+/// hashes the full buffer, so an unconstrained tail lets a prover forge a
+/// canonical aud/email/sub hash from a shorter value.
+pub fn assert_claim_tail_zero<let MAX_LEN: u32>(storage: [u8; MAX_LEN], len: u32) {
+    for i in 0..MAX_LEN {
+        if i >= len {
+            assert(storage[i] == 0, "claim value tail must be zero-padded");
+        }
+    }
+}
+
 /// Wrapper around decoded JWT payload JSON bytes providing typed claim extraction.
 /// Uses the unconstrained-extraction + constrained-verification pattern from string_search.
 ///
@@ -140,12 +151,23 @@ impl<let N: u32> JwtPayload<N> {
             assert(haystack.body[index_after_value - 1] == 34); // closing '"'
         }
 
-        // Assert each byte of the extracted value matches the payload
+        // Match each value byte, and forbid value terminators inside the value so
+        // value.len() is pinned to the first boundary (a longer len would otherwise
+        // absorb later payload bytes). Mirrors extract_claim_unconstrained.
         for i in 0..MAX_VAL_LEN {
             if i < value.len() {
-                assert(haystack.body[value_start_index + i] == value.storage()[i]);
+                let b = value.storage()[i];
+                assert(haystack.body[value_start_index + i] == b);
+                if is_value_quoted {
+                    assert(b != 34); // '"'
+                } else {
+                    assert((b != 34) & (b != 44) & (b != 125)); // '"' ',' '}'
+                }
             }
         }
+
+        // Pin the tail to zero so it can't leak into the full-buffer hashes.
+        assert_claim_tail_zero(value.storage(), value.len());
 
         // Assert the character after the value is ',' or '}' (valid JSON delimiter)
         let char_after_value = haystack.body[index_after_value];
@@ -261,4 +283,60 @@ fn email_verified_rejects_false() {
         json[i] = src[i];
     }
     JwtPayload::new(json).assert_email_verified(true);
+/// A value followed by more string fields still extracts to the first boundary,
+/// and the no-terminator constraint accepts a legitimate email. (The forged
+/// longer-len attack needs an ACVM witness override, unreachable from an honest test.)
+#[test]
+fn get_claim_pins_first_boundary() {
+    let json = "{\"email\":\"alice@gmail.com\",\"email_verified\":true,\"name\":\"John Doe\"}"
+        .as_bytes();
+    let mut payload: [u8; 768] = [0; 768];
+    for i in 0..json.len() {
+        payload[i] = json[i];
+    }
+    let email: BoundedVec<u8, 64> =
+        JwtPayload::new(payload).get_claim_string_unique("email".as_bytes());
+
+    let expected = "alice@gmail.com".as_bytes();
+    assert(email.len() == expected.len(), "email must be canonical length");
+    for i in 0..expected.len() {
+        assert(email.storage()[i] == expected[i], "email byte mismatch");
+    }
+}
+
+/// Unquoted branch: a number followed by another field extracts to the first boundary.
+#[test]
+fn get_claim_number_pins_first_boundary() {
+    let json = "{\"iat\":1234567890,\"exp\":9999999999}".as_bytes();
+    let mut payload: [u8; 768] = [0; 768];
+    for i in 0..json.len() {
+        payload[i] = json[i];
+    }
+    let iat = JwtPayload::new(payload).get_claim_number("iat".as_bytes());
+    assert(iat == 1234567890, "iat must be canonical value");
+// An honest #[test] can't reach the tail forgery (the extractor zero-fills
+// the tail), so these hit assert_claim_tail_zero directly.
+
+#[test]
+fn claim_tail_zero_padded_ok() {
+    // Short value (len 3) with a zero tail, and a full-length value: both pass.
+    let mut storage: [u8; 8] = [0; 8];
+    storage[0] = 120;
+    storage[1] = 121;
+    storage[2] = 122;
+    assert_claim_tail_zero(storage, 3);
+
+    let full: [u8; 3] = [65, 66, 67];
+    assert_claim_tail_zero(full, 3);
+}
+
+// A non-zero byte past `len` (the forged tail) must be rejected.
+#[test(should_fail_with = "claim value tail must be zero-padded")]
+fn claim_tail_forgery_rejected() {
+    let mut storage: [u8; 8] = [0; 8];
+    storage[0] = 120;
+    storage[1] = 121;
+    storage[2] = 122;
+    storage[3] = 46;
+    assert_claim_tail_zero(storage, 3);
 }

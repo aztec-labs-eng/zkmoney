@@ -32,7 +32,7 @@
  *     read a mutated state mid-flight.
  */
 
-import { useCallback, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert } from "react-native"
 import { isHash, type Address, type Hex } from "viem"
 import { EthAddress } from "@aztec/aztec.js/addresses"
@@ -86,6 +86,7 @@ export type WithdrawStep =
   | "amount"
   | "confirm"
   | "sending"
+  | "detail"
   | "success"
   | "failed"
 
@@ -125,6 +126,14 @@ export interface WithdrawFlowState {
   l1TxHash: string
   /** Authoritative key for the in-flight record. Drives the retry path. */
   activeKey: string | null
+  /**
+   * True while a native passkey/WebAuthn modal is up during `sending`. Pushed
+   * to the SwiftUI view to freeze its fixed 40s "Cancel (Ns)" countdown — the
+   * manual signature is user-paced and shouldn't count against the estimate.
+   * Mirrors `SendFundsLinkNative`'s `signing`. Bracketed by the
+   * proving-progress `signing-start`/`signing-end` events.
+   */
+  signing: boolean
 }
 
 /**
@@ -138,7 +147,19 @@ export interface UseWithdrawFlowResult extends WithdrawFlowState {
   initiate: (params: WithdrawInitiateParams) => void
   setAmount: (amount: string) => void
   goToConfirm: (amount: string) => void
+  /** Return from the confirm sheet to the amount step. */
+  goToAmount: () => void
   submit: () => Promise<void>
+  /**
+   * Confirm → kick off the L2 burn (`submit()` synchronously flips step →
+   * `sending`, showing the gradient "Cancel (Ns)" CTA). The cancel CTA runs a
+   * SwiftUI-local 40s proving-estimate countdown that pauses during passkey
+   * signing and keeps spinning past 0; the modal flips to the in-flow `detail`
+   * step only once the L2 burn is actually submitted (the txHash hand-off in
+   * `submit()`), never on a countdown timer. Cancelling aborts the prove
+   * off-chain via `cancel()`. Mirrors the paylink create/claim cancel model.
+   */
+  startWithdraw: () => void
   retry: () => Promise<void>
   reset: () => void
   /**
@@ -214,6 +235,23 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   const [l1TxHash, setL1TxHash] = useState<string>("")
   const [activeKey, setActiveKey] = useState<string | null>(null)
 
+  // Live mirror of `step` so async callbacks (the post-submit txHash hand-off,
+  // the proving-progress signing listeners) read the current step without stale
+  // closures. Mirrors `usePaymentFlow.flowStepRef`.
+  const stepRef = useRef(step)
+  useEffect(() => {
+    stepRef.current = step
+  }, [step])
+
+  // True while a native passkey/WebAuthn modal is up during `sending`. Pushed
+  // to the SwiftUI view to freeze its fixed 40s "Cancel (Ns)" countdown so the
+  // user-paced manual signature isn't counted against the estimate. The
+  // countdown itself lives in SwiftUI (a `@State` timer in WithdrawCancelButton,
+  // mirroring the paylink `PaylinkProvingSheet`) — there is no TS-side window
+  // timer, and the `sending → detail` transition is driven solely by the
+  // txHash hand-off in `submit()`, never by a countdown.
+  const [signing, setSigning] = useState(false)
+
   // Captured snapshot for the in-flight submit — resolves stale-closure bugs
   // between Confirm tap and exitToL1Private resolving.
   const pendingDraftRef = useRef<PendingDraft | null>(null)
@@ -266,6 +304,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       Alert.alert("Withdrawal sent", "Withdrawal already sent — view it in Activity")
       // Inline reset (the bound `reset` callback is declared later; using it
       // here would require a forward reference).
+      setSigning(false)
       setStep("idle")
       setRecipient(null)
       setRecipientAlias("")
@@ -287,9 +326,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         "[useWithdrawFlow] cancelPreSubmitByQueueId failed; surfacing inline error:",
         err,
       )
-      setErrorMessage(
-        `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
-      )
+      setErrorMessage(`Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`)
     }, []),
   })
 
@@ -302,6 +339,29 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   // Immediate-dismiss: `useInFlowCancel`'s internal
   // auto-drain subscription owns latch reset + ref cleanup via the
   // `onAbortDrained` callback wired above.
+
+  // Freeze / resume the SwiftUI "Cancel (Ns)" countdown around the passkey
+  // signing modal. `provingProgress` is a global singleton and `createSignFn`
+  // is shared by every WebAuthn flow, so gate the *pause* on this flow actually
+  // sending (single-flight already prevents concurrent proves, but this keeps
+  // an unrelated flow's signing from touching our state). End always clears
+  // (idempotent). A prove emits start→end sequentially (never nested), so a
+  // boolean suffices. Mirrors `SendFundsLinkNative`'s signing wiring.
+  useEffect(() => {
+    const handleSigningStart = () => {
+      if (stepRef.current === "sending") setSigning(true)
+    }
+    const handleSigningEnd = () => setSigning(false)
+    const handleReset = () => setSigning(false)
+    provingProgress.on("signing-start", handleSigningStart)
+    provingProgress.on("signing-end", handleSigningEnd)
+    provingProgress.on("reset", handleReset)
+    return () => {
+      provingProgress.off("signing-start", handleSigningStart)
+      provingProgress.off("signing-end", handleSigningEnd)
+      provingProgress.off("reset", handleReset)
+    }
+  }, [])
 
   // ── Actions ────────────────────────────────────────────────────────────────
 
@@ -320,6 +380,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     // re-entering via `initiate` after a previous run guarantees fresh
     // state regardless of any earlier abnormal termination.
     inFlightRef.current = false
+    setSigning(false)
     setStep("amount")
   }, [])
 
@@ -330,6 +391,11 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   const goToConfirm = useCallback((value: string) => {
     setAmountState(value)
     setStep("confirm")
+  }, [])
+
+  const goToAmount = useCallback(() => {
+    setSigning(false)
+    setStep("amount")
   }, [])
 
   const submit = useCallback(async () => {
@@ -458,11 +524,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       // doesn't write `l2TxHash` until AFTER the L2 mine, which is too late
       // for the early-cancel window.
       const detailedStatusOff = (() => {
-        const handler = (e: {
-          stage: ProvingStage
-          operationId?: string
-          txHash?: string
-        }) => {
+        const handler = (e: { stage: ProvingStage; operationId?: string; txHash?: string }) => {
           if (e.operationId !== operationId) return
           const mapped = mapProvingStageToWithdrawStatus(e.stage)
           if (mapped === undefined) return
@@ -561,15 +623,10 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
               settled?.blockNumber !== undefined && settled.blockNumber !== null
                 ? Number(settled.blockNumber)
                 : NaN
-            if (
-              !settled?.txHash ||
-              Number.isNaN(blockNumber) ||
-              settled?.amount === undefined
-            ) {
-              console.warn(
-                "[useWithdrawFlow] detached: SDK returned incomplete settled payload",
-                { settled },
-              )
+            if (!settled?.txHash || Number.isNaN(blockNumber) || settled?.amount === undefined) {
+              console.warn("[useWithdrawFlow] detached: SDK returned incomplete settled payload", {
+                settled,
+              })
               detachedDetailedStatusOff()
               lifecycle.unregisterRowSource(detachedDraft.localId)
               return
@@ -591,10 +648,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
                 try {
                   await tracker.submit(minedRecord)
                 } catch (trackerErr) {
-                  console.warn(
-                    "[useWithdrawFlow] detached: tracker.submit failed:",
-                    trackerErr,
-                  )
+                  console.warn("[useWithdrawFlow] detached: tracker.submit failed:", trackerErr)
                   setTimeout(() => {
                     void tracker.submit(minedRecord).catch((retryErr) => {
                       console.warn(
@@ -613,10 +667,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
             // record stays at phase: "submitting"; resumeAll picks up
             // on next app launch. Don't surface to UI — modal already
             // dismissed.
-            console.warn(
-              "[useWithdrawFlow] detached: mining wait failed:",
-              txPromiseErr,
-            )
+            console.warn("[useWithdrawFlow] detached: mining wait failed:", txPromiseErr)
           } finally {
             detachedDetailedStatusOff()
             lifecycle.unregisterRowSource(detachedDraft.localId)
@@ -743,22 +794,36 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         return
       }
 
-      // ─── Hand off — modal dismisses, mining wait runs detached above ────
+      // ─── Hand off — flip to the in-flow `detail` step; mining runs detached ──
       //
-      // Smoke-feedback round-1: transition to "success" the moment the
-      // L2 burn is submitted (post-persist), not after waitForTx
-      // resolves. The detached IIFE inside the try block above continues
-      // markMined + tracker.submit in the background. The user is
-      // returned to the home screen immediately while the bridge
-      // pipeline finalizes.
+      // The L2 burn is submitted — THIS is the sole `sending → detail`
+      // trigger (the SwiftUI cancel countdown is purely cosmetic and never
+      // transitions). Guard on `stepRef === "sending"` (mirrors usePaymentFlow's
+      // txHash hand-off): if the user cancelled (step → confirm) this await
+      // would have thrown AbortError before reaching here anyway.
       pendingDraftRef.current = null
       setActiveKey(draft.localId)
       setL1TxHash("")
-      setStep("success")
+      if (stepRef.current === "sending") {
+        setStep("detail")
+      }
     } finally {
       inFlightRef.current = false
     }
   }, [amount, tokenService, recipient, recipientAlias, recipientProvenance, step, tokenSymbol])
+
+  // Confirm → kick off the real burn pipeline. `submit()` synchronously flips
+  // step → "sending" before its first await, so the sheet shows the gradient
+  // "Cancel (Ns)" CTA at once while proving runs in the background. The cancel
+  // CTA's countdown is a SwiftUI-local 40s proving estimate (pauses during
+  // passkey signing, keeps spinning past 0); it is purely cosmetic and never
+  // transitions the flow. The modal flips to the in-flow `detail` step only
+  // when the L2 burn is actually submitted (the txHash hand-off in `submit()`).
+  // Cancelling aborts the prove off-chain via `cancel()`. Mirrors the paylink
+  // create/claim cancel model.
+  const startWithdraw = useCallback(() => {
+    void submit()
+  }, [submit])
 
   const retry = useCallback(async () => {
     if (!activeKey) {
@@ -790,6 +855,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   }, [activeKey])
 
   const reset = useCallback(() => {
+    setSigning(false)
     setStep("idle")
     setRecipient(null)
     setRecipientAlias("")
@@ -818,6 +884,9 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
    * surfaces the tx).
    */
   const cancel = useCallback(() => {
+    // Clear the pause flag — Cancel can fire mid-signing; the SwiftUI countdown
+    // unmounts with the `sending` step on the resulting transition anyway.
+    setSigning(false)
     if (!obsidionWallet) {
       // Defensive: with no wallet the legacy reset semantics are the only
       // available behavior. Call reset() directly so the UI flips back.
@@ -826,9 +895,9 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       reset()
       return
     }
-    if (step !== "sending") {
-      // Cancel only meaningful during the sending step. Outside it, the
-      // existing reset()/back behavior at the integration layer applies.
+    // Cancel is meaningful during the 5s window (`sending`) and on the in-flow
+    // `detail` step. Outside those the integration-layer reset()/back behavior applies.
+    if (step !== "sending" && step !== "detail") {
       return
     }
     // Capture the draft synchronously BEFORE any state changes — `reset()`
@@ -836,23 +905,34 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     // where Cancel fires concurrently with `submit()`'s failure cleanup
     // would otherwise see a null draft mid-call.
     if (!pendingDraftRef.current) {
-      // No active draft — defensive no-op + step transition to keep UI
-      // recoverable. Don't call any wallet primitive.
-      setStep("confirm")
+      // No abortable draft. From `detail` the L2 burn already handed off (the
+      // txHash hand-off nulls the draft), so the off-chain abort window has
+      // closed — surface the on-chain-cancel pointer and dismiss. On-chain
+      // replacement-cancel lives in the Activity tx-detail per the in-flow /
+      // Activity cancel split (see useActivityRowRemediation). During `sending`
+      // (defensive) fall back to a recoverable step.
+      if (step === "detail") {
+        Alert.alert("Withdrawal sent", "Withdrawal already sent — cancel it from Activity")
+        reset()
+      } else {
+        setStep("confirm")
+      }
       return
     }
-    // Synchronously invalidate the attempt token + transition UI back to
-    // confirm. The submit() resume check
+    // Synchronously invalidate the attempt token. The submit() resume check
     // (after `recordPreSubmitWithdrawRow`) tears down the seed record
     // if invalidated mid-pre-context-window. For the post-context
     // (proving) window, the hook's `onCleaningUp` also setStep("confirm")
-    // (idempotent) and writes CANCELLED via the cross-store router.
-    // For the no-active-prove / suspended-no-op paths (hook silently
-    // no-ops), the wrapper's transition is the only thing that moves
-    // the UI — closing the silent-drop class.
+    // (idempotent) and writes CANCELLED via the cross-store router. On
+    // `too-late`, onTooLate alerts + resets to home.
     inFlightAttemptRef.current = null
-    setStep("confirm")
-    setErrorMessage("")
+    // Only pre-emptively bounce to confirm from the `sending` window — from
+    // `detail` we let onCleaningUp (abort succeeded) or onTooLate (already
+    // submitted) drive the transition, avoiding a confirm-sheet flash.
+    if (step === "sending") {
+      setStep("confirm")
+      setErrorMessage("")
+    }
     inFlowCancel.cancel()
   }, [obsidionWallet, step, reset, inFlowCancel])
 
@@ -869,10 +949,13 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       errorMessage,
       l1TxHash,
       activeKey,
+      signing,
       initiate,
       setAmount,
       goToConfirm,
+      goToAmount,
       submit,
+      startWithdraw,
       retry,
       reset,
       cancel,
@@ -887,10 +970,13 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       errorMessage,
       l1TxHash,
       activeKey,
+      signing,
       initiate,
       setAmount,
       goToConfirm,
+      goToAmount,
       submit,
+      startWithdraw,
       retry,
       reset,
       cancel,

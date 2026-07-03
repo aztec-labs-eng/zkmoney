@@ -324,8 +324,8 @@ export const ContractServiceProvider = ({
     contractService: ContractService,
     contractsChanged: ContractName[],
   ) => {
-    if (contractsChanged.includes(DEFAULT_CONTRACTS.emailRegistry)) {
-      await contractService.removeContract(DEFAULT_CONTRACTS.emailRegistry)
+    if (contractsChanged.includes(DEFAULT_CONTRACTS.oidcKeyRegistry)) {
+      await contractService.removeContract(DEFAULT_CONTRACTS.oidcKeyRegistry)
     }
 
     if (contractsChanged.includes(DEFAULT_CONTRACTS.assertedToken)) {
