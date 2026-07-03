@@ -71,6 +71,15 @@ export { normalizeTag, validateTag } from "../../../../front-core/src/utils/norm
 
 export { composeWireNameHash } from "../../../../front-core/src/core/services/wireDomain"
 
+export {
+  RegistryTagResolver,
+  TagValidationError,
+} from "../../../../front-core/src/core/services/RegistryTagResolver"
+export type {
+  RegistryTagResolution,
+  RegistryTagResolverConfig,
+} from "../../../../front-core/src/core/services/RegistryTagResolver"
+
 export { DepositStorage } from "../../../../front-core/src/core/services/deposits/DepositStorage"
 export type {
   DepositPhase,

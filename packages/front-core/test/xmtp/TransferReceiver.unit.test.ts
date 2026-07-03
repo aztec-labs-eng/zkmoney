@@ -370,6 +370,26 @@ describe("TransferReceiver", () => {
       expect(result.reason).toBe("sender-tag-unknown")
       expect(verifier.calls).toHaveLength(0)
     })
+
+    it("uses the resolver's L2 address as the sole authority — a conflicting display contact never overrides it", async () => {
+      // Post-cutover the resolver reads the Registry; there is no tag→address
+      // cache the receiver could short-circuit on. A display contact keyed to a
+      // DIFFERENT address must not change which L2 address the sender resolves
+      // to — the resolver (Registry) wins and the verifier binds it to the
+      // on-chain event.
+      const tags = new FakeTagResolver()
+      tags.impl = async () => ({ l2Address: SENDER_L2 })
+      const contacts = new FakeContacts()
+      contacts.impl = async (addr) =>
+        addr === SENDER_L2 ? { tag: "alice-display" } : { tag: "stale-someone-else" }
+      const { receiver } = buildReceiver({ tags, contacts })
+
+      const result = await receiver.processMessage(sampleInput())
+
+      expect(result.status).toBe("accepted")
+      if (result.status !== "accepted") throw new Error("unreachable")
+      expect(result.transaction.senderL2Address).toBe(SENDER_L2)
+    })
   })
 
   describe("verifier outcomes", () => {

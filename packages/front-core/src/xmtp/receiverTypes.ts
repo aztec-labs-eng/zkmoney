@@ -208,7 +208,7 @@ export type RejectReason =
   | "schema-invalid"
   | "no-tx-hash"
   | "no-sender-tag"
-  /** TagService returned `null` — the registry has no record for the tag. */
+  /** The forward resolver returned null — the registry has no record for the tag. */
   | "sender-tag-unknown"
   /** Step-8 authoritative post-verifier `event.to` check. The receiver-
    *  side pre-filter (step 4, formerly against `offchainEvent.recipient`)
@@ -234,7 +234,7 @@ export type DeferReason =
   | "verifier-rejected-transient"
   /** Verifier threw. Retried up to the overall N=5 budget. */
   | "verifier-threw"
-  /** TagService.resolveL2 threw — ens-gateway outage, transient network. */
+  /** The forward resolver threw — transport outage, transient network. */
   | "tag-resolver-unavailable"
   /** Wallet locked / no current account. */
   | "no-account"

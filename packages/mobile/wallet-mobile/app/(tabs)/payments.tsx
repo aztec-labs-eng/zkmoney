@@ -7,12 +7,11 @@ import {
   useTransactions,
   useAssetContext,
   useTokenAction,
-  TagService,
   normalizeTag,
   ContactStorage,
 } from "@obsidion/front-core"
 import { useLocalSearchParams, useRouter } from "expo-router"
-import { ENS_GATEWAY_URL } from "../../src/config"
+import { resolveTagViaRegistry } from "../../src/platform/oxide/registryTagResolution"
 import {
   NativeNewPaymentView,
   NativeOnchainTransferSheetView,
@@ -71,8 +70,6 @@ export default function PaymentsTab() {
   const contactsDirectory = useContactsDirectory()
   const { contactsJson } = contactsDirectory
 
-  const tagService = useMemo(() => new TagService(ENS_GATEWAY_URL), [])
-
   const addContact = useCallback(
     async (name: string, address: string, _email?: string, _verified?: boolean, tag?: string) => {
       try {
@@ -88,8 +85,6 @@ export default function PaymentsTab() {
   const getContacts = useCallback(() => ContactStorage.get().getEntries(), [])
 
   const addContactSheet = useAddContactSheet({
-    rollupAddress,
-    tagService,
     addContact,
     getContacts,
     refreshContacts: contactsDirectory.refresh,
@@ -100,8 +95,6 @@ export default function PaymentsTab() {
   // we run it on tap and jump straight into the new contact's chat on
   // success. `addContactSheet` is still used by the full ContactsView page.
   const inlineAddContact = useInlineAddContact({
-    rollupAddress,
-    tagService,
     addContact,
     getContacts,
     refreshContacts: contactsDirectory.refresh,
@@ -234,12 +227,12 @@ export default function PaymentsTab() {
           return
         }
 
-        // Resolve on-chain. If the tag has been retired (no current
-        // owner) we silently drop the scan — the user just sees the
+        // Resolve on-chain. If the tag is unregistered or the record is on an
+        // old rollup we silently drop the scan — the user just sees the
         // scanner close with no chat opened.
-        const result = await tagService.resolveL2(bareTag, rollupAddress ?? "")
-        if ("retired" in result) {
-          console.warn("[payments] qr-scan: tag not found", bareTag)
+        const result = await resolveTagViaRegistry(bareTag)
+        if (result.status !== "resolved") {
+          console.warn("[payments] qr-scan: tag not resolvable", bareTag, result.status)
           return
         }
         const address = result.l2Address
@@ -282,7 +275,7 @@ export default function PaymentsTab() {
   // or L2) via the directory's `lookup` (matches by `c.id === id || c.tag === id`)
   // and open its chat. Distinct from the QR-handoff `openTag` flow above:
   // that flow accepts an arbitrary tag string and falls through to an
-  // on-chain `tagService.resolveL2` + auto-add when no saved contact
+  // on-chain Registry resolve + auto-add when no saved contact
   // matches. Here the contact is known to exist (we built the contact
   // payload from it during tx-detail enrichment) so the fallback is just
   // a no-op + param clear.
@@ -366,7 +359,6 @@ export default function PaymentsTab() {
     tokenService,
     sendToken,
     rollupAddress,
-    tagService,
     refreshTransactions,
     loadAssets,
     addOutgoingRequest: paymentRequests.addOutgoing,

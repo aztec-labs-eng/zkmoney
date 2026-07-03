@@ -45,6 +45,11 @@ const mocks = vi.hoisted(() => {
   const attestForAccount = vi.fn(async () => undefined)
   const generate = vi.fn()
   const lookupResults = new Map<string, boolean>()
+  // The create-flow availability probe now reads the oxide Registry (via the
+  // shared helper) rather than the gateway `/lookup/` route; it shares the
+  // `lookupResults` map so a tag marked taken is taken for both the probe and
+  // the (still-gateway) registration step.
+  const isTagRegisteredOnRegistry = vi.fn(async (tag: string) => lookupResults.get(tag) ?? false)
   // l2Address (lowercase) -> tag returned by the gateway's /resolve-owner/.
   const ownerTags = new Map<string, string>()
   const fetchCalls: Array<{ url: string; body?: Record<string, unknown> }> = []
@@ -80,6 +85,7 @@ const mocks = vi.hoisted(() => {
     attestForAccount,
     generate,
     lookupResults,
+    isTagRegisteredOnRegistry,
     ownerTags,
     fetchCalls,
     identityEntries,
@@ -276,6 +282,14 @@ vi.mock("../../src/hooks/useOxideAccountRegistration", () => ({
   useOxideAccountRegistration: () => mocks.registerOxideAccount,
 }))
 
+// The create-flow availability probe resolves through the shared helper, which
+// pulls in config.ts + viem + wallet-config. Stub it so the probe is a
+// controllable boolean and those deps stay out of the onboarding suite.
+vi.mock("../../src/platform/oxide/registryTagResolution", () => ({
+  isTagRegisteredOnRegistry: mocks.isTagRegisteredOnRegistry,
+  resolveTagViaRegistry: vi.fn(),
+}))
+
 vi.mock("../../src/platform/passkey/PasskeyIdentityMapStore", () => ({
   PasskeyIdentityMapStore: {
     get: () => ({
@@ -433,9 +447,7 @@ describe("OnboardingScreen tag registration", () => {
       mocks.xmtpAddress,
     )
 
-    expect(mocks.fetchCalls.map((call) => call.url)).toContain(
-      `${mocks.ensGatewayUrl}/lookup/honk-goose`,
-    )
+    expect(mocks.isTagRegisteredOnRegistry).toHaveBeenCalledWith("honk-goose")
     const [register] = registerCalls()
     expect(register?.body).toMatchObject({
       tag: "honk-goose",
@@ -476,12 +488,8 @@ describe("OnboardingScreen tag registration", () => {
 
     await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
 
-    expect(mocks.fetchCalls.map((call) => call.url)).toContain(
-      `${mocks.ensGatewayUrl}/lookup/used-tag`,
-    )
-    expect(mocks.fetchCalls.map((call) => call.url)).toContain(
-      `${mocks.ensGatewayUrl}/lookup/fresh-tag`,
-    )
+    expect(mocks.isTagRegisteredOnRegistry).toHaveBeenCalledWith("used-tag")
+    expect(mocks.isTagRegisteredOnRegistry).toHaveBeenCalledWith("fresh-tag")
     // The taken tag was swapped out BEFORE passkey creation, so the passkey
     // label carries the tag that actually got claimed.
     expect(mocks.createAccount).toHaveBeenCalledWith(

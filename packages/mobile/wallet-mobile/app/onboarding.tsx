@@ -18,6 +18,7 @@ import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIden
 import { generate } from "random-words"
 import { useOnboardingTagRegistration } from "../src/hooks/useOnboardingTagRegistration"
 import { useOxideAccountRegistration } from "../src/hooks/useOxideAccountRegistration"
+import { isTagRegisteredOnRegistry } from "../src/platform/oxide/registryTagResolution"
 import { useShakeOverride } from "../src/hooks/useShakeToReset"
 import { claimRandomTag, resolveAvailableTag } from "../src/onboarding/claimRandomTag"
 import { logUnknownProvider, resolveCreateError } from "../src/onboarding/resolveCreateError"
@@ -139,11 +140,11 @@ export default function OnboardingScreen() {
         setPhase("creatingAccount")
         // Settle on an available tag BEFORE creating the passkey: the
         // credential is labeled "@<tag>" in the system sheet and iOS
-        // passkeys can't be renamed after creation.
-        const tagService = new TagService(ENS_GATEWAY_URL)
+        // passkeys can't be renamed after creation. Availability is read from
+        // the oxide Registry (null userByNameHash = free).
         tagToClaim = await resolveAvailableTag({
           preferredTag: usertag,
-          isTaken: async (tag) => (await tagService.lookupTag(tag)).exists,
+          isTaken: (tag) => isTagRegisteredOnRegistry(tag),
           generateTag: generateRandomTag,
         })
         if (tagToClaim !== usertag) setUsertag(tagToClaim)
