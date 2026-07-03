@@ -8,7 +8,6 @@ packages:
   - packages/backend/account-service
   - packages/backend/address-registry
   - packages/backend/email-registry
-  - packages/backend/ens-gateway
   - packages/backend/fees
   - packages/backend/paylinkStorage
   - packages/cli/xmtp-bot

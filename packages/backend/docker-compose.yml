@@ -1,0 +1,20 @@
+# Shared local-dev Postgres for the backend services. Relocated here from the
+# retired ens-gateway package — the container name is kept so existing dev
+# volumes and `docker exec` invocations keep working. The only surviving
+# tenant database is `account_service` (start-servers-*.sh creates it
+# idempotently for volumes that predate this default).
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ens-gateway-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: account_service
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

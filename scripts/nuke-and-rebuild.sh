@@ -265,7 +265,7 @@ fi
 if [[ $RESET_DB -eq 1 ]]; then
   step "1d  Tearing down backend DB stacks (docker compose down -v)"
   if command -v docker >/dev/null 2>&1; then
-    for svc in email-registry ens-gateway; do
+    for svc in email-registry; do
       dir="$REPO_ROOT/packages/backend/$svc"
       [[ -f "$dir/docker-compose.yml" ]] || continue
       (cd "$dir" && docker compose down -v 2>&1) || warn "  $svc: compose down failed (continuing)"

@@ -31,12 +31,6 @@ else
   echo "  Paylink storage already clean"
 fi
 
-# 3. Clean ENS gateway (Postgres)
-echo "Cleaning PostgreSQL (ens-gateway)..."
-(docker exec -i ens-gateway-db psql -U postgres -c "DROP DATABASE IF EXISTS ens_gateway" && \
- docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE ens_gateway" && \
- echo "  ENS gateway DB reset") 2>/dev/null || echo "  ENS gateway DB not available (is docker running?)"
-
 echo ""
 echo "Done. All $NETWORK data cleared."
 echo "Run start-servers-$NETWORK.sh to recreate tables and re-seed."

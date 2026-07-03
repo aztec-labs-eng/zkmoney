@@ -36,7 +36,9 @@ function firstEnv(...keys: string[]): string | undefined {
 }
 
 const DEFAULTS: ResolvedConfig = {
-  ensGatewayUrl: "http://localhost:5030",
+  // No local gateway exists post-decommission; resolution needs an explicit
+  // DEPLOYED legacy gateway URL (registration is retired entirely).
+  ensGatewayUrl: "",
   addressRegistryUrl: "http://localhost:8082",
   aztecNodeUrl: AZTEC_NODE_URL,
   xmtpEnv: "dev",

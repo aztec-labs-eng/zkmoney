@@ -21,7 +21,7 @@ echo ""
 # 1. Start PostgreSQL
 echo "Starting PostgreSQL..."
 (cd "$BACKEND_DIR/email-registry" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
-(cd "$BACKEND_DIR/ens-gateway" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
+(cd "$BACKEND_DIR" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 sleep 2
 
 # 2. Create tables if needed
@@ -29,16 +29,6 @@ echo "Ensuring DB tables exist..."
 (cd "$BACKEND_DIR/email-registry" && \
   DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
   npx tsx src/scripts/create_tables.ts 2>/dev/null) || echo "  Tables already exist"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/001_create_users_and_name_bindings.sql" 2>/dev/null) || echo "  ENS gateway tables already exist"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/002_attest_keys_use_tagging_key.sql" 2>/dev/null) || echo "  ENS gateway migration 002 already applied"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/003_create_stealth_addresses.sql" 2>/dev/null) || echo "  ENS gateway migration 003 already applied"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/004_add_xmtp_identity.sql" 2>/dev/null) || echo "  ENS gateway migration 004 already applied"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/005_drop_stealth_tag.sql" 2>/dev/null) || echo "  ENS gateway migration 005 already applied"
 (docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE account_service" 2>/dev/null) || echo "  account_service DB already exists"
 
 echo ""
@@ -46,18 +36,15 @@ echo "Starting services..."
 echo "  Address Registry    → localhost:8082"
 echo "  Email Registry     → localhost:5010 (with JWK sync)"
 echo "  Paylink Storage    → localhost:5020"
-echo "  ENS Gateway        → localhost:5030"
 echo "  Fees Service       → localhost:5040"
 echo "  Account Service    → localhost:5060 (opt-in; set OXIDE_ACCOUNT_REGISTRY)"
 echo ""
 
 # Kill any existing processes on these ports
-for port in 5010 5020 5030 5040 5060 8082; do
+for port in 5010 5020 5040 5060 8082; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
-# Clean stale PXE state from previous runs
-rm -rf "$BACKEND_DIR/ens-gateway/data/stealth-addresses.json"
 sleep 1
 
 # 3. Start address registry first — other services fetch addresses from it
@@ -102,14 +89,6 @@ PID_EMAIL=$!
   npx tsx app.ts) &
 PID_PAYLINK=$!
 
-(cd "$BACKEND_DIR/ens-gateway" && \
-  IS_TEST_MODE=true NETWORK=$NETWORK \
-  AZTEC_NODE_URL=$AZTEC_NODE_URL \
-  ADDRESS_REGISTRY_URL=$ADDRESS_REGISTRY_URL \
-  L1_CHAIN_ID=11155111 \
-  npx tsx app.ts) &
-PID_ENS=$!
-
 (cd "$BACKEND_DIR/fees" && \
   PORT=5040 NETWORK=$NETWORK \
   ADDRESS_REGISTRY_URL=$ADDRESS_REGISTRY_URL \
@@ -121,11 +100,10 @@ echo "All services started ($NETWORK)"
 echo "  Address Registry PID: $PID_ADDR"
 echo "  Email Registry   PID: $PID_EMAIL"
 echo "  Paylink Storage  PID: $PID_PAYLINK"
-echo "  ENS Gateway      PID: $PID_ENS"
 echo "  Fees Service     PID: $PID_FEES"
 [ -n "$PID_ACCOUNT" ] && echo "  Account Service  PID: $PID_ACCOUNT"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_ENS $PID_FEES $PID_ADDR $PID_ACCOUNT 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_FEES $PID_ADDR $PID_ACCOUNT 2>/dev/null; exit" SIGINT SIGTERM
 wait

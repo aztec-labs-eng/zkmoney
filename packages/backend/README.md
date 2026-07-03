@@ -49,30 +49,6 @@ pnpm start
 |---------|---------|-------------|
 | `PORT` | `5020` | Server port |
 
-### ENS Gateway / Tag Resolver (port 5030)
-
-Resolves tags (e.g. `alice.zk.money`) to L2 addresses.
-
-```bash
-cd packages/backend/ens-gateway
-
-# Tag resolver only (no L1 dependencies)
-TAG_RESOLVER_ONLY=true IS_TEST_MODE=true pnpm start
-
-# Full mode (requires L1 config)
-L1_RPC_URL=... SIGNER_PRIVATE_KEY=... RESOLVER_ADDRESS=... pnpm start
-```
-
-| Env Var | Default | Description |
-|---------|---------|-------------|
-| `PORT` | `5030` | Server port |
-| `TAG_RESOLVER_ONLY` | `false` | Skip L1 stealth/CCIP, only serve tag routes |
-| `IS_TEST_MODE` | `false` | Skip AppAttest verification |
-| `APP_ATTEST_ENABLED` | `false` | Require Apple AppAttest for tag registration |
-| `L1_RPC_URL` | *(required)* | Ethereum RPC (unless `TAG_RESOLVER_ONLY`) |
-| `SIGNER_PRIVATE_KEY` | *(required)* | CCIP signer key (unless `TAG_RESOLVER_ONLY`) |
-| `RESOLVER_ADDRESS` | *(required)* | ENS resolver contract (unless `TAG_RESOLVER_ONLY`) |
-
 ## Admin Scripts (Email Registry)
 
 ```bash

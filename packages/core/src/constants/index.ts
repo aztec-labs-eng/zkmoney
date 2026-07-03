@@ -271,7 +271,6 @@ export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
 export const SERVICE_PORTS = {
   emailRegistry: 5010,
   paylinkStorage: 5020,
-  ensGateway: 5030,
   fees: 5040,
   senderDiscovery: 5050,
   accountService: 5060,

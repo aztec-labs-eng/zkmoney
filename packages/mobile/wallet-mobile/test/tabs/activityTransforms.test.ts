@@ -144,7 +144,6 @@ vi.mock("../../src/wallet/eip681", () => ({
 }))
 
 vi.mock("../../src/config", () => ({
-  ENS_GATEWAY_URL: "https://ens.example",
   USE_SPONSOR_FPC: false,
   DEMO_SECURITY_LEVEL_DEFAULT: "demo",
   PROFILE_REFERRAL: "",

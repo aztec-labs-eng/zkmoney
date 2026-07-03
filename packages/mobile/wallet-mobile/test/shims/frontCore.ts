@@ -59,14 +59,6 @@ export type {
 
 export { TransferReceiver } from "../../../../front-core/src/xmtp/TransferReceiver"
 
-export { TagService } from "../../../../front-core/src/core/services/TagService"
-export type {
-  TagLookupResult,
-  TagAndXMTPAddress,
-  TagResolveResult,
-  TagRetiredResult,
-} from "../../../../front-core/src/core/services/TagService"
-
 export { normalizeTag, validateTag } from "../../../../front-core/src/utils/normalizeTag"
 
 export { composeWireNameHash } from "../../../../front-core/src/core/services/wireDomain"

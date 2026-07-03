@@ -103,7 +103,6 @@ export const ADDRESS_REGISTRY_URL = toDeviceUrl(
       ? `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
       : ""),
 )
-export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
 // Obsidion's productionized account-service (a1 gasless onboarding: bundler +
 // paymaster-signer + domain-signer). OUR service at OUR URL — never the
 // manifest's `accountServiceUrl` (oxide's reference service). HTTPS-guarded in
@@ -137,9 +136,6 @@ export const WAITLIST_URL = process.env.EXPO_PUBLIC_WAITLIST_URL ?? "https://zk.
 export const BENCHMARK_POST_URL = toDeviceUrl(
   process.env.EXPO_PUBLIC_OBSIDION_BENCHMARK_POST_URL ?? "",
 )
-
-// XMTP identity is served from ens-gateway after the consolidation.
-// No separate XMTP_REGISTRY_URL remains.
 
 /** Active rollup id used when resolving tags to L2 addresses. */
 export const ROLLUP_ID = process.env.EXPO_PUBLIC_ROLLUP_ID ?? ""
@@ -300,7 +296,6 @@ if (!__DEV__) {
     EMAIL_REGISTRY_URL,
     PAYLINK_STORAGE_URL,
     ADDRESS_REGISTRY_URL,
-    ENS_GATEWAY_URL,
     ACCOUNT_SERVICE_URL,
     FAUCET_URL,
     NODE_URL,
