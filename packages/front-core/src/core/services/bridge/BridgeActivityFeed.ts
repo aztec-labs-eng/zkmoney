@@ -2,19 +2,23 @@
  * ActivityFeed — Unified subscribe-able stream of activity items.
  *
  * The Activity tab and linked-wallet detail screen need one chronological feed
- * across multiple domains. SIPA deposits are the only bridge source since the
- * legacy CREATE2 deposit and withdrawal stacks were removed; paylink, P2P, and
- * request sources can be added by widening ActivityItem instead of introducing
- * parallel feeds that every consumer must subscribe to.
+ * across multiple domains. The bridge sources are SIPA deposits and L2→L1
+ * withdrawals; paylink, P2P, and request sources can be added by widening
+ * ActivityItem instead of introducing parallel feeds that every consumer must
+ * subscribe to.
  *
- * Eventually-consistent by construction — the store persists independently
+ * Eventually-consistent by construction — each store persists independently
  * via single-key IStorageAdapter writes. Snapshot consistency within a single
  * render is not required by any current consumer.
  */
 
 import type { SIPADepositRecord, SIPADepositStore } from "../deposits/SIPADepositStore"
+import type { WithdrawalRecord } from "./types"
+import type { WithdrawalStorage } from "./WithdrawalStorage"
 
-export type BridgeActivityItem = { kind: "bridge.sipaDeposit"; record: SIPADepositRecord }
+export type BridgeActivityItem =
+  | { kind: "bridge.sipaDeposit"; record: SIPADepositRecord }
+  | { kind: "bridge.withdrawal"; record: WithdrawalRecord }
 
 /**
  * Reserved provider namespace for SIPA deposit items: their counterparty is
@@ -39,43 +43,53 @@ type ChangedListener = (items: ActivityItem[]) => void
 export class ActivityFeed {
   private static instance: ActivityFeed | null = null
   private sipaDeposits: SIPADepositStore
+  private withdrawals: WithdrawalStorage | null
   private changedListeners = new Set<ChangedListener>()
   private unsubSipaDeposits: (() => void) | null = null
+  private unsubWithdrawals: (() => void) | null = null
 
-  private constructor(sipaDeposits: SIPADepositStore) {
+  private constructor(sipaDeposits: SIPADepositStore, withdrawals: WithdrawalStorage | null) {
     this.sipaDeposits = sipaDeposits
+    this.withdrawals = withdrawals
   }
 
   /**
    * Singleton accessor. The first call must supply the SIPA deposit store;
-   * subsequent calls return the same instance regardless of arguments.
+   * the withdrawal store is an additive second source (callers not yet wired
+   * for it keep the SIPA-only feed). Subsequent calls return the same instance
+   * regardless of arguments.
    */
-  static get(sipaDeposits?: SIPADepositStore): ActivityFeed {
+  static get(sipaDeposits?: SIPADepositStore, withdrawals?: WithdrawalStorage): ActivityFeed {
     if (!ActivityFeed.instance) {
       if (!sipaDeposits) {
         throw new Error("First call to ActivityFeed.get() requires the SIPADepositStore")
       }
-      ActivityFeed.instance = new ActivityFeed(sipaDeposits)
+      ActivityFeed.instance = new ActivityFeed(sipaDeposits, withdrawals ?? null)
     }
     return ActivityFeed.instance
   }
 
   /**
-   * Returns the list newest-first. The store is read at call time, so this is
-   * always up to date with whatever it has persisted.
+   * Returns the merged list newest-first. Every store is read at call time, so
+   * this is always up to date with whatever each store has persisted.
    */
   list(): ActivityItem[] {
-    const items: ActivityItem[] = this.sipaDeposits
-      .list()
-      .map<ActivityItem>((record) => ({ kind: "bridge.sipaDeposit", record }))
+    const items: ActivityItem[] = [
+      ...this.sipaDeposits
+        .list()
+        .map<ActivityItem>((record) => ({ kind: "bridge.sipaDeposit", record })),
+      ...(this.withdrawals
+        ?.list()
+        .map<ActivityItem>((record) => ({ kind: "bridge.withdrawal", record })) ?? []),
+    ]
     items.sort((a, b) => itemStartTime(b) - itemStartTime(a))
     return items
   }
 
   /**
-   * Subscribe to feed changes. Fires when the store emits onListChanged.
+   * Subscribe to feed changes. Fires when any store emits onListChanged.
    * Returns an unsubscribe function; the aggregator stays lazily connected to
-   * the store for the lifetime of the process.
+   * the stores for the lifetime of the process.
    */
   onChanged(listener: ChangedListener): () => void {
     this.changedListeners.add(listener)
@@ -88,6 +102,9 @@ export class ActivityFeed {
   private ensureSubscribed(): void {
     if (!this.unsubSipaDeposits) {
       this.unsubSipaDeposits = this.sipaDeposits.onListChanged(() => this.emit())
+    }
+    if (!this.unsubWithdrawals && this.withdrawals) {
+      this.unsubWithdrawals = this.withdrawals.onListChanged(() => this.emit())
     }
   }
 
@@ -116,7 +133,7 @@ export function itemEndTime(item: ActivityItem): number | undefined {
 }
 
 export function isBridgeActivityItem(item: ActivityItem): item is BridgeActivityItem {
-  return item.kind === "bridge.sipaDeposit"
+  return item.kind === "bridge.sipaDeposit" || item.kind === "bridge.withdrawal"
 }
 
 export function bridgeItemStartTime(item: BridgeActivityItem): number {
@@ -130,13 +147,20 @@ export function bridgeItemEndTime(item: BridgeActivityItem): number | undefined 
 /**
  * Normalize the identity-address component of the record kind. SIPA deposits
  * key off the recipient's own L2 account (their counterparty is not a linked
- * wallet).
+ * wallet); withdrawals key off the destination L1 recipient.
  */
 export function itemWalletAddress(item: BridgeActivityItem): string {
-  return item.record.recipientL2Address?.toLowerCase() ?? ""
+  const raw =
+    item.kind === "bridge.sipaDeposit" ? item.record.recipientL2Address : item.record.recipient
+  return raw?.toLowerCase() ?? ""
 }
 
-/** Provider slug for the bridge item — always the reserved `sipa` namespace. */
+/**
+ * Provider slug for the bridge item. SIPA deposits live in the reserved `sipa`
+ * namespace; withdrawals read `record.walletProvider` and default to
+ * `"unknown"` (user-pasted recipients have no counterparty context).
+ */
 export function itemWalletProvider(item: BridgeActivityItem): string {
-  return SIPA_GROUP_PROVIDER
+  if (item.kind === "bridge.sipaDeposit") return SIPA_GROUP_PROVIDER
+  return item.record.walletProvider ?? "unknown"
 }

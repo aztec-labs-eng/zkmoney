@@ -28,15 +28,16 @@ import type {
   CoordinationLoopRegistration,
   CoordinationStateAggregate,
 } from "./types"
+import { WithdrawalStorage } from "../bridge/WithdrawalStorage"
+import type { WithdrawalRecord } from "../bridge/types"
 
 /**
  * storage class that owns a queueId. Used by the cross-store cancel
- * router to dispatch `cancelPreSubmitByQueueId` to the correct store.
- * `"transaction"` (covers send + paylink rows in `TransactionStorage`) is the
- * only source since the withdrawal stack was removed; a future row source
- * extends this union and the `resolveRowSource` probe together.
+ * router to dispatch `cancelPreSubmitByQueueId` to the correct store. The
+ * `"withdrawal"` route patches `WithdrawalStorage`; everything else
+ * (`"transaction"`) goes to `TransactionStorage` (covers send + paylink rows).
  */
-export type RowSource = "transaction"
+export type RowSource = "transaction" | "withdrawal"
 import {
   DEFAULT_DUPLICATE_NULLIFIER_MATCHER,
   type DuplicateNullifierMatcher as ErrorShapeMatcher,
@@ -203,6 +204,13 @@ function makeLimiter(maxConcurrent: number) {
 export class TxLifecycleService {
   private static instance: TxLifecycleService | null = null
 
+  // Bootstrap-error string thrown by `WithdrawalStorage.get()` (no-args) when
+  // the singleton has not been initialized. The narrow catch in
+  // `resolveRowSource` matches this constant so a future legitimate storage
+  // error isn't silently swallowed.
+  private static readonly WITHDRAWAL_STORAGE_BOOTSTRAP_ERROR =
+    "First call to WithdrawalStorage.get() requires a storage adapter"
+
   // ── Existing TxLifecycleService state ────────────────────────────────────
   private serviceSubscriptions = new Map<
     string,
@@ -293,11 +301,12 @@ export class TxLifecycleService {
 
   // ── Row-source registry ─────────────────────────────────────────────────
   // Mapping from queueId to the storage class that owns the row. Populated by
-  // the pre-submit synth-row writers (`recordPreSubmitSendRow`,
-  // `recordPreSubmitPaylinkRow`). `"transaction"` is the only source since
-  // the withdrawal stack was removed; the registry survives as the extension
-  // point for a future second store. Long-running sessions free entries on
-  // terminalization to bound growth.
+  // every pre-submit synth-row writer (`recordPreSubmitSendRow`,
+  // `recordPreSubmitPaylinkRow`, `recordPreSubmitWithdrawRow`); consulted by
+  // `cancelPreSubmitByQueueId` to route a cancel to the correct store. On
+  // registry miss (cold launch / replay), `resolveRowSource` falls back to a
+  // persisted-row probe against `WithdrawalStorage`. Long-running sessions free
+  // entries on terminalization to bound growth.
   private rowSourceRegistry = new Map<string, RowSource>()
 
   /** Idempotency guard so the bridge listener wires exactly once. */
@@ -867,10 +876,30 @@ export class TxLifecycleService {
   }
 
   /**
+   * Persist a synthetic Pending withdraw row at Confirm tap. Wraps the
+   * `registerRowSource("withdrawal") + WithdrawalStorage.create(record)` pair
+   * so the row-source registration cannot be accidentally skipped by a future
+   * call site.
+   *
+   * Unlike `recordPreSubmitSendRow` / `recordPreSubmitPaylinkRow`, the op-id ↔
+   * queue-id maps are NOT populated: those drive `subscribeToProvingProgress`'s
+   * bridge, which patches `TransactionStorage` only. Withdraw rows live in
+   * `WithdrawalStorage`, so a patch keyed by a withdraw queueId would silently
+   * no-op AND log a confusing `"[Bridge] patch FAILED"` on every Mining event.
+   * The withdraw flow owns its own proving-progress bridge in `useWithdrawFlow`.
+   */
+  async recordPreSubmitWithdrawRow(record: WithdrawalRecord): Promise<void> {
+    this.registerRowSource(record.localId, "withdrawal")
+    await WithdrawalStorage.get().create(record)
+  }
+
+  /**
    * register the storage source that owns `queueId`. Called by every
    * pre-submit synth-row writer (sends/paylinks via `recordPreSubmitSendRow`
-   * → `"transaction"`). The registry is the primary routing input for
-   * `cancelPreSubmitByQueueId`.
+   * → `"transaction"`; withdrawals via `recordPreSubmitWithdrawRow` →
+   * `"withdrawal"`). The registry is the primary routing input for
+   * `cancelPreSubmitByQueueId`; on registry miss, `resolveRowSource` falls back
+   * to a persisted-row probe against `WithdrawalStorage`.
    */
   registerRowSource(queueId: string, source: RowSource): void {
     this.rowSourceRegistry.set(queueId.toLowerCase(), source)
@@ -916,23 +945,65 @@ export class TxLifecycleService {
   }
 
   /**
-   * Pre-submit Cancel landing point. Called by the cancel router
-   * after the wallet's `requestLocalCancel` triggers an AbortError out of the
-   * prove path. Routes by row source (see `resolveRowSource`); send/paylink
-   * rows write `QueueStatus.CANCELLED` via `updateTransactionCompletion`
-   * (which carries the monotonicity guard, so a later in-flight FAILED from
-   * the wallet catch path won't clobber).
+   * Resolve the storage class that owns `queueId`. Two-tier lookup:
+   *
+   * 1. Registry (primary) — every pre-submit synth-row writer auto-registers
+   *    the source, so in-flow cancel paths always hit.
+   * 2. Persisted-row probe (fallback) — on registry miss (cold launch / replay),
+   *    probe `WithdrawalStorage`. Returns `"withdrawal"` when the row exists
+   *    there; otherwise the `"transaction"` default. The probe absorbs ONLY the
+   *    documented un-bootstrapped-singleton error so a real storage bug isn't
+   *    silently routed to "transaction".
+   */
+  private resolveRowSource(queueId: string): RowSource {
+    const registered = this.rowSourceRegistry.get(queueId.toLowerCase())
+    if (registered !== undefined) return registered
+    try {
+      if (WithdrawalStorage.get().get(queueId) !== null) return "withdrawal"
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        err.message === TxLifecycleService.WITHDRAWAL_STORAGE_BOOTSTRAP_ERROR
+      ) {
+        // Singleton not bootstrapped — no withdraw rows can exist yet.
+      } else {
+        throw err
+      }
+    }
+    return "transaction"
+  }
+
+  /**
+   * Pre-submit Cancel landing point. Called by the cancel router after the
+   * wallet's `requestLocalCancel` triggers an AbortError out of the prove path.
+   * Routes by row source (registry primary, persisted-row probe fallback):
+   * withdraw queueIds patch `WithdrawalStorage` with `cancelReason:
+   * "before-signing"`; send/paylink rows write `QueueStatus.CANCELLED` via
+   * `updateTransactionCompletion` (whose monotonicity guard keeps a later
+   * in-flight FAILED from clobbering).
    *
    * Also clears the op-id ↔ queue-id maps and frees the row-source registry
-   * entry on terminalization. (Pre-submit rows all live in TransactionStorage
-   * since the withdrawal stack was removed — the row-source registry survives
-   * as the extension point for a future second store.)
+   * entry on terminalization.
    */
   async cancelPreSubmitByQueueId(queueId: string): Promise<void> {
-    await TransactionStorage.get().updateTransactionCompletion(
-      queueId,
-      QueueStatus.CANCELLED,
-    )
+    const source = this.resolveRowSource(queueId)
+    if (source === "withdrawal") {
+      try {
+        await WithdrawalStorage.get().cancelByLocalId(queueId, "before-signing")
+      } catch (err) {
+        // Patch throws on unknown localId — a race where the row was already
+        // removed. Best-effort once the row is gone.
+        console.warn(
+          `[TxLifecycleService] cancelPreSubmitByQueueId(${queueId}) withdrawal patch failed:`,
+          err,
+        )
+      }
+    } else {
+      await TransactionStorage.get().updateTransactionCompletion(
+        queueId,
+        QueueStatus.CANCELLED,
+      )
+    }
     this.clearOperationMapping(queueId)
     this.unregisterRowSource(queueId)
   }

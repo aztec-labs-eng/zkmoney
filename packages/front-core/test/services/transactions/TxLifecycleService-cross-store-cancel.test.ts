@@ -1,11 +1,13 @@
 /**
- * Pre-submit cancel characterization. The cross-store router this file used to
- * exercise collapsed with the withdrawal-stack removal: every pre-submit synth
- * row lives in TransactionStorage, and the row-source registry survives only
- * as the extension point for a future second store.
+ * Pre-submit cancel routing. The cross-store router dispatches a cancel to the
+ * store that owns the queueId: send/paylink rows to TransactionStorage
+ * (CANCELLED, monotonic), withdraw rows to WithdrawalStorage (phase `failed` +
+ * `cancelReason: "before-signing"`). Routing is registry-first with a
+ * persisted-row probe against WithdrawalStorage on a registry miss.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Address } from "viem"
 import { provingProgress } from "@obsidion/proving-progress"
 import { QueueStatus } from "@obsidion/sdk"
 import {
@@ -13,6 +15,8 @@ import {
   NetworkStorage,
   TransactionStorage,
   TxLifecycleService,
+  WithdrawalStorage,
+  type WithdrawalRecord,
 } from "../../../src/core"
 import { TransactionTracker } from "../../../src/core/services/transactions/TransactionTracker"
 import type { TokenInTxService } from "../../../src/types"
@@ -23,8 +27,19 @@ const resetSingletons = () => {
   ;(TransactionStorage as unknown as { instance: TransactionStorage | null }).instance = null
   ;(NetworkStorage as unknown as { instance: NetworkStorage | null }).instance = null
   ;(TransactionTracker as unknown as { instance: TransactionTracker | null }).instance = null
+  ;(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null }).instance = null
   TxLifecycleService.reset()
 }
+
+const sampleWithdrawal = (localId: string): WithdrawalRecord => ({
+  localId,
+  recipient: "0x1234567890abcdef1234567890abcdef12345678" as Address,
+  recipientProvenance: "saved-recipient",
+  amount: "5.0",
+  tokenSymbol: "USDC",
+  phase: "submitting",
+  startTime: 1_700_000_000_000,
+})
 
 const setup = async () => {
   resetSingletons()
@@ -86,5 +101,32 @@ describe("TxLifecycleService — pre-submit cancel", () => {
 
     const txs = await transactions.getTransactions()
     expect(txs[0].detailedStatus).toBe(QueueStatus.CANCELLED)
+  })
+
+  it("routes a withdraw row's cancel to WithdrawalStorage (failed + before-signing)", async () => {
+    const { adapter, lifecycle } = await setup()
+    const withdrawals = WithdrawalStorage.get(adapter)
+    await withdrawals.load()
+
+    await lifecycle.recordPreSubmitWithdrawRow(sampleWithdrawal("wdraw-1"))
+    await lifecycle.cancelPreSubmitByQueueId("wdraw-1")
+
+    const record = withdrawals.get("wdraw-1")
+    expect(record?.phase).toBe("failed")
+    expect(record?.cancelReason).toBe("before-signing")
+  })
+
+  it("falls back to the WithdrawalStorage persisted-row probe on a registry miss", async () => {
+    const { adapter, lifecycle } = await setup()
+    const withdrawals = WithdrawalStorage.get(adapter)
+    await withdrawals.load()
+
+    // Persist the row directly (no registry entry) to simulate a cold-launch
+    // replay where the in-memory registry is empty.
+    await withdrawals.create(sampleWithdrawal("wdraw-2"))
+    await lifecycle.cancelPreSubmitByQueueId("wdraw-2")
+
+    expect(withdrawals.get("wdraw-2")?.phase).toBe("failed")
+    expect(withdrawals.get("wdraw-2")?.cancelReason).toBe("before-signing")
   })
 })
