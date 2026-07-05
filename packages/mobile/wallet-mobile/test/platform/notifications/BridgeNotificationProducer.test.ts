@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { ActivityItem, BridgeActivityItem, SIPADepositRecord } from "@obsidion/front-core"
+import type {
+  ActivityItem,
+  BridgeActivityItem,
+  SIPADepositRecord,
+  WithdrawalRecord,
+} from "@obsidion/front-core"
 import {
   AppNotificationStore,
   BridgeNotificationProducer,
@@ -9,6 +14,8 @@ import { InMemoryStorage } from "../../helpers/InMemoryStorage"
 
 const SIPA_ADDRESS = "0x00000000000000000000000000000000000000Aa"
 const WALLET_ADDRESS = "0x0000000000000000000000000000000000000002"
+const WITHDRAWAL_RECIPIENT = "0x0000000000000000000000000000000000000003"
+const L2_HASH = "0x0000000000000000000000000000000000000000000000000000000000000004"
 
 class FakeBridgeFeed {
   private listeners = new Set<(items: ActivityItem[]) => void>()
@@ -54,6 +61,24 @@ function sipaDeposit(overrides: Partial<SIPADepositRecord> = {}): BridgeActivity
       endTime: 1_100,
       ...overrides,
     } as SIPADepositRecord,
+  }
+}
+
+function withdrawal(overrides: Partial<WithdrawalRecord> = {}): BridgeActivityItem {
+  return {
+    kind: "bridge.withdrawal",
+    record: {
+      localId: "withdraw-local-id",
+      l2TxHash: L2_HASH,
+      recipient: WITHDRAWAL_RECIPIENT,
+      recipientProvenance: "saved-recipient",
+      amount: "4",
+      tokenSymbol: "USDC",
+      phase: "failed",
+      startTime: 900,
+      endTime: 1_100,
+      ...overrides,
+    } as WithdrawalRecord,
   }
 }
 
@@ -126,6 +151,59 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         severity: "error",
       }),
     ])
+  })
+
+  it("creates a success notification for a done withdrawal (sent to L1)", async () => {
+    producer.start()
+
+    feed.emit([withdrawal({ phase: "done" })])
+    await producer.flush()
+
+    expect(notifications.list()).toEqual([
+      expect.objectContaining({
+        id: "bridge:withdrawal:withdraw-local-id:done",
+        title: "Withdrawal complete",
+        description: "4 USDC sent to L1",
+        severity: "success",
+        target: {
+          type: "bridge.txDetail",
+          bridgeKind: "withdrawal",
+          sourceId: "withdraw-local-id",
+          l2TxHash: L2_HASH,
+        },
+      }),
+    ])
+  })
+
+  it("creates a failure notification for a pre-mine failed withdrawal", async () => {
+    producer.start()
+
+    feed.emit([withdrawal({ phase: "failed" })])
+    await producer.flush()
+
+    expect(notifications.list()).toEqual([
+      expect.objectContaining({
+        id: "bridge:withdrawal:withdraw-local-id:failed",
+        title: "Withdrawal failed",
+        severity: "error",
+      }),
+    ])
+  })
+
+  it("fires NO notification for a post-mine non-terminal (delayed) withdrawal", async () => {
+    producer.start()
+
+    // A `delayed` presentation is DERIVED from a non-terminal phase, so the
+    // producer never sees a terminal phase and fires nothing — a false
+    // "Withdrawal failed" push on safe on-chain funds is a worse trust hit.
+    feed.emit([
+      withdrawal({ phase: "l2_mined", endTime: undefined }),
+      withdrawal({ phase: "awaiting_proven", endTime: undefined }),
+      withdrawal({ phase: "finalizing_l1", endTime: undefined }),
+    ])
+    await producer.flush()
+
+    expect(notifications.list()).toEqual([])
   })
 
   it("ignores in-flight and parked (recoverable) phases", async () => {

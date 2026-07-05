@@ -1,4 +1,4 @@
-import { TEEPortalAbi } from "@obsidion/l1-bridge/contracts"
+import { TEEPortalAbi } from "@obsidion/l1-bridge"
 import { type Hex, type PublicClient, encodeFunctionData } from "viem"
 import { describe, expect, it, vi } from "vitest"
 

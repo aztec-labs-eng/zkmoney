@@ -1,7 +1,7 @@
 import type { Transaction } from "@obsidion/front-core"
 import { QueueStatus } from "@obsidion/core/constants"
 import type { NativeContactChatMessageDTO, NativeContactPayload } from "../../modules/native-ui"
-import type { SIPADepositRecord } from "@obsidion/front-core"
+import type { SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 import type { PaymentRequest } from "./requestStorage"
 
 export interface SelectedContact {
@@ -31,6 +31,8 @@ export interface BuildChatMessageSources {
   bridge?: {
     /** SIPA-path deposits; self-initiated records match by sender walletAddress. */
     sipaDeposits?: SIPADepositRecord[]
+    /** L2→L1 withdrawals; match by recipient L1 address. */
+    withdrawals?: WithdrawalRecord[]
   }
   paylinks?: PaylinkChatItem[]
 }
@@ -83,6 +85,19 @@ export function buildChatMessages(
         amount: `+$${formatAmount(deposit.amount)}`,
         role: transferRole("received", status),
         _ts: deposit.startTime,
+      })
+    }
+
+    for (const withdrawal of bridgeHistory.withdrawals ?? []) {
+      if (withdrawal.recipient?.toLowerCase() !== contactAddressLower) continue
+      const status = bridgeWithdrawalStatus(withdrawal)
+      messages.push({
+        id: withdrawal.l2TxHash ?? withdrawal.localId,
+        dateLabel: formatDateLabel(withdrawal.startTime),
+        timeLabel: transferTimeLabel(status, withdrawal.startTime),
+        amount: `-$${formatAmount(withdrawal.amount)}`,
+        role: transferRole("sent", status),
+        _ts: withdrawal.startTime,
       })
     }
 
@@ -157,6 +172,11 @@ export function buildChatMessages(
 
   messages.sort((a, b) => a._ts - b._ts)
   return messages.map(({ _ts: _, ...rest }) => rest)
+}
+
+function bridgeWithdrawalStatus(record: WithdrawalRecord): ChatTransferStatus {
+  if (record.phase === "failed") return "failed"
+  return record.phase === "done" ? "confirmed" : "pending"
 }
 
 function sipaDepositStatus(record: SIPADepositRecord): ChatTransferStatus {

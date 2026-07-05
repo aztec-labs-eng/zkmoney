@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
-import type { SIPADepositRecord, Transaction } from "@obsidion/front-core"
+import type { SIPADepositRecord, Transaction, WithdrawalRecord } from "@obsidion/front-core"
 import { QueueStatus } from "@obsidion/core/constants"
 import {
   buildChatMessages,
@@ -79,6 +79,19 @@ function sipaDeposit(overrides: Partial<SIPADepositRecord>): SIPADepositRecord {
     startTime: 1_700_000_000_000,
     ...overrides,
   } as SIPADepositRecord
+}
+
+function withdrawal(overrides: Partial<WithdrawalRecord>): WithdrawalRecord {
+  return {
+    localId: "withdraw-local",
+    recipient: MARIA_ADDRESS,
+    recipientProvenance: "deposit-attested",
+    amount: "4",
+    tokenSymbol: "USDC",
+    phase: "done",
+    startTime: 1_700_000_001_000,
+    ...overrides,
+  } as WithdrawalRecord
 }
 
 describe("buildChatMessages", () => {
@@ -329,6 +342,49 @@ describe("buildChatMessages", () => {
         timeLabel: "Recovered",
       }),
     ])
+  })
+
+  it("maps a done L1 withdrawal into the recipient's contact chat as sent-confirmed", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        withdrawals: [withdrawal({ amount: "3.25", startTime: 2000, l2TxHash: "0xwithdraw" })],
+      },
+    })
+
+    expect(result.map((m) => m.role)).toEqual(["sent-confirmed"])
+    expect(result.map((m) => m.amount)).toEqual(["-$3.25"])
+    expect(result.map((m) => m.id)).toEqual(["0xwithdraw"])
+  })
+
+  it("marks an in-flight L1 withdrawal as pending", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: { withdrawals: [withdrawal({ phase: "awaiting_proven" })] },
+    })
+
+    expect(result.map((m) => m.role)).toEqual(["sent-pending"])
+    expect(result.map((m) => m.timeLabel)).toEqual(["Pending"])
+  })
+
+  it("keeps a failed L1 withdrawal visible with a failed transfer role", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: { withdrawals: [withdrawal({ phase: "failed", startTime: 2000 })] },
+    })
+
+    expect(result.map((m) => m.role)).toEqual(["sent-failed"])
+    expect(result.map((m) => m.timeLabel)).toEqual(["Failed"])
+  })
+
+  it("filters L1 withdrawals by recipient address", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        withdrawals: [
+          withdrawal({ localId: "for-maria" }),
+          withdrawal({ localId: "for-theo", recipient: THEO_ADDRESS }),
+        ],
+      },
+    })
+
+    expect(result.map((m) => m.id)).toEqual(["for-maria"])
   })
 })
 

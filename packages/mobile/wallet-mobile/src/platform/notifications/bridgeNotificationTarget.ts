@@ -1,6 +1,6 @@
 import type { NativeTxDetailDTO } from "../../../modules/native-ui"
 import { buildBridgeTxDetailDTO } from "../bridge/txDetail"
-import { SIPADepositStore } from "@obsidion/front-core"
+import { SIPADepositStore, WithdrawalStorage } from "@obsidion/front-core"
 import { asyncStorageAdapter } from "../adapters"
 import type { AppNotificationEntry, BridgeNotificationTarget } from "./AppNotificationStore"
 import {
@@ -21,10 +21,19 @@ export function resolveBridgeNotificationTxDetail(
   const target = notification.target
   if (!isBridgeTarget(target)) return null
 
+  if (target.bridgeKind === "withdrawal") {
+    // Withdrawal done/failed notifications key by the record's localId (with
+    // l2TxHash as a secondary handle); resolve against WithdrawalStorage, whose
+    // singleton is loaded at boot.
+    const sourceId = target.sourceId.toLowerCase()
+    const store = WithdrawalStorage.get(asyncStorageAdapter)
+    const record = store.get(sourceId) ?? (target.l2TxHash ? store.get(target.l2TxHash) : null)
+    return record ? buildBridgeTxDetailDTO({ kind: "withdrawal", record }) : null
+  }
+
   // SIPA completion notifications use the deposit target shape with the SIPA
-  // address as sourceId (the only bridge source since the legacy stacks were
-  // removed); the store singleton is loaded at boot. A legacy deposit or
-  // withdrawal target persisted before the cutover resolves to nothing.
+  // address as sourceId; the store singleton is loaded at boot. A legacy
+  // deposit target persisted before the cutover resolves to nothing.
   if (target.bridgeKind !== "deposit") return null
   const sourceId = target.sourceId.toLowerCase()
   const sipaRecord = SIPADepositStore.get(asyncStorageAdapter).get(sourceId as `0x${string}`)

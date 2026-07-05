@@ -1,8 +1,16 @@
 import type { NativeTxDetailDTO, NativeTxDetailStepDTO } from "../../../modules/native-ui"
-import type { SIPADepositRecord } from "@obsidion/front-core"
-import { l1ExplorerTxUrl } from "../../utils/explorer"
+import { isWithdrawalDelayed } from "@obsidion/front-core"
+import type { SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
+import { l1ExplorerTxUrl, l2ExplorerTxEffectsBase } from "../../utils/explorer"
 
-type BridgeDetailSource = { kind: "sipaDeposit"; record: SIPADepositRecord }
+type BridgeDetailSource =
+  | { kind: "sipaDeposit"; record: SIPADepositRecord }
+  | { kind: "withdrawal"; record: WithdrawalRecord }
+
+const L2_EXPLORER = l2ExplorerTxEffectsBase()
+
+/** Sub-label overlaid on a delayed (post-mine, non-terminal) withdrawal rung. */
+const WITHDRAWAL_DELAYED_SUBLABEL = "Taking longer than usual..."
 
 function formatCurrency(amount: string, sign: "+" | "-" | ""): string {
   const parsed = Number(amount)
@@ -220,6 +228,115 @@ function buildSipaDepositDetail(record: SIPADepositRecord): NativeTxDetailDTO {
   }
 }
 
+function withdrawalActiveIndex(phase: WithdrawalRecord["phase"]): number {
+  switch (phase) {
+    case "submitting":
+      return 0
+    case "l2_mined":
+      return 1
+    case "awaiting_proven":
+      return 2
+    case "finalizing_l1":
+      return 3
+    case "done":
+      return 5
+    case "failed":
+      return 2
+    default:
+      return 0
+  }
+}
+
+function withdrawalExplorerUrl(record: WithdrawalRecord): string | undefined {
+  if (record.l1TxHash) return l1ExplorerTxUrl(record.l1TxHash)
+  if (record.l2TxHash) return `${L2_EXPLORER}${record.l2TxHash}`
+  return undefined
+}
+
+function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
+  const isPending = record.phase !== "done" && record.phase !== "failed"
+  // A post-mine, non-terminal record that has sat in its phase past the
+  // delayed threshold shows a "taking longer than usual" sub-label on its
+  // current rung — NOT an error and NOT a distinct phase (`isWithdrawalDelayed`
+  // is derived from the record, not a `WithdrawalPhase` value). A mined burn
+  // stays finalizable, so this never becomes a failure.
+  const delayed = isPending && isWithdrawalDelayed(record)
+  const timeRemaining = delayed ? WITHDRAWAL_DELAYED_SUBLABEL : "15 minutes remaining..."
+  const explorerUrl = withdrawalExplorerUrl(record)
+  const linkedWallet = providerLabel(record.walletProvider, record.recipientAlias)
+
+  // state branches on (phase, cancelReason). A cancel-driven failure
+  // ("via-on-chain-race") renders as the dedicated "cancelled" pill; a
+  // generic pre-mine failure stays as the existing "completed" state and
+  // surfaces the Retry affordance at the row level. Pre-submit cancel
+  // ("before-signing") also routes here once the cancel router patches
+  // phase=failed + cancelReason on the WithdrawalStorage record.
+  const isCancelled = record.phase === "failed" && record.cancelReason !== undefined
+  const state: NativeTxDetailDTO["state"] = isPending
+    ? { kind: "pending", progress: withdrawalActiveIndex(record.phase) / 5, timeRemaining }
+    : isCancelled
+    ? { kind: "cancelled" }
+    : { kind: "completed" }
+
+  // the detail-sheet Cancel button is
+  // post-submit-only after the hook collapse — pre-submit Cancel is
+  // owned by the in-flow modal now. For the withdraw row, that means the
+  // visibility flag must require an `l2TxHash` (proof the L2 burn hit
+  // mempool); without it, `useActivityRowRemediation.requestCancel` would
+  // bail with "tx not yet on-chain" and the visible button would be
+  // misleading. Bridge rows also need to be in the cancel-eligible
+  // pre-finalize window (phase ∈ {submitting, l2_mined}); past
+  // `awaiting_proven`/`finalizing_l1`/`done`/`failed`, the L1 outbox is
+  // settling and a race-tx is meaningless.
+  const inCancelWindow = record.phase === "submitting" || record.phase === "l2_mined"
+  const canShowCancel = inCancelWindow && Boolean(record.l2TxHash)
+  const highLevelStatus: NativeTxDetailDTO["highLevelStatus"] = isPending
+    ? "pending"
+    : record.phase === "done"
+    ? "successful"
+    : isCancelled
+    ? "cancelled"
+    : "failed"
+
+  return {
+    id: record.l2TxHash ?? record.localId,
+    kind: "withdrawal",
+    // Withdraw rows carry flowKind=withdraw for SwiftUI kind-aware copy.
+    flowKind: "withdraw",
+    counterparty: linkedWallet,
+    amountFormatted: formatCurrency(record.amount, ""),
+    createdOn: formatDateTime(record.startTime),
+    transactionId: terminalOrPendingId(isPending, record.l1TxHash || record.l2TxHash),
+    state,
+    infoRows: [
+      { label: "Linked Wallet", value: linkedWallet, opensExplorer: true },
+      { label: "Address", value: truncateMiddle(record.recipient, 12), opensExplorer: true },
+      { label: "Created on", value: formatDateTime(record.startTime) },
+      {
+        label: "Transaction ID",
+        value: terminalOrPendingId(isPending, record.l1TxHash || record.l2TxHash),
+      },
+    ],
+    steps: buildSteps(
+      ["L2 submitted", "L2 confirmed", "Proven", "L1 finalized", "Completed"],
+      withdrawalActiveIndex(record.phase),
+      record.phase === "done",
+      timeRemaining,
+      record.endTime,
+    ),
+    bottomAction: explorerUrl ? "viewOnEtherscan" : "none",
+    explorerUrl,
+    // synth-row identifying fields so the cancel router can locate the
+    // WithdrawalRecord by `queueId === localId`. `operationId` is used by
+    // `useActivityRowRemediation` and the cross-store cancel router.
+    canShowCancel,
+    queueId: record.localId,
+    operationId: record.operationId,
+    highLevelStatus,
+  }
+}
+
 export function buildBridgeTxDetailDTO(source: BridgeDetailSource): NativeTxDetailDTO {
+  if (source.kind === "withdrawal") return buildWithdrawalDetail(source.record)
   return buildSipaDepositDetail(source.record)
 }

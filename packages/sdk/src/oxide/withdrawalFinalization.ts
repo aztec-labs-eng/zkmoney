@@ -11,7 +11,7 @@
 //                         after `isSpent` is already true, so it never throws and
 //                         never blocks `done` — a missing link is fine, a wrong
 //                         link is not.
-import { TEEPortalAbi } from "@obsidion/l1-bridge/contracts"
+import { TEEPortalAbi } from "@obsidion/l1-bridge"
 
 import { type Hex, type PublicClient, decodeFunctionData } from "viem"
 

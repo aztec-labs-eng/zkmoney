@@ -13,11 +13,17 @@ vi.mock("../../../src/platform/adapters", () => ({
   asyncStorageAdapter: {},
 }))
 const sipaStoreGet = vi.fn<(address: string) => unknown>(() => undefined)
+const withdrawalStoreGet = vi.fn<(handle: string) => unknown>(() => null)
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/front-core")>()
   return {
     ...actual,
     SIPADepositStore: { get: () => ({ get: sipaStoreGet }) },
+    WithdrawalStorage: { get: () => ({ get: withdrawalStoreGet }) },
+    // `buildBridgeTxDetailDTO` (via txDetail) reads this for the delayed
+    // sub-label; the target resolver only exercises terminal records, so a
+    // constant `false` is sufficient here.
+    isWithdrawalDelayed: () => false,
   }
 })
 
@@ -28,9 +34,11 @@ import {
 } from "../../../src/platform/notifications/bridgeNotificationTarget"
 
 const SIPA_ADDRESS = "0x00000000000000000000000000000000000000aa"
+const L2_HASH = "0x0000000000000000000000000000000000000000000000000000000000000004"
 
 beforeEach(() => {
   sipaStoreGet.mockClear()
+  withdrawalStoreGet.mockClear()
 })
 
 function notification(target: AppNotificationEntry["target"]): AppNotificationEntry {
@@ -61,6 +69,20 @@ function seedSipaRecord(): void {
     tokenSymbol: "USDC",
     phase: "claimed",
     startTime: 1_700_000_000_000,
+  })
+}
+
+function seedWithdrawalRecord(): void {
+  withdrawalStoreGet.mockReturnValueOnce({
+    localId: "local-withdrawal",
+    l2TxHash: L2_HASH,
+    recipient: "0x0000000000000000000000000000000000000003",
+    recipientProvenance: "saved-recipient",
+    amount: "4",
+    tokenSymbol: "USDC",
+    phase: "done",
+    startTime: 1_700_000_000_000,
+    endTime: 1_700_000_100_000,
   })
 }
 
@@ -100,17 +122,34 @@ describe("resolveBridgeNotificationTxDetail (SIPA — the only bridge source)", 
     expect(detail).toBeNull()
   })
 
-  it("resolves a pre-cutover legacy withdrawal target to null (tolerant skip)", () => {
+  it("opens a matching withdrawal detail target by localId", () => {
+    seedWithdrawalRecord()
+
     const detail = resolveBridgeNotificationTxDetail(
       notification({
         type: "bridge.txDetail",
         bridgeKind: "withdrawal",
         sourceId: "local-withdrawal",
+        l2TxHash: L2_HASH,
+      }),
+    )
+
+    expect(withdrawalStoreGet).toHaveBeenCalledWith("local-withdrawal")
+    expect(detail).toEqual(expect.objectContaining({ id: L2_HASH, kind: "withdrawal" }))
+    // The withdrawal branch does not touch the SIPA store.
+    expect(sipaStoreGet).not.toHaveBeenCalled()
+  })
+
+  it("returns null when the withdrawal record no longer exists", () => {
+    const detail = resolveBridgeNotificationTxDetail(
+      notification({
+        type: "bridge.txDetail",
+        bridgeKind: "withdrawal",
+        sourceId: "gone",
       }),
     )
 
     expect(detail).toBeNull()
-    expect(sipaStoreGet).not.toHaveBeenCalled()
   })
 })
 
