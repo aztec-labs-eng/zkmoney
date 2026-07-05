@@ -32,7 +32,8 @@ import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { createPublicClient, http, type Hex } from "viem"
+import { createPublicClient, http } from "viem"
+import { resolveWithdrawalWiring } from "../src/wallet/withdrawalWiring"
 
 import {
   AppNotificationStore,
@@ -556,10 +557,11 @@ function WithdrawalTrackingBoot() {
     const wire = (tuple: OxideEnvTuple) => {
       if (cancelled || trackerRef.current) return
       // Sandbox / a not-yet-resolved manifest carries no portal/pool — withdrawals
-      // are oxide-rails only, so skip wiring rather than derive against empty coords.
-      if (!tuple.portal || !tuple.pool || !tuple.l2Token || !/^\d+$/.test(tuple.rollupVersion ?? "")) {
-        return
-      }
+      // are oxide-rails only, so resolveWithdrawalWiring returns null and we skip
+      // rather than derive against empty coords. It also owns the load-bearing
+      // tuple→portalContext mapping (see withdrawalWiring.ts + its test).
+      const wiring = resolveWithdrawalWiring(tuple, BigInt(TARGET_CHAIN.id))
+      if (!wiring) return
       try {
         const publicClient = createPublicClient({
           chain: TARGET_CHAIN,
@@ -571,18 +573,13 @@ function WithdrawalTrackingBoot() {
           // type copies (same seam as the l1Chain cast below). Cast to the reader's
           // own expected param type so a real ctor-signature change still surfaces.
           publicClient as unknown as ConstructorParameters<typeof L1WithdrawalFinalizationReader>[0],
-          { portal: tuple.portal as Hex, pool: tuple.pool as Hex },
+          { portal: wiring.portal, pool: wiring.pool },
         )
         const tracker = WithdrawalTrackingService.get({
           store: WithdrawalStorage.get(asyncStorageAdapter),
           node: obsidionWallet.node,
           finalizationReader,
-          portalContext: {
-            l1Portal: tuple.portal as Hex,
-            l2Portal: tuple.l2Token,
-            rollupVersion: BigInt(tuple.rollupVersion),
-            l1ChainId: BigInt(TARGET_CHAIN.id),
-          },
+          portalContext: wiring.portalContext,
         })
         trackerRef.current = tracker
         // Re-arm non-terminal persisted records after a cold launch.
