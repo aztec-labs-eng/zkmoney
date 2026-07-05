@@ -58,16 +58,6 @@ async function createTables(): Promise<void> {
   const pool = new pg.Pool({ connectionString: DATABASE_URL })
   try {
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS escrow_records (
-        id SERIAL PRIMARY KEY,
-        network_id VARCHAR(255) NOT NULL,
-        contract_address VARCHAR(66) NOT NULL,
-        tx_hash VARCHAR(66) NOT NULL,
-        created_at TIMESTAMP DEFAULT NOW() NOT NULL
-      );
-      CREATE UNIQUE INDEX IF NOT EXISTS escrow_network_contract_idx
-        ON escrow_records(network_id, contract_address);
-
       CREATE TABLE IF NOT EXISTS jwk_ids (
         id SERIAL PRIMARY KEY,
         network_id VARCHAR(255) NOT NULL,

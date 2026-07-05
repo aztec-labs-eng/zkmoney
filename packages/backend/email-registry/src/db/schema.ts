@@ -1,18 +1,5 @@
 import { pgTable, serial, varchar, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 
-// Escrow Records table
-export const escrowRecords = pgTable(
-  "escrow_records",
-  {
-    id: serial("id").primaryKey(),
-    networkId: varchar("network_id", { length: 255 }).notNull(),
-    contractAddress: varchar("contract_address", { length: 66 }).notNull(),
-    txHash: varchar("tx_hash", { length: 66 }).notNull(),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-  },
-  (table) => [uniqueIndex("escrow_network_contract_idx").on(table.networkId, table.contractAddress)],
-)
-
 // JWK IDs table
 export const jwkIds = pgTable(
   "jwk_ids",
@@ -26,8 +13,5 @@ export const jwkIds = pgTable(
 )
 
 // Types inferred from schema
-export type EscrowRecord = typeof escrowRecords.$inferSelect
-export type NewEscrowRecord = typeof escrowRecords.$inferInsert
-
 export type JwkId = typeof jwkIds.$inferSelect
 export type NewJwkId = typeof jwkIds.$inferInsert
