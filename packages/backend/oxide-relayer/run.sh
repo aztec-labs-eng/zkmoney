@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Run oxide's upstream relayer in deposits mode against the live staging
-# deployment (override via ENV_REGISTRY_URL), from source at the vendor/oxide
-# pin. This is the SIPA deposit path's sweeper — configuration only, no fork.
+# Run oxide's upstream relayer in deposits+withdrawals mode against the live
+# staging deployment (override via ENV_REGISTRY_URL), from source at the
+# vendor/oxide pin. This sweeps SIPA deposits AND finalizes zero-tip L2->L1
+# withdrawals via the Atlatl Pool — configuration only, no fork. Zero-tip
+# withdrawals require a funded, configured SubsidyManager; see
+# scripts/README-withdrawals.md and scripts/configure-withdrawal-subsidy.mjs.
 #
 # The relayer is built and run from a SELF-CONTAINED COPY of
 # vendor/oxide/yarn-project under ./runtime (gitignored). Building it
@@ -109,11 +112,17 @@ fetch(process.argv[1]).then(r => r.json()).then(m => {
 echo "== manifest: $ENV_REGISTRY_URL =="
 echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="
 
+# --subsidy-manager doubles as the withdrawal SubsidyManager: the relayer's
+# --withdrawal-subsidy-manager falls back to it when unset, so withdrawals mode
+# needs no extra flag. Zero-tip withdrawals only finalize when that SubsidyManager
+# is configured + funded (scripts/configure-withdrawal-subsidy.mjs). --allow-unprofitable
+# is deposit-sweep-only; the withdrawal profit floor is a hardcoded 0n and is met by
+# the subsidy, not this flag.
 exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" run \
   --env-registry "$ENV_REGISTRY_URL" --version v4 \
   --l1-rpc "${SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}" \
   --aztec-node "${AZTEC_NODE_URL:-https://v4.testnet.rpc.aztec-labs.com}" \
-  --modes deposits \
+  --modes deposits,withdrawals \
   --signer env --private-key-env L1_PRIVATE_KEY \
   --subsidy-manager "$SUBSIDY_MANAGER" \
   --resolver-scope allowlist --resolver-allowlist "$RESOLVER_ALLOWLIST" \
