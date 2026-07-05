@@ -2,6 +2,11 @@
 export * from "@obsidion/contracts"
 
 // SDK-specific exports
+// oxide withdrawal read-side primitives (published-withdrawal reader, withdrawalId
+// helper, L1 finalization reader). Exported directly — the internal `oxide/index.js`
+// collector barrel stays private.
+export * from "./oxide/publishedWithdrawal.js"
+export * from "./oxide/withdrawalFinalization.js"
 export * from "./email/index.js"
 export * from "./feePaymentMethod/index.js"
 export * from "./identity/index.js"
