@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Run oxide's upstream relayer in deposits mode against the live dev.json
-# deployment, from source at the vendor/oxide pin. This is the SIPA deposit
-# path's sweeper — configuration only, no fork.
+# Run oxide's upstream relayer in deposits mode against the live staging
+# deployment (override via ENV_REGISTRY_URL), from source at the vendor/oxide
+# pin. This is the SIPA deposit path's sweeper — configuration only, no fork.
 #
 # The relayer is built and run from a SELF-CONTAINED COPY of
 # vendor/oxide/yarn-project under ./runtime (gitignored). Building it
@@ -13,27 +13,60 @@
 # directory is deliberately NOT a pnpm workspace member for the same reason.
 #
 # Usage:
-#   L1_PRIVATE_KEY=0x… ./run.sh [--rebuild] [extra relayer args…]
-#   L1_PRIVATE_KEY=0x… pnpm start                  # real sweeps (funded EOA)
-#   L1_PRIVATE_KEY=0x… pnpm start:dry              # boot/idle check, never signs
+#   ./run.sh [--rebuild] [extra relayer args…]
+#   Config comes from a gitignored .env (copy .env.example and fill it in);
+#   inline env vars still override it, e.g. `L1_PRIVATE_KEY=0x… ./run.sh`,
+#   `pnpm start` (real sweeps), or `pnpm start:dry` (boot/idle, never signs).
 #
-# Env:
+# Env (any of these can live in .env instead of the command line):
 #   L1_PRIVATE_KEY    required — the relayer EOA key (funded with Sepolia ETH
 #                     for real sweeps; any key boots with --disable-submission)
-#   SEPOLIA_RPC_URL   optional L1 RPC (default: publicnode)
+#   SEPOLIA_RPC_URL   optional L1 RPC. Default is publicnode, which rate-limits
+#                     and rejects archive log queries — point this at your own
+#                     Alchemy/Infura endpoint for reliable sweeps.
 #   AZTEC_NODE_URL    optional v4 node RPC (default: v4.testnet.rpc.aztec-labs.com)
 #   RELAYER_WORKDIR   optional override for the runtime copy location
+#   ENV_REGISTRY_URL  optional manifest override (default: staging.json — the
+#                     operative channel; dev.json is a DIFFERENT deployment)
+#   RESOLVER_ALLOWLIST optional resolver-owner override. The default is the
+#                     staging operator EOA; like every per-deployment address
+#                     it rotates on oxide rolls — refresh from the live
+#                     registry's getResolvers() alongside the vendor pin, or
+#                     discovery scopes to a ghost and sweeps nothing.
 #
-# `--subsidy-manager` is read from live dev.json at every start — it rolls
+# `--subsidy-manager` is read from the live manifest at every start — it rolls
 # with each deployment and a stale value points at a retired contract.
 set -euo pipefail
 
 SERVICE_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+# Local secrets/overrides: auto-load a gitignored .env (KEY=value per line) so
+# L1_PRIVATE_KEY, SEPOLIA_RPC_URL, etc. stay out of the command line and shell
+# history. Values already set in the environment win, so `L1_PRIVATE_KEY=… ./run.sh`
+# still overrides the file.
+ENV_FILE="${ENV_FILE:-$SERVICE_DIR/.env}"
+if [[ -f "$ENV_FILE" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line#"${line%%[![:space:]]*}"}"                 # trim leading whitespace
+    [[ -z "$line" || "$line" == \#* || "$line" != *=* ]] && continue
+    key="${line%%=*}"; val="${line#*=}"
+    key="${key%"${key##*[![:space:]]}"}"                    # trim trailing whitespace on the key
+    [[ -z "$key" ]] && continue
+    val="${val%\"}"; val="${val#\"}"; val="${val%\'}"; val="${val#\'}"  # strip paired quotes
+    if [[ -z "${!key:-}" ]]; then export "$key=$val"; fi
+  done < "$ENV_FILE"
+fi
+
 REPO_ROOT="$(git -C "$SERVICE_DIR" rev-parse --show-toplevel)"
 VENDOR="$REPO_ROOT/vendor/oxide"
 WORKDIR="${RELAYER_WORKDIR:-$SERVICE_DIR/runtime}"
-ENV_REGISTRY_URL="https://d1162cdsa8f9md.cloudfront.net/dev.json"
-RESOLVER_ALLOWLIST="0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
+ENV_REGISTRY_URL="${ENV_REGISTRY_URL:-https://d1g9k2awa2mp7i.cloudfront.net/staging.json}"
+RESOLVER_ALLOWLIST="${RESOLVER_ALLOWLIST:-0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30}"
+# The relayer's state DB is deployment-scoped: it hard-guards against a portal
+# address mismatch and refuses to reuse one deployment's DB for another. Namespace
+# the sqlite file by manifest so switching between dev.json and staging.json gets a
+# fresh DB instead of tripping "state database deployment mismatch" on a shared one.
+DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json)"
 
 REBUILD=0
 BUILD_ONLY=0
@@ -70,10 +103,11 @@ fi
 SUBSIDY_MANAGER="$(node -e '
 fetch(process.argv[1]).then(r => r.json()).then(m => {
   const v = m.versions?.v4?.current?.subsidyManager
-  if (!v) throw new Error("no versions.v4.current.subsidyManager in dev.json")
+  if (!v) throw new Error("no versions.v4.current.subsidyManager in the manifest")
   console.log(v)
 })' "$ENV_REGISTRY_URL")"
-echo "== subsidyManager (live dev.json): $SUBSIDY_MANAGER =="
+echo "== manifest: $ENV_REGISTRY_URL =="
+echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="
 
 exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" run \
   --env-registry "$ENV_REGISTRY_URL" --version v4 \
@@ -84,5 +118,5 @@ exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" run \
   --subsidy-manager "$SUBSIDY_MANAGER" \
   --resolver-scope allowlist --resolver-allowlist "$RESOLVER_ALLOWLIST" \
   --allow-unprofitable true \
-  --sqlite-path "$WORKDIR/oxide-relayer.sqlite3" \
+  --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.sqlite3" \
   "$@"
