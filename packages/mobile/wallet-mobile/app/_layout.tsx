@@ -16,6 +16,8 @@ import {
   useStorageContext,
   ActivityFeed,
   SIPADepositStore,
+  WithdrawalStorage,
+  WithdrawalTrackingService,
   TxLifecycleService,
   TxRaceStorage,
   EncryptedStorageAdapter,
@@ -28,7 +30,9 @@ import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
-import { ContractService, Network } from "@obsidion/sdk"
+import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsidion/sdk"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { createPublicClient, http, type Hex } from "viem"
 
 import {
   AppNotificationStore,
@@ -192,11 +196,15 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // call is lazy + idempotent so an earlier-mount screen that already
           // initialized the singletons is unaffected.
           try {
-            // The SIPA store is the feed's only bridge source since the legacy
-            // deposit + withdrawal stacks were removed.
+            // The feed's bridge sources are SIPA deposits and L2->L1 withdrawals.
+            // The withdrawal store is an additive second source passed at the
+            // feed's first-call (first-call-wins); the tracker that advances its
+            // records is boot-wired separately in <WithdrawalTrackingBoot />.
             const sipaDepositStore = SIPADepositStore.get(asyncStorageAdapter)
             void sipaDepositStore.load()
-            const activityFeed = ActivityFeed.get(sipaDepositStore)
+            const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
+            void withdrawalStore.load()
+            const activityFeed = ActivityFeed.get(sipaDepositStore, withdrawalStore)
             const notificationStore = AppNotificationStore.get(asyncStorageAdapter)
             const notificationProducers = NotificationProducerRegistry.get()
             notificationProducers.register(
@@ -322,6 +330,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       <EnrollmentProvider>
         <FeeServiceProvider>
           <TxLifecycleBoot />
+          <WithdrawalTrackingBoot />
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
               {children}
@@ -506,6 +515,103 @@ function TxLifecycleBoot() {
       if (!lifecycle) return
       lifecycle.resumeAll().catch((err) => {
         console.warn("[_layout.tsx] TxLifecycleService.resumeAll failed:", err)
+      })
+    })
+    return () => {
+      subscription.remove()
+    }
+  }, [])
+
+  return null
+}
+
+/**
+ * Boot-wires the `WithdrawalTrackingService` once the wallet AND the oxide tuple
+ * are available. The tracker WATCHES chain (the relayer is headless), so it needs
+ * the Aztec node (burn receipt + published-withdrawal effect) and an sdk
+ * `L1WithdrawalFinalizationReader` — the `$isWithdrawalSpent` + release-log reads.
+ * front-core originates no contract call: the concrete reader is constructed HERE
+ * (mobile may build sdk readers) and injected down into the tracker.
+ *
+ * The reader + the `withdrawalId`-deriving portal context both need the tuple's
+ * `portal`/`pool`/`l2Token`/`rollupVersion`. That mapping is the load-bearing
+ * invariant — a wrong `l2Portal` (== `tuple.l2Token`) or chain id yields a wrong
+ * `withdrawalId` and `$isWithdrawalSpent` never flips true. The tuple loads
+ * asynchronously (manifest fetch) and can be null at first paint, so we seed from
+ * `getCurrentTuple()` and also `subscribe()` for the apply. Sandbox has no oxide
+ * tuple, so wiring is skipped there (withdrawals are an oxide-rails feature).
+ *
+ * First-call precedes any withdraw hook `.get()` (which throws un-bootstrapped):
+ * this mounts inside `PXEInitializer` alongside `TxLifecycleBoot`, before the tab
+ * shell that hosts the withdraw entry points.
+ */
+function WithdrawalTrackingBoot() {
+  const { obsidionWallet } = useAztecContext()
+  const trackerRef = useRef<WithdrawalTrackingService | null>(null)
+
+  useEffect(() => {
+    if (!obsidionWallet) return
+    let cancelled = false
+
+    const wire = (tuple: OxideEnvTuple) => {
+      if (cancelled || trackerRef.current) return
+      // Sandbox / a not-yet-resolved manifest carries no portal/pool — withdrawals
+      // are oxide-rails only, so skip wiring rather than derive against empty coords.
+      if (!tuple.portal || !tuple.pool || !tuple.l2Token || !/^\d+$/.test(tuple.rollupVersion ?? "")) {
+        return
+      }
+      try {
+        const publicClient = createPublicClient({
+          chain: TARGET_CHAIN,
+          transport: http(L1_RPC_URL || undefined),
+        })
+        const finalizationReader = new L1WithdrawalFinalizationReader(
+          // Mobile pulls its own viem while the sdk targets @aztec/viem@2.38 — the
+          // clients are runtime-identical; the cast bridges the two Chain/Client
+          // type copies (same seam as the l1Chain cast below). Cast to the reader's
+          // own expected param type so a real ctor-signature change still surfaces.
+          publicClient as unknown as ConstructorParameters<typeof L1WithdrawalFinalizationReader>[0],
+          { portal: tuple.portal as Hex, pool: tuple.pool as Hex },
+        )
+        const tracker = WithdrawalTrackingService.get({
+          store: WithdrawalStorage.get(asyncStorageAdapter),
+          node: obsidionWallet.node,
+          finalizationReader,
+          portalContext: {
+            l1Portal: tuple.portal as Hex,
+            l2Portal: tuple.l2Token,
+            rollupVersion: BigInt(tuple.rollupVersion),
+            l1ChainId: BigInt(TARGET_CHAIN.id),
+          },
+        })
+        trackerRef.current = tracker
+        // Re-arm non-terminal persisted records after a cold launch.
+        void tracker.resumeAll()
+      } catch (err) {
+        console.warn("[_layout.tsx] WithdrawalTrackingService boot failed:", err)
+      }
+    }
+
+    const client = ContractService.getInstance().getOxideClient()
+    const seed = client?.getCurrentTuple()
+    if (seed) wire(seed)
+    // A cached tuple can apply before this subscriber attaches (hence the seed
+    // above); subscribe() covers the live-fetch apply on a cold cache.
+    const unsubscribe = client?.subscribe(wire)
+
+    return () => {
+      cancelled = true
+      unsubscribe?.()
+    }
+  }, [obsidionWallet])
+
+  // Foreground re-resume — mirrors TxLifecycleBoot. Idempotent (the tracker's
+  // poll loop is single-flight); picks up records that advanced while backgrounded.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next: AppStateStatus) => {
+      if (next !== "active") return
+      trackerRef.current?.resumeAll().catch((err) => {
+        console.warn("[_layout.tsx] WithdrawalTrackingService.resumeAll failed:", err)
       })
     })
     return () => {

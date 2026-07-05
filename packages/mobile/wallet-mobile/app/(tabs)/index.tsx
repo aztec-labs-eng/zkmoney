@@ -42,6 +42,7 @@ import { useQRHandshakeShare } from "../../src/hooks/useQRHandshakeShare"
 import { useQRHandshakeScan } from "../../src/hooks/useQRHandshakeScan"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
+import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 
 import { useSIPADepositFlow } from "../../src/hooks/useSIPADepositFlow"
 import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
@@ -111,7 +112,12 @@ function HomeWithAccount() {
   const { totalBalanceUsd } = useBalance()
   const { loadAssets, assetsLoading, tokenService } = useAssetContext()
   const { transactions } = useTransactions(obsidionAccount)
-  const { setSheetVisible, setTabBarHidden } = useBottomSheet()
+  const {
+    setSheetVisible,
+    setTabBarHidden,
+    setWithdrawFlowStartForLinkedWalletHandler,
+    setWithdrawFlowStartHandler,
+  } = useBottomSheet()
   const router = useRouter()
 
   // Cold-start balance fetch. The `useAsset` hook in front-core fires its
@@ -188,8 +194,8 @@ function HomeWithAccount() {
     }
   }, [loadAssets])
 
-  // SIPA is the ONLY deposit flow — the legacy CREATE2 stealth stack and the
-  // withdrawal feature were removed with the ens-gateway/bridge decommission.
+  // SIPA is the ONLY deposit flow — the legacy CREATE2 stealth stack was
+  // removed with the ens-gateway/bridge decommission.
   const depositFlow = useSIPADepositFlow({
     userTag,
     onDepositComplete: handleDepositComplete,
@@ -197,6 +203,26 @@ function HomeWithAccount() {
   })
   const connectWalletVisible =
     depositFlow.depositFlowVisible && depositFlow.depositStep === "connect"
+
+  const withdrawRef = useRef<WithdrawFlowHandle>(null)
+
+  useEffect(() => {
+    setWithdrawFlowStartForLinkedWalletHandler((params) => {
+      withdrawRef.current?.openForLinkedWallet(params)
+    })
+    return () => {
+      setWithdrawFlowStartForLinkedWalletHandler(() => {})
+    }
+  }, [setWithdrawFlowStartForLinkedWalletHandler])
+
+  useEffect(() => {
+    setWithdrawFlowStartHandler(() => {
+      withdrawRef.current?.openSendToL1()
+    })
+    return () => {
+      setWithdrawFlowStartHandler(() => {})
+    }
+  }, [setWithdrawFlowStartHandler])
 
   const l2UsdcBalance = useMemo(() => {
     const parsed = parseFloat(totalBalanceUsd)
@@ -725,12 +751,12 @@ function HomeWithAccount() {
           void depositFlow.handleDepositAgain()
         }}
         onWithdraw={() => {
-          // Withdrawal feature killed at the cutover — entry disabled with
-          // steering copy; the flow/screens are deleted with the legacy stack.
-          Alert.alert(
-            "Withdrawals discontinued",
-            "Withdrawing to an L1 wallet is no longer available in this app. Your balance and history are unaffected.",
-          )
+          const { walletAddressFull, walletName } = depositFlow.walletThreadIdentity
+          if (!walletAddressFull) return
+          withdrawRef.current?.openForLinkedWallet({
+            address: walletAddressFull,
+            alias: walletName,
+          })
         }}
         onBridgeTxTap={handleBridgeBubbleTap}
         onDeleteContact={async () => {
@@ -758,6 +784,13 @@ function HomeWithAccount() {
         }
         visible={depositFlow.depositFlowVisible && depositFlow.depositStep === "manual"}
         {...depositFlow.manualTransferProps}
+      />
+
+      <WithdrawFlowNative
+        ref={withdrawRef}
+        balance={l2UsdcBalance}
+        currentUserName={userName}
+        currentUserHandle={userHandle}
       />
 
       {/* V2 top-overlays */}

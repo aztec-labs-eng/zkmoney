@@ -50,6 +50,7 @@ import {
   type ActivityItem,
   SIPADepositStore,
   type SIPADepositRecord,
+  WithdrawalStorage,
   PendingTxStore,
 } from "@obsidion/front-core"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
@@ -652,7 +653,11 @@ function buildTxDetailDTO(
 }
 
 const sipaDepositStore = SIPADepositStore.get(asyncStorageAdapter)
-const activityFeed = ActivityFeed.get(sipaDepositStore)
+// Pass the withdrawal store here too — `ActivityFeed.get` is first-call-wins,
+// and this module-level call can run before the boot-site wiring in
+// `app/_layout.tsx`. Seeding both sources at whichever call lands first keeps
+// withdrawal rows in the feed regardless of evaluation order (baseline parity).
+const activityFeed = ActivityFeed.get(sipaDepositStore, WithdrawalStorage.get(asyncStorageAdapter))
 
 /**
  * Best-effort lookup of the wallet's already-constructed `PendingTxStore`
