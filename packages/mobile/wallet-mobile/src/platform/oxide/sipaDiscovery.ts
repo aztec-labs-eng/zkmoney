@@ -31,7 +31,7 @@ import {
   type SipaResolverRecord,
 } from "@obsidion/sdk"
 
-import { OXIDE_DEV_RESOLVER } from "./oxideRegistrationDeps"
+import { PREFERRED_RESOLVER_OWNER } from "./oxideRegistrationDeps"
 
 /** The narrow PXE surface the setup drives. */
 export interface SipaDiscoveryPxe {
@@ -87,7 +87,7 @@ export async function setupSipaDiscovery(deps: {
     pool,
     depositFeeStore,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
-    preferredOwner: OXIDE_DEV_RESOLVER,
+    preferredOwner: PREFERRED_RESOLVER_OWNER,
   })
   await pxe.registerSender(AztecAddress.fromString(resolver.l2Address))
 

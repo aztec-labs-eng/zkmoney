@@ -2,7 +2,22 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { AccountStorage } from "@obsidion/front-core"
 
-import { oxideEnvFromTuple, resolveStoredR1Key } from "../../../src/platform/oxide/oxideRegistrationDeps"
+const sdkMocks = vi.hoisted(() => ({
+  fetchSipaResolverRecords: vi.fn(),
+  selectManifestSipaResolver: vi.fn(),
+}))
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  fetchSipaResolverRecords: sdkMocks.fetchSipaResolverRecords,
+  selectManifestSipaResolver: sdkMocks.selectManifestSipaResolver,
+}))
+
+import {
+  fetchSignupResolver,
+  oxideEnvFromTuple,
+  PREFERRED_RESOLVER_OWNER,
+  resolveStoredR1Key,
+} from "../../../src/platform/oxide/oxideRegistrationDeps"
 
 const DEV_TUPLE = {
   rollupVersion: "3",
@@ -42,6 +57,40 @@ describe("oxideEnvFromTuple", () => {
         /rollupVersion/,
       )
     }
+  })
+})
+
+describe("fetchSignupResolver", () => {
+  afterEach(() => vi.resetAllMocks())
+
+  const LIVE_TUPLE = {
+    registry: "0x0000000000000000000000000000000000000001",
+    pool: "0x0000000000000000000000000000000000000002",
+    depositFeeStore: "0x0000000000000000000000000000000000000003",
+    resolverGatewayUrl: "https://gw.example",
+  } as unknown as OxideEnvTuple
+
+  it("selects the manifest-matched record (preferring the known operator) and records its owner", async () => {
+    const records = [{ owner: "0xdead" }]
+    sdkMocks.fetchSipaResolverRecords.mockResolvedValue(records)
+    sdkMocks.selectManifestSipaResolver.mockReturnValue({ owner: RESOLVER })
+
+    const owner = await fetchSignupResolver({} as never, LIVE_TUPLE)
+
+    expect(owner).toBe(RESOLVER)
+    expect(sdkMocks.fetchSipaResolverRecords).toHaveBeenCalledWith({}, LIVE_TUPLE.registry)
+    expect(sdkMocks.selectManifestSipaResolver).toHaveBeenCalledWith(records, {
+      pool: LIVE_TUPLE.pool,
+      depositFeeStore: LIVE_TUPLE.depositFeeStore,
+      resolverGatewayUrl: LIVE_TUPLE.resolverGatewayUrl,
+      preferredOwner: PREFERRED_RESOLVER_OWNER,
+    })
+  })
+
+  it("throws before any read when the manifest lacks the resolver-selection surface", async () => {
+    const tuple = { ...LIVE_TUPLE, depositFeeStore: undefined } as unknown as OxideEnvTuple
+    await expect(fetchSignupResolver({} as never, tuple)).rejects.toThrow(/resolver-selection surface/)
+    expect(sdkMocks.fetchSipaResolverRecords).not.toHaveBeenCalled()
   })
 })
 

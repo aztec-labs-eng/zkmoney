@@ -20,8 +20,8 @@ import { AccountServiceClient } from "../platform/accountService/AccountServiceC
 import { AccountServiceAttestClient } from "../platform/accountService/AccountServiceAttestClient"
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
 import {
-  OXIDE_DEV_RESOLVER,
   createOxideL1Reader,
+  fetchSignupResolver,
   oxideEnvFromTuple,
   resolveStoredR1Key,
 } from "../platform/oxide/oxideRegistrationDeps"
@@ -63,15 +63,20 @@ export function useOxideAccountRegistration() {
         await manifestResponse.json(),
         OXIDE_ENV_OVERRIDE.version,
       )
-      const env = oxideEnvFromTuple(tuple, {
-        resolver: OXIDE_DEV_RESOLVER,
-        l1ChainId: TARGET_CHAIN.id,
-      })
-
       const publicClient = createPublicClient({
         chain: TARGET_CHAIN,
         transport: http(L1_RPC_URL),
       }) as PublicClient
+
+      // The resolver recorded into `User.resolver` is read from the live Registry
+      // (manifest-matched record), never pinned — resolver owners change on oxide
+      // deployment rolls, and a stale owner in the user record makes every resolve
+      // of the tag revert with `Registry__ResolverNotFound`.
+      const resolver = await fetchSignupResolver(publicClient, tuple)
+      const env = oxideEnvFromTuple(tuple, {
+        resolver,
+        l1ChainId: TARGET_CHAIN.id,
+      })
       const accountService = new AccountServiceClient(ACCOUNT_SERVICE_URL, {
         timeoutMs: A1_HTTP_TIMEOUT_MS,
       })

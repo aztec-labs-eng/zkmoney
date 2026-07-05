@@ -15,12 +15,57 @@ import {
 } from "@oxide/l1-contracts"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { AccountStorage } from "@obsidion/front-core"
+import { fetchSipaResolverRecords, selectManifestSipaResolver } from "@obsidion/sdk"
 
 import type { OxideL1Reader, OxideRegistrationEnv } from "./oxideRegistration"
 import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
 
-/** The dev resolver recorded in `User.resolver` (live-v4 `Registry.getResolvers()`). */
-export const OXIDE_DEV_RESOLVER: Address = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
+/**
+ * The known Labs resolver-operator EOA on the CURRENT staging deployment, used ONLY
+ * as the anti-squatter tie-break (`preferredOwner`) when selecting among
+ * manifest-matched resolver records — `resolverSignup` is permissionless and the
+ * owner key is the one record field a squatter cannot copy. It is NOT authoritative
+ * and MUST NOT be recorded into `User.resolver` directly: resolver owners rotate on
+ * oxide deployment rolls, and a stale owner baked into the user record makes every
+ * subsequent resolve of that tag revert with `Registry__ResolverNotFound`. Staleness
+ * HERE degrades gracefully (selection falls back to the manifest-matched record) but
+ * silently forfeits the squatter defense — refresh this alongside the vendor pin on
+ * each roll (`Registry.getResolvers()` on the live staging registry).
+ */
+export const PREFERRED_RESOLVER_OWNER: Address = "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30"
+
+/**
+ * The resolver owner to record into `User.resolver` at signup, read from the live
+ * Registry: `getResolvers()` → the record matching the manifest's pool + fee store
+ * (+ gateway URL), preferring the known operator EOA among matches. Same selection
+ * the SIPA discovery path uses, so signup and discovery always agree on the
+ * resolver.
+ */
+export async function fetchSignupResolver(
+  publicClient: PublicClient,
+  tuple: OxideEnvTuple,
+): Promise<Address> {
+  const { registry, pool, depositFeeStore } = tuple
+  if (!registry || !pool || !depositFeeStore) {
+    throw new Error(
+      "oxide manifest lacks the resolver-selection surface (registry / pool / depositFeeStore) — " +
+        "signup needs it to record a live resolver",
+    )
+  }
+  // sdk reads are typed against @aztec/viem; the app's plain-viem client is
+  // runtime-identical but nominally distinct to tsc — bridge at the call boundary.
+  const records = await fetchSipaResolverRecords(
+    publicClient as unknown as Parameters<typeof fetchSipaResolverRecords>[0],
+    registry as Parameters<typeof fetchSipaResolverRecords>[1],
+  )
+  const record = selectManifestSipaResolver(records, {
+    pool,
+    depositFeeStore,
+    resolverGatewayUrl: tuple.resolverGatewayUrl,
+    preferredOwner: PREFERRED_RESOLVER_OWNER,
+  })
+  return record.owner as Address
+}
 
 /**
  * Map a resolved OxideEnvTuple into the a1 registration env. The tuple's a1 block

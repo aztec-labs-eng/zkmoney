@@ -77,7 +77,7 @@ describe("setupSipaDiscovery", () => {
       pool: TUPLE.pool,
       depositFeeStore: TUPLE.depositFeeStore,
       resolverGatewayUrl: TUPLE.resolverGatewayUrl,
-      preferredOwner: "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871",
+      preferredOwner: "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30",
     })
 
     expect(pxe.registerSender).toHaveBeenCalledTimes(1)
