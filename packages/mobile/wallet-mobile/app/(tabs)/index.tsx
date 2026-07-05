@@ -43,6 +43,7 @@ import { useQRHandshakeScan } from "../../src/hooks/useQRHandshakeScan"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
+import { deriveRecentWithdrawWallets } from "../../src/wallet/recentWithdrawWallets"
 
 import { useSIPADepositFlow } from "../../src/hooks/useSIPADepositFlow"
 import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
@@ -268,6 +269,13 @@ function HomeWithAccount() {
   const sipaRows = useMemo(
     () => transformSipaDeposits(depositFlow.sipaRecords, resolveContactAvatar),
     [depositFlow.sipaRecords, resolveContactAvatar],
+  )
+
+  // Recent recipients for the withdraw quick-pick: L1 wallets funded from
+  // (deposit-attested) plus saved L1 contacts. See deriveRecentWithdrawWallets.
+  const recentWithdrawWallets = useMemo(
+    () => deriveRecentWithdrawWallets(l1WalletContacts, depositFlow.sipaRecords),
+    [l1WalletContacts, depositFlow.sipaRecords],
   )
 
   const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
@@ -791,6 +799,7 @@ function HomeWithAccount() {
         balance={l2UsdcBalance}
         currentUserName={userName}
         currentUserHandle={userHandle}
+        recentWallets={recentWithdrawWallets}
       />
 
       {/* V2 top-overlays */}
