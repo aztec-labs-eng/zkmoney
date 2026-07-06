@@ -44,8 +44,12 @@ WORKDIR /repo
 # package.json files MUST land in /repo for pnpm install to walk the workspace.
 # yarn-project packages use `dest/` (not `dist/`) for build output — exclude
 # both so we don't capture stale build artifacts as manifests.
+#
+# patches/ carries the root package.json's pnpm.patchedDependencies
+# (@aztec/pxe@4.3.0); pnpm reads the referenced .patch during install, so it
+# must land in /repo alongside the manifests or the install ENOENTs.
 RUN --mount=type=bind,source=.,target=/src,readonly \
-    cp /src/pnpm-lock.yaml /src/pnpm-workspace.yaml /src/package.json /repo/ \
+    cp -R /src/pnpm-lock.yaml /src/pnpm-workspace.yaml /src/package.json /src/patches /repo/ \
  && cd /src \
  && find packages vendor/oxide -name 'package.json' \
       -not -path '*/node_modules/*' \
@@ -122,6 +126,7 @@ COPY --from=deps /repo/vendor ./vendor
 # in every package tsconfig (proving-progress, sdk, contracts, l1-bridge, …);
 # without it, `tsc -b` errors with TS5083 on the first package it walks.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
+COPY patches patches
 COPY packages packages
 # vendor/oxide ships @oxide/* workspace packages (TS sources under
 # yarn-project/*) AND foundry sources under l1-contracts/. The SDK build chain
@@ -189,8 +194,11 @@ COPY --from=build --chown=app:app /repo/packages ./packages
 # against.
 COPY --from=build --chown=app:app /repo/vendor ./vendor
 
-# Workspace root manifests for the offline relink below.
+# Workspace root manifests for the offline relink below. patches/ must ride
+# along: the offline `pnpm install` reads pnpm.patchedDependencies and ENOENTs
+# without the referenced .patch present.
 COPY --chown=app:app pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY --chown=app:app patches patches
 
 # Pre-create data/ inside the service's dir and make sure both are app-owned.
 # Without this, services that write to ${pwd}/data/<network> (e.g. paylinkStorage)
