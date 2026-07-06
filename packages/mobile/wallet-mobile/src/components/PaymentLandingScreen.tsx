@@ -817,6 +817,10 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
               // requester-side payment-link redesign). NOT the send-side escrow
               // paylink intro sheet — that sheet is send-only ("Send payment").
               setReceiveLinkVisible(true)
+            } else if (id === "ethereum-address") {
+              // "From an Ethereum address" → SIPA deposit flow, which is mounted
+              // on Home; hand off there.
+              handleOnchainDeposit()
             }
             return
           }
