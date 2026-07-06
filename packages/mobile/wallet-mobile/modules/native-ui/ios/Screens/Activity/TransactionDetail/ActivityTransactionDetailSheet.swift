@@ -941,7 +941,7 @@ struct ActivityTransactionDetailSheet: View {
             state: .completed,
             steps: [],
             paylink: ActivityTxPaylinkInfo(
-                claimURL: "honktheg00se.zk.money/",
+                claimURL: "paylink.zk.money/claim#Kx9mBqR2vT",
                 claimURLSuffix: "(...)",
                 claimMethod: "Email",
                 claimableBy: "maria@zkpassport.id",
@@ -968,7 +968,7 @@ struct ActivityTransactionDetailSheet: View {
             state: .completed,
             steps: [],
             paylink: ActivityTxPaylinkInfo(
-                claimURL: "claim.zk.money/TqJhPA29zWKU5",
+                claimURL: "paylink.zk.money/claim#TqJhPA29zWKU5",
                 claimURLSuffix: "(...)",
                 claimMethod: "X handle",
                 claimableBy: "@michaelliot",

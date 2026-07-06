@@ -40,7 +40,6 @@ import { truncateMiddle } from "@/utils/helpers"
 import { avatarColorsForTag } from "../src/utils/avatarColors"
 import { buildPaylinkHistoryDetail } from "@/utils/paylinkHistoryDetail"
 import { recheckPaylinkClaim } from "@/backend/paylink/PaylinkClaimReconcilerMount"
-import { deeplinkPaylinkUrl } from "@/utils/paylinkUrl"
 import { asyncStorageAdapter } from "../src/platform"
 import {
   bridgePhaseSubline,
@@ -277,9 +276,8 @@ function isInFlightBridgeRecord(
 
 function terminalFlashKey(record: BridgeRecord): string | null {
   if (!isTerminalBridgePhase(record.phase) || record.endTime == null) return null
-  return `${"depositAddress" in record ? "deposit" : "withdrawal"}:${bridgeRecordId(record)}:${
-    record.phase
-  }:${record.endTime}`
+  return `${"depositAddress" in record ? "deposit" : "withdrawal"}:${bridgeRecordId(record)}:${record.phase
+    }:${record.endTime}`
 }
 
 export function useBridgeTerminalFlashTick(
@@ -346,10 +344,10 @@ export function transformTransactions(
      *  same `GradientInitialAvatar` the tx-details hero renders. */
     resolveContactAvatar?: ContactAvatarResolver
   } = {
-    pendingTxHashes: new Set(),
-    pendingRecordsByHash: new Map(),
-    now: Date.now(),
-  },
+      pendingTxHashes: new Set(),
+      pendingRecordsByHash: new Map(),
+      now: Date.now(),
+    },
 ): NativeHomeTransactionDTO[] {
   return transactions.filter(isVisibleActivityRow).map((tx) => {
     const isSend = tx.action === "send"
@@ -465,12 +463,12 @@ export function transformTransactions(
     // this undefined.
     const paylinkDetail = isPaylinkCreate
       ? buildPaylinkHistoryDetail(
-          tx as PaylinkTransaction,
-          amountFormatted,
-          counterparty,
-          undefined,
-          Math.floor(opts.now / 1000),
-        )
+        tx as PaylinkTransaction,
+        amountFormatted,
+        counterparty,
+        undefined,
+        Math.floor(opts.now / 1000),
+      )
       : null
     const highLevelStatus = deriveHighLevelStatus({
       detailedStatus: tx.detailedStatus,
@@ -500,31 +498,31 @@ export function transformTransactions(
     const isPaylinkRow = isPaylinkCreate || isPaylinkClaim || isPaylinkRefund
     const avatar: NativeHomeTransactionAvatar | undefined = isPaylinkRow
       ? // Paylink rows ("Sent via link" / "Requested via link") use the
-        // brand-gradient chain-link glyph.
-        { type: "linkGlyph" }
+      // brand-gradient chain-link glyph.
+      { type: "linkGlyph" }
       : isFaucet
         ? undefined // Faucet drip → default brand-gradient circle.
         : (() => {
-            const c = counterpartyAddress
-              ? opts.resolveContactAvatar?.(counterpartyAddress)
-              : undefined
-            if (c) return { type: "contact" as const, name: c.name, colorHex: c.colorHex }
-            // Private receives (no resolvable sender) get a labelled letter
-            // avatar matching the "Private Money" counterparty so the row
-            // isn't a blank gradient circle. Zero-address mints get the same
-            // treatment under the "Faucet" label, with a distinct gradient seed
-            // so the two read as different counterparties.
-            if (!isSend && (counterparty === "Private Money" || counterparty === "Faucet")) {
-              return {
-                type: "contact" as const,
-                name: counterparty,
-                colorHex: avatarColorsForTag(
-                  counterparty === "Faucet" ? "faucet" : "private-money",
-                ),
-              }
+          const c = counterpartyAddress
+            ? opts.resolveContactAvatar?.(counterpartyAddress)
+            : undefined
+          if (c) return { type: "contact" as const, name: c.name, colorHex: c.colorHex }
+          // Private receives (no resolvable sender) get a labelled letter
+          // avatar matching the "Private Money" counterparty so the row
+          // isn't a blank gradient circle. Zero-address mints get the same
+          // treatment under the "Faucet" label, with a distinct gradient seed
+          // so the two read as different counterparties.
+          if (!isSend && (counterparty === "Private Money" || counterparty === "Faucet")) {
+            return {
+              type: "contact" as const,
+              name: counterparty,
+              colorHex: avatarColorsForTag(
+                counterparty === "Faucet" ? "faucet" : "private-money",
+              ),
             }
-            return undefined
-          })()
+          }
+          return undefined
+        })()
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
@@ -1003,11 +1001,11 @@ function TxDetailWithRemediation(props: {
       synthRow:
         baseDetail.queueId !== undefined
           ? {
-              queueId: baseDetail.queueId,
-              operationId: baseDetail.operationId,
-              detailedStatus: liveDetailedStatus,
-              txHash: liveTxHash,
-            }
+            queueId: baseDetail.queueId,
+            operationId: baseDetail.operationId,
+            detailedStatus: liveDetailedStatus,
+            txHash: liveTxHash,
+          }
           : undefined,
     },
   })
@@ -1098,25 +1096,25 @@ function TxDetailWithRemediation(props: {
         // with the same shape, no flicker.
         terminal: remediation.terminalState
           ? {
-              state: mapTerminalForNative(remediation.terminalState),
-              // Use the persisted race
-              // kind so terminal copy renders the replacement leg even after
-              // `inFlight` goes null. `inFlight` is the in-flight indicator
-              // and is correctly null once the race is terminal — using it
-              // would make every terminal row look like a regular send.
-              leg: remediation.terminalLeg ?? baseDetail.leg,
-              // Pass flowKind so the SwiftUI
-              // pill renders flow-aware copy.
-              flowKind: baseDetail.flowKind,
-              reason: remediation.errorReason,
-            }
+            state: mapTerminalForNative(remediation.terminalState),
+            // Use the persisted race
+            // kind so terminal copy renders the replacement leg even after
+            // `inFlight` goes null. `inFlight` is the in-flight indicator
+            // and is correctly null once the race is terminal — using it
+            // would make every terminal row look like a regular send.
+            leg: remediation.terminalLeg ?? baseDetail.leg,
+            // Pass flowKind so the SwiftUI
+            // pill renders flow-aware copy.
+            flowKind: baseDetail.flowKind,
+            reason: remediation.errorReason,
+          }
           : remediation.terminalLeg !== undefined && baseDetail.highLevelStatus === "successful"
             ? {
-                state: "minedAsOriginal" as const,
-                leg: remediation.terminalLeg,
-                flowKind: baseDetail.flowKind,
-                reason: undefined,
-              }
+              state: "minedAsOriginal" as const,
+              leg: remediation.terminalLeg,
+              flowKind: baseDetail.flowKind,
+              reason: undefined,
+            }
             : null,
         transitionalCopy: friendlyTransitionalCopy(
           remediation.transitionalSignal,
@@ -1597,8 +1595,7 @@ export default function ActivityTab() {
     })
   }, [])
 
-  // Copy/share the actionable `zkmoney://` deeplink (see deeplinkPaylinkUrl);
-  // the detail sheet keeps displaying the clean `claim.zk.money` form.
+  // Copy/share the `https://paylink.zk.money/claim#…` universal link.
   const handlePaylinkCopy = useCallback(async () => {
     const url = liveSelectedTx?.paylink?.claimURL
     if (!url) return
@@ -1608,7 +1605,7 @@ export default function ActivityTab() {
   const handlePaylinkShare = useCallback(async () => {
     const url = liveSelectedTx?.paylink?.claimURL
     if (!url) return
-    await Share.share({ message: deeplinkPaylinkUrl(url) })
+    await Share.share({ message: url })
   }, [liveSelectedTx])
 
   // Creator-side refund from the paylink detail sheet's "Reclaim funds" CTA.
@@ -1777,10 +1774,10 @@ export default function ActivityTab() {
   // is redundant-but-harmless for them.
   const remediationOriginalTxHash =
     liveSelectedTx !== null &&
-    isTransferKind &&
-    ((liveSelectedTx.state.kind === "pending" &&
-      (hasLivePendingRecord || hasActiveSynthRow || liveSelectedTx.canShowCancel === true)) ||
-      isTerminalRaceState)
+      isTransferKind &&
+      ((liveSelectedTx.state.kind === "pending" &&
+        (hasLivePendingRecord || hasActiveSynthRow || liveSelectedTx.canShowCancel === true)) ||
+        isTerminalRaceState)
       ? liveSelectedTx.id
       : null
 
@@ -1835,15 +1832,15 @@ export default function ActivityTab() {
           liveDetailedStatus={
             (liveSelectedTx as NativeTxDetailDTO).queueId !== undefined
               ? mergedTransactions.find(
-                  (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
-                )?.detailedStatus
+                (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
+              )?.detailedStatus
               : undefined
           }
           liveTxHash={
             (liveSelectedTx as NativeTxDetailDTO).queueId !== undefined
               ? mergedTransactions.find(
-                  (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
-                )?.txHash
+                (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
+              )?.txHash
               : undefined
           }
         />

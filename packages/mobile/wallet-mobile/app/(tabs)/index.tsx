@@ -45,7 +45,6 @@ import {
 } from "../../modules/native-ui"
 import { buildChatMessages, type SelectedContact } from "../../src/utils/paymentsChat"
 import { qrPayloadDisplayLabel } from "../../src/utils/qrPayload"
-import { deeplinkPaylinkUrl } from "../../src/utils/paylinkUrl"
 import { useQRHandshakeShare } from "../../src/hooks/useQRHandshakeShare"
 import { useQRHandshakeScan } from "../../src/hooks/useQRHandshakeScan"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
@@ -245,7 +244,7 @@ function HomeWithAccount() {
       withdrawRef.current?.openForLinkedWallet(params)
     })
     return () => {
-      setWithdrawFlowStartForLinkedWalletHandler(() => {})
+      setWithdrawFlowStartForLinkedWalletHandler(() => { })
     }
   }, [setWithdrawFlowStartForLinkedWalletHandler])
 
@@ -254,7 +253,7 @@ function HomeWithAccount() {
       withdrawRef.current?.openSendToL1()
     })
     return () => {
-      setWithdrawFlowStartHandler(() => {})
+      setWithdrawFlowStartHandler(() => { })
     }
   }, [setWithdrawFlowStartHandler])
 
@@ -625,8 +624,7 @@ function HomeWithAccount() {
     })
   }, [])
 
-  // Copy/share the actionable `zkmoney://` deeplink (see deeplinkPaylinkUrl);
-  // the detail sheet keeps displaying the clean `claim.zk.money` form.
+  // Copy/share the `https://paylink.zk.money/claim#…` universal link.
   const handlePaylinkCopy = useCallback(async () => {
     const url = topOverlay.selectedTx?.paylink?.claimURL
     if (!url) return
@@ -636,7 +634,7 @@ function HomeWithAccount() {
   const handlePaylinkShare = useCallback(async () => {
     const url = topOverlay.selectedTx?.paylink?.claimURL
     if (!url) return
-    await Share.share({ message: deeplinkPaylinkUrl(url) })
+    await Share.share({ message: url })
   }, [topOverlay.selectedTx])
 
   // Keep tx-detail behind the confirm sheet; close only when refund is confirmed.

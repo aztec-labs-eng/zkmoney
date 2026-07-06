@@ -229,7 +229,7 @@ export function SendFundsLinkNative({
   }, [assets])
 
   // Re-render on service/asset changes
-  useEffect(() => {}, [paylinkService, assets])
+  useEffect(() => { }, [paylinkService, assets])
 
   // Reset state when hidden. Preserve `paylinkParamsRef` while proving so the
   // cancel-reclaim handle survives a transient hide (e.g. backgrounding).
@@ -1067,7 +1067,7 @@ export function SendFundsLinkNative({
 
   const handleShareLink = useCallback(async () => {
     if (paylinkUrl) {
-      await Share.share({ url: deeplinkPaylinkUrl(paylinkUrl) })
+      await Share.share({ url: paylinkUrl })
     }
   }, [paylinkUrl])
 

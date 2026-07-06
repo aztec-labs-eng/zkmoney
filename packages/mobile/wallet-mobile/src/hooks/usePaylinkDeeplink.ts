@@ -5,12 +5,15 @@ import { canonicalPaylinkUrl, isPaylinkUrl } from "../utils/paylinkUrl"
 /**
  * Listens for inbound paylink deeplinks — both shapes:
  *
- *   • `zkmoney://claim/#<payload>`          (custom scheme, testable now)
- *   • `https://claim.zk.money/#<payload>` (universal link, needs AASA)
+ *   • `zkmoney://claim/#<payload>`              (custom scheme, testable without a verified AASA)
+ *   • `https://paylink.zk.money/claim#<payload>` (universal link)
  *
- * Handles the cold-launch initial URL and warm `url` events. A recognised link
- * is normalised to the canonical https form and handed to `openClaim`, which
- * surfaces the global claim sheet.
+ * Handles the cold-launch initial URL and warm `url` events. A recognised
+ * **claim** link is normalised to the canonical https form and handed to
+ * `openClaim`, which surfaces the global claim sheet. A `/request` link is a
+ * paylink but not a claim, so `canonicalPaylinkUrl` returns null and it's left
+ * alone (request-open routing is deferred; the app just stays on the current
+ * screen).
  *
  * Unmatched deeplinks fall through to expo-router (which ignores them — there's
  * no `+not-found` route), so this listener and the router coexist.
