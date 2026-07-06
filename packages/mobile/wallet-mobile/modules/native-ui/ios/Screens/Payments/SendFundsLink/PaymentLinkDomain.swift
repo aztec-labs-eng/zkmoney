@@ -119,6 +119,9 @@ enum PaymentLinkExpiration: Hashable, CaseIterable {
 struct PaymentLinkDraft: Identifiable, Equatable {
     let id = UUID()
     let amount: Double
+    /// Optional memo, carried through to `onCreateLink`/`onSendTap` and shown
+    /// on the success screen. Not displayed on the confirm sheet.
+    let note: String
     let senderName: String
     let senderHandle: String
     let isProtected: Bool

@@ -127,6 +127,7 @@ private struct ConfirmAvatar: View {
         PaymentLinkConfirmSheet(
             draft: PaymentLinkDraft(
                 amount: 25,
+                note: "",
                 senderName: "Honk",
                 senderHandle: "@honktheg00se",
                 isProtected: false,
@@ -146,6 +147,7 @@ private struct ConfirmAvatar: View {
         PaymentLinkConfirmSheet(
             draft: PaymentLinkDraft(
                 amount: 100,
+                note: "",
                 senderName: "Honk",
                 senderHandle: "@honktheg00se",
                 isProtected: true,

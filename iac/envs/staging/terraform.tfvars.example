@@ -30,7 +30,6 @@ email_registry_image_tag = "latest"
 
 # Lambda zip paths. CI builds each from packages/backend/<service>/src/lambda/
 # and writes to a known location. For first-bring-up point at the stub:
-mailgun_lambda_zip_path       = "../../scripts/lambda-stub.zip"
 paylink_get_lambda_zip_path   = "../../scripts/lambda-stub.zip"
 paylink_store_lambda_zip_path = "../../scripts/lambda-stub.zip"
 

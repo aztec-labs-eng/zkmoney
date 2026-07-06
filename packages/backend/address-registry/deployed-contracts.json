@@ -1,5 +1,5 @@
 {
-  "0.0.1": {
+  "0.0.2": {
     "adminAccount": {
       "address": {
         "testnet": "0x29244dcd0e40d4f03c4d7c7403ef14d35401e0194da4a1dec63f999eb03a5404",
@@ -18,11 +18,11 @@
     },
     "obsidionFPC": {
       "address": {
-        "testnet": "0x1d468431cf6e2a3cac3bd163dee3eac24f12093b241aefadc47b65f8f73b54df",
+        "testnet": "0x16b7d6ca8f7e01b9c3543e7263bc20071939de3554ce3010832ce1b2d899bdbe",
         "mainnet": "",
         "sandbox": ""
       },
-      "artifactHash": "0x28371395e817cc0269f9fa82720f2ba2c34cf55c6511fe08105d41fe0fbc6e8f"
+      "artifactHash": "0x123e36fde139940fbd042638dd94285d9c31edb5f65e8c01c1776a130842b52f"
     },
     "oidcKeyRegistry": {
       "address": {

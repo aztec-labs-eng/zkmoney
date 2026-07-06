@@ -879,6 +879,26 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    */
   onConfirmRefund?: () => void
   onDone?: () => void
+  /**
+   * React owns the amount→confirm step. The "Create link" tap fires
+   * `onCreateLink` carrying the draft (analogue of SEND's `onAmountEntered`) so
+   * React stores it, arms the speculative create via the confirm-step effect,
+   * and pushes `step = "confirm"` back down. A confirm-sheet swipe/X dismiss
+   * fires `onCancelConfirm` so React tears the speculative run down (or routes a
+   * confirmed-window dismiss to the post-confirm cancel) and owns the return to
+   * `amount`.
+   */
+  onCreateLink?: (event: {
+    nativeEvent: {
+      amount: string
+      note: string
+      expirationDays: number
+      protectionEnabled: boolean
+      validationType: string
+      validationValue: string
+    }
+  }) => void
+  onCancelConfirm?: () => void
 }
 
 // ─── NativeClaimPaylinkView ──────────────────────────────────────────────────

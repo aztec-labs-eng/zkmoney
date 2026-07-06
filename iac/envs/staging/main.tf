@@ -49,11 +49,6 @@ locals {
       # ADMIN_SECRET_KEY comes from /common/. Service-specific keys would
       # land here if any are added later.
     }
-    mailgun-deliver = {
-      MAILGUN_API_KEY = "Mailgun API key"
-      MAILGUN_DOMAIN  = "Mailgun sending domain"
-      MAILGUN_FROM    = "Mailgun From: header"
-    }
     ens-gateway = {
       # GATEWAY_SIGNER_PRIVATE_KEY is intentionally absent: staging signs
       # CCIP-Read responses via KMS (env GATEWAY_SIGNER_KMS_KEY_ARN is set
@@ -642,9 +637,6 @@ module "email_registry" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
-    # Mailgun delivery is async via SQS — handler enqueues, Lambda calls Mailgun.
-    # Removes synchronous Mailgun-HTTP-from-the-request-handler.
-    MAILGUN_QUEUE_URL    = module.mailgun_queue.url
     ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
   }
 
@@ -706,67 +698,6 @@ module "email_registry_jwk_cron" {
   ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
 }
 
-# ── Mailgun delivery (HTTP to SQS FIFO to Lambda to Mailgun) ───────────────
-# The email-registry HTTP handler enqueues `{paylinkId, recipientEmail, …}`
-# to this FIFO queue (message_group_id = paylinkId for ordering, content
-# dedup catches double-sends within 5 min). A Lambda consumer drains the
-# queue, calls Mailgun, retries via SQS visibility-timeout on failure, DLQs
-# after 3 attempts.
-#
-# Removes synchronous Mailgun-HTTP-from-the-request-handler — delivery is now
-# durable and idempotent end-to-end.
-
-module "mailgun_queue" {
-  source = "../../modules/sqs-fifo-queue"
-
-  name = "${local.name_prefix}-mailgun-deliver"
-
-  # 60s visibility — Mailgun calls are sub-second; over-budget for retries.
-  visibility_timeout_seconds = 60
-  max_receive_count          = 3
-}
-
-module "mailgun_consumer" {
-  source = "../../modules/lambda-sqs-consumer"
-
-  name = "${local.name_prefix}-mailgun-deliver"
-
-  # CI builds the zip from packages/backend/email-registry/src/lambda/mailgun-deliver.ts
-  # and uploads. Until then, deploy a stub zip (placeholder) to bring the
-  # function up. The ECR-based path is also viable; zip is lighter for a
-  # consumer with no Aztec deps.
-  zip_path        = var.mailgun_lambda_zip_path
-  zip_source_hash = filebase64sha256(var.mailgun_lambda_zip_path)
-  handler         = "index.handler"
-  runtime         = "nodejs22.x"
-
-  queue_arn           = module.mailgun_queue.arn
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["mailgun-deliver"].arn_pattern, module.secrets["mailgun-deliver"].path_arn]
-
-  env = {
-    OBSIDION_SECRETS_SOURCE = "aws"
-    OBSIDION_TIER           = local.env
-    MAILGUN_PARAMETER_PATH  = module.secrets["mailgun-deliver"].path_prefix
-  }
-
-  # Mailgun has per-account rate limits. Cap concurrency so a queue burst
-  # doesn't blow our Mailgun quota. Tune per account.
-  reserved_concurrency = 5
-}
-
-# Allow the email-registry HTTP service to publish to the queue.
-data "aws_iam_policy_document" "email_registry_send_mailgun" {
-  statement {
-    actions   = ["sqs:SendMessage", "sqs:GetQueueUrl", "sqs:GetQueueAttributes"]
-    resources = [module.mailgun_queue.arn]
-  }
-}
-
-resource "aws_iam_role_policy" "email_registry_send_mailgun" {
-  name   = "sqs-send-mailgun"
-  role   = module.email_registry.task_role_name
-  policy = data.aws_iam_policy_document.email_registry_send_mailgun.json
-}
 
 # ── paylink-storage (DynamoDB + 2 Lambdas + API Gateway + CloudFront) ──────
 # Serverless KV replacing the file-backed Express service. DynamoDB TTL drops claimed
@@ -803,8 +734,7 @@ module "paylink_get" {
 
   # Cap concurrency so a request flood can't pin the account-wide Lambda
   # quota or fan out into a DDB-write storm. 20 leaves headroom over expected
-  # claim traffic (mailgun_consumer = 5 is the lower-volume precedent); raise
-  # once we have real traffic numbers.
+  # claim traffic; raise once we have real traffic numbers.
   reserved_concurrency = 20
 }
 
@@ -1348,21 +1278,6 @@ output "bridge_relayer_l1_eoa_key_arn" {
 output "email_registry_jwk_cron_log_group" {
   description = "CloudWatch log group for the JWK cron worker."
   value       = module.email_registry_jwk_cron.log_group_name
-}
-
-output "mailgun_queue_url" {
-  description = "Producer (email-registry HTTP) writes to this SQS URL."
-  value       = module.mailgun_queue.url
-}
-
-output "mailgun_queue_dlq_arn" {
-  description = "Dead-letter queue. Alarm on ApproximateNumberOfMessagesVisible > 0."
-  value       = module.mailgun_queue.dlq_arn
-}
-
-output "mailgun_consumer_log_group" {
-  description = "Tail to debug Mailgun delivery."
-  value       = module.mailgun_consumer.log_group_name
 }
 
 output "waf_cloudfront_acl_arn" {

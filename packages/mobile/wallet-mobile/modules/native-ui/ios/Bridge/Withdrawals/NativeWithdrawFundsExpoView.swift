@@ -10,7 +10,7 @@ public final class NativeWithdrawFundsExpoView: ExpoView {
     let onConfirmTap = EventDispatcher()
     let onDone = EventDispatcher()
     let onRetry = EventDispatcher()
-    // Smoke-feedback round-1: dedicated Cancel-during-proving event.
+    // Dedicated Cancel-during-proving event.
     // Distinct from `onBack` (which dismisses the modal entirely);
     // `onRequestLocalCancel` fires React's `withdrawFlow.cancel()` and
     // leaves the modal mounted to render the cleaning-up indicator.

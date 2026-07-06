@@ -111,11 +111,6 @@ variable "email_registry_image_tag" {
 
 # ─── Lambda packaging ────────────────────────────────────────────────────────
 
-variable "mailgun_lambda_zip_path" {
-  description = "Local filesystem path to the pre-built mailgun-deliver Lambda zip. CI produces this and writes it to a known location before terraform apply. For initial bring-up, point at iac/scripts/lambda-stub.zip (a no-op handler) so terraform apply succeeds before the real Lambda is built."
-  type        = string
-}
-
 variable "paylink_get_lambda_zip_path" {
   description = "Path to the pre-built paylink-get Lambda zip. Stub-zip-friendly for first bring-up."
   type        = string

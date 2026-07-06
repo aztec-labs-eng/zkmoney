@@ -198,7 +198,7 @@ describe("ObsidionWallet.getDefaultSendOptions — typed fail-closed", () => {
   })
 
   it("throws typed even when BOTH OBSIDION_FPC and sponsorFPC addresses are missing", async () => {
-    // Codex MUST-FIX coverage: Branch 2's SPONSOR_FPC arm must throw typed
+    // Branch 2's SPONSOR_FPC arm must throw typed
     // FeeUnavailableError BEFORE attempting to resolve sponsorFPC, so the
     // typed-error contract holds even when sponsorFPC is also absent.
     contractServiceGetAddress = async () => undefined

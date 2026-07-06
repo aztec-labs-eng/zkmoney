@@ -67,8 +67,8 @@ terraform apply
 ```
 
 This brings up VPC, RDS, ECS cluster + services, ALB, SQS, the two KMS signing
-keys (already `Enabled`), the bastion, and the paylink/mailgun Lambdas (still
-pointed at `lambda-stub.zip`).
+keys (already `Enabled`), the bastion, and the paylink Lambdas (still pointed at
+`lambda-stub.zip`).
 
 > **Services will crashloop here, and that's expected.** DB-backed services have
 > no `DATABASE_URL` yet (5c), the relayer EOA is unfunded (5b), and the address
@@ -195,26 +195,15 @@ independently, via init-nullifier.)
 
 ---
 
-## Step 7 — Deploy Lambda handlers (`deploy-lambdas-staging`)
+## Step 7 — Lambda handlers
 
-The paylink + mailgun Lambdas were created by the Step 5a apply pointing at
-`iac/scripts/lambda-stub.zip`, which returns the **wrong response shape**
-(`{ batchItemFailures: [] }`, an SQS-batch shape) for the HTTP-API v2 paylink
-endpoints. **Until this workflow overwrites the stub, `GET /paylink/{hash}` and
-`POST /paylink/store` return malformed responses.**
-
-Trigger from the GitHub Actions UI:
-
-- `ref`: defaults to `alpha`
-- `lambdas`: empty (rolls all three — `paylink-get`, `paylink-store`,
-  `mailgun-deliver`)
-
-Each Lambda is bundled with esbuild (`iac/scripts/build-lambdas.sh`), pushed via
-`aws lambda update-function-code`, and waited on until `LastUpdateStatus`
-leaves `InProgress`. The first-bring-up guard skips any function that
-`terraform apply` hasn't created yet (shouldn't happen post-Step-5).
-
-This step is independent of contracts/ENS — it can run any time after Step 5.
+There is no automated Lambda code-deploy step. The `paylink-get` /
+`paylink-store` Lambda modules are created by the Step 5a apply pointed at
+`iac/scripts/lambda-stub.zip` and stay on that stub — the stub returns the
+**wrong response shape** (`{ batchItemFailures: [] }`, an SQS-batch shape) for
+the HTTP-API v2 paylink endpoints, so `GET /paylink/{hash}` and
+`POST /paylink/store` return malformed responses until real handler code is
+rolled by hand (`aws lambda update-function-code`).
 
 ---
 
@@ -314,10 +303,6 @@ node iac/scripts/kms-eoa-address.mjs \
   a schedule. The first fire publishes the initial set; if paylink claims fail
   with "JWK not found," check the cron task's CloudWatch logs
   (`output email_registry_jwk_cron_log_group`).
-- **Mailgun DNS.** If you populated `/obsidion/staging/mailgun-deliver/*`
-  (either `seed-staging-secrets.sh --copy-mailgun-from-dev` or by hand),
-  confirm SPF/DKIM/MX for the sending domain are live and Mailgun reports the
-  domain **verified**, or email delivery silently fails.
 
 ---
 
@@ -336,8 +321,7 @@ done
 ```
 
 Worker/cron log groups are surfaced as Terraform outputs
-(`email_registry_jwk_cron_log_group`, `ens_gateway_poller_log_group`,
-`mailgun_consumer_log_group`).
+(`email_registry_jwk_cron_log_group`, `ens_gateway_poller_log_group`).
 
 ---
 
@@ -376,9 +360,9 @@ aws ecs update-service --region eu-west-2 \
 
 ### Bad Lambda code
 
-`aws lambda update-function-code` with an earlier zip, or re-run
-`deploy-lambdas-staging` against a known-good `ref`. Function *config* is
-Terraform-managed; only code is rolled by the workflow.
+The `paylink-*` Lambdas run the stub zip (there is no code-deploy workflow);
+roll code by hand with `aws lambda update-function-code` against a known-good
+zip. Function *config* is Terraform-managed.
 
 ### Verify funded L1 EOAs (the SSM raw keys used by contracts/ENS)
 
