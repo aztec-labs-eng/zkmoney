@@ -1,8 +1,18 @@
 import { describe, expect, it, vi } from "vitest"
-import { type Address, type Hex, zeroAddress } from "viem"
 import {
+  decodeAbiParameters,
+  decodeFunctionData,
+  parseAbiParameters,
+  slice,
+  type Address,
+  type Hex,
+  zeroAddress,
+} from "viem"
+import {
+  OxideAccountAbi,
   encodeAddAuthKey,
   encodeExecuteBatch,
+  encodeSetData,
   encodeUserSignup,
   signK1UserOpHash,
   type DomainAuthArg,
@@ -19,6 +29,8 @@ import {
 } from "../../../src/platform/accountService/AccountServiceClient"
 import { deriveBootstrapKey, deriveStealthKey } from "../../../src/platform/oxide/oxideAccountKeys"
 import { composeWireNameHash } from "@obsidion/front-core"
+import { buildXmtpBinding, deriveXmtpSigner, verifyXmtpBinding } from "@obsidion/sdk"
+import { XMTP_KV_KEY } from "@obsidion/core/oxide"
 
 // AccountServiceClient (imported for AccountServiceError/UserOpJson) transitively
 // pulls in modules/app-attest → expo; the orchestration never calls AppAttest
@@ -45,6 +57,9 @@ const R1KEY = { qx: `0x${"33".repeat(32)}` as Hex, qy: `0x${"44".repeat(32)}` as
 // The value the sponsor returns AND the local reader re-derives — equal, so signing proceeds.
 // A real 32-byte hash: the k1 signer actually hashes it (unlike the old WebAuthn mock).
 const USER_OP_HASH = `0x${"ab".repeat(32)}` as Hex
+// A valid 65-byte hex domain signature. Must be real hex (not a DOMAIN_SIG placeholder) because the
+// XMTP-publish tests decode the batch callData, which requires every embedded field to be hex.
+const DOMAIN_SIG = `0x${"ce".repeat(65)}` as Hex
 const AUTH_KEY_ENTRY = { key: R1KEY, metadata: "0x" as Hex }
 const CANONICAL_OP: UserOpJson = {
   sender: OXIDE_ACCOUNT,
@@ -64,7 +79,7 @@ function makeDeps() {
   readUserAddress.mockResolvedValueOnce(zeroAddress).mockResolvedValue(OXIDE_ACCOUNT)
   const accountService = {
     deploy: vi.fn(async () => ({ account: OXIDE_ACCOUNT, deployed: true })),
-    signDomain: vi.fn(async () => ({ signature: "0xsig" as Hex, nonce: "1", deadline: "999" })),
+    signDomain: vi.fn(async () => ({ signature: DOMAIN_SIG as Hex, nonce: "1", deadline: "999" })),
     sponsor: vi.fn(async () => ({
       userOp: CANONICAL_OP,
       userOpHash: USER_OP_HASH,
@@ -109,6 +124,29 @@ async function expectedK1Signature(hash: Hex): Promise<Hex> {
   return signK1UserOpHash(deriveBootstrapKey(SECRET), hash)
 }
 
+const CHAIN_ID = 11155111
+
+/** The setData call the flow appends, publishing the XMTP binding for `account`. */
+function expectedSetDataCall(secret: { toString(): string }, account: Address) {
+  const xmtpMaterial = deriveXmtpSigner(secret.toString() as Hex)
+  const binding = buildXmtpBinding({ xmtpMaterial, account, chainId: CHAIN_ID })
+  return { target: account, value: 0n, data: encodeSetData(XMTP_KV_KEY, binding) }
+}
+
+/** Decode the trailing setData call (key + value) out of the sponsored executeBatch callData. */
+function extractSetData(callData: Hex): { key: Hex; value: Hex } {
+  const [, executionData] = decodeFunctionData({ abi: OxideAccountAbi, data: callData }).args as [
+    Hex,
+    Hex,
+  ]
+  const [calls] = decodeAbiParameters(
+    parseAbiParameters("(address target,uint256 value,bytes data)[]"),
+    executionData,
+  ) as [readonly { target: Address; value: bigint; data: Hex }[]]
+  const inner = decodeFunctionData({ abi: OxideAccountAbi, data: calls[calls.length - 1].data })
+  return { key: inner.args[0] as Hex, value: inner.args[1] as Hex }
+}
+
 describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", () => {
   it("drives attest → deploy → domain/sign → sponsor → k1-sign → bundle and registers", async () => {
     const { deps, accountService } = makeDeps()
@@ -138,7 +176,7 @@ describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", 
     })
   })
 
-  it("composes a two-call batch (userSignup + addAuthKey on the account) and post-checks the key", async () => {
+  it("composes a three-call batch (userSignup + addAuthKey + setData) and post-checks the key", async () => {
     const { deps, accountService, l1 } = makeDeps()
     await runOxideRegistration(deps)
 
@@ -151,10 +189,11 @@ describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", 
       stealthPublicKey: stealth.publicKey,
       resolver: RESOLVER,
     }
-    const expectedDomainAuth: DomainAuthArg = { nonce: 1n, deadline: 999n, signature: "0xsig" }
+    const expectedDomainAuth: DomainAuthArg = { nonce: 1n, deadline: 999n, signature: DOMAIN_SIG }
     const expectedCallData = encodeExecuteBatch([
       { target: REGISTRY, value: 0n, data: encodeUserSignup(expectedUser, expectedDomainAuth) },
       { target: OXIDE_ACCOUNT, value: 0n, data: encodeAddAuthKey(R1KEY, "0x") },
+      expectedSetDataCall(SECRET, OXIDE_ACCOUNT),
     ])
 
     expect(accountService.sponsor).toHaveBeenCalledWith({
@@ -163,6 +202,30 @@ describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", 
     })
     // Post-verify confirms the r1 key landed.
     expect(l1.getAuthKeys).toHaveBeenCalledWith(OXIDE_ACCOUNT)
+  })
+
+  it("publishes a verifiable XMTP binding under the pinned key for the account", async () => {
+    const { deps, accountService } = makeDeps()
+    await runOxideRegistration(deps)
+
+    const callData = (accountService.sponsor.mock.calls[0][0] as { userOp: UserOpJson }).userOp
+      .callData as Hex
+    const { key, value } = extractSetData(callData)
+    expect(key.toLowerCase()).toBe(XMTP_KV_KEY.toLowerCase())
+    // The published binding verifies for THIS account and recovers to the address the app's XMTP
+    // client derives from the same secret (see the hex↔bigint parity guard in xmtpCrypto tests).
+    const verified = await verifyXmtpBinding(value, { account: OXIDE_ACCOUNT, chainId: CHAIN_ID })
+    expect(verified?.xmtpAddress).toBe(deriveXmtpSigner(SECRET.toString() as Hex).address)
+  })
+
+  it("raises the batch callGasLimit above the 300k default for the publish", async () => {
+    const { deps, accountService } = makeDeps()
+    await runOxideRegistration(deps)
+
+    const op = (accountService.sponsor.mock.calls[0][0] as { userOp: UserOpJson }).userOp
+    // accountGasLimits packs [verificationGasLimit(16) ‖ callGasLimit(16)].
+    const callGasLimit = BigInt(slice(op.accountGasLimits as Hex, 16, 32))
+    expect(callGasLimit).toBe(500_000n)
   })
 
   it("adopts ONLY the server paymasterAndData — bundles our op fields, not the server's", async () => {
@@ -182,8 +245,8 @@ describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", 
   })
 })
 
-describe("runOxideRegistration — no r1 key (k1-only, 1-call batch)", () => {
-  it("composes a single userSignup call and skips the auth-key post-check", async () => {
+describe("runOxideRegistration — no r1 key (k1-only, 2-call batch: userSignup + setData)", () => {
+  it("composes [userSignup, setData], skipping addAuthKey and the auth-key post-check", async () => {
     const { deps, accountService, l1 } = makeDeps()
     const result = await runOxideRegistration({ ...deps, r1Key: undefined })
     expect(result.status).toBe("registered")
@@ -202,9 +265,10 @@ describe("runOxideRegistration — no r1 key (k1-only, 1-call batch)", () => {
             stealthPublicKey: stealth.publicKey,
             resolver: RESOLVER,
           },
-          { nonce: 1n, deadline: 999n, signature: "0xsig" },
+          { nonce: 1n, deadline: 999n, signature: DOMAIN_SIG },
         ),
       },
+      expectedSetDataCall(SECRET, OXIDE_ACCOUNT),
     ])
     expect(accountService.sponsor).toHaveBeenCalledWith({
       keyId: "k1",

@@ -49,6 +49,7 @@ describe("readUserByNameHash", () => {
     const record = await readUserByNameHash(client, REGISTRY, NAME_HASH)
 
     expect(record).not.toBeNull()
+    expect(record!.account).toBe(ACCOUNT)
     expect(record!.l2Address).toBe(USER.l2Address)
     expect(record!.rollupVersion).toBe(4n)
     expect(record!.sipaStealthPublicKey).toEqual({ x: 0x1234n, y: 0x5678n })

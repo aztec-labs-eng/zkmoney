@@ -20,6 +20,18 @@
 import { OXIDE_ENV_PROFILES, type Network } from "../constants/index.js"
 import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
 
+/**
+ * Storage key for the per-account XMTP binding in the OxideAccount KV store
+ * (`setData` / `getData`, key-indexed `DataChanged`). Precomputed
+ * `keccak256(utf8("OBSIDION_XMTP_BINDING"))` — core is the leaf layer and must
+ * not pull a hashing dependency, so the digest is pinned here as a literal and
+ * recomputed from the preimage by an sdk test (`xmtpBinding.unit.test.ts`) to
+ * guard against drift. The slot is version-free; the envelope VALUE carries the
+ * version byte, so bumping the envelope format never orphans the slot.
+ */
+export const XMTP_KV_KEY =
+  "0xa2684cf36ba4706c4ba1942d74b2fc793bfe7e67efe35bbf7651f96ada8afe26" as const
+
 // L1 (EVM) addresses are 20 bytes; L2 (Aztec field) addresses are 32 bytes.
 const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/

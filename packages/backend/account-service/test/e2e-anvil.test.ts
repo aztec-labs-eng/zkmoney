@@ -45,6 +45,7 @@ import {
   userSignup,
   type UserArg,
 } from "@oxide/l1-contracts"
+import { XMTP_KV_KEY } from "@obsidion/core/oxide"
 
 import { createApp } from "../app.js"
 import type { AccountServiceConfig } from "../src/config.js"
@@ -239,12 +240,18 @@ interface OnboardResult {
  * bundle. The op is signed BEFORE execution, when `authKeys` is still empty, so the
  * account validates it against the bootstrap key; the addAuthKey installs the r1 key
  * as that same op executes. `signBootstrap` overrides the signing key (bad-sig case).
+ * `opts.extraCalls` appends trailing self-calls (e.g. the XMTP-binding setData publish)
+ * and `opts.gas` overrides the batch gas, mirroring the mobile onboarding op.
  */
 async function onboardA1(
   app: RunningApp,
   device: A1Device,
   nameHash: Hex,
   signBootstrap: PrivateKeyAccount = device.bootstrap,
+  opts: {
+    extraCalls?: (account: Address) => { target: Address; value: bigint; data: Hex }[]
+    gas?: Parameters<typeof buildUserOp>[0]["gas"]
+  } = {},
 ): Promise<OnboardResult> {
   const account = await predictAccountAddress(clients.publicClient, set.factory, device.bootstrap.address)
   const deploy = await postJson(app.baseUrl, "/bundler/deploy", {
@@ -269,9 +276,10 @@ async function onboardA1(
       }),
     },
     { target: account, value: 0n, data: encodeAddAuthKey(device.r1Key, "0x") },
+    ...(opts.extraCalls?.(account) ?? []),
   ])
   const nonce = await getAccountNonce(clients.publicClient, ENTRYPOINT, account)
-  const op = buildUserOp({ sender: account, nonce, callData })
+  const op = buildUserOp({ sender: account, nonce, callData, gas: opts.gas })
 
   const sponsor = await postJson(app.baseUrl, "/paymaster/sponsor", {
     keyId: device.keyId,
@@ -332,6 +340,29 @@ describe("a1 gasless onboarding tracer (local anvil)", () => {
     expect(authKeys.length).toBe(1)
     expect(authKeys[0].key.qx.toLowerCase()).toBe(device.r1Key.qx.toLowerCase())
     expect(await clients.publicClient.getBalance({ address: out.account })).toBe(0n)
+  })
+
+  it("sponsors the 3-call publish batch [userSignup, addAuthKey, setData] within the pinned 500k callGasLimit", async () => {
+    const device = makeDevice("device-publish", "publish")
+    const nameHash = keccak256(toBytes("namehash(publish.oxide.eth)"))
+    // An 86-byte value stands in for the v1 XMTP envelope: on-chain setData stores raw bytes and does
+    // not verify the signature, so this exercises the batch gas + atomic landing, not envelope validity.
+    const binding = `0x${"cd".repeat(86)}` as Hex
+
+    const out = await onboardA1(running, device, nameHash, device.bootstrap, {
+      extraCalls: (account) => [{ target: account, value: 0n, data: encodeSetData(XMTP_KV_KEY, binding) }],
+      gas: { callGasLimit: 500_000n },
+    })
+    expect(out.bundle.status).toBe(200)
+    expect(out.bundle.json.success).toBe(true)
+
+    // The atomic 3-call batch cleared the 500k callGasLimit the mobile onboarding op pins: name
+    // claimed, r1 key installed, AND the binding published under the pinned XMTP key. An
+    // under-provisioned limit would OOG-revert the whole batch, failing all three assertions.
+    const stored = await getUser(clients.publicClient, set.registry, out.account)
+    expect(stored.nameHash.toLowerCase()).toBe(nameHash.toLowerCase())
+    expect((await getAuthKeys(clients.publicClient, out.account)).length).toBe(1)
+    expect((await getAccountData(clients.publicClient, out.account, XMTP_KV_KEY)).toLowerCase()).toBe(binding)
   })
 
   it("post-handover, an r1/WebAuthn-signed UserOp validates (the account accepts the installed key)", async () => {

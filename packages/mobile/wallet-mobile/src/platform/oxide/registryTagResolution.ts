@@ -58,6 +58,10 @@ async function buildResolver(): Promise<{
     client: client as unknown as RegistryTagResolverConfig["client"],
     registry: tuple.registry as Address,
     ensDomain: tuple.ensDomain,
+    // Scopes the XMTP binding signature to the L1 chain the accounts live on —
+    // the same chain the read client above targets, and the one U6 signs the
+    // published envelope against.
+    chainId: TARGET_CHAIN.id,
   })
   return { resolver, currentRollupVersion: BigInt(tuple.rollupVersion) }
 }

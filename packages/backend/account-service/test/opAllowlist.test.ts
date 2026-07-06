@@ -19,6 +19,8 @@ import {
   type PackedUserOperation,
 } from "@oxide/l1-contracts"
 
+import { XMTP_KV_KEY } from "@obsidion/core/oxide"
+
 import { opAllowlist, type OpAllowlistConfig } from "../src/services/opAllowlist.js"
 
 const REGISTRY = `0x${"12".repeat(20)}` as Address
@@ -67,6 +69,20 @@ function addAuthKeyCall(target: Address = SENDER, metadata: Hex = "0x", value = 
   return { target, value, data: encodeAddAuthKey(R1_KEY, metadata) }
 }
 
+// The allowlist checks only the setData key + value length, not the envelope
+// signature, so any 86-byte value under the pinned key is a well-formed publish.
+const VALID_BINDING = `0x${"cd".repeat(86)}` as Hex
+
+function setDataCall(
+  over: { target?: Address; key?: Hex; value?: Hex; callValue?: bigint } = {},
+): Call {
+  return {
+    target: over.target ?? SENDER,
+    value: over.callValue ?? 0n,
+    data: encodeSetData(over.key ?? XMTP_KV_KEY, over.value ?? VALID_BINDING),
+  }
+}
+
 function opOf(calls: Call[], over: Partial<PackedUserOperation> = {}): PackedUserOperation {
   const op = buildUserOp({ sender: SENDER, nonce: 0n, callData: encodeExecuteBatch(calls) })
   return { ...op, paymasterAndData: VALID_PM, ...over }
@@ -112,6 +128,57 @@ describe("opAllowlist", () => {
     if (res.ok) expect(res.nameHash?.toLowerCase()).toBe(NAME_HASH.toLowerCase())
   })
 
+  it("accepts [userSignup, setData@sender] writing the pinned XMTP key", () => {
+    const res = opAllowlist(opOf([userSignupCall(), setDataCall()]), CONFIG)
+    expect(res.ok).toBe(true)
+    if (res.ok) expect(res.nameHash?.toLowerCase()).toBe(NAME_HASH.toLowerCase())
+  })
+
+  it("accepts [userSignup, addAuthKey, setData] and extracts the name_hash", () => {
+    const res = opAllowlist(opOf([userSignupCall(), addAuthKeyCall(), setDataCall()]), CONFIG)
+    expect(res.ok).toBe(true)
+    if (res.ok) expect(res.nameHash?.toLowerCase()).toBe(NAME_HASH.toLowerCase())
+  })
+
+  it("accepts a setData value exactly at the 128-byte cap", () => {
+    const atCap = setDataCall({ value: `0x${"cd".repeat(128)}` as Hex })
+    expect(opAllowlist(opOf([userSignupCall(), atCap]), CONFIG).ok).toBe(true)
+  })
+
+  it("rejects a setData value one byte over the cap", () => {
+    const overCap = setDataCall({ value: `0x${"cd".repeat(129)}` as Hex })
+    expect(opAllowlist(opOf([userSignupCall(), overCap]), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects a setData targeting an address other than the sender", () => {
+    expect(opAllowlist(opOf([userSignupCall(), setDataCall({ target: REGISTRY })]), CONFIG).ok).toBe(
+      false,
+    )
+  })
+
+  it("rejects a setData carrying non-zero value", () => {
+    expect(
+      opAllowlist(opOf([userSignupCall(), setDataCall({ callValue: parseEther("1") })]), CONFIG).ok,
+    ).toBe(false)
+  })
+
+  it("rejects [userSignup, setData, addAuthKey] (trailing calls out of order)", () => {
+    expect(
+      opAllowlist(opOf([userSignupCall(), setDataCall(), addAuthKeyCall()]), CONFIG).ok,
+    ).toBe(false)
+  })
+
+  it("rejects two setData calls in one batch", () => {
+    expect(opAllowlist(opOf([userSignupCall(), setDataCall(), setDataCall()]), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects a four-call batch", () => {
+    expect(
+      opAllowlist(opOf([userSignupCall(), addAuthKeyCall(), setDataCall(), setDataCall()]), CONFIG)
+        .ok,
+    ).toBe(false)
+  })
+
   it("rejects the two calls in swapped order", () => {
     expect(opAllowlist(opOf([addAuthKeyCall(), userSignupCall()]), CONFIG).ok).toBe(false)
   })
@@ -120,7 +187,7 @@ describe("opAllowlist", () => {
     expect(opAllowlist(opOf([userSignupCall(), addAuthKeyCall(REGISTRY)]), CONFIG).ok).toBe(false)
   })
 
-  it("rejects a second call with a non-addAuthKey selector", () => {
+  it("rejects a setData writing a key other than the pinned XMTP key", () => {
     const setData: Call = { target: SENDER, value: 0n, data: encodeSetData(`0x${"11".repeat(32)}` as Hex, "0x") }
     expect(opAllowlist(opOf([userSignupCall(), setData]), CONFIG).ok).toBe(false)
   })
@@ -133,7 +200,7 @@ describe("opAllowlist", () => {
     expect(opAllowlist(opOf([userSignupCall(), userSignupCall()]), CONFIG).ok).toBe(false)
   })
 
-  it("rejects a three-call batch", () => {
+  it("rejects a three-call batch with a duplicate addAuthKey (no valid trailing setData)", () => {
     expect(opAllowlist(opOf([userSignupCall(), addAuthKeyCall(), addAuthKeyCall()]), CONFIG).ok).toBe(false)
   })
 

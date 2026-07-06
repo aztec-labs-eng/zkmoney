@@ -16,6 +16,11 @@ import { getUser, readUserAddress, type K1PointArg } from "@oxide/l1-contracts"
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
 export interface RegistryUserRecord {
+  /**
+   * The recipient's L1 OxideAccount address (resolved from `nameHash`). This is
+   * the KV-store host — the forward XMTP read (`readXmtpBinding`) hangs off it.
+   */
+  account: Address
   /** The recipient's Aztec L2 account address (32-byte field element as hex). */
   l2Address: Hex
   /**
@@ -47,6 +52,7 @@ export async function readUserByNameHash(
   if (account.toLowerCase() === ZERO_ADDRESS) return null
   const user = await getUser(publicClient, registry, account)
   return {
+    account,
     l2Address: user.l2Address,
     sipaStealthPublicKey: user.stealthPublicKey,
     rollupVersion: user.rollupVersion,

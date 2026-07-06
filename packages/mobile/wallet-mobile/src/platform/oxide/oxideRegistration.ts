@@ -2,9 +2,10 @@
  * The a1 gasless-onboarding orchestration: deploy the per-user L1 OxideAccount and
  * land `Registry.userSignup` gaslessly, sponsored by our account-service. The account
  * is bootstrapped by a secp256k1 key that signs its own UserOps until the first r1 key
- * is installed, so onboarding is one k1-signed sponsored `[userSignup, addAuthKey]`
- * batch — no passkey ceremony, no popup. When no r1 key is available yet, the batch is
- * `[userSignup]` alone and control stays with the bootstrap key.
+ * is installed, so onboarding is one k1-signed sponsored `[userSignup, addAuthKey, setData]`
+ * batch — no passkey ceremony, no popup — that also publishes the account's XMTP binding
+ * (§ forward discovery) into its own KV slot in the same op. When no r1 key is available
+ * yet, the batch is `[userSignup, setData]` and control stays with the bootstrap key.
  *
  * Pure over injected collaborators (account-service client, L1 reader) so the full
  * request sequence is testable without HTTP/RPC/native passkeys. Deterministic key
@@ -22,6 +23,7 @@ import {
   buildUserOp,
   encodeAddAuthKey,
   encodeExecuteBatch,
+  encodeSetData,
   encodeUserSignup,
   signK1UserOpHash,
 } from "@oxide/l1-contracts"
@@ -29,6 +31,8 @@ import {
 import type { AccountServiceClient, UserOpJson } from "../accountService/AccountServiceClient"
 import { AccountServiceError } from "../accountService/AccountServiceClient"
 import { composeWireNameHash } from "@obsidion/front-core"
+import { buildXmtpBinding, deriveXmtpSigner } from "@obsidion/sdk"
+import { XMTP_KV_KEY } from "@obsidion/core/oxide"
 import { deriveBootstrapKey, deriveStealthKey, type FieldLike } from "./oxideAccountKeys"
 
 /** L1 reads the flow needs; the real impl wraps @oxide/l1-contracts + a viem PublicClient. */
@@ -95,6 +99,14 @@ const eqAddr = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerC
 const POST_VERIFY_MAX_RETRIES = 5
 const POST_VERIFY_RETRY_DELAY_MS = 2000
 
+// The onboarding batch now always carries a setData publishing the 86-byte XMTP binding (cold
+// SSTOREs + a DataChanged LOG) on top of userSignup [+ addAuthKey], which shipped under the
+// buildUserOp 300k callGasLimit default. All batch calls draw from that ONE limit, so raise it with
+// headroom for the extra write — comfortably under the account-service 1M cap — or the BLOCKING
+// onboarding op could OOG-revert. The account-service anvil e2e drives the real 3-call batch under
+// this exact limit, so an under-provision fails the suite rather than only surfacing live.
+const ONBOARDING_CALL_GAS_LIMIT = 500_000n
+
 /** PackedUserOperation → the account-service JSON wire shape (bigints → decimal strings). */
 function packedToJson(op: PackedUserOperation): UserOpJson {
   return {
@@ -145,13 +157,30 @@ export async function runOxideRegistration(deps: OxideRegistrationDeps): Promise
     stealthPublicKey: stealth.publicKey,
     resolver: env.resolver,
   }
+  // Publish the account's XMTP binding in the SAME sponsored batch (auto-publish at onboarding). The
+  // address is derived from the wallet master secret exactly as the app's XMTP client derives it
+  // (`deriveXmtpSigner` over the secret's 0x-hex — byte-identical to the client's bigint form), and
+  // the signed envelope binds it to THIS account + chain so a reader can never be pointed at a
+  // foreign inbox. Pure/offline: no XMTP client, no revert conditions — safe in the blocking batch.
+  const xmtpBinding = buildXmtpBinding({
+    xmtpMaterial: deriveXmtpSigner(masterSecret.toString() as Hex),
+    account: oxideAccount,
+    chainId: env.l1ChainId,
+  })
+
   // The account signs with the bootstrap key at validation (r1 keys are still empty then), so the
   // r1 key is INSTALLED by this same op via a second addAuthKey call — one popup-free sponsored batch.
   const calls = [{ target: env.registry, value: 0n, data: encodeUserSignup(user, domainAuth) }]
   if (r1Key) calls.push({ target: oxideAccount, value: 0n, data: encodeAddAuthKey(r1Key, "0x") })
+  calls.push({ target: oxideAccount, value: 0n, data: encodeSetData(XMTP_KV_KEY, xmtpBinding) })
   const callData = encodeExecuteBatch(calls)
   const nonce = await l1.getAccountNonce(env.entryPoint, oxideAccount)
-  const userOp = buildUserOp({ sender: oxideAccount, nonce, callData })
+  const userOp = buildUserOp({
+    sender: oxideAccount,
+    nonce,
+    callData,
+    gas: { callGasLimit: ONBOARDING_CALL_GAS_LIMIT },
+  })
 
   // Persist the stealth scalar before the gas-burning bundle (SP-B recovers from it).
   await deps.persistStealthScalar?.(stealth.scalar)
