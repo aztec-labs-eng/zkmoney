@@ -148,7 +148,7 @@ const CONSUMER_DEADLINE_MS = 5 * 60_000
 // `DecodedMessage.contentTypeId`. Matches the precedent in
 // useXmtpConversation.ts. Bumping the codec version requires updating
 // this string in both places.
-const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:1.1"
+const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:2.0"
 // Connect-back handshake content type. Mirrors the codec id
 // `ConnectBackContentTypeId` from `@obsidion/sdk`; hardcoded here for the same
 // reason as the transfer type id above (the RN SDK stamps a plain string).

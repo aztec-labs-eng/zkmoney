@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { TagService } from "@obsidion/front-core"
 
 import {
   hydrateCurrentWalletIdentity,
@@ -10,12 +9,6 @@ import { UserProfileStorage } from "../../src/profile/UserProfileStorage"
 import { InMemoryStorage } from "../helpers/InMemoryStorage"
 
 const L2 = "0xabc123"
-
-function ownerResolver(
-  impl: () => Promise<{ tag: string | null; xmtpAddress?: string | null }>,
-): Pick<TagService, "resolveOwner"> {
-  return { resolveOwner: vi.fn(impl) }
-}
 
 describe("current-wallet identity", () => {
   beforeEach(() => {
@@ -38,48 +31,43 @@ describe("current-wallet identity", () => {
     })
   })
 
-  it("does not hit the gateway when local storage already has a tag", async () => {
+  it("does not consult the keychain when local storage already has a tag", async () => {
     const adapter = new InMemoryStorage()
     const storage = UserProfileStorage.get(L2, adapter)
     await storage.load()
     await storage.save({ tag: "alice" })
-    const tagService = ownerResolver(async () => ({ tag: "newtag" }))
+    const keychainTagResolver = vi.fn(async () => "newtag")
 
-    const identity = await hydrateCurrentWalletIdentity({ l2Address: L2, storage, tagService })
+    const identity = await hydrateCurrentWalletIdentity({
+      l2Address: L2,
+      storage,
+      keychainTagResolver,
+    })
 
     expect(identity).toMatchObject({ tag: "alice", handle: "@alice" })
-    expect(tagService.resolveOwner).not.toHaveBeenCalled()
+    expect(keychainTagResolver).not.toHaveBeenCalled()
     expect(storage.get().tag).toBe("alice")
   })
 
-  it("hydrates a missing local tag from the gateway and saves it", async () => {
+  it("lands tag-less on a total miss — no network fallback exists", async () => {
+    // The gateway resolveOwner leg is gone with the ens-gateway cutover: the
+    // Registry stores only the one-way nameHash, so nothing can reverse an
+    // address to its tag. Local + keychain miss → tag-less identity (the
+    // profile re-enter/verify affordance is the recovery path).
     const adapter = new InMemoryStorage()
     const storage = UserProfileStorage.get(L2, adapter)
-    const tagService = ownerResolver(async () => ({ tag: "@Alice.zk.money" }))
 
-    const identity = await hydrateCurrentWalletIdentity({ l2Address: L2, storage, tagService })
-
-    expect(identity).toMatchObject({
-      tag: "alice",
-      handle: "@alice",
-      name: "Alice",
+    const identity = await hydrateCurrentWalletIdentity({
+      l2Address: L2,
+      storage,
+      keychainTagResolver: async () => null,
     })
-    expect(tagService.resolveOwner).toHaveBeenCalledWith("0xabc123")
-    expect(storage.get().tag).toBe("alice")
-  })
-
-  it("leaves identity empty when local storage and gateway have no tag", async () => {
-    const adapter = new InMemoryStorage()
-    const storage = UserProfileStorage.get(L2, adapter)
-    const tagService = ownerResolver(async () => ({ tag: null }))
-
-    const identity = await hydrateCurrentWalletIdentity({ l2Address: L2, storage, tagService })
 
     expect(identity).toMatchObject({ tag: "", handle: "", name: "You", l2Address: "0xabc123" })
     expect(storage.get().tag).toBeUndefined()
   })
 
-  it("records a successful gateway mutation in local profile storage", async () => {
+  it("records a claimed/recovered tag in local profile storage", async () => {
     const adapter = new InMemoryStorage()
     const storage = UserProfileStorage.get(L2, adapter)
 

@@ -7,7 +7,6 @@ import {
   TxRaceStorage,
   getEstTime,
   ASSET_CONSTANTS,
-  type TagService,
   type Token as TokenSDK,
 } from "@obsidion/front-core"
 import {
@@ -34,6 +33,7 @@ import { useInFlowCancel } from "./useInFlowCancel"
 import { peekBroadcastQueue } from "../backend/transactions/sharedBroadcastQueue"
 import { type Deferred, fingerprint } from "./lazyStart"
 import { routeConfirmDismiss, useLazyPrepare } from "./useLazyPrepare"
+import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
 
 // "handed-off": the wallet's `result.txHash` has resolved
 // (post-submit + post-persist), so the modal can dismiss to home; the activity
@@ -176,7 +176,6 @@ interface UsePaymentFlowArgs {
     | undefined
   >
   rollupAddress: string | null | undefined
-  tagService: TagService
   refreshTransactions: () => void
   loadAssets: (args: any) => unknown
   addOutgoingRequest: (args: AddOutgoingArgs) => Promise<PaymentRequest>
@@ -202,7 +201,8 @@ interface UsePaymentFlowArgs {
     | "matchesParkedProve"
     | "markParkedProveFailed"
     | "requestLocalCancel"
-    // `wallet.node.getBlockNumber()` is the early-broadcast hint block.
+    // Other call sites use `node` (e.g., receipt polling); the
+    // early-broadcast no longer reads `wallet.node.getBlockNumber()`.
     | "node"
   >
 }
@@ -245,7 +245,6 @@ export function usePaymentFlow({
   tokenService,
   sendToken,
   rollupAddress,
-  tagService,
   refreshTransactions,
   loadAssets,
   addOutgoingRequest,
@@ -326,13 +325,13 @@ export function usePaymentFlow({
   //
   // `confirmContextRef`: captures `{ queueId, operationId }` minted at the
   // top of `handleConfirmSend` so `cancel()` can read them after the modal
-  // teardown. Mirrors the `pendingDraftRef` shape in `useWithdrawFlow`.
+  // teardown.
   const confirmInFlightRef = useRef<boolean>(false)
   const confirmContextRef = useRef<{ queueId: string; operationId: string } | null>(null)
   // Per-attempt Symbol token for the pre-context window (between
   // `setFlowStep("sending")` and
   // `confirmContextRef.current = …`, i.e., during the
-  // `txLifecycleService.startTrackingTx` + `tagService.resolveL2` awaits).
+  // `txLifecycleService.startTrackingTx` + Registry-resolve awaits).
   // During that window `wallet.requestLocalCancel()` returns
   // `'no-active-prove'` because `withProvingScope` hasn't registered an
   // operation context yet — the hook silently no-ops and the user's
@@ -582,7 +581,7 @@ export function usePaymentFlow({
   // window. The wallet's
   // `withProvingScope` doesn't register an operation context until
   // `sendToken` is invoked deep inside the consumer (after
-  // `startTrackingTx` AND `tagService.resolveL2` awaits resolve). During
+  // `startTrackingTx` AND the Registry resolve awaits resolve). During
   // that window `wallet.requestLocalCancel()` returns `'no-active-prove'`
   // — a silent hook no-op that drops the user's visible Cancel tap.
   //
@@ -742,12 +741,12 @@ export function usePaymentFlow({
       }
 
       // capture {queueId, operationId} into ref so `cancel()` can read
-      // them. Mirror of `pendingDraftRef` in `useWithdrawFlow`.
+      // them.
       confirmContextRef.current = { queueId, operationId }
 
-      const resolveResult = await tagService.resolveL2(flowContact.tag, rollupAddress ?? "")
+      const resolveResult = await resolveTagViaRegistry(flowContact.tag)
 
-      // Second resume gate. `tagService.resolveL2` is also a
+      // Second resume gate. The Registry resolve is also a
       // pre-wallet-context await — the wallet's `withProvingScope`
       // registers the operation context inside `sendToken` (line ~620),
       // not before. A Cancel tap during this resolve would route through
@@ -766,19 +765,22 @@ export function usePaymentFlow({
         return
       }
 
-      if ("retired" in resolveResult) {
+      if (resolveResult.status !== "resolved") {
+        // The Registry has no successor pointer for a freed/renamed name, so a
+        // non-resolve is either a `notFound` (unregistered) or a `staleRollup`
+        // (record on an old rollup) — distinct copy for each, no redirect.
+        const isStale = resolveResult.status === "staleRollup"
         Alert.alert(
-          "Tag Changed",
-          `@${flowContact.tag}.zk.money has been changed to @${resolveResult.successor}.zk.money. Please update your contact.`,
+          isStale ? "Recipient not upgraded" : "Tag not found",
+          isStale
+            ? `@${flowContact.tag}.zk.money hasn't upgraded to the current network yet. Ask them to update, then try again.`
+            : `@${flowContact.tag}.zk.money is no longer registered.`,
         )
+        const failMsg = isStale ? "Recipient hasn't upgraded yet" : "Recipient tag not found"
         setFlowStep("failed")
-        setFlowError("Recipient tag is no longer active")
+        setFlowError(failMsg)
         if (queueId) {
-          txLifecycleService.completeTransaction(
-            queueId,
-            QueueStatus.FAILED,
-            "Recipient tag is no longer active",
-          )
+          txLifecycleService.completeTransaction(queueId, QueueStatus.FAILED, failMsg)
         }
         confirmInFlightRef.current = false
         confirmContextRef.current = null
@@ -788,8 +790,7 @@ export function usePaymentFlow({
 
       console.log("[Send] tag resolved", {
         recipientL2Address: recipientAddress,
-        recipientXmtpAddress: resolveResult.xmtpAddress ?? null,
-        hasTaggingPublicKey: Boolean(resolveResult.taggingPublicKey),
+        hasSipaStealthKey: Boolean(resolveResult.sipaStealthPublicKey),
       })
 
       const tokenInTx = {
@@ -889,74 +890,48 @@ export function usePaymentFlow({
       }
 
       // Fire the XMTP broadcast immediately after `result.txHash` resolves
-      // (post-`sendTx`, pre-receipt). `blockNumber` is the sender's current
-      // head as a search-start hint; the receiver overrides it with the
-      // receipt-derived block before verifying.
+      // (post-`sendTx`, pre-receipt). The 2.0 codec carries `txHash` as a
+      // top-level field; the recipient looks up the receipt and runs
+      // `TokenService.verifyTransferClaims` once PXE has surfaced the
+      // on-chain `TransferEvent` for the recipient's scope.
       //
       // Fire-and-forget on the UI path — `broadcastSendResult` swallows
       // its own errors. The mined on-chain event remains the receiver's
       // source of truth if this skips.
       try {
         // Reading `amount` off `sentTx` (rather than recomputing from the
-        // user input) keeps the early-broadcast amount byte-equal to the
+        // user input) keeps the broadcast amount byte-equal to the
         // on-chain `TransferEvent.amount`. parseFloat * 10**decimals
         // drifts vs the SDK's `parseAmount`.
-        const sentTx = (await result.sentTx) as {
-          offchainMessages?: unknown[]
-          amount?: bigint
-        }
-        const offchainMessages = sentTx?.offchainMessages ?? []
+        const sentTx = (await result.sentTx) as { amount?: bigint }
         const sentAmount = sentTx?.amount
-        // Skip if no wallet handle (off-chain Cancel surface is optional);
-        // the mined on-chain event still delivers.
-        const currentHead = wallet?.node ? await wallet.node.getBlockNumber() : undefined
-        if (currentHead !== undefined) {
-          // Lazy import — already in the graph via @obsidion/sdk.
-          const { AztecAddress } = await import("@aztec/stdlib/aztec-address")
-          const { TxHash } = await import("@aztec/stdlib/tx")
-          const transferEventMessage = tokenService?.buildPreMineTransferEventMessage?.({
-            offchainMessages,
-            recipient: AztecAddress.fromString(recipientAddress),
-            txHash: TxHash.fromString(txHash),
-            blockNumber: Number(currentHead),
+        if (sentAmount !== undefined) {
+          // Route through the durable queue when available so failed
+          // attempts retry on the next foreground resume. Cold-launch
+          // mount race falls back to the fire-and-forget path.
+          const accountAddress = (
+            obsidionAccount?.getAddress?.() as { toString?: () => string } | undefined
+          )?.toString?.()
+          const queue = peekBroadcastQueue() ?? undefined
+          broadcastSendResult({
+            broadcaster: transferBroadcaster,
+            senderTag: senderTagRef.current,
+            recipientXmtpAddress: resolveResult.xmtpAddress,
+            sendResolved: {
+              txHash,
+              amount: sentAmount,
+            },
+            token: {
+              address: usdcAsset.address,
+              symbol: usdcAsset.symbol,
+              decimals: usdcAsset.decimals,
+            },
+            networkId: rollupAddress ?? "",
+            queue,
+            accountAddress,
           })
-          if (transferEventMessage && sentAmount !== undefined) {
-            // Route through the durable queue when available so failed
-            // attempts retry on the next foreground resume. Cold-launch
-            // mount race falls back to the fire-and-forget path.
-            const accountAddress = (
-              obsidionAccount?.getAddress?.() as { toString?: () => string } | undefined
-            )?.toString?.()
-            const queue = peekBroadcastQueue() ?? undefined
-            broadcastSendResult({
-              broadcaster: transferBroadcaster,
-              senderTag: senderTagRef.current,
-              recipientXmtpAddress: resolveResult.xmtpAddress,
-              sendResolved: {
-                txHash,
-                amount: sentAmount,
-                transferEventMessage,
-              },
-              token: {
-                address: usdcAsset.address,
-                symbol: usdcAsset.symbol,
-                decimals: usdcAsset.decimals,
-              },
-              networkId: rollupAddress ?? "",
-              queue,
-              accountAddress,
-            })
-          } else if (!transferEventMessage) {
-            console.log("[usePaymentFlow] early-broadcast skipped: no matching offchainMessage", {
-              txHash,
-            })
-          } else {
-            console.warn("[usePaymentFlow] early-broadcast skipped: sentTx.amount missing", {
-              txHash,
-            })
-          }
         } else {
-          console.log("[usePaymentFlow] early-broadcast skipped: wallet.node not available", {
+          console.warn("[usePaymentFlow] early-broadcast skipped: sentTx.amount missing", {
             txHash,
           })
         }
@@ -1160,7 +1135,6 @@ export function usePaymentFlow({
     enteredAmount,
     rollupAddress,
     sendToken,
-    tagService,
     onSendComplete,
     refreshTransactions,
     // `wallet?.node` is read inside the early-broadcast branch.

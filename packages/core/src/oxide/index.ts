@@ -5,14 +5,32 @@
 //   - the address-registry `sync-from-oxide` patcher
 //   - the standalone web-faucet Vercel function
 //
-// The manifest's `versions.<pinned>.current` block is ATOMIC: attestation
-// couples `enclaveUrl` ↔ `portal` (the enclave is verified against the
-// on-chain portal binding), so consumers must never mix fields across tuples
-// or sources. Only `current` is ever read — `history[]` entries point at dead
-// enclaves within hours.
+// The manifest's `versions.<pinned>.current` block carries the ATOMIC tuple:
+// attestation couples `enclaveUrl` ↔ `portal` ↔ `pcr0` (the enclave is verified
+// against the on-chain portal binding), so consumers must never mix that triple
+// across tuples or sources, and it is read ONLY from `current` — `history[]`
+// entries point at dead enclaves within hours. Schema v2's `dev.json`
+// additionally relocated the deployment-wide `token` / `certManager` /
+// `nitroValidator` into a top-level `shared` block (sibling of `versions`);
+// those three are sourced `shared ?? current` (the `current` fallback covers
+// `staging.json`'s flat layout) and are safe to take from `shared` within the
+// same manifest fetch because they are not part of the enclave↔portal↔pcr0
+// attestation triple.
 
 import { OXIDE_ENV_PROFILES, type Network } from "../constants/index.js"
 import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
+
+/**
+ * Storage key for the per-account XMTP binding in the OxideAccount KV store
+ * (`setData` / `getData`, key-indexed `DataChanged`). Precomputed
+ * `keccak256(utf8("OBSIDION_XMTP_BINDING"))` — core is the leaf layer and must
+ * not pull a hashing dependency, so the digest is pinned here as a literal and
+ * recomputed from the preimage by an sdk test (`xmtpBinding.unit.test.ts`) to
+ * guard against drift. The slot is version-free; the envelope VALUE carries the
+ * version byte, so bumping the envelope format never orphans the slot.
+ */
+export const XMTP_KV_KEY =
+  "0xa2684cf36ba4706c4ba1942d74b2fc793bfe7e67efe35bbf7651f96ada8afe26" as const
 
 // L1 (EVM) addresses are 20 bytes; L2 (Aztec field) addresses are 32 bytes.
 const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -68,7 +86,9 @@ function requireHttpUrl(value: unknown, field: string): string {
     if (protocol !== "https:" && protocol !== "http:") throw new Error()
   } catch {
     throw new OxideManifestValidationError(
-      `oxide env registry: ${field} is not a well-formed http(s) URL (got ${JSON.stringify(value)})`,
+      `oxide env registry: ${field} is not a well-formed http(s) URL (got ${JSON.stringify(
+        value,
+      )})`,
     )
   }
   return value
@@ -98,7 +118,9 @@ export function extractOxideEnvTuple(
   }
   if (manifest.schemaVersion !== "2") {
     throw new OxideManifestValidationError(
-      `oxide env registry: unsupported schemaVersion ${JSON.stringify(manifest.schemaVersion)} (expected "2")`,
+      `oxide env registry: unsupported schemaVersion ${JSON.stringify(
+        manifest.schemaVersion,
+      )} (expected "2")`,
     )
   }
   if (!isRecord(manifest.versions)) {
@@ -107,7 +129,9 @@ export function extractOxideEnvTuple(
   const versionBlock = manifest.versions[version]
   if (!isRecord(versionBlock)) {
     throw new OxideManifestValidationError(
-      `oxide env registry: no entry for pinned version ${JSON.stringify(version)} — app update may be required`,
+      `oxide env registry: no entry for pinned version ${JSON.stringify(
+        version,
+      )} — app update may be required`,
     )
   }
   if (!isRecord(versionBlock.current)) {
@@ -116,6 +140,11 @@ export function extractOxideEnvTuple(
     )
   }
   const current = versionBlock.current
+  // Schema-v2 `dev.json` relocated the deployment-wide `token` / `certManager` /
+  // `nitroValidator` into a top-level `shared` block (sibling of `versions`);
+  // `staging.json` still carries them flat in `current`. Read `shared` once and
+  // source those three fields `shared ?? current` (see the header note).
+  const shared: Record<string, unknown> = isRecord(manifest.shared) ? manifest.shared : {}
 
   const timestamp = requirePattern(current.timestamp, /^\d{4}-\d{2}-\d{2}T/, "timestamp")
   const timestampMs = Date.parse(timestamp)
@@ -130,13 +159,27 @@ export function extractOxideEnvTuple(
     gitSha: optionalString(current.gitSha) ?? "",
     timestamp,
     portal: requirePattern(current.portal, L1_ADDRESS, "portal"),
-    token: requirePattern(current.token, L1_ADDRESS, "token"),
+    token: requirePattern(shared.token ?? current.token, L1_ADDRESS, "token"),
     l2Token: requirePattern(current.l2Token, L2_ADDRESS, "l2Token"),
     enclaveUrl: requireHttpUrl(current.enclaveUrl, "enclaveUrl"),
     pcr0: optionalString(current.pcr0) ?? "",
     rollupVersion: optionalString(current.rollupVersion) ?? "",
-    certManager: optionalString(current.certManager),
-    nitroValidator: optionalString(current.nitroValidator),
+    certManager: optionalString(shared.certManager ?? current.certManager),
+    nitroValidator: optionalString(shared.nitroValidator ?? current.nitroValidator),
+    registry: optionalString(shared.registry ?? current.registry),
+    accountFactory: optionalString(shared.accountFactory ?? current.accountFactory),
+    paymaster: optionalString(shared.paymaster ?? current.paymaster),
+    entryPoint: optionalString(shared.entryPoint ?? current.entryPoint),
+    ensDomain: optionalString(shared.ensDomain ?? current.ensDomain),
+    sipaFactory: optionalString(shared.sipaFactory ?? current.sipaFactory),
+    depositFeeStore: optionalString(shared.depositFeeStore ?? current.depositFeeStore),
+    resolverProofVerifier: optionalString(
+      shared.resolverProofVerifier ?? current.resolverProofVerifier,
+    ),
+    resolverGatewayUrl: optionalString(shared.resolverGatewayUrl ?? current.resolverGatewayUrl),
+    pool: optionalString(current.pool),
+    subsidyManager: optionalString(current.subsidyManager),
+    l2SipaBroadcaster: optionalString(current.l2SipaBroadcaster),
     frozenNotesRefundVerifier: optionalString(current.frozenNotesRefundVerifier),
     frozenDepositRefundVerifier: optionalString(current.frozenDepositRefundVerifier),
     unprocessedDepositRefundVerifier: optionalString(current.unprocessedDepositRefundVerifier),

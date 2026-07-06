@@ -11,6 +11,14 @@
 //     receipts via `self.emit(...).deliver_to(_, OFFCHAIN)`, which the
 //     collector tried to parse as token-accounting effects and crashed.
 //
+// Withdrawals are parsed from the offchain `WithdrawalEffect` stream (typ 3,
+// 6 fields: typ, recipient, amount, processor_tip, prover_tip, randomness)
+// into `CollectedTokenEffects.withdrawals` and surfaced on
+// `TokenOperation.withdrawals` — the contract-derived per-withdrawal
+// `randomness` flows through here so the L1 content hash matches. The extra
+// bridge assertions param carries only `deposits`; withdrawals come from the
+// collected effects, not from the caller.
+//
 // `SpendMetadata`, `SpendMetadataResolver`, `NullificationEffectData`, and
 // `InsertionEffectData` are NOT vendored — they are re-exported from the
 // upstream module so that test code (which constructs resolvers via
@@ -18,6 +26,7 @@
 // type and don't drift apart.
 import { ARCHIVE_HEIGHT } from "@aztec/constants"
 import { Fr } from "@aztec/foundation/curves/bn254"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { MembershipWitness } from "@aztec/foundation/trees"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { AztecNode } from "@aztec/stdlib/interfaces/client"
@@ -32,7 +41,7 @@ import { extractMetadata } from "@oxide/oxide-lib/da_extractors.js"
 import type {
   DepositClaim,
   NoteData,
-  OutboxExit,
+  OutboxWithdrawal,
   SpendValidationData,
   TokenOperation,
 } from "@oxide/oxide-lib/types.js"
@@ -48,17 +57,20 @@ export {
   type SpendMetadataResolver,
   type NullificationEffectData,
   type InsertionEffectData,
+  type ClaimEffectData,
 } from "@oxide/oxide-client/token_operations_collector.js"
 
 import type {
   NullificationEffectData,
   InsertionEffectData,
+  ClaimEffectData,
   SpendMetadata,
 } from "@oxide/oxide-client/token_operations_collector.js"
 
 const NULLIFICATION_EFFECT_TYPE = 1
 const INSERTION_EFFECT_TYPE = 2
 const WITHDRAWAL_EFFECT_TYPE = 3
+const CLAIM_EFFECT_TYPE = 4
 
 /**
  * Mirror of `NoteStage` from `aztec-nr/aztec/src/note/note_metadata.nr`. A nullification
@@ -91,12 +103,30 @@ const NULLIFICATION_EFFECT_LEN = 13
 const INSERTION_EFFECT_LEN = 5
 
 // WithdrawalEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] recipient (EthAddress), [2] amount (u128)
-const WITHDRAWAL_EFFECT_LEN = 3
+//   [0] typ (u8), [1] recipient (EthAddress as Field), [2] amount (u128),
+//   [3] processor_tip (u128), [4] prover_tip (u128), [5] randomness (Field)
+const WITHDRAWAL_EFFECT_LEN = 6
+
+// ClaimEffect serialization layout (from effects.nr):
+//   [0] typ (u8), [1] recipient (AztecAddress), [2] amount (u128),
+//   [3] message_secret (Field), [4] inbox_index (Field), [5] message_hash (Field)
+const CLAIM_EFFECT_LEN = 6
 
 export interface CollectedTokenEffects {
   nullifiedNotes: NullificationEffectData[]
   createdNotes: NoteData[]
+  /**
+   * L2->L1 withdrawals the burn tx emitted, in contract-walk order. Each carries the
+   * contract-derived per-withdrawal `randomness` (and the processor/prover tips) the L1
+   * content hash is computed from.
+   */
+  withdrawals: OutboxWithdrawal[]
+  /**
+   * Lazy-claimed L1 deposits the spend consumed, parsed from the contract's `CLAIM_EFFECT`
+   * stream. `buildTeeOperation` turns each into a `DepositClaim` (fetching the L1->L2 inbox
+   * membership witness) so the TEE operation balances created notes against claimed deposits.
+   */
+  claims: ClaimEffectData[]
   /**
    * Notes whose insertion was squashed against a same-tx, same-phase nullification. The kernel
    * makes these transient (never lands them in the note hash tree), but the contract still
@@ -141,6 +171,8 @@ export function collectTokenEffects(
 
   const nullifiedNotes: NullificationEffectData[] = []
   const createdNotes: NoteData[] = []
+  const withdrawals: OutboxWithdrawal[] = []
+  const claims: ClaimEffectData[] = []
 
   for (const effect of tokenOffchainEffects) {
     if (effect.data.length === 0) {
@@ -162,14 +194,17 @@ export function collectTokenEffects(
         break
       }
       case WITHDRAWAL_EFFECT_TYPE:
-        // TODO: Not necessary to collect withdrawal effects for now.
+        withdrawals.push(parseWithdrawalEffect(effect.data))
+        break
+      case CLAIM_EFFECT_TYPE:
+        claims.push(parseClaimEffect(effect.data))
         break
       default:
         throw new Error(`Unknown effect type ${typ}`)
     }
   }
 
-  return squashTransientPairs(nullifiedNotes, createdNotes)
+  return squashTransientPairs(nullifiedNotes, createdNotes, withdrawals, claims)
 }
 
 /**
@@ -184,7 +219,6 @@ export function collectTokenEffects(
  */
 export interface BridgeAssertions {
   deposits: DepositClaim[]
-  exits: OutboxExit[]
 }
 
 export async function buildTokenOperation(
@@ -255,7 +289,7 @@ export async function buildTokenOperation(
     spentNotes,
     createdNotes: collected.createdNotes,
     deposits: bridge?.deposits ?? [],
-    exits: bridge?.exits ?? [],
+    withdrawals: collected.withdrawals,
   }
 }
 
@@ -270,7 +304,8 @@ function isTokenAccountingEffect(data: Fr[]): boolean {
   return (
     (typ === NULLIFICATION_EFFECT_TYPE && data.length === NULLIFICATION_EFFECT_LEN) ||
     (typ === INSERTION_EFFECT_TYPE && data.length === INSERTION_EFFECT_LEN) ||
-    (typ === WITHDRAWAL_EFFECT_TYPE && data.length === WITHDRAWAL_EFFECT_LEN)
+    (typ === WITHDRAWAL_EFFECT_TYPE && data.length === WITHDRAWAL_EFFECT_LEN) ||
+    (typ === CLAIM_EFFECT_TYPE && data.length === CLAIM_EFFECT_LEN)
   )
 }
 
@@ -308,6 +343,32 @@ function parseInsertionEffect(data: Fr[]): InsertionEffectData {
   }
 }
 
+function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
+  if (data.length !== WITHDRAWAL_EFFECT_LEN) {
+    throw new Error(`Expected ${WITHDRAWAL_EFFECT_LEN} fields for WithdrawalEffect, got ${data.length}`)
+  }
+  return {
+    l1Recipient: EthAddress.fromField(data[1]!),
+    amount: data[2]!.toBigInt(),
+    processorTip: data[3]!.toBigInt(),
+    proverTip: data[4]!.toBigInt(),
+    randomness: data[5]!,
+  }
+}
+
+function parseClaimEffect(data: Fr[]): ClaimEffectData {
+  if (data.length !== CLAIM_EFFECT_LEN) {
+    throw new Error(`Expected ${CLAIM_EFFECT_LEN} fields for ClaimEffect, got ${data.length}`)
+  }
+  return {
+    recipient: AztecAddress.fromField(data[1]!),
+    amount: data[2]!.toBigInt(),
+    messageSecret: data[3]!,
+    inboxIndex: data[4]!.toBigInt(),
+    messageHash: data[5]!,
+  }
+}
+
 /**
  * Drop create+nullify pairs that target a note created in this same tx in the same execution
  * phase. See `collectTokenEffects` for the predicate.
@@ -319,6 +380,8 @@ function parseInsertionEffect(data: Fr[]): InsertionEffectData {
 function squashTransientPairs(
   nullifiedNotes: NullificationEffectData[],
   createdNotes: NoteData[],
+  withdrawals: OutboxWithdrawal[],
+  claims: ClaimEffectData[],
 ): CollectedTokenEffects {
   const insertionsByKey = new Map<string, number[]>()
   createdNotes.forEach((note, i) => {
@@ -362,7 +425,13 @@ function squashTransientPairs(
   createdNotes.forEach((note, i) => {
     ;(squashedInsertionIndices.has(i) ? squashedTransientNotes : remainingCreated).push(note)
   })
-  return { nullifiedNotes: remainingNullified, createdNotes: remainingCreated, squashedTransientNotes }
+  return {
+    nullifiedNotes: remainingNullified,
+    createdNotes: remainingCreated,
+    withdrawals,
+    claims,
+    squashedTransientNotes,
+  }
 }
 
 function noteKey({ owner, randomness, amount }: { owner: AztecAddress; randomness: Fr; amount: Fr }): string {

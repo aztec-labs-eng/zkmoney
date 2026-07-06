@@ -1,8 +1,8 @@
 /**
  * RecordStorage — Generic persistence + subscription kernel for domain stores.
  *
- * Extracted from DepositStorage so DepositStorage and WithdrawalStorage
- * share one implementation of:
+ * Extracted from the (since-removed) legacy bridge stores so every domain
+ * store — today `SIPADepositStore` — shares one implementation of:
  *   - lazy load-from-storage with shared promise to prevent double-load
  *   - single-key persistence as a JSON object keyed by the record's
  *     caller-chosen string key
@@ -46,7 +46,7 @@ export class RecordStorage<TRecord> {
 
   /**
    * Serializes `persist()` calls so concurrent writers (resumeAll fan-out,
-   * tick's applyJobStatus, useWithdrawFlow.markMined) can't interleave their
+   * tick's applyJobStatus) can't interleave their
    * JSON.stringify → setItem round trips. Each mutation chains onto the
    * previous one via this promise; failures are caught inside `persist()`
    * so one bad write doesn't poison the chain.

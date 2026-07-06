@@ -44,7 +44,7 @@ export class RecordStore<TRecord> {
 
   /**
    * Serializes `persist()` calls so concurrent writers (resumeAll fan-out,
-   * tick's applyJobStatus, useWithdrawFlow.markMined) can't interleave their
+   * tick's applyJobStatus) can't interleave their
    * JSON.stringify → setItem round trips. Each mutation chains onto the
    * previous one via this promise; failures are caught inside `persist()`
    * so one bad write doesn't poison the chain.

@@ -7,8 +7,7 @@
   "license": "(MIT-0 OR Apache-2.0)",
   "description": "Mobile wrapper for @obsidion/l1-bridge that uses mobile-specific Aztec dependencies",
   "exports": {
-    ".": "./src/index.ts",
-    "./stealth": "./src/stealth.ts"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "@aztec/foundation": "workspace:*",

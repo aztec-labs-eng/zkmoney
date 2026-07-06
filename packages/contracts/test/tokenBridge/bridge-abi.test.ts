@@ -5,7 +5,7 @@
  *
  *   - constructor(portal_address: EthAddress, name: str<31>, symbol: str<31>,
  *                 decimals: u8, minter: AztecAddress, admin: AztecAddress)
- *   - claim(recipient: AztecAddress, amount: u128, shared_secret: Field, message_leaf_index: Field)
+ *   - store_unclaimed_deposit(...) — lazy-claim records an L1->L2 deposit (the explicit `claim` was removed)
  *   - withdraw(from: AztecAddress, l1_recipient: EthAddress, amount: u128)
  *   - transfer_private_to_private(from: AztecAddress, to: AztecAddress, amount: u128, _nonce: Field)
  *   - balance_of_private(owner: AztecAddress) -> u128
@@ -143,34 +143,39 @@ describe("AssertedToken artifact — oxide surface", () => {
       expect(params[3].type.width).toBe(8)
     })
 
-    it("claim(recipient, amount, shared_secret, message_leaf_index)", () => {
+    it("lazy-claim: explicit claim removed, store_unclaimed_deposit present", () => {
       const a = loadArtifact()
-      const fn = findFn(a, "claim")
-      expect(fn, "claim missing").toBeDefined()
-      const params = userVisibleParams(fn!)
-      expect(params.map((p) => p.name)).toEqual([
-        "recipient",
-        "amount",
-        "shared_secret",
-        "message_leaf_index",
-      ])
-      expect(params[0].type.path).toMatch(/AztecAddress$/)
-      expect(params[1].type.kind).toBe("integer")
-      expect(params[1].type.width).toBe(128)
-      expect(params[2].type.kind).toBe("field")
-      expect(params[3].type.kind).toBe("field")
+      // oxide's lazy-claim refactor removed the explicit `claim(...)` entrypoint —
+      // an L1->L2 deposit is absorbed when the recipient next transacts, recorded
+      // via `store_unclaimed_deposit` and surfaced through `next_claimable_deposits`
+      // (`balance_of_private` sums unclaimed deposits).
+      expect(findFn(a, "claim"), "explicit claim should be removed").toBeUndefined()
+      expect(
+        findFn(a, "store_unclaimed_deposit"),
+        "store_unclaimed_deposit missing",
+      ).toBeDefined()
     })
 
-    it("withdraw(from, l1_recipient, amount)", () => {
+    it("withdraw(from, l1_recipient, amount, processor_tip, prover_tip)", () => {
       const a = loadArtifact()
       const fn = findFn(a, "withdraw")
       expect(fn, "withdraw missing").toBeDefined()
       const params = userVisibleParams(fn!)
-      expect(params.map((p) => p.name)).toEqual(["from", "l1_recipient", "amount"])
+      expect(params.map((p) => p.name)).toEqual([
+        "from",
+        "l1_recipient",
+        "amount",
+        "processor_tip",
+        "prover_tip",
+      ])
       expect(params[0].type.path).toMatch(/AztecAddress$/)
       expect(params[1].type.path).toMatch(/EthAddress$/)
       expect(params[2].type.kind).toBe("integer")
       expect(params[2].type.width).toBe(128)
+      expect(params[3].type.kind).toBe("integer")
+      expect(params[3].type.width).toBe(128)
+      expect(params[4].type.kind).toBe("integer")
+      expect(params[4].type.width).toBe(128)
     })
 
     it("transfer_private_to_private(from, to, amount, _nonce)", () => {

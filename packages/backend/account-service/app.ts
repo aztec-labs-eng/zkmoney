@@ -1,0 +1,288 @@
+/**
+ * account-service — L1 ERC-4337 onboarding operator (plan
+ * docs/plans/2026-06-26-002-design-account-service-productionization-plan.md).
+ *
+ * Factory + guarded-main shape (mirrors ens-gateway): createApp(config) returns
+ * the app + services + shutdown and never calls listen; main() listens only when
+ * run directly. This is what makes it testable by the local-anvil harness.
+ *
+ * Sub-services mount per config.enabledServices (plan D3). Only the standalone
+ * domain-signer (a2) is implemented today; paymaster + bundler (a1) are deferred
+ * behind Q1.
+ */
+
+import express, { type Express } from "express"
+import cors from "cors"
+import dotenv from "dotenv"
+import { pathToFileURL } from "url"
+
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
+import { loadConfig, type AccountServiceConfig } from "./src/config.js"
+import { createPool } from "./src/db/pool.js"
+import { withAccountLock } from "./src/db/advisoryLock.js"
+import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
+import { PgClaimStore } from "./src/stores/PgClaimStore.js"
+import { OperatorSigner } from "./src/signers/OperatorSigner.js"
+import { DomainService } from "./src/services/domain/domain_service.js"
+import { domainConfigFrom } from "./src/services/domain/config.js"
+import { createDomainRouter } from "./src/services/domain/router.js"
+import { PaymasterService } from "./src/services/paymaster/paymaster_service.js"
+import { paymasterConfigFrom } from "./src/services/paymaster/config.js"
+import { createPaymasterRouter } from "./src/services/paymaster/router.js"
+import { BundlerService } from "./src/services/bundler/bundler_service.js"
+import { bundlerConfigFrom } from "./src/services/bundler/config.js"
+import { createBundlerRouter } from "./src/services/bundler/router.js"
+import { createAttestRouter } from "./src/services/attest/router.js"
+import { getPaymasterDeposit } from "@oxide/l1-contracts"
+
+import { ENTRYPOINT, createBundlerWalletClient, createL1PublicClient } from "./src/clients.js"
+import {
+  hasP256Precompile,
+  isBundlerAllowlisted,
+  paymasterSignerMatches,
+  readPaymasterSigner,
+} from "./src/preflight.js"
+import { freezeGate } from "./src/gating/freeze.js"
+import { OperatorMonitor, thresholdsFromOps } from "./src/funding/operatorMonitor.js"
+import { AppAttestVerifier } from "./src/gating/AppAttestVerifier.js"
+
+dotenv.config({ path: [".env", "../.env"] })
+
+export async function createApp(config: AccountServiceConfig): Promise<{
+  app: Express
+  domainService: DomainService | null
+  paymasterService: PaymasterService | null
+  bundlerService: BundlerService | null
+  operatorMonitor: OperatorMonitor | null
+  shutdown: () => Promise<void>
+}> {
+  const app: Express = express()
+  // Trust exactly one proxy hop so express-rate-limit reads the real client IP.
+  app.set("trust proxy", 1)
+  app.use(
+    cors({
+      credentials: true,
+      origin: true,
+      methods: ["GET", "POST", "PUT", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization", "x-app-attest-assertion"],
+      optionsSuccessStatus: 204,
+    }),
+  )
+  app.use(express.json())
+  // Emergency freeze ahead of every router: mutating handlers 503, GET/info stays live.
+  app.use(freezeGate(config.freeze))
+
+  const pool = createPool()
+  const appAttestStore = new PgAppAttestStore(pool)
+  const claimStore = new PgClaimStore(pool)
+
+  // Production assertion verifier (cert-chain / OID / P-256 assertion), ported
+  // from ens-gateway. Under IS_TEST_MODE the gate is a pass-through; outside test
+  // mode every mutating endpoint enforces a real App-Attest assertion.
+  const verifier = new AppAttestVerifier(config.IS_TEST_MODE, appAttestStore)
+  const gateDeps = { testMode: config.IS_TEST_MODE, verifier, counterStore: appAttestStore }
+
+  // Device-key registration: verifies an Apple attestation, then stores the key.
+  app.use("/attest", createAttestRouter(verifier, appAttestStore, config))
+
+  // a1 (paymaster/bundler) need an L1 public client; a2 (domain-only) does not.
+  const needsL1 = config.enabledServices.some((s) => s === "paymaster" || s === "bundler")
+  const publicClient =
+    needsL1 && config.l1RpcUrl ? createL1PublicClient(config.l1RpcUrl, config.chainId) : null
+
+  // Fail closed if the L1 chain lacks the P-256 precompile — every WebAuthn
+  // validation would otherwise OOG and strand onboarding with an opaque AA23.
+  if (publicClient && !(await hasP256Precompile(publicClient))) {
+    throw new Error(
+      `the L1 chain at OXIDE_ACCOUNT_L1_RPC_URL has no P-256 precompile at 0x100 — onboarding would ` +
+        `revert with 'AA23 reverted' (out-of-gas in WebAuthn validation). The target chain must have ` +
+        `EIP-7951 active (mainnet/Sepolia post-Osaka; anvil needs '--odyssey').`,
+    )
+  }
+
+  let domainService: DomainService | null = null
+  if (config.enabledServices.includes("domain")) {
+    const signer = await OperatorSigner.fromKeyMaterial({
+      label: "domainOwner",
+      privateKey: config.domainOwnerPrivateKey,
+      kmsKeyArn: config.domainOwnerKmsKeyArn,
+    })
+    domainService = new DomainService(domainConfigFrom(config), signer, claimStore)
+    app.use("/domain", createDomainRouter(domainService, gateDeps))
+  }
+
+  let paymasterService: PaymasterService | null = null
+  if (config.enabledServices.includes("paymaster")) {
+    if (!publicClient) throw new Error("paymaster service requires OXIDE_ACCOUNT_L1_RPC_URL")
+    const paymasterAddr = config.paymaster
+    if (!paymasterAddr) throw new Error("paymaster service requires OXIDE_ACCOUNT_PAYMASTER")
+    const signer = await OperatorSigner.fromKeyMaterial({
+      label: "paymasterSigner",
+      privateKey: config.paymasterSignerPrivateKey,
+      kmsKeyArn: config.paymasterSignerKmsKeyArn,
+    })
+
+    // Fail closed if the deployed paymaster verifies against a different signer than the one
+    // we sign with: OxidePaymaster recovers the sponsorship signature and checks it against
+    // its on-chain `signer`, so a mismatch reverts every sponsored op at validation. This is
+    // an environment-correctness check like the P-256 + bundler-allowlist preflights.
+    const onChainSigner = await readPaymasterSigner(publicClient, paymasterAddr)
+    if (!paymasterSignerMatches(onChainSigner, signer.address)) {
+      throw new Error(
+        `OxidePaymaster ${paymasterAddr} verifies sponsorships against ${onChainSigner}, but the service ` +
+          `signs with ${signer.address} — every sponsored op would revert at validation. Point ` +
+          `OXIDE_ACCOUNT_PAYMASTER_SIGNER_* at the paymaster's signer (or redeploy the paymaster with it).`,
+      )
+    }
+
+    paymasterService = new PaymasterService(paymasterConfigFrom(config), signer, claimStore, publicClient)
+    app.use("/paymaster", createPaymasterRouter(paymasterService, gateDeps))
+  }
+
+  let bundlerService: BundlerService | null = null
+  if (config.enabledServices.includes("bundler")) {
+    if (!publicClient || !config.l1RpcUrl) throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL")
+    const bundlerSigner = await OperatorSigner.fromKeyMaterial({
+      label: "bundler",
+      privateKey: config.bundlerPrivateKey,
+      kmsKeyArn: config.bundlerKmsKeyArn,
+    })
+
+    // Fail closed if the bundler EOA isn't allowlisted on the paymaster: OxidePaymaster
+    // rejects handleOps whose tx.origin isn't in $allowedBundler, so every sponsored
+    // onboarding would otherwise revert at validation. This is an environment-correctness
+    // check like the P-256 preflight above — it runs regardless of IS_TEST_MODE; only the
+    // local harness opts out (skipBundlerAllowlistPreflight) to boot non-allowlisting paymasters.
+    if (
+      config.paymaster &&
+      !config.skipBundlerAllowlistPreflight &&
+      !(await isBundlerAllowlisted(publicClient, config.paymaster, bundlerSigner.address))
+    ) {
+      throw new Error(
+        `bundler EOA ${bundlerSigner.address} is not allowlisted on OxidePaymaster ${config.paymaster} — ` +
+          `every sponsored onboarding would revert at validation. Allowlist it via ` +
+          `OxidePaymaster.setBundlerAllowed before serving.`,
+      )
+    }
+
+    const walletClient = createBundlerWalletClient(bundlerSigner.localAccount, config.l1RpcUrl, config.chainId)
+    bundlerService = new BundlerService(
+      bundlerConfigFrom(config),
+      walletClient,
+      publicClient,
+      bundlerSigner.address,
+      withAccountLock(pool),
+    )
+    app.use("/bundler", createBundlerRouter(bundlerService, gateDeps))
+  }
+
+  // Funding monitor (§4.4): watches the paymaster deposit + bundler EOA. Alarm-only
+  // by default — a real top-up funder is out of scope for this slice (origin Q3), so
+  // no `topUp` is wired and enabling auto-topup without one stays alarm-only.
+  let operatorMonitor: OperatorMonitor | null = null
+  if (config.funding.enabled && publicClient && config.paymaster && bundlerService) {
+    const paymaster = config.paymaster
+    const bundlerEOA = bundlerService.bundlerEOA
+    const topUpTargetWei = config.perOpMaxCostWei * BigInt(config.funding.topUpToOps)
+    operatorMonitor = new OperatorMonitor({
+      accounts: [
+        {
+          label: "paymasterDeposit",
+          read: () => getPaymasterDeposit(publicClient, ENTRYPOINT, paymaster),
+          topUpTargetWei,
+        },
+        {
+          label: "bundlerEOA",
+          read: () => publicClient.getBalance({ address: bundlerEOA }),
+          topUpTargetWei,
+        },
+      ],
+      thresholds: thresholdsFromOps(config.perOpMaxCostWei, {
+        warn: config.funding.warnOps,
+        page: config.funding.pageOps,
+        critical: config.funding.criticalOps,
+      }),
+      autoTopUp: config.funding.autoTopUp,
+      dailyTopUpCapWei: config.funding.dailyTopUpCapWei,
+      pollIntervalMs: config.funding.pollIntervalMs,
+    })
+    operatorMonitor.start()
+  }
+
+  app.get("/health", (_req, res) => {
+    res.json({
+      status: "ok",
+      enabledServices: config.enabledServices,
+      testMode: config.IS_TEST_MODE,
+      ...(domainService ? { domainOwner: domainService.domainOwner } : {}),
+    })
+  })
+
+  const shutdown = async () => {
+    operatorMonitor?.stop()
+    await pool.end()
+  }
+
+  return { app, domainService, paymasterService, bundlerService, operatorMonitor, shutdown }
+}
+
+/**
+ * On the deployed tier, pull DATABASE_URL + OXIDE_ACCOUNT_* from SSM into
+ * process.env before loadConfig() reads them. No-op locally and in tests
+ * (OBSIDION_TIER unset, or OBSIDION_SECRETS_SOURCE=env), so createApp(config)
+ * stays SSM-free. Mirrors packages/backend/email-registry/app.ts.
+ */
+export async function loadTierSecrets(): Promise<void> {
+  if (process.env.OBSIDION_TIER) {
+    await loadSecretsIntoEnv({
+      environment: process.env.OBSIDION_TIER as SecretsEnvironment,
+      service: "account-service",
+    })
+  }
+}
+
+async function main() {
+  console.log("=".repeat(60))
+  console.log("Obsidion account-service")
+  console.log("=".repeat(60))
+
+  await loadTierSecrets()
+  const config = loadConfig()
+  const { app, domainService, shutdown } = await createApp(config)
+
+  app.listen(config.port, () => {
+    console.log(`\nServer listening on http://localhost:${config.port}`)
+    console.log(`  Enabled: ${config.enabledServices.join(", ")}`)
+    console.log(`  Test mode: ${config.IS_TEST_MODE}`)
+    if (domainService) {
+      console.log(`  Registry: ${domainService.registry}`)
+      console.log(`  Chain ID: ${domainService.chainId}`)
+      console.log(`  domainOwner: ${domainService.domainOwner}`)
+    }
+    console.log("\nEndpoints:")
+    console.log("  GET  /health")
+    if (domainService) {
+      console.log("  GET  /domain/info")
+      console.log("  POST /domain/sign")
+    }
+    console.log("\nPress Ctrl+C to stop\n")
+  })
+
+  process.on("SIGINT", async () => {
+    await shutdown()
+    process.exit(0)
+  })
+  process.on("SIGTERM", async () => {
+    await shutdown()
+    process.exit(0)
+  })
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error("Failed to start account-service:", error)
+    process.exit(1)
+  })
+}
+
+export default createApp

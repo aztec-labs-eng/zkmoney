@@ -75,13 +75,6 @@ dotenv.config()
 
 const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
 
-type SandboxNitroDeployment = Awaited<
-  ReturnType<typeof import("@obsidion/l1-bridge").deployBridgeContractsWithRealNitro>
->
-type SandboxLocalTeeSigner = Awaited<
-  ReturnType<typeof import("../bridge-relayer/src/tee/index.js").LocalTEESignerClient.fromEnv>
->
-
 // Network defaults. Private-API RPC URLs (Alchemy, Infura) must come from env.
 const NETWORK_DEFAULTS = {
   sandbox: {
@@ -280,15 +273,15 @@ function getSavedArtifactHash(contractName: string, options: DeployOptions): str
  * Save L1 contract addresses to the registry's top-level `l1Addresses`
  * section, keyed by network, merging over existing slots.
  *
- * On testnet+ only the obsidion-owned slots (factory, resolver) may be
- * written — the oxide-owned slots (token, portal) are sync-from-oxide's
- * property (the runtime reads them from the manifest; the file slots are
- * only the fallback tier). On sandbox the full locally-deployed set is
- * written, since the local anvil stack is obsidion-deployed end to end.
+ * Only sandbox writes here now: the local anvil stack is obsidion-deployed
+ * end to end. On testnet+ the L1 contracts (token, portal) are oxide-owned —
+ * the runtime reads them from the manifest, and sync-from-oxide owns the
+ * registry-file fallback slots; obsidion tooling deploys nothing on L1 there
+ * (the CREATE2 stealth factory this used to write is retired).
  */
 function saveL1Addresses(
   network: string,
-  addresses: { factory: string; token?: string; portal?: string; resolver?: string },
+  addresses: { token: string; portal: string },
   registryPath: string = DEFAULT_REGISTRY_PATH,
 ): void {
   let registry: Record<string, unknown> = {}
@@ -1817,9 +1810,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   let l1PortalAddress = options.portalAddress
   let l1TokenAddress: string | undefined
-  let l1FactoryAddress: string | undefined
-  let sandboxNitroDeployment: SandboxNitroDeployment | undefined
-  let sandboxTeeSigner: SandboxLocalTeeSigner | undefined
 
   // Load existing L1 addresses from local registry file (the remote ContractService
   // registry may not have L1 addresses, so read directly from the JSON file).
@@ -1832,27 +1822,21 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     if (l1Addrs && !skipL1Load) {
       if (!l1PortalAddress && l1Addrs.portal) l1PortalAddress = l1Addrs.portal
       if (!l1TokenAddress && l1Addrs.token) l1TokenAddress = l1Addrs.token
-      if (!l1FactoryAddress && l1Addrs.factory) l1FactoryAddress = l1Addrs.factory
     }
   } catch {}
 
-  // Step F0 is per-network:
-  //   - SANDBOX: deploy the FULL local L1 stack (MockERC20 + TEEPortal +
-  //     StealthDepositFactory) on anvil and mint test tokens — the local
-  //     environment is obsidion-deployed end to end (mocked enclave signer).
-  //   - testnet+: deploy ONLY the StealthDepositFactory, the single
-  //     obsidion-owned L1 contract. The L1 token and TEEPortal are
-  //     oxide-owned: their addresses arrive via oxide's env-registry
-  //     manifest (runtime) and sync-from-oxide (registry-file fallback
-  //     slots); obsidion tooling must never deploy them on shared networks.
+  // Step F0 is SANDBOX-ONLY: deploy the local L1 stack (MockERC20 +
+  // TEEPortal + pool) on anvil and mint test tokens — the local environment
+  // is obsidion-deployed end to end (mocked enclave signer). On testnet+
+  // there is nothing left to deploy: the L1 token and TEEPortal are
+  // oxide-owned (addresses arrive via oxide's env-registry manifest at
+  // runtime, sync-from-oxide fills the registry-file fallback slots), and
+  // the CREATE2 stealth factory — formerly the single obsidion-owned L1
+  // contract — is retired.
   const isSandbox = network === Network.SANDBOX
-  const needsL1Deploy = isSandbox ? !l1PortalAddress : !l1FactoryAddress
+  const needsL1Deploy = isSandbox && !l1PortalAddress
   if (options.deployL1 && needsL1Deploy) {
-    console.log(
-      `\n📦 Step F0: Deploying ${
-        isSandbox ? "local L1 bridge stack" : "StealthDepositFactory"
-      } (${network})...`,
-    )
+    console.log(`\n📦 Step F0: Deploying local L1 bridge stack (${network})...`)
 
     try {
       const { createPublicClient, createWalletClient, http } = await import("viem")
@@ -1866,11 +1850,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           : process.env.L1_PRIVATE_KEY
       ) as `0x${string}`
       if (!l1PrivateKey) throw new Error("L1_PRIVATE_KEY env var is required for L1 deployment")
-      const normalizedL1PrivateKey = (
-        l1PrivateKey.startsWith("0x") ? l1PrivateKey : `0x${l1PrivateKey}`
-      ) as `0x${string}`
 
-      const relayerAccount = privateKeyToAccount(normalizedL1PrivateKey)
+      const relayerAccount = privateKeyToAccount(
+        l1PrivateKey.startsWith("0x") ? l1PrivateKey : `0x${l1PrivateKey}`,
+      )
       const l1Public = createPublicClient({ chain: l1Chain, transport: http(l1RpcUrl) })
       const l1Wallet = createWalletClient({
         account: relayerAccount,
@@ -1879,63 +1862,30 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       })
 
       if (isSandbox) {
-        const { deployBridgeContractsWithRealNitro, mintTestTokens } = await import(
-          "@obsidion/l1-bridge"
-        )
-        const { LocalTEESignerClient } = await import("../bridge-relayer/src/tee/index.js")
-        const { EthAddress: TeeEthAddress } = await import("@aztec/foundation/eth-address")
+        const { deployBridgeContracts, mintTestTokens } = await import("@obsidion/l1-bridge")
 
         const nodeInfo = await node.getNodeInfo()
         const l1Addrs = nodeInfo.l1ContractAddresses
-        const draftBridgeContext = {
-          l1Portal: TeeEthAddress.ZERO,
-          l1ChainId: BigInt(l1ChainId),
-          l2Bridge: AztecAddress.ZERO,
-          rollupVersion: BigInt(nodeInfo.rollupVersion),
-        }
-        sandboxTeeSigner = await LocalTEESignerClient.fromEnv(draftBridgeContext)
-        console.log(`   ✅ TEE signer loaded: ${sandboxTeeSigner.ethAddress.toString()}`)
 
-        const l1Block = await l1Public.getBlock()
-        const l1Deployment = await deployBridgeContractsWithRealNitro(
-          l1Wallet as any,
-          l1Public as any,
-          {
-            registry: l1Addrs.registryAddress.toString() as `0x${string}`,
-            rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
-            inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
-            outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
-            rollupVersion: BigInt(nodeInfo.rollupVersion),
-          },
-          {
-            pubKeyX: sandboxTeeSigner.publicKey.x,
-            pubKeyY: sandboxTeeSigner.publicKey.y,
-            ethAddress: sandboxTeeSigner.ethAddress,
-            encryptionPublicKey: sandboxTeeSigner.encryptionPublicKey,
-          },
-          {
-            relayerPrivateKey: normalizedL1PrivateKey,
-            l1Chain,
-            l1RpcUrl,
-            l1ChainTimestampMillis: Number(l1Block.timestamp) * 1000,
-          },
-        )
-        sandboxNitroDeployment = l1Deployment
+        const l1Deployment = await deployBridgeContracts(l1Wallet as any, l1Public as any, {
+          registry: l1Addrs.registryAddress.toString() as `0x${string}`,
+          rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
+          inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
+          outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
+          rollupVersion: BigInt(nodeInfo.rollupVersion),
+        })
 
         l1PortalAddress = l1Deployment.tokenPortal
         l1TokenAddress = l1Deployment.testToken
-        l1FactoryAddress = l1Deployment.stealthDepositFactory
 
         console.log(`   ✅ TokenPortal: ${l1PortalAddress}`)
         console.log(`   ✅ MockERC20:   ${l1TokenAddress}`)
-        console.log(`   ✅ Factory:     ${l1FactoryAddress}`)
 
         saveL1Addresses(
           network,
           {
             token: l1TokenAddress!,
             portal: l1PortalAddress,
-            factory: l1FactoryAddress!,
           },
           options.registryPath,
         )
@@ -1965,14 +1915,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           mintAmount,
         )
         console.log(`   ✅ Minted 10,000 test tokens to depositor ${depositor}`)
-      } else {
-        const { deployStealthDepositFactory } = await import("@obsidion/l1-bridge")
-
-        l1FactoryAddress = await deployStealthDepositFactory(l1Wallet as any, l1Public as any)
-        console.log(`   ✅ Factory: ${l1FactoryAddress}`)
-
-        // Save the factory; oxide-owned token/portal slots are preserved untouched.
-        saveL1Addresses(network, { factory: l1FactoryAddress! }, options.registryPath)
       }
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)
@@ -2109,29 +2051,20 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const { privateKeyToAccount } = await import("viem/accounts")
         const { foundry } = await import("viem/chains")
         const { initializePortal } = await import("@obsidion/l1-bridge")
-        const { createExtendedL1Client } = await import("@aztec/ethereum/client")
-        const {
-          LocalTEESignerClient,
-          assertTeeSignerApproved,
-          registerTeeSigner,
-        } = await import("../bridge-relayer/src/tee/index.js")
-        const { EthAddress: TeeEthAddress } = await import("@aztec/foundation/eth-address")
 
         const _l1Key = (process.env.L1_PRIVATE_KEY_SANDBOX ??
           process.env.L1_PRIVATE_KEY) as `0x${string}`
 
         if (_l1Key) {
-          const normalizedL1Key = (
-            _l1Key.startsWith("0x") ? _l1Key : `0x${_l1Key}`
-          ) as `0x${string}`
-          const relayerAccount = privateKeyToAccount(normalizedL1Key)
+          const relayerAccount = privateKeyToAccount(
+            _l1Key.startsWith("0x") ? _l1Key : `0x${_l1Key}`,
+          )
           const l1Public = createPublicClient({ chain: foundry, transport: http(l1RpcUrl) })
           const l1Wallet = createWalletClient({
             account: relayerAccount,
             chain: foundry,
             transport: http(l1RpcUrl),
           })
-          let portalLinked = false
 
           // Check if portal is already initialized before calling initialize()
           const isInitialized = await l1Public.readContract({
@@ -2177,7 +2110,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
                   10,
                 )}...), skipping`,
               )
-              portalLinked = true
             } else {
               console.error(
                 `\n📦 Step F2: L1 portal linked to STALE L2 bridge\n` +
@@ -2206,74 +2138,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
                 10,
               )}...)`,
             )
-            portalLinked = true
           }
-
-          if (portalLinked) {
-            const nodeInfo = await node.getNodeInfo()
-            const bridgeAddress = AztecAddress.fromString(l2BridgeAddress)
-            const bridgeContext = {
-              l1Portal: TeeEthAddress.fromString(l1PortalAddress),
-              l1ChainId: BigInt(l1ChainId),
-              l2Bridge: bridgeAddress,
-              rollupVersion: BigInt(nodeInfo.rollupVersion),
-            }
-            const reifiedSigner = (
-              sandboxTeeSigner ?? (await LocalTEESignerClient.fromEnv(bridgeContext))
-            ).withBridgeContext(bridgeContext)
-
-            if (sandboxNitroDeployment) {
-              console.log("\n📦 Step F3: Registering sandbox TEE signer on L1 + L2...")
-
-              const bridgeArtifact = await contractService.getArtifactForContract(
-                DEFAULT_CONTRACTS.assertedToken,
-              )
-              const ownFpcAddress = wallet.getOwnSponsorFPCAddress()
-              const teeFeePaymentMethod =
-                feePaymentMethod ??
-                (ownFpcAddress
-                  ? new ObsidionFeeJuicePaymentMethod(
-                      ownFpcAddress,
-                      GasSettings.fallback({
-                        maxFeesPerGas: await wallet.node.getCurrentMinFees(),
-                      }),
-                    )
-                  : undefined)
-
-              await registerTeeSigner({
-                signer: reifiedSigner,
-                portal: sandboxNitroDeployment.portal,
-                fixture: sandboxNitroDeployment.fixture,
-                nitroValidatorAddress: sandboxNitroDeployment.nitroValidatorAddress,
-                l2BridgeAddress: bridgeAddress,
-                bridgeArtifact,
-                wallet,
-                relayerAccount: adminAccount as any,
-                l1Client: createExtendedL1Client([l1RpcUrl], normalizedL1Key, foundry),
-                network: Network.SANDBOX,
-                feePaymentMethod: teeFeePaymentMethod,
-              })
-              console.log(`   ✅ Sandbox TEE signer registered: ${reifiedSigner.ethAddress}`)
-            } else {
-              console.log("\n📦 Step F3: Verifying existing sandbox TEE signer approval...")
-            }
-
-            await assertTeeSignerApproved({
-              node,
-              l2BridgeAddress: bridgeAddress,
-              signer: reifiedSigner,
-            })
-          }
-        } else {
-          throw new Error(
-            "L1_PRIVATE_KEY_SANDBOX or L1_PRIVATE_KEY is required to initialize the " +
-              "sandbox portal and register the TEE signer.",
-          )
         }
       } catch (initErr) {
-        const errorMsg = initErr instanceof Error ? initErr.message : String(initErr)
-        console.error(`   ❌ Portal initialization / TEE registration failed:`, errorMsg)
-        errors.push({ contractName: "teeSignerRegistration", error: errorMsg })
+        console.error(
+          `   ⚠️ Portal initialization failed:`,
+          initErr instanceof Error ? initErr.message : initErr,
+        )
       }
     }
   }

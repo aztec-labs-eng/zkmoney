@@ -5,7 +5,7 @@
  * (`./types.ts`). The receiver runs in front-core but the verifier and tag
  * resolver implementations live in `wallet-mobile/src/backend/xmtp/`. To
  * keep front-core free of `@aztec/*` runtime imports, the verifier interface
- * exchanges *primitive* envelope shapes (hex strings, stringified bigints,
+ * exchanges *primitive* claim shapes (hex strings, stringified bigints,
  * numbers) rather than `Fr` / `AztecAddress` / `TxHash` instances. The
  * mobile-side `TokenServiceVerifierAdapter` parses primitives into sdk
  * runtime types at the seam.
@@ -16,38 +16,19 @@ import type { TokenTransaction } from "../types/transactions"
 import type { TokenInTxService } from "../types/tokens"
 
 // ---------------------------------------------------------------------------
-// Envelopes — primitive shapes exchanged across the verifier seam
+// Claim envelopes — primitive shapes exchanged across the verifier seam
 // ---------------------------------------------------------------------------
 
 /**
- * JSON-safe shape of an offchain transfer event. Mirrors
- * `EncodedOffchainEvent` in `@obsidion/sdk/src/xmtp/offchainEventMapping.ts`
- * but uses primitive TypeScript types only so front-core stays free of
- * `@aztec/*` runtime imports.
- */
-export type OffchainTransferEnvelope = {
-  /** Ciphertext field elements, each as a `0x`-prefixed hex string. */
-  ciphertext: string[]
-  /** Recipient L2 address as hex. Attacker-controlled until verified. */
-  recipient: string
-  /** Token contract address as hex. */
-  contractAddress: string
-  /** Transaction hash as hex. */
-  txHash: string
-  /** Stringified bigint of the anchor block timestamp. */
-  anchorBlockTimestamp: string
-  /**
-   * Block number from the wire payload.
-   *  Since we don't know exactly the block number that the tx will be included in.
-   *  We give them the current blocknumber, and the recipient can poll onwards from there.
-   */
-  blockNumber: number
-}
-
-/**
- * Claims the receiver passes to the verifier alongside the envelope.
+ * Claims the receiver passes to the verifier. Under
+ * `MessageDelivery.ONCHAIN_UNCONSTRAINED` the verifier looks up the
+ * matching on-chain `TransferEvent` for `txHash` in the recipient's scope
+ * and asserts `event.from / to / amount` equals the supplied claims.
+ *
  * Every field gets cryptographically proven equal to the on-chain
- * `TransferEvent` when the verifier returns `{ ok: true }`.
+ * `TransferEvent` when the verifier returns `{ ok: true }`. The returned
+ * `event` carries the decoded on-chain values — callers must propagate
+ * those, not echo the claims back.
  */
 export type TransferEventClaimsEnvelope = {
   /** Sender L2 address, resolved by the receiver from the payload's
@@ -57,9 +38,9 @@ export type TransferEventClaimsEnvelope = {
   recipient: string
   /** Raw bigint amount (stringified) — `useRawAmount: true` is mandated. */
   amount: string
-  /** Block number from the envelope. */
+  /** Block number — receipt-derived; used as a scan hint. */
   blockNumber: number
-  /** Transaction hash from the envelope. Always supplied (no optional). */
+  /** Transaction hash. The verifier scopes its event query by this hash. */
   txHash: string
   /** Always `true` — see plan Decision (`useRawAmount` mandate). */
   useRawAmount: true
@@ -67,8 +48,10 @@ export type TransferEventClaimsEnvelope = {
 
 /**
  * What the receiver records once the verifier confirms the on-chain event.
- * Every field is cryptographically proven equal to the matching on-chain
- * `TransferEvent` field via the verifier's internal cross-checks.
+ * Sourced from the **decoded on-chain** `TransferEvent`, not from the
+ * supplied claims. The verifier proves these fields equal the claims, but
+ * the receiver propagates the on-chain values so a malicious or
+ * type-confused claim payload cannot leak into downstream state.
  */
 export type VerifiedTransferEvent = {
   from: string
@@ -85,15 +68,23 @@ export type VerifiedTransferEvent = {
 
 /**
  * Verifier adapter. The mobile implementation
- * (`TokenServiceVerifierAdapter`) parses the primitive envelope into sdk
- * runtime types and calls
- * `TokenService.consumeTransferEventAndVerifyClaims` against the local
- * PXE. The receiver maps the discriminated result onto its own
- * `ReceiveStatus` taxonomy.
+ * (`TokenServiceVerifierAdapter`) parses the primitive claims envelope
+ * into sdk runtime types and calls
+ * `TokenService.verifyTransferClaims` against the local PXE. The receiver
+ * maps the discriminated result onto its own `ReceiveStatus` taxonomy.
+ *
+ * Return shape:
+ *   - `{ ok: true, event }` — the event was found in the recipient's
+ *     scope and matches the claims. `event` carries the decoded on-chain
+ *     values, not the claims.
+ *   - `{ ok: false, reason: "rejected" }` — the event was found but the
+ *     claims do not match the on-chain values. Permanent rejection.
+ *   - `{ ok: false, reason: "threw" }` — the verifier could not produce
+ *     a definitive answer (PXE not synced, infrastructure error, etc.).
+ *     Transient; the wiring retries on the next poll tick.
  */
 export interface ITokenTransferVerifier {
   verify(
-    message: OffchainTransferEnvelope,
     claims: TransferEventClaimsEnvelope,
   ): Promise<
     | { ok: true; event: VerifiedTransferEvent }
@@ -196,13 +187,15 @@ export type ReceiveStatus =
  */
 export interface PendingHintWritePayload {
   txHash: string
-  /** Sender's payload (carries the hint `blockNumber`). */
-  hintPayload: OffchainTransferEnvelope
   /** Verifier claims resolved at receive time. */
   claims: TransferEventClaimsEnvelope
   senderTag: string
   xmtpMessageId?: string
   memo?: string
+  /** Token contract address (hex). Sourced from the wire payload's
+   *  `content.token`. Used by the display-side poller to resolve token
+   *  symbol/decimals when promoting a pending hint to a verified row. */
+  tokenAddress: string
   tokenSymbol?: string
   tokenDecimals?: number
 }
@@ -213,13 +206,15 @@ export interface PendingHintWritePayload {
  */
 export type RejectReason =
   | "schema-invalid"
-  | "no-offchain-event"
+  | "no-tx-hash"
   | "no-sender-tag"
-  /** TagService returned `null` — the registry has no record for the tag. */
+  /** The forward resolver returned null — the registry has no record for the tag. */
   | "sender-tag-unknown"
-  /** Either the cheap pre-filter (payload-claimed recipient) OR the
-   *  authoritative post-verifier `event.to` check. The reason is shared
-   *  because the meaning to a downstream observer is the same. */
+  /** Step-8 authoritative post-verifier `event.to` check. The receiver-
+   *  side pre-filter (step 4, formerly against `offchainEvent.recipient`)
+   *  no longer exists under 2.0; this reason is emitted only when the
+   *  verifier returns a decoded event whose `to` doesn't match the
+   *  current account (adapter misconfiguration, defense-in-depth). */
   | "recipient-not-self"
   /** Emitted by the wiring after the soft-retry budget exhausts (M+1
    *  consecutive `verifier-rejected-transient` defers). */
@@ -239,7 +234,7 @@ export type DeferReason =
   | "verifier-rejected-transient"
   /** Verifier threw. Retried up to the overall N=5 budget. */
   | "verifier-threw"
-  /** TagService.resolveL2 threw — ens-gateway outage, transient network. */
+  /** The forward resolver threw — transport outage, transient network. */
   | "tag-resolver-unavailable"
   /** Wallet locked / no current account. */
   | "no-account"

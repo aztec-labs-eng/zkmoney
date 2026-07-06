@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Run oxide's upstream relayer in deposits+withdrawals mode against the live
+# staging deployment (override via ENV_REGISTRY_URL), from source at the
+# vendor/oxide pin. This sweeps SIPA deposits AND finalizes zero-tip L2->L1
+# withdrawals via the Atlatl Pool — configuration only, no fork. Zero-tip
+# withdrawals require a funded, configured SubsidyManager; see
+# scripts/README-withdrawals.md and scripts/configure-withdrawal-subsidy.mjs.
+#
+# The relayer is built and run from a SELF-CONTAINED COPY of
+# vendor/oxide/yarn-project under ./runtime (gitignored). Building it
+# in-place inside vendor/oxide does not work: the wallet's pnpm install
+# plants node_modules inside the vendored packages, so an in-tree yarn build
+# mixes two copies of @aztec/foundation (pnpm's and yarn's) and `instanceof
+# EthAddress` checks fail at runtime ("address.replace is not a function" in
+# TEEPortalContract). One module realm per process — hence the copy. This
+# directory is deliberately NOT a pnpm workspace member for the same reason.
+#
+# Usage:
+#   ./run.sh [--rebuild] [extra relayer args…]
+#   Config comes from a gitignored .env (copy .env.example and fill it in);
+#   inline env vars still override it, e.g. `L1_PRIVATE_KEY=0x… ./run.sh`,
+#   `pnpm start` (real sweeps), or `pnpm start:dry` (boot/idle, never signs).
+#
+# Env (any of these can live in .env instead of the command line):
+#   L1_PRIVATE_KEY    required — the relayer EOA key (funded with Sepolia ETH
+#                     for real sweeps; any key boots with --disable-submission)
+#   SEPOLIA_RPC_URL   optional L1 RPC. Default is publicnode, which rate-limits
+#                     and rejects archive log queries — point this at your own
+#                     Alchemy/Infura endpoint for reliable sweeps.
+#   AZTEC_NODE_URL    optional v4 node RPC (default: v4.testnet.rpc.aztec-labs.com)
+#   RELAYER_WORKDIR   optional override for the runtime copy location
+#   ENV_REGISTRY_URL  optional manifest override (default: staging.json — the
+#                     operative channel; dev.json is a DIFFERENT deployment)
+#   RESOLVER_ALLOWLIST optional resolver-owner override. The default is the
+#                     staging operator EOA; like every per-deployment address
+#                     it rotates on oxide rolls — refresh from the live
+#                     registry's getResolvers() alongside the vendor pin, or
+#                     discovery scopes to a ghost and sweeps nothing.
+#
+# `--subsidy-manager` is read from the live manifest at every start — it rolls
+# with each deployment and a stale value points at a retired contract.
+set -euo pipefail
+
+SERVICE_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+# Local secrets/overrides: auto-load a gitignored .env (KEY=value per line) so
+# L1_PRIVATE_KEY, SEPOLIA_RPC_URL, etc. stay out of the command line and shell
+# history. Values already set in the environment win, so `L1_PRIVATE_KEY=… ./run.sh`
+# still overrides the file.
+ENV_FILE="${ENV_FILE:-$SERVICE_DIR/.env}"
+if [[ -f "$ENV_FILE" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line#"${line%%[![:space:]]*}"}"                 # trim leading whitespace
+    [[ -z "$line" || "$line" == \#* || "$line" != *=* ]] && continue
+    key="${line%%=*}"; val="${line#*=}"
+    key="${key%"${key##*[![:space:]]}"}"                    # trim trailing whitespace on the key
+    [[ -z "$key" ]] && continue
+    val="${val%\"}"; val="${val#\"}"; val="${val%\'}"; val="${val#\'}"  # strip paired quotes
+    if [[ -z "${!key:-}" ]]; then export "$key=$val"; fi
+  done < "$ENV_FILE"
+fi
+
+REPO_ROOT="$(git -C "$SERVICE_DIR" rev-parse --show-toplevel)"
+VENDOR="$REPO_ROOT/vendor/oxide"
+WORKDIR="${RELAYER_WORKDIR:-$SERVICE_DIR/runtime}"
+ENV_REGISTRY_URL="${ENV_REGISTRY_URL:-https://d1g9k2awa2mp7i.cloudfront.net/staging.json}"
+RESOLVER_ALLOWLIST="${RESOLVER_ALLOWLIST:-0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30}"
+# The relayer's state DB is deployment-scoped: it hard-guards against a portal
+# address mismatch and refuses to reuse one deployment's DB for another. Namespace
+# the sqlite file by manifest so switching between dev.json and staging.json gets a
+# fresh DB instead of tripping "state database deployment mismatch" on a shared one.
+DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json)"
+
+REBUILD=0
+BUILD_ONLY=0
+while [[ "${1:-}" == "--rebuild" || "${1:-}" == "--build-only" ]]; do
+  [[ "$1" == "--rebuild" ]] && REBUILD=1
+  [[ "$1" == "--build-only" ]] && { REBUILD=1; BUILD_ONLY=1; }
+  shift
+done
+
+if [[ "$BUILD_ONLY" == "0" ]]; then
+  : "${L1_PRIVATE_KEY:?set L1_PRIVATE_KEY (any key works with --disable-submission true)}"
+fi
+
+if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$REBUILD" == "1" ]]; then
+  echo "== building relayer runtime copy in $WORKDIR =="
+  mkdir -p "$WORKDIR"
+  rsync -a --delete --exclude node_modules --exclude dest "$VENDOR/yarn-project" "$WORKDIR/"
+  # noir artifacts the yarn build's codegen steps read (built in-tree by
+  # `pnpm build-contracts`; the refund-circuit JSONs are the checked-in stubs).
+  for pkg in asserted_token_contract sipa_broadcaster_contract; do
+    mkdir -p "$WORKDIR/noir-projects/$pkg/target"
+    cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
+  done
+  rsync -a "$VENDOR/noir-projects/frozen_deposit_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
+    "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"
+  (cd "$WORKDIR/yarn-project" && yarn install --immutable && yarn workspaces foreach -Rpt --from @oxide/oxide-relayer run build)
+fi
+
+if [[ "$BUILD_ONLY" == "1" ]]; then
+  echo "== build complete: $WORKDIR/yarn-project/oxide-relayer/dest =="
+  exit 0
+fi
+
+SUBSIDY_MANAGER="$(node -e '
+fetch(process.argv[1]).then(r => r.json()).then(m => {
+  const v = m.versions?.v4?.current?.subsidyManager
+  if (!v) throw new Error("no versions.v4.current.subsidyManager in the manifest")
+  console.log(v)
+})' "$ENV_REGISTRY_URL")"
+echo "== manifest: $ENV_REGISTRY_URL =="
+echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="
+
+# --subsidy-manager doubles as the withdrawal SubsidyManager: the relayer's
+# --withdrawal-subsidy-manager falls back to it when unset, so withdrawals mode
+# needs no extra flag. Zero-tip withdrawals only finalize when that SubsidyManager
+# is configured + funded (scripts/configure-withdrawal-subsidy.mjs). --allow-unprofitable
+# is deposit-sweep-only; the withdrawal profit floor is a hardcoded 0n and is met by
+# the subsidy, not this flag.
+exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" run \
+  --env-registry "$ENV_REGISTRY_URL" --version v4 \
+  --l1-rpc "${SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}" \
+  --aztec-node "${AZTEC_NODE_URL:-https://v4.testnet.rpc.aztec-labs.com}" \
+  --modes deposits,withdrawals \
+  --signer env --private-key-env L1_PRIVATE_KEY \
+  --subsidy-manager "$SUBSIDY_MANAGER" \
+  --resolver-scope allowlist --resolver-allowlist "$RESOLVER_ALLOWLIST" \
+  --allow-unprofitable true \
+  --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.sqlite3" \
+  "$@"

@@ -9,6 +9,10 @@ import {
   TARGET_NETWORK,
   type OxideAddresses,
 } from "../sync-from-oxide.js"
+// The canonical runtime extractor lives in the aztec-free leaf (@obsidion/core),
+// so a TEST may import it for a direct cross-extractor comparison even though the
+// tsx-run sync script deliberately keeps its own narrow copy.
+import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 
 const L1_TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
 const L1_PORTAL = "0xd0f9d0c24acd6374a654c61cb2662e6250cdb4f1"
@@ -101,6 +105,46 @@ describe("extractOxideAddresses", () => {
   })
 })
 
+describe("extractOxideAddresses — top-level shared block (dev.json)", () => {
+  // dev.json relocated the deployment-wide token into a top-level `shared`
+  // block; the per-version `current` no longer carries it. The flat layout
+  // (token in `current`, no `shared`) is exercised by the inline manifest()
+  // helper above — these cover the relocated shape and its fail-closed paths.
+  const devShape = (sharedOverrides: Record<string, unknown> = {}) =>
+    manifest({
+      shared: { token: L1_TOKEN, ...sharedOverrides },
+      versions: { v4: { current: { portal: L1_PORTAL, l2Token: L2_TOKEN, enclaveUrl: ENCLAVE_URL } } },
+    })
+
+  it("sources token from the shared block when current omits it", () => {
+    expect(extractOxideAddresses(devShape(), "v4")).toEqual<OxideAddresses>({
+      token: L1_TOKEN,
+      portal: L1_PORTAL,
+      l2Token: L2_TOKEN,
+    })
+  })
+
+  it("throws on a malformed shared.token", () => {
+    expect(() => extractOxideAddresses(devShape({ token: "0x123" }), "v4")).toThrow(/token/)
+  })
+
+  it("throws when token is absent from both shared and current", () => {
+    const m = manifest({
+      shared: {},
+      versions: { v4: { current: { portal: L1_PORTAL, l2Token: L2_TOKEN } } },
+    })
+    expect(() => extractOxideAddresses(m, "v4")).toThrow(/token/)
+  })
+
+  it("ignores a stray shared.portal — portal/l2Token are per-version current", () => {
+    const m = manifest({
+      shared: { token: L1_TOKEN, portal: "0xdeadbeef00000000000000000000000000000000" },
+      versions: { v4: { current: { portal: L1_PORTAL, l2Token: L2_TOKEN } } },
+    })
+    expect(extractOxideAddresses(m, "v4").portal).toBe(L1_PORTAL)
+  })
+})
+
 describe("validator parity with the canonical runtime extractor", () => {
   // The CANONICAL manifest fixture lives in the contracts test suite (the
   // runtime client's validation is the canonical copy; this script keeps a
@@ -111,14 +155,18 @@ describe("validator parity with the canonical runtime extractor", () => {
     "../../../contracts/test/oxide/fixtures/manifest.json",
   )
 
-  it("agrees with the canonical fixture's v4 values", () => {
+  it("agrees with the canonical runtime extractor on the shared address fields", () => {
     const canonical = JSON.parse(readFileSync(CANONICAL_FIXTURE, "utf8"))
     const lifted = extractOxideAddresses(canonical, "v4")
-    const current = canonical.versions.v4.current
+    // Compare the narrow backend extractor DIRECTLY against the canonical one
+    // (not against values re-derived from the JSON): if the two ever disagree on
+    // a shared address field — sourcing, normalization, future fields — this
+    // fails. That direct comparison is the real anti-divergence tripwire.
+    const { tuple } = extractOxideEnvTuple(canonical, "v4")
     expect(lifted).toEqual<OxideAddresses>({
-      token: current.token,
-      portal: current.portal,
-      l2Token: current.l2Token,
+      token: tuple.token,
+      portal: tuple.portal,
+      l2Token: tuple.l2Token,
     })
   })
 })

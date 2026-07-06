@@ -17,6 +17,7 @@ import {
   parseUnits,
   type Address,
   type Hash,
+  type Hex,
 } from "viem"
 
 // The Reown AppKit types and modules trip Metro's type resolver in React Native/Expo
@@ -43,41 +44,13 @@ import {
   TARGET_CHAIN,
   TOKEN_DECIMALS,
 } from "../wallet/config"
-import { getOwnerDepositAddress } from "../platform/ownerDepositAddress"
-import { asyncStorageAdapter } from "../platform"
-import {
-  DepositStorage,
-  DepositTrackingService,
-  useAccountContext,
-  useAztecContext,
-} from "@obsidion/front-core"
-import { upsertDepositL1WalletContact } from "../platform/bridge"
-import {
-  stallL1PendingDepositAfterReceiptFailure,
-  waitForDepositL1Receipt,
-} from "@obsidion/front-core"
-import { ENS_GATEWAY_URL, NETWORK } from "../config"
-import { WALLETS, walletProviderSlug } from "../wallet/wallets"
+import { useAccountContext, useAztecContext } from "@obsidion/front-core"
+import { NETWORK } from "../config"
 import { Network } from "@obsidion/sdk"
-
-// Lazily-instantiated singletons used by live WalletConnect deposit flows.
-// Cold-start resume/revival is owned by the root bridge bootstrap so app
-// notifications are observing before terminal writes can happen.
-const depositStore = DepositStorage.get(asyncStorageAdapter)
-const depositTracker = DepositTrackingService.get({
-  store: depositStore,
-  gatewayUrl: ENS_GATEWAY_URL,
-  tokenDecimals: TOKEN_DECIMALS,
-  onFundingWalletDetected: upsertDepositL1WalletContact,
-})
 
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
-
-interface DepositAddress {
-  address: Address
-}
 
 interface WalletConnectState {
   connectionStatus: "disconnected" | "connecting" | "connected"
@@ -87,7 +60,6 @@ interface WalletConnectState {
   connectedWalletIcon: string | null
   balance: string | null
   balanceStatus: "idle" | "loading" | "error"
-  depositAddress: DepositAddress | null
   txHash: Hash | null
   txStatus: "idle" | "awaiting_signature" | "pending" | "confirmed" | "failed"
   txError: string | null
@@ -103,7 +75,6 @@ const initialState: WalletConnectState = {
   connectedWalletIcon: null,
   balance: null,
   balanceStatus: "idle",
-  depositAddress: null,
   txHash: null,
   txStatus: "idle",
   txError: null,
@@ -121,7 +92,6 @@ type Action =
   | { type: "SET_BALANCE_LOADING" }
   | { type: "SET_BALANCE"; balance: string }
   | { type: "SET_BALANCE_ERROR" }
-  | { type: "SET_DEPOSIT_ADDRESS"; deposit: DepositAddress }
   | { type: "SET_TX_AWAITING_SIGNATURE"; amount: string }
   | { type: "SET_TX_PENDING"; hash: Hash }
   | { type: "SET_TX_CONFIRMED" }
@@ -153,8 +123,6 @@ function reducer(state: WalletConnectState, action: Action): WalletConnectState 
       return { ...state, balance: action.balance, balanceStatus: "idle" }
     case "SET_BALANCE_ERROR":
       return { ...state, balanceStatus: "error" }
-    case "SET_DEPOSIT_ADDRESS":
-      return { ...state, depositAddress: action.deposit }
     case "SET_TX_AWAITING_SIGNATURE":
       return {
         ...state,
@@ -189,15 +157,19 @@ interface WalletConnectContextValue extends WalletConnectState {
   connect: (wallet?: WcWallet) => void
   disconnect: () => Promise<void>
   refreshBalance: () => Promise<void>
-  generateDepositAddress: (tag: string) => Promise<DepositAddress>
   /**
-   * Send an ERC20 deposit to the stealth address. The recipient defaults to the
-   * reducer's `depositAddress`, but callers that hold a one-time stealth address
-   * themselves (the Receive-from-Eth flow, whose reducer copy can be transiently
-   * nulled by a `disconnect()` or overwritten by the concurrent Home deposit
-   * flow) may pass it explicitly so funds always go to the address the user saw.
+   * Send a raw L1 transaction (`to` + calldata) through the connected wallet
+   * and return the tx hash. Drives the same awaiting-signature/pending/failed
+   * txStatus the deposit UI renders, but writes NO deposit record and hands
+   * off to NO tracker — record lifecycle belongs to the calling flow. The
+   * SIPA path submits self-sweeps and recoverERC20 exits through this.
    */
-  sendDeposit: (amount: string, recipientOverride?: Address) => Promise<Hash>
+  sendL1Transaction: (to: Address, data: Hex, statusAmount?: string) => Promise<Hash>
+  /**
+   * ERC-20 `transfer(to, amount)` sugar over {@link sendL1Transaction}. The
+   * SIPA deposit path sends to CCIP-resolved addresses through this.
+   */
+  sendErc20Transfer: (to: Address, amount: string) => Promise<Hash>
   /**
    * Flip the reducer's txStatus to `awaiting_signature`. Exposed so
    * non-WC deposit hand-off flows (EIP-681 deeplink, etc.) can drive the
@@ -404,233 +376,59 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
     dispatch({ type: "SET_DISCONNECTED" })
   }, [])
 
-  // ---------------------------------------------------------------------------
-  // Deposit address — fetched from ENS gateway stealth address service
-  // ---------------------------------------------------------------------------
-
-  const generateDepositAddress = useCallback(
-    async (tag: string): Promise<DepositAddress> => {
-      const secretKey = await getSecretKey()
-      if (!secretKey) throw new Error("Secret key not available")
-      const l2Address = obsidionAccount?.getAddress().toString() ?? ""
-      if (!l2Address) throw new Error("Account address not available")
-      if (!rollupAddress) throw new Error("Rollup id not available")
-
-      // Owner path: derive locally at the next fresh odd nonce + register with the
-      // gateway. Resolves ONLY after the gateway's 2xx ack — so the address is
-      // dispatched (and thereby revealable) only once it is being watched. On any
-      // failure this throws and no address is set; a retry re-derives the SAME
-      // unused nonce (the allocator is deterministic) and idempotently re-registers.
-      const address = await getOwnerDepositAddress(tag, {
-        secretKey: secretKey.toBigInt(),
-        l2Address,
-        rollupId: rollupAddress,
-        gatewayUrl: ENS_GATEWAY_URL,
-        publicClient,
-        config: {
-          factory: getL1FactoryAddress(),
-          token: getL1TokenAddress(),
-          portal: getL1PortalAddress(),
-          chainId: BigInt(TARGET_CHAIN.id),
-        },
-        storage: asyncStorageAdapter,
-      })
-
-      const deposit: DepositAddress = { address }
-      dispatch({ type: "SET_DEPOSIT_ADDRESS", deposit })
-      return deposit
-    },
-    [getSecretKey, obsidionAccount, rollupAddress, publicClient],
-  )
-
-  // ---------------------------------------------------------------------------
-  // Send deposit
-  // ---------------------------------------------------------------------------
-
-  const sendDeposit = useCallback(
-    async (amount: string, recipientOverride?: Address): Promise<Hash> => {
+  /**
+   * Raw L1 send through the connected wallet — the SIPA path's submission
+   * channel (deposit transfers, self-sweeps, recoverERC20 exits).
+   * Deliberately record-free — the calling flow owns its store.
+   */
+  const sendL1Transaction = useCallback(
+    async (to: Address, data: Hex, statusAmount = ""): Promise<Hash> => {
       if (!walletProvider) throw new Error("Wallet not connected")
-      // Prefer an explicit recipient (the caller's authoritative one-time
-      // address) over the reducer copy, which a disconnect or a concurrent
-      // deposit flow may have nulled/overwritten since it was generated.
-      const recipient = recipientOverride ?? state.depositAddress?.address
-      if (!recipient) throw new Error("No deposit address generated")
 
-      dispatch({ type: "SET_TX_AWAITING_SIGNATURE", amount })
+      dispatch({ type: "SET_TX_AWAITING_SIGNATURE", amount: statusAmount })
 
       try {
-        // Best-effort: nudge the wallet's UI onto the target chain. We don't
-        // depend on this succeeding — viem's `sendTransaction` below passes
-        // `chain: TARGET_CHAIN`, so the chainId is included in every request
-        // and the wallet routes to Sepolia regardless of which chain it's
-        // currently displaying. Some wallets (notably Rainbow over WC v2)
-        // reject `wallet_switchEthereumChain` even when the chain is in the
-        // approved session — swallowing the error here lets the deposit
-        // proceed. If the wallet really can't sign on Sepolia, the eventual
-        // `sendTransaction` call will surface a clear error.
+        // Best-effort chain nudge. We don't depend on this succeeding —
+        // viem's sendTransaction below passes `chain: TARGET_CHAIN`, so the
+        // chainId rides every request and the wallet routes to the target
+        // chain regardless of which chain its UI currently shows. Some
+        // wallets (notably Rainbow over WC v2) reject
+        // wallet_switchEthereumChain even when the chain is in the approved
+        // session — swallowing the error lets the send proceed.
         const chainIdHex = `0x${TARGET_CHAIN.id.toString(16)}`
         const currentChainHex = (await walletProvider.request({ method: "eth_chainId" })) as string
         const alreadyOnTarget = currentChainHex && parseInt(currentChainHex, 16) === TARGET_CHAIN.id
-
-        if (alreadyOnTarget) {
-          console.log("[WalletConnect] Already on target chain, skipping switch")
-        }
-
         try {
           if (!alreadyOnTarget) {
             const switchPromise = walletProvider.request({
               method: "wallet_switchEthereumChain",
               params: [{ chainId: chainIdHex }],
             })
-
-            // Open wallet AFTER the request is queued in the WC relay
             const deepLinkForSwitch = await StorageUtil.getWalletConnectDeepLink()
             if (deepLinkForSwitch?.href) {
               CoreHelperUtil.openLink(deepLinkForSwitch.href)
             }
-
             await switchPromise
           }
-        } catch (switchErr: any) {
-          // 4902 = chain not added — try adding it first
-          if (switchErr?.code === 4902) {
-            try {
-              await walletProvider.request({
-                method: "wallet_addEthereumChain",
-                params: [
-                  {
-                    chainId: chainIdHex,
-                    chainName: TARGET_CHAIN.name,
-                    rpcUrls: [L1_RPC_URL],
-                    nativeCurrency: TARGET_CHAIN.nativeCurrency,
-                    blockExplorerUrls: TARGET_CHAIN.blockExplorers
-                      ? [TARGET_CHAIN.blockExplorers.default.url]
-                      : [],
-                  },
-                ],
-              })
-            } catch (addErr) {
-              console.warn("[WalletConnect] wallet_addEthereumChain failed (non-fatal):", addErr)
-            }
-          } else {
-            // Method not supported / not approved / user rejected — log and
-            // proceed. The transaction itself will use viem's per-request
-            // chainId.
-            console.warn(
-              "[WalletConnect] wallet_switchEthereumChain failed (non-fatal):",
-              switchErr,
-            )
-          }
+        } catch (switchErr) {
+          console.warn("[WalletConnect] chain switch failed (non-fatal):", switchErr)
         }
 
         const walletClient = createWalletClient({
           chain: TARGET_CHAIN,
           transport: custom(walletProvider),
         })
-
         const [account] = await walletClient.getAddresses()
 
-        // ERC20 transfer() to the stealth deposit address
-        const ERC20_TRANSFER_ABI = [
-          {
-            name: "transfer",
-            type: "function",
-            inputs: [
-              { name: "to", type: "address" },
-              { name: "amount", type: "uint256" },
-            ],
-            outputs: [{ name: "", type: "bool" }],
-            stateMutability: "nonpayable",
-          },
-        ] as const
+        const txPromise = walletClient.sendTransaction({ account, to, data })
 
-        const txPromise = walletClient.sendTransaction({
-          account,
-          to: getL1TokenAddress(),
-          data: encodeFunctionData({
-            abi: ERC20_TRANSFER_ABI,
-            functionName: "transfer",
-            args: [recipient, parseUnits(amount, TOKEN_DECIMALS)],
-          }),
-        })
-
-        // Open wallet AFTER the request is queued in the WC relay
         const deepLink = await StorageUtil.getWalletConnectDeepLink()
         if (deepLink?.href) {
           CoreHelperUtil.openLink(deepLink.href)
         }
 
         const hash = await txPromise
-
         dispatch({ type: "SET_TX_PENDING", hash })
-
-        // Persist an l1_pending record immediately so the deposit shows up in
-        // the Activity tab even if the user closes the WalletHistory screen
-        // before the receipt confirms. The bridge tracker will upgrade the
-        // phase as the deposit progresses.
-        if (recipient) {
-          console.log("[WalletConnect] Persisting l1_pending deposit record:", {
-            depositAddress: recipient,
-            l1TxHash: hash,
-            amount,
-          })
-          try {
-            const walletImageUrl = state.connectedWalletId
-              ? WALLETS.find((w) => w.id === state.connectedWalletId)?.image_url
-              : undefined
-            const walletProviderValue = walletProviderSlug(state.connectedWalletId)
-            // The receive-from-Ethereum flow pre-registers an `awaiting_funds`
-            // placeholder (registerAwaitingFundsDeposit) the moment its address is
-            // generated — before a wallet is picked or an amount typed — so that
-            // record carries walletName "External Wallet" and an empty amount.
-            // `DepositStorage.upsert` only applies its third `fallback` arg when it
-            // CREATES a record, so the authoritative wallet metadata MUST live in the
-            // always-merged `patch` (2nd arg) here. If it sat in `fallback`, the
-            // pre-existing placeholder would keep "External Wallet"/"$0" the instant
-            // the deposit becomes visible (l1_pending), only correcting seconds later
-            // once the gateway backfills fundingAmount/fundingFromAddress. The
-            // `fallback` is retained for the no-placeholder path (a deposit that was
-            // never pre-registered).
-            const depositPatch: Parameters<typeof depositStore.upsert>[1] = {
-              phase: "l1_pending",
-              l1TxHash: hash,
-              amount,
-              // Default to "unknown" rather than undefined so the deposit groups
-              // deterministically (DepositRecord.walletAddress is a required string
-              // and groupDeposits keys on it).
-              walletAddress: state.connectedAddress ?? "unknown",
-              walletProvider: walletProviderValue,
-            }
-            // Only set when known, so an undefined value never clobbers a good
-            // placeholder label/icon already on the record.
-            if (state.connectedWalletName) depositPatch.walletName = state.connectedWalletName
-            if (walletImageUrl) depositPatch.walletImageUrl = walletImageUrl
-            await depositStore.upsert(recipient, depositPatch, {
-              l1TxHash: hash,
-              l1ChainId: TARGET_CHAIN.id,
-              amount,
-              tokenSymbol: "USDC",
-              startTime: Date.now(),
-              walletName: state.connectedWalletName ?? undefined,
-              walletAddress: state.connectedAddress ?? "unknown",
-              walletImageUrl,
-              walletProvider: walletProviderValue,
-            })
-            if (state.connectedAddress) {
-              await upsertDepositL1WalletContact({
-                address: state.connectedAddress,
-                walletId: state.connectedWalletId,
-                walletName: state.connectedWalletName,
-                walletImageUrl,
-                walletProvider: walletProviderValue,
-                lastUsedAt: Date.now(),
-              })
-            }
-          } catch (err) {
-            console.warn("[WalletConnect] Failed to persist l1_pending record:", err)
-          }
-        }
-
         return hash
       } catch (err: any) {
         const message = err?.message ?? "Transaction failed"
@@ -638,13 +436,34 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
         throw err
       }
     },
-    [
-      walletProvider,
-      state.connectedAddress,
-      state.connectedWalletId,
-      state.connectedWalletName,
-      state.depositAddress,
-    ],
+    [walletProvider],
+  )
+
+  const sendErc20Transfer = useCallback(
+    async (to: Address, amount: string): Promise<Hash> => {
+      const ERC20_TRANSFER_ABI = [
+        {
+          name: "transfer",
+          type: "function",
+          inputs: [
+            { name: "to", type: "address" },
+            { name: "amount", type: "uint256" },
+          ],
+          outputs: [{ name: "", type: "bool" }],
+          stateMutability: "nonpayable",
+        },
+      ] as const
+      return sendL1Transaction(
+        getL1TokenAddress(),
+        encodeFunctionData({
+          abi: ERC20_TRANSFER_ABI,
+          functionName: "transfer",
+          args: [to, parseUnits(amount, TOKEN_DECIMALS)],
+        }),
+        amount,
+      )
+    },
+    [sendL1Transaction],
   )
 
   // ---------------------------------------------------------------------------
@@ -674,7 +493,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
       console.log("[WalletConnect] watchTransaction starting for", hash)
       ;(async () => {
         try {
-          const receipt = await waitForDepositL1Receipt(publicClient, hash)
+          const receipt = await publicClient.waitForTransactionReceipt({ hash })
 
           if (cancelled) return
 
@@ -688,53 +507,9 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
           console.log("[WalletConnect] L1 tx confirmed:", hash)
           dispatch({ type: "SET_TX_CONFIRMED" })
           fetchBalance()
-
-          // Look up the deposit record by L1 hash. This is more robust than
-          // capturing state.depositAddress/pendingDepositAmount at watch start
-          // — those get cleared on RESET_TX or if the user starts a new
-          // deposit flow before the receipt confirms.
-          await depositStore.load()
-          const record = depositStore
-            .list()
-            .find((r) => r.l1TxHash.toLowerCase() === hash.toLowerCase())
-
-          if (!record) {
-            console.warn(
-              "[WalletConnect] No DepositRecord found for L1 hash, cannot start tracker:",
-              hash,
-            )
-            return
-          }
-
-          console.log("[WalletConnect] Handing off to depositTracker:", record.depositAddress)
-          void depositTracker.track(record.depositAddress, {
-            l1TxHash: record.l1TxHash,
-            l1ChainId: record.l1ChainId,
-            amount: record.amount,
-            tokenSymbol: record.tokenSymbol,
-          })
         } catch (err: any) {
           if (!cancelled) {
             console.warn("[WalletConnect] Receipt polling failed:", err)
-            try {
-              const stalled = await stallL1PendingDepositAfterReceiptFailure({
-                hash,
-                error: err,
-                depositStore,
-                depositTracker,
-              })
-              if (stalled) {
-                console.log(
-                  "[WalletConnect] Deposit stalled after receipt polling failure:",
-                  stalled.depositAddress,
-                )
-              }
-            } catch (recoveryErr) {
-              console.warn(
-                "[WalletConnect] Failed to recover l1_pending deposit after receipt polling failure:",
-                recoveryErr,
-              )
-            }
             dispatch({ type: "SET_TX_FAILED", error: err?.message ?? "Polling failed" })
             fetchBalance()
           }
@@ -750,39 +525,15 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
 
   // Auto-watch the L1 receipt whenever there's a pending tx hash. This runs at
   // the context level (not bound to any screen) so the watcher survives the
-  // user closing the WalletHistory dialog mid-deposit.
+  // user closing the deposit UI mid-send. Record lifecycle belongs to the
+  // calling flow (the SIPA hook watches its own funding), so confirm/fail here
+  // only drives the shared txStatus surface + a balance refresh.
   useEffect(() => {
     if (state.txStatus !== "pending" || !state.txHash) return
     console.log("[WalletConnect] Starting receipt watcher for", state.txHash)
     const cleanup = watchTransaction(state.txHash)
     return cleanup
   }, [state.txStatus, state.txHash, watchTransaction])
-
-  // On context mount, find any persisted l1_pending deposits and start
-  // watching their L1 receipts. This handles the case where the user closed
-  // the dialog (or killed the app) before the L1 confirmation arrived. Once
-  // the receipt confirms, watchTransaction calls depositTracker.track() which
-  // bumps the phase to "detecting" and starts gateway polling.
-  useEffect(() => {
-    let cleanups: Array<() => void> = []
-    let cancelled = false
-    void (async () => {
-      await depositStore.load()
-      if (cancelled) return
-      const l1Pending = depositStore.list().filter((r) => r.phase === "l1_pending")
-      if (l1Pending.length === 0) return
-      console.log(
-        `[WalletConnect] Resuming L1 receipt watch for ${l1Pending.length} l1_pending deposit(s)`,
-      )
-      for (const record of l1Pending) {
-        cleanups.push(watchTransaction(record.l1TxHash))
-      }
-    })()
-    return () => {
-      cancelled = true
-      for (const cleanup of cleanups) cleanup()
-    }
-  }, [watchTransaction])
 
   const resetTransaction = useCallback(() => {
     dispatch({ type: "RESET_TX" })
@@ -798,8 +549,8 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
       connect,
       disconnect,
       refreshBalance: fetchBalance,
-      generateDepositAddress,
-      sendDeposit,
+      sendL1Transaction,
+      sendErc20Transfer,
       beginAwaitingSignature,
       markTxFailed,
       watchTransaction,
@@ -810,8 +561,8 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
       connect,
       disconnect,
       fetchBalance,
-      generateDepositAddress,
-      sendDeposit,
+      sendL1Transaction,
+      sendErc20Transfer,
       beginAwaitingSignature,
       markTxFailed,
       watchTransaction,

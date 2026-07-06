@@ -91,22 +91,34 @@ variable "fees_image_tag" {
   default     = "latest"
 }
 
-variable "ens_gateway_image_tag" {
-  description = "Container tag for ens-gateway. CI sets this to the commit SHA."
-  type        = string
-  default     = "latest"
-}
-
-variable "bridge_relayer_image_tag" {
-  description = "Container tag for bridge-relayer. CI sets this to the commit SHA."
-  type        = string
-  default     = "latest"
-}
-
 variable "email_registry_image_tag" {
   description = "Container tag for the email-registry image. Shared by the HTTP service and the JWK cron worker; both are different CMDs on the same image."
   type        = string
   default     = "latest"
+}
+
+variable "account_service_image_tag" {
+  description = "Container tag for account-service. CI sets this to the commit SHA; used on first bring-up while account_service_track_deployed_image is false."
+  type        = string
+  default     = "latest"
+}
+
+variable "account_service_track_deployed_image" {
+  description = "Reuse the live task-def image (true) or pin account_service_image_tag (false). Existing services hardcode true, but a brand-new task-def family fails the track data source on its first apply — so bring up with false, then flip the tfvar to true so CI roll jobs own the image. See iac/docs/staging-deploy-runbook.md."
+  type        = bool
+  default     = false
+}
+
+variable "account_service_enabled_services" {
+  description = "account-service ENABLED_SERVICES value. Full a1 gasless path is \"domain,paymaster,bundler\"; set \"domain\" for a phased first deploy that proves App-Attest with zero funds at risk, then flip back."
+  type        = string
+  default     = "domain,paymaster,bundler"
+}
+
+variable "account_service_per_op_max_cost_wei" {
+  description = "Staging-realistic per-op max cost (wei) anchoring the funding-monitor warn/page/critical thresholds. The code default (0.43 ETH) is mainnet-scale and would alarm permanently on a Sepolia-sized deposit; the \"0\" default keeps the monitor inert. Set this to the real per-op cost for the monitor to be meaningful."
+  type        = string
+  default     = "0"
 }
 
 # ─── Lambda packaging ────────────────────────────────────────────────────────

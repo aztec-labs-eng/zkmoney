@@ -17,12 +17,10 @@ import {
   useTransactions,
   useAssetContext,
   useTokenAction,
-  TagService,
   normalizeTag,
   ContactStorage,
 } from "@obsidion/front-core"
 import { useLocalSearchParams, useRouter } from "expo-router"
-import { ENS_GATEWAY_URL } from "../config"
 import {
   NativeNewPaymentView,
   NativeOnchainTransferSheetView,
@@ -42,13 +40,8 @@ import { useQRHandshakeShare } from "../hooks/useQRHandshakeShare"
 import { useQRHandshakeScan } from "../hooks/useQRHandshakeScan"
 import { buildBridgeTxDetailDTO, enrichTxDetailWithContact } from "../platform/bridge"
 import { SendFundsLinkNative } from "./SendFundsLinkNative"
-import { ReceiveFromEthNative } from "./ReceiveFromEthNative"
 import { ReceiveMoneyLinkNative } from "./ReceiveMoneyLinkNative"
-import {
-  WithdrawFlowNative,
-  type WithdrawFlowHandle,
-  buildRecentWithdrawWallets,
-} from "./WithdrawFlow"
+import { WithdrawFlowNative, type WithdrawFlowHandle } from "./WithdrawFlow"
 import { useBottomSheet } from "../contexts/BottomSheetContext"
 import { usePaylinkClaim } from "../contexts/PaylinkClaimContext"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
@@ -65,17 +58,19 @@ import { useInlineAddContact } from "../hooks/useInlineAddContact"
 import { usePaymentRequests } from "../hooks/usePaymentRequests"
 import { usePaymentFlow } from "../hooks/usePaymentFlow"
 import { asyncStorageAdapter } from "../platform"
+import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
+import { deriveRecentWithdrawWallets } from "../wallet/recentWithdrawWallets"
 import { useRefundFlow } from "../refund/useRefundFlow"
 import { RefundProgressOverlay } from "../refund/RefundProgressOverlay"
 import {
-  DepositStorage,
-  type DepositRecord,
+  SIPADepositStore,
+  type SIPADepositRecord,
   WithdrawalStorage,
   type WithdrawalRecord,
   type Contact,
 } from "@obsidion/front-core"
 
-const paymentsDepositStore = DepositStorage.get(asyncStorageAdapter)
+const paymentsSipaStore = SIPADepositStore.get(asyncStorageAdapter)
 const paymentsWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
 
 /**
@@ -115,8 +110,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const contactsDirectory = useContactsDirectory()
   const { contactsJson } = contactsDirectory
 
-  const tagService = useMemo(() => new TagService(ENS_GATEWAY_URL), [])
-
   const addContact = useCallback(
     async (name: string, address: string, _email?: string, _verified?: boolean, tag?: string) => {
       try {
@@ -132,8 +125,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const getContacts = useCallback(() => ContactStorage.get().getEntries(), [])
 
   const addContactSheet = useAddContactSheet({
-    rollupAddress,
-    tagService,
     addContact,
     getContacts,
     refreshContacts: contactsDirectory.refresh,
@@ -144,8 +135,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   // we run it on tap and jump straight into the new contact's chat on
   // success. `addContactSheet` is still used by the full ContactsView page.
   const inlineAddContact = useInlineAddContact({
-    rollupAddress,
-    tagService,
     addContact,
     getContacts,
     refreshContacts: contactsDirectory.refresh,
@@ -227,10 +216,11 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const [amountFlowVisible, setAmountFlowVisible] = useOverlayVisibility()
   const [paymentLinkIntroVisible, setPaymentLinkIntroVisible] = useState(false)
   const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
-  const [receiveEthVisible, setReceiveEthVisible] = useOverlayVisibility()
   const [receiveLinkVisible, setReceiveLinkVisible] = useOverlayVisibility()
   const [onchainTransferVisible, setOnchainTransferVisible] = useState(false)
-  const [deposits, setDeposits] = useState<DepositRecord[]>(() => paymentsDepositStore.list())
+  const [sipaRecords, setSipaRecords] = useState<SIPADepositRecord[]>(() =>
+    paymentsSipaStore.list(),
+  )
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
     paymentsWithdrawalStore.list(),
   )
@@ -272,16 +262,11 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   useEffect(() => {
     refreshL1WalletContacts().catch(console.warn)
-  }, [deposits, refreshL1WalletContacts])
-
-  const visibleDeposits = useMemo(
-    () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
-    [deposits],
-  )
+  }, [sipaRecords, refreshL1WalletContacts])
 
   const recentWithdrawWallets = useMemo(
-    () => buildRecentWithdrawWallets(l1WalletContacts, visibleDeposits),
-    [l1WalletContacts, visibleDeposits],
+    () => deriveRecentWithdrawWallets(l1WalletContacts, sipaRecords),
+    [l1WalletContacts, sipaRecords],
   )
 
   const l2UsdcBalance = useMemo(() => {
@@ -294,7 +279,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       amountFlowVisible ||
       sendLinkVisible ||
       paymentLinkIntroVisible ||
-      receiveEthVisible ||
       receiveLinkVisible ||
       onchainTransferVisible ||
       withdrawActive ||
@@ -306,7 +290,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     amountFlowVisible ||
     sendLinkVisible ||
     paymentLinkIntroVisible ||
-    receiveEthVisible ||
     receiveLinkVisible ||
     onchainTransferVisible ||
     withdrawActive ||
@@ -324,11 +307,11 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   useEffect(() => {
     let cancelled = false
-    void paymentsDepositStore.load().then(() => {
-      if (!cancelled) setDeposits(paymentsDepositStore.list())
+    void paymentsSipaStore.load().then(() => {
+      if (!cancelled) setSipaRecords(paymentsSipaStore.list())
     })
-    const unsubscribe = paymentsDepositStore.onListChanged((records) => {
-      if (!cancelled) setDeposits(records)
+    const unsubscribe = paymentsSipaStore.onListChanged((records) => {
+      if (!cancelled) setSipaRecords(records)
     })
     return () => {
       cancelled = true
@@ -404,8 +387,8 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         // Resolve on-chain. If the tag has been retired (no current
         // owner) we silently drop the scan — the user just sees the
         // scanner close with no chat opened.
-        const result = await tagService.resolveL2(bareTag, rollupAddress ?? "")
-        if ("retired" in result) {
+        const result = await resolveTagViaRegistry(bareTag)
+        if (result.status !== "resolved") {
           console.warn("[payments] qr-scan: tag not found", bareTag)
           return
         }
@@ -483,7 +466,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   // or L2) via the directory's `lookup` (matches by `c.id === id || c.tag === id`)
   // and open its chat. Distinct from the QR-handoff `openTag` flow above:
   // that flow accepts an arbitrary tag string and falls through to an
-  // on-chain `tagService.resolveL2` + auto-add when no saved contact
+  // on-chain `resolveTagViaRegistry` + auto-add when no saved contact
   // matches. Here the contact is known to exist (we built the contact
   // payload from it during tx-detail enrichment) so the fallback is just
   // a no-op + param clear.
@@ -537,11 +520,11 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         buildChatMessages(selectedContact, {
           transactions,
           requests,
-          bridge: { deposits, withdrawals },
+          bridge: { sipaDeposits: sipaRecords, withdrawals },
           paylinks: [],
         }),
       ),
-    [selectedContact, transactions, requests, deposits, withdrawals],
+    [selectedContact, transactions, requests, sipaRecords, withdrawals],
   )
 
   // ─── Send / Request flow ────────────────────────────────────────────────
@@ -567,7 +550,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     tokenService,
     sendToken,
     rollupAddress,
-    tagService,
     refreshTransactions,
     loadAssets,
     addOutgoingRequest: paymentRequests.addOutgoing,
@@ -713,20 +695,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     requestAnimationFrame(() => onWithdrawFlowStart())
   }, [onWithdrawFlowStart, router, setTabBarHidden])
 
-  const handleContactDeposit = useCallback(() => {
-    if (selectedContact?.addressKind !== "ethereum-l1") return
-    // Open the redesigned "Receive from an Ethereum address" flow
-    // (ReceiveFromEthNative, mounted on this page) instead of the legacy Home
-    // deposit flow. Both reuse the same WalletConnect / stealth-address backend;
-    // routing here previously fell through to `onDepositFlowStart()` (the
-    // useDepositFlow handler on the Home tab), which surfaced the old deposit UI.
-    // The overlay-visibility effect hides the tab bar while `receiveEthVisible`,
-    // so no manual tab-bar/navigation handling is needed.
-    setContactDetailVisible(false)
-    setSelectedContact(null)
-    setReceiveEthVisible(true)
-  }, [selectedContact, setContactDetailVisible, setReceiveEthVisible])
-
   const handleContactWithdraw = useCallback(() => {
     if (selectedContact?.addressKind !== "ethereum-l1" || !selectedContact.address) return
     const targetAddress = selectedContact.address
@@ -784,9 +752,9 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
       const idLower = id.toLowerCase()
-      const deposit = deposits.find((d) => d.depositAddress.toLowerCase() === idLower)
+      const deposit = sipaRecords.find((d) => d.sipaAddress.toLowerCase() === idLower)
       if (deposit) {
-        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
+        const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: deposit })
         setSelectedTx(enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectory))
         return
       }
@@ -796,7 +764,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         setSelectedTx(enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectory))
       }
     },
-    [deposits, withdrawals, contactsDirectory],
+    [sipaRecords, withdrawals, contactsDirectory],
   )
 
   // Fires when the user taps the contact-identity hero in the tx-detail
@@ -844,13 +812,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
           const id = event.nativeEvent.id
           if (variant === "receive") {
             // Receive frame's "other ways to receive" cards.
-            if (id === "ethereum-address") {
-              // Open the dedicated Receive-from-Ethereum flow (the new Figma
-              // redesign), hosted by ReceiveFromEthNative on this page. It
-              // reuses the real WalletConnect / stealth-address backend; the
-              // legacy Home deposit flow is left untouched (additive scope).
-              setReceiveEthVisible(true)
-            } else if (id === "payment-link") {
+            if (id === "payment-link") {
               // Open the dedicated "Receive money via link" flow (the
               // requester-side payment-link redesign). NOT the send-side escrow
               // paylink intro sheet — that sheet is send-only ("Send payment").
@@ -991,7 +953,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         }}
         onSend={() => handleStartFlow("send")}
         onRequest={() => handleStartFlow("request")}
-        onDeposit={handleContactDeposit}
         onWithdraw={handleContactWithdraw}
         onCancelRequest={paymentRequests.cancel}
         onCancelPayment={() => {
@@ -1026,12 +987,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         userTag={currentUserTag}
         onBack={() => setSendLinkVisible(false)}
         onDone={() => setSendLinkVisible(false)}
-      />
-
-      <ReceiveFromEthNative
-        visible={receiveEthVisible}
-        userTag={currentUserTag}
-        onClose={() => setReceiveEthVisible(false)}
       />
 
       <ReceiveMoneyLinkNative

@@ -13,8 +13,8 @@
 // throws loudly.
 //
 // Same pattern as the existing `@aztec/bb-prover` and
-// `@oxide/tee-attestation` mocks: empty module-level exports, hard-fail
-// at call time.
+// `@oxide/oxide-lib/attestation` (verify_nitro_attestation) mocks: empty
+// module-level exports, hard-fail at call time.
 
 class DasContextJs {
   constructor() {

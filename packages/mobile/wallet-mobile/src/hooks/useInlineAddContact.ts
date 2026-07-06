@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react"
-import { normalizeTag, type TagService, type Contact } from "@obsidion/front-core"
+import { normalizeTag, type Contact } from "@obsidion/front-core"
+import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
 
 interface AddContactResponse {
   success: boolean
@@ -7,8 +8,6 @@ interface AddContactResponse {
 }
 
 interface UseInlineAddContactArgs {
-  rollupAddress: string | null | undefined
-  tagService: TagService
   addContact: (
     name: string,
     address: string,
@@ -51,8 +50,6 @@ export interface InlineAddedContact {
  *     `{tag, address}` so the caller can open the new contact's chat.
  */
 export function useInlineAddContact({
-  rollupAddress,
-  tagService,
   addContact,
   getContacts,
   refreshContacts,
@@ -78,9 +75,12 @@ export function useInlineAddContact({
       setLastResolved({ tag, status: "resolving" })
 
       try {
-        const result = await tagService.resolveL2(tag, rollupAddress ?? "")
+        const result = await resolveTagViaRegistry(tag)
         if (currentResolveTagRef.current !== tag) return // stale
-        if ("retired" in result) {
+        if (result.status !== "resolved") {
+          // notFound + staleRollup both collapse to "not_found" — the inline
+          // panel has no distinct stale-rollup surface (that copy lives on the
+          // full add-contact sheet).
           setLastResolved({ tag, status: "not_found" })
           return
         }
@@ -90,7 +90,7 @@ export function useInlineAddContact({
         setLastResolved({ tag, status: "not_found" })
       }
     },
-    [rollupAddress, tagService],
+    [],
   )
 
   const saveResolvedTag = useCallback(

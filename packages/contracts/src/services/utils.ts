@@ -17,6 +17,7 @@ import PaylinkEmailContractArtifactJson from "../artifacts/target/paylink_email/
 import PaylinkTwitterContractArtifactJson from "../artifacts/target/paylink_twitter/paylink_twitter-PaylinkTwitter.json" with { type: "json" }
 import PaylinkZKPNameContractArtifactJson from "../artifacts/target/paylink_zkp_name/paylink_zkp_name-PaylinkZKPName.json" with { type: "json" }
 import PasswordFPCContractArtifactJson from "../artifacts/target/password_fpc/password_fpc-PasswordFPC.json" with { type: "json" }
+import SIPABroadcasterContractArtifactJson from "../artifacts/target/sipa_broadcaster_contract/sipa_broadcaster_contract-SIPABroadcaster.json" with { type: "json" }
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {
   return obj && typeof obj === "object" && "functions" in obj && "name" in obj
@@ -95,4 +96,25 @@ export const getSimulatedAlphaAccountArtifact = (): ContractArtifact => {
     )
   }
   return _cachedSimulatedAlphaAccountArtifact
+}
+
+/**
+ * Loads the vendored oxide SIPABroadcaster artifact (the SIPA note Publisher).
+ * Cached once per process.
+ *
+ * Intentionally NOT routed through `DEFAULT_CONTRACTS` / `ContractService`:
+ * the broadcaster is oxide-deployed at the env-tuple's `l2SipaBroadcaster`
+ * address — never obsidion-deployed, never in the address registry. The PXE
+ * registers it (instance from the node + this artifact) so it can decode the
+ * resolver's broadcast SIPA notes.
+ */
+let _cachedSipaBroadcasterArtifact: ContractArtifact | null = null
+
+export const getSipaBroadcasterArtifact = (): ContractArtifact => {
+  if (!_cachedSipaBroadcasterArtifact) {
+    _cachedSipaBroadcasterArtifact = loadContractArtifact(
+      SIPABroadcasterContractArtifactJson as unknown as NoirCompiledContract,
+    )
+  }
+  return _cachedSipaBroadcasterArtifact
 }

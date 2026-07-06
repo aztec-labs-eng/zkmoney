@@ -8,7 +8,7 @@
  * (lives in SDK) which has identical semantics minus encryption + persistence.
  *
  * Backed by `RecordStorage<PendingTxRecord>` (the same primitive
- * `WithdrawalStorage` uses) wrapped through `EncryptedStorageAdapter`.
+ * the bridge stores use) wrapped through `EncryptedStorageAdapter`.
  *
  * Passive eviction model:
  *   - `get`/`list` filter expired records out (UI sees them as gone).
@@ -81,7 +81,7 @@ export class PendingTxStore implements IPendingTxStore {
    * (persisted record reveals recipient/amount, must be encrypted).
    *
    * First call must pass an adapter. Subsequent calls return the same
-   * instance and the adapter argument is ignored (matches `WithdrawalStorage`
+   * instance and the adapter argument is ignored (matches the bridge stores'
    * pattern).
    */
   static get(storage?: IStorageAdapter): PendingTxStore {
@@ -236,7 +236,7 @@ export class PendingTxStore implements IPendingTxStore {
 
   /**
    * Bonus listener over the full non-expired list — not part of
-   * `IPendingTxStore` but mirrors the `WithdrawalStorage` API for UI hooks
+   * `IPendingTxStore` but mirrors the bridge stores' API for UI hooks
    * that want a list snapshot without repeated `list()` calls.
    *
    * The kernel `RecordStorage.onListChanged` fires on every persisted write

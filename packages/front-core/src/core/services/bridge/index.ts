@@ -4,7 +4,22 @@ export type { RecordStorageOptions } from "./RecordStorage"
 export { WithdrawalStorage } from "./WithdrawalStorage"
 
 export { WITHDRAWAL_TERMINAL_PHASES } from "./types"
-export type { WithdrawalPhase, WithdrawalProvenance, WithdrawalRecord } from "./types"
+export type {
+  WithdrawalCancelReason,
+  WithdrawalPhase,
+  WithdrawalProvenance,
+  WithdrawalRecord,
+} from "./types"
+
+export {
+  WithdrawalTrackingService,
+  WITHDRAWAL_DELAYED_THRESHOLD_MS,
+  isWithdrawalDelayed,
+} from "./WithdrawalTrackingService"
+export type {
+  WithdrawalTrackerNode,
+  WithdrawalTrackingServiceOptions,
+} from "./WithdrawalTrackingService"
 
 export {
   ActivityFeed,
@@ -26,5 +41,3 @@ export type {
 
 export { groupBridgeHistory, bridgeGroupKey } from "./groupBridgeHistory"
 export type { BridgeGroup, GroupProvenance } from "./groupBridgeHistory"
-
-export { WithdrawalTrackingService } from "./WithdrawalTrackingService"

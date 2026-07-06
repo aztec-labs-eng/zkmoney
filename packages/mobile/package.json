@@ -22,6 +22,7 @@
       "@obsidion/front-core": "workspace:../obsidion/front-core-mobile",
       "@obsidion/sdk": "workspace:../obsidion/sdk-mobile",
       "@obsidion/l1-bridge": "workspace:../obsidion/l1-bridge-mobile",
+      "@oxide/l1-contracts": "workspace:../obsidion/l1-contracts-mobile",
       "zod": "^3.23.8",
       "valtio": "2.1.8"
     },

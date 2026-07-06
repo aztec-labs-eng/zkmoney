@@ -106,7 +106,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     // ── 1. Asserted-token sandbox bring-up ──
     // The zk fixture is bound to a single account; route all three roles to
     // DEFAULT_ACCOUNT_INDEX and align the sandbox's relayer + holder there too
-    // so the L1 deposit / L2 claim seeds that same account's private balance.
+    // so the L1 deposit / lazy-claim deposit seeds that same account's private balance.
     const sandbox = await setupAssertedTokenSandbox({
       relayerAccountIndex: DEFAULT_ACCOUNT_INDEX,
       holderAccountIndex: DEFAULT_ACCOUNT_INDEX,

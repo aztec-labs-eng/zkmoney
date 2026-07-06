@@ -16,7 +16,7 @@ import type {
 } from "@obsidion/front-core"
 import { PENDING_HINT_TTL_MS } from "@obsidion/front-core"
 
-const AZTEC_TYPE = "obsidion.xyz/aztec-send-transfer:1.1"
+const AZTEC_TYPE = "obsidion.xyz/aztec-send-transfer:2.0"
 const TEXT_TYPE = "xmtp.org/text:1.0"
 const CONNECT_BACK_TYPE = "obsidion.xyz/connect-back:1.0"
 

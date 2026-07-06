@@ -1,0 +1,93 @@
+import { beforeEach, describe, expect, it } from "vitest"
+import type { Address } from "viem"
+import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
+import { resetSingleton } from "../../__test-helpers__/resetSingleton"
+import {
+  SIPADepositStore,
+  type SIPADepositPhase,
+  type SIPADepositRecord,
+} from "../../../src/core/services/deposits/SIPADepositStore"
+
+const SIPA_ADDR = "0xAbCdEf0123456789abcdef0123456789abcdef01" as Address
+const RECIPIENT = "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456"
+
+function makeFallback(): Omit<SIPADepositRecord, "sipaAddress" | "phase"> {
+  return {
+    recipientL2Address: RECIPIENT,
+    messageSecret: "0x" + "11".repeat(32),
+    recipientHash: "0x" + "22".repeat(32),
+    recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+    l1ChainId: 11155111,
+    amount: "12.5",
+    tokenSymbol: "USDC",
+    startTime: 1000,
+  }
+}
+
+function freshStore(): SIPADepositStore {
+  resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
+  return SIPADepositStore.get(new InMemoryStorageAdapter())
+}
+
+describe("SIPADepositStore", () => {
+  let store: SIPADepositStore
+
+  beforeEach(() => {
+    store = freshStore()
+  })
+
+  it("creates via fallback, keys lowercased, and reads back", async () => {
+    await store.upsert(SIPA_ADDR, { phase: "broadcast" }, makeFallback())
+    const record = store.get(SIPA_ADDR.toLowerCase() as Address)
+    expect(record?.sipaAddress).toBe(SIPA_ADDR)
+    expect(record?.phase).toBe("broadcast")
+    expect(store.list()).toHaveLength(1)
+  })
+
+  it("throws when patching a missing record without a fallback", async () => {
+    await expect(store.upsert(SIPA_ADDR, { phase: "sweeping" })).rejects.toThrow(/no existing/)
+  })
+
+  it("shallow-merges patches onto the existing record", async () => {
+    await store.upsert(SIPA_ADDR, { phase: "broadcast" }, makeFallback())
+    await store.upsert(SIPA_ADDR, {
+      phase: "pendingClaim",
+      inboxIndex: "42",
+      netAmount: "12400000",
+    })
+    const record = store.get(SIPA_ADDR)
+    expect(record?.phase).toBe("pendingClaim")
+    expect(record?.inboxIndex).toBe("42")
+    expect(record?.messageSecret).toBe(makeFallback().messageSecret)
+  })
+
+  it("stamps endTime exactly on the terminal phases {claimed, failed, recovered}", async () => {
+    const terminal: SIPADepositPhase[] = ["claimed", "failed", "recovered"]
+    const nonTerminal: SIPADepositPhase[] = [
+      "resolved",
+      "funded",
+      "broadcast",
+      "sweeping",
+      "pendingClaim",
+      "recoverable",
+    ]
+    for (const [i, phase] of nonTerminal.entries()) {
+      const addr = `0x${String(i).padStart(2, "0")}${"00".repeat(19)}` as Address
+      await store.upsert(addr, { phase }, makeFallback())
+      expect(store.get(addr)?.endTime).toBeUndefined()
+    }
+    for (const [i, phase] of terminal.entries()) {
+      const addr = `0xff${String(i).padStart(2, "0")}${"00".repeat(18)}` as Address
+      await store.upsert(addr, { phase }, makeFallback())
+      expect(store.get(addr)?.endTime).toBeGreaterThan(0)
+    }
+  })
+
+  it("notifies list listeners on upsert", async () => {
+    const snapshots: SIPADepositRecord[][] = []
+    store.onListChanged((records) => snapshots.push(records))
+    await store.upsert(SIPA_ADDR, { phase: "broadcast" }, makeFallback())
+    expect(snapshots.at(-1)).toHaveLength(1)
+    expect(snapshots.at(-1)?.[0]?.phase).toBe("broadcast")
+  })
+})

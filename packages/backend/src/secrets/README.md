@@ -30,6 +30,7 @@ values when both define the same key.
 | `/obsidion/<env>/fees/`                 | `fees/app.ts`             | *(empty after FPC refactor 0eb2285e2 — sponsor-zk is on-chain)*    |
 | `/obsidion/<env>/email-registry-jwk/`   | `email-registry-jwk-cron` | *(none; reads ADMIN_SECRET_KEY from common)*                       |
 | `/obsidion/<env>/ens-gateway/`          | `ens-gateway/app.ts`      | `GATEWAY_SIGNER_PRIVATE_KEY`, `RESOLVER_ADDRESS`, `ROLLUP_ID`, `APP_ATTEST_ENABLED`, `DATABASE_URL` (rds-bootstrap) |
+| `/obsidion/<env>/account-service/`      | `account-service/app.ts`  | `OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN`, `OXIDE_ACCOUNT_BUNDLER_KMS_KEY_ARN`, `OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN`, `OXIDE_ACCOUNT_REGISTRY`, `OXIDE_ACCOUNT_FACTORY`, `OXIDE_ACCOUNT_PAYMASTER`, `OXIDE_ACCOUNT_L1_RPC_URL`, `OXIDE_ACCOUNT_CHAIN_ID`, `DATABASE_URL` (rds-bootstrap) *(operator keys are KMS arns in staging/prod — §4.7 custody; raw `*_PRIVATE_KEY` is dev/IS_TEST_MODE only)* |
 | `/obsidion/<env>/email-registry/`       | `email-registry/app.ts`   | `DATABASE_URL` (rds-bootstrap)                                     |
 | `/obsidion/<env>/mailgun-deliver/`      | `mailgun-deliver` Lambda  | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `MAILGUN_FROM`                |
 | `/obsidion/<env>/compose/`              | dev-tier deploy workflow  | DB passwords + `OBSIDION_SECRETS_SOURCE`/`OBSIDION_TIER`/`AWS_REGION` |

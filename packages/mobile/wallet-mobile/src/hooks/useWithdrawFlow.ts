@@ -6,13 +6,19 @@
  * `TokenService.exitToL1Private`, `WithdrawalStorage`, and
  * `WithdrawalTrackingService` so the view layer only sees getters + actions.
  *
+ * Finalization is chain-watched, not relayer-polled: oxide's relayer finalizes
+ * the L2→L1 exit headlessly, so once the burn is mined the hook only ARMS the
+ * `WithdrawalTrackingService` watcher (`watch`, not an HTTP POST) and the
+ * tracker observes chain to `done`.
+ *
  * Timing critical to remember:
- *   - Pre-POST persistence: the record is written to WithdrawalStorage at phase
+ *   - Pre-arm persistence: the record is written to WithdrawalStorage at phase
  *     "submitting" BEFORE `exitToL1Private` is awaited. This covers an app
- *     kill between signing and the first relayer POST (resumeAll picks it up).
+ *     kill between signing and the first watcher tick (resumeAll picks it up).
  *   - Mined persistence: once exitToL1Private resolves, the localId-keyed
- *     record is patched with l2TxHash/blockNumber/rawAmount and
- *     phase='l2_mined'. l2TxHash is a secondary lookup, not the store key.
+ *     record is patched with l2TxHash/blockNumber/rawAmount via `markMined`
+ *     (phase='l2_mined'), then `tracker.watch(record)` arms the chain watcher.
+ *     l2TxHash is a secondary lookup, not the store key.
  *   - Double-tap guard: `inFlightRef` blocks a re-entrant submit() if the OS
  *     or a human double-tap beats the SwiftUI prop-disable window.
  *   - Abort cleanup: errors from exitToL1Private are classified by
@@ -59,7 +65,6 @@ import {
   type WithdrawalProvenance,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { RELAYER_URL, RELAYER_HEADERS } from "../config"
 import { useInFlowCancel } from "./useInFlowCancel"
 
 /**
@@ -114,7 +119,7 @@ interface PendingDraft {
    * failure doesn't clobber the race-terminal subscriber's authoritative
    * cancel-related writeback. Mirrors the storage patch in `detailedStatusOff`.
    */
-  l2TxHash?: string
+  l2TxHash?: Hex
 }
 
 export interface WithdrawFlowState {
@@ -274,6 +279,12 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   // `inFlightAttemptRef` pattern in `SendFundsLinkNative.handleSendTap`
   // and `usePaymentFlow.handleConfirmSend`.
   const inFlightAttemptRef = useRef<symbol | null>(null)
+
+  // Pre-mine `failed` retry: `retry` writes the failed row's localId here
+  // before re-running the burn, and `runWithdraw` consumes it exactly once so
+  // the row transitions (failed → submitting) instead of minting a ghost row.
+  // Undefined for a fresh (non-retry) run.
+  const pendingReuseLocalIdRef = useRef<string | undefined>(undefined)
 
   // ─── Lazy-start prepare ──────────────────────────────────────────────────
   //
@@ -491,9 +502,14 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       // the same correlation key (mirrors `usePaymentFlow.handleConfirmSend`).
       const operationId = nextOperationId("withdraw")
 
-      // Snapshot everything that crosses the await boundary.
+      // Snapshot everything that crosses the await boundary. A pre-mine
+      // `failed` retry reuses the failed row's localId (set by `retry` in
+      // `pendingReuseLocalIdRef`, consumed exactly once here) so the row
+      // transitions (failed → submitting) rather than orphaning a ghost row.
+      const reuseLocalId = pendingReuseLocalIdRef.current
+      pendingReuseLocalIdRef.current = undefined
       const draft: PendingDraft = {
-        localId: generateLocalId(),
+        localId: reuseLocalId ?? generateLocalId(),
         operationId,
         recipient,
         recipientAlias,
@@ -507,11 +523,11 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       // `startWithdraw` runs speculatively while the confirm screen is shown.
 
       const store = WithdrawalStorage.get(asyncStorageAdapter)
-      const tracker = WithdrawalTrackingService.get({
-        store,
-        relayerUrl: RELAYER_URL,
-        relayerHeaders: RELAYER_HEADERS,
-      })
+      // Boot-wired singleton (app/_layout). Finalization is chain-watched:
+      // once the burn is mined, `tracker.watch(record)` arms the on-chain
+      // watcher (no HTTP POST) and oxide's relayer finalizes the L2→L1 exit
+      // headlessly.
+      const tracker = WithdrawalTrackingService.get()
       const lifecycle = TxLifecycleService.getInstance()
 
       // 1. Pre-POST persistence — record exists before the sign step so a crash
@@ -715,18 +731,18 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
                 settled.amount.toString(),
               )
               // race-in-prep gating. If a Cancel/Speed-Up race is
-              // being prepared for this L2 tx hash, skip `tracker.submit`
+              // being prepared for this L2 tx hash, skip `tracker.watch`
               // — the race-terminal subscriber owns both the mined-as-
-              // original (calls tracker.submit) and mined-as-replacement
+              // original (calls tracker.watch) and mined-as-replacement
               // (writes phase=failed via cancelByLocalId) outcomes.
               const raceInPrep = lifecycle.isRaceInPrep(settled.txHash)
               if (!raceInPrep) {
                 try {
-                  await tracker.submit(minedRecord)
+                  await tracker.watch(minedRecord)
                 } catch (trackerErr) {
-                  console.warn("[useWithdrawFlow] detached: tracker.submit failed:", trackerErr)
+                  console.warn("[useWithdrawFlow] detached: tracker.watch failed:", trackerErr)
                   setTimeout(() => {
-                    void tracker.submit(minedRecord).catch((retryErr) => {
+                    void tracker.watch(minedRecord).catch((retryErr) => {
                       console.warn(
                         "[useWithdrawFlow] detached: in-session tracker retry failed:",
                         retryErr,
@@ -800,11 +816,31 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
             "[useWithdrawFlow] L2 burn submitted but pending-record persist failed:",
             err.message,
           )
-          // The row stays at phase: "submitting" so the activity feed shows
-          // it as in-flight; tracker.submit will run on the next mount.
-          // Do NOT call store.patch with phase: "failed" — the tx is on-
-          // chain. Surface the failure to the modal so the user can navigate
-          // to Activity to monitor the tx.
+          // The L2 burn IS on-chain — the error carries its hash. Persist that
+          // hash onto the seed row (awaited, here in the runner's own catch) so
+          // a later retry sees `record.l2TxHash` and RE-CHECKS via the tracker
+          // instead of re-burning (double-spend). Keep phase "submitting" (NOT
+          // "failed") in storage — the tx landed; the watcher / resumeAll
+          // finalizes it. Prefer the error's hash; fall back to the Mining
+          // hash captured synchronously into `pendingDraftRef`.
+          const observedTxHash = isHash(err.txHash)
+            ? err.txHash
+            : pendingDraftRef.current?.l2TxHash
+          if (observedTxHash) {
+            try {
+              await store.patch(draft.localId, {
+                phase: "submitting",
+                l2TxHash: observedTxHash,
+              })
+            } catch (patchErr) {
+              console.warn(
+                "[useWithdrawFlow] failed to persist l2TxHash after persist error:",
+                patchErr,
+              )
+            }
+          }
+          // Surface the failure to the modal so the user can navigate to
+          // Activity to monitor the tx.
           setErrorMessage(`Submitted; tracking failed: ${err.cause.message}`)
           setStep("failed")
           pendingDraftRef.current = null
@@ -853,10 +889,21 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           // route to. Free the registry entry.
           lifecycle.unregisterRowSource(draft.localId)
         } else {
+          // Post-sign failure: the burn MAY have dispatched. If the wallet
+          // reached `Mining` it emitted the L2 hash, captured synchronously
+          // into `pendingDraftRef.current.l2TxHash` (the async detailedStatus
+          // patch is NOT guaranteed to have landed yet). Persist it onto the
+          // failed row — awaited, in the runner's own catch — so the failed row
+          // carries the hash whenever the burn was ever broadcast. `retry` then
+          // RE-CHECKS (never re-burns) for any row with an `l2TxHash`; a
+          // hash-less failed row reliably means "never dispatched" (failure
+          // before Mining) — the only case safe to re-burn.
+          const observedTxHash = pendingDraftRef.current?.l2TxHash
           try {
             await store.patch(draft.localId, {
               phase: "failed",
               error: message,
+              ...(observedTxHash ? { l2TxHash: observedTxHash } : {}),
             })
           } catch (patchErr) {
             console.warn("[useWithdrawFlow] failed to mark failed seed record:", patchErr)
@@ -938,34 +985,56 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     void submit()
   }, [submit])
 
+  /**
+   * Retry from a `failed` row. Splits on whether the burn was ever broadcast:
+   *
+   * - Post-mine ("Check again"): the row carries an `l2TxHash` — the burn is
+   *   mined + published and irreversibly finalizable (by our relayer or any
+   *   third party), so the ONLY lever is to re-poll chain via the tracker. A
+   *   re-burn would double-spend. The runner's catch persists the L2 hash onto
+   *   the row whenever `Mining` was reached, so "has l2TxHash" reliably means
+   *   "was broadcast" — not merely "the store happened to save it".
+   * - Pre-mine ("Try again"): no `l2TxHash` means the failure landed BEFORE
+   *   `Mining` ever emitted (never dispatched), so re-run the burn here, reusing
+   *   the failed row's localId (via `pendingReuseLocalIdRef`) so the row
+   *   transitions (failed → submitting) rather than orphaning a ghost row. Runs
+   *   through the eager confirm path (`startWithdraw`) — no speculative dwell.
+   */
   const retry = useCallback(async () => {
     if (!activeKey) {
       setErrorMessage("No in-flight withdrawal to retry.")
       return
     }
     const store = WithdrawalStorage.get(asyncStorageAdapter)
-    const tracker = WithdrawalTrackingService.get({
-      store,
-      relayerUrl: RELAYER_URL,
-      relayerHeaders: RELAYER_HEADERS,
-    })
     const record = store.get(activeKey)
-    if (!record?.l2TxHash) {
-      // Pre-mine record — can't retry from the tracker's perspective.
-      // Caller should re-initiate the full flow instead.
-      setErrorMessage("Retry requires a mined transaction. Start a new withdrawal.")
-      setStep("failed")
+    if (record?.l2TxHash) {
+      try {
+        await WithdrawalTrackingService.get().retry(record.l2TxHash)
+        setStep("sending")
+        setErrorMessage("")
+      } catch (err) {
+        console.warn("[useWithdrawFlow] check-again failed:", err)
+        setErrorMessage(
+          err instanceof Error ? err.message : "Couldn't re-check the withdrawal.",
+        )
+      }
       return
     }
-    try {
-      await tracker.retry(record.l2TxHash)
-      setStep("sending")
-      setErrorMessage("")
-    } catch (err) {
-      console.warn("[useWithdrawFlow] retry failed:", err)
-      setErrorMessage(err instanceof Error ? err.message : "Retry failed.")
+    // Pre-mine retry: the burn was never dispatched when either the row was
+    // removed (a pre-sign failure) OR it is a definitively-recorded pre-Mining
+    // `failed` row (phase "failed", no `l2TxHash`). Re-run it, reusing the
+    // failed row's localId so the row transitions rather than orphaning a ghost.
+    // A row still at `submitting` with no hash is AMBIGUOUS — a persist race
+    // could hide a broadcast burn — so it is NEVER re-burned (the plan's
+    // explicit "never broadcast" gate, not a bare `!l2TxHash`); it is left as
+    // in-flight for the watcher / resumeAll to finalize.
+    if (!record || record.phase === "failed") {
+      pendingReuseLocalIdRef.current = activeKey
+      startWithdraw()
+      return
     }
-  }, [activeKey])
+    setErrorMessage("This withdrawal is still finalizing — check Activity.")
+  }, [activeKey, startWithdraw])
 
   const reset = useCallback(() => {
     setSigning(false)

@@ -241,8 +241,26 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
   [Network.TESTNET]: {
     manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
     version: "v4",
+    expectedGitSha: "fa29149ef74b790fe983dee1b489e250a82ccd81",
   },
   // sandbox / mainnet: no manifest — the oxide code path never runs there.
+}
+
+// The `dev` env profile — oxide's live v4 deployment on Sepolia. It is NOT in
+// OXIDE_ENV_PROFILES (that map holds the shipped per-network default, staging);
+// it is selected only when EXPO_PUBLIC_OXIDE_ENV=dev (wallet-mobile config.ts),
+// and the release guard blocks it from a shipped binary unless the local-smoke
+// escape hatch (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE) is set.
+// `expectedGitSha` is the FULL 40-char deploy sha of the pinned cut; the
+// boot-time drift WARN (OxideEnvRegistryClient) compares the live tuple.gitSha
+// against it full-to-full. Both the shipped staging profile and this dev
+// override carry it, and the pin follows STAGING rolls — dev.json and
+// staging.json currently deploy the same cut. Re-pin both alongside
+// vendor/oxide (§5.5) per staging roll.
+export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
+  manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
+  version: "v4",
+  expectedGitSha: "fa29149ef74b790fe983dee1b489e250a82ccd81",
 }
 
 // ── Service ports ────────────────────────────────────────────────────
@@ -253,11 +271,10 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
 
 export const SERVICE_PORTS = {
   oidcKeyRegistry: 5010,
-  ensGateway: 5030,
   fees: 5040,
   senderDiscovery: 5050,
+  accountService: 5060,
   addressRegistry: 8082,
-  bridgeRelayer: 3457,
 } as const
 
 // ── BEGIN AUTO-GEN: contract class ids ──
@@ -276,7 +293,7 @@ export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> =
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x160e213d31f66f66a0cb1233857c57734d9e5563d8e527ba155cc84dc742eb14"
+  "0x276e3b3a71937b995333e0df41a6022065e525b20d4356301ebdf1eb7c3413cf"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──

@@ -30,7 +30,6 @@ import { useWithdrawIntegration } from "./useWithdrawIntegration"
 import type { WithdrawFlowHandle } from "./types"
 
 export type { WithdrawFlowHandle } from "./types"
-export { buildRecentWithdrawWallets } from "./recentWallets"
 
 export interface WithdrawFlowNativeProps {
   /**

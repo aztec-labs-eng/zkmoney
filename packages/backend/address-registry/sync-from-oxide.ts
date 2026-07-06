@@ -30,9 +30,14 @@ import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 // removes if a pre-demotion file still carries an `enclave` section).
 //
 // oxide publishes an env-registry manifest (schema v2) at OXIDE_ENV_REGISTRY_URL.
-// `versions.<vN>.current` is the live tuple; the fields lifted here are:
+// `versions.<vN>.current` is the live per-version tuple; schema-v2 `dev.json`
+// additionally relocated the deployment-wide `token` into a top-level `shared`
+// block (sibling of `versions`). The fields lifted here are:
 //   { "schemaVersion": "2",
-//     "versions": { "v4": { "current": { portal, token, l2Token, ... } } } }
+//     "shared": { "token" },
+//     "versions": { "v4": { "current": { portal, l2Token, ... } } } }
+// `token` is sourced `shared ?? current` (the `current` fallback covers
+// `staging.json`'s flat layout); `portal` / `l2Token` stay per-version `current`.
 //
 // The CANONICAL manifest validation lives in
 // packages/contracts/src/services/OxideEnvRegistryClient.ts (whole tuple).
@@ -129,8 +134,12 @@ export function extractOxideAddresses(manifest: unknown, version: string): Oxide
     throw new Error(`oxide env registry: versions.${version}.current is missing`)
   }
   const current = versionBlock.current
+  // `token` moved to the top-level `shared` block in `dev.json`; `staging.json`
+  // still carries it flat in `current`. Source it `shared ?? current`.
+  // `portal` / `l2Token` are per-version and stay in `current`.
+  const shared: Record<string, unknown> = isRecord(manifest.shared) ? manifest.shared : {}
   return {
-    token: requireAddress(current.token, L1_ADDRESS, "token"),
+    token: requireAddress(shared.token ?? current.token, L1_ADDRESS, "token"),
     portal: requireAddress(current.portal, L1_ADDRESS, "portal"),
     l2Token: requireAddress(current.l2Token, L2_ADDRESS, "l2Token"),
   }

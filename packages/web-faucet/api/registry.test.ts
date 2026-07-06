@@ -102,6 +102,52 @@ describe("resolveTokenAddress", () => {
   })
 })
 
+// dev.json relocated the deployment-wide `token` into a top-level `shared` block;
+// `current` no longer carries it. The faucet shares the runtime parser, so it must
+// source the token `shared ?? current` to track the live v4 layout.
+function mockDevManifest(
+  sharedToken: unknown,
+  currentOverrides: Record<string, unknown> = {},
+  stream = "v4",
+) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url.endsWith("staging.json")) {
+        return jsonResponse({
+          schemaVersion: "2",
+          shared: { token: sharedToken },
+          versions: { [stream]: { current: currentTuple({ token: undefined, ...currentOverrides }) } },
+        })
+      }
+      throw new Error(`unexpected url ${url}`)
+    }),
+  )
+}
+
+describe("resolveTokenAddress — dev.json shared-block shape", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("sources the token from the top-level shared block when current omits it", async () => {
+    mockDevManifest(SEED_TOKEN)
+    const { resolveTokenAddress } = await import("./registry")
+    expect(await resolveTokenAddress()).toBe(SEED_TOKEN)
+  })
+
+  it("prefers shared.token over a stale token left in current", async () => {
+    const stale = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"
+    mockDevManifest(SEED_TOKEN, { token: stale })
+    const { resolveTokenAddress } = await import("./registry")
+    expect(await resolveTokenAddress()).toBe(SEED_TOKEN)
+  })
+
+  it("throws when neither shared nor current carries a valid token", async () => {
+    mockDevManifest("0x1234")
+    const { resolveTokenAddress } = await import("./registry")
+    await expect(resolveTokenAddress()).rejects.toThrow(/token is missing or malformed/)
+  })
+})
+
 // Build minimal Vercel req/res doubles.
 function mockReq(overrides: Partial<{ method: string; headers: Record<string, string>; body: unknown }>) {
   return {

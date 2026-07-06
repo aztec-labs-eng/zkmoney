@@ -1,0 +1,215 @@
+/**
+ * Tier-A op allowlist (plan §4.3) — a neutral module shared by the paymaster
+ * `sponsor` (sign-time) and the bundler `bundle` (relay-time) so the two call
+ * sites can never drift. It is the security core: it bounds *what op* the
+ * paymaster will pay for and *at what gas*.
+ *
+ * A sponsorable op is an ERC-7821 batch (`execute(mode, executionData)`) in one
+ * of exactly four shapes — `[userSignup]` optionally followed, IN ORDER, by an
+ * `addAuthKey` then a `setData`:
+ *   1. `[userSignup]`
+ *   2. `[userSignup, addAuthKey]`
+ *   3. `[userSignup, setData]`
+ *   4. `[userSignup, addAuthKey, setData]`
+ * `addAuthKey` (on the sender, empty metadata) installs the account's first r1
+ * key; `setData` (on the sender, zero value) writes ONLY the pinned XMTP binding
+ * key with a length-capped value. Together they let a k1-bootstrapped account
+ * claim its name, install its passkey, and publish its XMTP address in one
+ * popup-free sponsored op. Call 0 is always the name claim (its `name_hash` is
+ * ledgered). The `addAuthKey` empty-metadata bound and the `setData`
+ * pinned-key + length bound are load-bearing: without them a trailing call would
+ * smuggle an arbitrary sponsored storage write. A swapped or duplicated
+ * `userSignup`, a wrong-target/selector trailing call, non-empty `addAuthKey`
+ * metadata, a `setData` to any other key / over cap / non-zero value, calls out
+ * of order, extra calls, and empty / smuggled / mixed batches are all rejected.
+ */
+
+import {
+  type AbiFunction,
+  type Address,
+  type Hex,
+  decodeAbiParameters,
+  decodeFunctionData,
+  getAbiItem,
+  getAddress,
+  pad,
+  parseAbiParameters,
+  size,
+  slice,
+  toFunctionSelector,
+} from "viem"
+import { OxideAccountAbi, RegistryAbi, type PackedUserOperation } from "@oxide/l1-contracts"
+import { XMTP_KV_KEY } from "@obsidion/core/oxide"
+import type { GasCaps } from "../config.js"
+
+export interface OpAllowlistConfig {
+  registry: Address
+  /** The OxidePaymaster this service signs for; a relayed op must name exactly it. */
+  paymaster: Address
+  gasCaps: GasCaps
+  paymasterVerificationGasLimit: bigint
+  paymasterPostOpGasLimit: bigint
+}
+
+export type OpAllowlistResult =
+  | { ok: true; nameHash: Hex | null }
+  | { ok: false; reason: string }
+
+// ERC-7821 single-batch mode (CALLTYPE_BATCH, EXECTYPE_DEFAULT, no opData) —
+// module-private in the pin (account.ts), redefined here for the decode check.
+const EXECUTE_BATCH_MODE = pad("0x01", { size: 32, dir: "right" })
+
+const sel = (abi: readonly unknown[], name: string): Hex =>
+  toFunctionSelector(getAbiItem({ abi, name } as any) as AbiFunction)
+
+const USER_SIGNUP_SELECTOR = sel(RegistryAbi, "userSignup")
+const ADD_AUTH_KEY_SELECTOR = sel(OxideAccountAbi, "addAuthKey")
+const SET_DATA_SELECTOR = sel(OxideAccountAbi, "setData")
+
+// The pinned XMTP binding is the ONLY key a sponsored setData may write, and its
+// value is length-capped so the sponsored storage write stays bounded. 128 bytes
+// covers the 86-byte v1 envelope with margin; any growth past the cap is a
+// service-first deploy (raise this before shipping a client that emits it).
+const MAX_XMTP_BINDING_BYTES = 128
+
+const reject = (reason: string): OpAllowlistResult => ({ ok: false, reason })
+
+type InnerCall = { target: Address; value: bigint; data: Hex }
+
+const selectorOf = (data: Hex): Hex => (size(data) >= 4 ? slice(data, 0, 4) : "0x")
+
+/** Validate a trailing `addAuthKey` on the sender with empty metadata. Returns a reject reason or null. */
+function checkAddAuthKey(call: InnerCall, sender: Address): string | null {
+  if (call.value !== 0n) return "addAuthKey call must carry zero value"
+  if (getAddress(call.target) !== getAddress(sender)) return "addAuthKey target is not the sender account"
+  if (selectorOf(call.data) !== ADD_AUTH_KEY_SELECTOR) return "trailing addAuthKey selector mismatch"
+  try {
+    const decoded = decodeFunctionData({ abi: OxideAccountAbi, data: call.data })
+    if (decoded.functionName !== "addAuthKey") return "trailing call is not addAuthKey"
+    if (size(decoded.args[1] as Hex) !== 0) return "addAuthKey metadata must be empty"
+  } catch {
+    return "addAuthKey calldata is not decodable"
+  }
+  return null
+}
+
+/** Validate a trailing `setData` on the sender writing ONLY the pinned XMTP key, value ≤ cap. */
+function checkSetData(call: InnerCall, sender: Address): string | null {
+  if (call.value !== 0n) return "setData call must carry zero value"
+  if (getAddress(call.target) !== getAddress(sender)) return "setData target is not the sender account"
+  if (selectorOf(call.data) !== SET_DATA_SELECTOR) return "trailing setData selector mismatch"
+  try {
+    const decoded = decodeFunctionData({ abi: OxideAccountAbi, data: call.data })
+    if (decoded.functionName !== "setData") return "trailing call is not setData"
+    const key = decoded.args[0] as Hex
+    const value = decoded.args[1] as Hex
+    if (key.toLowerCase() !== XMTP_KV_KEY.toLowerCase()) return "setData key is not the pinned XMTP binding key"
+    if (size(value) > MAX_XMTP_BINDING_BYTES) return "setData value exceeds the XMTP binding cap"
+  } catch {
+    return "setData calldata is not decodable"
+  }
+  return null
+}
+
+export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConfig): OpAllowlistResult {
+  // 1. The outer call must be execute(EXECUTE_BATCH_MODE, executionData).
+  let mode: Hex
+  let executionData: Hex
+  try {
+    const decoded = decodeFunctionData({ abi: OxideAccountAbi, data: userOp.callData })
+    if (decoded.functionName !== "execute") return reject(`callData is not execute (${decoded.functionName})`)
+    ;[mode, executionData] = decoded.args as [Hex, Hex]
+  } catch {
+    return reject("callData is not a decodable execute(mode, executionData) call")
+  }
+  if (mode.toLowerCase() !== EXECUTE_BATCH_MODE.toLowerCase()) {
+    return reject("execute mode is not the ERC-7821 single-batch mode")
+  }
+  // A sponsored op never deploys — the account is bootstrapped before signup.
+  if (size(userOp.initCode) !== 0) return reject("initCode must be empty")
+
+  // 2. One to three inner calls: userSignup on the Registry, optionally followed
+  //    IN ORDER by addAuthKey and setData on the sender.
+  let calls: readonly InnerCall[]
+  try {
+    ;[calls] = decodeAbiParameters(
+      parseAbiParameters("(address target,uint256 value,bytes data)[]"),
+      executionData,
+    ) as [readonly InnerCall[]]
+  } catch {
+    return reject("executionData is not a decodable call batch")
+  }
+  if (calls.length < 1 || calls.length > 3) {
+    return reject(`batch must hold one to three calls (got ${calls.length})`)
+  }
+
+  // Call 0: userSignup on the Registry. Its nameHash is the one this service ledgers.
+  const signupCall = calls[0]
+  if (signupCall.value !== 0n) return reject("sponsored call must carry zero value")
+  const signupSelector = size(signupCall.data) >= 4 ? slice(signupCall.data, 0, 4) : "0x"
+
+  let nameHash: Hex | null = null
+  if (getAddress(signupCall.target) !== getAddress(config.registry)) {
+    return reject("userSignup target is not the Registry")
+  }
+  if (signupSelector !== USER_SIGNUP_SELECTOR) return reject("inner selector is not userSignup")
+  try {
+    const inner = decodeFunctionData({ abi: RegistryAbi, data: signupCall.data })
+    const user = inner.args[0] as { nameHash: Hex }
+    nameHash = user.nameHash
+  } catch {
+    return reject("userSignup calldata is not decodable")
+  }
+
+  // Trailing calls, IN ORDER: an optional addAuthKey then an optional setData on
+  // the sender. The four sanctioned shapes are [userSignup], [userSignup,
+  // addAuthKey], [userSignup, setData], [userSignup, addAuthKey, setData]; any
+  // other ordering or combination is rejected here.
+  const trailing = calls.slice(1)
+  if (trailing.length === 1) {
+    const selector = selectorOf(trailing[0].data)
+    if (selector === ADD_AUTH_KEY_SELECTOR) {
+      const reason = checkAddAuthKey(trailing[0], userOp.sender)
+      if (reason) return reject(reason)
+    } else if (selector === SET_DATA_SELECTOR) {
+      const reason = checkSetData(trailing[0], userOp.sender)
+      if (reason) return reject(reason)
+    } else {
+      return reject("second call is neither addAuthKey nor setData")
+    }
+  } else if (trailing.length === 2) {
+    // The only valid two-trailing shape is [addAuthKey, setData], in that order.
+    const addReason = checkAddAuthKey(trailing[0], userOp.sender)
+    if (addReason) return reject(addReason)
+    const setReason = checkSetData(trailing[1], userOp.sender)
+    if (setReason) return reject(setReason)
+  }
+
+  // 3. Cap every client-controlled packed gas field.
+  const verificationGasLimit = BigInt(slice(userOp.accountGasLimits, 0, 16))
+  const callGasLimit = BigInt(slice(userOp.accountGasLimits, 16, 32))
+  const maxPriorityFeePerGas = BigInt(slice(userOp.gasFees, 0, 16))
+  const maxFeePerGas = BigInt(slice(userOp.gasFees, 16, 32))
+  const { gasCaps } = config
+  if (verificationGasLimit > gasCaps.maxVerificationGasLimit) return reject("verificationGasLimit over cap")
+  if (callGasLimit > gasCaps.maxCallGasLimit) return reject("callGasLimit over cap")
+  if (userOp.preVerificationGas > gasCaps.maxPreVerificationGas) return reject("preVerificationGas over cap")
+  if (maxFeePerGas > gasCaps.maxFeePerGas) return reject("maxFeePerGas over cap")
+  if (maxPriorityFeePerGas > gasCaps.maxPriorityFeePerGas) return reject("maxPriorityFeePerGas over cap")
+
+  // 4. The op is always sponsored by OUR paymaster — at sign the server stub sets it,
+  //    at relay the full sponsored data carries it. Require the exact shape so a short
+  //    slice can't skip the cap check and a wrong-paymaster slice can't be relayed:
+  //    a 20-byte address + two 16-byte gas fields, the address equal to ours, gas
+  //    under the server ceilings.
+  if (size(userOp.paymasterAndData) < 52) return reject("paymasterAndData is missing or too short")
+  if (getAddress(slice(userOp.paymasterAndData, 0, 20)) !== getAddress(config.paymaster)) {
+    return reject("paymasterAndData names a different paymaster")
+  }
+  const pmVerificationGas = BigInt(slice(userOp.paymasterAndData, 20, 36))
+  const pmPostOpGas = BigInt(slice(userOp.paymasterAndData, 36, 52))
+  if (pmVerificationGas > config.paymasterVerificationGasLimit) return reject("paymaster verificationGasLimit over cap")
+  if (pmPostOpGas > config.paymasterPostOpGasLimit) return reject("paymaster postOpGasLimit over cap")
+
+  return { ok: true, nameHash }
+}

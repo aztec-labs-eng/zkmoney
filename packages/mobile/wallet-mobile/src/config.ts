@@ -8,6 +8,12 @@ import {
   resolveOxideEnvProfile,
   readTimingBenchFlag,
 } from "@obsidion/sdk"
+// Direct-core import (not via the @obsidion/sdk barrel): config.releaseMode.test
+// mocks @obsidion/sdk, so pulling the dev profile straight from the unmocked
+// leaf keeps the test from having to extend that mock. Established mobile
+// pattern (see appAttestCircuit.ts, paymentsChat.ts).
+import { OXIDE_DEV_ENV_PROFILE, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
+import type { OxideEnvProfile } from "@obsidion/core/types"
 import * as Device from "expo-device"
 import Constants from "expo-constants"
 import type { OpenExternalUrlKind, SecurityLevel } from "./profile/types"
@@ -106,8 +112,11 @@ export const ADDRESS_REGISTRY_URL = toDeviceUrl(
       ? `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
       : ""),
 )
-export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
-export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
+// Obsidion's productionized account-service (a1 gasless onboarding: bundler +
+// paymaster-signer + domain-signer). OUR service at OUR URL — never the
+// manifest's `accountServiceUrl` (oxide's reference service). HTTPS-guarded in
+// release below like the other backend URLs.
+export const ACCOUNT_SERVICE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL ?? "")
 // External Sepolia USDC faucet website (packages/web-faucet). Not a dev-machine
 // URL, so no toDeviceUrl. Bundled default points at the live Vercel deploy;
 // override via EXPO_PUBLIC_FAUCET_URL. The in-app "Dev faucet" row was removed
@@ -138,21 +147,8 @@ export const BENCHMARK_POST_URL = toDeviceUrl(
   process.env.EXPO_PUBLIC_OBSIDION_BENCHMARK_POST_URL ?? "",
 )
 
-// XMTP identity is served from ens-gateway after the consolidation.
-// No separate XMTP_REGISTRY_URL remains.
-
 /** Active rollup id used when resolving tags to L2 addresses. */
 export const ROLLUP_ID = process.env.EXPO_PUBLIC_ROLLUP_ID ?? ""
-
-// Shared-secret header for the dev tier's CloudFront edge gate on
-// relayer.<dev_zone>. The edge 401s any request lacking this header; see
-// iac/envs/dev/main.tf (origin_selector function). Collapses to {} when
-// no secret is set, so local sandbox / unauthenticated relayers don't
-// accidentally send an empty "X-Obsidion-Client" the edge would reject.
-const RELAYER_CLIENT_SECRET = process.env.EXPO_PUBLIC_RELAYER_CLIENT_SECRET ?? ""
-export const RELAYER_HEADERS: Record<string, string> = RELAYER_CLIENT_SECRET
-  ? { "X-Obsidion-Client": RELAYER_CLIENT_SECRET }
-  : {}
 
 export const NODE_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
@@ -184,9 +180,73 @@ if (ADDRESS_REGISTRY_URL) process.env.ADDRESS_REGISTRY_URL = ADDRESS_REGISTRY_UR
 // effective URL below matches what ContractService resolves when the
 // _layout option is undefined.
 const effectiveAddressRegistryUrl = ADDRESS_REGISTRY_URL || CORE_ADDRESS_REGISTRY_URL
+
+// ─── Oxide env selector (dev | staging) ─────────────────────────────────────
+// EXPO_PUBLIC_OXIDE_ENV picks the oxide manifest without a source edit: `staging`
+// (the default) is the shipped manifest; `dev` points at oxide's live v4
+// deployment (dev.json) and is gated by the dev.json release guard below. The
+// selected profile is the `override` arg to BOTH resolveOxideEnvProfile here (so
+// the guards inspect the selected URL) AND ContractService at runtime (set on
+// `contractServiceOptions.oxideEnvProfile` in app/_layout.tsx) — one exported
+// value, so the guard and the runtime fetch can never diverge (origin D3). For
+// `staging`/unset the profile is the shipped per-network manifest
+// (OXIDE_ENV_PROFILES[network]) — the same value the default resolution would
+// pick, now materialized eagerly so the exported profile is always concrete.
+//
+// EXPO_PUBLIC_OXIDE_VERSION optionally re-pins the dev stream, but only to a
+// parity-verified one: the vendored oxide artifacts (class IDs / VKs) match
+// exactly one deployed bytecode lineage, so the allowlist is currently {v4}.
+// Any other stream the manifest exposes (v4new / v5 / mitch-* / vtest) would
+// resolve a manifest whose deployed bytecode the app can't match — fail fast at
+// config load rather than silently resolving then falling back to the registry.
+const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4"]
+const OXIDE_ENV_SELECTOR = process.env.EXPO_PUBLIC_OXIDE_ENV ?? "staging"
+if (OXIDE_ENV_SELECTOR !== "dev" && OXIDE_ENV_SELECTOR !== "staging") {
+  throw new Error(
+    `EXPO_PUBLIC_OXIDE_ENV=${OXIDE_ENV_SELECTOR} is not a valid oxide env selector ` +
+      `(expected "dev" or "staging"). Failing fast so a typo cannot silently resolve ` +
+      `staging during a dev smoke.`,
+  )
+}
+// The oxide env profile is REQUIRED, not an optional dev override: registration
+// and every tag resolution now run against oxide's Registry (the ens-gateway is
+// gone), so a missing profile is a fatal misconfiguration rather than a
+// silently-disabled feature. `dev` selects the live-v4 dev.json; `staging`/unset
+// selects the shipped per-network manifest. A network with no profile (sandbox /
+// mainnet) has no Registry to reach, so we fail fast at load instead of booting
+// into a state where the first tag operation throws.
+function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
+  if (OXIDE_ENV_SELECTOR === "dev") {
+    return {
+      ...OXIDE_DEV_ENV_PROFILE,
+      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || OXIDE_DEV_ENV_PROFILE.version,
+    }
+  }
+  const shipped = OXIDE_ENV_PROFILES[NETWORK as Network]
+  if (!shipped) {
+    throw new Error(
+      `No oxide env profile is configured for network "${NETWORK}". Registration and tag ` +
+        `resolution run entirely against oxide's Registry, so a profile is required. Use a ` +
+        `network with a shipped profile (testnet) or set EXPO_PUBLIC_OXIDE_ENV=dev.`,
+    )
+  }
+  return shipped
+}
+export const OXIDE_ENV_OVERRIDE: OxideEnvProfile = resolveRequiredOxideEnvProfile()
+if (!OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
+  throw new Error(
+    `EXPO_PUBLIC_OXIDE_VERSION=${OXIDE_ENV_OVERRIDE.version} is not a parity-verified oxide stream. ` +
+      `Only ${OXIDE_VERSION_ALLOWLIST.join(
+        ", ",
+      )} matches the pinned vendored artifacts; other streams ` +
+      `(v4new / v5 / mitch-* / vtest) resolve a manifest whose deployed bytecode the app's class IDs ` +
+      `do not match. Unset EXPO_PUBLIC_OXIDE_VERSION or pin a parity-verified stream.`,
+  )
+}
+
 const oxideEnvProfile = resolveOxideEnvProfile(
   NETWORK as Network,
-  undefined,
+  OXIDE_ENV_OVERRIDE,
   effectiveAddressRegistryUrl,
 )
 
@@ -218,6 +278,23 @@ if (
   )
 }
 
+// Loopback / private-LAN hosts (localhost + RFC1918) are exempt from the release
+// HTTPS guard below: a physical-device dev smoke reaches the account-service at the dev
+// machine's LAN IP, which can't present a public TLS cert, and that traffic never leaves
+// for the public internet — the plaintext leak this guard targets. A shipped build
+// carries no localhost/LAN URLs (DEV_MACHINE_IP + local service URLs are dev-only), so
+// this exemption never fires in a real release.
+const isPrivateHostUrl = (url: string): boolean => {
+  const host = url.replace(/^https?:\/\//, "").split(/[:/]/)[0]
+  return (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(host)
+  )
+}
+
 // ATS is NSAllowsArbitraryLoads=true (interim — the enclave endpoint is a
 // plain-HTTP rolling IP resolved at runtime), so iOS no longer enforces TLS
 // for us. Keep the practical blast radius enclave-only by asserting every
@@ -227,15 +304,14 @@ if (!__DEV__) {
   const nonEnclaveOutbound: Record<string, string> = {
     EMAIL_REGISTRY_URL,
     ADDRESS_REGISTRY_URL,
-    ENS_GATEWAY_URL,
-    RELAYER_URL,
+    ACCOUNT_SERVICE_URL,
     FAUCET_URL,
     NODE_URL,
     L1_RPC_URL,
     OXIDE_MANIFEST_URL: oxideEnvProfile?.manifestUrl ?? "",
   }
   const insecure = Object.entries(nonEnclaveOutbound)
-    .filter(([, url]) => url !== "" && !url.startsWith("https://"))
+    .filter(([, url]) => url !== "" && !url.startsWith("https://") && !isPrivateHostUrl(url))
     .map(([name, url]) => `${name}=${url}`)
   if (insecure.length > 0) {
     throw new Error(
