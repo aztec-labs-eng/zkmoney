@@ -30,10 +30,9 @@ echo "Scanning /obsidion/staging/* for REPLACE sentinels in region $REGION..."
 # Keys legitimately deferred to later runbook steps; documented in
 # iac/docs/staging-deploy-runbook.md under "Not handled by the script":
 #   - */DATABASE_URL       → written by iac/scripts/rds-bootstrap.sh (Step 5)
-#   - ens-gateway/RESOLVER_ADDRESS → written by deploy-ens-staging.yml (Step 8b)
 # Without this allowlist, the pre-roll gate in deploy-backend-staging.yml
 # rejects a first-run tier between Steps 2 and 5 with confusing errors.
-DEFERRED_REGEX='/DATABASE_URL$|/ens-gateway/RESOLVER_ADDRESS$'
+DEFERRED_REGEX='/DATABASE_URL$'
 
 # `query` filters server-side; output is tab-separated Name<TAB>Value lines.
 all_unseeded=$(aws $PROFILE_FLAG ssm get-parameters-by-path \
