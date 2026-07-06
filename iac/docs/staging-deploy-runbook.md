@@ -238,19 +238,27 @@ curl -fsS "$(terraform -chdir=iac/envs/staging output -raw paylink_api_endpoint)
 signer + a funded `OxidePaymaster` sponsor + a single-EOA bundler. Unlike
 Steps 5–9 this is an **incremental add to an already-running tier**, so it has
 its own bring-up sequence. It is a **singleton** (the bundler serializes its
-shared L1 EOA nonce in-process only) and **funded +
-security-sensitive**, so several steps are operator-supplied.
+shared L1 EOA nonce in-process only) and **funded + security-sensitive**, so
+several steps are operator-supplied.
 
-> **Expect a crash-loop from first launch until config + the on-chain
-> prerequisites are all in place — that is the fail-closed design, not a
-> defect.** The three startup preflights (below) refuse to serve until every
-> input is correct; the final re-roll (step 8) is what turns it healthy.
+> **Staging reuses the existing operator keys.** The three secp256k1 signers
+> (domainOwner / paymaster-signer / bundler EOA) are supplied as **raw private
+> keys via SSM** (`ALLOW_RAW_KEYS=true`), reusing the keys already wired into
+> the deployed contracts. So the on-chain wiring — Registry authorization,
+> `OxidePaymaster.signer`, the bundler allowlist — and the funding are already
+> in place; **AS-4/AS-5 are verification, not setup.** (For a from-scratch tier,
+> or to keep a key unextractable, import it into KMS with `kms-import-material.sh`
+> + a `byok=true` key module and set `OXIDE_ACCOUNT_*_KMS_KEY_ARN` instead of the
+> matching raw key — recommended for the non-rotatable domainOwner in prod.)
+
+> **Expect a crash-loop from first launch until config is in place — that is the
+> fail-closed design, not a defect.** The three startup preflights refuse to
+> serve until every input is correct; the final re-roll (AS-8) turns it healthy.
 
 **Operator inputs you need first:** the deployed Sepolia `Registry`,
-`OxideAccountFactory`, and `OxidePaymaster` addresses + a paid Sepolia RPC URL
-(step 3); the per-role key decision (step 4 — `domainOwner` must be
-Registry-authorized, `paymaster-signer` must equal `OxidePaymaster.signer`);
-and funding for the bundler EOA + the paymaster deposit (step 5).
+`OxideAccountFactory`, and `OxidePaymaster` addresses + a paid Sepolia RPC URL,
+and the three raw operator private keys — all seeded in AS-3; plus confirmation
+that the bundler EOA + paymaster deposit are funded (AS-5).
 
 ### AS-1 — Build the image
 
@@ -258,7 +266,7 @@ Dispatch `deploy-backend-staging` with `services: account-service`; note the
 8-char `<sha>` from the run summary. On a brand-new service the roll step skips
 with a warning (no ECS service yet) — still a green run.
 
-### AS-2 — Apply (creates the service, 3 KMS keys, secret shells)
+### AS-2 — Apply (creates the service + secret shells)
 
 ```sh
 cd iac/envs/staging
@@ -270,17 +278,20 @@ cd iac/envs/staging
 terraform apply
 ```
 
-The task starts crash-looping immediately (no config yet). Expected.
+The task starts crash-looping immediately (no config yet). Expected. No KMS keys
+are created — the operator signers come in as raw secrets in AS-3.
 
 ### AS-3 — Seed the OXIDE_ACCOUNT_* secrets IMMEDIATELY (unblocks the whole tier)
 
-The apply created `/obsidion/staging/account-service/{OXIDE_ACCOUNT_REGISTRY,
-OXIDE_ACCOUNT_FACTORY,OXIDE_ACCOUNT_PAYMASTER,OXIDE_ACCOUNT_L1_RPC_URL}` as
-`REPLACE` shells. **Until they're seeded, `validate-staging-secrets.sh` fails
-the `build-images` gate for _every_ staging deploy**, not just account-service
-— so seed them in the same maintenance window:
+The apply created seven `/obsidion/staging/account-service/*` `REPLACE` shells —
+the four L1-wiring values plus the three raw operator keys. **Until they're
+seeded, `validate-staging-secrets.sh` fails the `build-images` gate for _every_
+staging deploy**, not just account-service — so seed them in the same window.
+The three `*_PRIVATE_KEY` values are secrets: read them from the staging key
+store into the shell, never paste them inline or into a shared log.
 
 ```sh
+# addresses + RPC
 for kv in \
   OXIDE_ACCOUNT_REGISTRY=0x... \
   OXIDE_ACCOUNT_FACTORY=0x... \
@@ -289,35 +300,43 @@ for kv in \
   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
     --name "/obsidion/staging/account-service/${kv%%=*}" --value "${kv#*=}"
 done
+
+# raw operator keys — prompt for each so the value never lands in shell history
+for name in OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY \
+            OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY \
+            OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY ; do
+  read -rs -p "$name: " pk; echo
+  aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
+    --name "/obsidion/staging/account-service/$name" --value "$pk"
+done
 ```
 
 (`DATABASE_URL` stays `REPLACE` — the validator auto-defers it; it's written in AS-6.)
 
-### AS-4 — Resolve the two on-chain-constrained keys
+### AS-4 — Verify the reused keys match the on-chain state (read-only)
 
-```sh
-# derive each operator EOA from its KMS key
-for out in account_service_domain_owner_key_arn \
-           account_service_paymaster_signer_key_arn \
-           account_service_bundler_eoa_key_arn ; do
-  node iac/scripts/kms-eoa-address.mjs \
-    "$(terraform -chdir=iac/envs/staging output -raw $out)"
-done
-```
+Because these are the keys already wired into the deployed contracts, the three
+conditions the preflights check should **already hold** — confirm, don't
+re-configure:
 
-- **domainOwner** — authorize the printed address on the `Registry` to sign
-  `NameClaim`, or BYOK-import the already-authorized key (`byok = true` +
-  `kms-import-material.sh`).
-- **paymaster-signer** — `OxidePaymaster.setSigner(<printed address>)` from the
-  paymaster owner, or BYOK-import the paymaster's signer key. The boot preflight
-  hard-fails on mismatch.
+- **paymaster-signer** — `OxidePaymaster.signer` equals the paymaster-signer
+  key's address: `cast call <OxidePaymaster> 'signer()(address)' --rpc-url <sepolia>`.
+- **bundler EOA** — is on the `OxidePaymaster` bundler allowlist.
+- **domainOwner** — is Registry-authorized to sign `NameClaim`.
 
-### AS-5 — Allowlist + fund the bundler
+If any is *not* satisfied (a different key got seeded), do the matching on-chain
+action from the owner — `OxidePaymaster.setSigner(<addr>)`,
+`OxidePaymaster.setBundlerAllowed(<bundlerEOA>, true)`
+(`packages/backend/account-service/scripts/allowlist-bundler.ts`), or Registry
+authorization — then re-check. The paymaster/bundler preflights hard-fail on
+mismatch.
 
-From the paymaster owner, `OxidePaymaster.setBundlerAllowed(<bundlerEOA>, true)`
-(`packages/backend/account-service/scripts/allowlist-bundler.ts`), then fund the
-bundler EOA with Sepolia gas and the paymaster EntryPoint deposit. The bundler
-preflight fails closed until the allowlist tx lands.
+### AS-5 — Confirm bundler + paymaster funding
+
+Verify the reused bundler EOA still holds Sepolia gas and the `OxidePaymaster`
+EntryPoint deposit is sized to expected volume; top up if either has drained. A
+brand-new key would also need the AS-4 allowlist tx, but the reused bundler is
+already allowlisted.
 
 ### AS-6 — Bootstrap the account-service database (writes `DATABASE_URL`)
 
@@ -377,8 +396,8 @@ charged on an execution failure).
 The task fails closed on boot unless:
 
 1. the L1 has the **EIP-7951 P-256 precompile** at `0x100` (Sepolia post-Osaka: yes);
-2. the **bundler EOA is allowlisted** on the paymaster (AS-5);
-3. `OxidePaymaster.signer` **equals** the paymaster-signer KMS address (AS-4).
+2. the **bundler EOA is allowlisted** on the paymaster (AS-4);
+3. `OxidePaymaster.signer` **equals** the paymaster-signer key's address (AS-4).
 
 A `/health` 200 means all three passed. A crash-loop past AS-8 means one didn't
 — check `/ecs/obsidion-staging-account-service`.
@@ -409,8 +428,10 @@ A `/health` 200 means all three passed. A crash-loop past AS-8 means one didn't
 >
 > The **domainOwner key is non-rotatable**: a leak can mint arbitrary
 > `NameClaim`s and cannot be rotated without redeploying the `Registry` and
-> migrating every claimed name. `FREEZE` is the only fast stop; keep domainOwner
-> in KMS and treat it as a root key.
+> migrating every claimed name. `FREEZE` is the only fast stop. Staging holds it
+> as a raw SSM secret (SecureString, IAM-scoped) to reuse the existing key; for
+> prod, move it into KMS (`byok=true`) so it is unextractable, and treat it as a
+> root key.
 
 ---
 
@@ -483,9 +504,8 @@ for k in L1_PRIVATE_KEY DEPLOYER_PRIVATE_KEY; do
 done
 ```
 
-account-service's runtime L1 signers are **KMS** keys, not these — derive their
-addresses with `kms-eoa-address.mjs` against the `account_service_*_key_arn`
-outputs.
+account-service's runtime L1 signers are the **raw operator keys** seeded at
+`/obsidion/staging/account-service/OXIDE_ACCOUNT_*_PRIVATE_KEY`, not these.
 
 ---
 
@@ -496,9 +516,9 @@ outputs.
   and ad-hoc `psql`.
 - **No re-tagging `latest` in ECR** — the repo is IMMUTABLE; every deploy pushes
   a new `<service>-<sha>` tag and pins it in `terraform.tfvars`.
-- **No BYOK key-material import.** account-service's three KMS signing keys use
-  AWS-generated material (`byok = false`) and are `Enabled` straight out of the
-  apply — `kms-import-material.sh` only applies if you deliberately flip
-  `byok = true` (e.g. prod key escrow). The flip side: the fresh bundler EOA +
-  paymaster signer are new addresses that need Sepolia funding + the on-chain
-  allowlist step (see "Adding account-service").
+- **No KMS keys for account-service.** Its three operator signers are raw
+  private keys in SSM (AS-3), reusing the existing staging keys — no
+  `kms-import-material.sh`, no `byok = true`. Moving a key into KMS (recommended
+  for the non-rotatable domainOwner in prod) is optional hardening, not part of
+  staging bring-up. The reused bundler EOA + paymaster deposit are already
+  funded; just confirm balances (AS-5).

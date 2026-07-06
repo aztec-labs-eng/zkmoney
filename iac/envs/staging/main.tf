@@ -48,12 +48,19 @@ locals {
       # (not declared here — the task role reads it via the path wildcard).
       #
       # Deployment-specific L1 wiring — operator-seeded, rotatable without a TF
-      # apply. These four are "REPLACE" until seeded; validate-staging-secrets.sh
-      # blocks every staging deploy until they're set, so seed in the same window.
+      # apply. All "REPLACE" until seeded; validate-staging-secrets.sh blocks every
+      # staging deploy until they're set, so seed in the same window.
       OXIDE_ACCOUNT_REGISTRY   = "Deployed Registry address (EIP-712 verifyingContract for NameClaim), 0x-prefixed"
       OXIDE_ACCOUNT_FACTORY    = "Deployed OxideAccountFactory address, 0x-prefixed"
       OXIDE_ACCOUNT_PAYMASTER  = "Deployed OxidePaymaster (stock) address, 0x-prefixed"
       OXIDE_ACCOUNT_L1_RPC_URL = "Paid Sepolia RPC endpoint — config.ts reads this OXIDE_ACCOUNT_-prefixed key, not /common/L1_RPC_URL"
+      # Raw secp256k1 operator keys (0x-prefixed, 32-byte) — reuses the existing
+      # staging keys already wired into the deployed contracts. ALLOW_RAW_KEYS=true
+      # (service env) permits them outside IS_TEST_MODE. domainOwner is
+      # non-rotatable if leaked — treat it as a root key.
+      OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY     = "domainOwner secp256k1 private key — must be Registry-authorized to sign NameClaim"
+      OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = "paymaster signer secp256k1 private key — must equal OxidePaymaster.signer"
+      OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY          = "bundler L1 EOA secp256k1 private key — pays handleOps gas; must be allowlisted"
     }
   }
 }
@@ -392,35 +399,12 @@ resource "aws_iam_role_policy" "email_registry_send_mailgun" {
 
 # ── account-service (a1 gasless onboarding operator) ─────────────────────────
 # ERC-4337 onboarding: domain NameClaim signer + funded OxidePaymaster sponsor +
-# single-EOA bundler. Three secp256k1 operator keys in KMS. SINGLETON — the
-# bundler serializes its shared L1 EOA nonce in-process only (BundlerService
+# single-EOA bundler. The three secp256k1 operator keys are supplied as raw
+# private keys via SSM (the OXIDE_ACCOUNT_*_PRIVATE_KEY secrets + ALLOW_RAW_KEYS
+# below): staging reuses the keys already wired into the deployed contracts, so
+# no KMS keys are minted and no on-chain re-authorization is needed. SINGLETON —
+# the bundler serializes its shared L1 EOA nonce in-process only (BundlerService
 # NonceLock), so it pins min == max == 1 and never scales horizontally.
-
-module "account_service_domain_owner" {
-  source = "../../modules/kms-signing-key"
-
-  name        = "${local.name_prefix}-account-service-domain-owner"
-  description = "account-service domainOwner — signs Registry NameClaim (EIP-712 / secp256k1). Must be Registry-authorized."
-  byok        = false
-  # Sign access is granted via aws_iam_role_policy.account_service_kms_sign below
-  # (attached after the task role exists).
-}
-
-module "account_service_paymaster_signer" {
-  source = "../../modules/kms-signing-key"
-
-  name        = "${local.name_prefix}-account-service-paymaster-signer"
-  description = "account-service sponsorship signer (EIP-191 / secp256k1). Must equal OxidePaymaster.signer or the boot preflight fails closed."
-  byok        = false
-}
-
-module "account_service_bundler_eoa" {
-  source = "../../modules/kms-signing-key"
-
-  name        = "${local.name_prefix}-account-service-bundler-eoa"
-  description = "account-service bundler L1 EOA (secp256k1). Pays handleOps gas; must be allowlisted on OxidePaymaster.setBundlerAllowed."
-  byok        = false
-}
 
 module "account_service" {
   source = "../../modules/ecs-service"
@@ -464,11 +448,11 @@ module "account_service" {
     ENABLED_SERVICES = var.account_service_enabled_services
     # Sepolia. Unset, config.ts defaults to 31337 (which would also bypass auth).
     OXIDE_ACCOUNT_CHAIN_ID = "11155111"
-    # Three operator signing keys — never leave KMS. createKmsAccount derives each
-    # EOA address via GetPublicKey at boot.
-    OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN     = module.account_service_domain_owner.key_arn
-    OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN = module.account_service_paymaster_signer.key_arn
-    OXIDE_ACCOUNT_BUNDLER_KMS_KEY_ARN          = module.account_service_bundler_eoa.key_arn
+    # Operator signing keys are supplied as raw secp256k1 private keys via SSM
+    # (the three OXIDE_ACCOUNT_*_PRIVATE_KEY secrets in local.secrets); this flag
+    # lets config.ts accept them outside IS_TEST_MODE. Reuses the existing staging
+    # keys, so the on-chain signer/authorization/allowlist state already matches.
+    ALLOW_RAW_KEYS = "true"
     # Funding monitor on (config default is off) → alarm-only; autoTopUp stays off.
     OXIDE_ACCOUNT_FUNDING_MONITOR_ENABLED = "true"
     # Staging-realistic per-op cost anchoring the funding-monitor thresholds. The
@@ -490,25 +474,6 @@ module "account_service" {
   ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
   ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
   alb_https_listener_arn      = module.core.alb_https_listener_arn
-}
-
-# Task role gets kms:Sign on its three operator keys only (least privilege),
-# attached separately so the key + service modules evaluate independently.
-data "aws_iam_policy_document" "account_service_kms_sign" {
-  statement {
-    actions = ["kms:Sign", "kms:GetPublicKey", "kms:DescribeKey"]
-    resources = [
-      module.account_service_domain_owner.key_arn,
-      module.account_service_paymaster_signer.key_arn,
-      module.account_service_bundler_eoa.key_arn,
-    ]
-  }
-}
-
-resource "aws_iam_role_policy" "account_service_kms_sign" {
-  name   = "kms-sign"
-  role   = module.account_service.task_role_name
-  policy = data.aws_iam_policy_document.account_service_kms_sign.json
 }
 
 # account-service edge. ALB SG only accepts CloudFront-origin ingress, so the
@@ -1035,21 +1000,6 @@ output "bastion_instance_id" {
 output "rds_endpoint" {
   description = "Used by rds-bootstrap.sh."
   value       = module.core.rds_endpoint
-}
-
-output "account_service_domain_owner_key_arn" {
-  description = "KMS key for the account-service domainOwner (NameClaim EIP-712 signer). Derive its EOA via iac/scripts/kms-eoa-address.mjs; it must be Registry-authorized."
-  value       = module.account_service_domain_owner.key_arn
-}
-
-output "account_service_paymaster_signer_key_arn" {
-  description = "KMS key for the account-service sponsorship signer. Its derived address must equal OxidePaymaster.signer or the boot preflight fails closed."
-  value       = module.account_service_paymaster_signer.key_arn
-}
-
-output "account_service_bundler_eoa_key_arn" {
-  description = "KMS key for the account-service bundler L1 EOA. Fund it (Sepolia gas) and allowlist it on OxidePaymaster.setBundlerAllowed."
-  value       = module.account_service_bundler_eoa.key_arn
 }
 
 output "email_registry_jwk_cron_log_group" {
