@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { View, StyleSheet, Alert, Share, Linking } from "react-native"
 import { useFocusEffect, useRouter } from "expo-router"
-import * as Clipboard from "expo-clipboard"
+import { setSecureClipboardString } from "../modules/secure-clipboard"
 import type { Address } from "viem"
 import {
   useAccountContext,
@@ -1602,7 +1602,7 @@ export default function ActivityTab() {
   const handlePaylinkCopy = useCallback(async () => {
     const url = liveSelectedTx?.paylink?.claimURL
     if (!url) return
-    await Clipboard.setStringAsync(deeplinkPaylinkUrl(url))
+    await setSecureClipboardString(deeplinkPaylinkUrl(url))
   }, [liveSelectedTx])
 
   const handlePaylinkShare = useCallback(async () => {
@@ -1635,7 +1635,7 @@ export default function ActivityTab() {
     const address = walletConnect.depositAddress?.address
     if (!address) return
     try {
-      await Clipboard.setStringAsync(address)
+      await setSecureClipboardString(address)
     } catch (err) {
       console.warn("[Activity] Clipboard copy failed:", err)
     }
