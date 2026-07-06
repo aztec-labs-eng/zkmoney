@@ -19,6 +19,8 @@ import {
   useAssetContext,
   ContactStorage,
   type Contact,
+  WithdrawalStorage,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import {
@@ -229,6 +231,27 @@ function HomeWithAccount() {
     const parsed = parseFloat(totalBalanceUsd)
     return Number.isFinite(parsed) ? parsed : 0
   }, [totalBalanceUsd])
+
+  // Withdrawal records for the wallet-thread chat bubbles — a withdrawal to a
+  // linked wallet shows in that wallet's thread as a "sent" bubble, mirroring
+  // how deposits from it appear. Subscribes to the same WithdrawalStorage
+  // singleton the tracker + activity feed use.
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([])
+  useEffect(() => {
+    const store = WithdrawalStorage.get(asyncStorageAdapter)
+    let cancelled = false
+    setWithdrawals(store.list())
+    void store.load().then(() => {
+      if (!cancelled) setWithdrawals(store.list())
+    })
+    const unsubscribe = store.onListChanged((records) => {
+      if (!cancelled) setWithdrawals(records)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
 
   // ─── V2 Home props ──────────────────────────────────────────────────────
 
@@ -623,11 +646,11 @@ function HomeWithAccount() {
     () =>
       JSON.stringify(
         buildChatMessages(walletThreadContact, {
-          bridge: { sipaDeposits: depositFlow.sipaRecords },
+          bridge: { sipaDeposits: depositFlow.sipaRecords, withdrawals },
           paylinks: [],
         }),
       ),
-    [walletThreadContact, depositFlow.sipaRecords],
+    [walletThreadContact, depositFlow.sipaRecords, withdrawals],
   )
 
   // ─── Tap handlers ────────────────────────────────────────────────────────

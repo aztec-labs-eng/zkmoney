@@ -43,9 +43,10 @@ import { useInlineAddContact } from "../../src/hooks/useInlineAddContact"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { usePaymentFlow } from "../../src/hooks/usePaymentFlow"
 import { asyncStorageAdapter } from "../../src/platform"
-import { SIPADepositStore } from "@obsidion/front-core"
+import { SIPADepositStore, WithdrawalStorage } from "@obsidion/front-core"
 
 const paymentsSipaDepositStore = SIPADepositStore.get(asyncStorageAdapter)
+const paymentsWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
 
 export default function PaymentsTab() {
   const { obsidionAccount } = useAccountContext()
@@ -116,6 +117,7 @@ export default function PaymentsTab() {
   const [claimPaylinkVisible, setClaimPaylinkVisible] = useOverlayVisibility()
   const [onchainTransferVisible, setOnchainTransferVisible] = useState(false)
   const [sipaDeposits, setSipaDeposits] = useState(() => paymentsSipaDepositStore.list())
+  const [withdrawals, setWithdrawals] = useState(() => paymentsWithdrawalStore.list())
   const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
   const onchainTransferHandoffRef = useRef(false)
 
@@ -151,12 +153,19 @@ export default function PaymentsTab() {
     void paymentsSipaDepositStore.load().then(() => {
       if (!cancelled) setSipaDeposits(paymentsSipaDepositStore.list())
     })
-    const unsubscribe = paymentsSipaDepositStore.onListChanged((records) => {
+    void paymentsWithdrawalStore.load().then(() => {
+      if (!cancelled) setWithdrawals(paymentsWithdrawalStore.list())
+    })
+    const unsubscribeSipa = paymentsSipaDepositStore.onListChanged((records) => {
       if (!cancelled) setSipaDeposits([...records])
+    })
+    const unsubscribeWithdrawals = paymentsWithdrawalStore.onListChanged((records) => {
+      if (!cancelled) setWithdrawals([...records])
     })
     return () => {
       cancelled = true
-      unsubscribe()
+      unsubscribeSipa()
+      unsubscribeWithdrawals()
     }
   }, [])
 
@@ -306,11 +315,11 @@ export default function PaymentsTab() {
         buildChatMessages(selectedContact, {
           transactions,
           requests,
-          bridge: { sipaDeposits },
+          bridge: { sipaDeposits, withdrawals },
           paylinks: [],
         }),
       ),
-    [selectedContact, transactions, requests, sipaDeposits],
+    [selectedContact, transactions, requests, sipaDeposits, withdrawals],
   )
 
   // ─── Send / Request flow ────────────────────────────────────────────────
