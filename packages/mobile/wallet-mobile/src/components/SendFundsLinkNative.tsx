@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import { StyleSheet, Share, Alert } from "react-native"
-import * as Clipboard from "expo-clipboard"
+import { setSecureClipboardString } from "../../modules/secure-clipboard"
 import {
   NativeSendFundsLinkView,
   type NativeSendFundsLinkSuccessDetail,
@@ -21,6 +21,41 @@ import { nextOperationId, PaylinkActionEnum, QueueStatus, type PaylinkParams } f
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 import { PAYLINK_TEST_EXPIRY_SECONDS, FORCE_TEST_EXPIRY_OPTION } from "../config"
+import { deeplinkPaylinkUrl } from "../utils/paylinkUrl"
+import { type Deferred, fingerprint } from "../hooks/lazyStart"
+import { routeConfirmDismiss, useLazyPrepare } from "../hooks/useLazyPrepare"
+
+/**
+ * Frozen create inputs captured from the native confirm-sheet event. The
+ * single registered `useLazyPrepare` runner reads the latest draft from a ref
+ * (it is invoked with only the gate), mirroring how SEND's `startSend` reads
+ * `flowContact`/`enteredAmount`. The confirm sheet (`PaymentLinkConfirmSheet`)
+ * is read-only, so the armed draft equals the confirmed draft by construction.
+ */
+interface PaylinkDraft {
+  amount: string
+  note: string
+  expirationDays: number
+  protectionEnabled: boolean
+  validationType: string
+  validationValue: string
+}
+
+function paylinkFingerprint(
+  amount: string,
+  expirationDays: number,
+  protectionEnabled: boolean,
+  validationType: string,
+  validationValue: string,
+): string {
+  return fingerprint(
+    amount,
+    String(expirationDays),
+    String(protectionEnabled),
+    validationType,
+    validationValue,
+  )
+}
 
 // "amount" → "confirm" → "sending" → "success".
 // "share" is the legacy step (no longer entered on the happy path; the
@@ -85,13 +120,23 @@ export function SendFundsLinkNative({
   // `cancelPreSubmitByQueueId` writeback to the right synth row, and the
   // `cancelled-local` terminal-state emit carries the matching operationId.
   const paylinkIdsRef = useRef<{ queueId: string; operationId: string } | null>(null)
-  // attempt-token guard. handleSendTap awaits
-  // `startTrackingTx` BEFORE minting paylink ids; if the user taps Back
-  // during that await, handleBack invalidates this token. When the await
-  // resolves, handleSendTap detects the invalidation, completes the just-
-  // minted synth row as CANCELLED, and bails before invoking the wallet —
-  // closes the orphan-prove window the caller-pre-mint refactor opened.
-  const inFlightAttemptRef = useRef<symbol | null>(null)
+  // ─── Create single-flight refs (SEND-aligned, see usePaymentFlow) ────────
+  //
+  // `confirmInFlightRef`: synchronous double-tap boolean set as the runner's
+  // FIRST statement (before any await). `confirmContextRef`: the queueId-context
+  // holder set after `startTrackingTx`; doubles as the post-cancel drain guard
+  // (held until a seam clears it). `confirmInFlightAttemptRef`: the per-attempt
+  // Symbol token that drives `isCancelled` and the runner's resume-check.
+  // `canStartEager = !(confirmInFlightRef.current || confirmContextRef.current
+  // !== null)` — the boolean for double-tap, the context for drain protection.
+  const confirmInFlightRef = useRef<boolean>(false)
+  const confirmContextRef = useRef<{ queueId: string; operationId: string } | null>(null)
+  const confirmInFlightAttemptRef = useRef<symbol | null>(null)
+  // Latest create draft, read by the single registered runner (invoked with
+  // only the gate). Set by `handleCreateLink` (before React flips `linkStep` to
+  // "confirm", which the confirm-step effect observes to arm) and by
+  // `handleSendTap` before the eager `resolveConfirm`.
+  const pendingCreateDraftRef = useRef<PaylinkDraft | null>(null)
   // refund-flow analogs of the create-flow refs above.
   // `refundIdsRef` stores the {queueId, operationId} for the in-flight
   // refund attempt; `refundInFlightAttemptRef` is the per-attempt Symbol
@@ -112,14 +157,64 @@ export function SendFundsLinkNative({
 
   const { obsidionWallet } = useAztecContext()
   const paylinkHook = usePaylinkEmail()
-  const { createEmailPaylink, refundPayment, scheduleEmailNotificationOnSuccess, paylinkService } =
-    paylinkHook
+  const { createEmailPaylink, refundPayment, paylinkService } = paylinkHook
   const directHook = usePaylink()
   const { createDirectPaylink, refundPaylink: refundDirectPaylink } = directHook
   const { assets } = useAssetContext()
   const currentWalletIdentity = useCurrentWalletIdentity()
   const senderName = currentWalletIdentity.name
   const senderHandle = currentWalletIdentity.handle
+
+  // ─── Lazy-start prepare (shared with SEND / WITHDRAW) ─────────────────────
+  //
+  // The speculative create (`runPaylinkCreate`) begins when the confirm-step
+  // effect arms (React owns `linkStep`; it flips to "confirm" on the "Create
+  // link" tap) — sync + sim + TEE finalize behind the SDK's `confirmGate`.
+  // Confirm ("Create & Copy") resolves the gate; dismiss / TTL / input-change /
+  // hide / unmount reject it while still `phase === "speculative"`. Single-flight:
+  // one live gate at a time, keyed by input fingerprint. Because paylink's row is
+  // born inside the SDK (`recordPreSubmitPaylinkRow`, signalled by
+  // `onRowPersisted`) — later than SEND/WITHDRAW — the runner marks the
+  // awaiting-gate window at `onRowPersisted` and clears it in a `finally`.
+  const {
+    registerRunPrepare,
+    armPrepare,
+    resolveConfirm,
+    teardownPrepare,
+    settleConfirmed,
+    getPhase,
+    prepareAwaitingGateRef,
+  } = useLazyPrepare({
+    beginSending: () => {
+      setLinkStep("sending")
+      setErrorMessage("")
+    },
+    canStartEager: () => !(confirmInFlightRef.current || confirmContextRef.current !== null),
+    teardownRow: ({ awaitingGate }) => {
+      // Invalidate the in-flight token so the runner's resume-check + the
+      // forwarded `isCancelled` bail. Reset the synchronous boolean always.
+      confirmInFlightAttemptRef.current = null
+      confirmInFlightRef.current = false
+      // Post-row-persist only: own the synth-row cancellation (the pre-persist
+      // window is covered by the SDK's forwarded `isCancelled` gate).
+      if (awaitingGate) {
+        const ctx = confirmContextRef.current
+        if (ctx) {
+          TxLifecycleService.getInstance().completeTransaction(
+            ctx.queueId,
+            QueueStatus.CANCELLED,
+            undefined,
+            "Cancelled by user before submit",
+          )
+        }
+      }
+      // Null the context + ids on EVERY teardown (even awaitingGate === false),
+      // else a teardown landing before `onRowPersisted` leaks these refs and
+      // permanently wedges `canStartEager`.
+      confirmContextRef.current = null
+      paylinkIdsRef.current = null
+    },
+  })
 
   // USDC balance for the From card (best-effort; defaults to 0 while assets load).
   const balance = useMemo(() => {
@@ -134,7 +229,7 @@ export function SendFundsLinkNative({
   }, [assets])
 
   // Re-render on service/asset changes
-  useEffect(() => {}, [paylinkService, assets])
+  useEffect(() => { }, [paylinkService, assets])
 
   // Reset state when hidden. Preserve `paylinkParamsRef` while proving so the
   // cancel-reclaim handle survives a transient hide (e.g. backgrounding).
@@ -178,8 +273,16 @@ export function SendFundsLinkNative({
         refundCancelRequestedRef.current ||
         refundAwaitingPreDispatchAbortRef.current
       if (!isCreateProtected) {
+        // Tear down a live speculative create (reject gate + cancel the row)
+        // BEFORE clearing the create-flow refs — `teardownRow` needs
+        // `confirmContextRef`'s queueId to cancel the row. No-op unless a
+        // speculative prepare is live (a confirmed run is `linkStep ===
+        // "sending"`, i.e. create-protected, so it never reaches here).
+        teardownPrepare("hidden")
         paylinkIdsRef.current = null
-        inFlightAttemptRef.current = null
+        confirmInFlightAttemptRef.current = null
+        confirmInFlightRef.current = false
+        confirmContextRef.current = null
       }
       if (!isCreateProtected && !isRefundProtected) {
         paylinkParamsRef.current = null
@@ -194,7 +297,7 @@ export function SendFundsLinkNative({
         refundAwaitingPreDispatchAbortRef.current = false
       }
     }
-  }, [visible])
+  }, [visible, teardownPrepare])
 
   // Listen to proving progress events
   useEffect(() => {
@@ -329,12 +432,16 @@ export function SendFundsLinkNative({
       setErrorMessage("")
     }, []),
     onAbortDrained: useCallback(() => {
-      // BB-drain ref cleanup. The post-await SDK closures in
-      // handleSendTap gate on inFlightAttemptRef's Symbol — clearing it
-      // once BB finishes ensures a stale resume bails. paylinkIdsRef
-      // becomes available for the next attempt to populate.
+      // Active-prove post-cancel cleanup seam (the `aborted-local` branch).
+      // Clears the ids + the drain guard (`confirmContextRef`) + the token +
+      // the boolean once BB native finishes draining, releasing the
+      // `LocalProvingInFlight` block so the next eager Create arms cleanly.
+      // Idempotent with `onPreDispatchAbortTerminalized` (the pre-prove-scope
+      // seam); exactly one fires per cancel by window.
       paylinkIdsRef.current = null
-      inFlightAttemptRef.current = null
+      confirmContextRef.current = null
+      confirmInFlightAttemptRef.current = null
+      confirmInFlightRef.current = false
     }, []),
     onTooLate: useCallback(() => {
       Alert.alert("Paylink submitted", "Paylink already submitted — view it in Activity")
@@ -349,6 +456,29 @@ export function SendFundsLinkNative({
       setErrorMessage(`Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`)
     }, []),
   })
+
+  // Shared "cancel a create that is past Confirm" routine, mirroring SEND's
+  // `cancel` wrapper. Used by both the Back tap during the "sending" step and
+  // the confirmed-window confirm-sheet dismiss (a swipe after "Create & Copy"
+  // but before the "sending" Prop paints). Resets the UI SYNCHRONOUSLY — the
+  // runner's AbortError result is a defensive no-op, so nothing else unstrands
+  // the UI in the no-active-prove window. Only the UI + token + boolean are
+  // reset here; the ids (read by inFlowCancel.cancel's getIds) and the drain
+  // guard (confirmContextRef) are cleared by a window-specific seam.
+  const cancelSendingCreate = useCallback(() => {
+    confirmInFlightAttemptRef.current = null
+    confirmInFlightRef.current = false
+    setLinkStep("amount")
+    setErrorMessage("")
+    // Pre-mint window: paylinkIdsRef is null until startTrackingTx resolves.
+    // The runner bails at its resume-check (cancelling the just-minted row);
+    // confirmContextRef is still null, so there is nothing for the hook to cancel.
+    if (!paylinkIdsRef.current) return
+    // Post-mint: delegate to the prove-window cancel. Do NOT null paylinkIdsRef
+    // (getIds reads it) or confirmContextRef (the drain guard) here — a seam
+    // (onAbortDrained / onPreDispatchAbortTerminalized) clears them after BB drains.
+    inFlowCancel.cancel()
+  }, [inFlowCancel])
 
   // Centralized helper that clears every refund-flow ref as one atomic
   // bundle. Every terminal branch in the
@@ -504,31 +634,40 @@ export function SendFundsLinkNative({
     [senderHandle, senderName],
   )
 
-  const handleSendTap = useCallback(
-    async (event: {
-      nativeEvent: {
-        amount: string
-        note: string
-        expirationDays: number
-        protectionEnabled: boolean
-        validationType: string
-        validationValue: string
+  // ─── The single registered create runner (lazy + eager collapse here) ────
+  //
+  // Mirrors SEND's `startSend`: set the synchronous boolean FIRST; mint the
+  // attempt token; `await startTrackingTx`; pre-row resume-check (return on
+  // token mismatch — no row to cancel yet); set the context + ids; forward
+  // `isCancelled` + `onRowPersisted` (marks the awaiting-gate window) +
+  // `onPreDispatchAbortTerminalized` into the create; then DISPATCH BY RESULT
+  // SHAPE. Reads the latest draft from `pendingCreateDraftRef` (it is invoked
+  // with only the gate). X/Twitter never reaches here — it is routed outside
+  // `resolveConfirm` in `handleSendTap`.
+  const runPaylinkCreate = useCallback(
+    async (gate: Deferred<void>) => {
+      // Synchronous double-tap guard — FIRST statement, before any await.
+      if (confirmInFlightRef.current || confirmContextRef.current !== null) return
+      confirmInFlightRef.current = true
+
+      // Clears the boolean + token + drain-guard context + cancel-routing ids
+      // on a non-abort terminal (no drain pending). AbortError results do NOT
+      // call this — their cleanup lands via a seam (teardownRow /
+      // onPreDispatchAbortTerminalized / onAbortDrained).
+      const clearCreateRefs = () => {
+        confirmInFlightAttemptRef.current = null
+        confirmInFlightRef.current = false
+        confirmContextRef.current = null
+        paylinkIdsRef.current = null
       }
-    }) => {
-      // Adversarial round-1 HIGH (Codex/adversarial): synchronous double-
-      // tap guard mirroring `usePaymentFlow.handleConfirmSend`'s
-      // `confirmInFlightRef` pattern. Without this, two rapid taps both
-      // pass the entry, mint two queueIds via `startTrackingTx`, race to
-      // call the wallet, and one synth row is orphaned in PROVING when
-      // the second hits `LocalProvingInFlight`.
-      if (inFlightAttemptRef.current !== null) {
+
+      const draft = pendingCreateDraftRef.current
+      if (!draft) {
+        confirmInFlightRef.current = false
         return
       }
       const { amount, note, expirationDays, protectionEnabled, validationType, validationValue } =
-        event.nativeEvent
-      setLinkAmount(amount)
-      setErrorMessage("")
-
+        draft
       // Short claim window. The picker's `.testShort` case sends
       // `expirationDays === 0` (sentinel), mapped here to a ~5-min override
       // forwarded to the create hooks. Normally `__DEV__`-only;
@@ -538,251 +677,390 @@ export function SendFundsLinkNative({
       const isTestExpiry = (__DEV__ || FORCE_TEST_EXPIRY_OPTION) && expirationDays === 0
       const expirySecondsOverride = isTestExpiry ? PAYLINK_TEST_EXPIRY_SECONDS : undefined
 
-      // claim an attempt token BEFORE any
-      // await so a Back tap during the pre-mint window can invalidate this
-      // attempt and bail before the wallet is touched. Flip linkStep to
-      // "sending" synchronously so the Cancel affordance is wired up via
-      // the requestLocalCancel path even before ids are minted.
+      const usdcAsset = assets?.find((a) => a.symbol === "USDC")
+      if (!usdcAsset) {
+        console.log("[SendFundsLink] ERROR: USDC not found in assets")
+        setErrorMessage("USDC token not found")
+        setLinkStep("amount")
+        confirmInFlightRef.current = false
+        return
+      }
+      if (!paylinkService) {
+        setErrorMessage("Payment service not initialized")
+        setLinkStep("amount")
+        confirmInFlightRef.current = false
+        return
+      }
+
       const attemptId = Symbol("paylink-create")
-      inFlightAttemptRef.current = attemptId
-      setLinkStep("sending")
+      confirmInFlightAttemptRef.current = attemptId
 
+      const txLifecycleService = TxLifecycleService.getInstance()
+      let queueId: string
       try {
-        const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        if (!usdcAsset) {
-          console.log("[SendFundsLink] ERROR: USDC not found in assets")
-          setErrorMessage("USDC token not found")
-          setLinkStep("amount")
-          inFlightAttemptRef.current = null
-          return
-        }
+        queueId = await txLifecycleService.startTrackingTx(
+          PaylinkActionEnum.PAY,
+          240000,
+          paylinkService,
+        )
+      } catch (mintErr) {
+        console.log("[SendFundsLink] startTrackingTx failed:", mintErr)
+        setErrorMessage(mintErr instanceof Error ? mintErr.message : "Failed to start paylink")
+        setLinkStep("amount")
+        confirmInFlightAttemptRef.current = null
+        confirmInFlightRef.current = false
+        return
+      }
 
-        if (!paylinkService) {
-          setErrorMessage("Payment service not initialized")
-          setLinkStep("amount")
-          inFlightAttemptRef.current = null
-          return
-        }
-        const txLifecycleService = TxLifecycleService.getInstance()
-        let queueId: string
-        try {
-          queueId = await txLifecycleService.startTrackingTx(
-            PaylinkActionEnum.PAY,
-            240000,
-            paylinkService,
-          )
-        } catch (mintErr) {
-          console.log("[SendFundsLink] startTrackingTx failed:", mintErr)
-          setErrorMessage(mintErr instanceof Error ? mintErr.message : "Failed to start paylink")
-          setLinkStep("amount")
-          inFlightAttemptRef.current = null
-          return
-        }
+      // Pre-row resume-check: the token was invalidated during the
+      // `startTrackingTx` await (a Back/dismiss). No synth row exists yet, so
+      // cancel the just-minted queueId and bail before the create. The
+      // boolean/UI were already reset by the synchronous handleBack/teardownRow.
+      if (confirmInFlightAttemptRef.current !== attemptId) {
+        txLifecycleService.completeTransaction(
+          queueId,
+          QueueStatus.CANCELLED,
+          undefined,
+          "Cancelled by user before submit",
+        )
+        return
+      }
 
-        // Codex MUST-FIX gate: if Back was tapped during the
-        // `startTrackingTx` await, the attempt token has been invalidated.
-        // Tear down the just-minted synth row and bail before the wallet
-        // entrypoint so no orphan prove kicks off.
-        if (inFlightAttemptRef.current !== attemptId) {
-          txLifecycleService.completeTransaction(
-            queueId,
-            QueueStatus.CANCELLED,
-            undefined,
-            "Cancelled by user before submit",
-          )
-          return
-        }
+      const operationId = nextOperationId("paylink-create")
+      // Context holder (drain guard) + the post-confirm cancel route handleBack
+      // reads via `inFlowCancel.cancel()`'s getIds.
+      confirmContextRef.current = { queueId, operationId }
+      paylinkIdsRef.current = { queueId, operationId }
 
-        const operationId = nextOperationId("paylink-create")
-        paylinkIdsRef.current = { queueId, operationId }
+      const lazyOpts = {
+        confirmGate: gate.promise,
+        isCancelled: () => confirmInFlightAttemptRef.current !== attemptId,
+        // Axis C: the SDK persisted the synth row — open the awaiting-gate
+        // window so a teardown past this point owns the row-cancel.
+        onRowPersisted: () => {
+          prepareAwaitingGateRef.current = true
+        },
+        // Pre-prove-scope cancel seam (where `onAbortDrained` never fires):
+        // the front-core fires this on its pre-dispatch `isCancelled` gate.
+        // Idempotently clear the boolean + token + context + ids.
+        onPreDispatchAbortTerminalized: () => {
+          confirmInFlightAttemptRef.current = null
+          confirmInFlightRef.current = false
+          confirmContextRef.current = null
+          paylinkIdsRef.current = null
+        },
+      }
 
-        let result:
-          | Awaited<ReturnType<typeof createDirectPaylink>>
-          | Awaited<ReturnType<typeof createEmailPaylink>>
-          | undefined
-
-        // Round-6 (immediate-cancel-dismiss): per-attempt cancellation
-        // predicate + terminalize callback. The front-core hooks
-        // (`createDirectPaylink` / `createEmailPaylink`) forward
-        // `isCancelled` to `PaylinkService.createPaylinkContract` and own
-        // the synth-row CANCELLED writeback when the pre-dispatch gate
-        // fires. The terminalize callback synchronously clears the create
-        // refs so a follow-up Send tap is unblocked.
-        const createOpts = {
-          isCancelled: () => inFlightAttemptRef.current !== attemptId,
-          onPreDispatchAbortTerminalized: () => {
-            paylinkIdsRef.current = null
-            inFlightAttemptRef.current = null
-          },
-        }
-        if (!protectionEnabled) {
-          // Direct paylink — no identity verification.
-          result = await createDirectPaylink(
-            { queueId, operationId },
-            amount,
-            expirationDays,
-            usdcAsset,
-            createOpts,
-            expirySecondsOverride,
-          )
-        } else if (validationType === "email") {
+      let result:
+        | Awaited<ReturnType<typeof createDirectPaylink>>
+        | Awaited<ReturnType<typeof createEmailPaylink>>
+        | undefined
+      try {
+        if (protectionEnabled && validationType === "email") {
           result = await createEmailPaylink(
             { queueId, operationId },
             amount,
             expirationDays,
             validationValue,
             usdcAsset,
-            createOpts,
+            lazyOpts,
             expirySecondsOverride,
           )
         } else {
+          result = await createDirectPaylink(
+            { queueId, operationId },
+            amount,
+            expirationDays,
+            usdcAsset,
+            lazyOpts,
+            expirySecondsOverride,
+          )
+        }
+      } finally {
+        // Axis C: close the awaiting-gate window once the create settles.
+        prepareAwaitingGateRef.current = false
+      }
+
+      // ─── Dispatch by result SHAPE. A bare generic `{ success: false }` is a
+      // genuinely pre-submit failure — the create hooks flag a post-submit
+      // failure (tx on-chain, a later step threw) as `submittedTrackingFailed`.
+      // AbortError → seam-owned (teardownRow / onPreDispatchAbortTerminalized /
+      // onAbortDrained) + the synchronous handleBack reset. Do NOTHING here —
+      // in particular do NOT clear confirmContextRef/paylinkIdsRef (the
+      // active-prove drain guard is held until onAbortDrained).
+      if (result?.error === "AbortError") {
+        return
+      }
+
+      if (!result?.success || !result.paymentLink) {
+        // On-chain evidence: the deploy tx submitted but a post-submit step
+        // failed (the create hook flags it). Process unconditionally (covers a
+        // too-late cancel), clear refs, surface in Activity.
+        if (result?.submittedTrackingFailed) {
+          console.log("[SendFundsLink] paylink submitted but tracking failed:", result.error)
+          clearCreateRefs()
+          Alert.alert(
+            "Paylink submitted",
+            "Tx submitted on-chain but local tracking failed. View it in Activity to monitor or refund via grace period.",
+          )
+          onDone()
+          return
+        }
+        // Generic failure (genuinely pre-submit). Write the error UI
+        // ONLY when the token still matches (a live run); a token-mismatched
+        // generic failure is a stale/abandoned pre-submit run whose tx never
+        // submitted — drop the UI write so the fresh attempt isn't clobbered.
+        // Clear refs idempotently regardless (no leak).
+        if (confirmInFlightAttemptRef.current === attemptId) {
+          const message = result?.error || "Failed to create paylink"
+          console.log("[SendFundsLink] ERROR: paylink creation failed:", message)
+          setErrorMessage(message)
+          setLinkStep("amount")
+        }
+        clearCreateRefs()
+        return
+      }
+
+      // ─── Success terminal ───────────────────────────────────────────────
+      // Auto-copy the actionable `zkmoney://` deeplink (see deeplinkPaylinkUrl)
+      // so it's in the paste-buffer even if the success sheet is dismissed
+      // immediately; the UI still shows the clean `claim.zk.money` form. Routed
+      // through the secure clipboard (localOnly + expiry). Non-fatal — the
+      // paylink is already deployed and the explicit Copy button is the fallback.
+      try {
+        await setSecureClipboardString(deeplinkPaylinkUrl(result.paymentLink))
+      } catch (clipboardError) {
+        console.log("[SendFundsLink] auto-copy failed:", clipboardError)
+      }
+
+      setPaylinkUrl(result.paymentLink)
+      setCreatedTimestamp(formatTimestamp(new Date()))
+      paylinkParamsRef.current = result.paylinkParams ?? null
+      setSuccessDetail(
+        successDetailFor(
+          result.paymentLink,
+          protectionEnabled,
+          validationType,
+          validationValue,
+          expirationDays,
+          amount,
+          note,
+        ),
+      )
+      setLinkStep("success")
+      clearCreateRefs()
+      // Clear the hook's prepare state on the confirmed success terminal so a
+      // later confirm screen doesn't read a stale "confirmed" phase.
+      settleConfirmed()
+    },
+    [
+      createEmailPaylink,
+      createDirectPaylink,
+      assets,
+      successDetailFor,
+      paylinkService,
+      onDone,
+      settleConfirmed,
+      prepareAwaitingGateRef,
+    ],
+  )
+
+  // Register the speculative runner (render-phase, after definition). The hook
+  // reads the latest runner via its own ref, so `armPrepare` / `resolveConfirm`
+  // always invoke this closure even as its identity churns on balance refresh.
+  registerRunPrepare(runPaylinkCreate)
+
+  // ─── Confirm tap ("Create & Copy") ───────────────────────────────────────
+  //
+  // X/Twitter is routed OUTSIDE the lazy path (it never arms a speculative
+  // prepare): preserve today's exact behavior — mint the queueId, write the
+  // CANCELLED row (user-visible Activity state), surface "not yet supported".
+  // Direct + email resolve the live speculative gate (or eager-start the runner
+  // when no live prepare exists — TTL-expired or Confirm-before-arm).
+  const handleSendTap = useCallback(
+    (event: {
+      nativeEvent: {
+        amount: string
+        note: string
+        expirationDays: number
+        protectionEnabled: boolean
+        validationType: string
+        validationValue: string
+      }
+    }) => {
+      const { amount, note, expirationDays, protectionEnabled, validationType, validationValue } =
+        event.nativeEvent
+      setLinkAmount(amount)
+      setErrorMessage("")
+
+      if (protectionEnabled && validationType !== "email") {
+        // X/Twitter protection — not yet supported. Mint the queueId + write
+        // the CANCELLED row + surface the message (Activity parity).
+        setLinkStep("sending")
+        void (async () => {
+          if (!paylinkService) {
+            setErrorMessage("Payment service not initialized")
+            setLinkStep("amount")
+            return
+          }
+          const txLifecycleService = TxLifecycleService.getInstance()
+          let queueId: string
+          try {
+            queueId = await txLifecycleService.startTrackingTx(
+              PaylinkActionEnum.PAY,
+              240000,
+              paylinkService,
+            )
+          } catch (mintErr) {
+            console.log("[SendFundsLink] startTrackingTx failed:", mintErr)
+            setErrorMessage(mintErr instanceof Error ? mintErr.message : "Failed to start paylink")
+            setLinkStep("amount")
+            return
+          }
           console.log("[SendFundsLink] ERROR: unsupported validationType:", validationType)
           setErrorMessage(`${validationType} protection not yet supported`)
           setLinkStep("amount")
-          // Clear in-flight + ids refs so the next Send tap isn't deadlocked
-          // by the entry guard at handleSendTap.
-          // The just-minted queueId never reached the wallet, so writing
-          // CANCELLED keeps the synth row consistent with what actually
-          // happened (no on-chain effect, user-facing cancel from the
-          // unsupported-protection branch).
+          // The just-minted queueId never reached the wallet; writing CANCELLED
+          // keeps the synth row consistent with what actually happened.
           txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.CANCELLED,
             undefined,
             "Cancelled — unsupported protection type",
           )
-          paylinkIdsRef.current = null
-          inFlightAttemptRef.current = null
-          return
-        }
-
-        if (!result?.success || !result.paymentLink) {
-          // handleBack already wrote CANCELLED + the hook's onCleaningUp
-          // returned the modal to "amount"; AbortError reaches us here as
-          // `result.error === "AbortError"`. Don't override the
-          // already-restored amount step with a redundant return-to-amount.
-          if (result?.error === "AbortError") {
-            return
-          }
-          // SubmittedPendingRecordPersistError path. The deploy tx is
-          // on-chain — re-tapping Send would
-          // double-escrow. Mirror the `'too-late'` UX from handleBack:
-          // alert the user, dismiss to home, surface in Activity.
-          if (result?.submittedTrackingFailed) {
-            console.log("[SendFundsLink] paylink submitted but tracking failed:", result.error)
-            paylinkIdsRef.current = null
-            inFlightAttemptRef.current = null
-            Alert.alert(
-              "Paylink submitted",
-              "Tx submitted on-chain but local tracking failed. View it in Activity to monitor or refund via grace period.",
-            )
-            onDone()
-            return
-          }
-          const message = result?.error || "Failed to create paylink"
-          console.log("[SendFundsLink] ERROR: paylink creation failed:", message)
-          setErrorMessage(message)
-          setLinkStep("amount")
-          paylinkIdsRef.current = null
-          // Clear the in-flight token so the next Send tap can pass the
-          // entry guard. Without this, the modal
-          // deadlocks on the second attempt after any non-Abort failure.
-          inFlightAttemptRef.current = null
-          return
-        }
-
-        // Auto-copy first so the link is in the paste-buffer even if the user
-        // dismisses the success sheet immediately. Failure here is a hard
-        // error — we don't want to surface a "success" surface without the
-        // clipboard side of the contract honored.
-        try {
-          await Clipboard.setStringAsync(result.paymentLink)
-        } catch (clipboardError) {
-          console.log("[SendFundsLink] Clipboard write failed:", clipboardError)
-          setErrorMessage("Failed to copy link")
-          setLinkStep("amount")
-          // Clear refs so the modal isn't deadlocked. The deploy tx
-          // already succeeded; we keep the row in
-          // its current pre-mining state (the polling loop will reconcile to
-          // SUCCESS) and do NOT clear the row — only the local in-flight
-          // bookkeeping refs.
-          paylinkIdsRef.current = null
-          inFlightAttemptRef.current = null
-          return
-        }
-
-        setPaylinkUrl(result.paymentLink)
-        setCreatedTimestamp(formatTimestamp(new Date()))
-        paylinkParamsRef.current = result.paylinkParams ?? null
-        setSuccessDetail(
-          successDetailFor(
-            result.paymentLink,
-            protectionEnabled,
-            validationType,
-            validationValue,
-            expirationDays,
-            amount,
-            note,
-          ),
-        )
-        // clear the cancel-routing ids on success — there's no longer
-        // a row to cancel, and a stale ref leaking to the next paylink-
-        // create attempt would write CANCELLED to the wrong queueId.
-        paylinkIdsRef.current = null
-        inFlightAttemptRef.current = null
-        setLinkStep("success")
-
-        // gate the recipient notification on the row reaching SUCCESS.
-        // `wallet.sendTx({ wait: NO_WAIT })` returns
-        // post-submit but pre-mine, so a synchronous email here would notify
-        // the recipient about a paylink that a later cancel race could
-        // invalidate. `scheduleEmailNotificationOnSuccess` subscribes to the
-        // row's terminal state and only fires on SUCCESS — never on
-        // CANCELLED/FAILED/REPLACED.
-        if (protectionEnabled && validationType === "email" && result.txHash && result.queueId) {
-          scheduleEmailNotificationOnSuccess(
-            result.queueId,
-            validationValue,
-            result.paymentLink,
-            result.txHash,
-            "",
-          )
-        }
-      } catch (error) {
-        // AbortError early-return. handleBack already wrote CANCELLED
-        // and the hook's onCleaningUp already returned linkStep to "amount";
-        // falling through would clobber error/state cleanup with a redundant
-        // "amount" set after BB native finishes draining.
-        const isAbort =
-          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
-        if (isAbort) {
-          return
-        }
-        console.log("[SendFundsLink] CATCH error:", error)
-        setErrorMessage(error instanceof Error ? error.message : "Unknown error")
-        setLinkStep("amount")
-        paylinkIdsRef.current = null
-        inFlightAttemptRef.current = null
+        })()
+        return
       }
+
+      // Direct + email: resolve the live speculative gate armed by the
+      // confirm-step effect (or eager-start the runner when no live prepare
+      // exists — TTL-expired or Confirm-before-arm). The confirm sheet is
+      // read-only, so this draft equals the armed draft; re-setting it covers
+      // the eager-fallback path where the effect never armed.
+      pendingCreateDraftRef.current = {
+        amount,
+        note,
+        expirationDays,
+        protectionEnabled,
+        validationType,
+        validationValue,
+      }
+      resolveConfirm()
     },
-    [
-      createEmailPaylink,
-      createDirectPaylink,
-      scheduleEmailNotificationOnSuccess,
-      assets,
-      successDetailFor,
-      paylinkService,
-      onDone,
-    ],
+    [paylinkService, resolveConfirm],
   )
 
-  // Copy/share the `https://paylink.zk.money/claim#…` universal link.
+  // ─── Amount → confirm (React-owned step, mirrors SEND) ───────────────────
+  //
+  // The native "Create link" tap fires `onCreateLink(draft)`; React stores the
+  // draft and flips `linkStep` to "confirm", pushing it back down as the `step`
+  // Prop (the native sheet is bound to `step == "confirm"`). The confirm-step
+  // effect below then arms the speculative create. X/Twitter is NOT special-
+  // cased here — the confirm sheet still shows for it; the effect skips arming
+  // and "Create & Copy" routes it to the eager "not yet supported" path.
+  const handleCreateLink = useCallback(
+    (event: {
+      nativeEvent: {
+        amount: string
+        note: string
+        expirationDays: number
+        protectionEnabled: boolean
+        validationType: string
+        validationValue: string
+      }
+    }) => {
+      const { amount, note, expirationDays, protectionEnabled, validationType, validationValue } =
+        event.nativeEvent
+      setLinkAmount(amount)
+      setErrorMessage("")
+      pendingCreateDraftRef.current = {
+        amount,
+        note,
+        expirationDays,
+        protectionEnabled,
+        validationType,
+        validationValue,
+      }
+      setLinkStep("confirm")
+    },
+    [],
+  )
+
+  // ─── Lazy-start arm (confirm-step effect, mirrors SEND) ──────────────────
+  //
+  // While on the confirm step, arm a speculative paylink-create so sim + TEE
+  // finalize overlap the user's dwell (the runner runs behind the SDK's
+  // confirmGate). Cleanup (`teardownPrepare("left-confirm")`) fires on leaving
+  // the step: a dismiss → "amount" tears the speculative run down; Confirm →
+  // "sending" no-ops (phase is already "confirmed"). Keyed on the stable USDC
+  // address (not the churning `assets` object) and the stable `paylinkService`
+  // so a balance refresh on the confirm step does NOT re-arm (guards the
+  // re-arm-loop class). X/Twitter-protected create stays eager (never arms).
+  // The draft is read from a ref, not a dep: every re-confirm goes amount →
+  // confirm, so `linkStep` is the trigger and the ref is current by then.
+  const usdcAddress = assets?.find((a) => a.symbol === "USDC")?.address
+  useEffect(() => {
+    if (linkStep !== "confirm") return
+    const draft = pendingCreateDraftRef.current
+    if (!draft) return
+    if (draft.protectionEnabled && draft.validationType !== "email") return
+    // The runner needs USDC + the paylink service; without them it would bail
+    // with an error and bounce back to "amount" during the speculative phase.
+    if (!usdcAddress || !paylinkService) return
+    // Don't speculate while a prior create is in flight / draining — mirrors
+    // the runner's own double-tap/drain guard.
+    if (confirmInFlightRef.current || confirmContextRef.current !== null) return
+    armPrepare(
+      paylinkFingerprint(
+        draft.amount,
+        draft.expirationDays,
+        draft.protectionEnabled,
+        draft.validationType,
+        draft.validationValue,
+      ),
+    )
+    return () => {
+      teardownPrepare("left-confirm")
+    }
+  }, [linkStep, usdcAddress, paylinkService, armPrepare, teardownPrepare])
+
+  // ─── Confirm-sheet dismiss (swipe / X), routed by prepare phase ──────────
+  //
+  // A dismiss while still speculative tears the prepare down + returns to
+  // "amount". A dismiss in the confirmed window — a swipe after "Create & Copy"
+  // but before React's "sending" Prop paints (the native sheet is still bound
+  // to `step == "confirm"`, so it is swipe-dismissable) — must route to the
+  // post-confirm cancel, NOT a bare teardown: `teardownPrepare` no-ops on the
+  // confirmed phase, so a bare `setLinkStep("amount")` would strand a live
+  // create behind an "amount" UI. Mirrors SEND's `onCancelConfirm`.
+  const handleCancelConfirm = useCallback(() => {
+    routeConfirmDismiss(getPhase(), {
+      onConfirmed: cancelSendingCreate,
+      onSpeculative: () => {
+        teardownPrepare("dismiss")
+        setLinkStep("amount")
+      },
+    })
+  }, [getPhase, teardownPrepare, cancelSendingCreate])
+
+  // Tear down a live speculative prepare on full unmount (reject the gate +
+  // cancel the row + release the anchor pin). `teardownPrepare` no-ops unless
+  // a speculative prepare is live, so a confirmed run is left alone. The
+  // visible → false case is handled in the visibility-reset effect above.
+  useEffect(() => {
+    return () => {
+      teardownPrepare("unmount")
+    }
+  }, [teardownPrepare])
+
+  // Copy/share the actionable `zkmoney://` deeplink (see deeplinkPaylinkUrl);
+  // the success screen keeps displaying the clean `claim.zk.money` form.
   const handleCopyLink = useCallback(async () => {
     if (paylinkUrl) {
       try {
-        await Clipboard.setStringAsync(paylinkUrl)
+        await setSecureClipboardString(deeplinkPaylinkUrl(paylinkUrl))
       } catch (e) {
-        console.log("[SendFundsLink] Clipboard.setStringAsync failed:", e)
+        console.log("[SendFundsLink] secure clipboard write failed:", e)
       }
     }
   }, [paylinkUrl])
@@ -1052,28 +1330,10 @@ export function SendFundsLinkNative({
   }, [linkStep, inFlowCancelRefund])
 
   const handleBack = useCallback(() => {
-    // paylink-create cancel during the sending step
-    // delegates to the shared `useInFlowCancel` hook. Wrapper-layer
-    // concerns stay here:
-    //   - The `linkStep === "sending"` outer guard (Cancel only meaningful
-    //     during sending; outside it, fall through to the normal Back).
-    //   - The pre-mint guard for the `startTrackingTx` await window
-    //     (paylink-create-specific — handleSendTap awaits startTrackingTx
-    //     before minting paylinkIdsRef; a Back tap during that await
-    //     invalidates inFlightAttemptRef so handleSendTap bails when the
-    //     await resolves, and we tear down the just-minted row from there).
+    // paylink-create cancel during the sending step. Shared with the
+    // confirmed-window confirm-sheet dismiss via `cancelSendingCreate`.
     if (linkStep === "sending") {
-      // Pre-mint window: paylinkIdsRef.current is null until startTrackingTx
-      // resolves. Invalidate the attempt token so handleSendTap bails;
-      // do NOT call the hook's cancel (it would fire requestLocalCancel
-      // for an active prove that isn't ours yet — though this is a no-op,
-      // staying out of that path keeps the intent crisp).
-      if (!paylinkIdsRef.current) {
-        inFlightAttemptRef.current = null
-        setLinkStep("amount")
-        return
-      }
-      inFlowCancel.cancel()
+      cancelSendingCreate()
       return
     }
     // refund-flow handleBack.
@@ -1107,7 +1367,7 @@ export function SendFundsLinkNative({
       return
     }
     onBack()
-  }, [linkStep, inFlowCancel, inFlowCancelRefund, onBack])
+  }, [linkStep, cancelSendingCreate, inFlowCancelRefund, onBack])
 
   return (
     <NativeSendFundsLinkView
@@ -1130,6 +1390,8 @@ export function SendFundsLinkNative({
       showTestExpiryOption={__DEV__ || FORCE_TEST_EXPIRY_OPTION}
       onBack={handleBack}
       onSendTap={handleSendTap}
+      onCreateLink={handleCreateLink}
+      onCancelConfirm={handleCancelConfirm}
       onCopyLink={handleCopyLink}
       onShareLink={handleShareLink}
       onCancelPaylink={handleCancelPaylink}

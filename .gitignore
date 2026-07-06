@@ -22,9 +22,9 @@ dest
 # Compound-engineering session artifacts (brainstorms, plans, solutions)
 # Produced by /ce-brainstorm, /ce-plan, /ce-compound, /ce-doc-review, etc.
 # Ignored by default; force-add (git add -f) when a doc is worth committing.
-docs/brainstorms/
-docs/plans/
-docs/solutions/
+docs/brainstorms
+docs/plans
+docs/solutions
 
 # package-specific ignores
 packages/sdk/test/test.test.ts
@@ -70,10 +70,10 @@ res
 .context/
 
 # docs
-/docs/brainstorms/
-/docs/plans/
-/docs/reviews/
-/docs/futurework/
+/docs/brainstorms
+/docs/plans
+/docs/reviews
+/docs/futurework
 /docs/feedback
 
 # seed-staging-secrets.sh key backups — NEVER commit (fresh private keys)

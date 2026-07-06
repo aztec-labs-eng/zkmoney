@@ -16,7 +16,7 @@ export const networks = [Network.TESTNET, Network.SANDBOX]
 
 // ── Contracts catalog ─────────────────────────────────────────────────
 
-export const CONTRACT_SERVICE_VERSION = "0.0.1"
+export const CONTRACT_SERVICE_VERSION = "0.0.2"
 
 export const DEFAULT_CONTRACTS = {
   // The oxide-owned consolidated token+bridge contract. This is the ONLY

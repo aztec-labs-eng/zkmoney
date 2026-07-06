@@ -33,9 +33,6 @@
 #   - DATABASE_URLs: written by iac/scripts/rds-bootstrap.sh after RDS comes up.
 #   - RESOLVER_ADDRESS: written by .github/workflows/deploy-ens-staging.yml
 #                       after the OffchainResolver deploy.
-#   - MAILGUN_* (operator decision): pass --copy-mailgun-from-dev to mirror
-#                                    dev's values, or set them manually with
-#                                    the put_helper hinted at the end.
 #
 # Key-format gotchas this script gets right:
 #
@@ -64,8 +61,6 @@ REGION="${AWS_REGION:-eu-west-2}"
 DEV_PROFILE="${DEV_AWS_PROFILE:-}"
 STAGING_PROFILE="${STAGING_AWS_PROFILE:-}"
 DOMAIN="staging.zk.money"
-COPY_MAILGUN_FROM_DEV=false
-MAILGUN_DUMMIES=false
 SKIP_PROMPT=false
 
 usage() {
@@ -82,11 +77,6 @@ Options:
   --dev-profile <profile>      AWS profile for reading /obsidion/dev/* (default: \$DEV_AWS_PROFILE).
   --staging-profile <profile>  AWS profile for writing /obsidion/staging/* (default: \$STAGING_AWS_PROFILE).
   --domain <domain>            Staging domain (default: staging.zk.money).
-  --copy-mailgun-from-dev      Also copy Mailgun creds from dev. Off by default — staging may want its
-                               own sending domain (mg.<domain>) for prod rehearsal hygiene.
-  --mailgun-dummies            Seed obvious placeholder values for the Mailgun keys instead. Keeps the
-                               validate-staging-secrets gate green; email delivery fails until an
-                               operator sets real creds. Mutually exclusive with --copy-mailgun-from-dev.
   --yes                        Skip the "are you sure?" prompt before --force runs.
   --help                       This help.
 
@@ -102,8 +92,6 @@ while [ $# -gt 0 ]; do
     --dev-profile)            DEV_PROFILE="$2"; shift 2 ;;
     --staging-profile)        STAGING_PROFILE="$2"; shift 2 ;;
     --domain)                 DOMAIN="$2"; shift 2 ;;
-    --copy-mailgun-from-dev)  COPY_MAILGUN_FROM_DEV=true; shift ;;
-    --mailgun-dummies)        MAILGUN_DUMMIES=true; shift ;;
     --yes)                    SKIP_PROMPT=true; shift ;;
     --help|-h)                usage; exit 0 ;;
     *) echo "::error::unknown flag: $1" >&2; usage >&2; exit 1 ;;
@@ -111,11 +99,6 @@ while [ $# -gt 0 ]; do
 done
 
 # ── Pre-flight ────────────────────────────────────────────────────────────────
-
-if [ "$MAILGUN_DUMMIES" = "true" ] && [ "$COPY_MAILGUN_FROM_DEV" = "true" ]; then
-  echo "::error::--mailgun-dummies and --copy-mailgun-from-dev are mutually exclusive" >&2
-  exit 1
-fi
 
 for cmd in aws cast openssl jq; do
   command -v "$cmd" >/dev/null || { echo "::error::missing command: $cmd" >&2; exit 1; }
@@ -386,49 +369,7 @@ seed_param "email-registry/EMAIL_REGISTRY_URL"      "https://email-registry.$DOM
 seed_param "ens-gateway/APP_ATTEST_ENABLED"         "true"                                  "production-equivalent attest checks"
 seed_param "ens-gateway/IS_TEST_MODE"               "false"                                 "staging MUST be false; dev is true"
 
-# ── 5. Mailgun (operator decision) ────────────────────────────────────────────
-
-echo
-if [ "$MAILGUN_DUMMIES" = "true" ]; then
-  echo "==> /mailgun-deliver/ — seeding DUMMY placeholders"
-  # Deliberate dummies: they pass validate-staging-secrets (not "REPLACE")
-  # so the deploy gate stays green, but email delivery will fail until an
-  # operator replaces them with real Mailgun creds (see the staging_put
-  # hint below or re-run with --copy-mailgun-from-dev).
-  seed_param "mailgun-deliver/MAILGUN_API_KEY" "dummy-not-a-real-key"            "Mailgun API key (DUMMY — email send disabled)"
-  seed_param "mailgun-deliver/MAILGUN_DOMAIN"  "dummy.invalid"                   "Mailgun domain (DUMMY — email send disabled)"
-  seed_param "mailgun-deliver/MAILGUN_FROM"    "Obsidion <noreply@dummy.invalid>" "Mailgun From header (DUMMY)"
-elif [ "$COPY_MAILGUN_FROM_DEV" = "true" ]; then
-  echo "==> /mailgun-deliver/ — copying from dev's /compose/ bundle"
-  # In dev these live under /compose/ (env-materialized for the sync send-paylink path);
-  # in staging they're a separate per-service bundle for the consumer Lambda.
-  for k in MAILGUN_API_KEY MAILGUN_DOMAIN MAILGUN_FROM; do
-    dev_path="/obsidion/dev/compose/$k"
-    if v=$(dev_aws ssm get-parameter --with-decryption \
-             --name "$dev_path" --query Parameter.Value --output text 2>/dev/null); then
-      seed_param "mailgun-deliver/$k" "$v" "Mailgun $k (copied from dev/compose)"
-    else
-      echo "  ⚠  dev/compose missing: $dev_path  — populate manually"
-    fi
-  done
-else
-  echo "==> /mailgun-deliver/ — left to operator"
-  cat <<EOF
-  Skipped (re-run with --copy-mailgun-from-dev to mirror dev's creds).
-  To populate manually:
-
-    staging_put() {
-      $(if [ -n "$STAGING_PROFILE" ]; then echo "aws --profile $STAGING_PROFILE --region $REGION"; else echo "aws --region $REGION"; fi) \\
-        ssm put-parameter --overwrite --type SecureString \\
-        --name "/obsidion/staging/mailgun-deliver/\$1" --value "\$2"
-    }
-    staging_put MAILGUN_API_KEY  '...'
-    staging_put MAILGUN_DOMAIN   'mg.$DOMAIN'                 # or whatever you verified in Mailgun
-    staging_put MAILGUN_FROM     'Obsidion <postmaster@mg.$DOMAIN>'
-EOF
-fi
-
-# ── 6. Final report ───────────────────────────────────────────────────────────
+# ── 5. Final report ───────────────────────────────────────────────────────────
 
 echo
 echo "=============================================================="

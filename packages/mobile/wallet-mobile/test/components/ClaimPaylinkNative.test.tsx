@@ -250,7 +250,7 @@ describe("ClaimPaylinkNative — cancel-orchestrator wiring", () => {
     // Mirror production: wallet IS in scope at the moment handleBack fires.
     // The release effect's initial `context === undefined` check would
     // otherwise pass in test env and fire release immediately on step
-    // transition (after MUST-FIX 1 cleared awaitingPreDispatchAbortRef in
+    // transition (after awaitingPreDispatchAbortRef was cleared in
     // onCleaningUp). Returning a defined context keeps the effect waiting
     // for an explicit operation-context-change event before releasing.
     mocks.getCurrentOperationContext.mockReturnValue({ operationId: "op-1" })

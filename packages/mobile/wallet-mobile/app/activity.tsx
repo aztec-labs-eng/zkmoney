@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { View, StyleSheet, Alert, Share, Linking } from "react-native"
 import { useFocusEffect, useRouter } from "expo-router"
-import * as Clipboard from "expo-clipboard"
+import { setSecureClipboardString } from "../modules/secure-clipboard"
 import type { Address } from "viem"
 import {
   useAccountContext,
@@ -276,9 +276,8 @@ function isInFlightBridgeRecord(
 
 function terminalFlashKey(record: BridgeRecord): string | null {
   if (!isTerminalBridgePhase(record.phase) || record.endTime == null) return null
-  return `${"depositAddress" in record ? "deposit" : "withdrawal"}:${bridgeRecordId(record)}:${
-    record.phase
-  }:${record.endTime}`
+  return `${"depositAddress" in record ? "deposit" : "withdrawal"}:${bridgeRecordId(record)}:${record.phase
+    }:${record.endTime}`
 }
 
 export function useBridgeTerminalFlashTick(
@@ -345,10 +344,10 @@ export function transformTransactions(
      *  same `GradientInitialAvatar` the tx-details hero renders. */
     resolveContactAvatar?: ContactAvatarResolver
   } = {
-    pendingTxHashes: new Set(),
-    pendingRecordsByHash: new Map(),
-    now: Date.now(),
-  },
+      pendingTxHashes: new Set(),
+      pendingRecordsByHash: new Map(),
+      now: Date.now(),
+    },
 ): NativeHomeTransactionDTO[] {
   return transactions.filter(isVisibleActivityRow).map((tx) => {
     const isSend = tx.action === "send"
@@ -464,12 +463,12 @@ export function transformTransactions(
     // this undefined.
     const paylinkDetail = isPaylinkCreate
       ? buildPaylinkHistoryDetail(
-          tx as PaylinkTransaction,
-          amountFormatted,
-          counterparty,
-          undefined,
-          Math.floor(opts.now / 1000),
-        )
+        tx as PaylinkTransaction,
+        amountFormatted,
+        counterparty,
+        undefined,
+        Math.floor(opts.now / 1000),
+      )
       : null
     const highLevelStatus = deriveHighLevelStatus({
       detailedStatus: tx.detailedStatus,
@@ -499,31 +498,31 @@ export function transformTransactions(
     const isPaylinkRow = isPaylinkCreate || isPaylinkClaim || isPaylinkRefund
     const avatar: NativeHomeTransactionAvatar | undefined = isPaylinkRow
       ? // Paylink rows ("Sent via link" / "Requested via link") use the
-        // brand-gradient chain-link glyph.
-        { type: "linkGlyph" }
+      // brand-gradient chain-link glyph.
+      { type: "linkGlyph" }
       : isFaucet
         ? undefined // Faucet drip → default brand-gradient circle.
         : (() => {
-            const c = counterpartyAddress
-              ? opts.resolveContactAvatar?.(counterpartyAddress)
-              : undefined
-            if (c) return { type: "contact" as const, name: c.name, colorHex: c.colorHex }
-            // Private receives (no resolvable sender) get a labelled letter
-            // avatar matching the "Private Money" counterparty so the row
-            // isn't a blank gradient circle. Zero-address mints get the same
-            // treatment under the "Faucet" label, with a distinct gradient seed
-            // so the two read as different counterparties.
-            if (!isSend && (counterparty === "Private Money" || counterparty === "Faucet")) {
-              return {
-                type: "contact" as const,
-                name: counterparty,
-                colorHex: avatarColorsForTag(
-                  counterparty === "Faucet" ? "faucet" : "private-money",
-                ),
-              }
+          const c = counterpartyAddress
+            ? opts.resolveContactAvatar?.(counterpartyAddress)
+            : undefined
+          if (c) return { type: "contact" as const, name: c.name, colorHex: c.colorHex }
+          // Private receives (no resolvable sender) get a labelled letter
+          // avatar matching the "Private Money" counterparty so the row
+          // isn't a blank gradient circle. Zero-address mints get the same
+          // treatment under the "Faucet" label, with a distinct gradient seed
+          // so the two read as different counterparties.
+          if (!isSend && (counterparty === "Private Money" || counterparty === "Faucet")) {
+            return {
+              type: "contact" as const,
+              name: counterparty,
+              colorHex: avatarColorsForTag(
+                counterparty === "Faucet" ? "faucet" : "private-money",
+              ),
             }
-            return undefined
-          })()
+          }
+          return undefined
+        })()
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
@@ -1002,11 +1001,11 @@ function TxDetailWithRemediation(props: {
       synthRow:
         baseDetail.queueId !== undefined
           ? {
-              queueId: baseDetail.queueId,
-              operationId: baseDetail.operationId,
-              detailedStatus: liveDetailedStatus,
-              txHash: liveTxHash,
-            }
+            queueId: baseDetail.queueId,
+            operationId: baseDetail.operationId,
+            detailedStatus: liveDetailedStatus,
+            txHash: liveTxHash,
+          }
           : undefined,
     },
   })
@@ -1018,7 +1017,7 @@ function TxDetailWithRemediation(props: {
 
   // Mirror the hook output onto the wire DTO. The native side renders
   // `remediation.inFlight` / `remediation.terminal` directly off this.
-  // FIX-MED1 (cancel-tx review round-2): carry `leg` and `reason`
+  // Carry `leg` and `reason`
   // through to the native terminal DTO. SwiftUI uses `leg` to pick the
   // replacement-vs-original copy and `reason` for submit-error
   // detail. Defaults: leg falls back to baseDetail.leg (the row's own
@@ -1097,25 +1096,25 @@ function TxDetailWithRemediation(props: {
         // with the same shape, no flicker.
         terminal: remediation.terminalState
           ? {
-              state: mapTerminalForNative(remediation.terminalState),
-              // FIX-MED2 (cancel-tx review): use the persisted race
-              // kind so terminal copy renders the replacement leg even after
-              // `inFlight` goes null. `inFlight` is the in-flight indicator
-              // and is correctly null once the race is terminal — using it
-              // would make every terminal row look like a regular send.
-              leg: remediation.terminalLeg ?? baseDetail.leg,
-              // Pass flowKind so the SwiftUI
-              // pill renders flow-aware copy.
-              flowKind: baseDetail.flowKind,
-              reason: remediation.errorReason,
-            }
+            state: mapTerminalForNative(remediation.terminalState),
+            // Use the persisted race
+            // kind so terminal copy renders the replacement leg even after
+            // `inFlight` goes null. `inFlight` is the in-flight indicator
+            // and is correctly null once the race is terminal — using it
+            // would make every terminal row look like a regular send.
+            leg: remediation.terminalLeg ?? baseDetail.leg,
+            // Pass flowKind so the SwiftUI
+            // pill renders flow-aware copy.
+            flowKind: baseDetail.flowKind,
+            reason: remediation.errorReason,
+          }
           : remediation.terminalLeg !== undefined && baseDetail.highLevelStatus === "successful"
             ? {
-                state: "minedAsOriginal" as const,
-                leg: remediation.terminalLeg,
-                flowKind: baseDetail.flowKind,
-                reason: undefined,
-              }
+              state: "minedAsOriginal" as const,
+              leg: remediation.terminalLeg,
+              flowKind: baseDetail.flowKind,
+              reason: undefined,
+            }
             : null,
         transitionalCopy: friendlyTransitionalCopy(
           remediation.transitionalSignal,
@@ -1202,7 +1201,7 @@ function friendlyTransitionalCopy(
   switch (signal) {
     case "original-reverted":
       return "Payment reverted on chain — checking cancellation outcome…"
-    // cancel-ui round-2 user-test feedback: the `replacement-tx-*` signals
+    // The `replacement-tx-*` signals
     // are noisy and often misleading. They fire when the replacement tx is
     // briefly observed as dropped/reverted in the mempool — which can
     // happen *because* the replacement got included in a block (some nodes
@@ -1600,7 +1599,7 @@ export default function ActivityTab() {
   const handlePaylinkCopy = useCallback(async () => {
     const url = liveSelectedTx?.paylink?.claimURL
     if (!url) return
-    await Clipboard.setStringAsync(url)
+    await setSecureClipboardString(deeplinkPaylinkUrl(url))
   }, [liveSelectedTx])
 
   const handlePaylinkShare = useCallback(async () => {
@@ -1633,7 +1632,7 @@ export default function ActivityTab() {
     const address = walletConnect.depositAddress?.address
     if (!address) return
     try {
-      await Clipboard.setStringAsync(address)
+      await setSecureClipboardString(address)
     } catch (err) {
       console.warn("[Activity] Clipboard copy failed:", err)
     }
@@ -1679,7 +1678,7 @@ export default function ActivityTab() {
 
   const showTxDetail = selectedTx !== null
 
-  // FIX-CRIT2 (cancel-tx review round-2): drop the empty-deps useMemo
+  // Drop the empty-deps useMemo
   // capture of `TxLifecycleService.getInstance()`. The singleton's
   // accessor is lazy-creating + non-throwing, and `attach(opts)` later
   // mutates the same reference — there's no React-state we need to
@@ -1761,7 +1760,7 @@ export default function ActivityTab() {
     liveSelectedTx?.state.kind === "cancelled" ||
     liveSelectedTx?.state.kind === "replaced" ||
     (liveSelectedTx?.state.kind === "completed" && hasTxRaceRecord)
-  // Smoke-feedback round-2 issue A: bridge-DTO withdraw rows have their
+  // Bridge-DTO withdraw rows have their
   // own `canShowCancel` flag (set by `buildWithdrawalDetail` based on
   // phase + l2TxHash) but the activeQueueIds set only tracks
   // TransactionStorage rows — withdraw queueIds (wdraw_*) live in
@@ -1775,10 +1774,10 @@ export default function ActivityTab() {
   // is redundant-but-harmless for them.
   const remediationOriginalTxHash =
     liveSelectedTx !== null &&
-    isTransferKind &&
-    ((liveSelectedTx.state.kind === "pending" &&
-      (hasLivePendingRecord || hasActiveSynthRow || liveSelectedTx.canShowCancel === true)) ||
-      isTerminalRaceState)
+      isTransferKind &&
+      ((liveSelectedTx.state.kind === "pending" &&
+        (hasLivePendingRecord || hasActiveSynthRow || liveSelectedTx.canShowCancel === true)) ||
+        isTerminalRaceState)
       ? liveSelectedTx.id
       : null
 
@@ -1833,15 +1832,15 @@ export default function ActivityTab() {
           liveDetailedStatus={
             (liveSelectedTx as NativeTxDetailDTO).queueId !== undefined
               ? mergedTransactions.find(
-                  (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
-                )?.detailedStatus
+                (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
+              )?.detailedStatus
               : undefined
           }
           liveTxHash={
             (liveSelectedTx as NativeTxDetailDTO).queueId !== undefined
               ? mergedTransactions.find(
-                  (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
-                )?.txHash
+                (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
+              )?.txHash
               : undefined
           }
         />

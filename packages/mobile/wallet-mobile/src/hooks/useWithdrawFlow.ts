@@ -43,6 +43,8 @@ import {
   SubmittedPendingRecordPersistError,
   isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
+import { type Deferred, fingerprint } from "./lazyStart"
+import { useLazyPrepare } from "./useLazyPrepare"
 import {
   useAccountContext,
   useAssetContext,
@@ -273,6 +275,55 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   // and `usePaymentFlow.handleConfirmSend`.
   const inFlightAttemptRef = useRef<symbol | null>(null)
 
+  // ─── Lazy-start prepare ──────────────────────────────────────────────────
+  //
+  // The speculative withdraw (`startWithdraw`) begins at confirm-screen mount
+  // (sync + sim + TEE finalize running behind the wallet's `confirmGate`).
+  // `submit` (Confirm tap) resolves the gate; `teardownPrepare` (dismiss / TTL /
+  // input-change / unmount) rejects it while still `phase === "speculative"`.
+  // The orchestration lives in the shared `useLazyPrepare` hook; the
+  // withdraw-specific seams are wired here.
+  //
+  // `prepareAwaitingGateRef` is true only while `startWithdraw` is parked on the
+  // gate (post-prep, pre-sign). It partitions seed-row removal: the pre-gate
+  // window is owned by the existing `isCancelled` gate → marked-abort catch
+  // (`store.remove`); the parked-on-gate window is owned by `teardownRow` (the
+  // plain-`AbortError` catch defers to `onAbortDrained` and does NOT remove).
+  // `store.remove` is idempotent, so a benign double in the overlap is harmless.
+  const {
+    registerRunPrepare,
+    armPrepare,
+    resolveConfirm,
+    teardownPrepare,
+    getPhase,
+    prepareAwaitingGateRef,
+  } = useLazyPrepare({
+    beginSending: () => {
+      setStep("sending")
+      setErrorMessage("")
+    },
+    canStartEager: () => !(inFlightRef.current || pendingDraftRef.current),
+    teardownRow: ({ awaitingGate }) => {
+      // Pre-gate window: invalidate the attempt so the SDK `isCancelled` gate
+      // throws the marked abort, whose catch does `store.remove`.
+      inFlightAttemptRef.current = null
+      // Parked-on-gate window: own the seed-row removal (idempotent).
+      if (awaitingGate) {
+        const d = pendingDraftRef.current
+        if (d) {
+          const store = WithdrawalStorage.get(asyncStorageAdapter)
+          void store.remove(d.localId).catch((err) => {
+            console.warn("[useWithdrawFlow] teardownPrepare remove failed:", err)
+          })
+          TxLifecycleService.getInstance().unregisterRowSource(d.localId)
+        }
+        pendingDraftRef.current = null
+      }
+      inFlightRef.current = false
+    },
+    logLabel: "withdraw",
+  })
+
   // shared cancel state machine + double-tap latch +
   // immediate-dismiss contract. `onCleaningUp` synchronously returns the
   // user to the confirm screen (the originating step they tapped Confirm
@@ -330,9 +381,9 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     }, []),
   })
 
-  // Smoke-feedback round-1: removed the per-stage proving UI subscription
+  // Removed the per-stage proving UI subscription
   // (handleStageStart/Complete/Reset + provingStage/provingElapsed state).
-  // The detailedStatusOff listener inside `submit()` still patches the
+  // The detailedStatusOff listener inside `startWithdraw()` still patches the
   // `WithdrawalRecord`'s `detailedStatus` + `l2TxHash` on Mining; that's
   // independent of the React state used by the modal.
 
@@ -375,7 +426,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     setL1TxHash("")
     setActiveKey(null)
     pendingDraftRef.current = null
-    // Smoke-feedback round-2 issue B: defensive reset of the in-flight
+    // Defensive reset of the in-flight
     // guard. The submit() finally always clears it on the happy path, but
     // re-entering via `initiate` after a previous run guarantees fresh
     // state regardless of any earlier abnormal termination.
@@ -398,10 +449,14 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     setStep("amount")
   }, [])
 
-  const submit = useCallback(async () => {
+  // Speculative withdraw pipeline (sync + sim + TEE finalize behind the
+  // wallet's `confirmGate`). Started at confirm-screen mount by the prepare
+  // effect (speculative) or by `submit`'s eager fallback. The UI flips to
+  // "sending" on Confirm (in `submit`), not here.
+  const runWithdraw = useCallback(async (gate: Deferred<void>) => {
     // Double-tap / reentrance guard. Release in finally so a throw anywhere
     // below can't strand the flow in a locked state.
-    if (inFlightRef.current || step === "sending" || pendingDraftRef.current) {
+    if (inFlightRef.current || pendingDraftRef.current) {
       return
     }
     inFlightRef.current = true
@@ -448,7 +503,8 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       pendingDraftRef.current = draft
       setActiveKey(draft.localId)
       setErrorMessage("")
-      setStep("sending")
+      // Lazy-start: the UI flips to "sending" on Confirm (`submit`), not here —
+      // `startWithdraw` runs speculatively while the confirm screen is shown.
 
       const store = WithdrawalStorage.get(asyncStorageAdapter)
       const tracker = WithdrawalTrackingService.get({
@@ -562,7 +618,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       // 2. Sign + submit the L2 burn. The SDK entrypoint signing path triggers
       //    the implicit WebAuthn/passkey prompt.
       //
-      // Smoke-feedback round-1: HAND-OFF after submit (post-persist), not
+      // HAND-OFF after submit (post-persist), not
       // after mining. `handle.txHash` resolves once the wallet has finished
       // `aztecNode.sendTx` + `persistPendingRecord`. The mining wait runs
       // detached so the modal can dismiss as soon as the L2 burn is on-
@@ -580,6 +636,12 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         // TokenService.exitToL1Private hard-requires a spend-metadata resolver.
         const resolveSpendMetadata = await obsidionAccount.makeSpendMetadataResolver()
         const ethRecipient = EthAddress.fromString(draft.recipient)
+        // Lazy-start: from here the run parks on `confirmGate` inside
+        // `wallet.sendTx` (after simulation, before sign/prove/submit). Mark
+        // the parked-on-gate window so `teardownPrepare` owns the seed-row
+        // removal for a dismiss that lands while parked (the plain-AbortError
+        // catch below defers to `onAbortDrained` and does NOT remove).
+        prepareAwaitingGateRef.current = true
         const handle = await tokenService.exitToL1Private(ethRecipient, amount, {
           // thread op-id and kind so wallet.sendTx (via interaction.send)
           // emits proving-progress events with operationId set, registers a
@@ -587,7 +649,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           // `kind: "withdraw"` so the cancelled-local dedupe key composes
           // correctly.
           //
-          // Round-6 (immediate-cancel-dismiss): forward `isCancelled` so the
+          // Immediate-cancel-dismiss: forward `isCancelled` so the
           // SDK's pre-dispatch gate inside `TokenService.exitToL1Private`
           // can throw the MARKED AbortError on a fresh Cancel tap. The catch
           // below discriminates via `isPaylinkPreDispatchAbortError`.
@@ -595,6 +657,13 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           kind: "withdraw",
           isCancelled: () => inFlightAttemptRef.current !== attemptId,
           resolveSpendMetadata,
+          // Lazy-start: block sign/prove/submit until the user confirms; run
+          // `silent` so the speculative pre-confirm phase emits no premature
+          // ServiceBase `PROVING_AND_SENDING` status. The `detailedStatus`
+          // listener (stage-start) is unaffected (those emits are
+          // unconditional); the detached continuation re-drives the terminal.
+          confirmGate: gate.promise,
+          silent: true,
         })
         // `cancel()` uses `wallet.requestLocalCancel`
         // (abort, not park). Cancel during sim/witgen/proving raises
@@ -604,6 +673,13 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         // sendTx short-circuit in `cancel()` before reaching the wallet,
         // so this await returns normally.
         submittedTxHash = await handle.txHash
+        // Lazy-start + silent: the gate resolved and the L2 burn is submitted,
+        // so we're past the parked-on-gate window. Re-emit the Mining-complete
+        // that `silent` suppressed in ServiceBase so any global proving
+        // listener reaches a terminal state (the withdraw row itself is
+        // finalized by the detached `markMined` below). Mirrors the SEND slice.
+        prepareAwaitingGateRef.current = false
+        provingProgress.emitStageComplete(ProvingStage.Mining, operationId)
 
         // ─── Detached: mining wait + post-mine bookkeeping ───────────────
         //
@@ -674,7 +750,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           }
         })()
       } catch (err) {
-        // Round-6 (immediate-cancel-dismiss): MARKED pre-dispatch AbortError.
+        // Immediate-cancel-dismiss: MARKED pre-dispatch AbortError.
         // The SDK gate inside `TokenService.exitToL1Private` fires
         // when our `isCancelled` predicate returns true — i.e. cancel
         // happened during SDK prep, BEFORE `withProvingScope` opened. No
@@ -712,7 +788,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           return
         }
 
-        // Adversarial round-1 HIGH (Codex/adversarial): the L2 burn IS
+        // The L2 burn IS
         // on-chain even though local persist failed. Do NOT patch the row
         // to phase=failed — the user would think the burn never happened
         // and see funds stranded. Surface the typed error so the activity-
@@ -810,7 +886,44 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     } finally {
       inFlightRef.current = false
     }
-  }, [amount, tokenService, recipient, recipientAlias, recipientProvenance, step, tokenSymbol])
+  }, [amount, tokenService, recipient, recipientAlias, recipientProvenance, tokenSymbol])
+
+  // Register the speculative runner. `startWithdraw` closes over the hook's
+  // returned `prepareAwaitingGateRef`, so it is defined after `useLazyPrepare`
+  // and wired here (render-phase) rather than passed as a constructor arg.
+  registerRunPrepare(runWithdraw)
+
+  // Confirm tap: resolve a live speculative gate, or run the eager fallback via
+  // the shared hook. Keeps the `submit` name + async signature so
+  // `useWithdrawIntegration.handleWithdrawConfirm` is unchanged.
+  const submit = useCallback(async () => {
+    resolveConfirm()
+  }, [resolveConfirm])
+
+  // Speculative prepare on confirm-screen mount: kick off `startWithdraw`
+  // behind the confirm gate the moment `step === "confirm"`, overlapping the
+  // user's dwell. Single-flight by input fingerprint; cleanup tears down on
+  // leaving confirm or unmount. (The withdraw amount is fixed at `goToConfirm`,
+  // so the fingerprint is stable across the dwell.)
+  useEffect(() => {
+    if (step !== "confirm") return
+    if (!tokenService || !obsidionAccount || !recipient) return
+    if (!amount || Number(amount) <= 0) return
+    if (inFlightRef.current || pendingDraftRef.current) return
+    armPrepare(fingerprint(recipient, amount, tokenSymbol))
+    return () => {
+      teardownPrepare("left-confirm")
+    }
+  }, [
+    step,
+    tokenService,
+    obsidionAccount,
+    recipient,
+    amount,
+    tokenSymbol,
+    armPrepare,
+    teardownPrepare,
+  ])
 
   // Confirm → kick off the real burn pipeline. `submit()` synchronously flips
   // step → "sending" before its first await, so the sheet shows the gradient
@@ -856,6 +969,15 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
 
   const reset = useCallback(() => {
     setSigning(false)
+    // Lazy-start: if a speculative prepare is still in flight, tear it down
+    // (reject the gate + remove the seed row) BEFORE nulling `pendingDraftRef`
+    // below — otherwise the just-persisted speculative row would orphan (the
+    // gate-reject's plain-AbortError catch defers removal to teardown). No-op
+    // once the run is confirmed (preparePhase !== "speculative"). This is the
+    // confirm-screen dismiss/back path (handleWithdrawBack → reset).
+    if (getPhase() === "speculative") {
+      teardownPrepare("reset")
+    }
     setStep("idle")
     setRecipient(null)
     setRecipientAlias("")
@@ -867,7 +989,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     pendingDraftRef.current = null
     inFlightRef.current = false
     provingProgress.emitReset()
-  }, [])
+  }, [getPhase, teardownPrepare])
 
   /**
    * Immediate-dismiss cancel during the sending step (abort, not park).

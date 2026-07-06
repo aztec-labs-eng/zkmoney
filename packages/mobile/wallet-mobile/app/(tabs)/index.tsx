@@ -9,7 +9,7 @@ import {
   ActivityIndicator,
   Alert,
 } from "react-native"
-import * as Clipboard from "expo-clipboard"
+import { setSecureClipboardString } from "../../modules/secure-clipboard"
 import { useRouter } from "expo-router"
 import {
   useAccountContext,
@@ -92,7 +92,7 @@ registerBridgeNotificationTargets()
 // useState calls would produce.
 
 // TODO(receive-flow cleanup): the "qr" (Home QR-display) and "story" overlays are
-// now unreachable after the redesign — nothing dispatches SHOW for them. 
+// now unreachable after the redesign — nothing dispatches SHOW for them.
 // In a dedicated cleanup PR, story should be removed.
 // TBD determined if QR should be added again on the home screen
 type TopOverlay = "notifications" | "qr" | "qrScanner" | "story" | "txDetail" | null
@@ -324,10 +324,7 @@ function HomeWithAccount() {
 
   const contactsDirectoryForTx = useContactsDirectory()
   const { lookupByAddress, refresh: refreshContacts } = contactsDirectoryForTx
-  const resolveTag = useCallback(
-    (addr: string) => lookupByAddress(addr)?.tag,
-    [lookupByAddress],
-  )
+  const resolveTag = useCallback((addr: string) => lookupByAddress(addr)?.tag, [lookupByAddress])
   // Row-avatar resolver — see `ContactAvatarResolver`. Emits the saved
   // contact's name + stable colour gradient seed so the list-row avatar
   // matches the tx-details hero. Tolerates both address- and tag-shaped
@@ -367,11 +364,18 @@ function HomeWithAccount() {
       ...transformDeposits(visibleDeposits, resolveContactAvatar, resolveWalletLabel),
       ...transformWithdrawals(withdrawals, resolveContactAvatar),
     ],
-    [transactions, visibleDeposits, withdrawals, resolveTag, resolveContactAvatar, resolveWalletLabel],
+    [
+      transactions,
+      visibleDeposits,
+      withdrawals,
+      resolveTag,
+      resolveContactAvatar,
+      resolveWalletLabel,
+    ],
   )
 
   // Partition the merged feed into the two Home tabs. The "Pending" tab
-  // surfaces every unsettled item — pending P2P transfers, deposits, withdrawals and unclaimed paylinks. 
+  // surfaces every unsettled item — pending P2P transfers, deposits, withdrawals and unclaimed paylinks.
   // The "Transactions" tab surfaces settled rows only, with the pending ids excluded so a pending tx never double-shows in both tabs.
   // `terminalFlashTick` keeps the dep array honest across the in-flight transformer's ~1.5s terminal-flash window.
   const homeFeedSplit = useMemo(() => {
@@ -383,10 +387,7 @@ function HomeWithAccount() {
     )
   }, [mergedTransactions, visibleDeposits, withdrawals, terminalFlashTick, resolveWalletLabel])
 
-  const homeTransactionsJson = useMemo(
-    () => JSON.stringify(homeFeedSplit.settled),
-    [homeFeedSplit],
-  )
+  const homeTransactionsJson = useMemo(() => JSON.stringify(homeFeedSplit.settled), [homeFeedSplit])
 
   const pendingTransactionsJson = useMemo(
     () => JSON.stringify(homeFeedSplit.pending),
@@ -627,7 +628,7 @@ function HomeWithAccount() {
   const handlePaylinkCopy = useCallback(async () => {
     const url = topOverlay.selectedTx?.paylink?.claimURL
     if (!url) return
-    await Clipboard.setStringAsync(url)
+    await setSecureClipboardString(deeplinkPaylinkUrl(url))
   }, [topOverlay.selectedTx])
 
   const handlePaylinkShare = useCallback(async () => {
@@ -688,9 +689,7 @@ function HomeWithAccount() {
       )
     }
     if (sel.kind === "withdrawal") {
-      const w = withdrawals.find(
-        (record) => (record.l2TxHash ?? record.localId) === sel.id,
-      )
+      const w = withdrawals.find((record) => (record.l2TxHash ?? record.localId) === sel.id)
       if (!w) return sel
       return enrichTxDetailWithContact(
         buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }),
@@ -734,7 +733,7 @@ function HomeWithAccount() {
     // Prefer the saved L1 contact label (resolved by address) over the
     // deposit-derived walletName / "External Wallet" placeholder
     // Unknown wallets keep the deposit name.
-    const label = isMint ? "Faucet" : resolveWalletLabel(walletAddressFull) ?? walletName
+    const label = isMint ? "Faucet" : (resolveWalletLabel(walletAddressFull) ?? walletName)
     return {
       id: `l1:${walletProvider ?? "unknown"}:${walletAddressFull.toLowerCase()}`,
       name: label,

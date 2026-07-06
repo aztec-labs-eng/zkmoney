@@ -537,6 +537,10 @@ export class PaylinkService extends ServiceBase {
         operationId: options?.operationId,
         kind: "paylink-create",
         silent: true,
+        // Lazy-start: forward the confirm gate so `wallet.sendTx` blocks
+        // sign/prove/submit until the UI resolves it. Already on
+        // `BaseServiceMethodOptions`; behavior-neutral when absent.
+        confirmGate: options?.confirmGate,
       },
     )
 

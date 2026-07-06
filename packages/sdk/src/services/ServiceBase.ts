@@ -77,6 +77,14 @@ export interface BaseServiceMethodOptions {
    * Defaults to false — no change for existing callers.
    */
   silent?: boolean
+  /**
+   * Lazy-start simulation gate, forwarded verbatim to `wallet.sendTx`'s
+   * `confirmGate` via `sendAndWait`'s merged send options. The UI starts the
+   * service call at confirmation-modal mount and resolves this on confirm /
+   * rejects (AbortError) on dismiss or TTL. Undefined for every non-lazy
+   * caller. See {@link ObsidionWallet.sendTx}.
+   */
+  confirmGate?: Promise<unknown>
 }
 
 /**
@@ -353,6 +361,10 @@ export class ServiceBase extends EventEmitter {
             operationId: options.operationId,
             kind: options.kind,
             finalize: init.sendOpts?.finalize,
+            // Lazy-start: forward the confirm gate to wallet.sendTx so it blocks
+            // signing/prove/submit until the user confirms. (`silent` is NOT put
+            // here — it is consumed by sendAndWait itself, above, not by sendTx.)
+            confirmGate: options.confirmGate,
           }
 
           // Send with NO_WAIT to get txHash immediately
