@@ -19,20 +19,16 @@
 #      testnet (per the secret-sharing audit):
 #      - common/L1_RPC_URL
 #      - deploy/GOOGLE_CLIENT_ID
-#      - bridge-relayer/AZTEC_NODE_URL
-#      - ens-gateway/ROLLUP_ID
 #
 #   3. HARDCODE per-tier strings that mechanically derive from the
 #      staging domain + tier role:
 #      - email-registry/ALLOWED_PAYLINK_DOMAINS
 #      - email-registry/EMAIL_REGISTRY_URL
-#      - ens-gateway/APP_ATTEST_ENABLED  ('true')
-#      - ens-gateway/IS_TEST_MODE        ('false' — MUST differ from dev's 'true')
 #
 # Not handled by this script (intentionally):
 #   - DATABASE_URLs: written by iac/scripts/rds-bootstrap.sh after RDS comes up.
-#   - RESOLVER_ADDRESS: written by .github/workflows/deploy-ens-staging.yml
-#                       after the OffchainResolver deploy.
+#   - account-service OXIDE_ACCOUNT_*: operator-supplied (contract addresses +
+#                       KMS ARNs) — see the "Adding account-service" runbook.
 #   - MAILGUN_* (operator decision): pass --copy-mailgun-from-dev to mirror
 #                                    dev's values, or set them manually with
 #                                    the put_helper hinted at the end.
@@ -143,8 +139,8 @@ if [ "$FORCE" = "true" ] && [ "$SKIP_PROMPT" != "true" ]; then
   echo
   echo "⚠ --force will OVERWRITE existing non-REPLACE values. This rotates"
   echo "  the admin Aztec key (any deployed contracts referencing the prior"
-  echo "  admin address become orphaned), the L1 EOAs (funded ETH stays at"
-  echo "  the old address), and the ens-gateway flags. Type 'yes' to continue:"
+  echo "  admin address become orphaned) and the L1 EOAs (funded ETH stays at"
+  echo "  the old address). Type 'yes' to continue:"
   read -r ack
   [ "$ack" = "yes" ] || { echo "aborted"; exit 1; }
 fi
@@ -270,26 +266,6 @@ else
   echo "  ⏭  skipping (already set): $full_fpc_path"
 fi
 
-echo
-echo "==> /bridge-relayer/ — relayer edge token (fresh; per-tier)"
-relayer_secret_path="bridge-relayer/RELAYER_CLIENT_SECRET"
-full_relayer_secret_path="/obsidion/staging/$relayer_secret_path"
-relayer_secret_current=""
-if relayer_secret_current=$(staging_aws ssm get-parameter --with-decryption \
-                   --name "$full_relayer_secret_path" --query Parameter.Value --output text 2>/dev/null); then :; fi
-
-if [ -z "$relayer_secret_current" ] || [ "$relayer_secret_current" = "REPLACE" ] || [ "$FORCE" = "true" ]; then
-  # Enforced by the relayer_auth CF Function. Ships in the app bundle —
-  # abuse filtering, not auth; per-tier so dev builds can't cross tiers.
-  relayer_secret=$(openssl rand -base64 24 | tr -d '=+/\n')
-  seed_param "$relayer_secret_path" "$relayer_secret" "Relayer X-Obsidion-Client edge token"
-  echo "RELAYER_CLIENT_SECRET=$relayer_secret" >> "$BACKUP_FILE"
-  echo "  ⚠  terraform bakes this into the relayer_auth CF function —"
-  echo "     run \`terraform apply\` in iac/envs/staging to take effect at the edge."
-else
-  echo "  ⏭  skipping (already set): $full_relayer_secret_path"
-fi
-
 # ── 2. secp256k1 EOAs ─────────────────────────────────────────────────────────
 
 echo
@@ -336,44 +312,6 @@ echo "==> Copying shared values from /obsidion/dev/"
 
 copy_from_dev "common/L1_RPC_URL"                    "L1 RPC endpoint"
 copy_from_dev "deploy/GOOGLE_CLIENT_ID"              "Google OAuth client ID (add staging origins in console)"
-copy_from_dev "bridge-relayer/AZTEC_NODE_URL"        "Aztec testnet node URL"
-# Oxide TEE signer config — same enclave for dev + staging (singleton per testnet).
-copy_from_dev "bridge-relayer/TEE_BACKEND"           "Oxide TEE signer backend (local|remote)"
-copy_from_dev "bridge-relayer/TEE_ENCLAVE_HTTP_URL"  "Oxide TEE enclave HTTP endpoint"
-copy_from_dev "ens-gateway/ROLLUP_ID"                "L2 rollup ID"
-
-# ── 3b. ens-gateway L1_WS_URL (copy from dev; never force-rotated) ───────────
-# Optional websocket endpoint for Transfer-event deposit detection (#321).
-# Dev's value was hand-created in SSM (it predates this script knowing the
-# key). NOT rotated on --force: an operator may have pointed staging at its
-# own provider/app — rotating keys is no reason to clobber an endpoint.
-# Fallbacks if dev is missing it: derive from an Alchemy L1_RPC_URL (the wss
-# endpoint is the https endpoint with the scheme swapped), else warn. Never
-# leave this at REPLACE ("REPLACE" is truthy and breaks the gateway's ws
-# transport — see envs/staging/main.tf).
-
-ws_path="ens-gateway/L1_WS_URL"
-ws_current=""
-if ws_current=$(staging_aws ssm get-parameter --with-decryption \
-                  --name "/obsidion/staging/$ws_path" --query Parameter.Value --output text 2>/dev/null); then :; fi
-
-if [ -n "$ws_current" ] && [ "$ws_current" != "REPLACE" ]; then
-  echo "  ⏭  keeping operator-set value (not rotated even with --force): /obsidion/staging/$ws_path"
-elif dev_ws=$(dev_aws ssm get-parameter --with-decryption \
-                --name "/obsidion/dev/$ws_path" --query Parameter.Value --output text 2>/dev/null) \
-     && [ -n "$dev_ws" ] && [ "$dev_ws" != "REPLACE" ]; then
-  seed_param "$ws_path" "$dev_ws" "L1 websocket RPC (copied from dev)"
-else
-  rpc_for_ws=$(staging_aws ssm get-parameter --with-decryption \
-                 --name "/obsidion/staging/common/L1_RPC_URL" --query Parameter.Value --output text 2>/dev/null || true)
-  if [[ "$rpc_for_ws" == https://*.alchemy.com/* ]]; then
-    seed_param "$ws_path" "wss://${rpc_for_ws#https://}" "L1 websocket RPC (derived from Alchemy L1_RPC_URL)"
-  else
-    echo "  ⚠  no dev value and L1_RPC_URL is not an Alchemy https URL — cannot derive."
-    echo "     Set /obsidion/staging/$ws_path manually (or DELETE the param to use"
-    echo "     the HTTP-poll fallback; do not leave it at REPLACE)."
-  fi
-fi
 
 # ── 4. Per-tier hardcoded strings ─────────────────────────────────────────────
 
@@ -383,8 +321,6 @@ echo "==> Per-tier hardcoded values"
 seed_param "common/ADDRESS_REGISTRY_URL"            "https://addresses.$DOMAIN/addresses/latest.json" "address-registry URL"
 seed_param "email-registry/ALLOWED_PAYLINK_DOMAINS" "$DOMAIN"                              "paylink domain allowlist"
 seed_param "email-registry/EMAIL_REGISTRY_URL"      "https://email-registry.$DOMAIN/email" "self-reference URL"
-seed_param "ens-gateway/APP_ATTEST_ENABLED"         "true"                                  "production-equivalent attest checks"
-seed_param "ens-gateway/IS_TEST_MODE"               "false"                                 "staging MUST be false; dev is true"
 
 # ── 5. Mailgun (operator decision) ────────────────────────────────────────────
 

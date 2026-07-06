@@ -55,8 +55,8 @@ After apply:
 ## First-time apply: chicken-and-egg with ECR
 
 The ECR repo is created with `image_tag_mutability = "IMMUTABLE"` and the service modules consume
-per-service image tags (`fees_image_tag`, `ens_gateway_image_tag`, `bridge_relayer_image_tag`,
-`email_registry_image_tag`). `terraform.tfvars.example` defaults each of those to `"latest"`. There
+per-service image tags (`fees_image_tag`, `email_registry_image_tag`,
+`account_service_image_tag`). `terraform.tfvars.example` defaults each of those to `"latest"`. There
 is no per-service image build/push workflow yet (only `deploy-contracts-{dev,staging}.yml` exist
 under `.github/workflows/`).
 

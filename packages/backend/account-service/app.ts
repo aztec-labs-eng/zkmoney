@@ -16,6 +16,7 @@ import cors from "cors"
 import dotenv from "dotenv"
 import { pathToFileURL } from "url"
 
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
 import { createPool } from "./src/db/pool.js"
 import { withAccountLock } from "./src/db/advisoryLock.js"
@@ -225,11 +226,27 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   return { app, domainService, paymasterService, bundlerService, operatorMonitor, shutdown }
 }
 
+/**
+ * On the deployed tier, pull DATABASE_URL + OXIDE_ACCOUNT_* from SSM into
+ * process.env before loadConfig() reads them. No-op locally and in tests
+ * (OBSIDION_TIER unset, or OBSIDION_SECRETS_SOURCE=env), so createApp(config)
+ * stays SSM-free. Mirrors packages/backend/email-registry/app.ts.
+ */
+export async function loadTierSecrets(): Promise<void> {
+  if (process.env.OBSIDION_TIER) {
+    await loadSecretsIntoEnv({
+      environment: process.env.OBSIDION_TIER as SecretsEnvironment,
+      service: "account-service",
+    })
+  }
+}
+
 async function main() {
   console.log("=".repeat(60))
   console.log("Obsidion account-service")
   console.log("=".repeat(60))
 
+  await loadTierSecrets()
   const config = loadConfig()
   const { app, domainService, shutdown } = await createApp(config)
 
