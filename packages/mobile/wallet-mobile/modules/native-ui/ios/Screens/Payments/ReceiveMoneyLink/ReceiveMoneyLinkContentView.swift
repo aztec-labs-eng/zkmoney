@@ -560,8 +560,8 @@ struct ReceiveMoneyLinkContentView: View {
     vm.visible = true
     vm.step = "result"
     vm.userAddress = "honktheg00se.zk.money"
-    vm.linkUrl = "https://honktheg00se.zk.money/a8Kf3qZ1"
-    vm.linkDisplay = "honktheg00se.zk.money/(...)"
+    vm.linkUrl = "https://paylink.zk.money/request#a8Kf3qZ1"
+    vm.linkDisplay = "paylink.zk.money/request"
     vm.amountLabel = "$10"
     vm.note = "Pizza dinner"
     vm.expiryLabel = "7 days"

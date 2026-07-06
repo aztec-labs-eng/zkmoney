@@ -3,7 +3,10 @@
     "details": [
       {
         "appIDs": ["YL5MS3Z639.xyz.obsidion.mobile"],
-        "components": [{ "/": "/*" }]
+        "components": [
+          { "/": "/claim*", "comment": "payment links" },
+          { "/": "/request*", "comment": "payment requests" }
+        ]
       }
     ]
   }

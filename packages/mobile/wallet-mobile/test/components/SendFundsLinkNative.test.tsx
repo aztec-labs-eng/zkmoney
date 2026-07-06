@@ -73,14 +73,14 @@ const mocks = vi.hoisted(() => {
   }))
   const createDirectPaylink = vi.fn<ResultFn>(async () => ({
     success: true,
-    paymentLink: "claim.zk.money/test",
+    paymentLink: "https://paylink.zk.money/claim#test",
     txHash: "0xcreate",
     queueId: "queue-create-1",
     paylinkParams: { paylinkType: "paylinkDirect", amount: 1000000n },
   }))
   const createEmailPaylink = vi.fn<ResultFn>(async () => ({
     success: true,
-    paymentLink: "claim.zk.money/test",
+    paymentLink: "https://paylink.zk.money/claim#test",
     txHash: "0xcreate",
     queueId: "queue-create-1",
     paylinkParams: { paylinkType: "paylinkEmail", amount: 1000000n },
@@ -261,14 +261,14 @@ beforeEach(() => {
     .mockImplementation(async () => ({ success: true, txHash: "0xrefund" }))
   mocks.createDirectPaylink.mockReset().mockImplementation(async () => ({
     success: true,
-    paymentLink: "claim.zk.money/test",
+    paymentLink: "https://paylink.zk.money/claim#test",
     txHash: "0xcreate",
     queueId: "queue-create-1",
     paylinkParams: { paylinkType: "paylinkDirect", amount: 1000000n },
   }))
   mocks.createEmailPaylink.mockReset().mockImplementation(async () => ({
     success: true,
-    paymentLink: "claim.zk.money/test",
+    paymentLink: "https://paylink.zk.money/claim#test",
     txHash: "0xcreate",
     queueId: "queue-create-1",
     paylinkParams: { paylinkType: "paylinkEmail", amount: 1000000n },

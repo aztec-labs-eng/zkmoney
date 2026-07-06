@@ -21,7 +21,6 @@ import { nextOperationId, PaylinkActionEnum, QueueStatus, type PaylinkParams } f
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 import { PAYLINK_TEST_EXPIRY_SECONDS, FORCE_TEST_EXPIRY_OPTION } from "../config"
-import { deeplinkPaylinkUrl } from "../utils/paylinkUrl"
 
 // "amount" → "confirm" → "sending" → "success".
 // "share" is the legacy step (no longer entered on the happy path; the
@@ -695,11 +694,9 @@ export function SendFundsLinkNative({
         // Auto-copy first so the link is in the paste-buffer even if the user
         // dismisses the success sheet immediately. Failure here is a hard
         // error — we don't want to surface a "success" surface without the
-        // clipboard side of the contract honored. Copy the actionable
-        // `zkmoney://` deeplink (see deeplinkPaylinkUrl) — the UI still shows
-        // the clean `claim.zk.money` form.
+        // clipboard side of the contract honored.
         try {
-          await Clipboard.setStringAsync(deeplinkPaylinkUrl(result.paymentLink))
+          await Clipboard.setStringAsync(result.paymentLink)
         } catch (clipboardError) {
           console.log("[SendFundsLink] Clipboard write failed:", clipboardError)
           setErrorMessage("Failed to copy link")
@@ -779,12 +776,11 @@ export function SendFundsLinkNative({
     ],
   )
 
-  // Copy/share the actionable `zkmoney://` deeplink (see deeplinkPaylinkUrl);
-  // the success screen keeps displaying the clean `claim.zk.money` form.
+  // Copy/share the `https://paylink.zk.money/claim#…` universal link.
   const handleCopyLink = useCallback(async () => {
     if (paylinkUrl) {
       try {
-        await Clipboard.setStringAsync(deeplinkPaylinkUrl(paylinkUrl))
+        await Clipboard.setStringAsync(paylinkUrl)
       } catch (e) {
         console.log("[SendFundsLink] Clipboard.setStringAsync failed:", e)
       }
@@ -793,7 +789,7 @@ export function SendFundsLinkNative({
 
   const handleShareLink = useCallback(async () => {
     if (paylinkUrl) {
-      await Share.share({ url: deeplinkPaylinkUrl(paylinkUrl) })
+      await Share.share({ url: paylinkUrl })
     }
   }, [paylinkUrl])
 

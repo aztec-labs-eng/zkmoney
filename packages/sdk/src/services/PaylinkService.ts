@@ -56,10 +56,10 @@ import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNot
 
 export type { PaylinkNoteView } from "./paylink/paylinkNoteData.js"
 
-// Paylink claim-link domain (ULT-79). Prod default; override per environment via the
-// PAYLINK_DOMAIN env var (e.g. https://claim.staging.zk.money for staging), mirroring the
+// Paylink base domain (ULT-79). Prod default; override per environment via the
+// PAYLINK_DOMAIN env var (e.g. https://paylink.staging.zk.money for staging), mirroring the
 // backend's ALLOWED_PAYLINK_DOMAINS env pattern.
-const DOMAIN = process.env.PAYLINK_DOMAIN ?? "https://claim.zk.money"
+const DOMAIN = process.env.PAYLINK_DOMAIN ?? "https://paylink.zk.money"
 
 export type PaylinkInitParams = {
   // the amount of the paylink
@@ -721,9 +721,9 @@ export class PaylinkService extends ServiceBase {
    * @returns the payment link URL
    */
   public async generatePaymentLink(params: PaylinkParams): Promise<string> {
-    // URL: <PAYLINK_DOMAIN>/#<base64url-cbor> (default claim.zk.money). Fragment-only so the
-    // payload never reaches a static host's request logs or Referer headers.
-    return `${DOMAIN}/#${encodePaylinkInline(params)}`
+    // URL: <PAYLINK_DOMAIN>/claim#<base64url-cbor> (default paylink.zk.money). The payload rides in
+    // the fragment so it never reaches a static host's request logs or Referer headers.
+    return `${DOMAIN}/claim#${encodePaylinkInline(params)}`
   }
 
   /**

@@ -83,7 +83,7 @@ struct ActivityTxInfoRow: Identifiable {
 }
 
 struct ActivityTxPaylinkInfo {
-    let claimURL: String       // e.g. "claim.zk.money/TqJhPA29zWKU5"
+    let claimURL: String       // e.g. "https://paylink.zk.money/claim#<payload>"
     let claimURLSuffix: String // e.g. "(...)"
     let claimMethod: String    // e.g. "X handle" / "Open link"
     let claimableBy: String    // e.g. "@michaelliot"; empty when unprotected

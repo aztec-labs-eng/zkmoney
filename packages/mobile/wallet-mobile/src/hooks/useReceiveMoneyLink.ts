@@ -70,17 +70,18 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
     (event: { nativeEvent: { amount: string; note: string; expirationDays: number } }) => {
       // Capture synchronously — the synthetic native event is recycled.
       const { amount, note: noteValue, expirationDays } = event.nativeEvent
-      const tag = userTag || "you"
+      // Stub payload: real request links (amount/note/expiry encoded in the
+      // fragment) land with the deferred request-delivery layer.
       const id = randomLinkId()
-      setLinkUrl(`https://${tag}.zk.money/${id}`)
-      setLinkDisplay(`${tag}.zk.money/(...)`)
+      setLinkUrl(`https://paylink.zk.money/request#${id}`)
+      setLinkDisplay("paylink.zk.money/request")
       const parsed = parseFloat(amount)
       setAmountLabel(Number.isFinite(parsed) && parsed > 0 ? `$${amount}` : "Any amount")
       setNote(noteValue ?? "")
       setExpiryLabel(`${expirationDays} days`)
       setStep("result")
     },
-    [userTag],
+    [],
   )
 
   // Nav back: result → form (edit & regenerate); form → close the flow.

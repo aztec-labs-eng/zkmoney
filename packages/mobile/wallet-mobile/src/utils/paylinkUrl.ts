@@ -2,32 +2,39 @@
  * Paylink-URL helpers shared between the deeplink handler
  * (`usePaylinkDeeplink`) and the claim sheet (`ClaimPaylinkNative`).
  *
- * A payment link is `<DOMAIN>/#<payload>` where `<payload>` is the base64url
- * inline-CBOR paylink params (see `PaylinkService.parsePaylinkUrl`, which
- * decodes the fragment and nothing else). The payload rides entirely in the
- * URL **fragment** so it never reaches any server. Two entry shapes resolve
- * to the same link:
+ * A payment link is `<DOMAIN>/claim#<payload>` and a payment request is
+ * `<DOMAIN>/request#<payload>`, where `<payload>` is the base64url inline-CBOR
+ * paylink params (see `PaylinkService.parsePaylinkUrl`, which decodes the
+ * fragment and nothing else). The payload rides entirely in the URL **fragment**
+ * so it never reaches any server. Two entry shapes resolve to the same link:
  *
- *   • Universal link — `https://claim.zk.money/#<payload>`
- *   • Custom scheme  — `zkmoney://claim/#<payload>` (testable without AASA)
+ *   • Universal link — `https://paylink.zk.money/claim#<payload>`
+ *   • Custom scheme  — `zkmoney://claim/#<payload>` (testable without a verified AASA)
  *
  * Everything here is pure string work — no decryption, no network — so the
- * deeplink handler can recognise + normalise a link cheaply before deciding
- * to present the claim sheet.
+ * deeplink handler can recognise + normalise a link cheaply before deciding to
+ * present the claim sheet.
  */
 
-const PAYLINK_HOST = "claim.zk.money"
-const CANONICAL_BASE = "https://claim.zk.money"
+// Prod host plus any env subdomain (`paylink.test.zk.money`, `paylink.staging.zk.money`) — kept in
+// sync with the AASA / entitlements / DNS / backend allowlist, all of which register those hosts.
+const PAYLINK_HOST_RE = /^paylink\.([a-z0-9-]+\.)?zk\.money$/i
+const CANONICAL_BASE = "https://paylink.zk.money"
+
+export type PaylinkKind = "claim" | "request"
+
+function isPaylinkHost(hostname: string): boolean {
+  return PAYLINK_HOST_RE.test(hostname)
+}
 
 /**
- * Rewrite the `zkmoney://[claim/]#<payload>` custom scheme to its canonical
- * https form BEFORE parsing. RN's `URL` is reliable on https but flaky on
- * non-special custom schemes, so we never hand it a `zkmoney://` URL directly.
+ * Rewrite the `zkmoney://<kind>/#<payload>` custom scheme to its canonical https
+ * form BEFORE parsing. RN's `URL` is reliable on https but flaky on non-special
+ * custom schemes, so we never hand it a `zkmoney://` URL directly.
  */
 function toHttpsForParse(raw: string): string {
   if (raw.startsWith("zkmoney://")) {
-    const rest = raw.slice("zkmoney://".length).replace(/^claim\/?/, "")
-    return `${CANONICAL_BASE}/${rest}`
+    return `${CANONICAL_BASE}/${raw.slice("zkmoney://".length)}`
   }
   return raw
 }
@@ -42,48 +49,48 @@ function payload(raw: string): string | null {
 }
 
 /**
- * True when `url` is a payment link — either the `claim.zk.money` universal
- * link or the `zkmoney://` custom scheme. Distinct from the `<tag>.zk.money`
- * handshake/QR links, which use a different host.
+ * True when `url` is a paylink — either a `paylink.*.zk.money` universal link
+ * (prod or an env subdomain) or the `zkmoney://` custom scheme. Distinct from
+ * the `<tag>.zk.money` handshake/QR links, which use a different host.
  */
 export function isPaylinkUrl(url: string): boolean {
   if (url.startsWith("zkmoney://")) return true
   try {
-    const u = new URL(url)
-    return u.hostname.toLowerCase() === PAYLINK_HOST
+    return isPaylinkHost(new URL(url).hostname)
   } catch {
     return false
   }
 }
 
 /**
- * Normalise any accepted paylink shape to the canonical
- * `https://claim.zk.money/#<payload>` form so the claim sheet always feeds
- * `PaylinkService.parsePaylinkUrl` the same (proven) https input regardless of
- * whether the link arrived via universal link or the `zkmoney://` scheme.
- * Returns `null` if the URL isn't a recognisable paylink.
+ * Which paylink flavour a URL addresses — `claim` (funds to collect) or
+ * `request` (a bill to pay) — from its `/claim` or `/request` path. `null` for a
+ * non-paylink URL or an unrecognised path.
  */
-export function canonicalPaylinkUrl(url: string): string | null {
+export function paylinkKind(url: string): PaylinkKind | null {
   if (!isPaylinkUrl(url)) return null
-  const p = payload(url)
-  if (!p) return null
-  return `${CANONICAL_BASE}/#${p}`
+  try {
+    const path = new URL(toHttpsForParse(url)).pathname.replace(/\/+$/, "")
+    if (path === "/claim") return "claim"
+    if (path === "/request") return "request"
+    return null
+  } catch {
+    return null
+  }
 }
 
 /**
- * The **actionable** form of a paylink — the `zkmoney://claim/#<payload>`
- * custom scheme — used wherever the link is handed to another app/person
- * (copy, share) so it opens the app directly. The UI keeps **displaying** the
- * clean `https://claim.zk.money/…` form; only the copied/shared value differs.
- *
- * TEMPORARY: this is a stopgap until the `claim.zk.money` universal link is
- * properly set up (AASA host file + verification); at that point this helper
- * should be reverted to return the input unchanged so the https link is used
- * everywhere again. A non-paylink URL is returned unchanged (safe no-op).
+ * Normalise a **claim** paylink (any accepted shape) to the canonical
+ * `https://paylink.zk.money/claim#<payload>` form so the claim sheet always
+ * feeds `PaylinkService.parsePaylinkUrl` the same (proven) https input. Returns
+ * `null` for a request link or anything that isn't a recognisable claim paylink.
  */
-export function deeplinkPaylinkUrl(url: string): string {
-  if (!isPaylinkUrl(url)) return url
+export function canonicalPaylinkUrl(url: string): string | null {
+  if (paylinkKind(url) !== "claim") return null
   const p = payload(url)
-  if (!p) return url
-  return `zkmoney://claim/#${p}`
+  if (!p) return null
+  // Preserve the originating host (prod vs test) for https links; the custom scheme carries no
+  // host, so it normalises to the prod base. `parsePaylinkUrl` reads only the fragment either way.
+  const base = url.startsWith("zkmoney://") ? CANONICAL_BASE : new URL(url).origin
+  return `${base}/claim#${p}`
 }

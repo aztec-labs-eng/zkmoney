@@ -4,5 +4,9 @@
       "source": "/.well-known/apple-app-site-association",
       "headers": [{ "key": "Content-Type", "value": "application/json" }]
     }
+  ],
+  "rewrites": [
+    { "source": "/claim", "destination": "/index.html" },
+    { "source": "/request", "destination": "/index.html" }
   ]
 }

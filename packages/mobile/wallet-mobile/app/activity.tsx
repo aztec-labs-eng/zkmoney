@@ -40,7 +40,6 @@ import { truncateMiddle } from "@/utils/helpers"
 import { avatarColorsForTag } from "../src/utils/avatarColors"
 import { buildPaylinkHistoryDetail } from "@/utils/paylinkHistoryDetail"
 import { recheckPaylinkClaim } from "@/backend/paylink/PaylinkClaimReconcilerMount"
-import { deeplinkPaylinkUrl } from "@/utils/paylinkUrl"
 import { asyncStorageAdapter } from "../src/platform"
 import {
   bridgePhaseSubline,
@@ -1597,18 +1596,17 @@ export default function ActivityTab() {
     })
   }, [])
 
-  // Copy/share the actionable `zkmoney://` deeplink (see deeplinkPaylinkUrl);
-  // the detail sheet keeps displaying the clean `claim.zk.money` form.
+  // Copy/share the `https://paylink.zk.money/claim#…` universal link.
   const handlePaylinkCopy = useCallback(async () => {
     const url = liveSelectedTx?.paylink?.claimURL
     if (!url) return
-    await Clipboard.setStringAsync(deeplinkPaylinkUrl(url))
+    await Clipboard.setStringAsync(url)
   }, [liveSelectedTx])
 
   const handlePaylinkShare = useCallback(async () => {
     const url = liveSelectedTx?.paylink?.claimURL
     if (!url) return
-    await Share.share({ message: deeplinkPaylinkUrl(url) })
+    await Share.share({ message: url })
   }, [liveSelectedTx])
 
   // Creator-side refund from the paylink detail sheet's "Reclaim funds" CTA.

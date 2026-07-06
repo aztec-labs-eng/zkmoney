@@ -581,7 +581,7 @@ struct PaylinkLinkReadySheet: View {
     vm.senderName = "Honk"
     vm.senderHandle = "@honktheg00se"
     vm.successDetail = PaylinkSuccessDetail(
-        claimURL: "claim.zk.money/TqJhPA29zWKU5",
+        claimURL: "paylink.zk.money/claim#TqJhPA29zWKU5",
         claimURLSuffix: "(...)",
         claimMethod: "Email address",
         claimableBy: "maria@zkpassport.id",

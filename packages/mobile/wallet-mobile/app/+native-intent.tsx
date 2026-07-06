@@ -2,11 +2,11 @@
  * expo-router deep-link interceptor.
  *
  * Paylink deeplinks — `zkmoney://claim/#<payload>` (custom scheme) and
- * `https://claim.zk.money/#<payload>` (universal link) — carry their whole
- * payload in the URL **fragment**, which expo-router drops when it extracts a
- * route path. The router can't match them (there's no `claim` route, and the
- * payload is gone anyway) and would otherwise render its built-in **"Unmatched
- * Route"** screen.
+ * `https://paylink.zk.money/{claim,request}#<payload>` (universal link) — carry
+ * their whole payload in the URL **fragment**, which expo-router drops when it
+ * extracts a route path. The router can't match them (there's no `claim`/
+ * `request` route, and the payload is gone anyway) and would otherwise render
+ * its built-in **"Unmatched Route"** screen.
  *
  * We swallow them here: returning `null` means "no redirection", so expo-router
  * leaves the current screen alone. The real claim is handled by
@@ -34,6 +34,7 @@
  */
 import { isReceiveEthReturnPending } from "../src/wallet/pendingReceiveEthReturn"
 import { withdrawReturnRoute } from "../src/wallet/pendingWithdrawReturn"
+import { isPaylinkUrl } from "../src/utils/paylinkUrl"
 
 export function redirectSystemPath({
   path,
@@ -51,9 +52,9 @@ export function redirectSystemPath({
 }
 
 function isPaylinkDeeplink(path: string): boolean {
-  return (
-    path.startsWith("zkmoney://") || path.includes("claim.zk.money/") || /^\/?claim\//.test(path)
-  )
+  // `path` is the full URL for a universal link / custom scheme (matched by `isPaylinkUrl`, which
+  // covers every `paylink.*.zk.money` host + `zkmoney://`), or the router-extracted bare path.
+  return isPaylinkUrl(path) || /^\/?(claim|request)(\/|#|$)/.test(path)
 }
 
 /** The bare native redirect a wallet uses to re-foreground us (APP_METADATA.redirect.native). */

@@ -205,7 +205,7 @@ function getProps(): Record<string, unknown> {
 async function pasteDirectPaylinkUrl(): Promise<void> {
   await act(async () => {
     ;(getProps().onUrlPasted as (e: { nativeEvent: { url: string } }) => void)({
-      nativeEvent: { url: "https://claim.zk.money/?p=test" },
+      nativeEvent: { url: "https://paylink.zk.money/claim#test" },
     })
   })
   await flushMicrotasks()
