@@ -53,6 +53,7 @@ import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import {
   transformSipaDeposits,
   transformTransactions,
+  transformWithdrawals,
   useBridgeTerminalFlashTick,
 } from "./activity"
 import { asyncStorageAdapter } from "../../src/platform"
@@ -294,6 +295,11 @@ function HomeWithAccount() {
     [depositFlow.sipaRecords, resolveContactAvatar],
   )
 
+  const withdrawalRows = useMemo(
+    () => transformWithdrawals(withdrawals, resolveContactAvatar),
+    [withdrawals, resolveContactAvatar],
+  )
+
   // Recent recipients for the withdraw quick-pick: L1 wallets funded from
   // (deposit-attested) plus saved L1 contacts. See deriveRecentWithdrawWallets.
   const recentWithdrawWallets = useMemo(
@@ -309,8 +315,9 @@ function HomeWithAccount() {
         resolveContactAvatar,
       }),
       ...sipaRows,
+      ...withdrawalRows,
     ],
-    [transactions, sipaRows, resolveTag, resolveContactAvatar],
+    [transactions, sipaRows, withdrawalRows, resolveTag, resolveContactAvatar],
   )
 
   const homeTransactionsJson = useMemo(
@@ -322,12 +329,13 @@ function HomeWithAccount() {
   )
 
   const pendingTransactionsJson = useMemo(() => {
-    // In-flight SIPA deposits — same rows as the Activity tab, pending only.
-    const pendingTransactions = sipaRows
+    // In-flight bridge rows (SIPA deposits + L2→L1 withdrawals) — same rows as
+    // the Activity tab, pending only.
+    const pendingTransactions = [...sipaRows, ...withdrawalRows]
       .filter((row) => row.pending)
       .sort((a, b) => b.timestampMs - a.timestampMs)
     return JSON.stringify(pendingTransactions)
-  }, [sipaRows, terminalFlashTick])
+  }, [sipaRows, withdrawalRows, terminalFlashTick])
 
   const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])
