@@ -51,6 +51,7 @@ import {
   SIPADepositStore,
   type SIPADepositRecord,
   WithdrawalStorage,
+  type WithdrawalRecord,
   PendingTxStore,
 } from "@obsidion/front-core"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
@@ -588,6 +589,71 @@ export function transformSipaDeposits(
     })
 }
 
+/**
+ * High-level pill projection for withdraw rows. Distinguishes cancel-driven
+ * failures ("cancelled") from generic L1-redeem failures ("failed") via the
+ * `cancelReason` field.
+ */
+function deriveWithdrawalHighLevelStatus(
+  w: WithdrawalRecord,
+): "pending" | "successful" | "failed" | "cancelled" {
+  if (w.phase === "done") return "successful"
+  if (w.phase === "failed") {
+    return w.cancelReason !== undefined ? "cancelled" : "failed"
+  }
+  return "pending"
+}
+
+/**
+ * Terminal phase label for withdraw rows, branching on `cancelReason` so a
+ * cancel renders as "Cancelled" rather than "Failed". Non-terminal phases have
+ * no terminal label (the row shows as pending).
+ */
+function withdrawalTerminalPhaseLabel(w: WithdrawalRecord): string | undefined {
+  if (w.phase === "done") return "Complete"
+  if (w.phase === "failed") {
+    return w.cancelReason !== undefined ? "Cancelled" : "Failed"
+  }
+  return undefined
+}
+
+/**
+ * Withdrawals as activity rows — "withdraw" kind, recipient counterparty.
+ * Pending until the L1 release is observed (`done`) or a pre-mine error
+ * (`failed`); the intermediate phases (`l2_mined` / `awaiting_proven` /
+ * `finalizing_l1`) all read as pending.
+ */
+export function transformWithdrawals(
+  withdrawals: WithdrawalRecord[],
+  resolveContactAvatar?: ContactAvatarResolver,
+): NativeHomeTransactionDTO[] {
+  return withdrawals.map((w) => {
+    const isPending = w.phase !== "done" && w.phase !== "failed"
+    const amountNumber = Number(w.amount)
+    const amount = Number.isFinite(amountNumber) ? amountNumber : 0
+    const recipientLabel = w.recipientAlias ?? truncateMiddle(w.recipient, 15)
+    return {
+      id: w.l2TxHash ?? w.localId,
+      counterparty: recipientLabel,
+      timestampMs: w.startTime,
+      amountFormatted: formatFiat(amount, 1, "-"),
+      kind: "withdraw" as const,
+      pending: isPending,
+      phaseLabel: withdrawalTerminalPhaseLabel(w),
+      avatar: bridgeAvatarFromWallet(w.recipientAlias, w.recipient, resolveContactAvatar),
+      legKind: "send" as const,
+      flowKind: "withdraw" as const,
+      // Cancel is eligible only pre-mine, while the L2 burn is still being prepared.
+      canShowCancel: w.phase === "submitting",
+      queueId: w.localId,
+      operationId: w.operationId,
+      txHash: w.l2TxHash,
+      detailedStatus: w.detailedStatus,
+      highLevelStatus: deriveWithdrawalHighLevelStatus(w),
+    }
+  })
+}
+
 function buildTxDetailDTO(
   tx: NativeHomeTransactionDTO,
   remediation?: NativeTxDetailDTO["remediation"],
@@ -1074,6 +1140,13 @@ export default function ActivityTab() {
     [feedItems],
   )
 
+  // Withdrawals ride the same feed (WithdrawalStorage is its second bridge
+  // source) — mine them out for the row transform + detail lookups.
+  const withdrawals = useMemo(
+    () => feedItems.flatMap((item) => (item.kind === "bridge.withdrawal" ? [item.record] : [])),
+    [feedItems],
+  )
+
   useEffect(() => {
     setFeedItems(activityFeed.list())
     const unsubscribe = activityFeed.onChanged((items) => setFeedItems(items))
@@ -1103,10 +1176,12 @@ export default function ActivityTab() {
         resolveContactAvatar,
       }),
       ...transformSipaDeposits(sipaDeposits, resolveContactAvatar),
+      ...transformWithdrawals(withdrawals, resolveContactAvatar),
     ]
   }, [
     transactions,
     sipaDeposits,
+    withdrawals,
     pendingTxHashes,
     pendingRecordsByHash,
     terminalFlashTick,
@@ -1157,6 +1232,17 @@ export default function ActivityTab() {
         contactsDirectoryForTx,
       )
     }
+    if (selectedTx.kind === "withdrawal") {
+      const w = withdrawals.find(
+        (record) => (record.l2TxHash ?? record.localId).toLowerCase() === selectedTx.id.toLowerCase(),
+      )
+      if (!w) return selectedTx
+      return enrichTxDetailWithContact(
+        buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }),
+        w.recipient,
+        contactsDirectoryForTx,
+      )
+    }
     const live = mergedTransactions.find((t) => {
       if (selectedTx.operationId && t.operationId === selectedTx.operationId) return true
       if (selectedTx.queueId && t.queueId === selectedTx.queueId) return true
@@ -1169,7 +1255,7 @@ export default function ActivityTab() {
       undefined,
       contactsDirectoryForTx,
     )
-  }, [selectedTx, mergedTransactions, sipaDeposits, contactsDirectoryForTx])
+  }, [selectedTx, mergedTransactions, sipaDeposits, withdrawals, contactsDirectoryForTx])
 
   const selectedTxJson = useMemo(
     () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
@@ -1203,6 +1289,15 @@ export default function ActivityTab() {
         return
       }
 
+      const withdrawal = withdrawals.find(
+        (r) => (r.l2TxHash ?? r.localId).toLowerCase() === id.toLowerCase(),
+      )
+      if (withdrawal) {
+        const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
+        setSelectedTx(enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx))
+        return
+      }
+
       // Token/faucet transfer rows open the new TxDetail overlay.
       const tx = mergedTransactions.find((t) => t.id === id)
       if (tx) {
@@ -1210,7 +1305,7 @@ export default function ActivityTab() {
         setSelectedTx(enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx))
       }
     },
-    [sipaDeposits, mergedTransactions, contactsDirectoryForTx],
+    [sipaDeposits, withdrawals, mergedTransactions, contactsDirectoryForTx],
   )
 
   // Fires when the user taps the contact-identity hero in the tx-detail

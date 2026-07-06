@@ -160,8 +160,8 @@ vi.mock("../../src/utils/explorer", () => ({
   l2ExplorerTxEffectsBase: () => "https://l2.example/tx/",
 }))
 
-import { transformTransactions } from "../../app/(tabs)/activity"
-import type { Transaction } from "@obsidion/front-core"
+import { transformTransactions, transformWithdrawals } from "../../app/(tabs)/activity"
+import type { Transaction, WithdrawalRecord } from "@obsidion/front-core"
 
 const NOW = 1_700_000_010_000
 
@@ -394,5 +394,75 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
     expect(dto!.kind).toBe("outgoingLink")
     expect(dto!.amountFormatted.startsWith("-")).toBe(true)
     expect(dto!.flowKind).toBe("paylink-create")
+  })
+})
+
+describe("transformWithdrawals — activity rows", () => {
+  const RECIPIENT = "0x1111111111111111111111111111111111111111"
+
+  function withdrawal(over: Partial<WithdrawalRecord> = {}): WithdrawalRecord {
+    return {
+      localId: "wdraw_1",
+      recipient: RECIPIENT,
+      recipientProvenance: "saved-recipient",
+      amount: "12.5",
+      tokenSymbol: "USDC",
+      phase: "l2_mined",
+      startTime: NOW,
+      ...over,
+    } as WithdrawalRecord
+  }
+
+  it("projects an in-flight withdrawal as a pending withdraw row", () => {
+    const [row] = transformWithdrawals([
+      withdrawal({ l2TxHash: "0xabc", recipientAlias: "Rainbow" }),
+    ])
+    expect(row.kind).toBe("withdraw")
+    expect(row.pending).toBe(true)
+    expect(row.counterparty).toBe("Rainbow")
+    expect(row.amountFormatted.startsWith("-")).toBe(true)
+    expect(row.phaseLabel).toBeUndefined()
+    expect(row.highLevelStatus).toBe("pending")
+    expect(row.flowKind).toBe("withdraw")
+    expect(row.id).toBe("0xabc")
+  })
+
+  it("uses localId as the row id (and shows cancel) before the burn is mined", () => {
+    const [row] = transformWithdrawals([withdrawal({ phase: "submitting", l2TxHash: undefined })])
+    expect(row.id).toBe("wdraw_1")
+    expect(row.canShowCancel).toBe(true)
+  })
+
+  it("hides cancel once mined", () => {
+    const [row] = transformWithdrawals([withdrawal({ phase: "finalizing_l1", l2TxHash: "0xabc" })])
+    expect(row.canShowCancel).toBe(false)
+  })
+
+  it("done → not pending, Complete, successful", () => {
+    const [row] = transformWithdrawals([withdrawal({ phase: "done", l2TxHash: "0xabc" })])
+    expect(row.pending).toBe(false)
+    expect(row.phaseLabel).toBe("Complete")
+    expect(row.highLevelStatus).toBe("successful")
+  })
+
+  it("failed without a cancelReason → Failed", () => {
+    const [row] = transformWithdrawals([withdrawal({ phase: "failed" })])
+    expect(row.pending).toBe(false)
+    expect(row.phaseLabel).toBe("Failed")
+    expect(row.highLevelStatus).toBe("failed")
+  })
+
+  it("failed with a cancelReason → Cancelled", () => {
+    const [row] = transformWithdrawals([
+      withdrawal({ phase: "failed", cancelReason: "before-signing" }),
+    ])
+    expect(row.phaseLabel).toBe("Cancelled")
+    expect(row.highLevelStatus).toBe("cancelled")
+  })
+
+  it("falls back to a truncated recipient when there is no alias", () => {
+    const [row] = transformWithdrawals([withdrawal({ recipientAlias: undefined })])
+    expect(row.counterparty).not.toBe(RECIPIENT)
+    expect(row.counterparty).toMatch(/^0x.+\.\.\./)
   })
 })
