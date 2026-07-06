@@ -42,6 +42,25 @@ import { SANDBOX_URL } from "../utils/constants.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 
+// Length of the entrypoint `intent_hashes` array. The account fills unused
+// slots with a fresh per-build random so the per-intent marker lands at a
+// different storage slot on every build; that diversification needs at least
+// one free slot, i.e. an intent flow must carry fewer than this many
+// authwitnesses.
+//
+// Account-intent-consuming flows (use a with-intent entrypoint, `from !=
+// msg_sender`, so the consumer emits the `poseidon2(account, inner_hash)`
+// replay nullifier) and their authwit counts:
+//   - token transfer-on-behalf / deposit_private — 1 authwit
+//   - paylink deposit (AssertedToken transfer-on-behalf) — 1 authwit
+// Flows that transfer `from == msg_sender` consume no account intent and are
+// unaffected by the marker change: paylink claim/refund, token withdraw.
+//
+// The runtime guard below asserts the count bound for the token/deposit intent
+// flow these tests exercise; the paylink/withdraw classification is
+// source-audited documentation, not a guarded invariant in this file.
+const INTENT_HASHES_LEN = 4
+
 async function deployDepositContract(
   wallet: ObsidionWalletTest,
   from: AztecAddress,
@@ -304,6 +323,11 @@ describe("Alpha Account: entrypoint_setup_with_intent", () => {
         authWitnesses: [authWitness],
       }
 
+      // The shipped intent flow stays within the diversifiable bound: fewer
+      // authwitnesses than intent_hashes slots, so the per-intent marker slot
+      // can always be randomized for retry safety.
+      expect(options.authWitnesses.length).toBeLessThan(INTENT_HASHES_LEN)
+
       if (shouldProfile()) await profile(depositCall, options)
 
       const tx = await depositCall.send(options)
@@ -378,6 +402,11 @@ describe("Alpha Account: entrypoint_with_intent", () => {
         from: alphaAccount.getAddress(),
         authWitnesses: [authWitness],
       }
+
+      // The shipped intent flow stays within the diversifiable bound: fewer
+      // authwitnesses than intent_hashes slots, so the per-intent marker slot
+      // can always be randomized for retry safety.
+      expect(options.authWitnesses.length).toBeLessThan(INTENT_HASHES_LEN)
 
       if (shouldProfile()) await profile(depositCall, options)
 
@@ -463,10 +492,7 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
     // workers (this describe is the last block in the file; the restore
     // is also defensive against future additions below it).
     ContractService.resetInstance()
-    const provingStorage = new NodeContractServiceStorage(
-      CONTRACT_SERVICE_VERSION,
-      Network.SANDBOX,
-    )
+    const provingStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
     ContractService.getInstance(
       provingStorage,
       node,
@@ -524,12 +550,7 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
     // the next deposit tx exercises `entrypoint_with_intent` (not setup).
     // sender == from here, so no authwit needed for this priming tx.
     await tokenContract.methods
-      .transfer_private_to_private(
-        alphaAccount.getAddress(),
-        await AztecAddress.random(),
-        1e18,
-        0,
-      )
+      .transfer_private_to_private(alphaAccount.getAddress(), await AztecAddress.random(), 1e18, 0)
       .send({ from: alphaAccount.getAddress() })
 
     depositContract = await deployDepositContract(provingWallet, provingDeployer.getAddress())

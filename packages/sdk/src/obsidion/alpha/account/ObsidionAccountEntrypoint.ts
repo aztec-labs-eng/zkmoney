@@ -8,6 +8,7 @@ import {
 } from "@aztec/stdlib/tx"
 import { ChainInfo, EntrypointInterface } from "@aztec/entrypoints/interfaces"
 import { CAPSULE_SLOT } from "../../../utils/constants.js"
+import { logger } from "../../../utils/logger.js"
 import { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -89,11 +90,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     let abi: FunctionAbi
 
     if (hasIntents) {
-      const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
-      const intentHashes = [
-        ...rawIntentHashes,
-        ...Array(INTENT_HASHES_LEN - rawIntentHashes.length).fill(Fr.ZERO),
-      ]
+      const intentHashes = this.buildIntentHashes(authWitnesses)
 
       abi = this.getEntrypointWithIntentAbi(entrypointType)
       const abiArgs = this.buildArgsWithIntent(
@@ -186,6 +183,50 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     return baseArgs
   }
 
+  /**
+   * Build the fixed-length `intent_hashes` array: the real per-authwit request
+   * hashes followed by padding. The first free padding slot carries a fresh
+   * random value so the per-intent marker the account writes lands at a
+   * different storage slot on every build.
+   *
+   * Why the random padding is safe: the marker slot, the membership-checked
+   * intent capsule, the signed payload hash, and the entrypoint ABI argument
+   * are all derived from THIS one array within a single request build, so
+   * randomizing a padding slot moves them together and preserves membership of
+   * the real authwit hashes (the consumer only asserts its inner hash is a
+   * member, not that padding is zero). The value never enters the parked-prove
+   * canonical key — the same property the existing per-build `salt: Fr.random()`
+   * already relies on. The pre-simulation and prove builds get different
+   * diversifiers, but each request is built with a fresh capsule list and
+   * `withEntrypointIntentCapsule` displaces any prior intent capsule at the
+   * slot, so the prove build reads its own capsule, not the pre-sim's.
+   *
+   * With no free slot (authwit count === INTENT_HASHES_LEN) the slot cannot be
+   * diversified, so we warn and fall back to the undiversified array rather
+   * than silently degrading; shipped flows stay well under that bound. More
+   * authwitnesses than slots is a caller error and throws.
+   */
+  private buildIntentHashes(authWitnesses: ExecutionPayload["authWitnesses"]): Fr[] {
+    const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
+    const padLen = INTENT_HASHES_LEN - rawIntentHashes.length
+
+    if (padLen < 0) {
+      throw new Error(
+        `Too many intent authwitnesses: ${rawIntentHashes.length} exceeds the ${INTENT_HASHES_LEN}-slot intent_hashes array.`,
+      )
+    }
+
+    if (padLen === 0) {
+      logger.warn(
+        `intent_hashes has no free padding slot (${rawIntentHashes.length} authwitnesses); ` +
+          "retry diversification is disabled for this transaction.",
+      )
+      return rawIntentHashes
+    }
+
+    return [...rawIntentHashes, Fr.random(), ...Array(padLen - 1).fill(Fr.ZERO)]
+  }
+
   async wrapExecutionPayload(
     exec: ExecutionPayload,
     _chainInfo: ChainInfo,
@@ -235,24 +276,25 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     let intentCapsule: Capsule | undefined
 
     if (hasIntents) {
-      const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
-      const intentHashes = [
-        ...rawIntentHashes,
-        ...Array(INTENT_HASHES_LEN - rawIntentHashes.length).fill(Fr.ZERO),
-      ]
+      const intentHashes = this.buildIntentHashes(authWitnesses)
 
       abi = this.getEntrypointWithIntentAbi(entrypointType)
-      args = this.buildArgsWithIntent(encodedCalls, feePaymentMethodOptions, intentHashes, !!cancellable, false)
+      args = this.buildArgsWithIntent(
+        encodedCalls,
+        feePaymentMethodOptions,
+        intentHashes,
+        !!cancellable,
+        false,
+      )
 
       payloadHash = await poseidon2HashWithSeparator(
         [appEncodedCallsHash, ...intentHashes],
         DomainSeparator.SIGNATURE_PAYLOAD,
       )
-      intentCapsule = new Capsule(
-        this.address,
-        new Fr(CAPSULE_SLOT),
-        [appEncodedCallsHash, ...intentHashes],
-      )
+      intentCapsule = new Capsule(this.address, new Fr(CAPSULE_SLOT), [
+        appEncodedCallsHash,
+        ...intentHashes,
+      ])
     } else {
       abi = this.getEntrypointAbi(entrypointType)
       args = this.buildArgs(encodedCalls, feePaymentMethodOptions, !!cancellable, false)
@@ -282,10 +324,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
    * unrelated contracts (e.g. a sponsor FPC) or by the same contract at a
    * different slot must pass through untouched.
    */
-  private withEntrypointIntentCapsule(
-    capsules: Capsule[],
-    intentCapsule?: Capsule,
-  ): Capsule[] {
+  private withEntrypointIntentCapsule(capsules: Capsule[], intentCapsule?: Capsule): Capsule[] {
     if (!intentCapsule) {
       return [...capsules]
     }
@@ -312,7 +351,13 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
   private getEntrypointAbi(entrypointType: EntrypointType): FunctionAbi {
     const isSetup = entrypointType === "entrypoint_setup"
     const parameters = isSetup
-      ? [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, CANCELLABLE_PARAM, PUB_KEY_X_PARAM, PUB_KEY_Y_PARAM]
+      ? [
+          APP_PAYLOAD_PARAM,
+          FEE_PAYMENT_METHOD_PARAM,
+          CANCELLABLE_PARAM,
+          PUB_KEY_X_PARAM,
+          PUB_KEY_Y_PARAM,
+        ]
       : [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, CANCELLABLE_PARAM]
 
     return { name: entrypointType, ...BASE_ABI_PROPS, parameters } as unknown as FunctionAbi
@@ -321,7 +366,14 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
   private getEntrypointWithIntentAbi(entrypointType: EntrypointType): FunctionAbi {
     const isSetup = entrypointType === "entrypoint_setup_with_intent"
     const parameters = isSetup
-      ? [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, INTENT_HASHES_PARAM, CANCELLABLE_PARAM, PUB_KEY_X_PARAM, PUB_KEY_Y_PARAM]
+      ? [
+          APP_PAYLOAD_PARAM,
+          FEE_PAYMENT_METHOD_PARAM,
+          INTENT_HASHES_PARAM,
+          CANCELLABLE_PARAM,
+          PUB_KEY_X_PARAM,
+          PUB_KEY_Y_PARAM,
+        ]
       : [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, INTENT_HASHES_PARAM, CANCELLABLE_PARAM]
 
     return { name: entrypointType, ...BASE_ABI_PROPS, parameters } as unknown as FunctionAbi
