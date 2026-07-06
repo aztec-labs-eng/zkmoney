@@ -4,6 +4,7 @@ import { useFocusEffect } from "expo-router"
 import {
   TxLifecycleService,
   TransferBroadcaster,
+  RequestBroadcaster,
   TxRaceStorage,
   getEstTime,
   ASSET_CONSTANTS,
@@ -183,6 +184,14 @@ interface UsePaymentFlowArgs {
   onSendComplete: () => void
   onRequestComplete: () => void
   /**
+   * Optimistic local flip when a send fulfills a request. Called with the join
+   * `requestId` + the fulfilling tx hash right after `txHash` resolves; the
+   * page wraps `RequestStorage.setStatusWithTxHash` + a request refresh. The
+   * authoritative flip on the requester's device comes from the XMTP
+   * `request-fulfilled` signal.
+   */
+  onRequestFulfilledLocal?: (requestId: string, txHash: string) => void
+  /**
    * Current user's Aztec tag, used as `senderTag` in the XMTP transfer
    * broadcast. The best-effort broadcast helper skips before constructing
    * XMTP content when the current-wallet identity has not hydrated a tag yet.
@@ -251,6 +260,7 @@ export function usePaymentFlow({
   addOutgoingRequest,
   onSendComplete,
   onRequestComplete,
+  onRequestFulfilledLocal,
   senderTag,
   wallet,
 }: UsePaymentFlowArgs) {
@@ -260,6 +270,18 @@ export function usePaymentFlow({
   useEffect(() => {
     senderTagRef.current = senderTag
   }, [senderTag])
+
+  // Set when the active send fulfills a payment request (contact accept or a
+  // shareable link). Read right after `txHash` resolves to fire the
+  // `request-fulfilled` XMTP signal, then cleared. Mirrors `senderTagRef`.
+  const flowRequestIdRef = useRef<string | null>(null)
+
+  // Latest-callback ref for the optimistic local request flip, so the send
+  // pipeline never reads a stale closure.
+  const onRequestFulfilledLocalRef = useRef(onRequestFulfilledLocal)
+  useEffect(() => {
+    onRequestFulfilledLocalRef.current = onRequestFulfilledLocal
+  }, [onRequestFulfilledLocal])
 
   // Latest-callback ref for `onSendComplete` so the empty-deps proving-progress
   // effect (which fires the at-signature hand-off) always invokes the current
@@ -274,6 +296,12 @@ export function usePaymentFlow({
   // Same access pattern as XmtpInboxReceiverDriverMount and useXmtpInbox.
   const transferBroadcaster = useMemo(
     () => new TransferBroadcaster(createXmtpSenderAdapter(XmtpClientManager.getInstance())),
+    [],
+  )
+  // Same singleton access pattern — used to signal `request-fulfilled` back to
+  // the requester after a send that fulfills their request.
+  const requestBroadcaster = useMemo(
+    () => new RequestBroadcaster(createXmtpSenderAdapter(XmtpClientManager.getInstance())),
     [],
   )
   const [flowMode, setFlowMode] = useState<FlowMode>("send")
@@ -555,25 +583,47 @@ export function usePaymentFlow({
   // ─── Imperative API ──────────────────────────────────────────────────────
 
   const startAmount = useCallback(
-    ({ mode, contact }: { mode: FlowMode; contact: SelectedContact }) => {
+    ({
+      mode,
+      contact,
+      fulfillsRequestId,
+    }: {
+      mode: FlowMode
+      contact: SelectedContact
+      /** When set (any-amount request link), the entered send fulfills it. */
+      fulfillsRequestId?: string
+    }) => {
       setFlowMode(mode)
       setFlowContact(contact)
       setFlowStep("amount")
       setEnteredAmount("")
       setFlowError("")
       setOriginatingStep("amount")
+      flowRequestIdRef.current = fulfillsRequestId ?? null
     },
     [],
   )
 
   const startConfirm = useCallback(
-    ({ mode, contact, amount }: { mode: FlowMode; contact: SelectedContact; amount: string }) => {
+    ({
+      mode,
+      contact,
+      amount,
+      fulfillsRequestId,
+    }: {
+      mode: FlowMode
+      contact: SelectedContact
+      amount: string
+      /** When set, this send fulfills the given request — signalled at txHash. */
+      fulfillsRequestId?: string
+    }) => {
       setFlowMode(mode)
       setFlowContact(contact)
       setEnteredAmount(amount)
       setFlowStep("confirm")
       setFlowError("")
       setOriginatingStep("amount")
+      flowRequestIdRef.current = fulfillsRequestId ?? null
     },
     [],
   )
@@ -601,6 +651,7 @@ export function usePaymentFlow({
   // post-wallet-context path.
   const cancel = useCallback(() => {
     confirmInFlightAttemptRef.current = null
+    flowRequestIdRef.current = null
     setFlowStep("amount")
     setFlowError("")
     confirmInFlightRef.current = false
@@ -888,6 +939,27 @@ export function usePaymentFlow({
         await txLifecycleService.patchTxHashForQueue(queueId, txHash)
       }
 
+      // Payment-request fulfillment. Independent of the offchain-message
+      // transfer broadcast below: if this send fulfills a request, signal the
+      // requester over XMTP (so their outgoing row flips) and optimistically
+      // flip the local row. Fire-and-forget — the signal never throws, and the
+      // on-chain transfer is the fallback source of truth.
+      const fulfillsRequestId = flowRequestIdRef.current
+      if (fulfillsRequestId && txHash) {
+        flowRequestIdRef.current = null
+        onRequestFulfilledLocalRef.current?.(fulfillsRequestId, txHash)
+        void requestBroadcaster
+          .signalFulfilled({
+            recipientXmtpAddress: resolveResult.xmtpAddress,
+            requestId: fulfillsRequestId,
+            fulfillmentTxHash: txHash,
+            networkId: rollupAddress ?? "",
+          })
+          .catch((err) =>
+            console.warn("[usePaymentFlow] request-fulfilled signal threw:", err),
+          )
+      }
+
       // Fire the XMTP broadcast immediately after `result.txHash` resolves
       // (post-`sendTx`, pre-receipt). `blockNumber` is the sender's current
       // head as a search-start hint; the receiver overrides it with the
@@ -1166,6 +1238,7 @@ export function usePaymentFlow({
     // `wallet?.node` is read inside the early-broadcast branch.
     wallet,
     transferBroadcaster,
+    requestBroadcaster,
     settleConfirmed,
   ])
 

@@ -87,6 +87,7 @@ import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
 import { BottomSheetProvider } from "../src/contexts/BottomSheetContext"
 import { PaylinkClaimProvider } from "../src/contexts/PaylinkClaimContext"
 import { PaylinkClaimMount } from "../src/components/PaylinkClaimMount"
+import { PaymentRequestClaimMount } from "../src/components/PaymentRequestClaimMount"
 import { UserProfileProvider } from "../src/profile/useUserProfile"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
@@ -712,6 +713,9 @@ export default function RootLayout() {
                     link surfaces the Accept/Decline sheet over Home, not just
                     inside the Send tab. */}
                 <PaylinkClaimMount />
+                {/* Inbound payment-request deeplinks route to the Send tab's
+                    fulfill flow (see PaymentRequestClaimMount). */}
+                <PaymentRequestClaimMount />
               </PaylinkClaimProvider>
             </BottomSheetProvider>
           </UserProfileProvider>

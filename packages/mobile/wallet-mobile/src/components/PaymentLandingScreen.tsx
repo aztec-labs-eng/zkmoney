@@ -18,6 +18,8 @@ import {
   useAssetContext,
   useTokenAction,
   TagService,
+  RequestBroadcaster,
+  decodeRequestInline,
   normalizeTag,
   ContactStorage,
 } from "@obsidion/front-core"
@@ -64,6 +66,9 @@ import { useAddContactSheet } from "../hooks/useAddContactSheet"
 import { useInlineAddContact } from "../hooks/useInlineAddContact"
 import { usePaymentRequests } from "../hooks/usePaymentRequests"
 import { usePaymentFlow } from "../hooks/usePaymentFlow"
+import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
+import { createXmtpSenderAdapter } from "../backend/xmtp/XmtpSenderAdapter"
+import { RequestStorage } from "../utils/requestStorage"
 import { asyncStorageAdapter } from "../platform"
 import { useRefundFlow } from "../refund/useRefundFlow"
 import { RefundProgressOverlay } from "../refund/RefundProgressOverlay"
@@ -116,6 +121,12 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const { contactsJson } = contactsDirectory
 
   const tagService = useMemo(() => new TagService(ENS_GATEWAY_URL), [])
+  // Signals a request declined back to the requester (the payer side). Same
+  // singleton access pattern as `usePaymentFlow`'s broadcasters.
+  const requestBroadcaster = useMemo(
+    () => new RequestBroadcaster(createXmtpSenderAdapter(XmtpClientManager.getInstance())),
+    [],
+  )
 
   const addContact = useCallback(
     async (name: string, address: string, _email?: string, _verified?: boolean, tag?: string) => {
@@ -360,11 +371,13 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     openContactId?: string
     openPaylink?: string
     openContacts?: string
+    openRequest?: string
   }>()
   const openTagParam = searchParams.openTag
   const openContactIdParam = searchParams.openContactId
   const openPaylinkParam = searchParams.openPaylink
   const openContactsParam = searchParams.openContacts
+  const openRequestParam = searchParams.openRequest
   // Guard against handling the same param twice (StrictMode double-invoke,
   // re-renders before the param clears, etc.).
   const handledOpenTagRef = useRef<string | null>(null)
@@ -561,6 +574,17 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     setContactDetailVisible(true)
   }, [setAmountFlowVisible, setContactDetailVisible])
 
+  // Optimistic local flip when a send fulfils a request (payer side). The
+  // authoritative flip on the requester's device arrives via the XMTP signal.
+  const handleRequestFulfilledLocal = useCallback(
+    (requestId: string, txHash: string) => {
+      void RequestStorage.setStatusWithTxHash(requestId, "fulfilled", txHash)
+        .then(() => paymentRequests.refresh())
+        .catch((err) => console.warn("[payments] local request-fulfilled flip failed", err))
+    },
+    [paymentRequests],
+  )
+
   const paymentFlow = usePaymentFlow({
     obsidionAccount,
     usdcAsset,
@@ -573,6 +597,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     addOutgoingRequest: paymentRequests.addOutgoing,
     onSendComplete,
     onRequestComplete,
+    onRequestFulfilledLocal: handleRequestFulfilledLocal,
     senderTag: currentWalletIdentity.tag,
     // Off-chain Cancel surface. Without this prop,
     // `paymentFlow.cancel()` falls into the no-wallet fallback that just
@@ -662,20 +687,101 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     async (event: { nativeEvent: { id: string } }) => {
       const target = paymentRequests.findById(event.nativeEvent.id)
       if (!target || !selectedContact) return
-      // Pre-fill the send flow with the requested amount and jump straight
-      // into the confirm step. The bubble's status stays `pending` until the
-      // send completes successfully (status update is wired in a follow-up
-      // when we know the tx-hash → request-id mapping).
+      // Pre-fill the send flow with the requested amount and jump straight into
+      // the confirm step. `fulfillsRequestId` threads the join key through the
+      // send so the fulfilling tx flips this row and signals the requester.
       paymentFlow.startConfirm({
         mode: "send",
         contact: selectedContact,
         amount: target.amount.toString(),
+        fulfillsRequestId: target.id,
       })
       setContactDetailVisible(false)
       setAmountFlowVisible(true)
     },
     [paymentFlow, paymentRequests, selectedContact, setContactDetailVisible, setAmountFlowVisible],
   )
+
+  // Decline an incoming request: flip the local row and signal the requester
+  // over XMTP so their outgoing row shows "Declined". Best-effort — the local
+  // flip always runs; the signal resolves the requester's tag → XMTP address.
+  const handleDeclineRequest = useCallback(
+    async (event: { nativeEvent: { id: string } }) => {
+      const id = event.nativeEvent.id
+      const target = paymentRequests.findById(id)
+      await paymentRequests.decline(event)
+      if (!target) return
+      try {
+        const resolved = await tagService.resolveL2(target.contactTag, rollupAddress ?? "")
+        if ("retired" in resolved) return
+        await requestBroadcaster.signalDeclined({
+          recipientXmtpAddress: resolved.xmtpAddress,
+          requestId: id,
+          networkId: rollupAddress ?? "",
+        })
+      } catch (err) {
+        console.warn("[payments] request-declined signal failed", err)
+      }
+    },
+    [paymentRequests, tagService, rollupAddress, requestBroadcaster],
+  )
+
+  // Shareable request-link fulfillment. A `…/request#<fragment>` deeplink routes
+  // here (via PaymentRequestClaimMount) with the decoded fragment as
+  // `openRequest`. Decode → build a synthetic contact for the requester's tag →
+  // pre-fill the send. The send path resolves the tag → L2 address fresh, so no
+  // saved contact is required. `fulfillsRequestId` threads the join key so the
+  // fulfilling tx signals the requester's link row.
+  const handledOpenRequestRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!openRequestParam) {
+      handledOpenRequestRef.current = null
+      return
+    }
+    if (handledOpenRequestRef.current === openRequestParam) return
+    handledOpenRequestRef.current = openRequestParam
+
+    let packet
+    try {
+      packet = decodeRequestInline(openRequestParam)
+    } catch {
+      Alert.alert("Invalid request link", "This payment request link could not be read.")
+      router.setParams({ openRequest: undefined })
+      return
+    }
+
+    // Soft expiry — checked here at the UI, not in decode.
+    if (packet.expiresAt && Date.now() > packet.expiresAt) {
+      Alert.alert("Request expired", "This payment request link has expired.")
+      router.setParams({ openRequest: undefined })
+      return
+    }
+
+    const contact: SelectedContact = {
+      id: packet.requesterTag,
+      name: packet.requesterTag,
+      tag: packet.requesterTag,
+      addressKind: "aztec-l2",
+    }
+    setSelectedContact(contact)
+
+    const usd = Number(packet.amountAtomic) / 1_000_000
+    if (packet.amountAtomic > 0n && Number.isFinite(usd)) {
+      paymentFlow.startConfirm({
+        mode: "send",
+        contact,
+        amount: String(usd),
+        fulfillsRequestId: packet.requestId,
+      })
+    } else {
+      // "Any amount" link — the payer types the amount.
+      paymentFlow.startAmount({ mode: "send", contact, fulfillsRequestId: packet.requestId })
+    }
+    setContactDetailVisible(false)
+    setAmountFlowVisible(true)
+    router.setParams({ openRequest: undefined })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequestParam])
 
   const handleAmountFlowBack = useCallback(() => {
     paymentFlow.cancel()
@@ -1003,7 +1109,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
           paymentFlow.cancel()
         }}
         onAcceptRequest={handleAcceptRequest}
-        onDeclineRequest={paymentRequests.decline}
+        onDeclineRequest={handleDeclineRequest}
         onBridgeTxTap={handleBridgeTxTap}
         onDeleteContact={handleDeleteContact}
         onSeeAllTransactions={() => router.navigate("/activity")}

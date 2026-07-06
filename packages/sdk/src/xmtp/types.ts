@@ -136,6 +136,74 @@ export const ConnectBackContentSchema = z.object({
 
 export type ConnectBackContent = z.infer<typeof ConnectBackContentSchema>
 
+/** Max accepted length of a `requestId` join key on the wire. */
+export const PAYMENT_REQUEST_ID_MAX_LEN = 128
+
+/** Max accepted length of a request `note`, mirroring the send-transfer memo cap. */
+export const PAYMENT_REQUEST_NOTE_MAX_LEN = 500
+
+/**
+ * Payment-request content carried by the custom XMTP content type
+ * `obsidion.xyz/payment-request:1.0`.
+ *
+ * A payment request is the inverse of a paylink: the requester asks to be paid,
+ * and the payer fulfills it with an ordinary L2 send. Nothing is escrowed. This
+ * single content type covers the whole lifecycle via a `kind`-discriminated
+ * union, all keyed on the `requestId` join key threaded creator → payer → back:
+ *
+ *   - `request`           — the requester announces a bill to a contact.
+ *   - `request-fulfilled` — the payer signals the fulfilling L2 tx back.
+ *   - `request-declined`  — the payer signals a decline back.
+ *
+ * `requestId` is the join key that matches a fulfillment/decline to its
+ * originating request across devices. Payloads carry no `Fr`/`Point` — only
+ * strings/numbers — so the wire form is plain JSON (mirrors
+ * `ConnectBackContentSchema`).
+ */
+export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("request"),
+    /** Join key minted by the requester; echoed back on fulfill/decline. */
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    /** Requester's Aztec tag (normalized, e.g. `"alice"`) — the payee. */
+    requesterTag: z.string().min(1),
+    /** Raw amount in the token's base units. `"0"` = "any amount". */
+    amountAtomic: z.string().regex(/^[0-9]+$/),
+    /** Token contract address (Aztec address, hex). */
+    token: z
+      .string()
+      .regex(/^0x[0-9a-fA-F]+$/)
+      .min(4),
+    /** Optional token symbol/ticker for UI convenience (e.g. `"USDC"`). */
+    tokenSymbol: z.string().max(16).optional(),
+    /** Decimals for the token (UI formatting only). */
+    decimals: z.number().int().min(0).max(36),
+    /** Aztec network the request targets — keeps cross-network requests unambiguous. */
+    networkId: z.string().min(1),
+    /** Optional short note from the requester, capped to keep payloads small. */
+    note: z.string().max(PAYMENT_REQUEST_NOTE_MAX_LEN).optional(),
+    /** Optional soft expiry (epoch ms) — checked at the UI, not in decode. */
+    expiresAt: z.number().int().nonnegative().optional(),
+  }),
+  z.object({
+    kind: z.literal("request-fulfilled"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    /** Hash of the L2 send that fulfilled the request. */
+    fulfillmentTxHash: z
+      .string()
+      .regex(/^0x[0-9a-fA-F]+$/)
+      .min(4),
+    networkId: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("request-declined"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    networkId: z.string().min(1),
+  }),
+])
+
+export type AztecPaymentRequestContent = z.infer<typeof AztecPaymentRequestContentSchema>
+
 /**
  * Error thrown by the codec when a payload cannot be decoded.
  * Wraps the underlying JSON / schema error with a typed surface so callers

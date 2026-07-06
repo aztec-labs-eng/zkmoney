@@ -20,6 +20,8 @@ import {
   type AztecSendTransferContent,
   ConnectBackCodec as ConnectBackPrimitivesCodec,
   type ConnectBackContent,
+  AztecPaymentRequestCodec as PaymentRequestPrimitivesCodec,
+  type AztecPaymentRequestContent,
 } from "@obsidion/sdk"
 
 const primitivesCodec = new PrimitivesCodec()
@@ -70,6 +72,32 @@ export const connectBackCodec: JSContentCodec<ConnectBackContent> = {
   },
 }
 
+const paymentRequestPrimitivesCodec = new PaymentRequestPrimitivesCodec()
+
+/**
+ * Adapter for the payment-request content type (`obsidion.xyz/payment-request:1.0`),
+ * mirroring `connectBackCodec`. Same primitives → RN-SDK shape pass-through.
+ */
+export const paymentRequestCodec: JSContentCodec<AztecPaymentRequestContent> = {
+  contentType: paymentRequestPrimitivesCodec.contentType as unknown as JSContentCodec<AztecPaymentRequestContent>["contentType"],
+  encode(content) {
+    return paymentRequestPrimitivesCodec.encode(content) as unknown as ReturnType<
+      JSContentCodec<AztecPaymentRequestContent>["encode"]
+    >
+  },
+  decode(encoded) {
+    return paymentRequestPrimitivesCodec.decode(
+      encoded as unknown as Parameters<PaymentRequestPrimitivesCodec["decode"]>[0],
+    )
+  },
+  fallback(content) {
+    return paymentRequestPrimitivesCodec.fallback(content)
+  },
+  shouldPush(content) {
+    return paymentRequestPrimitivesCodec.shouldPush(content)
+  },
+}
+
 /**
  * Array form for `Client.create(signer, { codecs: [...] })`.
  * Add more codecs here as we introduce them.
@@ -82,4 +110,5 @@ export const connectBackCodec: JSContentCodec<ConnectBackContent> = {
 export const xmtpCodecs: JSContentCodec<any>[] = [
   aztecSendTransferCodec,
   connectBackCodec,
+  paymentRequestCodec,
 ]

@@ -20,10 +20,13 @@ import { useEffect, useRef } from "react"
 import { AppState, type AppStateStatus } from "react-native"
 
 import {
+  ASSET_CONSTANTS,
   ConnectBackReceiver,
   ContactStorage,
   IssuedConnectStorage,
   PendingConnectBackStorage,
+  RequestBroadcaster,
+  RequestReceiver,
   TagService,
   TransactionStorage,
   TransferReceiver,
@@ -38,7 +41,12 @@ import {
   type TransactionStoreWrites,
   type XmtpReverseResolver,
 } from "@obsidion/front-core"
+import { ContractService } from "@obsidion/sdk"
 import { ENS_GATEWAY_URL } from "../../config"
+import { RequestDelivery } from "../../utils/requestStorage"
+import { createRequestAnnounce } from "./RequestDeliveryAdapter"
+import { createRequestStoreWrites } from "./RequestStoreWritesAdapter"
+import { createXmtpSenderAdapter } from "./XmtpSenderAdapter"
 import { registerReceiveCatchUp } from "../receiveCatchUp"
 import { getOrCreateHintStore } from "../transactions/sharedHintStore"
 import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
@@ -284,11 +292,40 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         return { tag: identity.tag, l2Address, rollupId }
       }
 
+      // ── Payment-request receiver + delivery seam ─────────────────────────
+      // The receiver flips local request rows on incoming announce / fulfilled
+      // / declined messages; the delivery seam reassigns the `RequestDelivery`
+      // stub so an outgoing contact request is actually announced over XMTP.
+      const requestReceiver = new RequestReceiver(createRequestStoreWrites(), receiverLogger)
+      const requestBroadcaster = new RequestBroadcaster(createXmtpSenderAdapter(manager))
+      RequestDelivery.announce = createRequestAnnounce({
+        broadcaster: requestBroadcaster,
+        tagService,
+        currentAccount: async () => {
+          const acct = await currentAccount()
+          return acct ? { tag: acct.tag, rollupId: acct.rollupId } : null
+        },
+        getToken: async () => {
+          try {
+            const addr = await ContractService.getInstance().getContractAddress("assertedToken")
+            if (!addr) return null
+            return {
+              address: addr.toString(),
+              symbol: ASSET_CONSTANTS.USDC.symbol,
+              decimals: ASSET_CONSTANTS.USDC.decimals,
+            }
+          } catch {
+            return null
+          }
+        },
+      })
+
       try {
         const driver = XmtpInboxReceiverDriver.getOrCreate({
           xmtp: manager,
           receiver,
           connectBackReceiver,
+          requestReceiver,
           ownXmtpAddress,
           currentAccount,
           asyncStorage,
