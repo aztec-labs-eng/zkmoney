@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import { StyleSheet, Share, Alert } from "react-native"
-import * as Clipboard from "expo-clipboard"
+import { setSecureClipboardString } from "../../modules/secure-clipboard"
 import {
   NativeSendFundsLinkView,
   type NativeSendFundsLinkSuccessDetail,
@@ -692,28 +692,12 @@ export function SendFundsLinkNative({
           return
         }
 
-        // Auto-copy first so the link is in the paste-buffer even if the user
-        // dismisses the success sheet immediately. Failure here is a hard
-        // error — we don't want to surface a "success" surface without the
-        // clipboard side of the contract honored. Copy the actionable
-        // `zkmoney://` deeplink (see deeplinkPaylinkUrl) — the UI still shows
-        // the clean `claim.zk.money` form.
+        // Auto-copy the deeplink; a toast should confirm the copy to the user.
         try {
-          await Clipboard.setStringAsync(deeplinkPaylinkUrl(result.paymentLink))
-        } catch (clipboardError) {
-          console.log("[SendFundsLink] Clipboard write failed:", clipboardError)
-          setErrorMessage("Failed to copy link")
-          setLinkStep("amount")
-          // Clear refs so the modal isn't deadlocked. The deploy tx
-          // already succeeded; we keep the row in
-          // its current pre-mining state (the polling loop will reconcile to
-          // SUCCESS) and do NOT clear the row — only the local in-flight
-          // bookkeeping refs.
-          paylinkIdsRef.current = null
-          inFlightAttemptRef.current = null
-          return
+          await setSecureClipboardString(deeplinkPaylinkUrl(result.paymentLink))
+        } catch (e) {
+          console.log("[SendFundsLink] auto-copy failed:", e)
         }
-
         setPaylinkUrl(result.paymentLink)
         setCreatedTimestamp(formatTimestamp(new Date()))
         paylinkParamsRef.current = result.paylinkParams ?? null
@@ -784,9 +768,9 @@ export function SendFundsLinkNative({
   const handleCopyLink = useCallback(async () => {
     if (paylinkUrl) {
       try {
-        await Clipboard.setStringAsync(deeplinkPaylinkUrl(paylinkUrl))
+        await setSecureClipboardString(deeplinkPaylinkUrl(paylinkUrl))
       } catch (e) {
-        console.log("[SendFundsLink] Clipboard.setStringAsync failed:", e)
+        console.log("[SendFundsLink] secure clipboard write failed:", e)
       }
     }
   }, [paylinkUrl])
