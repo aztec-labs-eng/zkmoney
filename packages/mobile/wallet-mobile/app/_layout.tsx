@@ -539,8 +539,11 @@ function TxLifecycleBoot() {
         //
         // The `node` argument: `TxLifecycleService.NodeLike` accepts
         // `getTxReceipt(txHash: string)`, while the wallet's `AztecNode`
-        // takes a `TxHash`. We adapt the call shape here — the lifecycle
-        // service only ever passes hash strings extracted from records.
+        // takes a `TxHash`. Convert the string to a `TxHash` before the call —
+        // the node client rejects a raw string, and a plain cast lets the
+        // throw slip past the poll loop's swallowed catch, stranding every
+        // poll-tracked row at PENDING. Mirrors the same probe in
+        // pendingHintPollerWiring + XmtpInboxReceiverDriverMount.
         //
         // Note: TxLifecycleService is a singleton; on a wallet identity
         // change the second `.get(...)` call returns the existing instance
@@ -550,10 +553,10 @@ function TxLifecycleBoot() {
           pendingTxStore,
           raceStorage,
           node: {
-            getTxReceipt: async (txHash: string) =>
-              obsidionWallet.node.getTxReceipt(
-                txHash as unknown as Parameters<typeof obsidionWallet.node.getTxReceipt>[0],
-              ),
+            getTxReceipt: async (txHash: string) => {
+              const { TxHash } = await import("@aztec/stdlib/tx")
+              return obsidionWallet.node.getTxReceipt(TxHash.fromString(txHash))
+            },
           },
         })
         lifecycleRef.current = lifecycle
