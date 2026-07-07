@@ -8,7 +8,7 @@
 //     COSE_Sign1 attestation chains. Re-exported by
 //     `attestation/verify_tee_attestation.js` → `verifyTeeAttestation`.
 //     No mobile-reachable code calls it: the wallet trusts the on-chain
-//     TEE binding registered in the L1 `TEEPortal` instead of re-verifying
+//     TEE binding registered in the L1 `OxidePortal` instead of re-verifying
 //     COSE_Sign1 client-side.
 //
 // Pure subpaths (`attestation/attestation_data.js`, `.../user_data.js`,

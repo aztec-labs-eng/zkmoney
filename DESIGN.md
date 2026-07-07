@@ -343,11 +343,7 @@ no-app web landing page, and multi/donation links.)
 CEX-style deposits: the user transfers tokens to an L1 address; everything else is automated. The
 live flow is SIPA (§3.4.4); the retired CREATE2 stealth flow is described below for reference.
 
-> **Transitional (lazy-claim migration):** the relayer-side L2 claim is retired — upstream removed
-> the explicit `asserted_token.claim` entrypoint in favor of **wallet-side lazy-claim**: the SDK
-> records an L1 deposit as an `UnclaimedDeposit` (via `store_unclaimed_deposit`) and absorbs it on
-> the recipient's first transfer/withdraw. The relayer sweep/claim flow described below fails closed
-> pending its Track 2 (SIPA) replacement.
+> **Transitional (lazy-claim migration):** the relayer-side L2 claim is retired — upstream removed the explicit `OxideToken.claim` entrypoint in favor of **wallet-side lazy-claim**: the SDK records an L1 deposit as an `UnclaimedDeposit` (via `store_unclaimed_deposit`) and absorbs it on the recipient's first transfer/withdraw. The relayer sweep/claim flow described below fails closed pending its Track 2 (SIPA) replacement.
 
 > **Removed from this branch.** The Obsidion-side CREATE2 stealth deposit infrastructure — the
 > ens-gateway and bridge-relayer packages, and the client stealth stack — is deleted; SIPA (§3.4.4)
@@ -386,11 +382,7 @@ client → Resolver.resolveWithProof(response, extraData)
   └── return abi.encode(depositAddress)
 ```
 
-`SweepPoller` (background loop in the gateway) polls each persisted stealth deposit address; on
-funding, POSTs to bridge-relayer `/sweep-stealth`. Relayer calls
-`StealthDepositFactory.deploy(salt, recipientHash, refundAddr, token, portal)`; the constructor
-checks the balance and immediately calls the oxide `TEEPortal.deposit(recipientHash, amount)` (via
-`ITEEPortal`) — a single L1 tx deploys, sweeps, and bridges.
+`SweepPoller` (background loop in the gateway) polls each persisted stealth deposit address; on funding, POSTs to bridge-relayer `/sweep-stealth`. Relayer calls `StealthDepositFactory.deploy(salt, recipientHash, refundAddr, token, portal)`; the constructor checks the balance and immediately calls the oxide `OxidePortal.deposit(recipientHash, amount)` (via `IOxidePortal`) — a single L1 tx deploys, sweeps, and bridges.
 
 On L2 the relayer claims via
 `bridge.claim_private_stealth_direct(token, portal, ..., recipientHash, stealthTag, nonce, leafIndex)`.
@@ -414,48 +406,16 @@ gateway or increment the derivation index manually.
 
 #### 2.4.2 Withdrawals
 
-**Withdraw to L1 is live, finalized by oxide's own relayer** (revived 2026-07-05, superseding the
-retired bespoke path noted at the end of this section). The user burns their private L2 balance;
-oxide's relayer — the same vendored process that sweeps SIPA deposits, now run with
-`--modes deposits,withdrawals` — finalizes the exit on L1 through the Atlatl **Pool**, reimbursed by
-an on-chain **SubsidyManager** we own and fund. Withdrawals are **zero-tip**: the recipient receives
-the full amount, and the SubsidyManager reward (a subsidy, NOT a tip deducted from the user amount)
-covers the processor's gas. Tips stay plumbed as `u128` zeros so a future tipped upgrade is config,
-not redesign. There is **no new backend server** — the revival is a `--modes` flip on the relayer we
-already operate plus an on-chain configure/fund step.
+**Withdraw to L1 is live, finalized by oxide's own relayer** (revived 2026-07-05, superseding the retired bespoke path noted at the end of this section). The user burns their private L2 balance; oxide's relayer — the same vendored process that sweeps SIPA deposits, now run with `--modes deposits,withdrawals` — finalizes the exit on L1 through the Atlatl **Pool**. Withdrawals are **zero-tip**: the recipient receives the full amount, and the relayer finalizes even at a loss (`--allow-unprofitable`), its own EOA absorbing the L1 gas rather than drawing a reward from the passed-but-unfunded **SubsidyManager**. Tips stay plumbed as `u128` zeros so a future tipped upgrade is config, not redesign. There is **no new backend server** and no on-chain subsidy to configure or fund — the revival is a `--modes` flip on the relayer we already operate.
 
 **The burn (unchanged).** `TokenService.exitToL1Private` burns the balance on L2 and emits a public
 per-withdrawal log carrying
 `{l1Recipient, amount, processorTip=0, proverTip=0, randomness, signature}`. This is the sdk burn
 path and it did not change in the revival.
 
-**Finalization (headless relayer).** The relayer's withdrawals mode
-(`OxideTippedWithdrawalProcessor`) discovers published withdrawals, batches them, and submits
-`Pool.processWithdrawals*`, which calls `TEEPortal.withdraw` per entry — releasing tokens to the
-recipient and paying the processor `reward = processorTip + subsidy` (= subsidy, since the tip is
-zero) out of the SubsidyManager. The profit gate (`price(reward) − price(gas) ≥ 0`, hardcoded floor
-`0n`) only clears once the SubsidyManager is configured with a per-`(portal, withdraw-selector)`
-reward and funded; the operator does that with
-`packages/backend/oxide-relayer/scripts/configure-withdrawal-subsidy.mjs` (wei-scale sizing against
-a worst-case gas ceiling — see its runbook). `Pool.processWithdrawals*` is **permissionless**: any
-third party can finalize a published withdrawal and claim the reward, so the reserve is sized with
-headroom for that; the recipient is made whole regardless of who processes.
+**Finalization (headless relayer).** The relayer's withdrawals mode (`OxideTippedWithdrawalProcessor`) discovers published withdrawals, batches them, and submits `Pool.processWithdrawals*`, which calls `OxidePortal.withdraw` per entry — releasing tokens to the recipient. Reward is `processorTip + subsidy`, which is zero here (zero tip, unfunded SubsidyManager), so the profit gate (`price(reward) − price(gas) ≥ 0`, hardcoded floor `0n`) never clears on its own; the relayer instead runs with `--allow-unprofitable`, which waives that floor for withdrawals as well as deposit sweeps — it finalizes at a loss, its EOA (funded with Sepolia ETH) eating the gas. `Pool.processWithdrawals*` is **permissionless**: any third party may also finalize a published withdrawal, and the recipient is made whole regardless of who processes.
 
-**Client tracking is on-chain watching, not an HTTP job API** — the relayer is headless (no status
-endpoint). `WithdrawalTrackingService` (front-core) drives each record by reading chain, through
-phases `submitting → l2_mined → awaiting_proven → finalizing_l1 → done`. `submitting` is pre-mine
-and owned by the mobile `useWithdrawFlow` hook; once the burn is mined the hook arms the tracker.
-Each tick lazily derives the record's
-**`withdrawalId = sha256(burnTxHash ‖ computeWithdrawMessageHash(portalContext, withdrawal))`** — a
-byte concat binding `l1Portal`/`l2Portal`/`rollupVersion`/`l1ChainId`; the burn's tx effect can lag
-mining, so a not-yet-indexed effect is retryable, never a failure — advances on a
-proven-or-finalized L2 receipt, then polls the authoritative
-**`TEEPortal.$isWithdrawalSpent(withdrawalId)`** until true, at which point it stamps `done` and
-best-effort resolves the L1 release tx (matched via the `WithdrawFromAztec` log + Pool calldata) for
-an explorer link. The L1 contract read lives in an sdk `WithdrawalFinalizationReader` constructed at
-mobile boot and injected into the front-core tracker, so front-core originates no contract call
-(node RPC only). The withdrawal record rides the same `RecordStorage`-backed store +
-`BridgeActivityFeed` projection as SIPA deposits (§3.3).
+**Client tracking is on-chain watching, not an HTTP job API** — the relayer is headless (no status endpoint). `WithdrawalTrackingService` (front-core) drives each record by reading chain, through phases `submitting → l2_mined → awaiting_proven → finalizing_l1 → done`. `submitting` is pre-mine and owned by the mobile `useWithdrawFlow` hook; once the burn is mined the hook arms the tracker. Each tick lazily derives the record's **`withdrawalId = sha256(burnTxHash ‖ computeWithdrawMessageHash(portalContext, withdrawal))`** — a byte concat binding `l1Portal`/`l2Portal`/`rollupVersion`/`l1ChainId`; the burn's tx effect can lag mining, so a not-yet-indexed effect is retryable, never a failure — advances on a proven-or-finalized L2 receipt, then polls the authoritative **`OxidePortal.$isWithdrawalSpent(withdrawalId)`** until true, at which point it stamps `done` and best-effort resolves the L1 release tx (matched via the `WithdrawFromAztec` log + Pool calldata) for an explorer link. The L1 contract read lives in an sdk `WithdrawalFinalizationReader` constructed at mobile boot and injected into the front-core tracker, so front-core originates no contract call (node RPC only). The withdrawal record rides the same `RecordStorage`-backed store + `BridgeActivityFeed` projection as SIPA deposits (§3.3).
 
 **Failure vs delay.** A mined burn is irreversibly finalizable, so a stall (relayer down, dry
 reserve, gas spike, discovery-cursor miss) is not a failure. Terminal `failed` is reachable ONLY
@@ -1979,23 +1939,7 @@ user's own L1 address, record flips `recovered` on confirmation).
 The address-registry pattern decouples deploys from code: services read contract addresses at
 startup from `ADDRESS_REGISTRY_URL`, not from hard-coded constants.
 
-**SIPA deposits-mode relayer (oxide upstream, ops).** The SIPA deposit path's sweeper is oxide's own
-`@oxide/oxide-relayer`, run from source at the `vendor/oxide` pin — configuration only, no fork. It
-lives at `packages/backend/oxide-relayer/` next to the other services (`pnpm start` /
-`pnpm start:dry`), but is deliberately NOT a pnpm workspace member: `run.sh` builds a self-contained
-copy of the vendored yarn workspace under its gitignored `runtime/` and runs it `--modes deposits`.
-The copy is load-bearing — the wallet's pnpm install plants node_modules inside the vendored
-packages, so a build sharing that tree mixes two `@aztec/foundation` realms and cross-package
-`instanceof` checks fail at runtime; one module realm per process. The run targets the operative
-staging manifest by default (`ENV_REGISTRY_URL` overridable — dev.json is a different deployment),
-is scoped to the Labs resolver (`--resolver-scope allowlist`; the allowlisted operator EOA is a
-per-deployment value that must be refreshed from the live registry's `getResolvers()` alongside the
-vendor pin, or discovery scopes to a ghost and sweeps nothing), discovery is broadcaster-log-gated
-(`KnownSIPA`s come only from `broadcast_sipa` logs of in-scope resolvers, read via
-`node_getPrivateLogsByTags`), `--subsidy-manager` is re-read from the live manifest at every start
-(it rolls with each deployment; a stale value points at a retired contract), and
-`--allow-unprofitable true` keeps the dev economics floor off. `--disable-submission true` gives a
-signerless boot/idle check; real sweeps need the relayer EOA funded with Sepolia ETH.
+**SIPA deposits-mode relayer (oxide upstream, ops).** The SIPA deposit path's sweeper is oxide's own `@oxide/oxide-relayer`, run from source at the `vendor/oxide` pin — configuration only, no fork. It lives at `packages/backend/oxide-relayer/` next to the other services (`pnpm start` / `pnpm start:dry`), but is deliberately NOT a pnpm workspace member: `run.sh` builds a self-contained copy of the vendored yarn workspace under its gitignored `runtime/` and runs it `--modes deposits,withdrawals`. The copy is load-bearing — the wallet's pnpm install plants node_modules inside the vendored packages, so a build sharing that tree mixes two `@aztec/foundation` realms and cross-package `instanceof` checks fail at runtime; one module realm per process. The run targets the operative staging manifest by default (`ENV_REGISTRY_URL` overridable — dev.json is a different deployment), is scoped to the Labs resolver (`--resolver-scope allowlist`; the allowlisted operator EOA is a per-deployment value that must be refreshed from the live registry's `getResolvers()` alongside the vendor pin, or discovery scopes to a ghost and sweeps nothing), discovery is broadcaster-log-gated (`KnownSIPA`s come only from `broadcast_sipa` logs of in-scope resolvers, read via `node_getPrivateLogsByTags`), `--subsidy-manager` is re-read from the live manifest at every start (it rolls with each deployment; a stale value points at a retired contract), and `--allow-unprofitable true` keeps the dev economics floor off. `--disable-submission true` gives a signerless boot/idle check; real sweeps need the relayer EOA funded with Sepolia ETH.
 
 ### 3.6 L1 contracts
 
@@ -2006,23 +1950,9 @@ signerless boot/idle check; real sweeps need the relayer EOA funded with Sepolia
   `ObsidionStealthResolver.sol`) was deleted with the stealth-deposit decommission (the deployed
   Sepolia instances keep serving legacy-branch builds).
 
-The account contract is oxide's vendored **`OxideAccount`** (ERC-4337, in
-`vendor/oxide/l1-contracts`), which beyond the auth-key + signup surface exposes a per-account
-arbitrary KV store — `setData(bytes32,bytes)` / `getData(bytes32)` (writable only through the
-account's own EntryPoint-validated execution or an unsponsored self-call, with a key-indexed
-`DataChanged` event) — that the wallet uses for the XMTP binding (§3.3). The L1↔L2 deposit portal
-itself is the **vendored oxide `TEEPortal`** (in `vendor/oxide/l1-contracts`), which builds the
-Aztec L1→L2 message with a `recipientHash`-bound `contentHash`. obsidion compiles the vendored
-sources into its own Forge build; the remappings mirror oxide's layout after its
-`src/{core,periphery,generated}/` split — `@core/`, `@periphery/`, `@generated/` point at the
-matching `vendor/oxide/l1-contracts/src/` subdirs (the compile gate `TEEPortalCompileGate.t.sol`
-exercises `@core/TEEPortal.sol` + `@periphery/Pool.sol`).
+The account contract is oxide's vendored **`OxideAccount`** (ERC-4337, in `vendor/oxide/l1-contracts`), which beyond the auth-key + signup surface exposes a per-account arbitrary KV store — `setData(bytes32,bytes)` / `getData(bytes32)` (writable only through the account's own EntryPoint-validated execution or an unsponsored self-call, with a key-indexed `DataChanged` event) — that the wallet uses for the XMTP binding (§3.3). The L1↔L2 deposit portal itself is the **vendored oxide `OxidePortal`** (in `vendor/oxide/l1-contracts`), which builds the Aztec L1→L2 message with a `recipientHash`-bound `contentHash`. obsidion compiles the vendored sources into its own Forge build; the remappings mirror oxide's layout after its `src/{core,periphery,generated}/` split — `@core/`, `@periphery/`, `@generated/` point at the matching `vendor/oxide/l1-contracts/src/` subdirs (the compile gate `TEEPortalCompileGate.t.sol` exercises `@core/OxidePortal.sol` + `@periphery/Pool.sol`).
 
-The package's TS side keeps the shared derivation/hash utilities (`derivation.ts`, `hash.ts` —
-consumed by the SIPA crypto and the SDK), the `TEEPortalAbi` mirror with its oxide ABI-parity tests,
-and the local/test-harness deploy helpers (`deployBridgeContracts*` — MockERC20 + TEEPortal + Pool
-on anvil; there is no production L1 deploy surface anymore). Sandbox addresses surface in
-`deployed-contracts.json` under `l1Addresses`.
+The package's TS side keeps the shared derivation/hash utilities (`derivation.ts`, `hash.ts` — consumed by the SIPA crypto and the SDK), the `TEEPortalAbi` mirror with its oxide ABI-parity tests, and the local/test-harness deploy helpers (`deployBridgeContracts*` — MockERC20 + OxidePortal + Pool on anvil; there is no production L1 deploy surface anymore). Sandbox addresses surface in `deployed-contracts.json` under `l1Addresses`.
 
 ### 3.7 Cross-package data flow examples
 
@@ -2037,12 +1967,7 @@ emits via `provingProgress` → `node.sendTx` → `PendingTxStore` (front-core) 
 encodes the reconstruction payload inline via `encodePaylinkInline` (sdk) → returns the
 self-contained URL (no server).
 
-**L1 stealth deposit** _(REMOVED — the CREATE2 stealth client stack was deleted with the ens-gateway
-decommission; SIPA is the only deposit flow. The retired chain, for reference: "Add Funds" →
-ens-gateway `POST /deposit-address` → user sends ERC-20 → gateway `SweepPoller` → bridge-relayer
-`POST /sweep-stealth` → `StealthDepositFactory.deploy` → `TEEPortal.deposit` → L1→L2 message →
-`bridge.claim_private_stealth_direct` → client trackers. The deployed gateway/relayer keep serving
-legacy-branch builds.)_
+**L1 stealth deposit** _(REMOVED — the CREATE2 stealth client stack was deleted with the ens-gateway decommission; SIPA is the only deposit flow. The retired chain, for reference: "Add Funds" → ens-gateway `POST /deposit-address` → user sends ERC-20 → gateway `SweepPoller` → bridge-relayer `POST /sweep-stealth` → `StealthDepositFactory.deploy` → `OxidePortal.deposit` → L1→L2 message → `bridge.claim_private_stealth_direct` → client trackers. The deployed gateway/relayer keep serving legacy-branch builds.)_
 
 ---
 
@@ -2235,6 +2160,8 @@ moved). Both the `dev` and `staging` env profiles' `expectedGitSha` (`OXIDE_DEV_
 deploy sha of the pinned cut — are re-pinned in the **same** roll; a boot-time WARN fires when the
 live tuple's `gitSha` drifts from either (§2.6), so a stale pin surfaces as a loud (non-blocking)
 signal rather than a silent overlay/pin desync.
+
+At the current pin the contract-side reconcile is verified complete: the `OxideToken` class-id recomputed from the vendored artifact matches the deployed token on-chain (the env-gated live leg of the class-id drift sentinel, §3.6), and the `OxideAccountFactory` address is manifest-`shared` — it rolls with the deployment, not with the vendored account sources, so a contract-only bump migrates no existing account. The four paylink class-ids likewise shift with the rename — their artifact hash incorporates the vendored token crate name (the token address is a runtime `PaylinkNote` field, not a baked global, so the shift is purely the crate rename); the snapshot is re-pinned to the recomputed values (§4.3 Check C guards it thereafter) and must be re-verified against the paylink contracts at their next deployment. The one finalization semantic the offline reconcile cannot cover is `OxidePortal`'s upstream-added `epoch < freezeEpoch` withdrawal-eligibility gate, confirmed only at the withdrawal live smoke (§3.3).
 
 ### 5.6 Local end-to-end
 

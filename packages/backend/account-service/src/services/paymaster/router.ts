@@ -63,6 +63,9 @@ export function createPaymasterRouter(
         })
       } catch (err) {
         if (err instanceof HttpError) {
+          // Sponsorship is security-sensitive: surface every refusal (allowlist,
+          // ledger conflict, quota) with its status + reason, not just 5xx.
+          console.warn("[paymaster/sponsor] refused:", err.status, err.message)
           res.status(err.status).json({ error: err.message })
         } else {
           console.error("[paymaster/sponsor] error:", err)

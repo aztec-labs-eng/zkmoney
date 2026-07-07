@@ -58,7 +58,7 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
       const { portal, enclaveUrl } = tuple
       // Defend against a malformed portal. The client validates the manifest,
       // but an empty value would otherwise pass straight into
-      // TEEPortalContract and fail far from here with an opaque viem message.
+      // OxidePortalContract and fail far from here with an opaque viem message.
       if (!/^0x[0-9a-fA-F]{40}$/.test(portal)) {
         console.warn("[teeSignerSource] connect skipped: portal address missing or malformed", {
           portal,
@@ -68,7 +68,7 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
       // `@aztec/ethereum`'s `ViemClient` requires
       // `FallbackTransport<HttpTransport[]>` — wrap the single http transport
       // in `fallback([...])` to match what `loadTeeSigner` (and
-      // `TEEPortalContract` underneath) expects. The http `timeout` bounds the
+      // `OxidePortalContract` underneath) expects. The http `timeout` bounds the
       // L1 reads (`portal.getTeeBinding`, `portal.isPcr0Approved`) that
       // `RemoteTeeSigner.connect()` makes outside its own AbortController.
       //

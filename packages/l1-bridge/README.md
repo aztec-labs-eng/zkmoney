@@ -16,12 +16,12 @@ This package provides infrastructure for bridging ERC20 tokens from Ethereum L1 
 ### L1 Components
 
 - **BridgePolicy.sol** - EIP-7702 delegation contract that each user's deposit EOA delegates to
-- **oxide TEEPortal** (`vendor/oxide/l1-contracts/src/oxide/TEEPortal.sol`) - L1 portal contract
+- **oxide OxidePortal** (`vendor/oxide/l1-contracts/src/oxide/OxidePortal.sol`) - L1 portal contract
   for bridging tokens to Aztec; replaces the legacy `ObsidionTokenPortal.sol`
 
 ### L2 Components
 
-- **AssertedToken** (`vendor/oxide/noir-projects/asserted_token_contract/src/main.nr`) -
+- **OxideToken** (`vendor/oxide/noir-projects/oxide_token_contract/src/main.nr`) -
   vendored oxide Noir contract that owns balance state and exposes `claim` / `withdraw`;
   replaces the legacy `ObsidionTokenBridge`
 

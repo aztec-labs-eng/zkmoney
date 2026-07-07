@@ -49,10 +49,10 @@ export default defineConfig({
       // oxide encoders without a workspace install. Subpath specifiers need their
       // own entry — this alias map matches exact IDs, so the barrel alias below
       // doesn't cover `@oxide/l1-contracts/<subpath>` (SDK source imports the narrow
-      // tee_portal subpath to keep the real Metro bundle from pulling every artifact).
-      "@oxide/l1-contracts/tee_portal.js": path.resolve(
+      // oxide_portal subpath to keep the real Metro bundle from pulling every artifact).
+      "@oxide/l1-contracts/oxide_portal.js": path.resolve(
         __dirname,
-        "../../../vendor/oxide/yarn-project/l1-contracts/dest/tee_portal.js",
+        "../../../vendor/oxide/yarn-project/l1-contracts/dest/oxide_portal.js",
       ),
       "@oxide/l1-contracts": path.resolve(
         __dirname,

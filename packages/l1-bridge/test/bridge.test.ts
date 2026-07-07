@@ -148,7 +148,7 @@ describe("L1 Bridge", () => {
   // ── Portal ABI parity with oxide ──────────────────────────────────────────
   //
   // Source-of-truth selectors and topic0s — computed via `cast sig` /
-  // `cast sig-event` against oxide's `TEEPortal.sol`:
+  // `cast sig-event` against oxide's `OxidePortal.sol`:
   //
   //   deposit(bytes32,uint256,bytes)             -> 0x1acc8486
   //   Deposit(bytes32,uint256,bytes32,uint256)   -> topic0 0x8154af7b...
@@ -211,7 +211,7 @@ describe("L1 Bridge", () => {
     it("TEEPortalAbi exposes withdraw with the WithdrawArgs struct shape", () => {
       const withdraw = findFn("withdraw")
 
-      // Single struct arg (ITEEPortal.WithdrawArgs) — no flat positional args.
+      // Single struct arg (IOxidePortal.WithdrawArgs) — no flat positional args.
       expect(withdraw.inputs.length).toBe(1)
       const args = withdraw.inputs[0] as {
         type: string

@@ -9,10 +9,10 @@
 //
 // Builds the full subset needed by oxide-client::submit():
 //   1. `yarn install` inside vendor/oxide/l1-contracts (pulls @aztec/l1-artifacts
-//      whose sources @oxide/l1-contracts and TEEPortal.sol consume via remappings).
+//      whose sources @oxide/l1-contracts and OxidePortal.sol consume via remappings).
 //   2. `forge build` inside vendor/oxide/l1-contracts/lib/nitro-validator/
 //      (produces CertManager.json + NitroValidator.json that gen_abis.mjs reads).
-//   3. `forge build` inside vendor/oxide/l1-contracts/ (TEEPortal artifacts).
+//   3. `forge build` inside vendor/oxide/l1-contracts/ (OxidePortal artifacts).
 //   4. `node gen_abis.mjs` inside vendor/oxide/yarn-project/l1-contracts/
 //      (emits src/abis/*.ts from the Foundry JSON).
 //   5. Stub the three refund-circuit artifacts under
@@ -62,7 +62,7 @@ const ABI_DIR = resolve(YARN_PROJECT, "l1-contracts/src/abis")
 const SENTINELS = {
   yarnInstall: resolve(L1_CONTRACTS, "node_modules/.yarn-state.yml"),
   nitroForge: resolve(NITRO, "out/CertManager.sol/CertManager.json"),
-  l1Forge: resolve(L1_CONTRACTS, "out/TEEPortal.sol/TEEPortal.json"),
+  l1Forge: resolve(L1_CONTRACTS, "out/OxidePortal.sol/OxidePortal.json"),
   frozenNotesRefundArtifact: resolve(
     VENDOR_ROOT,
     "noir-projects/frozen_notes_refund/target/frozen_notes_refund.json",

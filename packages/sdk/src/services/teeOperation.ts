@@ -19,7 +19,7 @@ import {
   buildWithdrawalSignatureCapsule,
 } from "@oxide/oxide-client/capsules.js"
 import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
-import { TEEPortalContract } from "@oxide/l1-contracts/tee_portal.js"
+import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import {
   type SpendMetadataResolver,
   buildTokenOperation,
@@ -62,7 +62,7 @@ const DEFAULT_TEE_SIGNER_TIMEOUT_MS = 20_000
  * Logger for the asserted-token / oxide TEE dispatch path. Surfaces enough
  * shape information (operation kinds, contract / signer addresses, anchor
  * hash, signature counts, batch-call selectors) to confirm at a glance that
- * a tx routed through the oxide pipeline (TEE-signed AssertedToken op with
+ * a tx routed through the oxide pipeline (TEE-signed OxideToken op with
  * `publish_da` capsule fan-out) and not, say, a naive aztec.js path. NEVER
  * log raw signature bytes / nullifiers / TEE notes — the JSDoc on
  * `buildTeeOperation` documents those as nullifier-material-bearing and
@@ -71,14 +71,14 @@ const DEFAULT_TEE_SIGNER_TIMEOUT_MS = 20_000
 const teeOpLogger = createLogger("sdk:tee-op")
 
 export interface LoadTeeSignerOptions {
-  /** Override the connect + per-RPC timeout. Defaults to 10s. */
+  /** Override the connect + per-RPC timeout. Defaults to 20s. */
   timeoutMs?: number
 }
 
 /**
  * Connect a {@link RemoteTeeSigner} that signs against the enclave at `url`,
  * cross-checking the enclave's boot attestation against the on-chain TEE
- * binding registered in the L1 `TEEPortal` at `portalAddress`.
+ * binding registered in the L1 `OxidePortal` at `portalAddress`.
  *
  * Throws when:
  *   - the binding does not exist (TEE never registered)
@@ -96,10 +96,10 @@ export interface LoadTeeSignerOptions {
  * @param url           Enclave HTTP proxy endpoint (e.g.
  *                      `http://127.0.0.1:8080/rpc` for local dev or the EC2
  *                      proxy URL for testnet).
- * @param portalAddress L1 `TEEPortal` contract address (typically sourced
+ * @param portalAddress L1 `OxidePortal` contract address (typically sourced
  *                      from `ContractService.getL1Addresses().portal`).
  * @param viemClient    Read-capable viem client targeting the L1 chain.
- * @param opts          Optional timeout override; defaults to 10s.
+ * @param opts          Optional timeout override; defaults to 20s.
  */
 export async function loadTeeSigner(
   url: string,
@@ -107,7 +107,7 @@ export async function loadTeeSigner(
   viemClient: ViemClient,
   opts?: LoadTeeSignerOptions,
 ): Promise<TeeSigner> {
-  const portal = new TEEPortalContract(viemClient, portalAddress)
+  const portal = new OxidePortalContract(viemClient, portalAddress)
   return await RemoteTeeSigner.connect(url, portal, {
     timeoutMs: opts?.timeoutMs ?? DEFAULT_TEE_SIGNER_TIMEOUT_MS,
   })
@@ -177,7 +177,7 @@ export interface BuildTeeOperationResult {
 
 /**
  * Mirror of `publish_da`'s private-log emission layout in
- * `asserted_token_contract/src/da.nr` (`chunk_to_log_payloads` +
+ * `oxide_token_contract/src/da.nr` (`chunk_to_log_payloads` +
  * `emit_private_log_vec_unsafe`), used to declare the staged-send gas delta.
  *
  * Per component (teeNotes / requiredNullifiers / withdrawalMessageHashes, one

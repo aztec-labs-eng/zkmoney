@@ -1,7 +1,7 @@
 /**
  * L1 Contract Deployment utilities
  *
- * Deploys the oxide TEEPortal, an Atlatl Pool, and a MockERC20 underlying
+ * Deploys the oxide OxidePortal, an Atlatl Pool, and a MockERC20 underlying
  * token for local sandbox / test-harness bridge bringup.
  *
  * TEE attestation (registerTee + signed withdrawals) is wired separately —
@@ -24,9 +24,9 @@ import {
   deployFrozenNotesRefundVerifier,
   deployFrozenDepositRefundVerifier,
   deployUnprocessedDepositRefundVerifier,
-  deployTeePortal,
+  deployOxidePortal,
   PoolContract,
-  type TEEPortalContract,
+  type OxidePortalContract,
 } from "@oxide/l1-contracts"
 import type { P256PublicKey } from "@oxide/oxide-lib/encryption.js"
 import {
@@ -43,7 +43,7 @@ const __dirname = dirname(__filename)
 export const MOCK_TOKEN_DECIMALS = 6
 
 const ZERO_ADDRESS: Address = "0x0000000000000000000000000000000000000000"
-// Caps values mirroring oxide's `TEEPortalBase.t.sol`: refill 1e18 per second
+// Caps values mirroring oxide's `OxidePortalBase.t.sol`: refill 1e18 per second
 // up to a 500_000e18 ceiling. Easily covers USDC-decimal test deposits without
 // triggering Caps math. The per-tx cap is enforced by the contract's Caps lib,
 // not a deploy arg.
@@ -111,7 +111,7 @@ export interface DeploymentResult {
 }
 
 /**
- * Aztec L1 wiring that `TEEPortal`'s constructor needs. Sourced from
+ * Aztec L1 wiring that `OxidePortal`'s constructor needs. Sourced from
  * `node.getNodeInfo().l1ContractAddresses`.
  */
 export interface AztecL1Wiring {
@@ -124,7 +124,7 @@ export interface AztecL1Wiring {
 
 /**
  * LOCAL/TEST HARNESS ONLY: deploy the full L1 bridge stack (MockERC20 +
- * TEEPortal + Pool) on a private chain (anvil/fork). On shared networks the
+ * OxidePortal + Pool) on a private chain (anvil/fork). On shared networks the
  * token and portal are oxide-owned — there is no obsidion-owned L1 contract
  * to deploy anymore (the CREATE2 stealth factory is retired). Callers:
  * backend sandbox deploy, SDK sandbox test harness.
@@ -162,14 +162,14 @@ export async function deployBridgeContracts(
   const pool = await deployContract(walletClient, publicClient, "Pool", [aztec.rollup, owner])
   console.log(`  Pool deployed at: ${pool}`)
 
-  // 3. TEEPortal — vendored from oxide. Constructor wiring:
+  // 3. OxidePortal — vendored from oxide. Constructor wiring:
   //   (owner, pool, certManager, nitroValidator, underlying, AztecWiring,
   //    rate, globalLimit, txLimit)
   // We pass address(0) for certManager/nitroValidator/frozenNotesRefundVerifier/
   // frozenDepositRefundVerifier/unprocessedDepositRefundVerifier because the
   // deploy skips TEE registration and forced exits. Caps mirror oxide's test
   // tuple — permissive while staying inside Caps's arithmetic headroom.
-  console.log("Deploying TEEPortal...")
+  console.log("Deploying OxidePortal...")
   const aztecStruct = {
     inbox: aztec.inbox,
     outbox: aztec.outbox,
@@ -180,7 +180,7 @@ export async function deployBridgeContracts(
     unprocessedDepositRefundVerifier: ZERO_ADDRESS,
     rollupVersion: aztec.rollupVersion,
   }
-  const tokenPortal = await deployContract(walletClient, publicClient, "TEEPortal", [
+  const tokenPortal = await deployContract(walletClient, publicClient, "OxidePortal", [
     owner,
     pool,
     ZERO_ADDRESS, // _certManager
@@ -190,7 +190,7 @@ export async function deployBridgeContracts(
     CAPS_RATE,
     CAPS_GLOBAL_LIMIT,
   ])
-  console.log(`  TEEPortal deployed at: ${tokenPortal}`)
+  console.log(`  OxidePortal deployed at: ${tokenPortal}`)
 
   return {
     tokenPortal,
@@ -201,7 +201,7 @@ export async function deployBridgeContracts(
 }
 
 /**
- * Bind the deployed TEEPortal to its L2 counterpart. One-shot, owner-only.
+ * Bind the deployed OxidePortal to its L2 counterpart. One-shot, owner-only.
  */
 export async function initializePortal(
   walletClient: WalletClient,
@@ -210,7 +210,7 @@ export async function initializePortal(
   l2BridgeAddress: AztecAddress,
 ): Promise<void> {
   const account = walletClient.account!
-  const portalArtifact = loadArtifact("TEEPortal")
+  const portalArtifact = loadArtifact("OxidePortal")
 
   const portal = getContract({
     address: portalAddress,
@@ -218,7 +218,7 @@ export async function initializePortal(
     client: { public: publicClient, wallet: walletClient },
   })
 
-  console.log("Initializing TEEPortal...")
+  console.log("Initializing OxidePortal...")
   console.log(`  L2 Bridge: ${l2BridgeAddress}`)
 
   const initHash = await portal.write.initialize([l2BridgeAddress.toString()], {
@@ -298,10 +298,10 @@ export { loadArtifact }
 // Differs from `deployBridgeContracts` above in three ways:
 //   1. Uses oxide's `@oxide/l1-contracts` deploy helpers (which read Foundry
 //      output from `vendor/oxide/l1-contracts/out/`) instead of obsidion's
-//      Forge artifacts. Both produce the same TEEPortal — the oxide helpers
+//      Forge artifacts. Both produce the same OxidePortal — the oxide helpers
 //      just bundle the real Nitro cert manager + validator deploys we'd
 //      otherwise have to wire by hand.
-//   2. Returns a `TEEPortalContract` wrapper bound to the deployed address,
+//   2. Returns a `OxidePortalContract` wrapper bound to the deployed address,
 //      so `registerTeeSigner` can call typed `.write.registerTee(...)` /
 //      `.setApprovedTeePcr0(...)` without round-tripping through ABI literals.
 //   3. Produces a `TestAttestationFixture` pinned to the caller-supplied TEE
@@ -325,9 +325,9 @@ export interface TEEDraftKeys {
 }
 
 export interface DeploymentResultWithNitro extends DeploymentResult {
-  /** Oxide's typed wrapper around the deployed `TEEPortal`. Use instead of
-   *  hand-rolled `getContract(TEEPortalAbi)` for typed writes/reads. */
-  portal: TEEPortalContract
+  /** Oxide's typed wrapper around the deployed `OxidePortal`. Use instead of
+   *  hand-rolled `getContract(OxidePortalAbi)` for typed writes/reads. */
+  portal: OxidePortalContract
   /** Address of the deployed `NitroValidator`. `registerTeeSigner` calls
    *  `.read.decodeAttestationTbs` on this to split the COSE_Sign1 doc into
    *  (tbs, signature) before invoking `portal.registerTee`. */
@@ -346,7 +346,7 @@ export interface DeploymentResultWithNitro extends DeploymentResult {
  * generated test root), real NitroValidator, an Atlatl Pool, the three refund
  * verifiers (Honk verifiers for the frozen-notes / frozen-deposit /
  * unprocessed-deposit refund circuits — wired so the portal's refund paths
- * don't revert on construction), and TEEPortal. Also generates a Nitro
+ * don't revert on construction), and OxidePortal. Also generates a Nitro
  * attestation fixture pinned to the supplied TEE draft keys.
  *
  * Caller responsibilities:
@@ -436,7 +436,7 @@ export async function deployBridgeContractsWithRealNitro(
 
   // 6. Refund verifiers (real Honk verifiers for the frozen-notes /
   //    frozen-deposit / unprocessed-deposit refund circuits). Wired into
-  //    TEEPortal — the refund paths aren't called in this PR but the
+  //    OxidePortal — the refund paths aren't called in this PR but the
   //    constructor requires all three slots.
   console.log("Deploying FrozenNotesRefundVerifier...")
   const frozenNotesVerifierEth = await deployFrozenNotesRefundVerifier(extendedClient)
@@ -450,9 +450,9 @@ export async function deployBridgeContractsWithRealNitro(
   const unprocessedDepositVerifierEth = await deployUnprocessedDepositRefundVerifier(extendedClient)
   console.log(`  UnprocessedDepositRefundVerifier: ${unprocessedDepositVerifierEth.toString()}`)
 
-  // 7. TEEPortal (typed wrapper return).
-  console.log("Deploying TEEPortal...")
-  const portal = await deployTeePortal(extendedClient, {
+  // 7. OxidePortal (typed wrapper return).
+  console.log("Deploying OxidePortal...")
+  const portal = await deployOxidePortal(extendedClient, {
     owner,
     pool: poolEth,
     certManager: certManagerEth,
@@ -471,7 +471,7 @@ export async function deployBridgeContractsWithRealNitro(
     rate: CAPS_RATE,
     globalLimit: CAPS_GLOBAL_LIMIT,
   })
-  console.log(`  TEEPortal: ${portal.address.toString()}`)
+  console.log(`  OxidePortal: ${portal.address.toString()}`)
 
   // 8. Register the portal on the pool (owner-only). The portal already pins the
   //    pool as its `POOL` immutable; this completes the bidirectional wiring that
