@@ -273,7 +273,7 @@ describe("TxTimingBenchmark", () => {
   it("renders the sim sub-table in execution order with a clamped compute column", () => {
     const s = withSimFunctions([
       // Execution order: reset first, then transfer (NOT cost order).
-      { name: "AssertedToken:reset_note_index", witgenMs: 10, oracleMs: 2 },
+      { name: "AssertedToken:reset_randomness_index", witgenMs: 10, oracleMs: 2 },
       { name: "AssertedToken:transfer_private_to_private", witgenMs: 100, oracleMs: 30 },
       { name: "AssertedToken:publish_da", witgenMs: 40, oracleMs: 5 },
     ])
@@ -282,12 +282,12 @@ describe("TxTimingBenchmark", () => {
     expect(md).toContain("**simulation functions**")
     expect(md).toContain("| # | fn | witgen ms | compute ms | oracle ms |")
     // Step-numbered, in execution order; compute = max(witgen − oracle, 0).
-    expect(md).toContain("| 1 | AssertedToken:reset_note_index | 10.0 | 8.0 | 2.0 |")
+    expect(md).toContain("| 1 | AssertedToken:reset_randomness_index | 10.0 | 8.0 | 2.0 |")
     expect(md).toContain("| 2 | AssertedToken:transfer_private_to_private | 100.0 | 70.0 | 30.0 |")
     expect(md).toContain("| 3 | AssertedToken:publish_da | 40.0 | 35.0 | 5.0 |")
     // Execution order preserved (NOT sorted by cost): reset (#1) before transfer (#2),
     // even though transfer's witgen is higher.
-    expect(md.indexOf("reset_note_index")).toBeLessThan(md.indexOf("transfer_private_to_private"))
+    expect(md.indexOf("reset_randomness_index")).toBeLessThan(md.indexOf("transfer_private_to_private"))
     // JSON carries the structured array verbatim
     expect(JSON.parse(json).sample.simFunctions).toEqual(s.simFunctions)
   })

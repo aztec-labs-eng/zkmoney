@@ -6,8 +6,7 @@ pub contract PaylinkTwitter {
     use att_verifier_lib::verify_attestation_hashing;
     use aztec::{
         macros::{functions::{external, initializer, internal}, storage::storage},
-        messages::message_delivery::MessageDelivery,
-        oracle::notes::set_sender_for_tags,
+        messages::delivery::MessageDelivery,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
@@ -16,7 +15,7 @@ pub contract PaylinkTwitter {
         execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
-    use public_checks::utils::privately_check_timestamp;
+    use aztec::public_checks::privately_check_timestamp;
 
     global MAX_CONTENT_LEN: u32 = 1000;
     global MAX_URL_LEN: u32 = 1024;
@@ -51,13 +50,10 @@ pub contract PaylinkTwitter {
             token_address,
         };
 
-        unsafe {
-            set_sender_for_tags(self.address);
-        }
-
-        // Emit the note
+        // Constrained on-chain delivery tagged by the paylink contract itself, so anyone
+        // holding the link can discover the note without registering the depositor as a sender.
         self.storage.paylink_twitter_note.initialize(paylink_twitter_note).deliver(
-            MessageDelivery.ONCHAIN_CONSTRAINED,
+            MessageDelivery::onchain_constrained().with_sender(self.address),
         );
 
         transfer(sender, self.address, amount, token_address, self.context);

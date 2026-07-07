@@ -1,0 +1,41 @@
+// One-time adoption of the pre-generation-prefix PXE store. Before prefixing,
+// the store was `${network}_pxe_data`; a pre-cutover user's live funds live
+// there. On the first boot after the upgrade, rename (never copy) those SQLite
+// files to the prefixed name so the store is adopted, not orphaned. No-op when
+// the legacy files are gone or the prefixed store already exists.
+
+import RNFS from "react-native-fs"
+
+const SQLITE_SUFFIXES = ["", "-wal", "-shm"]
+
+export async function adoptLegacyPxeStore(
+  networkName: string,
+  generationPrefix: string,
+): Promise<void> {
+  const dir = RNFS.LibraryDirectoryPath
+  // generationPrefix = `v{gen}_{network}`, e.g. v5_testnet. The rollup address
+  // stays out of the filename — createStore's initStoreForRollup already
+  // stamps it inside the store as the cross-rollup guard.
+  const legacyBase = `${dir}/${networkName}_pxe_data`
+  const prefixedBase = `${dir}/${generationPrefix}_pxe_data`
+
+  try {
+    // Prefixed store already present → adoption done (or fresh install).
+    if (await RNFS.exists(prefixedBase)) return
+    if (!(await RNFS.exists(legacyBase))) return
+
+    for (const suffix of SQLITE_SUFFIXES) {
+      const from = `${legacyBase}${suffix}`
+      if (await RNFS.exists(from)) {
+        await RNFS.moveFile(from, `${prefixedBase}${suffix}`)
+      }
+    }
+    console.log(
+      `[adoptLegacyPxeStore] adopted ${networkName}_pxe_data → ${generationPrefix}_pxe_data`,
+    )
+  } catch (e) {
+    // Fail open: a failed adoption must not brick boot — the store opens
+    // fresh under the prefixed name and the legacy files stay recoverable.
+    console.warn("[adoptLegacyPxeStore] adoption failed, continuing:", e)
+  }
+}

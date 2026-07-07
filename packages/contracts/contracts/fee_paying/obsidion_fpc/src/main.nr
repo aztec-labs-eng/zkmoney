@@ -30,8 +30,6 @@ pub contract ObsidionFPC {
     use std::embedded_curve_ops::EmbeddedCurvePoint;
     use std::verify_proof_with_type;
 
-    global TPK_M_HASH_SEP: u32 = 2;
-
     global GRUMPKIN_CURVE_B: Field = 17;
 
     global VKEY_SIZE: u32 = 115;
@@ -131,14 +129,11 @@ pub contract ObsidionFPC {
 
         assert_fee_within_max(self.context.gas_settings(), cfg.max_fee);
 
-        // 1. Verify tpk_m_hash matches the user's registered public keys
-        // we have access to msg.sender() in this flow
+        // 1. Verify tpk_m_hash matches the user's registered public keys.
+        // v5 exposes tpk only as its canonical hash on-chain; the app-attest
+        // proof binds the same hash (see TPK_M_HASH_SEP in app_attest_chain).
         let user_keys = get_public_keys(self.msg_sender());
-        let computed_tpk_m_hash = Poseidon2::hash(
-            [user_keys.tpk_m.inner.x, user_keys.tpk_m.inner.y],
-            TPK_M_HASH_SEP,
-        );
-        assert(computed_tpk_m_hash == tpk_m_hash, "tpk_m_hash does not match user keys");
+        assert(user_keys.tpk_m_hash == tpk_m_hash, "tpk_m_hash does not match user keys");
 
         // 2. Check vkey is trusted (equality against the single trusted vkey)
         let vkey_hash = Poseidon2::hash(cert_chain_vkey, VKEY_HASH_SEP);
@@ -189,7 +184,7 @@ pub contract ObsidionFPC {
             [date as Field, tx_index as Field, tpk_m_hash],
             sponsor_zk_selector as u32,
         );
-        self.context.push_nullifier(nullifier);
+        self.context.push_nullifier_unsafe(nullifier);
 
         self.context.set_as_fee_payer();
 

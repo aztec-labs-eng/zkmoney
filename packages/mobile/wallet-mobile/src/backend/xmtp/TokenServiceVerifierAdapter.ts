@@ -47,8 +47,8 @@ export class TokenServiceVerifierAdapter implements ITokenTransferVerifier {
     let sdkClaims: TokenTransferEventClaims
     try {
       sdkClaims = {
-        sender: AztecAddress.fromString(claims.sender),
-        recipient: AztecAddress.fromString(claims.recipient),
+        sender: AztecAddress.fromStringUnsafe(claims.sender),
+        recipient: AztecAddress.fromStringUnsafe(claims.recipient),
         amount: BigInt(claims.amount),
         blockNumber: claims.blockNumber,
         txHash: TxHash.fromString(claims.txHash),
@@ -69,10 +69,13 @@ export class TokenServiceVerifierAdapter implements ITokenTransferVerifier {
       // recipient's scope and the verifier will return
       // `not-yet-available` forever. Idempotent on the PXE side.
       try {
-        await this.wallet.pxe.registerSender(sdkClaims.sender)
+        await this.wallet.pxe.registerTaggingSecretSource({
+          kind: "address-derived",
+          sender: sdkClaims.sender,
+        })
       } catch (err) {
         console.warn(
-          "[TokenServiceVerifierAdapter] registerSender failed; verify will still run but the event may not surface in this PXE scope",
+          "[TokenServiceVerifierAdapter] sender registration failed; verify will still run but the event may not surface in this PXE scope",
           err,
         )
       }

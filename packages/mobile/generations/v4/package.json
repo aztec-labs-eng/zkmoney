@@ -1,0 +1,8 @@
+{
+  "name": "@obsidion/generation-v4-install",
+  "private": true,
+  "description": "The frozen v4 generation's isolated physical JS install (npm, not pnpm — outside the workspace globs; node_modules gitignored). Source: published v4 tarballs.",
+  "dependencies": {
+    "@aztec/aztec.js": "4.3.0"
+  }
+}

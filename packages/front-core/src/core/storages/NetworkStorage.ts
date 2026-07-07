@@ -186,7 +186,8 @@ export class NetworkStorage {
         throw new Error("Failed to get first block")
       }
 
-      const firstBlockHash = await firstBlock.hash()
+      // v5 getBlock returns a BlockResponse whose hash is a property.
+      const firstBlockHash = firstBlock.hash
       return firstBlockHash.toString()
     } catch (error) {
       console.log("Failed to get network id", error)

@@ -13,7 +13,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { PasswordFPCPaymentMethod } from "../../src/feePaymentMethod/password_fpc_payment_method.js"
 
 const SECRET = "s3cr3t-Passw0rd-never-leak-x12y" // 31 printable-ASCII chars
-const FPC = AztecAddress.fromBigInt(0x1234n)
+const FPC = AztecAddress.fromBigIntUnsafe(0x1234n)
 
 describe("PasswordFPCPaymentMethod — no password leakage (R3a)", () => {
   const method = new PasswordFPCPaymentMethod(SECRET, FPC, GasSettings.empty())

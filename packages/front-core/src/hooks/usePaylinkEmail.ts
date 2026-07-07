@@ -246,7 +246,7 @@ export const usePaylinkEmail = () => {
         const initParams: PaylinkInitParams = {
           amount: amountBigInt,
           hash: emailHash,
-          token: AztecAddress.fromString(selectedAsset.address),
+          token: AztecAddress.fromStringUnsafe(selectedAsset.address),
           // Email paylinks bind the ZKJWT verifying-key hash into the
           // PaylinkNote; the SDK's EmailPaylinkProcessor asserts it is present
           // (PaylinkEmail.deposit takes vkey_hash as a deposit arg, ULT-79).

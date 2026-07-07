@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest"
+import fs from "fs"
+import path from "path"
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { resolveV4Generation } = require("../metroResolvers/generationV4Resolver")
+
+/**
+ * Resolver check against the real v4 install (generations/v4 — isolated npm
+ * install of published v4 tarballs, node_modules gitignored). Skips cleanly
+ * when the install hasn't been run on this machine.
+ */
+const V4_ROOT = path.resolve(__dirname, "../../generations/v4")
+const INSTALLED = fs.existsSync(path.join(V4_ROOT, "node_modules/@aztec/aztec.js/package.json"))
+
+describe.skipIf(!INSTALLED)("generationV4Resolver against the real v4 install", () => {
+  const ctx = { originModulePath: "/repo/packages/mobile/obsidion/sdk-mobile-v4/src/index.ts" }
+
+  it("@aztec/aztec.js subpaths resolve into the real v4 physical install at version 4.x", () => {
+    // The real v4 aztec.js exports SUBPATHS only (no bare "."), matching how
+    // consumers import it (@aztec/aztec.js/abi etc.).
+    const r = resolveV4Generation(ctx, "@aztec/aztec.js/abi", { v4Root: V4_ROOT })
+    expect(r).not.toBeNull()
+    expect(r!.filePath.startsWith(path.join(V4_ROOT, "node_modules"))).toBe(true)
+    expect(fs.existsSync(r!.filePath)).toBe(true)
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(V4_ROOT, "node_modules/@aztec/aztec.js/package.json"), "utf8"),
+    )
+    expect(pkg.version.startsWith("4.")).toBe(true)
+    // bare specifier has no export in v4 — falls through rather than mis-resolving
+    expect(resolveV4Generation(ctx, "@aztec/aztec.js", { v4Root: V4_ROOT })).toBeNull()
+  })
+
+  it("the shared (v5) install remains a different physical copy", () => {
+    const sharedPkgPath = path.resolve(
+      __dirname,
+      "../node_modules/@aztec/aztec.js/package.json",
+    )
+    if (!fs.existsSync(sharedPkgPath)) return // hoisted elsewhere — path assert above suffices
+    const shared = JSON.parse(fs.readFileSync(sharedPkgPath, "utf8"))
+    expect(shared.version.startsWith("5.")).toBe(true)
+  })
+})

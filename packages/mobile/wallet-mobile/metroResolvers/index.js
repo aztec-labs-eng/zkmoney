@@ -41,6 +41,7 @@
  * pnpm.overrides at install time. Metro just needs to find the actual files.
  */
 const path = require("path")
+const { resolveV4Generation } = require("./generationV4Resolver")
 // Debug flags (opt-in via env)
 const DEBUG = process.env.METRO_RESOLVER_DEBUG === "1"
 // Note: Node.js polyfills are now handled centrally in metro.config.js extraNodeModules
@@ -77,6 +78,13 @@ const createCustomResolver = (defaultResolver) => {
       // console.log("⏩ [ASSET DEBUG] Passing React Native module to default resolver")
       return defaultResolver(context, moduleName, platform)
     }
+
+    // Generation-scoped resolution: @aztec/* imports whose ORIGIN is inside the
+    // v4 generation tree resolve into the v4 physical install — transitively,
+    // so v4's internal foundation/bb.js imports never leak onto the shared
+    // workspace forks. Must run before every shared @aztec rule.
+    const v4Resolution = resolveV4Generation(context, moduleName)
+    if (v4Resolution) return v4Resolution
 
     // @aztec/accounts/dest/stub/{schnorr,ecdsa}/lazy.js does a relative
     // dynamic import of ../../../artifacts/<Name>.json. With Metro's

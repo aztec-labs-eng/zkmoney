@@ -200,7 +200,7 @@ async function seedRecord(
   const record: PendingTxRecord = {
     txHash,
     txNonce: overrides.txNonce ?? new Fr(0xdeadbeefn),
-    from: overrides.from ?? AztecAddress.fromBigInt(0x42n),
+    from: overrides.from ?? AztecAddress.fromBigIntUnsafe(0x42n),
     executionPayload: overrides.executionPayload ?? new ExecutionPayload([], [], [], []),
     feeOptions:
       overrides.feeOptions ??

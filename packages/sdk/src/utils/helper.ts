@@ -7,7 +7,25 @@ import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { SendInteractionOptions, TxSendResultMined } from "@aztec/aztec.js/contracts"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
+import type { AztecNode } from "@aztec/aztec.js/node"
+
+/**
+ * The fee a new tx must actually cover to be admitted. `getCurrentMinFees` is only the
+ * fee floor; under accumulated excess mana the block base fee sits well above it, and the
+ * sequencer drops any tx priced below the base fee at inclusion (surfacing as "Tx dropped by
+ * P2P node" / "Insufficient fee per gas"). Returns max(floor, latest block base fee) per
+ * dimension so callers price against reality, not the floor.
+ */
+export async function getBlockBaseMaxFees(node: AztecNode): Promise<GasFees> {
+  const minFees = await node.getCurrentMinFees()
+  const blockFees = (await node.getBlockData("latest"))?.header.globalVariables.gasFees
+  if (!blockFees) return minFees
+  return new GasFees(
+    minFees.feePerDaGas > blockFees.feePerDaGas ? minFees.feePerDaGas : blockFees.feePerDaGas,
+    minFees.feePerL2Gas > blockFees.feePerL2Gas ? minFees.feePerL2Gas : blockFees.feePerL2Gas,
+  )
+}
 
 /**
  * Helper method to create an async transaction with immediate hash and delayed completion.
@@ -121,8 +139,10 @@ export const sendEmptyTx = async (
     from: account.getAddress(),
   }
 
+  const { txsLimits } = await wallet.node.getNodeInfo()
   const gasSettings = GasSettings.fallback({
-    maxFeesPerGas: await wallet.node.getCurrentMinFees(),
+    maxFeesPerGas: await getBlockBaseMaxFees(wallet.node),
+    gasLimits: Gas.from(txsLimits.gas),
   })
 
   if (feePaymentMethod === null) {

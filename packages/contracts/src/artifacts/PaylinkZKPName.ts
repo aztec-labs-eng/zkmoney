@@ -36,13 +36,13 @@ export class PaylinkZKPNameContract extends ContractBase {
    * @param instantiation - Optional address-affecting parameters (salt, deployer / universalDeploy, publicKeys).
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), name_hash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), token_address: AztecAddressLike, instantiation?: DeployInstantiationOptions) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), name_hash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), instantiation?: DeployInstantiationOptions) {
     return DeployMethod.create<PaylinkZKPNameContract>(
       wallet,
       {
         artifact,
         postDeployCtor: (instance, wallet) => PaylinkZKPNameContract.at(instance.address, artifact, wallet),
-        args: [amount, name_hash, from_claimable, until_claimable, token_address],
+        args: [amount, name_hash, from_claimable, until_claimable],
       },
       instantiation,
     );
@@ -80,26 +80,23 @@ export class PaylinkZKPNameContract extends ContractBase {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim(circuitInputs: struct) */
-    claim: ((circuitInputs: { certificate_registry_root: FieldLike, circuit_registry_root: FieldLike, current_date: (bigint | number), param_commitments: FieldLike[], service_scope: FieldLike, service_subscope: FieldLike, nullifier_type: FieldLike, scoped_nullifier: FieldLike, csc_to_dsc_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike }, dsc_to_id_data_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike }, integrity_check_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike }, disclosure_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike } }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** __aztec_nr_internals__claim(circuitInputs: struct) */
+    __aztec_nr_internals__claim: ((circuitInputs: { certificate_registry_root: FieldLike, circuit_registry_root: FieldLike, current_date: (bigint | number), param_commitments: FieldLike[], service_scope: FieldLike, service_subscope: FieldLike, nullifier_type: FieldLike, scoped_nullifier: FieldLike, csc_to_dsc_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike }, dsc_to_id_data_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike }, integrity_check_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike }, disclosure_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike } }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** deposit(amount: integer, name_hash: field, from_claimable: integer, until_claimable: integer, token_address: struct) */
-    deposit: ((amount: (bigint | number), name_hash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), token_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** __aztec_nr_internals__deposit(amount: integer, name_hash: field, from_claimable: integer, until_claimable: integer) */
+    __aztec_nr_internals__deposit: ((amount: (bigint | number), name_hash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** __aztec_nr_internals__refund_post_claim() */
+    __aztec_nr_internals__refund_post_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** __aztec_nr_internals__refund_pre_claim() */
+    __aztec_nr_internals__refund_pre_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** refund_post_claim() */
-    refund_post_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** refund_pre_claim() */
-    refund_pre_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** sync_note() */
-    sync_note: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

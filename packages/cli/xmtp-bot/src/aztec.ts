@@ -19,7 +19,7 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import {
   ContractService,
@@ -103,6 +103,7 @@ async function resolveFeePaymentMethod(
         backend.setOwnSponsorFPCAddress(ourFpc)
         const gasSettings = GasSettings.fallback({
           maxFeesPerGas: await backend.node.getCurrentMinFees(),
+          gasLimits: Gas.from((await backend.node.getNodeInfo()).txsLimits.gas),
         })
         log.info("using deployed sponsor FPC", { address: ourFpc.toString() })
         return new ObsidionFeeJuicePaymentMethod(ourFpc, gasSettings)
@@ -188,7 +189,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
         token: tokenInfo.address,
         amount: args.amount,
       })
-      const recipientAddress = AztecAddress.fromString(args.recipientL2Address)
+      const recipientAddress = AztecAddress.fromStringUnsafe(args.recipientL2Address)
       const result = await tokenService.sendToken(recipientAddress, args.amount, {
         sendOptions: {
           from: account.getAddress(),
@@ -228,7 +229,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     },
     async verifyTransferByClaims(args) {
       const result = await tokenService.verifyTransferClaims({
-        sender: AztecAddress.fromString(args.senderL2Address),
+        sender: AztecAddress.fromStringUnsafe(args.senderL2Address),
         recipient: account.getAddress(),
         amount: args.amountAtomic,
         blockNumber: args.blockNumber,

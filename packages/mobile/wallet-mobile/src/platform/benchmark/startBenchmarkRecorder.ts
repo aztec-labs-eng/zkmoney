@@ -16,7 +16,7 @@ import {
 
 // Pinned Aztec SDK version (see repo CLAUDE.md). Stamped into the report
 // provenance; bump alongside the SDK version for v5 before/after captures.
-const AZTEC_SDK_VERSION = "4.3.0"
+const AZTEC_SDK_VERSION = "5.0.0-nightly.20260701"
 
 let recorder: BenchmarkRecorder | undefined
 

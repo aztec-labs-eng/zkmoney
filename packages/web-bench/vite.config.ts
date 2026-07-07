@@ -35,14 +35,31 @@ const addCorsHeaders = (): Plugin => ({
   },
 })
 
+// Strip `#!/usr/bin/env node` shebangs from bundled JS — rollup can't parse
+// them. Some vendored oxide fixtures (e.g. tee-attestation/gen_test_attestation)
+// compile to scripts with a shebang that gets pulled in transitively.
+const stripShebang = (): Plugin => ({
+  name: "strip-shebang",
+  enforce: "pre",
+  transform(code: string, id: string) {
+    if (code.startsWith("#!")) {
+      return { code: code.replace(/^#![^\n]*/, "//"), map: null }
+    }
+    return null
+  },
+})
+
 export default defineConfig({
   base: "./",
   optimizeDeps: {
     exclude: ["@aztec/bb.js", "@aztec/noir-acvm_js", "@aztec/noir-noirc_abi"],
   },
   plugins: [
+    stripShebang(),
     react(),
-    nodePolyfillsFix({ include: ["buffer", "path", "url", "tty", "events", "net", "util"] }),
+    nodePolyfillsFix({
+      include: ["buffer", "path", "url", "tty", "events", "net", "util", "process", "crypto"],
+    }),
     addCorsHeaders(),
   ],
   resolve: {
@@ -50,11 +67,17 @@ export default defineConfig({
       "src": path.resolve(__dirname, "src"),
       "util/types": "util",
       "fs/promises": path.resolve(__dirname, "src/mocks/fs-promises.ts"),
+      "node:fs": path.resolve(__dirname, "src/mocks/fs-promises.ts"),
       "fs": path.resolve(__dirname, "src/mocks/fs-promises.ts"),
       "module": path.resolve(__dirname, "src/mocks/module.ts"),
+      "node:module": path.resolve(__dirname, "src/mocks/module.ts"),
       "async_hooks": path.resolve(__dirname, "src/mocks/async_hooks.ts"),
+      "node:async_hooks": path.resolve(__dirname, "src/mocks/async_hooks.ts"),
       "node:util": path.resolve(__dirname, "src/mocks/node-util.ts"),
       "os": path.resolve(__dirname, "src/mocks/os.ts"),
+      "node:os": path.resolve(__dirname, "src/mocks/os.ts"),
+      "child_process": path.resolve(__dirname, "src/mocks/child_process.ts"),
+      "node:child_process": path.resolve(__dirname, "src/mocks/child_process.ts"),
     },
   },
   define: {

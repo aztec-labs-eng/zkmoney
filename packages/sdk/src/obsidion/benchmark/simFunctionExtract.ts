@@ -36,7 +36,7 @@ export const NON_ALLOWLISTED = "<non-allowlisted>"
  */
 export const ALLOWLISTED_NAMES: ReadonlySet<string> = new Set([
   // AssertedToken (asserted_token_contract-AssertedToken.json)
-  "AssertedToken:reset_note_index",
+  "AssertedToken:reset_randomness_index",
   "AssertedToken:transfer_private_to_private",
   "AssertedToken:withdraw",
   "AssertedToken:publish_da",

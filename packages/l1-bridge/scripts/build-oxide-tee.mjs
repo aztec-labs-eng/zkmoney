@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Build glue: @obsidion/l1-bridge, @obsidion/sdk, and @obsidion/bridge-relayer
-// import from `@oxide/*` vendored packages via their `"./*": "./dest/*"`
-// exports maps, so each package's dest/ must exist before tsc / vitest run.
+// Build glue: @obsidion/l1-bridge and @obsidion/sdk import from `@oxide/*`
+// vendored packages via their `"./*": "./dest/*"` exports maps, so each
+// package's dest/ must exist before tsc / vitest run.
 //
 // The vendored yarn-project packages have a yarn `packageManager`
 // declaration that prevents `pnpm --filter` from running their build scripts.
@@ -15,10 +15,10 @@
 //   3. `forge build` inside vendor/oxide/l1-contracts/ (TEEPortal artifacts).
 //   4. `node gen_abis.mjs` inside vendor/oxide/yarn-project/l1-contracts/
 //      (emits src/abis/*.ts from the Foundry JSON).
-//   5. Stub the three refund-circuit artifacts under
-//      `vendor/oxide/noir-projects/{frozen_notes_refund,frozen_deposit_refund,unprocessed_deposit_refund}/target/`
+//   5. Stub both escape-door artifacts under
+//      `vendor/oxide/noir-projects/{frozen_notes,frozen_message}_escape_door/target/`
 //      — needed only because oxide-client's index re-exports modules that
-//      JSON-import these. The frozen-archive refund path isn't exercised here;
+//      JSON-import these. The frozen-archive path isn't exercised here;
 //      runtime values are unused.
 //   6. tsc-build each yarn-project/ package in topological order.
 //
@@ -26,7 +26,14 @@
 // the script is idempotent and a full from-cold run is ~60-120s.
 
 import { execFileSync } from "node:child_process"
-import { existsSync, statSync, readdirSync, mkdirSync, writeFileSync, readFileSync } from "node:fs"
+import {
+  existsSync,
+  statSync,
+  readdirSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -63,33 +70,45 @@ const SENTINELS = {
   yarnInstall: resolve(L1_CONTRACTS, "node_modules/.yarn-state.yml"),
   nitroForge: resolve(NITRO, "out/CertManager.sol/CertManager.json"),
   l1Forge: resolve(L1_CONTRACTS, "out/TEEPortal.sol/TEEPortal.json"),
-  frozenNotesRefundArtifact: resolve(
+  frozenNotesArtifact: resolve(
     VENDOR_ROOT,
     "noir-projects/frozen_notes_refund/target/frozen_notes_refund.json",
   ),
-  frozenDepositRefundArtifact: resolve(
+  frozenMessageArtifact: resolve(
     VENDOR_ROOT,
     "noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json",
   ),
-  unprocessedDepositRefundArtifact: resolve(
+  unprocessedDepositArtifact: resolve(
     VENDOR_ROOT,
     "noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json",
   ),
 }
 
-// Topological order: leaves first. oxide-lib has no @oxide/* deps; everything
-// else depends on it (attestation verification now lives at oxide-lib/src/attestation/).
-// resolver-lib mirrors resolver_circuit/content_hash.nr (SIPA-resolution parity) and depends on oxide-lib.
-// tee-enclave hosts LocalTeeSigner (the sandbox in-process signer) and depends on oxide-lib.
-// refund-proof bundles the frozen/unprocessed refund circuits oxide-client re-exports.
+// Topological order: leaves first. oxide-lib has no @oxide/* deps and now hosts
+// the TEE attestation subtree (formerly the standalone tee-attestation package);
+// everything else depends on it. resolver-lib mirrors resolver_circuit/content_hash.nr
+// (SIPA-resolution parity — `oxide-resolver-lib-parity.test.ts`) and depends only on
+// oxide-lib. tee-enclave hosts LocalTeeSigner. end-to-end (renamed from end-to-end-oxide
+// at oxide 2212e8f) is oxide's full E2E suite; we consume ONLY
+// dest/src/test_utils/gen_test_attestation.js from it (deploy.ts's real-Nitro path), so it
+// gets a narrowed include (see writeBuildConfig) — its atlatl/relayer workspace siblings
+// exist for pnpm install but are never built or imported.
 const PACKAGES = [
   "oxide-lib",
   "resolver-lib",
   "tee-enclave",
   "l1-contracts",
   "refund-proof",
+  "noir-contracts.js",
   "oxide-client",
+  "end-to-end",
 ]
+
+// Per-package include override: limit end-to-end to the one entrypoint we
+// consume (tsc pulls its transitive imports in automatically).
+const PACKAGE_INCLUDE = {
+  "end-to-end": ["src/test_utils/gen_test_attestation.ts"],
+}
 
 function newestMtime(dir) {
   let newest = 0
@@ -119,8 +138,27 @@ if (!existsSync(SENTINELS.nitroForge)) {
 }
 
 if (!existsSync(SENTINELS.l1Forge)) {
-  console.error("vendor/oxide/l1-contracts: forge build")
-  run("forge", ["build"], L1_CONTRACTS)
+  console.error("vendor/oxide/l1-contracts: forge build (production + fixtures)")
+  // gen_abis consumes production artifacts plus a few test fixtures (MockCertManager,
+  // MockNitroValidator, TestCertManager, OxideTestERC20). Skip oxide's own `.t.sol`
+  // suites and the MockOutbox fixture — they exercise the withdrawal protocol and
+  // haven't been re-migrated to the 20260701 outbox interface, and gen_abis doesn't
+  // need them.
+  run("forge", ["build", "--skip", ".t.sol", "--skip", "MockOutbox", "--skip", "script/**"], L1_CONTRACTS)
+  // The concrete cert manager / nitro validator forks and the test ERC20 live under
+  // the shared-l1 lib and are only reachable from the skipped `.t.sol` suites, so the
+  // production build won't emit them. gen_abis needs CertManager + NitroValidator, and
+  // the obsidion web-faucet needs OxideTestERC20 — compile all three explicitly.
+  run(
+    "forge",
+    [
+      "build",
+      "lib/oxide-infra/shared-l1/src/oxide/lib/CertManager.sol",
+      "lib/oxide-infra/shared-l1/src/oxide/lib/NitroValidator.sol",
+      "lib/oxide-infra/shared-l1/src/oxide/mocks/OxideTestERC20.sol",
+    ],
+    L1_CONTRACTS,
+  )
 }
 
 const allAbisExist = ABI_TARGETS.every((name) => existsSync(resolve(ABI_DIR, name)))
@@ -129,14 +167,15 @@ if (!allAbisExist) {
   run("node", ["scripts/gen_abis.mjs"], resolve(YARN_PROJECT, "l1-contracts"))
 }
 
-// Stub the three refund-circuit artifacts that @oxide/refund-proof
-// JSON-imports (frozen_notes_refund, frozen_deposit_refund,
-// unprocessed_deposit_refund). Runtime values are unused here — the
-// frozen-archive refund path isn't exercised by the wallet.
+// Stub the two escape-door artifacts that @oxide/escape-door-proof
+// JSON-imports. Renamed from `asserted_token_escape_door.json` after
+// the vendor bump to f3dab94 split the circuit into frozen_notes and
+// frozen_message variants. Runtime values are unused here — the
+// frozen-archive path isn't exercised by the wallet.
 for (const stub of [
-  SENTINELS.frozenNotesRefundArtifact,
-  SENTINELS.frozenDepositRefundArtifact,
-  SENTINELS.unprocessedDepositRefundArtifact,
+  SENTINELS.frozenNotesArtifact,
+  SENTINELS.frozenMessageArtifact,
+  SENTINELS.unprocessedDepositArtifact,
 ]) {
   if (!existsSync(stub)) {
     console.error(`Stubbing ${stub} (frozen-archive path; unused here)`)
@@ -166,25 +205,15 @@ if (!tsc) {
 // pnpm-workspace level (oxide's CI yarn-install does), so test files trip
 // "Cannot find name 'describe'". The override is idempotent and lives inside
 // the submodule tree (untracked); cleaner than editing the vendored tsconfig.
-//
-// EXTRA_EXCLUDES drops files that pull in an @oxide package we deliberately
-// don't build. oxide-client's sipa.ts wraps the SIPABroadcaster L2 contract
-// from @oxide/noir-contracts.js — a generated package we don't vendor, and the
-// SIPA deposit path is frozen here — and the barrel index.ts re-exports
-// sipa.js, so both drop out. Consumers import oxide-client via subpaths
-// (remote_signer.js, token_operations_collector.js, …), never the barrel.
-const EXTRA_EXCLUDES = {
-  "oxide-client": ["src/sipa.ts", "src/index.ts"],
-}
-
-function writeBuildConfig(pkgDir, pkg) {
+function writeBuildConfig(pkgDir, include) {
   const overridePath = resolve(pkgDir, "tsconfig.build.json")
   writeFileSync(
     overridePath,
     JSON.stringify(
       {
         extends: "./tsconfig.json",
-        exclude: ["**/*.test.ts", ...(EXTRA_EXCLUDES[pkg] ?? [])],
+        ...(include ? { include } : {}),
+        exclude: ["**/*.test.ts"],
       },
       null,
       2,
@@ -201,6 +230,6 @@ for (const pkg of PACKAGES) {
     continue
   }
   console.error(`Building @oxide/${pkg} dest/ ...`)
-  const buildConfig = writeBuildConfig(dir, pkg)
+  const buildConfig = writeBuildConfig(dir, PACKAGE_INCLUDE[pkg])
   execFileSync(tsc, ["-p", buildConfig], { stdio: "inherit" })
 }

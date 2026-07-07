@@ -59,8 +59,8 @@ vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
 import { PaylinkService } from "../../src/services/PaylinkService.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
-const INSTANCE_ADDR = AztecAddress.fromBigInt(33n)
-const SENDER_ADDR = AztecAddress.fromBigInt(11n)
+const INSTANCE_ADDR = AztecAddress.fromBigIntUnsafe(33n)
+const SENDER_ADDR = AztecAddress.fromBigIntUnsafe(11n)
 
 function makeService() {
   const wallet: any = {
@@ -70,9 +70,9 @@ function makeService() {
   }
   const sender: any = { getAddress: () => SENDER_ADDR }
   const tokenService: any = {
-    tokenAddress: AztecAddress.fromBigInt(44n), // must equal emailInitParams.token
+    tokenAddress: AztecAddress.fromBigIntUnsafe(44n), // must equal emailInitParams.token
     constructTransferCallAuthwit: vi.fn().mockResolvedValue({}),
-    getTokenContract: vi.fn().mockResolvedValue({ address: AztecAddress.fromBigInt(22n) }),
+    getTokenContract: vi.fn().mockResolvedValue({ address: AztecAddress.fromBigIntUnsafe(22n) }),
   }
   const teeSignerStub: any = {}
   const service = new PaylinkService(
@@ -115,10 +115,10 @@ function makeService() {
 const emailInitParams = {
   amount: 1_000_000n,
   hash: Fr.fromString("0x1234"),
-  token: AztecAddress.fromBigInt(44n),
+  token: AztecAddress.fromBigIntUnsafe(44n),
   from_claimable: 0n,
   until_claimable: 86_400n,
-  registry_address: AztecAddress.fromBigInt(55n),
+  registry_address: AztecAddress.fromBigIntUnsafe(55n),
   vkey_hash: Fr.fromString("0x66"),
 }
 

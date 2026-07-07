@@ -52,7 +52,7 @@ function makeStubWallet(): any {
 }
 
 function makeStubSender(): any {
-  const addr = AztecAddress.fromBigInt(11n)
+  const addr = AztecAddress.fromBigIntUnsafe(11n)
   return {
     getAddress: () => addr,
   }
@@ -60,7 +60,7 @@ function makeStubSender(): any {
 
 function makeStubContractInstance(): any {
   return {
-    address: AztecAddress.fromBigInt(33n),
+    address: AztecAddress.fromBigIntUnsafe(33n),
     methods: {
       claim: () => ({}),
       refund_pre_claim: () => ({}),
@@ -344,14 +344,14 @@ describe("prepareDepositSubmit — gate #1 (pre-buildTeeOperation)", () => {
     return {
       wallet,
       node: {} as any,
-      sender: AztecAddress.fromBigInt(11n),
+      sender: AztecAddress.fromBigIntUnsafe(11n),
       teeSigner: {} as any,
       tokenContract: {
-        address: AztecAddress.fromBigInt(22n),
-        methods: { reset_note_index: tripwire("tokenContract.methods.reset_note_index") },
+        address: AztecAddress.fromBigIntUnsafe(22n),
+        methods: { reset_randomness_index: tripwire("tokenContract.methods.reset_randomness_index") },
       } as any,
       depositInteraction: {} as any,
-      paylinkInstance: { address: AztecAddress.fromBigInt(33n) } as any,
+      paylinkInstance: { address: AztecAddress.fromBigIntUnsafe(33n) } as any,
       authwit: {} as any,
       options: { ...(options ?? {}), resolveSpendMetadata: async () => ({} as any) },
       _wallet: wallet,

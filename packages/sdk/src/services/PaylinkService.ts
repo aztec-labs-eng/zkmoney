@@ -624,7 +624,8 @@ export class PaylinkService extends ServiceBase {
       publicKeys: contractPublicKeys,
       salt: new Fr(0n),
       deployer: AztecAddress.ZERO,
-      version: 1,
+      version: 2,
+      immutablesHash: Fr.ZERO,
     }
 
     return computeContractAddressFromInstance(preInstance)
@@ -760,7 +761,8 @@ export class PaylinkService extends ServiceBase {
       publicKeys,
       salt: new Fr(0n),
       deployer: AztecAddress.ZERO,
-      version: 1,
+      version: 2,
+      immutablesHash: Fr.ZERO,
     }
     const address = await computeContractAddressFromInstance(preInstance)
 

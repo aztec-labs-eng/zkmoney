@@ -26,7 +26,7 @@ import { NO_WAIT, NoWait, SendInteractionOptions, WaitOpts } from "@aztec/aztec.
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
 // import { PXE, PXECreationOptions, PXEConfig, getPXEConfig } from "@aztec/pxe/client/lazy"
 import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/sponsored_fpc.js"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import type { CompleteFeeOptionsConfig, FeeOptions } from "@aztec/wallet-sdk/base-wallet"
@@ -147,7 +147,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
     contract: AccountContract,
     type: AlphaAccountType,
   ): Promise<AccountManager> {
-    const accountManager = await AccountManager.create(this, secret, contract, salt)
+    const accountManager = await AccountManager.create(this, secret, contract, { salt })
     const instance = await accountManager.getInstance()
     const artifact = await accountManager.getAccountContract().getContractArtifact()
     await this.registerContract(instance, artifact, accountManager.getSecretKey())
@@ -195,7 +195,12 @@ export class ObsidionWalletTest extends ObsidionWallet {
       const sponsoredPaymentMethod = await getSponsoredFeePaymentMethod(this.pxe)
       const maxFeesPerGas =
         config.gasSettings?.maxFeesPerGas ?? (await this.node.getCurrentMinFees())
-      const fullGasSettings = GasSettings.fallback({ ...config.gasSettings, maxFeesPerGas })
+      const { txsLimits } = await this.node.getNodeInfo()
+      const fullGasSettings = GasSettings.fallback({
+        ...config.gasSettings,
+        maxFeesPerGas,
+        gasLimits: config.gasSettings?.gasLimits ?? Gas.from(txsLimits.gas),
+      })
 
       return {
         gasSettings: fullGasSettings,

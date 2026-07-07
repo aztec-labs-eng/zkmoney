@@ -25,7 +25,7 @@ const computeRecipientHash = (
 ) =>
   computeStealthRecipientHash(
     derivationIndex,
-    AztecAddress.fromString(recipient),
+    AztecAddress.fromStringUnsafe(recipient),
     portal,
     chainId,
   ) as `0x${string}`

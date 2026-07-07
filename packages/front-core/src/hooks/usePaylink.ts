@@ -245,7 +245,7 @@ export const usePaylink = () => {
         const initParams: PaylinkInitParams = {
           amount: amountBigInt,
           hash,
-          token: AztecAddress.fromString(selectedAsset.address),
+          token: AztecAddress.fromStringUnsafe(selectedAsset.address),
           from_claimable: fromClaimable,
           until_claimable: untilClaimable,
         }

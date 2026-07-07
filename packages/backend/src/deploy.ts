@@ -153,7 +153,7 @@ async function loadRegistryIntoContractService(
         try {
           await contractService.setContractAddress(
             contractName as ContractName,
-            AztecAddress.fromString(address),
+            AztecAddress.fromStringUnsafe(address),
           )
           loadedCount++
         } catch {
@@ -2086,7 +2086,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             // the binding cannot be moved. If the L2 bridge has been redeployed
             // we must redeploy the portal too. Surface this loudly so an
             // operator can react.
-            const desiredBridge = AztecAddress.fromString(l2BridgeAddress).toString().toLowerCase()
+            const desiredBridge = AztecAddress.fromStringUnsafe(l2BridgeAddress).toString().toLowerCase()
             const portalBridge = (
               (await l1Public.readContract({
                 address: l1PortalAddress as `0x${string}`,
@@ -2130,7 +2130,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
               l1Wallet as any,
               l1Public as any,
               l1PortalAddress as `0x${string}`,
-              AztecAddress.fromString(l2BridgeAddress),
+              AztecAddress.fromStringUnsafe(l2BridgeAddress),
             )
             console.log(
               `   ✅ L1 portal initialized (linked to L2 bridge ${l2BridgeAddress.slice(

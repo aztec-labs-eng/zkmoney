@@ -21,11 +21,11 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import {
   createStubSchnorrAccount,
   getStubSchnorrAccountContractArtifact,
-} from "@aztec/accounts/stub/schnorr/lazy"
+} from "@aztec/accounts/schnorr/stub/lazy"
 import {
   createStubEcdsaAccount,
   getStubEcdsaAccountContractArtifact,
-} from "@aztec/accounts/stub/ecdsa/lazy"
+} from "@aztec/accounts/ecdsa/stub/lazy"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
 import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
@@ -60,7 +60,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { ContractArtifact, FunctionCall, type EventMetadataDefinition } from "@aztec/stdlib/abi"
-import { FEE_MULTIPLIER } from "../utils/index.js"
+import { FEE_MULTIPLIER, getBlockBaseMaxFees } from "../utils/index.js"
 import {
   AccountFeePaymentMethodOptions,
   type DefaultAccountEntrypointOptions,
@@ -101,8 +101,8 @@ import {
   NO_WAIT,
   type SendReturn,
   extractOffchainOutput,
-  getGasLimits,
 } from "@aztec/aztec.js/contracts"
+import { getGasLimits } from "@aztec/wallet-sdk/base-wallet"
 import type { SendOptions } from "@aztec/aztec.js/wallet"
 import { waitForTx } from "@aztec/aztec.js/node"
 import { displayDebugLogs } from "@aztec/pxe/client/lazy"
@@ -659,9 +659,16 @@ export class ObsidionWallet extends BaseWallet {
 
   // TODO: use this with the simulation results
   protected async getGasSettings(): Promise<GasSettings> {
-    const minFees = await this.node.getCurrentMinFees()
-    const maxFeesPerGas = minFees.mul(FEE_MULTIPLIER)
-    const settings = GasSettings.fallback({ maxFeesPerGas })
+    // Price against the actual block base fee (not just the min-fee floor) so the tx is
+    // admitted rather than dropped as underpriced; see getBlockBaseMaxFees.
+    const maxFeesPerGas = (await getBlockBaseMaxFees(this.node)).mul(FEE_MULTIPLIER)
+    // v5 GasSettings.fallback requires explicit gasLimits — the network's
+    // per-tx admission limit, advertised as node info txsLimits.gas.
+    const { txsLimits } = await this.node.getNodeInfo()
+    const settings = GasSettings.fallback({
+      maxFeesPerGas,
+      gasLimits: Gas.from(txsLimits.gas),
+    })
     return settings
   }
 
@@ -729,6 +736,7 @@ export class ObsidionWallet extends BaseWallet {
   private async simulateTxAssumingSynced(
     executionPayload: ExecutionPayload,
     opts: SimulateInteractionOptions,
+    forEstimation = false,
   ): Promise<TxSimulationResultWithAppOffset> {
     if (opts.from === NO_FROM) {
       throw new Error(
@@ -740,7 +748,7 @@ export class ObsidionWallet extends BaseWallet {
       from: opts.from,
       feePayer: executionPayload.feePayer,
       gasSettings: opts.fee?.gasSettings,
-      forEstimation: !!opts.fee?.estimateGas,
+      forEstimation,
     })
 
     const { optimizableCalls, remainingCalls } =
@@ -758,7 +766,8 @@ export class ObsidionWallet extends BaseWallet {
     try {
       blockHeader = await this.pxe.getSyncedBlockHeader()
     } catch {
-      blockHeader = await this.node.getBlockHeader()
+      // v5 removed node.getBlockHeader(); getBlockData carries the header.
+      blockHeader = (await this.node.getBlockData("latest"))?.header
     }
     if (!blockHeader) {
       throw new Error("Could not resolve a block header for simulation")
@@ -1203,14 +1212,19 @@ export class ObsidionWallet extends BaseWallet {
       // key the fast-path computes matches the parked key (which was
       // computed post-simulation in the original sendTx call).
       const t_simulation = timingBench ? benchNow() : 0
-      const simResult = await this.simulateTxAssumingSynced(executionPayload, {
-        from: opts.from,
-        additionalScopes: opts.additionalScopes,
-        sendMessagesAs: opts.sendMessagesAs,
-        skipTxValidation: true,
-        skipFeeEnforcement: true,
-        fee: { estimateGas: true },
-      })
+      const simResult = await this.simulateTxAssumingSynced(
+        executionPayload,
+        {
+          from: opts.from,
+          additionalScopes: opts.additionalScopes,
+          sendMessagesAs: opts.sendMessagesAs,
+          skipTxValidation: true,
+          skipFeeEnforcement: true,
+        },
+        // v5 removed the fee.estimateGas flag; simulate always returns gasUsed.
+        // Flag the estimation pass so completeFeeOptions loosens gas for the sim.
+        true,
+      )
       if (timingBench) {
         simulationMs = benchNow() - t_simulation
         // Per-function sim breakdown (docs/plans/2026-06-04-001). Defensive:
@@ -1323,7 +1337,10 @@ export class ObsidionWallet extends BaseWallet {
       // `opts.fee.gasSettings.{gasLimits, teardownGasLimits}` still wins
       // wholesale — only the simulation-derived limits fill in where the
       // caller left them blank.
-      const estimated = getGasLimits(simResult, 0)
+      // v5 getGasLimits takes (gasUsed, maxTxGasLimits, pad); the network's
+      // per-tx admission ceiling comes from node info txsLimits.gas.
+      const { txsLimits } = await this.node.getNodeInfo()
+      const estimated = getGasLimits(simResult.gasUsed, Gas.from(txsLimits.gas), 0)
       const accurateGasSettings = GasSettings.from({
         ...feeOptions.gasSettings,
         gasLimits: opts.fee?.gasSettings?.gasLimits ?? estimated.gasLimits.add(declaredDeltaGas),
@@ -1685,7 +1702,7 @@ export class ObsidionWallet extends BaseWallet {
       const receipt = await waitForTx(this.aztecNode, txHash, waitOpts)
       provingProgress.emitStageComplete(ProvingStage.Mining, opId)
 
-      if (receipt.debugLogs?.length) {
+      if (receipt.isMined() && receipt.debugLogs?.length) {
         await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
       }
 
@@ -2550,7 +2567,7 @@ export class ObsidionWallet extends BaseWallet {
       const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
       const receipt = await waitForTx(this.aztecNode, txHash, waitOpts)
       provingProgress.emitStageComplete(ProvingStage.Mining, submitCtx?.operationId)
-      if (receipt.debugLogs?.length) {
+      if (receipt.isMined() && receipt.debugLogs?.length) {
         await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
       }
       return { receipt, ...offchainOutput } as SendReturn<W>
@@ -2854,11 +2871,12 @@ export class ObsidionWallet extends BaseWallet {
           ...instance,
           currentContractClassId: stubClassId,
         },
-        artifact: stubArtifact,
       }
     }
 
-    return new SimulationOverrides(contracts)
+    // v5 SimulationOverrides takes an options bag `{ contracts, publicStorage }`,
+    // not the contracts map directly.
+    return new SimulationOverrides({ contracts })
   }
 
   /**

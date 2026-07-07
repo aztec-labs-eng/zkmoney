@@ -40,7 +40,7 @@ const TEE_CTX_STUB: ClaimSubmitContext = {
   teeSigner: {} as unknown as TeeSigner,
   paylinkSecret: Fr.fromString("0x0"),
   paylinkInstance: {
-    address: AztecAddress.fromBigInt(99n),
+    address: AztecAddress.fromBigIntUnsafe(99n),
   } as unknown as ContractInstanceWithAddress,
   depositTxHash: new TxHash(Fr.fromString("0x0")),
 }
@@ -52,14 +52,14 @@ function makeStubWallet(): any {
 }
 
 function makeStubSender(): any {
-  const addr = AztecAddress.fromBigInt(11n)
+  const addr = AztecAddress.fromBigIntUnsafe(11n)
   return {
     getAddress: () => addr,
   }
 }
 
 function makeStubRecipient(): any {
-  const addr = AztecAddress.fromBigInt(22n)
+  const addr = AztecAddress.fromBigIntUnsafe(22n)
   return {
     getAddress: () => addr,
   }
@@ -67,7 +67,7 @@ function makeStubRecipient(): any {
 
 function makeStubContract(): any {
   return {
-    address: AztecAddress.fromBigInt(33n),
+    address: AztecAddress.fromBigIntUnsafe(33n),
     methods: {
       claim: () => ({
         /* stub interaction — never invoked because sendAndWait is spied */
@@ -169,7 +169,7 @@ describe("PaylinkEmailClaimService.claimPayment — sendOptions spread", () => {
     sender = makeStubSender()
     recipient = makeStubRecipient()
     contract = {
-      address: AztecAddress.fromBigInt(44n),
+      address: AztecAddress.fromBigIntUnsafe(44n),
       methods: {
         claim: (..._args: unknown[]) => ({}),
       },
@@ -209,7 +209,7 @@ describe("PaylinkZKPNameClaimService.claimPayment — sendOptions spread", () =>
     sender = makeStubSender()
     recipient = makeStubRecipient()
     contract = {
-      address: AztecAddress.fromBigInt(55n),
+      address: AztecAddress.fromBigIntUnsafe(55n),
       methods: {
         claim: (..._args: unknown[]) => ({}),
       },

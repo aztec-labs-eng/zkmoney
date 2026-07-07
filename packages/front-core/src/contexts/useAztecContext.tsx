@@ -9,7 +9,12 @@ import {
   type IPendingTxStore,
   type MasterKeyProvider,
 } from "@obsidion/sdk"
-import { NetworkStorage, type NetworkConfig } from "src/core"
+import {
+  NetworkStorage,
+  type NetworkConfig,
+  generationStorePrefix,
+  manifestCanonicalVersion,
+} from "src/core"
 import { assert } from "ts-essentials"
 import { PXE } from "@aztec/pxe/client/lazy"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -165,7 +170,10 @@ export const AztecProvider = ({
           // wallet-mobile injects a native prover/store/simulator through initializePXE,
           // so enable proveTx perf logs for that runtime only.
           proveTxPerfLogs: !!customProver || !!customStore || !!customSimulator,
-          dataDirectory: network.name,
+          // Store keyed by generation×network — each generation runs its own
+          // PXE store. Boot uses the manifest's canonical version; detection
+          // drives re-init on a cutover flip (generationRegistry).
+          dataDirectory: generationStorePrefix(manifestCanonicalVersion(), network.name),
           l1ChainId: isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL,
         })
 

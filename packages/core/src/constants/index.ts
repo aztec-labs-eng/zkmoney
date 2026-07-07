@@ -305,6 +305,37 @@ export const EXPECTED_TOKEN_CLASS_ID =
 export const ZKJWT_VKEY_HASH = "0x167f71fd754b7484486379795b851ba401e44a622b032c2a9df1b482d62936c4"
 // ── END AUTO-GEN: zkjwt vkey hash ──
 
+// ── Exit-bundle protocol ─────────────────────────────────────────────
+// Wire version of the host↔exit-bundle postMessage envelope (types in
+// ../types/exitBundle.ts). Bump only on a non-additive wire change; the
+// bundle mirror and the golden vector must move in the same change.
+
+export const EXIT_BUNDLE_PROTOCOL_VERSION = 4
+
+// ── Generation manifest ──────────────────────────────────────────────
+// The rollup generations THIS app build supports, keyed by on-chain rollup
+// version (types/exitBundle.ts GenerationManifestEntry). Frozen entries name
+// the demoted chain surface + exit-bundle asset; the canonical entry is the
+// live generation. Deprecating a generation = deleting its entry + asset.
+// The L1 registry (getCanonicalRollup()) stays the runtime source of truth;
+// the manifest↔registry cross-check is deferred follow-up work.
+//
+// PoC wiring: sandbox/harness only. The harness deploys portal/ERC20 fresh per
+// run, so those land in the entry at runtime from the migration handoff (the
+// dev trigger / test overrides the placeholders); testnet values are added
+// when a real cutover is scheduled.
+export const GENERATIONS = [
+  {
+    version: 4,
+    status: "frozen",
+    nodeUrl: "http://localhost:8080",
+    portalAddress: "",
+    erc20Address: "",
+    bundleAsset: "exit-v4",
+  },
+  { version: 5, status: "canonical" },
+] as const
+
 // ── Test fixtures ────────────────────────────────────────────────────
 // Industry-standard Anvil/Hardhat dev seed. Used by both backend
 // (fees, deploy) and wallet (front-core, sdk fixtures) streams as the

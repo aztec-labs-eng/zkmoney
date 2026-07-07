@@ -13,7 +13,8 @@
   },
   "scripts": {
     "build": "rm -rf dest tsconfig.tsbuildinfo && tsc",
-    "build:native": "cd native && ./Scripts/build.sh ios_sim && ./Scripts/build.sh ios",
+    "build:native": "cd native && ./Scripts/build.sh ios_sim && ./Scripts/build.sh ios && ./Scripts/build-generations.sh",
+    "build:generations": "cd native && ./Scripts/build-generations.sh",
     "clean:native": "cd native && ./Scripts/clean.sh",
     "codegen": "nitrogen",
     "start": "react-native start",

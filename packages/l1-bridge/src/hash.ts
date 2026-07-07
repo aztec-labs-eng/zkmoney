@@ -71,7 +71,7 @@ function ethAddressFromHex(address: Address): EthAddress {
  * Normalize at the adapter boundary so loose call shapes keep working.
  */
 function aztecAddressFrom(value: AztecAddress | `0x${string}`): AztecAddress {
-  return typeof value === "string" ? AztecAddress.fromString(value) : value
+  return typeof value === "string" ? AztecAddress.fromStringUnsafe(value) : value
 }
 
 // ---------------------------------------------------------------------------
@@ -128,7 +128,7 @@ export function computeRecipientHash(
 ): Hex {
   return computeStealthRecipientHash(
     derivationIndex,
-    AztecAddress.fromString(recipient),
+    AztecAddress.fromStringUnsafe(recipient),
     portal,
     chainId,
   )
@@ -145,16 +145,20 @@ export function computeClaimContentHash(recipientHash: Hex, amount: bigint): Hex
 export function computeWithdrawContentHash(
   l1Recipient: Address,
   amount: bigint,
+  // v5 binds the withdrawal-fee tips + per-withdrawal randomness into the content hash
+  // (selector `tippedWithdraw(address,uint256,uint256,uint256,uint256)`). Direct obsidion
+  // withdrawals carry zero tips; `randomness` is the value the L2 token emitted for the
+  // withdrawal (seed-derived via `next_randomness`).
   processorTip: bigint,
   proverTip: bigint,
-  randomness: bigint,
+  randomness: Fr,
 ): Hex {
   return oxideGetWithdrawContentHash(
     ethAddressFromHex(l1Recipient),
     amount,
     processorTip,
     proverTip,
-    frFromBigInt(randomness),
+    randomness,
   ).toString() as Hex
 }
 

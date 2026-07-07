@@ -122,7 +122,7 @@ export class TokenService extends ServiceContractBase {
   // ============================================================
 
   /**
-   * Register the bridge-relayer's L2 account as a PXE sender so claim notes
+   * Register the relayer's L2 account as a PXE sender so claim notes
    * minted by `/sweep` jobs become visible to `balance_of_private`. Safe to
    * call repeatedly (e.g. on pull-to-refresh if the relayer wasn't up at
    * first TokenService.create).
@@ -146,7 +146,7 @@ export class TokenService extends ServiceContractBase {
       const { address } = (await res.json()) as { address: string }
       if (!address) return
 
-      const sender = AztecAddress.fromString(address)
+      const sender = AztecAddress.fromStringUnsafe(address)
       await this.wallet.pxe.registerSender(sender)
       if (!this.relayerSenderAddress?.equals(sender)) {
         console.log("[TokenService] Registered relayer as sender:", address.slice(0, 10) + "...")
@@ -503,8 +503,8 @@ export class TokenService extends ServiceContractBase {
       return {
         ok: true,
         event: {
-          from: AztecAddress.fromString(match.event.from.toString()),
-          to: AztecAddress.fromString(match.event.to.toString()),
+          from: AztecAddress.fromStringUnsafe(match.event.from.toString()),
+          to: AztecAddress.fromStringUnsafe(match.event.to.toString()),
           amount: BigInt(match.event.amount),
           blockNumber: match.metadata.l2BlockNumber,
         },

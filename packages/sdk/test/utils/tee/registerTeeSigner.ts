@@ -42,7 +42,7 @@
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { Hex } from "viem"
@@ -57,7 +57,7 @@ import type { TestAttestationFixture } from "@obsidion/l1-bridge"
 
 import { AssertedTokenContract } from "@obsidion/contracts"
 import { Network, type NetworkType } from "../../../src/index.js"
-import { sendEmptyTxs } from "../../../src/utils/helper.js"
+import { getBlockBaseMaxFees, sendEmptyTxs } from "../../../src/utils/helper.js"
 import type { ObsidionWalletBackend } from "../../../src/obsidion/ObsidionWalletBackend.js"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
@@ -185,9 +185,15 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
     params.wallet,
   )
 
-  // Match L2Claimer's fee shape: use current minimum fees with a small buffer.
-  const minFees = await params.wallet.node.getCurrentMinFees()
-  const gasSettings = GasSettings.fallback({ maxFeesPerGas: minFees })
+  // Price against the block base fee, not just the min-fee floor, or the sequencer drops the
+  // L2 consume tx as underpriced; see getBlockBaseMaxFees. v5 GasSettings.fallback requires
+  // explicit gasLimits — source them from the network's per-tx gas ceiling.
+  const maxFeesPerGas = await getBlockBaseMaxFees(params.wallet.node)
+  const { txsLimits } = await params.wallet.node.getNodeInfo()
+  const gasSettings = GasSettings.fallback({
+    maxFeesPerGas,
+    gasLimits: Gas.from(txsLimits.gas),
+  })
   const sendOptions = {
     from: params.relayerAccount.getAddress(),
     fee: params.feePaymentMethod

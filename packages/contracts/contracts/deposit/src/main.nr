@@ -8,7 +8,7 @@ pub contract Deposit {
     use aztec::{
         context::PrivateContext,
         macros::{functions::external, storage::storage},
-        messages::message_delivery::MessageDelivery,
+        messages::delivery::MessageDelivery,
         note::{note_getter::get_note},
         oracle::logging::debug_log_format,
         protocol::address::AztecAddress,
