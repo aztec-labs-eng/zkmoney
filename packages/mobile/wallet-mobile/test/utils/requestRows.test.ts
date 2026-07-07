@@ -82,6 +82,14 @@ describe("transformPaymentRequests", () => {
     expect(row.amountFormatted).toBe("Any amount")
   })
 
+  it("formats amounts >= 1000 without digit grouping", () => {
+    const [row] = transformPaymentRequests(
+      [req({ direction: "outgoing", contactTag: "theo", amount: 1250 })],
+      { now: NOW },
+    )
+    expect(row.amountFormatted).toBe("+$1250.00")
+  })
+
   it("drops non-pending and expired rows", () => {
     const rows = transformPaymentRequests(
       [

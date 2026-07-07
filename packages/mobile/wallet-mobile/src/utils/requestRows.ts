@@ -15,10 +15,7 @@ function isExpired(request: PaymentRequest, now: number): boolean {
 }
 
 function usd(amount: number, sign: "+" | "-"): string {
-  return `${sign}$${amount.toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`
+  return `${sign}$${amount.toFixed(2)}`
 }
 
 export function transformPaymentRequests(
