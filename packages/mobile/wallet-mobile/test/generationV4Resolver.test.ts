@@ -42,12 +42,35 @@ describe("generationV4Resolver", () => {
     expect(resolveV4Generation({ originModulePath: undefined }, "@aztec/aztec.js", opts)).toBeNull()
   })
 
-  it("non-@aztec imports from v4 origins decline (RN/polyfills stay shared)", () => {
+  it("non-versioned-scope imports from v4 origins decline (RN/polyfills stay shared)", () => {
     expect(resolveV4Generation(ctx(V4_WRAPPER_ORIGIN), "react-native-fs", opts)).toBeNull()
+  })
+
+  it("v4-origin @obsidion/* resolves to the v4 snapshot copy", () => {
+    const r = resolveV4Generation(ctx(V4_WRAPPER_ORIGIN), "@obsidion/contracts", opts)
+    expect(r?.filePath).toBe(path.join(V4_ROOT, "node_modules/@obsidion/contracts/index.js"))
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    expect(require(r!.filePath).OBSIDION_STACK_VERSION).toBe("v4")
+  })
+
+  it("v4-origin @oxide/* resolves to the v4 snapshot copy, including subpaths", () => {
+    const r = resolveV4Generation(ctx(V4_WRAPPER_ORIGIN), "@oxide/oxide-client", opts)
+    expect(r?.filePath).toBe(path.join(V4_ROOT, "node_modules/@oxide/oxide-client/index.js"))
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    expect(require(r!.filePath).OXIDE_STACK_VERSION).toBe("v4")
+    const sub = resolveV4Generation(ctx(V4_WRAPPER_ORIGIN), "@oxide/oxide-client/spend_metadata.js", opts)
+    expect(sub?.filePath).toBe(
+      path.join(V4_ROOT, "node_modules/@oxide/oxide-client/spend_metadata.js"),
+    )
+  })
+
+  it("non-v4-origin @obsidion/* is untouched (shared v5 resolution)", () => {
+    expect(resolveV4Generation(ctx(SHARED_ORIGIN), "@obsidion/contracts", opts)).toBeNull()
   })
 
   it("a package missing from the v4 install falls through loudly rather than mis-resolving", () => {
     expect(resolveV4Generation(ctx(V4_WRAPPER_ORIGIN), "@aztec/stdlib", opts)).toBeNull()
+    expect(resolveV4Generation(ctx(V4_WRAPPER_ORIGIN), "@obsidion/sdk-impl-v4", opts)).toBeNull()
   })
 
   it("isV4Origin recognizes the wrapper marker and anything under the v4 root", () => {

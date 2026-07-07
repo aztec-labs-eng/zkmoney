@@ -18,11 +18,11 @@ import { randomBytes } from "node:crypto"
 import { dirname } from "node:path"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { getSponsoredFeePaymentMethod } from "../../src/index.js"
-import { DEFAULT_CONTRACTS, TokenService } from "../../src/index.js"
-import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { sendEmptyTxs } from "../../src/utils/helper.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { getSponsoredFeePaymentMethod } from "@obsidion/sdk-impl-v4"
+import { DEFAULT_CONTRACTS, TokenService } from "@obsidion/sdk-impl-v4"
+import { PaylinkService } from "@obsidion/sdk-impl-v4"
+import { sendEmptyTxs } from "@obsidion/sdk-impl-v4/utils/helper.js"
+import { EcdsaK256AlphaAuthProvider } from "@obsidion/sdk-impl-v4"
 import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import { Buffer32 } from "@aztec/foundation/buffer"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
@@ -30,12 +30,12 @@ import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import {
   initializePortalAndRegisterTeeForAssertedToken,
   l1DepositAndClaimPrivateBalance,
-} from "../utils/assertedTokenOxideSandbox.js"
+} from "./_vendored/utils/assertedTokenOxideSandbox.js"
 import {
   MIGRATION_RELAYER_KEY,
   deployHarnessTeePortalStack,
   setupHarnessWallet,
-} from "./oxideStackHarness.js"
+} from "./_vendored/migration/oxideStackHarness.js"
 
 const HANDOFF = process.env.MIGRATION_ASSERTED_HANDOFF
 const PXE_DIR = process.env.MIGRATION_PXE_DIR
@@ -95,12 +95,20 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
         },
       )
 
-      teeSigner = teeSigner.withBridgeContext({
-        l1Portal: TeeEthAddress.fromString(oxideStack.l1Deployment.tokenPortal),
-        l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
-        l2Bridge: tokenContract.address,
-        rollupVersion,
-      })
+      // Dual-tree: v5 oxide renamed the signer's context setter
+      // withPortalContext(PortalContext{l2Portal}) -> withBridgeContext(BridgeContext{l2Bridge});
+      // fields are otherwise identical. Feature-detect so this seed runs against
+      // either the frozen v4 snapshot (withPortalContext) or a v5 stack.
+      const l1Portal = TeeEthAddress.fromString(oxideStack.l1Deployment.tokenPortal)
+      const l1ChainId = BigInt(L1_CHAIN_ID.LOCAL)
+      const signer = teeSigner as unknown as {
+        withBridgeContext?: (c: unknown) => typeof teeSigner
+        withPortalContext?: (c: unknown) => typeof teeSigner
+      }
+      teeSigner =
+        typeof signer.withBridgeContext === "function"
+          ? signer.withBridgeContext({ l1Portal, l1ChainId, l2Bridge: tokenContract.address, rollupVersion })
+          : signer.withPortalContext!({ l1Portal, l1ChainId, l2Portal: tokenContract.address, rollupVersion })
       tokenService.setTeeSigner(teeSigner)
 
       await contractService.setContractAddress(

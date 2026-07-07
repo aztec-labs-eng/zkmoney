@@ -784,6 +784,31 @@ mobile-compatible deps without source modification.
 **Metro resolution** aliases `@obsidion/core/types` and `@obsidion/core/constants` to source files
 so Metro does not fall through to compiled `dist/` paths.
 
+**Generation coexistence (v4 frozen alongside canonical v5).** To carry both rollup generations in
+one binary across the migration cutover, the frozen v4 JS stack ships as a committed snapshot under
+`packages/mobile/generations/v4/` and resolves independently of the live v5 workspace. The pieces:
+
+- **`generationV4Resolver.js`** rewrites the version-specific scopes (`@aztec/*`, `@obsidion/*`,
+  `@oxide/*`) into `generations/v4/node_modules/` for any module whose origin path is under the v4
+  root or the `sdk-mobile-v4` wrapper — transitively, so the frozen stack never leaks onto the
+  shared v5 forks. Other scopes (react, react-native, polyfills) stay shared.
+- **The snapshot** is built v4 dists (the `@obsidion` packages, the `@oxide` closure, the refund
+  circuit artifacts, the `syncContractNotes` PXE patch) plus `SNAPSHOT.json` provenance. It is
+  frozen build output — never rebuilt in this tree by hand, since a v4 recompile would change
+  contract class IDs. It is **reproduced, not committed**: `scripts/snapshot-v4.sh` is the factory
+  (cut from an alpha-pinned worktree, running oxide's own `bootstrap.sh`), and the built dists plus
+  `node_modules/` are gitignored and regenerated with the cut + `npm ci` (a postinstall re-applies
+  the PXE patch via `patch -p1`, since npm has no patch mechanism). Only the reproduction inputs
+  (manifest, apply-patch helper, README) are committed. See
+  `packages/mobile/generations/v4/README.md`.
+- **`obsidion/sdk-mobile-v4`** is the v4 sibling of `sdk-mobile` — it re-exports the snapshot's
+  `@obsidion/sdk-impl-v4` and is imported only by the v4 generation adapter, so the shared app keeps
+  resolving `@obsidion/sdk` → `sdk-mobile` (v5). It is deliberately absent from `pnpm.overrides`.
+
+The v4 migration tests run in-repo against the snapshot (`generations/v4/tests`, driven by
+`packages/sdk/test/migration/run-migration-tests.sh`), so the dual-rollup e2e needs no separate v4
+worktree checkout.
+
 **Oxide env selector.** `EXPO_PUBLIC_OXIDE_ENV` (`staging` default, plus `dev`, `local`, or `sandbox`) picks which oxide manifest (§3.2.1) the wallet resolves at runtime, with no source edit; `EXPO_PUBLIC_OXIDE_VERSION` optionally re-pins the stream but is allowlisted to the parity-verified `{v4}` — any other value fails fast at config load (the vendored artifacts match exactly one deployed bytecode lineage). `local`/`sandbox` uses `EXPO_PUBLIC_OXIDE_MANIFEST_URL` or defaults to `http://localhost:8082/oxide/sandbox.json`, passed through the physical-device `EXPO_PUBLIC_DEV_MACHINE_IP` rewrite like the other local service URLs. `wallet-mobile/src/config.ts` turns the selection into one `OXIDE_ENV_OVERRIDE` profile and feeds that single value to **both** the release guards (via `resolveOxideEnvProfile`'s override arg) and the runtime `ContractService` (set on `contractServiceOptions.oxideEnvProfile` in `app/_layout.tsx`), so the guarded URL and the fetched URL can never diverge. `dev.json` and local `sandbox.json` are blocked from a release binary unless the local-smoke escape hatch `EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true` is set (§5.4).
 
 #### 3.4.1 On-device PXE bootstrap
