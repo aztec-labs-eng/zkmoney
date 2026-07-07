@@ -1443,6 +1443,15 @@ export interface NativeReceiveMoneyLinkViewProps extends ViewProps {
   onBack?: () => void
 }
 
+// ─── NativeRequestResultSheetView ───────────────────────────────────────────
+
+export interface NativeRequestResultSheetViewProps extends ViewProps {
+  visible: boolean
+  title: string
+  variant: "sent" | "declined"
+  onFinished?: () => void
+}
+
 // ─── Platform-specific view resolution ───────────────────────────────────────
 
 const Fallback = (props: ViewProps) => React.createElement(View, props)
@@ -1537,6 +1546,9 @@ function resolveViews() {
       receiveMoneyLink: requireNativeViewManager<NativeReceiveMoneyLinkViewProps>(
         "NativeReceiveMoneyLink",
       ) as React.ComponentType<NativeReceiveMoneyLinkViewProps>,
+      requestResultSheet: requireNativeViewManager<NativeRequestResultSheetViewProps>(
+        "NativeRequestResultSheet",
+      ) as React.ComponentType<NativeRequestResultSheetViewProps>,
       notifications: requireNativeViewManager<NativeNotificationsViewProps>(
         "NativeNotifications",
       ) as React.ComponentType<NativeNotificationsViewProps>,
@@ -1584,6 +1596,7 @@ function resolveViews() {
     receiveEthAmount: Fallback as React.ComponentType<NativeReceiveEthAmountViewProps>,
     receiveDetail: Fallback as React.ComponentType<NativeReceiveDetailViewProps>,
     receiveMoneyLink: Fallback as React.ComponentType<NativeReceiveMoneyLinkViewProps>,
+    requestResultSheet: Fallback as React.ComponentType<NativeRequestResultSheetViewProps>,
     notifications: Fallback as React.ComponentType<NativeNotificationsViewProps>,
     qr: Fallback as React.ComponentType<NativeQRViewProps>,
     qrScanner: Fallback as React.ComponentType<NativeQRScannerViewProps>,
@@ -1623,6 +1636,7 @@ export const NativeReceiveWalletPickerView = views.receiveWalletPicker
 export const NativeReceiveEthAmountView = views.receiveEthAmount
 export const NativeReceiveDetailView = views.receiveDetail
 export const NativeReceiveMoneyLinkView = views.receiveMoneyLink
+export const NativeRequestResultSheetView = views.requestResultSheet
 export const NativeNotificationsView = views.notifications
 export const NativeQRView = views.qr
 export const NativeQRScannerView = views.qrScanner

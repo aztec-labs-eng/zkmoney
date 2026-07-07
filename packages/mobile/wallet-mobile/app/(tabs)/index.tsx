@@ -39,6 +39,7 @@ import {
   NativeQRScannerView,
   NativeStoryView,
   NativeTxDetailView,
+  NativeRequestResultSheetView,
   type NativeContactPayload,
   type NativeTxDetailDTO,
   type NativeHomeTransactionDTO,
@@ -79,6 +80,7 @@ import {
 import { useUserProfile } from "../../src/profile/useUserProfile"
 import { useRefundFlow } from "../../src/refund/useRefundFlow"
 import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
+import { useRequestResult } from "../../src/requests/RequestResultProvider"
 
 registerBridgeNotificationTargets()
 
@@ -411,6 +413,7 @@ function HomeWithAccount() {
   )
 
   const { startRefund } = useRefundFlow()
+  const requestResult = useRequestResult()
 
   // ─── Top-overlay coordinator ────────────────────────────────────────────
 
@@ -1038,6 +1041,16 @@ function HomeWithAccount() {
       )}
 
       <RefundProgressOverlay />
+
+      {requestResult.active && (
+        <NativeRequestResultSheetView
+          style={[StyleSheet.absoluteFill, { zIndex: 40 }]}
+          visible
+          title={requestResult.active.title}
+          variant={requestResult.active.variant}
+          onFinished={requestResult.dismiss}
+        />
+      )}
     </View>
   )
 }

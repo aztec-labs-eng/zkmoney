@@ -30,6 +30,7 @@ import {
   NativeActivityView,
   NativeManualTransferView,
   NativeTxDetailView,
+  NativeRequestResultSheetView,
   type ActivityFilter,
   type HomeTransactionKind,
   type NativeHomeTransactionAvatar,
@@ -68,6 +69,7 @@ import { useContactsDirectory } from "../src/hooks/useContactsDirectory"
 import { useUserProfile } from "../src/profile/useUserProfile"
 import { useRefundFlow } from "../src/refund/useRefundFlow"
 import { RefundProgressOverlay } from "../src/refund/RefundProgressOverlay"
+import { useRequestResult } from "../src/requests/RequestResultProvider"
 
 /**
  * Resolve a counterparty field to a display string for the activity feed.
@@ -1262,6 +1264,7 @@ export default function ActivityTab() {
   // Creator-side refund for the "Reclaim funds" CTA on the paylink detail
   // sheet routes through the shared `RefundFlowProvider`
   const { startRefund } = useRefundFlow()
+  const requestResult = useRequestResult()
 
   const contactsDirectoryForTx = useContactsDirectory()
   const { lookupByAddress } = contactsDirectoryForTx
@@ -1860,6 +1863,16 @@ export default function ActivityTab() {
       )}
 
       <RefundProgressOverlay />
+
+      {requestResult.active && (
+        <NativeRequestResultSheetView
+          style={[StyleSheet.absoluteFill, { zIndex: 40 }]}
+          visible
+          title={requestResult.active.title}
+          variant={requestResult.active.variant}
+          onFinished={requestResult.dismiss}
+        />
+      )}
     </View>
   )
 }
