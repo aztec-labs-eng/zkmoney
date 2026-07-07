@@ -1,7 +1,7 @@
 # zk.money Wallet
 
 Aztec-based privacy wallet monorepo — mobile (primary), backend, and smart contracts. Aztec SDK
-version: `v4.3.0`.
+version: `v5.0.0-nightly.20260701` (vendored oxide at aztec `20260701`).
 
 The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial
 change — it covers the account model, fee-payment flows (App-Attest FPC, ZK-sponsor FPC), the three

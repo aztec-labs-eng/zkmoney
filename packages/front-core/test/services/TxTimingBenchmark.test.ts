@@ -273,31 +273,31 @@ describe("TxTimingBenchmark", () => {
   it("renders the sim sub-table in execution order with a clamped compute column", () => {
     const s = withSimFunctions([
       // Execution order: reset first, then transfer (NOT cost order).
-      { name: "OxideToken:reset_note_index", witgenMs: 10, oracleMs: 2 },
-      { name: "OxideToken:transfer_private_to_private", witgenMs: 100, oracleMs: 30 },
-      { name: "OxideToken:publish_da", witgenMs: 40, oracleMs: 5 },
+      { name: "AssertedToken:reset_randomness_index", witgenMs: 10, oracleMs: 2 },
+      { name: "AssertedToken:transfer_private_to_private", witgenMs: 100, oracleMs: 30 },
+      { name: "AssertedToken:publish_da", witgenMs: 40, oracleMs: 5 },
     ])
     const { md, json } = serializeBenchmarkSample(s, PROVENANCE)
 
     expect(md).toContain("**simulation functions**")
     expect(md).toContain("| # | fn | witgen ms | compute ms | oracle ms |")
     // Step-numbered, in execution order; compute = max(witgen − oracle, 0).
-    expect(md).toContain("| 1 | OxideToken:reset_note_index | 10.0 | 8.0 | 2.0 |")
-    expect(md).toContain("| 2 | OxideToken:transfer_private_to_private | 100.0 | 70.0 | 30.0 |")
-    expect(md).toContain("| 3 | OxideToken:publish_da | 40.0 | 35.0 | 5.0 |")
+    expect(md).toContain("| 1 | AssertedToken:reset_randomness_index | 10.0 | 8.0 | 2.0 |")
+    expect(md).toContain("| 2 | AssertedToken:transfer_private_to_private | 100.0 | 70.0 | 30.0 |")
+    expect(md).toContain("| 3 | AssertedToken:publish_da | 40.0 | 35.0 | 5.0 |")
     // Execution order preserved (NOT sorted by cost): reset (#1) before transfer (#2),
     // even though transfer's witgen is higher.
-    expect(md.indexOf("reset_note_index")).toBeLessThan(md.indexOf("transfer_private_to_private"))
+    expect(md.indexOf("reset_randomness_index")).toBeLessThan(md.indexOf("transfer_private_to_private"))
     // JSON carries the structured array verbatim
     expect(JSON.parse(json).sample.simFunctions).toEqual(s.simFunctions)
   })
 
   it("clamps compute to 0 when oracleMs > witgenMs (no negative, raw values intact)", () => {
-    const s = withSimFunctions([{ name: "OxideToken:withdraw", witgenMs: 5, oracleMs: 99 }])
+    const s = withSimFunctions([{ name: "AssertedToken:withdraw", witgenMs: 5, oracleMs: 99 }])
     const { md, json } = serializeBenchmarkSample(s, PROVENANCE)
-    expect(md).toContain("| 1 | OxideToken:withdraw | 5.0 | 0.0 | 99.0 |")
+    expect(md).toContain("| 1 | AssertedToken:withdraw | 5.0 | 0.0 | 99.0 |")
     expect(JSON.parse(json).sample.simFunctions[0]).toEqual({
-      name: "OxideToken:withdraw",
+      name: "AssertedToken:withdraw",
       witgenMs: 5,
       oracleMs: 99,
     })
@@ -346,7 +346,7 @@ describe("TxTimingBenchmark", () => {
     const legacy = {
       ...sample("send", { proving: 10 }),
       simFunctions: {
-        tee: [{ name: "OxideToken:claim", witgenMs: 3, oracleMs: 1 }],
+        tee: [{ name: "AssertedToken:claim", witgenMs: 3, oracleMs: 1 }],
         preProve: [],
       },
     } as unknown as BenchmarkSample
@@ -358,7 +358,7 @@ describe("TxTimingBenchmark", () => {
   it("privacy: a stray key on a simFunctions entry is dropped (closed-schema)", () => {
     const polluted = withSimFunctions([
       {
-        name: "OxideToken:claim",
+        name: "AssertedToken:claim",
         witgenMs: 3,
         oracleMs: 1,
         address: "0xvictim",
@@ -378,14 +378,14 @@ describe("TxTimingBenchmark", () => {
     // The serializer must re-gate it (serializer-is-the-gate posture), not leak it.
     const polluted = withSimFunctions([
       { name: "PartnerThing:secret_feature", witgenMs: 10, oracleMs: 2 },
-      { name: "OxideToken:claim", witgenMs: 5, oracleMs: 1 }, // allowlisted → kept
+      { name: "AssertedToken:claim", witgenMs: 5, oracleMs: 1 }, // allowlisted → kept
     ])
     const { md, json } = serializeBenchmarkSample(polluted, PROVENANCE)
     expect(json).not.toContain("PartnerThing")
     expect(json).not.toContain("secret_feature")
     expect(md).not.toContain("secret_feature")
     expect(json).toContain("<non-allowlisted>")
-    expect(json).toContain("OxideToken:claim") // allowlisted name survives
+    expect(json).toContain("AssertedToken:claim") // allowlisted name survives
   })
 
   it("report-level: serializeBenchmarkReport sanitizes simFunctions on its samples too", () => {
@@ -394,7 +394,7 @@ describe("TxTimingBenchmark", () => {
     b.add(
       withSimFunctions([
         {
-          name: "OxideToken:transfer_private_to_private",
+          name: "AssertedToken:transfer_private_to_private",
           witgenMs: 50,
           oracleMs: 9,
           recipient: "0xvictim",
@@ -406,7 +406,7 @@ describe("TxTimingBenchmark", () => {
     const withSf = parsed.samples.find((s: BenchmarkSample) => s.simFunctions)
     expect(withSf).toBeDefined()
     expect(withSf.simFunctions[0]).toEqual({
-      name: "OxideToken:transfer_private_to_private",
+      name: "AssertedToken:transfer_private_to_private",
       witgenMs: 50,
       oracleMs: 9,
     })

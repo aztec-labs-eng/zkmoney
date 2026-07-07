@@ -24,7 +24,7 @@ export const NON_ALLOWLISTED = "<non-allowlisted>"
  * a generic name like `claim` cannot leak. Grounded in the Noir contracts under
  * `packages/contracts/contracts/` and the SDK dispatch in `TokenService.ts` /
  * `paylink/*Submit.ts` / `ObsidionAccountEntrypoint.ts` / `buildCancelTxRequest.ts`.
- * The wallet's token artifact registers as `OxideToken` (not the Noir source
+ * The wallet's token artifact registers as `AssertedToken` (not the Noir source
  * name `Token`).
  *
  * SCOPE: the functions reachable in the FIVE benchmarked Oxide flows (send,
@@ -35,13 +35,13 @@ export const NON_ALLOWLISTED = "<non-allowlisted>"
  * explicit, reviewed addition. Exported so that test can assert exact membership.
  */
 export const ALLOWLISTED_NAMES: ReadonlySet<string> = new Set([
-  // OxideToken (oxide_token_contract-OxideToken.json)
-  "OxideToken:reset_note_index",
-  "OxideToken:transfer_private_to_private",
-  "OxideToken:withdraw",
-  "OxideToken:publish_da",
-  "OxideToken:claim",
-  "OxideToken:recurse_subtract_balance_internal",
+  // AssertedToken (asserted_token_contract-AssertedToken.json)
+  "AssertedToken:reset_randomness_index",
+  "AssertedToken:transfer_private_to_private",
+  "AssertedToken:withdraw",
+  "AssertedToken:publish_da",
+  "AssertedToken:claim",
+  "AssertedToken:recurse_subtract_balance_internal",
   // Account entrypoints (real + simulated stub + test)
   ...["ObsidionAccountAlpha", "ObsidionAccountAlphaSimulated", "ObsidionAccountAlphaTest"].flatMap(
     (c) => [

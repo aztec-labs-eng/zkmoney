@@ -273,7 +273,7 @@ function bytesToEvm(value: unknown): string {
 function aztecToBytes(addr: string, Err: ErrCtor): Uint8Array {
   let a: AztecAddress
   try {
-    a = AztecAddress.fromString(addr)
+    a = AztecAddress.fromStringUnsafe(addr)
   } catch {
     throw new Err("Invalid L2 address")
   }

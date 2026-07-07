@@ -1,0 +1,16 @@
+/**
+ * Frozen-generation (v4) wrapper for @obsidion/sdk — the v4 sibling of
+ * sdk-mobile.
+ *
+ * Everything under this package (and under generations/v4/) is v4-origin for
+ * the Metro resolver (metroResolvers/generationV4Resolver.js): its @aztec/*
+ * imports — including transitive ones from inside v4 aztec.js — resolve into
+ * the second physical install at generations/v4/node_modules, never onto the
+ * shared v5 workspace forks.
+ *
+ * Deliberately NOT in pnpm.overrides: the shared app keeps resolving
+ * @obsidion/sdk → sdk-mobile (v5). Only the v4 generation adapter imports this.
+ */
+
+// Re-export the pinned v4 SDK snapshot (populated in generations/v4).
+export * from "@obsidion/sdk-impl-v4"

@@ -152,7 +152,7 @@ export const ContractServiceProvider = ({
           DEFAULT_CONTRACTS.assertedToken,
         )
         if (cancelled || !stored) return
-        if (!stored.equals(AztecAddress.fromString(tuple.l2Token))) {
+        if (!stored.equals(AztecAddress.fromStringUnsafe(tuple.l2Token))) {
           console.warn(
             "[ContractServiceProvider] persisted token address predates the oxide tuple — " +
               `stored=${stored.toString()} manifest=${tuple.l2Token}; opening reset confirmation`,
@@ -250,7 +250,7 @@ export const ContractServiceProvider = ({
         const contractData = contractsData[contract]
         const rawAddress = contractData?.address?.[contractService.getNetwork()]
         if (rawAddress && typeof rawAddress === "string") {
-          const address = AztecAddress.fromString(rawAddress)
+          const address = AztecAddress.fromStringUnsafe(rawAddress)
           // Compare registry-vs-PRE-OVERLAY-stored: with the oxide overlay
           // active, getContractAddress returns the manifest l2Token for
           // assertedToken/USDC, which would flag a bogus "changed" against

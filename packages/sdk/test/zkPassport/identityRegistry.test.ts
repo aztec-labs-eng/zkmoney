@@ -203,7 +203,7 @@ describe.skip("ZkPassport Proof Verification", () => {
   })
 
   it("should fail to check random address", async () => {
-    const randomAddress = AztecAddress.fromString(
+    const randomAddress = AztecAddress.fromStringUnsafe(
       "0x2e534437f0ed096274dbb46ce906d424e103bc5f78672f3dfbcf8cccd44d6668",
     )
     const isValid = await identityRegistryService.getIsValidAddress(randomAddress, deployerAccount)

@@ -1,0 +1,58 @@
+# v4 → v5 alpha-account migration suite
+
+Tests that an Obsidion alpha account created on Aztec **v4** (4.3.0, the `alpha` branch pin) — one that has **sent a few transactions** — migrates to **v5** (this tree's nightly pin): after the governance cutover the same secret + signing key re-establish a working account on the v5 rollup, and the demoted v4 chain still serves the account's history.
+
+Built on the dual-rollup harness documented in [`docs/oxide-migration-harness-report.md`](../../../../docs/oxide-migration-harness-report.md) (`vendor/oxide/migration/harness`): one anvil L1, one registry, v4 rollup canonical on `:8080`, v5 rollup registered on `:8081`, one chain driver proving both.
+
+## Run
+
+```shell
+cd packages/sdk
+./test/migration/run-migration-tests.sh          # everything: harness up → seed v4 → cutover + v5 suite
+./test/migration/run-migration-tests.sh --down   # tear the harness down
+FORCE_SEED=1 ./test/migration/run-migration-tests.sh   # re-seed a fresh account on v4
+```
+
+Every step is idempotent — re-running skips the harness/worktree/seed work already done.
+
+## Prerequisites (once per machine)
+
+- Docker (linux/amd64), Foundry (`anvil`, `cast`), `jq`, `python3` on PATH
+- Both Aztec toolchains: `aztec-up install 4.3.0` and `aztec-up install <v5 pin from packages/sdk/package.json>`
+- `docker pull aztecprotocol/aztec:4.3.0` and the v5 image
+- A checkout-able `alpha` branch (the v4-pinned worktree is created from it) and the `vendor/oxide` submodule reachable (first worktree install initializes it)
+
+First run is slow: v4 worktree `pnpm install`, v4 Noir contract compile (~10–20 min), and 24s harness slots per tx. Subsequent runs reuse all of it.
+
+## How it works
+
+Two Aztec protocol versions can never share one `node_modules`, so the v4 phases run as **subprocesses in a v4-pinned worktree** of this repo (default `../obsidion-wallet-migration-v4`, branch `alpha`, whose SDK test helpers are API-identical). **AssertedToken — the constrained-delivery token — is the suite's only substrate**; every v4 transaction is the real portal-backed thing.
+
+1. `v4-asserted-seed.test.ts` (copied into the worktree, run there against `:8080`): deploys the local TEE portal stack (LocalTeeSigner, no enclave), funds a fresh alpha account via a real L1 deposit → L2 claim, sends asserted transfers, writes `state/asserted-handoff.json` (secrets, TEE key, portal/ERC20/token addresses, tx hashes, balance, PXE dir).
+2. `migration.test.ts` (this tree, against `:8081`): validates the handoff, `make upgrade` + asserts `getCanonicalRollup()` == v5, asserts the demoted v4 chain retains the seeded height and serves finalized receipts for the asserted transfers (raw JSON-RPC — no v4 SDK in this process), and asserts the same keys derive a (different-address) account on v5.
+3. `v4-exit.test.ts` + `reclaim.test.ts` migrate the funds themselves (see Phase 2 below); the reclaim is also what proves the re-established account transacts on v5.
+
+**Migration semantics: key continuity, not address continuity.** The v5-compiled account artifact is a different contract class, so the same secret derives a different address on v5 — asserted explicitly. What the user carries across the migration is their keys.
+
+Both test files are env-gated (`MIGRATION_SEED` / `MIGRATION_HANDOFF`) and skip in normal `pnpm test` runs. `state/` is gitignored.
+
+## Phase 2 (exit-and-reclaim) — design
+
+Phase 1 proves key continuity. The *funds* migration per the oxide design is exit-and-reclaim: AssertedToken notes on v4 are refunded out of the frozen v4 portal to L1 (`frozen notes refund`: Noir proof + TEE co-signature verified on L1), then re-deposited and claimed on v5. All of it runs locally with no enclave — oxide's own e2e (`vendor/oxide/yarn-project/end-to-end/src/e2e_frozen_notes_refund.test.ts`) uses `LocalTeeSigner` + in-process WASM UltraHonk proving against the committed L1 verifier.
+
+The user-perspective steps (freeze, exit-note enumeration, exit-proof + L1 withdrawal, deposit + claim) live in `packages/sdk/src/services/MigrationService.ts`. It is typed against this tree's oxide and feature-detects the alpha-pinned escape-door API at runtime, so the wrapper copies it into the v4 worktree's `src/services/` alongside the test copies; the specs below are thin wiring around it.
+
+Flow, extending the same wrapper:
+
+1. **v4 seed (v4 tree):** deploy the local TEE portal stack against node-v4 (`assertedTokenOxideSandbox.ts` exists on alpha; harness anvil mirrors the sandbox defaults it hardcodes), fund the alpha account with AssertedToken via deposit→claim, send a few transfers. Persist to the handoff: TEE signer secret key, portal + ERC20 addresses (`LocalTeeSigner` must be reconstructable for the refund co-sig).
+2. **Cutover** (`make upgrade`) — as phase 1.
+3. **v4 exit (v4 tree subprocess):** `portal.freeze()` (as owner; permissionless path also opens once v4 is non-canonical) → enumerate refundable notes → build the frozen-notes refund proof with the reconstructed `LocalTeeSigner` → submit to L1 → assert the ERC20 landed at the L1 recipient. NOTE: on the alpha-pinned oxide commit (`ade5dbd`) the client API uses the older *escape door* names: `getFrozenNotesEscapeDoorCandidates`, `buildFrozenNotesEscapeDoorProof`, `l1_operations.withdrawFrozenNotes`, `signFrozenNotesEscapeDoorFinalization` (`@oxide/escape-door-proof`).
+
+   The version split is absorbed inside `MigrationService`: it imports `@oxide/oxide-client/frozen_notes.js` as a namespace (present on both pins) and picks the refund-era or escape-door-era functions at runtime, so neither the service nor the exit test shows unresolved imports in either tree.
+4. **v5 reclaim (this tree):** deploy the v5 portal stack against node-v5 bound to the *same* L1 ERC20, deposit the recovered funds for the re-established account, claim, assert the private balance survived the migration.
+
+One-time prep the wrapper must add for phase 2: build the escape-door/refund circuit artifact in the v4 tree's vendored oxide (`noir-projects/bootstrap.sh` under the 4.3.0 toolchain — the artifact JSON is gitignored). L1 txs for the exit leg must come from a dedicated anvil EOA (not acct0 — it's the sequencers' publisher and its nonce space races; see report §8).
+
+**Recovery rule:** if the reclaim leg fails *between* its L1 deposit and the L2 claim, the recovered ERC20 is stranded in that attempt's (now-orphaned) v5 portal — each attempt deploys a fresh portal, so the deposit is not resumable. Re-run with `FORCE_SEED=1` to regenerate the whole phase-2 pipeline from a fresh account.
+
+**Note on the rebased oxide claim API:** the 2026-07-03 vendored-oxide rebase removed `submit({ kind: "claim" })`; the current flow is `l1Ops.deposit` → `store_unclaimed_deposit(...).simulate()` (balance materializes; the on-chain claim is consumed lazily by the next spend). `MigrationService.reclaimDeposit` implements it; `test/utils/assertedTokenOxideSandbox.ts` (and the handshake bring-up that uses it) still call the removed API and need the same migration.

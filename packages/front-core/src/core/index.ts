@@ -1,4 +1,5 @@
 export * from "./handshake"
 export * from "./paymentRequest"
+export * from "./migration"
 export * from "./services"
 export * from "./storages"

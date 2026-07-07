@@ -7,8 +7,7 @@ contract PaylinkZKPName {
     use crate::types::OuterProofInputs;
     use aztec::{
         macros::{functions::{external, initializer}, storage::storage},
-        messages::message_delivery::MessageDelivery,
-        oracle::notes::set_sender_for_tags,
+        messages::delivery::MessageDelivery,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
@@ -20,7 +19,7 @@ contract PaylinkZKPName {
 
     use crate::utils::verify_subproofs;
 
-    use public_checks::utils::privately_check_timestamp;
+    use aztec::public_checks::privately_check_timestamp;
 
     #[storage]
     struct Storage<Context> {
@@ -50,13 +49,10 @@ contract PaylinkZKPName {
             token_address,
         };
 
-        unsafe {
-            set_sender_for_tags(self.address);
-        }
-
-        // Emit the note
+        // Constrained on-chain delivery tagged by the paylink contract itself, so anyone
+        // holding the link can discover the note without registering the depositor as a sender.
         self.storage.paylink_zkp_name_note.initialize(paylink_zkp_name_note).deliver(
-            MessageDelivery.ONCHAIN_CONSTRAINED,
+            MessageDelivery::onchain_constrained().with_sender(self.address),
         );
 
         transfer(sender, self.address, amount, token_address, self.context);

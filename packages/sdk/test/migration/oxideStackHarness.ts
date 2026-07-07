@@ -1,0 +1,145 @@
+/**
+ * Shared bring-up for the phase-2 (exit-and-reclaim) migration specs. This file is
+ * source-compatible with BOTH trees — the current one and the v4 (alpha) worktree the
+ * wrapper copies it into — because `test/utils/assertedTokenOxideSandbox.ts` and every
+ * import below are identical on both branches.
+ *
+ * Differs from the sandbox helpers it mirrors in that the L1 relayer/deployer key is a
+ * parameter (anvil acct0 is the harness sequencers' publisher; sharing its nonce space
+ * silently drops txs — report §8). The user-perspective migration steps themselves
+ * (exit proof + withdrawal, deposit + claim) live in `src/services/MigrationService.ts`.
+ */
+import type { AztecNode } from "@aztec/aztec.js/node"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { deployBridgeContractsWithRealNitro } from "@obsidion/l1-bridge"
+import { L1_RPC_URL } from "@obsidion/core/constants"
+import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import { createPublicClient, createWalletClient, http } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
+import { privateKeyToAccount } from "viem/accounts"
+import { foundry } from "viem/chains"
+
+import {
+  ContractService,
+  CONTRACT_SERVICE_VERSION,
+  NodeContractServiceStorage,
+  Network,
+  getSponsoredFPCInstance,
+} from "../../src/index.js"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { SANDBOX_URL } from "../utils/constants.js"
+import type { SandboxTeePortalStack } from "../utils/assertedTokenOxideSandbox.js"
+
+/** Anvil acct3 — dedicated L1 deployer/relayer for migration specs (acct0 belongs to the sequencers). */
+export const MIGRATION_RELAYER_KEY =
+  "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6" as const
+/** Anvil acct4 — the frozen-notes exit's L1 recipient; its key funds the v5 re-deposit. */
+export const EXIT_RECIPIENT_KEY =
+  "0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a" as const
+export const EXIT_RECIPIENT_ADDRESS = "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65" as const
+
+export const erc20Abi = [
+  {
+    type: "function",
+    name: "balanceOf",
+    stateMutability: "view",
+    inputs: [{ name: "account", type: "address" }],
+    outputs: [{ type: "uint256" }],
+  },
+] as const
+
+/** setupTest minus genesis schnorr accounts (the harness funds but never deploys them). */
+export async function setupHarnessWallet(opts: {
+  proverEnabled: boolean
+  dataDirectory?: string
+}): Promise<{ node: AztecNode; wallet: ObsidionWalletTest; contractService: ContractService }> {
+  const node = createAztecNodeClient(SANDBOX_URL)
+  const wallet = await ObsidionWalletTest.create(node, {
+    proverEnabled: opts.proverEnabled,
+    ...(opts.dataDirectory ? { dataDirectory: opts.dataDirectory } : {}),
+  })
+
+  ContractService.resetInstance()
+  const contractService = ContractService.getInstance(
+    new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX),
+    wallet.node,
+    wallet.pxe,
+    Network.SANDBOX,
+    { useHardcodedArtifact: true, useLocalArtifactForToken: true },
+    "",
+  )
+
+  await wallet.pxe.registerContract({
+    instance: await getSponsoredFPCInstance(),
+    artifact: SponsoredFPCContractArtifact,
+  })
+
+  return { node, wallet, contractService }
+}
+
+/**
+ * `tryDeploySandboxTeePortalStack` with the relayer key parameterized and (on trees whose
+ * `deployBridgeContractsWithRealNitro` supports it) an existing underlying ERC20 reused
+ * instead of a fresh MockERC20 deploy.
+ */
+export async function deployHarnessTeePortalStack(
+  node: AztecNode,
+  teeSigner: LocalTeeSigner,
+  relayerPrivateKey: Hex,
+  existingTestToken?: Address,
+): Promise<SandboxTeePortalStack> {
+  const httpUrl = L1_RPC_URL.LOCAL
+  const nodeInfo = await node.getNodeInfo()
+  const l1Addrs = nodeInfo.l1ContractAddresses
+
+  const publicClient = createPublicClient({ chain: foundry, transport: http(httpUrl) })
+  const relayerWallet = createWalletClient({
+    account: privateKeyToAccount(relayerPrivateKey),
+    chain: foundry,
+    transport: http(httpUrl),
+  })
+
+  const l1Block = await publicClient.getBlock()
+  const l1Deployment = await deployBridgeContractsWithRealNitro(
+    relayerWallet,
+    publicClient,
+    {
+      registry: l1Addrs.registryAddress.toString() as Hex,
+      rollup: l1Addrs.rollupAddress.toString() as Hex,
+      inbox: l1Addrs.inboxAddress.toString() as Hex,
+      outbox: l1Addrs.outboxAddress.toString() as Hex,
+      rollupVersion: BigInt(nodeInfo.rollupVersion),
+    },
+    {
+      pubKeyX: teeSigner.publicKey.x,
+      pubKeyY: teeSigner.publicKey.y,
+      ethAddress: teeSigner.ethAddress,
+      encryptionPublicKey: teeSigner.encryptionPublicKey,
+    },
+    {
+      relayerPrivateKey,
+      l1Chain: foundry,
+      l1RpcUrl: httpUrl,
+      l1ChainTimestampMillis: Number(l1Block.timestamp) * 1000,
+      // Ignored by trees whose deploy helper predates the option (v4/alpha).
+      existingTestToken,
+    } as any,
+  )
+
+  return { l1Deployment, publicClient, relayerWallet }
+}
+
+/** ERC20 balance via the stack's public client. */
+export async function erc20BalanceOf(
+  publicClient: PublicClient,
+  token: Address,
+  owner: Address,
+): Promise<bigint> {
+  return (await publicClient.readContract({
+    address: token,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: [owner],
+  })) as bigint
+}

@@ -13,7 +13,7 @@ import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { retryUntil } from "@aztec/foundation/retry"
 import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { sendEmptyTxs, ObsidionWallet } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -263,8 +263,12 @@ export class FeeJuiceBridgeHandler {
     // Also wait for the message to be synced by the archiver
     // This is important on testnet where the PXE might not have synced the message yet
     this.logger.info(`Waiting for message ${result.messageHash} to be synced by archiver...`)
+    // v5 replaced isL1ToL2MessageSynced with getL1ToL2MessageCheckpoint,
+    // which resolves to a checkpoint number once the message is synced.
     const isSynced = async () =>
-      await this.wallet.node.isL1ToL2MessageSynced(Fr.fromHexString(result.messageHash))
+      (await this.wallet.node.getL1ToL2MessageCheckpoint(
+        Fr.fromHexString(result.messageHash),
+      )) !== undefined
     await retryUntil(isSynced, `L1 to L2 message ${result.messageHash} sync`, timeoutSeconds, 1)
     this.logger.info(`Message ${result.messageHash} synced by archiver`)
 
@@ -318,6 +322,7 @@ export class FeeJuiceBridgeHandler {
     if (feePaymentMethod) {
       const gasSettings = GasSettings.fallback({
         maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
+        gasLimits: Gas.from((await this.wallet.node.getNodeInfo()).txsLimits.gas),
       })
       sendOptions.fee = { paymentMethod: feePaymentMethod, gasSettings }
     }
@@ -381,6 +386,7 @@ export class FeeJuiceBridgeHandler {
       gasSettings ||
       GasSettings.fallback({
         maxFeesPerGas: (await this.wallet.node.getCurrentMinFees()).mul(1.5),
+        gasLimits: Gas.from((await this.wallet.node.getNodeInfo()).txsLimits.gas),
       })
 
     return {

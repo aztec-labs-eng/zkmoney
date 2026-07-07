@@ -25,11 +25,13 @@ import {
   PendingTxStore,
   TestAlphaAuthService,
   createOxideTeeSignerSource,
+  generationStorePrefix,
+  manifestCanonicalVersion,
   type TeeSignerSource,
 } from "@obsidion/front-core"
 
-import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
-import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
+import { adoptLegacyPxeStore } from "../src/utils/adoptLegacyPxeStore"
+import { getGenerationToolchain } from "../src/platform/generationToolchain"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsidion/sdk"
@@ -159,15 +161,17 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         try {
           console.log("[_layout.tsx] Initializing PXE...")
           setPxeStage("Initializing wallet…")
-          const simulator = new ACVMRNSimulator()
-          const prover = new BBRNPrivateKernelProver(simulator)
+          // The canonical generation's {simulator, prover}, not a hardcoded
+          // version. Same classes/order as before for v5.
+          const { simulator, prover } = getGenerationToolchain(manifestCanonicalVersion())
           const storeLogger = createLogger("pxe:store:sqlite")
           setPxeStage("Loading encrypted storage…")
-          const store = await createStore(
-            "pxe_data",
-            { dataDirectory: currentNetwork.name },
-            storeLogger,
-          )
+          // Store keyed by generation×network (`v{N}_${network}_pxe_data`).
+          // Adopt (rename) the legacy unprefixed store first so a pre-upgrade
+          // user's live store isn't orphaned.
+          const genPrefix = generationStorePrefix(manifestCanonicalVersion(), currentNetwork.name)
+          await adoptLegacyPxeStore(currentNetwork.name, genPrefix)
+          const store = await createStore("pxe_data", { dataDirectory: genPrefix }, storeLogger)
 
           // Construct the encrypted PendingTxStore + TxRaceStorage
           // singletons BEFORE wallet construction so the wallet's

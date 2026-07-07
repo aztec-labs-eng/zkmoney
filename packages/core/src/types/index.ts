@@ -486,6 +486,33 @@ export interface ZkProofClaimInput {
   }
 }
 
+// ── Exit-bundle protocol + generation manifest ──────────────────────
+// Cross-generation migration wire types. Pure data; the runtime
+// EXIT_BUNDLE_PROTOCOL_VERSION and GENERATIONS live in constants.
+export type {
+  ExitBundleRequest,
+  ExitBundleProceed,
+  ExitBundleHostMessage,
+  ExitBundleStage,
+  ExitBundleStatus,
+  ExitBundleNotesEnumerated,
+  ExitBundleResult,
+  ExitBundleError,
+  ExitBundleMessage,
+  GenerationStatus,
+  GenerationManifestEntry,
+} from "./exitBundle.js"
+
+// ── Generation stack (migration seam) ────────────────────────────────
+// Version-agnostic contract each generation's adapter implements.
+export type {
+  GenerationStack,
+  FrozenNotesEnumeration,
+  LiveSendRequest,
+  LiveSendResult,
+  LiveSendControl,
+} from "./generationStack.js"
+
 // ── Benchmark DTOs ───────────────────────────────────────────────────
 // Time-performance benchmark schema (docs/plans/2026-06-03-001). Pure data.
 export type {

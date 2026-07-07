@@ -4,8 +4,7 @@ use aztec::macros::aztec;
 pub contract PaylinkDirect {
     use aztec::{
         macros::{functions::{external, initializer}, storage::storage},
-        messages::message_delivery::MessageDelivery,
-        oracle::notes::set_sender_for_tags,
+        messages::delivery::MessageDelivery,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
@@ -15,7 +14,7 @@ pub contract PaylinkDirect {
         execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
-    use public_checks::utils::privately_check_timestamp;
+    use aztec::public_checks::privately_check_timestamp;
 
     /// Fixed commitment hash -- anyone who holds the link can claim.
     global DIRECT_HASH: Field = 0;
@@ -50,12 +49,10 @@ pub contract PaylinkDirect {
             token_address,
         };
 
-        unsafe {
-            set_sender_for_tags(self.address);
-        }
-
+        // Constrained on-chain delivery tagged by the paylink contract itself, so anyone
+        // holding the link can discover the note without registering the depositor as a sender.
         self.storage.paylink_direct_note.initialize(paylink_direct_note).deliver(
-            MessageDelivery.ONCHAIN_CONSTRAINED,
+            MessageDelivery::onchain_constrained().with_sender(self.address),
         );
 
         transfer(sender, self.address, amount, token_address, self.context);

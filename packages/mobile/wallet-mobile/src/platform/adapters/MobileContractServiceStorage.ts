@@ -175,13 +175,13 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     return new Map(
       Object.entries(obj).map(([name, address]) => [
         name as ContractName,
-        AztecAddress.fromString(address),
+        AztecAddress.fromStringUnsafe(address),
       ]),
     )
   }
   async getContractAddress(name: ContractName): Promise<AztecAddress | null> {
     const obj = await this.loadMap<string>("ADDRESSES")
-    return obj[name] ? AztecAddress.fromString(obj[name]) : null
+    return obj[name] ? AztecAddress.fromStringUnsafe(obj[name]) : null
   }
   async setContractAddress(name: ContractName, address: AztecAddress): Promise<void> {
     const obj = await this.loadMap<string>("ADDRESSES")

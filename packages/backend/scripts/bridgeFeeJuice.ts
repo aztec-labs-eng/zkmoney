@@ -115,7 +115,7 @@ async function main() {
 
   const network = values.network as Network.SANDBOX | Network.TESTNET
   const isSandbox = network === Network.SANDBOX
-  const recipient = AztecAddress.fromString(values.recipient)
+  const recipient = AztecAddress.fromStringUnsafe(values.recipient)
   const amount = BigInt(values.amount!) * 10n ** 18n
   const timeout = parseInt(values.timeout!)
   const sponsoredFpcAddress = values.sponsoredFpcAddress

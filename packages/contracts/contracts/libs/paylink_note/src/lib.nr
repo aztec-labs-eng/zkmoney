@@ -11,7 +11,7 @@ use aztec::{
     utils::comparison::Comparator,
 };
 use poseidon::poseidon2::Poseidon2;
-use public_checks::utils::privately_check_timestamp;
+use aztec::public_checks::privately_check_timestamp;
 
 /// Note for a Paylink
 /// - hash: the committed data (email hash, zkpassport hash, twitter handle, etc.)
@@ -188,7 +188,7 @@ pub fn _get_note(context: &mut PrivateContext, storage_slot: Field) -> PaylinkNo
     let note = get_note(context, Option::none(), storage_slot).note;
 
     let nullifier = Poseidon2::hash([context.this_address().to_field(), storage_slot], 2);
-    context.push_nullifier(nullifier);
+    context.push_nullifier_unsafe(nullifier);
 
     note
 }

@@ -1,4 +1,9 @@
-import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
+import {
+  SchnorrAccountContract,
+  SchnorrAccountContractArtifact,
+  SchnorrInitializerlessAccountContract,
+  SchnorrInitializerlessAccountContractArtifact,
+} from "@aztec/accounts/schnorr"
 import { AccountManager, ContractInitializationStatus } from "@aztec/aztec.js/wallet"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Account, BaseAccount, type AccountWithSecretKey, type Salt } from "@aztec/aztec.js/account"
@@ -17,6 +22,7 @@ import {
   type PXECreationOptions,
 } from "@aztec/pxe/server"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 
@@ -134,25 +140,54 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     salt?: Salt,
     signingKey?: Fq,
     feePaymentMethod?: FeePaymentMethod,
+    // v5's prefunded genesis accounts (getInitialTestAccountsData) are
+    // `schnorr_initializerless`: no constructor, address derives from the signing key.
+    // Reproducing one requires the initializerless contract class + skipping deployment.
+    initializerless = false,
   ): Promise<{ manager: AccountManager; account: Account }> {
     const sk = signingKey ?? deriveMasterIncomingViewingSecretKey(secret)
-    const contract = new SchnorrAccountContract(sk)
+    const contract = initializerless
+      ? new SchnorrInitializerlessAccountContract(sk)
+      : new SchnorrAccountContract(sk)
+    const artifact = initializerless
+      ? SchnorrInitializerlessAccountContractArtifact
+      : SchnorrAccountContractArtifact
     const accountSalt = salt ?? Fr.random()
 
-    const accountManager = await AccountManager.create(this, secret, contract, accountSalt)
+    const accountManager = await AccountManager.create(this, secret, contract, { salt: accountSalt })
     const instance = accountManager.getInstance()
 
     // Register the contract with the PXE
-    await this.registerContract(
-      instance,
-      SchnorrAccountContractArtifact,
-      accountManager.getSecretKey(),
-    )
+    await this.registerContract(instance, artifact, accountManager.getSecretKey())
 
     const completeAddress = await accountManager.getCompleteAddress()
     // Casting here to base account, changed from accountwithsecretkey which is less versatile
     const account = accountManager.getAccountContract().getAccount(completeAddress) as Account
+    // Tag as "schnorr" either way — the initializerless variant shares the Schnorr entrypoint,
+    // so the same simulation stub applies.
     this.addAccount(account.getAddress(), account, "schnorr")
+
+    // Initializerless accounts have no on-chain deploy: the signing pubkey is committed
+    // into the address via `immutablesHash`, and the contract's `constructor` is a
+    // client-side `abi_utility` that materializes that pubkey into a local PXE capsule
+    // (PUB_KEY_SLOT). We must run it once here — otherwise the entrypoint's `is_valid_impl`
+    // `load` returns empty and panics "Public key was not stored in the PXE, call
+    // `constructor` first" on the account's first tx. Mirrors aztec's TestWallet.createAccount
+    // and EmbeddedWallet.createAccountInternal. (`getDeployMethod` throws for these — no
+    // initializer to send — so there is no deploy round-trip.)
+    if (initializerless) {
+      const constructorAbi = artifact.functions.find((f) => f.name === "constructor")
+      if (!constructorAbi) {
+        throw new Error("SchnorrInitializerlessAccount artifact is missing its `constructor` utility")
+      }
+      const { x, y } = await contract.getSigningPublicKey()
+      const seedCapsule = new ContractFunctionInteraction(this, instance.address, constructorAbi, [
+        x,
+        y,
+      ])
+      await seedCapsule.simulate({ from: instance.address })
+      return { manager: accountManager, account }
+    }
 
     // Check if the contract is already initialized on-chain by checking the nullifier tree
     const contractMetadata = await this.getContractMetadata(account.getAddress())
@@ -163,9 +198,9 @@ export class ObsidionWalletBackend extends ObsidionWallet {
 
       // Build send options with optional fee payment method
       const sendOptions = {
-        // v4.3.0: signerless deployment uses the NO_FROM sentinel (routes through
-        // DefaultEntrypoint inside BaseWallet). Passing AztecAddress.ZERO would fail
-        // because the wallet no longer creates a SignerlessAccount for ZERO.
+        // Signerless deployment uses the NO_FROM sentinel (routes through DefaultEntrypoint
+        // inside BaseWallet). Passing AztecAddress.ZERO would fail because the wallet no
+        // longer creates a SignerlessAccount for ZERO.
         from: NO_FROM,
         universalDeploy: true,
         contractAddressSalt: new Fr(accountSalt),
@@ -174,7 +209,6 @@ export class ObsidionWalletBackend extends ObsidionWallet {
           gasSettings: await this.getGasSettings(),
         },
       }
-      console.log("sending...")
       const { contract } = await deployMethod.send(sendOptions)
       console.log(`Admin account deployed: ${contract.address}`)
     } else {
@@ -198,7 +232,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     const sk = signingKey ?? deriveMasterIncomingViewingSecretKey(secret)
     const contract = new SchnorrAccountContract(sk)
 
-    const accountManager = await AccountManager.create(this, secret, contract, salt)
+    const accountManager = await AccountManager.create(this, secret, contract, { salt })
     const instance = accountManager.getInstance()
 
     // Register the contract with the PXE

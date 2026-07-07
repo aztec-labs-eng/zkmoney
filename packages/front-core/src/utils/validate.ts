@@ -5,7 +5,7 @@ const ETHEREUM_ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/
 
 export const validateAddress = (address: string): boolean => {
   try {
-    AztecAddress.fromString(address)
+    AztecAddress.fromStringUnsafe(address)
     return true
   } catch {
     return false

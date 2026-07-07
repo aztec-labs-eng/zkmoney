@@ -213,7 +213,7 @@ export class ContractService {
       return undefined
     }
     const tuple = await this.resolveOxideTuple()
-    return tuple ? AztecAddress.fromString(tuple.l2Token) : undefined
+    return tuple ? AztecAddress.fromStringUnsafe(tuple.l2Token) : undefined
   }
 
   public getNetwork(): Network {
@@ -375,7 +375,7 @@ export class ContractService {
           // console.log("rawAddress: ", rawAddress, "for", contract, "on network", this.network)
           if (rawAddress && typeof rawAddress === "string") {
             try {
-              const address = AztecAddress.fromString(rawAddress)
+              const address = AztecAddress.fromStringUnsafe(rawAddress)
               await this.storage.setContractAddress(contract, address)
             } catch (error) {
               console.error(`Error parsing address for ${contract}:`, error)
@@ -514,7 +514,7 @@ export class ContractService {
     }
     // Same read-time substitution as getContractAddress — no consumer
     // iterating all addresses may see a mixed raw/overlaid view.
-    const overlaid = AztecAddress.fromString(tuple.l2Token)
+    const overlaid = AztecAddress.fromStringUnsafe(tuple.l2Token)
     return Array.from(contractAddressMap.entries()).map(([name, address]) =>
       name === DEFAULT_CONTRACTS.assertedToken ? overlaid : address,
     )

@@ -185,7 +185,7 @@ async function seedRecord(
   const record: PendingTxRecord = {
     txHash,
     txNonce: overrides.txNonce ?? new Fr(0xdeadbeefn),
-    from: overrides.from ?? AztecAddress.fromBigInt(0x42n),
+    from: overrides.from ?? AztecAddress.fromBigIntUnsafe(0x42n),
     executionPayload: overrides.executionPayload ?? new ExecutionPayload([], [], [], []),
     feeOptions:
       overrides.feeOptions ??
@@ -373,7 +373,7 @@ describe("ObsidionWallet.proveCancel — feeSetupCall plumbing (cancel-during-MI
   // entry (the args of the FPC fee setup call).
   it("uses persisted feeSetupCall to populate non-empty fee-call args when walletFeePaymentMethod is absent", async () => {
     const build = buildStubWallet({ getTxReceipt: async () => undefined })
-    const fpcAddress = AztecAddress.fromBigInt(0xfeec0den)
+    const fpcAddress = AztecAddress.fromBigIntUnsafe(0xfeec0den)
     const persistedFeeCall = FunctionCall.from({
       name: "fee_entrypoint_private",
       to: fpcAddress,

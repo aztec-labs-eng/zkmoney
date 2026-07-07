@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { resolvePasswordFpc, type PasswordFpcResolverDeps } from "./resolvePasswordFpc.js"
 
-const FPC_ADDRESS = AztecAddress.fromBigInt(0xabcn)
+const FPC_ADDRESS = AztecAddress.fromBigIntUnsafe(0xabcn)
 const VALID_PASSWORD = "s3cr3t-Passw0rd-never-leak-x12y" // 31 printable-ASCII chars
 
 function makeDeps(overrides?: {

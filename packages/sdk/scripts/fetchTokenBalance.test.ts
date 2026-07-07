@@ -19,13 +19,13 @@ export async function fetchTokenBalance() {
   const account = (await getDeployedTestAccountsWallets(pxe))[0]
 
   const tokenContract = await TokenContract.at(
-    AztecAddress.fromString("0x0aa9d3c542203df2a1975b1924ab94b96b55c6389112150ca8f9406253ec84c3"),
+    AztecAddress.fromStringUnsafe("0x0aa9d3c542203df2a1975b1924ab94b96b55c6389112150ca8f9406253ec84c3"),
     account,
   )
 
   const balance = await tokenContract.methods
     .balance_of_private(
-      AztecAddress.fromString("0x0aa9d3c542203df2a1975b1924ab94b96b55c6389112150ca8f9406253ec84c3"),
+      AztecAddress.fromStringUnsafe("0x0aa9d3c542203df2a1975b1924ab94b96b55c6389112150ca8f9406253ec84c3"),
     )
     .simulate()
   console.log("balance: ", balance)

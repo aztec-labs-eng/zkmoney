@@ -18,7 +18,7 @@ import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
 import { CompleteAddress } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/foundation/curves/bn254"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { waitForTx } from "@aztec/aztec.js/node"
 
@@ -331,7 +331,10 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       updateStatus?.("Building recovery transaction...")
       const nodeInfo = await obsidionWallet.node.getNodeInfo()
       const minFees = await obsidionWallet.node.getCurrentMinFees()
-      const gasSettings = GasSettings.fallback({ maxFeesPerGas: minFees })
+      const gasSettings = GasSettings.fallback({
+        maxFeesPerGas: minFees,
+        gasLimits: Gas.from(nodeInfo.txsLimits.gas),
+      })
 
       // Build fee call to our custom SponsorFPC (fee_entrypoint_private)
       const fpcAddress = await ContractService.getInstance().getContractAddress(
