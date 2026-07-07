@@ -1356,6 +1356,25 @@ export interface NativeManualTransferViewProps extends ViewProps {
   onBack?: () => void
 }
 
+// ─── NativeReceiveEthAddressView ────────────────────────────────────────────
+
+export interface NativeReceiveEthAddressViewProps extends ViewProps {
+  visible: boolean
+  /** Full 0x CREATE2 stealth deposit address. Empty while generating. */
+  depositAddress: string
+  /** Display ticker for the supported token, e.g. "USDC". */
+  tokenSymbol: string
+  /** Display name for the supported chain, e.g. "Ethereum (ERC20)". */
+  networkName: string
+  /** True while a regenerate call is in flight. */
+  isGenerating: boolean
+  onCopyTap?: () => void
+  onShareTap?: () => void
+  onConnectWalletTap?: () => void
+  onHelpTap?: () => void
+  onBack?: () => void
+}
+
 // ─── NativeReceiveWalletPickerView ──────────────────────────────────────────
 
 export interface NativeReceiveWalletPickerViewProps extends ViewProps {
@@ -1365,6 +1384,44 @@ export interface NativeReceiveWalletPickerViewProps extends ViewProps {
   onWalletTap?: (event: { nativeEvent: { id: string } }) => void
   onHelpTap?: () => void
   onBack?: () => void
+}
+
+// ─── NativeReceiveEthAmountView ─────────────────────────────────────────────
+
+export interface NativeReceiveEthAmountViewProps extends ViewProps {
+  visible: boolean
+  /** Connected wallet name (nav title), e.g. "Rainbow". */
+  walletName: string
+  /** Connected wallet address, pre-truncated for display. */
+  walletAddress: string
+  /** Connected wallet balance string, e.g. "$200". */
+  balance: string
+  currency: string
+  networkName: string
+  /** "idle" | "awaiting_signature" — drives the CTA loading state. */
+  txStatus: string
+  onSendMoney?: (event: { nativeEvent: { amount: string } }) => void
+  onBack?: () => void
+}
+
+// ─── NativeReceiveDetailView ────────────────────────────────────────────────
+
+export interface NativeReceiveDetailViewProps extends ViewProps {
+  visible: boolean
+  /** "pending" | "completed" — in-progress (gold spinner) vs Completed (green). */
+  status: string
+  /** Formatted amount, e.g. "$100". */
+  amount: string
+  /** Connected wallet address funds came from, pre-truncated. */
+  fromAddress: string
+  /** Formatted record date, e.g. "Today, 14:32". */
+  dateText: string
+  estimatedTime: string
+  /** In-progress remaining-time text, e.g. "3 minutes...". */
+  statusRemaining: string
+  currency: string
+  networkName: string
+  onClose?: () => void
 }
 
 // ─── NativeReceiveMoneyLinkView ─────────────────────────────────────────────
@@ -1506,9 +1563,18 @@ function resolveViews() {
       manualTransfer: requireNativeViewManager<NativeManualTransferViewProps>(
         "NativeManualTransfer",
       ) as React.ComponentType<NativeManualTransferViewProps>,
+      receiveEthAddress: requireNativeViewManager<NativeReceiveEthAddressViewProps>(
+        "NativeReceiveEthAddress",
+      ) as React.ComponentType<NativeReceiveEthAddressViewProps>,
       receiveWalletPicker: requireNativeViewManager<NativeReceiveWalletPickerViewProps>(
         "NativeReceiveWalletPicker",
       ) as React.ComponentType<NativeReceiveWalletPickerViewProps>,
+      receiveEthAmount: requireNativeViewManager<NativeReceiveEthAmountViewProps>(
+        "NativeReceiveEthAmount",
+      ) as React.ComponentType<NativeReceiveEthAmountViewProps>,
+      receiveDetail: requireNativeViewManager<NativeReceiveDetailViewProps>(
+        "NativeReceiveDetail",
+      ) as React.ComponentType<NativeReceiveDetailViewProps>,
       receiveMoneyLink: requireNativeViewManager<NativeReceiveMoneyLinkViewProps>(
         "NativeReceiveMoneyLink",
       ) as React.ComponentType<NativeReceiveMoneyLinkViewProps>,
@@ -1560,7 +1626,10 @@ function resolveViews() {
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
     walletDetail: Fallback as React.ComponentType<NativeWalletDetailViewProps>,
     manualTransfer: Fallback as React.ComponentType<NativeManualTransferViewProps>,
+    receiveEthAddress: Fallback as React.ComponentType<NativeReceiveEthAddressViewProps>,
     receiveWalletPicker: Fallback as React.ComponentType<NativeReceiveWalletPickerViewProps>,
+    receiveEthAmount: Fallback as React.ComponentType<NativeReceiveEthAmountViewProps>,
+    receiveDetail: Fallback as React.ComponentType<NativeReceiveDetailViewProps>,
     receiveMoneyLink: Fallback as React.ComponentType<NativeReceiveMoneyLinkViewProps>,
     requestResultSheet: Fallback as React.ComponentType<NativeRequestResultSheetViewProps>,
     requestPay: Fallback as React.ComponentType<NativeRequestPayViewProps>,
@@ -1598,7 +1667,10 @@ export const NativeClaimPaylinkView = views.claimPaylink
 export const NativeConnectWalletView = views.connectWallet
 export const NativeWalletDetailView = views.walletDetail
 export const NativeManualTransferView = views.manualTransfer
+export const NativeReceiveEthAddressView = views.receiveEthAddress
 export const NativeReceiveWalletPickerView = views.receiveWalletPicker
+export const NativeReceiveEthAmountView = views.receiveEthAmount
+export const NativeReceiveDetailView = views.receiveDetail
 export const NativeReceiveMoneyLinkView = views.receiveMoneyLink
 export const NativeRequestResultSheetView = views.requestResultSheet
 export const NativeRequestPayView = views.requestPay

@@ -1070,10 +1070,10 @@ see the sheet-chrome paragraph below).
 
 The Receive page's "From an Ethereum address" card opens a dedicated
 **Receive-from-an-Ethereum-address flow** — a redesign + re-ordering of the existing onchain
-stealth-deposit flow that reuses its real backend wholesale (`useWalletConnect` → Reown AppKit /
-Coinbase MWP / viem / EIP-681, `generateDepositAddress`'s fresh CREATE2 stealth address +
-ENS-gateway registration, and `DepositRecord` / `DepositTrackingService` phase tracking) while
-re-drawing the screens to match Figma. It is **additive** (product decision, 2026-06-18): the new
+deposit flow that reuses its real SIPA backend wholesale (`useWalletConnect` → Reown AppKit /
+Coinbase MWP / viem / EIP-681, `resolveSipaAddress`'s fresh single-use SIPA address, and
+`SIPADepositStore` phase tracking advanced by the always-mounted Home `useSIPADepositFlow` sync
+loop) while re-drawing the screens to match Figma. It is **additive** (product decision, 2026-06-18): the new
 screens are wired only to this Receive entry, and the legacy deposit flow (`useDepositFlow` on Home
 — `NativeConnectWallet` / `NativeWalletDetail` / `NativeManualTransfer`, reached from the Home
 "Deposit" quick-action and the Home `useDepositFlow` wallet-thread "Deposit again" CTA) is left
@@ -1081,7 +1081,7 @@ intact, so the two eth-deposit UXs coexist until a later unification. The first 
 **`NativeReceiveEthAddress`** (frame 7406-7052), inverts the old ordering so the one-time-address
 screen is the entry and the wallet picker becomes a card on it (not the entry): a purple→cyan
 "Privacy by default" gradient card (a bundled shield-eye illustration + "this address can't be
-linked to your @tag"), a card showing the fresh one-time stealth address (truncated `0x…(…)…`) with
+linked to your @tag"), a card showing the fresh single-use SIPA address (truncated `0x…(…)…`) with
 Token (USDC) + Network (Ethereum (ERC20)) rows, a glass **Share** + gradient **Copy** pair, an "or"
 divider, a "Connect your mobile wallet" card (→ the wallet picker), and an "Additional information"
 section. The three one-time-address warnings (Risk of loss / changes every time / keep single use)
@@ -1117,22 +1117,20 @@ the Token/Network card, and a "Confirm & Send" CTA that hands off to the externa
 "Received" pill + the amount + the "Receive from `<addr>`" card + a
 Date/Fees/Estimated-time/[divider]/Status row + the Token/Network card. The Status shows an
 in-progress gold spinner with a remaining-time string, resolving to a green "Completed" — or a red
-"Failed" on a `failed`/`expired` deposit (a recoverable `stalled` stays pending) — driven by the
-deposit `DepositRecord.phase`; per the skip-5s decision there is no "Cancel transaction" button. The
-flow is wired by `useReceiveFromEth` (an additive sibling of `useDepositFlow` that reuses the same
-real backend — `generateDepositAddress`, WalletConnect `connect` / `sendDeposit`, the Coinbase
-EIP-681 deeplink, and `DepositRecord` / `DepositTrackingService` phase tracking — in an
-address-first order, generating the one-time address on open and holding it in hook-local state,
-then passing it **explicitly as the recipient** to `sendDeposit` / the EIP-681 hook — via a new
-optional `recipientOverride` arg on the otherwise-unchanged WC primitives
-(`sendDeposit(amount, recipientOverride?)` / `useDepositViaEip681(amount, recipientOverride?)`, both
-defaulting to the reducer's `depositAddress` so the Home `useDepositFlow` is byte-for-byte
-unaffected) — so a wallet-switch disconnect (`SET_DISCONNECTED` resets the reducer to
-`initialState`, nulling `depositAddress`) or a concurrent Home-flow regenerate, either of which
-clobbers the shared reducer between generate and send, can't misroute or fail the deposit; this
-replaced an earlier inline re-assert that re-ran `generateDepositAddress` — a second on-chain +
-ENS-gateway round-trip — inside the send tap and could throw before sending, the regression behind a
-"Rainbow connects but the send fails" report) and a `ReceiveFromEthNative` wrapper that hosts the
+"Failed" on a `failed`/`recoverable`/`recovered` deposit (none of which complete the receive on
+their own) — driven by the shared `SIPADepositStore` record's phase (`claimed` → completed); per the
+skip-5s decision there is no "Cancel transaction" button. The flow is wired by
+`useReceiveFromEth` (an additive sibling of `useSIPADepositFlow` that reuses the same real SIPA
+backend — `resolveSipaAddress`, WalletConnect `connect` / `sendErc20Transfer`, the Coinbase EIP-681
+deeplink, and `SIPADepositStore` — in an address-first order, resolving a fresh single-use SIPA
+address on open and holding it in hook-local state (`sipaAddress` + ref), then passing it
+**explicitly as the recipient** to `sendErc20Transfer` / the EIP-681 URI so a wallet-switch
+disconnect or the concurrent Home flow can't misroute or fail the deposit. It enforces the same
+`depositFee` floor before sending, writes a `resolved` record on resolve and flips it to `funding`
+on the send (the WC receipt then confirms `funded`/`failed`), and — deliberately not running its own
+discovery/sync loop — relies on the always-mounted Home `useSIPADepositFlow` loop to advance the
+shared record through `broadcast` → `sweeping` → `claimed`) and a `ReceiveFromEthNative` wrapper that
+hosts the
 four native screens in an `address → picker → amount → detail` step machine behind a `visible` /
 `onClose` surface (mirroring `SendFundsLinkNative`). The wrapper renders the steps as a push/pop
 navigation stack rather than a single visible screen: each `ModalContainerView` screen stays mounted
@@ -1142,15 +1140,11 @@ off to the right to reveal the previous screen already sitting underneath — in
 current screen down to the bare Receive page and then re-animating the previous one in (which left a
 one-frame gap where the Receive page flashed through). Back navigation flips the React step
 immediately and lets `ModalContainerView`'s `isVisible` drive the slide, rather than each screen
-running a manual self-dismiss delay. `PaymentLandingScreen`'s
-`onPaymentMethodTap("ethereum-address")` now opens this wrapper rather than routing to the Home
-deposit flow via `onDepositFlowStart`, and (2026-06-30) so does the contact-chat **"Deposit"** CTA
-shown for an L1-wallet contact: `handleContactDeposit` now flips `setReceiveEthVisible(true)`
-(hiding the chat + clearing the selected contact, and letting the overlay-visibility effect hide the
-tab bar) instead of the old `setTabBarHidden(false)` → `router.navigate("/(tabs)/")` →
-`onDepositFlowStart()` bounce to the Home tab, which surfaced the legacy deposit UI from inside the
-redesigned chat; the legacy deposit flow and its remaining entry points (the Home "Deposit"
-quick-action and the Home `useDepositFlow` wallet-thread "Deposit again" CTA) are untouched. Because
+running a manual self-dismiss delay. The flow's only entry is `PaymentLandingScreen`'s
+`onPaymentMethodTap("ethereum-address")` (the Receive page's "From an Ethereum address" card), which
+flips `setReceiveEthVisible(true)` and mounts the wrapper; the Home SIPA deposit flow
+(`useSIPADepositFlow`) and its entry points (the Home "Deposit" quick-action and the wallet-thread
+"Deposit again" CTA) are untouched. Because
 this flow lives on the **non-default Receive tab** while an external wallet re-foregrounds the app
 via the bare `wallet-mobile://` redirect — which expo-router would otherwise resolve to the default
 Home tab, stranding the user off the flow (the bug was masked on the legacy flow, which lives _on_

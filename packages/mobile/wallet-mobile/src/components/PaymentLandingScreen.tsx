@@ -43,6 +43,7 @@ import { useQRHandshakeShare } from "../hooks/useQRHandshakeShare"
 import { useQRHandshakeScan } from "../hooks/useQRHandshakeScan"
 import { buildBridgeTxDetailDTO, enrichTxDetailWithContact } from "../platform/bridge"
 import { SendFundsLinkNative } from "./SendFundsLinkNative"
+import { ReceiveFromEthNative } from "./ReceiveFromEthNative"
 import { ReceiveMoneyLinkNative } from "./ReceiveMoneyLinkNative"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "./WithdrawFlow"
 import { useBottomSheet } from "../contexts/BottomSheetContext"
@@ -253,6 +254,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const [amountFlowVisible, setAmountFlowVisible] = useOverlayVisibility()
   const [paymentLinkIntroVisible, setPaymentLinkIntroVisible] = useState(false)
   const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
+  const [receiveEthVisible, setReceiveEthVisible] = useOverlayVisibility()
   const [receiveLinkVisible, setReceiveLinkVisible] = useOverlayVisibility()
   const [onchainTransferVisible, setOnchainTransferVisible] = useState(false)
   const [sipaRecords, setSipaRecords] = useState<SIPADepositRecord[]>(() =>
@@ -337,6 +339,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       amountFlowVisible ||
       sendLinkVisible ||
       paymentLinkIntroVisible ||
+      receiveEthVisible ||
       receiveLinkVisible ||
       onchainTransferVisible ||
       withdrawActive ||
@@ -349,6 +352,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     amountFlowVisible ||
     sendLinkVisible ||
     paymentLinkIntroVisible ||
+    receiveEthVisible ||
     receiveLinkVisible ||
     onchainTransferVisible ||
     withdrawActive ||
@@ -1177,9 +1181,10 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
               // paylink intro sheet — that sheet is send-only ("Send payment").
               setReceiveLinkVisible(true)
             } else if (id === "ethereum-address") {
-              // "From an Ethereum address" → SIPA deposit flow, which is mounted
-              // on Home; hand off there.
-              handleOnchainDeposit()
+              // "From an Ethereum address" → the dedicated Receive-from-Ethereum
+              // flow hosted by ReceiveFromEthNative (address → picker → amount →
+              // detail). The legacy Home deposit flow is left untouched.
+              setReceiveEthVisible(true)
             }
             return
           }
@@ -1370,6 +1375,15 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         userTag={currentUserTag}
         onBack={() => setSendLinkVisible(false)}
         onDone={() => setSendLinkVisible(false)}
+      />
+
+      <ReceiveFromEthNative
+        visible={receiveEthVisible}
+        // Raw registered tag (not the "you"/handle display fallback): it derives
+        // the SIPA deposit address, so an unregistered account must block rather
+        // than resolve a guessy name bound to someone else.
+        userTag={currentWalletIdentity.tag ?? ""}
+        onClose={() => setReceiveEthVisible(false)}
       />
 
       <ReceiveMoneyLinkNative
