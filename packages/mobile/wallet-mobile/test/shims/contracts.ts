@@ -16,7 +16,7 @@ export class ContractService {
   static resetInstance(): void {}
 }
 
-export class EmailRegistryContract {}
+export class OidcKeyRegistryContract {}
 export class IdentityRegistryContract {}
 export class ObsidionTokenBridgeContract {}
 export class ObsidionTokenContract {}

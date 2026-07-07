@@ -32,16 +32,6 @@ vi.mock("@obsidion/front-core", () => ({
       onChanged: vi.fn(() => vi.fn()),
     }),
   },
-  DepositStorage: {
-    get: () => ({
-      list: () => [],
-      load: vi.fn(async () => undefined),
-      onListChanged: vi.fn(() => vi.fn()),
-    }),
-  },
-  DepositTrackingService: {
-    get: vi.fn(() => ({})),
-  },
   WithdrawalStorage: {
     get: () => ({
       list: () => [],
@@ -56,7 +46,6 @@ vi.mock("@obsidion/front-core", () => ({
       onListChanged: vi.fn(() => vi.fn()),
     }),
   },
-  registerAwaitingFundsDeposit: vi.fn(),
   useAccountContext: () => ({ obsidionAccount: null }),
   useTransactions: () => ({ transactions: [] }),
   // Test-only sentinel: `resolveCounterparty` gates contact lookup on
@@ -64,13 +53,21 @@ vi.mock("@obsidion/front-core", () => ({
   // 0x-prefixed 64-hex) so the counterparty tests exercise the
   // address-shaped vs tag-shaped branches realistically.
   validateAddress: (value: string) => /^0x[0-9a-fA-F]{1,64}$/.test(value),
+  // Mirror the real `isZeroAddress` (front-core): all-zeros, 40- or 64-hex,
+  // optional 0x prefix. The receive-counterparty resolver calls this first to
+  // label zero-address mints "Faucet".
+  isZeroAddress: (value: string | undefined | null) => {
+    if (!value) return false
+    const hex = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value
+    return (hex.length === 40 || hex.length === 64) && /^0+$/.test(hex)
+  },
   // Numeric constant — `transformTransactions`'s `canShowCancel` threshold
   // math (`now - submittedAtMs >= CANCEL_VISIBLE_THRESHOLD_MS`) silently
   // degrades to false when this is undefined, which would mask every
   // past-threshold test assertion. Pin to a small positive value so
   // threshold-crossing scenarios are actually exercised.
   CANCEL_VISIBLE_THRESHOLD_MS: 5_000,
-  // Hooks / classes that `app/(tabs)/activity.tsx` imports at module load
+  // Hooks / classes that `app/activity.tsx` imports at module load
   // time. None of them are invoked by the pure transform functions
   // under test; the stubs just prevent ReferenceError at module
   // evaluation.
@@ -160,7 +157,7 @@ vi.mock("../../src/utils/explorer", () => ({
   l2ExplorerTxEffectsBase: () => "https://l2.example/tx/",
 }))
 
-import { transformTransactions, transformWithdrawals } from "../../app/(tabs)/activity"
+import { transformTransactions, transformWithdrawals } from "../../app/activity"
 import type { Transaction, WithdrawalRecord } from "@obsidion/front-core"
 
 const NOW = 1_700_000_010_000
@@ -233,6 +230,47 @@ describe("transformTransactions counterparty resolution", () => {
     const result = transformTransactions([tokenTx({ action: "faucet" })], () => "ignored")
     expect(result[0].counterparty).toBe("Faucet drip")
   })
+
+  it("receive from the 64-hex (Aztec-native) zero address renders Faucet (mint)", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: "0x" + "0".repeat(64) })],
+      () => undefined,
+    )
+    expect(result[0].counterparty).toBe("Faucet")
+    expect(result[0].kind).toBe("received")
+  })
+
+  it("receive from the 40-hex (Ethereum-style) zero address renders Faucet (mint)", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: "0x" + "0".repeat(40) })],
+      () => undefined,
+    )
+    expect(result[0].counterparty).toBe("Faucet")
+  })
+
+  it("zero-address mint guard precedes the tag resolver (never resolves a contact)", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: "0x" + "0".repeat(64) })],
+      () => "should-not-be-used",
+    )
+    expect(result[0].counterparty).toBe("Faucet")
+  })
+
+  it("a normal unknown receive still renders Private Money (guard ordering)", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: UNKNOWN_ADDRESS })],
+      () => undefined,
+    )
+    expect(result[0].counterparty).toBe("Private Money")
+  })
+
+  it("a zero-address mint receive gets a Faucet labelled avatar", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: "0x" + "0".repeat(64) })],
+      () => undefined,
+    )
+    expect(result[0].avatar).toMatchObject({ type: "contact", name: "Faucet" })
+  })
 })
 
 const USDC = {
@@ -294,30 +332,30 @@ const DEFAULT_OPTS = {
 }
 
 describe("transformTransactions — paylink-claim / paylink-refund admission and projection", () => {
-  it("admits a paylink-claim (email flavor) and projects as received with flavor-suffixed counterparty", () => {
+  it("admits a paylink-claim (email flavor) and projects as received via link", () => {
     const [dto] = transformTransactions([paylinkClaim()], undefined, DEFAULT_OPTS)
     expect(dto).toBeDefined()
     expect(dto!.kind).toBe("received")
-    expect(dto!.counterparty).toBe("Paylink (email)")
+    expect(dto!.counterparty).toBe("Received via link")
     expect(dto!.amountFormatted.startsWith("+")).toBe(true)
     expect(dto!.flowKind).toBeUndefined()
     expect(dto!.canShowCancel).toBe(false)
     expect(dto!.legKind).toBe("send")
   })
 
-  it("admits a paylink-claim (zk flavor) and renders the zk suffix", () => {
+  it("admits a paylink-claim (zk flavor) and projects as received via link", () => {
     const [dto] = transformTransactions([paylinkClaim({ flavor: "zk" })], undefined, DEFAULT_OPTS)
-    expect(dto!.counterparty).toBe("Paylink (zk)")
+    expect(dto!.counterparty).toBe("Received via link")
     expect(dto!.kind).toBe("received")
   })
 
-  it("admits a paylink-claim (direct flavor) and renders the link suffix", () => {
+  it("admits a paylink-claim (direct flavor) and projects as received via link", () => {
     const [dto] = transformTransactions(
       [paylinkClaim({ flavor: "direct" })],
       undefined,
       DEFAULT_OPTS,
     )
-    expect(dto!.counterparty).toBe("Paylink (link)")
+    expect(dto!.counterparty).toBe("Received via link")
     expect(dto!.kind).toBe("received")
   })
 
@@ -328,7 +366,7 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
       DEFAULT_OPTS,
     )
     expect(dto!.kind).toBe("received")
-    expect(dto!.counterparty).toBe("Paylink refund (email)")
+    expect(dto!.counterparty).toBe("Refunded via link")
     expect(dto!.amountFormatted.startsWith("+")).toBe(true)
     expect(dto!.flowKind).toBeUndefined()
     expect(dto!.canShowCancel).toBe(false)

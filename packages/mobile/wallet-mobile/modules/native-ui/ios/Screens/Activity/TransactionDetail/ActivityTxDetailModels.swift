@@ -83,12 +83,63 @@ struct ActivityTxInfoRow: Identifiable {
 }
 
 struct ActivityTxPaylinkInfo {
-    let claimURL: String       // e.g. "claim.zk.money/TqJhPA29zWKU5"
+    let claimURL: String       // e.g. "https://paylink.zk.money/claim#<payload>"
     let claimURLSuffix: String // e.g. "(...)"
     let claimMethod: String    // e.g. "X handle" / "Open link"
     let claimableBy: String    // e.g. "@michaelliot"; empty when unprotected
     let createdAt: String      // e.g. "25-02-2026 20:54:26"
     let expirationStatus: String // e.g. "Expires in 3 days · 16 Feb, 16:42"
+    /// Creator-side refund eligibility. When true the detail sheet shows an
+    /// enabled "Reclaim funds" CTA; when false it shows a disabled CTA with
+    /// `refundDisabledReason`.
+    var refundEligible: Bool = false
+    var refundLabel: String? = nil
+    var refundDisabledReason: String? = nil
+    /// Coarse claim-lifecycle state for the status pill. Nil for legacy rows
+    /// whose DTO predates the field.
+    var paylinkStatus: PaylinkStatusKind? = nil
+}
+
+/// Claim-lifecycle state for a sent paylink, mirrored from the wire DTO's
+/// `paylinkStatus` string. Drives the status pill's label, icon, and accent.
+enum PaylinkStatusKind: String {
+    case awaitingClaim
+    case claimed
+    case refunded
+    case expired
+
+    /// Lenient decode from the optional wire string; nil for missing/unknown.
+    init?(wire: String?) {
+        guard let wire else { return nil }
+        self.init(rawValue: wire)
+    }
+
+    var label: String {
+        switch self {
+        case .awaitingClaim: return "Unclaimed"
+        case .claimed: return "Claimed"
+        case .refunded: return "Refunded"
+        case .expired: return "Expired"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .awaitingClaim: return "clock.fill"
+        case .claimed: return "checkmark.circle.fill"
+        case .refunded: return "arrow.uturn.backward.circle.fill"
+        case .expired: return "exclamationmark.circle.fill"
+        }
+    }
+
+    var accent: Color {
+        switch self {
+        case .awaitingClaim: return AppTheme.accentGold
+        case .claimed: return AppTheme.accentGreen
+        case .refunded: return .white
+        case .expired: return AppTheme.accentPink
+        }
+    }
 }
 
 /// Compact row model for a cancel-leg sibling under the original tx.

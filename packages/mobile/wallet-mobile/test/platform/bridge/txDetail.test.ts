@@ -58,11 +58,11 @@ describe("buildBridgeTxDetailDTO (SIPA — the only bridge source)", () => {
 
     expect(detail.state.kind).toBe("pending")
     expect(detail.infoRows).toEqual(
-      expect.arrayContaining([
-        { label: "Status", value: "Sweeping" },
-        { label: "Provider", value: "Rainbow", opensExplorer: true },
-      ]),
+      expect.arrayContaining([{ label: "Status", value: "Sweeping" }]),
     )
+    // The "Provider" row was removed from the deposit detail (it duplicated the
+    // wallet name / "Account" row).
+    expect(detail.infoRows?.some((r) => r.label === "Provider")).toBe(false)
     expect(detail.steps).toEqual(
       expect.arrayContaining([
         { label: "L1 confirmed", status: "done", trailing: undefined },

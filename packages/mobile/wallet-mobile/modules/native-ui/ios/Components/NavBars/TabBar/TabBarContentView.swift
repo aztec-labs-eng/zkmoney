@@ -318,6 +318,12 @@ struct TabBarContentView: View {
             ProfileSilhouetteIconShape()
                 .fill(color, style: FillStyle(eoFill: true))
                 .frame(width: 16, height: 21)
+        case "arrow.down":
+            // Native glyph bbox is 15.556×16; frame at that aspect (not square)
+            // so the arrow keeps its Figma proportions, like the sibling icons.
+            ReceiveIconShape()
+                .fill(color)
+                .frame(width: 15.55638, height: 16)
         default:
             Image(systemName: key)
                 .font(.appSectionHeadMedium)
@@ -335,8 +341,7 @@ private extension Array {
 class TabBarViewModel: ObservableObject {
     @Published var activeTab: String = "index"
     @Published var tabs: [TabConfig] = []
-    /// When true, the shell slides the tab bar off-screen and fades it out.
-    /// Driven from React via the `isHidden` prop on `<NativeTabBarView>`
+    /// When true, the shell slides the tab bar off-screen and fades it out
     /// (e.g. while a bottom sheet is open).
     @Published var isHidden: Bool = false
 }

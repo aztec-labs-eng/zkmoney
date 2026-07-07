@@ -405,8 +405,16 @@ export class ObsidionWallet extends BaseWallet {
   ): Promise<ObsidionWallet> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
-      autoSync: overridePXEConfig?.autoSync ?? false,
       ...overridePXEConfig,
+      // Hard invariant: this wallet's manual-sync / anchor-pin design owns the
+      // sync cadence, so the PXE must NOT auto-sync. Forced LAST so it cannot
+      // be leaked back to `true` by an `overridePXEConfig` that seeds from
+      // `getPXEConfig()` (whose `autoSync` defaults to `true`) — which is what
+      // silently defeated the design on mobile and left `proveTx` re-syncing
+      // to the chain tip mid-send (anchor drift). A prior `autoSync:
+      // overridePXEConfig?.autoSync ?? false` BEFORE the spread looked correct
+      // but never fired, because the seeded value was always defined.
+      autoSync: false,
     })
     const l1Contracts = await node.getL1ContractAddresses()
     const rollupAddress = l1Contracts.rollupAddress
@@ -1017,6 +1025,22 @@ export class ObsidionWallet extends BaseWallet {
        * `BuildTeeOperationSendOpts` → `sendAndWait` → here.
        */
       finalize?: PayloadFinalizer
+      /**
+       * Lazy-start simulation gate. When supplied (the UI starts `sendTx`
+       * speculatively at confirmation-modal mount), `sendTx` runs sync +
+       * pre-simulation + staged TEE finalize + gas estimation + (zero-witness)
+       * authwit capture — work that hits the node and uses the TEE signer but
+       * produces NO passkey/user-account signature, NO proving scope, and NO
+       * submit — then BLOCKS on this promise before any of those gated
+       * operations (i.e. before `tryParkedFastPath`). Resolve to proceed into
+       * `buildSendRequest` (passkey) → prove → submit; reject with an
+       * AbortError (`makeAbortError`) to abort cleanly pre-sign — the rejection
+       * rethrows as a prelude AbortError (`provingScopeEntered === false`, so
+       * the outer catch emits no terminal state) and the `finally` releases the
+       * anchor pin. Undefined for every existing caller — fully behavior-neutral
+       * on that path (the gate block is skipped).
+       */
+      confirmGate?: Promise<unknown>
     },
   ): Promise<SendReturn<W>> {
     // Dedicated time-perf benchmark flag (docs/plans/2026-06-03-001). Read
@@ -1094,7 +1118,7 @@ export class ObsidionWallet extends BaseWallet {
     buckets?.subscribe()
     const t_total_start = Date.now()
 
-    // Round-7: resolve the op id at the top of sendTx (outside withProvingScope)
+    // Resolve the op id at the top of sendTx (outside withProvingScope)
     // so the AbortError catch below has it even after withProvingScope's
     // finally has cleared the registry context. The caller-supplied id (from
     // the React layer's `nextOperationId(<kind>)` mint) takes precedence so
@@ -1106,7 +1130,7 @@ export class ObsidionWallet extends BaseWallet {
     // the existing `send_*` shape — behaviorally inert for PR1.
     const flowKind: OriginalFlowKind = opts.kind ?? "send"
     const opId: string = opts.operationId ?? _nextOperationId(flowKind)
-    // Round-7: prelude AbortErrors (before withProvingScope is entered) must
+    // Prelude AbortErrors (before withProvingScope is entered) must
     // NOT emit a terminal-state — there's nothing to cancel. The flag is
     // flipped inside withProvingScope immediately after registerOperationContext.
     let provingScopeEntered = false
@@ -1117,6 +1141,29 @@ export class ObsidionWallet extends BaseWallet {
       // Position is otherwise unchanged: nothing user-visible happens
       // between here and the old emit site.
       provingProgress.emitReset()
+
+      // [LazySim debug] confirm whether the gate threaded UI→SDK and whether
+      // it's truthy here (absence of the later "gate reached" log + this telling
+      // us confirmGate=false ⇒ threading drop; confirmGate=true but no "gate
+      // reached" ⇒ a pre-gate throw in sim/finalize).
+      if (timingBench) {
+        // [LazySim anchor-drift probe] Log the PXE's synced anchor block at
+        // sim-start. Compared against the proven tx's anchor block (logged
+        // post-witgen below): equal ⇒ the anchor held across sim→witgen (the
+        // witgen note-discovery is a pre-existing backlog at the pinned
+        // anchor); proven > sim ⇒ the anchor drifted mid-send (cache wipe →
+        // re-validation). TEMPORARY diagnostic.
+        let simAnchorBlock = "?"
+        try {
+          const h = await this.pxe.getSyncedBlockHeader()
+          simAnchorBlock = h.globalVariables.blockNumber.toString()
+        } catch {
+          /* bench-only; ignore */
+        }
+        this.log.info(
+          `[LazySim] sendTx entry op=${opId} confirmGate=${opts.confirmGate !== undefined} simAnchorBlock=${simAnchorBlock}`,
+        )
+      }
 
       // Always compute fee options first — both the parked-fast-path and the
       // normal path need them (the fast-path uses them only to compute the
@@ -1284,6 +1331,50 @@ export class ObsidionWallet extends BaseWallet {
       })
       feeOptions = { ...feeOptions, gasSettings: accurateGasSettings }
 
+      // ─── Confirm gate (lazy-start simulation) ──────────────────────────
+      // Everything above this point has NO passkey/user-account signature, NO
+      // proving scope, and NO node submit — though it DOES hit the node
+      // (pre-sim, fee options) and DOES use the TEE signer (staged finalize),
+      // and builds zero-witness inner authwits (no passkey; see
+      // ObsidionAccount.createAuthWit). When the UI started this send
+      // speculatively at confirmation-modal mount, block here until the user
+      // confirms. The gate rejects (AbortError) on dismiss/TTL/teardown; that
+      // rethrows as a prelude AbortError (provingScopeEntered === false → no
+      // terminal emit at the outer catch) and the finally releases the anchor
+      // pin. Nothing below — parked fast path (entrypoint-signs + can submit),
+      // buildSendRequest (passkey), prove, aztecNode.sendTx — runs until the
+      // gate resolves. Absent for every existing caller → block skipped,
+      // behavior unchanged.
+      if (opts.confirmGate) {
+        const t_gate = timingBench ? benchNow() : 0
+        if (timingBench) {
+          this.log.info(
+            `[LazySim] gate reached op=${opId} preConfirmMs=${Math.round(
+              entrySyncMs + simulationMs,
+            )} (sync+sim; awaiting user confirm before sign/prove/submit)`,
+          )
+        }
+        try {
+          await opts.confirmGate
+        } catch (gateErr) {
+          if (timingBench) {
+            this.log.info(
+              `[LazySim] gate rejected op=${opId} gateWaitMs=${Math.round(
+                benchNow() - t_gate,
+              )} reason=${(gateErr as Error)?.name ?? "unknown"}`,
+            )
+          }
+          throw gateErr
+        }
+        if (timingBench) {
+          this.log.info(
+            `[LazySim] gate resolved op=${opId} gateWaitMs=${Math.round(
+              benchNow() - t_gate,
+            )} — proceeding to sign/prove/submit`,
+          )
+        }
+      }
+
       // ─── (1) Parked-prove fast path ─────────────────────────────────────
       const parkedFastPath = await this.tryParkedFastPath(effectivePayload, feeOptions, opts)
       if (parkedFastPath !== undefined) {
@@ -1414,6 +1505,51 @@ export class ObsidionWallet extends BaseWallet {
               : "The simulation-derived estimate diverged from proving (PXE state may have changed between the two).",
           )
 
+          if (timingBench) {
+            // [LazySim anchor-drift probe] Proven tx's anchor block vs the LIVE
+            // chain tip at prove time. With autoSync:false the anchor is frozen
+            // at the entry sync, so simAnchorBlock===provenAnchorBlock is
+            // GUARANTEED regardless of whether a block arrived — equal anchors
+            // alone can't prove the pin held. `chainTip` is the independent
+            // witness (a node RPC read; does NOT sync/adopt an anchor):
+            //   chainTip  > provenAnchorBlock (===simAnchorBlock) ⇒ a block
+            //     landed during the window and the pin HELD against it ⇒ fix
+            //     demonstrably works.
+            //   chainTip === provenAnchorBlock ⇒ no block crossed this window ⇒
+            //     inconclusive, re-run. TEMPORARY diagnostic.
+            let chainTip = "?"
+            try {
+              chainTip = (await this.aztecNode.getBlockNumber()).toString()
+            } catch {
+              /* bench-only; ignore */
+            }
+            this.log.info(
+              `[LazySim] proven anchor op=${opId} provenAnchorBlock=${provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.blockNumber.toString()} chainTip=${chainTip}`,
+            )
+
+            // [LazySim nullifier-collision probe] The tx's emitted nullifiers,
+            // in protocol order. Index 0 is the nonce-generator nullifier
+            // poseidon2([tx_nonce]) — fresh `Fr.random()` per run, so it
+            // ALWAYS differs across runs. The remaining entries are the
+            // `destroy_note` spent-balance-note nullifiers — a deterministic
+            // function of the SELECTED note's content (not the anchor). The
+            // "Invalid tx: Existing nullifier" hypothesis: two back-to-back
+            // sends re-select the same un-mined-spent note, so a FAILING run's
+            // spent-note nullifier MATCHES the prior successful run's while the
+            // index-0 entry differs. Diff this line across consecutive runs to
+            // confirm same-note re-selection. TEMPORARY diagnostic.
+            try {
+              const nullifiers = provenTx.publicInputs
+                .getNonEmptyNullifiers()
+                .map((n) => n.toString())
+              this.log.info(
+                `[LazySim] proven nullifiers op=${opId} count=${nullifiers.length} [${nullifiers.join(", ")}]`,
+              )
+            } catch {
+              /* bench-only; ignore */
+            }
+          }
+
           const offchainOutput = extractOffchainOutput(
             provenTx.getOffchainEffects(),
             provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,
@@ -1494,6 +1630,8 @@ export class ObsidionWallet extends BaseWallet {
           // early-return at the top of `sendTx`; closure scope loses that
           // narrowing, so cast inline.
           try {
+            // TODO(paylink self-tag): record drops opts.sendMessagesAs, so a
+            // later speed-up re-tags (creator → paylink). See the speedup prove.
             await this.persistPendingRecord({
               txHash: txHash.toString(),
               txNonce,
@@ -1553,7 +1691,7 @@ export class ObsidionWallet extends BaseWallet {
 
       return { receipt, ...offchainOutput } as SendReturn<W>
     } catch (err) {
-      // Round-7: gate the `cancelled-local` emit on `provingScopeEntered`. An
+      // Gate the `cancelled-local` emit on `provingScopeEntered`. An
       // AbortError thrown from the prelude (before `withProvingScope` registered
       // a context) has nothing to terminalize — emit nothing, just rethrow.
       // Generic errors always reset.
@@ -1612,7 +1750,7 @@ export class ObsidionWallet extends BaseWallet {
       submitStarted: false,
     }
     provingProgress.registerOperationContext(ctx)
-    // Round-6 ordering (cancel-tx round-7): set the scope-entered marker
+    // Ordering: set the scope-entered marker
     // immediately after the registry write and before invoking `fn(ctx)`.
     // This way the outer `sendTx` catch's `provingScopeEntered` flag is true
     // for ANY AbortError that fires from inside the body OR from the
@@ -1744,6 +1882,8 @@ export class ObsidionWallet extends BaseWallet {
         txRequest,
         {
           scopes: this.scopesFrom(record.from),
+          // Cancel emits no balance note, so no sendMessagesAs override (unlike
+          // the paylink self-tag on create) — it would be a no-op here.
           senderForTags: this.senderForTagsFrom(record.from),
         },
         // Out-of-sendTx prove path: owns its sync (manual-sync discipline).
@@ -1872,6 +2012,10 @@ export class ObsidionWallet extends BaseWallet {
         txRequest,
         {
           scopes: this.scopesFrom(record.from),
+          // TODO(paylink self-tag): a paylink-create speed-up re-tags
+          // (creator → paylink) — record carries no sendMessagesAs and no
+          // paylink scope. Harmless today (speed-up UI-unreachable). Fix needs
+          // sendMessagesAs + additionalScopes on PendingTxRecord.
           senderForTags: this.senderForTagsFrom(record.from),
         },
         // Out-of-sendTx prove path: owns its sync (manual-sync discipline).
@@ -2377,6 +2521,9 @@ export class ObsidionWallet extends BaseWallet {
         // discriminator that drives the "Submitted; tracking failed —
         // View in Activity" failure-kind UX in usePaymentFlow.
         try {
+          // TODO(paylink self-tag): same gap as the normal-path persist —
+          // ParkedProveSlot carries no sendMessagesAs, so a speed-up of a
+          // resumed paylink-create re-tags (creator → paylink).
           await this.persistPendingRecord({
             txHash: txHash.toString(),
             txNonce: parked.txNonce,

@@ -5,12 +5,14 @@ import type { IZkJwtProver } from "./IZkJwtProver"
 import type { IZkJwtRegistryCheck } from "./IZkJwtRegistryCheck"
 import {
   ZkJwtStorage,
+  ZKJWT_EMAIL_HASH_VERSION,
   type ZkJwtState,
   type ZkJwtCacheMetadata,
   type ProofBundle,
 } from "./ZkJwtStorage"
 
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 1 week
+const ZKJWT_PUBLIC_INPUT_COUNT = 7
 
 export interface ZkJwtProgress {
   stage: "preparing-inputs" | "proving" | "caching" | "complete"
@@ -127,15 +129,22 @@ export class ZkJwtService {
 
       emit("proving")
       const result = await this.prover.prove(jwtInput, callerAddress)
+      if (result.publicInputs.length !== ZKJWT_PUBLIC_INPUT_COUNT) {
+        throw new Error(
+          `zkJWT proof returned ${result.publicInputs.length} public inputs; expected ${ZKJWT_PUBLIC_INPUT_COUNT}`,
+        )
+      }
 
       emit("caching")
-      // public_inputs layout: [caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id]
+      // public_inputs layout: [caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss]
       const iatHex = result.publicInputs[4]!
       const iat = Number(BigInt(iatHex))
 
       const metadata: ZkJwtCacheMetadata = {
+        hashVersion: ZKJWT_EMAIL_HASH_VERSION,
         iat,
         jwkId: jwk_id,
+        issHash: result.publicInputs[6]!,
         audHash: result.publicInputs[3]!,
         commitment: result.publicInputs[2]!,
         callerAddress,
@@ -204,6 +213,18 @@ export class ZkJwtService {
    * `"error"` — registry RPC failed; retain and retry next time.
    */
   private async classifyBundle(bundle: ProofBundle): Promise<boolean | "error"> {
+    if (bundle.metadata.hashVersion !== ZKJWT_EMAIL_HASH_VERSION) {
+      console.log("[ZkJwtService] Cache invalid: stale email/JWT hash version")
+      return false
+    }
+    if (bundle.publicInputs.length !== ZKJWT_PUBLIC_INPUT_COUNT) {
+      console.log("[ZkJwtService] Cache invalid: stale public input layout")
+      return false
+    }
+    if (!bundle.metadata.issHash) {
+      console.log("[ZkJwtService] Cache invalid: legacy entry missing issuer hash")
+      return false
+    }
     if (!bundle.metadata.audHash) {
       console.log("[ZkJwtService] Cache invalid: legacy entry missing audHash")
       return false
@@ -224,7 +245,7 @@ export class ZkJwtService {
     // rejects — so we never mark a durably-invalid bundle as retryable.
     if (this.registry) {
       const [jwkResult, audResult] = await Promise.allSettled([
-        this.registry.isValidJwk(bundle.metadata.jwkId),
+        this.registry.isValidJwk(bundle.metadata.jwkId, bundle.metadata.issHash),
         this.registry.isAudAllowed(bundle.metadata.audHash),
       ])
 
@@ -285,6 +306,16 @@ export class ZkJwtService {
 
     if (commitment && metadata.commitment !== commitment) {
       console.log("[ZkJwtService] Cache invalid: commitment mismatch")
+      return false
+    }
+
+    if (metadata.hashVersion !== ZKJWT_EMAIL_HASH_VERSION) {
+      console.log("[ZkJwtService] Cache invalid: stale email/JWT hash version")
+      return false
+    }
+
+    if (!metadata.issHash) {
+      console.log("[ZkJwtService] Cache invalid: legacy entry missing issuer hash")
       return false
     }
 

@@ -127,8 +127,8 @@ vi.mock("@obsidion/front-core", () => ({
   useAztecContext: () => ({
     obsidionWallet: { requestLocalCancel: mocks.requestLocalCancel },
   }),
-  usePaylinkRegistryContext: () => ({
-    emailRegistryService: null,
+  useOidcKeyRegistryContext: () => ({
+    oidcKeyRegistryService: null,
   }),
 }))
 
@@ -205,7 +205,7 @@ function getProps(): Record<string, unknown> {
 async function pasteDirectPaylinkUrl(): Promise<void> {
   await act(async () => {
     ;(getProps().onUrlPasted as (e: { nativeEvent: { url: string } }) => void)({
-      nativeEvent: { url: "https://claim.zk.money/?p=test" },
+      nativeEvent: { url: "https://paylink.zk.money/claim#test" },
     })
   })
   await flushMicrotasks()
@@ -250,7 +250,7 @@ describe("ClaimPaylinkNative — cancel-orchestrator wiring", () => {
     // Mirror production: wallet IS in scope at the moment handleBack fires.
     // The release effect's initial `context === undefined` check would
     // otherwise pass in test env and fire release immediately on step
-    // transition (after MUST-FIX 1 cleared awaitingPreDispatchAbortRef in
+    // transition (after awaitingPreDispatchAbortRef was cleared in
     // onCleaningUp). Returning a defined context keeps the effect waiting
     // for an explicit operation-context-change event before releasing.
     mocks.getCurrentOperationContext.mockReturnValue({ operationId: "op-1" })
@@ -261,7 +261,10 @@ describe("ClaimPaylinkNative — cancel-orchestrator wiring", () => {
     await flushMicrotasks()
 
     await pasteDirectPaylinkUrl()
-    expect(getProps().step).toBe("input")
+    // Pasting a valid link parses it and presents the confirm sheet (the
+    // redesigned claim flow reviews before claiming — ClaimPaylinkNative
+    // `setStep("confirm")` on parse success).
+    expect(getProps().step).toBe("confirm")
 
     // Trigger handleClaimDirect — Symbol minted, startTrackingTx mints queueId,
     // claimDirectPaylink dispatched (and pending).

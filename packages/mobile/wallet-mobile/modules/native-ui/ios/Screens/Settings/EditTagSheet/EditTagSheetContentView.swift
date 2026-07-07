@@ -60,10 +60,12 @@ struct EditTagSheetContentView: View {
                 .padding(.bottom, 20)
         }
         .background(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(Color(hex: "#0F0E18"))
-                .ignoresSafeArea(edges: .bottom)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(AppTheme.sheetSurface)
         )
+        // Float above the bottom (rounded all corners, side + bottom margins).
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
     }
 
     private var dragHandle: some View {

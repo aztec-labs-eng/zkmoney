@@ -63,6 +63,12 @@ enum PaymentLinkExpiration: Hashable, CaseIterable {
     case fifteenDays
     case thirtyDays
     case sixtyDays
+    /// Dev-only short window. `days` returns the sentinel `0` carried across
+    /// the bridge; the RN boundary (`__DEV__`-gated) maps it to a ~5-min
+    /// `expirySecondsOverride`. Offered only when `showTestExpiryOption` is
+    /// set, and never produced by `init(days:)` (the sentinel never round-
+    /// trips back into the day path).
+    case testShort
 
     /// Bridge int → enum. Falls back to `.sevenDays` on unknown input.
     init(days: Int) {
@@ -83,6 +89,7 @@ enum PaymentLinkExpiration: Hashable, CaseIterable {
         case .fifteenDays: return 15
         case .thirtyDays:  return 30
         case .sixtyDays:   return 60
+        case .testShort:   return 0
         }
     }
 
@@ -92,6 +99,7 @@ enum PaymentLinkExpiration: Hashable, CaseIterable {
         case .fifteenDays: return "Expire in 15 days"
         case .thirtyDays:  return "Expire in 30 days"
         case .sixtyDays:   return "Expire in 60 days"
+        case .testShort:   return "Expire in ~5 min (test)"
         }
     }
 
@@ -102,6 +110,7 @@ enum PaymentLinkExpiration: Hashable, CaseIterable {
         case .fifteenDays: return "in 15 days"
         case .thirtyDays:  return "in 30 days"
         case .sixtyDays:   return "in 60 days"
+        case .testShort:   return "~5 min (test)"
         }
     }
 }
@@ -110,6 +119,9 @@ enum PaymentLinkExpiration: Hashable, CaseIterable {
 struct PaymentLinkDraft: Identifiable, Equatable {
     let id = UUID()
     let amount: Double
+    /// Optional memo, carried through to `onCreateLink`/`onSendTap` and shown
+    /// on the success screen. Not displayed on the confirm sheet.
+    let note: String
     let senderName: String
     let senderHandle: String
     let isProtected: Bool

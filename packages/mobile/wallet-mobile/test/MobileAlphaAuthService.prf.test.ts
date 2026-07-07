@@ -489,7 +489,7 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
       expect(result.expectedAddress).toBeUndefined()
     })
 
-    it("PICKER preserves the pre-assertion anchor when the post-assertion lookup misses (Codex MUST-FIX)", async () => {
+    it("PICKER preserves the pre-assertion anchor when the post-assertion lookup misses", async () => {
       // A picker recover (credentialId supplied) whose second lookup (by resolvedId)
       // transiently fails must NOT lose its expectedAddress and slip into the
       // no-anchor security-key commit. inputEntry (by credentialId) is the anchor.

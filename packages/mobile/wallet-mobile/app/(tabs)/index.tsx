@@ -9,7 +9,7 @@ import {
   ActivityIndicator,
   Alert,
 } from "react-native"
-import * as Clipboard from "expo-clipboard"
+import { setSecureClipboardString } from "../../modules/secure-clipboard"
 import { useRouter } from "expo-router"
 import {
   useAccountContext,
@@ -55,7 +55,7 @@ import {
   transformTransactions,
   transformWithdrawals,
   useBridgeTerminalFlashTick,
-} from "./activity"
+} from "../activity"
 import { asyncStorageAdapter } from "../../src/platform"
 import { runReceiveCatchUp } from "../../src/backend/receiveCatchUp"
 import { registerBridgeNotificationTargets } from "../../src/platform/notifications/bridgeNotificationTarget"
@@ -65,6 +65,8 @@ import {
   resolveContactByCounterparty,
 } from "../../src/platform/bridge"
 import { useUserProfile } from "../../src/profile/useUserProfile"
+import { useRefundFlow } from "../../src/refund/useRefundFlow"
+import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
 
 registerBridgeNotificationTargets()
 
@@ -77,6 +79,10 @@ registerBridgeNotificationTargets()
 // lands in one render batch without the intermediate frame that separate
 // useState calls would produce.
 
+// TODO(receive-flow cleanup): the "qr" (Home QR-display) and "story" overlays are
+// now unreachable after the redesign — nothing dispatches SHOW for them.
+// In a dedicated cleanup PR, story should be removed.
+// TBD determined if QR should be added again on the home screen
 type TopOverlay = "notifications" | "qr" | "qrScanner" | "story" | "txDetail" | null
 
 interface TopOverlayState {
@@ -209,6 +215,7 @@ function HomeWithAccount() {
     depositFlow.depositFlowVisible && depositFlow.depositStep === "connect"
 
   const withdrawRef = useRef<WithdrawFlowHandle>(null)
+  const [withdrawFlowActive, setWithdrawFlowActive] = useState(false)
 
   useEffect(() => {
     setWithdrawFlowStartForLinkedWalletHandler((params) => {
@@ -353,6 +360,8 @@ function HomeWithAccount() {
     [l2UsdcBalance, mergedTransactions.length],
   )
 
+  const { startRefund } = useRefundFlow()
+
   // ─── Top-overlay coordinator ────────────────────────────────────────────
 
   const [topOverlay, dispatchTopOverlay] = useReducer(topOverlayReducer, initialTopOverlay)
@@ -360,19 +369,29 @@ function HomeWithAccount() {
   // Single-writer tab-bar sync — hide the tab bar whenever a full-screen
   // overlay or sheet is presented over the Home dashboard. Notifications
   // is intentionally excluded: the user can still navigate elsewhere while
-  // reading their notifications. The deposit flow already manages its own
-  // tab-bar visibility via `useWithdrawIntegration`.
+  // reading their notifications. The withdraw flow (mounted on this tab and
+  // reached cross-tab from the Send landing) reports its visibility via
+  // `WithdrawFlowNative.onActiveChange` → `withdrawFlowActive`, so it routes
+  // through this single writer too (it must NOT call setTabBarHidden itself —
+  // a second writer would race this effect and leave the bar showing).
   useEffect(() => {
     const shouldHide =
       connectWalletVisible ||
       depositFlow.depositFlowVisible ||
+      withdrawFlowActive ||
       topOverlay.active === "qr" ||
       topOverlay.active === "qrScanner" ||
       topOverlay.active === "story" ||
       topOverlay.active === "txDetail"
     setTabBarHidden(shouldHide)
     return () => setTabBarHidden(false)
-  }, [connectWalletVisible, depositFlow.depositFlowVisible, topOverlay.active, setTabBarHidden])
+  }, [
+    connectWalletVisible,
+    depositFlow.depositFlowVisible,
+    withdrawFlowActive,
+    topOverlay.active,
+    setTabBarHidden,
+  ])
 
   const {
     notificationsJson,
@@ -447,13 +466,12 @@ function HomeWithAccount() {
   }, [pullInFlight, loadAssets])
 
   const handleAvatarTap = useCallback(() => {
-    if (!topOverlay.hasUnviewedStory) return
-    dispatchTopOverlay({ type: "SHOW", overlay: "story" })
-  }, [topOverlay.hasUnviewedStory])
+    router.navigate("/profile")
+  }, [router])
 
   const handleReceiveTap = useCallback(() => {
-    dispatchTopOverlay({ type: "SHOW", overlay: "qr" })
-  }, [])
+    router.navigate("/(tabs)/receive")
+  }, [router])
 
   const handleStubbedTap = useCallback((label: string) => {
     console.warn(`[stubbed] ${label}`)
@@ -473,6 +491,15 @@ function HomeWithAccount() {
         })
         return
       }
+      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
+      if (withdrawal) {
+        const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
+        dispatchTopOverlay({
+          type: "TX_DETAIL_SELECT",
+          tx: enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
+        })
+        return
+      }
       const tx = mergedTransactions.find((t) => t.id === id)
       if (!tx) return
       const dto = buildTxDetailDTO(tx)
@@ -481,7 +508,7 @@ function HomeWithAccount() {
         tx: enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx),
       })
     },
-    [mergedTransactions, depositFlow, contactsDirectoryForTx],
+    [mergedTransactions, depositFlow, withdrawals, contactsDirectoryForTx],
   )
 
   const handleBridgeBubbleTap = useCallback(
@@ -516,9 +543,19 @@ function HomeWithAccount() {
           return
         }
         openDetail()
+        return
+      }
+      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
+      if (withdrawal) {
+        const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
+        dispatchTopOverlay({
+          type: "TX_DETAIL_SELECT",
+          tx: enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
+        })
+        return
       }
     },
-    [contactsDirectoryForTx, depositFlow],
+    [contactsDirectoryForTx, depositFlow, withdrawals],
   )
 
   // Fires when the user taps the contact-identity hero in the tx-detail
@@ -548,10 +585,11 @@ function HomeWithAccount() {
     })
   }, [])
 
+  // Copy/share the `https://paylink.zk.money/claim#…` universal link.
   const handlePaylinkCopy = useCallback(async () => {
     const url = topOverlay.selectedTx?.paylink?.claimURL
     if (!url) return
-    await Clipboard.setStringAsync(url)
+    await setSecureClipboardString(url)
   }, [topOverlay.selectedTx])
 
   const handlePaylinkShare = useCallback(async () => {
@@ -559,6 +597,14 @@ function HomeWithAccount() {
     if (!url) return
     await Share.share({ message: url })
   }, [topOverlay.selectedTx])
+
+  // Keep tx-detail behind the confirm sheet; close only when refund is confirmed.
+  const handleRefund = useCallback(() => {
+    const url = topOverlay.selectedTx?.paylink?.claimURL
+    const amount = topOverlay.selectedTx?.amountFormatted ?? ""
+    if (!url) return
+    startRefund(url, amount, { onConfirmed: handleTopOverlayClose })
+  }, [topOverlay.selectedTx, handleTopOverlayClose, startRefund])
 
   const handleStoryComplete = useCallback(() => {
     dispatchTopOverlay({ type: "STORY_COMPLETE" })
@@ -603,6 +649,15 @@ function HomeWithAccount() {
         contactsDirectoryForTx,
       )
     }
+    if (sel.kind === "withdrawal") {
+      const w = withdrawals.find((record) => (record.l2TxHash ?? record.localId) === sel.id)
+      if (!w) return sel
+      return enrichTxDetailWithContact(
+        buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }),
+        w.recipient,
+        contactsDirectoryForTx,
+      )
+    }
     const live = mergedTransactions.find((t) => {
       if (sel.operationId && t.operationId === sel.operationId) return true
       if (sel.queueId && t.queueId === sel.queueId) return true
@@ -611,7 +666,13 @@ function HomeWithAccount() {
     })
     if (!live) return sel
     return enrichTxDetailWithContact(buildTxDetailDTO(live), undefined, contactsDirectoryForTx)
-  }, [topOverlay.selectedTx, mergedTransactions, depositFlow.sipaRecords, contactsDirectoryForTx])
+  }, [
+    topOverlay.selectedTx,
+    mergedTransactions,
+    depositFlow.sipaRecords,
+    withdrawals,
+    contactsDirectoryForTx,
+  ])
 
   const selectedTxJson = useMemo(
     () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
@@ -695,6 +756,15 @@ function HomeWithAccount() {
       await Share.share({ message: handshakeQr.payload })
     } catch (error) {
       console.warn("[Home] qr-share failed", error)
+    }
+  }, [handshakeQr.payload])
+
+  const handleQrCopy = useCallback(async () => {
+    if (!handshakeQr.payload) return
+    try {
+      await Clipboard.setStringAsync(handshakeQr.payload)
+    } catch (error) {
+      console.warn("[Home] qr-copy failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -831,6 +901,7 @@ function HomeWithAccount() {
         currentUserName={userName}
         currentUserHandle={userHandle}
         recentWallets={recentWithdrawWallets}
+        onActiveChange={setWithdrawFlowActive}
       />
 
       {/* V2 top-overlays */}
@@ -850,14 +921,11 @@ function HomeWithAccount() {
         <NativeQRView
           style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
           visible
-          userName={userName}
-          userHandle={userHandle}
           payload={handshakeQr.payload}
           displayLabel={qrDisplayLabel}
           onBack={handleTopOverlayClose}
-          onHelp={() => handleStubbedTap("qr-help")}
           onShare={handleQrShare}
-          onScan={() => console.log("[Home] qr-scan button tapped")}
+          onCopy={handleQrCopy}
           onScanResult={(e) => handleScannedQrPayload(e.nativeEvent.payload)}
         />
       )}
@@ -915,9 +983,12 @@ function HomeWithAccount() {
           onOpenExplorer={handleOpenExplorer}
           onCopyLink={handlePaylinkCopy}
           onShareLink={handlePaylinkShare}
+          onRefund={handleRefund}
           onShowContact={handleTxDetailShowContact}
         />
       )}
+
+      <RefundProgressOverlay />
     </View>
   )
 }
@@ -963,6 +1034,9 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     steps: [],
     highLevelStatus: tx.highLevelStatus,
     paylink: tx.paylink,
+    // "Cancel link" CTA held — see activity.tsx's buildTxDetailDTO +
+    // PaylinkRefundController.tsx. The escrow only allows reclaim post-expiry,
+    // so the refund wiring stays dormant and the modal is view-only.
   }
 }
 

@@ -1,16 +1,25 @@
-# CI drift guard for the paylink recompile pipeline.
+# CI drift guard for the paylink compile pipeline.
 #
-# Paylink contracts hardcode the tier's token (TOKEN_ADDRESS in paylink_note)
-# and email registry (EMAIL_REGISTRY_ADDRESS in paylink_email) as Noir
-# globals, so every paylink class id is a function of those addresses. The
-# pipeline stages — Noir source → compiled artifacts → EXPECTED_PAYLINK_CLASS_IDS
-# in @obsidion/core/constants → deployed-contracts.json → live oxide manifest —
-# only stay in sync when `--recompilePaylinks` is re-run after a token /
-# emailRegistry redeploy. Forgetting surfaces as "Unexpected class ID" at
-# paylink claim time on TestFlight; this guard turns it into a red check.
+# Paylink class ids are a pure function of the Noir source — no address is
+# baked into the bytecode. The token, OIDC key registry address, and zkJWT
+# vkey hash are all per-deposit note bindings: the deposit supplies them and
+# the claim reads them from the note, so none of them rides in a class id.
+# Two things still need guarding against drift:
+#   • EXPECTED_PAYLINK_CLASS_IDS in @obsidion/core/constants must match the
+#     compiled paylink artifacts — a structural Noir change without a
+#     `--recompilePaylinks` regen surfaces as "Unexpected class ID" at claim
+#     time on TestFlight. (Check C)
+#   • ZKJWT_VKEY_HASH in @obsidion/core/constants is snapshotted from the zkJWT
+#     circuit and supplied as the email deposit's `vkey_hash`. A circuit change
+#     without a constant refresh strands deposits on a stale key → claim fails.
+#     It does not move any class id, so Check C can't see it — Check D guards
+#     it. (The registry address is resolved live at deposit, so it can never go
+#     stale into a committed artifact or constant — nothing to guard.)
 #
 # Checks (packages/backend/scripts/check-paylink-freshness.ts):
-#   A. Noir source addresses == deployed-contracts.json testnet slots
+#   D. ZKJWT_VKEY_HASH == Poseidon2 hash of the committed zkJWT vk
+#      (circuits/zkJWT/target/vk/vk). Both inputs are committed, so it runs in
+#      a clean CI checkout — the enforceable repo-internal invariant.
 #   C. class ids recomputed from locally built artifacts == EXPECTED_PAYLINK_CLASS_IDS
 #      — artifacts are gitignored build outputs, so on the clean CI checkout
 #      C self-skips with a notice; it bites locally and post-recompile.
@@ -18,15 +27,15 @@
 #      manifest `l2Token` for the pinned stream — red means oxide redeployed
 #      and the repo hasn't been synced. Never blocks PRs.
 #
-# Scope: address freshness in CI (A, B); constants/artifact consistency (C)
-# only where a contracts build exists. A non-address Noir edit without an
-# artifact rebuild passes by design (no compile happens here).
+# Scope: vkey-hash freshness in CI (D, B); constants/artifact consistency (C)
+# only where a contracts build exists. A Noir edit without an artifact rebuild
+# passes by design (no compile happens here).
 #
-# How to fix a failure (A or C):
-#   cd packages/backend && pnpm run:deploy:testnet --version 0.0.1 --recompilePaylinks
-#   then commit the patched Noir sources + regenerated artifacts + constants.
-# For B: run the registry sync first (packages/backend/address-registry,
-# `pnpm sync`), then the recompile above, and commit everything together.
+# How to fix a failure:
+#   C: cd packages/backend && pnpm run:deploy:testnet --version 0.0.1 --recompilePaylinks
+#      then commit the regenerated artifacts + constants.
+#   B: run the registry sync (packages/backend/address-registry, `pnpm sync`)
+#      and commit the updated registry.
 #
 # NOTE: schedule AND workflow_dispatch both require this file to exist on the
 # repo default branch — until it lands there, Check B has no CI trigger at all
@@ -42,13 +51,17 @@ name: CI — Paylink Freshness Guard
 on:
   pull_request:
     paths:
+      # Structural changes to any paylink contract still move its class id, so
+      # keep this trigger even though the registry address is no longer baked.
       - "packages/contracts/contracts/paylink/**"
       - "packages/contracts/contracts/libs/paylink_note/**"
-      # zkJWT feeds paylink_email's class id via the baked VKEY_HASH; run the
-      # guard on circuit changes so at least Check A exercises the tree. (A
-      # standalone VKEY_HASH check would need bb in CI — out of scope. No
-      # artifact paths here: src/artifacts/target/ is gitignored and can
-      # never appear in a PR diff.)
+      # zkJWT changes regenerate the circuit's verification key, and the SDK
+      # injects that key's hash into every email-paylink deposit from the
+      # ZKJWT_VKEY_HASH constant in @obsidion/core/constants. A circuit change
+      # without a constant refresh strands deposits on a stale vkey → claim
+      # fails. The hash no longer rides in any class id (it moved to a per-
+      # deposit note binding), so Check C can't catch it — Check D
+      # (committed target/vk/vk hash == ZKJWT_VKEY_HASH) does.
       - "packages/contracts/circuits/zkJWT/**"
       - "packages/backend/address-registry/deployed-contracts.json"
       - "packages/core/src/constants/index.ts"
@@ -69,7 +82,7 @@ on:
 
 jobs:
   repo-drift:
-    name: Source / artifacts / constants freshness (Checks A + C)
+    name: Source / vkey / artifacts / constants freshness (Checks A + D + C)
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -111,7 +124,7 @@ jobs:
         # live at the backend root, so they run here, pinned to the file.
         run: pnpm --dir packages/backend exec vitest run src/checkPaylinkFreshness.test.ts
 
-      - name: Check source addresses + artifact class ids (A + C)
+      - name: Check source address + vkey hash + artifact class ids (A + D + C)
         # grep guards the one silent failure mode: if the script's CLI entry
         # guard ever stops firing, exit 0 with no output must NOT read as green.
         run: |

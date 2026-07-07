@@ -44,14 +44,16 @@ vi.mock("@aztec/aztec.js/contracts", async (importActual) => {
   }
 })
 
-// PaylinkService constructs a PaylinkStorageClient in its ctor.
-vi.mock("../../src/services/paylink/PaylinkStorageClient.js", () => ({
-  PaylinkStorageClient: vi.fn().mockImplementation(() => ({
-    storePaylink: vi.fn().mockResolvedValue(undefined),
-    fetchPaylink: vi.fn().mockResolvedValue(""),
-    setBaseUrl: vi.fn(),
-    getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"),
+// Stub paylink key derivation/registration — part of the create prelude, not
+// the dispatch wiring under test. Avoids computePartialAddress on a fake instance.
+vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
+  derivePaylinkKeys: vi.fn(async () => ({
+    publicKeys: { masterTaggingPublicKey: "fake-tpk" },
+    secretKey: "fake-secret",
+    taggingSecret: "fake-tagging-secret",
   })),
+  registerPaylinkContractWithKeys: vi.fn(async () => undefined),
+  reconstructPaylinkPublicKeys: vi.fn(async () => ({})),
 }))
 
 import { PaylinkService } from "../../src/services/PaylinkService.js"
@@ -68,6 +70,7 @@ function makeService() {
   }
   const sender: any = { getAddress: () => SENDER_ADDR }
   const tokenService: any = {
+    tokenAddress: AztecAddress.fromBigInt(44n), // must equal emailInitParams.token
     constructTransferCallAuthwit: vi.fn().mockResolvedValue({}),
     getTokenContract: vi.fn().mockResolvedValue({ address: AztecAddress.fromBigInt(22n) }),
   }
@@ -77,7 +80,6 @@ function makeService() {
     sender,
     tokenService,
     {} as any,
-    undefined,
     undefined,
     teeSignerStub,
   )
@@ -117,6 +119,7 @@ const emailInitParams = {
   from_claimable: 0n,
   until_claimable: 86_400n,
   registry_address: AztecAddress.fromBigInt(55n),
+  vkey_hash: Fr.fromString("0x66"),
 }
 
 describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
@@ -140,9 +143,10 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
     expect(opts.operationId).toBe("op-123")
     expect(opts.sendOptions.from).toBe(SENDER_ADDR)
     expect(opts.sendOptions.additionalScopes).toEqual([INSTANCE_ADDR])
+    // Self-tag: deposit notes tagged (paylink → paylink) for cold discovery.
+    expect(opts.sendOptions.sendMessagesAs).toBe(INSTANCE_ADDR)
 
-    // Ciphertext/txHash are read off the `sentTx` result, not txPromise.
+    // txHash is read off the `sentTx` result, not txPromise.
     expect(params.txHash).toBe("0xabc")
-    expect(params.ciphertext).toHaveLength(PRIVATE_LOG_CIPHERTEXT_LEN)
   })
 })

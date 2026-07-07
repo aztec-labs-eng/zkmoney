@@ -11,10 +11,12 @@ public final class NativeContactDetailExpoView: ExpoView {
     let onDeposit = EventDispatcher()
     let onWithdraw = EventDispatcher()
     let onCancelRequest = EventDispatcher()
+    let onCancelPayment = EventDispatcher()
     let onAcceptRequest = EventDispatcher()
     let onDeclineRequest = EventDispatcher()
     let onBridgeTxTap = EventDispatcher()
     let onDeleteContact = EventDispatcher()
+    let onSeeAllTransactions = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -27,10 +29,12 @@ public final class NativeContactDetailExpoView: ExpoView {
                 onDeposit: { [weak self] in self?.onDeposit() },
                 onWithdraw: { [weak self] in self?.onWithdraw() },
                 onCancelRequest: { [weak self] id in self?.onCancelRequest(["id": id]) },
+                onCancelPayment: { [weak self] id in self?.onCancelPayment(["id": id]) },
                 onAcceptRequest: { [weak self] id in self?.onAcceptRequest(["id": id]) },
                 onDeclineRequest: { [weak self] id in self?.onDeclineRequest(["id": id]) },
                 onBridgeTxTap: { [weak self] id in self?.onBridgeTxTap(["id": id]) },
-                onDeleteContact: { [weak self] in self?.onDeleteContact() }
+                onDeleteContact: { [weak self] in self?.onDeleteContact() },
+                onSeeAllTransactions: { [weak self] in self?.onSeeAllTransactions() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

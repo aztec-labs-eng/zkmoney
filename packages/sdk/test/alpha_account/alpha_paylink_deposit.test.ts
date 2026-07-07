@@ -36,7 +36,6 @@ import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../src/index.js"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { patchAndCompilePaylinkEmailZk } from "../utils/patchPaylinkEmailZk.js"
 import { TIMEOUT } from "../utils/index.js"
 import {
   setupJwtMocking,
@@ -47,8 +46,9 @@ import {
   getChainTimestamp,
 } from "../utils/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
-import { EmailRegistryServer } from "../../../backend/email-registry/src/services/EmailRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../../backend/email-registry/src/services/OidcKeyRegistryServer.js"
 import { PublicKeyRegistry } from "../../src/email/index.js"
+import { fixtureVkeyHash, loadZkJwtFixture } from "../utils/zkJwtFixtureHelpers.js"
 
 describe("Alpha Account + PaylinkEmail deposit", () => {
   let wallet: ObsidionWalletTest
@@ -58,8 +58,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
   let tokenService: TokenService
   let paylinkService: PaylinkService
   let token: AztecAddress
-  let emailRegistryAddress: AztecAddress
-  let restorePatch: (() => void) | undefined
+  let oidcKeyRegistryAddress: AztecAddress
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
   beforeAll(async () => {
@@ -96,17 +95,17 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
     setupJwtMocking(jwtPayload)
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
-    const emailRegistryServer = new EmailRegistryServer(
+    const emailRegistryServer = new OidcKeyRegistryServer(
       // @ts-ignore
       wallet,
       deployerAccount,
       networkID.toString(),
       contractService,
     )
-    const emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(
+    const emailRegistryContract = await emailRegistryServer.deployOidcKeyRegistryAndInitialize(
       GOOGLE_CLIENT_ID,
     )
-    emailRegistryAddress = emailRegistryContract.address
+    oidcKeyRegistryAddress = emailRegistryContract.address
 
     const pkr = new PublicKeyRegistry()
     const publicKeys = await pkr.getPublicKeys()
@@ -114,12 +113,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
       await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
     }
 
-    // 5. Patch + compile PaylinkEmail with the real token + registry addresses
-    //    so the contract's hard-coded constants line up with our deployment.
-    restorePatch = await patchAndCompilePaylinkEmailZk({
-      tokenAddress: token.toString(),
-      emailRegistryAddress: emailRegistryAddress.toString(),
-    })
+    // 5. Reload the committed PaylinkEmail artifact into the contract service.
     const artifactJsonPath = resolve(
       __dirname,
       "../../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
@@ -141,15 +135,13 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
       alphaAccount,
       tokenService,
       contractService,
-      emailRegistryAddress,
-      undefined,
+      oidcKeyRegistryAddress,
       teeSigner,
     )
   }, TIMEOUT)
 
   afterAll(() => {
     restoreFetch()
-    if (restorePatch) restorePatch()
   })
 
   it(
@@ -162,7 +154,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
 
       console.log("[Test] Creating paylink contract with alpha account...")
       console.log("[Test] Token:", token.toString())
-      console.log("[Test] EmailRegistry:", emailRegistryAddress.toString())
+      console.log("[Test] EmailRegistry:", oidcKeyRegistryAddress.toString())
       console.log("[Test] Sender (alpha):", alphaAccount.getAddress().toString())
 
       // Alpha-account-owned notes are nullified by the deposit's inner
@@ -176,7 +168,8 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
           amount: 1000000n, // 1 USDC (6 decimals)
           hash: commitment,
           token: token,
-          registry_address: emailRegistryAddress,
+          registry_address: oidcKeyRegistryAddress,
+          vkey_hash: fixtureVkeyHash(loadZkJwtFixture()),
           from_claimable: 0n,
           until_claimable: BigInt((await getChainTimestamp(wallet.node)) + 86400),
         },

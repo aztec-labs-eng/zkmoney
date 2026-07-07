@@ -17,7 +17,7 @@ on:
       # No `ref` input: the build checks out the branch the workflow was
       # dispatched on (gh workflow run --ref X / the UI branch picker).
       services:
-        description: "Comma-separated services to roll (empty = all three)"
+        description: "Comma-separated services to roll (empty = all)"
         required: false
         type: string
 
@@ -37,11 +37,11 @@ env:
   NAME_PREFIX: obsidion-staging
 
 jobs:
-  # ── Stage 1: build both images, push to ECR ─────────────────────────────────
-  # Two images, three services: email-registry-jwk-cron shares the
-  # email-registry image (different CMD in its task def). The retired
-  # ens-gateway / bridge-relayer services deploy from legacy branches only —
-  # their packages no longer exist on this branch.
+  # ── Stage 1: build service images, push to ECR ──────────────────────────────
+  # Three images, four services: email-registry-jwk-cron shares the
+  # email-registry image (different CMD in its task def); fees + account-service
+  # are one image each. The ens-gateway / bridge-relayer services have been
+  # decommissioned — removed from this tier's Terraform and gone from this branch.
   build-images:
     name: Build + push images
     runs-on: ubuntu-latest
@@ -63,7 +63,7 @@ jobs:
       - id: short
         run: echo "sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
 
-      # Map inputs.services → images to build (empty = all four). Mirrors the
+      # Map inputs.services → images to build (empty = all). Mirrors the
       # service→image sharing in plan-roll; fails fast on unknown names.
       - id: images
         env:
@@ -74,10 +74,11 @@ jobs:
             [fees]=fees
             [email-registry]=email-registry
             [email-registry-jwk-cron]=email-registry
+            [account-service]=account-service
           )
           declare -A NEED=()
           if [ -z "${REQUESTED// /}" ]; then
-            NEED=([fees]=1 [email-registry]=1)
+            NEED=([fees]=1 [email-registry]=1 [account-service]=1)
           else
             IFS=',' read -ra SVCS <<< "$REQUESTED"
             for raw in "${SVCS[@]}"; do
@@ -94,6 +95,7 @@ jobs:
           {
             echo "fees=${NEED[fees]:-0}"
             echo "email_registry=${NEED[email-registry]:-0}"
+            echo "account_service=${NEED[account-service]:-0}"
             echo "built=${!NEED[*]}"
           } >> "$GITHUB_OUTPUT"
           echo "::notice::Building images: ${!NEED[*]}"
@@ -229,6 +231,19 @@ jobs:
           push: true
           cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
 
+      - name: Build + push (account-service)
+        if: steps.images.outputs.account_service == '1'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: iac/backend-compose/Dockerfile.service
+          build-args: |
+            SERVICE_DIR=packages/backend/account-service
+            ENTRY=app.ts
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:account-service-${{ steps.short.outputs.sha }}
+          push: true
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
+
       - name: Summary
         run: |
           {
@@ -262,7 +277,8 @@ jobs:
           ALL=$(jq -nc '[
             {"name":"fees", "image":"fees", "kind":"service"},
             {"name":"email-registry", "image":"email-registry", "kind":"service"},
-            {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"}
+            {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
+            {"name":"account-service", "image":"account-service", "kind":"service"}
           ]')
           if [ -z "${REQUESTED:-}" ]; then
             echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
@@ -273,7 +289,7 @@ jobs:
             [.[] | select(.name as $n | $asked | index($n))]
           ')
           if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No matching services in '$REQUESTED'. Valid: fees, email-registry, email-registry-jwk-cron"
+            echo "::error::No matching services in '$REQUESTED'. Valid: fees, email-registry, email-registry-jwk-cron, account-service"
             exit 1
           fi
           echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"

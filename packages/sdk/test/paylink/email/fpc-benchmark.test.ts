@@ -26,8 +26,8 @@ import {
 } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
+  fixtureVkeyHash,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
@@ -37,12 +37,11 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
-import { PublicKeyRegistry } from "../../../src/email"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { EmailRegistryServer } from "../../../../backend/email-registry/src/services/EmailRegistryServer"
+import { OidcKeyRegistryServer } from "../../../../backend/email-registry/src/services/OidcKeyRegistryServer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
@@ -76,7 +75,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   let tokenService: TokenService
   let node: AztecNode
   let paylinkService: PaylinkService
-  let emailRegistryAddress: AztecAddress
+  let oidcKeyRegistryAddress: AztecAddress
   let receiverWallet: ObsidionWalletTest
   let receiverTokenService: TokenService
   let receiverPaylinkService: PaylinkService
@@ -84,7 +83,6 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   let tokenArtifact: ContractArtifact
   let emailRegistryInstance: ContractInstanceWithAddress
   let emailRegistryArtifact: ContractArtifact
-  let restorePatch: (() => void) | undefined
   let fixture: ZkJwtFixture
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let receiverSponsoredFeePaymentMethod: SponsoredFeePaymentMethod
@@ -136,54 +134,42 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     const accountsData = await getInitialTestAccountsData()
     senderTpkMHash = await computeTpkMHash(accountsData[DEFAULT_ACCOUNT_INDEX].secret)
 
-    // ── 3. Token from sandbox + email registry + patch+compile paylink ──
+    // ── 3. Token from sandbox + email registry ──
 
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
     tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
-
     // Deploy email registry via server (same pattern as happy-path-zk)
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
-    const emailRegistryServer = new EmailRegistryServer(
+    const emailRegistryServer = new OidcKeyRegistryServer(
       // @ts-ignore
       wallet,
       deployerAccount,
       networkID.toString(),
       contractService,
     )
-    const emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(
+    const emailRegistryContract = await emailRegistryServer.deployOidcKeyRegistryAndInitialize(
       GOOGLE_CLIENT_ID,
     )
-    emailRegistryAddress = emailRegistryContract.address
+    oidcKeyRegistryAddress = emailRegistryContract.address
     emailRegistryArtifact = await contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.emailRegistry,
+      DEFAULT_CONTRACTS.oidcKeyRegistry,
     )
     emailRegistryInstance = (await node.getContract(
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
     )!) as ContractInstanceWithAddress
     await emailRegistryServer.addAudToContract(APPLE_AUD)
-    const pkr = new PublicKeyRegistry()
-    const publicKeys = await pkr.getPublicKeys()
-    for (const key of publicKeys) {
-      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
-    }
 
     await registerFixtureRegistryEntries({
       emailRegistryServer,
       contractService,
       wallet,
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
       emailRegistryArtifact,
       deployerAccount,
       fixture,
-    })
-
-    // Patch PaylinkEmail (zkJWT variant) with actual token + registry addresses and recompile.
-    restorePatch = await patchAndCompilePaylinkEmailZk({
-      tokenAddress: token.toString(),
-      emailRegistryAddress: emailRegistryAddress.toString(),
     })
 
     // Load fresh artifact from disk (bypasses vitest's cached static import)
@@ -203,8 +189,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       senderAccount,
       tokenService,
       contractService,
-      emailRegistryAddress,
-      undefined,
+      oidcKeyRegistryAddress,
       teeSigner,
     )
 
@@ -243,16 +228,13 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      emailRegistryAddress,
-      undefined,
+      oidcKeyRegistryAddress,
       teeSigner,
     )
-
   }, 600_000)
 
   afterAll(() => {
     restoreFetch()
-    if (restorePatch) restorePatch()
     if (benchmarkResults.length > 0) {
       writeBenchmarkReport(benchmarkResults, "paylink-email-fpc-benchmark")
     }
@@ -295,7 +277,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           amount: 1000000n,
           hash: commitment,
           token: token,
-          registry_address: emailRegistryAddress,
+          registry_address: oidcKeyRegistryAddress,
+          vkey_hash: fixtureVkeyHash(fixture),
           from_claimable: 0n,
           until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         },
@@ -320,6 +303,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkEmail,
         paylinkParams.initHash,
         paylinkParams.secret,
+        paylinkParams.taggingPublicKey,
       )
       expect(isClaimed).toBe(false)
 
@@ -367,6 +351,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkEmail,
         paylinkParams.initHash,
         paylinkParams.secret,
+        paylinkParams.taggingPublicKey,
       )
       expect(isClaimedAfter).toBe(true)
     })
@@ -399,7 +384,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           amount: 1000000n,
           hash: commitment,
           token: token,
-          registry_address: emailRegistryAddress,
+          registry_address: oidcKeyRegistryAddress,
+          vkey_hash: fixtureVkeyHash(fixture),
           from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
           until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
         },
@@ -432,7 +418,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkEmail,
         paylinkParams.secret,
         paylinkParams.initHash,
-        paylinkParams.ciphertext,
+        paylinkParams.taggingSecret!,
         new TxHash(Fr.fromString(paylinkParams.txHash)),
         true, // grace period
         {

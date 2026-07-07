@@ -10,6 +10,11 @@ vi.mock("@obsidion/front-core", () => ({
       upsertL1WalletContact: mockUpsertL1WalletContact,
     })),
   },
+  isZeroAddress: (value: string | undefined | null) => {
+    if (!value) return false
+    const hex = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value
+    return (hex.length === 40 || hex.length === 64) && /^0+$/.test(hex)
+  },
 }))
 
 vi.mock("viem", () => ({
@@ -59,6 +64,14 @@ describe("upsertDepositL1WalletContact", () => {
     await upsertDepositL1WalletContact({
       address: "unknown",
       walletName: "Rainbow",
+    })
+
+    expect(mockUpsertL1WalletContact).not.toHaveBeenCalled()
+  })
+
+  it("does not persist a contact for a mint (zero-address funder)", async () => {
+    await upsertDepositL1WalletContact({
+      address: "0x0000000000000000000000000000000000000000",
     })
 
     expect(mockUpsertL1WalletContact).not.toHaveBeenCalled()

@@ -11,7 +11,12 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
     let onShareLink = EventDispatcher()
     let onCancelPaylink = EventDispatcher()
     let onRefundCancel = EventDispatcher()
+    let onConfirmRefund = EventDispatcher()
     let onDone = EventDispatcher()
+    // React owns the amount→confirm step: the draft-carrying "Create link" tap
+    // and the confirm-sheet swipe/X dismiss.
+    let onCreateLink = EventDispatcher()
+    let onCancelConfirm = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -19,9 +24,10 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
             let contentView = SendFundsLinkContentView(
                 viewModel: viewModel,
                 onBack: { [weak self] in self?.onBack() },
-                onSendTap: { [weak self] amount, expirationDays, protectionEnabled, validationType, validationValue in
+                onSendTap: { [weak self] amount, note, expirationDays, protectionEnabled, validationType, validationValue in
                     self?.onSendTap([
                         "amount": amount,
+                        "note": note,
                         "expirationDays": expirationDays,
                         "protectionEnabled": protectionEnabled,
                         "validationType": validationType,
@@ -32,7 +38,19 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
                 onShareLink: { [weak self] in self?.onShareLink() },
                 onCancelPaylink: { [weak self] in self?.onCancelPaylink() },
                 onRefundCancel: { [weak self] in self?.onRefundCancel() },
-                onDone: { [weak self] in self?.onDone() }
+                onConfirmRefund: { [weak self] in self?.onConfirmRefund() },
+                onDone: { [weak self] in self?.onDone() },
+                onCreateLink: { [weak self] amount, note, expirationDays, protectionEnabled, validationType, validationValue in
+                    self?.onCreateLink([
+                        "amount": amount,
+                        "note": note,
+                        "expirationDays": expirationDays,
+                        "protectionEnabled": protectionEnabled,
+                        "validationType": validationType,
+                        "validationValue": validationValue,
+                    ])
+                },
+                onCancelConfirm: { [weak self] in self?.onCancelConfirm() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
@@ -65,8 +83,10 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
             claimMethod: dict["claimMethod"] as? String ?? "",
             claimableBy: dict["claimableBy"] as? String ?? "",
             amountFormatted: dict["amountFormatted"] as? String ?? "",
+            note: dict["note"] as? String ?? "",
             counterparty: dict["counterparty"] as? String ?? "",
             createdOn: dict["createdOn"] as? String ?? "",
+            expiryDuration: dict["expiryDuration"] as? String ?? "",
             expirationStatus: dict["expirationStatus"] as? String ?? ""
         )
     }

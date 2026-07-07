@@ -66,6 +66,7 @@
     "@zkpassport/registry": "0.14.0",
     "@zkpassport/utils": "0.36.1",
     "buffer": "^6.0.3",
+    "cbor-x": "^1.6.4",
     "dotenv": "^16.4.7",
     "eventemitter3": "^5.0.1",
     "lodash-es": "^4.17.21",

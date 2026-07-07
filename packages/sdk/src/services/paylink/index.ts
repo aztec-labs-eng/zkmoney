@@ -10,7 +10,24 @@ export { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
 export { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
 export { NamePaylinkProcessor } from "./processors/NamePaylinkProcessor.js"
 export { TwitterPaylinkProcessor } from "./processors/TwitterPaylinkProcessor.js"
-export { PaylinkStorageClient } from "./PaylinkStorageClient.js"
+export { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
+export {
+  buildPaylinkNoteView,
+  unpackPaylinkData,
+  type PaylinkClaimWindowStatus,
+  type PaylinkNoteData,
+  type PaylinkNoteView,
+  type RawPaylinkNote,
+} from "./paylinkNoteData.js"
+export {
+  buildPaylinkCompleteAddress,
+  derivePaylinkKeys,
+  derivePaylinkTaggingSecretKey,
+  reconstructPaylinkPublicKeys,
+  registerPaylinkContractWithKeys,
+  type PaylinkDerivedKeyMaterial,
+  type PaylinkKeyMaterial,
+} from "./paylinkKeys.js"
 export type {
   CommitmentInput,
   DirectClaimInput,

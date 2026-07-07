@@ -1,9 +1,9 @@
 # envs/staging
 
 **Production-shape, on testnet.** This is where the cloud-native deployment lives — ECS/Fargate,
-ALB, RDS, EventBridge, SQS, SSM Parameter Store. The point of staging in this repo is to be a faithful
-replica of `prod`; the only meaningful differences are network (testnet vs mainnet), AWS account,
-and required-reviewer policy.
+ALB, RDS, EventBridge, SQS, SSM Parameter Store. The point of staging in this repo is to be a
+faithful replica of `prod`; the only meaningful differences are network (testnet vs mainnet), AWS
+account, and required-reviewer policy.
 
 If staging works, prod works. That promise is why the dev tier (`envs/dev/`) — single-VM compose —
 does not live in this directory.
@@ -16,9 +16,9 @@ Scheduled Task — functional, future-shape is a proper EventBridge cron.
 
 ## What this manages today
 
-- SSM Parameter Store entries under `/obsidion/staging/*` — one SecureString
-  parameter per env-var, walked via `GetParametersByPath` by each ECS task at
-  startup, and per-key reads in the contracts-deploy CI workflow.
+- SSM Parameter Store entries under `/obsidion/staging/*` — one SecureString parameter per env-var,
+  walked via `GetParametersByPath` by each ECS task at startup, and per-key reads in the
+  contracts-deploy CI workflow.
 - `address-registry` module — S3 + CloudFront for `addresses/<version>.json` and
   `addresses/latest.json`. OAC-locked; only CloudFront can read.
 - GitHub Actions OIDC role (`github-actions-staging`) — read on the secret prefix, write on the
@@ -55,8 +55,8 @@ After apply:
 ## First-time apply: chicken-and-egg with ECR
 
 The ECR repo is created with `image_tag_mutability = "IMMUTABLE"` and the service modules consume
-per-service image tags (`fees_image_tag`, `ens_gateway_image_tag`, `bridge_relayer_image_tag`,
-`email_registry_image_tag`). `terraform.tfvars.example` defaults each of those to `"latest"`. There
+per-service image tags (`fees_image_tag`, `email_registry_image_tag`,
+`account_service_image_tag`). `terraform.tfvars.example` defaults each of those to `"latest"`. There
 is no per-service image build/push workflow yet (only `deploy-contracts-{dev,staging}.yml` exist
 under `.github/workflows/`).
 
@@ -86,8 +86,3 @@ shape. The paylink Lambdas are wired to API Gateway HTTP API v2 (`payload_format
 which expects `{ statusCode, body, headers }`. **Until real Lambda zips are built and deployed,
 every call to the paylink API returns a malformed response.** The stack applies cleanly, but
 `GET /paylink/{hash}` and `POST /paylink/store` are non-functional.
-
-The real Lambda source lives at `packages/backend/paylinkStorage/` (a per-handler split of
-`paylinkStorage/app.ts`). A `paylink-store` deploy workflow that builds these into zips and points
-`paylink_{get,store}_lambda_zip_path` at the result is TBD; until it lands, the stub is the
-placeholder.

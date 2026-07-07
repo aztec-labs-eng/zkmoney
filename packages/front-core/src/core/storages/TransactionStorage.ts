@@ -26,6 +26,7 @@ import {
   QUEUE_STATUS,
   LOG_PREFIX,
   TRANSACTION_ACTIONS,
+  normalizeTxHash,
 } from "../services/transactions"
 import { globalEventEmitter } from "../services"
 import { AccountStorage } from "./AccountStorage"
@@ -536,11 +537,13 @@ export class TransactionStorage {
    * process. Never throws.
    */
   public async findByTxHash(txHash: string): Promise<TokenTransaction | null> {
+    // Case-insensitive: a peer can replay a transfer with alternate hex casing.
+    const target = normalizeTxHash(txHash)
     return this.withSerializedTransactions(
       (transactions) => {
         const match = transactions.find(
           (tx) =>
-            tx.txHash === txHash &&
+            normalizeTxHash(tx.txHash ?? "") === target &&
             (tx.action === TokenActionEnum.SEND || tx.action === TokenActionEnum.RECEIVE),
         )
         return (match as TokenTransaction | undefined) ?? null
@@ -574,13 +577,15 @@ export class TransactionStorage {
     memo?: string
     xmtpMessageId?: string
   }): Promise<{ tx: TokenTransaction; inserted: boolean }> {
+    // Normalize once: dedupe and persist on canonical hex so case-replay can't double-insert.
+    const txHash = normalizeTxHash(input.txHash)
     const result = await this.withSerializedTransactions<{
       tx: TokenTransaction
       inserted: boolean
     }>(
       (transactions) => {
         const existing = transactions.find(
-          (tx) => tx.action === TokenActionEnum.RECEIVE && tx.txHash === input.txHash,
+          (tx) => tx.action === TokenActionEnum.RECEIVE && normalizeTxHash(tx.txHash ?? "") === txHash,
         ) as TokenTransaction | undefined
         if (existing) {
           return { tx: existing, inserted: false }
@@ -591,7 +596,7 @@ export class TransactionStorage {
           token: input.token,
           timestamp: input.timestamp,
           status: TRANSACTION_STATUS.SUCCESS as TransactionStatus,
-          txHash: input.txHash,
+          txHash,
           from: input.from,
           to: input.to,
           senderL2Address: input.senderL2Address,
@@ -731,6 +736,9 @@ export class TransactionStorage {
       paylink?: string
       partialAddress?: string
       tokenAddress?: string
+      taggingSecret?: string
+      fromClaimable?: number
+      untilClaimable?: number
     },
   ): Promise<boolean> {
     return this.updateTransaction(
@@ -741,6 +749,9 @@ export class TransactionStorage {
         if (fields.paylink !== undefined) ptx.paylink = fields.paylink
         if (fields.partialAddress !== undefined) ptx.partialAddress = fields.partialAddress
         if (fields.tokenAddress !== undefined) ptx.tokenAddress = fields.tokenAddress
+        if (fields.taggingSecret !== undefined) ptx.taggingSecret = fields.taggingSecret
+        if (fields.fromClaimable !== undefined) ptx.fromClaimable = fields.fromClaimable
+        if (fields.untilClaimable !== undefined) ptx.untilClaimable = fields.untilClaimable
       },
     )
   }
@@ -750,7 +761,7 @@ export class TransactionStorage {
    * `queueId`. Used by the `TxLifecycleService.subscribeToProvingProgress`
    * bridge at MINING start, where two separate writes (one for status, one
    * for hash) would race on the load → mutate → save cycle and one could
-   * clobber the other (Codex round-N MUST-FIX 1). One updateTransaction
+   * clobber the other. One updateTransaction
    * call mutates both fields against the same loaded snapshot, so neither
    * field can be lost.
    *
@@ -902,6 +913,11 @@ export class TransactionStorage {
     partialAddress?: string,
     tokenAddress?: string,
     paylink?: string,
+    refundFields?: {
+      taggingSecret?: string
+      fromClaimable?: number
+      untilClaimable?: number
+    },
   ): Promise<void> {
     const queueItem = this.findQueueItem(queueId)
     if (!queueItem) {
@@ -928,7 +944,10 @@ export class TransactionStorage {
       partialAddress,
       tokenAddress,
       paylink,
-    })
+      taggingSecret: refundFields?.taggingSecret,
+      fromClaimable: refundFields?.fromClaimable,
+      untilClaimable: refundFields?.untilClaimable,
+    } as Partial<PaylinkTransaction>)
   }
 
   /**

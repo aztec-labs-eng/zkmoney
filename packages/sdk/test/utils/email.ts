@@ -15,7 +15,7 @@ export const GOOGLE_CLIENT_ID =
 export const APPLE_AUD = process.env.APPLE_AUD || "signin.obsidion.xyz"
 
 export const EMAIL_REGISTRY_URL =
-  process.env.EMAIL_REGISTRY_URL || `http://localhost:${SERVICE_PORTS.emailRegistry}/email`
+  process.env.EMAIL_REGISTRY_URL || `http://localhost:${SERVICE_PORTS.oidcKeyRegistry}/email`
 
 export const GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 export const APPLE_CERTS_URL = "https://appleid.apple.com/auth/keys"

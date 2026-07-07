@@ -3,30 +3,25 @@ import SwiftUI
 
 final class QRViewModel: ObservableObject {
     @Published var visible: Bool = false
-    @Published var userName: String = ""
-    @Published var userHandle: String = ""
     @Published var payload: String = ""
     @Published var displayLabel: String? = nil
 }
 
 struct NativeQRContentView: View {
     @ObservedObject var viewModel: QRViewModel
-    var onBack: () -> Void
-    var onHelp: () -> Void
+    var onDismiss: () -> Void
     var onShare: () -> Void
-    var onScan: () -> Void
+    var onCopy: () -> Void
     var onScanResult: (String) -> Void
 
     var body: some View {
         QRCodeView(
-            userName: viewModel.userName,
-            userHandle: viewModel.userHandle,
+            visible: viewModel.visible,
             payload: viewModel.payload,
             displayLabel: viewModel.displayLabel,
-            onBack: onBack,
-            onHelp: onHelp,
+            onDismiss: onDismiss,
             onShare: onShare,
-            onScan: onScan,
+            onCopy: onCopy,
             onScanResult: onScanResult
         )
     }
@@ -37,9 +32,8 @@ public final class NativeQRExpoView: ExpoView {
     let viewModel = QRViewModel()
 
     let onBack = EventDispatcher()
-    let onHelp = EventDispatcher()
     let onShare = EventDispatcher()
-    let onScan = EventDispatcher()
+    let onCopy = EventDispatcher()
     let onScanResult = EventDispatcher()
 
     public override func didMoveToWindow() {
@@ -47,18 +41,10 @@ public final class NativeQRExpoView: ExpoView {
         if window != nil && hostingController == nil {
             let contentView = NativeQRContentView(
                 viewModel: viewModel,
-                onBack: { [weak self] in
-                    print("[NativeQR] onBack tapped")
-                    self?.onBack()
-                },
-                onHelp: { [weak self] in self?.onHelp() },
-                onShare: { [weak self] in
-                    print("[NativeQR] onShare tapped")
-                    self?.onShare()
-                },
-                onScan: { [weak self] in self?.onScan() },
+                onDismiss: { [weak self] in self?.onBack() },
+                onShare: { [weak self] in self?.onShare() },
+                onCopy: { [weak self] in self?.onCopy() },
                 onScanResult: { [weak self] payload in
-                    print("[NativeQR] onScanResult: \(payload)")
                     self?.onScanResult(["payload": payload])
                 }
             )

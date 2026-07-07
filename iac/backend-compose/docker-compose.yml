@@ -112,25 +112,6 @@ services:
       postgres: { condition: service_healthy }
       postgres-multidb-init: { condition: service_completed_successfully }
 
-  paylink-storage:
-    <<: *common
-    build:
-      context: ../..
-      dockerfile: iac/backend-compose/Dockerfile.service
-      args:
-        SERVICE_DIR: packages/backend/paylinkStorage
-    environment:
-      NETWORK: ${NETWORK:-testnet}
-      PORT: 5020
-    ports: ["5020:5020"]
-    volumes:
-      - paylink-data:/repo/packages/backend/paylinkStorage/data
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:5020/health >/dev/null || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
   # GATEWAY_SIGNER_PRIVATE_KEY, DEPLOYER_PRIVATE_KEY, L1_RPC_URL are loaded from
   # /obsidion/<tier>/ens-gateway/ via loadSecretsIntoEnv() at startup
   # when OBSIDION_TIER is set.
@@ -221,7 +202,6 @@ services:
 
 volumes:
   pgdata:
-  paylink-data:
 
 networks:
   backend: {}

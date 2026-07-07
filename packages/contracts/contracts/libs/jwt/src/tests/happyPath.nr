@@ -15,11 +15,13 @@ fn test_verify_jwt_with_jwt_input() {
     let jwk_id : Field = claims.jwk_id;
     let pre_email_hash : Field = claims.pre_email_hash;
     let aud_hash : Field = claims.aud_hash;
+    let iss_hash : Field = claims.iss_hash;
 
     // These assertions would be done in the smart contract
     assert(jwk_id == 0x09da8db7854d9e52609f9bc5406ec19e54c68adbe15f553e7b2af1d606d27453);
-    assert(aud_hash == 0x11a5b0d04b88e88fd880d723ce97d17960847e697ba302189ce5b088e9bca651);
-    assert(pre_email_hash == 0x23a418e916757dca7078c11a7c4070c4381c0bd5de13e57bbdaec90d5f9d1bc1)
+    assert(aud_hash == 0x26144bb490f0c09b602239f94cd334aa9b8c8d525f45914637bb8c092d3178cc);
+    assert(pre_email_hash == 0x2aa92d09f5b00c647ba5c0c49e9c275c310067d9ba3c31ec0f01ddcf1d5c3e74);
+    assert(iss_hash == 0x14235fd1a6b73c4bdbc8bc5283cc03e2961bd924945f79daf90f307b2f345637)
 }
 
 
@@ -71,4 +73,3 @@ fn change_the_public_key_e() {
     // this will fail later in all implementations as they should check the jwd_id against the allowlist
     assert(claims.jwk_id == 0x09da8db7854d9e52609f9bc5406ec19e54c68adbe15f553e7b2af1d606d27453);
 }
-

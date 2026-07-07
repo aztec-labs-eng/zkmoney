@@ -15,6 +15,10 @@ struct ContactChatMessage: Identifiable, Hashable {
         case outgoingSend(status: Status)
         case outgoingRequest
         case incomingRequest
+        /// An outgoing request the contact rejected (left, strikethrough amount,
+        /// "Rejected" pill). A fulfilled outgoing request instead maps to
+        /// `incomingReceive` (the requester received the funds).
+        case declinedRequest
         /// Onchain transfer out of the wallet (right-aligned, gradient bubble).
         case withdrawal(status: Status)
         /// Onchain transfer into the wallet (left-aligned, white-10% bubble).
@@ -55,6 +59,7 @@ struct ContactChatMessageDTO: Codable {
         case "sent-cancelled":        role = .outgoingSend(status: .cancelled)
         case "request-out":           role = .outgoingRequest
         case "request-in":            role = .incomingRequest
+        case "request-declined":      role = .declinedRequest
         case "withdrawal-confirmed":  role = .withdrawal(status: .confirmed)
         case "withdrawal-pending":    role = .withdrawal(status: .pending)
         case "withdrawal-failed":     role = .withdrawal(status: .failed)

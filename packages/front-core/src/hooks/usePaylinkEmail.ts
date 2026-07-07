@@ -6,18 +6,26 @@ import {
   ContractService,
   PaylinkParams,
   DEFAULT_CONTRACTS,
-  Network,
   SubmittedPendingRecordPersistError,
   isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
-import { TxLifecycleService, TransactionStorage, NetworkStorage } from "src/core"
-import { globalEventEmitter } from "src/core/services"
+import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
+import {
+  TxLifecycleService,
+  TransactionStorage,
+  isRefundInFlight,
+  markRefundInFlight,
+  clearRefundInFlight,
+  isPaylinkAlreadySpentRevert,
+  PAYLINK_ALREADY_SPENT_MESSAGE,
+} from "src/core"
+import { reconcilePostSubmitFailure } from "./reconcilePostSubmitFailure"
 import {
   useAccountContext,
   useAssetContext,
   useAztecContext,
-  usePaylinkRegistryContext,
+  useOidcKeyRegistryContext,
 } from "src/contexts"
 import { Asset, PaylinkTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -32,10 +40,12 @@ export interface EmailPaymentResult {
   queueId?: string
   paylinkParams?: PaylinkParams
   /**
-   * Typed flag for the `SubmittedPendingRecordPersistError` path. See
-   * `usePaylink.ts` —
-   * caller must treat this as a non-retryable submitted state to avoid
-   * double-escrow on Send re-tap.
+   * Typed flag for any POST-SUBMIT create failure — the
+   * `SubmittedPendingRecordPersistError` pending-record path OR a later
+   * patch/link-generation step that throws after the deploy tx is on-chain.
+   * See `usePaylink.ts`. Callers MUST treat it as a non-retryable submitted
+   * state (re-tapping would double-escrow). Distinct from `success: false`
+   * with a generic error string (pre-submit).
    */
   submittedTrackingFailed?: boolean
 }
@@ -58,7 +68,7 @@ export const usePaylinkEmail = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService, teeSigner, assets } = useAssetContext()
-  const { registryUrl, emailRegistryAddress, paylinkStorageUrl } = usePaylinkRegistryContext()
+  const { oidcKeyRegistryAddress } = useOidcKeyRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
@@ -67,7 +77,7 @@ export const usePaylinkEmail = () => {
 
   useEffect(() => {
     const initService = async () => {
-      if (!obsidionWallet || !tokenService || !obsidionAccount || !emailRegistryAddress) return
+      if (!obsidionWallet || !tokenService || !obsidionAccount || !oidcKeyRegistryAddress) return
 
       try {
         const service = new PaylinkService(
@@ -75,8 +85,7 @@ export const usePaylinkEmail = () => {
           obsidionAccount,
           tokenService,
           ContractService.getInstance(),
-          emailRegistryAddress,
-          paylinkStorageUrl,
+          oidcKeyRegistryAddress,
         )
 
         await new Promise((resolve) => setTimeout(resolve, 100))
@@ -87,7 +96,7 @@ export const usePaylinkEmail = () => {
     }
 
     initService()
-  }, [obsidionWallet, tokenService, obsidionAccount, emailRegistryAddress])
+  }, [obsidionWallet, tokenService, obsidionAccount, oidcKeyRegistryAddress])
 
   // Fan the TEE signer from `AssetContext` into this hook's own
   // `PaylinkService` instance — the exact mirror of the effect in
@@ -101,16 +110,14 @@ export const usePaylinkEmail = () => {
     paylinkService.setTeeSigner(teeSigner)
   }, [paylinkService, teeSigner])
 
-  const matchesEmailPayment = (
-    payToEmailSecret: string,
-    obsidionAccountAddress: string,
-  ) => (tx: any) =>
-    "emailPaymentAction" in tx &&
-    tx.emailPaymentAction === "Pay To Email" &&
-    "payToEmailSecret" in tx &&
-    tx.payToEmailSecret === payToEmailSecret &&
-    "obsidionAccountAddress" in tx &&
-    tx.obsidionAccountAddress === obsidionAccountAddress
+  const matchesEmailPayment =
+    (payToEmailSecret: string, obsidionAccountAddress: string) => (tx: any) =>
+      "emailPaymentAction" in tx &&
+      tx.emailPaymentAction === "Pay To Email" &&
+      "payToEmailSecret" in tx &&
+      tx.payToEmailSecret === payToEmailSecret &&
+      "obsidionAccountAddress" in tx &&
+      tx.obsidionAccountAddress === obsidionAccountAddress
 
   const markTransactionAsClaimed = useCallback(
     async (payToEmailSecret: string, obsidionAccountAddress: string): Promise<boolean> => {
@@ -178,15 +185,43 @@ export const usePaylinkEmail = () => {
          * Consumer owns the synth-row terminalize via this callback.
          */
         onPreDispatchAbortTerminalized?: () => void
+        /**
+         * Lazy-start: forwarded into `createPaylinkContract` → `wallet.sendTx`
+         * so the UI can block sign/prove/submit until the user confirms. The
+         * speculative (lazy) caller passes ONLY this (no `isCancelled`) and
+         * owns the single CANCELLED write via `onRowPersisted` + its own
+         * idempotent teardown. Undefined for the eager path.
+         */
+        confirmGate?: Promise<unknown>
+        /**
+         * Lazy-start: fired synchronously immediately after the pre-submit
+         * synth row is persisted, so a speculative caller can anchor its
+         * cancel-ownership on the row-persist boundary (the row exists before
+         * the run parks on `confirmGate`).
+         */
+        onRowPersisted?: () => void
       },
+      /**
+       * Explicit claim-window length in seconds. Mirrors
+       * `usePaylink.createDirectPaylink` — positive finite wins over the
+       * `expirationDays` day path.
+       */
+      expirySecondsOverride?: number,
     ): Promise<EmailPaymentResult> => {
-      if (!paylinkService || !obsidionWallet || !obsidionAccount || !emailRegistryAddress) {
+      if (!paylinkService || !obsidionWallet || !obsidionAccount || !oidcKeyRegistryAddress) {
         return { success: false, error: "Payment service not initialized" }
       }
 
       setIsProcessing(true)
       const { queueId, operationId } = ids
       setCurrentQueueId(queueId)
+
+      // Submit-boundary tracking — see `usePaylink.ts` for the rationale.
+      // `submitted` flips true only once `createPaylinkContract` returns a
+      // txHash; the generic catch reads it to tell a POST-submit failure apart
+      // from a true pre-submit failure. Declared outside `try` for the catch.
+      let submitted = false
+      let submittedTxHash: string | undefined
 
       try {
         // Compute email commitment hash
@@ -198,7 +233,12 @@ export const usePaylinkEmail = () => {
         // Compute timestamps
         const nowSeconds = BigInt(Math.floor(Date.now() / 1000))
         const fromClaimable = nowSeconds
-        const untilClaimable = nowSeconds + BigInt(expirationDays * 86400)
+        const useOverride =
+          expirySecondsOverride !== undefined &&
+          Number.isFinite(expirySecondsOverride) &&
+          expirySecondsOverride > 0
+        const untilClaimable =
+          nowSeconds + BigInt(useOverride ? expirySecondsOverride : expirationDays * 86400)
 
         // Parse amount to bigint with decimals
         const amountBigInt = BigInt(Math.round(parseFloat(amount) * 10 ** selectedAsset.decimals))
@@ -207,9 +247,13 @@ export const usePaylinkEmail = () => {
           amount: amountBigInt,
           hash: emailHash,
           token: AztecAddress.fromString(selectedAsset.address),
+          // Email paylinks bind the ZKJWT verifying-key hash into the
+          // PaylinkNote; the SDK's EmailPaylinkProcessor asserts it is present
+          // (PaylinkEmail.deposit takes vkey_hash as a deposit arg, ULT-79).
+          vkey_hash: Fr.fromString(ZKJWT_VKEY_HASH),
           from_claimable: fromClaimable,
           until_claimable: untilClaimable,
-          registry_address: emailRegistryAddress,
+          registry_address: oidcKeyRegistryAddress,
         }
 
         const usedToken = {
@@ -231,6 +275,10 @@ export const usePaylinkEmail = () => {
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
           tokenAddress: selectedAsset.address,
         })
+        // Lazy-start: the synth row now exists — let a speculative caller
+        // anchor its cancel-ownership on this boundary (fires before the run
+        // parks on `confirmGate` inside `createPaylinkContract`).
+        opts?.onRowPersisted?.()
 
         // Pre-dispatch isCancelled gate (immediate-cancel-dismiss).
         // Closes the front-core-side pre-`createPaylinkContract`
@@ -254,11 +302,16 @@ export const usePaylinkEmail = () => {
           {
             operationId,
             ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
+            ...(opts?.confirmGate !== undefined ? { confirmGate: opts.confirmGate } : {}),
             resolveSpendMetadata,
           },
         )
 
         const txHash = paylinkParams.txHash
+        // On-chain submit boundary crossed: anything that throws below has a
+        // submitted deploy tx behind it (see the generic catch).
+        submitted = true
+        submittedTxHash = txHash
 
         // Patch txHash + secret + partialAddress BEFORE generatePaymentLink.
         // See usePaylink.ts for rationale —
@@ -268,6 +321,9 @@ export const usePaylinkEmail = () => {
         await txLifecycleService.patchPaylinkSynthRow(queueId, {
           payToEmailSecret: paylinkParams.secret.toString(),
           partialAddress: paylinkParams.initHash.toString(),
+          taggingSecret: paylinkParams.taggingSecret?.toString(),
+          fromClaimable: Number(fromClaimable),
+          untilClaimable: Number(untilClaimable),
         })
 
         // Generate encrypted payment link
@@ -312,8 +368,7 @@ export const usePaylinkEmail = () => {
         }
         // AbortError early-return. See usePaylink.ts for the rationale.
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort) {
           return {
             success: false,
@@ -351,6 +406,19 @@ export const usePaylinkEmail = () => {
             submittedTrackingFailed: true,
           }
         }
+        // Post-submit failure (deploy tx on-chain, a later step threw): parity
+        // with `usePaylink.createDirectPaylink` — leave the row for
+        // reconciliation and flag `submittedTrackingFailed`. See
+        // `reconcilePostSubmitFailure`.
+        if (submitted) {
+          return await reconcilePostSubmitFailure(
+            txLifecycleService,
+            queueId,
+            submittedTxHash,
+            error,
+            "[usePaylinkEmail]",
+          )
+        }
         console.error("Failed to create email paylink:", error)
         txLifecycleService.completeTransaction(
           queueId,
@@ -366,13 +434,7 @@ export const usePaylinkEmail = () => {
         setIsProcessing(false)
       }
     },
-    [
-      paylinkService,
-      obsidionWallet,
-      obsidionAccount,
-      emailRegistryAddress,
-      txLifecycleService,
-    ],
+    [paylinkService, obsidionWallet, obsidionAccount, oidcKeyRegistryAddress, txLifecycleService],
   )
 
   /**
@@ -487,8 +549,7 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort && opts.isCancelled?.()) {
           return { success: false, error: "AbortError", queueId }
         }
@@ -637,8 +698,7 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort && opts.isCancelled?.()) {
           return { success: false, error: "AbortError", queueId }
         }
@@ -711,7 +771,37 @@ export const usePaylinkEmail = () => {
       const { queueId, operationId } = ids
       setCurrentQueueId(queueId)
 
+      // Double-refund guard. If a refund is already in progress, return an error.
+      const secretStr = paylinkParams.secret.toString()
+      const accountStr = obsidionAccount.getAddress().toString()
+      if (isRefundInFlight(secretStr)) {
+        setIsProcessing(false)
+        return { success: false, error: "A refund for this paylink is already in progress." }
+      }
+      // if no guard is set, set it
+      markRefundInFlight(secretStr)
       try {
+        const existing = await TransactionStorage.get().getTransactions()
+        const payRow = existing.find(matchesEmailPayment(secretStr, accountStr)) as
+          | PaylinkTransaction
+          | undefined
+        if (payRow?.isRefunded) {
+          // Clear the guard the early-return holds so a legitimately-refunded
+          // row doesn't leave it stuck (matches the `finally` semantics).
+          clearRefundInFlight(secretStr)
+          setIsProcessing(false)
+          return { success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE }
+        }
+      } catch (lookupErr) {
+        console.warn("[usePaylinkEmail] refund pre-flight row lookup failed:", lookupErr)
+      }
+
+      try {
+        // Must have knowledge of the tagging secret to refund.
+        if (!paylinkParams.taggingSecret) {
+          return { success: false, error: "Tagging secret not found" }
+        }
+
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
         const decimals = usdcAsset?.decimals ?? 6
         const usedToken = {
@@ -730,7 +820,7 @@ export const usePaylinkEmail = () => {
           action: PaylinkActionEnum.CLAIM_BACK,
           flavor: "email",
           token: usedToken,
-          obsidionAccountAddress: obsidionAccount.getAddress().toString(),
+          obsidionAccountAddress: accountStr,
           tokenAddress: usdcAsset?.address,
         })
 
@@ -749,7 +839,7 @@ export const usePaylinkEmail = () => {
           DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams.secret,
           paylinkParams.initHash,
-          paylinkParams.ciphertext,
+          paylinkParams.taggingSecret,
           new TxHash(Fr.fromString(paylinkParams.txHash)),
           gracePeriod,
           {
@@ -765,10 +855,8 @@ export const usePaylinkEmail = () => {
         await result.txPromise
         // NOTE: polling-loop owns terminal SUCCESS write.
 
-        markTransactionAsRefunded(
-          paylinkParams.secret.toString(),
-          obsidionAccount.getAddress().toString(),
-        )
+        // mark the transaction as refunded
+        await markTransactionAsRefunded(secretStr, accountStr)
 
         return {
           success: true,
@@ -787,8 +875,7 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort && opts.isCancelled?.()) {
           return { success: false, error: "AbortError", queueId }
         }
@@ -812,6 +899,16 @@ export const usePaylinkEmail = () => {
             queueId,
           }
         }
+        // Interim backstop — see `usePaylink.refundPaylink`.
+        if (isPaylinkAlreadySpentRevert(error)) {
+          await txLifecycleService.completeTransaction(
+            queueId,
+            QueueStatus.FAILED,
+            undefined,
+            PAYLINK_ALREADY_SPENT_MESSAGE,
+          )
+          return { success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE, queueId }
+        }
         console.error("Failed to refund payment:", error)
         await txLifecycleService.completeTransaction(
           queueId,
@@ -824,6 +921,7 @@ export const usePaylinkEmail = () => {
           error: error instanceof Error ? error.message : "Unknown error occurred",
         }
       } finally {
+        clearRefundInFlight(secretStr)
         setIsProcessing(false)
       }
     },
@@ -851,151 +949,6 @@ export const usePaylinkEmail = () => {
     [paylinkService],
   )
 
-  /**
-   * Send a paylink notification email to the recipient.
-   */
-  const sendPaylinkEmail = useCallback(
-    async (email: string, paylink: string, txHash: string, networkId: string): Promise<boolean> => {
-      const network = (await NetworkStorage.get().getNetwork()).type
-      if (network === Network.SANDBOX) {
-        console.log("Skipping paylink email in sandbox")
-        return false
-      }
-
-      // TODO: mailgun is not supported for alpha
-      // try {
-      //   const response = await fetch(`${registryUrl}/api/mailgun/send-paylink`, {
-      //     method: "POST",
-      //     headers: {
-      //       "Content-Type": "application/json",
-      //     },
-      //     body: JSON.stringify({ email, paylink, txHash, networkId }),
-      //   })
-
-      //   if (!response.ok) {
-      //     const errorText = await response.text()
-      //     console.error("Error response:", errorText)
-      //     throw new Error(`Failed to send email: ${response.status} - ${errorText}`)
-      //   }
-      return true
-      // } catch (error) {
-      //   console.error("Failed to send paylink email:", error)
-      //   return false
-      // }
-    },
-    [registryUrl],
-  )
-
-  /**
-   * gate the recipient notification on the row reaching SUCCESS.
-   * Without this, the email fires post-submit but pre-mine
-   * — a later cancel-race win would leave the recipient with a stale link
-   * for a paylink the on-chain contract has rejected.
-   *
-   * Subscribes to `globalEventEmitter.transactionsUpdated`. On each event,
-   * looks up the row by `txHash` (stable across the row's lifetime; queueId
-   * gets cleared on terminal). On SUCCESS → fire `sendPaylinkEmail` + unsub.
-   * On FAILED/CANCELLED/REPLACED → unsub without firing. Idempotent under
-   * duplicate emits via the local `fired` flag.
-   *
-   * Bounded TTL (`SCHEDULE_EMAIL_TTL_MS`). A row
-   * stuck in MINING (lost storage write, disabled lifecycle loop) used to
-   * leak the global listener for the rest of the app session. After TTL the
-   * scheduler drops the listener regardless of status — the email is lost,
-   * but the listener doesn't accumulate. Callers can also detach early via
-   * the returned unsub handle (e.g. on component unmount).
-   */
-  const scheduleEmailNotificationOnSuccess = useCallback(
-    (
-      queueId: string,
-      email: string,
-      paylink: string,
-      txHash: string,
-      networkId: string = "",
-    ): (() => void) => {
-      let fired = false
-      let unsub: (() => void) | undefined
-      let timeoutHandle: ReturnType<typeof setTimeout> | undefined
-
-      const stop = () => {
-        if (unsub) {
-          unsub()
-          unsub = undefined
-        }
-        if (timeoutHandle !== undefined) {
-          clearTimeout(timeoutHandle)
-          timeoutHandle = undefined
-        }
-      }
-
-      const check = async () => {
-        if (fired) return
-        try {
-          const txs = await TransactionStorage.get().getTransactions()
-          // Re-check `fired` after the await: the initial check + a
-          // transactionsUpdated emit can both reach this point with the
-          // closure flag still false. JS is single-threaded so the
-          // synchronous `if (fired) return; fired = true` block below is
-          // atomic — only one path lands the side effect.
-          if (fired) return
-          const row = txs.find((t) => (t.txHash ?? "") === txHash)
-          if (!row) return // row may not be loaded yet on cold-launch
-          const detailed = (row as { detailedStatus?: QueueStatus }).detailedStatus
-          if (detailed === QueueStatus.SUCCESS) {
-            fired = true
-            stop()
-            sendPaylinkEmail(email, paylink, txHash, networkId).catch((err) => {
-              console.error("[usePaylinkEmail] gated sendPaylinkEmail failed:", err)
-            })
-          } else if (
-            detailed === QueueStatus.FAILED ||
-            detailed === QueueStatus.CANCELLED ||
-            detailed === QueueStatus.REPLACED
-          ) {
-            // Terminal-not-success: never notify the recipient.
-            fired = true
-            stop()
-          }
-        } catch (err) {
-          console.error("[usePaylinkEmail] scheduleEmailNotificationOnSuccess check failed:", err)
-        }
-      }
-
-      const listener = () => {
-        void check()
-      }
-      globalEventEmitter.onTransactionsUpdated(listener)
-      unsub = () => globalEventEmitter.offTransactionsUpdated(listener)
-
-      // 10-minute TTL — generous compared to typical paylink-create mine
-      // time (~30-60s) but bounded so a stuck-MINING row doesn't leak the
-      // listener forever.
-      timeoutHandle = setTimeout(() => {
-        if (!fired) {
-          fired = true
-          console.warn(
-            `[usePaylinkEmail] scheduleEmailNotificationOnSuccess TTL expired for txHash ${txHash} — dropping listener`,
-          )
-          stop()
-        }
-      }, 10 * 60 * 1000)
-
-      // Defensive: row may already be SUCCESS by the time we attach (very
-      // unlikely with mining latency but cheap to check).
-      void check()
-
-      // Return an unsub handle so callers can detach proactively (e.g.
-      // component unmount, user navigates away). Calling the returned
-      // handle sets `fired = true` and stops the listener — re-fire is a
-      // no-op.
-      return () => {
-        fired = true
-        stop()
-      }
-    },
-    [sendPaylinkEmail],
-  )
-
   return {
     paylinkService,
     isProcessing,
@@ -1007,7 +960,5 @@ export const usePaylinkEmail = () => {
     generatePaymentLink,
     markTransactionAsClaimed,
     markTransactionAsRefunded,
-    sendPaylinkEmail,
-    scheduleEmailNotificationOnSuccess,
   }
 }

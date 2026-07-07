@@ -28,12 +28,11 @@ SOURCE_DIRS = %w[Screens Components Theme Shapes Models].freeze
 #
 # As of the last ViewModel migration this list is empty — every VM has been
 # split out into a companion *ViewModel.swift file alongside its ContentView,
-# matching the OnboardingV2/* pattern. If a new screen lands with its VM
+# matching the OnboardingV3/* pattern. If a new screen lands with its VM
 # still inside its Native*ExpoView.swift file, the right fix is to split
 # the VM out (see PreviewApp/migrate_viewmodels.rb for the one-shot helper),
 # but you can also add the ContentView path here as a temporary measure.
 EXCLUDED_RELATIVE_PATHS = %w[
-  Screens/MessagesInbox/MessagesInboxContentView.swift
 ].freeze
 
 # Resources to bundle.

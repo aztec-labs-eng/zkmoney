@@ -11,7 +11,6 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
 import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import {
-  CompleteAddress,
   computeContractAddressFromInstance,
   ContractInstance,
   ContractInstanceWithAddress,
@@ -19,14 +18,11 @@ import {
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
-import { deriveKeys } from "@aztec/stdlib/keys"
+import { type PublicKey } from "@aztec/stdlib/keys"
 import { TxReceipt } from "@aztec/aztec.js/tx"
 import { Contract, ContractBase } from "@aztec/aztec.js/contracts"
-import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { TxEffect, TxHash } from "@aztec/stdlib/tx"
 import assert from "assert"
-import { Aes128 } from "@aztec/foundation/crypto/aes128"
-import { randomBytes } from "@aztec/foundation/crypto/random"
 import { Buffer } from "buffer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { siloNullifier } from "@aztec/stdlib/hash"
@@ -39,9 +35,7 @@ import {
   type ClaimSubmitContext,
 } from "./paylink/types.js"
 import { preparePaylinkClaimSubmit } from "./paylink/paylinkClaimSubmit.js"
-import { PaylinkStorageClient } from "./paylink/PaylinkStorageClient.js"
-
-import { hashAndTruncate } from "../utils/helper.js"
+import { encodePaylinkInline, decodePaylinkInline } from "./paylink/paylinkInlineCodec.js"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   PaylinkDirectClaimService,
@@ -50,25 +44,22 @@ import {
   PaylinkZKPNameClaimService,
 } from "./index.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
-import type {
-  SpendMetadata,
-  SpendMetadataResolver,
-} from "@oxide/oxide-client/token_operations_collector.js"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
+import {
+  registerPaylinkContractWithKeys,
+  reconstructPaylinkPublicKeys,
+  derivePaylinkKeys,
+  type PaylinkKeyMaterial,
+} from "./paylink/paylinkKeys.js"
+import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNoteData.js"
 
-const DOMAIN = "https://claim.zk.money"
+export type { PaylinkNoteView } from "./paylink/paylinkNoteData.js"
 
-/** Convert standard base64 to base64url (RN Buffer polyfill doesn't support "base64url" encoding) */
-function toBase64Url(b64: string): string {
-  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
-}
-
-/** Convert base64url back to standard base64 (also accepts standard base64 as-is) */
-function fromBase64Url(b64url: string): string {
-  let s = b64url.replace(/-/g, "+").replace(/_/g, "/")
-  while (s.length % 4) s += "="
-  return s
-}
+// Paylink base domain (ULT-79). Prod default; override per environment via the
+// PAYLINK_DOMAIN env var (e.g. https://paylink.staging.zk.money for staging), mirroring the
+// backend's ALLOWED_PAYLINK_DOMAINS env pattern.
+const DOMAIN = process.env.PAYLINK_DOMAIN ?? "https://paylink.zk.money"
 
 export type PaylinkInitParams = {
   // the amount of the paylink
@@ -77,6 +68,9 @@ export type PaylinkInitParams = {
   hash: FieldLike
   // the token that is being used for the paylink, for alpha this will be constant
   token: AztecAddress
+  // Optional zk proof verifying-key hash. Email paylinks require this and bind
+  // it into the PaylinkNote; other flavours leave the note field as zero.
+  vkey_hash?: FieldLike
   // these are the timestamps that the claimer has the claim the paylink
   // within, this also defines the rules on refunds and cancelling the paylink
   from_claimable: bigint
@@ -84,6 +78,7 @@ export type PaylinkInitParams = {
   // There may be occassions where the is a paylink where there is not an asssoicated registry
   // contract that is needed to verify some of the data in the proof provided by the claimer.
   registry_address?: AztecAddress
+  paylinkKeys?: PaylinkKeyMaterial
 }
 
 // These should match the contract name type
@@ -94,15 +89,17 @@ export type PaylinkParams = {
   txHash: string
   paylinkType: string
   amount: bigint
-  ciphertext: Fr[]
   commitment?: FieldLike
+  // The only public key a paylink can't derive from `secret`
+  taggingPublicKey: PublicKey
+  // Creator-only: the tagging secret behind `taggingPublicKey`.
+  taggingSecret?: Fr
 }
 
 export class PaylinkService extends ServiceBase {
   private sender: Account
   private tokenService: TokenService
   private contractService: ContractService // could also just get it from the singleton
-  private storageClient: PaylinkStorageClient
   private registryAddress?: AztecAddress // For email and identity verification
   public txEffect?: TxEffect
 
@@ -112,7 +109,6 @@ export class PaylinkService extends ServiceBase {
     tokenService: TokenService,
     contractService: ContractService,
     registryAddress?: AztecAddress,
-    paylinkStorageUrl?: string,
     teeSigner?: TeeSigner,
   ) {
     super(wallet, teeSigner)
@@ -120,7 +116,6 @@ export class PaylinkService extends ServiceBase {
     this.tokenService = tokenService
     this.contractService = contractService
     this.registryAddress = registryAddress
-    this.storageClient = new PaylinkStorageClient(paylinkStorageUrl)
   }
 
   /**
@@ -130,16 +125,16 @@ export class PaylinkService extends ServiceBase {
    * `preparePaylinkClaimSubmit` consumer.
    */
   private buildClaimSubmitContext(args: {
-    paylinkSecret: Fr
     paylinkInstance: ContractInstanceWithAddress
+    paylinkKeys: PaylinkKeyMaterial
     depositTxHash: TxHash
     feePaymentMethod?: FeePaymentMethod
   }): ClaimSubmitContext {
     return {
       tokenService: this.tokenService,
       teeSigner: this.getTeeSigner(),
-      paylinkSecret: args.paylinkSecret,
       paylinkInstance: args.paylinkInstance,
+      paylinkKeys: args.paylinkKeys,
       depositTxHash: args.depositTxHash,
       feePaymentMethod: args.feePaymentMethod,
     }
@@ -281,14 +276,19 @@ export class PaylinkService extends ServiceBase {
     txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
     txHash: Promise<string>
   }> {
-    const { contract: contractInstance, instance } =
-      await this.reconstructPaylinkContractAndConsumeNote(
-        paylinkType,
-        claimParams.secret,
-        claimParams.initHash,
-        claimParams.ciphertext,
-        new TxHash(Fr.fromString(claimParams.txHash)),
-      )
+    // The link carries only the tagging public key; rebuild the full PublicKeys
+    // from `secret` so address computation and spend metadata match the deposit.
+    const publicKeys = await reconstructPaylinkPublicKeys(
+      claimParams.secret,
+      claimParams.taggingPublicKey,
+    )
+    const paylinkKeys = { secretKey: claimParams.secret, publicKeys }
+    const { contract: contractInstance, instance } = await this.reconstructPaylinkContract(
+      paylinkType,
+      claimParams.secret,
+      claimParams.initHash,
+      publicKeys,
+    )
 
     // Pre-leaf cancel gate. Closes the seconds-long window between
     // `consumeNote` (node RPCs + PXE simulation) and leaf dispatch where
@@ -312,8 +312,8 @@ export class PaylinkService extends ServiceBase {
     // paylink-flavoured spend-metadata resolver internally from the secret /
     // instance / deposit-tx-hash carried here.
     const submitContext = this.buildClaimSubmitContext({
-      paylinkSecret: claimParams.secret,
       paylinkInstance: instance,
+      paylinkKeys,
       depositTxHash: new TxHash(Fr.fromString(claimParams.txHash)),
       feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
     })
@@ -329,26 +329,20 @@ export class PaylinkService extends ServiceBase {
     return result
   }
 
-  public async reconstructPaylinkContractAndConsumeNote(
+  public async reconstructPaylinkContract(
     paylinkType: ContractName,
     secret: Fr,
     initHash: Fr,
-    ciphertext: Fr[],
-    txHash: TxHash,
+    publicKeys: PaylinkKeyMaterial["publicKeys"],
   ): Promise<{ contract: ContractBase; instance: ContractInstanceWithAddress }> {
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
 
     // Register the contract (constant for all types) — keep the instance so the
     // caller can derive `CompleteAddress` for the paylink spend-metadata resolver.
-    const instance = await this.registerPaylinkContract(secret, initHash, artifact)
+    const instance = await this.registerPaylinkContract(secret, initHash, artifact, publicKeys)
 
     // Create ContractBase instance for consuming the note
     const contract = Contract.at(instance.address, artifact, this.wallet)
-
-    // Consume the note — required before claiming (OFFCHAIN delivery).
-    if (ciphertext.length > 0) {
-      await this.consumeNote(contract, ciphertext, txHash)
-    }
 
     return { contract, instance }
   }
@@ -368,19 +362,23 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     secret: Fr,
     initHash: Fr,
-    ciphertext: Fr[],
+    taggingSecret: Fr,
     txHash: TxHash,
     gracePeriod: boolean,
     options?: MethodOptions,
   ) {
-    const { contract: contractInstance, instance } =
-      await this.reconstructPaylinkContractAndConsumeNote(
-        paylinkType,
-        secret,
-        initHash,
-        ciphertext,
-        txHash,
-      )
+    // The depositor refunds, so they hold the tagging secret (stored at create
+    // time). Rebuild the full key material from `secret` + `taggingSecret`: the
+    // reconstructed address matches the deposit's, and the spend carries the real
+    // master tagging secret key rather than a placeholder derived from `secret`.
+    const paylinkKeys = await derivePaylinkKeys({ secretKey: secret, taggingSecret })
+
+    const { contract: contractInstance, instance } = await this.reconstructPaylinkContract(
+      paylinkType,
+      secret,
+      initHash,
+      paylinkKeys.publicKeys,
+    )
 
     // Pre-leaf cancel gate. PaylinkService is both router AND leaf for
     // refund (no per-flavor service). Same gate semantics as `claimPaylink`:
@@ -393,8 +391,8 @@ export class PaylinkService extends ServiceBase {
       : contractInstance.methods.refund_post_claim!()
 
     const submitContext = this.buildClaimSubmitContext({
-      paylinkSecret: secret,
       paylinkInstance: instance,
+      paylinkKeys,
       depositTxHash: txHash,
       feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
     })
@@ -427,14 +425,31 @@ export class PaylinkService extends ServiceBase {
     // verbatim.
     const constructorArgs = this.getConstructorArgs(paylinkType, args)
 
+    // `args.token` has two consumers that MUST agree
+    assert(
+      args.token.equals(this.tokenService.tokenAddress),
+      `paylink token ${args.token.toString()} does not match the wallet's token ${this.tokenService.tokenAddress.toString()}`,
+    )
+
+    // Every paylink carries a separate tagging secret, so its address derives
+    // from a tagging key independent of `secret`. Auto-generate the key material
+    // when the caller doesn't supply it; the resulting `taggingPublicKey` rides
+    // the share link and is what claim/refund use to reconstruct the address.
+    const paylinkKeys = args.paylinkKeys ?? (await derivePaylinkKeys())
+
     const { instance, secret, artifact } = await this.getContractInstance(
       paylinkType,
       constructorArgs,
       "deposit",
+      paylinkKeys,
     )
 
-    // register the contract
-    await this.wallet.registerContract(instance, artifact, secret)
+    await registerPaylinkContractWithKeys({
+      wallet: this.wallet,
+      instance,
+      artifact,
+      keyMaterial: paylinkKeys,
+    })
 
     // create the auth witness for the token transfer inside deposit. Paylink's
     // `deposit` initializer calls `AssertedToken::transfer_private_to_private(
@@ -514,10 +529,18 @@ export class PaylinkService extends ServiceBase {
         sendOptions: {
           from: this.sender.getAddress(),
           additionalScopes: [instance.address],
+          // Self-tag the deposit notes (paylink → paylink) so a cold claimer
+          // discovers them via the reconstructed paylink keystore account — no
+          // registerSender(creator) needed.
+          sendMessagesAs: instance.address,
         },
         operationId: options?.operationId,
         kind: "paylink-create",
         silent: true,
+        // Lazy-start: forward the confirm gate so `wallet.sendTx` blocks
+        // sign/prove/submit until the UI resolves it. Already on
+        // `BaseServiceMethodOptions`; behavior-neutral when absent.
+        confirmGate: options?.confirmGate,
       },
     )
 
@@ -536,29 +559,6 @@ export class PaylinkService extends ServiceBase {
     // produced before the deposit tx is actually submitted.
     const sent = await result.sentTx
 
-    // Extract the paylink ciphertext (for the shareable URL) from the send
-    // result. `sentTx` exposes aztec.js's `OffchainOutput`
-    // (`{ offchainEffects, offchainMessages }`), populated on every branch
-    // including the parked-prove fast path. `extractOffchainOutput` (inside
-    // the wallet) already filtered on `OFFCHAIN_MESSAGE_IDENTIFIER` and parsed
-    // each message's `recipient` (data[1]) + `payload` (data[2..]) for us.
-    //
-    // The paylink note is the self-delivery: recipient == contractAddress ==
-    // the paylink instance. The asserted-token's inner
-    // `transfer_private_to_private` also emits a message, but to a different
-    // recipient — so this match is order-independent. A missing message is a
-    // hard error: a paylink without a ciphertext URL would be unrecoverable
-    // (funds escrowed but link unshareable).
-    const paylinkMessage = sent.offchainMessages.find(
-      (m) => m.contractAddress.equals(instance.address) && m.recipient.equals(instance.address),
-    )
-    if (!paylinkMessage) {
-      throw new Error(
-        "PaylinkService.createPaylinkContract: paylink-deposit tx produced no paylink offchain message",
-      )
-    }
-    const extractedCiphertext = paylinkMessage.payload.slice(0, PRIVATE_LOG_CIPHERTEXT_LEN)
-
     const txHash = sent.txHash
 
     const paylinkParams: PaylinkParams = {
@@ -567,8 +567,9 @@ export class PaylinkService extends ServiceBase {
       txHash: txHash,
       paylinkType: paylinkType,
       amount: args.amount,
-      ciphertext: extractedCiphertext,
       commitment: args.hash,
+      taggingPublicKey: paylinkKeys.publicKeys.masterTaggingPublicKey,
+      taggingSecret: paylinkKeys.taggingSecret,
     }
 
     return paylinkParams
@@ -580,16 +581,17 @@ export class PaylinkService extends ServiceBase {
   public async getContractInstance(
     escrowtype: ContractName,
     constructorArgs: unknown[],
-    initializerName?: string,
+    initializerName: string | undefined,
+    paylinkKeys: PaylinkKeyMaterial,
   ) {
-    const secret = Fr.random()
+    const secret = paylinkKeys.secretKey
 
     const artifact = await this.contractService.getArtifactForContract(escrowtype)
 
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
       constructorArgs,
       salt: new Fr(0n),
-      publicKeys: (await deriveKeys(secret)).publicKeys,
+      publicKeys: paylinkKeys.publicKeys,
       ...(initializerName ? { constructorArtifact: initializerName } : {}),
     })
 
@@ -609,16 +611,17 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     initHash: Fr,
     contractSecret: Fr,
+    taggingPublicKey: PublicKey,
   ): Promise<AztecAddress> {
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const classID = (await getContractClassFromArtifact(artifact)).id
-    const publicKeys = (await deriveKeys(contractSecret)).publicKeys
+    const contractPublicKeys = await reconstructPaylinkPublicKeys(contractSecret, taggingPublicKey)
 
     const preInstance: ContractInstance = {
       currentContractClassId: classID,
       originalContractClassId: classID,
       initializationHash: initHash,
-      publicKeys,
+      publicKeys: contractPublicKeys,
       salt: new Fr(0n),
       deployer: AztecAddress.ZERO,
       version: 1,
@@ -660,8 +663,14 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     initHash: Fr,
     contractSecret: Fr,
+    taggingPublicKey: PublicKey,
   ): Promise<boolean> {
-    const contractAddress = await this.getContractAddress(paylinkType, initHash, contractSecret)
+    const contractAddress = await this.getContractAddress(
+      paylinkType,
+      initHash,
+      contractSecret,
+      taggingPublicKey,
+    )
 
     // Replicate the contract's custom nullifier: Poseidon2::hash([contract_address, storage_slot], 2)
     // Uses @zkpassport/poseidon2 which matches noir stdlib's Poseidon2::hash
@@ -679,176 +688,57 @@ export class PaylinkService extends ServiceBase {
     return leafIndex?.data !== undefined // true = claimed, false = available
   }
 
-  public async consumeNote(
-    escrowContract: ContractBase,
-    ciphertext: Fr[],
-    txHash: TxHash,
-  ): Promise<void> {
-    const indexTxEffect = await this.wallet.node.getTxEffect(txHash)
-    assert(indexTxEffect, "No tx effect data found")
-    this.txEffect = indexTxEffect.data
-
-    // anchor_block_timestamp is the timestamp of the block the tx landed in —
-    // used by offchain.nr::sync_inbox for message TTL (MAX_MSG_TTL = MAX_TX_LIFETIME + 2h).
-    const blockHeader = await this.wallet.node.getBlockHeader(indexTxEffect.l2BlockNumber)
-    assert(blockHeader, `No block header at ${indexTxEffect.l2BlockNumber}`)
-    const anchorBlockTimestamp = blockHeader.globalVariables.timestamp
-
-    // Paylink notes are always delivered to the escrow contract itself; the
-    // escrow is both the "recipient" for offchain-message scoping AND the
-    // msg.sender for the offchain_receive call.
-    const recipient = escrowContract.address
-
-    assert(escrowContract.methods.offchain_receive, "Contract has no offchain_receive")
-    await escrowContract.methods.offchain_receive!([
-      {
-        ciphertext,
-        recipient,
-        // eslint-disable-next-line camelcase
-        tx_hash: txHash.hash,
-        // eslint-disable-next-line camelcase
-        anchor_block_timestamp: anchorBlockTimestamp,
-      },
-    ]).simulate({ from: recipient })
-  }
-
   /**
-   * Generate a payment link with encryption and backend storage
-   * @param params - Paylink parameters to encode
-   * @returns Promise resolving to the payment link URL
+   * Discover the paylink escrow note in the PXE via the contract's `sync_note()` utility.
    */
-  public async generatePaymentLink(params: PaylinkParams): Promise<string> {
-    // Generate random 128-bit (16-byte) AES key
-    const aesKey = randomBytes(16)
-
-    // Encrypt paylink data
-    const encryptedData = await PaylinkService.encryptPaylinkData(params, aesKey)
-
-    // Hash encrypted data and truncate to 112 bits
-    const hash = hashAndTruncate(encryptedData)
-
-    // Send encrypted data to backend service
-    await this.storageClient.storePaylink(hash, encryptedData.toString("base64"))
-
-    // Encode hash and AES key for URL using base64url (no +, /, or padding =)
-    // Manual conversion because RN Buffer polyfill doesn't support "base64url" encoding
-    const hashEncoded = toBase64Url(Buffer.from(hash, "hex").toString("base64"))
-    const keyEncoded = toBase64Url(aesKey.toString("base64"))
-
-    // Return URL: claim.zk.money/{hash}#{aesKey}
-    return `${DOMAIN}/${hashEncoded}#${keyEncoded}`
-  }
-
-  // TODO: should this be static, the stuff returned would be super
-  // useful to be in storage
-  /**
-   * Parse and decrypt a payment link URL
-   * @param url - The payment link URL
-   * @param storageClient - Optional storage client (for testing)
-   * @returns Promise resolving to the decrypted paylink params
-   */
-  public static async parsePaylinkUrl(
-    url: string,
-    storageClient?: PaylinkStorageClient,
-  ): Promise<PaylinkParams> {
-    console.log("[parsePaylinkUrl] input url:", url)
-
-    // Parse URL to extract hash and AES key
-    const urlObj = new URL(url)
-    const pathParts = urlObj.pathname.split("/")
-    const hashEncoded = pathParts[pathParts.length - 1]
-    const keyEncoded = urlObj.hash.substring(1) // Remove '#' prefix
-
-    if (!hashEncoded || !keyEncoded) {
-      throw new Error("Invalid paylink URL format")
-    }
-
-    // Decode hash and AES key (support both base64url and standard base64 for backwards compat)
-    const hashBuffer = Buffer.from(fromBase64Url(hashEncoded), "base64")
-    const hash = hashBuffer.toString("hex")
-    const aesKey = Buffer.from(fromBase64Url(keyEncoded), "base64")
-
-    // Fetch encrypted data from backend
-    const client = storageClient || new PaylinkStorageClient()
-    const encryptedDataB64 = await client.fetchPaylink(hash)
-    const encryptedData = Buffer.from(encryptedDataB64, "base64")
-
-    // Verify hash matches
-    const computedHash = hashAndTruncate(encryptedData)
-    if (computedHash !== hash) {
-      throw new Error("Hash verification failed - hash does not match the data received")
-    }
-
-    // Decrypt data using AES key from URL fragment
-    const paylinkParams = await PaylinkService.decryptPaylinkData(encryptedData, aesKey)
-
-    return paylinkParams
-  }
-
-  /**
-   * Encrypt paylink data using AES-128-CBC
-   * @param data - Data to encrypt (will be JSON stringified)
-   * @param aesKey - 16-byte AES key
-   * @returns Encrypted data as Buffer
-   */
-  private static async encryptPaylinkData(data: PaylinkParams, aesKey: Buffer): Promise<Buffer> {
-    const aes = new Aes128()
-    const iv = randomBytes(16) // 16 bytes for AES-128
-    const plaintext = Buffer.from(
-      JSON.stringify({
-        secret: data.secret.toString(),
-        initHash: data.initHash.toString(),
-        txHash: data.txHash,
-        paylinkType: data.paylinkType,
-        amount: data.amount.toString(),
-        ciphertext: data.ciphertext.map((fr) => fr.toString()),
-        commitmentHash: data.commitment?.toString(),
-      }),
+  public async sync_note(
+    paylinkType: ContractName,
+    secret: Fr,
+    initHash: Fr,
+    taggingPublicKey: PublicKey,
+    account: Account = this.sender,
+  ): Promise<PaylinkNoteView> {
+    const publicKeys = await reconstructPaylinkPublicKeys(secret, taggingPublicKey)
+    const { contract } = await this.reconstructPaylinkContract(
+      paylinkType,
+      secret,
+      initHash,
+      publicKeys,
     )
 
-    const encrypted = await aes.encryptBufferCBC(plaintext, iv, aesKey)
+    if (!contract.methods.sync_note) {
+      throw new Error(`Contract ${paylinkType} does not expose sync_note()`)
+    }
 
-    // Prepend IV to encrypted data (needed for decryption)
-    return Buffer.concat([iv, encrypted])
+    const sim = await contract.methods.sync_note!().simulate({
+      from: account.getAddress(),
+      additionalScopes: [contract.address],
+    })
+
+    return buildPaylinkNoteView(sim.result)
   }
 
   /**
-   * Decrypt paylink data using AES-128-CBC
-   * @param encryptedData - Encrypted data (IV prepended)
-   * @param aesKey - 16-byte AES key
-   * @returns Decrypted paylink params
+   * Generate a self-contained payment link. The whole reconstruction payload rides inline in
+   * the URL fragment as plaintext CBOR — no server, no encryption (the link is a bearer secret).
+   * @param params - Paylink parameters to encode
+   * @returns the payment link URL
    */
-  private static async decryptPaylinkData(
-    encryptedData: Buffer,
-    aesKey: Buffer,
-  ): Promise<PaylinkParams> {
-    const aes = new Aes128()
+  public async generatePaymentLink(params: PaylinkParams): Promise<string> {
+    // URL: <PAYLINK_DOMAIN>/claim#<base64url-cbor> (default paylink.zk.money). The payload rides in
+    // the fragment so it never reaches a static host's request logs or Referer headers.
+    return `${DOMAIN}/claim#${encodePaylinkInline(params)}`
+  }
 
-    // Extract IV (first 16 bytes) and ciphertext
-    // Wrap with Buffer.from() — Hermes subarray returns Uint8Array which bb-rn.js rejects
-    const iv = Buffer.from(encryptedData.subarray(0, 16))
-    const ciphertext = Buffer.from(encryptedData.subarray(16))
-
-    const decrypted = await aes.decryptBufferCBC(ciphertext, iv, aesKey)
-
-    const decryptedStr = Buffer.from(decrypted).toString("utf8")
-    // AES-CBC decryption may include PKCS7 padding bytes — strip them
-    const lastByte = decrypted[decrypted.length - 1]
-    console.log("[decryptPaylinkData] last byte (potential padding):", lastByte)
-
-    const data = JSON.parse(decryptedStr)
-
-    return {
-      secret: Fr.fromString(data.secret),
-      initHash: Fr.fromString(data.initHash),
-      txHash: data.txHash,
-      paylinkType: data.paylinkType,
-      amount: BigInt(data.amount),
-      ciphertext: data.ciphertext
-        ? data.ciphertext.map((frStr: string) => Fr.fromString(frStr))
-        : [],
-      commitment: data.commitmentHash ? Fr.fromString(data.commitmentHash) : undefined,
-    }
+  /**
+   * Parse a payment link URL back into paylink params by decoding its fragment. No network call.
+   * Fails closed on malformed/oversized input (see the codec).
+   * @param url - The payment link URL
+   */
+  public static async parsePaylinkUrl(url: string): Promise<PaylinkParams> {
+    const fragment = new URL(url).hash.substring(1) // strip '#'
+    if (!fragment) throw new Error("Invalid paylink URL format")
+    return decodePaylinkInline(fragment)
   }
 
   /**
@@ -859,15 +749,15 @@ export class PaylinkService extends ServiceBase {
     secret: Fr,
     initHash: Fr,
     artifact: ContractArtifact,
+    publicKeys: PaylinkKeyMaterial["publicKeys"],
   ): Promise<ContractInstanceWithAddress> {
-    const publicKeys = (await deriveKeys(secret)).publicKeys
     const classID = (await getContractClassFromArtifact(artifact)).id
 
     const preInstance: ContractInstance = {
       currentContractClassId: classID,
       originalContractClassId: classID,
       initializationHash: initHash,
-      publicKeys: publicKeys,
+      publicKeys,
       salt: new Fr(0n),
       deployer: AztecAddress.ZERO,
       version: 1,
@@ -876,7 +766,12 @@ export class PaylinkService extends ServiceBase {
 
     const instance: ContractInstanceWithAddress = { ...preInstance, address }
 
-    await this.wallet.registerContract(instance, artifact, secret)
+    await registerPaylinkContractWithKeys({
+      wallet: this.wallet,
+      instance,
+      artifact,
+      keyMaterial: { secretKey: secret, publicKeys },
+    })
 
     return instance
   }

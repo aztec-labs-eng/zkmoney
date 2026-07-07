@@ -12,7 +12,12 @@ public class NativeSendFundsLinkModule: Module {
                 "onShareLink",
                 "onCancelPaylink",
                 "onRefundCancel",
-                "onDone"
+                "onConfirmRefund",
+                "onDone",
+                // React owns the amount→confirm step: the draft-carrying "Create
+                // link" tap and the confirm-sheet swipe/X dismiss.
+                "onCreateLink",
+                "onCancelConfirm"
             )
 
             Prop("visible") { (view, visible: Bool?) in
@@ -42,6 +47,12 @@ public class NativeSendFundsLinkModule: Module {
             Prop("provingElapsed") { (view, elapsed: Int?) in
                 DispatchQueue.main.async {
                     view.viewModel.provingElapsed = elapsed ?? 0
+                }
+            }
+
+            Prop("signing") { (view, signing: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.signing = signing ?? false
                 }
             }
 
@@ -81,9 +92,21 @@ public class NativeSendFundsLinkModule: Module {
                 }
             }
 
+            Prop("userAddress") { (view, userAddress: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.userAddress = userAddress ?? ""
+                }
+            }
+
             Prop("successDetail") { (view, detail: [String: Any]?) in
                 DispatchQueue.main.async {
                     view.viewModel.successDetail = NativeSendFundsLinkExpoView.parseSuccessDetail(detail)
+                }
+            }
+
+            Prop("showTestExpiryOption") { (view, show: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.showTestExpiryOption = show ?? false
                 }
             }
         }

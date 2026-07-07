@@ -5,19 +5,6 @@
  */
 
 /**
- * Build the canonical QR payload for a user tag.
- *
- * Encodes a full `https://<tag>.zk.money` URL so a generic camera-app
- * scan can (once we wire up deep links) open the wallet. The host
- * mirrors the user-handle format displayed elsewhere in the app
- * (`@<tag>.zk.money`).
- */
-export function buildUserQRPayload(bareTag: string): string {
-  const slug = bareTag || "me"
-  return `https://${slug}.zk.money`
-}
-
-/**
  * Drop the scheme so the label under a QR reads as a friendly handle
  * rather than a URL.
  */

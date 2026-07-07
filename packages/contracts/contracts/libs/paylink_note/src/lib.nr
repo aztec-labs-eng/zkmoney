@@ -1,3 +1,4 @@
+use asserted_token_contract::AssertedToken;
 use aztec::{
     context::PrivateContext,
     macros::notes::note,
@@ -9,26 +10,24 @@ use aztec::{
     },
     utils::comparison::Comparator,
 };
-use asserted_token_contract::AssertedToken;
 use poseidon::poseidon2::Poseidon2;
 use public_checks::utils::privately_check_timestamp;
-
-// Hardcoded addresses -- patched at compile time by test/utils/patchPaylinkEmail.ts
-// Shared across all paylink flavors (email, twitter, zkpassport, etc.)
-pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(
-    0x0168fbc23985fa2ba6aa80fcf96adae1abc276f1b7fbcf847998cd102731f846,
-);
 
 /// Note for a Paylink
 /// - hash: the committed data (email hash, zkpassport hash, twitter handle, etc.)
 /// - sender_hash: so the initiator can reclaim in the appropriate time range
 /// - data: packed amount and claimable timestamps
+/// - oidc_key_registry/vkey_hash: optional email-zk binding fields; non-email
+///   paylinks set these to zero.
 #[derive(Eq, Packable, Serialize, Deserialize)]
 #[note]
 pub struct PaylinkNote {
     pub hash: Field,
     pub sender_hash: Field,
     pub data: Field,
+    pub oidc_key_registry: AztecAddress,
+    pub vkey_hash: Field,
+    pub token_address: AztecAddress,
 }
 
 // =============================================
@@ -99,17 +98,23 @@ pub fn unpack_data(data_field: Field) -> (u128, u64, u64) {
 // =============================================
 
 /// Calls AssertedToken::transfer_private_to_private.
-pub fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, context: &mut PrivateContext) {
+pub fn transfer(
+    from: AztecAddress,
+    to: AztecAddress,
+    amount: u128,
+    token_address: AztecAddress,
+    context: &mut PrivateContext,
+) {
     debug_log_format(
         "[PAYLINK_TRANSFER] from={0} to={1}",
         [from.to_field(), to.to_field()],
     );
     debug_log_format(
         "[PAYLINK_TRANSFER] amount={0} token={1}",
-        [amount as Field, TOKEN_ADDRESS.to_field()],
+        [amount as Field, token_address.to_field()],
     );
     debug_log_format("[PAYLINK_TRANSFER] nonce=0 (hardcoded)", []);
-    AssertedToken::at(TOKEN_ADDRESS).transfer_private_to_private(from, to, amount, 0).call(context);
+    AssertedToken::at(token_address).transfer_private_to_private(from, to, amount, 0).call(context);
     debug_log_format("[PAYLINK_TRANSFER] transfer call complete", []);
 }
 
@@ -121,22 +126,29 @@ pub fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, context: &mu
 pub fn execute_claim(
     sender: AztecAddress,
     contract_address: AztecAddress,
-    storage_slot: Field,
-    commitment_hash: Field,
+    from_claimable_val: u64,
+    until_claimable_val: u64,
+    token_address: AztecAddress,
+    amount_val: u128,
     context: &mut PrivateContext,
 ) {
-    let note = _get_note(context, storage_slot);
-    let (amount_val, from_claimable_val, until_claimable_val) = unpack_data(note.data);
-
     // Enforce claim window: from_claimable <= now <= until_claimable
     privately_check_timestamp(Comparator.GTE, from_claimable_val, context);
     privately_check_timestamp(Comparator.LTE, until_claimable_val, context);
 
-    assert(note.hash == commitment_hash, "Incorrect commitment to claim");
-
-    transfer(contract_address, sender, amount_val, context);
+    transfer(contract_address, sender, amount_val, token_address, context);
 }
 
+pub fn get_note_and_unpack_data(
+    context: &mut PrivateContext,
+    commitment_hash: Field,
+    storage_slot: Field,
+) -> (PaylinkNote, u128, u64, u64) {
+    let note = _get_note(context, storage_slot);
+    assert(note.hash == commitment_hash, "Incorrect commitment to claim");
+    let (amount_val, from_claimable_val, until_claimable_val) = unpack_data(note.data);
+    (note, amount_val, from_claimable_val, until_claimable_val)
+}
 // =============================================
 // REFUND (shared across paylink flavors)
 // =============================================
@@ -155,7 +167,13 @@ pub fn execute_refund(
 
     assert(sender_hash == note.sender_hash, "not the sender of the note");
 
-    transfer(contract_address, sender, amount_val, context);
+    transfer(
+        contract_address,
+        sender,
+        amount_val,
+        note.token_address,
+        context,
+    );
 
     (from_claimable_val, until_claimable_val)
 }

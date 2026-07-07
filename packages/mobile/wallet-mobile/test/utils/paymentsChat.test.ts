@@ -148,14 +148,20 @@ describe("buildChatMessages", () => {
     expect(result[0].amount).toBe("-$12.50")
   })
 
-  it("filters out requests with status !== 'pending'", () => {
-    const cancelled = request({ id: "r-cancelled", status: "cancelled" })
-    const declined = request({ id: "r-declined", status: "declined" })
-    const fulfilled = request({ id: "r-fulfilled", status: "fulfilled" })
-    const pending = request({ id: "r-pending", status: "pending" })
-    const result = buildChatMessages(maria, { requests: [cancelled, declined, fulfilled, pending] })
-    expect(result).toHaveLength(1)
-    expect(result[0].id).toBe("r-pending")
+  it("renders fulfilled→received-confirmed and declined→request-declined, drops cancelled", () => {
+    const cancelled = request({ id: "r-cancelled", direction: "outgoing", status: "cancelled" })
+    const declined = request({ id: "r-declined", direction: "outgoing", status: "declined" })
+    const fulfilled = request({ id: "r-fulfilled", direction: "outgoing", status: "fulfilled" })
+    const pending = request({ id: "r-pending", direction: "outgoing", status: "pending" })
+    const result = buildChatMessages(maria, {
+      requests: [cancelled, declined, fulfilled, pending],
+    })
+    const roleById = Object.fromEntries(result.map((m) => [m.id, m.role]))
+    expect(result).toHaveLength(3)
+    expect(roleById["r-cancelled"]).toBeUndefined()
+    expect(roleById["r-pending"]).toBe("request-out")
+    expect(roleById["r-fulfilled"]).toBe("received-confirmed")
+    expect(roleById["r-declined"]).toBe("request-declined")
   })
 
   it("filters out requests for a different contact tag (case-insensitive match)", () => {

@@ -74,8 +74,12 @@ struct HomeTransactionsCard: View {
                             }
                         }
                     } else {
-                        ForEach(transactions) { tx in
-                            row(for: tx)
+                        if transactions.isEmpty {
+                            transactionsEmptyState
+                        } else {
+                            ForEach(transactions) { tx in
+                                row(for: tx)
+                            }
                         }
                     }
                 }
@@ -101,7 +105,19 @@ struct HomeTransactionsCard: View {
     }
 
     private var pendingEmptyState: some View {
-        Text("No pending bridge transactions")
+        Text("No pending transactions")
+            .font(.appCaption)
+            .foregroundColor(AppTheme.secondaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 8)
+    }
+
+    // Funded users with no settled history yet (e.g. only an in-flight deposit,
+    // which now lives exclusively under the Pending tab) would otherwise see a
+    // blank Transactions tab. Mirror the pending empty state so the tab reads
+    // intentionally empty rather than broken.
+    private var transactionsEmptyState: some View {
+        Text("No transactions yet")
             .font(.appCaption)
             .foregroundColor(AppTheme.secondaryText)
             .frame(maxWidth: .infinity, alignment: .leading)

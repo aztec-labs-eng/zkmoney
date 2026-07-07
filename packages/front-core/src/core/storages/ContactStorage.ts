@@ -88,13 +88,134 @@ const normalizeName = (name: string): string => name.trim().replace(/\s+/g, "").
 const normalizeAddress = (address: string): string => address.toLowerCase()
 const addressKindOf = (entry: Contact): AddressKind => entry.addressKind ?? "aztec-l2"
 
+/**
+ * Provider slugs that don't pin a specific wallet app: the deposit path uses
+ * `"unknown"` for unresolved senders and the withdraw-save path uses `"manual"`
+ * for user-typed recipients. An L1 contact carrying one of these is treated as
+ * "the same wallet" as any other row for the same address, so a user-saved
+ * recipient and a later deposit-attested row collapse into
+ * one contact instead of forking a duplicate. Two genuinely-different real
+ * providers for one address stay distinct.
+ */
+/** Unresolved provider (mirrors the mobile `UNKNOWN_PROVIDER_SLUG`). */
+const UNKNOWN_PROVIDER_SLUG = "unknown"
+const GENERIC_L1_PROVIDERS: ReadonlySet<string> = new Set(["", UNKNOWN_PROVIDER_SLUG, "manual"])
+const isGenericProvider = (provider: string | undefined): boolean =>
+  !provider || GENERIC_L1_PROVIDERS.has(provider)
+
+/** Display-name placeholder written for an L1 wallet with no user label / known wallet name. */
+const L1_PLACEHOLDER_NAME = "External Wallet"
+/**
+ * Whether an L1 wallet name is a real user label — non-empty (after trimming) and
+ * not the "External Wallet" placeholder. The deduplication source of truth for the "show
+ * the label, else the address" rule; the mobile `isRealWalletLabel` and the
+ * SwiftUI `isUserWalletLabel` mirror this exact rule (kept in lockstep by hand —
+ * a one-line predicate isn't worth a cross-package runtime import).
+ */
+const isUserLabel = (name: string | undefined): boolean =>
+  !!name && name.trim().length > 0 && name.trim() !== L1_PLACEHOLDER_NAME
+
+/**
+ * Whether two L1 provider slugs identify the same wallet for the same address.
+ * A generic/unresolved provider (`unknown`/`manual`/empty) on either side
+ * matches anything (a user-saved "manual"/"unknown" row and a deposit-attested
+ * real-slug row are the same wallet); two genuinely-different real slugs stay
+ * distinct. Shared by `sameL1WalletIdentity` (dedup-on-write) and
+ * `matchesIdentity` (delete/modify targeting) so the two never drift — a delete
+ * whose target provider came from the source record still hits the collapsed
+ * row even after its provider upgraded to a real slug.
+ */
+const l1ProvidersMatch = (a: string | undefined, b: string | undefined): boolean =>
+  isGenericProvider(a) || isGenericProvider(b) || a === b
+
 const sameL1WalletIdentity = (a: Contact, b: Contact): boolean => {
   if (addressKindOf(a) !== "ethereum-l1" || addressKindOf(b) !== "ethereum-l1") return false
-  if (!a.l1Wallet?.provider || !b.l1Wallet?.provider) return false
-  return (
-    a.l1Wallet.provider === b.l1Wallet.provider &&
-    normalizeAddress(a.address) === normalizeAddress(b.address)
-  )
+  if (normalizeAddress(a.address) !== normalizeAddress(b.address)) return false
+  return l1ProvidersMatch(a.l1Wallet?.provider, b.l1Wallet?.provider)
+}
+
+/**
+ * Merge rule for the display name of two same-address L1 contacts. A user-given
+ * label (saved-recipient provenance) outranks an auto-derived deposit/provider
+ * name; among the same rank a real label beats the "External Wallet"
+ * placeholder; the incoming (newer) side wins ties so a rename takes effect.
+ */
+const mergeL1Name = (existing: Contact, incoming: Contact): string => {
+  const exUserLabel =
+    existing.l1Wallet?.provenance === "saved-recipient" && isUserLabel(existing.name)
+  const inUserLabel =
+    incoming.l1Wallet?.provenance === "saved-recipient" && isUserLabel(incoming.name)
+  if (inUserLabel) return incoming.name
+  if (exUserLabel) return existing.name
+  if (isUserLabel(incoming.name)) return incoming.name
+  if (isUserLabel(existing.name)) return existing.name
+  return incoming.name || existing.name
+}
+
+/**
+ * Merge rule for the provider slug of two same-address L1 contacts. A real
+ * wallet slug always wins over a generic (`unknown`/`manual`) one so the merged
+ * row keeps a stable, real-provider identity (and a stable row id); the incoming
+ * side wins when both are real.
+ */
+const mergeProvider = (existing: string | undefined, incoming: string | undefined): string => {
+  if (!isGenericProvider(incoming)) return incoming as string
+  if (!isGenericProvider(existing)) return existing as string
+  // Both generic: canonicalize to `"unknown"` so the derived
+  // row id (`l1:<provider>:<address>`) is stable regardless of
+  // write/load order ("manual" vs "unknown" would otherwise flip the id).
+  return UNKNOWN_PROVIDER_SLUG
+}
+
+/**
+ * Field-merge two same-address L1 contacts into one. Prefers a user label over
+ * an auto name (`mergeL1Name`), a real provider over a generic one
+ * (`mergeProvider`), the strongest provenance (`strongerProvenance`), and the
+ * most-recent `lastUsedAt`. Used by both the live upsert and the load-time
+ * duplicate reconciliation.
+ */
+const mergeL1Contacts = (existing: Contact, incoming: Contact): Contact => {
+  const ew = existing.l1Wallet
+  const iw = incoming.l1Wallet
+  return {
+    ...existing,
+    name: mergeL1Name(existing, incoming),
+    address: incoming.address,
+    addressKind: "ethereum-l1",
+    avatar: incoming.avatar ?? existing.avatar,
+    l1Wallet: {
+      provider: mergeProvider(ew?.provider, iw?.provider),
+      walletId: iw?.walletId ?? ew?.walletId,
+      walletName: iw?.walletName ?? ew?.walletName,
+      imageUrl: iw?.imageUrl ?? ew?.imageUrl,
+      provenance: strongerProvenance(ew?.provenance, iw?.provenance ?? "saved-recipient"),
+      lastUsedAt: Math.max(ew?.lastUsedAt ?? 0, iw?.lastUsedAt ?? 0),
+    },
+  }
+}
+
+/**
+ * Collapse pre-existing duplicate L1 rows that the relaxed `sameL1WalletIdentity`
+ * now considers the same wallet (e.g. a `"manual"` saved-recipient row + a
+ * real-slug deposit-attested row for one address). Order-preserving; merges into
+ * the first surviving row. Runs once on load so existing users' duplicates clear
+ * without waiting for the next deposit/save.
+ */
+const reconcileL1Duplicates = (entries: Contact[]): Contact[] => {
+  const result: Contact[] = []
+  for (const entry of entries) {
+    if (addressKindOf(entry) !== "ethereum-l1") {
+      result.push(entry)
+      continue
+    }
+    const existingIndex = result.findIndex((e) => sameL1WalletIdentity(e, entry))
+    if (existingIndex === -1) {
+      result.push(entry)
+    } else {
+      result[existingIndex] = mergeL1Contacts(result[existingIndex], entry)
+    }
+  }
+  return result
 }
 
 const sameAddressIdentity = (a: Contact, b: Contact): boolean => {
@@ -122,8 +243,7 @@ const matchesIdentity = (entry: Contact, target: ContactIdentity): boolean => {
   const targetKind = target.addressKind ?? "aztec-l2"
   if (addressKindOf(entry) !== targetKind) return false
   if (targetKind === "ethereum-l1") {
-    if (!target.provider || !entry.l1Wallet?.provider) return false
-    if (entry.l1Wallet.provider !== target.provider) return false
+    if (!l1ProvidersMatch(entry.l1Wallet?.provider, target.provider)) return false
   }
   return normalizeAddress(entry.address) === normalizeAddress(target.address)
 }
@@ -215,9 +335,15 @@ export class ContactStorage {
       }
     }
 
-    this.entries = cleaned
-    if (droppedAny) {
-      // Persist the cleaned array so the same dirty data isn't re-filtered next launch.
+    // One-time reconciliation: collapse any pre-existing duplicate L1 rows for
+    // the same address that the relaxed identity now treats as one wallet
+    // (a "manual" saved-recipient row + a real-slug deposit-attested row).
+    const reconciled = reconcileL1Duplicates(cleaned)
+
+    this.entries = reconciled
+    if (droppedAny || reconciled.length !== cleaned.length) {
+      // Persist the cleaned/reconciled array so the same dirty data isn't
+      // re-filtered or re-merged next launch.
       await this.saveToStorage()
     }
   }
@@ -358,6 +484,11 @@ export class ContactStorage {
       l1Wallet: incomingWallet,
     }
 
+    // `sameL1WalletIdentity` now collapses a generic-provider row (a "manual"
+    // saved recipient / "unknown" deposit) into any same-address row, so a
+    // user-saved label and a later deposit attestation for one address merge
+    // into a single contact (`mergeL1Contacts` preserves the user label and
+    // upgrades to the real provider) instead of forking a duplicate.
     const existingIndex = this.entries.findIndex((entry) => sameL1WalletIdentity(entry, incoming))
     if (existingIndex === -1) {
       this.entries.push(incoming)
@@ -365,27 +496,7 @@ export class ContactStorage {
       return incoming
     }
 
-    const existing = this.entries[existingIndex]
-    const existingWallet = existing.l1Wallet
-    // Field merge wins on null/undefined — never on falsy values like
-    // empty string. `??` is correct here; `||` would let an empty existing
-    // name be silently overwritten by an attestation rename.
-    const next: Contact = {
-      ...existing,
-      name: existing.name ?? incoming.name,
-      address: incoming.address,
-      addressKind: "ethereum-l1",
-      avatar: incoming.avatar ?? existing.avatar,
-      l1Wallet: {
-        provider: incomingWallet.provider ?? existingWallet?.provider ?? "unknown",
-        walletId: incomingWallet.walletId ?? existingWallet?.walletId,
-        walletName: incomingWallet.walletName ?? existingWallet?.walletName,
-        imageUrl: incomingWallet.imageUrl ?? existingWallet?.imageUrl,
-        provenance: strongerProvenance(existingWallet?.provenance, incomingWallet.provenance),
-        lastUsedAt: Math.max(existingWallet?.lastUsedAt ?? 0, incomingWallet.lastUsedAt ?? now),
-      },
-    }
-
+    const next = mergeL1Contacts(this.entries[existingIndex], incoming)
     this.entries[existingIndex] = next
     await this.saveToStorage()
     return next
@@ -532,9 +643,7 @@ export class ContactStorage {
 
   private validateDuplicateNameExcluding(name: string, excludeEntry: Contact): void {
     const normalized = normalizeName(name)
-    if (
-      this.entries.some((e) => normalizeName(e.name) === normalized && e !== excludeEntry)
-    ) {
+    if (this.entries.some((e) => normalizeName(e.name) === normalized && e !== excludeEntry)) {
       throw new Error("Duplicate entry - name")
     }
   }

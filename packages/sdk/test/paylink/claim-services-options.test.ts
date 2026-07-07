@@ -69,7 +69,9 @@ function makeStubContract(): any {
   return {
     address: AztecAddress.fromBigInt(33n),
     methods: {
-      claim: () => ({ /* stub interaction — never invoked because sendAndWait is spied */ }),
+      claim: () => ({
+        /* stub interaction — never invoked because sendAndWait is spied */
+      }),
     },
   }
 }
@@ -138,9 +140,7 @@ describe("PaylinkDirectClaimService.claimPayment — sendOptions spread", () => 
     // `additionalScopes` carries the paylink-contract address from
     // `submitContext.paylinkInstance.address` — assembled by
     // `preparePaylinkClaimSubmit` regardless of the contract arg.
-    expect(calls[0].sendOptions.additionalScopes).toEqual([
-      TEE_CTX_STUB.paylinkInstance.address,
-    ])
+    expect(calls[0].sendOptions.additionalScopes).toEqual([TEE_CTX_STUB.paylinkInstance.address])
   })
 })
 
@@ -154,7 +154,7 @@ describe("PaylinkEmailClaimService.claimPayment — sendOptions spread", () => {
   // Build the proof shape the email leaf destructures: zkProof.{vkey,proof,public_inputs[6]}.
   // Each public_input is fed to `Fr.fromHexString` — provide minimal valid hex strings.
   function makeStubProof(): any {
-    const pi = Array.from({ length: 6 }, (_, i) => `0x${(i + 1).toString(16).padStart(2, "0")}`)
+    const pi = Array.from({ length: 7 }, (_, i) => `0x${(i + 1).toString(16).padStart(2, "0")}`)
     return {
       zkProof: {
         vkey: "0x01",

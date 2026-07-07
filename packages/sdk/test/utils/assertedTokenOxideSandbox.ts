@@ -159,7 +159,13 @@ export async function l1DepositAndClaimPrivateBalance(params: {
     throw new Error("l1DepositAndClaimPrivateBalance: relayer wallet has no account")
   }
 
-  await mintTestTokens(relayerWallet, publicClient, l1Deployment.testToken, relayerAddr, params.amount)
+  await mintTestTokens(
+    relayerWallet,
+    publicClient,
+    l1Deployment.testToken,
+    relayerAddr,
+    params.amount,
+  )
 
   const erc20 = getContract({
     address: l1Deployment.testToken,
@@ -313,10 +319,9 @@ export async function setupAssertedTokenSandbox(
     tokenName = "USD Coin",
     tokenSymbolOnChain = "USDC",
     tokenDecimals = 6,
-    simulatedSimulations = false,
   } = opts
 
-  const setup = await setupTest(simulatedSimulations)
+  const setup = await setupTest()
   const { wallet, node, contractService, sponsoredFeePaymentMethod, accounts } = setup
   const relayerAccount = accounts[relayerAccountIndex]
   const holderAccount = accounts[holderAccountIndex]
@@ -377,7 +382,9 @@ export async function setupAssertedTokenSandbox(
 
   await contractService.setContractAddress(DEFAULT_CONTRACTS.assertedToken, tokenContract.address)
 
-  const bridgeArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
+  const bridgeArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.assertedToken,
+  )
   await initializePortalAndRegisterTeeForAssertedToken({
     teeSigner,
     oxideStack,

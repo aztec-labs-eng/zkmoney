@@ -3,7 +3,6 @@
   "ios": {
     "modules": [
       "NativeHomeModule",
-      "NativeTabBarModule",
       "NativeAddFundsSheetModule",
       "NativeOnchainTransferSheetModule",
       "NativeNewPaymentModule",
@@ -11,12 +10,8 @@
       "NativeContactsModule",
       "NativeContactDetailModule",
       "NativeContactAmountFlowModule",
-      "NativeAccountCreationModule",
       "NativeActivityModule",
       "NativeBootLoadingModule",
-      "NativeOnboardingModule",
-      "NativeOnboardingV2VerifyModule",
-      "NativeOnboardingV2WelcomeModule",
       "NativeOnboardingV3WelcomeModule",
       "NativeOnboardingV3TutorialModule",
       "NativeProfileTabModule",
@@ -29,16 +24,17 @@
       "NativeConnectWalletModule",
       "NativeWalletDetailModule",
       "NativeManualTransferModule",
+      "NativeReceiveWalletPickerModule",
+      "NativeReceiveMoneyLinkModule",
       "NativeOnchainWithdrawModule",
-      "NativeAddressEntrySheetModule",
       "NativeWithdrawFundsModule",
-      "NativeErrorScreenModule",
       "NativeNotificationsModule",
       "NativeQRModule",
       "NativeQRScannerModule",
       "NativeStoryModule",
       "NativeTxDetailModule",
       "AppAttestModule",
+      "SecureClipboardModule",
       "NativeShakeModule"
     ]
   }

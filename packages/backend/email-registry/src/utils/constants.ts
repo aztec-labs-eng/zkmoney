@@ -55,6 +55,9 @@ const DEFAULT_ALLOWED_PAYLINK_DOMAINS = [
   "app.obsidion.xyz",
   "staging.obsidion.xyz",
   "dev.zk.money",
+  "paylink.zk.money",
+  "paylink.test.zk.money",
+  "paylink.staging.zk.money",
 ]
 
 export const ALLOWED_PAYLINK_DOMAINS = (

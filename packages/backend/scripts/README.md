@@ -14,11 +14,30 @@ export L1_PRIVATE_KEY="your-l1-private-key"
 pnpm run:deploy -n testnet --version 0.9.0
 
 # Partial deployment (specific contracts only)
-pnpm run:deploy -n sandbox --version 0.9.0 --includes emailRegistry
+pnpm run:deploy -n sandbox --version 0.9.0 --includes oidcKeyRegistry
 
 # Recompile paylink contracts after switching networks (no on-chain txs)
 pnpm run:deploy -n testnet --version 0.9.0 --recompilePaylinks
 ```
+
+## Fund a testnet address
+
+`pnpm fund:testnet <aztec-address> <amount-usdc>` funds an arbitrary Aztec testnet address with private asserted-token USDC over the L1 stealth-deposit path. It derives a one-off stealth deposit address from a per-run seed + nonce, asks the live `StealthDepositFactory` for the deployable CREATE2 address, mints the L1 shortfall to it (you must hold a registered oxide minter key), then POSTs `/sweep` to a bridge-relayer that owns the TEE-signed L2 claim. Sepolia/testnet only; the relayer defaults to loopback. Stealth deposit addresses are one-shot — pass `--nonce` to target a fresh address for the same recipient.
+
+```bash
+FUNDER_MINTER_PRIVATE_KEY="0x..." pnpm fund:testnet 0x<aztec-addr> 100
+```
+
+| Flag | Env | Description |
+| ---- | --- | ----------- |
+| — | `FUNDER_MINTER_PRIVATE_KEY` | **Required** — oxide token minter key (or `--funderPrivateKey`) |
+| `--relayerUrl <url>` | `RELAYER_URL` | Bridge-relayer URL (default `http://127.0.0.1:3457`) |
+| `--allowRemoteRelayer` | `ALLOW_REMOTE_RELAYER` | Permit a non-loopback HTTPS relayer |
+| `--relayerClientSecret <v>` | `EXPO_PUBLIC_RELAYER_CLIENT_SECRET` | `X-Obsidion-Client` header (required for a remote relayer) |
+| `--l1RpcUrl <url>` | `L1_RPC_URL_TESTNET` | Sepolia RPC URL |
+| `--nonce <int>` | — | Force a fresh stealth deposit address for the same recipient |
+| `--addressRegistryUrl <url>` | `ADDRESS_REGISTRY_URL` | Override the address registry |
+| `--yes`, `-y` | — | Skip the confirmation prompt |
 
 ## Network Defaults
 
@@ -43,22 +62,21 @@ deployed.
 | C    | Admin Account  | Create or load admin Schnorr account                                                       |
 | D    | SponsorFPC     | Deploy our Sponsored FPC with fee juice bridging from L1                                   |
 | D2   | ObsidionFPC    | Deploy ObsidionFPC (admin authority + initial cert-chain trust)                            |
-| E    | Contracts      | Deploy emailRegistry, obsidionAccount, etc.                                                |
+| E    | Contracts      | Deploy oidcKeyRegistry, obsidionAccount, etc.                                                |
 | F0   | L1 Bridge      | `--deployL1`: **sandbox only** — deploy the local L1 stack (MockERC20, TEEPortal, Pool) + mint test tokens. On testnet+ there is nothing to deploy: token/portal are oxide-deployed (env-registry manifest / sync-from-oxide) |
 | F    | Tokens         | **Sandbox-only.** Deploy the consolidated L2 bridge/token (assertedToken; display symbol "USDC") — fires on `--deployTokens`, `--tokens assertedToken`, or `--includes assertedToken`. Any token flag on testnet+ aborts the run |
 | F2   | Portal Init    | **Sandbox-only.** Link the locally-deployed L1 portal to the L2 bridge (oxide portals arrive pre-initialized) |
-| G    | Paylinks       | Patch Noir sources with assertedToken/emailRegistry addresses, compile, register classes   |
+| G    | Paylinks       | Patch Noir sources with assertedToken address, compile, register classes                   |
 
 ### `--recompilePaylinks` (offline mode)
 
 Skips the entire pipeline above. Instead:
 
-1. Reads assertedToken and emailRegistry addresses from the registry for the target network
-2. Refreshes `VKEY_HASH` in `paylink_email/main.nr` from the current zkJWT circuit
+1. Reads the assertedToken address from the registry for the target network
+2. Refreshes `ZKJWT_VKEY_HASH` in `@obsidion/core/constants` from the current zkJWT circuit
 3. Patches `TOKEN_ADDRESS` in `paylink_note/src/lib.nr` (affects all paylink flavors)
-4. Patches `EMAIL_REGISTRY_ADDRESS` in `paylink_email/src/main.nr`
-5. Compiles all 4 paylink contracts (email, direct, twitter, zkp_name)
-6. Regenerates the auto-gen section in `packages/core/src/constants/index.ts`
+4. Compiles all 4 paylink contracts (email, direct, twitter, zkp_name)
+5. Regenerates the auto-gen section in `packages/core/src/constants/index.ts`
    (`EXPECTED_PAYLINK_CLASS_IDS` + `EXPECTED_TOKEN_CLASS_ID`); consumers in SDK
    and email-registry import from there
 
@@ -94,7 +112,7 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | --------------------- | ----------------------------------------------------------- |
 | `sponsorFPC`          | Sponsored Fee Payment Contract (L1 fee juice bridging)      |
 | `obsidionFPC`         | Obsidion FPC with sponsor-zk App Attest verification        |
-| `emailRegistry`       | Email-based identity verification (Google/Apple JWT)        |
+| `oidcKeyRegistry`     | OIDC key registry for email paylink JWT verification        |
 | `obsidionAccount`     | Obsidion account contract (class registration)              |
 | `assertedToken`       | Consolidated L2 bridge/token (display: USD Coin, "USDC", 6 decimals) |
 
@@ -104,7 +122,7 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | ------------------------------ | -------------------------------------------------- | -------------------------------------------- |
 | `ADMIN_SECRET_KEY`             | Secret key for admin account                       | On testnet (or generates new)                |
 | `L1_PRIVATE_KEY`               | L1 private key for fee bridging and L1 deployments | For testnet/mainnet                          |
-| `GOOGLE_CLIENT_ID`             | Google OAuth client ID                             | For emailRegistry                            |
+| `GOOGLE_CLIENT_ID`             | Google OAuth client ID                             | For oidcKeyRegistry                          |
 | `GOOGLE_CLIENT_ID_SANDBOX`     | Google OAuth client ID (sandbox override)          | Optional                                     |
 | `GOOGLE_CLIENT_ID_TESTNET`     | Google OAuth client ID (testnet override)          | Optional                                     |
 | `APPLE_AUD`                    | Apple Sign-In audience                             | Default: xyz.obsidion.mobile                 |
@@ -138,8 +156,8 @@ pnpm run:deploy -n testnet --version 0.9.0
 ### Partial Deployment
 
 ```bash
-# Deploy only email registry (reuses existing FPC from registry)
-pnpm run:deploy -n testnet --version 0.9.0 --includes emailRegistry
+# Deploy only OIDC key registry (reuses existing FPC from registry)
+pnpm run:deploy -n testnet --version 0.9.0 --includes oidcKeyRegistry
 
 # Deploy all contracts except tokens
 pnpm run:deploy -n sandbox --version 0.9.0 --excludes assertedToken
@@ -148,7 +166,7 @@ pnpm run:deploy -n sandbox --version 0.9.0 --excludes assertedToken
 ### Switch Networks (recompile paylinks)
 
 When switching between sandbox and testnet, paylink artifacts become stale because they hardcode the
-assertedToken address and email registry address. Recompile without needing a running node:
+assertedToken address. Recompile without needing a running node:
 
 ```bash
 pnpm run:deploy -n testnet --version 0.9.0 --recompilePaylinks
@@ -160,7 +178,7 @@ Force redeploy specific contracts (even if already deployed). Note: `--force` do
 `sponsorFPC` because fee juice minting has limited supply per sandbox instance.
 
 ```bash
-pnpm run:deploy -n sandbox --version 0.9.0 --includes emailRegistry --force
+pnpm run:deploy -n sandbox --version 0.9.0 --includes oidcKeyRegistry --force
 ```
 
 ### Deploy L1 Bridge + Tokens
@@ -205,7 +223,7 @@ Deployed addresses are saved to `address-registry/deployed-contracts.json`:
       "address": { Network.SANDBOX: "0x...", Network.TESTNET: "0x...", Network.MAINNET: "" },
       "artifactHash": "0x..."
     },
-    "emailRegistry": {
+    "oidcKeyRegistry": {
       "address": { Network.SANDBOX: "0x...", Network.TESTNET: "0x...", "mainnet": "" },
       "artifactHash": "0x..."
     }
@@ -259,7 +277,7 @@ network. Run a full deployment first, or manually add the address to `deployed-c
 If you need to redeploy an existing contract, use `--force`:
 
 ```bash
-pnpm run:deploy -n sandbox --version 0.9.0 --includes emailRegistry --force
+pnpm run:deploy -n sandbox --version 0.9.0 --includes oidcKeyRegistry --force
 ```
 
 ### Admin Key Warning

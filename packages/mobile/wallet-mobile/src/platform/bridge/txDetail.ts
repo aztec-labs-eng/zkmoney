@@ -202,11 +202,6 @@ function buildSipaDepositDetail(record: SIPADepositRecord): NativeTxDetailDTO {
       : { kind: "completed" },
     infoRows: [
       { label: "Status", value: sipaDepositStatusDetailLabel(record) },
-      {
-        label: "Provider",
-        value: providerLabel(record.walletProvider, record.walletName),
-        opensExplorer: true,
-      },
       { label: "Account", value: record.walletName ?? "External Wallet" },
       {
         label: "Address",

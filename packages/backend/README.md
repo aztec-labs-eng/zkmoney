@@ -36,19 +36,6 @@ NETWORK=testnet DATABASE_URL="postgresql://postgres:postgres@localhost:5433/emai
 | `ADMIN_SECRET_KEY` | *(from `../.env`)* | Required for JWK sync cron (testnet only) |
 | `AZTEC_NODE_URL` | Auto per network | Aztec node RPC |
 
-### Paylink Storage (port 5020)
-
-Stores encrypted paylink data for claim URLs.
-
-```bash
-cd packages/backend/paylinkStorage
-pnpm start
-```
-
-| Env Var | Default | Description |
-|---------|---------|-------------|
-| `PORT` | `5020` | Server port |
-
 ## Admin Scripts (Email Registry)
 
 ```bash
@@ -69,11 +56,11 @@ cd packages/backend
 # Deploy everything
 pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0
 
-# Deploy only email registry
-pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0 --includes emailRegistry
+# Deploy only OIDC key registry
+pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0 --includes oidcKeyRegistry
 
 # Force redeploy
-pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0 --includes emailRegistry --force
+pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0 --includes oidcKeyRegistry --force
 ```
 
 Required env vars (`packages/backend/.env`) — see `.env.example` for the full contract:
@@ -98,7 +85,7 @@ docker compose down       # Stop postgres
 
 Clean all data:
 ```bash
-DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" npx tsx -e "import pg from 'pg'; const p = new pg.Pool({connectionString: process.env.DATABASE_URL}); p.query('DELETE FROM sub_hash_mappings').then(() => p.query('DELETE FROM jwk_ids')).then(() => p.query('DELETE FROM escrow_records')).then(() => { console.log('cleaned'); return p.end() })"
+DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" npx tsx -e "import pg from 'pg'; const p = new pg.Pool({connectionString: process.env.DATABASE_URL}); p.query('DELETE FROM jwk_ids')).then(() => p.query('DELETE FROM escrow_records')).then(() => { console.log('cleaned'); return p.end() })"
 ```
 
 ## Server Operations

@@ -29,16 +29,16 @@ function manifest(overrides: Record<string, unknown> = {}): Record<string, unkno
   }
 }
 
-// Mirrors the served file's shape: a CONTRACT_SERVICE_VERSION ("0.0.1") block
+// Mirrors the served file's shape: a CONTRACT_SERVICE_VERSION ("0.0.2") block
 // plus the separate l1Addresses block, with the full set of non-oxide entries
 // that must survive untouched.
 function deployedFixture(): Record<string, unknown> {
   return {
-    "0.0.1": {
+    "0.0.2": {
       adminAccount: { address: { testnet: "0xadmin", mainnet: "", sandbox: "" }, artifactHash: "0xaaa" },
       sponsorFPC: { address: { testnet: "0xsponsor", mainnet: "", sandbox: "" }, artifactHash: "0xsss" },
       obsidionFPC: { address: { testnet: "0xobsidion", mainnet: "", sandbox: "" }, artifactHash: "0xooo" },
-      emailRegistry: { address: { testnet: "0xemail", mainnet: "", sandbox: "" }, artifactHash: "0xeee" },
+      oidcKeyRegistry: { address: { testnet: "0xemail", mainnet: "", sandbox: "" }, artifactHash: "0xeee" },
       assertedToken: { address: { testnet: "0xstale", mainnet: "", sandbox: "" }, artifactHash: "" },
       USDC: { address: { testnet: "0xstale", mainnet: "", sandbox: "" }, artifactHash: "" },
       passwordFPC: { address: { testnet: "0xfpc", mainnet: "", sandbox: "" }, artifactHash: "0xbbb" },
@@ -178,10 +178,10 @@ describe("applyOxideAddresses", () => {
     const out = applyOxideAddresses(deployedFixture(), oxide) as any
     expect(out.l1Addresses.testnet.token).toBe(L1_TOKEN)
     expect(out.l1Addresses.testnet.portal).toBe(L1_PORTAL)
-    expect(out["0.0.1"].assertedToken.address.testnet).toBe(L2_TOKEN)
+    expect(out["0.0.2"].assertedToken.address.testnet).toBe(L2_TOKEN)
     // The legacy USDC entry (pre-cleanup last-good file) is left untouched —
     // it is no longer a contract identity and nothing patches or reads it.
-    expect(out["0.0.1"].USDC.address.testnet).toBe("0xstale")
+    expect(out["0.0.2"].USDC.address.testnet).toBe("0xstale")
     expect(out.enclave).toBeUndefined()
   })
 
@@ -198,18 +198,18 @@ describe("applyOxideAddresses", () => {
   it("leaves every non-oxide field untouched", () => {
     const out = applyOxideAddresses(deployedFixture(), oxide) as any
     expect(out.l1Addresses.testnet.factory).toBe("0xfactory")
-    expect(out["0.0.1"].adminAccount.address.testnet).toBe("0xadmin")
-    expect(out["0.0.1"].adminAccount.artifactHash).toBe("0xaaa")
-    expect(out["0.0.1"].sponsorFPC.address.testnet).toBe("0xsponsor")
-    expect(out["0.0.1"].obsidionFPC.address.testnet).toBe("0xobsidion")
-    expect(out["0.0.1"].emailRegistry.address.testnet).toBe("0xemail")
-    expect(out["0.0.1"].passwordFPC.address.testnet).toBe("0xfpc")
+    expect(out["0.0.2"].adminAccount.address.testnet).toBe("0xadmin")
+    expect(out["0.0.2"].adminAccount.artifactHash).toBe("0xaaa")
+    expect(out["0.0.2"].sponsorFPC.address.testnet).toBe("0xsponsor")
+    expect(out["0.0.2"].obsidionFPC.address.testnet).toBe("0xobsidion")
+    expect(out["0.0.2"].oidcKeyRegistry.address.testnet).toBe("0xemail")
+    expect(out["0.0.2"].passwordFPC.address.testnet).toBe("0xfpc")
     // assertedToken/USDC artifactHash (an oxide-adjacent field) is preserved; only .address.testnet changes.
-    expect(out["0.0.1"].assertedToken.artifactHash).toBe("")
+    expect(out["0.0.2"].assertedToken.artifactHash).toBe("")
     // Same top-level keys; nothing dropped or added (and no enclave section).
-    expect(Object.keys(out).sort()).toEqual(["0.0.1", "l1Addresses"])
-    expect(Object.keys(out["0.0.1"]).sort()).toEqual(
-      ["USDC", "adminAccount", "assertedToken", "emailRegistry", "obsidionFPC", "passwordFPC", "sponsorFPC"].sort(),
+    expect(Object.keys(out).sort()).toEqual(["0.0.2", "l1Addresses"])
+    expect(Object.keys(out["0.0.2"]).sort()).toEqual(
+      ["USDC", "adminAccount", "assertedToken", "obsidionFPC", "oidcKeyRegistry", "passwordFPC", "sponsorFPC"].sort(),
     )
   })
 
@@ -226,7 +226,7 @@ describe("applyOxideAddresses", () => {
   })
 
   it("fails closed when l1Addresses.testnet is absent", () => {
-    const broken = { "0.0.1": deployedFixture()["0.0.1"] }
+    const broken = { "0.0.2": deployedFixture()["0.0.2"] }
     expect(() => applyOxideAddresses(broken as Record<string, unknown>, oxide)).toThrow(/l1Addresses/)
   })
 })
@@ -260,9 +260,9 @@ describe("syncFromOxide", () => {
     const written = JSON.parse(readFileSync(registryPath, "utf8"))
     expect(written.l1Addresses.testnet.token).toBe(L1_TOKEN)
     expect(written.l1Addresses.testnet.portal).toBe(L1_PORTAL)
-    expect(written["0.0.1"].assertedToken.address.testnet).toBe(L2_TOKEN)
-    expect(written["0.0.1"].USDC.address.testnet).toBe("0xstale") // legacy entry, untouched
-    expect(written["0.0.1"].passwordFPC.address.testnet).toBe("0xfpc")
+    expect(written["0.0.2"].assertedToken.address.testnet).toBe(L2_TOKEN)
+    expect(written["0.0.2"].USDC.address.testnet).toBe("0xstale") // legacy entry, untouched
+    expect(written["0.0.2"].passwordFPC.address.testnet).toBe("0xfpc")
     expect(written.enclave).toBeUndefined()
     // no temp file left behind
     expect(readdirSync(dir)).toEqual(["deployed-contracts.json"])

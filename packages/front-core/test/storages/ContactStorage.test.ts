@@ -54,11 +54,11 @@ const setup = () => {
 }
 
 describe("ContactStorage (flat single-network shape)", () => {
-  it("CONTACT_STORAGE_KEY pins to the literal string \"obsidion_contacts\"", () => {
+  it('CONTACT_STORAGE_KEY pins to the literal string "obsidion_contacts"', () => {
     expect(CONTACT_STORAGE_KEY).toBe("obsidion_contacts")
   })
 
-  it("addEntry persists under the literal key \"obsidion_contacts\"", async () => {
+  it('addEntry persists under the literal key "obsidion_contacts"', async () => {
     resetSingletons()
     const adapter = new InMemoryStorage()
     const contactStorage = ContactStorage.get(adapter)
@@ -209,7 +209,11 @@ describe("ContactStorage (flat single-network shape)", () => {
 
     it("re-adding the same address is a no-op (no throw) and keeps a single row", async () => {
       const { contactStorage } = setup()
-      await contactStorage.addOrMergeContact({ name: "Alice", address: ADDR_A, provenance: "qr-scan" })
+      await contactStorage.addOrMergeContact({
+        name: "Alice",
+        address: ADDR_A,
+        provenance: "qr-scan",
+      })
       // Re-add the same address (different name/tag) — must not throw, must not duplicate.
       const result = await contactStorage.addOrMergeContact({
         name: "Alice2",
@@ -470,10 +474,7 @@ describe("ContactStorage (flat single-network shape)", () => {
 
     it("clear() concurrent with a pending load does not leave stale data on disk", async () => {
       const { adapter, contactStorage } = setup()
-      adapter.seed(
-        CONTACT_STORAGE_KEY,
-        JSON.stringify([{ name: "Alice", address: ADDR_A }]),
-      )
+      adapter.seed(CONTACT_STORAGE_KEY, JSON.stringify([{ name: "Alice", address: ADDR_A }]))
 
       const initP = contactStorage.initialize()
       const clearP = contactStorage.clear()
@@ -548,6 +549,205 @@ describe("ContactStorage (flat single-network shape)", () => {
       expect(entries).toHaveLength(2)
       const providers = entries.map((e) => e.l1Wallet?.provider).sort()
       expect(providers).toEqual(["metamask", "rainbow"])
+    })
+
+    it("a 'manual' saved-recipient + a real-slug deposit for one address collapse to a single labeled row", async () => {
+      const { contactStorage } = setup()
+      // User saves the wallet under a label (withdraw form → provider "manual").
+      await contactStorage.upsertL1WalletContact({
+        name: "My cold wallet",
+        address: ETH_A,
+        provider: "manual",
+        provenance: "saved-recipient",
+      })
+      // Later a deposit from the same address is attested under the real slug.
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+      })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      // User label wins over the auto provider name; provider upgrades to the
+      // real slug; provenance is the stronger deposit-attested.
+      expect(entries[0]?.name).toBe("My cold wallet")
+      expect(entries[0]?.l1Wallet?.provider).toBe("rainbow")
+      expect(entries[0]?.l1Wallet?.provenance).toBe("deposit-attested")
+    })
+
+    it("collapse is order-independent — deposit first, then the saved label", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+      })
+      await contactStorage.upsertL1WalletContact({
+        name: "My cold wallet",
+        address: ETH_A,
+        provider: "manual",
+        provenance: "saved-recipient",
+      })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.name).toBe("My cold wallet")
+      expect(entries[0]?.l1Wallet?.provider).toBe("rainbow")
+      expect(entries[0]?.l1Wallet?.provenance).toBe("deposit-attested")
+    })
+
+    it("an 'unknown'-provider deposit + a 'manual' saved row for one address collapse to one row", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.upsertL1WalletContact({
+        name: "External Wallet",
+        address: ETH_A,
+        provider: "unknown",
+        provenance: "deposit-attested",
+      })
+      await contactStorage.upsertL1WalletContact({
+        name: "Hardware wallet",
+        address: ETH_A,
+        provider: "manual",
+        provenance: "saved-recipient",
+      })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.name).toBe("Hardware wallet")
+    })
+
+    it("load-time migration collapses pre-existing duplicate L1 rows for one address", async () => {
+      resetSingletons()
+      const adapter = new InMemoryStorage()
+      // Two rows persisted by the OLD (provider, address)-keyed code: a manual
+      // saved-recipient and a deposit-attested row for the same address.
+      adapter.seed(
+        CONTACT_STORAGE_KEY,
+        JSON.stringify([
+          {
+            name: "External Wallet",
+            address: ETH_A,
+            addressKind: "ethereum-l1",
+            l1Wallet: { provider: "rainbow", provenance: "deposit-attested", lastUsedAt: 2_000 },
+          },
+          {
+            name: "My cold wallet",
+            address: ETH_A,
+            addressKind: "ethereum-l1",
+            l1Wallet: { provider: "manual", provenance: "saved-recipient", lastUsedAt: 1_000 },
+          },
+        ] satisfies Contact[]),
+      )
+      const contactStorage = ContactStorage.get(adapter)
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      // The user's saved label survives the merge over the "External Wallet" placeholder.
+      expect(entries[0]?.name).toBe("My cold wallet")
+      expect(entries[0]?.l1Wallet?.provider).toBe("rainbow")
+      // The reconciled array is persisted so the duplicate doesn't reappear.
+      expect(JSON.parse(adapter.raw(CONTACT_STORAGE_KEY)!)).toHaveLength(1)
+    })
+
+    it("two genuinely-different real providers for one address still survive load-time migration", async () => {
+      resetSingletons()
+      const adapter = new InMemoryStorage()
+      adapter.seed(
+        CONTACT_STORAGE_KEY,
+        JSON.stringify([
+          {
+            name: "Rainbow",
+            address: ETH_A,
+            addressKind: "ethereum-l1",
+            l1Wallet: { provider: "rainbow", provenance: "deposit-attested" },
+          },
+          {
+            name: "MetaMask",
+            address: ETH_A,
+            addressKind: "ethereum-l1",
+            l1Wallet: { provider: "metamask", provenance: "deposit-attested" },
+          },
+        ] satisfies Contact[]),
+      )
+      const contactStorage = ContactStorage.get(adapter)
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(2)
+      // The two distinct real providers survive the merge.
+      const providers = entries.map((e) => e.l1Wallet?.provider).sort()
+      expect(providers).toEqual(["metamask", "rainbow"])
+    })
+
+    it("removeEntry deletes a collapsed L1 row even when the target provider is the generic deposit slug", async () => {
+      const { contactStorage } = setup()
+      // Unknown-provider deposit + manual save collapse to one row.
+      await contactStorage.upsertL1WalletContact({
+        name: "External Wallet",
+        address: ETH_A,
+        provider: "unknown",
+        provenance: "deposit-attested",
+      })
+      await contactStorage.upsertL1WalletContact({
+        name: "Hardware wallet",
+        address: ETH_A,
+        provider: "manual",
+        provenance: "saved-recipient",
+      })
+      expect(await contactStorage.getEntries()).toHaveLength(1)
+      // The deposit-thread delete handler targets by the record's provider
+      // ("unknown"); a strict provider match would silently no-op the delete.
+      await contactStorage.removeEntry({
+        address: ETH_A,
+        addressKind: "ethereum-l1",
+        provider: "unknown",
+      })
+      expect(await contactStorage.getEntries()).toHaveLength(0)
+    })
+
+    it("removeEntry by a real provider deletes a row collapsed to that real slug", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.upsertL1WalletContact({
+        name: "My cold wallet",
+        address: ETH_A,
+        provider: "manual",
+        provenance: "saved-recipient",
+      })
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+      })
+      expect(await contactStorage.getEntries()).toHaveLength(1)
+      await contactStorage.removeEntry({
+        address: ETH_A,
+        addressKind: "ethereum-l1",
+        provider: "rainbow",
+      })
+      expect(await contactStorage.getEntries()).toHaveLength(0)
+    })
+
+    it("removeEntry of one real L1 provider leaves a different real provider at the same address", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+      })
+      await contactStorage.upsertL1WalletContact({
+        name: "MetaMask",
+        address: ETH_A,
+        provider: "metamask",
+        provenance: "deposit-attested",
+      })
+      expect(await contactStorage.getEntries()).toHaveLength(2)
+      await contactStorage.removeEntry({
+        address: ETH_A,
+        addressKind: "ethereum-l1",
+        provider: "rainbow",
+      })
+      const remaining = await contactStorage.getEntries()
+      expect(remaining).toHaveLength(1)
+      expect(remaining[0]?.l1Wallet?.provider).toBe("metamask")
     })
 
     it("L1 row and L2 row sharing the same address string coexist", async () => {

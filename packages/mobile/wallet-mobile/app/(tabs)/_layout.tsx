@@ -2,8 +2,7 @@ import { NativeTabs } from "expo-router/unstable-native-tabs"
 import React from "react"
 
 import { AddFundsSheetNative } from "../../src/components/AddFundsSheetNative"
-import { BottomSheetProvider, useBottomSheet } from "../../src/contexts/BottomSheetContext"
-import { UserProfileProvider } from "../../src/profile/useUserProfile"
+import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useLegacyInstallReset } from "../../src/hooks/useLegacyInstallReset"
 
 /** Render-less mount for the launch-time legacy-install reset (runs once per account). */
@@ -16,7 +15,8 @@ function TabsNavigator() {
   const { tabBarHidden } = useBottomSheet()
   return (
     <NativeTabs
-      // Dynamically hide the entire bar during full-screen overlays
+      // Dynamically hide the whole bar while a tab screen presents a
+      // full-screen overlay over itself (contact detail, amount flow, …).
       hidden={tabBarHidden}
       minimizeBehavior="never"
       labelStyle={{
@@ -33,38 +33,23 @@ function TabsNavigator() {
         />
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="activity">
-        <NativeTabs.Trigger.Icon
-          src={{
-            default: require("../../assets/tabs/activity-inactive.png"),
-            selected: require("../../assets/tabs/activity.png"),
-          }}
-        />
-        <NativeTabs.Trigger.Label>Activity</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="payments">
         <NativeTabs.Trigger.Icon
           src={{
-            default: require("../../assets/tabs/payments-inactive.png"),
-            selected: require("../../assets/tabs/payments.png"),
+            default: require("../../assets/tabs/send-inactive.png"),
+            selected: require("../../assets/tabs/send.png"),
           }}
         />
-        <NativeTabs.Trigger.Label>Payments</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Send</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="profile">
+      <NativeTabs.Trigger name="receive">
         <NativeTabs.Trigger.Icon
           src={{
-            default: require("../../assets/tabs/profile-inactive.png"),
-            selected: require("../../assets/tabs/profile.png"),
+            default: require("../../assets/tabs/receive-inactive.png"),
+            selected: require("../../assets/tabs/receive.png"),
           }}
         />
-        <NativeTabs.Trigger.Label>Profile</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      {/* Settings stays a route for direct dev navigation (`/settings`) but is
-          kept out of the bar. `hidden` removes the trigger; note hidden native
-          tabs can't be navigated to, so dev `/settings` deep-nav is disabled. */}
-      <NativeTabs.Trigger name="settings" hidden>
-        <NativeTabs.Trigger.Label>Settings</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Receive</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
     </NativeTabs>
   )
@@ -72,12 +57,12 @@ function TabsNavigator() {
 
 export default function TabLayout() {
   return (
-    <UserProfileProvider>
-      <BottomSheetProvider>
-        <LegacyInstallResetMount />
-        <TabsNavigator />
-        <AddFundsSheetNative />
-      </BottomSheetProvider>
-    </UserProfileProvider>
+    <>
+      <LegacyInstallResetMount />
+      <TabsNavigator />
+      {/* Receive-options sheet for the Home "Deposit" quick-action. The
+          BottomSheetProvider it reads lives in the root layout. */}
+      <AddFundsSheetNative />
+    </>
   )
 }

@@ -249,7 +249,7 @@ export class TestAlphaAuthService implements AlphaAuthService {
   }
 
   async recoverPasskey(): Promise<RecoverPasskeyResult> {
-    // F1 (Codex Stage 4 MUST-FIX): validate raw storage + vault presence
+    // Validate raw storage + vault presence
     // BEFORE constructing any AlphaAuthProvider. Calling getAuthProvider()
     // first would cache an EcdsaK256AlphaAuthProvider on `this`; if the
     // partial-state mismatch then fires, the service is left with a

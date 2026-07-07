@@ -939,6 +939,9 @@ export class TxLifecycleService {
       paylink?: string
       partialAddress?: string
       tokenAddress?: string
+      taggingSecret?: string
+      fromClaimable?: number
+      untilClaimable?: number
     },
   ): Promise<void> {
     await TransactionStorage.get().patchPaylinkSynthRow(queueId, fields)
@@ -1065,7 +1068,7 @@ export class TxLifecycleService {
       // opens with the real hash already on the synth row), use the
       // ATOMIC writer. Two separate `void` writes would race on the
       // load → mutate → save cycle — last writer wins, can lose either
-      // detailedStatus or txHash (Codex round-N MUST-FIX 1).
+      // detailedStatus or txHash.
       //
       // For all other stages (or Mining without txHash, e.g. parked
       // resume that didn't pass the hash), fall through to the queue-

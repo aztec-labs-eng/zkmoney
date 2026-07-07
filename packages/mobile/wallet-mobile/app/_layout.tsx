@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react"
+import React, { useEffect, useMemo, useRef, useState } from "react"
 import { StyleSheet, Alert, AppState, type AppStateStatus, DevSettings } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { SecureKeys } from "@obsidion/react-native-keys"
@@ -14,6 +14,7 @@ import {
   useAccountContext,
   useAztecContext,
   useStorageContext,
+  AccountStorage,
   ActivityFeed,
   SIPADepositStore,
   WithdrawalStorage,
@@ -23,7 +24,8 @@ import {
   EncryptedStorageAdapter,
   PendingTxStore,
   TestAlphaAuthService,
-  type UseAssetOptions,
+  createOxideTeeSignerSource,
+  type TeeSignerSource,
 } from "@obsidion/front-core"
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
@@ -34,6 +36,10 @@ import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsid
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { createPublicClient, http } from "viem"
 import { resolveWithdrawalWiring } from "../src/wallet/withdrawalWiring"
+import {
+  handleWithdrawRaceTerminal,
+  replayTerminalRaceRecords,
+} from "../src/wallet/withdrawRaceHandlers"
 
 import {
   AppNotificationStore,
@@ -44,6 +50,8 @@ import {
   MobileContractServiceStorage,
   TransferReceiveNotificationProducer,
   registerTransferNotificationTargets,
+  PaylinkClaimedNotificationProducer,
+  registerPaylinkClaimedNotificationTargets,
 } from "../src/platform"
 import { TransactionStorage } from "@obsidion/front-core"
 import { startBenchmarkRecorder } from "../src/platform/benchmark/startBenchmarkRecorder"
@@ -58,7 +66,6 @@ import {
   USE_HARDCODED_ARTIFACT,
   USE_LOCAL_ARTIFACT_FOR_TOKEN,
   EMAIL_REGISTRY_URL,
-  PAYLINK_STORAGE_URL,
   ADDRESS_REGISTRY_URL,
   NODE_URL,
   L1_RPC_URL,
@@ -72,7 +79,13 @@ import { AppKitProvider, AppKitModal, appKit } from "../src/wallet/appkit"
 import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
 import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxReceiverDriverMount"
+import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaimReconcilerMount"
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
+import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
+import { BottomSheetProvider } from "../src/contexts/BottomSheetContext"
+import { PaylinkClaimProvider } from "../src/contexts/PaylinkClaimContext"
+import { PaylinkClaimMount } from "../src/components/PaylinkClaimMount"
+import { UserProfileProvider } from "../src/profile/useUserProfile"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
@@ -104,9 +117,31 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
   const [pxeStage, setPxeStage] = useState<string>("Initializing wallet…")
   const pxeInitRef = useRef(false)
 
+  // Pick the TEE signer source for the active network and hand it to
+  // `useAsset` (which is environment-agnostic). Testnet/mainnet attest the
+  // enclave from the oxide manifest tuple; sandbox has no manifest — and the
+  // bridge-relayer that used to proxy a local dev signer was decommissioned —
+  // so there is no TEE signer there (TEE-signed ops are an oxide-rails
+  // feature). Memoised to a stable reference — `useAsset`'s connect effect
+  // re-runs when it changes.
+  const teeSignerSource = useMemo<TeeSignerSource | undefined>(() => {
+    if (NETWORK === Network.SANDBOX) return undefined
+    return L1_RPC_URL
+      ? createOxideTeeSignerSource({
+          l1RpcUrl: L1_RPC_URL,
+          // Narrowed cast: mobile pulls `viem@2.47.12` while front-core targets
+          // `@aztec/viem@2.38.2`. `TARGET_CHAIN` is identical at runtime; the TS
+          // mismatch is the two `Chain` types from different node_modules copies.
+          l1Chain: TARGET_CHAIN as unknown as Parameters<
+            typeof createOxideTeeSignerSource
+          >[0]["l1Chain"],
+        })
+      : undefined
+  }, [])
+
   useEffect(() => {
     const initPXE = async () => {
-      // FIX-CRIT1 (cancel-tx review round-2): do NOT gate boot on the
+      // Do NOT gate boot on the
       // React-tree `useAuthenticator` hook — that creates a circular
       // dependency (auth waits on wallet, wallet waits on PXE init,
       // PXE init waits on auth) and bricks cold launch. The mobile
@@ -172,6 +207,37 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
                 new TestModeAsyncStorageMasterKeyVault(),
               )
             : MobileAlphaAuthService.get()
+
+          // Surface the Face ID unlock prompt at the START of the loading
+          // screen instead of near its end. Reading the MSK from the iOS
+          // Keychain is what triggers Face ID (the slot's `.biometryAny`
+          // access control)
+          //
+          // Correctness: `MobileAlphaAuthService.get()` is the SAME singleton
+          // `useAuthenticator` later hands to `useAccount`, and
+          // `getSecretKey()` caches the MSK for the process + de-dups
+          // in-flight reads — so the later `useAccount` read (and any
+          // encrypted-store consumer that races us) collapses onto this one
+          // Keychain round-trip and never re-prompts. We call the singleton
+          // DIRECTLY (never via the `useAuthenticator` React hook) to keep
+          // the FIX-CRIT1 boot-deadlock guard above intact. Gated on
+          // `hasAccount()` so a fresh-install / onboarding device (no stored
+          // account, hence no MSK) never prompts. On Face ID cancel
+          // `getSecretKey()` resolves `undefined` (it does not throw) and
+          // leaves the cache cold, so the existing `useAccount` retry path
+          // re-prompts exactly as before — no behavior regression. The
+          // warm-up is best-effort: any failure just falls back to the lazy
+          // read and must never block or fail boot.
+          void (async () => {
+            try {
+              if (await AccountStorage.get(asyncStorageAdapter).hasAccount()) {
+                await authService.getSecretKey()
+              }
+            } catch (err) {
+              console.warn("[_layout.tsx] MSK biometric warm-up skipped:", err)
+            }
+          })()
+
           const cryptoProvider = new MskDerivedCryptoProvider(authService)
           const encryptedAdapter = new EncryptedStorageAdapter(asyncStorageAdapter, cryptoProvider)
           const pendingTxStore = PendingTxStore.get(encryptedAdapter)
@@ -230,6 +296,25 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
                     // Singleton not yet initialized; reconciliation skips and
                     // the producer still subscribes to live events going
                     // forward.
+                    return null
+                  }
+                },
+              }),
+            )
+
+            // Paylink-claimed notification producer + target resolver. Mirrors
+            // the transfer-receive wiring: subscribes to
+            // globalEventEmitter.paylinkClaimed (emitted by PaylinkClaimReconciler
+            // on the unclaimed -> claimed transition) and mints one bell entry per
+            // claimed sent paylink, deduped on the create txHash.
+            registerPaylinkClaimedNotificationTargets()
+            notificationProducers.register(
+              PaylinkClaimedNotificationProducer.getOrCreate({
+                notificationStore,
+                accountTransactions: async () => {
+                  try {
+                    return await TransactionStorage.get(asyncStorageAdapter).getTransactions()
+                  } catch {
                     return null
                   }
                 },
@@ -305,28 +390,17 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
   return (
     <ObsidionAppProvider
       registryUrl={EMAIL_REGISTRY_URL}
-      paylinkStorageUrl={PAYLINK_STORAGE_URL}
       useAuthenticator={useAuthenticator}
       assetOptions={{
         initialTokensToLoad: ["USDC"],
-        // The enclave URL is no longer an option: useAsset reads it from the
-        // oxide manifest tuple (ContractService.getOxideClient()) together
-        // with the portal — one atomic snapshot. With l1RpcUrl + l1Chain set
-        // and a tuple available, it background-connects a TeeSigner and fans
-        // it into TokenService + PaylinkService (via AssetContext). Sandbox
-        // has no manifest profile, so the connect is skipped there.
-        l1RpcUrl: L1_RPC_URL || undefined,
-        // Narrowed cast: mobile pulls `viem@2.47.12` while front-core
-        // targets `@aztec/viem@2.38.2`. `sepolia` is identical at runtime;
-        // the TS mismatch is the two `Chain` types coming from different
-        // copies in node_modules. Cast through `unknown` rather than
-        // `any` so a hypothetical future contract change in
-        // `UseAssetOptions.l1Chain` (e.g. shape requirement) still
-        // surfaces here at compile time.
-        l1Chain: TARGET_CHAIN as unknown as UseAssetOptions["l1Chain"],
+        // The hook background-connects this signer and fans it into
+        // TokenService + PaylinkService (via AssetContext). The source
+        // encapsulates the enclave-vs-sandbox decision (see above).
+        teeSignerSource,
       }}
     >
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />
+      <PaylinkClaimReconcilerMount />
       <PendingHintPollerMount asyncStorage={asyncStorageAdapter} />
       <EnrollmentProvider>
         <FeeServiceProvider>
@@ -334,7 +408,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           <WithdrawalTrackingBoot />
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
-              {children}
+              <RefundFlowProvider>{children}</RefundFlowProvider>
               <AppKitModal />
               <BootOverlay />
             </WalletConnectProvider>
@@ -452,6 +526,7 @@ function TxLifecycleBoot() {
     // proving-progress bridge wires inside TxLifecycleService.attach()
     // (driven by the get(opts) call below) for both modes.
     let cancelled = false
+    let raceTerminalUnsub: (() => void) | undefined
     ;(async () => {
       try {
         const pendingTxStore = PendingTxStore.get()
@@ -464,8 +539,11 @@ function TxLifecycleBoot() {
         //
         // The `node` argument: `TxLifecycleService.NodeLike` accepts
         // `getTxReceipt(txHash: string)`, while the wallet's `AztecNode`
-        // takes a `TxHash`. We adapt the call shape here — the lifecycle
-        // service only ever passes hash strings extracted from records.
+        // takes a `TxHash`. Convert the string to a `TxHash` before the call —
+        // the node client rejects a raw string, and a plain cast lets the
+        // throw slip past the poll loop's swallowed catch, stranding every
+        // poll-tracked row at PENDING. Mirrors the same probe in
+        // pendingHintPollerWiring + XmtpInboxReceiverDriverMount.
         //
         // Note: TxLifecycleService is a singleton; on a wallet identity
         // change the second `.get(...)` call returns the existing instance
@@ -475,19 +553,83 @@ function TxLifecycleBoot() {
           pendingTxStore,
           raceStorage,
           node: {
-            getTxReceipt: async (txHash: string) =>
-              obsidionWallet.node.getTxReceipt(
-                txHash as unknown as Parameters<typeof obsidionWallet.node.getTxReceipt>[0],
-              ),
+            getTxReceipt: async (txHash: string) => {
+              const { TxHash } = await import("@aztec/stdlib/tx")
+              return obsidionWallet.node.getTxReceipt(TxHash.fromString(txHash))
+            },
           },
         })
         lifecycleRef.current = lifecycle
 
-        // 4. Walk both storages once to catch boot-race writes. (The
-        //    race-terminal withdraw subscriber that used to register here
-        //    died with the withdrawal feature — sends/paylinks consume race
-        //    terminality through the lifecycle service's own writeback.)
+        // 4. Walk both storages once to catch boot-race writes. Sends and
+        //    paylinks consume race terminality through the lifecycle
+        //    service's own writeback; withdraw rows need the dedicated
+        //    race-terminal subscriber registered in step 5 below.
         await lifecycle.resumeAll()
+
+        if (cancelled) return
+
+        // 5. Race-terminal subscriber for withdraw rows. Boot-only
+        //    registration site: a component-mount registration would (a)
+        //    miss the activity-tab cold-launch case where the WithdrawFlow
+        //    page isn't mounted, and (b) double-fire branches if both boot
+        //    and the component register subscribers concurrently. Single
+        //    registration site = boot. Dependencies (storage + tracker) are
+        //    resolved via `.get()` at handler-fire time — NOT captured here —
+        //    so a mid-session wallet-identity change never leaves a handler
+        //    pointing at a stale instance, and the handler always sees the
+        //    tracker `WithdrawalTrackingBoot` boot-wires from the oxide
+        //    manifest tuple (which can apply after this subscriber attaches).
+        //    The tracker's no-arg `.get()` throws until it is bootstrapped;
+        //    on sandbox it never is, but no withdraw rows exist there either
+        //    (withdrawals are oxide-rails only), so the guard skips cleanly.
+        if (cancelled) return
+
+        raceTerminalUnsub = lifecycle.subscribe((event) => {
+          if (event.type !== "race-terminal") return
+          void (async () => {
+            let tracker: WithdrawalTrackingService
+            try {
+              tracker = WithdrawalTrackingService.get()
+            } catch {
+              // Tracker not bootstrapped (sandbox / pre-manifest). Any race
+              // here is a send/paylink the withdraw handler would no-op on,
+              // so skipping is safe.
+              return
+            }
+            await handleWithdrawRaceTerminal(event, {
+              storage: WithdrawalStorage.get(asyncStorageAdapter),
+              tracker,
+            })
+          })().catch((err) => {
+            console.warn("[_layout.tsx] handleWithdrawRaceTerminal threw:", err)
+          })
+        })
+
+        // Replay any already-terminal race records persisted from a prior
+        // session through the handler. The polling loop only emits
+        // race-terminal events on FRESH terminalizations; a record that
+        // terminalized in a prior session (whose writeback didn't land
+        // before the app died) needs an explicit replay or it stays stuck.
+        // The handler is idempotent (cancelByLocalId/tracker.watch/patch all
+        // guard against re-fire), so replay is safe. Wrapped so a
+        // not-yet-bootstrapped tracker (cold manifest cache) throws into the
+        // catch rather than the boot path — the next foreground resume
+        // replays once `WithdrawalTrackingBoot` has wired the tracker.
+        if (cancelled) return
+        try {
+          const terminalRaces = raceStorage.list().filter((r) => r.terminalState !== undefined)
+          await replayTerminalRaceRecords(
+            terminalRaces,
+            {
+              storage: WithdrawalStorage.get(asyncStorageAdapter),
+              tracker: WithdrawalTrackingService.get(),
+            },
+            () => cancelled,
+          )
+        } catch (err) {
+          console.warn("[_layout.tsx] terminal-race replay skipped:", err)
+        }
       } catch (err) {
         console.warn("[_layout.tsx] TxLifecycleService boot failed:", err)
       }
@@ -495,6 +637,7 @@ function TxLifecycleBoot() {
 
     return () => {
       cancelled = true
+      raceTerminalUnsub?.()
     }
   }, [obsidionWallet])
 
@@ -641,10 +784,25 @@ export default function RootLayout() {
         isTestAccount={IS_TEST_ACCOUNT}
       >
         <PXEInitializer>
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="onboarding" />
-          </Stack>
+          <UserProfileProvider>
+            <BottomSheetProvider>
+              <PaylinkClaimProvider>
+                <Stack screenOptions={{ headerShown: false }}>
+                  <Stack.Screen name="(tabs)" />
+                  <Stack.Screen name="activity" />
+                  <Stack.Screen name="profile" />
+                  <Stack.Screen name="settings" />
+                  <Stack.Screen name="onboarding" />
+                </Stack>
+                {/* Global paylink-claim sheet + deeplink listener. Lives over
+                    every tab (inside BottomSheetProvider for tab-bar hiding and
+                    ObsidionAppProvider for the claim hooks) so a deeplinked
+                    link surfaces the Accept/Decline sheet over Home, not just
+                    inside the Send tab. */}
+                <PaylinkClaimMount />
+              </PaylinkClaimProvider>
+            </BottomSheetProvider>
+          </UserProfileProvider>
           <StatusBar style="light" />
         </PXEInitializer>
       </ObsidionCoreProvider>

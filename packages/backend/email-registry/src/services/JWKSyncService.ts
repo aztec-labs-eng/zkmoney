@@ -1,4 +1,4 @@
-import { EmailRegistryServer } from "./EmailRegistryServer.js"
+import { OidcKeyRegistryServer } from "./OidcKeyRegistryServer.js"
 import { PublicKeyRegistry } from "@obsidion/sdk"
 import RegistryStore from "../registryStore.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
@@ -8,10 +8,15 @@ type SortedKeys = {
   expiredKeys: bigint[]
 }
 
-export class JWKSyncService {
-  private emailRegistryServer: EmailRegistryServer
+type ProviderJwkSets = {
+  google: bigint[]
+  apple: bigint[]
+}
 
-  constructor(emailRegistryServer: EmailRegistryServer) {
+export class JWKSyncService {
+  private emailRegistryServer: OidcKeyRegistryServer
+
+  constructor(emailRegistryServer: OidcKeyRegistryServer) {
     this.emailRegistryServer = emailRegistryServer
   }
 
@@ -28,15 +33,17 @@ export class JWKSyncService {
     console.log("dbJWKs", dbJWKs)
 
     // 3. Categorize the keys
-    const { newKeys, expiredKeys } = this.categorizeKeys(providerJWKs, dbJWKs)
+    const flattenedProviderJwks = [...providerJWKs.google, ...providerJWKs.apple]
+    const { newKeys, expiredKeys } = this.categorizeKeys(flattenedProviderJwks, dbJWKs)
     console.log("newKeys", newKeys)
     console.log("expiredKeys", expiredKeys)
 
-    // 4. Add the new keys to the contract
-    await this.addKeysToContract(newKeys, options)
+    // 4. Atomically replace issuer-scoped key sets on-chain
+    await this.writeProviderKeysToContract(providerJWKs, options)
 
-    // 5. Remove the expired keys from the contract
-    await this.removeKeysFromContract(expiredKeys, options)
+    // 5. Mirror the flattened provider set in the DB cache
+    await this.addKeysToDb(newKeys)
+    await this.removeKeysFromDb(expiredKeys)
 
     return {
       added: newKeys,
@@ -44,12 +51,16 @@ export class JWKSyncService {
     }
   }
 
-  public async fetchKeysFromProviders(): Promise<bigint[]> {
+  public async fetchKeysFromProviders(): Promise<ProviderJwkSets> {
     const publicKeyRegistry = new PublicKeyRegistry()
-    const publicKeys = await publicKeyRegistry.getPublicKeys()
-    return publicKeys
-      .filter((key) => key.jwk_id != null)
-      .map((key) => BigInt(key.jwk_id!))
+    const [googleKeys, appleKeys] = await Promise.all([
+      publicKeyRegistry.getGooglePublicKeys(),
+      publicKeyRegistry.getApplePublicKeys(),
+    ])
+    return {
+      google: googleKeys.filter((key) => key.jwk_id != null).map((key) => BigInt(key.jwk_id!)),
+      apple: appleKeys.filter((key) => key.jwk_id != null).map((key) => BigInt(key.jwk_id!)),
+    }
   }
 
   public async fetchKeysFromDb(): Promise<bigint[]> {
@@ -70,52 +81,37 @@ export class JWKSyncService {
     return { newKeys, expiredKeys }
   }
 
-  private async addKeysToContract(keys: bigint[], options?: SendInteractionOptions): Promise<void> {
+  private async writeProviderKeysToContract(
+    jwks: ProviderJwkSets,
+    options?: SendInteractionOptions,
+  ): Promise<void> {
+    await this.emailRegistryServer.setGoogleJwks(jwks.google, options)
+    await this.emailRegistryServer.setAppleJwks(jwks.apple, options)
+  }
+
+  private async addKeysToDb(keys: bigint[]): Promise<void> {
     if (keys.length === 0) {
-      console.log("No keys to add to contract")
+      console.log("No keys to add to db")
       return
     }
 
     for (const key of keys) {
-      const isValid = await this.emailRegistryServer.simulatePublicIsValidJwk(key)
-
-      if (!isValid) {
-        await this.emailRegistryServer.addJWK(key, options)
-
-        const addResult = await RegistryStore.addJwkId(key, this.emailRegistryServer.networkId)
-        if (addResult.isErr()) {
-          console.log("Error adding JWK ID to db:", addResult.error)
-        }
-      } else {
-        console.log(`JWK ID already valid: ${key}`)
+      const addResult = await RegistryStore.addJwkId(key, this.emailRegistryServer.networkId)
+      if (addResult.isErr()) {
+        console.log("Error adding JWK ID to db:", addResult.error)
       }
     }
   }
 
-  private async removeKeysFromContract(
-    keys: bigint[],
-    options?: SendInteractionOptions,
-  ): Promise<void> {
+  private async removeKeysFromDb(keys: bigint[]): Promise<void> {
     if (keys.length === 0) {
-      console.log("No keys to remove from contract")
+      console.log("No keys to remove from db")
       return
     }
     for (const key of keys) {
-      const isValid = await this.emailRegistryServer.simulatePublicIsValidJwk(key)
-
-      if (isValid) {
-        await this.emailRegistryServer.removeJWK(key, options)
-
-        const removeResult = await RegistryStore.removeJwkId(
-          key,
-          this.emailRegistryServer.networkId,
-        )
-
-        if (removeResult.isErr()) {
-          console.error("Error removing JWK ID from db:", removeResult.error)
-        }
-      } else {
-        console.log(`JWK ID not valid: ${key}`)
+      const removeResult = await RegistryStore.removeJwkId(key, this.emailRegistryServer.networkId)
+      if (removeResult.isErr()) {
+        console.error("Error removing JWK ID from db:", removeResult.error)
       }
     }
   }

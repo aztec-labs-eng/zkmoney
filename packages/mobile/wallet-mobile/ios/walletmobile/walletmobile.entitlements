@@ -9,6 +9,8 @@
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>webcredentials:obsidion.xyz</string>
+		<string>applinks:paylink.zk.money</string>
+		<string>applinks:paylink.test.zk.money</string>
 	</array>
 	<key>com.apple.developer.devicecheck.appattest-environment</key>
 	<string>production</string>

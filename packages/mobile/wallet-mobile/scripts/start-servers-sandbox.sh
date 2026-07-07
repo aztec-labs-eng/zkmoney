@@ -11,6 +11,15 @@ echo "Starting backend services for $NETWORK..."
 echo "Backend dir: $BACKEND_DIR"
 echo ""
 
+# Backend services import compiled @obsidion/sdk → @obsidion/contracts dist output.
+CONTRACTS_DIST="$BACKEND_DIR/../contracts/dist/index.js"
+SDK_DIST="$BACKEND_DIR/../sdk/dist/index.js"
+if [ ! -f "$CONTRACTS_DIST" ] || [ ! -f "$SDK_DIST" ]; then
+  echo "Building @obsidion/sdk (missing compiled contracts/sdk dist)..."
+  (cd "$BACKEND_DIR" && pnpm build:sdk)
+  echo ""
+fi
+
 # 1. Start PostgreSQL
 echo "Starting PostgreSQL..."
 (cd "$BACKEND_DIR/email-registry" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
@@ -26,13 +35,12 @@ echo "Ensuring DB tables exist..."
 echo ""
 echo "Starting services..."
 echo "  Email Registry      → localhost:5010"
-echo "  Paylink Storage     → localhost:5020"
 echo "  Fees Service        → localhost:5040"
 echo "  Address Registry    → localhost:8082"
 echo ""
 
 # Kill any existing processes on these ports
-for port in 5010 5020 5040 8082; do
+for port in 5010 5040 8082; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -51,11 +59,6 @@ sleep 2
   npx tsx app.ts) &
 PID_EMAIL=$!
 
-(cd "$BACKEND_DIR/paylinkStorage" && \
-  NETWORK=$NETWORK \
-  npx tsx app.ts) &
-PID_PAYLINK=$!
-
 (cd "$BACKEND_DIR/fees" && \
   PORT=5040 NETWORK=$NETWORK \
   npx tsx app.ts) &
@@ -64,11 +67,10 @@ PID_FEES=$!
 echo ""
 echo "All services started ($NETWORK)"
 echo "  Email Registry   PID: $PID_EMAIL"
-echo "  Paylink Storage  PID: $PID_PAYLINK"
 echo "  Fees Service     PID: $PID_FEES"
 echo "  Address Registry PID: $PID_ADDR"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_FEES $PID_ADDR 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_EMAIL $PID_FEES $PID_ADDR 2>/dev/null; exit" SIGINT SIGTERM
 wait
