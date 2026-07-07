@@ -112,7 +112,7 @@ Always use `pnpm` (not `npm`) for all package operations in this project.
 cd packages/backend/address-registry && pnpm start  # Address registry (localhost:8082)
 cd packages/backend/email-registry && pnpm start    # Email registry (localhost:5010)
 cd packages/backend/fees && pnpm start              # Fee payment service (localhost:5040)
-cd packages/backend/oxide-relayer && pnpm start     # oxide relayer, deposits,withdrawals mode (upstream at the vendor pin; L1_PRIVATE_KEY required; `pnpm start:dry` never signs). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool; the latter needs a configured+funded SubsidyManager — see scripts/README-withdrawals.md + scripts/configure-withdrawal-subsidy.mjs. NOT a pnpm workspace member — see its run.sh.
+cd packages/backend/oxide-relayer && pnpm start     # oxide relayer, deposits,withdrawals mode (upstream at the vendor pin; L1_PRIVATE_KEY required; `pnpm start:dry` never signs). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool; the latter rides --allow-unprofitable (the relayer EOA absorbs the finalization gas; the manifest SubsidyManager is passed but unfunded). NOT a pnpm workspace member — see its run.sh.
 ```
 
 For local testnet wiring of all services together, see

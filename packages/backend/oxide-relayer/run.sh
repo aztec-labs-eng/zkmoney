@@ -2,9 +2,9 @@
 # Run oxide's upstream relayer in deposits+withdrawals mode against the live
 # staging deployment (override via ENV_REGISTRY_URL), from source at the
 # vendor/oxide pin. This sweeps SIPA deposits AND finalizes zero-tip L2->L1
-# withdrawals via the Atlatl Pool — configuration only, no fork. Zero-tip
-# withdrawals require a funded, configured SubsidyManager; see
-# scripts/README-withdrawals.md and scripts/configure-withdrawal-subsidy.mjs.
+# withdrawals via the Atlatl Pool — configuration only, no fork. Withdrawals
+# ride --allow-unprofitable: the relayer EOA absorbs the finalization gas, so
+# the SubsidyManager (passed from the manifest) needs no reward funding.
 #
 # The relayer is built and run from a SELF-CONTAINED COPY of
 # vendor/oxide/yarn-project under ./runtime (gitignored). Building it
@@ -12,7 +12,7 @@
 # plants node_modules inside the vendored packages, so an in-tree yarn build
 # mixes two copies of @aztec/foundation (pnpm's and yarn's) and `instanceof
 # EthAddress` checks fail at runtime ("address.replace is not a function" in
-# TEEPortalContract). One module realm per process — hence the copy. This
+# OxidePortalContract). One module realm per process — hence the copy. This
 # directory is deliberately NOT a pnpm workspace member for the same reason.
 #
 # Usage:
@@ -63,6 +63,10 @@ fi
 REPO_ROOT="$(git -C "$SERVICE_DIR" rev-parse --show-toplevel)"
 VENDOR="$REPO_ROOT/vendor/oxide"
 WORKDIR="${RELAYER_WORKDIR:-$SERVICE_DIR/runtime}"
+# Rebuild the runtime copy whenever vendor/oxide moves (the stamp records the
+# sha it was built from), so a bumped pin never silently runs a stale relayer.
+STAMP="$WORKDIR/.vendor-sha"
+VENDOR_SHA="$(git -C "$VENDOR" rev-parse HEAD)"
 ENV_REGISTRY_URL="${ENV_REGISTRY_URL:-https://d1g9k2awa2mp7i.cloudfront.net/staging.json}"
 RESOLVER_ALLOWLIST="${RESOLVER_ALLOWLIST:-0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30}"
 # The relayer's state DB is deployment-scoped: it hard-guards against a portal
@@ -83,19 +87,20 @@ if [[ "$BUILD_ONLY" == "0" ]]; then
   : "${L1_PRIVATE_KEY:?set L1_PRIVATE_KEY (any key works with --disable-submission true)}"
 fi
 
-if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$REBUILD" == "1" ]]; then
-  echo "== building relayer runtime copy in $WORKDIR =="
+if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$REBUILD" == "1" || "$(cat "$STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]]; then
+  echo "== building relayer runtime copy in $WORKDIR (vendor $VENDOR_SHA) =="
   mkdir -p "$WORKDIR"
   rsync -a --delete --exclude node_modules --exclude dest "$VENDOR/yarn-project" "$WORKDIR/"
   # noir artifacts the yarn build's codegen steps read (built in-tree by
   # `pnpm build-contracts`; the refund-circuit JSONs are the checked-in stubs).
-  for pkg in asserted_token_contract sipa_broadcaster_contract; do
+  for pkg in oxide_token_contract sipa_broadcaster_contract; do
     mkdir -p "$WORKDIR/noir-projects/$pkg/target"
     cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
   done
   rsync -a "$VENDOR/noir-projects/frozen_deposit_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
     "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"
   (cd "$WORKDIR/yarn-project" && yarn install --immutable && yarn workspaces foreach -Rpt --from @oxide/oxide-relayer run build)
+  echo "$VENDOR_SHA" > "$STAMP"
 fi
 
 if [[ "$BUILD_ONLY" == "1" ]]; then
@@ -114,10 +119,9 @@ echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="
 
 # --subsidy-manager doubles as the withdrawal SubsidyManager: the relayer's
 # --withdrawal-subsidy-manager falls back to it when unset, so withdrawals mode
-# needs no extra flag. Zero-tip withdrawals only finalize when that SubsidyManager
-# is configured + funded (scripts/configure-withdrawal-subsidy.mjs). --allow-unprofitable
-# is deposit-sweep-only; the withdrawal profit floor is a hardcoded 0n and is met by
-# the subsidy, not this flag.
+# needs no extra flag. The manager is passed for its address but left unfunded —
+# --allow-unprofitable now covers withdrawals too, so the relayer finalizes
+# zero-tip exits by absorbing the gas itself instead of drawing a subsidy reward.
 exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" run \
   --env-registry "$ENV_REGISTRY_URL" --version v4 \
   --l1-rpc "${SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}" \
