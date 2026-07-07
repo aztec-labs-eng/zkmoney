@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import {
   RequestStorage,
   RequestDelivery,
+  subscribeToRequestChanges,
   type PaymentRequest,
 } from "../utils/requestStorage"
 
@@ -30,6 +31,8 @@ export function usePaymentRequests() {
   useEffect(() => {
     refresh().catch(console.warn)
   }, [refresh])
+
+  useEffect(() => subscribeToRequestChanges(() => void refresh().catch(console.warn)), [refresh])
 
   const addOutgoing = useCallback(
     async ({ contactTag, amount, asset }: AddOutgoingArgs): Promise<PaymentRequest> => {

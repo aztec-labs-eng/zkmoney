@@ -82,6 +82,19 @@ async function write(requests: PaymentRequest[]): Promise<void> {
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ requests } satisfies StoredShape))
 }
 
+// Change listeners — UI hooks subscribe so lists react to XMTP arrivals and
+// status flips without polling. Notified after every successful write.
+const listeners = new Set<() => void>()
+
+export function subscribeToRequestChanges(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+function notifyChanged(): void {
+  for (const listener of listeners) listener()
+}
+
 export const RequestStorage = {
   async list(): Promise<PaymentRequest[]> {
     return read()
@@ -97,6 +110,7 @@ export const RequestStorage = {
     const all = await read()
     all.push(request)
     await write(all)
+    notifyChanged()
   },
 
   /**
@@ -109,6 +123,7 @@ export const RequestStorage = {
     if (all.some((r) => r.id === request.id)) return { inserted: false }
     all.push(request)
     await write(all)
+    notifyChanged()
     return { inserted: true }
   },
 
@@ -133,6 +148,7 @@ export const RequestStorage = {
     if (!canApply(all[idx].status, status)) return { applied: false }
     all[idx] = { ...all[idx], status, ...(txHash ? { fulfillmentTxHash: txHash } : {}) }
     await write(all)
+    notifyChanged()
     return { applied: true }
   },
 
@@ -147,6 +163,7 @@ export const RequestStorage = {
   async remove(id: string): Promise<void> {
     const all = await read()
     await write(all.filter((r) => r.id !== id))
+    notifyChanged()
   },
 }
 
