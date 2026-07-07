@@ -6,11 +6,15 @@
  * root-hosted native modals.
  */
 
-import React, { createContext, useCallback, useContext, useMemo, useState } from "react"
+import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from "react"
 
 export interface RequestResultState {
   title: string
   variant: "sent" | "declined"
+  /** Monotonic per-show counter. Overlays key the native view on it so every
+   * show() mounts a fresh sheet — a repeat show must not inherit the prior
+   * sheet's timer/animation state. */
+  nonce: number
 }
 
 interface RequestResultValue {
@@ -23,10 +27,11 @@ const RequestResultContext = createContext<RequestResultValue | null>(null)
 
 export function RequestResultProvider({ children }: { children: React.ReactNode }) {
   const [active, setActive] = useState<RequestResultState | null>(null)
-  const show = useCallback(
-    (title: string, variant: "sent" | "declined") => setActive({ title, variant }),
-    [],
-  )
+  const nonceRef = useRef(0)
+  const show = useCallback((title: string, variant: "sent" | "declined") => {
+    nonceRef.current += 1
+    setActive({ title, variant, nonce: nonceRef.current })
+  }, [])
   const dismiss = useCallback(() => setActive(null), [])
   const value = useMemo(() => ({ active, show, dismiss }), [active, show, dismiss])
   return <RequestResultContext.Provider value={value}>{children}</RequestResultContext.Provider>

@@ -1044,6 +1044,7 @@ function HomeWithAccount() {
 
       {requestResult.active && (
         <NativeRequestResultSheetView
+          key={requestResult.active.nonce}
           style={[StyleSheet.absoluteFill, { zIndex: 40 }]}
           visible
           title={requestResult.active.title}

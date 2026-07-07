@@ -56,11 +56,18 @@ struct RequestDeclinedSheet: View {
                     Circle()
                         .fill(AppTheme.purpleCyanGradient)
                         .frame(width: 96, height: 96)
-                    DeclineCrossShape()
-                        .trim(from: 0, to: drawn ? 1 : 0)
-                        .stroke(Color.white, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                        .frame(width: 34, height: 34)
-                        .animation(.easeOut(duration: 0.4).delay(0.15), value: drawn)
+                    // Two overlaid single-line shapes so both strokes draw
+                    // simultaneously (a single two-subpath shape trims serially).
+                    ZStack {
+                        CrossLineShape(flipped: false)
+                            .trim(from: 0, to: drawn ? 1 : 0)
+                            .stroke(Color.white, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        CrossLineShape(flipped: true)
+                            .trim(from: 0, to: drawn ? 1 : 0)
+                            .stroke(Color.white, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    }
+                    .frame(width: 34, height: 34)
+                    .animation(.easeOut(duration: 0.4).delay(0.15), value: drawn)
                 }
                 .frame(width: 160, height: 164)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -87,14 +94,19 @@ struct RequestDeclinedSheet: View {
     }
 }
 
-/// The X — two crossing strokes, drawn corner-to-corner.
-struct DeclineCrossShape: Shape {
+/// One diagonal of the X, corner-to-corner. `flipped` picks the other diagonal.
+struct CrossLineShape: Shape {
+    let flipped: Bool
+
     func path(in rect: CGRect) -> Path {
         var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        p.move(to: CGPoint(x: rect.maxX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        if flipped {
+            p.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        } else {
+            p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        }
         return p
     }
 }
