@@ -1452,6 +1452,31 @@ export interface NativeRequestResultSheetViewProps extends ViewProps {
   onFinished?: () => void
 }
 
+// ─── NativeRequestPayView ────────────────────────────────────────────────────
+
+export interface NativeRequestPayViewProps extends ViewProps {
+  visible: boolean
+  step: "review" | "sending" | "success" | "declined" | "error"
+  /** Bare tag of the requester, e.g. "cyphergirl" (the view adds the "@"). */
+  requesterTag: string
+  /** Formatted amount, e.g. "$50.25". */
+  amountLabel: string
+  dateLabel: string
+  /** Optional note (empty hides the row). */
+  note: string
+  /** Expiry duration, e.g. "7 days" (empty hides the row). */
+  expiryLabel: string
+  errorMessage: string
+  /** Pauses the sending countdown while the passkey modal is up. */
+  signing: boolean
+  onBack?: () => void
+  onSendTap?: () => void
+  onDeclineTap?: () => void
+  onCancelSending?: () => void
+  onRetry?: () => void
+  onFinished?: () => void
+}
+
 // ─── Platform-specific view resolution ───────────────────────────────────────
 
 const Fallback = (props: ViewProps) => React.createElement(View, props)
@@ -1549,6 +1574,9 @@ function resolveViews() {
       requestResultSheet: requireNativeViewManager<NativeRequestResultSheetViewProps>(
         "NativeRequestResultSheet",
       ) as React.ComponentType<NativeRequestResultSheetViewProps>,
+      requestPay: requireNativeViewManager<NativeRequestPayViewProps>(
+        "NativeRequestPay",
+      ) as React.ComponentType<NativeRequestPayViewProps>,
       notifications: requireNativeViewManager<NativeNotificationsViewProps>(
         "NativeNotifications",
       ) as React.ComponentType<NativeNotificationsViewProps>,
@@ -1597,6 +1625,7 @@ function resolveViews() {
     receiveDetail: Fallback as React.ComponentType<NativeReceiveDetailViewProps>,
     receiveMoneyLink: Fallback as React.ComponentType<NativeReceiveMoneyLinkViewProps>,
     requestResultSheet: Fallback as React.ComponentType<NativeRequestResultSheetViewProps>,
+    requestPay: Fallback as React.ComponentType<NativeRequestPayViewProps>,
     notifications: Fallback as React.ComponentType<NativeNotificationsViewProps>,
     qr: Fallback as React.ComponentType<NativeQRViewProps>,
     qrScanner: Fallback as React.ComponentType<NativeQRScannerViewProps>,
@@ -1637,6 +1666,7 @@ export const NativeReceiveEthAmountView = views.receiveEthAmount
 export const NativeReceiveDetailView = views.receiveDetail
 export const NativeReceiveMoneyLinkView = views.receiveMoneyLink
 export const NativeRequestResultSheetView = views.requestResultSheet
+export const NativeRequestPayView = views.requestPay
 export const NativeNotificationsView = views.notifications
 export const NativeQRView = views.qr
 export const NativeQRScannerView = views.qrScanner

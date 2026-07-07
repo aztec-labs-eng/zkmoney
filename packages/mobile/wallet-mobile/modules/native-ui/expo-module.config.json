@@ -30,6 +30,7 @@
       "NativeReceiveDetailModule",
       "NativeReceiveMoneyLinkModule",
       "NativeRequestResultSheetModule",
+      "NativeRequestPayModule",
       "NativeOnchainWithdrawModule",
       "NativeWithdrawFundsModule",
       "NativeNotificationsModule",
