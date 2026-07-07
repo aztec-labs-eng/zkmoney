@@ -10,6 +10,7 @@ export type HomeTransactionKind =
   | "deposit"
   | "withdraw"
   | "incomingRequest"
+  | "outgoingRequest"
   | "outgoingLink"
 
 export type HomeTransactionAvatarType =
@@ -33,6 +34,14 @@ export interface NativeHomeTransactionAvatar {
   colorHex?: [string, string]
 }
 
+export interface NativeTransactionRowActionDTO {
+  id: string
+  title: string
+  style: "neutral" | "gradient"
+  /** Optional leading glyph on the button — only "share" today. */
+  icon?: "share"
+}
+
 export interface NativeHomeTransactionDTO {
   id: string
   counterparty: string
@@ -43,6 +52,9 @@ export interface NativeHomeTransactionDTO {
   phaseLabel?: string
   counterpartyBadge?: string
   avatar?: NativeHomeTransactionAvatar
+  /** Row action buttons (payment requests, pending sent-paylinks). Tapping one
+   *  fires `onTransactionAction` with this row's `id` + the action's `id`. */
+  actions?: NativeTransactionRowActionDTO[]
   /**
    * race-leg classification of this row. `'send'` (default) for the
    * original tx, `'cancel'` for the cancel race leg persisted alongside it.
@@ -135,6 +147,7 @@ export interface NativeHomeViewProps extends ViewProps {
   onBalanceErrorClose?: () => void
   onBalanceErrorReport?: () => void
   onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
+  onTransactionAction?: (event: { nativeEvent: { id: string; actionId: string } }) => void
   onSeeAllTap?: () => void
   /**
    * Drives the balance-text shimmer + pull-to-refresh "already loading"
@@ -953,6 +966,7 @@ export interface NativeActivityViewProps extends ViewProps {
   onBack?: () => void
   onFilterChange?: (event: { nativeEvent: { filter: ActivityFilter | null } }) => void
   onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
+  onTransactionAction?: (event: { nativeEvent: { id: string; actionId: string } }) => void
   onRecoveryTap?: () => void
 }
 

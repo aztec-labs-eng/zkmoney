@@ -827,6 +827,7 @@ function buildTxDetailDTO(
     withdraw: "withdrawal",
     sent: "transferSent",
     outgoingLink: "transferSent",
+    outgoingRequest: "transferSent",
     received: "transferReceived",
     incomingRequest: "transferReceived",
   }

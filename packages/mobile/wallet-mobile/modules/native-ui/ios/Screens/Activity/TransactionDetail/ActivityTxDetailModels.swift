@@ -270,12 +270,13 @@ extension ActivityTxDetail {
         switch tx.kind {
         case .deposit: kind = .deposit
         case .withdraw: kind = .withdrawal
-        case .sent: kind = .transferSent
+        case .sent, .outgoingRequest: kind = .transferSent
         case .outgoingLink: kind = .paylink
         case .received, .incomingRequest: kind = .transferReceived
         }
 
-        let isPending = tx.pending || tx.kind == .incomingRequest || tx.kind == .outgoingLink
+        let isPending =
+            tx.pending || tx.kind == .incomingRequest || tx.kind == .outgoingRequest || tx.kind == .outgoingLink
         let state: ActivityTxState = isPending
             ? .pending(progress: 0.3, timeRemaining: "3 minutes remaining...")
             : .completed

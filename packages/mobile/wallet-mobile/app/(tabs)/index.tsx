@@ -1051,6 +1051,7 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     // share sheet (kind === "paylink"); rows missing the carrier (legacy
     // data) fall back to the generic transferSent layout.
     outgoingLink: "transferSent",
+    outgoingRequest: "transferSent",
     received: "transferReceived",
     incomingRequest: "transferReceived",
   }

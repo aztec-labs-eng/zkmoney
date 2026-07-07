@@ -39,6 +39,7 @@ struct ActivityView: View {
             // Unsettled / actionable: in-flight rows, an awaiting-claim
             // paylink (phaseLabel "Pending"), or a money request.
             return tx.pending || tx.phaseLabel == "Pending" || tx.kind == .incomingRequest
+                || tx.kind == .outgoingRequest
         // Deposits are incoming, withdrawals outgoing — they fold into the
         // Received / Sent facets (the dedicated bridge filters were dropped
         // to match the 3-chip Figma).

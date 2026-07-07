@@ -92,6 +92,7 @@ public final class NativeHomeExpoView: ExpoView {
     let onBalanceErrorClose = EventDispatcher()
     let onBalanceErrorReport = EventDispatcher()
     let onTransactionTap = EventDispatcher()
+    let onTransactionAction = EventDispatcher()
     let onSeeAllTap = EventDispatcher()
     let onRefresh = EventDispatcher()
 
