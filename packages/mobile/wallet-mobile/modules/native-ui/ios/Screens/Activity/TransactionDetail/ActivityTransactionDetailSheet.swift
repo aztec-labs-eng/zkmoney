@@ -420,10 +420,12 @@ struct ActivityTransactionDetailSheet: View {
 
     @ViewBuilder
     private var statusBadge: some View {
-        if detail.kind == .paylink, let paylink = detail.paylink {
-            // Paylink status reflects the link lifecycle (unclaimed / claimed /
-            // refunded), not the create-tx's success. A static gold dot for the
-            // unclaimed case, per Figma 8233-7531.
+        // A paylink walks Pending (create tx mining) → Unclaimed (mined,
+        // awaiting a claim) → settled. Surface the claim lifecycle only once the
+        // create tx has succeeded (gold "Unclaimed" dot per Figma 8233-7531);
+        // mining / failed / cancelled create-tx states fall through to the
+        // generic badge.
+        if detail.kind == .paylink, let paylink = detail.paylink, effectiveStatus == .completed {
             paylinkStatusBadge(paylink.expirationStatus)
         } else {
             genericStatusBadge
