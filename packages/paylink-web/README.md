@@ -1,4 +1,4 @@
-# @obsidion/landing-page-web
+# @obsidion/paylink-web
 
 Static landing page served at `paylink.zk.money` (Ethereum + Aztec mainnet) and `paylink.test.zk.money`
 (Sepolia + Aztec testnet). Paylinks are shared as `https://paylink.zk.money/claim#…` (payment links)
@@ -7,7 +7,7 @@ and opens the app when installed, falling back to this page otherwise.
 
 For now the page is intentionally blank — its only real job is serving the
 `apple-app-site-association` (AASA) file at `/.well-known/apple-app-site-association`. The paylink
-claim UI will land later in a separate `paylink-web` package.
+claim UI will land in this package later.
 
 ## AASA
 
@@ -26,7 +26,7 @@ The app side declares these domains in the Associated Domains entitlement
 
 One Vercel project serves this package with both domains attached (the same AASA works for both —
 same appID). DNS CNAMEs live in `iac/dns/records.tf`. Split into per-env deployments later when
-`paylink-web` needs env-specific config.
+this package needs env-specific config.
 
 > **Prod host co-habitation:** the staging IaC (`iac/envs/staging/main.tf`) reserves
 > `paylink.<service_domain_suffix>` for a separate paylink-storage **API** (DynamoDB + Lambda +
