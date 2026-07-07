@@ -7,30 +7,24 @@ vi.mock("../../../src/utils/explorer", () => ({
 
 import { bridgePhaseSubline } from "../../../src/platform/bridge/txDetail"
 
-describe("bridgePhaseSubline", () => {
+describe("bridgePhaseSubline (SIPA phases — the only bridge flow)", () => {
   it.each([
-    ["l1_pending", "Waiting for L1 confirmation..."],
-    ["detecting", "Detecting funds..."],
+    ["resolved", "Awaiting funds..."],
+    ["funding", "Waiting for L1 confirmation..."],
+    ["funded", "Detecting funds..."],
+    ["broadcast", "Detecting funds..."],
     ["sweeping", "Sweeping into Aztec..."],
-    ["claiming", "Claiming on Aztec..."],
-    ["stalled", "Bridge stalled, retrying..."],
-  ] as const)("maps deposit phase %s", (phase, expected) => {
+    ["pendingClaim", "Claiming on Aztec..."],
+  ] as const)("maps in-flight phase %s", (phase, expected) => {
     expect(bridgePhaseSubline(phase)).toBe(expected)
   })
 
   it.each([
-    ["submitting", "Submitting to Aztec..."],
-    ["l2_mined", "Awaiting proof..."],
-    ["awaiting_proven", "Awaiting proof..."],
-    ["finalizing_l1", "Finalizing on L1..."],
-  ] as const)("maps withdrawal phase %s", (phase, expected) => {
-    expect(bridgePhaseSubline(phase)).toBe(expected)
-  })
-
-  it.each([
-    ["done", "Complete"],
+    ["claimed", "Complete"],
+    ["recovered", "Recovered"],
+    ["recoverable", "Needs recovery"],
     ["failed", "Failed"],
-  ] as const)("maps terminal phase %s", (phase, expected) => {
+  ] as const)("maps terminal/parked phase %s", (phase, expected) => {
     expect(bridgePhaseSubline(phase)).toBe(expected)
   })
 })

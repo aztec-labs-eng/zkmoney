@@ -214,9 +214,13 @@ describe("WithdrawalStorage", () => {
     it("leaves endTime unset when writing a non-terminal phase", async () => {
       const store = await newStore()
       await store.create(makeRecord())
-      const patched = await store.patch("local-1", { phase: "awaiting_proven", jobId: "j-1" })
+      const patched = await store.patch("local-1", {
+        phase: "awaiting_proven",
+        withdrawalId: ("0x" + "ab".repeat(32)) as `0x${string}`,
+      })
 
       expect(patched.endTime).toBeUndefined()
+      expect(patched.withdrawalId).toBe(("0x" + "ab".repeat(32)) as `0x${string}`)
     })
   })
 
@@ -248,9 +252,7 @@ describe("WithdrawalStorage", () => {
 
     it("late-event guard silently keeps a 'done' row when a late race-terminal cancel fires", async () => {
       const store = await newStore()
-      // Row already mined to L1 success — the race-terminal subscriber may
-      // fire late after the L1 redeem already finalized. The guard returns
-      // the existing record unchanged so a straggling cancel doesn't
+      // Row already released on L1 — a late race-terminal subscriber must not
       // retroactively flip a completed withdrawal.
       await store.create(
         makeRecord({ phase: "done", endTime: 999, l2TxHash: VALID_TX, l1TxHash: "0xabc" }),

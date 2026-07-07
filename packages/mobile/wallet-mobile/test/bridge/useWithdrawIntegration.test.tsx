@@ -89,11 +89,6 @@ vi.mock("../../src/utils/explorer", () => ({
   l1ExplorerTxUrl: (hash: string) => `https://example.test/tx/${hash}`,
 }))
 
-vi.mock("../../src/config", () => ({
-  RELAYER_URL: "https://relayer.example",
-  RELAYER_HEADERS: {},
-}))
-
 vi.mock("@obsidion/front-core", () => ({
   WithdrawalStorage: { get: vi.fn(() => ({ get: mocks.storeGet })) },
   WithdrawalTrackingService: { get: vi.fn(() => ({ retry: mocks.trackerRetry })) },
@@ -232,14 +227,14 @@ describe("retry", () => {
 
   it("alerts on tracker failure with the error message", async () => {
     storeGet.mockReturnValue({ localId: "abc", l2TxHash: VALID_HASH })
-    trackerRetry.mockRejectedValueOnce(new Error("relayer down"))
+    trackerRetry.mockRejectedValueOnce(new Error("re-check failed"))
 
     const { result } = render()
     await act(async () => {
       await result.current.retry("abc")
     })
 
-    expect(alertMock).toHaveBeenCalledWith("Retry failed", "relayer down")
+    expect(alertMock).toHaveBeenCalledWith("Retry failed", "re-check failed")
   })
 })
 

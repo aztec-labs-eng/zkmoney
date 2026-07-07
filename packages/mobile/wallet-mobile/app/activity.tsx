@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { View, StyleSheet, Alert, Share, Linking } from "react-native"
+import { View, StyleSheet, Share, Linking } from "react-native"
 import { useFocusEffect, useRouter } from "expo-router"
 import { setSecureClipboardString } from "../modules/secure-clipboard"
-import type { Address } from "viem"
 import {
   useAccountContext,
   useTransactions,
@@ -28,7 +27,6 @@ import { useAztecContext, validateAddress, isZeroAddress, normalizeTag } from "@
 import { useActivityRowRemediation } from "../src/hooks/useActivityRowRemediation"
 import {
   NativeActivityView,
-  NativeManualTransferView,
   NativeTxDetailView,
   NativeRequestResultSheetView,
   type ActivityFilter,
@@ -43,27 +41,20 @@ import { buildPaylinkHistoryDetail } from "@/utils/paylinkHistoryDetail"
 import { recheckPaylinkClaim } from "@/backend/paylink/PaylinkClaimReconcilerMount"
 import { asyncStorageAdapter } from "../src/platform"
 import {
-  bridgePhaseSubline,
   buildBridgeTxDetailDTO,
   enrichTxDetailWithContact,
-  isRealWalletLabel,
   resolveContactByCounterparty,
 } from "../src/platform/bridge"
 import {
   ActivityFeed,
-  DepositStorage,
-  DepositTrackingService,
-  type DepositRecord,
   type ActivityItem,
-  registerAwaitingFundsDeposit,
+  SIPADepositStore,
+  type SIPADepositRecord,
   WithdrawalStorage,
   type WithdrawalRecord,
   PendingTxStore,
 } from "@obsidion/front-core"
-import { useWalletConnect } from "../src/contexts/WalletConnectContext"
 import { useBottomSheet } from "../src/contexts/BottomSheetContext"
-import { getL1TokenAddress, TARGET_CHAIN } from "../src/wallet/config"
-import { buildErc20TransferUriWithoutAmount } from "../src/wallet/eip681"
 import { USE_SPONSOR_FPC } from "../src/config"
 import { useContactsDirectory } from "../src/hooks/useContactsDirectory"
 import { useUserProfile } from "../src/profile/useUserProfile"
@@ -234,69 +225,25 @@ function computeRowVisibilityFlags(args: {
 
 const BRIDGE_TERMINAL_FLASH_MS = 1500
 
-const IN_FLIGHT_DEPOSIT_PHASES = new Set<DepositRecord["phase"]>([
-  "l1_pending",
-  "detecting",
-  "sweeping",
-  "claiming",
-  "stalled",
+const SIPA_TERMINAL_PHASES = new Set<SIPADepositRecord["phase"]>([
+  "claimed",
+  "recovered",
+  "failed",
 ])
 
-const IN_FLIGHT_WITHDRAWAL_PHASES = new Set<WithdrawalRecord["phase"]>([
-  "submitting",
-  "l2_mined",
-  "awaiting_proven",
-  "finalizing_l1",
-])
-
-type BridgeRecord = DepositRecord | WithdrawalRecord
-
-function isTerminalBridgePhase(phase: BridgeRecord["phase"]): phase is "done" | "failed" {
-  return phase === "done" || phase === "failed"
+function terminalFlashKey(record: SIPADepositRecord): string | null {
+  if (!SIPA_TERMINAL_PHASES.has(record.phase) || record.endTime == null) return null
+  return `sipaDeposit:${record.sipaAddress}:${record.phase}:${record.endTime}`
 }
 
-function bridgeRecordId(record: BridgeRecord): string {
-  return "depositAddress" in record ? record.depositAddress : (record.l2TxHash ?? record.localId)
-}
-
-function terminalPhaseLabel(phase: "done" | "failed"): string {
-  return phase === "done" ? "Complete" : "Failed"
-}
-
-function isInFlightBridgeRecord(
-  record: BridgeRecord,
-  now: number,
-  inFlightPhases: ReadonlySet<BridgeRecord["phase"]>,
-): boolean {
-  if (inFlightPhases.has(record.phase)) return true
-  if (!isTerminalBridgePhase(record.phase)) return false
-  if (record.endTime == null) {
-    console.warn("[Bridge] Terminal bridge record missing endTime:", {
-      id: bridgeRecordId(record),
-      phase: record.phase,
-    })
-    return false
-  }
-  return now - record.endTime < BRIDGE_TERMINAL_FLASH_MS
-}
-
-function terminalFlashKey(record: BridgeRecord): string | null {
-  if (!isTerminalBridgePhase(record.phase) || record.endTime == null) return null
-  return `${"depositAddress" in record ? "deposit" : "withdrawal"}:${bridgeRecordId(record)}:${record.phase
-    }:${record.endTime}`
-}
-
-export function useBridgeTerminalFlashTick(
-  deposits: DepositRecord[],
-  withdrawals: WithdrawalRecord[],
-): number {
+export function useBridgeTerminalFlashTick(sipaDeposits: SIPADepositRecord[]): number {
   const [tick, setTick] = useState(0)
   const scheduledKeysRef = useRef<Set<string>>(new Set())
   const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([])
 
   useEffect(() => {
     const now = Date.now()
-    const scheduleRecord = (record: BridgeRecord) => {
+    const scheduleRecord = (record: SIPADepositRecord) => {
       const key = terminalFlashKey(record)
       if (!key || scheduledKeysRef.current.has(key) || record.endTime == null) return
 
@@ -310,9 +257,8 @@ export function useBridgeTerminalFlashTick(
       timeoutsRef.current.push(timeout)
     }
 
-    deposits.forEach(scheduleRecord)
-    withdrawals.forEach(scheduleRecord)
-  }, [deposits, withdrawals])
+    sipaDeposits.forEach(scheduleRecord)
+  }, [sipaDeposits])
 
   useEffect(() => {
     return () => {
@@ -323,14 +269,6 @@ export function useBridgeTerminalFlashTick(
   }, [])
 
   return tick
-}
-
-function applyBridgeInFlightState(
-  rows: NativeHomeTransactionDTO[],
-  inFlightRows: NativeHomeTransactionDTO[],
-): NativeHomeTransactionDTO[] {
-  const inFlightById = new Map(inFlightRows.map((row) => [row.id, row]))
-  return rows.map((row) => inFlightById.get(row.id) ?? row)
 }
 
 export function transformTransactions(
@@ -484,7 +422,7 @@ export function transformTransactions(
     // non-success states (failed / cancelled / replaced) take precedence so
     // they don't look identical to successful rows. A created-but-unclaimed
     // paylink (the escrow create tx succeeded but no one has claimed or
-    // refunded yet) carries "Pending" so it reads as awaiting claim on the
+    // refunded yet) carries "Unclaimed" so it reads as awaiting a claim on the
     // list. Its Cancel/Share actions live on the detail sheet.
     // Otherwise `phaseLabel` is undefined.
     const terminalNonSuccessLabel =
@@ -536,11 +474,15 @@ export function transformTransactions(
       amountFormatted,
       kind,
       pending,
-      // For sent paylinks, surface the claim lifecycle (Awaiting claim / Claimed
-      // / Refunded / Expired) on the row's secondary line; other kinds keep the
-      // terminal-non-success label. `expirationStatus` is the status label
-      // computed by buildPaylinkHistoryDetail.
-      phaseLabel: paylinkDetail?.expirationStatus ?? terminalNonSuccessLabel,
+      // Sent-paylink rows walk Pending (create tx mining) → Unclaimed (mined,
+      // awaiting a claim) → settled (claimed / refunded / expired). Surface the
+      // claim label only once the create tx has succeeded; while it's still
+      // mining, leave phaseLabel unset so the `pending` flag renders "Pending".
+      // Other kinds keep the terminal-non-success label.
+      phaseLabel:
+        highLevelStatus === "successful"
+          ? paylinkDetail?.expirationStatus
+          : terminalNonSuccessLabel,
       avatar,
       legKind: toNativeLegKind(tx.kind),
       flowKind,
@@ -626,78 +568,96 @@ function deriveHighLevelStatus(args: {
   }
 }
 
-// Row avatar for bridge deposit/withdrawal rows: the brand-gradient circle.
-// Bridge rows represent value moving to/from a linked external wallet.
-// The wallet name is the row title.
-function bridgeAvatarFromWallet(): NativeHomeTransactionAvatar {
-  return { type: "walletGlyph" }
+// Row avatar for bridge deposit/withdrawal rows. Prefers the matched
+// saved-contact identity (when one exists in `ContactStorage`) so the
+// row's colour gradient lines up with the tx-details hero — both surfaces
+// then share one seed (`contact.id`, which for L1 rows is
+// `"l1:${provider}:${addr.toLowerCase()}"`). Without this alignment the
+// row seeded on the raw `walletAddress.toLowerCase()` while the sheet
+// seeded on the prefixed contact id, producing two different gradients
+// for the same counterparty.
+//
+// Falls back to a bridge-record-only identity (wallet name + address as
+// seed) when no contact matches — that happens only for transient
+// pre-attestation deposits and arbitrary-address withdraws.
+function bridgeAvatarFromWallet(
+  walletName: string | undefined,
+  walletAddress: string,
+  resolveContactAvatar?: ContactAvatarResolver,
+): NativeHomeTransactionAvatar {
+  const matched = resolveContactAvatar?.(walletAddress)
+  if (matched) {
+    return { type: "contact", name: matched.name, colorHex: matched.colorHex }
+  }
+  return {
+    type: "contact",
+    name: walletName ?? "Wallet",
+    colorHex: avatarColorsForTag(walletAddress.toLowerCase()),
+  }
 }
 
-export function transformInFlightDeposits(
-  deposits: DepositRecord[],
-  now: number,
-  resolveContactAvatar?: ContactAvatarResolver,
-  resolveWalletLabel?: WalletLabelResolver,
-): NativeHomeTransactionDTO[] {
-  return deposits
-    .filter((d) => isInFlightBridgeRecord(d, now, IN_FLIGHT_DEPOSIT_PHASES))
-    .map((d) => {
-      const amountNumber = Number(d.amount)
-      const amount = Number.isFinite(amountNumber) ? amountNumber : 0
-      return {
-        id: d.depositAddress,
-        counterparty: isZeroAddress(d.fundingFromAddress ?? d.walletAddress)
-          ? "Faucet"
-          : (resolveWalletLabel?.(d.fundingFromAddress ?? d.walletAddress) ??
-            d.walletName ??
-            "Stealth deposit"),
-        timestampMs: d.startTime,
-        amountFormatted: formatFiat(amount, 1, "+"),
-        kind: "deposit" as const,
-        pending: true,
-        phaseLabel: isTerminalBridgePhase(d.phase)
-          ? terminalPhaseLabel(d.phase)
-          : bridgePhaseSubline(d.phase),
-        avatar: bridgeAvatarFromWallet(),
-      }
-    })
-    .sort((a, b) => b.timestampMs - a.timestampMs)
-}
-
-export function transformDeposits(
-  deposits: DepositRecord[],
-  resolveContactAvatar?: ContactAvatarResolver,
-  resolveWalletLabel?: WalletLabelResolver,
-): NativeHomeTransactionDTO[] {
-  return deposits.map((d) => {
-    const isPending = d.phase !== "done" && d.phase !== "failed"
-    const amountNumber = Number(d.amount)
-    const amount = Number.isFinite(amountNumber) ? amountNumber : 0
-    // Terminal deposits aren't covered by `transformInFlightDeposits`,
-    // so the failed / done label has to come from here to render on the
-    // row's secondary line. Mirrors the withdraw treatment.
-    const phaseLabel = isTerminalBridgePhase(d.phase) ? terminalPhaseLabel(d.phase) : undefined
-    return {
-      id: d.depositAddress,
-      counterparty: isZeroAddress(d.fundingFromAddress ?? d.walletAddress)
-        ? "Faucet"
-        : (resolveWalletLabel?.(d.fundingFromAddress ?? d.walletAddress) ??
-          d.walletName ??
-          "Stealth deposit"),
-      timestampMs: d.startTime,
-      amountFormatted: formatFiat(amount, 1, "+"),
-      kind: "deposit",
-      pending: isPending,
-      phaseLabel,
-      avatar: bridgeAvatarFromWallet(),
-    }
-  })
+/** SIPA in-flight phases → the row's secondary line (mirrors bridgePhaseSubline). */
+function sipaPhaseSubline(phase: SIPADepositRecord["phase"]): string | undefined {
+  switch (phase) {
+    case "funding":
+      return "Waiting for L1 confirmation..."
+    case "funded":
+    case "broadcast":
+      return "Detecting funds..."
+    case "sweeping":
+      return "Sweeping into Aztec..."
+    case "pendingClaim":
+      return "Claiming on Aztec..."
+    case "recoverable":
+      return "Needs recovery"
+    case "claimed":
+      return "Complete"
+    case "recovered":
+      return "Recovered"
+    case "failed":
+      return "Failed"
+    default:
+      return undefined
+  }
 }
 
 /**
- * high-level pill projection for withdraw rows. Distinguishes
- * cancel-driven failures ("cancelled") from generic L1-redeem failures
- * ("failed") via the new `cancelReason` field.
+ * SIPA deposits as activity rows — same shape and copy as legacy deposit
+ * rows (kind "deposit", "Stealth deposit" counterparty), phases projected
+ * onto the row's pending/terminal vocabulary. `resolved` is hidden like the
+ * legacy `awaiting_funds` (nothing observable yet).
+ */
+export function transformSipaDeposits(
+  records: SIPADepositRecord[],
+  resolveContactAvatar?: ContactAvatarResolver,
+): NativeHomeTransactionDTO[] {
+  return records
+    .filter((r) => r.phase !== "resolved")
+    .map((r) => {
+      const amountNumber = Number(r.amount)
+      const amount = Number.isFinite(amountNumber) ? amountNumber : 0
+      const isPending = r.phase !== "claimed" && r.phase !== "failed" && r.phase !== "recovered"
+      return {
+        id: r.sipaAddress,
+        counterparty: "Stealth deposit",
+        timestampMs: r.startTime,
+        amountFormatted: formatFiat(amount, 1, "+"),
+        kind: "deposit" as const,
+        pending: isPending,
+        phaseLabel: sipaPhaseSubline(r.phase),
+        avatar: bridgeAvatarFromWallet(
+          r.walletName,
+          r.walletAddress ?? r.sipaAddress,
+          resolveContactAvatar,
+        ),
+      }
+    })
+}
+
+/**
+ * High-level pill projection for withdraw rows. Distinguishes cancel-driven
+ * failures ("cancelled") from generic L1-redeem failures ("failed") via the
+ * `cancelReason` field.
  */
 function deriveWithdrawalHighLevelStatus(
   w: WithdrawalRecord,
@@ -710,9 +670,9 @@ function deriveWithdrawalHighLevelStatus(
 }
 
 /**
- * terminal phase label for withdraw rows that branches on
- * `cancelReason`. Failed-with-cancel-reason renders as "Cancelled" instead
- * of "Failed" so the activity-row presenter doesn't conflate the two.
+ * Terminal phase label for withdraw rows, branching on `cancelReason` so a
+ * cancel renders as "Cancelled" rather than "Failed". Non-terminal phases have
+ * no terminal label (the row shows as pending).
  */
 function withdrawalTerminalPhaseLabel(w: WithdrawalRecord): string | undefined {
   if (w.phase === "done") return "Complete"
@@ -722,50 +682,12 @@ function withdrawalTerminalPhaseLabel(w: WithdrawalRecord): string | undefined {
   return undefined
 }
 
-export function transformInFlightWithdrawals(
-  withdrawals: WithdrawalRecord[],
-  now: number,
-  resolveContactAvatar?: ContactAvatarResolver,
-): NativeHomeTransactionDTO[] {
-  return withdrawals
-    .filter((w) => isInFlightBridgeRecord(w, now, IN_FLIGHT_WITHDRAWAL_PHASES))
-    .map((w) => {
-      const amountNumber = Number(w.amount)
-      const amount = Number.isFinite(amountNumber) ? amountNumber : 0
-      const recipientLabel = w.recipientAlias ?? truncateMiddle(w.recipient, 15)
-      const terminalLabel = withdrawalTerminalPhaseLabel(w)
-      return {
-        id: w.l2TxHash ?? w.localId,
-        counterparty: recipientLabel,
-        timestampMs: w.startTime,
-        amountFormatted: formatFiat(amount, 1, "-"),
-        kind: "withdraw" as const,
-        pending: true,
-        phaseLabel: terminalLabel ?? bridgePhaseSubline(w.phase),
-        avatar: bridgeAvatarFromWallet(),
-        // surface synth-row identifying fields so the activity-row
-        // mount gate can resolve the cancel sheet for pre-submit-phase
-        // withdraw rows. `canShowCancel` is monotonically true while the
-        // L2 burn is being prepared (`phase === "submitting"`); flips
-        // false once the row reaches `l2_mined` or any terminal phase.
-        legKind: "send" as const,
-        // Emit flowKind so withdraw
-        // activity rows render the right kind-aware copy when the user
-        // opens the detail sheet's CancelConfirmSheet / TxRaceTerminalPill
-        // / eligibility microcopy. Without this, withdraw rows fall back
-        // to `.send` and show "Cancel payment?" copy.
-        flowKind: "withdraw" as const,
-        canShowCancel: w.phase === "submitting",
-        queueId: w.localId,
-        operationId: w.operationId,
-        txHash: w.l2TxHash,
-        detailedStatus: w.detailedStatus,
-        highLevelStatus: deriveWithdrawalHighLevelStatus(w),
-      }
-    })
-    .sort((a, b) => b.timestampMs - a.timestampMs)
-}
-
+/**
+ * Withdrawals as activity rows — "withdraw" kind, recipient counterparty.
+ * Pending until the L1 release is observed (`done`) or a pre-mine error
+ * (`failed`); the intermediate phases (`l2_mined` / `awaiting_proven` /
+ * `finalizing_l1`) all read as pending.
+ */
 export function transformWithdrawals(
   withdrawals: WithdrawalRecord[],
   resolveContactAvatar?: ContactAvatarResolver,
@@ -775,29 +697,18 @@ export function transformWithdrawals(
     const amountNumber = Number(w.amount)
     const amount = Number.isFinite(amountNumber) ? amountNumber : 0
     const recipientLabel = w.recipientAlias ?? truncateMiddle(w.recipient, 15)
-    // Terminal withdraw rows are not covered by `applyBridgeInFlightState`
-    // (the in-flight transformer only emits rows for non-terminal phases),
-    // so the failed / cancelled / done labels have to land here too — or
-    // a failed withdrawal shows only a timestamp on its secondary line.
-    const phaseLabel = withdrawalTerminalPhaseLabel(w)
     return {
       id: w.l2TxHash ?? w.localId,
       counterparty: recipientLabel,
       timestampMs: w.startTime,
       amountFormatted: formatFiat(amount, 1, "-"),
-      kind: "withdraw",
+      kind: "withdraw" as const,
       pending: isPending,
-      phaseLabel,
-      avatar: bridgeAvatarFromWallet(),
-      // same fields as the in-flight transformer, projected onto
-      // every withdraw row in the merged feed. Terminal rows have
-      // `canShowCancel === false` (gated on phase === "submitting") so
-      // the cancel sheet doesn't surface on already-mined / failed rows.
+      phaseLabel: withdrawalTerminalPhaseLabel(w),
+      avatar: bridgeAvatarFromWallet(w.recipientAlias, w.recipient, resolveContactAvatar),
       legKind: "send" as const,
-      // Mirror flowKind onto the
-      // post-merge withdraw rows so the detail-sheet wire path renders
-      // kind-aware copy uniformly across in-flight + completed rows.
       flowKind: "withdraw" as const,
+      // Cancel is eligible only pre-mine, while the L2 burn is still being prepared.
       canShowCancel: w.phase === "submitting",
       queueId: w.localId,
       operationId: w.operationId,
@@ -806,44 +717,6 @@ export function transformWithdrawals(
       highLevelStatus: deriveWithdrawalHighLevelStatus(w),
     }
   })
-}
-
-/**
- * Partitions the merged Home feed into the two Home transaction tabs so a row
- * lands in exactly one of them. The **"Pending"** tab owns every unsettled
- * item — pending P2P transfers plus the live in-flight
- * deposits / withdrawals. The **"Transactions"** tab shows only
- * settled rows: it excludes any merged row whose `id` appears in the pending
- * list, so a pending tx is never shown in both tabs. The settled list is capped to
- * `settledLimit` (the Home card shows the most-recent few; "See all" routes to
- * the full Activity screen). Both lists come back newest-first.
- *
- * Note on the terminal-flash window: an in-flight transformer keeps a just-
- * completed bridge record for ~1.5s (`isInFlightBridgeRecord`), so during that
- * flash the row is in `pending` only and is excluded from `settled`; once the
- * flash lapses (driven by `useBridgeTerminalFlashTick`) it drops out of
- * `pending` and reappears in `settled`. The handoff is seamless because the
- * exclusion is keyed on the live pending set.
- */
-export function splitHomeTransactions(
-  merged: NativeHomeTransactionDTO[],
-  inFlightDeposits: NativeHomeTransactionDTO[],
-  inFlightWithdrawals: NativeHomeTransactionDTO[],
-  settledLimit = 5,
-): { pending: NativeHomeTransactionDTO[]; settled: NativeHomeTransactionDTO[] } {
-  const pendingTransfers = merged.filter(
-    (t) =>
-      (t.pending || t.phaseLabel === "Pending") && t.kind !== "deposit" && t.kind !== "withdraw",
-  )
-  const pending = [...pendingTransfers, ...inFlightDeposits, ...inFlightWithdrawals].sort(
-    (a, b) => b.timestampMs - a.timestampMs,
-  )
-  const pendingIds = new Set(pending.map((t) => t.id))
-  const settled = [...merged]
-    .filter((t) => !pendingIds.has(t.id))
-    .sort((a, b) => b.timestampMs - a.timestampMs)
-    .slice(0, settledLimit)
-  return { pending, settled }
 }
 
 function buildTxDetailDTO(
@@ -918,9 +791,12 @@ function buildTxDetailDTO(
   }
 }
 
-const depositStore = DepositStorage.get(asyncStorageAdapter)
-const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
-const activityFeed = ActivityFeed.get(depositStore, withdrawalStore)
+const sipaDepositStore = SIPADepositStore.get(asyncStorageAdapter)
+// Pass the withdrawal store here too — `ActivityFeed.get` is first-call-wins,
+// and this module-level call can run before the boot-site wiring in
+// `app/_layout.tsx`. Seeding both sources at whichever call lands first keeps
+// withdrawal rows in the feed regardless of evaluation order (baseline parity).
+const activityFeed = ActivityFeed.get(sipaDepositStore, WithdrawalStorage.get(asyncStorageAdapter))
 
 /**
  * Best-effort lookup of the wallet's already-constructed `PendingTxStore`
@@ -1284,7 +1160,6 @@ export default function ActivityTab() {
   const { transactions } = useTransactions(obsidionAccount)
   const { obsidionWallet } = useAztecContext()
   const router = useRouter()
-  const walletConnect = useWalletConnect()
   const { setTabBarHidden } = useBottomSheet()
 
   // Creator-side refund for the "Reclaim funds" CTA on the paylink detail
@@ -1315,24 +1190,6 @@ export default function ActivityTab() {
     [contactsDirectoryForTx],
   )
 
-  // Deposit-row label resolver: find the saved L1 wallet contact by funding
-  // address and use its label when it's a real one (not "External Wallet"), so
-  // a deposit from a saved wallet reads with the user's label instead of the
-  // generic placeholder — matching the withdrawal side. See `WalletLabelResolver`.
-  const resolveWalletLabel = useCallback(
-    (address: string | undefined): string | undefined => {
-      if (!address) return undefined
-      const needle = address.toLowerCase()
-      const row = contactsDirectoryForTx.contacts.find(
-        (c) => c.addressKind === "ethereum-l1" && c.address.toLowerCase() === needle,
-      )
-      return row && isRealWalletLabel(row.name) ? row.name : undefined
-    },
-    [contactsDirectoryForTx],
-  )
-
-  const [deposits, setDeposits] = useState<DepositRecord[]>(() => depositStore.list())
-  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() => withdrawalStore.list())
   const [feedItems, setFeedItems] = useState<ActivityItem[]>(() => activityFeed.list())
   const [activeFilter, setActiveFilter] = useState<ActivityFilter | null>(null)
   const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
@@ -1359,33 +1216,20 @@ export default function ActivityTab() {
     return m
   }, [pendingRecords])
 
-  useEffect(() => {
-    let cancelled = false
-    void depositStore.load().then(() => {
-      if (!cancelled) setDeposits(depositStore.list())
-    })
-    const unsubscribe = depositStore.onListChanged((records) => {
-      if (!cancelled) setDeposits(records)
-    })
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
-  }, [])
+  // SIPA rows come from the feed (its only bridge source) — the
+  // SIPADepositStore rides the ActivityFeed, so no separate store
+  // subscription is needed here.
+  const sipaDeposits = useMemo(
+    () => feedItems.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
+    [feedItems],
+  )
 
-  useEffect(() => {
-    let cancelled = false
-    void withdrawalStore.load().then(() => {
-      if (!cancelled) setWithdrawals(withdrawalStore.list())
-    })
-    const unsubscribe = withdrawalStore.onListChanged((records) => {
-      if (!cancelled) setWithdrawals(records)
-    })
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
-  }, [])
+  // Withdrawals ride the same feed (WithdrawalStorage is its second bridge
+  // source) — mine them out for the row transform + detail lookups.
+  const withdrawals = useMemo(
+    () => feedItems.flatMap((item) => (item.kind === "bridge.withdrawal" ? [item.record] : [])),
+    [feedItems],
+  )
 
   useEffect(() => {
     setFeedItems(activityFeed.list())
@@ -1401,11 +1245,7 @@ export default function ActivityTab() {
   const currentUserTag =
     currentWalletIdentity.tag || normalizeTag(currentWalletIdentity.handle) || "you"
 
-  const visibleDeposits = useMemo(
-    () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
-    [deposits],
-  )
-  const terminalFlashTick = useBridgeTerminalFlashTick(visibleDeposits, withdrawals)
+  const terminalFlashTick = useBridgeTerminalFlashTick(sipaDeposits)
 
   const mergedTransactions = useMemo(() => {
     // `Date.now()` is evaluated on every memo recompute. The driving
@@ -1416,13 +1256,6 @@ export default function ActivityTab() {
     // threshold (e.g. CANCEL_VISIBLE_THRESHOLD_MS) is crossed within one
     // refresh window of becoming eligible. No dedicated interval needed.
     const now = Date.now()
-    const inFlightDeposits = transformInFlightDeposits(
-      visibleDeposits,
-      now,
-      resolveContactAvatar,
-      resolveWalletLabel,
-    )
-    const inFlightWithdrawals = transformInFlightWithdrawals(withdrawals, now, resolveContactAvatar)
     return [
       ...transformPaymentRequests(paymentRequests.requests, { now: nowTick }),
       ...transformTransactions(transactions, resolveTag, {
@@ -1431,25 +1264,18 @@ export default function ActivityTab() {
         now,
         resolveContactAvatar,
       }),
-      ...applyBridgeInFlightState(
-        transformDeposits(visibleDeposits, resolveContactAvatar, resolveWalletLabel),
-        inFlightDeposits,
-      ),
-      ...applyBridgeInFlightState(
-        transformWithdrawals(withdrawals, resolveContactAvatar),
-        inFlightWithdrawals,
-      ),
+      ...transformSipaDeposits(sipaDeposits, resolveContactAvatar),
+      ...transformWithdrawals(withdrawals, resolveContactAvatar),
     ]
   }, [
     transactions,
-    visibleDeposits,
+    sipaDeposits,
     withdrawals,
     pendingTxHashes,
     pendingRecordsByHash,
     terminalFlashTick,
     resolveTag,
     resolveContactAvatar,
-    resolveWalletLabel,
     paymentRequests.requests,
     nowTick,
   ])
@@ -1472,13 +1298,13 @@ export default function ActivityTab() {
   //
   // Two re-derivation paths, keyed off `selectedTx.kind`:
   //
-  // - Bridge rows (deposit/withdrawal): look the record back up in
-  //   `deposits`/`withdrawals` and rebuild via `buildBridgeTxDetailDTO` so
-  //   alpha's bridge-specific fields (`infoRows`, `steps`, `bottomAction`,
-  //   `explorerUrl`, phase-driven `state.progress` + `timeRemaining`)
-  //   survive the re-derive. Routing a bridge row through `buildTxDetailDTO`
-  //   below would silently strip those fields and the sheet would render the
-  //   token/faucet default (Created on + Transaction ID only).
+  // - Bridge rows (SIPA deposits — DTO kind "deposit", id = the SIPA
+  //   address): look the record back up and rebuild via
+  //   `buildBridgeTxDetailDTO` so the bridge-specific fields (`infoRows`,
+  //   `steps`, `bottomAction`, `explorerUrl`, phase-driven `state.progress`
+  //   + `timeRemaining`) survive the re-derive. Routing a bridge row through
+  //   `buildTxDetailDTO` below would silently strip those fields and the
+  //   sheet would render the token/faucet default.
   //
   // - Token/faucet transfer rows: match by operationId (set once at
   //   recordPreSubmitSendRow, survives both the txHash patch and the
@@ -1497,31 +1323,19 @@ export default function ActivityTab() {
     // `handleTransactionTap` get wiped on the first re-render and the
     // SwiftUI hero falls back to the arrow icon.
     if (selectedTx.kind === "deposit") {
-      const d = deposits.find(
-        (record) => record.depositAddress.toLowerCase() === selectedTx.id.toLowerCase(),
+      const s = sipaDeposits.find(
+        (record) => record.sipaAddress.toLowerCase() === selectedTx.id.toLowerCase(),
       )
-      if (!d) return selectedTx
+      if (!s) return selectedTx
       return enrichTxDetailWithContact(
-        buildBridgeTxDetailDTO({ kind: "deposit", record: d }),
-        d.fundingFromAddress ?? d.walletAddress,
+        buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: s }),
+        s.walletAddress,
         contactsDirectoryForTx,
       )
     }
     if (selectedTx.kind === "withdrawal") {
-      // Match by ANY of the
-      // three identifiers the row could have been opened with. The sheet
-      // can be opened pre-Mining (id = localId, no l2TxHash on the
-      // record) and then `detailedStatusOff` patches `l2TxHash` —
-      // after which the bridge DTO's id flips from localId to l2TxHash.
-      // A single `record.l2TxHash ?? record.localId === selectedTx.id`
-      // lookup loses the match across that transition because the live
-      // record now uses l2TxHash but the captured snapshot still uses
-      // localId. The OR fallback below catches both ends.
       const w = withdrawals.find(
-        (record) =>
-          (record.l2TxHash !== undefined && record.l2TxHash === selectedTx.id) ||
-          record.localId === selectedTx.id ||
-          (selectedTx.queueId !== undefined && record.localId === selectedTx.queueId),
+        (record) => (record.l2TxHash ?? record.localId).toLowerCase() === selectedTx.id.toLowerCase(),
       )
       if (!w) return selectedTx
       return enrichTxDetailWithContact(
@@ -1542,36 +1356,20 @@ export default function ActivityTab() {
       undefined,
       contactsDirectoryForTx,
     )
-  }, [selectedTx, mergedTransactions, deposits, withdrawals, contactsDirectoryForTx])
+  }, [selectedTx, mergedTransactions, sipaDeposits, withdrawals, contactsDirectoryForTx])
 
   const selectedTxJson = useMemo(
     () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
     [liveSelectedTx],
   )
 
-  // ── Manual transfer overlay ───────────────────────────────────────────
-
-  const [showManualTransfer, setShowManualTransfer] = useState(false)
-  const [manualIsGenerating, setManualIsGenerating] = useState(false)
-
-  // Single-writer tab-bar sync — hide the tab bar while the Onchain
-  // Deposit revival modal or the transaction-detail sheet is presented
-  // over the Activity list.
+  // Single-writer tab-bar sync — hide the tab bar while the
+  // transaction-detail sheet is presented over the Activity list.
   useEffect(() => {
-    const shouldHide = showManualTransfer || selectedTx !== null
+    const shouldHide = selectedTx !== null
     setTabBarHidden(shouldHide)
     return () => setTabBarHidden(false)
-  }, [showManualTransfer, selectedTx, setTabBarHidden])
-
-  const manualTransferQrPayload = useMemo(() => {
-    const address = walletConnect.depositAddress?.address
-    if (!address) return ""
-    return buildErc20TransferUriWithoutAmount({
-      token: getL1TokenAddress(),
-      chainId: TARGET_CHAIN.id,
-      to: address as Address,
-    })
-  }, [walletConnect.depositAddress])
+  }, [selectedTx, setTabBarHidden])
 
   // ── Callbacks ─────────────────────────────────────────────────────────
 
@@ -1584,19 +1382,18 @@ export default function ActivityTab() {
       const id = event.nativeEvent.id
       if (paymentRequests.findById(id)) return // request rows act via their buttons only
 
-      const deposit = deposits.find((d) => d.depositAddress.toLowerCase() === id.toLowerCase())
-      if (deposit) {
-        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
+      const sipaDeposit = sipaDeposits.find((r) => r.sipaAddress.toLowerCase() === id.toLowerCase())
+      if (sipaDeposit) {
+        const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: sipaDeposit })
         setSelectedTx(
-          enrichTxDetailWithContact(
-            dto,
-            deposit.fundingFromAddress ?? deposit.walletAddress,
-            contactsDirectoryForTx,
-          ),
+          enrichTxDetailWithContact(dto, sipaDeposit.walletAddress, contactsDirectoryForTx),
         )
         return
       }
-      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
+
+      const withdrawal = withdrawals.find(
+        (r) => (r.l2TxHash ?? r.localId).toLowerCase() === id.toLowerCase(),
+      )
       if (withdrawal) {
         const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
         setSelectedTx(enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx))
@@ -1614,7 +1411,7 @@ export default function ActivityTab() {
         setSelectedTx(enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx))
       }
     },
-    [deposits, withdrawals, mergedTransactions, contactsDirectoryForTx, paymentRequests.findById],
+    [sipaDeposits, withdrawals, mergedTransactions, contactsDirectoryForTx, paymentRequests.findById],
   )
 
   // Fires when the user taps the contact-identity hero in the tx-detail
@@ -1651,7 +1448,7 @@ export default function ActivityTab() {
   const handlePaylinkCopy = useCallback(async () => {
     const url = liveSelectedTx?.paylink?.claimURL
     if (!url) return
-    await setSecureClipboardString(deeplinkPaylinkUrl(url))
+    await setSecureClipboardString(url)
   }, [liveSelectedTx])
 
   const handlePaylinkShare = useCallback(async () => {
@@ -1675,58 +1472,6 @@ export default function ActivityTab() {
       }
     }, []),
   )
-
-  const handleManualBack = useCallback(() => {
-    setShowManualTransfer(false)
-  }, [])
-
-  const handleCopyDepositAddress = useCallback(async () => {
-    const address = walletConnect.depositAddress?.address
-    if (!address) return
-    try {
-      await setSecureClipboardString(address)
-    } catch (err) {
-      console.warn("[Activity] Clipboard copy failed:", err)
-    }
-  }, [walletConnect.depositAddress])
-
-  const handleShareDepositAddress = useCallback(async () => {
-    if (!manualTransferQrPayload) return
-    try {
-      await Share.share({ message: manualTransferQrPayload })
-    } catch (err) {
-      console.warn("[Activity] Share failed:", err)
-    }
-  }, [manualTransferQrPayload])
-
-  const handleRefreshDepositAddress = useCallback(async () => {
-    if (!currentWalletIdentity.tag) {
-      Alert.alert(
-        "Error",
-        "Tag not ready yet. Please wait for account setup to complete and try again.",
-      )
-      return
-    }
-    setManualIsGenerating(true)
-    try {
-      const deposit = await walletConnect.generateDepositAddress(currentWalletIdentity.tag)
-      try {
-        await registerAwaitingFundsDeposit({
-          stealthAddress: deposit.address,
-          l1ChainId: TARGET_CHAIN.id,
-          storage: DepositStorage.get(asyncStorageAdapter),
-          tracker: DepositTrackingService.get(),
-        })
-      } catch (err) {
-        console.warn("[Activity] registerAwaitingFundsDeposit failed:", err)
-      }
-    } catch (err) {
-      console.error("[Activity] Failed to refresh deposit address:", err)
-      Alert.alert("Error", "Failed to refresh deposit address.")
-    } finally {
-      setManualIsGenerating(false)
-    }
-  }, [walletConnect, currentWalletIdentity])
 
   const showTxDetail = selectedTx !== null
 
@@ -1843,21 +1588,6 @@ export default function ActivityTab() {
         onFilterChange={handleFilterChange}
         onTransactionTap={handleTransactionTap}
         onTransactionAction={onTransactionAction}
-      />
-
-      <NativeManualTransferView
-        style={StyleSheet.absoluteFill}
-        pointerEvents={showManualTransfer ? "auto" : "none"}
-        visible={showManualTransfer}
-        depositAddress={walletConnect.depositAddress?.address ?? ""}
-        tokenSymbol="USDC"
-        networkName="Ethereum (ERC20)"
-        qrPayload={manualTransferQrPayload}
-        isGenerating={manualIsGenerating}
-        onCopyTap={handleCopyDepositAddress}
-        onShareTap={handleShareDepositAddress}
-        onRefreshTap={handleRefreshDepositAddress}
-        onBack={handleManualBack}
       />
 
       {/* C3: when we have an active token transfer + wallet, mount the

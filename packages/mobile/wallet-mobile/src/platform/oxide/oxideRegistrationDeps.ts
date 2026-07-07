@@ -1,0 +1,129 @@
+/**
+ * Wiring helpers that assemble the real collaborators `runOxideRegistration`
+ * consumes: the a1 environment from the resolved OxideEnvTuple, and the L1 reads
+ * backed by a viem PublicClient + @oxide/l1-contracts.
+ */
+
+import type { Address, PublicClient } from "viem"
+import {
+  type R1PublicKeyArg,
+  getAccountNonce,
+  getAuthKeys,
+  getUserOpHash,
+  predictAccountAddress,
+  readUserAddress,
+} from "@oxide/l1-contracts"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { AccountStorage } from "@obsidion/front-core"
+import { fetchSipaResolverRecords, selectManifestSipaResolver } from "@obsidion/sdk"
+
+import type { OxideL1Reader, OxideRegistrationEnv } from "./oxideRegistration"
+import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
+
+/**
+ * The known Labs resolver-operator EOA on the CURRENT staging deployment, used ONLY
+ * as the anti-squatter tie-break (`preferredOwner`) when selecting among
+ * manifest-matched resolver records — `resolverSignup` is permissionless and the
+ * owner key is the one record field a squatter cannot copy. It is NOT authoritative
+ * and MUST NOT be recorded into `User.resolver` directly: resolver owners rotate on
+ * oxide deployment rolls, and a stale owner baked into the user record makes every
+ * subsequent resolve of that tag revert with `Registry__ResolverNotFound`. Staleness
+ * HERE degrades gracefully (selection falls back to the manifest-matched record) but
+ * silently forfeits the squatter defense — refresh this alongside the vendor pin on
+ * each roll (`Registry.getResolvers()` on the live staging registry).
+ */
+export const PREFERRED_RESOLVER_OWNER: Address = "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30"
+
+/**
+ * The resolver owner to record into `User.resolver` at signup, read from the live
+ * Registry: `getResolvers()` → the record matching the manifest's pool + fee store
+ * (+ gateway URL), preferring the known operator EOA among matches. Same selection
+ * the SIPA discovery path uses, so signup and discovery always agree on the
+ * resolver.
+ */
+export async function fetchSignupResolver(
+  publicClient: PublicClient,
+  tuple: OxideEnvTuple,
+): Promise<Address> {
+  const { registry, pool, depositFeeStore } = tuple
+  if (!registry || !pool || !depositFeeStore) {
+    throw new Error(
+      "oxide manifest lacks the resolver-selection surface (registry / pool / depositFeeStore) — " +
+        "signup needs it to record a live resolver",
+    )
+  }
+  // sdk reads are typed against @aztec/viem; the app's plain-viem client is
+  // runtime-identical but nominally distinct to tsc — bridge at the call boundary.
+  const records = await fetchSipaResolverRecords(
+    publicClient as unknown as Parameters<typeof fetchSipaResolverRecords>[0],
+    registry as Parameters<typeof fetchSipaResolverRecords>[1],
+  )
+  const record = selectManifestSipaResolver(records, {
+    pool,
+    depositFeeStore,
+    resolverGatewayUrl: tuple.resolverGatewayUrl,
+    preferredOwner: PREFERRED_RESOLVER_OWNER,
+  })
+  return record.owner as Address
+}
+
+/**
+ * Map a resolved OxideEnvTuple into the a1 registration env. The tuple's a1 block
+ * (registry / accountFactory / entryPoint / ensDomain) is optional — absent on
+ * staging.json — so a missing field means this deployment isn't a1-capable.
+ */
+export function oxideEnvFromTuple(
+  tuple: OxideEnvTuple,
+  opts: { resolver: Address; l1ChainId: number },
+): OxideRegistrationEnv {
+  const { registry, accountFactory, entryPoint, ensDomain } = tuple
+  if (!registry || !accountFactory || !entryPoint || !ensDomain) {
+    throw new Error(
+      "oxide manifest lacks the a1 shared block (registry / accountFactory / entryPoint / ensDomain) — " +
+        "a1 onboarding requires a dev.json-shaped deployment",
+    )
+  }
+  // rollupVersion binds the name to a specific rollup (it feeds SP-B's SIPA derivation), so a
+  // missing/blank value must fail hard rather than coerce to BigInt("") === 0n and record a 0.
+  if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
+    throw new Error(
+      `oxide manifest has a missing or non-numeric rollupVersion ("${tuple.rollupVersion}") — ` +
+        "a1 onboarding needs it to bind the name to the rollup",
+    )
+  }
+  return {
+    registry: registry as Address,
+    factory: accountFactory as Address,
+    entryPoint: entryPoint as Address,
+    ensDomain,
+    resolver: opts.resolver,
+    rollupVersion: BigInt(tuple.rollupVersion),
+    l1ChainId: opts.l1ChainId,
+  }
+}
+
+/** Wrap a viem L1 PublicClient in the reads the registration flow needs. */
+export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
+  // @oxide/l1-contracts is typed against @aztec/viem; the mobile app uses viem
+  // directly. The two viem copies are runtime-identical but nominally distinct to
+  // tsc, so bridge the client at the call boundary.
+  const client = publicClient as unknown as Parameters<typeof predictAccountAddress>[0]
+  return {
+    predictAccountAddress: (factory, bootstrap) => predictAccountAddress(client, factory, bootstrap),
+    getAccountNonce: (entryPoint, account) => getAccountNonce(client, entryPoint, account),
+    readUserAddress: (registry, nameHash) => readUserAddress(client, registry, nameHash),
+    getUserOpHash: (entryPoint, op) =>
+      getUserOpHash(client, entryPoint, op as unknown as Parameters<typeof getUserOpHash>[2]),
+    getAuthKeys: (account) => getAuthKeys(client, account),
+  }
+}
+
+/**
+ * The current account's passkey public key as an oxide r1 key, or undefined if none is
+ * stored yet. Reads the STORED key only — no passkey ceremony — so registration installs
+ * the first r1 key popup-free in the sponsored batch.
+ */
+export async function resolveStoredR1Key(): Promise<R1PublicKeyArg | undefined> {
+  const data = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
+  return data ? pubkeyToR1KeyArg(data.pubkey) : undefined
+}

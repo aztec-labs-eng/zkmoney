@@ -38,8 +38,8 @@ dotenv.config()
 // during discovery and `_subtract_balance` reports zero. These tests are
 // about entrypoint / FPC / paylink logic, not the bridge token, so the
 // realistic-but-TEE-free wonderland_token is the right substrate. The
-// bridge-relayer e2e (`packages/backend/bridge-relayer/test/create2flow.test.ts`)
-// still uses AssertedToken because it sets up the TEE flow end-to-end.
+// asserted-token suites use AssertedToken via the sandbox TEE-portal stack
+// in `assertedTokenOxideSandbox.ts`, which sets up the TEE flow end-to-end.
 const getTokenArtifact = async () => {
   const artifactJson = await import(
     "../../../contracts/src/artifacts/target/wonderland_token/token_contract-Token.json"

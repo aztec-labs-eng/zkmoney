@@ -1,10 +1,5 @@
 import { createPublicClient, fallback, http, type Chain, type Hex } from "viem"
-import {
-  ContractService,
-  loadTeeSigner,
-  loadSandboxTeeSigner,
-  type TeeSigner,
-} from "@obsidion/sdk"
+import { ContractService, loadTeeSigner, type TeeSigner } from "@obsidion/sdk"
 
 /**
  * A resolvable source of a `TeeSigner`, injected into `useAsset` so the hook
@@ -98,30 +93,6 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
       } catch {
         // getInstance can throw in teardown races; degraded state stands.
       }
-    },
-  }
-}
-
-export interface SandboxTeeSignerSourceOptions {
-  /** Bridge-relayer base URL hosting the local dev `/tee-signer` endpoint. */
-  relayerUrl: string
-  /** Extra headers sent to the relayer (e.g. dev-tier edge shared secret). */
-  headers?: Record<string, string>
-}
-
-/**
- * Sandbox signer source. The local network has no enclave/manifest, so the
- * signer is a static proxy to the bridge-relayer's dev `/tee-signer` endpoint.
- * Connected once; no `subscribe`/`refresh` (nothing rolls in sandbox).
- */
-export function createSandboxTeeSignerSource(
-  options: SandboxTeeSignerSourceOptions,
-): TeeSignerSource {
-  const { relayerUrl, headers } = options
-  return {
-    label: `sandbox-relayer:${relayerUrl}`,
-    async load() {
-      return await loadSandboxTeeSigner(relayerUrl, { headers })
     },
   }
 }

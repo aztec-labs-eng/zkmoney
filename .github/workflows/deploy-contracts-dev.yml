@@ -24,7 +24,7 @@ on:
         type: boolean
         default: false
       deploy_l1:
-        description: "Also deploy L1 bridge contracts (MockERC20, TokenPortal, StealthDepositFactory). Default false — fresh tiers must enable this once."
+        description: "Also deploy L1 bridge contracts (sandbox-only local stack: MockERC20, TokenPortal, Pool; no-op on testnet+ — L1 contracts are oxide-owned). Default false."
         required: false
         type: boolean
         default: false

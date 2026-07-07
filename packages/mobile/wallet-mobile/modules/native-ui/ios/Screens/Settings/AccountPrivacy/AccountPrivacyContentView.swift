@@ -63,11 +63,18 @@ struct AccountPrivacyContentView: View {
             SettingsRow(
                 label: "zk.money tag",
                 labelSize: 14,
-                onTap: viewModel.tag != nil ? { onEditTag?() } : nil
+                // Always tappable: with a tag the handler explains that renames
+                // are unavailable; without one it opens the re-enter/verify
+                // recovery sheet (the tag-less state must not dead-end here).
+                onTap: { onEditTag?() }
             ) {
                 HStack(spacing: 8) {
                     if let tag = viewModel.tag {
                         Text("@\(tag)")
+                            .font(.inter(14, weight: .medium))
+                            .foregroundColor(AppTheme.secondaryText)
+                    } else {
+                        Text("Recover your tag")
                             .font(.inter(14, weight: .medium))
                             .foregroundColor(AppTheme.secondaryText)
                     }
@@ -203,6 +210,27 @@ struct AccountPrivacyContentView: View {
     vm.xAccountState = "linked"
     vm.xHandle = "@honktheg00se"
     vm.discoverable = true
+    return AccountPrivacyContentView(
+        viewModel: vm,
+        onBack: { print("back") },
+        onEditAvatar: { print("edit_avatar") },
+        onEditTag: { print("edit_tag") },
+        onEditEmail: { print("edit_email") },
+        onZkPassportTap: { print("zk_passport") },
+        onLinkXAccount: { print("link_x") },
+        onUnlinkXAccount: { print("unlink_x") },
+        onDiscoverabilityToggle: { v in print("discoverable_\(v)") }
+    )
+}
+
+#Preview("Tag-less (recovery)") {
+    let vm = AccountPrivacyViewModel()
+    vm.visible = true
+    vm.tag = nil
+    vm.emailMasked = nil
+    vm.zkPassportState = "unverified"
+    vm.xAccountState = "unlinked"
+    vm.discoverable = false
     return AccountPrivacyContentView(
         viewModel: vm,
         onBack: { print("back") },

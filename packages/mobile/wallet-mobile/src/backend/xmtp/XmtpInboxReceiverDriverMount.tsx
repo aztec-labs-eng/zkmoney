@@ -27,7 +27,6 @@ import {
   PendingConnectBackStorage,
   RequestBroadcaster,
   RequestReceiver,
-  TagService,
   TransactionStorage,
   TransferReceiver,
   flushPendingConnectBacks,
@@ -42,8 +41,8 @@ import {
   type XmtpReverseResolver,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
-import { ENS_GATEWAY_URL } from "../../config"
 import { RequestDelivery } from "../../utils/requestStorage"
+import { resolveTagViaRegistry } from "../../platform/oxide/registryTagResolution"
 import { createRequestAnnounce } from "./RequestDeliveryAdapter"
 import { createRequestStoreWrites } from "./RequestStoreWritesAdapter"
 import { createXmtpSenderAdapter } from "./XmtpSenderAdapter"
@@ -150,9 +149,8 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       driverStarted = true
 
       const verifier = new TokenServiceVerifierAdapter(tokenService, obsidionWallet)
-      const tagService = new TagService(ENS_GATEWAY_URL)
       const contactStorage = ContactStorage.get()
-      const tags = new TagForwardResolverAdapter(contactStorage, tagService)
+      const tags = new TagForwardResolverAdapter()
 
       // Inline ContactsByL2 adapter: ContactStorage doesn't expose an
       // address-keyed lookup, so we filter the entries list. L2 contacts
@@ -247,7 +245,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       // local uuid (single-use). Serverless — there is no blob to revoke. All
       // collaborators injected so front-core stays free of the mobile gateway client.
       const issuedConnectStorage = IssuedConnectStorage.get(asyncStorage)
-      const ensXmtpClient = new EnsGatewayXmtpClient(ENS_GATEWAY_URL)
+      const ensXmtpClient = new EnsGatewayXmtpClient()
       const ownXmtpAddress = manager.getState().xmtpAddress ?? null
 
       // Reverse-resolver adapter: maps `resolveByXmtpAddress(addr, rollupAddress)`
@@ -286,7 +284,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         const l2Address = account.getAddress()?.toString()
         if (!l2Address) return null
 
-        const identity = await hydrateCurrentWalletIdentity({ l2Address, tagService })
+        const identity = await hydrateCurrentWalletIdentity({ l2Address })
         if (!identity.tag) return null
 
         return { tag: identity.tag, l2Address, rollupId }
@@ -300,7 +298,10 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       const requestBroadcaster = new RequestBroadcaster(createXmtpSenderAdapter(manager))
       RequestDelivery.announce = createRequestAnnounce({
         broadcaster: requestBroadcaster,
-        tagService,
+        resolveXmtpAddress: async (tag) => {
+          const resolution = await resolveTagViaRegistry(tag)
+          return resolution.status === "resolved" ? resolution.xmtpAddress : null
+        },
         currentAccount: async () => {
           const acct = await currentAccount()
           return acct ? { tag: acct.tag, rollupId: acct.rollupId } : null

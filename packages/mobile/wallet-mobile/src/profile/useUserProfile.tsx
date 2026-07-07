@@ -1,7 +1,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react"
 import Constants from "expo-constants"
-import { TagService, useAccountContext } from "@obsidion/front-core"
-import { DEMO_SECURITY_LEVEL_DEFAULT, ENS_GATEWAY_URL, PROFILE_REFERRAL } from "../config"
+import { useAccountContext } from "@obsidion/front-core"
+import { DEMO_SECURITY_LEVEL_DEFAULT, PROFILE_REFERRAL } from "../config"
 import { computeSecurityLevel } from "./computeSecurityLevel"
 import {
   currentWalletIdentityFromProfile,
@@ -50,7 +50,6 @@ export interface UserProfileProviderProps {
 
 export function UserProfileProvider({ children, securityLevelOverride }: UserProfileProviderProps) {
   const { obsidionAccount } = useAccountContext()
-  const tagService = useMemo(() => new TagService(ENS_GATEWAY_URL), [])
 
   const l2Address = useMemo(() => {
     if (!obsidionAccount) return undefined
@@ -92,7 +91,6 @@ export function UserProfileProvider({ children, securityLevelOverride }: UserPro
       await hydrateCurrentWalletIdentity({
         l2Address,
         storage,
-        tagService,
         keychainTagResolver: async (addr) =>
           (await PasskeyIdentityMapStore.get().findByL2Address(addr))?.usertag ?? null,
       })
@@ -103,7 +101,7 @@ export function UserProfileProvider({ children, securityLevelOverride }: UserPro
       unsubLoaded()
       unsubChanged()
     }
-  }, [l2Address, tagService])
+  }, [l2Address])
 
   const saveProfileSettings = useCallback(
     async (partial: Partial<PersistedUserProfile>) => {

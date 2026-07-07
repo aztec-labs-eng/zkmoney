@@ -11,4 +11,7 @@ class ManualTransferViewModel: ObservableObject {
     /// the QR and the Share button stay in sync. Falls back to the plain
     /// address if the React side passes just an address.
     @Published var qrPayload: String = ""
+    /// Address-lifetime caveat rendered under the address card. Empty hides
+    /// the row (the legacy stealth addresses have no expiry to warn about).
+    @Published var validityNote: String = ""
 }

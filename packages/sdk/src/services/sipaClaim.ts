@@ -1,0 +1,247 @@
+/**
+ * SIPA claim-input reads + sweep-call builder — the contract-touching
+ * primitives of the deposit claim path. The broadcast note carries only
+ * `message_secret`; the claim inputs (inbox leaf index + net amount) exist
+ * solely in the SIPA's L1 `Sweep` event, and the L1→L2 message key needed
+ * for the settlement check lives in the portal's `Deposit` event inside the
+ * same sweep transaction. Everything here is a read or a calldata builder;
+ * the one L2 write-shaped call (`store_unclaimed_deposit`) is a
+ * TokenService method because the token contract lives there.
+ */
+
+import type { Address, Hex, PublicClient } from "viem"
+import { decodeEventLog, encodeFunctionData, erc20Abi, multicall3Abi } from "viem"
+import { Fr } from "@aztec/aztec.js/fields"
+import type { AztecAddress } from "@aztec/aztec.js/addresses"
+import {
+  DepositFeeStoreAbi,
+  SIPAAbi,
+  TEEPortalEventsAbi,
+  encodeDeploySIPAContract,
+  encodeSweep,
+  type SipaDeployArgs,
+  type SweepArgs,
+} from "@oxide/l1-contracts"
+import type { SIPABroadcasterContract } from "@obsidion/contracts"
+
+/** Matches aztec.nr `view_notes`' per-call cap (mirrors oxide-client). */
+const MAX_NOTES_PER_PAGE = 10
+
+/** The canonical cross-chain Multicall3 deployment. */
+export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address
+
+/**
+ * Page `recipient`'s SIPA notes off the registered Publisher, returning each
+ * note's `message_secret` (all a SIPANote carries). Requires U2's discovery
+ * setup (sender + contract registered) to have run in this PXE.
+ */
+export async function fetchSipaNoteSecrets(
+  broadcaster: SIPABroadcasterContract,
+  recipient: AztecAddress,
+): Promise<Fr[]> {
+  const secrets: Fr[] = []
+  for (let offset = 0; ; offset += MAX_NOTES_PER_PAGE) {
+    const { result } = await broadcaster.methods
+      .get_sipa_notes(recipient, offset)
+      .simulate({ from: recipient })
+    const len = Number(result.len)
+    for (let i = 0; i < len; i++) {
+      const secret = result.storage[i].message_secret
+      secrets.push(secret instanceof Fr ? secret : new Fr(BigInt(secret)))
+    }
+    if (len < MAX_NOTES_PER_PAGE) {
+      break
+    }
+  }
+  return secrets
+}
+
+/** A SIPA `Sweep(index, amount)` event plus the tx that emitted it. */
+export interface SipaSweepEvent {
+  /** L1→L2 inbox leaf index — the claim's `inbox_index`. */
+  index: bigint
+  /** Net amount forwarded to the portal (gross − fee) — the claim's `amount`. */
+  amount: bigint
+  blockNumber: bigint
+  /** The deploy-and-sweep tx; its receipt carries the portal `Deposit` event. */
+  txHash: Hex
+}
+
+/** Read a SIPA's `Sweep` events — the ONLY source of the claim inputs. */
+export async function readSweepEvents(
+  publicClient: PublicClient,
+  sipa: Address,
+  fromBlock: bigint | "earliest" = "earliest",
+): Promise<SipaSweepEvent[]> {
+  const logs = await publicClient.getContractEvents({
+    address: sipa,
+    abi: SIPAAbi,
+    eventName: "Sweep",
+    fromBlock,
+    toBlock: "latest",
+  } as never)
+  return (logs as never[]).map((log) => {
+    const { args, blockNumber, transactionHash } = log as {
+      args: { index: bigint; amount: bigint }
+      blockNumber: bigint
+      transactionHash: Hex
+    }
+    return { index: args.index, amount: args.amount, blockNumber, txHash: transactionHash }
+  })
+}
+
+/**
+ * Extract the L1→L2 message key for one swept deposit from the sweep tx's
+ * receipt: the portal's `Deposit` event whose inbox `index` matches the
+ * `Sweep`'s. A relayer batch can carry several sweeps in one Multicall3 tx,
+ * so matching on the leaf index (not "first event") is load-bearing.
+ * Returns null when no matching event exists (wrong tx / wrong portal).
+ */
+export async function readDepositMessageKey(
+  publicClient: PublicClient,
+  portal: Address,
+  txHash: Hex,
+  inboxIndex: bigint,
+): Promise<Fr | null> {
+  const receipt = await publicClient.getTransactionReceipt({ hash: txHash })
+  for (const log of receipt.logs) {
+    if (log.address.toLowerCase() !== portal.toLowerCase()) continue
+    let decoded: { args: { key: Hex; index: bigint } }
+    try {
+      decoded = decodeEventLog({
+        abi: TEEPortalEventsAbi,
+        eventName: "Deposit",
+        topics: log.topics,
+        data: log.data,
+      }) as never as { args: { key: Hex; index: bigint } }
+    } catch {
+      // Not a Deposit event — skip. (Only the decode is guarded: a matching
+      // event with a key outside the field must throw, not vanish.)
+      continue
+    }
+    if (decoded.args.index === inboxIndex) {
+      return Fr.fromHexString(decoded.args.key)
+    }
+  }
+  return null
+}
+
+/** How a SIPA's current funding relates to the protocol deposit-fee floor. */
+export interface SipaFundingStatus {
+  /** The SIPA's current `token` balance. */
+  balance: bigint
+  /** `DepositFeeStore.depositFee(token)` — a sweep hard-reverts unless balance > fee. */
+  fee: bigint
+  sweepable: boolean
+}
+
+/**
+ * Classify a funded-but-unswept SIPA: `balance ≤ fee` can never be swept
+ * (`Pool.tippedDeposit` hard-reverts below the floor) and `recoverERC20` is
+ * the only exit; `balance = 0` after a sweep is normal.
+ */
+export async function readSipaFundingStatus(
+  publicClient: PublicClient,
+  params: { sipa: Address; token: Address; depositFeeStore: Address },
+): Promise<SipaFundingStatus> {
+  const [balance, fee] = await Promise.all([
+    publicClient.readContract({
+      address: params.token,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [params.sipa],
+    } as never) as Promise<bigint>,
+    publicClient.readContract({
+      address: params.depositFeeStore,
+      abi: DepositFeeStoreAbi,
+      functionName: "depositFee",
+      args: [params.token],
+    } as never) as Promise<bigint>,
+  ])
+  return { balance, fee, sweepable: balance > fee }
+}
+
+/**
+ * The protocol deposit-fee floor for `token`. The receive UX pre-checks
+ * `amount > fee` before any send — `Pool.tippedDeposit` hard-reverts at or
+ * below it, and a third-party sender has no client guard, which is why the
+ * recovery affordance exists.
+ */
+export async function readDepositFee(
+  publicClient: PublicClient,
+  depositFeeStore: Address,
+  token: Address,
+): Promise<bigint> {
+  return (await publicClient.readContract({
+    address: depositFeeStore,
+    abi: DepositFeeStoreAbi,
+    functionName: "depositFee",
+    args: [token],
+  } as never)) as bigint
+}
+
+/** The L1 transaction target + calldata for a recipient-self-sweep. */
+export interface SipaSweepCall {
+  to: Address
+  data: Hex
+}
+
+/**
+ * `SIPA.recoverERC20(signature, target, token, nonce)` calldata — the
+ * escape hatch for funds that cannot be swept (sub-fee funding, over-cap).
+ * The signature comes from the derived recovery key (front-core
+ * `signSipaRecovery`); any EOA can submit the transaction.
+ */
+export function encodeRecoverErc20Call(params: {
+  sipa: Address
+  signature: Hex
+  target: Address
+  token: Address
+  nonce: Hex
+}): SipaSweepCall {
+  return {
+    to: params.sipa,
+    data: encodeFunctionData({
+      abi: SIPAAbi,
+      functionName: "recoverERC20",
+      args: [params.signature, params.target, params.token, params.nonce],
+    } as never),
+  }
+}
+
+/**
+ * Build the permissionless deploy-and-sweep transaction (the recipient-side
+ * fallback for when no relayer picks a discovered deposit up). Mirrors the
+ * relayer's own construction: an undeployed SIPA is deployed and swept
+ * atomically through Multicall3 `aggregate3` (both sub-calls all-or-nothing);
+ * a deployed SIPA is swept directly — a second `deploySIPAContract` would
+ * revert on the CREATE2 collision. Pass the recipient's own L1 address as
+ * `sweepArgs.relayer` so the pool tip returns to them. Submission is the
+ * caller's channel (external wallet pays gas).
+ */
+export function buildSipaSweepCall(params: {
+  /** Whether the SIPA already has code (`getCode` non-empty). */
+  deployed: boolean
+  registry: Address
+  sipa: Address
+  deployArgs: SipaDeployArgs
+  sweepArgs: SweepArgs
+  multicall3?: Address
+}): SipaSweepCall {
+  const sweepData = encodeSweep(params.sweepArgs)
+  if (params.deployed) {
+    return { to: params.sipa, data: sweepData }
+  }
+  const calls = [
+    {
+      target: params.registry,
+      allowFailure: false,
+      callData: encodeDeploySIPAContract(params.deployArgs),
+    },
+    { target: params.sipa, allowFailure: false, callData: sweepData },
+  ]
+  return {
+    to: params.multicall3 ?? MULTICALL3_ADDRESS,
+    data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] }),
+  }
+}

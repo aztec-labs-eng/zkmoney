@@ -1,0 +1,16 @@
+{
+  "name": "@oxide/l1-contracts-mobile",
+  "version": "0.1.0",
+  "main": "src/index.ts",
+  "type": "module",
+  "private": true,
+  "license": "(MIT-0 OR Apache-2.0)",
+  "description": "Mobile wrapper for @oxide/l1-contracts that keeps oxide's Aztec deps resolving to the mobile forks in the mobile workspace",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@oxide/l1-contracts-impl": "link:../../../../vendor/oxide/yarn-project/l1-contracts",
+    "typescript": "^5.3.3"
+  }
+}

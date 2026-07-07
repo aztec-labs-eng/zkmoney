@@ -1,0 +1,251 @@
+/**
+ * SIPA claim primitives — unit tests over stub clients. The Deposit logs are
+ * encoded with viem's own event encoders against the vendored
+ * TEEPortalEventsAbi, so the messageKey extraction is tested against real
+ * log wire format (including the multi-sweep-per-tx batch case); the sweep
+ * calldata builder is decoded back with viem and compared against the
+ * vendored encoders directly.
+ */
+
+import { describe, expect, it, vi } from "vitest"
+import {
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeEventTopics,
+  multicall3Abi,
+  parseAbiParameters,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
+import {
+  TEEPortalEventsAbi,
+  encodeDeploySIPAContract,
+  encodeSweep,
+  type SipaDeployArgs,
+  type SweepArgs,
+} from "@oxide/l1-contracts"
+import {
+  MULTICALL3_ADDRESS,
+  buildSipaSweepCall,
+  encodeRecoverErc20Call,
+  fetchSipaNoteSecrets,
+  readDepositFee,
+  readDepositMessageKey,
+  readSipaFundingStatus,
+  readSweepEvents,
+} from "../../src/services/sipaClaim.js"
+import type { SIPABroadcasterContract } from "../../src/index.js"
+
+const SIPA = "0x1234567890abcdef1234567890abcdef12345678" as Address
+const PORTAL = "0x7992CD55908B19b60bc46926dEb9B1f1DFb6E0A9" as Address
+const TX_HASH = `0x${"ab".repeat(32)}` as Hex
+
+function depositLog(portal: Address, key: Hex, index: bigint) {
+  const topics = encodeEventTopics({
+    abi: TEEPortalEventsAbi,
+    eventName: "Deposit",
+    args: { recipientHash: `0x${"11".repeat(32)}` },
+  } as never)
+  const data = encodeAbiParameters(parseAbiParameters("uint256, bytes32, uint256"), [
+    1000n,
+    key,
+    index,
+  ])
+  return { address: portal, topics, data }
+}
+
+describe("readSweepEvents", () => {
+  it("maps Sweep logs to claim inputs including the emitting tx", async () => {
+    const client = {
+      getContractEvents: vi.fn(async () => [
+        {
+          args: { index: 7n, amount: 990n },
+          blockNumber: 100n,
+          transactionHash: TX_HASH,
+        },
+      ]),
+    } as unknown as PublicClient
+    const sweeps = await readSweepEvents(client, SIPA)
+    expect(sweeps).toEqual([{ index: 7n, amount: 990n, blockNumber: 100n, txHash: TX_HASH }])
+    const call = (client.getContractEvents as ReturnType<typeof vi.fn>).mock.calls[0][0]
+    expect(call.address).toBe(SIPA)
+    expect(call.eventName).toBe("Sweep")
+    expect(call.fromBlock).toBe("earliest")
+  })
+})
+
+describe("readDepositMessageKey", () => {
+  // In-field values — real message keys are sha256ToField outputs (< BN254 r).
+  const KEY_A = `0x${"0a".repeat(32)}` as Hex
+  const KEY_B = `0x${"0b".repeat(32)}` as Hex
+
+  it("selects the Deposit event matching the inbox index in a multi-sweep batch tx", async () => {
+    const client = {
+      getTransactionReceipt: vi.fn(async () => ({
+        logs: [depositLog(PORTAL, KEY_A, 7n), depositLog(PORTAL, KEY_B, 8n)],
+      })),
+    } as unknown as PublicClient
+
+    const key = await readDepositMessageKey(client, PORTAL, TX_HASH, 8n)
+    expect(key?.toString()).toBe(KEY_B)
+  })
+
+  it("ignores Deposit events from other contracts and returns null when nothing matches", async () => {
+    const otherPortal = "0x9999999999999999999999999999999999999999" as Address
+    const client = {
+      getTransactionReceipt: vi.fn(async () => ({
+        logs: [depositLog(otherPortal, KEY_A, 7n)],
+      })),
+    } as unknown as PublicClient
+
+    expect(await readDepositMessageKey(client, PORTAL, TX_HASH, 7n)).toBeNull()
+  })
+})
+
+describe("readSipaFundingStatus", () => {
+  function client(balance: bigint, fee: bigint): PublicClient {
+    return {
+      readContract: async (params: { functionName: string }) => {
+        if (params.functionName === "balanceOf") return balance
+        if (params.functionName === "depositFee") return fee
+        throw new Error(`unexpected read: ${params.functionName}`)
+      },
+    } as unknown as PublicClient
+  }
+  const params = {
+    sipa: SIPA,
+    token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address,
+    depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3" as Address,
+  }
+
+  it("balance must strictly exceed the fee to be sweepable (Pool.tippedDeposit floor)", async () => {
+    expect((await readSipaFundingStatus(client(100n, 100n), params)).sweepable).toBe(false)
+    expect((await readSipaFundingStatus(client(101n, 100n), params)).sweepable).toBe(true)
+    expect((await readSipaFundingStatus(client(0n, 100n), params)).sweepable).toBe(false)
+  })
+})
+
+describe("encodeRecoverErc20Call", () => {
+  it("targets the SIPA with recoverERC20(signature, target, token, nonce) calldata", async () => {
+    const { decodeFunctionData: decode } = await import("viem")
+    const { SIPAAbi } = await import("@oxide/l1-contracts")
+    const signature = `0x${"cd".repeat(65)}` as Hex
+    const call = encodeRecoverErc20Call({
+      sipa: SIPA,
+      signature,
+      target: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b",
+      token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
+      nonce: `0x${"ab".repeat(32)}`,
+    })
+    expect(call.to).toBe(SIPA)
+    const decoded = decode({ abi: SIPAAbi, data: call.data }) as {
+      functionName: string
+      args: readonly unknown[]
+    }
+    expect(decoded.functionName).toBe("recoverERC20")
+    expect(decoded.args[0]).toBe(signature)
+    expect(String(decoded.args[1]).toLowerCase()).toBe("0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b")
+  })
+})
+
+describe("readDepositFee", () => {
+  it("reads DepositFeeStore.depositFee(token)", async () => {
+    const client = {
+      readContract: async (params: { functionName: string; args: unknown[] }) => {
+        expect(params.functionName).toBe("depositFee")
+        return 250_000n
+      },
+    } as unknown as PublicClient
+    expect(
+      await readDepositFee(
+        client,
+        "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
+        "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
+      ),
+    ).toBe(250_000n)
+  })
+})
+
+describe("buildSipaSweepCall", () => {
+  const deployArgs: SipaDeployArgs = {
+    recipientHash: `0x${"11".repeat(32)}`,
+    recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+    rollupVersion: 4127419662n,
+    depositPool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
+    depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
+  } as never
+  const sweepArgs: SweepArgs = {
+    token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
+    relayer: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b",
+    subsidyManager: "0x6Ed42113fbC1645823662fe5F86f0608dEEc9294",
+  } as never
+
+  it("sweeps a deployed SIPA directly (a second deploy would revert on the CREATE2 collision)", () => {
+    const call = buildSipaSweepCall({
+      deployed: true,
+      registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
+      sipa: SIPA,
+      deployArgs,
+      sweepArgs,
+    })
+    expect(call.to).toBe(SIPA)
+    expect(call.data).toBe(encodeSweep(sweepArgs))
+  })
+
+  it("deploys and sweeps an undeployed SIPA atomically through Multicall3 aggregate3", () => {
+    const registry = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
+    const call = buildSipaSweepCall({
+      deployed: false,
+      registry,
+      sipa: SIPA,
+      deployArgs,
+      sweepArgs,
+    })
+    expect(call.to).toBe(MULTICALL3_ADDRESS)
+
+    const decoded = decodeFunctionData({ abi: multicall3Abi, data: call.data })
+    expect(decoded.functionName).toBe("aggregate3")
+    const [calls] = decoded.args as [{ target: Address; allowFailure: boolean; callData: Hex }[]]
+    expect(calls).toHaveLength(2)
+    expect(calls[0].target.toLowerCase()).toBe(registry)
+    expect(calls[0].allowFailure).toBe(false)
+    expect(calls[0].callData).toBe(encodeDeploySIPAContract(deployArgs))
+    expect(calls[1].target.toLowerCase()).toBe(SIPA)
+    expect(calls[1].callData).toBe(encodeSweep(sweepArgs))
+  })
+})
+
+describe("fetchSipaNoteSecrets", () => {
+  it("pages through get_sipa_notes and coerces every message_secret to Fr", async () => {
+    const recipient = AztecAddress.fromBigInt(0xbee0n)
+    const page = (secrets: (Fr | bigint)[]) => ({
+      result: {
+        len: BigInt(secrets.length),
+        storage: secrets.map((message_secret) => ({ message_secret })),
+      },
+    })
+    const pages = [
+      page(Array.from({ length: 10 }, (_, i) => BigInt(i + 1))),
+      page([new Fr(11n), 12n]),
+    ]
+    const calls: unknown[][] = []
+    const broadcaster = {
+      methods: {
+        get_sipa_notes: (...args: unknown[]) => {
+          calls.push(args)
+          return { simulate: async () => pages.shift() }
+        },
+      },
+    } as unknown as SIPABroadcasterContract
+
+    const secrets = await fetchSipaNoteSecrets(broadcaster, recipient)
+    expect(secrets).toHaveLength(12)
+    expect(secrets.every((secret) => secret instanceof Fr)).toBe(true)
+    expect(secrets[11].toBigInt()).toBe(12n)
+    // page offsets follow aztec.nr's view_notes cap
+    expect(calls.map((args) => args[1])).toEqual([0, 10])
+  })
+})

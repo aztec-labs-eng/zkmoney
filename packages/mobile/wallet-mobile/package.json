@@ -55,6 +55,7 @@
     "@obsidion/core": "link:../../../packages/core",
     "@obsidion/front-core": "workspace:*",
     "@obsidion/l1-bridge": "workspace:*",
+    "@oxide/l1-contracts": "workspace:*",
     "@obsidion/proving-progress": "link:../../proving-progress",
     "@obsidion/react-native-keys": "workspace:*",
     "@obsidion/sdk": "workspace:*",

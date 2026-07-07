@@ -112,8 +112,7 @@ Always use `pnpm` (not `npm`) for all package operations in this project.
 cd packages/backend/address-registry && pnpm start  # Address registry (localhost:8082)
 cd packages/backend/email-registry && pnpm start    # Email registry (localhost:5010)
 cd packages/backend/fees && pnpm start              # Fee payment service (localhost:5040)
-cd packages/backend/ens-gateway && pnpm start       # ENS CCIP-Read gateway + L2 tag resolver (localhost:5030)
-cd packages/backend/bridge-relayer && pnpm start    # L1 deposit sweeper (localhost:3457)
+cd packages/backend/oxide-relayer && pnpm start     # oxide relayer, deposits,withdrawals mode (upstream at the vendor pin; L1_PRIVATE_KEY required; `pnpm start:dry` never signs). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool; the latter needs a configured+funded SubsidyManager — see scripts/README-withdrawals.md + scripts/configure-withdrawal-subsidy.mjs. NOT a pnpm workspace member — see its run.sh.
 ```
 
 For local testnet wiring of all services together, see
@@ -146,10 +145,10 @@ packages/
   front-core/        — Shared front-end library (published as @obsidion/front-core)
   backend/           — Express API server
     fees/            — Fee payment contract service
-    bridge-relayer/  — L1 deposit sweeper (Bun runtime)
     email-registry/  — Email verification (Mailgun)
     address-registry/ — Contract deployer registry
-    ens-gateway/     — ENS CCIP-Read gateway + L2 tag resolver
+    account-service/ — L1 ERC-4337 onboarding operator (gasless tag claim)
+    oxide-relayer/   — SIPA deposit sweeper + L2->L1 withdrawal finalizer (out-of-tree; run.sh; not a pnpm workspace member)
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   l1-bridge/         — Solidity L1 bridge + TS utils (Forge)
   mobile/            — React Native app (NESTED monorepo, see below)
@@ -254,14 +253,15 @@ never the reverse.
 
 **Belongs in `front-core`:**
 
-- `DepositStorage` — persists deposit records via `IStorageAdapter`. No contract calls.
+- `SIPADepositStore` — persists SIPA deposit records via `IStorageAdapter`. No contract calls.
 - `NetworkStorage` — persists the active L2 network (sandbox / testnet / mainnet). Calls
   `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
   RPC, not contract interaction — it stays in front-core.
-- `WithdrawalTrackingService` — polls a relayer HTTP endpoint, patches storage, fires listeners. No
-  node RPC, no contract calls.
-- `BridgeActivityFeed` — in-memory aggregator merging two stores into a unified subscribe-able list.
-  Pure orchestration over storage.
+- `WithdrawalTrackingService` — drives a withdrawal record through its phases by watching chain (node
+  RPC plus an injected sdk finalization reader), patching storage, firing listeners. Node RPC, not
+  contract interaction — it stays in front-core.
+- `BridgeActivityFeed` — in-memory aggregator merging the SIPA-deposit and withdrawal stores into a
+  unified subscribe-able list. Pure orchestration over storage.
 
 **Belongs in `sdk`:**
 

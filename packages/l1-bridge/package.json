@@ -30,14 +30,6 @@
     "./contracts": {
       "import": "./dist/contracts/index.js",
       "types": "./dist/contracts/index.d.ts"
-    },
-    "./stealth": {
-      "import": "./dist/stealth.js",
-      "types": "./dist/stealth.d.ts"
-    },
-    "./create2": {
-      "import": "./dist/create2.js",
-      "types": "./dist/create2.d.ts"
     }
   },
   "scripts": {
@@ -45,13 +37,11 @@
     "build": "tsc",
     "pretest:ts": "node scripts/build-oxide-tee.mjs",
     "build:contracts": "forge build",
-    "deploy:factory:sepolia": "tsx scripts/deploy-factory-sepolia.ts",
     "mint:anvil": "tsx scripts/mint-anvil.ts",
     "transfer:anvil": "tsx scripts/transfer-anvil.ts",
     "test": "forge test -vvv",
     "test:ts": "vitest run",
     "test:ts:watch": "vitest",
-    "test:mobile-parity": "vitest run --config vitest.mobile-parity.config.ts",
     "test:coverage": "vitest run --coverage",
     "format": "forge fmt && prettier --write 'src/**/*.ts'",
     "clean": "rm -rf out cache dist"
@@ -62,7 +52,7 @@
     "@obsidion/core": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",
-    "@oxide/tee-attestation": "workspace:*",
+    "@oxide/resolver-lib": "workspace:*",
     "@scure/bip32": "^1.4.0",
     "@scure/bip39": "^1.3.0",
     "viem": "npm:@aztec/viem@2.38.2"

@@ -19,20 +19,15 @@
  * normal `wallet-mobile://` / handshake (`<tag>.zk.money/connect`) routing is
  * unaffected.
  *
- * Exception: the WalletConnect return for the Receive-from-Eth and L2→L1
- * withdraw flows. Both live on a (non-default) tab — Receive (`/receive`) and
- * Send (`/payments`) respectively — but the wallet re-opens us via the bare
- * `wallet-mobile://` redirect, which would otherwise resolve to the default Home
- * tab and strand the user off the flow. When such a flow armed its return
- * (`markReceiveEthReturnPending` / `markWithdrawReturnPending`), route back to
- * the armed tab so the still-mounted overlay resumes. The flags scope this
- * strictly to those flows — the Home deposit flow returns via the same
- * `wallet-mobile://` URL but never arms a flag, so it keeps landing on Home.
- * Receive-from-Eth is checked FIRST so an active receive flow always wins over a
- * stale withdraw arm (the withdraw flow conversely clears the receive flag on
- * open — see `useWithdrawIntegration`).
+ * Exception: the WalletConnect return for the L2→L1 withdraw flow. It lives on
+ * a (non-default) tab — Send (`/payments`) — but the wallet re-opens us via the
+ * bare `wallet-mobile://` redirect, which would otherwise resolve to the default
+ * Home tab and strand the user off the flow. When the flow armed its return
+ * (`markWithdrawReturnPending`), route back to the armed tab so the still-mounted
+ * overlay resumes. The flag scopes this strictly to that flow — the Home deposit
+ * flow returns via the same `wallet-mobile://` URL but never arms a flag, so it
+ * keeps landing on Home.
  */
-import { isReceiveEthReturnPending } from "../src/wallet/pendingReceiveEthReturn"
 import { withdrawReturnRoute } from "../src/wallet/pendingWithdrawReturn"
 import { isPaylinkUrl } from "../src/utils/paylinkUrl"
 
@@ -44,7 +39,6 @@ export function redirectSystemPath({
 }): string | null {
   if (path && isPaylinkDeeplink(path)) return null
   if (path && isWalletConnectReturn(path)) {
-    if (isReceiveEthReturnPending()) return "/receive"
     const withdrawRoute = withdrawReturnRoute()
     if (withdrawRoute) return withdrawRoute
   }

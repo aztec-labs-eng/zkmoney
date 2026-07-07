@@ -15,9 +15,8 @@ import {
   useAztecContext,
   useStorageContext,
   AccountStorage,
-  DepositStorage,
-  DepositTrackingService,
   ActivityFeed,
+  SIPADepositStore,
   WithdrawalStorage,
   WithdrawalTrackingService,
   TxLifecycleService,
@@ -26,7 +25,6 @@ import {
   PendingTxStore,
   TestAlphaAuthService,
   createOxideTeeSignerSource,
-  createSandboxTeeSignerSource,
   type TeeSignerSource,
 } from "@obsidion/front-core"
 
@@ -34,7 +32,14 @@ import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
-import { ContractService, Network } from "@obsidion/sdk"
+import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsidion/sdk"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { createPublicClient, http } from "viem"
+import { resolveWithdrawalWiring } from "../src/wallet/withdrawalWiring"
+import {
+  handleWithdrawRaceTerminal,
+  replayTerminalRaceRecords,
+} from "../src/wallet/withdrawRaceHandlers"
 
 import {
   AppNotificationStore,
@@ -49,12 +54,7 @@ import {
   registerPaylinkClaimedNotificationTargets,
 } from "../src/platform"
 import { TransactionStorage } from "@obsidion/front-core"
-import { upsertDepositL1WalletContact } from "../src/platform/bridge"
 import { startBenchmarkRecorder } from "../src/platform/benchmark/startBenchmarkRecorder"
-import {
-  handleWithdrawRaceTerminal,
-  replayTerminalRaceRecords,
-} from "../src/wallet/withdrawRaceHandlers"
 import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
 import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
 import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
@@ -66,12 +66,10 @@ import {
   USE_HARDCODED_ARTIFACT,
   USE_LOCAL_ARTIFACT_FOR_TOKEN,
   EMAIL_REGISTRY_URL,
-  ENS_GATEWAY_URL,
   ADDRESS_REGISTRY_URL,
   NODE_URL,
   L1_RPC_URL,
-  RELAYER_URL,
-  RELAYER_HEADERS,
+  OXIDE_ENV_OVERRIDE,
 } from "../src/config"
 import { TARGET_CHAIN } from "../src/wallet/config"
 
@@ -104,6 +102,12 @@ const contractServiceOptions = {
   // script's local-source-of-truth sentinel and would disable both the
   // registry fetch and the oxide manifest overlay.
   addressRegistryURL: ADDRESS_REGISTRY_URL || undefined,
+  // The oxide manifest profile selected by EXPO_PUBLIC_OXIDE_ENV (config.ts).
+  // `undefined` for staging/unset → ContractService resolves the per-network
+  // default; the dev profile for EXPO_PUBLIC_OXIDE_ENV=dev. Same exported value
+  // the config.ts release guards inspect, so guard and runtime fetch can never
+  // diverge (origin D3).
+  oxideEnvProfile: OXIDE_ENV_OVERRIDE,
   onL1AddressesLoaded: setL1Addresses,
 }
 
@@ -116,16 +120,14 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
   const pxeInitRef = useRef(false)
 
   // Pick the TEE signer source for the active network and hand it to
-  // `useAsset` (which is environment-agnostic). Sandbox has no enclave/
-  // manifest, so it proxies the bridge-relayer's local dev signer; testnet/
-  // mainnet attest the enclave from the oxide manifest tuple. Memoised to a
-  // stable reference — `useAsset`'s connect effect re-runs when it changes.
+  // `useAsset` (which is environment-agnostic). Testnet/mainnet attest the
+  // enclave from the oxide manifest tuple; sandbox has no manifest — and the
+  // bridge-relayer that used to proxy a local dev signer was decommissioned —
+  // so there is no TEE signer there (TEE-signed ops are an oxide-rails
+  // feature). Memoised to a stable reference — `useAsset`'s connect effect
+  // re-runs when it changes.
   const teeSignerSource = useMemo<TeeSignerSource | undefined>(() => {
-    if (NETWORK === Network.SANDBOX) {
-      return RELAYER_URL
-        ? createSandboxTeeSignerSource({ relayerUrl: RELAYER_URL, headers: RELAYER_HEADERS })
-        : undefined
-    }
+    if (NETWORK === Network.SANDBOX) return undefined
     return L1_RPC_URL
       ? createOxideTeeSignerSource({
           l1RpcUrl: L1_RPC_URL,
@@ -263,9 +265,15 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // call is lazy + idempotent so an earlier-mount screen that already
           // initialized the singletons is unaffected.
           try {
-            const depositStore = DepositStorage.get(asyncStorageAdapter)
+            // The feed's bridge sources are SIPA deposits and L2->L1 withdrawals.
+            // The withdrawal store is an additive second source passed at the
+            // feed's first-call (first-call-wins); the tracker that advances its
+            // records is boot-wired separately in <WithdrawalTrackingBoot />.
+            const sipaDepositStore = SIPADepositStore.get(asyncStorageAdapter)
+            void sipaDepositStore.load()
             const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
-            const activityFeed = ActivityFeed.get(depositStore, withdrawalStore)
+            void withdrawalStore.load()
+            const activityFeed = ActivityFeed.get(sipaDepositStore, withdrawalStore)
             const notificationStore = AppNotificationStore.get(asyncStorageAdapter)
             const notificationProducers = NotificationProducerRegistry.get()
             notificationProducers.register(
@@ -323,21 +331,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             // TokenService, obsidionAccount, and rollupAddress the driver's
             // currentAccount resolver needs.
 
-            const depositTracker = DepositTrackingService.get({
-              store: depositStore,
-              gatewayUrl: ENS_GATEWAY_URL,
-              tokenDecimals: TOKEN_DECIMALS,
-              onFundingWalletDetected: upsertDepositL1WalletContact,
-            })
-            await depositTracker.resumeAll()
-            await depositTracker.reviveExpired()
-
-            const withdrawalTracker = WithdrawalTrackingService.get({
-              store: withdrawalStore,
-              relayerUrl: RELAYER_URL,
-              relayerHeaders: RELAYER_HEADERS,
-            })
-            await withdrawalTracker.resumeAll()
           } catch (err) {
             console.warn("[_layout.tsx] bridge resume failed:", err)
           }
@@ -402,8 +395,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       useAuthenticator={useAuthenticator}
       assetOptions={{
         initialTokensToLoad: ["USDC"],
-        relayerUrl: RELAYER_URL,
-        relayerHeaders: RELAYER_HEADERS,
         // The hook background-connects this signer and fans it into
         // TokenService + PaylinkService (via AssetContext). The source
         // encapsulates the enclave-vs-sandbox decision (see above).
@@ -416,6 +407,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       <EnrollmentProvider>
         <FeeServiceProvider>
           <TxLifecycleBoot />
+          <WithdrawalTrackingBoot />
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
               <RefundFlowProvider>
@@ -551,94 +543,97 @@ function TxLifecycleBoot() {
         //
         // The `node` argument: `TxLifecycleService.NodeLike` accepts
         // `getTxReceipt(txHash: string)`, while the wallet's `AztecNode`
-        // takes a `TxHash`. We adapt the call shape here — the lifecycle
-        // service only ever passes hash strings extracted from records.
+        // takes a `TxHash`. Convert the string to a `TxHash` before the call —
+        // the node client rejects a raw string, and a plain cast lets the
+        // throw slip past the poll loop's swallowed catch, stranding every
+        // poll-tracked row at PENDING. Mirrors the same probe in
+        // pendingHintPollerWiring + XmtpInboxReceiverDriverMount.
         //
         // Note: TxLifecycleService is a singleton; on a wallet identity
         // change the second `.get(...)` call returns the existing instance
         // and ignores the new opts (its `node` closure captures the first
-        // wallet). The race-terminal subscriber below re-registers fresh
-        // on every effect run so handlers never close over a stale wallet,
-        // even though the lifecycle service's polling loop does. Mid-session
-        // wallet swap is a rare path; the documented mitigation is the
-        // re-registration pattern here, not full singleton reset.
+        // wallet). Mid-session wallet swap is a rare path.
         const lifecycle = TxLifecycleService.get({
           pendingTxStore,
           raceStorage,
           node: {
-            getTxReceipt: async (txHash: string) =>
-              obsidionWallet.node.getTxReceipt(
-                txHash as unknown as Parameters<typeof obsidionWallet.node.getTxReceipt>[0],
-              ),
+            getTxReceipt: async (txHash: string) => {
+              const { TxHash } = await import("@aztec/stdlib/tx")
+              return obsidionWallet.node.getTxReceipt(TxHash.fromString(txHash))
+            },
           },
         })
         lifecycleRef.current = lifecycle
 
-        // 4. Walk both storages once to catch boot-race writes.
+        // 4. Walk both storages once to catch boot-race writes. Sends and
+        //    paylinks consume race terminality through the lifecycle
+        //    service's own writeback; withdraw rows need the dedicated
+        //    race-terminal subscriber registered in step 5 below.
         await lifecycle.resumeAll()
 
         if (cancelled) return
 
         // 5. Race-terminal subscriber for withdraw rows. Boot-only
         //    registration site: a component-mount registration would (a)
-        //    miss the activity-tab cold-launch case where WithdrawFlow page
-        //    isn't mounted, and (b) double-fire branches if both boot and
-        //    the component register subscribers concurrently. Single
-        //    registration site = boot. Re-registers on `obsidionWallet`
-        //    change so handlers never reference a stale wallet identity.
-        const withdrawalStorage = WithdrawalStorage.get(asyncStorageAdapter)
-        const tracker = WithdrawalTrackingService.get({
-          store: withdrawalStorage,
-          relayerUrl: RELAYER_URL,
-          relayerHeaders: RELAYER_HEADERS,
-        })
-
-        // Do NOT gate subscriber registration on
-        // the storage load succeeding. A transient `load()` rejection used
-        // to leave the entire session without a race-terminal handler.
-        // Register the subscriber FIRST so events fire reliably; the
-        // handler's `getByL2TxHash` lookup will fail with a clean console
-        // warn if the index isn't built yet (storage load typically retries
-        // on next read), and a separate-best-effort load runs in parallel.
+        //    miss the activity-tab cold-launch case where the WithdrawFlow
+        //    page isn't mounted, and (b) double-fire branches if both boot
+        //    and the component register subscribers concurrently. Single
+        //    registration site = boot. Dependencies (storage + tracker) are
+        //    resolved via `.get()` at handler-fire time — NOT captured here —
+        //    so a mid-session wallet-identity change never leaves a handler
+        //    pointing at a stale instance, and the handler always sees the
+        //    tracker `WithdrawalTrackingBoot` boot-wires from the oxide
+        //    manifest tuple (which can apply after this subscriber attaches).
+        //    The tracker's no-arg `.get()` throws until it is bootstrapped;
+        //    on sandbox it never is, but no withdraw rows exist there either
+        //    (withdrawals are oxide-rails only), so the guard skips cleanly.
         if (cancelled) return
 
         raceTerminalUnsub = lifecycle.subscribe((event) => {
           if (event.type !== "race-terminal") return
-          void handleWithdrawRaceTerminal(event, {
-            storage: withdrawalStorage,
-            tracker,
-          }).catch((err) => {
+          void (async () => {
+            let tracker: WithdrawalTrackingService
+            try {
+              tracker = WithdrawalTrackingService.get()
+            } catch {
+              // Tracker not bootstrapped (sandbox / pre-manifest). Any race
+              // here is a send/paylink the withdraw handler would no-op on,
+              // so skipping is safe.
+              return
+            }
+            await handleWithdrawRaceTerminal(event, {
+              storage: WithdrawalStorage.get(asyncStorageAdapter),
+              tracker,
+            })
+          })().catch((err) => {
             console.warn("[_layout.tsx] handleWithdrawRaceTerminal threw:", err)
           })
         })
 
-        // Best-effort load to build the l2TxHash secondary index. A failure
-        // here is non-blocking — the subscriber is already wired and the
-        // next `getByL2TxHash` read inside the handler will return null
-        // on a missing index, which the handler gracefully no-ops.
-        //
-        // After load, replay any already-terminal
-        // race records persisted from a prior session through the handler.
-        // The polling loop only emits race-terminal events on FRESH
-        // terminalizations; a record that terminalized in a prior session
-        // (and whose writeback didn't land before the app died) needs an
-        // explicit replay or it stays stuck. The handler is idempotent
-        // (cancelByLocalId/tracker.submit/patch all guard against re-fire),
-        // so replay is safe.
-        withdrawalStorage
-          .load()
-          .then(async () => {
-            if (cancelled) return
-            const terminalRaces = raceStorage.list().filter((r) => r.terminalState !== undefined)
-            await replayTerminalRaceRecords(
-              terminalRaces,
-              { storage: withdrawalStorage, tracker },
-              () => cancelled,
-            )
-          })
-          .catch((err) => {
-            console.warn("[_layout.tsx] WithdrawalStorage.load() failed:", err)
-          })
+        // Replay any already-terminal race records persisted from a prior
+        // session through the handler. The polling loop only emits
+        // race-terminal events on FRESH terminalizations; a record that
+        // terminalized in a prior session (whose writeback didn't land
+        // before the app died) needs an explicit replay or it stays stuck.
+        // The handler is idempotent (cancelByLocalId/tracker.watch/patch all
+        // guard against re-fire), so replay is safe. Wrapped so a
+        // not-yet-bootstrapped tracker (cold manifest cache) throws into the
+        // catch rather than the boot path — the next foreground resume
+        // replays once `WithdrawalTrackingBoot` has wired the tracker.
+        if (cancelled) return
+        try {
+          const terminalRaces = raceStorage.list().filter((r) => r.terminalState !== undefined)
+          await replayTerminalRaceRecords(
+            terminalRaces,
+            {
+              storage: WithdrawalStorage.get(asyncStorageAdapter),
+              tracker: WithdrawalTrackingService.get(),
+            },
+            () => cancelled,
+          )
+        } catch (err) {
+          console.warn("[_layout.tsx] terminal-race replay skipped:", err)
+        }
       } catch (err) {
         console.warn("[_layout.tsx] TxLifecycleService boot failed:", err)
       }
@@ -668,6 +663,99 @@ function TxLifecycleBoot() {
       if (!lifecycle) return
       lifecycle.resumeAll().catch((err) => {
         console.warn("[_layout.tsx] TxLifecycleService.resumeAll failed:", err)
+      })
+    })
+    return () => {
+      subscription.remove()
+    }
+  }, [])
+
+  return null
+}
+
+/**
+ * Boot-wires the `WithdrawalTrackingService` once the wallet AND the oxide tuple
+ * are available. The tracker WATCHES chain (the relayer is headless), so it needs
+ * the Aztec node (burn receipt + published-withdrawal effect) and an sdk
+ * `L1WithdrawalFinalizationReader` — the `$isWithdrawalSpent` + release-log reads.
+ * front-core originates no contract call: the concrete reader is constructed HERE
+ * (mobile may build sdk readers) and injected down into the tracker.
+ *
+ * The reader + the `withdrawalId`-deriving portal context both need the tuple's
+ * `portal`/`pool`/`l2Token`/`rollupVersion`. That mapping is the load-bearing
+ * invariant — a wrong `l2Portal` (== `tuple.l2Token`) or chain id yields a wrong
+ * `withdrawalId` and `$isWithdrawalSpent` never flips true. The tuple loads
+ * asynchronously (manifest fetch) and can be null at first paint, so we seed from
+ * `getCurrentTuple()` and also `subscribe()` for the apply. Sandbox has no oxide
+ * tuple, so wiring is skipped there (withdrawals are an oxide-rails feature).
+ *
+ * First-call precedes any withdraw hook `.get()` (which throws un-bootstrapped):
+ * this mounts inside `PXEInitializer` alongside `TxLifecycleBoot`, before the tab
+ * shell that hosts the withdraw entry points.
+ */
+function WithdrawalTrackingBoot() {
+  const { obsidionWallet } = useAztecContext()
+  const trackerRef = useRef<WithdrawalTrackingService | null>(null)
+
+  useEffect(() => {
+    if (!obsidionWallet) return
+    let cancelled = false
+
+    const wire = (tuple: OxideEnvTuple) => {
+      if (cancelled || trackerRef.current) return
+      // Sandbox / a not-yet-resolved manifest carries no portal/pool — withdrawals
+      // are oxide-rails only, so resolveWithdrawalWiring returns null and we skip
+      // rather than derive against empty coords. It also owns the load-bearing
+      // tuple→portalContext mapping (see withdrawalWiring.ts + its test).
+      const wiring = resolveWithdrawalWiring(tuple, BigInt(TARGET_CHAIN.id))
+      if (!wiring) return
+      try {
+        const publicClient = createPublicClient({
+          chain: TARGET_CHAIN,
+          transport: http(L1_RPC_URL || undefined),
+        })
+        const finalizationReader = new L1WithdrawalFinalizationReader(
+          // Mobile pulls its own viem while the sdk targets @aztec/viem@2.38 — the
+          // clients are runtime-identical; the cast bridges the two Chain/Client
+          // type copies (same seam as the l1Chain cast below). Cast to the reader's
+          // own expected param type so a real ctor-signature change still surfaces.
+          publicClient as unknown as ConstructorParameters<typeof L1WithdrawalFinalizationReader>[0],
+          { portal: wiring.portal, pool: wiring.pool },
+        )
+        const tracker = WithdrawalTrackingService.get({
+          store: WithdrawalStorage.get(asyncStorageAdapter),
+          node: obsidionWallet.node,
+          finalizationReader,
+          portalContext: wiring.portalContext,
+        })
+        trackerRef.current = tracker
+        // Re-arm non-terminal persisted records after a cold launch.
+        void tracker.resumeAll()
+      } catch (err) {
+        console.warn("[_layout.tsx] WithdrawalTrackingService boot failed:", err)
+      }
+    }
+
+    const client = ContractService.getInstance().getOxideClient()
+    const seed = client?.getCurrentTuple()
+    if (seed) wire(seed)
+    // A cached tuple can apply before this subscriber attaches (hence the seed
+    // above); subscribe() covers the live-fetch apply on a cold cache.
+    const unsubscribe = client?.subscribe(wire)
+
+    return () => {
+      cancelled = true
+      unsubscribe?.()
+    }
+  }, [obsidionWallet])
+
+  // Foreground re-resume — mirrors TxLifecycleBoot. Idempotent (the tracker's
+  // poll loop is single-flight); picks up records that advanced while backgrounded.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next: AppStateStatus) => {
+      if (next !== "active") return
+      trackerRef.current?.resumeAll().catch((err) => {
+        console.warn("[_layout.tsx] WithdrawalTrackingService.resumeAll failed:", err)
       })
     })
     return () => {

@@ -21,7 +21,6 @@ import { nextOperationId, PaylinkActionEnum, QueueStatus, type PaylinkParams } f
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 import { PAYLINK_TEST_EXPIRY_SECONDS, FORCE_TEST_EXPIRY_OPTION } from "../config"
-import { deeplinkPaylinkUrl } from "../utils/paylinkUrl"
 import { type Deferred, fingerprint } from "../hooks/lazyStart"
 import { routeConfirmDismiss, useLazyPrepare } from "../hooks/useLazyPrepare"
 
@@ -822,13 +821,12 @@ export function SendFundsLinkNative({
       }
 
       // ─── Success terminal ───────────────────────────────────────────────
-      // Auto-copy the actionable `zkmoney://` deeplink (see deeplinkPaylinkUrl)
-      // so it's in the paste-buffer even if the success sheet is dismissed
+      // Auto-copy the actionable `zkmoney://` deeplink      // so it's in the paste-buffer even if the success sheet is dismissed
       // immediately; the UI still shows the clean `claim.zk.money` form. Routed
       // through the secure clipboard (localOnly + expiry). Non-fatal — the
       // paylink is already deployed and the explicit Copy button is the fallback.
       try {
-        await setSecureClipboardString(deeplinkPaylinkUrl(result.paymentLink))
+        await setSecureClipboardString(result.paymentLink)
       } catch (clipboardError) {
         console.log("[SendFundsLink] auto-copy failed:", clipboardError)
       }
@@ -1058,7 +1056,7 @@ export function SendFundsLinkNative({
   const handleCopyLink = useCallback(async () => {
     if (paylinkUrl) {
       try {
-        await setSecureClipboardString(deeplinkPaylinkUrl(paylinkUrl))
+        await setSecureClipboardString(paylinkUrl)
       } catch (e) {
         console.log("[SendFundsLink] secure clipboard write failed:", e)
       }

@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { DepositRecord, PaylinkTransaction } from "@obsidion/front-core"
-import type { WithdrawalRecord } from "@obsidion/front-core"
+import type { PaylinkTransaction } from "@obsidion/front-core"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 
 vi.mock("react-native", () => ({
@@ -33,16 +32,6 @@ vi.mock("@obsidion/front-core", () => ({
       onChanged: vi.fn(() => vi.fn()),
     }),
   },
-  DepositStorage: {
-    get: () => ({
-      list: () => [],
-      load: vi.fn(async () => undefined),
-      onListChanged: vi.fn(() => vi.fn()),
-    }),
-  },
-  DepositTrackingService: {
-    get: vi.fn(() => ({})),
-  },
   WithdrawalStorage: {
     get: () => ({
       list: () => [],
@@ -50,7 +39,13 @@ vi.mock("@obsidion/front-core", () => ({
       onListChanged: vi.fn(() => vi.fn()),
     }),
   },
-  registerAwaitingFundsDeposit: vi.fn(),
+  SIPADepositStore: {
+    get: () => ({
+      list: () => [],
+      load: vi.fn(async () => undefined),
+      onListChanged: vi.fn(() => vi.fn()),
+    }),
+  },
   useAccountContext: () => ({ obsidionAccount: null }),
   useTransactions: () => ({ transactions: [] }),
   // Test-only sentinel: `resolveCounterparty` gates contact lookup on
@@ -146,7 +141,6 @@ vi.mock("../../src/wallet/eip681", () => ({
 }))
 
 vi.mock("../../src/config", () => ({
-  ENS_GATEWAY_URL: "https://ens.example",
   USE_SPONSOR_FPC: false,
   DEMO_SECURITY_LEVEL_DEFAULT: "demo",
   PROFILE_REFERRAL: "",
@@ -175,215 +169,13 @@ vi.mock("../../src/utils/explorer", () => ({
   l2ExplorerTxEffectsBase: () => "https://l2.example/tx/",
 }))
 
-import {
-  splitHomeTransactions,
-  transformDeposits,
-  transformInFlightDeposits,
-  transformInFlightWithdrawals,
-  transformTransactions,
-  transformWithdrawals,
-} from "../../app/activity"
-import type { Transaction } from "@obsidion/front-core"
-import type { NativeHomeTransactionDTO } from "../../modules/native-ui"
+import { transformTransactions, transformWithdrawals } from "../../app/activity"
+import type { Transaction, WithdrawalRecord } from "@obsidion/front-core"
 
 const NOW = 1_700_000_010_000
-const DEPOSIT_ADDRESS = "0x0000000000000000000000000000000000000001"
-const DEPOSIT_ADDRESS_2 = "0x0000000000000000000000000000000000000002"
-const DEPOSIT_ADDRESS_3 = "0x0000000000000000000000000000000000000003"
-const DEPOSIT_ADDRESS_6 = "0x0000000000000000000000000000000000000006"
-const DEPOSIT_ADDRESS_7 = "0x0000000000000000000000000000000000000007"
-const WALLET_ADDRESS = "0x0000000000000000000000000000000000000002"
-const WITHDRAWAL_RECIPIENT = "0x0000000000000000000000000000000000000003"
-
-function deposit(overrides: Partial<DepositRecord> = {}): DepositRecord {
-  return {
-    depositAddress: DEPOSIT_ADDRESS,
-    l1TxHash: "0x0000000000000000000000000000000000000000000000000000000000000004",
-    l1ChainId: 1,
-    amount: "10",
-    tokenSymbol: "USDC",
-    walletAddress: WALLET_ADDRESS,
-    phase: "sweeping",
-    startTime: NOW - 5_000,
-    ...overrides,
-  } as DepositRecord
-}
-
-function withdrawal(overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord {
-  return {
-    localId: "withdraw-local",
-    l2TxHash: "0x0000000000000000000000000000000000000000000000000000000000000005",
-    recipient: WITHDRAWAL_RECIPIENT,
-    recipientProvenance: "saved-recipient",
-    amount: "4",
-    tokenSymbol: "USDC",
-    phase: "awaiting_proven",
-    startTime: NOW - 4_000,
-    ...overrides,
-  } as WithdrawalRecord
-}
 
 afterEach(() => {
   vi.restoreAllMocks()
-})
-
-describe("mint-funded deposits render Faucet (zero-address funder)", () => {
-  const ZERO_FUNDER = "0x0000000000000000000000000000000000000000"
-
-  it("transformDeposits: a zero fundingFromAddress reads Faucet, overriding the walletName fallback", () => {
-    const result = transformDeposits([
-      deposit({
-        phase: "done",
-        endTime: NOW,
-        fundingFromAddress: ZERO_FUNDER,
-        walletName: "External Wallet",
-      }),
-    ])
-    expect(result[0].counterparty).toBe("Faucet")
-  })
-
-  it("transformDeposits: a zero walletAddress (no fundingFromAddress) reads Faucet", () => {
-    const result = transformDeposits([
-      deposit({ phase: "done", endTime: NOW, walletAddress: ZERO_FUNDER }),
-    ])
-    expect(result[0].counterparty).toBe("Faucet")
-  })
-
-  it("transformInFlightDeposits: a zero funder reads Faucet", () => {
-    const result = transformInFlightDeposits(
-      [deposit({ phase: "sweeping", fundingFromAddress: ZERO_FUNDER })],
-      NOW,
-    )
-    expect(result[0].counterparty).toBe("Faucet")
-  })
-})
-
-describe("transformInFlightDeposits", () => {
-  it("maps an in-flight deposit with pending state and phase label", () => {
-    const result = transformInFlightDeposits([deposit({ phase: "sweeping" })], NOW)
-
-    expect(result).toEqual([
-      expect.objectContaining({
-        id: DEPOSIT_ADDRESS,
-        kind: "deposit",
-        pending: true,
-        phaseLabel: "Sweeping into Aztec...",
-      }),
-    ])
-  })
-
-  it("excludes hidden awaiting_funds and expired deposit phases", () => {
-    const result = transformInFlightDeposits(
-      [
-        deposit({ depositAddress: DEPOSIT_ADDRESS_2, phase: "awaiting_funds" }),
-        deposit({
-          depositAddress: DEPOSIT_ADDRESS_3,
-          phase: "expired",
-          endTime: NOW - 500,
-        }),
-      ],
-      NOW,
-    )
-
-    expect(result).toEqual([])
-  })
-
-  it("keeps a completed deposit in the flash window", () => {
-    const result = transformInFlightDeposits([deposit({ phase: "done", endTime: NOW - 500 })], NOW)
-
-    expect(result).toEqual([
-      expect.objectContaining({
-        pending: true,
-        phaseLabel: "Complete",
-      }),
-    ])
-  })
-
-  it("drops a completed deposit after the flash window", () => {
-    expect(
-      transformInFlightDeposits([deposit({ phase: "done", endTime: NOW - 2_000 })], NOW),
-    ).toEqual([])
-  })
-
-  it("warns and excludes a terminal deposit without endTime", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
-
-    expect(
-      transformInFlightDeposits([deposit({ phase: "done", endTime: undefined })], NOW),
-    ).toEqual([])
-    expect(warn).toHaveBeenCalledWith(
-      "[Bridge] Terminal bridge record missing endTime:",
-      expect.objectContaining({ id: DEPOSIT_ADDRESS, phase: "done" }),
-    )
-  })
-
-  it("emits a terminal phase label on completed deposits outside the in-flight path", () => {
-    const result = transformDeposits([deposit({ phase: "done", endTime: NOW })])
-
-    expect(result[0]).toEqual(
-      expect.objectContaining({
-        kind: "deposit",
-        pending: false,
-        phaseLabel: "Complete",
-      }),
-    )
-  })
-
-  it("emits a Failed phase label on failed deposits", () => {
-    const result = transformDeposits([deposit({ phase: "failed", endTime: NOW })])
-
-    expect(result[0]).toEqual(
-      expect.objectContaining({
-        kind: "deposit",
-        pending: false,
-        phaseLabel: "Failed",
-      }),
-    )
-  })
-
-  it("leaves phaseLabel undefined for in-flight (non-terminal) deposits", () => {
-    const result = transformDeposits([deposit({ phase: "sweeping" })])
-
-    expect(result[0]).toEqual(
-      expect.objectContaining({
-        kind: "deposit",
-        pending: true,
-      }),
-    )
-    expect(result[0].phaseLabel).toBeUndefined()
-  })
-})
-
-describe("transformInFlightWithdrawals", () => {
-  it("maps an in-flight withdrawal with pending state and phase label", () => {
-    const result = transformInFlightWithdrawals([withdrawal({ phase: "awaiting_proven" })], NOW)
-
-    expect(result).toEqual([
-      expect.objectContaining({
-        kind: "withdraw",
-        pending: true,
-        phaseLabel: "Awaiting proof...",
-      }),
-    ])
-  })
-
-  it("keeps a failed withdrawal in the flash window", () => {
-    const result = transformInFlightWithdrawals(
-      [withdrawal({ phase: "failed", endTime: NOW - 1_499 })],
-      NOW,
-    )
-
-    expect(result).toEqual([
-      expect.objectContaining({
-        pending: true,
-        phaseLabel: "Failed",
-      }),
-    ])
-  })
-
-  it("returns an empty array for empty inputs", () => {
-    expect(transformInFlightWithdrawals([], NOW)).toEqual([])
-  })
 })
 
 describe("transformTransactions counterparty resolution", () => {
@@ -490,31 +282,6 @@ describe("transformTransactions counterparty resolution", () => {
       () => undefined,
     )
     expect(result[0].avatar).toMatchObject({ type: "contact", name: "Faucet" })
-  })
-})
-
-describe("bridge in-flight progression", () => {
-  it("progresses from in-flight to terminal flash to removed", () => {
-    expect(transformInFlightDeposits([deposit({ phase: "sweeping" })], NOW)[0].phaseLabel).toBe(
-      "Sweeping into Aztec...",
-    )
-    expect(
-      transformInFlightDeposits([deposit({ phase: "done", endTime: NOW })], NOW + 500)[0]
-        .phaseLabel,
-    ).toBe("Complete")
-    expect(
-      transformInFlightDeposits([deposit({ phase: "done", endTime: NOW })], NOW + 1_500),
-    ).toEqual([])
-  })
-
-  it("keeps simultaneous terminal records through the same flash window", () => {
-    const records = [
-      deposit({ depositAddress: DEPOSIT_ADDRESS_6, phase: "done", endTime: NOW }),
-      deposit({ depositAddress: DEPOSIT_ADDRESS_7, phase: "done", endTime: NOW }),
-    ]
-
-    expect(transformInFlightDeposits(records, NOW + 1_499)).toHaveLength(2)
-    expect(transformInFlightDeposits(records, NOW + 1_500)).toEqual([])
   })
 })
 
@@ -680,127 +447,72 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
   })
 })
 
-describe("splitHomeTransactions — Home tab partitioning", () => {
-  function transfer(overrides: Partial<NativeHomeTransactionDTO> = {}): NativeHomeTransactionDTO {
+describe("transformWithdrawals — activity rows", () => {
+  const RECIPIENT = "0x1111111111111111111111111111111111111111"
+
+  function withdrawal(over: Partial<WithdrawalRecord> = {}): WithdrawalRecord {
     return {
-      id: "transfer-default",
-      counterparty: "Alice",
-      timestampMs: NOW,
-      amountFormatted: "+$5.00",
-      kind: "received",
-      pending: false,
-      ...overrides,
-    }
+      localId: "wdraw_1",
+      recipient: RECIPIENT,
+      recipientProvenance: "saved-recipient",
+      amount: "12.5",
+      tokenSymbol: "USDC",
+      phase: "l2_mined",
+      startTime: NOW,
+      ...over,
+    } as WithdrawalRecord
   }
 
-  const idsOf = (rows: NativeHomeTransactionDTO[]) => rows.map((r) => r.id)
-
-  it("keeps a pending transfer out of the settled tab and a settled transfer out of pending", () => {
-    const merged = [
-      transfer({ id: "pending-t", kind: "sent", pending: true }),
-      transfer({ id: "done-t", pending: false }),
-    ]
-
-    const { pending, settled } = splitHomeTransactions(merged, [], [])
-
-    expect(idsOf(pending)).toEqual(["pending-t"])
-    expect(idsOf(settled)).toEqual(["done-t"])
+  it("projects an in-flight withdrawal as a pending withdraw row", () => {
+    const [row] = transformWithdrawals([
+      withdrawal({ l2TxHash: "0xabc", recipientAlias: "Rainbow" }),
+    ])
+    expect(row.kind).toBe("withdraw")
+    expect(row.pending).toBe(true)
+    expect(row.counterparty).toBe("Rainbow")
+    expect(row.amountFormatted.startsWith("-")).toBe(true)
+    expect(row.phaseLabel).toBeUndefined()
+    expect(row.highLevelStatus).toBe("pending")
+    expect(row.flowKind).toBe("withdraw")
+    expect(row.id).toBe("0xabc")
   })
 
-  it("treats a phaseLabel='Pending' transfer as pending even when the flag is unset", () => {
-    const merged = [transfer({ id: "p", pending: false, phaseLabel: "Pending" })]
-
-    const { pending, settled } = splitHomeTransactions(merged, [], [])
-
-    expect(idsOf(pending)).toEqual(["p"])
-    expect(settled).toEqual([])
+  it("uses localId as the row id (and shows cancel) before the burn is mined", () => {
+    const [row] = transformWithdrawals([withdrawal({ phase: "submitting", l2TxHash: undefined })])
+    expect(row.id).toBe("wdraw_1")
+    expect(row.canShowCancel).toBe(true)
   })
 
-  it("routes in-flight bridge rows to pending only and terminal bridge rows to settled", () => {
-    const inFlightDep = deposit({ depositAddress: DEPOSIT_ADDRESS_2, phase: "sweeping" })
-    const doneDep = deposit({
-      depositAddress: DEPOSIT_ADDRESS_3,
-      phase: "done",
-      endTime: NOW - 5_000, // outside the ~1.5s terminal-flash window
-    })
-    const inFlightWd = withdrawal({
-      localId: "wd-inflight",
-      l2TxHash: "0x00000000000000000000000000000000000000000000000000000000000000a1",
-      phase: "awaiting_proven",
-    })
-    const doneWd = withdrawal({
-      localId: "wd-done",
-      l2TxHash: "0x00000000000000000000000000000000000000000000000000000000000000a2",
-      phase: "done",
-      endTime: NOW - 5_000,
-    })
-
-    const merged = [
-      ...transformDeposits([inFlightDep, doneDep]),
-      ...transformWithdrawals([inFlightWd, doneWd]),
-    ]
-    const inFlightDeposits = transformInFlightDeposits([inFlightDep, doneDep], NOW)
-    const inFlightWithdrawals = transformInFlightWithdrawals([inFlightWd, doneWd], NOW)
-
-    const { pending, settled } = splitHomeTransactions(merged, inFlightDeposits, inFlightWithdrawals)
-
-    expect(idsOf(pending).sort()).toEqual([DEPOSIT_ADDRESS_2, inFlightWd.l2TxHash].sort())
-    expect(idsOf(settled).sort()).toEqual([DEPOSIT_ADDRESS_3, doneWd.l2TxHash].sort())
-
-    // No id is shared between the two tabs (the reported double-show bug).
-    const overlap = idsOf(settled).filter((id) => idsOf(pending).includes(id))
-    expect(overlap).toEqual([])
+  it("hides cancel once mined", () => {
+    const [row] = transformWithdrawals([withdrawal({ phase: "finalizing_l1", l2TxHash: "0xabc" })])
+    expect(row.canShowCancel).toBe(false)
   })
 
-  it("shows a just-completed deposit in the flash window under pending ONLY (no double-show)", () => {
-    const flashing = deposit({ phase: "done", endTime: NOW - 500 })
-
-    const merged = transformDeposits([flashing]) // pending: false (phase terminal)
-    const inFlightDeposits = transformInFlightDeposits([flashing], NOW) // kept by the flash window
-
-    const { pending, settled } = splitHomeTransactions(merged, inFlightDeposits, [])
-
-    expect(idsOf(pending)).toEqual([DEPOSIT_ADDRESS])
-    expect(settled).toEqual([])
+  it("done → not pending, Complete, successful", () => {
+    const [row] = transformWithdrawals([withdrawal({ phase: "done", l2TxHash: "0xabc" })])
+    expect(row.pending).toBe(false)
+    expect(row.phaseLabel).toBe("Complete")
+    expect(row.highLevelStatus).toBe("successful")
   })
 
-  it("caps the settled tab to the limit and returns it newest-first", () => {
-    const merged = Array.from({ length: 7 }, (_, i) =>
-      transfer({ id: `t-${i}`, timestampMs: NOW + i * 1_000, pending: false }),
-    )
-
-    const { settled } = splitHomeTransactions(merged, [], [])
-
-    expect(settled).toHaveLength(5)
-    expect(idsOf(settled)).toEqual(["t-6", "t-5", "t-4", "t-3", "t-2"])
+  it("failed without a cancelReason → Failed", () => {
+    const [row] = transformWithdrawals([withdrawal({ phase: "failed" })])
+    expect(row.pending).toBe(false)
+    expect(row.phaseLabel).toBe("Failed")
+    expect(row.highLevelStatus).toBe("failed")
   })
 
-  it("honors a custom settledLimit", () => {
-    const merged = Array.from({ length: 4 }, (_, i) =>
-      transfer({ id: `t-${i}`, timestampMs: NOW + i, pending: false }),
-    )
-
-    const { settled } = splitHomeTransactions(merged, [], [], 2)
-
-    expect(idsOf(settled)).toEqual(["t-3", "t-2"])
+  it("failed with a cancelReason → Cancelled", () => {
+    const [row] = transformWithdrawals([
+      withdrawal({ phase: "failed", cancelReason: "before-signing" }),
+    ])
+    expect(row.phaseLabel).toBe("Cancelled")
+    expect(row.highLevelStatus).toBe("cancelled")
   })
 
-  it("returns the pending tab newest-first across transfers + bridge rows", () => {
-    const inFlightDep = deposit({
-      depositAddress: DEPOSIT_ADDRESS_2,
-      phase: "sweeping",
-      startTime: NOW - 1_000,
-    })
-    const merged = [
-      transfer({ id: "old-pending", pending: true, timestampMs: NOW - 9_000 }),
-      transfer({ id: "new-pending", pending: true, timestampMs: NOW - 100 }),
-      ...transformDeposits([inFlightDep]),
-    ]
-    const inFlightDeposits = transformInFlightDeposits([inFlightDep], NOW)
-
-    const { pending } = splitHomeTransactions(merged, inFlightDeposits, [])
-
-    // newest (NOW-100) → deposit (NOW-1000) → oldest (NOW-9000)
-    expect(idsOf(pending)).toEqual(["new-pending", DEPOSIT_ADDRESS_2, "old-pending"])
+  it("falls back to a truncated recipient when there is no alias", () => {
+    const [row] = transformWithdrawals([withdrawal({ recipientAlias: undefined })])
+    expect(row.counterparty).not.toBe(RECIPIENT)
+    expect(row.counterparty).toMatch(/^0x.+\.\.\./)
   })
 })

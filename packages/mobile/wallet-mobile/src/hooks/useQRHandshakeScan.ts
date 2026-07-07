@@ -4,13 +4,12 @@ import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
 import {
   ContactStorage,
   PendingConnectBackStorage,
-  TagService,
+  TagValidationError,
   decodeInline,
-  useAztecContext,
 } from "@obsidion/front-core"
-import { ENS_GATEWAY_URL } from "../config"
 import { asyncStorageAdapter } from "../platform"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
+import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
 import {
   ERR_SCAN_IN_FLIGHT,
   runQRHandshakeScan,
@@ -88,7 +87,6 @@ export function useQRHandshakeScan({
   onError,
 }: UseQRHandshakeScanArgs): UseQRHandshakeScanState {
   const router = useRouter()
-  const { rollupAddress } = useAztecContext()
   const [busy, setBusy] = useState(false)
   // SYNCHRONOUS re-entrancy guard (a mutable ref cell). A native camera can
   // fire `onScanResult` twice in the same event-loop turn — before a `busy`
@@ -101,10 +99,6 @@ export function useQRHandshakeScan({
       const result = await withReentrancyGuard(guardRef.current, async () => {
         const ownXmtpHandle = XmtpClientManager.getInstance().getState().xmtpAddress
         const contacts = ContactStorage.get()
-        // Authoritative forward resolver — hit TagService (the registry)
-        // DIRECTLY, never the local-cache-first TagForwardResolverAdapter, so a
-        // previously-added malicious contact can't "confirm" itself.
-        const tagService = new TagService(ENS_GATEWAY_URL)
 
         setBusy(true)
         try {
@@ -125,18 +119,21 @@ export function useQRHandshakeScan({
             connectBackVersion: CONNECT_BACK_VERSION,
             ownXmtpHandle: ownXmtpHandle ?? undefined,
             ownL2Address,
+            // Authoritative forward resolver — read the oxide Registry directly,
+            // never the contact cache, so a previously-added malicious contact
+            // can't "confirm" itself.
             verifyTag: async (tag) => {
-              // No rollup context yet → can't reach the source of truth; the
-              // core treats `null` as non-discoverable and proceeds unverified.
-              if (!rollupAddress) return null
               try {
-                const r = await tagService.resolveL2(tag, rollupAddress)
-                if ("retired" in r) return null // retired tag → treat as non-discoverable
-                return { l2Address: r.l2Address, xmtpAddress: r.xmtpAddress ?? undefined }
+                const r = await resolveTagViaRegistry(tag)
+                // notFound + staleRollup → non-discoverable; the core proceeds
+                // unverified (mirrors the legacy 404 → null). `xmtpAddress` has
+                // no on-chain source now, so it degrades to undefined.
+                if (r.status !== "resolved") return null
+                return { l2Address: r.l2Address, xmtpAddress: undefined }
               } catch (e) {
-                const msg = e instanceof Error ? e.message : String(e)
-                if (/\b404\b/.test(msg)) return null // tag not registered → non-discoverable
-                throw e // transient (5xx / network) → core fails open (proceeds unverified)
+                // An invalid claimed tag is non-discoverable, not transient.
+                if (e instanceof TagValidationError) return null
+                throw e // transport (RPC / network) → core fails open (proceeds unverified)
               }
             },
             log: (msg, ...args) => console.log(msg, ...args),
@@ -191,7 +188,7 @@ export function useQRHandshakeScan({
 
       return result
     },
-    [router, rollupAddress, ownTag, ownL2Address, onBareTag, onError],
+    [router, ownTag, ownL2Address, onBareTag, onError],
   )
 
   return { busy, scan }

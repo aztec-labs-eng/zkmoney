@@ -333,14 +333,12 @@ describe.skipIf(skipTestnetLifecycle)("XMTP transfer lifecycle — testnet E2E",
       console.log(`[xmtp-testnet] send submitted: ${txHash}`)
       await logTxReceipt("after sentTx", senderSetup, txHash, txHashFromString)
 
+      // Under MessageDelivery.ONCHAIN_UNCONSTRAINED there is no offchain
+      // envelope to ship — the recipient's PXE discovers the TransferEvent
+      // via normal block sync. The XMTP 2.0 payload carries the metadata
+      // (sender tag, amount, token, memo, networkId) plus `txHash` so the
+      // recipient can look up the receipt and run the verifier.
       const hintBlock = await senderSetup.wallet.node.getBlockNumber()
-      const preMineEvent = senderTokenService.buildPreMineTransferEventMessage({
-        offchainMessages: sentTx.offchainMessages ?? [],
-        recipient: receiverSetup.fromAddress,
-        txHash: txHashFromString(txHash),
-        blockNumber: hintBlock,
-      })
-      expect(preMineEvent).toBeDefined()
 
       const content = sdk.buildAztecSendTransfer({
         senderTag: SENDER_TAG,
@@ -352,7 +350,7 @@ describe.skipIf(skipTestnetLifecycle)("XMTP transfer lifecycle — testnet E2E",
         amountAtomic: TRANSFER_AMOUNT,
         networkId: NETWORK_ID,
         memo: MEMO,
-        offchainEvent: preMineEvent,
+        txHash: txHash,
       })
 
       const aliceDm = await xmtp.alice.client.conversations.newDmWithIdentifier(
@@ -362,7 +360,7 @@ describe.skipIf(skipTestnetLifecycle)("XMTP transfer lifecycle — testnet E2E",
       console.log(`[xmtp-testnet] XMTP sent: ${messageId}`)
 
       await xmtp.bob.reader.waitFor(
-        (received: any) => received.memo === MEMO && received.offchainEvent?.txHash === txHash,
+        (received: any) => received.memo === MEMO,
         XMTP_MESSAGE_TIMEOUT_MS,
       )
       await logTxReceipt("after XMTP receive", receiverSetup, txHash, txHashFromString)
@@ -393,7 +391,11 @@ describe.skipIf(skipTestnetLifecycle)("XMTP transfer lifecycle — testnet E2E",
       )
       expect(pendingHint?.status).toBe("pending")
       expect(pendingHint?.xmtpMessageId).toBe(messageId)
-      expect(pendingHint?.hintPayload.blockNumber).toBe(hintBlock)
+      expect(pendingHint?.tokenAddress).toBe(tokenAddress)
+      // `hintBlock` is captured at send-time for diagnostic logging; the
+      // pending record itself no longer carries it in 2.0 (the receipt is
+      // the authoritative blockNumber source).
+      void hintBlock
 
       const poller = new frontCore.PendingReceiveHintPoller({
         store: hintStore,
@@ -768,7 +770,6 @@ class TestnetTokenServiceVerifier {
   ) {}
 
   async verify(
-    envelope: any,
     claims: any,
   ): Promise<
     | {
@@ -777,17 +778,8 @@ class TestnetTokenServiceVerifier {
       }
     | { ok: false; reason: "rejected" | "threw"; cause?: unknown }
   > {
-    let message: any
     let sdkClaims: any
     try {
-      message = {
-        ciphertext: envelope.ciphertext.map((hex: string) => this.runtime.Fr.fromString(hex)),
-        recipient: this.runtime.AztecAddress.fromString(envelope.recipient),
-        contractAddress: this.runtime.AztecAddress.fromString(envelope.contractAddress),
-        txHash: this.runtime.TxHash.fromString(envelope.txHash),
-        anchorBlockTimestamp: BigInt(envelope.anchorBlockTimestamp),
-        blockNumber: envelope.blockNumber,
-      }
       sdkClaims = {
         sender: this.runtime.AztecAddress.fromString(claims.sender),
         recipient: this.runtime.AztecAddress.fromString(claims.recipient),
@@ -797,54 +789,44 @@ class TestnetTokenServiceVerifier {
         useRawAmount: true,
       }
     } catch (cause) {
-      console.warn("[xmtp-testnet] verifier parse failed", {
-        envelope: summarizeEnvelope(envelope),
-        claims,
-        cause,
-      })
+      console.warn("[xmtp-testnet] verifier parse failed", { claims, cause })
       return { ok: false, reason: "threw", cause }
     }
 
     try {
       await this.wallet.pxe.registerSender(sdkClaims.sender)
-      const ok = await this.tokenService.consumeTransferEventAndVerifyClaims(message, sdkClaims)
-      if (!ok) {
-        console.warn("[xmtp-testnet] verifier rejected claims", {
-          envelope: summarizeEnvelope(envelope),
+      const sdkResult = await this.tokenService.verifyTransferClaims(sdkClaims)
+      if (!sdkResult.ok) {
+        // `not-yet-available` and `threw` are transient; `mismatch` is a
+        // permanent rejection. The local adapter collapses these into the
+        // ITokenTransferVerifier two-outcome discriminator: `rejected`
+        // for mismatch, `threw` for transient infrastructure outcomes.
+        console.warn("[xmtp-testnet] verifier non-ok", {
           claims,
+          reason: sdkResult.reason,
         })
-        return { ok: false, reason: "rejected" }
+        if (sdkResult.reason === "mismatch") {
+          return { ok: false, reason: "rejected" }
+        }
+        return { ok: false, reason: "threw", cause: sdkResult.cause }
       }
 
+      // Use the decoded on-chain event values from the SDK verifier — do
+      // NOT echo the claims.
       return {
         ok: true,
         event: {
-          from: claims.sender,
-          to: claims.recipient,
-          amount: claims.amount,
+          from: sdkResult.event.from.toString(),
+          to: sdkResult.event.to.toString(),
+          amount: sdkResult.event.amount.toString(),
           txHash: claims.txHash,
-          blockNumber: claims.blockNumber,
+          blockNumber: sdkResult.event.blockNumber,
         },
       }
     } catch (cause) {
-      console.warn("[xmtp-testnet] verifier threw", {
-        envelope: summarizeEnvelope(envelope),
-        claims,
-        cause,
-      })
+      console.warn("[xmtp-testnet] verifier threw", { claims, cause })
       return { ok: false, reason: "threw", cause }
     }
-  }
-}
-
-function summarizeEnvelope(envelope: any): Record<string, unknown> {
-  return {
-    recipient: envelope?.recipient,
-    contractAddress: envelope?.contractAddress,
-    txHash: envelope?.txHash,
-    blockNumber: envelope?.blockNumber,
-    anchorBlockTimestamp: envelope?.anchorBlockTimestamp,
-    ciphertextCount: envelope?.ciphertext?.length,
   }
 }
 

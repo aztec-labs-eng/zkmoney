@@ -122,9 +122,10 @@ const FAKE_SIGNER = {
   ethAddress: { toString: () => "0xenclave-eth-addr" },
   encryptionPublicKey: {},
   signTokenOperation: vi.fn(),
-  signExitFinalization: vi.fn(),
-  signFrozenNotesEscapeDoorFinalization: vi.fn(),
-  signFrozenMessageEscapeDoorFinalization: vi.fn(),
+  signWithdrawalFinalization: vi.fn(),
+  signFrozenNotesRefundFinalization: vi.fn(),
+  signFrozenDepositRefundFinalization: vi.fn(),
+  signUnprocessedDepositRefundFinalization: vi.fn(),
 } as any
 
 /** Fake TeeSignerSource with an `emit()` hook to fire its subscribers. */

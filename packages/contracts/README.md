@@ -21,7 +21,7 @@ What does NOT belong here:
 
 - Anything that calls `contract.methods.X()` against a deployed instance
   → `@obsidion/sdk`. Per-contract services like `PaylinkService`,
-  `TokenService`, `IdentityRegistryService`, `TokenBridgeService` extend
+  `TokenService`, `IdentityRegistryService` extend
   `ServiceContractBase` (defined here) but live in sdk because they
   drive contract methods, not artifact loading.
 - Storage classes, HTTP services, or business logic that doesn't load

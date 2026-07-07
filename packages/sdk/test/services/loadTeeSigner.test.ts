@@ -31,9 +31,10 @@ function makeFakeSigner(overrides: Partial<TeeSigner> = {}): TeeSigner {
     ethAddress: { toString: () => "0xabcd" } as any,
     encryptionPublicKey: {} as any,
     signTokenOperation: vi.fn(),
-    signExitFinalization: vi.fn(),
-    signFrozenNotesEscapeDoorFinalization: vi.fn(),
-    signFrozenMessageEscapeDoorFinalization: vi.fn(),
+    signWithdrawalFinalization: vi.fn(),
+    signFrozenNotesRefundFinalization: vi.fn(),
+    signFrozenDepositRefundFinalization: vi.fn(),
+    signUnprocessedDepositRefundFinalization: vi.fn(),
     ...overrides,
   } as TeeSigner
 }

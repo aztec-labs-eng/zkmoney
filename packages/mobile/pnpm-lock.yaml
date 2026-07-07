@@ -12,6 +12,7 @@ overrides:
   '@obsidion/front-core': workspace:../obsidion/front-core-mobile
   '@obsidion/sdk': workspace:../obsidion/sdk-mobile
   '@obsidion/l1-bridge': workspace:../obsidion/l1-bridge-mobile
+  '@oxide/l1-contracts': workspace:../obsidion/l1-contracts-mobile
   zod: ^3.23.8
   valtio: 2.1.8
 
@@ -512,6 +513,15 @@ importers:
         specifier: ^5.3.3
         version: 5.9.3
 
+  obsidion/l1-contracts-mobile:
+    dependencies:
+      '@oxide/l1-contracts-impl':
+        specifier: link:../../../../vendor/oxide/yarn-project/l1-contracts
+        version: link:../../../../vendor/oxide/yarn-project/l1-contracts
+      typescript:
+        specifier: ^5.3.3
+        version: 5.9.3
+
   obsidion/react-native-keys:
     dependencies:
       react:
@@ -635,6 +645,9 @@ importers:
       '@op-engineering/op-sqlite':
         specifier: ^10.1.0
         version: 10.1.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))(react@19.2.0)
+      '@oxide/l1-contracts':
+        specifier: workspace:../obsidion/l1-contracts-mobile
+        version: link:../obsidion/l1-contracts-mobile
       '@peculiar/asn1-schema':
         specifier: ^2.6.0
         version: 2.7.0

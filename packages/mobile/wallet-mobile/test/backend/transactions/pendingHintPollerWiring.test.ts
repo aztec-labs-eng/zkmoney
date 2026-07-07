@@ -248,7 +248,7 @@ describe("PendingReceiveHintPoller end-to-end with the wiring shape", () => {
     expect(verifier.verify).toHaveBeenCalledTimes(1)
     // The verifier is invoked with claims.blockNumber overridden to the
     // receipt-derived block (42), not the original hint's value (1).
-    const [, claims] = verifier.verify.mock.calls[0]
+    const [claims] = verifier.verify.mock.calls[0]
     expect(claims.blockNumber).toBe(42)
 
     expect(addIncomingTokenTransaction).toHaveBeenCalledTimes(1)

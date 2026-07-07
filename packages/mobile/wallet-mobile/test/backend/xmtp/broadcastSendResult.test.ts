@@ -25,7 +25,6 @@ function makeBaseSendResolved(
   return {
     txHash: TX_HASH,
     amount: 1_000_000n,
-    transferEventMessage: { stub: "event" } as never,
     ...overrides,
   }
 }
@@ -90,32 +89,13 @@ describe("broadcastSendResult", () => {
       amountAtomic: "1000000",
       networkId: NETWORK_ID,
       memo: "thanks",
-      transferEventMessage: sendResolved.transferEventMessage,
+      txHash: TX_HASH,
     })
     expect(logger.log).toHaveBeenCalledWith("[XmtpBroadcast] sent", {
       txHash: TX_HASH,
       messageId: "m-42",
     })
     expect(logger.warn).not.toHaveBeenCalled()
-  })
-
-  it("passes through undefined transferEventMessage rather than pre-filtering", async () => {
-    const broadcaster = makeBroadcaster({ status: "sent", messageId: "m-1" })
-
-    broadcastSendResult({
-      broadcaster,
-      senderTag: SENDER_TAG,
-      recipientXmtpAddress: RECIPIENT_XMTP,
-      sendResolved: makeBaseSendResolved({ transferEventMessage: undefined }),
-      token: TOKEN,
-      networkId: NETWORK_ID,
-      logger: makeLogger(),
-    })
-
-    await flushMicrotasks()
-
-    const call = broadcaster.broadcast.mock.calls[0]?.[0]
-    expect(call?.transferEventMessage).toBeUndefined()
   })
 
   it("short-circuits without calling the broadcaster when senderTag is empty", async () => {

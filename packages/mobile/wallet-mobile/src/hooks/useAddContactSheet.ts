@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react"
-import { normalizeTag, type TagService, type Contact } from "@obsidion/front-core"
+import { normalizeTag, type Contact } from "@obsidion/front-core"
+import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
 
 type AddContactState = "idle" | "resolving" | "success" | "error"
 
@@ -9,8 +10,6 @@ interface AddContactResponse {
 }
 
 interface UseAddContactSheetArgs {
-  rollupAddress: string | null | undefined
-  tagService: TagService
   addContact: (
     name: string,
     address: string,
@@ -33,8 +32,6 @@ interface UseAddContactSheetArgs {
  * component, add a cleanup ref before relying on it.
  */
 export function useAddContactSheet({
-  rollupAddress,
-  tagService,
   addContact,
   getContacts,
   refreshContacts,
@@ -74,11 +71,16 @@ export function useAddContactSheet({
           return
         }
 
-        const result = await tagService.resolveL2(tag, rollupAddress ?? "")
+        const result = await resolveTagViaRegistry(tag)
 
-        if ("retired" in result) {
+        if (result.status === "staleRollup") {
           setState("error")
-          setError(`Tag retired — now @${result.successor}.zk.money`)
+          setError(`@${tag}.zk.money hasn't upgraded to the current network yet`)
+          return
+        }
+        if (result.status !== "resolved") {
+          setState("error")
+          setError(`No user found for @${tag}.zk.money`)
           return
         }
 
@@ -104,7 +106,7 @@ export function useAddContactSheet({
         setError(err instanceof Error ? err.message : "Could not resolve tag")
       }
     },
-    [addContact, getContacts, rollupAddress, refreshContacts, tagService],
+    [addContact, getContacts, refreshContacts],
   )
 
   return {

@@ -12,13 +12,15 @@
  * logged and swallowed (the local row already exists; delivery is best-effort).
  */
 
-import type { RequestBroadcaster, TagService } from "@obsidion/front-core"
+import type { RequestBroadcaster } from "@obsidion/front-core"
 
 import type { PaymentRequest } from "../../utils/requestStorage"
 
 export interface RequestDeliveryDeps {
   broadcaster: RequestBroadcaster
-  tagService: TagService
+  /** Resolve a contact tag to its published XMTP address, or null when the tag
+   *  is unregistered / has no XMTP binding. Throws only on transport failure. */
+  resolveXmtpAddress: (tag: string) => Promise<string | null>
   /** Live current-account getter — supplies requester tag + network id. */
   currentAccount: () => Promise<{ tag: string; rollupId: string } | null>
   /** Live token metadata getter (the requested asset — currently USDC). */
@@ -49,19 +51,18 @@ export function createRequestAnnounce(
       return
     }
 
-    let xmtpAddress: string | null | undefined
+    let xmtpAddress: string | null
     try {
-      const resolved = await deps.tagService.resolveL2(request.contactTag, account.rollupId)
-      if ("retired" in resolved) {
-        logger.log("[RequestDelivery] announce skipped — contact tag retired", {
-          requestId: request.id,
-          contactTag: request.contactTag,
-        })
-        return
-      }
-      xmtpAddress = resolved.xmtpAddress
+      xmtpAddress = await deps.resolveXmtpAddress(request.contactTag)
     } catch (err) {
       logger.warn("[RequestDelivery] tag resolve threw:", err)
+      return
+    }
+    if (!xmtpAddress) {
+      logger.log("[RequestDelivery] announce skipped — contact has no XMTP binding", {
+        requestId: request.id,
+        contactTag: request.contactTag,
+      })
       return
     }
 

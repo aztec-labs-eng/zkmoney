@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest"
-import { OFFCHAIN_EVENT_CIPHERTEXT_LEN } from "@obsidion/sdk"
 
 import { TransferReceiver } from "../../src/xmtp/TransferReceiver"
 import { NoAccountError } from "../../src/core/storages/TransactionStorage"
@@ -8,7 +7,6 @@ import type {
   ITagForwardResolver,
   ITokenTransferVerifier,
   NewIncomingTokenTx,
-  OffchainTransferEnvelope,
   ReceiveInput,
   TransactionStoreWrites,
   TransferEventClaimsEnvelope,
@@ -29,12 +27,6 @@ const SENDER_L2 = "0x000000000000000000000000000000000000000000000000000000000a1
 const TOKEN_ADDR = "0x00000000000000000000000000000000000000000000000000000000deadbeef"
 const TX_HASH = "0x" + "ab".repeat(32)
 
-function paddedCiphertext(): string[] {
-  return Array.from({ length: OFFCHAIN_EVENT_CIPHERTEXT_LEN }, (_, i) =>
-    "0x" + (i + 1).toString(16).padStart(2, "0"),
-  )
-}
-
 function sampleContent(overrides: Record<string, unknown> = {}) {
   return {
     senderTag: "alice",
@@ -44,14 +36,7 @@ function sampleContent(overrides: Record<string, unknown> = {}) {
     decimals: 6,
     memo: "thanks",
     networkId: "aztec-sandbox",
-    offchainEvent: {
-      ciphertext: paddedCiphertext(),
-      recipient: SELF_L2,
-      contractAddress: TOKEN_ADDR,
-      txHash: TX_HASH,
-      anchorBlockTimestamp: "1715000000",
-      blockNumber: 12345,
-    },
+    txHash: TX_HASH,
     ...overrides,
   } as unknown as ReceiveInput["content"]
 }
@@ -72,19 +57,18 @@ function sampleInput(overrides: Partial<ReceiveInput> = {}): ReceiveInput {
 // ---------------------------------------------------------------------------
 
 class FakeVerifier implements ITokenTransferVerifier {
-  calls: Array<{ message: OffchainTransferEnvelope; claims: TransferEventClaimsEnvelope }> = []
+  calls: Array<{ claims: TransferEventClaimsEnvelope }> = []
   /** Override per test. Default = success with event built from claims. */
   impl?: (
-    message: OffchainTransferEnvelope,
     claims: TransferEventClaimsEnvelope,
   ) => Promise<
     | { ok: true; event: VerifiedTransferEvent }
     | { ok: false; reason: "rejected" | "threw"; cause?: unknown }
   >
 
-  async verify(message: OffchainTransferEnvelope, claims: TransferEventClaimsEnvelope) {
-    this.calls.push({ message, claims })
-    if (this.impl) return this.impl(message, claims)
+  async verify(claims: TransferEventClaimsEnvelope) {
+    this.calls.push({ claims })
+    if (this.impl) return this.impl(claims)
     return {
       ok: true as const,
       event: {
@@ -315,15 +299,15 @@ describe("TransferReceiver", () => {
   })
 
   describe("schema gates", () => {
-    it("rejects when offchainEvent is absent", async () => {
+    it("rejects when txHash is absent (defensive; codec already enforces it)", async () => {
       const { receiver, verifier } = buildReceiver()
-      const input = sampleInput({ content: sampleContent({ offchainEvent: undefined }) })
+      const input = sampleInput({ content: sampleContent({ txHash: undefined }) })
 
       const result = await receiver.processMessage(input)
 
       expect(result.status).toBe("rejected")
       if (result.status !== "rejected") throw new Error("unreachable")
-      expect(result.reason).toBe("no-offchain-event")
+      expect(result.reason).toBe("no-tx-hash")
       expect(verifier.calls).toHaveLength(0)
     })
 
@@ -352,30 +336,10 @@ describe("TransferReceiver", () => {
       expect(verifier.calls).toHaveLength(0)
     })
 
-    it("rejects via cheap pre-filter when payload recipient is not self", async () => {
-      const { receiver, verifier, tags } = buildReceiver()
-      const input = sampleInput({
-        content: sampleContent({
-          offchainEvent: {
-            ciphertext: paddedCiphertext(),
-            recipient: "0x0000000000000000000000000000000000000000000000000000000000000999",
-            contractAddress: TOKEN_ADDR,
-            txHash: TX_HASH,
-            anchorBlockTimestamp: "1715000000",
-            blockNumber: 12345,
-          },
-        }),
-      })
-
-      const result = await receiver.processMessage(input)
-
-      expect(result.status).toBe("rejected")
-      if (result.status !== "rejected") throw new Error("unreachable")
-      expect(result.reason).toBe("recipient-not-self")
-      // Pre-filter runs BEFORE verifier / tag resolver.
-      expect(verifier.calls).toHaveLength(0)
-      expect(tags.calls).toHaveLength(0)
-    })
+    // Note: the pre-filter against `offchainEvent.recipient` was removed
+    // in codec 2.0; there is no claim-vs-content recipient to compare.
+    // Recipient equality is enforced authoritatively in step 8 by checking
+    // the verifier's decoded `event.to` (covered below).
   })
 
   describe("tag resolution", () => {
@@ -405,6 +369,26 @@ describe("TransferReceiver", () => {
       if (result.status !== "rejected") throw new Error("unreachable")
       expect(result.reason).toBe("sender-tag-unknown")
       expect(verifier.calls).toHaveLength(0)
+    })
+
+    it("uses the resolver's L2 address as the sole authority — a conflicting display contact never overrides it", async () => {
+      // Post-cutover the resolver reads the Registry; there is no tag→address
+      // cache the receiver could short-circuit on. A display contact keyed to a
+      // DIFFERENT address must not change which L2 address the sender resolves
+      // to — the resolver (Registry) wins and the verifier binds it to the
+      // on-chain event.
+      const tags = new FakeTagResolver()
+      tags.impl = async () => ({ l2Address: SENDER_L2 })
+      const contacts = new FakeContacts()
+      contacts.impl = async (addr) =>
+        addr === SENDER_L2 ? { tag: "alice-display" } : { tag: "stale-someone-else" }
+      const { receiver } = buildReceiver({ tags, contacts })
+
+      const result = await receiver.processMessage(sampleInput())
+
+      expect(result.status).toBe("accepted")
+      if (result.status !== "accepted") throw new Error("unreachable")
+      expect(result.transaction.senderL2Address).toBe(SENDER_L2)
     })
   })
 
@@ -444,7 +428,7 @@ describe("TransferReceiver", () => {
       // transfer but the synthesized event.to does not equal the current
       // account's L2 address. The receiver's defense-in-depth catches it.
       const verifier = new FakeVerifier()
-      verifier.impl = async (_msg, claims) => ({
+      verifier.impl = async (claims) => ({
         ok: true as const,
         event: {
           from: claims.sender,
@@ -466,7 +450,7 @@ describe("TransferReceiver", () => {
 
     it("rejects (claims-mismatch) when event.from differs from claimed sender", async () => {
       const verifier = new FakeVerifier()
-      verifier.impl = async (_msg, claims) => ({
+      verifier.impl = async (claims) => ({
         ok: true as const,
         event: {
           from: "0x0000000000000000000000000000000000000000000000000000000000000def",
@@ -609,6 +593,7 @@ describe("TransferReceiver", () => {
       expect(result.pendingHint).toBeDefined()
       expect(result.pendingHint?.txHash).toBe(TX_HASH)
       expect(result.pendingHint?.senderTag).toBe("alice")
+      expect(result.pendingHint?.tokenAddress).toBe(TOKEN_ADDR)
       expect(result.pendingHint?.tokenSymbol).toBe("USDC")
       expect(result.pendingHint?.tokenDecimals).toBe(6)
       expect(result.pendingHint?.memo).toBe("thanks")
@@ -633,36 +618,19 @@ describe("TransferReceiver", () => {
       expect(result.status).toBe("accepted")
       expect(verifier.calls).toHaveLength(1)
       expect(verifier.calls[0].claims.blockNumber).toBe(12345)
-      expect(verifier.calls[0].message.blockNumber).toBe(12345)
       expect(store.addCalls).toHaveLength(1)
     })
 
-    it("override wins: payload blockNumber=42, receipt blockNumber=43 → verifier sees 43", async () => {
+    it("the receipt block is the only source — verifier sees the receipt's blockNumber", async () => {
       const node = new FakeNode()
       node.impl = async () => ({ status: "checkpointed", blockNumber: 43 })
       const { receiver, verifier } = buildReceiver({ node })
 
-      const input = sampleInput({
-        content: sampleContent({
-          offchainEvent: {
-            ciphertext: paddedCiphertext(),
-            recipient: SELF_L2,
-            contractAddress: TOKEN_ADDR,
-            txHash: TX_HASH,
-            anchorBlockTimestamp: "1715000000",
-            // Sender's stale hint:
-            blockNumber: 42,
-          },
-        }),
-      })
-
-      const result = await receiver.processMessage(input)
+      const result = await receiver.processMessage(sampleInput())
 
       expect(result.status).toBe("accepted")
       expect(verifier.calls).toHaveLength(1)
-      // Override applied to BOTH envelope and claims.
       expect(verifier.calls[0].claims.blockNumber).toBe(43)
-      expect(verifier.calls[0].message.blockNumber).toBe(43)
     })
 
     it("defers with node-unavailable when getTxReceipt throws", async () => {

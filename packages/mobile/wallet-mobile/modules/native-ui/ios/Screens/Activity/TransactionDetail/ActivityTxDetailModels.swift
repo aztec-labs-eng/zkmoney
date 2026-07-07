@@ -116,7 +116,7 @@ enum PaylinkStatusKind: String {
 
     var label: String {
         switch self {
-        case .awaitingClaim: return "Awaiting claim"
+        case .awaitingClaim: return "Unclaimed"
         case .claimed: return "Claimed"
         case .refunded: return "Refunded"
         case .expired: return "Expired"

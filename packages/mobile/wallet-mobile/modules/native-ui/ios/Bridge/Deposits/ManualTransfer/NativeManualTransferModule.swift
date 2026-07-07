@@ -53,6 +53,12 @@ public class NativeManualTransferModule: Module {
                     view.viewModel.qrPayload = payload ?? ""
                 }
             }
+
+            Prop("validityNote") { (view, note: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.validityNote = note ?? ""
+                }
+            }
         }
     }
 }

@@ -1,0 +1,81 @@
+/**
+ * Domain sub-service routes:
+ *   GET  /domain/info   - open; reports registry + chainId + domainOwner
+ *   POST /domain/sign   - gated; returns the EIP-712 NameClaim {signature, nonce, deadline}
+ *
+ * Middleware order matters: rate-limit (by IP) -> validate -> App-Attest gate
+ * (CAS the counter) -> handler (sign). The gate's clientDataHash binds the
+ * assertion to this exact (nameHash, userAddress) per plan §4.1.
+ */
+
+import { Router, type RequestHandler } from "express"
+import { z } from "zod"
+
+import { validateRequest } from "../../middleware/validation.js"
+import { HttpError } from "../../httpError.js"
+import { requireAppAttest, type AppAttestGateOptions } from "../../gating/appAttest.js"
+import { onboardingLimiter } from "../../gating/rateLimiting.js"
+import type { DomainService } from "./domain_service.js"
+
+const HEX32 = /^0x[0-9a-fA-F]{64}$/
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/
+
+const SignSchema = z.object({
+  keyId: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9+/_=-]+$/, "keyId must be a base64/base64url App-Attest key id"),
+  nameHash: z.string().regex(HEX32, "nameHash must be a 0x 32-byte hex string"),
+  userAddress: z.string().regex(ADDRESS, "userAddress must be a 0x 20-byte address"),
+})
+
+export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
+  `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
+
+export function createDomainRouter(
+  service: DomainService,
+  gateDeps: Omit<AppAttestGateOptions, "preimage">,
+): Router {
+  const router = Router()
+
+  router.get("/info", (_req, res) => {
+    res.json({
+      service: "domain",
+      registry: service.registry,
+      chainId: service.chainId.toString(),
+      domainOwner: service.domainOwner,
+    })
+  })
+
+  const gate: RequestHandler = requireAppAttest({
+    ...gateDeps,
+    preimage: (req) => DOMAIN_SIGN_PREIMAGE(req.body.nameHash, req.body.userAddress),
+  })
+
+  router.post(
+    "/sign",
+    onboardingLimiter(gateDeps.testMode),
+    validateRequest(SignSchema),
+    gate,
+    async (req, res) => {
+      try {
+        const out = await service.signName({
+          keyId: req.body.keyId,
+          nameHash: req.body.nameHash,
+          userAddress: req.body.userAddress,
+        })
+        res.json(out)
+      } catch (err) {
+        if (err instanceof HttpError) {
+          res.status(err.status).json({ error: err.message })
+        } else {
+          console.error("[domain/sign] error:", err)
+          res.status(500).json({ error: "internal error" })
+        }
+      }
+    },
+  )
+
+  return router
+}
