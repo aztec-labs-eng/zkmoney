@@ -964,6 +964,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         source: "link",
       })
       setContactDetailVisible(false)
+      setAmountFlowVisible(false)
       router.setParams({ openRequest: undefined })
       return
     }
@@ -1028,6 +1029,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         source: "stored",
       })
       setContactDetailVisible(false)
+      setAmountFlowVisible(false)
       router.setParams({ openRequestId: undefined })
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps

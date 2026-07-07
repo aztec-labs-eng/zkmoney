@@ -484,7 +484,8 @@ function HomeWithAccount() {
       topOverlay.active === "qr" ||
       topOverlay.active === "qrScanner" ||
       topOverlay.active === "story" ||
-      topOverlay.active === "txDetail"
+      topOverlay.active === "txDetail" ||
+      requestResult.active !== null
     setTabBarHidden(shouldHide)
     return () => setTabBarHidden(false)
   }, [
@@ -492,6 +493,7 @@ function HomeWithAccount() {
     depositFlow.depositFlowVisible,
     withdrawFlowActive,
     topOverlay.active,
+    requestResult.active,
     setTabBarHidden,
   ])
 
