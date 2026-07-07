@@ -290,6 +290,10 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   // Assigned once `exitRequestPay` is defined (below); the send callbacks call
   // it via this ref because they close over `onSendComplete`, declared earlier.
   const exitRequestPayRef = useRef<() => void>(() => {})
+  // True once the active request-pay send reached hand-off: the tx is already
+  // submitted, so the error-step Retry must NOT re-send (a post-hand-off failure
+  // clears the send guards, letting a retried confirm mint a second transfer).
+  const requestPayReachedHandoffRef = useRef(false)
 
   // Keep tx-detail behind the confirm sheet; close only when refund is confirmed.
   const handleRefund = useCallback(() => {
@@ -689,12 +693,22 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   const exitRequestPay = useCallback(() => {
     setActiveRequestPay(null)
+    requestPayReachedHandoffRef.current = false
     router.setParams({ openRequest: undefined, openRequestId: undefined })
     if (router.canGoBack()) router.back()
   }, [router])
   useEffect(() => {
     exitRequestPayRef.current = exitRequestPay
   }, [exitRequestPay])
+
+  // Latch hand-off for the active request-pay send (see the ref's doc).
+  useEffect(() => {
+    if (!activeRequestPay || activeRequestPay.localStep) return
+    const step = paymentFlow.amountFlowProps.step
+    if (step === "handed-off" || step === "success") {
+      requestPayReachedHandoffRef.current = true
+    }
+  }, [activeRequestPay, paymentFlow.amountFlowProps.step])
 
   // Cancel-during-sending lands flowStep back on "amount"; re-arm the confirm
   // (and its lazy prepare) so a second Send works from the same review sheet.
@@ -704,6 +718,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   // so this never fires on a completed send.
   useEffect(() => {
     if (!activeRequestPay || activeRequestPay.localStep) return
+    if (requestPayReachedHandoffRef.current) return
     if (paymentFlow.amountFlowProps.step !== "amount") return
     paymentFlow.startConfirm({
       mode: "send",
@@ -744,6 +759,16 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     }
     setActiveRequestPay((prev) => (prev ? { ...prev, localStep: "declined" } : prev))
   }, [paymentFlow.amountFlowProps, declineRequest, tagService, rollupAddress, requestBroadcaster])
+
+  // Post-hand-off the tx is already submitted — Retry must not re-send; exit
+  // and let the activity row track it.
+  const handleRequestPayRetry = useCallback(() => {
+    if (requestPayReachedHandoffRef.current) {
+      exitRequestPay()
+      return
+    }
+    paymentFlow.amountFlowProps.onRetry()
+  }, [exitRequestPay, paymentFlow.amountFlowProps])
 
   const handleRequestPayFinished = useCallback(() => {
     if (activeRequestPayRef.current?.localStep === "declined") {
@@ -871,9 +896,10 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   // Shareable request-link fulfillment. A `…/request#<fragment>` deeplink routes
   // here (via PaymentRequestClaimMount) with the decoded fragment as
   // `openRequest`. Decode → build a synthetic contact for the requester's tag →
-  // pre-fill the send. The send path resolves the tag → L2 address fresh, so no
-  // saved contact is required. `fulfillsRequestId` threads the join key so the
-  // fulfilling tx signals the requester's link row.
+  // fixed-amount requests open the RequestPay review sheet, any-amount requests
+  // open the amount-entry flow. The send path resolves the tag → L2 address
+  // fresh, so no saved contact is required. `fulfillsRequestId` threads the join
+  // key so the fulfilling tx signals the requester's link row.
   const handledOpenRequestRef = useRef<string | null>(null)
   useEffect(() => {
     if (!openRequestParam) {
@@ -922,6 +948,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         amount: String(usd),
         fulfillsRequestId: packet.requestId,
       })
+      requestPayReachedHandoffRef.current = false
       setActiveRequestPay({
         requestId: packet.requestId,
         requesterTag: packet.requesterTag,
@@ -985,6 +1012,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         amount: String(row.amount),
         fulfillsRequestId: row.id,
       })
+      requestPayReachedHandoffRef.current = false
       setActiveRequestPay({
         requestId: row.id,
         requesterTag: row.contactTag,
@@ -1365,7 +1393,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         onSendTap={paymentFlow.amountFlowProps.onConfirmTap}
         onDeclineTap={handleRequestPayDecline}
         onCancelSending={paymentFlow.amountFlowProps.onRequestLocalCancel}
-        onRetry={paymentFlow.amountFlowProps.onRetry}
+        onRetry={handleRequestPayRetry}
         onFinished={handleRequestPayFinished}
       />
 
