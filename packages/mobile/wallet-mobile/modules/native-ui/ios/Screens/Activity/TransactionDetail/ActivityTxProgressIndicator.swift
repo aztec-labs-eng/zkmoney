@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - status pills (Cancelled / Replaced)
 //
-// Mirrors the existing `StatusPill` look used for Successful / Awaiting claim:
+// Mirrors the existing `StatusPill` look used for Successful / Unclaimed:
 // a small `[icon] [label]` pill with a translucent fill. The CANCELLED pill
 // uses the destructive accent (muted gray-red) to read as "no-op outcome";
 // REPLACED uses the success-green accent because a successor tx mined the

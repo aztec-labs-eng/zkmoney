@@ -421,9 +421,9 @@ struct ActivityTransactionDetailSheet: View {
     @ViewBuilder
     private var statusBadge: some View {
         if detail.kind == .paylink, let paylink = detail.paylink {
-            // Paylink status reflects the link lifecycle (awaiting claim /
-            // claimed / refunded), not the create-tx's success. A static gold
-            // dot for the awaiting-claim case, per Figma 8233-7531.
+            // Paylink status reflects the link lifecycle (unclaimed / claimed /
+            // refunded), not the create-tx's success. A static gold dot for the
+            // unclaimed case, per Figma 8233-7531.
             paylinkStatusBadge(paylink.expirationStatus)
         } else {
             genericStatusBadge
@@ -438,7 +438,7 @@ struct ActivityTransactionDetailSheet: View {
             case "Claimed": return (AppTheme.accentGreen, "Claimed")
             case "Refunded": return (AppTheme.accentPink, "Refunded")
             case "Expired": return (AppTheme.accentPink, "Expired")
-            default: return (AppTheme.accentGold, "Pending")
+            default: return (AppTheme.accentGold, "Unclaimed")
             }
         }()
         HStack(spacing: 6) {
@@ -469,7 +469,7 @@ struct ActivityTransactionDetailSheet: View {
         case .awaitingClaim:
             HStack(spacing: 6) {
                 Circle().fill(AppTheme.accentGold).frame(width: 8, height: 8)
-                Text("Awaiting claim")
+                Text("Unclaimed")
                     .font(.scaledSen(14, weight: .semibold))
                     .foregroundColor(AppTheme.accentGold)
             }
@@ -619,7 +619,7 @@ struct ActivityTransactionDetailSheet: View {
             )
         case .awaitingClaim:
             StatusPill(
-                label: "Awaiting claim",
+                label: "Unclaimed",
                 icon: "clock.fill",
                 labelColor: AppTheme.accentGold,
                 iconColor: AppTheme.accentGold
@@ -946,7 +946,7 @@ struct ActivityTransactionDetailSheet: View {
                 claimMethod: "Email",
                 claimableBy: "maria@zkpassport.id",
                 createdAt: "Today, 14:32",
-                expirationStatus: "Awaiting claim"
+                expirationStatus: "Unclaimed"
             )
         ),
         onClose: { print("close") },

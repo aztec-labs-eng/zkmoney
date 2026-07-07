@@ -12,7 +12,7 @@ export const RECLAIM_FUNDS_LABEL = "Reclaim funds"
 export type PaylinkStatusKind = "awaitingClaim" | "claimed" | "refunded" | "expired"
 
 const PAYLINK_STATUS_LABEL: Record<PaylinkStatusKind, string> = {
-  awaitingClaim: "Awaiting claim",
+  awaitingClaim: "Unclaimed",
   claimed: "Claimed",
   refunded: "Refunded",
   expired: "Expired",

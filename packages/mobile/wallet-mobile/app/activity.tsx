@@ -416,7 +416,7 @@ export function transformTransactions(
     // non-success states (failed / cancelled / replaced) take precedence so
     // they don't look identical to successful rows. A created-but-unclaimed
     // paylink (the escrow create tx succeeded but no one has claimed or
-    // refunded yet) carries "Pending" so it reads as awaiting claim on the
+    // refunded yet) carries "Unclaimed" so it reads as awaiting a claim on the
     // list. Its Cancel/Share actions live on the detail sheet.
     // Otherwise `phaseLabel` is undefined.
     const terminalNonSuccessLabel =
@@ -468,7 +468,7 @@ export function transformTransactions(
       amountFormatted,
       kind,
       pending,
-      // For sent paylinks, surface the claim lifecycle (Awaiting claim / Claimed
+      // For sent paylinks, surface the claim lifecycle (Unclaimed / Claimed
       // / Refunded / Expired) on the row's secondary line; other kinds keep the
       // terminal-non-success label. `expirationStatus` is the status label
       // computed by buildPaylinkHistoryDetail.

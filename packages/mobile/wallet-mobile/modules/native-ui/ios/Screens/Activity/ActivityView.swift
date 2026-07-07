@@ -36,9 +36,10 @@ struct ActivityView: View {
         guard let filter = activeFilter else { return true }
         switch filter {
         case .pending:
-            // Unsettled / actionable: in-flight rows, an awaiting-claim
-            // paylink (phaseLabel "Pending"), or a money request.
-            return tx.pending || tx.phaseLabel == "Pending" || tx.kind == .incomingRequest
+            // Unsettled / actionable: in-flight rows, an unclaimed paylink (its
+            // create tx is terminal so `pending` is false — match the
+            // "Unclaimed" phaseLabel instead), or a money request.
+            return tx.pending || tx.phaseLabel == "Unclaimed" || tx.kind == .incomingRequest
         // Deposits are incoming, withdrawals outgoing — they fold into the
         // Received / Sent facets (the dedicated bridge filters were dropped
         // to match the 3-chip Figma).
@@ -252,9 +253,9 @@ private struct ActivityViewPreviewHost: View {
                 kind: .deposit,
                 avatar: .walletGlyph
             ),
-            // Yesterday — an awaiting-claim paylink (link glyph + orange
-            // "Pending" driven by phaseLabel, not the pending flag, + Cancel/
-            // Share), a settled send, and a failed send.
+            // Yesterday — an unclaimed paylink (link glyph + gold "Unclaimed"
+            // driven by phaseLabel, not the pending flag, + Cancel/Share), a
+            // settled send, and a failed send.
             HomeTransaction(
                 id: "tx-5",
                 counterparty: "Sent via link",
@@ -262,7 +263,7 @@ private struct ActivityViewPreviewHost: View {
                 amount: "-$50.25",
                 kind: .outgoingLink,
                 avatar: .linkGlyph,
-                phaseLabel: "Pending",
+                phaseLabel: "Unclaimed",
                 actions: [
                     TransactionRowAction(title: "Cancel", style: .neutral, onTap: {}),
                     TransactionRowAction(title: "Share", style: .gradient, onTap: {}),
