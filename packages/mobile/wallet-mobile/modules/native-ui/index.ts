@@ -166,6 +166,10 @@ export interface NativeHomeViewProps extends ViewProps {
   isInitialLoad?: boolean
   /** Fires when the user pulls the home scroll view past the threshold. */
   onRefresh?: () => void
+  /** JSON `{id, tag, timestampMs, amountFormatted, avatarColorHex}` for the newest pending
+   *  incoming payment request, or null/undefined to hide the card (frame 7645-4203). */
+  latestRequest?: string | null
+  onRequestCardAction?: (event: { nativeEvent: { id: string; action: "send" | "decline" } }) => void
 }
 
 // ─── NativeAddFundsSheetView ─────────────────────────────────────────────────

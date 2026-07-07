@@ -205,7 +205,7 @@ extension ActivityListRow {
 
 /// The small amber/status pill rendered under a row's amount. Subtle
 /// `colour@3%` fill + coloured label, matching the Figma "verifier_wrapper".
-private struct StatusBadgeView: View {
+struct StatusBadgeView: View {
     let label: String
     let style: ActivityListRow.StatusBadgeStyle
 

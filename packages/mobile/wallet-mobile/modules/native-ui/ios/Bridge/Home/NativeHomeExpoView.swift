@@ -22,6 +22,7 @@ final class HomeViewModel: ObservableObject {
     /// `HomeBalanceSection` to render a blurred placeholder instead of
     /// the (still-unknown) actual amount.
     @Published var isInitialLoad: Bool = false
+    @Published var latestRequest: HomeRequestCardModel? = nil
 }
 
 struct NativeHomeContentView: View {
@@ -39,6 +40,7 @@ struct NativeHomeContentView: View {
     var onTransactionTap: (String) -> Void
     var onSeeAllTap: () -> Void
     var onRefresh: () -> Void
+    var onRequestCardAction: (String, String) -> Void
 
     var body: some View {
         HomeGetStartedView(
@@ -54,6 +56,8 @@ struct NativeHomeContentView: View {
             showInviteCard: viewModel.showInviteCard,
             isLoading: viewModel.isRefreshing,
             isInitialLoad: viewModel.isInitialLoad,
+            latestRequest: viewModel.latestRequest,
+            onRequestCardAction: onRequestCardAction,
             onScanTap: onScanTap,
             onNotificationTap: onNotificationTap,
             onAvatarTap: onAvatarTap,
@@ -95,6 +99,7 @@ public final class NativeHomeExpoView: ExpoView {
     let onTransactionAction = EventDispatcher()
     let onSeeAllTap = EventDispatcher()
     let onRefresh = EventDispatcher()
+    let onRequestCardAction = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -113,7 +118,8 @@ public final class NativeHomeExpoView: ExpoView {
                 onBalanceErrorReport: { [weak self] in self?.onBalanceErrorReport() },
                 onTransactionTap: { [weak self] id in self?.onTransactionTap(["id": id]) },
                 onSeeAllTap: { [weak self] in self?.onSeeAllTap() },
-                onRefresh: { [weak self] in self?.onRefresh() }
+                onRefresh: { [weak self] in self?.onRefresh() },
+                onRequestCardAction: { [weak self] id, action in self?.onRequestCardAction(["id": id, "action": action]) }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
