@@ -1009,10 +1009,8 @@ Latest-request card payload (newest pending, non-expired incoming):
       id: newest.id,
       tag: newest.contactTag,
       timestampMs: newest.createdAt,
-      amountFormatted: `-$${newest.amount.toLocaleString("en-US", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })}`,
+      // No digit grouping — matches the feed-row formatters (requestRows.usd, txDetail.formatCurrency).
+      amountFormatted: `-$${newest.amount.toFixed(2)}`,
       avatarColorHex: avatarColorsForTag(newest.contactTag),
     })
   }, [paymentRequests.requests])
