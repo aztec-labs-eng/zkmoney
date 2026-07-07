@@ -13,7 +13,7 @@ packages:
   - packages/l1-bridge
   - packages/web-bench
   - packages/web-faucet
-  - packages/landing-page-web
+  - packages/paylink-web
   # Mobile packages are managed by nested monorepo at packages/mobile/
   # Vendored oxide TS packages. The nested aztec_packages workspace inside vendor/oxide is intentionally NOT added
   # to avoid duplicate @aztec/* installs. Seven packages are included:
