@@ -1045,7 +1045,7 @@ export function ClaimPaylinkNative({
     // Deeplink entry: a failed claim is recoverable — the note was never
     // spent on chain, so the same link stays claimable. `executeClaim`
     // already scrubbed `parsedParamsRef` and the deeplink effect won't
-    // re-fire (its deps are unchanged), so `resetAll` to the paste
+    // refire (its deps are unchanged), so `resetAll` to the paste
     // `"input"` step would strand the user with no URL to paste. Re-parse
     // the original link straight back to the confirm sheet instead.
     if (initialUrl) {
