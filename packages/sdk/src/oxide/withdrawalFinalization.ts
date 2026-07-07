@@ -5,7 +5,7 @@
 //
 // Two reads:
 //   - `isSpent`         — the authoritative per-withdrawal "finalized" signal
-//                         (`TEEPortal.$isWithdrawalSpent`). Propagates RPC errors
+//                         (`OxidePortal.$isWithdrawalSpent`). Propagates RPC errors
 //                         so the watcher can fail loudly / retry.
 //   - `resolveL1TxHash` — a best-effort Etherscan-link lookup. Cosmetic; runs only
 //                         after `isSpent` is already true, so it never throws and
@@ -21,7 +21,7 @@ import { type Hex, type PublicClient, decodeFunctionData } from "viem"
  * needed to decode calldata — the `@oxide/l1-contracts` barrel is not imported
  * (Metro-safety + realm decoupling); the struct layout matches the compiled
  * `PoolAbi` byte-for-byte so `decodeFunctionData` succeeds. `processData` is the
- * ABI-encoded `TEEPortal.withdraw(WithdrawArgs)` calldata, decoded via the mirrored
+ * ABI-encoded `OxidePortal.withdraw(WithdrawArgs)` calldata, decoded via the mirrored
  * l1-bridge `TEEPortalAbi` to recover each `withdrawalId`.
  */
 const POOL_WITHDRAWAL_ABI = [
@@ -96,7 +96,7 @@ export interface ResolveL1TxHashOptions {
  * the concrete `L1WithdrawalFinalizationReader` is injected at boot.
  */
 export interface WithdrawalFinalizationReader {
-  /** Authoritative done-signal: `TEEPortal.$isWithdrawalSpent(withdrawalId)`. */
+  /** Authoritative done-signal: `OxidePortal.$isWithdrawalSpent(withdrawalId)`. */
   isSpent(withdrawalId: Hex): Promise<boolean>
   /**
    * Best-effort L1 release tx for the Etherscan link. `amount` is the NET recipient

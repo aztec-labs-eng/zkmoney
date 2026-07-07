@@ -1,7 +1,7 @@
 /**
  * SIPA claim primitives — unit tests over stub clients. The Deposit logs are
  * encoded with viem's own event encoders against the vendored
- * TEEPortalEventsAbi, so the messageKey extraction is tested against real
+ * OxidePortalEventsAbi, so the messageKey extraction is tested against real
  * log wire format (including the multi-sweep-per-tx batch case); the sweep
  * calldata builder is decoded back with viem and compared against the
  * vendored encoders directly.
@@ -21,7 +21,7 @@ import {
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import {
-  TEEPortalEventsAbi,
+  OxidePortalEventsAbi,
   encodeDeploySIPAContract,
   encodeSweep,
   type SipaDeployArgs,
@@ -45,7 +45,7 @@ const TX_HASH = `0x${"ab".repeat(32)}` as Hex
 
 function depositLog(portal: Address, key: Hex, index: bigint) {
   const topics = encodeEventTopics({
-    abi: TEEPortalEventsAbi,
+    abi: OxidePortalEventsAbi,
     eventName: "Deposit",
     args: { recipientHash: `0x${"11".repeat(32)}` },
   } as never)

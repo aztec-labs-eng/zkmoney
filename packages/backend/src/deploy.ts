@@ -866,7 +866,7 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
   ]
   const TOKEN_ARTIFACT = resolve(
     repoRoot,
-    "packages/contracts/src/artifacts/target/asserted_token_contract/asserted_token_contract-AssertedToken.json",
+    "packages/contracts/src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json",
   )
   const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")
 
@@ -919,11 +919,11 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     const prior = extractTokenFromSection()
     if (!prior) {
       throw new Error(
-        `refreshPaylinkClassIdSnapshot: asserted_token_contract artifact not found at ${TOKEN_ARTIFACT} ` +
+        `refreshPaylinkClassIdSnapshot: oxide_token_contract artifact not found at ${TOKEN_ARTIFACT} ` +
           `and no prior EXPECTED_TOKEN_CLASS_ID exists. Run a full deploy or recompile.`,
       )
     }
-    console.log(`   asserted_token_contract: artifact missing, preserving prior snapshot value`)
+    console.log(`   oxide_token_contract: artifact missing, preserving prior snapshot value`)
     token = prior
   }
 
@@ -1826,9 +1826,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   } catch {}
 
   // Step F0 is SANDBOX-ONLY: deploy the local L1 stack (MockERC20 +
-  // TEEPortal + pool) on anvil and mint test tokens — the local environment
+  // OxidePortal + pool) on anvil and mint test tokens — the local environment
   // is obsidion-deployed end to end (mocked enclave signer). On testnet+
-  // there is nothing left to deploy: the L1 token and TEEPortal are
+  // there is nothing left to deploy: the L1 token and OxidePortal are
   // oxide-owned (addresses arrive via oxide's env-registry manifest at
   // runtime, sync-from-oxide fills the registry-file fallback slots), and
   // the CREATE2 stealth factory — formerly the single obsidion-owned L1
@@ -2026,7 +2026,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // ─────────────────────────────────────────────────────────────
   // F2. Initialize L1 portal → L2 bridge link (SANDBOX ONLY)
   // ─────────────────────────────────────────────────────────────
-  // On testnet+ the TEEPortal is oxide-deployed and oxide-initialized — its
+  // On testnet+ the OxidePortal is oxide-deployed and oxide-initialized — its
   // binding arrives ready via the env-registry manifest, so there is nothing
   // to initialize. Locally, the portal deployed in F0 must be linked to the
   // bridge deployed in Step F.
@@ -2082,7 +2082,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           })
 
           if (isInitialized) {
-            // TEEPortal's `initialize` is one-shot — once bound to an L2 bridge,
+            // OxidePortal's `initialize` is one-shot — once bound to an L2 bridge,
             // the binding cannot be moved. If the L2 bridge has been redeployed
             // we must redeploy the portal too. Surface this loudly so an
             // operator can react.
@@ -2115,12 +2115,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
                 `\n📦 Step F2: L1 portal linked to STALE L2 bridge\n` +
                   `   stored:  ${portalBridge}\n` +
                   `   desired: ${desiredBridge}\n` +
-                  `   ⚠️ TEEPortal binding is immutable — redeploy the portal to bind to the new bridge.`,
+                  `   ⚠️ OxidePortal binding is immutable — redeploy the portal to bind to the new bridge.`,
               )
-              // TEEPortal has no migrate surface — exit cleanly so the
+              // OxidePortal has no migrate surface — exit cleanly so the
               // operator can decide whether to redeploy.
               throw new Error(
-                `TEEPortal at ${l1PortalAddress} is bound to a stale L2 bridge (${portalBridge}); redeploy the portal to bind to ${desiredBridge}.`,
+                `OxidePortal at ${l1PortalAddress} is bound to a stale L2 bridge (${portalBridge}); redeploy the portal to bind to ${desiredBridge}.`,
               )
             }
           } else {

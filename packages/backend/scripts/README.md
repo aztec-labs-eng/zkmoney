@@ -63,7 +63,7 @@ deployed.
 | D    | SponsorFPC     | Deploy our Sponsored FPC with fee juice bridging from L1                                   |
 | D2   | ObsidionFPC    | Deploy ObsidionFPC (admin authority + initial cert-chain trust)                            |
 | E    | Contracts      | Deploy oidcKeyRegistry, obsidionAccount, etc.                                                |
-| F0   | L1 Bridge      | `--deployL1`: **sandbox only** — deploy the local L1 stack (MockERC20, TEEPortal, Pool) + mint test tokens. On testnet+ there is nothing to deploy: token/portal are oxide-deployed (env-registry manifest / sync-from-oxide) |
+| F0   | L1 Bridge      | `--deployL1`: **sandbox only** — deploy the local L1 stack (MockERC20, OxidePortal, Pool) + mint test tokens. On testnet+ there is nothing to deploy: token/portal are oxide-deployed (env-registry manifest / sync-from-oxide) |
 | F    | Tokens         | **Sandbox-only.** Deploy the consolidated L2 bridge/token (assertedToken; display symbol "USDC") — fires on `--deployTokens`, `--tokens assertedToken`, or `--includes assertedToken`. Any token flag on testnet+ aborts the run |
 | F2   | Portal Init    | **Sandbox-only.** Link the locally-deployed L1 portal to the L2 bridge (oxide portals arrive pre-initialized) |
 | G    | Paylinks       | Patch Noir sources with assertedToken address, compile, register classes                   |

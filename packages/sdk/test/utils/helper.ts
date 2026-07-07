@@ -32,13 +32,13 @@ import { waitForTx } from "@aztec/aztec.js/node"
 dotenv.config()
 
 // SDK unit tests use `wonderland_token` as the test ERC20-equivalent rather
-// than the production `asserted_token_contract`. AssertedToken's PXE-side
+// than the production `oxide_token_contract`. OxideToken's PXE-side
 // `validate_note` requires the full TEE flow (signer registered on L2,
 // signed notes, DA capsules) — without it, every minted note is dropped
 // during discovery and `_subtract_balance` reports zero. These tests are
 // about entrypoint / FPC / paylink logic, not the bridge token, so the
 // realistic-but-TEE-free wonderland_token is the right substrate. The
-// asserted-token suites use AssertedToken via the sandbox TEE-portal stack
+// asserted-token suites use OxideToken via the sandbox TEE-portal stack
 // in `assertedTokenOxideSandbox.ts`, which sets up the TEE flow end-to-end.
 const getTokenArtifact = async () => {
   const artifactJson = await import(

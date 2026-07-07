@@ -49,7 +49,7 @@ describe("priceDeclaredEffectDeltas", () => {
 })
 
 describe("computePublishDaLogEmittedLengths", () => {
-  // Mirrors asserted_token_contract/src/da.nr: every emitted log is
+  // Mirrors oxide_token_contract/src/da.nr: every emitted log is
   // [protocolTag, componentDaTag, ...chunk], so emittedLength = 2 + chunk.
   // Empty components still emit one tag-only log of emittedLength 2; the
   // metadata component is a single unchunked log of 2 + metadataFields.

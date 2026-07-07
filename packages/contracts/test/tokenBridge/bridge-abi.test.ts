@@ -1,5 +1,5 @@
 /**
- * AssertedTokenContract — ABI shape parity tests.
+ * OxideTokenContract — ABI shape parity tests.
  *
  * Asserts the vendored L2 bridge artifact exposes the oxide surface:
  *
@@ -32,7 +32,7 @@ import { describe, expect, it } from "vitest"
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ARTIFACT_PATH = resolve(
   __dirname,
-  "../../src/artifacts/target/asserted_token_contract/asserted_token_contract-AssertedToken.json",
+  "../../src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json",
 )
 
 interface AbiParam {
@@ -84,9 +84,9 @@ const getBridgeStorage = (a: ContractArtifact): StorageSlotEntry[] => {
   const allContracts = a.outputs?.globals?.storage ?? []
   const bridge = allContracts.find((entry) => {
     const cn = entry.fields.find((f) => f.name === "contract_name")?.value?.value
-    return cn === "AssertedToken"
+    return cn === "OxideToken"
   })
-  if (!bridge) throw new Error("AssertedToken storage entry not found in artifact")
+  if (!bridge) throw new Error("OxideToken storage entry not found in artifact")
   return bridge.fields.find((f) => f.name === "fields")?.value?.fields ?? []
 }
 
@@ -97,10 +97,10 @@ const slotOf = (entries: StorageSlotEntry[], fieldName: string): number => {
   return slotHex ? parseInt(slotHex, 16) : -1
 }
 
-describe("AssertedToken artifact — oxide surface", () => {
-  it("contract name is AssertedToken", () => {
+describe("OxideToken artifact — oxide surface", () => {
+  it("contract name is OxideToken", () => {
     const a = loadArtifact()
-    expect(a.name).toBe("AssertedToken")
+    expect(a.name).toBe("OxideToken")
   })
 
   describe("legacy obsidion-only function names are removed", () => {

@@ -16,7 +16,7 @@ import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import {
   DepositFeeStoreAbi,
   SIPAAbi,
-  TEEPortalEventsAbi,
+  OxidePortalEventsAbi,
   encodeDeploySIPAContract,
   encodeSweep,
   type SipaDeployArgs,
@@ -109,7 +109,7 @@ export async function readDepositMessageKey(
     let decoded: { args: { key: Hex; index: bigint } }
     try {
       decoded = decodeEventLog({
-        abi: TEEPortalEventsAbi,
+        abi: OxidePortalEventsAbi,
         eventName: "Deposit",
         topics: log.topics,
         data: log.data,

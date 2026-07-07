@@ -1,7 +1,7 @@
 /**
  * U9 live send-smoke — L1 funding leg. Runs OFF-DEVICE on the dev machine.
  *
- * Locks `shared.token` into the live `TEEPortal` via a direct `TEEPortal.deposit`,
+ * Locks `shared.token` into the live `OxidePortal` via a direct `OxidePortal.deposit`,
  * waits for the L1->L2 message to land, then prints the params the phone's
  * `store_unclaimed_deposit` hook needs. This is the smoke-only substitute for the
  * SIPA resolver/broadcaster: the depositor already holds every param (it chose the
@@ -33,7 +33,7 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { computeStealthRecipientHash, mintTestTokens } from "@obsidion/l1-bridge"
 import { extractOxideEnvTuple } from "@obsidion/contracts"
 import { OXIDE_DEV_ENV_PROFILE } from "@obsidion/core/constants"
-import { TEEPortalContract } from "@oxide/l1-contracts/tee_portal.js"
+import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { createPublicClient, createWalletClient, getContract, http, parseUnits } from "viem"
 import type { Address, Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
@@ -111,7 +111,7 @@ async function main(): Promise<void> {
   await publicClient.waitForTransactionReceipt({ hash: approveHash })
   console.log(`[u9] approved portal ${portal}`)
 
-  const portalContract = new TEEPortalContract(extendedClient, portal)
+  const portalContract = new OxidePortalContract(extendedClient, portal)
   const { event } = await portalContract.deposit(recipientHash, amount, { waitForReceipt: true })
   if (!event) throw new Error("[u9] deposit event missing from receipt")
   console.log(

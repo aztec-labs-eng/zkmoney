@@ -17,9 +17,9 @@ amount: (bigint | number)
     
 
 /**
- * Type-safe interface for contract AssertedToken;
+ * Type-safe interface for contract OxideToken;
  */
-export class AssertedTokenContract extends ContractBase {
+export class OxideTokenContract extends ContractBase {
   
   private constructor(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
     super(address, artifact, wallet);
@@ -33,8 +33,8 @@ export class AssertedTokenContract extends ContractBase {
    * @param wallet - The wallet to use when interacting with the contract.
    * @returns A new Contract instance.
    */
-  public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet): AssertedTokenContract {
-    return Contract.at(address, artifact, wallet) as AssertedTokenContract;
+  public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet): OxideTokenContract {
+    return Contract.at(address, artifact, wallet) as OxideTokenContract;
   }
 
   
@@ -44,11 +44,11 @@ export class AssertedTokenContract extends ContractBase {
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
   public static deploy(wallet: Wallet, artifact: ContractArtifact, portal_address: EthAddressLike, name: string, symbol: string, decimals: (bigint | number), instantiation?: DeployInstantiationOptions) {
-    return DeployMethod.create<AssertedTokenContract>(
+    return DeployMethod.create<OxideTokenContract>(
       wallet,
       {
         artifact,
-        postDeployCtor: (instance, wallet) => AssertedTokenContract.at(instance.address, artifact, wallet),
+        postDeployCtor: (instance, wallet) => OxideTokenContract.at(instance.address, artifact, wallet),
         args: [portal_address, name, symbol, decimals],
       },
       instantiation,
@@ -58,15 +58,15 @@ export class AssertedTokenContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
-  public static deployWithOpts<M extends keyof AssertedTokenContract["methods"]>(
+  public static deployWithOpts<M extends keyof OxideTokenContract["methods"]>(
     opts: { method?: M; wallet: Wallet; instantiation?: DeployInstantiationOptions; artifact: ContractArtifact },
-    ...args: Parameters<AssertedTokenContract["methods"][M]>
+    ...args: Parameters<OxideTokenContract["methods"][M]>
   ) {
-    return DeployMethod.create<AssertedTokenContract>(
+    return DeployMethod.create<OxideTokenContract>(
       opts.wallet,
       {
         artifact: opts.artifact,
-        postDeployCtor: (instance, wallet) => AssertedTokenContract.at(instance.address, opts.artifact, wallet),
+        postDeployCtor: (instance, wallet) => OxideTokenContract.at(instance.address, opts.artifact, wallet),
         args,
         constructorNameOrArtifact: opts.method ?? "constructor",
       },
@@ -164,7 +164,7 @@ decimals: {
                         }
                     }
                 ],
-                "path": "asserted_token_lib::aztec::protocol_types::address::aztec_address::AztecAddress"
+                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
             }
         },
         {
@@ -179,7 +179,7 @@ decimals: {
                         }
                     }
                 ],
-                "path": "asserted_token_lib::aztec::protocol_types::address::aztec_address::AztecAddress"
+                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
             }
         },
         {
@@ -191,7 +191,7 @@ decimals: {
             }
         }
     ],
-    "path": "AssertedToken::TransferEvent"
+    "path": "OxideToken::TransferEvent"
 },
         eventSelector: EventSelector.fromString("0xdff87100"),
         fieldNames: ["from","to","amount"],

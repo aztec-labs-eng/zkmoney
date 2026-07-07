@@ -178,7 +178,7 @@ function be32(value: bigint): Uint8Array {
 
 /**
  * Mirror of L1 `TEERegistrationLib`'s register-signer message content hash.
- * Upstream `TEEPortal.registerTee` at 6f6cf248 emits the L1→L2 inbox message
+ * Upstream `OxidePortal.registerTee` at 6f6cf248 emits the L1→L2 inbox message
  * with `sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)",
  * x, y))` — the eth address is derived on-chain from the pubkey and is NOT
  * part of the message preimage. Helper unused internally today, but exported

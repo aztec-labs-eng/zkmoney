@@ -47,7 +47,7 @@ AMOUNT=5 \
 pnpm --filter @obsidion/sdk u9:fund
 ```
 
-It mints `shared.token`, deposits into the live `TEEPortal`, waits for L1→L2 propagation
+It mints `shared.token`, deposits into the live `OxidePortal`, waits for L1→L2 propagation
 (minutes), then prints a `U9 STORE PARAMS` JSON line. **Copy that line.**
 
 ## Step 3 — store on the phone
@@ -85,7 +85,7 @@ It mints `shared.token`, deposits into the live `TEEPortal`, waits for L1→L2 p
 - **Fee method on device:** without `EXPO_PUBLIC_USE_SPONSOR_FPC=true`, the send falls back to the
   App-Attest / ZK-sponsor path (enrollment + daily quota). The simplest smoke sets the flag.
 - **Class-ID parity check at boot:** not implemented (a U2 deferral). Verify parity out-of-band
-  (`pnpm build-contracts -c asserted_token` vs the pin) before trusting a `methods.X is not a
+  (`pnpm build-contracts -c oxide_token_contract` vs the pin) before trusting a `methods.X is not a
   function` failure.
 - The U9 panel + `u9:fund` are smoke-only tooling gated by `EXPO_PUBLIC_U9_SMOKE`; never ship the
   flag.
