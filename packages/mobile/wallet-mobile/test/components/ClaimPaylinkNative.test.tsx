@@ -525,6 +525,46 @@ describe("ClaimPaylinkNative — cancel-orchestrator wiring", () => {
     expect(mocks.cancelPreSubmitByQueueId).not.toHaveBeenCalled()
   })
 
+  it("deeplink error path: onRetry re-parses the original link back to the confirm step (claim stays retryable)", async () => {
+    mocks.claimDirectPaylink.mockImplementation(async () => ({
+      success: false,
+      error: "Some other failure",
+    }))
+    // Deeplink entry: `initialUrl` drives an auto-parse → confirm on open.
+    render(
+      <ClaimPaylinkNative
+        visible={true}
+        initialUrl="https://paylink.zk.money/claim#test"
+        onBack={vi.fn()}
+        onDone={vi.fn()}
+      />,
+    )
+    await flushMicrotasks()
+    expect(getProps().step).toBe("confirm")
+
+    // Claim fails → error step.
+    await act(async () => {
+      ;(getProps().onClaimDirect as () => void)()
+    })
+    await flushMicrotasks()
+    expect(getProps().step).toBe("error")
+
+    // Retry on a deeplink entry re-parses the original URL back to confirm
+    // (NOT the paste "input" step, which would strand the user).
+    await act(async () => {
+      ;(getProps().onRetry as () => void)()
+    })
+    await flushMicrotasks()
+    expect(getProps().step).toBe("confirm")
+
+    // The link is claimable again from the freshly-parsed confirm sheet.
+    await act(async () => {
+      ;(getProps().onClaimDirect as () => void)()
+    })
+    await flushMicrotasks()
+    expect(mocks.claimDirectPaylink).toHaveBeenCalledTimes(2)
+  })
+
   it("double-tap Back after cancel: second tap does NOT re-fire requestLocalCancel", async () => {
     // After Bug A's immediate-return-to-input fix, there's no visible
     // "cleaning-up" state to swallow taps in. The post-cancel state is

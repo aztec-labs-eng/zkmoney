@@ -1042,8 +1042,23 @@ export function ClaimPaylinkNative({
       inFlowCancel.retryWriteback()
       return
     }
+    // Deeplink entry: a failed claim is recoverable — the note was never
+    // spent on chain, so the same link stays claimable. `executeClaim`
+    // already scrubbed `parsedParamsRef` and the deeplink effect won't
+    // re-fire (its deps are unchanged), so `resetAll` to the paste
+    // `"input"` step would strand the user with no URL to paste. Re-parse
+    // the original link straight back to the confirm sheet instead.
+    if (initialUrl) {
+      setProvingStage("")
+      setProvingElapsed(0)
+      setSigning(false)
+      transitionedToSuccessRef.current = false
+      setStep("confirm")
+      void parsePaylink(initialUrl, true)
+      return
+    }
     resetAll()
-  }, [errorMessage, inFlowCancel, resetAll])
+  }, [errorMessage, inFlowCancel, resetAll, initialUrl, parsePaylink])
 
   const handleBack = useCallback(() => {
     // ids-first ordering. The Symbol stays set even after ids land —
