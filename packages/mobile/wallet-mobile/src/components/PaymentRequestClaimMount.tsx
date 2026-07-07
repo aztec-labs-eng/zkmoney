@@ -8,11 +8,10 @@ import { useRequestDeeplink } from "../hooks/useRequestDeeplink"
  * every tab) so a `…/request#<fragment>` link surfaces the fulfill flow even
  * from a cold launch over Home.
  *
- * The fulfill UI is the existing send flow on `PaymentLandingScreen`, so rather
- * than mount a second payment flow here we route to the Send tab with the
- * request fragment as a param — the same pattern the Add-funds sheet uses for
- * `openPaylink`. `PaymentLandingScreen` decodes it, builds a synthetic contact,
- * and pre-fills the send. Renders nothing.
+ * Routes to `/(tabs)/payments?openRequest=<fragment>` — the same param pattern
+ * the Add-funds sheet uses for `openPaylink`. `PaymentLandingScreen` decodes the
+ * fragment: fixed-amount requests open the RequestPay review sheet, any-amount
+ * requests open the amount-entry flow. Renders nothing.
  */
 export function PaymentRequestClaimMount(): null {
   const router = useRouter()

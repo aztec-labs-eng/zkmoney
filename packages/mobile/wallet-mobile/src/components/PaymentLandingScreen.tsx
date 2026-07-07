@@ -33,6 +33,7 @@ import {
   NativeContactsView,
   NativeContactDetailView,
   NativeContactAmountFlowView,
+  NativeRequestPayView,
   NativeTxDetailView,
   NativeQRView,
   type NativeContactPayload,
@@ -66,6 +67,8 @@ import { useAddContactSheet } from "../hooks/useAddContactSheet"
 import { useInlineAddContact } from "../hooks/useInlineAddContact"
 import { usePaymentRequests } from "../hooks/usePaymentRequests"
 import { usePaymentFlow } from "../hooks/usePaymentFlow"
+import { useDeclineRequest } from "../hooks/useDeclineRequest"
+import { formatRequestDateLabel } from "../utils/requestRows"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import { createXmtpSenderAdapter } from "../backend/xmtp/XmtpSenderAdapter"
 import { RequestStorage } from "../utils/requestStorage"
@@ -82,6 +85,28 @@ import {
 
 const paymentsDepositStore = DepositStorage.get(asyncStorageAdapter)
 const paymentsWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
+
+/**
+ * In-flight RequestPay sheet state. The sheet is the unified accept surface for
+ * both intercepted fixed-amount request links (`source: "link"`) and stored
+ * incoming requests (`source: "stored"`); it renders its own
+ * review/sending/success/declined/error steps while `usePaymentFlow` drives the
+ * send underneath.
+ */
+interface ActiveRequestPay {
+  requestId: string
+  requesterTag: string
+  contact: SelectedContact
+  amount: string
+  amountLabel: string
+  dateLabel: string
+  note?: string
+  expiryLabel?: string
+  /** "declined" overrides the flow-derived step; null follows usePaymentFlow. */
+  localStep: "declined" | null
+  /** Where the decline signal goes: a stored row (id flip + signal) or a link packet (signal only). */
+  source: "stored" | "link"
+}
 
 /**
  * Shared contact-picker landing screen, mounted as the root of both the
@@ -249,6 +274,23 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const onchainTransferHandoffRef = useRef(false)
   const { startRefund } = useRefundFlow()
 
+  // ─── RequestPay sheet ─────────────────────────────────────────────────────
+  const [activeRequestPay, setActiveRequestPay] = useState<ActiveRequestPay | null>(null)
+  // Read from the send pipeline's callbacks (fired outside React's render), so
+  // they always see the current sheet without re-subscribing.
+  const activeRequestPayRef = useRef<ActiveRequestPay | null>(null)
+  useEffect(() => {
+    activeRequestPayRef.current = activeRequestPay
+  }, [activeRequestPay])
+  // True only between the user finishing on the success screen and the sheet
+  // exiting. Lets `onSendComplete` tell its two firings apart: the hand-off one
+  // (at signature — keep the sheet up so its "Money sent!" step shows) from the
+  // onDone one (exit). See `handleRequestPayFinished`.
+  const requestPayFinishingRef = useRef(false)
+  // Assigned once `exitRequestPay` is defined (below); the send callbacks call
+  // it via this ref because they close over `onSendComplete`, declared earlier.
+  const exitRequestPayRef = useRef<() => void>(() => {})
+
   // Keep tx-detail behind the confirm sheet; close only when refund is confirmed.
   const handleRefund = useCallback(() => {
     const url = selectedTx?.paylink?.claimURL
@@ -309,7 +351,8 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       receiveLinkVisible ||
       onchainTransferVisible ||
       withdrawActive ||
-      qrVisible,
+      qrVisible ||
+      activeRequestPay !== null,
   )
 
   const paymentsOverlayHidesTabBar =
@@ -323,7 +366,8 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     withdrawActive ||
     addContactSheet.sheetProps.visible ||
     qrVisible ||
-    selectedTx !== null
+    selectedTx !== null ||
+    activeRequestPay !== null
 
   useEffect(() => {
     setTabBarHidden(paymentsOverlayHidesTabBar)
@@ -372,12 +416,14 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     openPaylink?: string
     openContacts?: string
     openRequest?: string
+    openRequestId?: string
   }>()
   const openTagParam = searchParams.openTag
   const openContactIdParam = searchParams.openContactId
   const openPaylinkParam = searchParams.openPaylink
   const openContactsParam = searchParams.openContacts
   const openRequestParam = searchParams.openRequest
+  const openRequestIdParam = searchParams.openRequestId
   // Guard against handling the same param twice (StrictMode double-invoke,
   // re-renders before the param clears, etc.).
   const handledOpenTagRef = useRef<string | null>(null)
@@ -560,11 +606,24 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   // ─── Send / Request flow ────────────────────────────────────────────────
 
   const onSendComplete = useCallback(() => {
+    // RequestPay: the sheet renders its own sending/success steps, so the
+    // hand-off callback must NOT open the contact chat. `onSendComplete` fires
+    // twice for a request-pay send — once at the signature hand-off (flowStep
+    // "handed-off"), once from `onDone` at finish. Only the finish firing
+    // (marked via `requestPayFinishingRef`) exits; the hand-off firing keeps the
+    // sheet up so its "Money sent!" success step shows. Exiting here (rather than
+    // in `handleRequestPayFinished`) batches the state clear with `onDone`'s
+    // `setFlowStep("amount")`, so the re-arm effect can't re-fire on success.
+    if (activeRequestPayRef.current) {
+      if (requestPayFinishingRef.current) {
+        requestPayFinishingRef.current = false
+        exitRequestPayRef.current()
+      }
+      return
+    }
     // Close the amount-entry sheet but keep `selectedContact` so the user
     // lands back on `ContactDetail` for the same contact — they can see
-    // the new transaction appear in the chat history. Previously this
-    // also cleared `selectedContact` and hid `ContactDetail`, which
-    // bounced the user all the way back to the NewPayment root.
+    // the new transaction appear in the chat history.
     setAmountFlowVisible(false)
     setContactDetailVisible(true)
   }, [setAmountFlowVisible, setContactDetailVisible])
@@ -604,6 +663,103 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     // clears UI state — proving keeps running and the proven tx submits.
     wallet: obsidionWallet,
   })
+
+  // ─── RequestPay sheet: step mapping, exit, re-arm, handlers ───────────────
+
+  const declineRequest = useDeclineRequest()
+
+  // The sheet renders its own steps. `localStep` ("declined") wins; otherwise it
+  // follows the send flow. Sends have no "success" flowStep — "handed-off" (at
+  // signature) is the terminal step, so it maps to the sheet's "success".
+  const requestPayStep = useMemo(() => {
+    if (!activeRequestPay) return "review"
+    if (activeRequestPay.localStep) return activeRequestPay.localStep
+    switch (paymentFlow.amountFlowProps.step) {
+      case "sending":
+        return "sending"
+      case "handed-off":
+      case "success":
+        return "success"
+      case "failed":
+        return "error"
+      default:
+        return "review" // confirm | amount
+    }
+  }, [activeRequestPay, paymentFlow.amountFlowProps.step])
+
+  const exitRequestPay = useCallback(() => {
+    setActiveRequestPay(null)
+    router.setParams({ openRequest: undefined, openRequestId: undefined })
+    if (router.canGoBack()) router.back()
+  }, [router])
+  useEffect(() => {
+    exitRequestPayRef.current = exitRequestPay
+  }, [exitRequestPay])
+
+  // Cancel-during-sending lands flowStep back on "amount"; re-arm the confirm
+  // (and its lazy prepare) so a second Send works from the same review sheet.
+  // startConfirm sets flowStep "confirm", so this can't retrigger. The
+  // `localStep` guard keeps it dormant while the declined step is showing, and
+  // the success exit batches its state clear with onDone's `setFlowStep("amount")`
+  // so this never fires on a completed send.
+  useEffect(() => {
+    if (!activeRequestPay || activeRequestPay.localStep) return
+    if (paymentFlow.amountFlowProps.step !== "amount") return
+    paymentFlow.startConfirm({
+      mode: "send",
+      contact: activeRequestPay.contact,
+      amount: activeRequestPay.amount,
+      fulfillsRequestId: activeRequestPay.requestId,
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRequestPay, paymentFlow.amountFlowProps.step])
+
+  const handleRequestPayBack = useCallback(() => {
+    if (requestPayStep !== "review" && requestPayStep !== "error") return
+    paymentFlow.amountFlowProps.onCancelConfirm()
+    exitRequestPay()
+  }, [requestPayStep, paymentFlow.amountFlowProps, exitRequestPay])
+
+  const handleRequestPayDecline = useCallback(() => {
+    const active = activeRequestPayRef.current
+    if (!active) return
+    paymentFlow.amountFlowProps.onCancelConfirm()
+    if (active.source === "stored") {
+      void declineRequest(active.requestId)
+    } else {
+      // Link packet — no local row; resolve the requester and signal directly.
+      void (async () => {
+        try {
+          const resolved = await tagService.resolveL2(active.requesterTag, rollupAddress ?? "")
+          if ("retired" in resolved) return
+          await requestBroadcaster.signalDeclined({
+            recipientXmtpAddress: resolved.xmtpAddress,
+            requestId: active.requestId,
+            networkId: rollupAddress ?? "",
+          })
+        } catch (err) {
+          console.warn("[payments] link request-declined signal failed", err)
+        }
+      })()
+    }
+    setActiveRequestPay((prev) => (prev ? { ...prev, localStep: "declined" } : prev))
+  }, [paymentFlow.amountFlowProps, declineRequest, tagService, rollupAddress, requestBroadcaster])
+
+  const handleRequestPayFinished = useCallback(() => {
+    if (activeRequestPayRef.current?.localStep === "declined") {
+      exitRequestPay()
+      return
+    }
+    // Success finish. Mark finishing so `onDone`'s trailing `onSendComplete`
+    // exits the sheet (batched with its `setFlowStep("amount")`). If the
+    // housekeeping rejects before that firing, exit anyway.
+    requestPayFinishingRef.current = true
+    void paymentFlow.amountFlowProps.onDone().catch((err) => {
+      console.warn("[payments] request-pay finish housekeeping failed", err)
+      requestPayFinishingRef.current = false
+      exitRequestPayRef.current()
+    })
+  }, [exitRequestPay, paymentFlow.amountFlowProps])
 
   // ─── Cross-hook glue handlers ────────────────────────────────────────────
 
@@ -702,28 +858,14 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     [paymentFlow, paymentRequests, selectedContact, setContactDetailVisible, setAmountFlowVisible],
   )
 
-  // Decline an incoming request: flip the local row and signal the requester
-  // over XMTP so their outgoing row shows "Declined". Best-effort — the local
-  // flip always runs; the signal resolves the requester's tag → XMTP address.
+  // Decline an incoming request from the contact chat: the shared hook flips the
+  // local row and best-effort signals the requester over XMTP. The Task 1
+  // emitter refreshes the list, so no explicit refresh here.
   const handleDeclineRequest = useCallback(
     async (event: { nativeEvent: { id: string } }) => {
-      const id = event.nativeEvent.id
-      const target = paymentRequests.findById(id)
-      await paymentRequests.decline(event)
-      if (!target) return
-      try {
-        const resolved = await tagService.resolveL2(target.contactTag, rollupAddress ?? "")
-        if ("retired" in resolved) return
-        await requestBroadcaster.signalDeclined({
-          recipientXmtpAddress: resolved.xmtpAddress,
-          requestId: id,
-          networkId: rollupAddress ?? "",
-        })
-      } catch (err) {
-        console.warn("[payments] request-declined signal failed", err)
-      }
+      await declineRequest(event.nativeEvent.id)
     },
-    [paymentRequests, tagService, rollupAddress, requestBroadcaster],
+    [declineRequest],
   )
 
   // Shareable request-link fulfillment. A `…/request#<fragment>` deeplink routes
@@ -767,21 +909,101 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
     const usd = Number(packet.amountAtomic) / 1_000_000
     if (packet.amountAtomic > 0n && Number.isFinite(usd)) {
+      // Fixed-amount link → open the RequestPay review sheet (startConfirm arms
+      // the lazy prepare gate). No stored row exists for a link, so a decline
+      // signals the requester directly (`source: "link"`).
+      const amountLabel = `$${usd.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`
       paymentFlow.startConfirm({
         mode: "send",
         contact,
         amount: String(usd),
         fulfillsRequestId: packet.requestId,
       })
-    } else {
-      // "Any amount" link — the payer types the amount.
-      paymentFlow.startAmount({ mode: "send", contact, fulfillsRequestId: packet.requestId })
+      setActiveRequestPay({
+        requestId: packet.requestId,
+        requesterTag: packet.requesterTag,
+        contact,
+        amount: String(usd),
+        amountLabel,
+        dateLabel: formatRequestDateLabel(Date.now(), Date.now()),
+        note: packet.note || undefined,
+        expiryLabel: packet.expiresAt
+          ? `${Math.max(1, Math.ceil((packet.expiresAt - Date.now()) / 86_400_000))} days`
+          : undefined,
+        localStep: null,
+        source: "link",
+      })
+      setContactDetailVisible(false)
+      router.setParams({ openRequest: undefined })
+      return
     }
+    // "Any amount" link — the payer types the amount in the existing flow.
+    paymentFlow.startAmount({ mode: "send", contact, fulfillsRequestId: packet.requestId })
     setContactDetailVisible(false)
     setAmountFlowVisible(true)
     router.setParams({ openRequest: undefined })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequestParam])
+
+  // Stored incoming request → RequestPay sheet. Task 5's Send actions (Home
+  // card, pending/activity rows) route here as `?openRequestId=<id>`. A row that
+  // raced to fulfilled/declined/expired elsewhere, or isn't a pending incoming
+  // request, silently drops the param.
+  const handledOpenRequestIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!openRequestIdParam) {
+      handledOpenRequestIdRef.current = null
+      return
+    }
+    if (handledOpenRequestIdRef.current === openRequestIdParam) return
+    handledOpenRequestIdRef.current = openRequestIdParam
+
+    void (async () => {
+      const row = await RequestStorage.findById(openRequestIdParam)
+      const expired = row?.expiresAt != null && Date.now() > row.expiresAt
+      if (!row || row.direction !== "incoming" || row.status !== "pending" || expired) {
+        router.setParams({ openRequestId: undefined })
+        return
+      }
+      const contact: SelectedContact = {
+        id: row.contactTag,
+        name: row.contactTag,
+        tag: row.contactTag,
+        addressKind: "aztec-l2",
+      }
+      setSelectedContact(contact)
+      const amountLabel = `$${row.amount.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`
+      paymentFlow.startConfirm({
+        mode: "send",
+        contact,
+        amount: String(row.amount),
+        fulfillsRequestId: row.id,
+      })
+      setActiveRequestPay({
+        requestId: row.id,
+        requesterTag: row.contactTag,
+        contact,
+        amount: String(row.amount),
+        amountLabel,
+        dateLabel: formatRequestDateLabel(row.createdAt, Date.now()),
+        note: row.note,
+        expiryLabel: row.expiresAt
+          ? `${Math.max(1, Math.ceil((row.expiresAt - Date.now()) / 86_400_000))} days`
+          : undefined,
+        localStep: null,
+        source: "stored",
+      })
+      setContactDetailVisible(false)
+      router.setParams({ openRequestId: undefined })
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequestIdParam])
 
   const handleAmountFlowBack = useCallback(() => {
     paymentFlow.cancel()
@@ -1125,6 +1347,26 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         currentUserAvatarColorHex={currentUserAvatarColors}
         onBack={handleAmountFlowBack}
         {...paymentFlow.amountFlowProps}
+      />
+
+      <NativeRequestPayView
+        style={[StyleSheet.absoluteFill, { zIndex: 3 }]}
+        pointerEvents={activeRequestPay ? "auto" : "none"}
+        visible={!!activeRequestPay}
+        step={requestPayStep}
+        requesterTag={activeRequestPay?.requesterTag ?? ""}
+        amountLabel={activeRequestPay?.amountLabel ?? ""}
+        dateLabel={activeRequestPay?.dateLabel ?? ""}
+        note={activeRequestPay?.note ?? ""}
+        expiryLabel={activeRequestPay?.expiryLabel ?? ""}
+        errorMessage={paymentFlow.amountFlowProps.errorMessage}
+        signing={paymentFlow.amountFlowProps.signing}
+        onBack={handleRequestPayBack}
+        onSendTap={paymentFlow.amountFlowProps.onConfirmTap}
+        onDeclineTap={handleRequestPayDecline}
+        onCancelSending={paymentFlow.amountFlowProps.onRequestLocalCancel}
+        onRetry={paymentFlow.amountFlowProps.onRetry}
+        onFinished={handleRequestPayFinished}
       />
 
       <SendFundsLinkNative
