@@ -158,6 +158,18 @@ vi.mock("../../src/profile/useUserProfile", () => ({
   }),
 }))
 
+// `useRequestRowActions` pulls in `useDeclineRequest` -> `XmtpClientManager` ->
+// the real `@xmtp/react-native-sdk`, which isn't runnable under Node. Neither
+// hook's behavior is under test here (see test/utils/requestRows.test.ts and
+// the request-flow tests for that); stub both so module evaluation doesn't crash.
+vi.mock("../../src/hooks/usePaymentRequests", () => ({
+  usePaymentRequests: () => ({ requests: [], findById: () => undefined }),
+}))
+
+vi.mock("../../src/hooks/useRequestRowActions", () => ({
+  useRequestRowActions: () => ({ onTransactionAction: vi.fn(), onRequestCardAction: vi.fn() }),
+}))
+
 vi.mock("../../src/utils/explorer", () => ({
   l1ExplorerTxUrl: (hash: string) => `https://l1.example/tx/${hash}`,
   l2ExplorerTxEffectsBase: () => "https://l2.example/tx/",

@@ -81,6 +81,9 @@ import { useUserProfile } from "../../src/profile/useUserProfile"
 import { useRefundFlow } from "../../src/refund/useRefundFlow"
 import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
 import { useRequestResult } from "../../src/requests/RequestResultProvider"
+import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
+import { useRequestRowActions } from "../../src/hooks/useRequestRowActions"
+import { transformPaymentRequests } from "../../src/utils/requestRows"
 
 registerBridgeNotificationTargets()
 
@@ -391,10 +394,43 @@ function HomeWithAccount() {
 
   const homeTransactionsJson = useMemo(() => JSON.stringify(homeFeedSplit.settled), [homeFeedSplit])
 
-  const pendingTransactionsJson = useMemo(
-    () => JSON.stringify(homeFeedSplit.pending),
-    [homeFeedSplit],
+  const paymentRequests = usePaymentRequests()
+
+  const requestRows = useMemo(
+    () => transformPaymentRequests(paymentRequests.requests, { now: Date.now() }),
+    [paymentRequests.requests, terminalFlashTick],
   )
+
+  const pendingTransactionsJson = useMemo(
+    () =>
+      JSON.stringify(
+        [...requestRows, ...homeFeedSplit.pending].sort((a, b) => b.timestampMs - a.timestampMs),
+      ),
+    [requestRows, homeFeedSplit],
+  )
+
+  // Newest pending, non-expired incoming request for the Home hero card
+  // (frame 7645-4203). `null` hides the card entirely.
+  const latestRequestJson = useMemo(() => {
+    const now = Date.now()
+    const newest = paymentRequests.requests
+      .filter(
+        (r) =>
+          r.direction === "incoming" &&
+          r.status === "pending" &&
+          (r.expiresAt == null || r.expiresAt > now),
+      )
+      .sort((a, b) => b.createdAt - a.createdAt)[0]
+    if (!newest) return null
+    return JSON.stringify({
+      id: newest.id,
+      tag: newest.contactTag,
+      timestampMs: newest.createdAt,
+      // No digit grouping — matches the feed-row formatters (requestRows.usd, txDetail.formatCurrency).
+      amountFormatted: `-$${newest.amount.toFixed(2)}`,
+      avatarColorHex: avatarColorsForTag(newest.contactTag),
+    })
+  }, [paymentRequests.requests])
 
   const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])
@@ -414,6 +450,16 @@ function HomeWithAccount() {
 
   const { startRefund } = useRefundFlow()
   const requestResult = useRequestResult()
+
+  const findFeedRow = useCallback(
+    (id: string) => mergedTransactions.find((t) => t.id === id),
+    [mergedTransactions],
+  )
+  const { onTransactionAction, onRequestCardAction } = useRequestRowActions({
+    userTag: userTag ?? "",
+    findRow: findFeedRow,
+    startRefund,
+  })
 
   // ─── Top-overlay coordinator ────────────────────────────────────────────
 
@@ -535,6 +581,7 @@ function HomeWithAccount() {
   const handleHomeTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
+      if (paymentRequests.findById(id)) return // request rows act via their buttons only
       const deposit = visibleDeposits.find(
         (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
       )
@@ -567,7 +614,13 @@ function HomeWithAccount() {
         tx: enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx),
       })
     },
-    [mergedTransactions, visibleDeposits, withdrawals, contactsDirectoryForTx],
+    [
+      mergedTransactions,
+      visibleDeposits,
+      withdrawals,
+      contactsDirectoryForTx,
+      paymentRequests.findById,
+    ],
   )
 
   const handleBridgeBubbleTap = useCallback(
@@ -873,10 +926,13 @@ function HomeWithAccount() {
         onBalanceErrorClose={() => handleStubbedTap("balance-error close")}
         onBalanceErrorReport={() => handleStubbedTap("balance-error report")}
         onTransactionTap={handleHomeTransactionTap}
+        onTransactionAction={onTransactionAction}
         onSeeAllTap={handleSeeAllTap}
         isRefreshing={isRefreshing}
         isInitialLoad={!coldStartBalanceSettled}
         onRefresh={handleRefresh}
+        latestRequest={latestRequestJson}
+        onRequestCardAction={onRequestCardAction}
       />
 
       <NativeConnectWalletView

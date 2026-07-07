@@ -24,7 +24,7 @@ import type { PendingTxRecord, ObsidionWallet } from "@obsidion/sdk"
 // `@obsidion/core`, and `@obsidion/contracts/dist` requires Noir codegen
 // that CI doesn't run.
 import { QueueStatus } from "@obsidion/core/constants"
-import { useAztecContext, validateAddress, isZeroAddress } from "@obsidion/front-core"
+import { useAztecContext, validateAddress, isZeroAddress, normalizeTag } from "@obsidion/front-core"
 import { useActivityRowRemediation } from "../src/hooks/useActivityRowRemediation"
 import {
   NativeActivityView,
@@ -70,6 +70,9 @@ import { useUserProfile } from "../src/profile/useUserProfile"
 import { useRefundFlow } from "../src/refund/useRefundFlow"
 import { RefundProgressOverlay } from "../src/refund/RefundProgressOverlay"
 import { useRequestResult } from "../src/requests/RequestResultProvider"
+import { usePaymentRequests } from "../src/hooks/usePaymentRequests"
+import { useRequestRowActions } from "../src/hooks/useRequestRowActions"
+import { transformPaymentRequests } from "../src/utils/requestRows"
 
 /**
  * Resolve a counterparty field to a display string for the activity feed.
@@ -541,6 +544,28 @@ export function transformTransactions(
       legKind: toNativeLegKind(tx.kind),
       flowKind,
       paylink: paylinkDetail ?? undefined,
+      // Row actions (frame 7645-4792). Share is always available on a sent
+      // paylink; Cancel (refund) only once the escrow is reclaimable — the
+      // contract only lets the creator reclaim an EXPIRED link (see the
+      // buildTxDetailDTO note re: cancelReclaim).
+      actions: paylinkDetail
+        ? [
+            ...(paylinkDetail.expirationStatus === "Expired"
+              ? [{ id: "refund", title: "Cancel", style: "neutral" as const }]
+              : []),
+            ...(paylinkDetail.expirationStatus === "Awaiting claim" ||
+            paylinkDetail.expirationStatus === "Expired"
+              ? [
+                  {
+                    id: "share-link",
+                    title: "Share",
+                    style: "gradient" as const,
+                    icon: "share" as const,
+                  },
+                ]
+              : []),
+          ]
+        : undefined,
       // paylink-claim and paylink-refund rows are never cancellable from
       // the Activity surface. `persistPendingRecord` writes a
       // `PendingTxRecord` for every kind (ObsidionWallet.ts:1985-2045), so
@@ -1265,6 +1290,7 @@ export default function ActivityTab() {
   // sheet routes through the shared `RefundFlowProvider`
   const { startRefund } = useRefundFlow()
   const requestResult = useRequestResult()
+  const paymentRequests = usePaymentRequests()
 
   const contactsDirectoryForTx = useContactsDirectory()
   const { lookupByAddress } = contactsDirectoryForTx
@@ -1366,6 +1392,10 @@ export default function ActivityTab() {
   }, [])
 
   const { currentWalletIdentity } = useUserProfile()
+  // Requester identity for the share re-mint — mirrors PaymentLandingScreen's
+  // `currentUserTag` derivation.
+  const currentUserTag =
+    currentWalletIdentity.tag || normalizeTag(currentWalletIdentity.handle) || "you"
 
   const visibleDeposits = useMemo(
     () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
@@ -1390,6 +1420,7 @@ export default function ActivityTab() {
     )
     const inFlightWithdrawals = transformInFlightWithdrawals(withdrawals, now, resolveContactAvatar)
     return [
+      ...transformPaymentRequests(paymentRequests.requests, { now }),
       ...transformTransactions(transactions, resolveTag, {
         pendingTxHashes,
         pendingRecordsByHash,
@@ -1415,9 +1446,20 @@ export default function ActivityTab() {
     resolveTag,
     resolveContactAvatar,
     resolveWalletLabel,
+    paymentRequests.requests,
   ])
 
   const nativeTransactions = useMemo(() => JSON.stringify(mergedTransactions), [mergedTransactions])
+
+  const findFeedRow = useCallback(
+    (id: string) => mergedTransactions.find((t) => t.id === id),
+    [mergedTransactions],
+  )
+  const { onTransactionAction } = useRequestRowActions({
+    userTag: currentUserTag,
+    findRow: findFeedRow,
+    startRefund,
+  })
 
   // Re-derive the open detail-sheet DTO on every render so status writebacks
   // (Pending → Successful, L2 confirmed → Proven, etc.) flip the sheet live
@@ -1535,6 +1577,7 @@ export default function ActivityTab() {
   const handleTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
+      if (paymentRequests.findById(id)) return // request rows act via their buttons only
 
       const deposit = deposits.find((d) => d.depositAddress.toLowerCase() === id.toLowerCase())
       if (deposit) {
@@ -1566,7 +1609,7 @@ export default function ActivityTab() {
         setSelectedTx(enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx))
       }
     },
-    [deposits, withdrawals, mergedTransactions, contactsDirectoryForTx],
+    [deposits, withdrawals, mergedTransactions, contactsDirectoryForTx, paymentRequests.findById],
   )
 
   // Fires when the user taps the contact-identity hero in the tx-detail
@@ -1794,6 +1837,7 @@ export default function ActivityTab() {
         onBack={handleBack}
         onFilterChange={handleFilterChange}
         onTransactionTap={handleTransactionTap}
+        onTransactionAction={onTransactionAction}
       />
 
       <NativeManualTransferView
