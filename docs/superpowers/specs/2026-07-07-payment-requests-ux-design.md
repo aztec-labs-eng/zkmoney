@@ -44,6 +44,13 @@ covers the missing UX so requests are fully visible and actionable, matching six
 3. **Sent-paylink pending rows get Cancel + Share row actions** (frame 2), wired to the existing
    refund provider and `Share.share(tx.paylink)`.
 
+   **Implementation deviation:** Cancel ended up gated to `expirationStatus === "Expired"` rows
+   only, not every pending row as drafted above. The escrow only accepts a sender reclaim once
+   the claim window has closed (`refund_pre_claim`/`refund_post_claim` are timestamp-gated; see
+   DESIGN.md §3.4's cancel-from-history paragraph) — a non-expired row has no on-chain path to
+   cancel regardless of what the UI offers. Share stays available on both "Awaiting claim" and
+   "Expired" rows.
+
 ## 1. `RequestPay` sheet (frame 4 — the unified accept surface)
 
 New native module `NativeRequestPay` (Bridge Module + ExpoView, ViewModel + ContentView under
