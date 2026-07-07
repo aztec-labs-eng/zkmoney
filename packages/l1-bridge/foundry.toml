@@ -15,7 +15,7 @@ remappings = [
   "forge-std/=lib/forge-std/src/",
   # Vendored oxide sources. oxide's #160 reorg split the L1 contracts into
   # src/{core,periphery,generated}/; obsidion mirrors oxide's own foundry.toml
-  # prefix names. TEEPortal.sol imports `@core/interfaces/ITippedPortal.sol`;
+  # prefix names. OxidePortal.sol imports `@core/interfaces/ITippedPortal.sol`;
   # the compile gate also pulls `@periphery/Pool.sol`. `@generated/` is added
   # for parity with oxide's layout (the compile gate does not currently reach it).
   "@core/=../../vendor/oxide/l1-contracts/src/core/",
@@ -34,7 +34,7 @@ remappings = [
 ]
 # @aztec/l1-artifacts is consumed via pnpm; Foundry needs explicit fs read
 # access to traverse out of the package source dir. `vendor/oxide/` is the
-# git submodule that ships TEEPortal + MockPredicate + dependencies.
+# git submodule that ships OxidePortal + MockPredicate + dependencies.
 allow_paths = [
   'node_modules/@aztec/l1-artifacts/l1-contracts',
   '../../vendor/oxide',

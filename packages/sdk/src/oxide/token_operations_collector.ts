@@ -160,7 +160,7 @@ export function collectTokenEffects(
   // Offchain messages (notes delivered via `deliver_offchain_message`) and private events
   // (`self.emit(...).deliver_to(_, OFFCHAIN)`, e.g. TransferEvent receipts) go through the
   // same offchain-effects stream as the TEE accounting records. The TEE only signs the
-  // accounting records defined in asserted_token_contract/src/effects.nr, so filter by both
+  // accounting records defined in oxide_token_contract/src/effects.nr, so filter by both
   // discriminator and serialized length before parsing.
   const tokenOffchainEffects = offchainEffects.filter(
     (e) => e.contractAddress.equals(tokenAddress) && isTokenAccountingEffect(e.data),
@@ -401,7 +401,7 @@ function squashTransientPairs(
     }
     if (nullified.metadataStage !== NoteStage.PENDING_SAME_PHASE) {
       // Cross-phase pending: the note is still inserted into the tree even though it's
-      // nullified in this tx. Not squashable. The asserted_token_contract doesn't currently
+      // nullified in this tx. Not squashable. The oxide_token_contract doesn't currently
       // produce this combo (all ops run in a single phase), so this is a guardrail.
       throw new Error(
         `Cannot squash nullification with creationTxHash=ZERO and metadataStage=${nullified.metadataStage}: ` +

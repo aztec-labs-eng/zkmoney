@@ -7,7 +7,7 @@ import type { ContractServiceOptions, ContractName } from "@obsidion/core/types"
 import OidcKeyRegistryContractArtifactJson from "../artifacts/target/oidc_key_registry/oidc_key_registry-OidcKeyRegistry.json" with { type: "json" }
 import IdentityRegistryContractArtifactJson from "../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json" with { type: "json" }
 import SponsorFPCContractArtifactJson from "../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
-import AssertedTokenContractArtifactJson from "../artifacts/target/asserted_token_contract/asserted_token_contract-AssertedToken.json" with { type: "json" }
+import AssertedTokenContractArtifactJson from "../artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json" with { type: "json" }
 import ObsidionFPCContractArtifactJson from "../artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json" with { type: "json" }
 import ObsidionAccountAlphaArtifactJson from "../artifacts/target/alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json" with { type: "json" }
 import ObsidionAccountAlphaTestArtifactJson from "../artifacts/target/alpha_account_test/obsidion_alpha_account_test-ObsidionAccountAlphaTest.json" with { type: "json" }

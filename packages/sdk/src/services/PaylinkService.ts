@@ -452,7 +452,7 @@ export class PaylinkService extends ServiceBase {
     })
 
     // create the auth witness for the token transfer inside deposit. Paylink's
-    // `deposit` initializer calls `AssertedToken::transfer_private_to_private(
+    // `deposit` initializer calls `OxideToken::transfer_private_to_private(
     // sender, paylink, amount)`. Inside the token, `_validate_from_private`
     // sees `from = sender ≠ msg_sender = paylink`, so it falls through to the
     // authwit branch — this witness is what satisfies it.

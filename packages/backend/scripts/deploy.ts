@@ -19,7 +19,7 @@
  *   --l1RpcUrl            L1 RPC URL for fee bridging
  *   --l1ChainId           L1 chain ID (default: 31337 for sandbox)
  *   --adminSecretKey      Admin account secret key (hex)
- *   --portalAddress       L1 TEEPortal address for bridge (default: EthAddress.ZERO)
+ *   --portalAddress       L1 OxidePortal address for bridge (default: EthAddress.ZERO)
  *   --registryPath        Path to deployed-contracts.json
  *   --sponsoredFpcAddress Override sponsored FPC address
  *   --recompilePaylinks   Recompile paylink contracts offline (no on-chain txs)
@@ -101,7 +101,7 @@ Options:
   --l1RpcUrl <url>            L1 RPC URL for fee bridging
   --l1ChainId <id>            L1 chain ID (default: 31337 for sandbox)
   --adminSecretKey <key>      Admin account secret key (hex)
-  --portalAddress <hex>       L1 TEEPortal address for bridge (default: EthAddress.ZERO)
+  --portalAddress <hex>       L1 OxidePortal address for bridge (default: EthAddress.ZERO)
   --registryPath <path>       Path to deployed-contracts.json
   --recompilePaylinks         Recompile paylink contracts offline (no wallet/PXE/on-chain txs)
   --dryRun                    Print the resolved deploy params and exit before any

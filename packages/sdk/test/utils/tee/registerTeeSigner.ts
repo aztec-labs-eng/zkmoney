@@ -48,7 +48,7 @@ import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { Hex } from "viem"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 
-import type { TEEPortalContract } from "@oxide/l1-contracts"
+import type { OxidePortalContract } from "@oxide/l1-contracts"
 import { splitSecpCoord } from "@oxide/oxide-lib/types.js"
 import { decodeAttestationTbs } from "@oxide/oxide-lib/attestation/attestation_tbs.js"
 import { getCertStagingEntries } from "@oxide/oxide-lib/attestation/cabundle.js"
@@ -69,7 +69,7 @@ export interface RegisterTeeSignerParams {
    *  pointing at the deployed (portal, l2Portal, rollupVersion) tuple. */
   signer: ITEESigner
   /** Typed portal wrapper returned by `deployBridgeContractsWithRealNitro`. */
-  portal: TEEPortalContract
+  portal: OxidePortalContract
   /** Nitro attestation fixture bound to the signer's keys (also from the deploy step). */
   fixture: TestAttestationFixture
   /** Address of the deployed `NitroValidator`. */

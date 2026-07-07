@@ -15,7 +15,7 @@ import { collectTokenEffects } from "../src/oxide/token_operations_collector.js"
 
 const TOKEN = AztecAddress.fromField(new Fr(0x7012n))
 
-// Effect type discriminators, mirroring asserted_token_contract/src/effects.nr
+// Effect type discriminators, mirroring oxide_token_contract/src/effects.nr
 // (and the collector's own constants). WithdrawalEffect and ClaimEffect both
 // serialize to 6 fields, so the leading `typ` byte is what keeps them apart.
 const WITHDRAWAL_EFFECT_TYPE = 3

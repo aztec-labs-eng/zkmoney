@@ -1,10 +1,10 @@
 /**
- * AssertedToken class-id drift sentinel.
+ * OxideToken class-id drift sentinel.
  *
  * Pinned to
- *   `0x276e3b3a71937b995333e0df41a6022065e525b20d4356301ebdf1eb7c3413cf`
- * — the LOCAL-build class id of `vendor/oxide`'s asserted_token_contract at the
- * pinned commit (`fa29149`, oxide `main`), compiled with the same
+ *   `0x200153d4817676678917efa6e833eba2092f5e3a659693811aa421fae25c2889`
+ * — the LOCAL-build class id of `vendor/oxide`'s oxide_token_contract at the
+ * pinned commit (`efa76cc`, oxide `main`), compiled with the same
  * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. It matches the
  * on-chain instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` (the STAGING
  * `v4.current` l2Token, same gitSha), so `VERIFY_ONCHAIN_CLASS_ID=1` passes: the
@@ -12,7 +12,7 @@
  *
  * Re-pin per oxide deployment roll:
  * 1. Bump `vendor/oxide` to the new deploy commit.
- * 2. Run `pnpm build-contracts -c asserted_token_contract`.
+ * 2. Run `pnpm build-contracts -c oxide_token_contract`.
  * 3. Run with `VERIFY_ONCHAIN_CLASS_ID=1` to confirm local-build == on-chain.
  * 4. Update `EXPECTED_CLASS_ID` + `TESTNET_ASSERTED_TOKEN_ADDRESS` to the new
  *    deploy. If they diverge with no pending redeploy, investigate (toolchain
@@ -26,15 +26,15 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 
 const EXPECTED_CLASS_ID =
-  "0x276e3b3a71937b995333e0df41a6022065e525b20d4356301ebdf1eb7c3413cf"
+  "0x200153d4817676678917efa6e833eba2092f5e3a659693811aa421fae25c2889"
 
 const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =
-  "0x0168fbc23985fa2ba6aa80fcf96adae1abc276f1b7fbcf847998cd102731f846"
+  "0x0c3e4fc8b1b671d987fc536a7209d19b7b12b09e98933d6ccd47251b01669444"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 
-describe("AssertedToken class id", () => {
+describe("OxideToken class id", () => {
   it("matches the pinned class id (drift sentinel)", async () => {
     const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken)
     const cls = await getContractClassFromArtifact(artifact)
