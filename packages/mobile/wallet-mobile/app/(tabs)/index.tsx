@@ -83,6 +83,7 @@ import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
 import { useRequestResult } from "../../src/requests/RequestResultProvider"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { useRequestRowActions } from "../../src/hooks/useRequestRowActions"
+import { useMinuteTick } from "../../src/hooks/useMinuteTick"
 import { transformPaymentRequests } from "../../src/utils/requestRows"
 
 registerBridgeNotificationTargets()
@@ -395,10 +396,13 @@ function HomeWithAccount() {
   const homeTransactionsJson = useMemo(() => JSON.stringify(homeFeedSplit.settled), [homeFeedSplit])
 
   const paymentRequests = usePaymentRequests()
+  // Minute tick so a request crossing `expiresAt` drops out of the rows/card
+  // without a storage change to trigger a recompute.
+  const nowTick = useMinuteTick()
 
   const requestRows = useMemo(
-    () => transformPaymentRequests(paymentRequests.requests, { now: Date.now() }),
-    [paymentRequests.requests, terminalFlashTick],
+    () => transformPaymentRequests(paymentRequests.requests, { now: nowTick }),
+    [paymentRequests.requests, nowTick],
   )
 
   const pendingTransactionsJson = useMemo(
@@ -412,13 +416,12 @@ function HomeWithAccount() {
   // Newest pending, non-expired incoming request for the Home hero card
   // (frame 7645-4203). `null` hides the card entirely.
   const latestRequestJson = useMemo(() => {
-    const now = Date.now()
     const newest = paymentRequests.requests
       .filter(
         (r) =>
           r.direction === "incoming" &&
           r.status === "pending" &&
-          (r.expiresAt == null || r.expiresAt > now),
+          (r.expiresAt == null || r.expiresAt > nowTick),
       )
       .sort((a, b) => b.createdAt - a.createdAt)[0]
     if (!newest) return null
@@ -430,7 +433,7 @@ function HomeWithAccount() {
       amountFormatted: `-$${newest.amount.toFixed(2)}`,
       avatarColorHex: avatarColorsForTag(newest.contactTag),
     })
-  }, [paymentRequests.requests])
+  }, [paymentRequests.requests, nowTick])
 
   const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])

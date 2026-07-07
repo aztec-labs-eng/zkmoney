@@ -72,6 +72,7 @@ import { RefundProgressOverlay } from "../src/refund/RefundProgressOverlay"
 import { useRequestResult } from "../src/requests/RequestResultProvider"
 import { usePaymentRequests } from "../src/hooks/usePaymentRequests"
 import { useRequestRowActions } from "../src/hooks/useRequestRowActions"
+import { useMinuteTick } from "../src/hooks/useMinuteTick"
 import { transformPaymentRequests } from "../src/utils/requestRows"
 
 /**
@@ -1291,6 +1292,9 @@ export default function ActivityTab() {
   const { startRefund } = useRefundFlow()
   const requestResult = useRequestResult()
   const paymentRequests = usePaymentRequests()
+  // Minute tick so a request crossing `expiresAt` drops out of the feed
+  // without a storage change to trigger a recompute.
+  const nowTick = useMinuteTick()
 
   const contactsDirectoryForTx = useContactsDirectory()
   const { lookupByAddress } = contactsDirectoryForTx
@@ -1420,7 +1424,7 @@ export default function ActivityTab() {
     )
     const inFlightWithdrawals = transformInFlightWithdrawals(withdrawals, now, resolveContactAvatar)
     return [
-      ...transformPaymentRequests(paymentRequests.requests, { now }),
+      ...transformPaymentRequests(paymentRequests.requests, { now: nowTick }),
       ...transformTransactions(transactions, resolveTag, {
         pendingTxHashes,
         pendingRecordsByHash,
@@ -1447,6 +1451,7 @@ export default function ActivityTab() {
     resolveContactAvatar,
     resolveWalletLabel,
     paymentRequests.requests,
+    nowTick,
   ])
 
   const nativeTransactions = useMemo(() => JSON.stringify(mergedTransactions), [mergedTransactions])
