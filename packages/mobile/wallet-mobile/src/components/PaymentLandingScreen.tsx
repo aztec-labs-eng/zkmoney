@@ -741,7 +741,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       })()
     }
     setActiveRequestPay((prev) => (prev ? { ...prev, localStep: "declined" } : prev))
-  }, [paymentFlow.amountFlowProps, declineRequest, tagService, rollupAddress, requestBroadcaster])
+  }, [paymentFlow.amountFlowProps, declineRequest, rollupAddress, requestBroadcaster])
 
   // Post-hand-off the tx is already submitted — Retry must not re-send; exit
   // and let the activity row track it.

@@ -814,7 +814,7 @@ function HomeWithAccount() {
   const handleQrCopy = useCallback(async () => {
     if (!handshakeQr.payload) return
     try {
-      await Clipboard.setStringAsync(handshakeQr.payload)
+      await setSecureClipboardString(handshakeQr.payload)
     } catch (error) {
       console.warn("[Home] qr-copy failed", error)
     }
