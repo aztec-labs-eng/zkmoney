@@ -1140,9 +1140,11 @@ off to the right to reveal the previous screen already sitting underneath — in
 current screen down to the bare Receive page and then re-animating the previous one in (which left a
 one-frame gap where the Receive page flashed through). Back navigation flips the React step
 immediately and lets `ModalContainerView`'s `isVisible` drive the slide, rather than each screen
-running a manual self-dismiss delay. The flow's only entry is `PaymentLandingScreen`'s
-`onPaymentMethodTap("ethereum-address")` (the Receive page's "From an Ethereum address" card), which
-flips `setReceiveEthVisible(true)` and mounts the wrapper; the Home SIPA deposit flow
+running a manual self-dismiss delay. The flow has two entries, both flipping
+`setReceiveEthVisible(true)` and mounting the wrapper: `PaymentLandingScreen`'s
+`onPaymentMethodTap("ethereum-address")` (the Receive page's "From an Ethereum address" card) and the
+`NativeContactDetailView` "Deposit" button (`onDeposit={handleContactDeposit}`, shown for a saved
+`ethereum-l1` contact beside "Withdraw"); the Home SIPA deposit flow
 (`useSIPADepositFlow`) and its entry points (the Home "Deposit" quick-action and the wallet-thread
 "Deposit again" CTA) are untouched. Because
 this flow lives on the **non-default Receive tab** while an external wallet re-foregrounds the app

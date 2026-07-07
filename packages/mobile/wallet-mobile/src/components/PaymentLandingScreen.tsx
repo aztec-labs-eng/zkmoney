@@ -1058,6 +1058,16 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     requestAnimationFrame(() => onWithdrawFlowStart())
   }, [onWithdrawFlowStart, router, setTabBarHidden])
 
+  const handleContactDeposit = useCallback(() => {
+    if (selectedContact?.addressKind !== "ethereum-l1") return
+    // Contact-scoped entry into the Receive-from-Ethereum flow (ReceiveFromEthNative,
+    // mounted on this page). The overlay-visibility effect hides the tab bar while
+    // `receiveEthVisible`, so no manual tab-bar handling is needed.
+    setContactDetailVisible(false)
+    setSelectedContact(null)
+    setReceiveEthVisible(true)
+  }, [selectedContact, setContactDetailVisible, setReceiveEthVisible])
+
   const handleContactWithdraw = useCallback(() => {
     if (selectedContact?.addressKind !== "ethereum-l1" || !selectedContact.address) return
     const targetAddress = selectedContact.address
@@ -1321,6 +1331,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         }}
         onSend={() => handleStartFlow("send")}
         onRequest={() => handleStartFlow("request")}
+        onDeposit={handleContactDeposit}
         onWithdraw={handleContactWithdraw}
         onCancelRequest={paymentRequests.cancel}
         onCancelPayment={() => {
