@@ -3,16 +3,24 @@
 #
 #   1. bring up the dual-rollup harness (vendor/oxide/migration/harness): one anvil L1,
 #      v4 rollup canonical on :8080, v5 rollup registered on :8081
-#   2. prepare a v4-pinned worktree of this repo (branch $V4_REF, own node_modules —
-#      two Aztec versions can never share one dependency tree)
-#   3. asserted seed (v4 tree, :8080): alpha account funded with portal-backed
+#   2. ensure the v4 snapshot exists (scripts/snapshot-v4.sh cuts it if absent) and
+#      npm-install it under packages/mobile/generations/v4 — the v4 phases run against
+#      this committed-reproduced snapshot, NOT a test-time worktree build. Living test
+#      helpers are vendored into generations/v4/tests/_vendored.
+#   3. asserted seed (generations/v4/tests, :8080): alpha account funded with portal-backed
 #      AssertedToken (the constrained-delivery token — the suite's only substrate)
 #      via a real L1 deposit → L2 claim, plus transfers
 #   4. governance cutover, then v4-exit (freeze + frozen-notes escape to L1)
 #   5. migration.test.ts + reclaim.test.ts in THIS tree against :8081
 #
-# Every step is idempotent; re-running skips completed work. See README.md for
-# prerequisites (docker, foundry, jq, both aztec-up toolchains).
+# v4 and v5 suites run concurrently from one checkout — separate dependency roots
+# (generations/v4 vs the workspace), separate ports (:8080 / :8081), separate PXE
+# state. Every step is idempotent; re-running skips completed work. See README.md
+# for prerequisites (docker, foundry, jq, both aztec-up toolchains).
+#
+# The alpha worktree ($V4_TREE) is used only as the snapshot factory (by
+# scripts/snapshot-v4.sh) and as the source of the frozen v4 test helpers — never
+# built or installed in the test path.
 #
 # Env overrides:
 #   V4_TREE       path to the v4 worktree   (default: <repo>/../obsidion-wallet-migration-v4)
@@ -66,105 +74,74 @@ else
   make -C "$HARNESS_DIR" up
 fi
 
-# ---------------------------------------------------------------- 2. v4 worktree
-if [[ ! -d "$V4_TREE" ]]; then
-  log "creating v4 worktree at $V4_TREE (ref $V4_REF)"
-  git -C "$REPO_ROOT" worktree add "$V4_TREE" "$V4_REF"
+# ---------------------------------------------------------------- 2. v4 snapshot
+# The v4 phases run against the committed-reproduced snapshot under
+# generations/v4 (no in-tree v4 sdk build, no test-time worktree checkout). The
+# snapshot itself is cut by scripts/snapshot-v4.sh, which owns the heavy work
+# (worktree + oxide bootstrap + Noir compile). Here we only ensure it exists,
+# npm-install it, and vendor the living test helpers into it.
+SNAP="$REPO_ROOT/packages/mobile/generations/v4"
+V4_TESTS="$SNAP/tests"
+if [[ ! -f "$SNAP/sdk/package.json" || ! -f "$SNAP/SNAPSHOT.json" ]]; then
+  log "v4 snapshot absent — cutting it (scripts/snapshot-v4.sh; heavy first run)"
+  "$REPO_ROOT/scripts/snapshot-v4.sh"
 fi
-V4_VER="$(aztec_ver "$V4_TREE/packages/sdk/package.json")"
-log "v4 tree pins Aztec $V4_VER"
+V4_VER="$(jq -r '.aztecVersion' "$SNAP/SNAPSHOT.json")"
+log "v4 snapshot pins Aztec $V4_VER (alpha $(jq -r '.sourceCommit[0:9]' "$SNAP/SNAPSHOT.json"))"
 
-if [[ ! -f "$V4_TREE/vendor/oxide/bootstrap.sh" && -f "$V4_TREE/.gitmodules" ]]; then
-  # Clone from the main checkout's local oxide (SSH to the private remote is
-  # typically denied); the alpha-pinned commit is present in the local history.
-  log "initializing vendor/oxide submodule in v4 tree (from local clone)"
-  git -C "$V4_TREE" -c protocol.file.allow=always \
-    -c submodule.vendor/oxide.url="$REPO_ROOT/vendor/oxide" \
-    submodule update --init vendor/oxide ||
-    die "vendor/oxide submodule init failed — the alpha-pinned oxide commit must exist in $REPO_ROOT/vendor/oxide"
-fi
-
-if [[ ! -d "$V4_TREE/node_modules" ]]; then
-  log "pnpm install in v4 tree"
-  (cd "$V4_TREE" && pnpm install)
+if [[ ! -d "$SNAP/node_modules/@obsidion/sdk-impl-v4" ]]; then
+  log "npm ci in the v4 snapshot (installs + applies the syncContractNotes PXE patch)"
+  (cd "$SNAP" && npm ci 2>/dev/null || npm install)
 fi
 
-# Ensure the v4 tree's @aztec/pxe carries the on-demand note-sync patch (adds public
-# `syncContractNotes`) — a superset of the autoSync patch the alpha branch already ships. The
-# paylink-escrow exit reads the escrow's AssertedNote out of the PXE note store via this method.
-# Copy this tree's canonical patch in and reinstall so pnpm re-applies from pristine. Idempotent:
-# skipped once the installed PXE already exposes the method.
-V4_PXE_PATCH="$REPO_ROOT/patches/@aztec__pxe@4.3.0.patch"
-if [[ -f "$V4_PXE_PATCH" ]] &&
-  ! grep -rqs "syncContractNotes" "$V4_TREE"/node_modules/.pnpm/@aztec+pxe@*/node_modules/@aztec/pxe/dest/pxe.js; then
-  log "applying syncContractNotes PXE patch in v4 tree (reinstall to re-apply)"
-  mkdir -p "$V4_TREE/patches"
-  cp "$V4_PXE_PATCH" "$V4_TREE/patches/@aztec__pxe@4.3.0.patch"
-  (cd "$V4_TREE" && pnpm install --no-frozen-lockfile)
-fi
-
-# Artifacts are cached per worktree; the version marker catches the stale-artifact
-# case (Aztec pin changed → embedded vks are the wrong bb format) that a bare
-# existence check can't.
-ART_MARKER="$V4_TREE/packages/contracts/src/artifacts/target/.aztec-version"
-if [[ ! -f "$V4_TREE/packages/contracts/src/artifacts/target/wonderland_token/token_contract-Token.json" ]] ||
-  [[ "$(cat "$ART_MARKER" 2>/dev/null)" != "$V4_VER" ]]; then
-  log "compiling v4 Noir contracts (VERSION=$V4_VER, needs aztec-up install $V4_VER; ~10-20min)"
-  (cd "$V4_TREE" && PATH="$HOME/.aztec/versions/$V4_VER/bin:$PATH" VERSION="$V4_VER" pnpm build-contracts)
-  mkdir -p "$(dirname "$ART_MARKER")" && printf '%s' "$V4_VER" > "$ART_MARKER"
-fi
-
-if [[ ! -d "$V4_TREE/packages/sdk/dist" ]]; then
-  log "building v4 sdk chain"
-  (cd "$V4_TREE/packages/sdk" && pnpm build)
-fi
+# Vendor the LIVING test helpers into generations/v4/tests/_vendored/ (gitignored
+# — this repo's code, not frozen snapshot content). Two provenances: the ch/v5
+# dual-tree files come from this branch; the shared v4 helpers come frozen with
+# the alpha sources (the snapshot cut leaves an alpha worktree at $V4_TREE). All
+# deep `../../src/...` imports rewrite to the snapshot's @obsidion/sdk-impl-v4
+# export surface. See DESIGN.md §3.4 (generation coexistence).
+log "vendoring v4 test helpers into $V4_TESTS/_vendored"
+V="$V4_TESTS/_vendored"
+rm -rf "$V"; mkdir -p "$V/migration" "$V/utils/tee" "$V/services/paylink"
+cp "$SDK_DIR/test/migration/oxideStackHarness.ts" "$V/migration/"
+cp "$SDK_DIR/src/services/MigrationService.ts" "$V/services/"
+cp "$SDK_DIR/src/services/paylink/paylinkEscrowNotes.ts" "$V/services/paylink/"
+[[ -d "$V4_TREE/packages/sdk" ]] ||
+  die "alpha worktree missing at $V4_TREE — needed for the frozen v4 test helpers; run scripts/snapshot-v4.sh first"
+for f in test/utils/assertedTokenOxideSandbox.ts test/utils/helper.ts test/utils/constants.ts; do
+  cp "$V4_TREE/packages/sdk/$f" "$V/utils/" 2>/dev/null || true
+done
+cp "$V4_TREE/packages/sdk/test/utils/tee/ITEESigner.ts" "$V/utils/tee/"
+cp "$V4_TREE/packages/sdk/test/utils/tee/registerTeeSigner.ts" "$V/utils/tee/"
+python3 - "$V" <<'PY'
+import re, os, sys
+for root, _, files in os.walk(sys.argv[1]):
+    for f in files:
+        if not f.endswith(".ts"): continue
+        p = os.path.join(root, f); s = open(p).read()
+        s = re.sub(r'from "(\.\./)+src/utils/helper\.js"', 'from "@obsidion/sdk-impl-v4/utils/helper.js"', s)
+        s = re.sub(r'from "(\.\./)+src/obsidion/ObsidionWalletTest\.js"', 'from "@obsidion/sdk-impl-v4/test"', s)
+        s = re.sub(r'from "(\.\./)+src/obsidion/ObsidionWalletBackend\.js"', 'from "@obsidion/sdk-impl-v4/backend"', s)
+        s = re.sub(r'from "(\.\./)+src/[^"]*"', 'from "@obsidion/sdk-impl-v4"', s)
+        open(p, "w").write(s)
+PY
 
 # ---------------------------------------------------------------- 3. asserted seed on v4
 # AssertedToken (the constrained-delivery token) is the ONLY substrate in this suite.
 ASSERTED_HANDOFF="$STATE_DIR/asserted-handoff.json"
-PXE_DIR="$V4_TREE/packages/sdk/pxe-migration-asserted"
-mkdir -p "$V4_TREE/packages/sdk/test/migration" "$STATE_DIR"
-
-# Forge artifacts (loadMockERC20Artifact reads out/); l1-bridge's pnpm build is tsc-only.
-if [[ ! -f "$V4_TREE/packages/l1-bridge/out/StealthDeposit.t.sol/MockERC20.json" ]]; then
-  log "forge build in v4 l1-bridge"
-  (cd "$V4_TREE/packages/l1-bridge" && forge build)
-fi
-
-# Escape-door circuit artifact (proof-generation input; gitignored upstream). Gate on
-# bytecode, not file presence — a failed compile can leave an empty {} stub. Direct
-# nargo compile: bootstrap.sh needs a yarn-layout aztec CLI this pnpm tree lacks, and
-# its bb write_vk step only feeds verifier regen (the .sol verifier is committed).
-ESC_JSON="$V4_TREE/vendor/oxide/noir-projects/frozen_notes_escape_door/target/frozen_notes_escape_door.json"
-if ! jq -e '.bytecode' "$ESC_JSON" >/dev/null 2>&1; then
-  log "compiling frozen_notes_escape_door circuit (aztec-nargo $V4_VER)"
-  (cd "$V4_TREE/vendor/oxide/noir-projects/frozen_notes_escape_door" &&
-    "$HOME/.aztec/versions/$V4_VER/bin/aztec-nargo" compile --silence-warnings \
-      --package frozen_notes_escape_door)
-  jq -e '.bytecode' "$ESC_JSON" >/dev/null || die "escape-door circuit compile produced no bytecode"
-fi
-
-cp "$SDK_DIR/test/migration/oxideStackHarness.ts" \
-  "$SDK_DIR/test/migration/v4-asserted-seed.test.ts" \
-  "$SDK_DIR/test/migration/v4-exit.test.ts" \
-  "$V4_TREE/packages/sdk/test/migration/"
-# The exit test consumes the user-perspective migration steps from the SDK service, which the
-# alpha branch doesn't have — copy it in (dual-tree source-compatible, like the harness).
-cp "$SDK_DIR/src/services/MigrationService.ts" "$V4_TREE/packages/sdk/src/services/"
-# Paylink escrow note-discovery adapter (NoteDao → NullificationEffectData) is ch/v5-only; the exit
-# test imports it. Dual-tree source-compatible (only oxide hash helpers + the patched PXE method).
-cp "$SDK_DIR/src/services/paylink/paylinkEscrowNotes.ts" "$V4_TREE/packages/sdk/src/services/paylink/"
+PXE_DIR="$SNAP/pxe-migration-asserted"
+mkdir -p "$STATE_DIR"
 
 if [[ -f "$ASSERTED_HANDOFF" && "${FORCE_SEED:-0}" != "1" ]]; then
   log "asserted handoff exists, skipping phase-2 seed"
 else
-  log "phase-2 seed: portal-backed AssertedToken balance on v4"
-  (cd "$V4_TREE/packages/sdk" &&
+  log "phase-2 seed: portal-backed AssertedToken balance on v4 (snapshot @ :8080)"
+  (cd "$V4_TESTS" &&
     AZTEC_NODE_URL="http://localhost:8080" \
     MIGRATION_ASSERTED_SEED=1 \
     MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
     MIGRATION_PXE_DIR="$PXE_DIR" \
-    npx vitest run test/migration/v4-asserted-seed.test.ts)
+    npx vitest run v4-asserted-seed.test.ts)
 fi
 [[ -f "$ASSERTED_HANDOFF" ]] || die "phase-2 seed did not produce $ASSERTED_HANDOFF"
 
@@ -173,17 +150,17 @@ log "governance cutover (make upgrade; idempotent)"
 make -C "$HARNESS_DIR" upgrade
 
 # ---------------------------------------------------------------- 6. phase 2: exit from demoted v4
-# The exit runs in the v4-pinned Node subprocess (pure Node, native bindings — two
-# Aztec versions can't share one node_modules, so the v4 side stays out-of-process).
+# The exit runs against the v4 snapshot (its own npm install — two Aztec versions
+# can't share one node_modules, so the v4 side stays isolated under generations/v4).
 if jq -e '.exitedAmount' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
   log "exit already recorded, skipping frozen-notes escape"
 else
-  log "phase-2 exit: freeze v4 portal + frozen-notes escape to L1"
-  (cd "$V4_TREE/packages/sdk" &&
+  log "phase-2 exit: freeze v4 portal + frozen-notes escape to L1 (snapshot @ :8080)"
+  (cd "$V4_TESTS" &&
     AZTEC_NODE_URL="http://localhost:8080" \
     MIGRATION_EXIT=1 \
     MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
-    npx vitest run test/migration/v4-exit.test.ts)
+    npx vitest run v4-exit.test.ts)
 fi
 jq -e '.exitedAmount' "$ASSERTED_HANDOFF" >/dev/null || die "exit did not record exitedAmount"
 

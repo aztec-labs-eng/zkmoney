@@ -1,22 +1,30 @@
 /**
  * Origin-path-scoped v4 generation resolver.
  *
- * Two aztec.js versions coexist in one Metro bundle only under distinct
- * physical installs. The v4 stack lives under packages/mobile/generations/v4
- * (its node_modules holds v4 copies of EVERY @aztec package, including the
- * native forks — the shared workspace forks must never leak in). This rule
- * fires only when the importing module is part of the v4 generation and
- * resolves @aztec/* into the v4 root.
+ * Two Aztec stacks coexist in one Metro bundle only under distinct physical
+ * installs. The v4 stack lives under packages/mobile/generations/v4 (its
+ * node_modules holds v4 copies of every versioned package — the @aztec native
+ * forks and the frozen @obsidion/@oxide snapshot — which the shared v5
+ * workspace copies must never leak into). This rule fires only when the
+ * importing module is part of the v4 generation and resolves the versioned
+ * scopes (@aztec, @obsidion, @oxide) into the v4 root. Other scopes (react,
+ * react-native, polyfills) stay shared.
  *
  * Transitivity is load-bearing: any module this rule resolves lives under the
  * v4 root, so its own imports have originModulePath under the root and the
  * rule keeps applying — v4's internal @aztec/foundation import lands on the v4
- * copy, not the shared fork.
+ * copy, not the shared fork, and the frozen sdk's @obsidion/contracts import
+ * lands on the v4 snapshot.
  */
 const path = require("path")
 const fs = require("fs")
 
 const DEBUG = process.env.METRO_RESOLVER_DEBUG === "1"
+
+// Scopes whose resolution is version-specific: the v4 generation carries its
+// own frozen copies, so a v4-origin import of any of these must land in the v4
+// root, never on the shared v5 workspace copy.
+const V4_REWRITE_SCOPES = ["@aztec/", "@obsidion/", "@oxide/"]
 
 // A module belongs to the v4 generation when it lives under either root.
 const V4_ORIGIN_MARKERS = [
@@ -46,13 +54,13 @@ function resolveExportEntry(pkgDir, entry) {
 }
 
 /**
- * Resolve an @aztec/* import from a v4-origin module into the v4 physical
+ * Resolve a versioned-scope import from a v4-origin module into the v4 physical
  * install. Returns a Metro resolution or null (fall through to shared rules).
  */
 function resolveV4Generation(context, moduleName, options = {}) {
   const v4Root = options.v4Root || DEFAULT_V4_ROOT
   if (!isV4Origin(context && context.originModulePath, v4Root)) return null
-  if (!moduleName.startsWith("@aztec/")) return null
+  if (!V4_REWRITE_SCOPES.some((scope) => moduleName.startsWith(scope))) return null
 
   // Split "@aztec/foundation/fields" -> pkg "@aztec/foundation", subpath "./fields"
   const parts = moduleName.split("/")

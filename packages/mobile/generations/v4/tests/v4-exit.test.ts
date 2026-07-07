@@ -29,18 +29,18 @@ import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { TEEPortalContract } from "@oxide/l1-contracts"
 import { TxHash } from "@aztec/stdlib/tx"
 import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
-import { getSponsoredFeePaymentMethod, DEFAULT_CONTRACTS, TokenService } from "../../src/index.js"
-import { MigrationService } from "../../src/services/MigrationService.js"
-import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { discoverPaylinkEscrowNotes } from "../../src/services/paylink/paylinkEscrowNotes.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { sendEmptyTxs } from "../../src/utils/helper.js"
+import { getSponsoredFeePaymentMethod, DEFAULT_CONTRACTS, TokenService } from "@obsidion/sdk-impl-v4"
+import { MigrationService } from "./_vendored/services/MigrationService.js"
+import { PaylinkService } from "@obsidion/sdk-impl-v4"
+import { discoverPaylinkEscrowNotes } from "./_vendored/services/paylink/paylinkEscrowNotes.js"
+import { EcdsaK256AlphaAuthProvider } from "@obsidion/sdk-impl-v4"
+import { sendEmptyTxs } from "@obsidion/sdk-impl-v4/utils/helper.js"
 import {
   EXIT_RECIPIENT_ADDRESS,
   MIGRATION_RELAYER_KEY,
   erc20BalanceOf,
   setupHarnessWallet,
-} from "./oxideStackHarness.js"
+} from "./_vendored/migration/oxideStackHarness.js"
 import { createPublicClient, http } from "viem"
 
 const HANDOFF = process.env.MIGRATION_ASSERTED_HANDOFF
@@ -71,7 +71,13 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       const teeSigner = new LocalTeeSigner(Buffer32.fromString(handoff.teeSecretKey), {
         l1Portal: TeeEthAddress.fromString(handoff.tokenPortal),
         l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+        // Dual-tree: v5 oxide's BridgeContext names the L2 address `l2Bridge`;
+        // the v4-pinned oxide's PortalContext names it `l2Portal` (that's what
+        // LocalTeeSigner.tokenAddress reads). Pass both — each version ignores
+        // the other's key. Without l2Portal, the v4 signer's tokenAddress is
+        // undefined and validateSpends' siloed-note-hash serialization throws.
         l2Bridge: AztecAddress.fromString(handoff.tokenL2),
+        l2Portal: AztecAddress.fromString(handoff.tokenL2),
         rollupVersion: BigInt(handoff.rollupVersion),
       })
 
@@ -203,10 +209,10 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       const paylinks: any[] = handoff.paylinks ?? []
       if (paylinks.length > 0) {
         const { derivePaylinkKeys, registerPaylinkContractWithKeys } = (await import(
-          "../../src/services/paylink/paylinkKeys.js"
+          "../sdk/dist/services/paylink/paylinkKeys.js"
         )) as any
         const { makePaylinkSpendMetadataResolver } = (await import(
-          "../../src/services/paylink/paylinkSpendMetadata.js"
+          "../sdk/dist/services/paylink/paylinkSpendMetadata.js"
         )) as any
 
         const tokenService = await TokenService.create(wallet, account, undefined, teeSigner)

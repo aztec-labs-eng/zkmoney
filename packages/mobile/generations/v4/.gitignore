@@ -1,0 +1,19 @@
+# The frozen v4 snapshot is REPRODUCED by scripts/snapshot-v4.sh, not committed
+# (see README.md). Only the reproduction inputs are tracked — this file,
+# package.json, README.md, and scripts/. Everything the cut generates is ignored:
+# the vendored dists, the oxide build output, the circuit artifacts, the copied
+# PXE patch, the provenance stamp, the lockfile, and the npm install.
+/sdk/
+/contracts/
+/core/
+/l1-bridge/
+/proving-progress/
+/oxide/
+/patches/
+/SNAPSHOT.json
+/package-lock.json
+node_modules/
+
+# The runner copies the living test helpers (this branch's dual-tree sources +
+# the frozen alpha helpers) in here at run time — reproduced, not committed.
+/tests/_vendored/

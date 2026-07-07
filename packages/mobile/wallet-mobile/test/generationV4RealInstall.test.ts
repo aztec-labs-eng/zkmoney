@@ -11,6 +11,10 @@ const { resolveV4Generation } = require("../metroResolvers/generationV4Resolver"
  */
 const V4_ROOT = path.resolve(__dirname, "../../generations/v4")
 const INSTALLED = fs.existsSync(path.join(V4_ROOT, "node_modules/@aztec/aztec.js/package.json"))
+// The @obsidion snapshot is cut separately (scripts/snapshot-v4.sh); the base
+// @aztec tarball install can exist before it does, so gate the snapshot
+// assertion independently.
+const SNAPSHOT_CUT = fs.existsSync(path.join(V4_ROOT, "node_modules/@obsidion/contracts/package.json"))
 
 describe.skipIf(!INSTALLED)("generationV4Resolver against the real v4 install", () => {
   const ctx = { originModulePath: "/repo/packages/mobile/obsidion/sdk-mobile-v4/src/index.ts" }
@@ -28,6 +32,15 @@ describe.skipIf(!INSTALLED)("generationV4Resolver against the real v4 install", 
     expect(pkg.version.startsWith("4.")).toBe(true)
     // bare specifier has no export in v4 — falls through rather than mis-resolving
     expect(resolveV4Generation(ctx, "@aztec/aztec.js", { v4Root: V4_ROOT })).toBeNull()
+  })
+
+  it.skipIf(!SNAPSHOT_CUT)("@obsidion/* resolves into the v4 snapshot, not the shared v5 workspace copy", () => {
+    // The frozen sdk snapshot lives in the v4 install; a v4-origin @obsidion
+    // import must land there, never on the live v5 workspace package.
+    const r = resolveV4Generation(ctx, "@obsidion/contracts", { v4Root: V4_ROOT })
+    expect(r).not.toBeNull()
+    expect(r!.filePath.startsWith(path.join(V4_ROOT, "node_modules"))).toBe(true)
+    expect(fs.existsSync(r!.filePath)).toBe(true)
   })
 
   it("the shared (v5) install remains a different physical copy", () => {
