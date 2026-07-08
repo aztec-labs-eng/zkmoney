@@ -937,12 +937,12 @@ a system `.sheet` (see the sheet-chrome paragraph below for why iOS 26 forces th
 custom overlay has no built-in swipe-to-dismiss, the card re-implements it: a downward drag follows
 the finger (the scrim lightens as it moves) and dismisses past a distance/velocity threshold, else
 springs back — gated to the confirm step so a drag can't tear the modal off mid-proving. Amounts
-render signless and decimal-trimmed ("$10", not "$10.00"). Tapping "Confirm & request" opens a
-5-second undo window (frame 10: a gradient "Cancel (Ns)" button) before the request is persisted: on
-timeout `usePaymentFlow` calls `addOutgoingRequest` and returns to the chat (no success screen — the
-"Requested" bubble appears, frame 11); cancelling within the window aborts with nothing persisted
-and returns to the confirm step. The window is requester-side/local; once it elapses the request is
-announced to the requestee over XMTP (`RequestDelivery.announce` → `RequestBroadcaster`). Tapping
+render signless and decimal-trimmed ("$10", not "$10.00"). Tapping "Confirm & request" persists the
+request and returns to the chat immediately — no undo window, no success screen: `usePaymentFlow`
+calls `addOutgoingRequest` and the "Requested" bubble appears (frame 11), while the confirmation
+sheet dismisses (only the send flow uses the `.sending` step). The request is requester-side/local;
+delivery to the requestee over XMTP (`RequestDelivery.announce` → `RequestBroadcaster`) fires in the
+background, independent of the local row. Tapping
 the resulting "Requested" chat bubble opens the request-detail sheet (frame 7458-4898, the
 `ContactChatDetailSheet` `.outgoingRequest` variant): a "Requested" pill + the signless amount + a
 "Request from @tag.zk.money" card with a purple→cyan gradient border + a Date / Fees / Transaction

@@ -322,12 +322,6 @@ export function usePaymentFlow({
   const [signing, setSigning] = useState(false)
   const [flowContact, setFlowContact] = useState<SelectedContact | null>(null)
   // Seconds left in the request "Cancel (Ns)" undo window.
-  // Request-only — the send flow no longer uses a timed undo window (it shows
-  // the paylink-style Cancel button and hands off at signature instead).
-  // 0 when not in a window. Drives the request `.sending` CTA.
-  const [cancelCountdown, setCancelCountdown] = useState(0)
-  const cancelWindowTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
   // ─── Parked-prove state ──────────────────────────────────────────────────
   //
   // `parkedProveStatus` mirrors the wallet's slot status; updated via the
@@ -1274,26 +1268,22 @@ export function usePaymentFlow({
     teardownPrepare,
   ])
 
-  const clearCancelWindowTimer = useCallback(() => {
-    if (cancelWindowTimerRef.current) {
-      clearInterval(cancelWindowTimerRef.current)
-      cancelWindowTimerRef.current = null
-    }
-  }, [])
-
-  // Persist the request and return to the chat once the 5s undo window elapses.
-  // No success screen — frame 11 shows the chat with the "Requested" bubble
-  // directly. Guarded on `flowContact` so a torn-down flow (back/cancel) no-ops.
-  const finalizeRequest = useCallback(async () => {
-    clearCancelWindowTimer()
-    setCancelCountdown(0)
-    if (!flowContact) return
+  // Confirm & request → persist the request and return to the chat with the
+  // "Requested" bubble immediately (no success screen — frame 11 is the chat).
+  // Delivery to the contact runs in the background inside `addOutgoingRequest`,
+  // so there's no wait. `requestFinalizing` guards the async gap against a
+  // double-tap; guarded on `flowContact` so a torn-down flow no-ops.
+  const requestFinalizingRef = useRef(false)
+  const handleConfirmRequest = useCallback(async () => {
+    if (!flowContact || requestFinalizingRef.current) return
     const amount = parseFloat(enteredAmount)
     if (!Number.isFinite(amount) || amount <= 0) {
       setFlowStep("failed")
       setFlowError("Invalid amount")
       return
     }
+    setFlowError("")
+    requestFinalizingRef.current = true
     try {
       await addOutgoingRequest({ contactTag: flowContact.tag, amount, asset: "USDC" })
       setFlowStep("amount")
@@ -1303,64 +1293,16 @@ export function usePaymentFlow({
     } catch (err) {
       setFlowError(err instanceof Error ? err.message : "Could not save request")
       setFlowStep("failed")
+    } finally {
+      requestFinalizingRef.current = false
     }
-  }, [clearCancelWindowTimer, flowContact, enteredAmount, addOutgoingRequest, onRequestComplete])
+  }, [flowContact, enteredAmount, addOutgoingRequest, onRequestComplete])
 
-  // The interval captures its callback at creation; keep a ref to the latest
-  // `finalizeRequest` so it always sees current `flowContact`/`enteredAmount`.
-  const finalizeRequestRef = useRef(finalizeRequest)
-  useEffect(() => {
-    finalizeRequestRef.current = finalizeRequest
-  }, [finalizeRequest])
-
-  // Confirm & request → open the 5s undo window rather than
-  // persisting immediately. The countdown ticks 5→0; at 0 the request is
-  // finalized. Tapping "Cancel (Ns)" within the window aborts it.
-  const handleConfirmRequest = useCallback(() => {
-    if (!flowContact) return
-    const amount = parseFloat(enteredAmount)
-    if (!Number.isFinite(amount) || amount <= 0) {
-      setFlowStep("failed")
-      setFlowError("Invalid amount")
-      return
-    }
-    setFlowError("")
-    setFlowStep("sending")
-    setCancelCountdown(5)
-    clearCancelWindowTimer()
-    cancelWindowTimerRef.current = setInterval(() => {
-      setCancelCountdown((n) => {
-        if (n <= 1) {
-          clearCancelWindowTimer()
-          void finalizeRequestRef.current()
-          return 0
-        }
-        return n - 1
-      })
-    }, 1000)
-  }, [flowContact, enteredAmount, clearCancelWindowTimer])
-
-  // Cancel within the undo window: abort, no request created, back to Confirm.
-  const abortRequestWindow = useCallback(() => {
-    clearCancelWindowTimer()
-    setCancelCountdown(0)
-    setFlowStep("confirm")
-  }, [clearCancelWindowTimer])
-
-  // Clear any running window timer on unmount.
-  useEffect(() => clearCancelWindowTimer, [clearCancelWindowTimer])
-
-  // The confirmation sheet's `.sending` Cancel: a request aborts the undo
-  // window; a send closes the window and aborts the in-flight prove off-chain.
+  // The confirmation sheet's `.sending` Cancel (send flow only): aborts the
+  // in-flight prove off-chain. A request no longer enters `.sending`.
   const onSendingCancel = useCallback(() => {
-    if (flowMode === "request") {
-      abortRequestWindow()
-    } else {
-      clearCancelWindowTimer()
-      setCancelCountdown(0)
-      cancel()
-    }
-  }, [flowMode, abortRequestWindow, clearCancelWindowTimer, cancel])
+    cancel()
+  }, [cancel])
 
   const onConfirmTap = useCallback(() => {
     if (flowMode === "send") {
@@ -1373,7 +1315,7 @@ export function usePaymentFlow({
       // detached, surfacing on the chat bubble + Activity row.
       void handleConfirmSend()
     } else {
-      handleConfirmRequest()
+      void handleConfirmRequest()
     }
   }, [flowMode, handleConfirmSend, handleConfirmRequest])
 
@@ -1614,7 +1556,6 @@ export function usePaymentFlow({
     provingStage,
     provingElapsed,
     signing,
-    cancelCountdown,
     failureKind,
     successTitle: successCopy.title,
     successSubtitle: successCopy.subtitle,

@@ -19,7 +19,9 @@ interface AddOutgoingArgs {
  * `addOutgoing` awaits `refresh()` before resolving — callers (and
  * `usePaymentFlow`) rely on `requests` being up-to-date by the time the
  * promise resolves so the new bubble is in the chat by the time success UI
- * renders.
+ * renders. Delivery to the contact (`RequestDelivery.announce`) is best-effort
+ * and independent of the local row, so it fires in the background rather than
+ * blocking the return to the chat.
  */
 export function usePaymentRequests() {
   const [requests, setRequests] = useState<PaymentRequest[]>([])
@@ -46,7 +48,9 @@ export function usePaymentRequests() {
         createdAt: Date.now(),
       }
       await RequestStorage.add(request)
-      await RequestDelivery.announce(request)
+      void RequestDelivery.announce(request).catch((err) =>
+        console.warn("[PaymentRequests] announce failed:", err),
+      )
       await refresh()
       return request
     },

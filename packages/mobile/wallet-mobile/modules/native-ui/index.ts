@@ -479,8 +479,6 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
    * mirroring the paylink proving sheet. Send-only; ignored by request mode.
    */
   signing?: boolean
-  /** Request-only: seconds left in the "Cancel (Ns)" undo window. */
-  cancelCountdown?: number
   /** Override the success-screen copy when needed (e.g. "Request sent!"). */
   successTitle?: string
   successSubtitle?: string
