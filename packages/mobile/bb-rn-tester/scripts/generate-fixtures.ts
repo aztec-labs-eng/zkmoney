@@ -15,7 +15,8 @@ import {
   SECP256K1_G1_GENERATOR,
 } from "@aztec/bb.js"
 import { writeFileSync, mkdirSync, readFileSync } from "fs"
-import { join } from "path"
+import { dirname, join } from "path"
+import { fileURLToPath } from "url"
 
 // Read the pinned @aztec/bb.js version from this script's own package.json
 // at generation time. The bare version string is what each fixture records,
@@ -84,7 +85,8 @@ function makeFixture(category: string, tests: TestVector[]): FixtureFile {
   }
 }
 
-const FIXTURES_DIR = join(import.meta.dirname, "..", "fixtures")
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
+const FIXTURES_DIR = join(SCRIPT_DIR, "..", "fixtures")
 
 function writeFixture(name: string, fixture: FixtureFile) {
   writeFileSync(join(FIXTURES_DIR, `${name}.json`), JSON.stringify(fixture, null, 2))
@@ -485,15 +487,15 @@ async function generateSchnorr(bb: Barretenberg): Promise<void> {
 
   // schnorrConstructSignature + verify (cross-verification)
   {
-    const message = new Uint8Array(Buffer.from("bb-rn-tester schnorr test"))
+    const message = fr(123456)
     const pubResp = await bb.schnorrComputePublicKey({ privateKey: privKey })
     const sigResp = await bb.schnorrConstructSignature({
-      message,
+      messageField: message,
       privateKey: privKey,
     })
     // Verify the WASM-produced signature (should be true)
     const verifyResp = await bb.schnorrVerifySignature({
-      message,
+      messageField: message,
       publicKey: pubResp.publicKey,
       s: sigResp.s,
       e: sigResp.e,
