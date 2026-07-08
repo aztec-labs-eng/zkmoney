@@ -19,8 +19,12 @@ export interface GenerationDetection {
   canonical: GenerationManifestEntry | null
   /** Frozen generations (≠ canonical) whose local store still holds state. */
   migratable: GenerationManifestEntry[]
+  /** Frozen generations whose store probe threw — status unknown, NOT "none". */
+  probeFailed: GenerationManifestEntry[]
   /** True when the on-chain version matches no embedded generation. */
   unsupported: boolean
+  /** True when a `verifyCanonical` cross-check rejected the node's reported version (spoof guard). */
+  spoofRejected: boolean
 }
 
 export interface DetectGenerationsOptions {
@@ -35,6 +39,13 @@ export interface DetectGenerationsOptions {
   generations?: readonly GenerationManifestEntry[]
   /** Node-info fetch override for tests; defaults to a real node client. */
   getRollupVersion?: (nodeUrl: string) => Promise<number>
+  /**
+   * Cross-check the node's reported version against the trustless on-chain
+   * rollup registry (KTD3 — a node cannot spoof a cutover). Platform-injected
+   * so this module stays contract-call-free; when it returns false the reported
+   * version is rejected (canonical=null, spoofRejected=true).
+   */
+  verifyCanonical?: (version: number) => Promise<boolean>
 }
 
 async function fetchRollupVersion(nodeUrl: string): Promise<number> {
@@ -56,21 +67,51 @@ export async function detectGenerations(
   const getVersion = options.getRollupVersion ?? fetchRollupVersion
 
   const onChainVersion = await getVersion(options.nodeUrl)
-  const canonical = generations.find((g) => g.version === onChainVersion) ?? null
+
+  // KTD3 spoof guard: a node reporting a version the on-chain registry disagrees
+  // with must not drive a cutover flip. Reject → treat as unsupported.
+  const spoofRejected =
+    options.verifyCanonical !== undefined && !(await options.verifyCanonical(onChainVersion))
+
+  const canonical = spoofRejected
+    ? null
+    : (generations.find((g) => g.version === onChainVersion) ?? null)
 
   const frozen = generations.filter((g) => g.version !== onChainVersion)
   const migratable: GenerationManifestEntry[] = []
+  const probeFailed: GenerationManifestEntry[] = []
   for (const gen of frozen) {
-    // Probe failures mean "unknown", not "migratable" — never surface a
-    // migration CTA off a probe error.
+    // A probe throw is "unknown" (surface a re-check affordance), never
+    // "migratable" and never silently folded into "none".
     try {
       if (await options.hasLocalState(gen)) migratable.push(gen)
     } catch {
-      /* skip */
+      probeFailed.push(gen)
     }
   }
 
-  return { onChainVersion, canonical, migratable, unsupported: canonical === null }
+  return {
+    onChainVersion,
+    canonical,
+    migratable,
+    probeFailed,
+    unsupported: canonical === null,
+    spoofRejected,
+  }
+}
+
+/** UI-facing migration state: whether to prompt, stay silent, or offer a re-check. */
+export type MigrationCtaState = "has-migratable" | "none" | "unknown"
+
+/**
+ * Map a detection result to the prompt state (R17): a real migratable balance
+ * shows the CTA; a probe error is a distinct re-checkable "unknown", not "none",
+ * so a transient failure never masquerades as "nothing to migrate".
+ */
+export function migrationCtaState(detection: GenerationDetection): MigrationCtaState {
+  if (detection.migratable.length > 0) return "has-migratable"
+  if (detection.probeFailed.length > 0) return "unknown"
+  return "none"
 }
 
 /** Store-name prefix for a generation×network PXE store. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { GenerationManifestEntry } from "@obsidion/core/types"
-import { detectGenerations, generationStorePrefix } from "../../src/index.js"
+import { detectGenerations, generationStorePrefix, migrationCtaState } from "../../src/index.js"
 
 const MANIFEST: readonly GenerationManifestEntry[] = [
   {
@@ -70,6 +70,44 @@ describe("detectGenerations", () => {
       }),
     )
     expect(d.migratable).toEqual([])
+    // the frozen v4 probe threw → captured as probeFailed, not silently dropped
+    expect(d.probeFailed.map((g) => g.version)).toEqual([4])
+  })
+
+  it("rejects a node version the registry cross-check disagrees with (spoof guard)", async () => {
+    const d = await detectGenerations({
+      ...opts({ onChain: 5 }),
+      verifyCanonical: async () => false,
+    })
+    expect(d.spoofRejected).toBe(true)
+    expect(d.canonical).toBeNull()
+    expect(d.unsupported).toBe(true)
+  })
+
+  it("accepts the version when the cross-check agrees", async () => {
+    const d = await detectGenerations({
+      ...opts({ onChain: 5 }),
+      verifyCanonical: async () => true,
+    })
+    expect(d.spoofRejected).toBe(false)
+    expect(d.canonical?.version).toBe(5)
+  })
+})
+
+describe("migrationCtaState", () => {
+  const base = { onChainVersion: 5, canonical: null, unsupported: false, spoofRejected: false }
+  const frozen: GenerationManifestEntry = { version: 4, status: "frozen" }
+
+  it("has-migratable when a frozen balance exists", () => {
+    expect(migrationCtaState({ ...base, migratable: [frozen], probeFailed: [] })).toBe("has-migratable")
+  })
+
+  it("unknown when a probe failed and nothing is confirmed migratable", () => {
+    expect(migrationCtaState({ ...base, migratable: [], probeFailed: [frozen] })).toBe("unknown")
+  })
+
+  it("none when there is genuinely nothing to migrate", () => {
+    expect(migrationCtaState({ ...base, migratable: [], probeFailed: [] })).toBe("none")
   })
 })
 
