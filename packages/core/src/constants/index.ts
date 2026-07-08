@@ -325,16 +325,26 @@ export const EXIT_BUNDLE_PROTOCOL_VERSION = 4
 // run, so those land in the entry at runtime from the migration handoff (the
 // dev trigger / test overrides the placeholders); testnet values are added
 // when a real cutover is scheduled.
+// `version` is the on-chain rollupVersion detectGenerations matches against
+// (node_getNodeInfo → rollupVersion), NOT a human "v4/v5" label. The dual-rollup
+// sandbox/harness reports these deterministic per-config values (:8080 frozen,
+// :8081 canonical); re-read via node_getNodeInfo if the harness rollup config
+// changes. Real testnet values replace these when a cutover is scheduled.
 export const GENERATIONS = [
   {
-    version: 4,
+    version: 3702081260, // sandbox/harness demoted v4 rollup (:8080)
     status: "frozen",
     nodeUrl: "http://localhost:8080",
-    portalAddress: "",
-    erc20Address: "",
+    // Sandbox/harness deploy addresses (deterministic CREATE from the scripted
+    // deploy — vendor/oxide/l1-contracts/script/DeployPortal.s.sol). Pinned as
+    // the KTD3 chain-verified fallback for the PoC; the real cutover sources
+    // these from the on-chain registry. Re-read from the migration handoff if
+    // the deploy sequence changes.
+    portalAddress: "0x8955e22c9824c1842bcabe018c5a4e277bbcc7ac",
+    erc20Address: "0xe4df41fc62ceac583e854e841a8c060e53afe17a",
     bundleAsset: "exit-v4",
   },
-  { version: 5, status: "canonical" },
+  { version: 1095927382, status: "canonical" }, // sandbox/harness canonical v5 rollup (:8081)
 ] as const
 
 // ── Test fixtures ────────────────────────────────────────────────────

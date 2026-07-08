@@ -106,6 +106,11 @@ rm -rf "$V"; mkdir -p "$V/migration" "$V/utils/tee" "$V/services/paylink"
 cp "$SDK_DIR/test/migration/oxideStackHarness.ts" "$V/migration/"
 cp "$SDK_DIR/src/services/MigrationService.ts" "$V/services/"
 cp "$SDK_DIR/src/services/paylink/paylinkEscrowNotes.ts" "$V/services/paylink/"
+# The version-agnostic v4 GenerationStack adapter (front-core, DTO-only — its
+# @obsidion/core/types import is type-only and erased at transform, so it runs
+# unchanged against the v4 snapshot). The exit spec drives the real v4 stack
+# through this shared factory, not a hand-inlined literal.
+cp "$REPO_ROOT/packages/front-core/src/core/migration/v4GenerationStack.ts" "$V/migration/"
 [[ -d "$V4_TREE/packages/sdk" ]] ||
   die "alpha worktree missing at $V4_TREE — needed for the frozen v4 test helpers; run scripts/snapshot-v4.sh first"
 for f in test/utils/assertedTokenOxideSandbox.ts test/utils/helper.ts test/utils/constants.ts; do
