@@ -29,6 +29,7 @@
  * keeps landing on Home.
  */
 import { withdrawReturnRoute } from "../src/wallet/pendingWithdrawReturn"
+import { isReceiveEthReturnPending } from "../src/wallet/pendingReceiveEthReturn"
 import { isPaylinkUrl } from "../src/utils/paylinkUrl"
 
 export function redirectSystemPath({
@@ -39,6 +40,9 @@ export function redirectSystemPath({
 }): string | null {
   if (path && isPaylinkDeeplink(path)) return null
   if (path && isWalletConnectReturn(path)) {
+    // Checked before the withdraw arm: an active Receive-from-Ethereum flow
+    // (on the Receive tab) wins over a stale withdraw arm.
+    if (isReceiveEthReturnPending()) return "/receive"
     const withdrawRoute = withdrawReturnRoute()
     if (withdrawRoute) return withdrawRoute
   }

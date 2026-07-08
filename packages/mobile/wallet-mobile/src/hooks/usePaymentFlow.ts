@@ -4,6 +4,7 @@ import { useFocusEffect } from "expo-router"
 import {
   TxLifecycleService,
   TransferBroadcaster,
+  RequestBroadcaster,
   TxRaceStorage,
   getEstTime,
   ASSET_CONSTANTS,
@@ -182,6 +183,14 @@ interface UsePaymentFlowArgs {
   onSendComplete: () => void
   onRequestComplete: () => void
   /**
+   * Optimistic local flip when a send fulfills a request. Called with the join
+   * `requestId` + the fulfilling tx hash right after `txHash` resolves; the
+   * page wraps `RequestStorage.setStatusWithTxHash` + a request refresh. The
+   * authoritative flip on the requester's device comes from the XMTP
+   * `request-fulfilled` signal.
+   */
+  onRequestFulfilledLocal?: (requestId: string, txHash: string) => void
+  /**
    * Current user's Aztec tag, used as `senderTag` in the XMTP transfer
    * broadcast. The best-effort broadcast helper skips before constructing
    * XMTP content when the current-wallet identity has not hydrated a tag yet.
@@ -250,6 +259,7 @@ export function usePaymentFlow({
   addOutgoingRequest,
   onSendComplete,
   onRequestComplete,
+  onRequestFulfilledLocal,
   senderTag,
   wallet,
 }: UsePaymentFlowArgs) {
@@ -259,6 +269,18 @@ export function usePaymentFlow({
   useEffect(() => {
     senderTagRef.current = senderTag
   }, [senderTag])
+
+  // Set when the active send fulfills a payment request (contact accept or a
+  // shareable link). Read right after `txHash` resolves to fire the
+  // `request-fulfilled` XMTP signal, then cleared. Mirrors `senderTagRef`.
+  const flowRequestIdRef = useRef<string | null>(null)
+
+  // Latest-callback ref for the optimistic local request flip, so the send
+  // pipeline never reads a stale closure.
+  const onRequestFulfilledLocalRef = useRef(onRequestFulfilledLocal)
+  useEffect(() => {
+    onRequestFulfilledLocalRef.current = onRequestFulfilledLocal
+  }, [onRequestFulfilledLocal])
 
   // Latest-callback ref for `onSendComplete` so the empty-deps proving-progress
   // effect (which fires the at-signature hand-off) always invokes the current
@@ -273,6 +295,12 @@ export function usePaymentFlow({
   // Same access pattern as XmtpInboxReceiverDriverMount and useXmtpInbox.
   const transferBroadcaster = useMemo(
     () => new TransferBroadcaster(createXmtpSenderAdapter(XmtpClientManager.getInstance())),
+    [],
+  )
+  // Same singleton access pattern — used to signal `request-fulfilled` back to
+  // the requester after a send that fulfills their request.
+  const requestBroadcaster = useMemo(
+    () => new RequestBroadcaster(createXmtpSenderAdapter(XmtpClientManager.getInstance())),
     [],
   )
   const [flowMode, setFlowMode] = useState<FlowMode>("send")
@@ -294,12 +322,6 @@ export function usePaymentFlow({
   const [signing, setSigning] = useState(false)
   const [flowContact, setFlowContact] = useState<SelectedContact | null>(null)
   // Seconds left in the request "Cancel (Ns)" undo window.
-  // Request-only — the send flow no longer uses a timed undo window (it shows
-  // the paylink-style Cancel button and hands off at signature instead).
-  // 0 when not in a window. Drives the request `.sending` CTA.
-  const [cancelCountdown, setCancelCountdown] = useState(0)
-  const cancelWindowTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
   // ─── Parked-prove state ──────────────────────────────────────────────────
   //
   // `parkedProveStatus` mirrors the wallet's slot status; updated via the
@@ -554,25 +576,47 @@ export function usePaymentFlow({
   // ─── Imperative API ──────────────────────────────────────────────────────
 
   const startAmount = useCallback(
-    ({ mode, contact }: { mode: FlowMode; contact: SelectedContact }) => {
+    ({
+      mode,
+      contact,
+      fulfillsRequestId,
+    }: {
+      mode: FlowMode
+      contact: SelectedContact
+      /** When set (any-amount request link), the entered send fulfills it. */
+      fulfillsRequestId?: string
+    }) => {
       setFlowMode(mode)
       setFlowContact(contact)
       setFlowStep("amount")
       setEnteredAmount("")
       setFlowError("")
       setOriginatingStep("amount")
+      flowRequestIdRef.current = fulfillsRequestId ?? null
     },
     [],
   )
 
   const startConfirm = useCallback(
-    ({ mode, contact, amount }: { mode: FlowMode; contact: SelectedContact; amount: string }) => {
+    ({
+      mode,
+      contact,
+      amount,
+      fulfillsRequestId,
+    }: {
+      mode: FlowMode
+      contact: SelectedContact
+      amount: string
+      /** When set, this send fulfills the given request — signalled at txHash. */
+      fulfillsRequestId?: string
+    }) => {
       setFlowMode(mode)
       setFlowContact(contact)
       setEnteredAmount(amount)
       setFlowStep("confirm")
       setFlowError("")
       setOriginatingStep("amount")
+      flowRequestIdRef.current = fulfillsRequestId ?? null
     },
     [],
   )
@@ -600,6 +644,7 @@ export function usePaymentFlow({
   // post-wallet-context path.
   const cancel = useCallback(() => {
     confirmInFlightAttemptRef.current = null
+    flowRequestIdRef.current = null
     setFlowStep("amount")
     setFlowError("")
     confirmInFlightRef.current = false
@@ -889,6 +934,27 @@ export function usePaymentFlow({
         await txLifecycleService.patchTxHashForQueue(queueId, txHash)
       }
 
+      // Payment-request fulfillment. Independent of the offchain-message
+      // transfer broadcast below: if this send fulfills a request, signal the
+      // requester over XMTP (so their outgoing row flips) and optimistically
+      // flip the local row. Fire-and-forget — the signal never throws, and the
+      // on-chain transfer is the fallback source of truth.
+      const fulfillsRequestId = flowRequestIdRef.current
+      if (fulfillsRequestId && txHash) {
+        flowRequestIdRef.current = null
+        onRequestFulfilledLocalRef.current?.(fulfillsRequestId, txHash)
+        void requestBroadcaster
+          .signalFulfilled({
+            recipientXmtpAddress: resolveResult.xmtpAddress,
+            requestId: fulfillsRequestId,
+            fulfillmentTxHash: txHash,
+            networkId: rollupAddress ?? "",
+          })
+          .catch((err) =>
+            console.warn("[usePaymentFlow] request-fulfilled signal threw:", err),
+          )
+      }
+
       // Fire the XMTP broadcast immediately after `result.txHash` resolves
       // (post-`sendTx`, pre-receipt). The 2.0 codec carries `txHash` as a
       // top-level field; the recipient looks up the receipt and runs
@@ -1140,6 +1206,7 @@ export function usePaymentFlow({
     // `wallet?.node` is read inside the early-broadcast branch.
     wallet,
     transferBroadcaster,
+    requestBroadcaster,
     settleConfirmed,
   ])
 
@@ -1201,26 +1268,22 @@ export function usePaymentFlow({
     teardownPrepare,
   ])
 
-  const clearCancelWindowTimer = useCallback(() => {
-    if (cancelWindowTimerRef.current) {
-      clearInterval(cancelWindowTimerRef.current)
-      cancelWindowTimerRef.current = null
-    }
-  }, [])
-
-  // Persist the request and return to the chat once the 5s undo window elapses.
-  // No success screen — frame 11 shows the chat with the "Requested" bubble
-  // directly. Guarded on `flowContact` so a torn-down flow (back/cancel) no-ops.
-  const finalizeRequest = useCallback(async () => {
-    clearCancelWindowTimer()
-    setCancelCountdown(0)
-    if (!flowContact) return
+  // Confirm & request → persist the request and return to the chat with the
+  // "Requested" bubble immediately (no success screen — frame 11 is the chat).
+  // Delivery to the contact runs in the background inside `addOutgoingRequest`,
+  // so there's no wait. `requestFinalizing` guards the async gap against a
+  // double-tap; guarded on `flowContact` so a torn-down flow no-ops.
+  const requestFinalizingRef = useRef(false)
+  const handleConfirmRequest = useCallback(async () => {
+    if (!flowContact || requestFinalizingRef.current) return
     const amount = parseFloat(enteredAmount)
     if (!Number.isFinite(amount) || amount <= 0) {
       setFlowStep("failed")
       setFlowError("Invalid amount")
       return
     }
+    setFlowError("")
+    requestFinalizingRef.current = true
     try {
       await addOutgoingRequest({ contactTag: flowContact.tag, amount, asset: "USDC" })
       setFlowStep("amount")
@@ -1230,64 +1293,16 @@ export function usePaymentFlow({
     } catch (err) {
       setFlowError(err instanceof Error ? err.message : "Could not save request")
       setFlowStep("failed")
+    } finally {
+      requestFinalizingRef.current = false
     }
-  }, [clearCancelWindowTimer, flowContact, enteredAmount, addOutgoingRequest, onRequestComplete])
+  }, [flowContact, enteredAmount, addOutgoingRequest, onRequestComplete])
 
-  // The interval captures its callback at creation; keep a ref to the latest
-  // `finalizeRequest` so it always sees current `flowContact`/`enteredAmount`.
-  const finalizeRequestRef = useRef(finalizeRequest)
-  useEffect(() => {
-    finalizeRequestRef.current = finalizeRequest
-  }, [finalizeRequest])
-
-  // Confirm & request → open the 5s undo window rather than
-  // persisting immediately. The countdown ticks 5→0; at 0 the request is
-  // finalized. Tapping "Cancel (Ns)" within the window aborts it.
-  const handleConfirmRequest = useCallback(() => {
-    if (!flowContact) return
-    const amount = parseFloat(enteredAmount)
-    if (!Number.isFinite(amount) || amount <= 0) {
-      setFlowStep("failed")
-      setFlowError("Invalid amount")
-      return
-    }
-    setFlowError("")
-    setFlowStep("sending")
-    setCancelCountdown(5)
-    clearCancelWindowTimer()
-    cancelWindowTimerRef.current = setInterval(() => {
-      setCancelCountdown((n) => {
-        if (n <= 1) {
-          clearCancelWindowTimer()
-          void finalizeRequestRef.current()
-          return 0
-        }
-        return n - 1
-      })
-    }, 1000)
-  }, [flowContact, enteredAmount, clearCancelWindowTimer])
-
-  // Cancel within the undo window: abort, no request created, back to Confirm.
-  const abortRequestWindow = useCallback(() => {
-    clearCancelWindowTimer()
-    setCancelCountdown(0)
-    setFlowStep("confirm")
-  }, [clearCancelWindowTimer])
-
-  // Clear any running window timer on unmount.
-  useEffect(() => clearCancelWindowTimer, [clearCancelWindowTimer])
-
-  // The confirmation sheet's `.sending` Cancel: a request aborts the undo
-  // window; a send closes the window and aborts the in-flight prove off-chain.
+  // The confirmation sheet's `.sending` Cancel (send flow only): aborts the
+  // in-flight prove off-chain. A request no longer enters `.sending`.
   const onSendingCancel = useCallback(() => {
-    if (flowMode === "request") {
-      abortRequestWindow()
-    } else {
-      clearCancelWindowTimer()
-      setCancelCountdown(0)
-      cancel()
-    }
-  }, [flowMode, abortRequestWindow, clearCancelWindowTimer, cancel])
+    cancel()
+  }, [cancel])
 
   const onConfirmTap = useCallback(() => {
     if (flowMode === "send") {
@@ -1300,7 +1315,7 @@ export function usePaymentFlow({
       // detached, surfacing on the chat bubble + Activity row.
       void handleConfirmSend()
     } else {
-      handleConfirmRequest()
+      void handleConfirmRequest()
     }
   }, [flowMode, handleConfirmSend, handleConfirmRequest])
 
@@ -1541,7 +1556,6 @@ export function usePaymentFlow({
     provingStage,
     provingElapsed,
     signing,
-    cancelCountdown,
     failureKind,
     successTitle: successCopy.title,
     successSubtitle: successCopy.subtitle,

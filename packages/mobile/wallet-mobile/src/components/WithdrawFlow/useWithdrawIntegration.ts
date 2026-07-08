@@ -29,6 +29,7 @@ import {
   markWithdrawReturnPending,
   clearWithdrawReturnPending,
 } from "../../wallet/pendingWithdrawReturn"
+import { clearReceiveEthReturnPending } from "../../wallet/pendingReceiveEthReturn"
 import { l1ExplorerTxUrl } from "../../utils/explorer"
 import { WALLETS, COINBASE_WALLET_ID } from "../../wallet/wallets"
 import type { WalletItemData } from "../../../modules/native-ui"
@@ -290,9 +291,11 @@ export function useWithdrawIntegration(
         Alert.alert("Invalid recipient", "This linked wallet has no valid L1 address.")
         return
       }
-      // Fresh entry — drop any abandoned external-wallet return arm.
+      // Fresh entry — drop any abandoned external-wallet return arm (both flows',
+      // so a stale Receive-from-Eth arm can't hijack this withdraw's return).
       connectInitiatedRef.current = false
       clearWithdrawReturnPending()
+      clearReceiveEthReturnPending()
       withdrawFlow.reset()
       setWalletPickerVisible(false)
       setWithdrawFundsVisible(false)
@@ -313,9 +316,11 @@ export function useWithdrawIntegration(
   )
 
   const openSendToL1 = useCallback(() => {
-    // Fresh entry — drop any abandoned external-wallet return arm.
+    // Fresh entry — drop any abandoned external-wallet return arm (both flows',
+    // so a stale Receive-from-Eth arm can't hijack this withdraw's return).
     connectInitiatedRef.current = false
     clearWithdrawReturnPending()
+    clearReceiveEthReturnPending()
     setWalletPickerVisible(false)
     setWithdrawFundsVisible(false)
     withdrawFlow.reset()

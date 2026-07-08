@@ -26,12 +26,21 @@ export {
 } from "./ConnectBackCodec.js"
 
 export {
+  AztecPaymentRequestCodec,
+  AztecPaymentRequestContentTypeId,
+} from "./AztecPaymentRequestCodec.js"
+
+export {
   AztecSendTransferContentSchema,
   CodecDecodeError,
   ConnectBackContentSchema,
   CONNECT_BACK_UUID_MAX_LEN,
+  AztecPaymentRequestContentSchema,
+  PAYMENT_REQUEST_ID_MAX_LEN,
+  PAYMENT_REQUEST_NOTE_MAX_LEN,
   type AztecSendTransferContent,
   type ConnectBackContent,
+  type AztecPaymentRequestContent,
 } from "./types.js"
 
 export {
@@ -44,3 +53,12 @@ export {
   CONNECT_BACK_VERSION,
   type BuildConnectBackArgs,
 } from "./buildConnectBack.js"
+
+export {
+  buildPaymentRequest,
+  buildPaymentRequestFulfilled,
+  buildPaymentRequestDeclined,
+  type BuildPaymentRequestArgs,
+  type BuildPaymentRequestFulfilledArgs,
+  type BuildPaymentRequestDeclinedArgs,
+} from "./buildPaymentRequest.js"

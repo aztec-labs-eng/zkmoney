@@ -1,23 +1,22 @@
 import ExpoModulesCore
 import SwiftUI
 
-public final class NativePaymentLinkIntroSheetExpoView: ExpoView {
-    private var hostingController: UIHostingController<PaymentLinkSheet>?
-    let viewModel = PaymentLinkSheetViewModel()
+public final class NativeReceiveDetailExpoView: ExpoView {
+    private var hostingController: UIHostingController<ReceiveDetailContentView>?
+    let viewModel = ReceiveDetailViewModel()
 
-    let onDismiss = EventDispatcher()
-    let onSendPayment = EventDispatcher()
+    let onClose = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil && hostingController == nil {
-            let contentView = PaymentLinkSheet(
+            let contentView = ReceiveDetailContentView(
                 viewModel: viewModel,
-                onDismiss: { [weak self] in self?.onDismiss() },
-                onSendPayment: { [weak self] in self?.onSendPayment() }
+                onClose: { [weak self] in self?.onClose() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
+            hc.view.isUserInteractionEnabled = true
             addSubview(hc.view)
             hc.view.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([

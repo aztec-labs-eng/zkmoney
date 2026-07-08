@@ -34,6 +34,7 @@ import {
   NativeQRScannerView,
   NativeStoryView,
   NativeTxDetailView,
+  NativeRequestResultSheetView,
   type NativeContactPayload,
   type NativeTxDetailDTO,
   type NativeHomeTransactionDTO,
@@ -67,6 +68,11 @@ import {
 import { useUserProfile } from "../../src/profile/useUserProfile"
 import { useRefundFlow } from "../../src/refund/useRefundFlow"
 import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
+import { useRequestResult } from "../../src/requests/RequestResultProvider"
+import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
+import { useRequestRowActions } from "../../src/hooks/useRequestRowActions"
+import { useMinuteTick } from "../../src/hooks/useMinuteTick"
+import { transformPaymentRequests } from "../../src/utils/requestRows"
 
 registerBridgeNotificationTargets()
 
@@ -335,14 +341,46 @@ function HomeWithAccount() {
     [mergedTransactions],
   )
 
+  const paymentRequests = usePaymentRequests()
+  // Minute tick so a request crossing `expiresAt` drops out of the rows/card
+  // without a storage change to trigger a recompute.
+  const nowTick = useMinuteTick()
+
+  const requestRows = useMemo(
+    () => transformPaymentRequests(paymentRequests.requests, { now: nowTick }),
+    [paymentRequests.requests, nowTick],
+  )
+
   const pendingTransactionsJson = useMemo(() => {
-    // In-flight bridge rows (SIPA deposits + L2→L1 withdrawals) — same rows as
-    // the Activity tab, pending only.
-    const pendingTransactions = [...sipaRows, ...withdrawalRows]
+    // Pending payment requests plus in-flight bridge rows (SIPA deposits +
+    // L2→L1 withdrawals) — same bridge rows as the Activity tab, pending only.
+    const pendingTransactions = [...requestRows, ...sipaRows, ...withdrawalRows]
       .filter((row) => row.pending)
       .sort((a, b) => b.timestampMs - a.timestampMs)
     return JSON.stringify(pendingTransactions)
-  }, [sipaRows, withdrawalRows, terminalFlashTick])
+  }, [requestRows, sipaRows, withdrawalRows, terminalFlashTick])
+
+  // Newest pending, non-expired incoming request for the Home hero card
+  // (frame 7645-4203). `null` hides the card entirely.
+  const latestRequestJson = useMemo(() => {
+    const newest = paymentRequests.requests
+      .filter(
+        (r) =>
+          r.direction === "incoming" &&
+          r.status === "pending" &&
+          (r.expiresAt == null || r.expiresAt > nowTick),
+      )
+      .sort((a, b) => b.createdAt - a.createdAt)[0]
+    if (!newest) return null
+    return JSON.stringify({
+      id: newest.id,
+      tag: newest.contactTag,
+      timestampMs: newest.createdAt,
+      // No digit grouping — matches the feed-row formatters (requestRows.usd, txDetail.formatCurrency).
+      amountFormatted: `-$${newest.amount.toFixed(2)}`,
+      avatarColorHex: avatarColorsForTag(newest.contactTag),
+    })
+  }, [paymentRequests.requests, nowTick])
 
   const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])
@@ -361,6 +399,17 @@ function HomeWithAccount() {
   )
 
   const { startRefund } = useRefundFlow()
+  const requestResult = useRequestResult()
+
+  const findFeedRow = useCallback(
+    (id: string) => mergedTransactions.find((t) => t.id === id),
+    [mergedTransactions],
+  )
+  const { onTransactionAction, onRequestCardAction } = useRequestRowActions({
+    userTag: userTag ?? "",
+    findRow: findFeedRow,
+    startRefund,
+  })
 
   // ─── Top-overlay coordinator ────────────────────────────────────────────
 
@@ -382,7 +431,8 @@ function HomeWithAccount() {
       topOverlay.active === "qr" ||
       topOverlay.active === "qrScanner" ||
       topOverlay.active === "story" ||
-      topOverlay.active === "txDetail"
+      topOverlay.active === "txDetail" ||
+      requestResult.active !== null
     setTabBarHidden(shouldHide)
     return () => setTabBarHidden(false)
   }, [
@@ -390,6 +440,7 @@ function HomeWithAccount() {
     depositFlow.depositFlowVisible,
     withdrawFlowActive,
     topOverlay.active,
+    requestResult.active,
     setTabBarHidden,
   ])
 
@@ -480,6 +531,7 @@ function HomeWithAccount() {
   const handleHomeTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
+      if (paymentRequests.findById(id)) return // request rows act via their buttons only
       const sipaRecord = depositFlow.sipaRecords.find(
         (r) => r.sipaAddress.toLowerCase() === id.toLowerCase(),
       )
@@ -508,7 +560,7 @@ function HomeWithAccount() {
         tx: enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx),
       })
     },
-    [mergedTransactions, depositFlow, withdrawals, contactsDirectoryForTx],
+    [mergedTransactions, depositFlow, withdrawals, contactsDirectoryForTx, paymentRequests.findById],
   )
 
   const handleBridgeBubbleTap = useCallback(
@@ -762,7 +814,7 @@ function HomeWithAccount() {
   const handleQrCopy = useCallback(async () => {
     if (!handshakeQr.payload) return
     try {
-      await Clipboard.setStringAsync(handshakeQr.payload)
+      await setSecureClipboardString(handshakeQr.payload)
     } catch (error) {
       console.warn("[Home] qr-copy failed", error)
     }
@@ -823,10 +875,13 @@ function HomeWithAccount() {
         onBalanceErrorClose={() => handleStubbedTap("balance-error close")}
         onBalanceErrorReport={() => handleStubbedTap("balance-error report")}
         onTransactionTap={handleHomeTransactionTap}
+        onTransactionAction={onTransactionAction}
         onSeeAllTap={handleSeeAllTap}
         isRefreshing={isRefreshing}
         isInitialLoad={!coldStartBalanceSettled}
         onRefresh={handleRefresh}
+        latestRequest={latestRequestJson}
+        onRequestCardAction={onRequestCardAction}
       />
 
       <NativeConnectWalletView
@@ -989,6 +1044,17 @@ function HomeWithAccount() {
       )}
 
       <RefundProgressOverlay />
+
+      {requestResult.active && (
+        <NativeRequestResultSheetView
+          key={requestResult.active.nonce}
+          style={[StyleSheet.absoluteFill, { zIndex: 40 }]}
+          visible
+          title={requestResult.active.title}
+          variant={requestResult.active.variant}
+          onFinished={requestResult.dismiss}
+        />
+      )}
     </View>
   )
 }
@@ -1002,6 +1068,7 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     // share sheet (kind === "paylink"); rows missing the carrier (legacy
     // data) fall back to the generic transferSent layout.
     outgoingLink: "transferSent",
+    outgoingRequest: "transferSent",
     received: "transferReceived",
     incomingRequest: "transferReceived",
   }

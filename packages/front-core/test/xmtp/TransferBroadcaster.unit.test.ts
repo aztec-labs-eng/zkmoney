@@ -66,6 +66,11 @@ class FakeXmtpSender implements IXmtpSender {
     if (this.sendTransferImpl) return this.sendTransferImpl(peerAddress, content)
     return "fake-message-id-1"
   }
+
+  // Unused by the transfer broadcaster; present to satisfy IXmtpSender.
+  async sendRequest(): Promise<string> {
+    throw new Error("not implemented in this fake")
+  }
 }
 
 describe("TransferBroadcaster.broadcast — happy path", () => {

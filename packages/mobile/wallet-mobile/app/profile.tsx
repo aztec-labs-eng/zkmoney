@@ -208,6 +208,21 @@ function ProfileTabContent() {
     [],
   )
 
+  // "Full reset" is the destructive counterpart to Log out: it wipes everything
+  // Log out does *plus* the passkey identity map (the user-tag map), which can
+  // cost access to previously claimed @tags — hence the stronger warning.
+  const handleFullReset = useCallback(
+    () =>
+      resetApp({
+        title: "Full reset",
+        message:
+          "This erases all local data and your passkey identity map. You may permanently lose access to your previously claimed @tags and accounts. This can't be undone.",
+        confirmLabel: "Erase everything",
+        wipeIdentityMap: true,
+      }),
+    [],
+  )
+
   const handleBack = useCallback(() => {
     dispatch({ type: "NAVIGATE", to: "root" })
   }, [])
@@ -454,6 +469,7 @@ function ProfileTabContent() {
         onNotificationsToggle={handleNotificationsToggle}
         onOpenExternalUrl={handleOpenExternalUrl}
         onResetTap={handleResetApp}
+        onFullResetTap={handleFullReset}
       />
 
       <NativeSecurityPrivacyView

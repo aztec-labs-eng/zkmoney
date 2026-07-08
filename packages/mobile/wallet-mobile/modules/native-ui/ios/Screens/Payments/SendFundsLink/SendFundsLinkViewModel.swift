@@ -29,9 +29,4 @@ class SendFundsLinkViewModel: ObservableObject {
     /// Paylink-success detail bundle delivered from TS for the `success` step.
     /// Set **before** transitioning to `step = "success"`.
     @Published var successDetail: PaylinkSuccessDetail? = nil
-
-    /// Speculative-create draft the confirm sheet renders from. Populated
-    /// natively when "Create link" is tapped, BEFORE React pushes
-    /// `step = "confirm"`; the confirm gate reads it via `confirmView`.
-    @Published var pendingDraft: PaymentLinkDraft? = nil
 }
