@@ -33,6 +33,8 @@
     "@obsidion/core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
+    "@oxide/oxide-client": "workspace:*",
+    "@oxide/tee-enclave": "workspace:*",
     "@types/node": "^18.7.23",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
