@@ -16,13 +16,19 @@ Run commands below from the repo root unless noted.
 Use port `8555` for Anvil. The normal `8545` port is easy to collide with, and the sandbox env defaults in this repo now point at `8555`.
 
 ```sh
-anvil --odyssey --host 127.0.0.1 --port 8555 --chain-id 31337
+anvil --odyssey --host 0.0.0.0 --port 8555 --chain-id 31337
 ```
 
 In a second terminal:
 
 ```sh
 aztec start --local-network --l1-rpc-urls http://127.0.0.1:8555
+```
+
+Aztec should still use `127.0.0.1`, but a physical phone reaches the L1 RPC through the Mac's LAN IP after `set-device-ip.sh` rewrites `localhost`. If Anvil is already running on `127.0.0.1` and you do not want to wipe state, keep it running and forward the LAN socket instead:
+
+```sh
+socat TCP-LISTEN:8555,bind=<LAN-IP>,fork,reuseaddr TCP:127.0.0.1:8555
 ```
 
 Wait until the node responds:
@@ -153,7 +159,8 @@ Pending validation: full mobile device E2E has not yet been confirmed on this br
 
 If the app cannot reach local services on a device, rerun
 `packages/mobile/wallet-mobile/scripts/set-device-ip.sh`, verify `EXPO_PUBLIC_DEV_MACHINE_IP`, and
-re-fetch `http://<LAN-IP>:8082/oxide/sandbox.json` from the device network.
+re-fetch `http://<LAN-IP>:8082/oxide/sandbox.json` from the device network. If only L1 RPC fails,
+check `http://<LAN-IP>:8555`; Anvil must be bound to `0.0.0.0` or forwarded with `socat`.
 
 If `pnpm oxide:sandbox:deploy` fails during account-service configuration, restart Anvil and Aztec from a clean state and rerun the deploy script.
 

@@ -115,7 +115,7 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 
 ```bash
 # Start full-parity sandbox first
-anvil --odyssey --host 127.0.0.1 --port 8555 --chain-id 31337
+anvil --odyssey --host 0.0.0.0 --port 8555 --chain-id 31337
 aztec start --local-network --l1-rpc-urls http://127.0.0.1:8555
 
 # Deploy/configure local oxide contracts and generated env files

@@ -7,8 +7,9 @@ import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
+import { CONTRACT_SERVICE_VERSION, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { AssertedTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
@@ -36,7 +37,6 @@ import {
 import { createPublicClient, createWalletClient, http, parseEther, type Address, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { AssertedTokenContract } from "../../../vendor/oxide/yarn-project/noir-contracts.js/dest/AssertedToken.js"
 import { SIPABroadcasterContract } from "../../../vendor/oxide/yarn-project/noir-contracts.js/dest/SIPABroadcaster.js"
 
 const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -322,8 +322,10 @@ async function deployLocalOxideSandbox(params: {
 
   console.log("Deploying L2 AssertedToken and SIPABroadcaster...")
   const { wallet, from, paymentMethod } = await createAztecDeploymentWallet(params.aztecNodeUrl)
+  const assertedTokenArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken)
   const { contract: l2Token } = await AssertedTokenContract.deploy(
     wallet,
+    assertedTokenArtifact,
     AztecEthAddress.fromString(portalContract.address.toString()),
     "USD Coin",
     "USDC",
