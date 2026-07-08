@@ -52,6 +52,7 @@ This writes:
 - `packages/backend/address-registry/sandbox.json` for `/oxide/sandbox.json`.
 - `packages/backend/*/.env.sandbox` files consumed by local services.
 - Local registry fallback slots for older readers.
+- A local Oxide `Registry` resolver record owned by the relayer key, matching the manifest pool, deposit fee store, and resolver gateway URL.
 
 These are per-sandbox outputs. `sandbox.json` is gitignored and should not be committed.
 

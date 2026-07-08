@@ -53,6 +53,13 @@ export function useOxideAccountRegistration() {
       tag: string,
       accountOverride?: RegistrationAccount,
     ): Promise<OxideRegistrationResult> => {
+      console.log("[OxideRegistration] start", {
+        tag,
+        accountServiceUrl: ACCOUNT_SERVICE_URL,
+        accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
+        manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
+        version: OXIDE_ENV_OVERRIDE.version,
+      })
       if (!ACCOUNT_SERVICE_URL) throw new Error("a1 onboarding requires ACCOUNT_SERVICE_URL")
 
       const masterSecret = await getSecretKey()

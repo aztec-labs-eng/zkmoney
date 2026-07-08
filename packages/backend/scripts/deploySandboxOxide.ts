@@ -1,8 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs"
 import { dirname, resolve } from "path"
 import { parseArgs } from "util"
+import { getSchnorrAccountContractAddress } from "@aztec/accounts/schnorr"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { EthAddress as AztecEthAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { EthAddress } from "@aztec/foundation/eth-address"
@@ -10,15 +12,13 @@ import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/Sponsored
 import { CONTRACT_SERVICE_VERSION, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { AssertedTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
-import {
-  getSponsoredFPCInstance,
-  getSponsoredFeePaymentMethod,
-} from "@obsidion/sdk"
+import { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } from "@obsidion/sdk"
 import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/test"
 import {
   OxideTestERC20Abi,
   OxideTestERC20Bytecode,
   PoolContract,
+  RegistryAbi,
   deployDepositFeeStore,
   deployEntryPoint,
   deployFrozenDepositRefundVerifier,
@@ -33,8 +33,18 @@ import {
   deploySubsidyManager,
   deployUnprocessedDepositRefundVerifier,
   fundPaymaster,
+  readResolver,
+  resolverSignup,
+  updateResolverL2Address,
 } from "@oxide/l1-contracts"
-import { createPublicClient, createWalletClient, http, parseEther, type Address, type Hex } from "viem"
+import {
+  createPublicClient,
+  createWalletClient,
+  http,
+  parseEther,
+  type Address,
+  type Hex,
+} from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { SIPABroadcasterContract } from "../../../vendor/oxide/yarn-project/noir-contracts.js/dest/SIPABroadcaster.js"
@@ -55,6 +65,14 @@ const DEFAULT_DOMAIN_OWNER_KEY =
 const DEFAULT_PAYMASTER_SIGNER_KEY =
   "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a"
 const DEFAULT_BUNDLER_KEY = "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
+const DEFAULT_RESOLVER_L2_ACCOUNT_SECRET =
+  "0x1111111111111111111111111111111111111111111111111111111111111111"
+const DEFAULT_RESOLVER_L2_ACCOUNT_SALT =
+  "0x2222222222222222222222222222222222222222222222222222222222222222"
+const DEFAULT_RESOLVER_STEALTH_PUBLIC_KEY = {
+  x: 0x88e2ddeb04657dbd0edadf9c1f98da3b3895faa1f00527934dd35d17542ffe9bn,
+  y: 0x1e7640d7737e24e36d208effb77e86affe670a9a497aa7fb52bf4e687a17fff4n,
+}
 const ZERO_L1 = "0x0000000000000000000000000000000000000000"
 const ONE_ETH = 10n ** 18n
 const CAPS_RATE = ONE_ETH
@@ -119,9 +137,9 @@ function required(spec: RequiredSpec): string {
   const value = env(spec.env)
   if (!spec.pattern.test(value)) {
     throw new Error(
-      `${spec.env} is required for ${spec.field} and must match ${spec.pattern} (got ${JSON.stringify(
-        value,
-      )})`,
+      `${spec.env} is required for ${spec.field} and must match ${
+        spec.pattern
+      } (got ${JSON.stringify(value)})`,
     )
   }
   return value
@@ -149,6 +167,23 @@ function optionalAddress(name: string): string | undefined {
 
 function allRequiredEnvPresent(): boolean {
   return REQUIRED.every((spec) => spec.pattern.test(env(spec.env)))
+}
+
+function sameAddress(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase()
+}
+
+async function resolverL2Address(): Promise<Hex> {
+  const secret = env("OXIDE_RESOLVER_L2_ACCOUNT_SECRET", DEFAULT_RESOLVER_L2_ACCOUNT_SECRET)
+  const salt = env("OXIDE_RESOLVER_L2_ACCOUNT_SALT", DEFAULT_RESOLVER_L2_ACCOUNT_SALT)
+  if (!L2_ADDRESS.test(secret) || !L2_ADDRESS.test(salt)) {
+    throw new Error(
+      "OXIDE_RESOLVER_L2_ACCOUNT_SECRET and OXIDE_RESOLVER_L2_ACCOUNT_SALT must be 32-byte hex",
+    )
+  }
+  return (
+    await getSchnorrAccountContractAddress(Fr.fromString(secret), Fr.fromString(salt))
+  ).toString() as Hex
 }
 
 function envOutputs(): OxideSandboxOutputs {
@@ -191,6 +226,72 @@ async function deployCanonicalEntryPoint(params: {
   return DEFAULT_ENTRY_POINT as Address
 }
 
+async function ensureSandboxResolver(params: {
+  l1RpcUrl: string
+  registry: Address
+  pool: Address
+  depositFeeStore: Address
+  resolverGatewayUrl: string
+}): Promise<void> {
+  const relayerKey = env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY) as Hex
+  const publicClient = createPublicClient({
+    chain: foundry,
+    transport: http(params.l1RpcUrl),
+    ccipRead: false,
+  })
+  const account = privateKeyToAccount(relayerKey)
+  const walletClient = createWalletClient({
+    account,
+    chain: foundry,
+    transport: http(params.l1RpcUrl),
+  })
+  const l2Address = await resolverL2Address()
+  const owners = (await publicClient.readContract({
+    address: params.registry,
+    abi: RegistryAbi,
+    functionName: "getResolvers",
+  } as any)) as Address[]
+  if (owners.some((owner) => sameAddress(owner, account.address))) {
+    const existing = await readResolver(publicClient as any, params.registry, account.address)
+    const matches =
+      existing.url === params.resolverGatewayUrl &&
+      sameAddress(existing.depositPool, params.pool) &&
+      sameAddress(existing.depositFeeStore, params.depositFeeStore) &&
+      existing.l2Address.toLowerCase() === l2Address.toLowerCase()
+    if (!matches) {
+      const staticFieldsMatch =
+        existing.url === params.resolverGatewayUrl &&
+        sameAddress(existing.depositPool, params.pool) &&
+        sameAddress(existing.depositFeeStore, params.depositFeeStore)
+      if (!staticFieldsMatch) {
+        throw new Error(
+          `Sandbox resolver record for ${account.address} already exists but does not match the manifest ` +
+            `(url=${existing.url}, pool=${existing.depositPool}, feeStore=${existing.depositFeeStore}). ` +
+            "Restart the sandbox or use a fresh L1_PRIVATE_KEY before regenerating sandbox.json.",
+        )
+      }
+      console.log(`Updating sandbox resolver L2 address ${existing.l2Address} -> ${l2Address}...`)
+      await updateResolverL2Address(
+        walletClient as any,
+        publicClient as any,
+        params.registry,
+        l2Address,
+      )
+    }
+    console.log(`Sandbox resolver record already registered for ${account.address}.`)
+    return
+  }
+
+  console.log(`Registering sandbox resolver record for ${account.address}...`)
+  await resolverSignup(walletClient as any, publicClient as any, params.registry, {
+    stealthPublicKey: DEFAULT_RESOLVER_STEALTH_PUBLIC_KEY,
+    l2Address,
+    url: params.resolverGatewayUrl,
+    depositPool: params.pool,
+    depositFeeStore: params.depositFeeStore,
+  })
+}
+
 async function createAztecDeploymentWallet(aztecNodeUrl: string): Promise<{
   wallet: any
   from: any
@@ -231,7 +332,10 @@ async function deployLocalOxideSandbox(params: {
   console.log("No complete OXIDE_SANDBOX_* output set found; deploying local oxide sandbox stack.")
 
   const relayerKey = env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY) as Hex
-  const domainOwnerKey = env("OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY", DEFAULT_DOMAIN_OWNER_KEY) as Hex
+  const domainOwnerKey = env(
+    "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY",
+    DEFAULT_DOMAIN_OWNER_KEY,
+  ) as Hex
   const paymasterSignerKey = env(
     "OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY",
     DEFAULT_PAYMASTER_SIGNER_KEY,
@@ -290,10 +394,16 @@ async function deployLocalOxideSandbox(params: {
   const token = tokenReceipt.contractAddress
   if (!token) throw new Error("OxideTestERC20 deployment returned no contract address")
 
-  const pool = await deployPool(extendedClient, EthAddress.fromString(l1.rollupAddress.toString()), owner)
+  const pool = await deployPool(
+    extendedClient,
+    EthAddress.fromString(l1.rollupAddress.toString()),
+    owner,
+  )
   const frozenNotesRefundVerifier = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositRefundVerifier = await deployFrozenDepositRefundVerifier(extendedClient)
-  const unprocessedDepositRefundVerifier = await deployUnprocessedDepositRefundVerifier(extendedClient)
+  const unprocessedDepositRefundVerifier = await deployUnprocessedDepositRefundVerifier(
+    extendedClient,
+  )
   const certManager = EthAddress.fromString(ZERO_L1)
   const nitroValidator = await deployNitroValidator(extendedClient, certManager)
   const portalContract = await deployOxidePortal(extendedClient, {
@@ -392,11 +502,11 @@ function mergeRegistryFallback(params: {
     portal: params.portal,
   }
   registry[params.contractVersion] = registry[params.contractVersion] || {}
-  registry[params.contractVersion].assertedToken =
-    registry[params.contractVersion].assertedToken || {
-      address: { testnet: "", mainnet: "", sandbox: "" },
-      artifactHash: "",
-    }
+  registry[params.contractVersion].assertedToken = registry[params.contractVersion]
+    .assertedToken || {
+    address: { testnet: "", mainnet: "", sandbox: "" },
+    artifactHash: "",
+  }
   registry[params.contractVersion].assertedToken.address = {
     ...(registry[params.contractVersion].assertedToken.address || {}),
     [params.network]: params.l2Token,
@@ -451,6 +561,14 @@ deployment and only writes config from those supplied addresses.`)
     `${hostUrl}:5070/{sender}/{data}.json`,
   )
   const enclaveUrl = requireHttpUrl("OXIDE_SANDBOX_ENCLAVE_URL", `${hostUrl}:5071/rpc`)
+
+  await ensureSandboxResolver({
+    l1RpcUrl,
+    registry: outputs.registry as Address,
+    pool: outputs.pool as Address,
+    depositFeeStore: outputs.depositFeeStore as Address,
+    resolverGatewayUrl,
+  })
 
   const manifest = {
     schemaVersion: "2",
@@ -560,6 +678,14 @@ deployment and only writes config from those supplied addresses.`)
         OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
         OXIDE_RESOLVER_REGISTRY_ADDRESS: outputs.registry,
         OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS: outputs.l2SipaBroadcaster,
+        OXIDE_RESOLVER_L2_ACCOUNT_SECRET: env(
+          "OXIDE_RESOLVER_L2_ACCOUNT_SECRET",
+          DEFAULT_RESOLVER_L2_ACCOUNT_SECRET,
+        ),
+        OXIDE_RESOLVER_L2_ACCOUNT_SALT: env(
+          "OXIDE_RESOLVER_L2_ACCOUNT_SALT",
+          DEFAULT_RESOLVER_L2_ACCOUNT_SALT,
+        ),
         OXIDE_RESOLVER_HTTP_HOST: "0.0.0.0",
         OXIDE_RESOLVER_HTTP_PORT: "5070",
         OXIDE_RESOLVER_DATA_DIR: "data/sandbox-resolver",
