@@ -72,7 +72,7 @@ struct ActivityListRow: View {
     /// matching the Figma). Money-request rows ("Owes you" / "You owe")
     /// render in gold; generic in-flight rows render "Pending" in orange;
     /// terminal non-success states render in their status colour. Sent-paylink
-    /// rows carry the claim lifecycle ("Awaiting claim" / "Claimed" /
+    /// rows carry the claim lifecycle ("Unclaimed" / "Claimed" /
     /// "Refunded" / "Expired") in `phaseLabel`.
     private var statusBadge: (label: String, style: StatusBadgeStyle)? {
         if let label = transaction.phaseLabel {
@@ -81,7 +81,8 @@ struct ActivityListRow: View {
             case "Cancelled": return ("Cancelled", .cancelled)
             case "Replaced": return ("Replaced", .replaced)
             case "Owes you", "You owe": return (label, .request)
-            case "Pending", "Awaiting claim": return ("Pending", .pending)
+            case "Pending": return ("Pending", .pending)
+            case "Unclaimed": return ("Unclaimed", .awaitingClaim)
             case "Claimed", "Complete": return nil  // settled success — no badge
             case "Refunded": return ("Refunded", .cancelled)
             case "Expired": return ("Expired", .failed)
@@ -158,12 +159,19 @@ struct ActivityListRow: View {
 
     private func actionButton(_ action: TransactionRowAction) -> some View {
         Button(action: action.onTap) {
-            Text(action.title)
-                .font(.appBodySemibold)
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .frame(height: 38)
-                .background(actionBackground(action.style))
+            HStack(spacing: 8) {
+                if action.icon == "share" {
+                    ShareActionIconShape()
+                        .fill(Color.white)
+                        .frame(width: 16, height: 16)
+                }
+                Text(action.title)
+                    .font(.appBodySemibold)
+                    .foregroundColor(.white)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
+            .background(actionBackground(action.style))
         }
         .buttonStyle(ScaleButtonStyle())
     }
@@ -185,10 +193,12 @@ struct ActivityListRow: View {
 
 extension ActivityListRow {
     /// Visual style for the trailing status badge. `pending` (generic
-    /// in-flight, orange) and `request` (a money request's owe state, gold)
+    /// in-flight, orange), `awaitingClaim` (a created paylink awaiting a
+    /// recipient, gold), and `request` (a money request's owe state, gold)
     /// carry the Figma clock glyph; the terminal styles are text-only.
     enum StatusBadgeStyle {
         case pending
+        case awaitingClaim
         case request
         case failed
         case cancelled
@@ -198,7 +208,7 @@ extension ActivityListRow {
 
 /// The small amber/status pill rendered under a row's amount. Subtle
 /// `colour@3%` fill + coloured label, matching the Figma "verifier_wrapper".
-private struct StatusBadgeView: View {
+struct StatusBadgeView: View {
     let label: String
     let style: ActivityListRow.StatusBadgeStyle
 
@@ -221,7 +231,7 @@ private struct StatusBadgeView: View {
 
     private var showsClock: Bool {
         switch style {
-        case .pending, .request: return true
+        case .pending, .awaitingClaim, .request: return true
         case .failed, .cancelled, .replaced: return false
         }
     }
@@ -229,7 +239,7 @@ private struct StatusBadgeView: View {
     private var color: Color {
         switch style {
         case .pending: return Color(hex: "#EE9B4E")
-        case .request: return AppTheme.accentGold
+        case .awaitingClaim, .request: return AppTheme.accentGold
         case .failed: return AppTheme.accentPink
         case .cancelled, .replaced: return AppTheme.secondaryText
         }
@@ -287,6 +297,33 @@ private struct StatusBadgeView: View {
                 amount: "-$80.00",
                 kind: .sent,
                 phaseLabel: "Complete"
+            )
+        )
+        .padding(20)
+    }
+}
+
+#Preview("Requested via link — Share action") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityListRow(
+            transaction: HomeTransaction(
+                id: "4",
+                counterparty: "Requested via link",
+                timestamp: Date(),
+                amount: "+$47.63",
+                kind: .outgoingRequest,
+                avatar: .linkGlyph,
+                phaseLabel: "Pending",
+                actions: [
+                    TransactionRowAction(title: "Cancel", style: .neutral, onTap: { print("cancel") }),
+                    TransactionRowAction(
+                        title: "Share",
+                        style: .gradient,
+                        icon: "share",
+                        onTap: { print("share") }
+                    ),
+                ]
             )
         )
         .padding(20)

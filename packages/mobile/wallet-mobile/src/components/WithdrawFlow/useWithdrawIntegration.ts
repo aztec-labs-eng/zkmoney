@@ -23,7 +23,6 @@ import { isAddress, getAddress } from "viem"
 import { asyncStorageAdapter } from "../../platform/adapters"
 import { upsertSavedL1WalletContact } from "../../platform/bridge/l1WalletContacts"
 import { WithdrawalStorage, WithdrawalTrackingService } from "@obsidion/front-core"
-import { RELAYER_URL, RELAYER_HEADERS } from "../../config"
 import { useWithdrawFlow, type UseWithdrawFlowResult } from "../../hooks/useWithdrawFlow"
 import { useWalletConnect } from "../../contexts/WalletConnectContext"
 import {
@@ -32,8 +31,7 @@ import {
 } from "../../wallet/pendingWithdrawReturn"
 import { clearReceiveEthReturnPending } from "../../wallet/pendingReceiveEthReturn"
 import { l1ExplorerTxUrl } from "../../utils/explorer"
-import { WALLETS } from "../../wallet/wallets"
-import { COINBASE_WALLET_ID } from "../../utils/deposit/depositFlowHelpers"
+import { WALLETS, COINBASE_WALLET_ID } from "../../wallet/wallets"
 import type { WalletItemData } from "../../../modules/native-ui"
 
 // Mirror useReceiveFromEth's picker list shape (these two are local consts
@@ -116,7 +114,7 @@ export function useWithdrawIntegration(
 
   // Tracks the previous connectionStatus so the auto-navigate effect fires on
   // the not-connected → connected TRANSITION only (a stale "connected" from a
-  // prior session must not auto-advance — mirrors useReceiveFromEth/useDepositFlow).
+  // prior session must not auto-advance — mirrors useSIPADepositFlow).
   const prevConnectionStatus = useRef(walletConnect.connectionStatus)
   // True only between THIS picker initiating a connect and the resulting address
   // being consumed — scopes the shared global WC state's transition to the
@@ -293,8 +291,8 @@ export function useWithdrawIntegration(
         Alert.alert("Invalid recipient", "This linked wallet has no valid L1 address.")
         return
       }
-      // Fresh entry — drop any abandoned external-wallet return arm (ours and a
-      // stale receive-eth one, which app/+native-intent.tsx checks first).
+      // Fresh entry — drop any abandoned external-wallet return arm (both flows',
+      // so a stale Receive-from-Eth arm can't hijack this withdraw's return).
       connectInitiatedRef.current = false
       clearWithdrawReturnPending()
       clearReceiveEthReturnPending()
@@ -318,8 +316,8 @@ export function useWithdrawIntegration(
   )
 
   const openSendToL1 = useCallback(() => {
-    // Fresh entry — drop any abandoned external-wallet return arm (ours and a
-    // stale receive-eth one, which app/+native-intent.tsx checks first).
+    // Fresh entry — drop any abandoned external-wallet return arm (both flows',
+    // so a stale Receive-from-Eth arm can't hijack this withdraw's return).
     connectInitiatedRef.current = false
     clearWithdrawReturnPending()
     clearReceiveEthReturnPending()
@@ -340,11 +338,9 @@ export function useWithdrawIntegration(
   const retry = useCallback(async (handle: string) => {
     try {
       const store = WithdrawalStorage.get(asyncStorageAdapter)
-      const tracker = WithdrawalTrackingService.get({
-        store,
-        relayerUrl: RELAYER_URL,
-        relayerHeaders: RELAYER_HEADERS,
-      })
+      // Boot-wired singleton (app/_layout). Post-mine "check again" re-polls
+      // chain; a re-burn would double-spend, so it lives in the hook, not here.
+      const tracker = WithdrawalTrackingService.get()
       const record = store.get(handle)
       if (!record?.l2TxHash) {
         Alert.alert("Can't retry yet", "This withdrawal hasn't been mined on L2 yet.")
@@ -355,7 +351,7 @@ export function useWithdrawIntegration(
       console.warn("[Withdraw] retry failed:", err)
       Alert.alert(
         "Retry failed",
-        err instanceof Error ? err.message : "Could not reach the relayer.",
+        err instanceof Error ? err.message : "Could not re-check the withdrawal.",
       )
     }
   }, [])

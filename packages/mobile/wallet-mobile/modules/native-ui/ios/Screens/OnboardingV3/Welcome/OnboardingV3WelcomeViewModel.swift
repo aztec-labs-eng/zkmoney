@@ -29,6 +29,10 @@ enum OnboardingV3Phase: String {
     /// Account created; tag claim / profile prep in flight — show the
     /// "You're almost in" progress sheet.
     case preparingWallet
+    /// On-chain tag registration in flight (oxide Registry via account-service).
+    /// A minutes-long L1 step, so the progress sheet carries duration-expectation
+    /// copy telling the user to keep the app open.
+    case registeringTag
     /// Log-in with an existing passkey in flight — show the "You're almost in"
     /// progress sheet with login labels (account found / preparing wallet).
     case loggingIn

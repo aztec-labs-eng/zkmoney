@@ -1,5 +1,15 @@
 # @obsidion/xmtp-bot
 
+> **RETIRED registration path (ens-gateway decommission).** The `register`
+> command now fails with an explanatory error: the ens-gateway no longer
+> exists in this branch, and Registry registration is App-Attest-gated
+> (device-only), which a bot cannot satisfy. Existing registered identities
+> keep working; tag *resolution* still functions only against a DEPLOYED
+> legacy gateway URL (`--ens-gateway-url`, default empty → resolves nothing).
+> New bot tags await the XMTP-mapping workstream. Registration-era
+> instructions below are kept for historical context.
+
+
 A Node CLI that acts as a persistent second XMTP user for development. Owns its own Aztec sandbox
 account, registers a tag in `ens-gateway` (which now owns the XMTP binding as part of the identity
 consolidation in `docs/plans/2026-04-20-005-feat-xmtp-identity-consolidation-plan.md`), and can
@@ -50,7 +60,7 @@ pnpm start send-bad-metadata <phone-tag> 999
 | Flag / env                                        | Default                              |
 | ------------------------------------------------- | ------------------------------------ |
 | `--tag <name>` / `XMTP_BOT_TAG`                   | `sandbox-bot`                        |
-| `--ens-gateway-url` / `ENS_GATEWAY_URL`           | `http://localhost:5030`              |
+| `--ens-gateway-url` / `ENS_GATEWAY_URL`           | *(empty — deployed legacy gateway only)* |
 | `--address-registry-url` / `ADDRESS_REGISTRY_URL` | `http://localhost:8082`              |
 | `--aztec-node-url` / `AZTEC_NODE_URL`             | `http://localhost:8080`              |
 | `--xmtp-env` / `XMTP_BOT_ENV`                     | `dev` (other: `production`, `local`) |

@@ -24,6 +24,17 @@ export type {
   HandshakeKind,
 } from "../../../../front-core/src/core/handshake/handshakeInlineCodec"
 
+// Serverless payment-request inline-CBOR codec (pure transform, no runtime deps).
+export {
+  decodeRequestInline,
+  encodeRequestInline,
+  RequestDecodeError,
+  RequestEncodeError,
+} from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
+export type {
+  RequestInlinePacket,
+} from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
+
 // Serverless connect-back retry outbox (pure storage + flusher).
 export {
   PendingConnectBackStorage,
@@ -56,7 +67,6 @@ export type {
   ITagForwardResolver,
   ITokenTransferVerifier,
   NewIncomingTokenTx,
-  OffchainTransferEnvelope,
   ReceiveInput,
   ReceiveStatus,
   RejectReason,
@@ -66,14 +76,6 @@ export type {
 } from "../../../../front-core/src/xmtp/receiverTypes"
 
 export { TransferReceiver } from "../../../../front-core/src/xmtp/TransferReceiver"
-
-export { TagService } from "../../../../front-core/src/core/services/TagService"
-export type {
-  TagLookupResult,
-  TagAndXMTPAddress,
-  TagResolveResult,
-  TagRetiredResult,
-} from "../../../../front-core/src/core/services/TagService"
 
 export { normalizeTag, validateTag } from "../../../../front-core/src/utils/normalizeTag"
 
@@ -87,33 +89,22 @@ export function isZeroAddress(value: string | undefined | null): boolean {
   return (hex.length === 40 || hex.length === 64) && /^0+$/.test(hex)
 }
 
-export { DepositStorage } from "../../../../front-core/src/core/services/deposits/DepositStorage"
-export type {
-  DepositPhase,
-  DepositRecord,
-} from "../../../../front-core/src/core/services/deposits/DepositStorage"
+export { composeWireNameHash } from "../../../../front-core/src/core/services/wireDomain"
 
-export { DepositTrackingService } from "../../../../front-core/src/core/services/deposits/DepositTrackingService"
+export { SIPADepositStore } from "../../../../front-core/src/core/services/deposits/SIPADepositStore"
 export type {
-  DepositFundingWalletContact,
-  DepositTrackingServiceOptions,
-  TrackOptions,
-} from "../../../../front-core/src/core/services/deposits/DepositTrackingService"
-
-export { registerAwaitingFundsDeposit } from "../../../../front-core/src/core/services/deposits/registerDeposit"
-export type {
-  RegisterDepositConfig,
-  RegisterDepositOptions,
-} from "../../../../front-core/src/core/services/deposits/registerDeposit"
+  SIPADepositPhase,
+  SIPADepositRecord,
+} from "../../../../front-core/src/core/services/deposits/SIPADepositStore"
 
 export {
-  stallL1PendingDepositAfterReceiptFailure,
-  waitForDepositL1Receipt,
-} from "../../../../front-core/src/core/services/deposits/l1ReceiptWatcher"
+  RegistryTagResolver,
+  TagValidationError,
+} from "../../../../front-core/src/core/services/RegistryTagResolver"
 export type {
-  L1ReceiptPublicClient,
-  L1ReceiptWatcherConfig,
-} from "../../../../front-core/src/core/services/deposits/l1ReceiptWatcher"
+  RegistryTagResolution,
+  RegistryTagResolverConfig,
+} from "../../../../front-core/src/core/services/RegistryTagResolver"
 
 export { RecordStorage } from "../../../../front-core/src/core/services/bridge/RecordStorage"
 export type { RecordStorageOptions } from "../../../../front-core/src/core/services/bridge/RecordStorage"
@@ -134,17 +125,6 @@ export type {
 
 export { TransferBroadcaster } from "../../../../front-core/src/xmtp/TransferBroadcaster"
 export type { BroadcastInput, BroadcastStatus } from "../../../../front-core/src/xmtp/types"
-
-export { WITHDRAWAL_TERMINAL_PHASES } from "../../../../front-core/src/core/services/bridge/types"
-export type {
-  WithdrawalPhase,
-  WithdrawalProvenance,
-  WithdrawalRecord,
-} from "../../../../front-core/src/core/services/bridge/types"
-
-export { WithdrawalStorage } from "../../../../front-core/src/core/services/bridge/WithdrawalStorage"
-export { WithdrawalTrackingService } from "../../../../front-core/src/core/services/bridge/WithdrawalTrackingService"
-export type { WithdrawalTrackingServiceOptions } from "../../../../front-core/src/core/services/bridge/WithdrawalTrackingService"
 
 export {
   ActivityFeed,

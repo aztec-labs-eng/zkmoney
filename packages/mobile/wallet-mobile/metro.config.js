@@ -125,6 +125,14 @@ config.resolver.extraNodeModules = {
   "node:path": require.resolve("path-browserify"),
   "node:url": require.resolve("./mocks/url-mock.js"),
   "node:child_process": require.resolve("./mocks/child_process-empty.js"),
+  // Complete the `node:`-prefixed builtin set (node:fs/util/path/url/child_process
+  // are above; crypto/os/process were missing). RN has no Node crypto/os/process,
+  // so map them to the same shims as their bare counterparts. The l1-bridge
+  // test-attestation generator that reached these is itself redirected to a stub
+  // in metroResolvers/index.js, so these are defensive completeness.
+  "node:crypto": require.resolve("./mocks/crypto-mock.js"),
+  "node:os": require.resolve("os-browserify/browser"),
+  "node:process": require.resolve("process/browser"),
   "async_hooks": require.resolve("./mocks/async_hooks-mocks.js"),
   "module": require.resolve("./mocks/module-mock.js"),
   // Note: svelte/store is handled in metroResolvers/index.js (must intercept early

@@ -36,3 +36,11 @@ export const CLIENT_DATA_VERSION = 2
 /** Domain separator for the sponsor_zk Schnorr signature */
 export const SPONSOR_ZK_SELECTOR_SIGNATURE =
   "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)"
+
+/**
+ * Max sponsor-zk fee transactions per UTC day. Mirrors the on-chain
+ * `MAX_DAILY_TX` in `packages/contracts/contracts/libs/fpc/src/lib.nr`, which
+ * the FPC enforces in-circuit (`tx_index < MAX_DAILY_TX`). This client guard
+ * must equal that value — changing it requires an FPC redeploy.
+ */
+export const MAX_DAILY_SPONSOR_ZK_TX = 100

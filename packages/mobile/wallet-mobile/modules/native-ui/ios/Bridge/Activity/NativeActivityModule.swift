@@ -9,11 +9,14 @@ public class NativeActivityModule: Module {
                 "onBack",
                 "onFilterChange",
                 "onTransactionTap",
+                "onTransactionAction",
                 "onRecoveryTap"
             )
 
             Prop("transactions") { (view, json: String?) in
-                let parsed = NativeHomeTransactionMapper.decode(json)
+                let parsed = NativeHomeTransactionMapper.decode(json, onAction: { [weak view] id, actionId in
+                    view?.onTransactionAction(["id": id, "actionId": actionId])
+                })
                 DispatchQueue.main.async { view.viewModel.transactions = parsed }
             }
 

@@ -201,6 +201,34 @@ const stubPaylinkParams = () => ({
   amount: 5_000_000n, // 5 USDC at 6 decimals
 })
 
+// Result of a successful `createPaylinkContract` — the create paths read
+// `.txHash` (the submit boundary), `.secret`/`.initHash` (patchPaylinkSynthRow).
+const stubCreatedParams = (txHash: string) => ({
+  secret: fakeFr(),
+  initHash: fakeFr(),
+  txHash,
+  paylinkType: "paylinkDirect",
+  amount: 5_000_000n,
+  ciphertext: [] as Fr[],
+})
+
+// Valid BN254-safe address so `AztecAddress.fromString(selectedAsset.address)`
+// (called in the create path, NOT mocked) parses. mockAssets[0]'s
+// "0xusdc-address" is not valid hex and only suits the claim/refund paths.
+const createAsset = {
+  symbol: "USDC",
+  name: "USD Coin",
+  address: "0x" + "01".repeat(32),
+  decimals: 6,
+  balance: 1000,
+  publicBalance: 0,
+  privateBalance: 1000,
+  price: 1,
+  change: 0,
+  changeAmount: 0,
+  logo: "usdc.png",
+}
+
 const renderUsePaylink = () => {
   const result: { current: ReturnType<typeof usePaylink> | null } = { current: null }
   const Wrapper = () => {
@@ -401,7 +429,7 @@ describe("usePaylink.claimDirectPaylink", () => {
     unmount()
   })
 
-  it("UNMARKED AbortError-shaped error + isCancelled=false: routed to FAILED (Codex SHOULD-FIX 4)", async () => {
+  it("UNMARKED AbortError-shaped error + isCancelled=false: routed to FAILED", async () => {
     // Simulates a non-cancel dependency throwing an AbortError-shaped error
     // (third-party lib, network adapter) while the user did not request
     // cancellation. The hook must NOT silently swallow this — fall through
@@ -1615,6 +1643,107 @@ describe("usePaylink.createDirectPaylink — expiry window (Unit 1)", () => {
   })
 })
 
+// usePaylink.createDirectPaylink — paylink-create / flavor: "direct"
+//
+// The create path crosses an on-chain submit boundary at
+// `const txHash = paylinkParams.txHash` (createPaylinkContract has submitted
+// the deploy tx). A throw AFTER that boundary (patch / link-generation) must
+// NOT be mis-classified FAILED — it returns `submittedTrackingFailed: true`
+// so the row is left for reconciliation. A throw BEFORE the boundary keeps
+// the generic FAILED behavior.
+// ===========================================================================
+describe("usePaylink.createDirectPaylink", () => {
+  it("post-submit failure (generatePaymentLink throws) → submittedTrackingFailed, no FAILED write", async () => {
+    paylinkServiceComputeHash.mockResolvedValue(fakeFr())
+    paylinkServiceCreate.mockResolvedValue(stubCreatedParams("0xsubmitted-direct"))
+    paylinkServiceGenerateLink.mockRejectedValue(new Error("link backend down"))
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    let res: Awaited<ReturnType<typeof result.current.createDirectPaylink>> | undefined
+    await act(async () => {
+      res = await result.current.createDirectPaylink(
+        { queueId: "cq-submit", operationId: "cop-submit" },
+        "5",
+        7,
+        createAsset as never,
+      )
+    })
+
+    expect(res).toMatchObject({
+      success: false,
+      submittedTrackingFailed: true,
+      txHash: "0xsubmitted-direct",
+      queueId: "cq-submit",
+    })
+    expect(completeTransaction).not.toHaveBeenCalledWith(
+      "cq-submit",
+      QueueStatus.FAILED,
+      expect.anything(),
+      expect.anything(),
+    )
+    unmount()
+  })
+
+  it("pre-submit failure (createPaylinkContract throws) → FAILED, no submittedTrackingFailed", async () => {
+    paylinkServiceComputeHash.mockResolvedValue(fakeFr())
+    paylinkServiceCreate.mockRejectedValue(new Error("boom"))
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    let res: Awaited<ReturnType<typeof result.current.createDirectPaylink>> | undefined
+    await act(async () => {
+      res = await result.current.createDirectPaylink(
+        { queueId: "cq-pre", operationId: "cop-pre" },
+        "5",
+        7,
+        createAsset as never,
+      )
+    })
+
+    expect(completeTransaction).toHaveBeenCalledWith(
+      "cq-pre",
+      QueueStatus.FAILED,
+      undefined,
+      "boom",
+    )
+    expect(res).not.toHaveProperty("submittedTrackingFailed")
+    unmount()
+  })
+
+  it("happy path → success with txHash + paymentLink, no FAILED write", async () => {
+    paylinkServiceComputeHash.mockResolvedValue(fakeFr())
+    paylinkServiceCreate.mockResolvedValue(stubCreatedParams("0xhappy-direct"))
+    paylinkServiceGenerateLink.mockResolvedValue("https://paylink/x")
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    let res: Awaited<ReturnType<typeof result.current.createDirectPaylink>> | undefined
+    await act(async () => {
+      res = await result.current.createDirectPaylink(
+        { queueId: "cq-happy", operationId: "cop-happy" },
+        "5",
+        7,
+        createAsset as never,
+      )
+    })
+
+    expect(res).toMatchObject({
+      success: true,
+      txHash: "0xhappy-direct",
+      paymentLink: "https://paylink/x",
+      queueId: "cq-happy",
+    })
+    expect(completeTransaction).not.toHaveBeenCalledWith(
+      "cq-happy",
+      QueueStatus.FAILED,
+      expect.anything(),
+      expect.anything(),
+    )
+    unmount()
+  })
+})
+
 describe("usePaylinkEmail.createEmailPaylink — expiry window (Unit 1)", () => {
   beforeEach(() => {
     paylinkServiceComputeHash.mockResolvedValue(fakeFr())
@@ -1679,6 +1808,106 @@ describe("usePaylinkEmail.createEmailPaylink — expiry window (Unit 1)", () => 
       })
       expectWindow(15 * 86400)
     }
+    unmount()
+  })
+})
+
+// ===========================================================================
+// usePaylinkEmail.createEmailPaylink — paylink-create / flavor: "email"
+// Structurally identical to createDirectPaylink (the email hook's own
+// comments point back to usePaylink.ts for the rationale).
+// ===========================================================================
+describe("usePaylinkEmail.createEmailPaylink", () => {
+  it("post-submit failure (generatePaymentLink throws) → submittedTrackingFailed, no FAILED write", async () => {
+    paylinkServiceComputeHash.mockResolvedValue(fakeFr())
+    paylinkServiceCreate.mockResolvedValue(stubCreatedParams("0xsubmitted-email"))
+    paylinkServiceGenerateLink.mockRejectedValue(new Error("link backend down"))
+    const { result, unmount } = renderUsePaylinkEmail()
+    await waitForServiceReady(result)
+
+    let res: Awaited<ReturnType<typeof result.current.createEmailPaylink>> | undefined
+    await act(async () => {
+      res = await result.current.createEmailPaylink(
+        { queueId: "ecq-submit", operationId: "ecop-submit" },
+        "5",
+        7,
+        "alice@example.com",
+        createAsset as never,
+      )
+    })
+
+    expect(res).toMatchObject({
+      success: false,
+      submittedTrackingFailed: true,
+      txHash: "0xsubmitted-email",
+      queueId: "ecq-submit",
+    })
+    expect(completeTransaction).not.toHaveBeenCalledWith(
+      "ecq-submit",
+      QueueStatus.FAILED,
+      expect.anything(),
+      expect.anything(),
+    )
+    unmount()
+  })
+
+  it("pre-submit failure (createPaylinkContract throws) → FAILED, no submittedTrackingFailed", async () => {
+    paylinkServiceComputeHash.mockResolvedValue(fakeFr())
+    paylinkServiceCreate.mockRejectedValue(new Error("boom"))
+    const { result, unmount } = renderUsePaylinkEmail()
+    await waitForServiceReady(result)
+
+    let res: Awaited<ReturnType<typeof result.current.createEmailPaylink>> | undefined
+    await act(async () => {
+      res = await result.current.createEmailPaylink(
+        { queueId: "ecq-pre", operationId: "ecop-pre" },
+        "5",
+        7,
+        "alice@example.com",
+        createAsset as never,
+      )
+    })
+
+    expect(completeTransaction).toHaveBeenCalledWith(
+      "ecq-pre",
+      QueueStatus.FAILED,
+      undefined,
+      "boom",
+    )
+    expect(res).not.toHaveProperty("submittedTrackingFailed")
+    unmount()
+  })
+
+  it("happy path → success with txHash + paymentLink, no FAILED write", async () => {
+    paylinkServiceComputeHash.mockResolvedValue(fakeFr())
+    paylinkServiceCreate.mockResolvedValue(stubCreatedParams("0xhappy-email"))
+    paylinkServiceGenerateLink.mockResolvedValue("https://paylink/x")
+    const { result, unmount } = renderUsePaylinkEmail()
+    await waitForServiceReady(result)
+
+    let res: Awaited<ReturnType<typeof result.current.createEmailPaylink>> | undefined
+    await act(async () => {
+      res = await result.current.createEmailPaylink(
+        { queueId: "ecq-happy", operationId: "ecop-happy" },
+        "5",
+        7,
+        "alice@example.com",
+        createAsset as never,
+      )
+    })
+
+    expect(res).toMatchObject({
+      success: true,
+      txHash: "0xhappy-email",
+      paymentLink: "https://paylink/x",
+      queueId: "ecq-happy",
+    })
+    expect(completeTransaction).not.toHaveBeenCalledWith(
+      "ecq-happy",
+      QueueStatus.FAILED,
+      expect.anything(),
+      expect.anything(),
+    )
     unmount()
   })
 })

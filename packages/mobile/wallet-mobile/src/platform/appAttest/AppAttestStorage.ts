@@ -18,6 +18,7 @@ const KEY_SPONSOR_STATE = "@obsidion/sponsor-zk/state"
 const KEY_PROOF_CACHE = "@obsidion/sponsor-zk/proof-fields"
 const KEY_TX_INDEXES = "@obsidion/sponsor-zk/tx-indexes"
 const KEY_TAG_KEY_ID = "@obsidion/app-attest/tag-key-id"
+const KEY_ACCOUNT_KEY_ID = "@obsidion/app-attest/account-key-id"
 const LEGACY_TAG_KEY = "app_attest_key_id"
 
 export interface AppAttestEnrollment {
@@ -188,6 +189,22 @@ export class AppAttestStorage {
   }
 
   // ============================================================================
+  // Account-service attest key (a1 gasless onboarding; distinct from the tag key)
+  // ============================================================================
+
+  async getAccountKeyId(): Promise<string | null> {
+    return this.storage.getItem(KEY_ACCOUNT_KEY_ID)
+  }
+
+  async saveAccountKeyId(keyId: string): Promise<void> {
+    await this.storage.setItem(KEY_ACCOUNT_KEY_ID, keyId)
+  }
+
+  async clearAccountKey(): Promise<void> {
+    await this.storage.removeItem(KEY_ACCOUNT_KEY_ID)
+  }
+
+  // ============================================================================
   // Grumpkin key Keychain migration
   // ============================================================================
 
@@ -227,6 +244,7 @@ export class AppAttestStorage {
     await this.storage.removeItem(KEY_PROOF_CACHE)
     await this.storage.removeItem(KEY_TX_INDEXES)
     await this.storage.removeItem(KEY_TAG_KEY_ID)
+    await this.storage.removeItem(KEY_ACCOUNT_KEY_ID)
     try {
       await SecureGrumpkinKey.deleteGrumpkinKey()
     } catch {}

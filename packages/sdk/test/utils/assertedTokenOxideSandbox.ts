@@ -1,10 +1,10 @@
 /**
- * Asserted token tests that use {@link submit} / oxide DA require the TEE Grumpkin
- * pubkey to appear in L2 `approved_signers` (`consume_signer_registration`), otherwise
- * note discovery rejects minted notes and `balance_of_private` stays 0.
+ * Asserted-token tests that drive oxide DA (TEE-attested transfers / withdraws) require the
+ * TEE Grumpkin pubkey to appear in L2 `approved_signers` (`consume_signer_registration`),
+ * otherwise note discovery rejects the operation's notes and `balance_of_private` stays 0.
  *
- * This helper mirrors the L1 Nitro portal deploy + `registerTeeSigner` choreography from
- * `packages/backend/bridge-relayer/test/create2flow.test.ts`, trimmed for token-only tests.
+ * This helper drives the L1 Nitro portal deploy + `registerTeeSigner` choreography
+ * (see `./tee/registerTeeSigner.ts`), trimmed for token-only tests.
  */
 
 import type { BaseAccount } from "@aztec/aztec.js/account"
@@ -14,7 +14,6 @@ import type { AztecNode } from "@aztec/aztec.js/node"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee/testing"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import type { TxReceipt } from "@aztec/stdlib/tx"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
@@ -27,7 +26,6 @@ import {
 } from "@obsidion/l1-bridge"
 import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
-import { submit } from "@oxide/oxide-client/l2_operations.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { parseUnits } from "viem"
@@ -45,11 +43,11 @@ import {
 } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
-import type { ITEESigner } from "../../../backend/bridge-relayer/src/tee/ITEESigner.js"
-import { registerTeeSigner } from "../../../backend/bridge-relayer/src/tee/registerTeeSigner.js"
+import type { ITEESigner } from "./tee/ITEESigner.js"
+import { registerTeeSigner } from "./tee/registerTeeSigner.js"
 import { setupTest } from "./helper.js"
 
-/** Anvil account #0 — matches bridge-relayer oxide sandbox tests. */
+/** Anvil account #0 — the sandbox portal admin/relayer key. */
 export const OXIDE_SANDBOX_RELAYER_PRIVATE_KEY =
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
 
@@ -129,8 +127,9 @@ const mockErc20ApproveAbi = [
 const MESSAGE_WAIT_MS = 300_000
 
 /**
- * Lock underlying on L1 (`TEEPortal.deposit`) and pull bridged liquidity on L2 via oxide
- * `submit({ kind: "claim", ... })` — production parity vs minter-only `mint_to_private`.
+ * Lock underlying on L1 (`TEEPortal.deposit`), then record it on L2 as an `UnclaimedDeposit`
+ * via the `store_unclaimed_deposit` simulation. The recipient's first transfer/withdraw
+ * consumes the deposit on-chain — no explicit claim, and the simulation yields no tx receipt.
  */
 export async function l1DepositAndClaimPrivateBalance(params: {
   oxideStack: SandboxTeePortalStack
@@ -143,7 +142,7 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   l1ChainId: bigint
   teeSigner: LocalTeeSigner
   tokenContract: AssertedTokenContract
-}): Promise<TxReceipt> {
+}): Promise<void> {
   const { oxideStack, wallet, feePaymentMethod, claimSender } = params
   const portalAddr = params.oxideStack.l1Deployment.tokenPortal as Address
   const recipientHashHex = computeStealthRecipientHash(
@@ -182,7 +181,6 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   const { event } = await l1Deployment.portal.deposit(
     recipientHashFr,
     params.amount,
-    Buffer.alloc(0),
     { waitForReceipt: true },
   )
   if (!event) {
@@ -202,31 +200,14 @@ export async function l1DepositAndClaimPrivateBalance(params: {
     )
   }
 
-  const bridge = params.tokenContract.withWallet(wallet)
-  const { receipt } = await submit(
-    {
-      wallet,
-      node: wallet.node,
-      paymentMethod: feePaymentMethod as SponsoredFeePaymentMethod | undefined,
-    },
-    claimSender.getAddress(),
-    {
-      contract: bridge,
-      signer: params.teeSigner,
-      operations: [
-        {
-          kind: "claim",
-          recipient: params.recipient,
-          amount: params.amount,
-          sharedSecret: params.sharedSecretFr,
-          messageLeafIndex: event.leafIndex,
-          messageKey: event.messageKey,
-        },
-      ],
-    },
-  )
-
-  return receipt
+  // The UnclaimedDeposit capsule is written under the recipient's scope, so the store simulation
+  // runs with the recipient as `from` (claimSender only advances blocks for the L1->L2 message above).
+  await params.tokenContract
+    .withWallet(wallet)
+    .methods.store_unclaimed_deposit(new Fr(event.leafIndex), params.amount, params.recipient, {
+      message_secret: params.sharedSecretFr,
+    })
+    .simulate({ from: params.recipient })
 }
 
 export async function initializePortalAndRegisterTeeForAssertedToken(params: {
@@ -271,8 +252,8 @@ export async function initializePortalAndRegisterTeeForAssertedToken(params: {
  * Everything an asserted-token oxide test needs after `beforeAll`: a wallet with three
  * Schnorr fixture accounts registered, the Nitro/TEE L1 stack deployed and the TEE
  * signer registered on L2, a deployed token, an opening private balance funded via
- * L1 deposit + L2 claim, and a `SpendMetadataResolver` wired against the same fixture
- * keys. See {@link setupAssertedTokenSandbox}.
+ * L1 deposit + a stored unclaimed deposit (consumed on first spend), and a
+ * `SpendMetadataResolver` wired against the same fixture keys. See {@link setupAssertedTokenSandbox}.
  */
 export type AssertedTokenSandbox = {
   wallet: ObsidionWalletTest
@@ -283,23 +264,23 @@ export type AssertedTokenSandbox = {
   accounts: BaseAccount[]
   tokenService: TokenService
   tokenContract: AssertedTokenContract
-  /** TEE signer already `withBridgeContext`-ed against the deployed token. */
+  /** TEE signer already `withPortalContext`-ed against the deployed token. */
   teeSigner: LocalTeeSigner
   oxideStack: SandboxTeePortalStack
   /** Spend-metadata resolver bound to the Schnorr fixture keys. */
   resolveSpendMetadata: SpendMetadataResolver
   rollupVersion: bigint
-  /** Shared secret used for the initial L1→L2 claim into the relayer account. */
+  /** Shared secret binding the initial L1 deposit stored for the relayer account. */
   bridgeSharedSecret: Fr
   /** Decimals the token was deployed with (also reflected in `tokenService`). */
   tokenDecimals: number
-  /** Re-run L1 deposit + L2 claim to top up a private balance mid-spec. */
+  /** Re-run L1 deposit + store to top up a private balance mid-spec (consumed on first spend). */
   fundPrivateBalance(params: {
     amount: bigint
     recipient?: AztecAddress
     claimSender?: BaseAccount
     sharedSecret?: Fr
-  }): Promise<TxReceipt>
+  }): Promise<void>
 }
 
 export type AssertedTokenSandboxOptions = {
@@ -307,7 +288,7 @@ export type AssertedTokenSandboxOptions = {
   holderAccountIndex?: number
   /** Index into `accounts` used as deployer / TEE registrar / initial-fund claimSender. Default `0`. */
   relayerAccountIndex?: number
-  /** Human-readable amount to seed the relayer's private balance with via L1 deposit + L2 claim. Default `"1000"`. */
+  /** Human-readable amount to seed the relayer's private balance with via L1 deposit + stored unclaimed deposit. Default `"1000"`. */
   initialFundHuman?: string
   /** On-chain `name()` value passed to `deployToken`. Default `"USD Coin"`. */
   tokenName?: string
@@ -322,7 +303,7 @@ export type AssertedTokenSandboxOptions = {
 /**
  * One-shot bring-up for asserted-token oxide tests: spins up `setupTest`, deploys the
  * Nitro/TEE L1 stack, deploys the token, registers the TEE signer on L2, and funds the
- * relayer's private balance via L1 deposit + L2 claim.
+ * relayer's private balance via L1 deposit + a stored unclaimed deposit.
  *
  * Throws if Anvil isn't reachable on `L1_RPC_URL.LOCAL` — every asserted-token oxide
  * test requires the L1 portal, so failing fast here is preferable to letting individual
@@ -355,7 +336,7 @@ export async function setupAssertedTokenSandbox(
   let teeSigner = await LocalTeeSigner.random({
     l1Portal: TeeEthAddress.ZERO,
     l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
-    l2Bridge: AztecAddress.ZERO,
+    l2Portal: AztecAddress.ZERO,
     rollupVersion,
   })
 
@@ -363,7 +344,7 @@ export async function setupAssertedTokenSandbox(
   if (!oxideStack) {
     throw new Error(
       "Asserted-token oxide tests require Anvil on L1 (same host as `aztec start --local-network`). " +
-        "Could not reach L1 RPC — need TEEPortal deploy + registerTeeSigner + L1 deposit → L2 claim funding.",
+        "Could not reach L1 RPC — need TEEPortal deploy + registerTeeSigner + L1 deposit → stored unclaimed deposit funding.",
     )
   }
 
@@ -391,10 +372,10 @@ export async function setupAssertedTokenSandbox(
     { deployerAccount: relayerAccount },
   )
 
-  teeSigner = teeSigner.withBridgeContext({
+  teeSigner = teeSigner.withPortalContext({
     l1Portal: TeeEthAddress.fromString(oxideStack.l1Deployment.tokenPortal),
     l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
-    l2Bridge: tokenContract.address,
+    l2Portal: tokenContract.address,
     rollupVersion,
   })
   tokenService.setTeeSigner(teeSigner)

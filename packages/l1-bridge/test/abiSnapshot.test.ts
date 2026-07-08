@@ -1,5 +1,5 @@
 /**
- * TEEPortal constructor ABI drift sentinel.
+ * OxidePortal constructor ABI drift sentinel.
  *
  * `packages/l1-bridge/src/deploy.ts` builds an untyped `aztecStruct`
  * literal and passes it positionally to viem's `deployContract`. If oxide
@@ -22,7 +22,7 @@ import { resolve, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const TEE_PORTAL_ABI_PATH = resolve(
+const OXIDE_PORTAL_ABI_PATH = resolve(
   HERE,
   "..",
   "..",
@@ -31,22 +31,22 @@ const TEE_PORTAL_ABI_PATH = resolve(
   "oxide",
   "l1-contracts",
   "out",
-  "TEEPortal.sol",
-  "TEEPortal.json",
+  "OxidePortal.sol",
+  "OxidePortal.json",
 )
 
-/** Pinned expected constructor shape — must match what `deploy.ts:167-186`
- *  positionally supplies. Update in the same PR as any upstream rename or
- *  reorder. */
+/** Pinned expected constructor shape — must match what `deployBridgeContracts`
+ *  positionally supplies in `deploy.ts`. Update in the same PR as any upstream
+ *  rename or reorder. */
 const EXPECTED_CONSTRUCTOR_INPUTS: Array<{
   name: string
   type: string
   components?: Array<{ name: string; type: string }>
 }> = [
   { name: "_owner", type: "address" },
+  { name: "_pool", type: "address" },
   { name: "_certManager", type: "address" },
   { name: "_nitroValidator", type: "address" },
-  { name: "_predicate", type: "address" },
   { name: "_underlying", type: "address" },
   {
     name: "_aztec",
@@ -56,23 +56,23 @@ const EXPECTED_CONSTRUCTOR_INPUTS: Array<{
       { name: "outbox", type: "address" },
       { name: "rollup", type: "address" },
       { name: "registry", type: "address" },
-      { name: "frozenNotesEscapeDoorVerifier", type: "address" },
-      { name: "frozenMessageEscapeDoorVerifier", type: "address" },
+      { name: "frozenNotesRefundVerifier", type: "address" },
+      { name: "frozenDepositRefundVerifier", type: "address" },
+      { name: "unprocessedDepositRefundVerifier", type: "address" },
       { name: "rollupVersion", type: "uint256" },
     ],
   },
   { name: "_rate", type: "uint256" },
   { name: "_globalLimit", type: "uint256" },
-  { name: "_txLimit", type: "uint256" },
 ]
 
-describe("TEEPortal constructor ABI", () => {
+describe("OxidePortal constructor ABI", () => {
   it("matches deploy.ts's aztecStruct field order + names", () => {
-    const json = JSON.parse(readFileSync(TEE_PORTAL_ABI_PATH, "utf8")) as {
+    const json = JSON.parse(readFileSync(OXIDE_PORTAL_ABI_PATH, "utf8")) as {
       abi: Array<{ type: string; inputs?: unknown[] }>
     }
     const constructorEntry = json.abi.find((e) => e.type === "constructor")
-    expect(constructorEntry, "TEEPortal ABI missing a constructor entry").toBeDefined()
+    expect(constructorEntry, "OxidePortal ABI missing a constructor entry").toBeDefined()
 
     type AbiInput = { name: string; type: string; components?: AbiInput[] }
     const actualInputs = constructorEntry!.inputs as AbiInput[]

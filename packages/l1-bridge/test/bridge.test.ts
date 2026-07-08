@@ -9,7 +9,6 @@ import {
   deriveL1Address,
   computeStealthRecipientHash,
   computeClaimContentHash,
-  computeSalt,
   CONSTANT_SECRET_HASH,
   TEEPortalAbi,
 } from "../src/index.js"
@@ -137,40 +136,6 @@ describe("L1 Bridge", () => {
     })
   })
 
-  describe("CREATE2 Salt", () => {
-    it("should compute deterministic salt", () => {
-      const recipientHash = ("0x" + "2a".repeat(32)) as `0x${string}`
-      const refundAddress = "0x1234567890123456789012345678901234567890" as `0x${string}`
-      const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
-
-      const salt1 = computeSalt(recipientHash, refundAddress, tokenAddress)
-      const salt2 = computeSalt(recipientHash, refundAddress, tokenAddress)
-
-      expect(salt1).toBe(salt2)
-      expect(salt1).toMatch(/^0x[a-fA-F0-9]{64}$/)
-    })
-
-    it("should produce different salts for different recipient hashes", () => {
-      const refundAddress = "0x1234567890123456789012345678901234567890" as `0x${string}`
-      const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
-
-      const salt1 = computeSalt(("0x" + "aa".repeat(32)) as `0x${string}`, refundAddress, tokenAddress)
-      const salt2 = computeSalt(("0x" + "bb".repeat(32)) as `0x${string}`, refundAddress, tokenAddress)
-
-      expect(salt1).not.toBe(salt2)
-    })
-
-    it("should produce different salts for different refund addresses", () => {
-      const recipientHash = ("0x" + "2a".repeat(32)) as `0x${string}`
-      const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
-
-      const salt1 = computeSalt(recipientHash, "0x1111111111111111111111111111111111111111", tokenAddress)
-      const salt2 = computeSalt(recipientHash, "0x2222222222222222222222222222222222222222", tokenAddress)
-
-      expect(salt1).not.toBe(salt2)
-    })
-  })
-
   describe("Constants", () => {
     it("should have correct constant secret hash", () => {
       expect(CONSTANT_SECRET_HASH).toMatch(/^0x[a-fA-F0-9]{64}$/)
@@ -183,7 +148,7 @@ describe("L1 Bridge", () => {
   // ── Portal ABI parity with oxide ──────────────────────────────────────────
   //
   // Source-of-truth selectors and topic0s — computed via `cast sig` /
-  // `cast sig-event` against oxide's `TEEPortal.sol`:
+  // `cast sig-event` against oxide's `OxidePortal.sol`:
   //
   //   deposit(bytes32,uint256,bytes)             -> 0x1acc8486
   //   Deposit(bytes32,uint256,bytes32,uint256)   -> topic0 0x8154af7b...
@@ -210,9 +175,9 @@ describe("L1 Bridge", () => {
   }
 
   describe("Portal ABI parity with oxide", () => {
-    it("TEEPortalAbi exposes deposit(bytes32,uint256,bytes) matching oxide", () => {
+    it("TEEPortalAbi exposes deposit(bytes32,uint256) matching oxide", () => {
       const deposit = findFn("deposit")
-      expect(toFunctionSelector(deposit)).toBe("0x1acc8486")
+      expect(toFunctionSelector(deposit)).toBe("0x1de26e16")
     })
 
     it("TEEPortalAbi exposes Deposit event with oxide topic0", () => {
@@ -243,26 +208,32 @@ describe("L1 Bridge", () => {
       )
     })
 
-    it("TEEPortalAbi exposes withdraw with the 8-arg oxide signature", () => {
+    it("TEEPortalAbi exposes withdraw with the WithdrawArgs struct shape", () => {
       const withdraw = findFn("withdraw")
 
-      // Trailing parameter must be `bytes` (the TEE attestation seam).
-      const lastParam = withdraw.inputs[withdraw.inputs.length - 1]
-      expect(lastParam.type).toBe("bytes")
+      // Single struct arg (IOxidePortal.WithdrawArgs) — no flat positional args.
+      expect(withdraw.inputs.length).toBe(1)
+      const args = withdraw.inputs[0] as {
+        type: string
+        components: { name: string; type: string; components?: { name: string }[] }[]
+      }
+      expect(args.type).toBe("tuple")
 
-      // `_withdrawalDigest` (bytes32) sits immediately before the signature.
-      const digestParam = withdraw.inputs[withdraw.inputs.length - 2]
-      expect(digestParam.type).toBe("bytes32")
+      // Trailing field is `bytes teeSignature` (the TEE attestation seam);
+      // `bytes32 withdrawalId` sits immediately before it.
+      const last = args.components[args.components.length - 1]
+      expect(last.type).toBe("bytes")
+      expect(last.name).toBe("teeSignature")
+      const idParam = args.components[args.components.length - 2]
+      expect(idParam.type).toBe("bytes32")
+      expect(idParam.name).toBe("withdrawalId")
 
-      // Eight args total: recipient, amount, epochNumber, leafIndex, path,
-      // checkpointNumber, withdrawalDigest, teeSignature.
-      expect(withdraw.inputs.length).toBe(8)
-
-      // `bool withCaller` must be absent.
-      const hasWithCaller = withdraw.inputs.some(
-        (input) => input.type === "bool" && input.name === "withCaller",
-      )
-      expect(hasWithCaller).toBe(false)
+      // The nested content tuple carries the tipped fields.
+      const content = args.components.find((c) => c.name === "content")!
+      const contentNames = (content.components ?? []).map((c) => c.name)
+      expect(contentNames).toContain("processorTip")
+      expect(contentNames).toContain("proverTip")
+      expect(contentNames).toContain("randomness")
     })
   })
 })

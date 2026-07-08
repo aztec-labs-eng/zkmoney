@@ -44,6 +44,8 @@ import {
   type AztecSendTransferContent,
   ConnectBackContentTypeId,
   buildConnectBack,
+  AztecPaymentRequestContentTypeId,
+  type AztecPaymentRequestContent,
 } from "@obsidion/sdk"
 import { deriveKeyFromSecret, type KnownDerivedKeyDomain } from "@obsidion/front-core"
 
@@ -268,6 +270,23 @@ export class XmtpClientManager {
       clientInboxId: this.state.inboxId,
     })
     return dm.send(content, { contentType: AztecSendTransferContentTypeId })
+  }
+
+  /**
+   * Send an `AztecPaymentRequestContent` payload (announce / fulfilled /
+   * declined) to `peerAddress` as a DM. Returns the XMTP message id. Throws if
+   * the client isn't ready or the peer has no XMTP inbox (use `canMessage`
+   * first). Sibling of `sendTransfer`.
+   */
+  async sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string> {
+    const dm = await this.findOrCreateDm(peerAddress)
+    console.log("[XmtpClientManager] sendRequest", {
+      peerAddress,
+      kind: content.kind,
+      dmId: (dm as any).id,
+      clientInboxId: this.state.inboxId,
+    })
+    return dm.send(content, { contentType: AztecPaymentRequestContentTypeId })
   }
 
   /**

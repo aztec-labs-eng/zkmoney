@@ -37,7 +37,7 @@ describe("resolveConfig", () => {
 
   test("returns sandbox defaults with no env or flags", () => {
     const cfg = resolveConfig()
-    expect(cfg.ensGatewayUrl).toBe("http://localhost:5030")
+    expect(cfg.ensGatewayUrl).toBe("")
     expect(cfg.addressRegistryUrl).toBe("http://localhost:8082")
     expect(cfg.aztecNodeUrl).toBe("http://localhost:8080")
     expect(cfg.xmtpEnv).toBe("dev")

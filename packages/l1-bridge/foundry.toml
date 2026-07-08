@@ -13,8 +13,14 @@ cbor_metadata = false
 remappings = [
   "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
   "forge-std/=lib/forge-std/src/",
-  # Vendored oxide sources.
-  "@oxide/=../../vendor/oxide/l1-contracts/src/oxide/",
+  # Vendored oxide sources. oxide's #160 reorg split the L1 contracts into
+  # src/{core,periphery,generated}/; obsidion mirrors oxide's own foundry.toml
+  # prefix names. OxidePortal.sol imports `@core/interfaces/ITippedPortal.sol`;
+  # the compile gate also pulls `@periphery/Pool.sol`. `@generated/` is added
+  # for parity with oxide's layout (the compile gate does not currently reach it).
+  "@core/=../../vendor/oxide/l1-contracts/src/core/",
+  "@periphery/=../../vendor/oxide/l1-contracts/src/periphery/",
+  "@generated/=../../vendor/oxide/l1-contracts/src/generated/",
   # @aztec/* + @oz/* + @nitro-validator/* are reached transitively from
   # oxide sources. Path matches oxide's own foundry.toml resolution, but
   # routed through obsidion's pnpm-installed @aztec/l1-artifacts so we
@@ -28,7 +34,7 @@ remappings = [
 ]
 # @aztec/l1-artifacts is consumed via pnpm; Foundry needs explicit fs read
 # access to traverse out of the package source dir. `vendor/oxide/` is the
-# git submodule that ships TEEPortal + MockPredicate + dependencies.
+# git submodule that ships OxidePortal + MockPredicate + dependencies.
 allow_paths = [
   'node_modules/@aztec/l1-artifacts/l1-contracts',
   '../../vendor/oxide',

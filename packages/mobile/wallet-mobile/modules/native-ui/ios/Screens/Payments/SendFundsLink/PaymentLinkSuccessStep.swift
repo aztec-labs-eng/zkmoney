@@ -3,7 +3,7 @@ import SwiftUI
 /// Successfully-created paylink details delivered from TS via the bridge.
 /// Populated when proving completes; consumed by `PaymentLinkSuccessStep`.
 struct PaylinkSuccessDetail: Equatable {
-    let claimURL: String        // the claim link, e.g. "claim.zk.money/TqJhPA29zWKU5"
+    let claimURL: String        // the claim link, e.g. "https://paylink.zk.money/claim#<payload>"
     let claimURLSuffix: String  // optional "(...)"; empty if not used
     let claimMethod: String     // "Open link" | "X handle" | "Email address"
     let claimableBy: String     // bound email when protected; empty when unprotected
@@ -113,9 +113,9 @@ struct PaymentLinkSuccessStep: View {
                 .accessibilityIdentifier("paylink-copy-url")
             }
 
-            // QR encodes the actionable zkmoney:// deeplink (see paylinkDeeplink);
-            // the link text above the code keeps the clean claim.zk.money form.
-            QRCodeCard(payload: paylinkDeeplink(detail.claimURL), showLabel: false, invert: true, correctionLevel: "M")
+            // QR encodes the `https://paylink.zk.money/claim#…` universal link — the same
+            // string shown above the code — so a scan opens the app to the claim sheet.
+            QRCodeCard(payload: detail.claimURL, showLabel: false, invert: true, correctionLevel: "M")
 
             resultDetailsCard
 
@@ -309,7 +309,7 @@ struct PaymentLinkSuccessStep: View {
 #Preview("Unprotected") {
     PaymentLinkSuccessStep(
         detail: PaylinkSuccessDetail(
-            claimURL: "claim.zk.money/TqJhPA29zWKU5",
+            claimURL: "paylink.zk.money/claim#TqJhPA29zWKU5",
             claimURLSuffix: "(...)",
             claimMethod: "Open link",
             claimableBy: "",
@@ -330,7 +330,7 @@ struct PaymentLinkSuccessStep: View {
 #Preview("Protected (email)") {
     PaymentLinkSuccessStep(
         detail: PaylinkSuccessDetail(
-            claimURL: "claim.zk.money/AbCdEfGhIjK12",
+            claimURL: "paylink.zk.money/claim#AbCdEfGhIjK12",
             claimURLSuffix: "(...)",
             claimMethod: "Email address",
             claimableBy: "maria@zkpassport.id",

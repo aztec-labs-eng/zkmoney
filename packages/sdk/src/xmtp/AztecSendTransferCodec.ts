@@ -1,11 +1,11 @@
 /**
  * Custom XMTP content type carrying Aztec send-transfer metadata.
  *
- * Receiving clients should hydrate the optional `offchainEvent` via
- * `toTransferEventMessage` and verify the claim against their local PXE
- * state (typically by calling `TokenService.consumeTransferEventAndVerifyClaims`)
- * before rendering this as a payment bubble. Unverified payloads are hidden
- * by the rendering policy.
+ * Receiving clients verify the claim against their local PXE state by
+ * calling `TokenService.verifyTransferClaims` — the corresponding
+ * `TransferEvent` is delivered via `MessageDelivery.ONCHAIN_UNCONSTRAINED`
+ * and surfaced through normal block sync, so no offchain envelope is
+ * required. Unverified payloads are hidden by the rendering policy.
  *
  * Payload encoding: UTF-8 JSON (easy to log, small dep footprint). Bumped to
  * binary msgpack later if payload size becomes a concern.
@@ -25,13 +25,19 @@ import {
 
 /**
  * Content type identifier for Aztec send transfers.
- * Rendered as `"obsidion.xyz/aztec-send-transfer:1.1"` by the XMTP SDK.
+ * Rendered as `"obsidion.xyz/aztec-send-transfer:2.0"` by the XMTP SDK.
+ *
+ * Bumped from 1.1 to 2.0 when the wire shape changed from "offchain
+ * envelope ciphertext" delivery (`MessageDelivery.OFFCHAIN` token
+ * events) to "txHash references the on-chain encrypted log"
+ * (`MessageDelivery.ONCHAIN_UNCONSTRAINED`). XMTP dispatches by
+ * content-type id, so 1.1 messages do not reach the 2.0 codec.
  */
 export const AztecSendTransferContentTypeId = new ContentTypeId({
   authorityId: "obsidion.xyz",
   typeId: "aztec-send-transfer",
-  versionMajor: 1,
-  versionMinor: 1,
+  versionMajor: 2,
+  versionMinor: 0,
 })
 
 /**

@@ -41,9 +41,23 @@ export default defineConfig({
       ),
       "@obsidion/front-core": path.resolve(__dirname, "./test/shims/frontCore.ts"),
       "@obsidion/front-core-impl": path.resolve(__dirname, "./test/shims/frontCore.ts"),
-      "@obsidion/l1-bridge/stealth": path.resolve(__dirname, "../../l1-bridge/src/stealth.ts"),
       "@obsidion/contracts": path.resolve(__dirname, "./test/shims/contracts.ts"),
       "@obsidion/l1-bridge": path.resolve(__dirname, "../../l1-bridge/src/index.ts"),
+      // @oxide/l1-contracts isn't installed in the mobile workspace (Metro maps it
+      // at bundle time; a mobile wrapper handles tsc). For Vitest, resolve the built
+      // vendor output directly so the a1 onboarding hook + its tests can use the
+      // oxide encoders without a workspace install. Subpath specifiers need their
+      // own entry — this alias map matches exact IDs, so the barrel alias below
+      // doesn't cover `@oxide/l1-contracts/<subpath>` (SDK source imports the narrow
+      // oxide_portal subpath to keep the real Metro bundle from pulling every artifact).
+      "@oxide/l1-contracts/oxide_portal.js": path.resolve(
+        __dirname,
+        "../../../vendor/oxide/yarn-project/l1-contracts/dest/oxide_portal.js",
+      ),
+      "@oxide/l1-contracts": path.resolve(
+        __dirname,
+        "../../../vendor/oxide/yarn-project/l1-contracts/dest/index.js",
+      ),
       "@obsidion/sdk": path.resolve(__dirname, "../../sdk/src/index.ts"),
       "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
       // CI runs wallet-mobile tests without building the mobile foundation fork.
@@ -61,6 +75,9 @@ export default defineConfig({
         "./test/shims/reactNativeKeys.ts",
       ),
       "react-native": path.resolve(__dirname, "./test/shims/reactNative.ts"),
+      // Bare `expo` boots a native runtime that references `__DEV__`; stub it so
+      // wrappers fall back. Matches only `expo` / `expo/…`, not `expo-*`.
+      "expo": path.resolve(__dirname, "./test/shims/expo.ts"),
     },
   },
 })

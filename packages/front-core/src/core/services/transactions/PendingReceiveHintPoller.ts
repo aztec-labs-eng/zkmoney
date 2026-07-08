@@ -297,17 +297,13 @@ export class PendingReceiveHintPoller {
     }
 
     // 4. Mined — re-run the verifier with the receipt-derived block.
-    const hintPayload = {
-      ...record.hintPayload,
-      blockNumber: receipt.blockNumber,
-    }
     const claims: TransferEventClaimsEnvelope = {
       ...record.claims,
       blockNumber: receipt.blockNumber,
     }
     let verifierResult: Awaited<ReturnType<ITokenTransferVerifier["verify"]>>
     try {
-      verifierResult = await this.verifier.verify(hintPayload, claims)
+      verifierResult = await this.verifier.verify(claims)
     } catch (err) {
       // Verifier throws are transient — persist error, stay pending.
       // Verifier ok=false (below) is the bounded-retry path.
@@ -395,7 +391,7 @@ function buildTokenFromHint(record: PendingReceiveHintRecord): NewIncomingTokenT
   const decimals = record.tokenDecimals ?? 0
   const display = rawToDisplay(record.claims.amount, decimals)
   return {
-    address: record.hintPayload.contractAddress,
+    address: record.tokenAddress,
     name: symbol,
     symbol,
     decimals,

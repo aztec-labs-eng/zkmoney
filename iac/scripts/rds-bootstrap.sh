@@ -43,9 +43,8 @@ set -euo pipefail
 
 # dashed slug = Secrets Manager path / runtime service name; underscored = Postgres role/db.
 SERVICES=(
-  "ens-gateway:ens_gateway"
   "email-registry:email_registry"
-  "bridge-relayer:bridge_relayer"
+  "account-service:account_service"
 )
 
 log() { echo "[bootstrap] $*" >&2; }
@@ -95,16 +94,19 @@ grant_role_on_database() {
 
 # Create the extensions a service's migrations need, AS MASTER. The per-service
 # LOGIN role deliberately lacks CREATE-on-database, so it can't create
-# extensions itself (ens-gateway migration 001 does `CREATE EXTENSION pgcrypto`
-# → 42501 permission denied). Pre-creating here is idempotent, and once the
-# extension exists the migration's own `IF NOT EXISTS` short-circuits before the
-# privilege check. Runs unconditionally (not gated on a fresh password), so a
-# re-run on an already-bootstrapped DB still backfills a missing extension.
+# extensions itself (a migration doing `CREATE EXTENSION` hits 42501 permission
+# denied). Pre-creating here is idempotent, and once the extension exists the
+# migration's own `IF NOT EXISTS` short-circuits before the privilege check.
+# Runs unconditionally (not gated on a fresh password), so a re-run on an
+# already-bootstrapped DB still backfills a missing extension.
 ensure_extensions() {
   local db="$1"
   local exts=""
   case "$db" in
-    ens_gateway) exts="pgcrypto" ;;
+    # No current service needs a pre-created extension (account-service +
+    # email-registry migrations are plain DDL). Add a case here if a future
+    # migration does CREATE EXTENSION — the per-service LOGIN role can't.
+    *) exts="" ;;
   esac
   for ext in $exts; do
     log "ensuring extension ${ext} in ${db}"

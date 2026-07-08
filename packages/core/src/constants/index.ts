@@ -16,7 +16,7 @@ export const networks = [Network.TESTNET, Network.SANDBOX]
 
 // ── Contracts catalog ─────────────────────────────────────────────────
 
-export const CONTRACT_SERVICE_VERSION = "0.0.1"
+export const CONTRACT_SERVICE_VERSION = "0.0.2"
 
 export const DEFAULT_CONTRACTS = {
   // The oxide-owned consolidated token+bridge contract. This is the ONLY
@@ -241,8 +241,27 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
   [Network.TESTNET]: {
     manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
     version: "v4",
+    expectedGitSha: "efa76cc5bf15070ce4f0d642ae6b333f5dd99100",
   },
   // sandbox / mainnet: no manifest — the oxide code path never runs there.
+}
+
+// The `dev` env profile — oxide's live v4 deployment on Sepolia. It is NOT in
+// OXIDE_ENV_PROFILES (that map holds the shipped per-network default, staging);
+// it is selected only when EXPO_PUBLIC_OXIDE_ENV=dev (wallet-mobile config.ts),
+// and the release guard blocks it from a shipped binary unless the local-smoke
+// escape hatch (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE) is set.
+// `expectedGitSha` is the FULL 40-char deploy sha of the pinned cut; the
+// boot-time drift WARN (OxideEnvRegistryClient) compares the live tuple.gitSha
+// against it full-to-full. Both the shipped staging profile and this dev
+// override carry the pinned STAGING cut; the pin follows staging rolls.
+// dev.json may deploy a different cut, in which case a dev boot fires the
+// drift WARN by design. Re-pin both alongside
+// vendor/oxide (§5.5) per staging roll.
+export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
+  manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
+  version: "v4",
+  expectedGitSha: "efa76cc5bf15070ce4f0d642ae6b333f5dd99100",
 }
 
 // ── Service ports ────────────────────────────────────────────────────
@@ -253,11 +272,10 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
 
 export const SERVICE_PORTS = {
   oidcKeyRegistry: 5010,
-  ensGateway: 5030,
   fees: 5040,
   senderDiscovery: 5050,
+  accountService: 5060,
   addressRegistry: 8082,
-  bridgeRelayer: 3457,
 } as const
 
 // ── BEGIN AUTO-GEN: contract class ids ──
@@ -269,14 +287,14 @@ export const SERVICE_PORTS = {
 // paylink Noir source changes).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x22787af2c1192bad2a7f0729c0c834685113970bee72e11231e8eaa93b34a4de",
-  paylinkEmail: "0x281b74dfb7238476bdc8dc8313fe591a8e91ec994f08c07079d7de324c7f9d36",
-  paylinkTwitter: "0x03c362389efdd38af45d770337f9fd5b735b207cfa9703bc6726b243855f00ae",
-  paylinkZKPName: "0x0b8d4d8518f9533b9762a6cfb4cc34289b227347d4688620fc58ddd6cb567042",
+  paylinkDirect: "0x22cf7fd4505a6faba9d12b908e5c1c5361ff9f7d1d1655cab84137b8f4685816",
+  paylinkEmail: "0x1ae1a4fe8853fad1ce52d72a6e3da4449c54370a5a2fadddfbd5f70ce4396fc6",
+  paylinkTwitter: "0x10f619843fa121080dc5259be96bac9b90798e9e2d47dd7d8a235dc92bccb869",
+  paylinkZKPName: "0x0f0a6a7b418d111865d4d402554303c2900e11b218c4904d247df05fa5a3bb5a",
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x160e213d31f66f66a0cb1233857c57734d9e5563d8e527ba155cc84dc742eb14"
+  "0x200153d4817676678917efa6e833eba2092f5e3a659693811aa421fae25c2889"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──

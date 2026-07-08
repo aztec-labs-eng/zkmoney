@@ -7,6 +7,7 @@ packages:
   - obsidion/front-core-mobile
   - obsidion/sdk-mobile
   - obsidion/l1-bridge-mobile
+  - obsidion/l1-contracts-mobile
   - obsidion/aztec-react-native-prover
   - obsidion/aztec-react-native-simulator
   - obsidion/aztec-sqlite-store

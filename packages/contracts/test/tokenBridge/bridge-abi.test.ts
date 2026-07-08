@@ -1,11 +1,11 @@
 /**
- * AssertedTokenContract — ABI shape parity tests.
+ * OxideTokenContract — ABI shape parity tests.
  *
  * Asserts the vendored L2 bridge artifact exposes the oxide surface:
  *
  *   - constructor(portal_address: EthAddress, name: str<31>, symbol: str<31>,
  *                 decimals: u8, minter: AztecAddress, admin: AztecAddress)
- *   - claim(recipient: AztecAddress, amount: u128, shared_secret: Field, message_leaf_index: Field)
+ *   - store_unclaimed_deposit(...) — lazy-claim records an L1->L2 deposit (the explicit `claim` was removed)
  *   - withdraw(from: AztecAddress, l1_recipient: EthAddress, amount: u128)
  *   - transfer_private_to_private(from: AztecAddress, to: AztecAddress, amount: u128, _nonce: Field)
  *   - balance_of_private(owner: AztecAddress) -> u128
@@ -32,7 +32,7 @@ import { describe, expect, it } from "vitest"
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ARTIFACT_PATH = resolve(
   __dirname,
-  "../../src/artifacts/target/asserted_token_contract/asserted_token_contract-AssertedToken.json",
+  "../../src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json",
 )
 
 interface AbiParam {
@@ -84,9 +84,9 @@ const getBridgeStorage = (a: ContractArtifact): StorageSlotEntry[] => {
   const allContracts = a.outputs?.globals?.storage ?? []
   const bridge = allContracts.find((entry) => {
     const cn = entry.fields.find((f) => f.name === "contract_name")?.value?.value
-    return cn === "AssertedToken"
+    return cn === "OxideToken"
   })
-  if (!bridge) throw new Error("AssertedToken storage entry not found in artifact")
+  if (!bridge) throw new Error("OxideToken storage entry not found in artifact")
   return bridge.fields.find((f) => f.name === "fields")?.value?.fields ?? []
 }
 
@@ -97,10 +97,10 @@ const slotOf = (entries: StorageSlotEntry[], fieldName: string): number => {
   return slotHex ? parseInt(slotHex, 16) : -1
 }
 
-describe("AssertedToken artifact — oxide surface", () => {
-  it("contract name is AssertedToken", () => {
+describe("OxideToken artifact — oxide surface", () => {
+  it("contract name is OxideToken", () => {
     const a = loadArtifact()
-    expect(a.name).toBe("AssertedToken")
+    expect(a.name).toBe("OxideToken")
   })
 
   describe("legacy obsidion-only function names are removed", () => {
@@ -143,34 +143,39 @@ describe("AssertedToken artifact — oxide surface", () => {
       expect(params[3].type.width).toBe(8)
     })
 
-    it("claim(recipient, amount, shared_secret, message_leaf_index)", () => {
+    it("lazy-claim: explicit claim removed, store_unclaimed_deposit present", () => {
       const a = loadArtifact()
-      const fn = findFn(a, "claim")
-      expect(fn, "claim missing").toBeDefined()
-      const params = userVisibleParams(fn!)
-      expect(params.map((p) => p.name)).toEqual([
-        "recipient",
-        "amount",
-        "shared_secret",
-        "message_leaf_index",
-      ])
-      expect(params[0].type.path).toMatch(/AztecAddress$/)
-      expect(params[1].type.kind).toBe("integer")
-      expect(params[1].type.width).toBe(128)
-      expect(params[2].type.kind).toBe("field")
-      expect(params[3].type.kind).toBe("field")
+      // oxide's lazy-claim refactor removed the explicit `claim(...)` entrypoint —
+      // an L1->L2 deposit is absorbed when the recipient next transacts, recorded
+      // via `store_unclaimed_deposit` and surfaced through `next_claimable_deposits`
+      // (`balance_of_private` sums unclaimed deposits).
+      expect(findFn(a, "claim"), "explicit claim should be removed").toBeUndefined()
+      expect(
+        findFn(a, "store_unclaimed_deposit"),
+        "store_unclaimed_deposit missing",
+      ).toBeDefined()
     })
 
-    it("withdraw(from, l1_recipient, amount)", () => {
+    it("withdraw(from, l1_recipient, amount, processor_tip, prover_tip)", () => {
       const a = loadArtifact()
       const fn = findFn(a, "withdraw")
       expect(fn, "withdraw missing").toBeDefined()
       const params = userVisibleParams(fn!)
-      expect(params.map((p) => p.name)).toEqual(["from", "l1_recipient", "amount"])
+      expect(params.map((p) => p.name)).toEqual([
+        "from",
+        "l1_recipient",
+        "amount",
+        "processor_tip",
+        "prover_tip",
+      ])
       expect(params[0].type.path).toMatch(/AztecAddress$/)
       expect(params[1].type.path).toMatch(/EthAddress$/)
       expect(params[2].type.kind).toBe("integer")
       expect(params[2].type.width).toBe(128)
+      expect(params[3].type.kind).toBe("integer")
+      expect(params[3].type.width).toBe(128)
+      expect(params[4].type.kind).toBe("integer")
+      expect(params[4].type.width).toBe(128)
     })
 
     it("transfer_private_to_private(from, to, amount, _nonce)", () => {

@@ -89,7 +89,7 @@ afterEach(() => {
 describe("refund entry-points — confirmation-first", () => {
   it("a refundable paylink → keeps the sheet open until the refund is confirmed", () => {
     const { startRefund, onClosed } = renderTab({
-      paylink: { claimURL: "claim.zk.money/abc" },
+      paylink: { claimURL: "paylink.zk.money/claim#abc" },
       amountFormatted: "-$25.00",
     })
     act(() => {
@@ -98,7 +98,7 @@ describe("refund entry-points — confirmation-first", () => {
     expect(onClosed).not.toHaveBeenCalled()
     expect(getHarness().sheetOpen).toBe(true)
     expect(startRefund).toHaveBeenCalledWith(
-      "claim.zk.money/abc",
+      "paylink.zk.money/claim#abc",
       "-$25.00",
       expect.objectContaining({ onConfirmed: expect.any(Function) }),
     )

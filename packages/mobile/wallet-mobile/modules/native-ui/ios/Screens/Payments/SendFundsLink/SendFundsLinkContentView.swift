@@ -11,9 +11,8 @@ import UIKit
 /// Routing shell for the redesigned "Send money via link" escrow paylink flow.
 /// Switches between the create form (`PaymentLinkAmountView`), the proving
 /// states (`sending` / `refunding`), and the result (`PaymentLinkSuccessStep`)
-/// over a shared `AuroraBackground`. The previous amount → confirm-sheet →
-/// success round-trip was dropped in the redesign: "Create link" on the form
-/// fires `onSendTap` directly (the React layer flips to `sending`).
+/// over a shared `AuroraBackground`. There is no confirm step: "Create link"
+/// on the form fires `onSendTap` directly (the React layer flips to `sending`).
 struct SendFundsLinkContentView: View {
     @ObservedObject var viewModel: SendFundsLinkViewModel
     var onBack: (() -> Void)?
@@ -581,7 +580,7 @@ struct PaylinkLinkReadySheet: View {
     vm.senderName = "Honk"
     vm.senderHandle = "@honktheg00se"
     vm.successDetail = PaylinkSuccessDetail(
-        claimURL: "claim.zk.money/TqJhPA29zWKU5",
+        claimURL: "paylink.zk.money/claim#TqJhPA29zWKU5",
         claimURLSuffix: "(...)",
         claimMethod: "Email address",
         claimableBy: "maria@zkpassport.id",

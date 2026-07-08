@@ -44,7 +44,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
       const service = new PaylinkService(null as any, null as any, null as any, null as any)
       const url = await service.generatePaymentLink(params)
 
-      expect(url).toContain("claim.zk.money/#")
+      expect(url).toContain("paylink.zk.money/claim#")
       expect(url.split("#")).toHaveLength(2)
 
       const parsed = await PaylinkService.parsePaylinkUrl(url)
@@ -58,7 +58,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
     })
 
     it("throws on a URL with no fragment", async () => {
-      await expect(PaylinkService.parsePaylinkUrl("https://claim.zk.money/")).rejects.toThrow(
+      await expect(PaylinkService.parsePaylinkUrl("https://paylink.zk.money/claim")).rejects.toThrow(
         "Invalid paylink URL format",
       )
     })

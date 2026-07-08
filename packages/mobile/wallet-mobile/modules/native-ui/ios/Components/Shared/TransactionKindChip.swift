@@ -120,6 +120,16 @@ struct TransactionKindChip: View {
                 tintOpacity: 0.18,
                 fallbackFill: gold.opacity(0.08)
             )
+        case .outgoingRequest:
+            return ChipConfig(
+                label: "Owes you",
+                icon: .sfSymbol("clock.fill"),
+                iconLeading: false,
+                foreground: gold,
+                tint: gold,
+                tintOpacity: 0.18,
+                fallbackFill: gold.opacity(0.08)
+            )
         case .outgoingLink:
             return ChipConfig(
                 label: "You send",

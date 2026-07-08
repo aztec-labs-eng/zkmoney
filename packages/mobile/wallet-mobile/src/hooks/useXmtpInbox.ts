@@ -23,7 +23,7 @@ import {
   EnsGatewayXmtpClient,
   type XmtpPeerRecord,
 } from "../backend/xmtp/EnsGatewayXmtpClient"
-import { ENS_GATEWAY_URL, ROLLUP_ID } from "../config"
+import { ROLLUP_ID } from "../config"
 
 const REFRESH_INTERVAL_MS = 5_000
 
@@ -62,7 +62,7 @@ export function useXmtpInbox(): UseXmtpInboxApi {
     requests: [],
   })
   const conversationsRef = useRef<Map<string, Conversation<any>>>(new Map())
-  const clientRef = useRef(new EnsGatewayXmtpClient(ENS_GATEWAY_URL))
+  const clientRef = useRef(new EnsGatewayXmtpClient())
 
   const refresh = useCallback(async () => {
     const manager = XmtpClientManager.getInstance()

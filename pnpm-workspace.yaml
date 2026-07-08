@@ -5,40 +5,53 @@ packages:
   - packages/sdk
   - packages/front-core
   - packages/backend
+  - packages/backend/account-service
   - packages/backend/address-registry
-  - packages/backend/bridge-relayer
   - packages/backend/email-registry
-  - packages/backend/ens-gateway
   - packages/backend/fees
   - packages/cli/xmtp-bot
   - packages/l1-bridge
   - packages/web-bench
   - packages/web-faucet
+  - packages/paylink-web
   # Mobile packages are managed by nested monorepo at packages/mobile/
   # Vendored oxide TS packages. The nested aztec_packages workspace inside vendor/oxide is intentionally NOT added
-  # to avoid duplicate @aztec/* installs. Six packages are included:
+  # to avoid duplicate @aztec/* installs. Seven packages are included:
   #   - oxide-lib: protocol library (codec, encryption, framing,
-  #     content_hash, types, da_extractors). Replaces the deleted
-  #     `@oxide/tee` package; every workspace consumer imports from
-  #     a subpath here.
-  #   - tee-attestation: `generateTestAttestation` for registerTeeSigner;
-  #     `user_data` shape used by registerTee + verify flows.
+  #     content_hash, types, da_extractors) + attestation verification
+  #     (src/attestation/: pcr0, nitro_attestation, user_data). Every
+  #     workspace consumer imports from a subpath here.
   #   - tee-enclave: hosts `LocalTeeSigner` (sandbox in-process signer).
   #     Requires native `secp256k1@5.0.1` build at install time.
   #   - l1-contracts: types/ABIs oxide-client consumes for L1 portal ops.
-  #   - escape-door-proof: only forced_exit.ts uses it; we stub the Noir
-  #     artifact JSON since the frozen-archive path isn't exercised here.
+  #   - refund-proof: frozen/unprocessed refund circuits oxide-client
+  #     re-exports; we stub the Noir artifact JSON since the frozen-archive
+  #     refund path isn't exercised here.
+  #   - noir-contracts.js: oxide-client declares this as a workspace dep (its
+  #     sipa.ts imports SIPABroadcaster). Listed only so pnpm can resolve the
+  #     `workspace:^` spec under --frozen-lockfile; it's never built or imported
+  #     — build-oxide-tee.mjs excludes sipa.ts and the barrel index.ts (its
+  #     only consumers), and the SIPA broadcaster path is frozen here.
   #   - oxide-client: canonical claim/transfer/withdraw orchestration
-  #     (`submit()`); L2Claimer + TokenBridgeService call into it directly.
-  # `tee-local` and `tee-proxy` exist upstream but are NOT imported by
-  # any workspace consumer, so they're omitted from this list.
-  # build-oxide-tee.mjs handles the build order + the escape-door stub.
+  #     (`submit()`); L2Claimer + the SDK's token-operation path call into it directly.
+  #   - resolver-lib: TS mirror of resolver_circuit / content_hash.nr
+  #     (computeSharedSecret / deriveRecipientHash / deriveRecoveryAddress);
+  #     consumed by the l1-bridge SIPA-resolution parity test. Node-only
+  #     (native secp256k1).
+  # `tee-attestation`, `tee-local`, `tee-proxy` exist upstream but are NOT
+  # imported by any workspace consumer (attestation moved into oxide-lib;
+  # `generateTestAttestation` is vendored into packages/l1-bridge/test-utils),
+  # so they're omitted from this list.
+  # build-oxide-tee.mjs handles the build order + the refund-circuit stubs +
+  # the oxide-client sipa.ts/barrel exclusion that drops the unbuilt
+  # noir-contracts.js dependency.
   # The nitro-validator pre-built `out/` and the parent l1-contracts forge
   # build must run once before `gen_abis.mjs` emits `l1-contracts/src/abis/`;
   # the script orchestrates that too.
   - vendor/oxide/yarn-project/oxide-lib
-  - vendor/oxide/yarn-project/tee-attestation
   - vendor/oxide/yarn-project/tee-enclave
   - vendor/oxide/yarn-project/l1-contracts
-  - vendor/oxide/yarn-project/escape-door-proof
+  - vendor/oxide/yarn-project/refund-proof
+  - vendor/oxide/yarn-project/noir-contracts.js
   - vendor/oxide/yarn-project/oxide-client
+  - vendor/oxide/yarn-project/resolver-lib

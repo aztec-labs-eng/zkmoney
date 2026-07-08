@@ -123,6 +123,7 @@ COPY --from=deps /repo/vendor ./vendor
 # in every package tsconfig (proving-progress, sdk, contracts, l1-bridge, …);
 # without it, `tsc -b` errors with TS5083 on the first package it walks.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
+COPY patches patches
 COPY packages packages
 # vendor/oxide ships @oxide/* workspace packages (TS sources under
 # yarn-project/*) AND foundry sources under l1-contracts/. The SDK build chain
@@ -190,8 +191,11 @@ COPY --from=build --chown=app:app /repo/packages ./packages
 # against.
 COPY --from=build --chown=app:app /repo/vendor ./vendor
 
-# Workspace root manifests for the offline relink below.
+# Workspace root manifests for the offline relink below. patches/ must ride
+# along: the offline `pnpm install` reads pnpm.patchedDependencies and ENOENTs
+# without the referenced .patch present.
 COPY --chown=app:app pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY --chown=app:app patches patches
 
 # Pre-create data/ inside the service's dir and make sure both are app-owned.
 # Without this, services that write to ${pwd}/data/<network> (e.g. paylinkStorage)

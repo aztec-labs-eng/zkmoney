@@ -1,7 +1,7 @@
 import type { Transaction } from "@obsidion/front-core"
 import { QueueStatus } from "@obsidion/core/constants"
 import type { NativeContactChatMessageDTO, NativeContactPayload } from "../../modules/native-ui"
-import type { DepositRecord, WithdrawalRecord } from "@obsidion/front-core"
+import type { SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 import type { PaymentRequest } from "./requestStorage"
 
 export interface SelectedContact {
@@ -29,7 +29,9 @@ export interface BuildChatMessageSources {
   transactions?: Transaction[]
   requests?: PaymentRequest[]
   bridge?: {
-    deposits?: DepositRecord[]
+    /** SIPA-path deposits; self-initiated records match by sender walletAddress. */
+    sipaDeposits?: SIPADepositRecord[]
+    /** L2→L1 withdrawals; match by recipient L1 address. */
     withdrawals?: WithdrawalRecord[]
   }
   paylinks?: PaylinkChatItem[]
@@ -72,18 +74,16 @@ export function buildChatMessages(
     if (!contactAddress) return []
     const contactAddressLower = contactAddress.toLowerCase()
 
-    for (const deposit of bridgeHistory.deposits ?? []) {
+    for (const deposit of bridgeHistory.sipaDeposits ?? []) {
       if (deposit.walletAddress?.toLowerCase() !== contactAddressLower) continue
-      // awaiting_funds: EIP-681 deposit whose funds haven't been observed yet —
-      // there's nothing to show in the thread until the gateway sees a Transfer.
-      // expired: user abandoned past the tracker TTL; revived only on next launch.
-      // Both are intentionally hidden in the wallet-history surface.
-      if (deposit.phase === "awaiting_funds" || deposit.phase === "expired") continue
-      const status = bridgeDepositStatus(deposit)
+      // resolved: the address was minted but nothing observable happened yet —
+      // hidden like the legacy awaiting_funds until funding/broadcast lands.
+      if (deposit.phase === "resolved") continue
+      const status = sipaDepositStatus(deposit)
       messages.push({
-        id: deposit.depositAddress,
+        id: deposit.sipaAddress,
         dateLabel: formatDateLabel(deposit.startTime),
-        timeLabel: transferTimeLabel(status, deposit.startTime),
+        timeLabel: sipaTimeLabel(deposit, status),
         amount: `+$${formatAmount(deposit.amount)}`,
         role: transferRole("received", status),
         _ts: deposit.startTime,
@@ -160,12 +160,13 @@ export function buildChatMessages(
   for (const r of requests) {
     if (r.contactTag.toLowerCase() !== tag) continue
 
-    // Map the request's lifecycle to a bubble. Only outgoing
-    // requests (the ones the user creates) have terminal renderings today;
-    // incoming (requestee-side) requests stay pending-only until that flow ships.
-    // NOTE: terminal states are driven by the local RequestStorage status —
-    // without the deferred delivery/payment wiring nothing transitions a request
-    // out of "pending" yet, so Received/Rejected bubbles are dormant until then.
+    // Map the request's lifecycle to a bubble. Outgoing requests (the ones the
+    // user creates) render pending + terminal states, driven by RequestStorage
+    // status: the delivery layer flips a row to fulfilled/declined when the
+    // requestee pays or declines over XMTP. Incoming requests render only while
+    // pending — once the user pays, the send transaction itself renders the
+    // payment (so a fulfilled incoming row would double-show), and a declined
+    // incoming request is hidden.
     let role: NativeContactChatMessageDTO["role"] | null = null
     let amount = `${r.direction === "outgoing" ? "-" : "+"}$${r.amount.toFixed(2)}`
     if (r.status === "pending") {
@@ -196,14 +197,24 @@ export function buildChatMessages(
   return messages.map(({ _ts: _, ...rest }) => rest)
 }
 
-function bridgeDepositStatus(record: DepositRecord): ChatTransferStatus {
+function bridgeWithdrawalStatus(record: WithdrawalRecord): ChatTransferStatus {
   if (record.phase === "failed") return "failed"
   return record.phase === "done" ? "confirmed" : "pending"
 }
 
-function bridgeWithdrawalStatus(record: WithdrawalRecord): ChatTransferStatus {
+function sipaDepositStatus(record: SIPADepositRecord): ChatTransferStatus {
   if (record.phase === "failed") return "failed"
-  return record.phase === "done" ? "confirmed" : "pending"
+  // recovered = the funds left the SIPA back to an L1 wallet — settled, not pending.
+  if (record.phase === "claimed" || record.phase === "recovered") return "confirmed"
+  return "pending"
+}
+
+function sipaTimeLabel(record: SIPADepositRecord, status: ChatTransferStatus): string {
+  // A recoverable deposit is permanently stuck for the sweep path (e.g. at or
+  // below the fee floor) — "Pending" would promise progress that will never come.
+  if (record.phase === "recoverable") return "Needs recovery"
+  if (record.phase === "recovered") return "Recovered"
+  return transferTimeLabel(status, record.startTime)
 }
 
 function transactionStatus(tx: Transaction): ChatTransferStatus {

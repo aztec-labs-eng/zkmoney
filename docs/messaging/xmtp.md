@@ -9,12 +9,12 @@ Aztec protocol. It does two jobs today:
 1. **Discovery** — sender discovery (a placeholder until the handshake contract
    lands), giving a form of non-interactive sender discovery.
 2. **Transfer notifications** — when you send a payment, you send the recipient an
-   encrypted "I just paid you" envelope over XMTP so they can discover the
-   incoming transfer from the hint.
+   "I just paid you" message over XMTP carrying the `txHash` so they can discover
+   and verify the incoming transfer against their PXE.
 
 **Future usage:** group chats, payment requests.
 
-> Source of truth: `packages/sdk/src/xmtp/*` (codec, types, event mapping),
+> Source of truth: `packages/sdk/src/xmtp/*` (codec, types),
 > `packages/front-core/src/xmtp/*` (client manager, message processing), and
 > `packages/cli/xmtp-bot/` (CLI). Mirrors the canonical "XMTP Spec" in the
 > ZKPassport Notion workspace.
@@ -70,14 +70,16 @@ The sender uses XMTP to tell the recipient about a transfer; the recipient
 
 One custom content type carries everything:
 
-- **Content type:** `obsidion.xyz/aztec-send-transfer:1.1`
+- **Content type:** `obsidion.xyz/aztec-send-transfer:2.0`
 - **Codec:** `packages/sdk/src/xmtp/AztecSendTransferCodec.ts` (UTF-8 JSON,
   Zod-validated on both encode and decode)
 - **Payload** (`AztecSendTransferContent`): `senderTag`, `token`, `amount`
   (stringified bigint), `decimals`, `networkId`, optional `tokenSymbol` / `memo`,
-  and an optional **`offchainEvent`** — the encrypted transfer-event envelope
-  (`ciphertext`, `recipient`, `contractAddress`, `txHash`, `anchorBlockTimestamp`,
-  `blockNumber`) that lets the recipient verify the payment against their PXE.
+  and a required **`txHash`** — the hash of the on-chain tx that emitted the
+  transfer. The asserted-token contract emits the `TransferEvent` with
+  `MessageDelivery.ONCHAIN_UNCONSTRAINED`, so the recipient discovers it through
+  normal PXE block sync (scoped by `txHash`) and verifies it against the payload
+  via `TokenService.verifyTransferClaims` — there is no offchain ciphertext envelope.
 
 ### Send side
 
@@ -86,14 +88,17 @@ the recipient over XMTP.
 
 ### Receive side
 
-The receiver **polls** (it does not yet stream — future work). Every received
-message flows through a message processor that verifies the event is genuine
-before the transfer is trusted.
+Receipt is **stream-fed**: `XmtpInboxReceiverDriver` subscribes to the message
+stream as a fast-path "this conversation changed" signal, backed by a
+per-conversation cursor + verifier budget and a periodic full sweep so nothing is
+missed. Every received message flows through a message processor
+(`TransferReceiver`) that verifies the on-chain `TransferEvent` is genuine before
+the transfer is trusted.
 
 ### Pending-tx tracking
 
 Because the sender broadcasts *before* the tx confirms, the recipient routinely
-receives an envelope whose `txHash` isn't on-chain yet. These land in a dedicated
+receives a message whose `txHash` isn't on-chain yet. These land in a dedicated
 holding area instead of being dropped; the chain is checked for their status, and
 they are only surfaced in the UI once confirmed. (The utility of this decreases
 once pipelining is introduced in v5.)

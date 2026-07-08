@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import { View, StyleSheet, Linking } from "react-native"
 import { useRouter } from "expo-router"
-import { AccountStorage, TagService, useAccountContext } from "@obsidion/front-core"
+import { AccountStorage, normalizeTag, useAccountContext } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import {
   NativeOnboardingV3TutorialView,
@@ -9,17 +9,18 @@ import {
   OnboardingV3Phase,
   OnboardingV3WelcomeVariant,
 } from "../modules/native-ui"
-import { ENS_GATEWAY_URL, WAITLIST_URL } from "../src/config"
-import { TagAttestService } from "../src/platform/TagAttestService"
+import { WAITLIST_URL } from "../src/config"
 import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
 import { PasskeyIdentityMapStore } from "../src/platform/passkey/PasskeyIdentityMapStore"
 import { isSecurityKeyPrfSupported } from "../src/platform/passkey/prfOsFloor"
 import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
 import { generate } from "random-words"
-import { useOnboardingTagRegistration } from "../src/hooks/useOnboardingTagRegistration"
+import { useOxideAccountRegistration } from "../src/hooks/useOxideAccountRegistration"
+import { isTagRegisteredOnRegistry } from "../src/platform/oxide/registryTagResolution"
 import { useShakeOverride } from "../src/hooks/useShakeToReset"
 import { claimRandomTag, resolveAvailableTag } from "../src/onboarding/claimRandomTag"
 import { logUnknownProvider, resolveCreateError } from "../src/onboarding/resolveCreateError"
+import { resolveOxideRegistrationError } from "../src/onboarding/resolveOxideRegistrationError"
 
 type Step = "welcome" | "tutorial"
 
@@ -37,7 +38,7 @@ function generateRandomTag(): string {
 export default function OnboardingScreen() {
   const router = useRouter()
   const { createAccount } = useAccountContext()
-  const registerAvailableTag = useOnboardingTagRegistration()
+  const registerOxideAccount = useOxideAccountRegistration()
   const [step, setStep] = useState<Step>("welcome")
   const [phase, setPhase] = useState<OnboardingV3Phase>("idle")
   // TODO: select "waitlist" when the user has no usertag claimed from their X
@@ -137,11 +138,11 @@ export default function OnboardingScreen() {
         setPhase("creatingAccount")
         // Settle on an available tag BEFORE creating the passkey: the
         // credential is labeled "@<tag>" in the system sheet and iOS
-        // passkeys can't be renamed after creation.
-        const tagService = new TagService(ENS_GATEWAY_URL)
+        // passkeys can't be renamed after creation. Availability is read from
+        // the oxide Registry (null userByNameHash = free).
         tagToClaim = await resolveAvailableTag({
           preferredTag: usertag,
-          isTaken: async (tag) => (await tagService.lookupTag(tag)).exists,
+          isTaken: (tag) => isTagRegisteredOnRegistry(tag),
           generateTag: generateRandomTag,
         })
         if (tagToClaim !== usertag) setUsertag(tagToClaim)
@@ -158,40 +159,52 @@ export default function OnboardingScreen() {
           return
         }
         accountRef.current = account
-
         setPhase("preparingWallet")
-        try {
-          const taggingPubKey = account
-            .getCompleteAddress()
-            .publicKeys.masterTaggingPublicKey.toString()
-          const tagAttestService = new TagAttestService()
-          await tagAttestService.attestForAccount(
-            account.getAddress().toString(),
-            taggingPubKey,
-            ENS_GATEWAY_URL,
-          )
-        } catch (err) {
-          console.warn("[TagAttest] attestation failed:", err)
-        }
+        // Seed the identity map with the address + credential pubkey now; the
+        // usertag is added once the registration below confirms the claim.
         await recordPasskeyIdentityMapping({ l2Address: account.getAddress().toString() })
-      } else {
-        setPhase("preparingWallet")
       }
 
-      // Claim the resolved tag (fresh random tags on "taken" — someone may
-      // still have raced us between resolution and here, leaving the passkey
-      // label stale; rare and harmless). Blocking: onboarding doesn't proceed
-      // without a claimed tag. The account is passed explicitly — this closure
-      // predates the context update that makes `obsidionAccount` visible to
-      // the registration hook.
+      // Blocking registration on oxide's Registry — onboarding does not complete
+      // without a claimed tag. Fresh random tags on a genuine "taken" (a
+      // different claimant raced us between the availability probe and here;
+      // rare, and the passkey label goes momentarily stale — harmless). The
+      // account is passed explicitly: this closure predates the context update
+      // that makes `obsidionAccount` visible to the registration hook.
+      // `runOxideRegistration` re-derives the same account from the wallet
+      // secret, so an interrupted attempt resumes here via accountRef (no second
+      // passkey) and its own 409 / readUserAddress pre-checks (no duplicate claim).
       const freshAccount = account
-      const result = await claimRandomTag({
-        preferredTag: tagToClaim,
-        register: (tag) => registerAvailableTag(tag, freshAccount),
-        generateTag: generateRandomTag,
-      })
-      if (result.status === "exhausted") {
-        throw new Error("Could not find an available tag")
+      const l2Address = freshAccount.getAddress().toString()
+      setPhase("registeringTag")
+      try {
+        const result = await claimRandomTag({
+          preferredTag: tagToClaim,
+          register: async (tag) => {
+            const outcome = await registerOxideAccount(tag, freshAccount)
+            return outcome.status === "registered"
+              ? { status: "registered" as const, tag }
+              : { status: "taken" as const }
+          },
+          generateTag: generateRandomTag,
+        })
+        if (result.status === "exhausted") {
+          setErrorMessage("Could not find an available tag")
+          setPhase("idle")
+          return
+        }
+        // Recovery breadcrumbs — persist the claimed tag to BOTH the profile
+        // store and the synced Keychain identity map so own-tag recovery works
+        // offline (the recovery affordance depends on both being written here).
+        await recordCurrentWalletIdentityTag({ l2Address, tag: result.tag })
+        await recordPasskeyIdentityMapping({ l2Address, usertag: normalizeTag(result.tag) })
+      } catch (err) {
+        // Registration failures block onboarding with an actionable steer; the
+        // passkey survives in accountRef so "Get started" resumes straight back
+        // into registration (via the resume path above).
+        setErrorMessage(resolveOxideRegistrationError(err))
+        setPhase("idle")
+        return
       }
 
       setStep("tutorial")
@@ -205,16 +218,15 @@ export default function OnboardingScreen() {
       // A PasskeyCreateError (unsupported provider / security key / no-PRF /
       // internal) is mapped to kind-specific steering copy; a cancelled sheet is
       // silent (mirrors the login/recover catches); the actionable iOS-floor /
-      // deploy / tag-claim messages pass through verbatim. (See resolveCreateError.)
-      const fallback = accountRef.current ? "Could not claim your tag" : "Account creation failed"
+      // deploy messages pass through verbatim. (See resolveCreateError.)
       logUnknownProvider(err) // device-local breadcrumb for an unmapped provider AAGUID
-      const outcome = resolveCreateError(err, fallback)
+      const outcome = resolveCreateError(err, "Account creation failed")
       if (outcome.kind === "message") setErrorMessage(outcome.text)
       setPhase("idle")
     } finally {
       inFlightCreateRef.current = false
     }
-  }, [createAccount, registerAvailableTag, usertag, onSecurityKeyDetected])
+  }, [createAccount, registerOxideAccount, usertag, onSecurityKeyDetected])
 
   const handleLetsGo = useCallback(async () => {
     if (phase !== "idle") return
@@ -400,20 +412,13 @@ export default function OnboardingScreen() {
       const account = await createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {})
       if (!account) throw new Error("Could not log in to this account")
 
-      // Recover the picked credential's usertag: the saved list first (the
-      // map may know the ADDRESS under another credential), then a gateway
-      // reverse lookup. Best-effort — without a tag the user still lands
-      // home, where identity hydration retries the lookup.
+      // Recover the picked credential's usertag from the saved list (the map
+      // may know the ADDRESS under another credential). There is no reverse
+      // lookup beyond it — the Registry stores only the one-way nameHash — so
+      // on a miss the user lands home tag-less and the profile re-enter/verify
+      // affordance is the recovery path for a remembered tag.
       const l2Address = account.getAddress().toString()
-      let usertag = savedAccounts.find((a) => a.l2Address === l2Address.toLowerCase())?.usertag
-      if (!usertag) {
-        try {
-          const tagService = new TagService(ENS_GATEWAY_URL)
-          usertag = (await tagService.resolveOwner(l2Address)).tag ?? undefined
-        } catch (err) {
-          console.warn("[Onboarding] reverse tag lookup failed:", err)
-        }
-      }
+      const usertag = savedAccounts.find((a) => a.l2Address === l2Address.toLowerCase())?.usertag
 
       if (usertag) {
         await recordCurrentWalletIdentityTag({ l2Address, tag: usertag })

@@ -10,6 +10,7 @@ import {
   isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams, ClaimInput, ContractName } from "@obsidion/sdk"
+import { reconcilePostSubmitFailure } from "./reconcilePostSubmitFailure"
 import {
   TxLifecycleService,
   TransactionStorage,
@@ -33,12 +34,12 @@ export interface PaylinkResult {
   queueId?: string
   paylinkParams?: PaylinkParams
   /**
-   * Typed flag for the `SubmittedPendingRecordPersistError` path. The
-   * deploy tx is on-chain
-   * but the wallet's local pending-record persist failed, so callers MUST
-   * treat this as a non-retryable submitted state — re-tapping Send would
-   * escrow funds a second time. Distinct from `success: false` with a
-   * generic error string.
+   * Typed flag for any POST-SUBMIT create failure — the
+   * `SubmittedPendingRecordPersistError` pending-record path OR a later
+   * patch/link-generation step that throws after the deploy tx is on-chain.
+   * Callers MUST treat it as a non-retryable submitted state (re-tapping
+   * would double-escrow). Distinct from `success: false` with a generic
+   * error string (pre-submit).
    */
   submittedTrackingFailed?: boolean
 }
@@ -191,6 +192,21 @@ export const usePaylink = () => {
          * terminalize via this callback.
          */
         onPreDispatchAbortTerminalized?: () => void
+        /**
+         * Lazy-start: forwarded into `createPaylinkContract` → `wallet.sendTx`
+         * so the UI can block sign/prove/submit until the user confirms. The
+         * speculative (lazy) caller passes ONLY this (no `isCancelled`) and
+         * owns the single CANCELLED write via `onRowPersisted` + its own
+         * idempotent teardown. Undefined for the eager path.
+         */
+        confirmGate?: Promise<unknown>
+        /**
+         * Lazy-start: fired synchronously immediately after the pre-submit
+         * synth row is persisted, so a speculative caller can anchor its
+         * cancel-ownership on the row-persist boundary (the row exists before
+         * the run parks on `confirmGate`).
+         */
+        onRowPersisted?: () => void
       },
       /**
        * Explicit claim-window length in seconds.
@@ -204,6 +220,14 @@ export const usePaylink = () => {
       setIsProcessing(true)
       const { queueId, operationId } = ids
       setCurrentQueueId(queueId)
+
+      // Submit-boundary tracking. `submitted` flips true only once
+      // `createPaylinkContract` has returned a txHash (the deploy tx is
+      // on-chain). The generic catch reads it to tell a POST-submit failure (a
+      // later patch/link-generation step throwing) apart from a true pre-submit
+      // failure — declared outside `try` so the catch can see it.
+      let submitted = false
+      let submittedTxHash: string | undefined
 
       try {
         const hash = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect, "")
@@ -244,6 +268,10 @@ export const usePaylink = () => {
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
           tokenAddress: selectedAsset.address,
         })
+        // Lazy-start: the synth row now exists — let a speculative caller
+        // anchor its cancel-ownership on this boundary (fires before the run
+        // parks on `confirmGate` inside `createPaylinkContract`).
+        opts?.onRowPersisted?.()
 
         // Pre-dispatch isCancelled gate (immediate-cancel-dismiss).
         // Closes the front-core-side pre-`createPaylinkContract`
@@ -268,11 +296,16 @@ export const usePaylink = () => {
           {
             operationId,
             ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
+            ...(opts?.confirmGate !== undefined ? { confirmGate: opts.confirmGate } : {}),
             resolveSpendMetadata,
           },
         )
 
         const txHash = paylinkParams.txHash
+        // On-chain submit boundary crossed: anything that throws below has a
+        // submitted deploy tx behind it (see the generic catch).
+        submitted = true
+        submittedTxHash = txHash
 
         // Patch txHash + secret + partialAddress BEFORE generatePaymentLink.
         // If link generation/storage throws
@@ -388,6 +421,19 @@ export const usePaylink = () => {
             queueId,
             submittedTrackingFailed: true,
           }
+        }
+        // Post-submit failure (deploy tx on-chain, a later step threw): generalize
+        // the `SubmittedPendingRecordPersistError` path above — leave the row for
+        // reconciliation and flag `submittedTrackingFailed`. See
+        // `reconcilePostSubmitFailure`.
+        if (submitted) {
+          return await reconcilePostSubmitFailure(
+            txLifecycleService,
+            queueId,
+            submittedTxHash,
+            error,
+            "[usePaylink]",
+          )
         }
         console.error("Failed to create direct paylink:", error)
         txLifecycleService.completeTransaction(

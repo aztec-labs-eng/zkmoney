@@ -81,12 +81,12 @@ describe("TEE+prove leg correlation per flow (U3 acceptance)", () => {
       proving: 0,
       unaccounted: 0,
       incomplete: false,
-      simFunctions: [{ name: "AssertedToken:publish_da", witgenMs: 30, oracleMs: 1 }],
+      simFunctions: [{ name: "OxideToken:publish_da", witgenMs: 30, oracleMs: 1 }],
     })
 
     expect(out).toHaveLength(1)
     expect(out[0]!.simFunctions).toEqual([
-      { name: "AssertedToken:publish_da", witgenMs: 30, oracleMs: 1 },
+      { name: "OxideToken:publish_da", witgenMs: 30, oracleMs: 1 },
     ])
     // Absence is tolerated — a sample without the field is unaffected.
     expect(out[0]!.status).toBe("ok")

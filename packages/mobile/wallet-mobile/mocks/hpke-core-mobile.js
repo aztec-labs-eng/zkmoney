@@ -1,41 +1,42 @@
-// Mobile-side shim for `@hpke/core`.
+// Mobile-side shim for `@hpke/core`, aliased in via `metroResolvers/index.js`.
 //
 // oxide-lib's `encryption.ts` builds its HPKE suite as:
 //
-//   import { CipherSuite, DhkemX25519HkdfSha256, HkdfSha256 } from '@hpke/core';
+//   import { CipherSuite, DhkemP256HkdfSha256, HkdfSha256, Aes128Gcm } from '@hpke/core';
 //   new CipherSuite({
-//     kem: new DhkemX25519HkdfSha256(),
+//     kem: new DhkemP256HkdfSha256(),
 //     kdf: new HkdfSha256(),
-//     aead: new Chacha20Poly1305(),
+//     aead: new Aes128Gcm(),
 //   })
 //
-// `@hpke/core`'s built-in `DhkemX25519HkdfSha256` implements X25519 via
-// WebCrypto's `SubtleCrypto` ("X25519" algorithm + `deriveBits`). Hermes /
-// React Native have no native SubtleCrypto, and the only RN-side polyfill
-// available today (`react-native-quick-crypto`) does NOT implement the X25519
-// branch of `importKey` / `deriveBits` (the X25519 cases are commented out in
-// its `subtle.js`). Loading `@hpke/core` directly therefore explodes on first
-// `RemoteTeeSigner` RPC with "Cannot read property 'importKey' of undefined".
+// Three of those four pieces need help on Hermes / React Native, whose only
+// SubtleCrypto polyfill (`react-native-quick-crypto`) runs AES-GCM natively but
+// stubs out the exotic branches HPKE otherwise relies on:
 //
-// `@hpke/dhkem-x25519` ships a pure-JS variant of the same class, implemented
-// with `@noble/curves` (the noble code is inlined into the package — no
-// runtime dep on `@noble/curves` itself). Constructor is the same zero-arg
-// shape, so the swap is invisible to oxide-lib.
+//   - KEM: `@hpke/core`'s `DhkemP256HkdfSha256` derives the ECDH shared secret
+//     via `subtle.deriveBits({ name: 'ECDH' })`, which RNQC throws on
+//     ("'subtle.deriveBits()' for ECDH is not implemented"). No pure-JS
+//     `@hpke/dhkem-p256` package exists, so `./dhkem-p256-noble` subclasses
+//     `@hpke/common`'s base `Dhkem` with `@noble/curves` P-256 primitives and we
+//     export it in place of the WebCrypto one. The legacy `DhkemX25519HkdfSha256`
+//     is likewise swapped for `@hpke/dhkem-x25519`'s pure-JS variant (kept for
+//     any X25519 caller); both swaps are invisible zero-arg constructors.
+//   - KDF: `HkdfSha256.extract/.expand/.extractAndExpand` would call
+//     `subtle.sign('HMAC')` / `subtle.deriveBits({ name: 'HKDF' })`, both stubbed
+//     in RNQC. We repatch those three methods with pure-JS HMAC-SHA256 (RFC-5869)
+//     on top of `@hpke/common`'s inlined noble-hashes. This covers both the
+//     suite's `kdf` and each KEM's internal shared-secret derivation.
+//   - AEAD: `Aes128Gcm` uses `subtle.encrypt/decrypt({ name: 'AES-GCM' })`, which
+//     RNQC implements natively — no shim needed.
 //
-// The Metro resolver aliases `@hpke/core` to this file. The resolver also
-// detects `parentPath === <this file>` and skips the alias on reentry so the
-// `require('@hpke/core')` below resolves to the real package, not back to
-// this shim. See `metroResolvers/index.js` for the aliasing logic.
-//
-// Everything else — `CipherSuite`, `HkdfSha256`, `OpenError`, `SealError`,
-// the named constants — comes straight from upstream `@hpke/core`. The
-// HMAC-based `HkdfSha256.extract` / `.expand` path works on Hermes because
-// react-native-quick-crypto's `subtle.importKey('raw', …, 'HMAC', …)` +
-// `subtle.sign('HMAC', …)` are implemented. The ChaCha20-Poly1305 AEAD is
-// already pure-JS in `@hpke/chacha20poly1305` (noble-ciphers inlined).
+// The resolver detects `parentPath === <this file>` and skips the alias on
+// reentry so the `require('@hpke/core')` below resolves to the real package, not
+// back to this shim. `CipherSuite`, `Aes128Gcm`, `OpenError`, `SealError`, and
+// the named constants pass straight through from upstream.
 const realHpkeCore = require("@hpke/core")
 const dhkemX25519 = require("@hpke/dhkem-x25519")
 const { hmac, sha256 } = require("@hpke/common")
+const { createDhkemP256HkdfSha256 } = require("./dhkem-p256-noble")
 
 // Replace `extract` / `expand` / `extractAndExpand` on `HkdfSha256` with
 // pure-JS HMAC-SHA256 implementations so HPKE never touches WebCrypto subtle
@@ -114,4 +115,7 @@ for (const cls of [realHpkeCore.HkdfSha256, dhkemX25519.HkdfSha256]) {
 module.exports = {
   ...realHpkeCore,
   DhkemX25519HkdfSha256: dhkemX25519.DhkemX25519HkdfSha256,
+  // Built here (not in the module) so the KEM captures the pure-JS-patched
+  // HkdfSha256 above rather than the WebCrypto one.
+  DhkemP256HkdfSha256: createDhkemP256HkdfSha256(realHpkeCore.HkdfSha256),
 }

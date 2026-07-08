@@ -20,7 +20,7 @@ import {
   type FinalizedPayload,
   type PayloadFinalizer,
 } from "../../src/index.js"
-import type { Operation } from "../../src/oxide/index.js"
+import { collectTokenEffects, type Operation } from "../../src/oxide/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
@@ -203,7 +203,7 @@ describe("TokenService (AssertedToken)", () => {
       expect(initialBalance - finalBalance).toBe(rawAmount)
     })
 
-    it("should increase private balance via a second L1 deposit + L2 claim", async () => {
+    it("should increase private balance via a second lazy-claim deposit", async () => {
       const rawAmount = 20n
       const initialPrivateBalance = await tokenService.getBalance(deployerAccount)
 
@@ -245,7 +245,9 @@ describe("TokenService (AssertedToken)", () => {
               .transfer_private_to_private!(op.from, op.to, op.amount, 0)
               .with({ capsules })
           case "withdraw":
-            return tokenC.methods.withdraw!(op.from, op.l1Recipient, op.amount).with({ capsules })
+            return tokenC.methods
+              .withdraw!(op.from, op.l1Recipient, op.amount, op.processorTip, op.proverTip)
+              .with({ capsules })
           default:
             throw new Error(`unsupported op kind in staged gas test: ${op.kind}`)
         }
@@ -354,6 +356,8 @@ describe("TokenService (AssertedToken)", () => {
             from: deployerAccount.getAddress(),
             l1Recipient: EthAddress.random(),
             amount,
+            processorTip: 0n,
+            proverTip: 0n,
           },
         ],
         deployerAccount,
@@ -406,6 +410,78 @@ describe("TokenService (AssertedToken)", () => {
 
       // Failure happened BEFORE node submission — nothing landed on-chain.
       expect(await tokenService.getBalance(deployerAccount)).toBe(fromBefore)
+    })
+
+    describe("lazy-claim consume on first spend", () => {
+      // balance_of_private counts an UNclaimed deposit, so a balance delta alone
+      // can't prove the deposit was consumed. The contract claims deposits only to
+      // cover what existing notes don't (next_claimable_deposits stops once the spend
+      // amount is met), so each test drains the spender to zero notes, funds exactly
+      // one lazy-claim deposit, then asserts the first spend emits one CLAIM_EFFECT —
+      // recomputed from the captured simulation with the same collectTokenEffects call
+      // the send path makes when building the TEE operation.
+      async function drainPrivateBalance(account: BaseAccount) {
+        const balance = await tokenService.getBalance(account)
+        if (balance === 0n) return
+        const result = await tokenService.sendToken(recipientAccount.getAddress(), balance.toString(), {
+          userAccount: account,
+          useRawAmount: true,
+          resolveSpendMetadata,
+        })
+        await result.txPromise
+      }
+
+      it("transfer consumes the deposit and emits one CLAIM_EFFECT", async () => {
+        await drainPrivateBalance(deployerAccount)
+        const depositAmount = 40n
+        await fundPrivateBalance({ amount: depositAmount, claimSender: deployerAccount })
+        const spend = 15n
+        const toBefore = await tokenService.getBalance(recipientAccount)
+
+        const { capture } = await dispatchStagedWithCapture(
+          [
+            {
+              kind: "transfer",
+              from: deployerAccount.getAddress(),
+              to: recipientAccount.getAddress(),
+              amount: spend,
+            },
+          ],
+          deployerAccount,
+        )
+
+        const collected = collectTokenEffects(tokenContract.address, capture.sim.offchainEffects)
+        expect(collected.claims).toHaveLength(1)
+        expect(collected.claims[0]!.amount).toBe(depositAmount)
+        expect(await tokenService.getBalance(recipientAccount)).toBe(toBefore + spend)
+        expect(await tokenService.getBalance(deployerAccount)).toBe(depositAmount - spend)
+      })
+
+      it("withdraw consumes the deposit and emits one CLAIM_EFFECT", async () => {
+        await drainPrivateBalance(deployerAccount)
+        const depositAmount = 30n
+        await fundPrivateBalance({ amount: depositAmount, claimSender: deployerAccount })
+        const spend = 12n
+
+        const { capture } = await dispatchStagedWithCapture(
+          [
+            {
+              kind: "withdraw",
+              from: deployerAccount.getAddress(),
+              l1Recipient: EthAddress.random(),
+              amount: spend,
+              processorTip: 0n,
+              proverTip: 0n,
+            },
+          ],
+          deployerAccount,
+        )
+
+        const collected = collectTokenEffects(tokenContract.address, capture.sim.offchainEffects)
+        expect(collected.claims).toHaveLength(1)
+        expect(collected.claims[0]!.amount).toBe(depositAmount)
+        expect(await tokenService.getBalance(deployerAccount)).toBe(depositAmount - spend)
+      })
     })
   })
 })
