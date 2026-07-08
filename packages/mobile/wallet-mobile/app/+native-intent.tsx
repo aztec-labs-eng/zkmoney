@@ -16,21 +16,30 @@
  *
  * `path` is the full URL string for both the cold-launch initial URL and warm
  * `url` events. Anything that isn't a paylink is passed through unchanged so
- * normal `wallet-mobile://` / handshake (`<tag>.zk.money/connect`) routing is
+ * normal `zkmoney://` / handshake (`<tag>.zk.money/connect`) routing is
  * unaffected.
  *
- * Exception: the WalletConnect return for the L2→L1 withdraw flow. It lives on
- * a (non-default) tab — Send (`/payments`) — but the wallet re-opens us via the
- * bare `wallet-mobile://` redirect, which would otherwise resolve to the default
- * Home tab and strand the user off the flow. When the flow armed its return
- * (`markWithdrawReturnPending`), route back to the armed tab so the still-mounted
- * overlay resumes. The flag scopes this strictly to that flow — the Home deposit
- * flow returns via the same `wallet-mobile://` URL but never arms a flag, so it
- * keeps landing on Home.
+ * Exception: the WalletConnect return for the Receive-from-Eth and L2→L1
+ * withdraw flows. Both live on a (non-default) tab — Receive (`/receive`) and
+ * Send (`/payments`) respectively — but the wallet re-opens us via the bare
+ * `zkmoney://` redirect, which would otherwise resolve to the default Home
+ * tab and strand the user off the flow. When such a flow armed its return
+ * (`markReceiveEthReturnPending` / `markWithdrawReturnPending`), route back to
+ * the armed tab so the still-mounted overlay resumes. The flags scope this
+ * strictly to those flows — the Home deposit flow returns via the same
+ * `zkmoney://` URL but never arms a flag, so it keeps landing on Home.
+ * Receive-from-Eth is checked FIRST so an active receive flow always wins over a
+ * stale withdraw arm (the withdraw flow conversely clears the receive flag on
+ * open — see `useWithdrawIntegration`).
+ *
+ * Paylink deeplinks and the bare WalletConnect return now share the `zkmoney://`
+ * scheme, so they are told apart by path: a paylink always carries a `claim`/
+ * `request` kind (`zkmoney://claim/…`), the WC return is the bare scheme. The
+ * paylink check runs first, so a paylink is swallowed before the WC-return branch.
  */
 import { withdrawReturnRoute } from "../src/wallet/pendingWithdrawReturn"
 import { isReceiveEthReturnPending } from "../src/wallet/pendingReceiveEthReturn"
-import { isPaylinkUrl } from "../src/utils/paylinkUrl"
+import { isPaylinkUrl, paylinkKind } from "../src/utils/paylinkUrl"
 
 export function redirectSystemPath({
   path,
@@ -50,13 +59,16 @@ export function redirectSystemPath({
 }
 
 function isPaylinkDeeplink(path: string): boolean {
-  // `path` is the full URL for a universal link / custom scheme (matched by `isPaylinkUrl`, which
-  // covers every `paylink.*.zk.money` host + `zkmoney://`), or the router-extracted bare path.
+  // `path` is the full URL for a universal link (matched by the `paylink.*.zk.money` host) /
+  // custom scheme, or the router-extracted bare path. The bare `zkmoney://` WalletConnect return
+  // now shares the scheme, so a custom-scheme link only counts as a paylink when it carries a
+  // `claim`/`request` kind (`paylinkKind` is null for the bare return); that return then falls
+  // through to the WC-return branch below.
+  if (path.startsWith("zkmoney://")) return paylinkKind(path) !== null
   return isPaylinkUrl(path) || /^\/?(claim|request)(\/|#|$)/.test(path)
 }
 
 /** The bare native redirect a wallet uses to re-foreground us (APP_METADATA.redirect.native). */
-// TODO: this should be zkmoney://, confirm this can be changed without breaking anything
 function isWalletConnectReturn(path: string): boolean {
-  return path.startsWith("wallet-mobile://")
+  return path.startsWith("zkmoney://")
 }

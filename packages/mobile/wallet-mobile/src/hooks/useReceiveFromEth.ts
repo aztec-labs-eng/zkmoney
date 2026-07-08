@@ -297,7 +297,7 @@ export function useReceiveFromEth({
     return () => {
       cancelled = true
       // Flow dismissed/unmounted — disarm any pending return redirect so it can't
-      // hijack a later, unrelated `wallet-mobile://` return (e.g. the Home flow).
+      // hijack a later, unrelated `zkmoney://` return (e.g. the Home flow).
       clearReceiveEthReturnPending()
     }
   }, [visible])

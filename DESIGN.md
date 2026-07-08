@@ -1,4 +1,4 @@
-# Obsidion Wallet — Technical Design
+# zk.money Wallet — Technical Design
 
 Aztec-based privacy wallet. Mobile-first (full PXE on-device with native ZK proving), backed by a
 small fleet of Express services and a Solidity L1 bridge.
@@ -1106,17 +1106,17 @@ running a manual self-dismiss delay. The flow has two entries, both flipping
 (`useSIPADepositFlow`) and its entry points (the Home "Deposit" quick-action and the wallet-thread
 "Deposit again" CTA) are untouched. Because
 this flow lives on the **non-default Receive tab** while an external wallet re-foregrounds the app
-via the bare `wallet-mobile://` redirect — which expo-router would otherwise resolve to the default
+via the bare `zkmoney://` redirect — which expo-router would otherwise resolve to the default
 Home tab, stranding the user off the flow (the bug was masked on the legacy flow, which lives _on_
 Home) — the WalletConnect connect — and the send, which re-foregrounds the wallet again — arm a
 module-global flag (`src/wallet/pendingReceiveEthReturn.ts`) that `app/+native-intent.tsx` reads as
-a **non-consuming peek within a TTL** (one send round-trip yields several `wallet-mobile://` returns
+a **non-consuming peek within a TTL** (one send round-trip yields several `zkmoney://` returns
 — session approval, then the chain switch + the transfer signing — so a single-consume would only
 catch the first) to redirect those returns to `/receive`, where the still-mounted overlay resumes at
 the amount/detail step. The flag is scoped to this flow alone: it is disarmed when the flow
 (re)opens or closes **and when the Home deposit flow opens** — so an arm the user abandoned (e.g.
 cancelling in the wallet and returning via the iOS app-switcher, which fires no deep link to consume
-it) can't hijack the Home flow's identical `wallet-mobile://` return — with the TTL as a final
+it) can't hijack the Home flow's identical `zkmoney://` return — with the TTL as a final
 backstop, so the Home deposit flow still lands on Home. New bundled assets follow the exact-Figma
 rule: template SVG glyphs
 `icon-{file-copy,coins,reset-left,question,alert,share-forward-2,shield-check}-line` plus rasters
@@ -1221,7 +1221,7 @@ the unmatched `claim`/`request` path. The fix is **`app/+native-intent.tsx`**: i
 `redirectSystemPath` returns `null` (= "no redirection") for any paylink deeplink (`zkmoney://` /
 `paylink.zk.money/` / a `claim/…` or `request/…` path), for both the cold-launch initial URL and
 warm `url` events, so the router leaves the current screen alone. (The same hook also redirects an
-**armed Receive-from-Eth WalletConnect return** — a bare `wallet-mobile://` — to `/receive` instead
+**armed Receive-from-Eth WalletConnect return** — a bare `zkmoney://` — to `/receive` instead
 of passing it through to the default Home tab; see §3.4's Receive-from-an-Ethereum-address flow for
 the `pendingReceiveEthReturn` flag that scopes this to that flow alone.) The real claim runs through
 `usePaylinkDeeplink`'s raw react-native `Linking.getInitialURL` / `addEventListener("url")` — a path
@@ -1386,7 +1386,7 @@ recent-path prop ordering (prefill set in one commit; the picker hidden, uncover
 `OnchainWithdraw`; `startMode` flipped recent → form on the next frame). Coinbase routes through
 AppKit's `CoinbaseConnector`, which returns an account like the WC-v2 wallets (the deposit flow's
 EIP-681 path is a deposit-only amount-prefill choice, not an address-retrieval limitation). Because
-the connect launches an external wallet that re-foregrounds the app via the bare `wallet-mobile://`
+the connect launches an external wallet that re-foregrounds the app via the bare `zkmoney://`
 redirect — which expo-router resolves to the default Home tab, stranding the **Send tab** mount (the
 same hazard the Receive-from-Eth flow handles) — the connect arms a module-global flag
 (`src/wallet/pendingWithdrawReturn.ts`, storing the **target route**) that `app/+native-intent.tsx`
@@ -1403,10 +1403,10 @@ uses but does **not** focus a NativeTab programmatically (the codebase navigates
 form), deterministically returning the user to the flow's tab regardless of the redirect; the
 redirect is kept as a best-effort immediate switch (and for the returned-before-connected gap). The
 flag is **non-consuming** (kept armed across the round-trip, mirroring `pendingReceiveEthReturn`,
-since one connect can yield several `wallet-mobile://` foregrounds and clearing on the first would
+since one connect can yield several `zkmoney://` foregrounds and clearing on the first would
 bounce a later one to Home); it is disarmed on the withdraw flow's open/close **and when the Home
 deposit flow opens** (`openDepositFlow` now clears it alongside the Receive-from-Eth flag, so an
-abandoned arm can't hijack the Home flow's identical `wallet-mobile://` return), with the TTL as
+abandoned arm can't hijack the Home flow's identical `zkmoney://` return), with the TTL as
 backstop; the withdraw open also clears the Receive-from-Eth flag so an active withdraw isn't
 hijacked by a stale receive arm (native-intent checks receive first, so the reverse needs no extra
 clear). `WithdrawFundsContentView` was rewritten to the same surfaces as the contact-send sheets
