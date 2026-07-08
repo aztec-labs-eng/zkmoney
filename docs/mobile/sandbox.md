@@ -93,13 +93,17 @@ EXPO_PUBLIC_OXIDE_MANIFEST_URL=http://localhost:8082/oxide/sandbox.json
 EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true
 ```
 
-For a physical device, set the Mac's LAN IP so `localhost` URLs are rewritten for the device:
+For a physical device, run the helper that detects the Mac's LAN IP and writes
+`EXPO_PUBLIC_DEV_MACHINE_IP` into `.env`:
 
 ```sh
-EXPO_PUBLIC_DEV_MACHINE_IP=192.168.x.x
+packages/mobile/wallet-mobile/scripts/set-device-ip.sh
 ```
 
-Restart Metro after editing `.env`; Expo inlines `EXPO_PUBLIC_*` values at bundle start.
+The helper currently reads the `en0` interface. If your active network is on another interface, set
+`EXPO_PUBLIC_DEV_MACHINE_IP` manually to the Mac's reachable LAN IP.
+
+Restart Metro after editing `.env` or running the helper; Expo inlines `EXPO_PUBLIC_*` values at bundle start.
 
 ## Run the App
 
@@ -132,7 +136,9 @@ Pending validation: full mobile device E2E has not yet been confirmed on this br
 
 ## Troubleshooting
 
-If the app cannot reach local services on a device, verify `EXPO_PUBLIC_DEV_MACHINE_IP` and re-fetch `http://<LAN-IP>:8082/oxide/sandbox.json` from the device network.
+If the app cannot reach local services on a device, rerun
+`packages/mobile/wallet-mobile/scripts/set-device-ip.sh`, verify `EXPO_PUBLIC_DEV_MACHINE_IP`, and
+re-fetch `http://<LAN-IP>:8082/oxide/sandbox.json` from the device network.
 
 If `pnpm oxide:sandbox:deploy` fails during account-service configuration, restart Anvil and Aztec from a clean state and rerun the deploy script.
 
