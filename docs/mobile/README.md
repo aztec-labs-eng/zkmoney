@@ -8,7 +8,8 @@ in `packages/mobile/`), which enable the Obsidion wallet to run natively on iOS 
 to bring full Aztec privacy features to mobile by replacing WASM-based components with native
 implementations via JSI.
 
-For build instructions, see [QUICK_START.md](./QUICK_START.md).
+For build instructions, see [QUICK_START.md](./QUICK_START.md). For running the app against a
+local Oxide-backed sandbox, see [sandbox.md](./sandbox.md).
 
 ---
 
