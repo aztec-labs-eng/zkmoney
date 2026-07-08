@@ -127,17 +127,17 @@ function run(cmd, args, cwd) {
 
 function ensureNoirContractsJsStub(pkgDir) {
   const srcDir = resolve(pkgDir, "src")
-  if (existsSync(srcDir)) return
 
   console.error("Stubbing @oxide/noir-contracts.js bindings (Noir artifacts are built elsewhere)")
   mkdirSync(srcDir, { recursive: true })
 
   const contractStub = (name) => `import type { ContractArtifact } from '@aztec/aztec.js/abi'
+import type { Fr } from '@aztec/aztec.js/fields'
 
 type SipaNotesResult = {
   result: {
     len: number
-    storage: Array<{ message_secret: unknown }>
+    storage: Array<{ message_secret: Fr | string | number | bigint | boolean }>
   }
 }
 

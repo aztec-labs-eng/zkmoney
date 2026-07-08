@@ -1,0 +1,15 @@
+{
+  "installCommand": "echo \"No install needed\"",
+  "buildCommand": "rm -rf dist && mkdir -p dist && cp ../landing-page-web/index.html dist/index.html",
+  "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/.well-known/apple-app-site-association",
+      "headers": [{ "key": "Content-Type", "value": "application/json" }]
+    }
+  ],
+  "rewrites": [
+    { "source": "/claim", "destination": "/index.html" },
+    { "source": "/request", "destination": "/index.html" }
+  ]
+}
