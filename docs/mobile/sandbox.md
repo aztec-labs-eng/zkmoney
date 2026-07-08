@@ -52,7 +52,7 @@ This writes:
 - `packages/backend/address-registry/sandbox.json` for `/oxide/sandbox.json`.
 - `packages/backend/*/.env.sandbox` files consumed by local services.
 - Local registry fallback slots for older readers.
-- A local Oxide `Registry` resolver record owned by the relayer key, matching the manifest pool, deposit fee store, and resolver gateway URL.
+- A local Oxide `Registry` resolver record owned by the relayer key, matching the manifest pool, deposit fee store, resolver gateway URL, and deterministic resolver-service L2 sender account.
 
 These are per-sandbox outputs. `sandbox.json` is gitignored and should not be committed.
 
@@ -82,6 +82,8 @@ The launcher starts:
 - `email-registry` on `5010`
 - `fees` on `5040`
 - `account-service` on `5060`
+
+This launcher is enough for mobile boot, local manifest fetches, account-service onboarding, and tag registration. It does not yet start `resolver-service` or `oxide-relayer`; keep those as separate follow-up terminals when testing SIPA deposit resolution, funded SIPA broadcasts, or relayer sweeps.
 
 Smoke the local endpoints:
 
@@ -170,6 +172,8 @@ Native proving is representative only in a Release build. The sandbox manifest r
 - Send flow reaches proving/submission.
 
 Pending validation: full mobile device E2E has not yet been confirmed on this branch.
+
+Known scope: the basic backend launcher does not include `resolver-service` or `oxide-relayer`, so a tag/account-registration smoke can pass before the full SIPA deposit path is live.
 
 ## Troubleshooting
 
