@@ -6,6 +6,10 @@ packages:
   - noir/noirc_abi_rn
   - obsidion/front-core-mobile
   - obsidion/sdk-mobile
+  # Frozen-generation (v4) wrapper — links to the generations/v4 snapshot. Its
+  # only dep is link:../../generations/v4/sdk, so no v4 @aztec deps enter the
+  # pnpm graph; Metro-time isolation is handled by generationV4Resolver (KTD2).
+  - obsidion/sdk-mobile-v4
   - obsidion/l1-contracts-mobile
   - obsidion/aztec-react-native-prover
   - obsidion/aztec-react-native-simulator

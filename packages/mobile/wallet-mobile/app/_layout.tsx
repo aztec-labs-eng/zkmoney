@@ -86,6 +86,7 @@ import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaim
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
 import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
 import { RequestResultProvider } from "../src/requests/RequestResultProvider"
+import { MigrationMount } from "../src/migration/MigrationMount"
 import { BottomSheetProvider } from "../src/contexts/BottomSheetContext"
 import { PaylinkClaimProvider } from "../src/contexts/PaylinkClaimContext"
 import { PaylinkClaimMount } from "../src/components/PaylinkClaimMount"
@@ -418,7 +419,9 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
               <RefundFlowProvider>
-                <RequestResultProvider>{children}</RequestResultProvider>
+                <RequestResultProvider>
+                  <MigrationMount>{children}</MigrationMount>
+                </RequestResultProvider>
               </RefundFlowProvider>
               <AppKitModal />
               <BootOverlay />

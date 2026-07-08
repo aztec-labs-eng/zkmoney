@@ -13,11 +13,11 @@
  * store is opened alongside the canonical one.
  */
 import { useCallback, useEffect, useRef, useState } from "react"
+import type { GenerationManifestEntry } from "@obsidion/core/types"
 import {
   detectGenerations,
   migrationCtaState,
   type GenerationDetection,
-  type GenerationManifestEntry,
   type MigrationCtaState,
 } from "@obsidion/front-core"
 
