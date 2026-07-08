@@ -59,6 +59,7 @@
     "@obsidion/proving-progress": "link:../../proving-progress",
     "@obsidion/react-native-keys": "workspace:*",
     "@obsidion/sdk": "workspace:*",
+    "@obsidion/sdk-mobile-v4": "workspace:*",
     "@op-engineering/op-sqlite": "^10.1.0",
     "@peculiar/asn1-schema": "^2.6.0",
     "@peculiar/asn1-x509": "^2.6.1",

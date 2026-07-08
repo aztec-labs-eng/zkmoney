@@ -84,6 +84,7 @@ import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxRecei
 import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaimReconcilerMount"
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
 import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
+import { MigrationMount } from "../src/migration/MigrationMount"
 import { BottomSheetProvider } from "../src/contexts/BottomSheetContext"
 import { PaylinkClaimProvider } from "../src/contexts/PaylinkClaimContext"
 import { PaylinkClaimMount } from "../src/components/PaylinkClaimMount"
@@ -412,7 +413,9 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           <WithdrawalTrackingBoot />
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
-              <RefundFlowProvider>{children}</RefundFlowProvider>
+              <RefundFlowProvider>
+                <MigrationMount>{children}</MigrationMount>
+              </RefundFlowProvider>
               <AppKitModal />
               <BootOverlay />
             </WalletConnectProvider>

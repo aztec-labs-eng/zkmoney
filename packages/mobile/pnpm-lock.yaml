@@ -562,6 +562,12 @@ importers:
         specifier: ^5.3.3
         version: 5.9.3
 
+  obsidion/sdk-mobile-v4:
+    dependencies:
+      '@obsidion/sdk-impl-v4':
+        specifier: link:../../generations/v4/sdk
+        version: link:../../generations/v4/sdk
+
   wallet-mobile:
     dependencies:
       '@aztec/aztec.js':
@@ -639,6 +645,9 @@ importers:
       '@obsidion/sdk':
         specifier: workspace:../obsidion/sdk-mobile
         version: link:../obsidion/sdk-mobile
+      '@obsidion/sdk-mobile-v4':
+        specifier: workspace:*
+        version: link:../obsidion/sdk-mobile-v4
       '@op-engineering/op-sqlite':
         specifier: ^10.1.0
         version: 10.1.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))(react@19.2.0)
