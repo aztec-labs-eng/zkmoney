@@ -1,5 +1,7 @@
+import { createHash } from "crypto"
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs"
 import { dirname, resolve } from "path"
+import { fileURLToPath } from "url"
 import { parseArgs } from "util"
 import { getSchnorrAccountContractAddress } from "@aztec/accounts/schnorr"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -7,14 +9,18 @@ import { EthAddress as AztecEthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
+import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
+import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { EthAddress } from "@aztec/foundation/eth-address"
-import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { SponsoredFPCContract, SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { CONTRACT_SERVICE_VERSION, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { AssertedTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
 import { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } from "@obsidion/sdk"
 import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/test"
 import {
+  MockNitroValidatorAbi,
+  MockNitroValidatorBytecode,
   OxideTestERC20Abi,
   OxideTestERC20Bytecode,
   PoolContract,
@@ -23,7 +29,6 @@ import {
   deployEntryPoint,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
-  deployNitroValidator,
   deployOxideAccountFactory,
   deployOxidePaymaster,
   deployOxidePortal,
@@ -69,14 +74,21 @@ const DEFAULT_RESOLVER_L2_ACCOUNT_SECRET =
   "0x1111111111111111111111111111111111111111111111111111111111111111"
 const DEFAULT_RESOLVER_L2_ACCOUNT_SALT =
   "0x2222222222222222222222222222222222222222222222222222222222222222"
-const DEFAULT_RESOLVER_STEALTH_PUBLIC_KEY = {
-  x: 0x88e2ddeb04657dbd0edadf9c1f98da3b3895faa1f00527934dd35d17542ffe9bn,
-  y: 0x1e7640d7737e24e36d208effb77e86affe670a9a497aa7fb52bf4e687a17fff4n,
-}
+// The resolver-circuit private key: its derived public key is what gets registered as the resolver
+// record's stealthPublicKey, and this exact key is what gets written to the resolver-service's
+// OXIDE_RESOLVER_PRIVATE_KEY env var — one keypair, so the gateway always proves with the key the
+// Registry actually has on file for this resolver.
+const DEFAULT_RESOLVER_PRIVATE_KEY = "0xf623912686577ff1637a96581f2954966a96a8b4bc5710bb4ff52ff70af524b7"
 const ZERO_L1 = "0x0000000000000000000000000000000000000000"
 const ONE_ETH = 10n ** 18n
 const CAPS_RATE = ONE_ETH
 const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
+
+// PCR0 for the sandbox's MockNitroValidator-backed TEE registration path. Sha384's 48-byte output
+// matches the enclave-attestation PCR0 slot exactly; this is the single source of truth the
+// manifest carries — the mock enclave and the registration script both read it from there rather
+// than each defining their own copy (a mismatch here fails registration with UnapprovedTEEPcr0).
+const LOCAL_DEV_PCR0 = createHash("sha384").update("oxide-sandbox-pcr0").digest()
 
 type RequiredSpec = {
   env: string
@@ -105,6 +117,10 @@ const REQUIRED: RequiredSpec[] = [
     field: "current.l2SipaBroadcaster",
     pattern: L2_ADDRESS,
   },
+  // Required (not optionalAddress like certManager/the refund verifiers): a missing or zero
+  // nitroValidator makes MockNitroValidator-backed enclave registration fail confusingly instead
+  // of failing fast here.
+  { env: "OXIDE_SANDBOX_NITRO_VALIDATOR", field: "shared.nitroValidator", pattern: L1_ADDRESS },
 ]
 
 type OxideSandboxOutputs = {
@@ -145,6 +161,14 @@ function required(spec: RequiredSpec): string {
   return value
 }
 
+function requiredNonZero(spec: RequiredSpec): string {
+  const value = required(spec)
+  if (/^0x0+$/i.test(value)) {
+    throw new Error(`${spec.env} (${spec.field}) must not be the zero address`)
+  }
+  return value
+}
+
 function requireHttpUrl(name: string, fallback = ""): string {
   const value = env(name, fallback)
   try {
@@ -171,6 +195,14 @@ function allRequiredEnvPresent(): boolean {
 
 function sameAddress(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase()
+}
+
+function secp256k1PublicKeyPoint(privateKey: Hex): { x: bigint; y: bigint } {
+  const publicKey = privateKeyToAccount(privateKey).publicKey // uncompressed SEC1: 0x04 || X(32) || Y(32)
+  return {
+    x: BigInt(`0x${publicKey.slice(4, 68)}`),
+    y: BigInt(`0x${publicKey.slice(68, 132)}`),
+  }
 }
 
 async function resolverL2Address(): Promise<Hex> {
@@ -202,7 +234,7 @@ function envOutputs(): OxideSandboxOutputs {
     l2SipaBroadcaster: required(REQUIRED[11]),
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
-    nitroValidator: optionalAddress("OXIDE_SANDBOX_NITRO_VALIDATOR"),
+    nitroValidator: requiredNonZero(REQUIRED[12]),
     frozenNotesRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VERIFIER"),
     frozenDepositRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VERIFIER"),
     unprocessedDepositRefundVerifier: optionalAddress(
@@ -210,6 +242,11 @@ function envOutputs(): OxideSandboxOutputs {
     ),
     rollupVersion: env("OXIDE_SANDBOX_ROLLUP_VERSION", "1"),
   }
+}
+
+async function deployMockNitroValidator(client: ExtendedViemWalletClient): Promise<EthAddress> {
+  const { address } = await deployL1Contract(client, MockNitroValidatorAbi, MockNitroValidatorBytecode, [])
+  return address
 }
 
 async function deployCanonicalEntryPoint(params: {
@@ -283,8 +320,9 @@ async function ensureSandboxResolver(params: {
   }
 
   console.log(`Registering sandbox resolver record for ${account.address}...`)
+  const resolverPrivateKey = env("OXIDE_RESOLVER_PRIVATE_KEY", DEFAULT_RESOLVER_PRIVATE_KEY) as Hex
   await resolverSignup(walletClient as any, publicClient as any, params.registry, {
-    stealthPublicKey: DEFAULT_RESOLVER_STEALTH_PUBLIC_KEY,
+    stealthPublicKey: secp256k1PublicKeyPoint(resolverPrivateKey),
     l2Address,
     url: params.resolverGatewayUrl,
     depositPool: params.pool,
@@ -292,7 +330,8 @@ async function ensureSandboxResolver(params: {
   })
 }
 
-async function createAztecDeploymentWallet(aztecNodeUrl: string): Promise<{
+export async function createAztecDeploymentWallet(aztecNodeUrl: string): Promise<{
+  node: ReturnType<typeof createAztecNodeClient>
   wallet: any
   from: any
   paymentMethod: Awaited<ReturnType<typeof getSponsoredFeePaymentMethod>>
@@ -319,9 +358,48 @@ async function createAztecDeploymentWallet(aztecNodeUrl: string): Promise<{
     artifact: SponsoredFPCContractArtifact,
   })
   return {
+    node,
     wallet,
     from: accounts[0],
     paymentMethod: await getSponsoredFeePaymentMethod(wallet.pxe),
+  }
+}
+
+/**
+ * Node-publish the canonical SponsoredFPC so services that resolve it via `node.getContract` find
+ * it — the resolver-service's broadcaster builds an ephemeral PXE and fetches the FPC instance from
+ * the node, exactly as it does for the SIPABroadcaster/l2Token this script already publishes.
+ * `aztec start --local-network` does not publish it (the stock sandbox does), and a PXE-only
+ * registration isn't node-visible. Idempotent: skips when the instance already has node code.
+ */
+export async function ensureSponsoredFpcPublished(params: {
+  node: ReturnType<typeof createAztecNodeClient>
+  wallet: any
+  from: any
+  paymentMethod: Awaited<ReturnType<typeof getSponsoredFeePaymentMethod>>
+}): Promise<void> {
+  const instance = await getSponsoredFPCInstance()
+  if (await params.node.getContract(instance.address)) {
+    console.log(`SponsoredFPC already published at ${instance.address.toString()}`)
+    return
+  }
+  console.log(`Publishing canonical SponsoredFPC at ${instance.address.toString()}...`)
+  // Salt + universal (deployer-zero) are instantiation options passed at deploy() construction — not
+  // send() — taken from the canonical instance so the published address matches what every consumer
+  // computes via getSponsoredFPCInstance. (Passing them to send() leaves the deployer as the sender
+  // and the salt random, yielding a different address.)
+  const { contract } = await SponsoredFPCContract.deploy(params.wallet, {
+    salt: instance.salt,
+    universalDeploy: true,
+  }).send({
+    from: params.from.getAddress(),
+    fee: { paymentMethod: params.paymentMethod },
+  })
+  if (!contract.address.equals(instance.address)) {
+    throw new Error(
+      `Deployed SponsoredFPC at ${contract.address.toString()} does not match the canonical address ` +
+        `${instance.address.toString()} — salt/deployer mismatch`,
+    )
   }
 }
 
@@ -358,6 +436,33 @@ async function deployLocalOxideSandbox(params: {
   }
   const l1 = nodeInfo.l1ContractAddresses
   const owner = EthAddress.fromString(deployer.address)
+
+  // The Aztec node's own L1-contract addresses must actually have code on the L1 RPC this script
+  // targets, or the node is watching a DIFFERENT L1 (e.g. `aztec start --local-network` run
+  // without `--l1-rpc-urls`, which spins up its own disconnected embedded Anvil). Deterministic
+  // Anvil genesis state means every read/write can still appear to succeed on the wrong chain —
+  // the only symptom is that L1->L2 messages never become consumable. Fail fast here instead.
+  const l1ContractChecks = [
+    ["inboxAddress", l1.inboxAddress] as const,
+    ["outboxAddress", l1.outboxAddress] as const,
+    ["rollupAddress", l1.rollupAddress] as const,
+    ["registryAddress", l1.registryAddress] as const,
+  ]
+  const missingContracts = (
+    await Promise.all(
+      l1ContractChecks.map(async ([name, address]) => {
+        const code = await publicClient.getCode({ address: address.toString() as Address })
+        return code && code !== "0x" ? null : name
+      }),
+    )
+  ).filter((name): name is string => name !== null)
+  if (missingContracts.length > 0) {
+    throw new Error(
+      `Aztec node at ${params.aztecNodeUrl} reports L1 contracts (${missingContracts.join(", ")}) with no code ` +
+        `at ${params.l1RpcUrl} — the node is watching a different L1. Start Aztec with ` +
+        `'aztec start --local-network --l1-rpc-urls ${params.l1RpcUrl}' pointed at the same Anvil this script targets.`,
+    )
+  }
 
   console.log("Deploying L1 account/registry stack...")
   const entryPoint = await deployCanonicalEntryPoint({ walletClient, publicClient })
@@ -404,8 +509,11 @@ async function deployLocalOxideSandbox(params: {
   const unprocessedDepositRefundVerifier = await deployUnprocessedDepositRefundVerifier(
     extendedClient,
   )
+  // MockNitroValidator ignores attestation content entirely and returns pre-configured pointers
+  // (set at registration time) rather than parsing a real Nitro attestation — so registerTee never
+  // reaches ICertManager and certManager stays unused/zero.
   const certManager = EthAddress.fromString(ZERO_L1)
-  const nitroValidator = await deployNitroValidator(extendedClient, certManager)
+  const nitroValidator = await deployMockNitroValidator(extendedClient)
   const portalContract = await deployOxidePortal(extendedClient, {
     owner,
     pool,
@@ -431,7 +539,10 @@ async function deployLocalOxideSandbox(params: {
   const subsidyManager = await deploySubsidyManager(extendedClient, owner, portalContract.address)
 
   console.log("Deploying L2 AssertedToken and SIPABroadcaster...")
-  const { wallet, from, paymentMethod } = await createAztecDeploymentWallet(params.aztecNodeUrl)
+  const { node: deployNode, wallet, from, paymentMethod } = await createAztecDeploymentWallet(
+    params.aztecNodeUrl,
+  )
+  await ensureSponsoredFpcPublished({ node: deployNode, wallet, from, paymentMethod })
   const assertedTokenArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken)
   const { contract: l2Token } = await AssertedTokenContract.deploy(
     wallet,
@@ -570,6 +681,10 @@ deployment and only writes config from those supplied addresses.`)
     resolverGatewayUrl,
   })
 
+  // Single source of truth for the TEE PCR0: the mock enclave (env, U11) and the registration
+  // script (manifest, read at registration time) must agree on the exact same hex value.
+  const pcr0Hex = env("OXIDE_SANDBOX_PCR0", `0x${LOCAL_DEV_PCR0.toString("hex")}`)
+
   const manifest = {
     schemaVersion: "2",
     shared: {
@@ -602,7 +717,7 @@ deployment and only writes config from those supplied addresses.`)
           l2Token: outputs.l2Token,
           l2SipaBroadcaster: outputs.l2SipaBroadcaster,
           enclaveUrl,
-          pcr0: env("OXIDE_SANDBOX_PCR0", "local"),
+          pcr0: pcr0Hex,
           rollupVersion: outputs.rollupVersion,
           frozenNotesRefundVerifier: outputs.frozenNotesRefundVerifier,
           frozenDepositRefundVerifier: outputs.frozenDepositRefundVerifier,
@@ -666,11 +781,15 @@ deployment and only writes config from those supplied addresses.`)
         L1_RPC_URL: l1RpcUrl,
         OXIDE_ENV_REGISTRY_URL: `${hostUrl}:8082/oxide/sandbox.json`,
         OXIDE_VERSION: version,
-        OXIDE_RELAYER_MODES: "deposits,withdrawals",
+        // B1 baseline is deposits-only (no enclave yet); run.sh's sandbox branch passes --modes
+        // explicitly and fetches --subsidy-manager live from this same manifest, matching the
+        // staging branch's pattern — this value documents the default, it isn't the sole source.
+        OXIDE_RELAYER_MODES: "deposits",
         OXIDE_RELAYER_ALLOW_UNPROFITABLE: "true",
         L1_PRIVATE_KEY: env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY),
       }),
     )
+    const sponsoredFpcAddress = (await getSponsoredFPCInstance()).address.toString()
     atomicWrite(
       resolve("resolver-service/.env.sandbox"),
       envFile({
@@ -689,6 +808,27 @@ deployment and only writes config from those supplied addresses.`)
         OXIDE_RESOLVER_HTTP_HOST: "0.0.0.0",
         OXIDE_RESOLVER_HTTP_PORT: "5070",
         OXIDE_RESOLVER_DATA_DIR: "data/sandbox-resolver",
+        // Must be the same keypair registered as this resolver's stealthPublicKey (see
+        // ensureSandboxResolver) — the gateway proves with this key, and Registry.resolveWithProof
+        // binds the proof's resolver pubkey to the on-chain record.
+        OXIDE_RESOLVER_PRIVATE_KEY: env("OXIDE_RESOLVER_PRIVATE_KEY", DEFAULT_RESOLVER_PRIVATE_KEY),
+        OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS: sponsoredFpcAddress,
+        OXIDE_RESOLVER_DEPOSIT_TOKENS: outputs.token,
+      }),
+    )
+    atomicWrite(
+      resolve("mock-oxide-tee/.env.sandbox"),
+      envFile({
+        PORTAL_ADDRESS: outputs.portal,
+        L1_CHAIN_ID: chainId,
+        L2_TOKEN_ADDRESS: outputs.l2Token,
+        ROLLUP_VERSION: outputs.rollupVersion,
+        OXIDE_TEE_LISTEN_PORT: "5001",
+        OXIDE_PROXY_HTTP_PORT: "5071",
+        OXIDE_PROXY_TCP_PORT: "5001",
+        // Same value as the manifest's `pcr0` (see pcr0Hex above) — the mock enclave's attestation
+        // provider and the registration script must agree on the exact same 48-byte PCR0.
+        OXIDE_LOCAL_DEV_PCR0_HEX: pcr0Hex,
       }),
     )
   }
@@ -698,7 +838,11 @@ deployment and only writes config from those supplied addresses.`)
   console.log(`Mobile env: EXPO_PUBLIC_NETWORK=sandbox EXPO_PUBLIC_OXIDE_ENV=local`)
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.stack || error.message : error)
-  process.exit(1)
-})
+// Run only when executed directly (`tsx scripts/deploySandboxOxide.ts`), not when imported for its
+// exported helpers (e.g. the standalone SponsoredFPC publish script), so importing never redeploys.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.stack || error.message : error)
+    process.exit(1)
+  })
+}
