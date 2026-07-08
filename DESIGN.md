@@ -326,7 +326,12 @@ request (`?openRequestId`, from the Home card / pending / activity rows); its Se
 and its Decline flips the stored row via `useDeclineRequest` (or, for a link with no local row,
 resolves the requester and signals directly) before showing the declined step. When a fulfilling
 send confirms, the payer signals `request-fulfilled` back and the requester's row flips
-`pending → fulfilled` (chat bubble → Received); a decline signals `request-declined` (→ Declined).
+`pending → fulfilled` (chat bubble → Received); a decline signals `request-declined` (→ Declined). The
+confirming send also **auto-adds the requester as a contact** (`PaymentLandingScreen` stages
+`packet.requesterTag` when the link is armed, and on send confirmation resolves it via
+`resolveTagViaRegistry` + writes it to `ContactStorage`, mirroring the QR-scan handoff add) — the
+requester tag always rides in the request packet, so a request link's sender is always known. The
+escrow `/claim#` link carries no creator tag, so a claim has no sender to auto-add.
 **Single-fulfilment:** the first `request-fulfilled` for a link's `requestId` closes the one row
 under a monotonic status guard; later payers still transfer on-chain but aren't linked to the closed
 request. "Any amount" links store amount 0 and fulfil on the first payment. No backend and no new
