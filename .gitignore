@@ -41,6 +41,7 @@ packages/contracts/src/artifacts/target/
 # normally cleaned up by restorePatch() but linger after crashes/interrupts.
 packages/contracts/contracts/**/*.nr.bak
 packages/backend/email-registry/data/
+packages/backend/address-registry/sandbox.json
 packages/backend/scripts/mint-fee-juice.ts
 packages/backend/ens-gateway/data/
 # Per-run deploy output (uploaded as a workflow artifact; a committed copy

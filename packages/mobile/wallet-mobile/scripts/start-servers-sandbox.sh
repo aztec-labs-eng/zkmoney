@@ -37,10 +37,11 @@ echo "Starting services..."
 echo "  Email Registry      → localhost:5010"
 echo "  Fees Service        → localhost:5040"
 echo "  Address Registry    → localhost:8082"
+echo "  Account Service     → localhost:5060"
 echo ""
 
 # Kill any existing processes on these ports
-for port in 5010 5040 8082; do
+for port in 5010 5040 5060 8082; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -48,7 +49,9 @@ sleep 1
 
 # 3. Start address registry first — other services fetch L1 addresses from it
 (cd "$BACKEND_DIR/address-registry" && \
-  PORT=8082 npx tsx serve.ts) &
+  PORT=8082 \
+  OXIDE_SANDBOX_MANIFEST_PATH="${OXIDE_SANDBOX_MANIFEST_PATH:-sandbox.json}" \
+  npx tsx serve.ts) &
 PID_ADDR=$!
 sleep 2
 
@@ -64,13 +67,21 @@ PID_EMAIL=$!
   npx tsx app.ts) &
 PID_FEES=$!
 
+(cd "$BACKEND_DIR/account-service" && \
+  if [ -f .env.sandbox ]; then set -a; . ./.env.sandbox; set +a; fi; \
+  PORT="${PORT:-5060}" \
+  OXIDE_ACCOUNT_L1_RPC_URL="${OXIDE_ACCOUNT_L1_RPC_URL:-http://localhost:8555}" \
+  npx tsx app.ts) &
+PID_ACCOUNT=$!
+
 echo ""
 echo "All services started ($NETWORK)"
 echo "  Email Registry   PID: $PID_EMAIL"
 echo "  Fees Service     PID: $PID_FEES"
 echo "  Address Registry PID: $PID_ADDR"
+echo "  Account Service  PID: $PID_ACCOUNT"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_FEES $PID_ADDR 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_EMAIL $PID_FEES $PID_ADDR $PID_ACCOUNT 2>/dev/null; exit" SIGINT SIGTERM
 wait

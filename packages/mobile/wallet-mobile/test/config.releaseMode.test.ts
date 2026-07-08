@@ -41,6 +41,7 @@ vi.mock("@obsidion/sdk", () => ({
 }))
 
 const ORIGINAL_ENV = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT
+const ORIGINAL_NETWORK = process.env.EXPO_PUBLIC_NETWORK
 
 function setDev(value: boolean): void {
   ;(globalThis as Record<string, unknown>).__DEV__ = value
@@ -81,7 +82,14 @@ describe("config.ts release-mode assertion", () => {
     delete process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL
     delete process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE
     delete process.env.EXPO_PUBLIC_OXIDE_ENV
+    delete process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL
     delete process.env.EXPO_PUBLIC_OXIDE_VERSION
+    delete process.env.EXPO_PUBLIC_DEV_MACHINE_IP
+    if (ORIGINAL_NETWORK === undefined) {
+      delete process.env.EXPO_PUBLIC_NETWORK
+    } else {
+      process.env.EXPO_PUBLIC_NETWORK = ORIGINAL_NETWORK
+    }
     delete (globalThis as Record<string, unknown>).__DEV__
     vi.doUnmock("@obsidion/core/constants")
   })
@@ -245,6 +253,44 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_OXIDE_ENV = "deev" // typo for "dev"
     setDev(true)
     await expect(importConfig()).rejects.toThrow(/not a valid oxide env selector/)
+  })
+
+  it("local selector resolves the local sandbox manifest", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_NETWORK = "sandbox"
+    process.env.EXPO_PUBLIC_OXIDE_ENV = "local"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
+    setDev(true)
+    const config = await importConfig()
+    expect(config.OXIDE_ENV_OVERRIDE).toEqual({
+      manifestUrl: "http://localhost:8082/oxide/sandbox.json",
+      version: "v4",
+      expectedGitSha: undefined,
+    })
+  })
+
+  it("sandbox selector rewrites the local manifest URL for physical devices", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_NETWORK = "sandbox"
+    process.env.EXPO_PUBLIC_OXIDE_ENV = "sandbox"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
+    process.env.EXPO_PUBLIC_DEV_MACHINE_IP = "192.168.1.50"
+    vi.doMock("expo-device", () => ({
+      isDevice: true,
+    }))
+    setDev(true)
+    const config = await importConfig()
+    expect(config.OXIDE_ENV_OVERRIDE.manifestUrl).toBe(
+      "http://192.168.1.50:8082/oxide/sandbox.json",
+    )
+  })
+
+  it("THROWS: release + local selector, no escape hatch — sandbox manifest cannot ship", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_NETWORK = "sandbox"
+    process.env.EXPO_PUBLIC_OXIDE_ENV = "local"
+    setDev(false)
+    await expect(importConfig()).rejects.toThrow(/sandbox\.json must not ship/)
   })
 
   it("THROWS: release + dev selector, no escape hatch — guard sees the selected dev.json", async () => {

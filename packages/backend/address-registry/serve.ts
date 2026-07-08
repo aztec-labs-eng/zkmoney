@@ -1,6 +1,6 @@
 import express from "express"
 import cors from "cors"
-import { readFileSync } from "fs"
+import { existsSync, readFileSync } from "fs"
 import type { ContractInfoByVersion } from "../src/deploy.types.js"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
 
@@ -18,6 +18,18 @@ function serve() {
   // Liveness probe; registered before the catch-all so it doesn't get shadowed.
   app.get("/health", (_req, res) => {
     res.json({ ok: true, service: "address-registry" })
+  })
+
+  app.get("/oxide/sandbox.json", (_req, res) => {
+    const manifestPath = process.env.OXIDE_SANDBOX_MANIFEST_PATH || "sandbox.json"
+    if (!existsSync(manifestPath)) {
+      res.status(404).json({
+        ok: false,
+        error: `sandbox oxide manifest not found at ${manifestPath}`,
+      })
+      return
+    }
+    res.type("application/json").send(readFileSync(manifestPath, "utf8"))
   })
 
   // Endpoint to expose the contract address
