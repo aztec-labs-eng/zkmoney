@@ -41,7 +41,12 @@ export function useRequestRowActions({ userTag, findRow, startRefund }: UseReque
           return
         case "remind": {
           const target = await RequestStorage.findById(id)
-          if (target) void RequestDelivery.announce(target)
+          if (target) {
+            // Delivery is fire-and-forget/best-effort (announce never throws and
+            // returns nothing meaningful), so the confirmation is optimistic.
+            void RequestDelivery.announce(target)
+            requestResult.show("Reminder sent!", "sent")
+          }
           return
         }
         case "share": {
