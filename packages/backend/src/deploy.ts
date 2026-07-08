@@ -522,6 +522,7 @@ async function bootstrapAdminAccount(
   adminSigningKey: Fq | undefined,
   bridgeHandler: FeeJuiceBridgeHandler,
   isSandbox: boolean,
+  sandboxBootstrapPaymentMethod?: FeePaymentMethod,
 ): Promise<{ adminAccount: Account; adminAddress: AztecAddress }> {
   // Register the admin instance on PXE first (idempotent). `run:deploy` starts
   // each invocation with `rm -rf pxe-*`, so without this the subsequent
@@ -541,7 +542,19 @@ async function bootstrapAdminAccount(
     return { adminAccount, adminAddress }
   }
 
-  console.log(`   Admin not deployed, self-bootstrapping via bridged fee juice...`)
+  console.log(`   Admin not deployed, bootstrapping fee payment...`)
+
+  if (isSandbox && sandboxBootstrapPaymentMethod) {
+    console.log(`   Deploying admin with sandbox SponsoredFPC bootstrap payer...`)
+    await wallet.createAdminAccount(
+      adminSecretKey,
+      adminSalt,
+      adminSigningKey,
+      sandboxBootstrapPaymentMethod,
+    )
+    console.log(`   Admin deployed with sandbox SponsoredFPC bootstrap payer.`)
+    return { adminAccount, adminAddress }
+  }
 
   // Sandbox needs a pre-funded account to send block-advancing empty txs
   // between L1 bridge tx and admin deploy (Aztec sandbox only mines blocks when
@@ -1319,6 +1332,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
   }
   const bridgeHandler = new FeeJuiceBridgeHandler(wallet, l1Client, l1RpcUrl, l1ChainId)
+  const sandboxBootstrapPaymentMethod =
+    network === Network.SANDBOX
+      ? await fpcDeployer.registerAndGetExistingSponsoredFPC(undefined, {
+          useTestnetArtifact: false,
+        })
+      : undefined
 
   // ─────────────────────────────────────────────────────────────
   // C. Admin Account Setup (self-bootstrap, no external FPC)
@@ -1345,6 +1364,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     options.adminSigningKey,
     bridgeHandler,
     network === Network.SANDBOX,
+    sandboxBootstrapPaymentMethod,
   )
   console.log(`   Admin account: ${adminAddress.toString()}`)
 
@@ -1450,17 +1470,24 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           contractService,
         )
 
-        const ourFPC = await fpcManager.deploySponsoredFPCWithFunding({
-          network,
-          existingSponsoredPaymentMethod: feePaymentMethod,
-          bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
-        })
+        const ourFPC =
+          network === Network.SANDBOX
+            ? await fpcManager.deploySponsoredFPC(
+                await createSendOptions(wallet, adminAddress, sandboxBootstrapPaymentMethod),
+              )
+            : await fpcManager.deploySponsoredFPCWithFunding({
+                network,
+                existingSponsoredPaymentMethod: feePaymentMethod,
+                bridgeTimeoutSeconds: 600,
+              })
 
         // Set our FPC on wallet - subsequent operations will use wallet's default
         // (ObsidionFeeJuicePaymentMethod via getDefaultSendOptions)
         wallet.setOwnSponsorFPCAddress(ourFPC.address)
-        // Clear feePaymentMethod - createSendOptions/createDeployOptions will use wallet defaults
-        feePaymentMethod = undefined
+        // Sandbox uses the canonical SponsoredFPC only as the deploy-time payer;
+        // the registry still points at our custom sponsorFPC for app parity.
+        feePaymentMethod =
+          network === Network.SANDBOX ? sandboxBootstrapPaymentMethod : undefined
 
         const sponsorFPCArtifact = await contractService.getArtifactForContract(
           DEFAULT_CONTRACTS.sponsorFPC,

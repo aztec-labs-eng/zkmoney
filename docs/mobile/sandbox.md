@@ -55,6 +55,18 @@ This writes:
 
 These are per-sandbox outputs. `sandbox.json` is gitignored and should not be committed.
 
+## Deploy Obsidion Sandbox Registry Contracts
+
+Deploy Obsidion's custom `sponsorFPC` into the local sandbox registry. The deployer uses Aztec's canonical sandbox SponsoredFPC only as the temporary fee payer; the address written to `deployed-contracts.json` is Obsidion's custom `sponsorFPC`, matching testnet/mobile artifact expectations.
+
+```sh
+GOOGLE_CLIENT_ID_SANDBOX=local-sandbox-google-client-id \
+EMAIL_REGISTRY_URL_SANDBOX=http://localhost:5010/email \
+pnpm --prefix packages/backend run:deploy -n sandbox --version 0.0.2 --includes sponsorFPC
+```
+
+The command writes local sandbox addresses to `packages/backend/address-registry/deployed-contracts.json`. Those addresses are per-sandbox output and should not be committed.
+
 ## Start Backend Services
 
 Start the local services the mobile app expects:

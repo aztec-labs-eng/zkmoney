@@ -37,7 +37,7 @@ You can override any of these with CLI options (e.g., `--nodeUrl`, `--l1RpcUrl`,
 
 ## Deployment Pipeline
 
-For real zkmoney-on-sandbox parity, oxide-owned contracts are deployed/configured by `pnpm oxide:sandbox:deploy`, which writes `address-registry/sandbox.json`, generated `.env.sandbox` files, and registry fallback slots for older readers. If all `OXIDE_SANDBOX_*` output env vars are already supplied, the command skips deployment and only writes config from those addresses. The normal `run:deploy` command is only for Obsidion-owned contracts/classes/paylinks and no longer deploys local L1/token infrastructure.
+For real zkmoney-on-sandbox parity, oxide-owned contracts are deployed/configured by `pnpm oxide:sandbox:deploy`, which writes `address-registry/sandbox.json`, generated `.env.sandbox` files, and registry fallback slots for older readers. If all `OXIDE_SANDBOX_*` output env vars are already supplied, the command skips deployment and only writes config from those addresses. The normal `run:deploy` command is only for Obsidion-owned contracts/classes/paylinks and no longer deploys local L1/token infrastructure; on sandbox it uses Aztec's canonical SponsoredFPC only as the temporary deploy payer, while the `sponsorFPC` registry slot is still Obsidion's custom FPC artifact/deployment.
 
 For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the local `OxideTestERC20` to the sandbox token-owner EOA, transfers it to the provided SIPA address, and verifies the amount is above the manifest's `depositFeeStore.depositFee(token)` floor. It uses the generated sandbox manifest to find the token/deposit-fee addresses, so no MetaMask custom network setup is required.
 
@@ -121,8 +121,10 @@ aztec start --local-network --l1-rpc-urls http://127.0.0.1:8555
 # Deploy/configure local oxide contracts and generated env files
 pnpm oxide:sandbox:deploy
 
-# Deploy Obsidion-owned contracts/classes/paylinks
-pnpm run:deploy -n sandbox --version 0.0.2
+# Deploy Obsidion's custom sponsorFPC registry entry for mobile boot parity
+GOOGLE_CLIENT_ID_SANDBOX=local-sandbox-google-client-id \
+EMAIL_REGISTRY_URL_SANDBOX=http://localhost:5010/email \
+pnpm run:deploy -n sandbox --version 0.0.2 --includes sponsorFPC
 
 # Fund a SIPA deposit address shown by the mobile app
 pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
