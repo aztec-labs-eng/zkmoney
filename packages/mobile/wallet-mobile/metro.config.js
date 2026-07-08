@@ -305,6 +305,11 @@ config.watchFolders = [
   // Watch the whole `vendor/oxide/yarn-project` tree because all imported
   // oxide packages (oxide-client, tee, l1-contracts, ...) live under it.
   path.resolve(__dirname, "../../../vendor/oxide/yarn-project"),
+  // The refund/escape-door circuit artifacts: refund-proof's compiled
+  // `dest/*/artifact.js` imports `../../../../noir-projects/<c>/target/<c>.json`,
+  // which resolves into this tree. Must be watched so Metro can serve the JSON
+  // (the resolver rewrite in metroResolvers/index.js anchors the path).
+  path.resolve(__dirname, "../../../vendor/oxide/noir-projects"),
 ]
 
 module.exports = config
