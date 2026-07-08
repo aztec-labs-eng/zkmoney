@@ -119,6 +119,7 @@ EXPO_PUBLIC_L1_RPC_URL_SANDBOX=http://localhost:8555
 EXPO_PUBLIC_EMAIL_REGISTRY_URL=http://localhost:5010/email
 EXPO_PUBLIC_ADDRESS_REGISTRY_URL=http://localhost:8082/addresses/latest.json
 EXPO_PUBLIC_ACCOUNT_SERVICE_URL=http://localhost:5060
+EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=true
 
 EXPO_PUBLIC_OXIDE_ENV=local
 EXPO_PUBLIC_OXIDE_VERSION=v4
@@ -137,6 +138,8 @@ The helper currently reads the `en0` interface. If your active network is on ano
 `EXPO_PUBLIC_DEV_MACHINE_IP` manually to the Mac's reachable LAN IP.
 
 Restart Metro after editing `.env` or running the helper; Expo inlines `EXPO_PUBLIC_*` values at bundle start.
+
+`EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=true` is the mobile-side half of the local account-service `IS_TEST_MODE=true`: it registers a dummy account-service key and skips native App Attest assertions. Leave it `false` for testnet/staging.
 
 ## Run the App
 

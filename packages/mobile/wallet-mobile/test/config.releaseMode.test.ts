@@ -5,6 +5,7 @@
  *      dev.json (the repurposable dev manifest must never ship)
  *   3. refuses to load a release build with non-HTTPS non-enclave outbound
  *      URLs (ATS arbitrary-loads is on, so TLS must be enforced app-side)
+ *   4. refuses account-service test mode outside private/local endpoints
  *
  * Re-imports `config.ts` per case via `vi.resetModules()`; mocks
  * `expo-device` so the unrelated `IS_SIMULATOR` constant doesn't blow
@@ -80,6 +81,7 @@ describe("config.ts release-mode assertion", () => {
       process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = ORIGINAL_ENV
     }
     delete process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL
+    delete process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE
     delete process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE
     delete process.env.EXPO_PUBLIC_OXIDE_ENV
     delete process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL
@@ -171,6 +173,22 @@ describe("config.ts release-mode assertion", () => {
     await expect(importConfig()).resolves.toBeDefined()
   })
 
+  it("THROWS: release build with account-service test mode on a public URL", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "https://account.example"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE = "true"
+    setDev(false)
+    await expect(importConfig()).rejects.toThrow(/ACCOUNT_SERVICE_TEST_MODE/)
+  })
+
+  it("does NOT throw: release local-smoke build with account-service test mode on localhost", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "http://localhost:5060"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE = "true"
+    setDev(false)
+    await expect(importConfig()).resolves.toBeDefined()
+  })
+
   // ─── EXPO_PUBLIC_OXIDE_ENV selector ───────────────────────────────────────
   // OXIDE_ENV_OVERRIDE is the single value both the guards (via the
   // resolveOxideEnvProfile override arg) and app/_layout.tsx
@@ -196,9 +214,9 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     setDev(true)
     const config = await importConfig()
-    const { OXIDE_ENV_PROFILES } = await vi.importActual<
-      typeof import("@obsidion/core/constants")
-    >("@obsidion/core/constants")
+    const { OXIDE_ENV_PROFILES } = await vi.importActual<typeof import("@obsidion/core/constants")>(
+      "@obsidion/core/constants",
+    )
     expect(config.OXIDE_ENV_OVERRIDE).toEqual(
       OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES],
     )
@@ -215,9 +233,9 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_OXIDE_ENV = "staging"
     setDev(true)
     const config = await importConfig()
-    const { OXIDE_ENV_PROFILES } = await vi.importActual<
-      typeof import("@obsidion/core/constants")
-    >("@obsidion/core/constants")
+    const { OXIDE_ENV_PROFILES } = await vi.importActual<typeof import("@obsidion/core/constants")>(
+      "@obsidion/core/constants",
+    )
     expect(config.OXIDE_ENV_OVERRIDE).toEqual(
       OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES],
     )

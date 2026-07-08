@@ -64,7 +64,8 @@ export interface BundleResponse {
 
 // ── App-Attest preimages (byte-identical to the account-service routers) ──────
 
-export const ATTEST_KEY_PREIMAGE = (keyId: string): string => `OBSIDION_ACCT_AUTH_V1:ATTEST:${keyId}`
+export const ATTEST_KEY_PREIMAGE = (keyId: string): string =>
+  `OBSIDION_ACCT_AUTH_V1:ATTEST:${keyId}`
 
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
@@ -85,15 +86,18 @@ export const BUNDLER_BUNDLE_PREIMAGE = (userOpHash: string): string =>
  */
 export function sponsorRequestFingerprint(op: UserOpJson): Hex {
   return keccak256(
-    encodeAbiParameters(parseAbiParameters("address, uint256, bytes, bytes, bytes32, uint256, bytes32"), [
-      op.sender,
-      BigInt(op.nonce),
-      op.initCode,
-      op.callData,
-      op.accountGasLimits,
-      BigInt(op.preVerificationGas),
-      op.gasFees,
-    ]),
+    encodeAbiParameters(
+      parseAbiParameters("address, uint256, bytes, bytes, bytes32, uint256, bytes32"),
+      [
+        op.sender,
+        BigInt(op.nonce),
+        op.initCode,
+        op.callData,
+        op.accountGasLimits,
+        BigInt(op.preVerificationGas),
+        op.gasFees,
+      ],
+    ),
   )
 }
 
@@ -104,11 +108,7 @@ export function deployCanonicalHash(body: DeployArgs): Hex {
 
 /** A typed error carrying the server status so callers can branch (409/502/503). */
 export class AccountServiceError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly body?: unknown,
-  ) {
+  constructor(readonly status: number, message: string, readonly body?: unknown) {
     super(message)
     this.name = "AccountServiceError"
   }
@@ -119,11 +119,13 @@ const DEFAULT_TIMEOUT_MS = 120_000
 export class AccountServiceClient {
   private readonly baseUrl: string
   private readonly timeoutMs: number
+  private readonly testMode: boolean
 
-  constructor(baseUrl: string, opts: { timeoutMs?: number } = {}) {
+  constructor(baseUrl: string, opts: { timeoutMs?: number; testMode?: boolean } = {}) {
     if (!baseUrl) throw new Error("AccountServiceClient: empty baseUrl")
     this.baseUrl = baseUrl.replace(/\/$/, "")
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
+    this.testMode = opts.testMode ?? false
   }
 
   /** POST /attest/key — open route; relays the one-time attestation (U4 builds it). No assertion header. */
@@ -132,7 +134,11 @@ export class AccountServiceClient {
   }
 
   /** POST /domain/sign — gated; returns the EIP-712 NameClaim. */
-  async signDomain(req: { keyId: string; nameHash: Hex; userAddress: Hex }): Promise<NameClaimResponse> {
+  async signDomain(req: {
+    keyId: string
+    nameHash: Hex
+    userAddress: Hex
+  }): Promise<NameClaimResponse> {
     const preimage = DOMAIN_SIGN_PREIMAGE(req.nameHash, req.userAddress)
     return this.postGated("/domain/sign", req.keyId, preimage, req)
   }
@@ -150,7 +156,11 @@ export class AccountServiceClient {
   }
 
   /** POST /bundler/bundle — gated; the preimage binds the sponsor-returned `userOpHash`. */
-  async bundle(req: { keyId: string; userOp: UserOpJson; userOpHash: Hex }): Promise<BundleResponse> {
+  async bundle(req: {
+    keyId: string
+    userOp: UserOpJson
+    userOpHash: Hex
+  }): Promise<BundleResponse> {
     const preimage = BUNDLER_BUNDLE_PREIMAGE(req.userOpHash)
     return this.postGated("/bundler/bundle", req.keyId, preimage, {
       keyId: req.keyId,
@@ -158,20 +168,31 @@ export class AccountServiceClient {
     })
   }
 
-  private async postGated<T>(path: string, keyId: string, preimage: string, body: unknown): Promise<T> {
+  private async postGated<T>(
+    path: string,
+    keyId: string,
+    preimage: string,
+    body: unknown,
+  ): Promise<T> {
+    if (this.testMode) return this.post(path, body)
+
     const clientDataHash = Buffer.from(sha256(Buffer.from(preimage, "utf-8"))).toString("base64")
     const assertion = await AppAttest.generateAssertion(keyId, clientDataHash)
     return this.post(path, body, { "x-app-attest-assertion": assertion })
   }
 
-  private async post<T>(path: string, body: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
+  private async post<T>(
+    path: string,
+    body: unknown,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<T> {
     const res = await fetchWithTimeout(`${this.baseUrl}${path}`, this.timeoutMs, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...extraHeaders },
       body: JSON.stringify(body),
     })
     if (!res.ok) {
-      const body = await res.json().catch(() => ({}) as Record<string, unknown>)
+      const body = await res.json().catch(() => ({} as Record<string, unknown>))
       const message =
         typeof body === "object" && body !== null && "error" in body
           ? String((body as { error: unknown }).error)

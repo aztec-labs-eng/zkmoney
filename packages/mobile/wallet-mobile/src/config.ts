@@ -117,6 +117,8 @@ export const ADDRESS_REGISTRY_URL = toDeviceUrl(
 // manifest's `accountServiceUrl` (oxide's reference service). HTTPS-guarded in
 // release below like the other backend URLs.
 export const ACCOUNT_SERVICE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL ?? "")
+export const ACCOUNT_SERVICE_TEST_MODE =
+  process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE === "true"
 // External Sepolia USDC faucet website (packages/web-faucet). Not a dev-machine
 // URL, so no toDeviceUrl. Bundled default points at the live Vercel deploy;
 // override via EXPO_PUBLIC_FAUCET_URL. The in-app "Dev faucet" row was removed
@@ -336,6 +338,12 @@ if (!__DEV__) {
     throw new Error(
       "Release build has non-HTTPS outbound endpoints (ATS arbitrary-loads is on, " +
         `so TLS must be enforced here): ${insecure.join(", ")}`,
+    )
+  }
+  if (ACCOUNT_SERVICE_TEST_MODE && !isPrivateHostUrl(ACCOUNT_SERVICE_URL)) {
+    throw new Error(
+      "EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=true is only allowed with a private/local " +
+        "account-service URL.",
     )
   }
 }

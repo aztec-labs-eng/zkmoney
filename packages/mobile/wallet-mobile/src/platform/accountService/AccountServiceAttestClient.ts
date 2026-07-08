@@ -20,10 +20,14 @@ export interface AccountKeyStore {
   saveAccountKeyId(keyId: string): Promise<void>
 }
 
+const TEST_MODE_KEY_ID = "local-account-service-test-key"
+const TEST_MODE_ATTESTATION = "local-account-service-test-attestation"
+
 export class AccountServiceAttestClient {
   constructor(
     private readonly client: Pick<AccountServiceClient, "registerKey">,
     private readonly keyStore: AccountKeyStore,
+    private readonly opts: { testMode?: boolean } = {},
   ) {}
 
   /**
@@ -35,6 +39,15 @@ export class AccountServiceAttestClient {
   async ensureRegisteredKey(): Promise<string> {
     const existing = await this.keyStore.getAccountKeyId()
     if (existing) return existing
+
+    if (this.opts.testMode) {
+      await this.client.registerKey({
+        keyId: TEST_MODE_KEY_ID,
+        attestation: TEST_MODE_ATTESTATION,
+      })
+      await this.keyStore.saveAccountKeyId(TEST_MODE_KEY_ID)
+      return TEST_MODE_KEY_ID
+    }
 
     const keyId = await AppAttest.generateKey()
     const clientDataHash = Buffer.from(

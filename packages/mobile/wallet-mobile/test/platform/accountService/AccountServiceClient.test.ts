@@ -51,9 +51,7 @@ const EXPECTED_DEPLOY_CANONICAL_HASH: Hex =
 describe("account-service preimages", () => {
   it("builds the five service-namespaced preimages, lowercasing hex", () => {
     expect(ATTEST_KEY_PREIMAGE("KeyId123")).toBe("OBSIDION_ACCT_AUTH_V1:ATTEST:KeyId123")
-    expect(DOMAIN_SIGN_PREIMAGE("0xAB", "0xCd")).toBe(
-      "OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:0xab:0xcd",
-    )
+    expect(DOMAIN_SIGN_PREIMAGE("0xAB", "0xCd")).toBe("OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:0xab:0xcd")
     expect(PAYMASTER_SPONSOR_PREIMAGE("0xFF")).toBe("OBSIDION_ACCT_AUTH_V1:SPONSOR:0xff")
     expect(BUNDLER_DEPLOY_PREIMAGE("0xFF")).toBe("OBSIDION_ACCT_AUTH_V1:DEPLOY:0xff")
     expect(BUNDLER_BUNDLE_PREIMAGE("0xFF")).toBe("OBSIDION_ACCT_AUTH_V1:BUNDLE:0xff")
@@ -104,6 +102,18 @@ describe("AccountServiceClient HTTP", () => {
     expect(init.method).toBe("POST")
     expect(init.headers["x-app-attest-assertion"]).toBe("test-assertion")
     expect(JSON.parse(init.body)).toEqual({ keyId: "k1", userOp: FIXED_OP })
+  })
+
+  it("skips assertion generation in account-service test mode", async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ userOp: FIXED_OP, userOpHash: "0xhash", validUntil: "999", validAfter: "0" }),
+    )
+
+    const client = new AccountServiceClient("https://as.example.com", { testMode: true })
+    await client.sponsor({ keyId: "k1", userOp: FIXED_OP })
+
+    const [, init] = fetchMock.mock.calls[0]
+    expect(init.headers["x-app-attest-assertion"]).toBeUndefined()
   })
 
   it("relays /attest/key WITHOUT an assertion header", async () => {
