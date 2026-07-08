@@ -6,6 +6,7 @@
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
+import { manifestCanonicalVersion } from "@obsidion/front-core"
 
 export interface GenerationToolchain {
   simulator: ACVMRNSimulator
@@ -27,9 +28,10 @@ export function getGenerationToolchain(version: number): GenerationToolchain {
   return factory()
 }
 
-// v5 — the current live toolchain (same classes, same construction order as
-// the previous hardcoded PXE-init path).
-registerGenerationToolchain(5, () => {
+// The canonical (live) toolchain. Keyed off the manifest's canonical rollup
+// version — the same value PXE init looks it up by (getGenerationToolchain in
+// _layout) — so registration and lookup never drift when GENERATIONS changes.
+registerGenerationToolchain(manifestCanonicalVersion(), () => {
   const simulator = new ACVMRNSimulator()
   const prover = new BBRNPrivateKernelProver(simulator)
   return { simulator, prover }

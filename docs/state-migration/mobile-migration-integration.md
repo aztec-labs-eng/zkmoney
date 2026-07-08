@@ -16,8 +16,11 @@ still open. The related paylink-escrow variant is in
 
 The flow is proven end-to-end — `run-migration-tests.sh` migrates a seeded v4 balance to a v5
 private balance (seed → cutover → freeze + real escape-door proof → L1 withdrawal → reclaim) on the
-dual-rollup harness. What the harness runs as a Node subprocess, the phone runs on-device; that
-difference is the open piece, covered below.
+dual-rollup harness, all green. The v4 side now runs against a **committed-reproduced snapshot** of
+the frozen v4 stack (`packages/mobile/generations/v4/`, cut by `scripts/snapshot-v4.sh`) rather than
+a live worktree build, so the v4 and v5 suites run concurrently from one checkout with no sibling
+worktree. What the harness runs as a Node subprocess, the phone runs on-device; that difference is
+the open piece, covered below.
 
 ## The versioning model
 
@@ -93,22 +96,25 @@ forever. But a phone can't casually host two Aztec proving stacks: the app's nat
 collisions, larger app size, and a second CRS.
 
 So phase 2 runs in a **version-pinned exit runner** that is isolated from the rest of the app. The
-PoC runs that runner as a pure-Node subprocess in a v4-pinned worktree (which is why the harness is
-Node, not a phone). On-device, the runner is the one remaining architectural decision, with two
-candidates:
+PoC runs that runner as a pure-Node subprocess against the committed-reproduced v4 snapshot
+(`generations/v4/`) — its own npm install of the frozen v4 `@aztec`/`@obsidion`/`@oxide` stack —
+which is why the harness is Node, not a phone.
+On-device, the runner is **v4-pinned native JSI modules**
+(`bb`, `acvm`) running
+alongside the v5 ones — native proving speed. Each generation's toolchain is packaged as its own
+versioned dynamic framework (`BBRNv4.framework`, `BBRNv5.framework`, …) so both can export the same C
+ABI without symbol collision; dyld's two-level namespace binds each client to its own image, and the
+frozen framework pages in lazily only when a migration runs. See the
+[U1 coexistence spike](./2026-07-07-u1-toolchain-coexistence-spike.md) — GO, proven end-to-end with a
+full UltraHonk proof per toolchain in one process. (Static symbol-namespacing was the first candidate
+and is a no-go with the current toolchain; dynamic frameworks are the shipped approach.)
 
-- **A frozen WASM bundle in a hidden WebView** — each old generation ships as one self-contained
-  web asset that does discovery + proof under its own toolchain; the app hosts it in an offscreen
-  WebView and talks to it over messages. No native coexistence.
-- **v4-pinned native JSI modules** alongside the v5 ones — heavier (a second `bb`/`acvm` build per
-  generation), but native proving speed.
-
-The contract is deliberately shaped so this decision is **isolated** — the app never learns which
-runner it's talking to:
+The contract is deliberately shaped so the runner stays **isolated** — the app treats it as an opaque
+proof source:
 
 - The host↔runner boundary is a **versioned JSON envelope** (`ExitBundleRequest` in, `ExitBundleResult`
-  out — types in `@obsidion/core`). Whether that JSON crosses a WebView `postMessage` or an
-  in-process bridge, the shapes are identical.
+  out — types in `@obsidion/core`), validated fail-closed, so the runner's internals never leak into
+  the app.
 - The host **validates every runner message fail-closed** (`parseExitBundleMessage` in
   `front-core-mobile`) — the runner is old, frozen code and is treated as untrusted input.
 - `MigrationService` **splits proof-build from submission**: the runner only calls `buildExitProof`
@@ -116,8 +122,7 @@ runner it's talking to:
   `submitExitToL1` itself, taking the recipient and portal from **its own state**, never from the
   runner's output. The runner can prove but cannot move funds.
 
-Whichever runner wins plugs in behind that envelope; the migrate screen and the state machine don't
-change.
+The runner plugs in behind that envelope; the migrate screen and the state machine don't change.
 
 ## What's ready, and the build order for mobile
 
@@ -127,10 +132,16 @@ change.
 - The reclaim path — `reclaimDeposit` on the v5 stack the app already runs. Building this first
   de-risks the progress UI and the resumable state machine against a real rollup.
 - The L1 withdrawal — `submitExitToL1` via viem.
+- The frozen v4 stack itself — reproduced in-repo as a committed snapshot
+  (`generations/v4/`, `scripts/snapshot-v4.sh`) that `sdk-mobile-v4` links against and the migration
+  suite runs against with no worktree. This is what the on-device native-JSI runner packages per
+  generation; the snapshot is the JS layer it wraps.
 
-**Sequenced after the runner decision:**
+**Sequenced after the reclaim-first work:**
 
-- Pick the on-device v4 runner (WebView WASM vs native JSI) and implement it behind the envelope.
+- Wire the v4 native-JSI runner (per-generation dynamic-framework toolchains, per the U1 spike) behind
+  the envelope: the per-version Nitro/ObjC/podspec renames, Podfile framework embedding, and the v5
+  native pin flip.
 - Feed its `ExitBundleResult` into the same `submitExitToL1` → `reclaimDeposit` tail the reclaim-first
   work already built.
 
