@@ -870,7 +870,11 @@ Screens are layered with `StyleSheet.absoluteFill` in tab pages; navigation stat
 rendering is in SwiftUI.
 
 The bottom tab bar is Expo `expo-router` **`NativeTabs`** (the native iOS tab bar — the liquid-glass
-pill renders natively on iOS 26+) showing three tabs that each navigate to a real screen: **Home**
+pill renders natively on iOS 26+). Its glass material follows the trait collection, not the
+`blurEffect` prop, so the app is pinned dark app-wide (`UIUserInterfaceStyle=Dark` / Expo
+`userInterfaceStyle: "dark"`) — that keeps the bar, and every other system surface (keyboards,
+alerts, share sheets), dark under a light-mode device; the app's own colours are all hard-coded dark
+regardless. It shows three tabs that each navigate to a real screen: **Home**
 (`index`), **Send** (`payments`, the existing "New payment" landing), and **Receive** (`receive`,
 the new "Receive money" page). This replaced an earlier custom SwiftUI glass-pill overlay
 (`NativeTabBarView` → `TabBarContentView`/`TabBarShell`, mounted over a JS `Tabs` navigator with
