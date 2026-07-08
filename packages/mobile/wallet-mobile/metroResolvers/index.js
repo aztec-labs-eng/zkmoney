@@ -79,12 +79,45 @@ const createCustomResolver = (defaultResolver) => {
       return defaultResolver(context, moduleName, platform)
     }
 
+    // @obsidion/l1-bridge's main index re-exports Node-only deploy + test-attestation
+    // CLIs (openssl/execSync, @oxide/end-to-end, node:*). The RN app pulls the bridge
+    // only for TEEPortalAbi + byte utils, but the barrel drags the whole Node surface
+    // into the bundle, and evaluating it at load hits `Object.keys(...)` over metro's
+    // empty crypto/child_process mocks → boot crash. Stub the Node-only siblings to
+    // empty; nothing on the app path uses their exports.
+    if (
+      /[/\\]l1-bridge[/\\-]/.test(context.originModulePath || "") &&
+      /(^|\/)(deploy|testAttestation\/gen_test_attestation|testAttestation\/deploy_test_cert_manager)\.js$/.test(
+        moduleName,
+      )
+    ) {
+      return { type: "empty" }
+    }
+
     // Generation-scoped resolution: @aztec/* imports whose ORIGIN is inside the
     // v4 generation tree resolve into the v4 physical install — transitively,
     // so v4's internal foundation/bb.js imports never leak onto the shared
     // workspace forks. Must run before every shared @aztec rule.
     const v4Resolution = resolveV4Generation(context, moduleName)
     if (v4Resolution) return v4Resolution
+
+    // Force the WASM crypto packages to the native JSI forks for EVERY importer.
+    // The mobile pnpm.override only rewires the mobile workspace's own node_modules,
+    // so transitive importers pulled from the ROOT .pnpm store (e.g. @aztec/noir-noir_js
+    // → @aztec/noir-acvm_js) still resolve upstream WASM — whose nodejs entry runs
+    // `readFileSync(`${__dirname}/acvm_js_bg.wasm`)` at load and throws (no __dirname / no
+    // WASM in RN). Mobile is native-only, never WASM. Runs after the v4 resolver so the
+    // frozen v4 generation keeps its own copies.
+    const NATIVE_FORK_MAINS = {
+      "@aztec/noir-acvm_js": path.resolve(__dirname, "../../noir/acvm_rn_js/dest/index.js"),
+      "@aztec/noir-noirc_abi": path.resolve(__dirname, "../../noir/noirc_abi_rn/dest/index.js"),
+      "@aztec/bb.js": path.resolve(__dirname, "../../aztec/bb-rn.js/dest/index.js"),
+    }
+    for (const pkg of Object.keys(NATIVE_FORK_MAINS)) {
+      if (moduleName === pkg || moduleName.startsWith(pkg + "/")) {
+        return { type: "sourceFile", filePath: NATIVE_FORK_MAINS[pkg] }
+      }
+    }
 
     // @aztec/accounts/dest/stub/{schnorr,ecdsa}/lazy.js does a relative
     // dynamic import of ../../../artifacts/<Name>.json. With Metro's
@@ -120,6 +153,58 @@ const createCustomResolver = (defaultResolver) => {
       } catch {
         // Fall through to default resolver
       }
+    }
+
+    // Oxide refund/escape-door circuits: refund-proof's compiled
+    // `dest/<c>/artifact.js` does `import ... from
+    // '../../../../noir-projects/<c>/target/<c>.json'`. That relative path walks
+    // out of the watched yarn-project tree into vendor/oxide/noir-projects and
+    // mis-anchors under Metro's symlink resolution (same class as the stub
+    // artifacts above). Anchor it directly to the vendored circuit target.
+    const oxideCircuitMatch = moduleName.match(
+      /(?:^|\/)noir-projects\/([^/]+)\/target\/([^/]+\.json)$/,
+    )
+    if (oxideCircuitMatch) {
+      const fs = require("fs")
+      const candidate = path.resolve(
+        __dirname,
+        "../../../../vendor/oxide/noir-projects",
+        oxideCircuitMatch[1],
+        "target",
+        oxideCircuitMatch[2],
+      )
+      if (fs.existsSync(candidate)) {
+        return { type: "sourceFile", filePath: candidate }
+      }
+    }
+
+    // @aztec/kv-store uses package `imports` maps (#msgpackr / #ordered-binary)
+    // that Metro doesn't honor for these `#` specifiers, so emulate the
+    // browser/react-native condition here.
+    if (moduleName === "#msgpackr") {
+      // kv-store's browser target: msgpackr's `./index-no-eval` export →
+      // dist/index-no-eval.cjs, a pre-bundled single-file eval-free build. RN
+      // has no eval, and the single file avoids the multi-file `index.js`
+      // circular-init crash (`class Packr extends Unpackr` sees undefined under
+      // Metro's evaluation order).
+      return defaultResolver(context, "msgpackr/index-no-eval", platform)
+    }
+    if (moduleName === "#ordered-binary") {
+      // Browser condition → kv-store's own RN-safe shim; anchor it off the
+      // importing module's kv-store package root.
+      const marker = "/@aztec/kv-store/"
+      const origin = context.originModulePath || ""
+      const idx = origin.indexOf(marker)
+      if (idx !== -1) {
+        const shim = path.join(
+          origin.slice(0, idx + marker.length - 1),
+          "dest/sqlite-opfs/internal/ordered-binary-browser.js",
+        )
+        if (require("fs").existsSync(shim)) {
+          return { type: "sourceFile", filePath: shim }
+        }
+      }
+      return defaultResolver(context, "ordered-binary", platform)
     }
 
     // Force @reown/appkit-* packages to use pre-built CommonJS instead of raw
