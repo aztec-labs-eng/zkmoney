@@ -68,11 +68,26 @@ Smoke the local endpoints:
 
 ```sh
 curl -s http://localhost:8082/health
+curl -s http://localhost:8082/addresses/latest.json
 curl -s http://localhost:8082/oxide/sandbox.json
 curl -s http://localhost:5010/health
 curl -s http://localhost:5040/health
 curl -s http://localhost:5060/health
 ```
+
+## Fund a SIPA Deposit Address
+
+MetaMask does not need a local custom network for sandbox smoke. After the app shows a SIPA deposit
+address, mint local L1 sandbox tokens and transfer them to that SIPA from the backend helper:
+
+```sh
+pnpm --prefix packages/backend oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
+```
+
+The helper reads `address-registry/sandbox.json` or `http://localhost:8082/oxide/sandbox.json`,
+uses the local `OxideTestERC20`, checks the configured SIPA deposit-fee floor, mints to the local
+token-owner EOA, and transfers to the SIPA address. Keep `resolver-service` and `oxide-relayer`
+running if you want the funded SIPA to be discovered and swept automatically.
 
 ## Configure Mobile Env
 

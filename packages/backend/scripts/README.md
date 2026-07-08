@@ -8,6 +8,9 @@ This directory contains scripts for deploying Obsidion contracts to Aztec networ
 # Deploy/configure local oxide sandbox contracts and manifest
 pnpm oxide:sandbox:deploy
 
+# Mint local L1 sandbox tokens and transfer them to a SIPA deposit address
+pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
+
 # Full testnet deployment
 export ADMIN_SECRET_KEY="0x..."
 export L1_PRIVATE_KEY="your-l1-private-key"
@@ -35,6 +38,8 @@ You can override any of these with CLI options (e.g., `--nodeUrl`, `--l1RpcUrl`,
 ## Deployment Pipeline
 
 For real zkmoney-on-sandbox parity, oxide-owned contracts are deployed/configured by `pnpm oxide:sandbox:deploy`, which writes `address-registry/sandbox.json`, generated `.env.sandbox` files, and registry fallback slots for older readers. If all `OXIDE_SANDBOX_*` output env vars are already supplied, the command skips deployment and only writes config from those addresses. The normal `run:deploy` command is only for Obsidion-owned contracts/classes/paylinks and no longer deploys local L1/token infrastructure.
+
+For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the local `OxideTestERC20` to the sandbox token-owner EOA, transfers it to the provided SIPA address, and verifies the amount is above the manifest's `depositFeeStore.depositFee(token)` floor. It uses the generated sandbox manifest to find the token/deposit-fee addresses, so no MetaMask custom network setup is required.
 
 The script runs these steps in order. Each step is skipped if its contracts are excluded or already
 deployed.
@@ -118,6 +123,9 @@ pnpm oxide:sandbox:deploy
 
 # Deploy Obsidion-owned contracts/classes/paylinks
 pnpm run:deploy -n sandbox --version 0.0.2
+
+# Fund a SIPA deposit address shown by the mobile app
+pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
 ```
 
 ### Testnet Deployment

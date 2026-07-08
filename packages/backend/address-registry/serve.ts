@@ -2,7 +2,7 @@ import express from "express"
 import cors from "cors"
 import { existsSync, readFileSync } from "fs"
 import type { ContractInfoByVersion } from "../src/deploy.types.js"
-import { SERVICE_PORTS } from "@obsidion/core/constants"
+import { CONTRACT_SERVICE_VERSION, SERVICE_PORTS } from "@obsidion/core/constants"
 
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./serve.ts
 // Before deploying, refresh oxide-owned addresses (fail-closed): pnpm sync — see sync-from-oxide.ts
@@ -30,6 +30,14 @@ function serve() {
       return
     }
     res.type("application/json").send(readFileSync(manifestPath, "utf8"))
+  })
+
+  app.get("/addresses/latest.json", (_req, res) => {
+    res.json({ version: CONTRACT_SERVICE_VERSION })
+  })
+
+  app.get("/addresses/:version.json", (_req, res) => {
+    res.type("application/json").send(readFileSync("deployed-contracts.json", "utf8"))
   })
 
   // Endpoint to expose the contract address
