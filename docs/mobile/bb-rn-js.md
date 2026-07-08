@@ -36,6 +36,13 @@ C++ Barretenberg
 | **Threading**     | Web Workers / Comlink                         | Single-threaded JSI calls                      |
 | **Data Transfer** | Serialization across boundaries               | Zero-copy ArrayBuffer sharing                  |
 
+`BarretenbergSync` is re-exported as a **fail-loud shim** (`src/barretenberg/index.ts`): its only
+mobile-resolved caller is stdlib `ChonkProof.fromCompressedBytes`, a path unreachable on-device (the
+native prover emits uncompressed proofs and nothing here deserializes a compressed one). Its
+`chonkDecompressProof` throws a clear error rather than leaving the import `undefined`. If a
+compressed ChonkProof ever must be decompressed on-device, add a synchronous native
+`chonkDecompressProof` binding (Rust-v5 crate + BBRN nitro spec) and back the shim with it.
+
 ---
 
 ## API
