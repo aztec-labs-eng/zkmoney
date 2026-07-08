@@ -1550,13 +1550,20 @@ in-header glass `qrcode` button is removed), the gradient avatar now renders the
 initial** (falling back to the person glyph pre-claim) instead of `person.fill`, the support card
 gained a **"More options"** section title (alongside the existing "Socials" card), and a destructive
 **Log out** button (pink-tinted card, `AppTheme.accentPink` on `pinkSurface`) was added at the
-bottom → the existing `onResetTap`. **Log out reuses the reset machinery**: `resetApp()`
-(`src/utils/resetApp.ts`, now taking optional `{ title, message, confirmLabel }`) wipes
+bottom → the existing `onResetTap`, with a subdued **Full reset** text link beneath it → a new
+`onFullResetTap`. **Log out reuses the reset machinery**: `resetApp()`
+(`src/utils/resetApp.ts`, taking optional `{ title, message, confirmLabel, wipeIdentityMap }`) wipes
 AsyncStorage + the master/Grumpkin Keychain slots + the PXE SQLite stores and reloads, but
 deliberately preserves the passkey identity map and the iOS passkey, so the user signs back in with
 the **same passkey** (the MSK is re-derived from the passkey PRF on next login) — Profile relabels
 the confirmation as "Log out" / "You'll be signed out on this device…", while shake-to-reset and the
-boot-error screen keep the default "Reset App" copy. The QR button opens the shared **"Share link to
+boot-error screen keep the default "Reset App" copy. **Full reset** calls the same `resetApp()` with
+`wipeIdentityMap: true`, which additionally deletes the synced-Keychain passkey identity map (the
+`credentialId → { usertag, l2Address }` user-tag map, via
+`SecurePasskeyIdentityMap.deletePasskeyIdentityMap()`) — the only breadcrumb that re-hydrates a
+claimed @tag after a wipe, so its confirmation warns the user they may lose access to previously
+claimed tags/accounts. It does **not** delete the iOS passkey credential itself (system-managed,
+removable only from iOS Settings). The QR button opens the shared **"Share link to
 get paid" sheet** (`QRCodeView`, hosted by `NativeQRView`), rewritten from the old full-screen
 avatar+QR+Share/Scan screen into a **floating bottom-sheet custom overlay** — a dark scrim that dims
 the still-mounted host behind it (Profile / Contacts / Home) plus a `SheetSurface` card (rounded on

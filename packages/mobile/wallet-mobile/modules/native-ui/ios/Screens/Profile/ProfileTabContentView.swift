@@ -30,6 +30,9 @@ struct ProfileTabContentView: View {
     /// Wipes all local data and reloads the app (confirmation prompt lives on
     /// the React side in `resetApp`).
     var onResetTap: (() -> Void)?
+    /// Full reset: the `onResetTap` wipe plus the passkey identity map (user-tag
+    /// map). The React side warns it can cost access to previously claimed tags.
+    var onFullResetTap: (() -> Void)?
 
     var body: some View {
         if !viewModel.visible { return AnyView(EmptyView()) }
@@ -64,6 +67,7 @@ struct ProfileTabContentView: View {
                     socialLinksCard
                     supportCard
                     logOutButton
+                    fullResetButton
 
                     Color.clear.frame(height: 100)
                 }
@@ -275,6 +279,22 @@ struct ProfileTabContentView: View {
         .accessibilityLabel("Log out")
         .accessibilityIdentifier("profile-log-out")
     }
+
+    /// Subdued destructive text link below "Log out". Unlike log out, this also
+    /// wipes the passkey identity map, so the React side warns it can cost
+    /// access to previously claimed @tags / accounts.
+    private var fullResetButton: some View {
+        Button(action: { onFullResetTap?() }) {
+            Text("Full reset")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundColor(AppTheme.accentPink.opacity(0.7))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+        }
+        .buttonStyle(ScaleButtonStyle())
+        .accessibilityLabel("Full reset")
+        .accessibilityIdentifier("profile-full-reset")
+    }
 }
 
 // MARK: - Preview
@@ -295,6 +315,7 @@ struct ProfileTabContentView: View {
         onSecretKeyTap: { print("secret_key") },
         onNotificationsToggle: { v in print("notifications_\(v)") },
         onOpenExternalUrl: { kind in print("open_\(kind)") },
-        onResetTap: { print("reset") }
+        onResetTap: { print("reset") },
+        onFullResetTap: { print("full_reset") }
     )
 }

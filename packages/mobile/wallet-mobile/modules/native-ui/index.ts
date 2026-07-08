@@ -746,6 +746,8 @@ export interface NativeProfileTabViewProps extends ViewProps {
   onNotificationsToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
   onOpenExternalUrl?: (event: { nativeEvent: { kind: ProfileOpenExternalUrlKind } }) => void
   onResetTap?: () => void
+  /** Full reset: the reset wipe plus the passkey identity map (user-tag map). */
+  onFullResetTap?: () => void
 }
 
 // ─── NativeSendFundsLinkView ────────────────────────────────────────────────
