@@ -48,7 +48,7 @@ describe("oxide resolver-lib consumability + fixture parity", () => {
 
     const recipientHash = computeRecipientHash(
       sharedSecret,
-      AztecAddress.fromBigInt(FIXTURE.userL2Address),
+      AztecAddress.fromBigIntUnsafe(FIXTURE.userL2Address),
     )
     expect(recipientHash.toBigInt()).toBe(FIXTURE.expectedRecipientHash)
 

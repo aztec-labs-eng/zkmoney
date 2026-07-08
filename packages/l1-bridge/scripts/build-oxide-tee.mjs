@@ -125,6 +125,59 @@ function run(cmd, args, cwd) {
   execFileSync(cmd, args, { cwd, stdio: "inherit" })
 }
 
+function ensureNoirContractsJsStub(pkgDir) {
+  const srcDir = resolve(pkgDir, "src")
+  if (existsSync(srcDir)) return
+
+  console.error("Stubbing @oxide/noir-contracts.js bindings (Noir artifacts are built elsewhere)")
+  mkdirSync(srcDir, { recursive: true })
+
+  const contractStub = (name) => `import type { ContractArtifact } from '@aztec/aztec.js/abi'
+
+type SipaNotesResult = {
+  result: {
+    len: number
+    storage: Array<{ message_secret: unknown }>
+  }
+}
+
+export class ${name}Contract {
+  public static artifact = {
+    name: '${name}',
+    aztecVersion: '',
+    functions: [],
+    nonDispatchPublicFunctions: [],
+    events: {},
+    fileMap: {},
+    storageLayout: {},
+  } as unknown as ContractArtifact
+
+  public static at(_address: unknown, _wallet: unknown): ${name}Contract {
+    return new ${name}Contract()
+  }
+
+  public static deploy(_wallet: unknown): {
+    send: (_opts?: unknown) => Promise<{ contract: ${name}Contract }>
+  } {
+    return { send: async () => ({ contract: new ${name}Contract() }) }
+  }
+
+  public methods: Record<string, (...args: unknown[]) => { simulate: (_opts?: unknown) => Promise<SipaNotesResult> }> = {
+    get_sipa_notes: () => ({
+      simulate: async () => ({ result: { len: 0, storage: [] } }),
+    }),
+  }
+}
+`
+
+  writeFileSync(resolve(srcDir, "SIPABroadcaster.ts"), contractStub("SIPABroadcaster"))
+  writeFileSync(resolve(srcDir, "AssertedToken.ts"), contractStub("AssertedToken"))
+  writeFileSync(
+    resolve(srcDir, "index.ts"),
+    "export const ContractNames = ['AssertedToken', 'SIPABroadcaster']\n",
+  )
+}
+
 // --- Upstream-build steps (idempotent) -------------------------------------
 
 if (!existsSync(SENTINELS.yarnInstall)) {
@@ -153,9 +206,9 @@ if (!existsSync(SENTINELS.l1Forge)) {
     "forge",
     [
       "build",
-      "lib/oxide-infra/shared-l1/src/oxide/lib/CertManager.sol",
-      "lib/oxide-infra/shared-l1/src/oxide/lib/NitroValidator.sol",
-      "lib/oxide-infra/shared-l1/src/oxide/mocks/OxideTestERC20.sol",
+      "src/core/lib/CertManager.sol",
+      "src/core/lib/NitroValidator.sol",
+      "src/periphery/OxideTestERC20.sol",
     ],
     L1_CONTRACTS,
   )
@@ -224,6 +277,9 @@ function writeBuildConfig(pkgDir, include) {
 
 for (const pkg of PACKAGES) {
   const dir = resolve(YARN_PROJECT, pkg)
+  if (pkg === "noir-contracts.js") {
+    ensureNoirContractsJsStub(dir)
+  }
   const dest = resolve(dir, "dest")
   const src = resolve(dir, "src")
   if (existsSync(dest) && newestMtime(src) <= newestMtime(dest)) {

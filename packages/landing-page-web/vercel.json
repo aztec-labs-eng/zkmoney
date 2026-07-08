@@ -1,4 +1,7 @@
 {
+  "installCommand": "pnpm install --ignore-workspace --no-lockfile",
+  "buildCommand": "pnpm build",
+  "outputDirectory": "dist",
   "headers": [
     {
       "source": "/.well-known/apple-app-site-association",

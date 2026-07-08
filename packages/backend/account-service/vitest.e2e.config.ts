@@ -11,6 +11,7 @@ export default defineConfig({
     testTimeout: 120_000,
     include: ["test/e2e-anvil.test.ts"],
     fileParallelism: false,
+    setupFiles: ["test/setup.ts"],
     globalSetup: ["test/globalSetup.ts"],
   },
 })

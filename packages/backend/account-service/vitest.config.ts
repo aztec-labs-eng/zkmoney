@@ -12,6 +12,7 @@ export default defineConfig({
     // Single-file run so the concurrent-reserve test isn't racing other suites
     // for the throwaway Postgres.
     fileParallelism: false,
+    setupFiles: ["test/setup.ts"],
     globalSetup: ["test/globalSetup.ts"],
   },
 })
