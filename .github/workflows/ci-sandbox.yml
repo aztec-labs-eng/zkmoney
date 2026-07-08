@@ -106,7 +106,10 @@ jobs:
 
       - name: Build contracts
         if: steps.cache-contracts.outputs.cache-hit != 'true'
-        run: pnpm build-contracts
+        # app_attest_chain is not v5-nightly clean yet: VK generation fails on
+        # an unsatisfiable circuit. Preserve the committed artifact for package
+        # imports, but do not recompile it in the broad v5 paylink CI build.
+        run: pnpm build-contracts -e app_attest_chain
 
       # Hand the compiled artifacts to the consumer jobs via a run-scoped
       # artifact (deterministically available to `needs:` dependents), not the

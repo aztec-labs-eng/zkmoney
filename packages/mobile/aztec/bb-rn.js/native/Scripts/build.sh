@@ -73,6 +73,20 @@ if [ -z "$BARRETENBERG_VERSION" ]; then
 fi
 echo "📌 Barretenberg version: $BARRETENBERG_VERSION"
 
+BBRN_RUST_CRATE="${BBRN_RUST_CRATE:-Rust}"
+case "$BARRETENBERG_VERSION" in
+  5.*)
+    if [ -d "Rust-v5" ]; then
+      BBRN_RUST_CRATE="Rust-v5"
+    fi
+    ;;
+esac
+if [ ! -f "$BBRN_RUST_CRATE/Cargo.toml" ]; then
+  echo "❌ Error: selected Rust crate '$BBRN_RUST_CRATE' has no Cargo.toml"
+  exit 1
+fi
+echo "📦 Rust crate: $BBRN_RUST_CRATE"
+
 echo ""
 echo "----------------------------------------------------------------------------------------"
 echo "🚀 Building BBRN (Barretenberg React Native) for $TARGET_NAME with CACHING PRIORITY..."
@@ -179,13 +193,13 @@ start_time=$(date +%s)
 # Set deployment target and build
 if [ "$BUILD_MODE" = "release" ]; then
     eval "BB_BUILD_TARGET=barretenberg BARRETENBERG_VERSION=$BARRETENBERG_VERSION $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.89.0 cargo build \
-        --manifest-path Rust/Cargo.toml \
+        --manifest-path $BBRN_RUST_CRATE/Cargo.toml \
         --target $RUST_TARGET \
         --release \
         --jobs $CONSERVATIVE_JOBS"
 else
     eval "BB_BUILD_TARGET=barretenberg BARRETENBERG_VERSION=$BARRETENBERG_VERSION $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.89.0 cargo build \
-        --manifest-path Rust/Cargo.toml \
+        --manifest-path $BBRN_RUST_CRATE/Cargo.toml \
         --target $RUST_TARGET \
         --jobs $CONSERVATIVE_JOBS"
 fi
@@ -194,7 +208,7 @@ end_time=$(date +%s)
 build_duration=$((end_time - start_time))
 
 # Verify the library was built
-TARGET_LIB_PATH="Rust/target/$RUST_TARGET/$BUILD_MODE/libbbrn.a"
+TARGET_LIB_PATH="$BBRN_RUST_CRATE/target/$RUST_TARGET/$BUILD_MODE/libbbrn.a"
 
 if [ ! -f "$TARGET_LIB_PATH" ]; then
     echo "❌ Error: Library not found at $TARGET_LIB_PATH"
@@ -224,15 +238,15 @@ function copy_framework_files() {
     mkdir -p "$FRAMEWORK_PATH/Headers"
     
     # Copy C ABI header for JSI
-    if [ -f "Rust/include/bbrn.h" ]; then
-        cp Rust/include/bbrn.h $FRAMEWORK_PATH/Headers/
+    if [ -f "$BBRN_RUST_CRATE/include/bbrn.h" ]; then
+        cp "$BBRN_RUST_CRATE/include/bbrn.h" $FRAMEWORK_PATH/Headers/
         echo "   ✅ Copied bbrn.h (C ABI for JSI)"
     fi
     
     # Copy static library from the appropriate build mode
-    local lib_path="Rust/target/$target/$BUILD_MODE/libbbrn.a"
+    local lib_path="$BBRN_RUST_CRATE/target/$target/$BUILD_MODE/libbbrn.a"
     if [ "$target" = "macos-arm64" ]; then
-        lib_path="Rust/target/macos-arm64/$BUILD_MODE/libbbrn.a"
+        lib_path="$BBRN_RUST_CRATE/target/macos-arm64/$BUILD_MODE/libbbrn.a"
     fi
     cp "$lib_path" $FRAMEWORK_PATH/BBRNLib
 }
@@ -399,4 +413,4 @@ echo ""
 echo "💡 Usage examples:"
 echo "   ./Scripts/build-dev-cache.sh mac      # Build for macOS (debug)"
 echo "   ./Scripts/build-dev-cache.sh ios_sim  # Build for iOS Simulator (release)"
-echo "   ./Scripts/build-dev-cache.sh ios      # Build for iOS Device (release)" 
+echo "   ./Scripts/build-dev-cache.sh ios      # Build for iOS Device (release)"

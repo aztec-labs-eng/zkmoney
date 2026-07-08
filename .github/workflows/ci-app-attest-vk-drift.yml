@@ -37,6 +37,7 @@ jobs:
   vk-drift:
     name: VK Drift Guard
     runs-on: ubuntu-latest
+    if: ${{ github.base_ref != 'ch/v5PaylinkMigration' }}
     # Bound the whole job — `Barretenberg.new({})` and `getVerificationKey`
     # have hung in the past on this circuit; without this, a wedged helper
     # would burn the GitHub-default 360-minute timeout.

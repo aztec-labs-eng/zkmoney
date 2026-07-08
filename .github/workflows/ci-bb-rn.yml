@@ -213,8 +213,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            packages/mobile/aztec/bb-rn.js/native/Rust/target
-          key: bbrn-cargo-${{ runner.os }}-${{ steps.bbver.outputs.version }}-${{ hashFiles('packages/mobile/aztec/bb-rn.js/native/Rust/Cargo.lock', 'packages/mobile/aztec/bb-rn.js/native/Rust/Cargo.toml', 'packages/mobile/aztec/bb-rn.js/native/Rust/rust-toolchain.toml', 'packages/mobile/aztec/bb-rn.js/native/Scripts/build.sh') }}
+            packages/mobile/aztec/bb-rn.js/native/Rust-v5/target
+          key: bbrn-cargo-${{ runner.os }}-${{ steps.bbver.outputs.version }}-${{ hashFiles('packages/mobile/aztec/bb-rn.js/native/Rust-v5/Cargo.lock', 'packages/mobile/aztec/bb-rn.js/native/Rust-v5/Cargo.toml', 'packages/mobile/aztec/bb-rn.js/native/Scripts/build.sh') }}
           restore-keys: |
             bbrn-cargo-${{ runner.os }}-${{ steps.bbver.outputs.version }}-
             bbrn-cargo-${{ runner.os }}-
@@ -231,6 +231,7 @@ jobs:
         # thrashy here) — override down to 4 to avoid scheduler/IO churn.
         env:
           CONSERVATIVE_JOBS: 4
+          BBRN_RUST_CRATE: Rust-v5
         run: ./Scripts/build.sh ios_sim
 
       - name: Cache CocoaPods
