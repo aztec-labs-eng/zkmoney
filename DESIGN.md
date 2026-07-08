@@ -911,7 +911,12 @@ the user's own handle). This drives the contact rows (`ContactRowView`, shared b
 the Contacts list), the contact-detail and request-amount headers, and the "Request from" identity
 cards. The Contacts list adds a top-right purple→cyan gradient QR-code button (the exact Figma
 `icon-qr-code-line` glyph, `onShowMyCode`), uses the placeholder "Search @tag", and the recents link
-reads "View all contacts". Both amount screens (`NativeContactAmountFlowView`) are now the same
+reads "View all contacts". Both the Send/Receive picker and the full Contacts list resolve an unsaved
+@tag the same way: when the search query has no exact local-contact match they debounce a
+`resolveTagViaRegistry` lookup (`useInlineAddContact`, `onResolveTagRequest`) and render an inline
+panel that steps "Looking up @tag…" → "Add @tag as a new contact" (on a hit; tap saves the cached
+address and opens the new contact's chat) → "No user found for @tag" (on a miss). The two surfaces
+run independent `useInlineAddContact` instances since both native views are mounted at once. Both amount screens (`NativeContactAmountFlowView`) are now the same
 single glass card — a pill over a signless amount ("$0" muted → typed value white) under the stacked
 contact header: `FlowMode='request'` shows a mirrored "Request" pill, and
 `'send'` shows a non-mirrored "Send ↗" pill with a `Balance: $X` /

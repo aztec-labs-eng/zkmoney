@@ -163,9 +163,18 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   // Inline add-contact pipeline used by NewPayment's "Add @<tag> as a new
   // contact" CTA — same resolve+save as `addContactSheet`, but no sheet:
-  // we run it on tap and jump straight into the new contact's chat on
-  // success. `addContactSheet` is still used by the full ContactsView page.
+  // we run it on tap and jump straight into the new contact's chat on success.
   const inlineAddContact = useInlineAddContact({
+    addContact,
+    getContacts,
+    refreshContacts: contactsDirectory.refresh,
+  })
+
+  // Separate pipeline for the full Contacts page's search-driven resolve — the
+  // Contacts list resolves an unsaved @tag the same way NewPayment does. Kept
+  // independent from `inlineAddContact` so the two screens' resolve/save state
+  // never cross-talk (both native views are mounted at once).
+  const contactsInlineAdd = useInlineAddContact({
     addContact,
     getContacts,
     refreshContacts: contactsDirectory.refresh,
@@ -827,6 +836,32 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     [inlineAddContact, setContactDetailVisible],
   )
 
+  // Contacts page counterparts. Same debounced resolve + inline add, but the
+  // add closes the Contacts list before opening the new contact's chat.
+  const handleContactsResolveTagRequest = useCallback(
+    (event: { nativeEvent: { tag: string } }) => {
+      void contactsInlineAdd.resolveTag(event.nativeEvent.tag)
+    },
+    [contactsInlineAdd],
+  )
+
+  const handleContactsAddContactTap = useCallback(
+    async (event: { nativeEvent: { tag: string } }) => {
+      const added = await contactsInlineAdd.saveResolvedTag(event.nativeEvent.tag)
+      if (!added) return
+      setContactsViewVisible(false)
+      setSelectedContact({
+        id: added.tag,
+        name: added.tag,
+        tag: added.tag,
+        address: added.address,
+        addressKind: "aztec-l2",
+      })
+      setContactDetailVisible(true)
+    },
+    [contactsInlineAdd, setContactDetailVisible],
+  )
+
   const handleStartFlow = useCallback(
     (mode: "send" | "request") => {
       if (!selectedContact) return
@@ -1190,7 +1225,12 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
           setContactsViewVisible(false)
           handleContactTap(event)
         }}
-        onAddContactTap={() => addContactSheet.open()}
+        onResolveTagRequest={handleContactsResolveTagRequest}
+        onAddContactTap={handleContactsAddContactTap}
+        resolvedTag={contactsInlineAdd.lastResolved?.tag ?? ""}
+        resolveStatus={contactsInlineAdd.lastResolved?.status}
+        isSavingContact={contactsInlineAdd.isSaving}
+        saveErrorMessage={contactsInlineAdd.saveError}
         onShowMyCode={() => setQrVisible(true)}
       />
 

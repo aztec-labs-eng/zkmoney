@@ -352,7 +352,25 @@ export interface NativeContactsViewProps extends ViewProps {
   contacts: string
   onBack?: () => void
   onContactTap?: (event: { nativeEvent: NativeContactTapPayload }) => void
-  onAddContactTap?: () => void
+  /** Tap on the "Add @<tag> as a new contact" CTA in the no-local-match
+   *  panel. The parent uses the already-resolved address (see `resolveStatus`)
+   *  to write through ContactStorage — no re-RPC. */
+  onAddContactTap?: (event: { nativeEvent: { tag: string } }) => void
+  /** Fires (debounced ~350ms) when the search query matches no local contact.
+   *  The parent resolves the tag on-chain and reflects the outcome via
+   *  `resolvedTag` + `resolveStatus`. Mirrors `NativeNewPaymentView`. */
+  onResolveTagRequest?: (event: { nativeEvent: { tag: string } }) => void
+  /** The tag the parent currently has resolution state for. The native side
+   *  only trusts `resolveStatus` when this matches its current query. */
+  resolvedTag?: string
+  /** Result of the on-chain tag resolve for `resolvedTag`. Anything outside
+   *  this set is treated as "still resolving". */
+  resolveStatus?: "resolving" | "found" | "not_found"
+  /** True while the save step is in flight (after the user taps Add). */
+  isSavingContact?: boolean
+  /** Save-phase error caption (duplicate race, storage failure). Empty string
+   *  clears it. */
+  saveErrorMessage?: string
   /** Top-right QR button → opens the shared "Share link to get paid" sheet. */
   onShowMyCode?: () => void
 }
