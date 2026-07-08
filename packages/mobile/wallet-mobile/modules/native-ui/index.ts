@@ -1262,6 +1262,19 @@ export interface NativeTxDetailViewProps extends ViewProps {
   onCancelReclaim?: () => void
 }
 
+// ─── NativeMigrationPromptView (U10) — STAGED, UNVERIFIED (needs a device build) ──
+export interface NativeMigrationPromptViewProps extends ViewProps {
+  visible: boolean
+  /** Mirrors front-core MigrationPhase (+ "idle"). */
+  phase: "idle" | "discovering" | "exiting" | "withdrawing" | "reclaiming" | "done" | "failed"
+  /** Migratable / migrated amount, display string. */
+  amount: string
+  errorMessage?: string
+  onStart?: () => void
+  onRetry?: () => void
+  onDismiss?: () => void
+}
+
 // ─── NativeConnectWalletView ────────────────────────────────────────────────
 
 export interface WalletItemData {
@@ -1475,6 +1488,9 @@ function resolveViews() {
       txDetail: requireNativeViewManager<NativeTxDetailViewProps>(
         "NativeTxDetail",
       ) as React.ComponentType<NativeTxDetailViewProps>,
+      migrationPrompt: requireNativeViewManager<NativeMigrationPromptViewProps>(
+        "NativeMigrationPrompt",
+      ) as React.ComponentType<NativeMigrationPromptViewProps>,
     }
   }
   return {
@@ -1509,6 +1525,7 @@ function resolveViews() {
     qrScanner: Fallback as React.ComponentType<NativeQRScannerViewProps>,
     story: Fallback as React.ComponentType<NativeStoryViewProps>,
     txDetail: Fallback as React.ComponentType<NativeTxDetailViewProps>,
+    migrationPrompt: Fallback as React.ComponentType<NativeMigrationPromptViewProps>,
   }
 }
 
@@ -1545,3 +1562,4 @@ export const NativeQRView = views.qr
 export const NativeQRScannerView = views.qrScanner
 export const NativeStoryView = views.story
 export const NativeTxDetailView = views.txDetail
+export const NativeMigrationPromptView = views.migrationPrompt

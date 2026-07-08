@@ -16,7 +16,8 @@ import { describe, it, expect } from "vitest"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 // Type-only on purpose: the v4 worktree's @obsidion/core predates these types,
 // and `import type` is erased at transform so the copy runs there unchanged.
-import type { ExitBundleRequest, ExitBundleResult, GenerationStack } from "@obsidion/core/types"
+import type { ExitBundleRequest, ExitBundleResult } from "@obsidion/core/types"
+import { makeV4GenerationStack } from "./_vendored/migration/v4GenerationStack.js"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Contract } from "@aztec/aztec.js/contracts"
@@ -117,14 +118,16 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       )
 
       // ── GenerationStack seam: the account-note exit runs through the
-      // version-agnostic DTO interface. This in-process adapter is the v4
-      // stack; enumerate + prove cross as DTOs, and the host submits from the
-      // DTO calldata — never from adapter-held addresses.
+      // version-agnostic DTO interface via the shared `makeV4GenerationStack`
+      // adapter (front-core), driven here against the REAL v4 stack — enumerate
+      // + prove cross as DTOs, and the host submits from the DTO calldata,
+      // never from adapter-held addresses. `enumerateFrozenNotes` caches the
+      // account notes so `buildExitProof` proves exactly what was enumerated.
       const seamAdvanceChain = () => sendEmptyTxs(wallet, account, 1, sponsoredFeePaymentMethod)
       let cachedNotes: Awaited<ReturnType<typeof migration.getExitableNotes>>["notes"] = []
-      const v4Stack: GenerationStack = {
+      const v4Stack = makeV4GenerationStack({
         rollupVersion: Number(handoff.rollupVersion),
-        syncToFreeze: async () => Number(await node.getBlockNumber()),
+        getBlockNumber: async () => Number(await node.getBlockNumber()),
         enumerateFrozenNotes: async () => {
           const enumerated = await migration.getExitableNotes()
           cachedNotes = enumerated.notes
@@ -147,7 +150,7 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
             provingMs: Date.now() - t0,
           }
         },
-      }
+      })
 
       // Request mirrors what the real host builds (protocolVersion = the
       // EXIT_BUNDLE_PROTOCOL_VERSION constant on the host side; literal here

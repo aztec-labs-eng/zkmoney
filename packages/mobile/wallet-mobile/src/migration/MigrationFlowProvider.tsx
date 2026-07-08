@@ -1,0 +1,124 @@
+/**
+ * MigrationFlowProvider (U9) — STAGED, UNVERIFIED (needs a simulator/device build).
+ *
+ * Single wallet-mobile host for the resumable v4→v5 migration, mounted once in
+ * `app/_layout.tsx` alongside `RefundFlowProvider`. It drives the tested
+ * front-core `advanceMigration` state machine, persists the record so a
+ * killed/backgrounded app resumes where it left off (R18), and exposes the
+ * phase to the native overlay.
+ *
+ * Persistence: a single-key JSON blob (at most one active migration). Promote
+ * to a RecordStorage-backed store if the migration needs to appear in the
+ * activity feed, mirroring WithdrawalStorage.
+ *
+ * The one U5-gated seam is `createSteps` — the `MigrationSteps` impl that wraps
+ * `MigrationService` + `getGenerationStack(frozenVersion)`. Its v4 exit context
+ * (portal / teeSigner / owner) is built from `sdk-mobile-v4`, which lands with
+ * the snapshot-into-app-bundle wiring. Inject it once available; until then the
+ * provider renders `idle` and startMigration is a no-op with a warning.
+ */
+import React, { useCallback, useEffect, useRef, useState } from "react"
+import AsyncStorage from "@react-native-async-storage/async-storage"
+import {
+  advanceMigration,
+  newMigrationRecord,
+  MIGRATION_TERMINAL_PHASES,
+  type MigrationRecord,
+  type MigrationSteps,
+} from "@obsidion/front-core"
+import { MigrationFlowContext, type MigrationFlowValue } from "./useMigrationFlow"
+
+const STORAGE_KEY = "@obsidion/migration/active"
+
+export interface MigrationFlowProviderProps {
+  children: React.ReactNode
+  /**
+   * Build the chain-driven steps for a frozen generation. Returns null until
+   * the v4 stack (sdk-mobile-v4) is wired into the app bundle (U5). All
+   * fund-routing values live inside the steps (KTD3), never in the record.
+   */
+  createSteps: (frozenVersion: number) => MigrationSteps | null
+  /** The frozen generation to migrate (from useMigrationDetection). */
+  frozenVersion: number | null
+}
+
+async function loadRecord(): Promise<MigrationRecord | null> {
+  const raw = await AsyncStorage.getItem(STORAGE_KEY)
+  return raw ? (JSON.parse(raw) as MigrationRecord) : null
+}
+
+const persist = async (record: MigrationRecord): Promise<void> => {
+  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(record))
+}
+
+export function MigrationFlowProvider({ children, createSteps, frozenVersion }: MigrationFlowProviderProps) {
+  const [record, setRecord] = useState<MigrationRecord | null>(null)
+  const runningRef = useRef(false)
+
+  const drive = useCallback(
+    async (rec: MigrationRecord) => {
+      if (runningRef.current) return
+      const steps = createSteps(rec.rollupVersion)
+      if (!steps) {
+        console.warn("[MigrationFlow] no v4 steps available yet (sdk-mobile-v4 not wired) — skipping")
+        return
+      }
+      runningRef.current = true
+      try {
+        const final = await advanceMigration(rec, steps, async (r) => {
+          await persist(r)
+          setRecord(r)
+        })
+        setRecord(final)
+      } finally {
+        runningRef.current = false
+      }
+    },
+    [createSteps],
+  )
+
+  // Resume on mount: a persisted, non-terminal record means a prior migration
+  // was interrupted — pick it up where it left off.
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const existing = await loadRecord()
+      if (cancelled || !existing) return
+      setRecord(existing)
+      if (!MIGRATION_TERMINAL_PHASES.has(existing.phase)) void drive(existing)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [drive])
+
+  const startMigration = useCallback(() => {
+    if (frozenVersion == null) return
+    if (record && !MIGRATION_TERMINAL_PHASES.has(record.phase)) {
+      void drive(record) // already in flight — resume rather than restart
+      return
+    }
+    const fresh = newMigrationRecord(`mig_${Date.now()}`, frozenVersion, Date.now())
+    setRecord(fresh)
+    void drive(fresh)
+  }, [frozenVersion, record, drive])
+
+  const retry = useCallback(() => {
+    if (record) void drive({ ...record, error: undefined })
+  }, [record, drive])
+
+  const dismiss = useCallback(() => {
+    setRecord(null)
+  }, [])
+
+  const value: MigrationFlowValue = {
+    phase: record?.phase ?? "idle",
+    amount: record?.amount ?? "",
+    error: record?.error ?? "",
+    startMigration,
+    retry,
+    dismiss,
+  }
+
+  return <MigrationFlowContext.Provider value={value}>{children}</MigrationFlowContext.Provider>
+}
