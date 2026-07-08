@@ -884,7 +884,7 @@ Profile, history → Activity, bell → Notifications), and `UserProfileProvider
 gained a nav-bar back chevron (a new native `onBack` event → `router.back()`) now that it no longer
 relies on the overlay bar to exit; Activity's back was rewired from a tab-relative
 `navigation.navigate("index")` to `router.back()`. The unfunded Home leads with a "Get your first
-funds in / Receive funds" card (frame 1) that navigates to the Receive page; the funded Home shows
+funds in / Receive funds" card that navigates to the Receive page; the funded Home shows
 the transactions list. The Send and Receive pages are one shared React screen,
 **`PaymentLandingScreen`** (`src/components/`), parameterised by a `variant: "send" | "receive"`
 prop threaded into `NewPaymentContentView` (a new native `variant` prop): the contact picker —
@@ -893,7 +893,7 @@ search + recent contacts + "view all contacts" (`NativeContactsView`) + tap →
 vs "Receive money") and the bottom section. Receive shows an "Other ways to receive money" pair
 (each icon in a 48pt purple→cyan gradient circle): "From an Ethereum address" → the onchain
 (stealth) deposit flow, and "Via payment link" → the **Receive-money-via-link flow** (below — a
-requester-side payment-link surface, NOT the send-side escrow paylink); Send (frame 7304-7588)
+requester-side payment-link surface, NOT the send-side escrow paylink); Send
 mirrors it with an "Other ways to send" pair in the same gradient-circle chrome — "Via payment link"
 → the redesigned **Send-money-via-link** escrow flow directly (the create form, §3.4 send-paylink
 paragraph below) and "To an Ethereum address" (the `icon-wallet-line` glyph) → the L2→L1 withdraw
@@ -909,8 +909,8 @@ cards. The Contacts list adds a top-right purple→cyan gradient QR-code button 
 `icon-qr-code-line` glyph, `onShowMyCode`), uses the placeholder "Search @tag", and the recents link
 reads "View all contacts". Both amount screens (`NativeContactAmountFlowView`) are now the same
 single glass card — a pill over a signless amount ("$0" muted → typed value white) under the stacked
-contact header: `FlowMode='request'` shows a mirrored "Request" pill (frames 7458-2881/2991), and
-`'send'` shows a non-mirrored "Send ↗" pill (frames 7458-5577/5629/5701) with a `Balance: $X` /
+contact header: `FlowMode='request'` shows a mirrored "Request" pill, and
+`'send'` shows a non-mirrored "Send ↗" pill with a `Balance: $X` /
 `MAX` row above the card and a pink amount + "You don't have enough balance." helper when the amount
 exceeds the balance (the CTA stays an active gradient per Figma but tapping it no-ops while
 overspent). The CTAs read "Request money" / "Send money". On both screens the bottom action tray
@@ -925,8 +925,7 @@ bridge was removed in the unused-screen cleanup, but its `TabBarShell`/`TabBarCo
 views are kept because several screens' `#Preview` blocks still reference them to reproduce the
 overlay at preview time. The request-funds chain reuses the Payments-route surfaces
 (`NativeContactsView` → `NativeContactDetailView` chat → `NativeContactAmountFlowView` request,
-`FlowMode='request'`). Both confirm sheets (`ContactConfirmationSheet`) now share one layout (frames
-7458-3118 request / 7458-5857 send: a circular back-chevron pinned leading + a centered "Confirm
+`FlowMode='request'`). Both confirm sheets (`ContactConfirmationSheet`) now share one layout (a circular back-chevron pinned leading + a centered "Confirm
 request" / "Confirm details" title + a "Request from" / "Send to" `@tag.zk.money` row wrapped in a
 purple→cyan gradient border + a Date/Fees/Estimated-time/[divider]/Amount table + a "Confirm &
 request" / "Confirm & send" CTA), via the shared `sheetHeader` / `confirmBody` /
@@ -939,11 +938,11 @@ the finger (the scrim lightens as it moves) and dismisses past a distance/veloci
 springs back — gated to the confirm step so a drag can't tear the modal off mid-proving. Amounts
 render signless and decimal-trimmed ("$10", not "$10.00"). Tapping "Confirm & request" persists the
 request and returns to the chat immediately — no undo window, no success screen: `usePaymentFlow`
-calls `addOutgoingRequest` and the "Requested" bubble appears (frame 11), while the confirmation
+calls `addOutgoingRequest` and the "Requested" bubble appears, while the confirmation
 sheet dismisses (only the send flow uses the `.sending` step). The request is requester-side/local;
 delivery to the requestee over XMTP (`RequestDelivery.announce` → `RequestBroadcaster`) fires in the
 background, independent of the local row. Tapping
-the resulting "Requested" chat bubble opens the request-detail sheet (frame 7458-4898, the
+the resulting "Requested" chat bubble opens the request-detail sheet (the
 `ContactChatDetailSheet` `.outgoingRequest` variant): a "Requested" pill + the signless amount + a
 "Request from @tag.zk.money" card with a purple→cyan gradient border + a Date / Fees / Transaction
 ID / Status (Pending, gold dot) card + a "Cancel request" destructive action. The four
@@ -951,18 +950,17 @@ request/transfer detail variants (`.outgoingRequest`, `.receivedTransfer`, `.sen
 `.declined`) now share one unified body — the large in-sheet avatar was dropped in favour of a
 gradient-bordered identity card (labelled "Request from" / "Receive from" / "Send to"), and the
 Transaction ID row (with an external-link icon) is shown across all of them. The chat renders the
-request lifecycle (frame 13): an outgoing request is a purple→cyan gradient "Requested" bubble while
+request lifecycle: an outgoing request is a purple→cyan gradient "Requested" bubble while
 `pending`, becomes a "Received" bubble when `fulfilled` (the contact paid → the requester received
 the funds, mapped to `received-confirmed`) or a strikethrough "Declined" bubble (a red "✕ Declined"
 pill) when `declined` (the `declinedRequest` role). These terminal states are driven by the local
 `RequestStorage` status, now transitioned by the delivery layer (§2.3 payment-request paragraph):
 when the requestee pays, the payer signals `request-fulfilled` and the requester's row flips to
 Received; a decline signals `request-declined` and renders the Declined bubble. The declined bubble
-is now tappable and opens a declined-detail sheet (frame 7579-5675, the new `.declined` variant: a
+is now tappable and opens a declined-detail sheet (the new `.declined` variant: a
 red-tinted "Requested" pill + strikethrough amount + the "Request from" card + Date / Fees /
 Transaction ID / Status (red "✕ Declined", an X glyph rather than a status dot) + a "See all N
-transactions" footer). Tapping a "Received" bubble opens the received-transfer detail (frame
-7458-5954, the `ContactChatDetailSheet` `.receivedTransfer` variant — onchain deposits keep the
+transactions" footer). Tapping a "Received" bubble opens the received-transfer detail (the `ContactChatDetailSheet` `.receivedTransfer` variant — onchain deposits keep the
 legacy From/To layout via `.transfer`): "Received" pill + the signless amount + the
 gradient-bordered "Request from" card + a Date / Fees / Transaction ID / Status (Completed, green
 dot) card + a "See all N transactions" footer that navigates to Activity (the `onSeeAllTransactions`
