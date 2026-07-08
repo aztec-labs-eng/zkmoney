@@ -185,15 +185,6 @@ export interface NativeAddFundsSheetViewProps extends ViewProps {
   onSelectPaymentLink?: () => void
 }
 
-// ─── NativeOnchainTransferSheetView ───────────────────────────────────────────
-
-export interface NativeOnchainTransferSheetViewProps extends ViewProps {
-  visible: boolean
-  onDismiss?: () => void
-  onDepositTap?: () => void
-  onWithdrawTap?: () => void
-}
-
 // ─── NativeOnchainWithdrawView ────────────────────────────────────────────────
 
 export type NativeOnchainWithdrawProvenance = "deposit-attested" | "saved-recipient"
@@ -757,23 +748,6 @@ export interface NativeProfileTabViewProps extends ViewProps {
   onResetTap?: () => void
 }
 
-// ─── NativePaymentLinkIntroSheetView ────────────────────────────────────────
-
-/**
- * Bottom-sheet picker shown when the user taps "Payment Link" on the
- * NewPayment page. Overlays the underlying page (with its own backdrop)
- * rather than living inside the full-screen `SendFundsLink` modal. Two
- * options: Send payment (active) and Request payment (disabled).
- */
-export interface NativePaymentLinkIntroSheetViewProps extends ViewProps {
-  visible: boolean
-  /** User tapped outside the sheet (on the dimmed backdrop). */
-  onDismiss?: () => void
-  /** User tapped "Send payment". TS dismisses the intro sheet and opens
-   *  the full `SendFundsLink` modal at the amount step. */
-  onSendPayment?: () => void
-}
-
 // ─── NativeSendFundsLinkView ────────────────────────────────────────────────
 
 /**
@@ -818,7 +792,7 @@ export interface NativeSendFundsLinkSuccessDetail {
 export interface NativeSendFundsLinkViewProps extends ViewProps {
   visible: boolean
   /**
-   * `intro` (default first show) → `amount` → `confirm` → `sending` → `success`.
+   * `intro` (default first show) → `amount` → `sending` → `success`.
    * `share` is the legacy step kept for backward compatibility; it is no
    * longer entered on the happy path.
    * `refunding` is the state for the post-mine refund
@@ -832,7 +806,6 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
   step:
     | "intro"
     | "amount"
-    | "confirm"
     | "sending"
     | "success"
     | "share"
@@ -897,26 +870,6 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    */
   onConfirmRefund?: () => void
   onDone?: () => void
-  /**
-   * React owns the amount→confirm step. The "Create link" tap fires
-   * `onCreateLink` carrying the draft (analogue of SEND's `onAmountEntered`) so
-   * React stores it, arms the speculative create via the confirm-step effect,
-   * and pushes `step = "confirm"` back down. A confirm-sheet swipe/X dismiss
-   * fires `onCancelConfirm` so React tears the speculative run down (or routes a
-   * confirmed-window dismiss to the post-confirm cancel) and owns the return to
-   * `amount`.
-   */
-  onCreateLink?: (event: {
-    nativeEvent: {
-      amount: string
-      note: string
-      expirationDays: number
-      protectionEnabled: boolean
-      validationType: string
-      validationValue: string
-    }
-  }) => void
-  onCancelConfirm?: () => void
 }
 
 // ─── NativeClaimPaylinkView ──────────────────────────────────────────────────
@@ -1497,9 +1450,6 @@ function resolveViews() {
       addFundsSheet: requireNativeViewManager<NativeAddFundsSheetViewProps>(
         "NativeAddFundsSheet",
       ) as React.ComponentType<NativeAddFundsSheetViewProps>,
-      onchainTransferSheet: requireNativeViewManager<NativeOnchainTransferSheetViewProps>(
-        "NativeOnchainTransferSheet",
-      ) as React.ComponentType<NativeOnchainTransferSheetViewProps>,
       onchainWithdraw: requireNativeViewManager<NativeOnchainWithdrawViewProps>(
         "NativeOnchainWithdraw",
       ) as React.ComponentType<NativeOnchainWithdrawViewProps>,
@@ -1545,9 +1495,6 @@ function resolveViews() {
       editTagSheet: requireNativeViewManager<NativeEditTagSheetViewProps>(
         "NativeEditTagSheet",
       ) as React.ComponentType<NativeEditTagSheetViewProps>,
-      paymentLinkIntroSheet: requireNativeViewManager<NativePaymentLinkIntroSheetViewProps>(
-        "NativePaymentLinkIntroSheet",
-      ) as React.ComponentType<NativePaymentLinkIntroSheetViewProps>,
       sendFundsLink: requireNativeViewManager<NativeSendFundsLinkViewProps>(
         "NativeSendFundsLink",
       ) as React.ComponentType<NativeSendFundsLinkViewProps>,
@@ -1604,7 +1551,6 @@ function resolveViews() {
   return {
     home: Fallback as React.ComponentType<NativeHomeViewProps>,
     addFundsSheet: Fallback as React.ComponentType<NativeAddFundsSheetViewProps>,
-    onchainTransferSheet: Fallback as React.ComponentType<NativeOnchainTransferSheetViewProps>,
     onchainWithdraw: Fallback as React.ComponentType<NativeOnchainWithdrawViewProps>,
     withdrawFunds: Fallback as React.ComponentType<NativeWithdrawFundsViewProps>,
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
@@ -1620,7 +1566,6 @@ function resolveViews() {
     securityPrivacy: Fallback as React.ComponentType<NativeSecurityPrivacyViewProps>,
     accountPrivacy: Fallback as React.ComponentType<NativeAccountPrivacyViewProps>,
     editTagSheet: Fallback as React.ComponentType<NativeEditTagSheetViewProps>,
-    paymentLinkIntroSheet: Fallback as React.ComponentType<NativePaymentLinkIntroSheetViewProps>,
     sendFundsLink: Fallback as React.ComponentType<NativeSendFundsLinkViewProps>,
     claimPaylink: Fallback as React.ComponentType<NativeClaimPaylinkViewProps>,
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
@@ -1645,7 +1590,6 @@ const views = resolveViews()
 
 export const NativeHomeView = views.home
 export const NativeAddFundsSheetView = views.addFundsSheet
-export const NativeOnchainTransferSheetView = views.onchainTransferSheet
 export const NativeOnchainWithdrawView = views.onchainWithdraw
 export const NativeWithdrawFundsView = views.withdrawFunds
 export const NativeNewPaymentView = views.newPayment
@@ -1661,7 +1605,6 @@ export const NativeProfileTabView = views.profileTab
 export const NativeSecurityPrivacyView = views.securityPrivacy
 export const NativeAccountPrivacyView = views.accountPrivacy
 export const NativeEditTagSheetView = views.editTagSheet
-export const NativePaymentLinkIntroSheetView = views.paymentLinkIntroSheet
 export const NativeSendFundsLinkView = views.sendFundsLink
 export const NativeClaimPaylinkView = views.claimPaylink
 export const NativeConnectWalletView = views.connectWallet

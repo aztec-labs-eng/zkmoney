@@ -46,33 +46,6 @@ struct ConfirmationSheetShell<SheetContent: View, PrimaryAction: View>: View {
     }
 }
 
-// MARK: - Presentation
-
-/// Fixed-height system sheet presentation used by native bottom sheets.
-struct FixedHeightSheetPresentationModifier: ViewModifier {
-    let height: CGFloat
-    var interactiveDismissDisabled: Bool = false
-
-    func body(content: Content) -> some View {
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDetents([.height(height)])
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(24)
-                .presentationBackground(AppTheme.background)
-                .interactiveDismissDisabled(interactiveDismissDisabled)
-        } else if #available(iOS 16.0, *) {
-            content
-                .presentationDetents([.height(height)])
-                .presentationDragIndicator(.hidden)
-                .interactiveDismissDisabled(interactiveDismissDisabled)
-        } else {
-            content
-                .interactiveDismissDisabled(interactiveDismissDisabled)
-        }
-    }
-}
-
 // MARK: - Header
 
 /// Centered title + leading back button, sized for confirmation sheets. The

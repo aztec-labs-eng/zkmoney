@@ -25,9 +25,7 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router"
 import {
   NativeNewPaymentView,
-  NativeOnchainTransferSheetView,
   NativeAddContactSheetView,
-  NativePaymentLinkIntroSheetView,
   NativeContactsView,
   NativeContactDetailView,
   NativeContactAmountFlowView,
@@ -130,12 +128,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { refresh: refreshTransactions, transactions } = useTransactions(obsidionAccount)
-  const {
-    onDepositFlowStart,
-    onWithdrawFlowStart,
-    onWithdrawFlowStartForLinkedWallet,
-    setTabBarHidden,
-  } = useBottomSheet()
+  const { onWithdrawFlowStartForLinkedWallet, setTabBarHidden } = useBottomSheet()
   const { openClaimManual } = usePaylinkClaim()
   const router = useRouter()
   const contactsDirectory = useContactsDirectory()
@@ -252,11 +245,9 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const [receiveEntry, setReceiveEntry] = useState(false)
   const [contactDetailVisible, setContactDetailVisible] = useOverlayVisibility()
   const [amountFlowVisible, setAmountFlowVisible] = useOverlayVisibility()
-  const [paymentLinkIntroVisible, setPaymentLinkIntroVisible] = useState(false)
   const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
   const [receiveEthVisible, setReceiveEthVisible] = useOverlayVisibility()
   const [receiveLinkVisible, setReceiveLinkVisible] = useOverlayVisibility()
-  const [onchainTransferVisible, setOnchainTransferVisible] = useState(false)
   const [sipaRecords, setSipaRecords] = useState<SIPADepositRecord[]>(() =>
     paymentsSipaStore.list(),
   )
@@ -264,7 +255,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     paymentsWithdrawalStore.list(),
   )
   const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
-  const onchainTransferHandoffRef = useRef(false)
   const { startRefund } = useRefundFlow()
 
   // ─── RequestPay sheet ─────────────────────────────────────────────────────
@@ -338,10 +328,8 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     contactDetailVisible ||
       amountFlowVisible ||
       sendLinkVisible ||
-      paymentLinkIntroVisible ||
       receiveEthVisible ||
       receiveLinkVisible ||
-      onchainTransferVisible ||
       withdrawActive ||
       qrVisible ||
       activeRequestPay !== null,
@@ -351,10 +339,8 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     contactDetailVisible ||
     amountFlowVisible ||
     sendLinkVisible ||
-    paymentLinkIntroVisible ||
     receiveEthVisible ||
     receiveLinkVisible ||
-    onchainTransferVisible ||
     withdrawActive ||
     addContactSheet.sheetProps.visible ||
     qrVisible ||
@@ -493,8 +479,8 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openTagParam])
 
-  // Receive sheet → "Via payment link": opens the payment-link intro sheet
-  // (then SendFundsLinkNative). Navigated here as
+  // Add-funds sheet → "Via payment link": opens the send-side escrow create
+  // flow (SendFundsLinkNative) directly. Navigated here as
   // `/(tabs)/payments?openPaylink=1`; clear the param after handling.
   const handledOpenPaylinkRef = useRef(false)
   useEffect(() => {
@@ -504,7 +490,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     }
     if (handledOpenPaylinkRef.current) return
     handledOpenPaylinkRef.current = true
-    setPaymentLinkIntroVisible(true)
+    setSendLinkVisible(true)
     router.setParams({ openPaylink: undefined })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openPaylinkParam])
@@ -1028,36 +1014,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     setContactDetailVisible(true)
   }, [paymentFlow, setAmountFlowVisible, setContactDetailVisible])
 
-  const openOnchainTransferSheet = useCallback(() => {
-    setOnchainTransferVisible(true)
-    setTabBarHidden(true)
-  }, [setTabBarHidden])
-
-  const dismissOnchainTransferSheet = useCallback(() => {
-    setOnchainTransferVisible(false)
-    if (onchainTransferHandoffRef.current) {
-      onchainTransferHandoffRef.current = false
-      return
-    }
-    setTabBarHidden(false)
-  }, [setTabBarHidden])
-
-  const handleOnchainDeposit = useCallback(() => {
-    onchainTransferHandoffRef.current = true
-    setOnchainTransferVisible(false)
-    setTabBarHidden(false)
-    router.navigate("/(tabs)/")
-    requestAnimationFrame(() => onDepositFlowStart())
-  }, [onDepositFlowStart, router, setTabBarHidden])
-
-  const handleOnchainWithdraw = useCallback(() => {
-    onchainTransferHandoffRef.current = true
-    setOnchainTransferVisible(false)
-    setTabBarHidden(false)
-    router.navigate("/(tabs)/")
-    requestAnimationFrame(() => onWithdrawFlowStart())
-  }, [onWithdrawFlowStart, router, setTabBarHidden])
-
   const handleContactDeposit = useCallback(() => {
     if (selectedContact?.addressKind !== "ethereum-l1") return
     // Contact-scoped entry into the Receive-from-Ethereum flow (ReceiveFromEthNative,
@@ -1199,23 +1155,14 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
             return
           }
           if (id === "payment-link") {
-            // Open the redesigned "Send money via link" escrow flow directly
-            // The legacy intro bottom-sheet
-            // (NativePaymentLinkIntroSheetView) is bypassed — the new design
-            // goes straight from the card to the create form — and is left as
-            // dead code (same pattern as the withdraw entry-routing fix).
+            // "Send money via link" opens the escrow create form directly.
             setSendLinkVisible(true)
           } else if (id === "onchain-transfer") {
-            // Send landing: "To an Ethereum address" goes straight to the
-            // withdraw recipient picker. The legacy
-            // Deposit/Withdraw chooser sheet (NativeOnchainTransferSheetView)
-            // is skipped — it's obsolete now that deposit lives on the Receive
-            // landing ("From an Ethereum address") and "To an Ethereum address"
-            // here is withdraw-only. `WithdrawFlowNative` is mounted in place on
-            // this screen (send variant), so open it directly via the ref — the
-            // push transitions match the other in-page flows and back returns to
-            // the Send landing, not Home. (Previously this routed to the Home
-            // tab, where the only withdraw mount lived, so back landed on Home.)
+            // "To an Ethereum address" opens the withdraw recipient picker.
+            // `WithdrawFlowNative` is mounted in place on this screen (send
+            // variant), so open it directly via the ref — the push transitions
+            // match the other in-page flows and back returns to the Send
+            // landing, not Home.
             withdrawRef.current?.openSendToL1()
           } else if (id === "claim-paylink") {
             // The claim sheet now lives at the root (PaylinkClaimMount) so it
@@ -1223,15 +1170,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
             openClaimManual()
           }
         }}
-      />
-
-      <NativeOnchainTransferSheetView
-        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
-        pointerEvents={onchainTransferVisible ? "auto" : "none"}
-        visible={onchainTransferVisible}
-        onDismiss={dismissOnchainTransferSheet}
-        onDepositTap={handleOnchainDeposit}
-        onWithdrawTap={handleOnchainWithdraw}
       />
 
       <NativeContactsView
@@ -1300,17 +1238,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         style={[StyleSheet.absoluteFill, { zIndex: 2 }]}
         pointerEvents={addContactSheet.sheetProps.visible ? "auto" : "none"}
         {...addContactSheet.sheetProps}
-      />
-
-      <NativePaymentLinkIntroSheetView
-        style={[StyleSheet.absoluteFill, { zIndex: 2 }]}
-        pointerEvents={paymentLinkIntroVisible ? "auto" : "none"}
-        visible={paymentLinkIntroVisible}
-        onDismiss={() => setPaymentLinkIntroVisible(false)}
-        onSendPayment={() => {
-          setPaymentLinkIntroVisible(false)
-          setSendLinkVisible(true)
-        }}
       />
 
       <NativeContactDetailView

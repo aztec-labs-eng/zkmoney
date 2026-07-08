@@ -4,7 +4,6 @@
     "modules": [
       "NativeHomeModule",
       "NativeAddFundsSheetModule",
-      "NativeOnchainTransferSheetModule",
       "NativeNewPaymentModule",
       "NativeAddContactSheetModule",
       "NativeContactsModule",
@@ -18,7 +17,6 @@
       "NativeSecurityPrivacyModule",
       "NativeAccountPrivacyModule",
       "NativeEditTagSheetModule",
-      "NativePaymentLinkIntroSheetModule",
       "NativeSendFundsLinkModule",
       "NativeClaimPaylinkModule",
       "NativeConnectWalletModule",

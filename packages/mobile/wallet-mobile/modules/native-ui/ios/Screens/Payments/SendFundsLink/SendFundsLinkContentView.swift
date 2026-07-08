@@ -11,10 +11,8 @@ import UIKit
 /// Routing shell for the redesigned "Send money via link" escrow paylink flow.
 /// Switches between the create form (`PaymentLinkAmountView`), the proving
 /// states (`sending` / `refunding`), and the result (`PaymentLinkSuccessStep`)
-/// over a shared `AuroraBackground`. "Create link" on the form fires
-/// `onCreateLink`; React flips to `confirm` and this shell presents
-/// `PaymentLinkConfirmSheet`, whose "Create & copy" fires `onSendTap` (React
-/// then flips to `sending`).
+/// over a shared `AuroraBackground`. There is no confirm step: "Create link"
+/// on the form fires `onSendTap` directly (the React layer flips to `sending`).
 struct SendFundsLinkContentView: View {
     @ObservedObject var viewModel: SendFundsLinkViewModel
     var onBack: (() -> Void)?
@@ -26,18 +24,6 @@ struct SendFundsLinkContentView: View {
     var onRefundCancel: (() -> Void)?
     var onConfirmRefund: (() -> Void)?
     var onDone: (() -> Void)?
-    // React owns the amount→confirm step. The "Create link" tap fires
-    // `onCreateLink` carrying the draft (analogue of SEND's `onAmountEntered`)
-    // so React stores it, arms the speculative create, and pushes `step =
-    // "confirm"` back down as a Prop. A confirm-sheet swipe/X dismiss fires
-    // `onCancelConfirm` (analogue of SEND's `onCancelConfirm`) so React tears
-    // the speculative run down (or routes a confirmed-window dismiss to the
-    // post-confirm cancel) and owns the return to `amount`. `onCreateLink`
-    // carries the same draft payload as `onSendTap`. Optional (implicit nil)
-    // so previews omit them.
-    /// (amount, note, expirationDays, protectionEnabled, validationType, validationValue)
-    var onCreateLink: ((String, String, Int, Bool, String, String) -> Void)?
-    var onCancelConfirm: (() -> Void)?
 
     /// True while the "Link ready" celebration is playing over the dimmed form,
     /// before the share-link result is revealed. Set on a fresh `sending →
@@ -203,67 +189,6 @@ struct SendFundsLinkContentView: View {
             resultReady = viewModel.step == "success"
             previousStep = viewModel.step
         }
-        // Confirm step: React owns the amount→confirm transition, pushing
-        // `step = "confirm"` after `onCreateLink` arms the speculative create.
-        // The confirm sheet layers over the amount form; a swipe-down dismissal
-        // fires `onCancelConfirm` so React tears the speculative run down.
-        .sheet(isPresented: confirmBinding) {
-            confirmView()
-        }
-    }
-
-    /// Drives the system `.sheet()` for the confirm step. `get` reads the
-    /// React-pushed `step` Prop (React owns the amount→confirm transition).
-    /// The setter fires `onCancelConfirm` on a swipe-down dismissal so React
-    /// tears the speculative run down and returns to `amount`; the guard scopes
-    /// it to the confirm step so the React-driven `step = "sending"` transition
-    /// (which also flips `get` to false) is not treated as a cancel.
-    private var confirmBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.step == "confirm" },
-            set: { newValue in
-                if !newValue && viewModel.step == "confirm" {
-                    onCancelConfirm?()
-                }
-            }
-        )
-    }
-
-    /// Echo a draft's numeric amount back to the plain string the create path
-    /// expects (drops a trailing `.0` for whole dollars). The RN confirm
-    /// handler re-uses the amount captured on `onCreateLink`, so this is a
-    /// best-effort echo, not the authoritative create input.
-    private func formatDraftAmount(_ amount: Double) -> String {
-        amount == amount.rounded() ? String(Int(amount)) : String(amount)
-    }
-
-    // MARK: - Confirm Step
-
-    @ViewBuilder
-    private func confirmView() -> some View {
-        if let draft = viewModel.pendingDraft {
-            PaymentLinkConfirmSheet(
-                draft: draft,
-                onClose: {
-                    onCancelConfirm?()
-                },
-                onCreateAndCopy: {
-                    onSendTap?(
-                        formatDraftAmount(draft.amount),
-                        draft.note,
-                        draft.expiration.days,
-                        draft.isProtected,
-                        draft.bindingType.bridgeString,
-                        draft.bindingValue
-                    )
-                }
-            )
-        } else {
-            // Defensive: should never happen — `pendingDraft` is populated
-            // before React pushes `step = "confirm"`. Render nothing; React
-            // owns the step, so no native self-write back to `amount`.
-            Color.clear
-        }
     }
 
     // MARK: - Amount Step (create form)
@@ -279,21 +204,7 @@ struct SendFundsLinkContentView: View {
                 onBack: { onBack?() },
                 onHelp: {},
                 onCreateLink: { amount, note, days, protectionEnabled, validationType, validationValue in
-                    // Path B: build the draft the confirm sheet renders from,
-                    // stash it, then hand the amount→confirm transition to React
-                    // — it stores the draft, arms the speculative create, and
-                    // pushes `step = "confirm"` back down via the Prop.
-                    viewModel.pendingDraft = PaymentLinkDraft(
-                        amount: Double(amount) ?? 0,
-                        note: note,
-                        senderName: viewModel.senderName,
-                        senderHandle: viewModel.senderHandle,
-                        isProtected: protectionEnabled,
-                        bindingType: PaymentBindingType(bridgeString: validationType),
-                        bindingValue: validationValue,
-                        expiration: PaymentLinkExpiration(days: days)
-                    )
-                    onCreateLink?(amount, note, days, protectionEnabled, validationType, validationValue)
+                    onSendTap?(amount, note, days, protectionEnabled, validationType, validationValue)
                 }
             )
 
