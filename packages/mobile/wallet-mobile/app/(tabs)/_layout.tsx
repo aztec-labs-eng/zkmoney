@@ -19,6 +19,9 @@ function TabsNavigator() {
       // full-screen overlay over itself (contact detail, amount flow, …).
       hidden={tabBarHidden}
       minimizeBehavior="never"
+      // App is dark-only; pin the bar's blur to the dark chrome material so it
+      // doesn't adopt the light material under a light-mode system setting.
+      blurEffect="systemChromeMaterialDark"
       labelStyle={{
         default: { color: "rgba(253, 253, 253, 0.8)" },
         selected: { color: "#FDFDFD" },
