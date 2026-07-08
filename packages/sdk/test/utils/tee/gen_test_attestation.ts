@@ -5,9 +5,8 @@
 // Upstream made the `@oxide/end-to-end-oxide` package un-exported (test-internal), so obsidion can
 // no longer import `generateTestAttestation` / `TestAttestationFixture` / `RootArgs` /
 // `deployTestCertManager` from it. We vendor the test-only attestation generator here, mirroring the
-// `packages/sdk/src/oxide/` vendoring rationale. Its imports of `@oxide/oxide-lib/attestation/...`,
-// `@aztec/*`, and `viem` resolve as `@obsidion/l1-bridge` workspace deps. Re-sync this file (and its
-// sibling `deploy_test_cert_manager.ts`) on the next oxide bump.
+// `packages/sdk/src/oxide/` vendoring rationale. Re-sync this file (and its sibling
+// `deploy_test_cert_manager.ts`) on the next oxide bump.
 // ─────────────────────────────────────────────────────────────────────────────
 // gen_test_attestation.ts — produce a fake-Nitro attestation document signed by a self-issued
 // (root, leaf) chain.

@@ -31,7 +31,7 @@
  *
  * WHAT METRO RESOLVERS STILL NEED TO DO:
  * =======================================
- * 1. Block irrelevant packages (backend, l1-bridge) - via blockList
+ * 1. Block irrelevant backend packages - via blockList
  * 2. Handle special cases (ethers/utils) - via aliases
  * 3. Workspace package resolution (front-core, sdk symlinks)
  *
@@ -186,7 +186,6 @@ const createCustomResolver = (defaultResolver) => {
       "@obsidion/contracts": "../../../contracts/src/index.ts",
       "@obsidion/front-core-impl": "../../../front-core/src/index.ts",
       "@obsidion/sdk-impl": "../../../sdk/src/index.ts",
-      "@obsidion/l1-bridge-impl": "../../../l1-bridge/src/index.ts",
       // @obsidion/core subpath exports — leaf workspace package with no
       // mobile-specific override needed. Map all subpaths to source so
       // Metro doesn't fall through to the package.json exports map (dist/).
@@ -321,11 +320,9 @@ const createCustomResolver = (defaultResolver) => {
     //     attestations client-side. Mock it so a bare import builds and a
     //     stray runtime call fails loudly.
     // (The test-attestation generator that used `node:crypto`/`fs`/
-    // `child_process` is no longer here — it moved to oxide's private
-    // `end-to-end-oxide` package; obsidion vendors its own copy under
-    // l1-bridge for deploy/registration. The `attestation/fixtures/` dir
-    // is now data files only, imported solely by oxide's own tests, so
-    // there's no importable module to gate.)
+    // `child_process` moved out of the mobile runtime. The
+    // `attestation/fixtures/` dir is now data files only, imported solely by
+    // oxide's own tests, so there's no importable module to gate.)
     // See mocks/oxide-tee-attestation-mock.js for the rationale.
     if (
       moduleName.startsWith(
@@ -334,24 +331,6 @@ const createCustomResolver = (defaultResolver) => {
     ) {
       const mockPath = path.resolve(__dirname, "../mocks/oxide-tee-attestation-mock.js")
       if (DEBUG) console.log(`[resolver:oxide-tee-attestation-mock] ${moduleName} -> ${mockPath}`)
-      return { type: "sourceFile", filePath: mockPath }
-    }
-
-    // l1-bridge's vendored test-attestation utilities (barrel-reexported from
-    // @obsidion/l1-bridge/src/index.ts). `gen_test_attestation` runs a top-level
-    // CLI `main()` guard + uses node:crypto/fs/child_process + openssl;
-    // `deploy_test_cert_manager` pulls @oxide/l1-contracts bytecode. Both are
-    // backend/script-only — no mobile code calls them, but the barrel drags them
-    // into the bundle (gen_test_attestation's top-level guard throws at load).
-    // Route them to a fail-loud stub so bare imports build. See
-    // mocks/l1-bridge-test-attestation-mock.js.
-    if (
-      moduleName.includes("testAttestation/gen_test_attestation") ||
-      moduleName.includes("testAttestation/deploy_test_cert_manager")
-    ) {
-      const mockPath = path.resolve(__dirname, "../mocks/l1-bridge-test-attestation-mock.js")
-      if (DEBUG)
-        console.log(`[resolver:l1-bridge-test-attestation-mock] ${moduleName} -> ${mockPath}`)
       return { type: "sourceFile", filePath: mockPath }
     }
 

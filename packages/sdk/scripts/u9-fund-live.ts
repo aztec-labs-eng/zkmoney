@@ -30,7 +30,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { computeStealthRecipientHash, mintTestTokens } from "@obsidion/l1-bridge"
 import { extractOxideEnvTuple } from "@obsidion/contracts"
 import { OXIDE_DEV_ENV_PROFILE } from "@obsidion/core/constants"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
@@ -38,6 +37,7 @@ import { createPublicClient, createWalletClient, getContract, http, parseUnits }
 import type { Address, Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { sepolia } from "viem/chains"
+import { computeStealthRecipientHash } from "../src/oxide/contentHash.js"
 
 const APPROVE_ABI = [
   {
@@ -49,6 +49,19 @@ const APPROVE_ABI = [
       { name: "amount", type: "uint256" },
     ],
     outputs: [{ type: "bool" }],
+  },
+] as const
+
+const MINT_ABI = [
+  {
+    type: "function",
+    name: "mint",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "_to", type: "address" },
+      { name: "_amount", type: "uint256" },
+    ],
+    outputs: [],
   },
 ] as const
 
@@ -89,9 +102,7 @@ async function main(): Promise<void> {
   const recipient = AztecAddress.fromString(phoneAddr)
   const amount = parseUnits(amountStr, decimals)
   const secret = Fr.random()
-  const recipientHash = Fr.fromHexString(
-    computeStealthRecipientHash(secret.toBigInt(), recipient, portal, BigInt(sepolia.id)),
-  )
+  const recipientHash = Fr.fromHexString(computeStealthRecipientHash(secret.toBigInt(), recipient))
 
   // 2. Clients: plain viem for mint/approve, extended for the portal write.
   const account = privateKeyToAccount(funderKey)
@@ -101,7 +112,13 @@ async function main(): Promise<void> {
 
   // 3. Mint -> approve -> deposit.
   console.log(`[u9] minting ${amount} (raw) of ${token} to ${account.address}…`)
-  await mintTestTokens(walletClient, publicClient, token, account.address, amount)
+  const minter = getContract({
+    address: token,
+    abi: MINT_ABI,
+    client: { public: publicClient, wallet: walletClient },
+  })
+  const mintHash = await minter.write.mint([account.address, amount], { account, chain: sepolia })
+  await publicClient.waitForTransactionReceipt({ hash: mintHash })
   const erc20 = getContract({
     address: token,
     abi: APPROVE_ABI,

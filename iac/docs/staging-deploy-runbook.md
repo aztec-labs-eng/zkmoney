@@ -123,7 +123,7 @@ Trigger from the GitHub Actions UI (`workflow_dispatch`):
 - `dry_run`: false
 
 The workflow installs Aztec + Foundry, compiles Noir, builds the SDK +
-l1-bridge forge artifacts, runs `scripts/deploy.ts --network testnet --version
+vendored oxide L1 artifacts, runs `scripts/deploy.ts --network testnet --version
 <version>`, then uploads `addresses/<version>.json` + `addresses/latest.json` to
 the registry S3 bucket. The deployer pays L1 gas from
 `/obsidion/staging/deploy/L1_PRIVATE_KEY` (funded in Step 2).

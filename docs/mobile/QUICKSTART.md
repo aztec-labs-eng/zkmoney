@@ -92,7 +92,7 @@ pnpm setup
 ### Step 3: Install Dependencies (Root + Mobile Workspace)
 
 The mobile wallet depends on shared packages (`@obsidion/core`, `@obsidion/contracts`,
-`@obsidion/sdk`, `@obsidion/front-core`, `@obsidion/l1-bridge`) from the root workspace. Install
+`@obsidion/sdk`, `@obsidion/front-core`) from the root workspace. Install
 dependencies for both workspaces:
 
 ```bash
@@ -180,7 +180,7 @@ cd ../..
 - Builds `@aztec/foundation` (mobile fork of crypto utilities)
 - Builds the React-Native stack (`noirc_abi_rn`, `acvm_rn_js`, simulator, sqlite-store, prover)
 - Builds root workspace `@obsidion/sdk` (chains transitively: `@obsidion/core` →
-  `@obsidion/contracts` → `@obsidion/l1-bridge` → `@obsidion/sdk`)
+  `@obsidion/contracts` → vendored oxide L1 artifacts → `@obsidion/sdk`)
 - Builds `@obsidion/front-core` (the front-core script in `wallet-mobile/package.json` is named
   `build:core` — note this is NOT the leaf `@obsidion/core` package)
 - Builds `@obsidion/react-native-keys` (secure master-key storage)

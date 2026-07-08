@@ -109,6 +109,5 @@ ZONE=dev.zk.money
 curl https://addresses.$ZONE/addresses/latest.json  # dedicated registry: { "version": "x.y.z" }
 curl https://email.$ZONE/health                     # email-registry HTTP
 curl https://paylink.$ZONE/                         # paylink-storage
-curl https://ens.$ZONE/health                       # ens-gateway
 curl https://fees.$ZONE/health                      # fees
 ```

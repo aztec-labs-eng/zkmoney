@@ -11,9 +11,8 @@
  * registration + escrow-note tagging discovery that the benchmark depends on.
  *
  * Run (operator only — needs a funded creator + the testnet TEE env):
- *   pnpm --prefix packages/backend/address-registry start   # port 8082
- *   pnpm --prefix packages/backend/bridge-relayer start     # port 3457
  *   RUN_PAYLINK_TEE_SMOKE=1 \
+ *     TESTNET_BRIDGE_RELAYER_URL=https://<oxide-relayer-url> \
  *     TESTNET_L1_RPC_URL=https://<testnet-L1-rpc> \
  *     pnpm --prefix packages/sdk exec vitest run \
  *     test/testnet/paylink/tee-smoke.testnet.test.ts
@@ -148,7 +147,7 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
   it(
     "creator funds a direct paylink and a cold claimer claims it",
     async () => {
-      // Register the bridge-relayer's L2 account as a PXE sender so the
+      // Register the oxide relayer's L2 account as a PXE sender so the
       // assertedToken notes it mints (funding + claim) become visible to
       // balance_of_private — the same side effect the mobile app gets from
       // TokenService.create(relayerUrl, relayerHeaders). Idempotent; re-run

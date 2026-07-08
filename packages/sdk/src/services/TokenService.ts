@@ -122,8 +122,8 @@ export class TokenService extends ServiceContractBase {
   // ============================================================
 
   /**
-   * Register the bridge-relayer's L2 account as a PXE sender so claim notes
-   * minted by `/sweep` jobs become visible to `balance_of_private`. Safe to
+   * Register the oxide relayer's L2 account as a PXE sender so claim notes
+   * minted by relayer jobs become visible to `balance_of_private`. Safe to
    * call repeatedly (e.g. on pull-to-refresh if the relayer wasn't up at
    * first TokenService.create).
    */

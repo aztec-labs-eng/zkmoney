@@ -4,8 +4,7 @@
 // Upstream made the `@oxide/end-to-end-oxide` package un-exported (test-internal), so obsidion can no
 // longer import `deployTestCertManager` / `TestCertManagerRootArgs` from it. Vendored alongside
 // `gen_test_attestation.ts`; the `./gen_test_attestation.js` import stays a sibling reference. Its
-// `@aztec/*`, `@oxide/l1-contracts`, and `viem` imports resolve as `@obsidion/l1-bridge` workspace
-// deps. Re-sync on the next oxide bump.
+// Re-sync on the next oxide bump.
 // ─────────────────────────────────────────────────────────────────────────────
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';

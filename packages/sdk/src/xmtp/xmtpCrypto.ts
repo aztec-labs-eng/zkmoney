@@ -2,9 +2,8 @@
  * XMTP signer derivation and EIP-191 signing.
  *
  * Each Obsidion user's XMTP inbox is backed by a secp256k1 key deterministically
- * derived from their Aztec secret, using the same `sha256(domain || secret) mod n`
- * idiom as `packages/l1-bridge/src/stealth.ts`. The derived identity is
- * treated by XMTP as an EOA.
+ * derived from their Aztec secret as `sha256(domain || secret) mod n`. The derived
+ * identity is treated by XMTP as an EOA.
  *
  * Compromise model: leaking the Aztec secret implies leaking the XMTP identity.
  * This matches the Aztec transaction compromise surface and is intentional.
@@ -15,12 +14,21 @@ import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { keccak_256 } from "@noble/hashes/sha3"
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils"
 import { bytesToBigInt, getAddress, type Address, type Hex } from "viem"
-import { bigIntToBytes32 } from "@obsidion/l1-bridge"
 
 const CURVE_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
 
 /** Domain separator for the XMTP signer derivation */
 export const XMTP_SIGNING_DOMAIN_SEPARATOR = "OBSIDION_XMTP_SIGNING:"
+
+function bigIntToBytes32(value: bigint): Uint8Array {
+  const bytes = new Uint8Array(32)
+  let remaining = value
+  for (let i = 31; i >= 0; i--) {
+    bytes[i] = Number(remaining & 0xffn)
+    remaining >>= 8n
+  }
+  return bytes
+}
 
 /**
  * Key material for the XMTP signer derived from an Aztec secret.

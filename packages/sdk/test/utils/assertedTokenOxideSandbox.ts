@@ -18,12 +18,6 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import {
-  computeStealthRecipientHash,
-  deployBridgeContractsWithRealNitro,
-  initializePortal,
-  mintTestTokens,
-} from "@obsidion/l1-bridge"
 import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
@@ -46,13 +40,19 @@ import { sendEmptyTxs } from "../../src/utils/helper.js"
 import type { ITEESigner } from "./tee/ITEESigner.js"
 import { registerTeeSigner } from "./tee/registerTeeSigner.js"
 import { setupTest } from "./helper.js"
+import { computeStealthRecipientHash } from "../../src/oxide/contentHash.js"
+import {
+  deploySandboxOxidePortalStack,
+  initializePortal,
+  mintTestTokens,
+} from "./tee/oxidePortalHarness.js"
 
 /** Anvil account #0 — the sandbox portal admin/relayer key. */
 export const OXIDE_SANDBOX_RELAYER_PRIVATE_KEY =
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
 
 export type SandboxTeePortalStack = {
-  l1Deployment: Awaited<ReturnType<typeof deployBridgeContractsWithRealNitro>>
+  l1Deployment: Awaited<ReturnType<typeof deploySandboxOxidePortalStack>>
   publicClient: PublicClient
   relayerWallet: WalletClient
 }
@@ -80,7 +80,7 @@ export async function tryDeploySandboxTeePortalStack(
   })
 
   const l1Block = await publicClient.getBlock()
-  const l1Deployment = await deployBridgeContractsWithRealNitro(
+  const l1Deployment = await deploySandboxOxidePortalStack(
     relayerWallet,
     publicClient,
     {
@@ -145,12 +145,7 @@ export async function l1DepositAndClaimPrivateBalance(params: {
 }): Promise<void> {
   const { oxideStack, wallet, feePaymentMethod, claimSender } = params
   const portalAddr = params.oxideStack.l1Deployment.tokenPortal as Address
-  const recipientHashHex = computeStealthRecipientHash(
-    params.sharedSecretFr.toBigInt(),
-    params.recipient,
-    portalAddr,
-    params.l1ChainId,
-  )
+  const recipientHashHex = computeStealthRecipientHash(params.sharedSecretFr.toBigInt(), params.recipient)
   const recipientHashFr = Fr.fromHexString(recipientHashHex)
 
   const { relayerWallet, publicClient, l1Deployment } = oxideStack

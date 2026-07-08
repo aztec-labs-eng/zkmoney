@@ -239,20 +239,6 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts/target
 
-      - name: Init l1-bridge submodules
-        # `setupAssertedTokenSandbox` (used by every paylink + alpha-account
-        # spec) calls `deployBridgeContractsWithRealNitro`, which reads
-        # `packages/l1-bridge/out/MockERC20.sol/MockERC20.json` —
-        # produced by `forge build` further down. The Aztec installer
-        # ships a bundled `forge` under `~/.aztec/current/internal-bin`
-        # (first in PATH), so we deliberately do NOT add `foundry-toolchain`
-        # here — installing a newer `forge` to `~/.foundry/bin` would shadow
-        # the bundled one and break Aztec's `forge script` deploy (newer
-        # foundry requires `--batch`).
-        run:
-          git submodule update --init packages/l1-bridge/lib/forge-std
-          packages/l1-bridge/lib/openzeppelin-contracts
-
       - name: Start Aztec Sandbox
         run: |
           aztec start --local-network &
@@ -288,9 +274,6 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Build L1 Bridge Solidity (MockERC20.json + bridge artifacts)
-        run: cd packages/l1-bridge && forge build
 
       - name: Build SDK
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build

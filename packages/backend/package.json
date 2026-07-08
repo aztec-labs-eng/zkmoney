@@ -14,7 +14,6 @@
     "run:deploy:sandbox": "rm -rf pxe-* && tsx scripts/deploy.ts --network sandbox",
     "run:deploy:testnet": "rm -rf pxe-* && tsx scripts/deploy.ts --network testnet",
     "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts",
-    "fund:testnet": "tsx scripts/fundTestnetAddress.ts",
     "test": "vitest run",
     "serve:registry": "node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./address-registry/serve.ts"
   },
@@ -30,8 +29,8 @@
     "@aws-sdk/client-ssm": "^3.620.0",
     "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",
-    "@obsidion/l1-bridge": "workspace:*",
     "@obsidion/sdk": "workspace:*",
+    "@oxide/l1-contracts": "workspace:*",
     "@types/node": "^18.7.23",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",

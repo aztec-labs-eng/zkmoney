@@ -21,9 +21,9 @@
 //
 // The test-attestation generator (`generateTestAttestation`) that used
 // `node:crypto`/`fs`/`child_process` no longer lives in oxide at all — it
-// moved to oxide's private `end-to-end-oxide` package and obsidion vendors
-// its own copy under l1-bridge for deploy/registration. It is therefore not
-// stubbed here; only the `verify_nitro_attestation` surface is.
+// moved to oxide's private `end-to-end-oxide` package. Obsidion keeps its
+// SDK test copy outside the mobile runtime, so only the
+// `verify_nitro_attestation` surface is stubbed here.
 //
 // This mock throws if anyone *calls* the gated symbol on mobile, so a
 // future regression that wires COSE_Sign1 verification into the mobile

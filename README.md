@@ -15,7 +15,6 @@ packages/
   backend/           — Express API services
                        (address-registry, account-service, fees,
                         email-registry)
-  l1-bridge/         — Solidity L1 bridge (Forge)
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   mobile/            — React Native + Expo mobile app (nested pnpm workspace)
 ```

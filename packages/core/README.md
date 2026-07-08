@@ -36,7 +36,7 @@ Enums appear under both subpaths from a single declaration: the runtime form liv
 
 These are load-bearing — the CI guardrail at `scripts/verify-core-isolation.mjs` enforces them on every push:
 
-1. **No transitive imports of contract artifacts.** Resolution from `dist/types/index.js` and `dist/constants/index.js` must never reach `@obsidion/contracts/dist/`, `@obsidion/sdk/dist/`, `@obsidion/l1-bridge/dist/`, or `@aztec/*/dest/`.
+1. **No transitive imports of contract artifacts.** Resolution from `dist/types/index.js` and `dist/constants/index.js` must never reach `@obsidion/contracts/dist/`, `@obsidion/sdk/dist/`, or `@aztec/*/dest/`.
 2. **`@aztec/*` references are type-only.** Compiled output strips them. Listed as `peerDependencies` in `package.json`.
 3. **`process.env` reads stay verbatim.** The `process.env.X || "fallback"` evaluation timing is what mobile env-bridging in `wallet-mobile/src/config.ts` depends on — do not memoize, lazy-getter, or convert to a getter property. The `_env()` helper guards `typeof process` for browser/worker contexts that lack a polyfill, but the eager-at-module-load semantics are preserved.
 
