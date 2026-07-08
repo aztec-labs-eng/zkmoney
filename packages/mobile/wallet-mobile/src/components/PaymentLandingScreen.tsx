@@ -155,6 +155,39 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   const getContacts = useCallback(() => ContactStorage.get().getEntries(), [])
 
+  // Resolve a bare tag on-chain and save it as an L2 contact if not already
+  // known. Mirrors the QR-scan handoff add below. No-op when the tag is
+  // unresolvable or already saved, so a failed resolve never blocks a payment.
+  const autoAddContactByTag = useCallback(
+    async (tag: string) => {
+      const bareTag = normalizeTag(tag) ?? tag
+      if (!bareTag) return
+      const existing = contactsDirectory.lookup(bareTag)
+      if (existing && existing.addressKind !== "ethereum-l1") return
+      try {
+        const result = await resolveTagViaRegistry(bareTag)
+        if (result.status !== "resolved") return
+        const response = await addContact(bareTag, result.l2Address, undefined, undefined, bareTag)
+        if (response.success) await contactsDirectory.refresh()
+      } catch (err) {
+        console.warn("[payments] link auto-add contact failed", err)
+      }
+    },
+    [contactsDirectory, addContact],
+  )
+  // Latest `autoAddContactByTag` for the send callbacks (which fire outside
+  // render and must stay stable so `usePaymentFlow` isn't re-created on every
+  // contacts refresh).
+  const autoAddContactByTagRef = useRef(autoAddContactByTag)
+  useEffect(() => {
+    autoAddContactByTagRef.current = autoAddContactByTag
+  }, [autoAddContactByTag])
+  // Sender tag of an opened request link, staged when the link is armed and
+  // consumed once its fulfilling send confirms — auto-adds the requester as a
+  // contact. Cleared on abandonment (back / decline) so a later unrelated send
+  // never inherits it. Only set for links: the tag always rides in the packet.
+  const linkAutoAddTagRef = useRef<string | null>(null)
+
   const addContactSheet = useAddContactSheet({
     addContact,
     getContacts,
@@ -593,6 +626,15 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   // ─── Send / Request flow ────────────────────────────────────────────────
 
   const onSendComplete = useCallback(() => {
+    // Link-sourced send confirmed: auto-add the link sender as a contact. Runs
+    // for both the fixed-amount RequestPay sheet and the any-amount flow, ahead
+    // of the RequestPay early-return below. The ref self-clears, so the second
+    // firing on a request-pay send (hand-off then finish) is a no-op.
+    const autoAddTag = linkAutoAddTagRef.current
+    if (autoAddTag) {
+      linkAutoAddTagRef.current = null
+      void autoAddContactByTagRef.current(autoAddTag)
+    }
     // RequestPay: the sheet renders its own sending/success steps, so the
     // hand-off callback must NOT open the contact chat. `onSendComplete` fires
     // twice for a request-pay send — once at the signature hand-off (flowStep
@@ -675,6 +717,9 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   const exitRequestPay = useCallback(() => {
     setActiveRequestPay(null)
+    // Abandoned (back / declined-finish) before a fulfilling send — drop the
+    // staged requester so a later unrelated send doesn't auto-add them.
+    linkAutoAddTagRef.current = null
     requestPayReachedHandoffRef.current = false
     router.setParams({ openRequest: undefined, openRequestId: undefined })
     if (router.canGoBack()) router.back()
@@ -940,6 +985,9 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       addressKind: "aztec-l2",
     }
     setSelectedContact(contact)
+    // Requester tag rides in the packet, so it's always known — stage it for
+    // the auto-add that fires when this link's fulfilling send confirms.
+    linkAutoAddTagRef.current = packet.requesterTag
 
     const usd = Number(packet.amountAtomic) / 1_000_000
     if (packet.amountAtomic > 0n && Number.isFinite(usd)) {
@@ -1045,6 +1093,9 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   const handleAmountFlowBack = useCallback(() => {
     paymentFlow.cancel()
+    // Any-amount request link backed out before sending — drop the staged
+    // requester so a later unrelated send doesn't auto-add them.
+    linkAutoAddTagRef.current = null
     setAmountFlowVisible(false)
     setContactDetailVisible(true)
   }, [paymentFlow, setAmountFlowVisible, setContactDetailVisible])
