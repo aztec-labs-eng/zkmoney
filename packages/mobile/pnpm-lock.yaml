@@ -13,7 +13,7 @@ overrides:
   '@obsidion/sdk': workspace:../obsidion/sdk-mobile
   '@obsidion/l1-bridge': workspace:../obsidion/l1-bridge-mobile
   '@oxide/l1-contracts': workspace:../obsidion/l1-contracts-mobile
-  zod: ^3.23.8
+  zod: ^4.4.3
   valtio: 2.1.8
 
 patchedDependencies:
@@ -155,8 +155,8 @@ importers:
         specifier: ^5.28.5
         version: 5.29.0
       zod:
-        specifier: ^3.23.8
-        version: 3.25.76
+        specifier: ^4.4.3
+        version: 4.4.3
     devDependencies:
       '@jest/globals':
         specifier: ^30.0.0
@@ -250,7 +250,7 @@ importers:
         version: 8.60.1(eslint@9.39.4)(typescript@5.7.3)
       viem:
         specifier: npm:@aztec/viem@2.38.2
-        version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@3.25.76)'
+        version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.4.3)'
 
   bb-rn-tester:
     dependencies:
@@ -391,7 +391,7 @@ importers:
         version: 5.0.0-nightly.20260701
       '@aztec/simulator':
         specifier: v5.0.0-nightly.20260701
-        version: 5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)
+        version: 5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)
       '@aztec/stdlib':
         specifier: v5.0.0-nightly.20260701
         version: 5.0.0-nightly.20260701(typescript@5.9.3)
@@ -405,8 +405,8 @@ importers:
         specifier: ^2.1.0
         version: 2.1.0
       zod:
-        specifier: ^3.23.8
-        version: 3.25.76
+        specifier: ^4.4.3
+        version: 4.4.3
     devDependencies:
       '@types/node':
         specifier: ^22.15.17
@@ -587,13 +587,13 @@ importers:
         version: 5.0.0-nightly.20260701(typescript@5.9.3)
       '@aztec/pxe':
         specifier: v5.0.0-nightly.20260701
-        version: 5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)
+        version: 5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)
       '@aztec/stdlib':
         specifier: v5.0.0-nightly.20260701
         version: 5.0.0-nightly.20260701(typescript@5.9.3)
       '@aztec/wallet-sdk':
         specifier: v5.0.0-nightly.20260701
-        version: 5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)
+        version: 5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)
       '@babel/runtime':
         specifier: ^7.28.4
         version: 7.29.7
@@ -671,10 +671,10 @@ importers:
         version: 2.0.4(@types/react@19.2.17)(@walletconnect/react-native-compat@2.23.9(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(@react-native-community/netinfo@11.5.2(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))(react@19.2.0))(react-native-get-random-values@1.11.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))(react@19.2.0)
       '@reown/appkit-ethers-react-native':
         specifier: ^2.0.2
-        version: 2.0.4(jzr6rh7iflce257ogbnra6wvee)
+        version: 2.0.4(xt6532hdllivw4s4flg6c73t5e)
       '@reown/appkit-react-native':
         specifier: ^2.0.2
-        version: 2.0.4(k6ud5cy4lw3xpza5vhqsajj4ym)
+        version: 2.0.4(e7sq4uwhisj6sui23fk7nzw76q)
       '@xmtp/content-type-primitives':
         specifier: ^2.0.2
         version: 2.0.3
@@ -827,13 +827,13 @@ importers:
         version: 2.1.8(@types/react@19.2.17)(react@19.2.0)
       viem:
         specifier: ^2.47.6
-        version: 2.52.2(typescript@5.9.3)(zod@3.25.76)
+        version: 2.52.2(typescript@5.9.3)(zod@4.4.3)
       webauthn-p256:
         specifier: ^0.0.10
         version: 0.0.10
       zod:
-        specifier: ^3.23.8
-        version: 3.25.76
+        specifier: ^4.4.3
+        version: 4.4.3
     devDependencies:
       '@babel/core':
         specifier: ^7.25.2
@@ -4540,7 +4540,7 @@ packages:
     resolution: {integrity: sha512-6Vh4HcRxNMLA0puzPjM5GBgT4aAcFGKZzSgAXvuZ27shJP6NEpielTuqbBmZILR5/xd0PizkBGy5hReKz9jl5A==}
     peerDependencies:
       typescript: '>=5.0.4'
-      zod: ^3.23.8
+      zod: ^4.4.3
     peerDependenciesMeta:
       typescript:
         optional: true
@@ -4551,7 +4551,7 @@ packages:
     resolution: {integrity: sha512-Ofer5QUnuUdTFsBRwARMoWKOH1ND5ehwYhJ3OJ/BQO+StkwQjHw0XyVh4vDttzHB7QOFhPHa/o413PJ82gU/Tg==}
     peerDependencies:
       typescript: '>=5.0.4'
-      zod: ^3.23.8
+      zod: ^4.4.3
     peerDependenciesMeta:
       typescript:
         optional: true
@@ -4562,7 +4562,7 @@ packages:
     resolution: {integrity: sha512-dpKH+N27vRjarMVTFFkeY445VTKftzGWpL0FiT7xmVmzQRKazZexzC5uHG0f6XKsVLAuUlndnbGau6lRejClxg==}
     peerDependencies:
       typescript: '>=5.0.4'
-      zod: ^3.23.8
+      zod: ^4.4.3
     peerDependenciesMeta:
       typescript:
         optional: true
@@ -9998,8 +9998,8 @@ packages:
     resolution: {integrity: sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q==}
     engines: {node: '>=10'}
 
-  zod@3.25.76:
-    resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
+  zod@4.4.3:
+    resolution: {integrity: sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ==}
 
 snapshots:
 
@@ -10257,8 +10257,8 @@ snapshots:
       '@aztec/stdlib': 5.0.0-nightly.20260701(typescript@5.9.3)
       axios: 1.17.0
       tslib: 2.8.1
-      viem: '@aztec/viem@2.38.2(typescript@5.9.3)(zod@3.25.76)'
-      zod: 3.25.76
+      viem: '@aztec/viem@2.38.2(typescript@5.9.3)(zod@4.4.3)'
+      zod: 4.4.3
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -10293,7 +10293,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/bb-prover@5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)':
+  '@aztec/bb-prover@5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)':
     dependencies:
       '@aztec/bb.js': link:aztec/bb-rn.js
       '@aztec/constants': 5.0.0-nightly.20260701
@@ -10301,9 +10301,9 @@ snapshots:
       '@aztec/noir-noirc_abi': link:noir/noirc_abi_rn
       '@aztec/noir-protocol-circuits-types': 5.0.0-nightly.20260701(typescript@5.9.3)
       '@aztec/noir-types': 5.0.0-nightly.20260701
-      '@aztec/simulator': 5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)
+      '@aztec/simulator': 5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)
       '@aztec/stdlib': 5.0.0-nightly.20260701(typescript@5.9.3)
-      '@aztec/telemetry-client': 5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)
+      '@aztec/telemetry-client': 5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)
       '@aztec/world-state': 5.0.0-nightly.20260701(typescript@5.9.3)
       commander: 12.1.0
       msgpackr: 1.11.14
@@ -10352,7 +10352,7 @@ snapshots:
       '@aztec/standard-contracts': 5.0.0-nightly.20260701(typescript@5.9.3)
       '@aztec/stdlib': 5.0.0-nightly.20260701(typescript@5.9.3)
       tslib: 2.8.1
-      zod: 3.25.76
+      zod: 4.4.3
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -10371,8 +10371,8 @@ snapshots:
       lodash.chunk: 4.2.0
       lodash.pickby: 4.6.0
       tslib: 2.8.1
-      viem: '@aztec/viem@2.38.2(typescript@5.9.3)(zod@3.25.76)'
-      zod: 3.25.76
+      viem: '@aztec/viem@2.38.2(typescript@5.9.3)(zod@4.4.3)'
+      zod: 4.4.3
     transitivePeerDependencies:
       - bufferutil
       - typescript
@@ -10506,9 +10506,9 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/pxe@5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)':
+  '@aztec/pxe@5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)':
     dependencies:
-      '@aztec/bb-prover': 5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)
+      '@aztec/bb-prover': 5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)
       '@aztec/bb.js': link:aztec/bb-rn.js
       '@aztec/builder': 5.0.0-nightly.20260701(typescript@5.9.3)
       '@aztec/constants': 5.0.0-nightly.20260701
@@ -10519,7 +10519,7 @@ snapshots:
       '@aztec/noir-protocol-circuits-types': 5.0.0-nightly.20260701(typescript@5.9.3)
       '@aztec/noir-types': 5.0.0-nightly.20260701
       '@aztec/protocol-contracts': 5.0.0-nightly.20260701(typescript@5.9.3)
-      '@aztec/simulator': 5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)
+      '@aztec/simulator': 5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)
       '@aztec/standard-contracts': 5.0.0-nightly.20260701(typescript@5.9.3)
       '@aztec/stdlib': 5.0.0-nightly.20260701(typescript@5.9.3)
       koa: 2.16.4
@@ -10527,7 +10527,7 @@ snapshots:
       lodash.omit: 4.18.0
       sha3: 2.1.4
       tslib: 2.8.1
-      viem: '@aztec/viem@2.38.2(typescript@5.9.3)(zod@3.25.76)'
+      viem: '@aztec/viem@2.38.2(typescript@5.9.3)(zod@4.4.3)'
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -10563,7 +10563,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/simulator@5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)':
+  '@aztec/simulator@5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)':
     dependencies:
       '@aztec/constants': 5.0.0-nightly.20260701
       '@aztec/foundation': link:aztec/foundation
@@ -10575,7 +10575,7 @@ snapshots:
       '@aztec/protocol-contracts': 5.0.0-nightly.20260701(typescript@5.9.3)
       '@aztec/standard-contracts': 5.0.0-nightly.20260701(typescript@5.9.3)
       '@aztec/stdlib': 5.0.0-nightly.20260701(typescript@5.9.3)
-      '@aztec/telemetry-client': 5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)
+      '@aztec/telemetry-client': 5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)
       '@aztec/world-state': 5.0.0-nightly.20260701(typescript@5.9.3)
       lodash.clonedeep: 4.5.0
       lodash.merge: 4.6.2
@@ -10624,8 +10624,8 @@ snapshots:
       msgpackr: 1.11.14
       pako: 2.1.0
       tslib: 2.8.1
-      viem: '@aztec/viem@2.38.2(typescript@5.9.3)(zod@3.25.76)'
-      zod: 3.25.76
+      viem: '@aztec/viem@2.38.2(typescript@5.9.3)(zod@4.4.3)'
+      zod: 4.4.3
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -10663,7 +10663,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/telemetry-client@5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)':
+  '@aztec/telemetry-client@5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)':
     dependencies:
       '@aztec/foundation': link:aztec/foundation
       '@aztec/stdlib': 5.0.0-nightly.20260701(typescript@5.9.3)
@@ -10682,7 +10682,7 @@ snapshots:
       '@opentelemetry/sdk-trace-node': 1.30.1(@opentelemetry/api@1.9.1)
       '@opentelemetry/semantic-conventions': 1.41.1
       prom-client: 15.1.3
-      viem: '@aztec/viem@2.38.2(typescript@5.9.3)(zod@3.25.76)'
+      viem: '@aztec/viem@2.38.2(typescript@5.9.3)(zod@4.4.3)'
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -10692,15 +10692,15 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/viem@2.38.2(typescript@5.7.3)(zod@3.25.76)':
+  '@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.4.3)':
     dependencies:
       '@noble/curves': 1.9.1
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.1.0(typescript@5.7.3)(zod@3.25.76)
+      abitype: 1.1.0(typescript@5.7.3)(zod@4.4.3)
       isows: 1.0.7(ws@8.18.3)
-      ox: 0.9.6(typescript@5.7.3)(zod@3.25.76)
+      ox: 0.9.6(typescript@5.7.3)(zod@4.4.3)
       ws: 8.18.3
     optionalDependencies:
       typescript: 5.7.3
@@ -10726,15 +10726,15 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/viem@2.38.2(typescript@5.9.3)(zod@3.25.76)':
+  '@aztec/viem@2.38.2(typescript@5.9.3)(zod@4.4.3)':
     dependencies:
       '@noble/curves': 1.9.1
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.1.0(typescript@5.9.3)(zod@3.25.76)
+      abitype: 1.1.0(typescript@5.9.3)(zod@4.4.3)
       isows: 1.0.7(ws@8.18.3)
-      ox: 0.9.6(typescript@5.9.3)(zod@3.25.76)
+      ox: 0.9.6(typescript@5.9.3)(zod@4.4.3)
       ws: 8.18.3
     optionalDependencies:
       typescript: 5.9.3
@@ -10743,13 +10743,13 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/wallet-sdk@5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)':
+  '@aztec/wallet-sdk@5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)':
     dependencies:
       '@aztec/aztec.js': 5.0.0-nightly.20260701(typescript@5.9.3)
       '@aztec/constants': 5.0.0-nightly.20260701
       '@aztec/entrypoints': 5.0.0-nightly.20260701(typescript@5.9.3)
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/pxe': 5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)
+      '@aztec/pxe': 5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)
       '@aztec/stdlib': 5.0.0-nightly.20260701(typescript@5.9.3)
     transitivePeerDependencies:
       - bufferutil
@@ -10769,10 +10769,10 @@ snapshots:
       '@aztec/native': 5.0.0-nightly.20260701
       '@aztec/protocol-contracts': 5.0.0-nightly.20260701(typescript@5.9.3)
       '@aztec/stdlib': 5.0.0-nightly.20260701(typescript@5.9.3)
-      '@aztec/telemetry-client': 5.0.0-nightly.20260701(typescript@5.9.3)(zod@3.25.76)
+      '@aztec/telemetry-client': 5.0.0-nightly.20260701(typescript@5.9.3)(zod@4.4.3)
       msgpackr: 1.11.14
       tslib: 2.8.1
-      zod: 3.25.76
+      zod: 4.4.3
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -12171,7 +12171,7 @@ snapshots:
       toqr: 0.1.1
       wrap-ansi: 7.0.0
       ws: 8.21.0
-      zod: 3.25.76
+      zod: 4.4.3
     optionalDependencies:
       expo-router: 55.0.16(xxt5kgyjr3bszqiop43j475dsi)
       react-native: 0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)
@@ -14554,11 +14554,11 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
 
-  '@reown/appkit-ethers-react-native@2.0.4(jzr6rh7iflce257ogbnra6wvee)':
+  '@reown/appkit-ethers-react-native@2.0.4(xt6532hdllivw4s4flg6c73t5e)':
     dependencies:
       '@react-native-community/netinfo': 11.5.2(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))(react@19.2.0)
       '@reown/appkit-common-react-native': 2.0.4(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))(react@19.2.0)
-      '@reown/appkit-react-native': 2.0.4(k6ud5cy4lw3xpza5vhqsajj4ym)
+      '@reown/appkit-react-native': 2.0.4(e7sq4uwhisj6sui23fk7nzw76q)
       '@walletconnect/react-native-compat': 2.23.9(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(@react-native-community/netinfo@11.5.2(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))(react@19.2.0))(react-native-get-random-values@1.11.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))
       react: 19.2.0
       react-native: 0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)
@@ -14593,14 +14593,14 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@reown/appkit-react-native@2.0.4(k6ud5cy4lw3xpza5vhqsajj4ym)':
+  '@reown/appkit-react-native@2.0.4(e7sq4uwhisj6sui23fk7nzw76q)':
     dependencies:
       '@reown/appkit-common-react-native': 2.0.4(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))(react@19.2.0)
       '@reown/appkit-core-react-native': 2.0.4(@types/react@19.2.17)(@walletconnect/react-native-compat@2.23.9(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(@react-native-community/netinfo@11.5.2(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))(react@19.2.0))(react-native-get-random-values@1.11.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))(react@19.2.0)
       '@reown/appkit-ui-react-native': 2.0.4(react-native-svg@15.15.3(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))(react@19.2.0))(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))(react@19.2.0)
       '@walletconnect/react-native-compat': 2.23.9(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(@react-native-community/netinfo@11.5.2(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))(react@19.2.0))(react-native-get-random-values@1.11.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))
-      '@walletconnect/universal-provider': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@3.25.76)
-      '@walletconnect/utils': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@3.25.76)
+      '@walletconnect/universal-provider': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@4.4.3)
+      '@walletconnect/utils': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@4.4.3)
       react: 19.2.0
       react-native: 0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)
       react-native-safe-area-context: 5.6.2(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0))(react@19.2.0)
@@ -15396,7 +15396,7 @@ snapshots:
 
   '@vscode/sudo-prompt@9.3.2': {}
 
-  '@walletconnect/core@2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@3.25.76)':
+  '@walletconnect/core@2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@4.4.3)':
     dependencies:
       '@walletconnect/heartbeat': 1.2.2
       '@walletconnect/jsonrpc-provider': 1.0.14
@@ -15410,7 +15410,7 @@ snapshots:
       '@walletconnect/safe-json': 1.0.2
       '@walletconnect/time': 1.0.2
       '@walletconnect/types': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))
-      '@walletconnect/utils': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@3.25.76)
+      '@walletconnect/utils': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@4.4.3)
       '@walletconnect/window-getters': 1.0.1
       es-toolkit: 1.39.3
       events: 3.3.0
@@ -15549,16 +15549,16 @@ snapshots:
     dependencies:
       tslib: 1.14.1
 
-  '@walletconnect/sign-client@2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@3.25.76)':
+  '@walletconnect/sign-client@2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@4.4.3)':
     dependencies:
-      '@walletconnect/core': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@3.25.76)
+      '@walletconnect/core': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@4.4.3)
       '@walletconnect/events': 1.0.1
       '@walletconnect/heartbeat': 1.2.2
       '@walletconnect/jsonrpc-utils': 1.0.8
       '@walletconnect/logger': 2.1.2
       '@walletconnect/time': 1.0.2
       '@walletconnect/types': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))
-      '@walletconnect/utils': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@3.25.76)
+      '@walletconnect/utils': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@4.4.3)
       events: 3.3.0
     transitivePeerDependencies:
       - '@azure/app-configuration'
@@ -15618,7 +15618,7 @@ snapshots:
       - ioredis
       - uploadthing
 
-  '@walletconnect/universal-provider@2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@3.25.76)':
+  '@walletconnect/universal-provider@2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@4.4.3)':
     dependencies:
       '@walletconnect/events': 1.0.1
       '@walletconnect/jsonrpc-http-connection': 1.0.8
@@ -15627,9 +15627,9 @@ snapshots:
       '@walletconnect/jsonrpc-utils': 1.0.8
       '@walletconnect/keyvaluestorage': 1.1.1(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))
       '@walletconnect/logger': 2.1.2
-      '@walletconnect/sign-client': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@3.25.76)
+      '@walletconnect/sign-client': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@4.4.3)
       '@walletconnect/types': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))
-      '@walletconnect/utils': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@3.25.76)
+      '@walletconnect/utils': 2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@4.4.3)
       es-toolkit: 1.39.3
       events: 3.3.0
     transitivePeerDependencies:
@@ -15658,7 +15658,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@walletconnect/utils@2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@3.25.76)':
+  '@walletconnect/utils@2.21.10(@react-native-async-storage/async-storage@2.2.0(react-native@0.83.6(@babel/core@7.29.7)(@react-native-community/cli@20.1.3(typescript@5.9.3))(@types/react@19.2.17)(react@19.2.0)))(typescript@5.9.3)(zod@4.4.3)':
     dependencies:
       '@msgpack/msgpack': 3.1.2
       '@noble/ciphers': 1.3.0
@@ -15677,7 +15677,7 @@ snapshots:
       blakejs: 1.2.1
       bs58: 6.0.0
       detect-browser: 5.3.0
-      ox: 0.9.3(typescript@5.9.3)(zod@3.25.76)
+      ox: 0.9.3(typescript@5.9.3)(zod@4.4.3)
       uint8arrays: 3.1.1
     transitivePeerDependencies:
       - '@azure/app-configuration'
@@ -15843,29 +15843,29 @@ snapshots:
 
   '@xtuc/long@4.2.2': {}
 
-  abitype@1.1.0(typescript@5.7.3)(zod@3.25.76):
+  abitype@1.1.0(typescript@5.7.3)(zod@4.4.3):
     optionalDependencies:
       typescript: 5.7.3
-      zod: 3.25.76
+      zod: 4.4.3
 
   abitype@1.1.0(typescript@5.9.3):
     optionalDependencies:
       typescript: 5.9.3
 
-  abitype@1.1.0(typescript@5.9.3)(zod@3.25.76):
+  abitype@1.1.0(typescript@5.9.3)(zod@4.4.3):
     optionalDependencies:
       typescript: 5.9.3
-      zod: 3.25.76
+      zod: 4.4.3
 
-  abitype@1.2.3(typescript@5.9.3)(zod@3.25.76):
+  abitype@1.2.3(typescript@5.9.3)(zod@4.4.3):
     optionalDependencies:
       typescript: 5.9.3
-      zod: 3.25.76
+      zod: 4.4.3
 
-  abitype@1.2.4(typescript@5.9.3)(zod@3.25.76):
+  abitype@1.2.4(typescript@5.9.3)(zod@4.4.3):
     optionalDependencies:
       typescript: 5.9.3
-      zod: 3.25.76
+      zod: 4.4.3
 
   abort-controller@3.0.0:
     dependencies:
@@ -20051,7 +20051,7 @@ snapshots:
       react-native-nitro-modules: 0.33.9(react-native@0.76.9(@babel/core@7.29.7)(@babel/preset-env@7.29.7(@babel/core@7.29.7))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.31)(react@19.1.0))(react@19.1.0)
       ts-morph: 27.0.2
       yargs: 18.0.0
-      zod: 3.25.76
+      zod: 4.4.3
     transitivePeerDependencies:
       - react
       - react-native
@@ -20267,7 +20267,7 @@ snapshots:
       object-keys: 1.1.1
       safe-push-apply: 1.0.0
 
-  ox@0.14.29(typescript@5.9.3)(zod@3.25.76):
+  ox@0.14.29(typescript@5.9.3)(zod@4.4.3):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/ciphers': 1.3.0
@@ -20275,14 +20275,14 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.2.3(typescript@5.9.3)(zod@3.25.76)
+      abitype: 1.2.3(typescript@5.9.3)(zod@4.4.3)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.9.3
     transitivePeerDependencies:
       - zod
 
-  ox@0.9.3(typescript@5.9.3)(zod@3.25.76):
+  ox@0.9.3(typescript@5.9.3)(zod@4.4.3):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/ciphers': 1.3.0
@@ -20290,14 +20290,14 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.2.4(typescript@5.9.3)(zod@3.25.76)
+      abitype: 1.2.4(typescript@5.9.3)(zod@4.4.3)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.9.3
     transitivePeerDependencies:
       - zod
 
-  ox@0.9.6(typescript@5.7.3)(zod@3.25.76):
+  ox@0.9.6(typescript@5.7.3)(zod@4.4.3):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/ciphers': 1.3.0
@@ -20305,7 +20305,7 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.1.0(typescript@5.7.3)(zod@3.25.76)
+      abitype: 1.1.0(typescript@5.7.3)(zod@4.4.3)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.7.3
@@ -20327,7 +20327,7 @@ snapshots:
     transitivePeerDependencies:
       - zod
 
-  ox@0.9.6(typescript@5.9.3)(zod@3.25.76):
+  ox@0.9.6(typescript@5.9.3)(zod@4.4.3):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/ciphers': 1.3.0
@@ -20335,7 +20335,7 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.1.0(typescript@5.9.3)(zod@3.25.76)
+      abitype: 1.1.0(typescript@5.9.3)(zod@4.4.3)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.9.3
@@ -22386,15 +22386,15 @@ snapshots:
       - '@types/react'
       - '@types/react-dom'
 
-  viem@2.52.2(typescript@5.9.3)(zod@3.25.76):
+  viem@2.52.2(typescript@5.9.3)(zod@4.4.3):
     dependencies:
       '@noble/curves': 1.9.1
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.2.3(typescript@5.9.3)(zod@3.25.76)
+      abitype: 1.2.3(typescript@5.9.3)(zod@4.4.3)
       isows: 1.0.7(ws@8.20.1)
-      ox: 0.14.29(typescript@5.9.3)(zod@3.25.76)
+      ox: 0.14.29(typescript@5.9.3)(zod@4.4.3)
       ws: 8.20.1
     optionalDependencies:
       typescript: 5.9.3
@@ -22776,4 +22776,4 @@ snapshots:
 
   yocto-queue@0.1.0: {}
 
-  zod@3.25.76: {}
+  zod@4.4.3: {}

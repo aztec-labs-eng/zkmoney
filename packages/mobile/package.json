@@ -23,7 +23,7 @@
       "@obsidion/sdk": "workspace:../obsidion/sdk-mobile",
       "@obsidion/l1-bridge": "workspace:../obsidion/l1-bridge-mobile",
       "@oxide/l1-contracts": "workspace:../obsidion/l1-contracts-mobile",
-      "zod": "^3.23.8",
+      "zod": "^4.4.3",
       "valtio": "2.1.8"
     },
     "patchedDependencies": {

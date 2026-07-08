@@ -122,7 +122,7 @@
     "valtio": "2.1.8",
     "viem": "^2.47.6",
     "webauthn-p256": "^0.0.10",
-    "zod": "^3.23.8"
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
