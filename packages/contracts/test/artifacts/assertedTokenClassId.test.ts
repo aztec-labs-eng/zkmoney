@@ -2,7 +2,7 @@
  * OxideToken class-id drift sentinel.
  *
  * Pinned to
- *   `0x200153d4817676678917efa6e833eba2092f5e3a659693811aa421fae25c2889`
+ *   `0x26d2d2ff2584e7ade707266aa6ac16f033c2cf54411273eb3462520b6e08455d`
  * — the LOCAL-build class id of `vendor/oxide`'s oxide_token_contract at the
  * pinned commit (`efa76cc`, oxide `main`), compiled with the same
  * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. It matches the
@@ -26,7 +26,7 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 
 const EXPECTED_CLASS_ID =
-  "0x200153d4817676678917efa6e833eba2092f5e3a659693811aa421fae25c2889"
+  "0x26d2d2ff2584e7ade707266aa6ac16f033c2cf54411273eb3462520b6e08455d"
 
 const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =

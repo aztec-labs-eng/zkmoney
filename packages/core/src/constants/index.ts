@@ -286,14 +286,14 @@ export const SERVICE_PORTS = {
 // paylink Noir source changes).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x0ab32ed3fbe4c9bd76fde56baf6ceff57c3c66f19954d7ef839bf68b66ab7a5f",
-  paylinkEmail: "0x2476c3375303691e49aab1a1c90767fc64ecc1f690c67770eb56ac2492a12189",
-  paylinkTwitter: "0x173627885f5e2626289b82ea611d9db16ae9483329b6daef31d3f2f7a6e323c1",
-  paylinkZKPName: "0x303d49b08f3510c76b18bfa163485f91dabbd50b623162a90547370bf44f13c6",
+  paylinkDirect: "0x291719746f5d99d665ee82a90f40e9e09136f594f4ad2ac826dce93dde4bd795",
+  paylinkEmail: "0x0257864ac62ee38f3ec871dc6b7c9ec3349a957e5d99a40f79776612c0b2f561",
+  paylinkTwitter: "0x16732912b7e5356fa194d2b4d489aaaeab1d0735b6acee17967ad95d251bd215",
+  paylinkZKPName: "0x139f744fcde19a658b09ae12ce47dfba83a136ee4227271c674b08903b3e1c21",
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x276e3b3a71937b995333e0df41a6022065e525b20d4356301ebdf1eb7c3413cf"
+  "0x26d2d2ff2584e7ade707266aa6ac16f033c2cf54411273eb3462520b6e08455d"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
@@ -302,7 +302,7 @@ export const EXPECTED_TOKEN_CLASS_ID =
 // .deposit binds it per paylink (ULT-79); the SDK reads it to supply the deposit
 // `vkey_hash` arg. Kept in lockstep with circuits/zkJWT/target/vk/vk by Check D in
 // packages/backend/scripts/check-paylink-freshness.ts. Do NOT edit by hand.
-export const ZKJWT_VKEY_HASH = "0x167f71fd754b7484486379795b851ba401e44a622b032c2a9df1b482d62936c4"
+export const ZKJWT_VKEY_HASH = "0x136f98d8f74b85a7d2978f20a0b596f2de7ba53d419d494c4818f34d96b89c86"
 // ── END AUTO-GEN: zkjwt vkey hash ──
 
 /** UltraHonk vk field count for the zkJWT circuit (`bb write_vk` output). */
