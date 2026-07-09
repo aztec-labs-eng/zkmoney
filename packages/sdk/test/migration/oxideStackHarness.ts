@@ -12,7 +12,6 @@
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { deployBridgeContractsWithRealNitro } from "@obsidion/l1-bridge"
 import { L1_RPC_URL } from "@obsidion/core/constants"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { createPublicClient, createWalletClient, http } from "viem"
@@ -30,6 +29,7 @@ import {
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { SANDBOX_URL } from "../utils/constants.js"
 import type { SandboxTeePortalStack } from "../utils/assertedTokenOxideSandbox.js"
+import { deploySandboxOxidePortalStack } from "../utils/tee/oxidePortalHarness.js"
 
 /** Anvil acct3 — dedicated L1 deployer/relayer for migration specs (acct0 belongs to the sequencers). */
 export const MIGRATION_RELAYER_KEY =
@@ -80,8 +80,8 @@ export async function setupHarnessWallet(opts: {
 
 /**
  * `tryDeploySandboxTeePortalStack` with the relayer key parameterized and (on trees whose
- * `deployBridgeContractsWithRealNitro` supports it) an existing underlying ERC20 reused
- * instead of a fresh MockERC20 deploy.
+ * `deploySandboxOxidePortalStack` supports it) an existing underlying ERC20 reused
+ * instead of a fresh test-token deploy.
  */
 export async function deployHarnessTeePortalStack(
   node: AztecNode,
@@ -101,7 +101,7 @@ export async function deployHarnessTeePortalStack(
   })
 
   const l1Block = await publicClient.getBlock()
-  const l1Deployment = await deployBridgeContractsWithRealNitro(
+  const l1Deployment = await deploySandboxOxidePortalStack(
     relayerWallet,
     publicClient,
     {

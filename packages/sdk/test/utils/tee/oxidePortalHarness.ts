@@ -67,20 +67,28 @@ export async function deploySandboxOxidePortalStack(
     l1Chain: Chain
     l1RpcUrl: string
     l1ChainTimestampMillis?: number
+    // Bind the portal to an already-deployed underlying ERC20 (cross-generation
+    // reclaim tests) instead of deploying a fresh one.
+    existingTestToken?: Address
   },
 ): Promise<DeploymentResultWithNitro> {
   const account = walletClient.account!
   const owner = EthAddress.fromString(account.address)
 
-  const tokenHash = await walletClient.deployContract({
-    account,
-    chain: walletClient.chain!,
-    abi: OxideTestERC20Abi,
-    bytecode: OxideTestERC20Bytecode,
-    args: ["USD Coin", "USDC", account.address],
-  })
-  const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
-  const testToken = tokenReceipt.contractAddress!
+  let testToken: Address
+  if (options.existingTestToken) {
+    testToken = options.existingTestToken
+  } else {
+    const tokenHash = await walletClient.deployContract({
+      account,
+      chain: walletClient.chain!,
+      abi: OxideTestERC20Abi,
+      bytecode: OxideTestERC20Bytecode,
+      args: ["USD Coin", "USDC", account.address],
+    })
+    const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
+    testToken = tokenReceipt.contractAddress!
+  }
 
   const fixture = generateTestAttestation({
     pubKeyX: teeKeys.pubKeyX,

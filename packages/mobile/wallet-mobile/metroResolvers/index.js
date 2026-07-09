@@ -79,12 +79,11 @@ const createCustomResolver = (defaultResolver) => {
       return defaultResolver(context, moduleName, platform)
     }
 
-    // @obsidion/l1-bridge's main index re-exports Node-only deploy + test-attestation
-    // CLIs (openssl/execSync, @oxide/end-to-end, node:*). The RN app pulls the bridge
-    // only for TEEPortalAbi + byte utils, but the barrel drags the whole Node surface
-    // into the bundle, and evaluating it at load hits `Object.keys(...)` over metro's
-    // empty crypto/child_process mocks → boot crash. Stub the Node-only siblings to
-    // empty; nothing on the app path uses their exports.
+    // The frozen v4 generation's @obsidion/l1-bridge barrel re-exports Node-only
+    // deploy + test-attestation CLIs (openssl/execSync, @oxide/end-to-end, node:*);
+    // evaluating them at load hits `Object.keys(...)` over metro's empty
+    // crypto/child_process mocks → boot crash. Stub them to empty. The live v5
+    // workspace has no l1-bridge, so this only fires for v4-generation origins.
     if (
       /[/\\]l1-bridge[/\\-]/.test(context.originModulePath || "") &&
       /(^|\/)(deploy|testAttestation\/gen_test_attestation|testAttestation\/deploy_test_cert_manager)\.js$/.test(
