@@ -47,19 +47,17 @@ import {
   teeContextFromSandbox,
 } from "./helpers.js"
 
-// Length of the entrypoint `intent_hashes` array. The account fills unused
-// slots with a fresh per-build random so the per-intent marker lands at a
-// different storage slot on every build; that diversification needs at least
-// one free slot, i.e. an intent flow must carry fewer than this many
-// authwitnesses.
+// Length of the entrypoint `intent_hashes` array. Unused slots are padded
+// with Fr.ZERO (build-invariant), so an intent flow can carry at most this
+// many authwitnesses.
 //
 // Account-intent-consuming flows (use a with-intent entrypoint, `from !=
 // msg_sender`, so the consumer emits the `poseidon2(account, inner_hash)`
 // replay nullifier) and their authwit counts:
 //   - token transfer-on-behalf / deposit_private — 1 authwit
 //   - paylink deposit (AssertedToken transfer-on-behalf) — 1 authwit
-// Flows that transfer `from == msg_sender` consume no account intent and are
-// unaffected by the marker change: paylink claim/refund, token withdraw.
+// Flows that transfer `from == msg_sender` consume no account intent:
+// paylink claim/refund, token withdraw.
 //
 // The runtime guard below asserts the count bound for the token/deposit intent
 // flow these tests exercise; the paylink/withdraw classification is
@@ -303,7 +301,7 @@ describe("Alpha Account: entrypoint_setup_with_intent", () => {
       const authWitnesses = [authWitness]
 
       // The shipped intent flow stays within the fixed intent_hashes capacity.
-      expect(authWitnesses.length).toBeLessThan(INTENT_HASHES_LEN)
+      expect(authWitnesses.length).toBeLessThanOrEqual(INTENT_HASHES_LEN)
 
       const { batchCall, sendOptions } = await tee.buildTeeCall(alphaAccount, {
         kind: "outerCall",
@@ -377,7 +375,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
       const authWitnesses = [authWitness]
 
       // The shipped intent flow stays within the fixed intent_hashes capacity.
-      expect(authWitnesses.length).toBeLessThan(INTENT_HASHES_LEN)
+      expect(authWitnesses.length).toBeLessThanOrEqual(INTENT_HASHES_LEN)
 
       const { batchCall, sendOptions } = await tee.buildTeeCall(alphaAccount, {
         kind: "outerCall",

@@ -89,9 +89,9 @@ export async function setupSipaDiscovery(deps: {
     resolverGatewayUrl: tuple.resolverGatewayUrl,
     preferredOwner: PREFERRED_RESOLVER_OWNER,
   })
-  await pxe.registerSender(AztecAddress.fromString(resolver.l2Address))
+  await pxe.registerSender(AztecAddress.fromStringUnsafe(resolver.l2Address))
 
-  const broadcaster = AztecAddress.fromString(l2SipaBroadcaster)
+  const broadcaster = AztecAddress.fromStringUnsafe(l2SipaBroadcaster)
   const instance = await node.getContract(broadcaster)
   if (!instance) {
     throw new Error(`SIPABroadcaster instance not found at ${l2SipaBroadcaster}`)

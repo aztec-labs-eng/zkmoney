@@ -12,7 +12,10 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { EthAddress } from "@aztec/foundation/eth-address"
-import { SponsoredFPCContract, SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import {
+  SponsoredFPCContract,
+  SponsoredFPCContractArtifact,
+} from "@aztec/noir-contracts.js/SponsoredFPC"
 import { CONTRACT_SERVICE_VERSION, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { AssertedTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
@@ -21,8 +24,8 @@ import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/tes
 import {
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
-  OxideTestERC20Abi,
-  OxideTestERC20Bytecode,
+  TestERC20Abi,
+  TestERC20Bytecode,
   PoolContract,
   RegistryAbi,
   deployDepositFeeStore,
@@ -78,7 +81,8 @@ const DEFAULT_RESOLVER_L2_ACCOUNT_SALT =
 // record's stealthPublicKey, and this exact key is what gets written to the resolver-service's
 // OXIDE_RESOLVER_PRIVATE_KEY env var — one keypair, so the gateway always proves with the key the
 // Registry actually has on file for this resolver.
-const DEFAULT_RESOLVER_PRIVATE_KEY = "0xf623912686577ff1637a96581f2954966a96a8b4bc5710bb4ff52ff70af524b7"
+const DEFAULT_RESOLVER_PRIVATE_KEY =
+  "0xf623912686577ff1637a96581f2954966a96a8b4bc5710bb4ff52ff70af524b7"
 const ZERO_L1 = "0x0000000000000000000000000000000000000000"
 const ONE_ETH = 10n ** 18n
 const CAPS_RATE = ONE_ETH
@@ -245,7 +249,12 @@ function envOutputs(): OxideSandboxOutputs {
 }
 
 async function deployMockNitroValidator(client: ExtendedViemWalletClient): Promise<EthAddress> {
-  const { address } = await deployL1Contract(client, MockNitroValidatorAbi, MockNitroValidatorBytecode, [])
+  const { address } = await deployL1Contract(
+    client,
+    MockNitroValidatorAbi,
+    MockNitroValidatorBytecode,
+    [],
+  )
   return address
 }
 
@@ -458,7 +467,9 @@ async function deployLocalOxideSandbox(params: {
   ).filter((name): name is string => name !== null)
   if (missingContracts.length > 0) {
     throw new Error(
-      `Aztec node at ${params.aztecNodeUrl} reports L1 contracts (${missingContracts.join(", ")}) with no code ` +
+      `Aztec node at ${params.aztecNodeUrl} reports L1 contracts (${missingContracts.join(
+        ", ",
+      )}) with no code ` +
         `at ${params.l1RpcUrl} — the node is watching a different L1. Start Aztec with ` +
         `'aztec start --local-network --l1-rpc-urls ${params.l1RpcUrl}' pointed at the same Anvil this script targets.`,
     )
@@ -491,13 +502,13 @@ async function deployLocalOxideSandbox(params: {
   const tokenHash = await walletClient.deployContract({
     account: deployer,
     chain: foundry,
-    abi: OxideTestERC20Abi,
-    bytecode: OxideTestERC20Bytecode,
+    abi: TestERC20Abi,
+    bytecode: TestERC20Bytecode,
     args: ["USD Coin", "USDC", deployer.address],
   })
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
   const token = tokenReceipt.contractAddress
-  if (!token) throw new Error("OxideTestERC20 deployment returned no contract address")
+  if (!token) throw new Error("TestERC20 deployment returned no contract address")
 
   const pool = await deployPool(
     extendedClient,
@@ -539,9 +550,12 @@ async function deployLocalOxideSandbox(params: {
   const subsidyManager = await deploySubsidyManager(extendedClient, owner, portalContract.address)
 
   console.log("Deploying L2 AssertedToken and SIPABroadcaster...")
-  const { node: deployNode, wallet, from, paymentMethod } = await createAztecDeploymentWallet(
-    params.aztecNodeUrl,
-  )
+  const {
+    node: deployNode,
+    wallet,
+    from,
+    paymentMethod,
+  } = await createAztecDeploymentWallet(params.aztecNodeUrl)
   await ensureSponsoredFpcPublished({ node: deployNode, wallet, from, paymentMethod })
   const assertedTokenArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken)
   const { contract: l2Token } = await AssertedTokenContract.deploy(

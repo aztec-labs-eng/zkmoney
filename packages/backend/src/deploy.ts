@@ -115,8 +115,8 @@ async function deployLocalSandboxL1Stack(
   const {
     OxidePortalAbi,
     OxidePortalBytecode,
-    OxideTestERC20Abi,
-    OxideTestERC20Bytecode,
+    TestERC20Abi,
+    TestERC20Bytecode,
     PoolAbi,
     PoolBytecode,
   } = await import("@oxide/l1-contracts")
@@ -126,8 +126,8 @@ async function deployLocalSandboxL1Stack(
   const tokenHash = await walletClient.deployContract({
     account,
     chain: walletClient.chain!,
-    abi: OxideTestERC20Abi,
-    bytecode: OxideTestERC20Bytecode,
+    abi: TestERC20Abi,
+    bytecode: TestERC20Bytecode,
     args: ["USD Coin", "USDC", owner],
   })
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
@@ -201,11 +201,11 @@ async function mintTestTokens(
   recipient: Address,
   amount: bigint,
 ): Promise<void> {
-  const { OxideTestERC20Abi } = await import("@oxide/l1-contracts")
+  const { TestERC20Abi } = await import("@oxide/l1-contracts")
   const { getContract } = await import("viem")
   const token = getContract({
     address: tokenAddress,
-    abi: OxideTestERC20Abi,
+    abi: TestERC20Abi,
     client: { public: publicClient, wallet: walletClient },
   })
   const hash = await token.write.mint([recipient, amount], {
@@ -2025,7 +2025,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         l1TokenAddress = l1Deployment.testToken
 
         console.log(`   ✅ TokenPortal: ${l1PortalAddress}`)
-        console.log(`   ✅ OxideTestERC20: ${l1TokenAddress}`)
+        console.log(`   ✅ TestERC20: ${l1TokenAddress}`)
 
         saveL1Addresses(
           network,

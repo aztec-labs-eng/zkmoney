@@ -9,7 +9,9 @@ import {
   CompleteAddress,
   computePartialAddress,
   ContractInstanceWithAddress,
+  ContractInstancePreimageWithAddress,
 } from "@aztec/stdlib/contract"
+import { deriveKeys } from "@aztec/stdlib/keys"
 import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
 import {
   ADDRESS_REGISTRY_URL,
@@ -564,10 +566,12 @@ export class ContractService {
     address: AztecAddress,
   ): Promise<ContractInstanceWithAddress> {
     try {
-      // First try to get from PXE (which has its own caching)
+      // First try to get from PXE (which has its own caching). PXE stores the
+      // address preimage only; the wallet's contracts are never upgraded, so
+      // the original class id is also the current one.
       const pxeInstance = await this.getContractInstanceFromPXE(address)
       if (pxeInstance) {
-        return pxeInstance
+        return { ...pxeInstance, currentContractClassId: pxeInstance.originalContractClassId }
       }
 
       // Fallback to node
@@ -585,7 +589,7 @@ export class ContractService {
 
   private async getContractInstanceFromPXE(
     address: AztecAddress,
-  ): Promise<ContractInstanceWithAddress | undefined> {
+  ): Promise<ContractInstancePreimageWithAddress | undefined> {
     try {
       const contractInstance = await this.pxe.getContractInstance(address)
       if (contractInstance) {
@@ -623,7 +627,7 @@ export class ContractService {
 
       if (contractInstance) {
         // Then get the artifact using the class ID
-        return await this.pxe.getContractArtifact(contractInstance.currentContractClassId)
+        return await this.pxe.getContractArtifact(contractInstance.originalContractClassId)
       }
     } catch (error) {
       // If PXE doesn't have the artifact, we'll fall back to server fetch
@@ -833,7 +837,7 @@ export class ContractService {
       const contractInstanceFromPXE = await this.getContractInstanceFromPXE(contractAddress)
       if (contractInstanceFromPXE) {
         const artifact = await this.pxe.getContractArtifact(
-          contractInstanceFromPXE.currentContractClassId,
+          contractInstanceFromPXE.originalContractClassId,
         )
         if (artifact) {
           return
@@ -852,11 +856,9 @@ export class ContractService {
         address: contractAddress,
       })
 
-      // Register the contract with PXE
-      await this.pxe.registerContract({
-        instance: contractInstanceFromNode,
-        artifact,
-      })
+      // Register the class artifact, then the instance (v5 PXE splits these)
+      await this.pxe.registerContractClass(artifact)
+      await this.pxe.registerContract(contractInstanceFromNode)
 
       console.log(
         `Successfully registered contract at ${contractAddress.toString().slice(0, 6)}...`,
@@ -889,11 +891,9 @@ export class ContractService {
           contractName ?? DEFAULT_CONTRACTS.obsidionAccountAlpha,
         )
 
-        // Register the contract
-        await this.pxe.registerContract({
-          instance: instance,
-          artifact: artifact,
-        })
+        // Register the class artifact, then the instance (v5 PXE splits these)
+        await this.pxe.registerContractClass(artifact)
+        await this.pxe.registerContract(instance)
 
         console.log(
           `Successfully registered obsidion account contract at ${address
@@ -917,7 +917,18 @@ export class ContractService {
           )
         }
 
-        await this.pxe.registerAccount(secretKey, partialAddress)
+        const keys = await deriveKeys(secretKey)
+        await this.pxe.registerAccount(
+          {
+            masterNullifierHidingSecretKey: keys.masterNullifierHidingSecretKey,
+            masterIncomingViewingSecretKey: keys.masterIncomingViewingSecretKey,
+            masterOutgoingViewingSecretKey: keys.masterOutgoingViewingSecretKey,
+            masterTaggingSecretKey: keys.masterTaggingSecretKey,
+            masterMessageSigningPublicKey: keys.masterMessageSigningPublicKey,
+            masterFallbackPublicKey: keys.masterFallbackPublicKey,
+          },
+          partialAddress,
+        )
         console.log(`Successfully registered user account at ${address.toString().slice(0, 6)}...`)
       }
     } catch (error) {

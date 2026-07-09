@@ -13,7 +13,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { TEEPortalContract } from "@oxide/l1-contracts"
+import { OxidePortalContract } from "@oxide/l1-contracts"
 import { type ArchiveRef, resolveArchive } from "@oxide/oxide-client/archive_ref.js"
 import * as frozenNotesApi from "@oxide/oxide-client/frozen_notes.js"
 import { deposit as l1Deposit } from "@oxide/oxide-client/l1_operations.js"
@@ -63,7 +63,7 @@ export interface ExitProofOutput {
 
 /** v4-side context — everything the exit leg needs beyond node + token. */
 interface ExitContext {
-  portal: TEEPortalContract
+  portal: OxidePortalContract
   teeSigner: TeeSigner
   /** L2 account whose notes are being exited. */
   owner: AztecAddress
@@ -375,7 +375,7 @@ export class MigrationService {
     })
     await publicClient.waitForTransactionReceipt({ hash: approveHash })
 
-    const depositorPortal = new TEEPortalContract(
+    const depositorPortal = new OxidePortalContract(
       createExtendedL1Client([args.l1RpcUrl], args.depositorKey, args.l1Chain) as any,
       args.portalAddress,
     )
