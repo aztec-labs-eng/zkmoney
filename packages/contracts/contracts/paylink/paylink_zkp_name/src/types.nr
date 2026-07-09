@@ -6,7 +6,7 @@ use aztec::protocol::traits::{Deserialize, Serialize};
 //compressed evm, 456
 
 pub global VKEY_SIZE: u32 = 115;
-pub global PROOF_SIZE: u32 = 500;
+pub global PROOF_SIZE: u32 = 458;
 pub global HONK_IDENTIFIER: u32 = 6; // ultrahonk zk is 6
 pub global KEY_HASH: Field = 0;
 pub global PUBLIC_INPUT_SIZE: u32 = 7;

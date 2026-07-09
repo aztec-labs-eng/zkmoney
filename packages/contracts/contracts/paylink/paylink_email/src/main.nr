@@ -11,19 +11,18 @@ pub contract PaylinkEmail {
     };
 
     // Recursive proof constants (matching obsidion_fpc / paylink_zkp_name).
-    // VKEY_SIZE stays 115 after the ULT-79 circuit change (measured: VK length unchanged).
     global VKEY_SIZE: u32 = 115;
-    global PROOF_SIZE: u32 = 500;
+    global PROOF_SIZE: u32 = 458;
     global HONK_IDENTIFIER: u32 = 6;
 
     use std::verify_proof_with_type;
 
+    use aztec::public_checks::privately_check_timestamp;
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
         execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
-    use aztec::public_checks::privately_check_timestamp;
 
     #[storage]
     struct Storage<Context> {
