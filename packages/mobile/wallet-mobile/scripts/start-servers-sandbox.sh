@@ -1,23 +1,99 @@
 #!/bin/bash
 # Start all backend services for sandbox development, including the resolver-service and
-# oxide-relayer. Pass --with-enclave to also start the mock TEE/enclave and register it on-chain,
+# oxide-relayer. On a cold sandbox it deploys both the Oxide stack and the Obsidion contracts
+# (FPCs, identityRegistry, assertedToken, paylinks) — both are needed before the app can transact.
+# Pass --with-enclave to also start the mock TEE/enclave and register it on-chain,
 # enabling withdrawals/TEE-signed sends; without it, deposits (which need no enclave) still work.
+# Against the dual-rollup harness, pass --v4 (alpha worktree stack on :8080) or --v5 (this tree on
+# :8081); no flag = plain sandbox on :8080.
 # Requires: docker (for postgres), aztec sandbox running on localhost:8080
 
 set -e
 
+# cast send 0x959922bE3CAee4b8Cd9a407cc3ac1C251C2007B1 "mint(address)" 0xf39F…2266 --private-key 0xac0974…ff80 --rpc-url http://localhost:8545,
+
 BACKEND_DIR="$(cd "$(dirname "$0")/../../../backend" && pwd)"
 REPO_ROOT="$(cd "$BACKEND_DIR/../.." && pwd)"
 NETWORK="sandbox"
+# Must match CONTRACT_SERVICE_VERSION (@obsidion/core/constants) — the version block the
+# address-registry serves at /addresses/latest.json.
+CONTRACT_VERSION="0.0.2"
 
 WITH_ENCLAVE=0
 FORCE_DEPLOY=0
+GEN=""
 for arg in "$@"; do
   case "$arg" in
     --with-enclave) WITH_ENCLAVE=1 ;;
     --force-deploy) FORCE_DEPLOY=1 ;;
+    --v4) GEN=v4 ;;
+    --v5) GEN=v5 ;;
   esac
 done
+
+# Dual-rollup harness modes (vendor/oxide/migration/harness). This tree's Aztec pin can't speak to
+# the 4.3.0 node-v4, so --v4 delegates to the alpha worktree's launcher against :8080; --v5 targets
+# harness node-v5 on :8081. Run them sequentially — both stacks use the same backend ports.
+if [ "$GEN" = "v4" ]; then
+  V4_TREE="${V4_TREE:-$REPO_ROOT/../obsidion-wallet-migration-v4}"
+  V4_LAUNCHER="$V4_TREE/packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh"
+  if [ ! -f "$V4_LAUNCHER" ]; then
+    echo "v4 launcher not found at $V4_LAUNCHER — create the alpha worktree first (scripts/snapshot-v4.sh)"
+    exit 1
+  fi
+  PASS_ARGS=()
+  for arg in "$@"; do [ "$arg" != "--v4" ] && PASS_ARGS+=("$arg"); done
+  exec "$V4_LAUNCHER" "${PASS_ARGS[@]}"
+fi
+if [ "$GEN" = "v5" ]; then
+  export AZTEC_NODE_URL="${AZTEC_NODE_URL:-http://localhost:8081}"
+  echo "Harness v5 mode: AZTEC_NODE_URL=$AZTEC_NODE_URL"
+fi
+
+prepend_path_dir() {
+  case ":$PATH:" in
+    *":$1:"*) ;;
+    *) PATH="$1:$PATH"; export PATH ;;
+  esac
+}
+
+resolve_node() {
+  if command -v node >/dev/null 2>&1; then
+    prepend_path_dir "$(dirname "$(command -v node)")"
+    return
+  fi
+  for node_path in "${NVM_BIN:-}/node" "$HOME/.nvm/versions/node"/*/bin/node /opt/homebrew/bin/node /usr/local/bin/node; do
+    if [ -x "$node_path" ]; then
+      prepend_path_dir "$(dirname "$node_path")"
+      return
+    fi
+  done
+  echo "node is required but was not found. Load nvm or install Node.js >= 20.10.0."
+  exit 1
+}
+
+resolve_pnpm() {
+  if command -v pnpm >/dev/null 2>&1; then
+    PNPM=(pnpm)
+    return
+  fi
+  for pnpm_path in "${PNPM_HOME:-}/pnpm" "$HOME/Library/pnpm/pnpm" "$HOME/.local/share/pnpm/pnpm" /opt/homebrew/bin/pnpm /usr/local/bin/pnpm; do
+    if [ -x "$pnpm_path" ]; then
+      prepend_path_dir "$(dirname "$pnpm_path")"
+      PNPM=(pnpm)
+      return
+    fi
+  done
+  if command -v corepack >/dev/null 2>&1; then
+    prepend_path_dir "$(dirname "$(command -v corepack)")"
+    PNPM=(corepack pnpm)
+    return
+  fi
+  echo "pnpm is required but was not found. Run 'corepack enable' or install pnpm@9.14.4."
+  exit 1
+}
+resolve_node
+resolve_pnpm
 
 echo "Starting backend services for $NETWORK..."
 echo "Backend dir: $BACKEND_DIR"
@@ -28,7 +104,7 @@ CONTRACTS_DIST="$BACKEND_DIR/../contracts/dist/index.js"
 SDK_DIST="$BACKEND_DIR/../sdk/dist/index.js"
 if [ ! -f "$CONTRACTS_DIST" ] || [ ! -f "$SDK_DIST" ]; then
   echo "Building @obsidion/sdk (missing compiled contracts/sdk dist)..."
-  (cd "$BACKEND_DIR" && pnpm build:sdk)
+  (cd "$BACKEND_DIR" && "${PNPM[@]}" build:sdk)
   echo ""
 fi
 
@@ -52,7 +128,26 @@ elif ! node -e "const v = require('$MANIFEST_PATH').shared?.nitroValidator; proc
 fi
 if [ "$NEEDS_DEPLOY" = "1" ]; then
   echo "Deploying sandbox oxide stack..."
-  (cd "$BACKEND_DIR" && pnpm run oxide:sandbox:deploy)
+  (cd "$BACKEND_DIR" && "${PNPM[@]}" run oxide:sandbox:deploy)
+  echo ""
+fi
+
+# 0c. Deploy the Obsidion-owned contracts (FPCs, identityRegistry, assertedToken, paylinks) on top
+# of the oxide stack — deploy.ts requires this two-step order (oxide first, then run:deploy). It's
+# idempotent: contracts already in deployed-contracts.json are skipped unless --force-deploy. Gate
+# on the served version block existing so a warm launch skips the slow PXE spin-up.
+REGISTRY_PATH="$BACKEND_DIR/address-registry/deployed-contracts.json"
+NEEDS_CONTRACTS=0
+if [ ! -f "$REGISTRY_PATH" ] || [ "$FORCE_DEPLOY" = "1" ]; then
+  NEEDS_CONTRACTS=1
+elif ! node -e "process.exit(require('$REGISTRY_PATH')['$CONTRACT_VERSION']?.paylinkDirect ? 0 : 1)" 2>/dev/null; then
+  NEEDS_CONTRACTS=1
+fi
+if [ "$NEEDS_CONTRACTS" = "1" ]; then
+  echo "Deploying Obsidion contracts (version $CONTRACT_VERSION)..."
+  DEPLOY_ARGS=(--network sandbox --version "$CONTRACT_VERSION")
+  [ "$FORCE_DEPLOY" = "1" ] && DEPLOY_ARGS+=(--force)
+  (cd "$BACKEND_DIR" && "${PNPM[@]}" run run:deploy "${DEPLOY_ARGS[@]}")
   echo ""
 fi
 
@@ -66,7 +161,7 @@ sleep 2
 echo "Ensuring DB tables exist..."
 (cd "$BACKEND_DIR/email-registry" && \
   DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
-  npx tsx src/scripts/create_tables.ts 2>/dev/null) || echo "  Tables already exist"
+  "${PNPM[@]}" exec tsx src/scripts/create_tables.ts 2>/dev/null) || echo "  Tables already exist"
 
 echo ""
 echo "Starting services..."
@@ -92,7 +187,7 @@ sleep 1
 (cd "$BACKEND_DIR/address-registry" && \
   PORT=8082 \
   OXIDE_SANDBOX_MANIFEST_PATH="${OXIDE_SANDBOX_MANIFEST_PATH:-sandbox.json}" \
-  npx tsx serve.ts) &
+  "${PNPM[@]}" exec tsx serve.ts) &
 PID_ADDR=$!
 sleep 2
 
@@ -100,19 +195,19 @@ sleep 2
 (cd "$BACKEND_DIR/email-registry" && \
   DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
   NETWORK=$NETWORK \
-  npx tsx app.ts) &
+  "${PNPM[@]}" exec tsx app.ts) &
 PID_EMAIL=$!
 
 (cd "$BACKEND_DIR/fees" && \
   PORT=5040 NETWORK=$NETWORK \
-  npx tsx app.ts) &
+  "${PNPM[@]}" exec tsx app.ts) &
 PID_FEES=$!
 
 (cd "$BACKEND_DIR/account-service" && \
   if [ -f .env.sandbox ]; then set -a; . ./.env.sandbox; set +a; fi; \
   PORT="${PORT:-5060}" \
   OXIDE_ACCOUNT_L1_RPC_URL="${OXIDE_ACCOUNT_L1_RPC_URL:-http://localhost:8545}" \
-  npx tsx app.ts) &
+  "${PNPM[@]}" exec tsx app.ts) &
 PID_ACCOUNT=$!
 
 (cd "$BACKEND_DIR/resolver-service" && ./run.sh) &
@@ -138,7 +233,7 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   done
 
   echo "Registering enclave..."
-  if ! (cd "$BACKEND_DIR" && npx tsx scripts/registerSandboxEnclave.ts); then
+  if ! (cd "$BACKEND_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
     # Registration does not retry against the same enclave process: a mid-registration crash can
     # leave a binding on L1 with no L2 consume, and re-registering the same (still-live) keys
     # reverts AlreadyRegistered. Restart the enclave (fresh keys) before one retry.
@@ -152,7 +247,7 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
       curl -sf http://localhost:5071/health >/dev/null 2>&1 && break
       sleep 1
     done
-    if ! (cd "$BACKEND_DIR" && npx tsx scripts/registerSandboxEnclave.ts); then
+    if ! (cd "$BACKEND_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
       echo "Registration failed twice — exiting. Re-run the launcher to try again."
       kill $PID_EMAIL $PID_FEES $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
       exit 1

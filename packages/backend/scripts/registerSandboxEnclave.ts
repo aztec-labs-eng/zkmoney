@@ -40,8 +40,10 @@ async function main(): Promise<void> {
   const nitroValidator = manifest.shared.nitroValidator as Address
 
   const node = createAztecNodeClient(aztecNodeUrl)
+  const nodeInfo = await node.getNodeInfo()
   const wallet = await ObsidionWalletTestClass.create(node, {
     dataDirectory: `pxe-oxide-register-${Date.now()}`,
+    proverEnabled: nodeInfo.realProofs,
   })
   const accountsData = await getInitialTestAccountsData()
   const accounts = await Promise.all(
@@ -50,6 +52,7 @@ async function main(): Promise<void> {
         accountData.secret,
         accountData.salt,
         accountData.signingKey,
+        accountData.type,
       )
       const completeAddress = await manager.getCompleteAddress()
       return manager.getAccountContract().getAccount(completeAddress)

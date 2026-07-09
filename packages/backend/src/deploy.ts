@@ -558,11 +558,18 @@ async function bootstrapAdminAccount(
     return { adminAccount, adminAddress }
   }
 
-  // Sandbox needs a pre-funded account to send block-advancing empty txs
-  // between L1 bridge tx and admin deploy (Aztec sandbox only mines blocks when
-  // there are txs to include). Testnet/mainnet sequencers advance on wall-clock
-  // so no block-advancer is required (mint=false → bridgeHandler.bridge skips
-  // the sendEmptyTxs path entirely and just retries until the archiver syncs).
+  // We can only mint fee juice on L1 when the node advertises the FeeAssetHandler
+  // faucet via getNodeInfo. A stock sandbox does; the migration harness deploys the
+  // faucet but leaves it unadvertised, so aztec.js can't mint. There the L1 bridger
+  // must be pre-funded out of band (FeeAssetHandler.mint) and we bridge with no mint.
+  const feeAssetHandler = (await wallet.node.getNodeInfo()).l1ContractAddresses
+    .feeAssetHandlerAddress
+  const canMintOnL1 = isSandbox && feeAssetHandler !== undefined && !feeAssetHandler.isZero()
+
+  // Any local tx-driven node (stock sandbox or migration harness) needs a pre-funded account
+  // to send block-advancing empty txs between the L1 bridge tx and the admin deploy — the
+  // sequencer only builds a block when a tx arrives. Wall-clock sequencers (testnet/mainnet)
+  // advance on their own, so no block-advancer is required there.
   let blockAdvancer: Account | undefined
   if (isSandbox) {
     const { getInitialTestAccountsData } = await import("@aztec/accounts/testing")
@@ -575,13 +582,24 @@ async function bootstrapAdminAccount(
       accountsData[0].salt,
       accountsData[0].signingKey,
     )
+
+    // The block-advancer's empty txs are sponsored by Aztec's canonical SponsoredFPC. A fresh
+    // PXE (rm -rf pxe-*) hasn't registered it yet — register the instance so getContracts() finds
+    // it before we send. The node deploys this FPC (SPONSORED_FPC=true), so the address matches.
+    const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
+    const { SponsoredFPCContract } = await import("@aztec/noir-contracts.js/SponsoredFPC")
+    const sponsoredFpc = await getSponsoredFPCInstance()
+    const known = await wallet.pxe.getContracts()
+    if (!known.find((c) => c.equals(sponsoredFpc.address))) {
+      await wallet.pxe.registerContract({ instance: sponsoredFpc, artifact: SponsoredFPCContract.artifact })
+    }
   }
 
   console.log(`   Bridging ${ADMIN_BOOTSTRAP_FEE_JUICE} fee juice to admin...`)
   const bridgeResult = await bridgeHandler.bridge(
     ADMIN_BOOTSTRAP_FEE_JUICE,
     adminAddress,
-    isSandbox, // mint on L1 for sandbox only
+    canMintOnL1, // mint on L1 only when the faucet is advertised
     300,
     blockAdvancer,
   )
@@ -1266,8 +1284,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   // Create Aztec node and wallet
   const node = createAztecNodeClient(nodeUrl)
-  // proverEnabled: true only for testnet/mainnet (sandbox uses simulated proofs)
-  const proverEnabled = network !== Network.SANDBOX
+  const nodeInfo = await node.getNodeInfo()
+  // Trust the connected node's proof policy. Stock sandbox advertises simulated proofs; the
+  // migration harness's v5 node verifies real proofs even though the deploy network is "sandbox".
+  const proverEnabled =
+    nodeInfo.realProofs || network !== Network.SANDBOX || process.env.PROVER_ENABLED === "true"
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
   console.log(`   Connected to Aztec node (prover: ${proverEnabled ? "enabled" : "disabled"})`)
 
@@ -1532,6 +1553,30 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       // Set the existing FPC on wallet
       wallet.setOwnSponsorFPCAddress(existingFPCInRegistry)
       feePaymentMethod = undefined
+    }
+  }
+
+  // Sandbox check-and-fund: the sandbox FPC deploy never bridges fee juice in
+  // (testnet/mainnet fund at deploy), and the already-deployed skip path funds
+  // nothing either — so every run verifies the balance and bridges when empty,
+  // or app txs fail with "Insufficient fee payer balance".
+  if (network === Network.SANDBOX) {
+    const fpcToFund = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
+    if (fpcToFund) {
+      try {
+        const { ensureSponsorFpcFunded } = await import("./ensureSponsorFpcFunded.js")
+        await ensureSponsorFpcFunded({
+          wallet,
+          from: adminAccount,
+          paymentMethod: sandboxBootstrapPaymentMethod,
+          sponsorFpcAddress: fpcToFund,
+          l1RpcUrl,
+        })
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error)
+        console.error(`   ❌ sponsorFPC funding check failed: ${errorMsg}`)
+        errors.push({ contractName: "sponsorFPC:funding", error: errorMsg })
+      }
     }
   }
 

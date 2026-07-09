@@ -24,6 +24,8 @@ import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/tes
 import {
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
   TestERC20Abi,
   TestERC20Bytecode,
   PoolContract,
@@ -45,6 +47,7 @@ import {
   resolverSignup,
   updateResolverL2Address,
 } from "@oxide/l1-contracts"
+import { deriveSchnorrSigningKey } from "@oxide/oxide-client/account_keys.js"
 import {
   createPublicClient,
   createWalletClient,
@@ -217,8 +220,13 @@ async function resolverL2Address(): Promise<Hex> {
       "OXIDE_RESOLVER_L2_ACCOUNT_SECRET and OXIDE_RESOLVER_L2_ACCOUNT_SALT must be 32-byte hex",
     )
   }
+  const accountSecret = Fr.fromString(secret)
   return (
-    await getSchnorrAccountContractAddress(Fr.fromString(secret), Fr.fromString(salt))
+    await getSchnorrAccountContractAddress(
+      deriveSchnorrSigningKey(accountSecret),
+      Fr.fromString(salt),
+      accountSecret,
+    )
   ).toString() as Hex
 }
 
@@ -346,8 +354,10 @@ export async function createAztecDeploymentWallet(aztecNodeUrl: string): Promise
   paymentMethod: Awaited<ReturnType<typeof getSponsoredFeePaymentMethod>>
 }> {
   const node = createAztecNodeClient(aztecNodeUrl)
+  const nodeInfo = await node.getNodeInfo()
   const wallet = await ObsidionWalletTestClass.create(node, {
     dataDirectory: `pxe-oxide-sandbox-${Date.now()}`,
+    proverEnabled: nodeInfo.realProofs,
   })
   const accountsData = await getInitialTestAccountsData()
   const accounts = await Promise.all(
@@ -356,6 +366,7 @@ export async function createAztecDeploymentWallet(aztecNodeUrl: string): Promise
         accountData.secret,
         accountData.salt,
         accountData.signingKey,
+        accountData.type,
       )
       const completeAddress = await manager.getCompleteAddress()
       return manager.getAccountContract().getAccount(completeAddress)
@@ -542,7 +553,18 @@ async function deployLocalOxideSandbox(params: {
   await new PoolContract(extendedClient, pool).registerPortal(portalContract.address, {
     waitForReceipt: true,
   })
-  const subsidyManager = await deploySubsidyManager(extendedClient, owner, portalContract.address)
+  const { address: priceFeed } = await deployL1Contract(
+    extendedClient,
+    MockV3AggregatorAbi,
+    MockV3AggregatorBytecode,
+    [8, 2500n * 10n ** 8n],
+  )
+  const subsidyManager = await deploySubsidyManager(
+    extendedClient,
+    owner,
+    portalContract.address,
+    priceFeed,
+  )
 
   console.log("Deploying L2 AssertedToken and SIPABroadcaster...")
   const {

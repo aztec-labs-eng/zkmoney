@@ -9,13 +9,13 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { createEthereumChain } from "@aztec/ethereum/chain"
 import { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
-import { isL1ToL2MessageReady, waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
+import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { retryUntil } from "@aztec/foundation/retry"
 import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { sendEmptyTxs, ObsidionWallet } from "@obsidion/sdk"
+import { waitForSandboxL1ToL2Message, ObsidionWallet } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 
 /**
@@ -248,23 +248,20 @@ export class FeeJuiceBridgeHandler {
 
     this.logger.info(`Bridged tokens, waiting for L1->L2 message...`)
 
-    // The local sandbox mines blocks only when txs arrive, and a message is stamped
-    // `inbox lag + 1` checkpoints ahead of the tip — bounce empty txs until it's ready
-    // rather than guessing a fixed block count. Not needed on testnet/mainnet.
-    if (mint && account) {
-      console.log("sending empty txs to advance blocks")
-      const messageHash = Fr.fromHexString(result.messageHash)
-      const deadline = Date.now() + timeoutSeconds * 1000
-      while (!(await isL1ToL2MessageReady(this.wallet.node, messageHash))) {
-        // On deadline, fall through and let waitForL1ToL2MessageReady raise the timeout.
-        if (Date.now() > deadline) break
-        await sendEmptyTxs(this.wallet as unknown as ObsidionWallet, account, 1)
-      }
+    const messageHash = Fr.fromHexString(result.messageHash)
+    // Local tx-driven sequencers (sandbox, migration harness) mine a block only when a tx arrives,
+    // and a message is stamped `inbox lag + 1` checkpoints ahead of the tip. Drive empty blocks via
+    // the node admin RPC (minTxsPerBlock:0) until the message ripens — no account signing, no client
+    // proving; falls back to proven empty txs if the admin API is unreachable. Gated on the
+    // block-advancer account (present for any local node), not on minting. Wall-clock sequencers
+    // (testnet/mainnet) advance on their own.
+    if (account) {
+      await waitForSandboxL1ToL2Message(this.wallet as unknown as ObsidionWallet, account, messageHash, {
+        timeoutSeconds,
+      })
+    } else {
+      await waitForL1ToL2MessageReady(this.wallet.node, messageHash, { timeoutSeconds })
     }
-
-    await waitForL1ToL2MessageReady(this.wallet.node, Fr.fromHexString(result.messageHash), {
-      timeoutSeconds,
-    })
 
     // Also wait for the message to be synced by the archiver
     // This is important on testnet where the PXE might not have synced the message yet
@@ -277,9 +274,9 @@ export class FeeJuiceBridgeHandler {
     await retryUntil(isSynced, `L1 to L2 message ${result.messageHash} sync`, timeoutSeconds, 1)
     this.logger.info(`Message ${result.messageHash} synced by archiver`)
 
-    // On testnet, wait for 2 more blocks for the message to become consumable
-    // (there's a 1-2 block lag between when message is synced and when it's available)
-    if (!mint) {
+    // Wall-clock sequencers (testnet/mainnet, no block-advancer) need 2 more blocks for the
+    // message to become consumable. With a block-advancer the loop above already drove it ready.
+    if (!account) {
       const blockAtSync = await this.wallet.node.getBlockNumber()
       const targetBlock = blockAtSync + 2
       this.logger.info(`Waiting for L2 block ${targetBlock} (current: ${blockAtSync})...`)

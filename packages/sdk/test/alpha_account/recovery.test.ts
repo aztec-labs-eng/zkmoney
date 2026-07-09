@@ -10,23 +10,18 @@
 import { beforeAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxStatus, TxExecutionRequest } from "@aztec/stdlib/tx"
-import { waitForTx } from "@aztec/aztec.js/node"
-import { proveTxWithProgress } from "../../src/obsidion/proving-progress-helpers.js"
 import { deriveMasterOutgoingViewingSecretKey } from "@aztec/stdlib/keys"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { DomainSeparator } from "@aztec/constants"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { GasSettings } from "@aztec/stdlib/gas"
 import type { FunctionCall } from "@aztec/stdlib/abi"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { PXE } from "@aztec/pxe/server"
 
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { TokenContract } from "@obsidion/contracts"
-import { TIMEOUT, deployTestToken } from "../utils/index.js"
+import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
@@ -34,6 +29,7 @@ import {
   buildRecoveryTxRequest,
   buildRecoveryTxRequestFromSecrets,
 } from "../../src/obsidion/alpha/account/recovery.js"
+import { getSandboxGasSettings, submitRecoveryTx } from "./helpers.js"
 
 let obsidionWallet: ObsidionWalletTest
 let deployer: BaseAccount
@@ -53,38 +49,10 @@ beforeAll(async () => {
 // Shared state
 let alphaAccount: ObsidionAccount
 let secretKey: Fr
-let tokenContract: TokenContract
+let feeJuiceContract: FeeJuiceContract
 let chainId: number
 let version: number
 let feeSetupCall: FunctionCall
-
-// ============================================================================
-// Helpers
-// ============================================================================
-
-async function getGasSettings(): Promise<GasSettings> {
-  const fees = await node.getCurrentMinFees()
-  return GasSettings.fallback({ maxFeesPerGas: fees })
-}
-
-async function submitRecoveryTx(txRequest: TxExecutionRequest) {
-  // `sync: true` — this helper proves outside `wallet.sendTx`, so the prove
-  // owns its own sync: the recovery circuit reads the account's settled
-  // init nullifier, which needs a fresh anchor block.
-  const provenTx = await proveTxWithProgress(
-    pxe,
-    txRequest,
-    {
-      scopes: [txRequest.origin],
-      senderForTags: txRequest.origin,
-    },
-    { sync: true },
-  )
-  const tx = await provenTx.toTx()
-  const txHash = tx.getTxHash()
-  await node.sendTx(tx)
-  return waitForTx(node, txHash)
-}
 
 // ============================================================================
 // Setup: create and initialize an alpha account once for all tests
@@ -99,19 +67,14 @@ describe("Alpha Account: recover_account (self-service entrypoint)", () => {
 
       alphaAccount = await obsidionWallet.createObsidionAccount(secretKey, originalAuthProvider)
 
-      // Deploy token (no mint needed — 0 amount transfer just triggers entrypoint_setup)
-      const tokenResult = await deployTestToken(
+      feeJuiceContract = FeeJuiceContract.at(
+        (await node.getProtocolContractAddresses()).feeJuice,
         obsidionWallet,
-        deployer.getAddress(),
-        deployer.getAddress(),
-        alphaAccount.getAddress(),
-        0n,
       )
-      tokenContract = tokenResult.contract as TokenContract
 
-      // First tx to initialize (goes through entrypoint_setup)
-      await tokenContract.methods
-        .transfer_private_to_private(alphaAccount.getAddress(), deployer.getAddress(), 0, 0)
+      // Cheap protocol call — wonderland_token deploy exceeds sandbox DA gas cap.
+      await feeJuiceContract.methods
+        .check_balance(0n)
         .send({ from: alphaAccount.getAddress() })
 
       // Capture chain info
@@ -136,7 +99,7 @@ describe("Alpha Account: recover_account (self-service entrypoint)", () => {
         new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
       )
       const [newPubKeyX, newPubKeyY] = await newAuthProvider.getPubkeys()
-      const gasSettings = await getGasSettings()
+      const gasSettings = await getSandboxGasSettings(node)
       const wrongOvsk = GrumpkinScalar.random()
       const tsk = sha512ToGrumpkinScalar([secretKey, DomainSeparator.TSK_M])
 
@@ -155,7 +118,7 @@ describe("Alpha Account: recover_account (self-service entrypoint)", () => {
         feeSetupCall,
       )
 
-      await expect(submitRecoveryTx(txRequest)).rejects.toThrow()
+      await expect(submitRecoveryTx(pxe, node, txRequest)).rejects.toThrow()
     },
     TIMEOUT,
   )
@@ -167,7 +130,7 @@ describe("Alpha Account: recover_account (self-service entrypoint)", () => {
         new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
       )
       const [newPubKeyX, newPubKeyY] = await newAuthProvider.getPubkeys()
-      const gasSettings = await getGasSettings()
+      const gasSettings = await getSandboxGasSettings(node)
       const ovsk = deriveMasterOutgoingViewingSecretKey(secretKey)
       const wrongTsk = GrumpkinScalar.random()
 
@@ -186,7 +149,7 @@ describe("Alpha Account: recover_account (self-service entrypoint)", () => {
         feeSetupCall,
       )
 
-      await expect(submitRecoveryTx(txRequest)).rejects.toThrow()
+      await expect(submitRecoveryTx(pxe, node, txRequest)).rejects.toThrow()
     },
     TIMEOUT,
   )
@@ -198,7 +161,7 @@ describe("Alpha Account: recover_account (self-service entrypoint)", () => {
         new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
       )
       const [newPubKeyX, newPubKeyY] = await newAuthProvider.getPubkeys()
-      const gasSettings = await getGasSettings()
+      const gasSettings = await getSandboxGasSettings(node)
 
       // Derive from wrong master secret
       const wrongSecret = Fr.random()
@@ -220,7 +183,7 @@ describe("Alpha Account: recover_account (self-service entrypoint)", () => {
         feeSetupCall,
       )
 
-      await expect(submitRecoveryTx(txRequest)).rejects.toThrow()
+      await expect(submitRecoveryTx(pxe, node, txRequest)).rejects.toThrow()
     },
     TIMEOUT,
   )
@@ -235,7 +198,7 @@ describe("Alpha Account: recover_account (self-service entrypoint)", () => {
       const newSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
       const newAuthProvider = new EcdsaK256AlphaAuthProvider(newSigningKey)
       const [newPubKeyX, newPubKeyY] = await newAuthProvider.getPubkeys()
-      const gasSettings = await getGasSettings()
+      const gasSettings = await getSandboxGasSettings(node)
 
       // Build self-service recovery TxExecutionRequest
       const txRequest = await buildRecoveryTxRequest(
@@ -250,14 +213,14 @@ describe("Alpha Account: recover_account (self-service entrypoint)", () => {
         feeSetupCall,
       )
 
-      const receipt = await submitRecoveryTx(txRequest)
+      const receipt = await submitRecoveryTx(pxe, node, txRequest)
       expect(receipt.status).toBeDefined()
 
       // Verify: new key works
       alphaAccount.setAuthProvider(newAuthProvider)
 
-      const tx = await tokenContract.methods
-        .transfer_private_to_private(alphaAccount.getAddress(), await AztecAddress.random(), 0, 0)
+      const tx = await feeJuiceContract.methods
+        .check_balance(0n)
         .send({ from: alphaAccount.getAddress() })
       expect((tx as any).receipt?.status).toBeDefined()
     },
