@@ -36,7 +36,7 @@ import { logger } from "../../src/utils/logger.js"
 const INTENT_HASHES_LEN = 4
 
 function makeEntrypoint(): ObsidionAccountEntrypoint {
-  const address = AztecAddress.fromBigInt(0x1234n)
+  const address = AztecAddress.fromBigIntUnsafe(0x1234n)
   return new ObsidionAccountEntrypoint(address, new StubAlphaAuthProvider())
 }
 
@@ -45,13 +45,13 @@ function makeAuthwit(requestHash: Fr): AuthWitness {
 }
 
 async function makeCall(): Promise<FunctionCall> {
-  const target = AztecAddress.fromBigInt(0xcafen)
+  const target = AztecAddress.fromBigIntUnsafe(0xcafen)
   const selector = await FunctionSelector.fromSignature(
     "transfer_private_to_private((Field),(Field),u128,Field)",
   )
   return FunctionCall.from({
     name: "transfer_private_to_private",
-    args: [AztecAddress.fromBigInt(0xbeefn).toField(), target.toField(), new Fr(100n), Fr.ZERO],
+    args: [AztecAddress.fromBigIntUnsafe(0xbeefn).toField(), target.toField(), new Fr(100n), Fr.ZERO],
     selector,
     type: FunctionType.PRIVATE,
     hideMsgSender: false,

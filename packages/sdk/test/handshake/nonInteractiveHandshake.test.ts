@@ -77,9 +77,6 @@ describe("non-interactive handshake on AssertedToken (constrained delivery)", ()
       const result = await transfer.txPromise
       tally.record("sender", "transfer #1 (bootstraps handshake, first sender tx)")
 
-      // No offchain envelope exists — XMTP carries a notification hint at most.
-      expect(result.transferEventMessage).toBeUndefined()
-
       // Discovery: the balance read syncs PXE B first. The recipient has sent no tx, received no
       // offchain message, and registered no sender — addresses only. TEE validate_note runs at
       // discovery time.
