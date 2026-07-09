@@ -1,11 +1,23 @@
 #!/bin/bash
-# Start all backend services for sandbox development
+# Start all backend services for sandbox development, including the resolver-service and
+# oxide-relayer. Pass --with-enclave to also start the mock TEE/enclave and register it on-chain,
+# enabling withdrawals/TEE-signed sends; without it, deposits (which need no enclave) still work.
 # Requires: docker (for postgres), aztec sandbox running on localhost:8080
 
 set -e
 
 BACKEND_DIR="$(cd "$(dirname "$0")/../../../backend" && pwd)"
+REPO_ROOT="$(cd "$BACKEND_DIR/../.." && pwd)"
 NETWORK="sandbox"
+
+WITH_ENCLAVE=0
+FORCE_DEPLOY=0
+for arg in "$@"; do
+  case "$arg" in
+    --with-enclave) WITH_ENCLAVE=1 ;;
+    --force-deploy) FORCE_DEPLOY=1 ;;
+  esac
+done
 
 echo "Starting backend services for $NETWORK..."
 echo "Backend dir: $BACKEND_DIR"
@@ -17,6 +29,30 @@ SDK_DIST="$BACKEND_DIR/../sdk/dist/index.js"
 if [ ! -f "$CONTRACTS_DIST" ] || [ ! -f "$SDK_DIST" ]; then
   echo "Building @obsidion/sdk (missing compiled contracts/sdk dist)..."
   (cd "$BACKEND_DIR" && pnpm build:sdk)
+  echo ""
+fi
+
+# 0a. resolver-service needs the gitignored resolver_circuit artifacts regardless of whether the
+# manifest is fresh — a manual `pnpm oxide:sandbox:deploy` leaves the manifest fresh without them.
+# Idempotent: no-op while the vendor sha matches the last build.
+echo "Ensuring resolver_circuit artifacts..."
+"$REPO_ROOT/scripts/build-oxide-resolver-circuit.sh"
+
+# 0b. Deploy the sandbox oxide stack if it hasn't been deployed yet, is stale (a manifest with a
+# missing or zero shared.nitroValidator predates resolver-service/oxide-relayer/mock-tee support,
+# so the generated .env.sandbox files this launcher now depends on are missing too), or
+# --force-deploy.
+MANIFEST_PATH="$BACKEND_DIR/address-registry/sandbox.json"
+NEEDS_DEPLOY=0
+if [ ! -f "$MANIFEST_PATH" ] || [ "$FORCE_DEPLOY" = "1" ]; then
+  NEEDS_DEPLOY=1
+elif ! node -e "const v = require('$MANIFEST_PATH').shared?.nitroValidator; process.exit(v && !/^0x0+$/i.test(v) ? 0 : 1)" 2>/dev/null; then
+  echo "Existing sandbox.json predates resolver-service/oxide-relayer/mock-tee support; redeploying."
+  NEEDS_DEPLOY=1
+fi
+if [ "$NEEDS_DEPLOY" = "1" ]; then
+  echo "Deploying sandbox oxide stack..."
+  (cd "$BACKEND_DIR" && pnpm run oxide:sandbox:deploy)
   echo ""
 fi
 
@@ -38,10 +74,15 @@ echo "  Email Registry      → localhost:5010"
 echo "  Fees Service        → localhost:5040"
 echo "  Address Registry    → localhost:8082"
 echo "  Account Service     → localhost:5060"
+echo "  Resolver Service    → localhost:5070"
+if [ "$WITH_ENCLAVE" = "1" ]; then
+  echo "  Mock TEE Enclave    → localhost:5071"
+fi
 echo ""
 
-# Kill any existing processes on these ports
-for port in 5010 5040 5060 8082; do
+# Kill any existing processes on these ports (5071/5001 are idempotent even without --with-enclave —
+# harmless if nothing is listening, and cleans up a prior --with-enclave run's leftovers)
+for port in 5010 5040 5060 8082 5070 5071 5001; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -74,14 +115,74 @@ PID_FEES=$!
   npx tsx app.ts) &
 PID_ACCOUNT=$!
 
+(cd "$BACKEND_DIR/resolver-service" && ./run.sh) &
+PID_RESOLVER=$!
+
+# 5. Mock TEE/enclave (--with-enclave only) — must be up + registered before the relayer runs
+# withdrawals mode, since RemoteTeeSigner.connect fails without a registered binding.
+PID_ENCLAVE=""
+if [ "$WITH_ENCLAVE" = "1" ]; then
+  # @oxide/tee-enclave, @oxide/oxide-client, and @oxide/l1-contracts export gitignored dest/
+  # output. mock-oxide-tee/run.sh builds it too, but registerSandboxEnclave.ts's static imports
+  # of those packages resolve at module load — before anything inside the script could trigger a
+  # build — so it must already exist here, not just inside run.sh. Idempotent/sentinel-gated: a
+  # no-op once built.
+  node "$REPO_ROOT/scripts/build-oxide-tee.mjs"
+
+  echo "Starting mock TEE/enclave..."
+  (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
+  PID_ENCLAVE=$!
+  for i in $(seq 1 30); do
+    curl -sf http://localhost:5071/health >/dev/null 2>&1 && break
+    sleep 1
+  done
+
+  echo "Registering enclave..."
+  if ! (cd "$BACKEND_DIR" && npx tsx scripts/registerSandboxEnclave.ts); then
+    # Registration does not retry against the same enclave process: a mid-registration crash can
+    # leave a binding on L1 with no L2 consume, and re-registering the same (still-live) keys
+    # reverts AlreadyRegistered. Restart the enclave (fresh keys) before one retry.
+    echo "Registration failed — restarting the enclave (fresh keys) before one retry..."
+    kill "$PID_ENCLAVE" 2>/dev/null || true
+    lsof -ti:5071 2>/dev/null | xargs kill -9 2>/dev/null || true
+    lsof -ti:5001 2>/dev/null | xargs kill -9 2>/dev/null || true
+    (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
+    PID_ENCLAVE=$!
+    for i in $(seq 1 30); do
+      curl -sf http://localhost:5071/health >/dev/null 2>&1 && break
+      sleep 1
+    done
+    if ! (cd "$BACKEND_DIR" && npx tsx scripts/registerSandboxEnclave.ts); then
+      echo "Registration failed twice — exiting. Re-run the launcher to try again."
+      kill $PID_EMAIL $PID_FEES $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+      exit 1
+    fi
+  fi
+fi
+
+# 6. Oxide relayer — deposits-only baseline; deposits+withdrawals once the enclave is registered.
+RELAYER_MODES="deposits"
+if [ "$WITH_ENCLAVE" = "1" ]; then
+  RELAYER_MODES="deposits,withdrawals"
+fi
+(cd "$BACKEND_DIR/oxide-relayer" && NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" ./run.sh) &
+PID_RELAYER=$!
+
 echo ""
 echo "All services started ($NETWORK)"
-echo "  Email Registry   PID: $PID_EMAIL"
-echo "  Fees Service     PID: $PID_FEES"
-echo "  Address Registry PID: $PID_ADDR"
-echo "  Account Service  PID: $PID_ACCOUNT"
+echo "  Email Registry    PID: $PID_EMAIL"
+echo "  Fees Service      PID: $PID_FEES"
+echo "  Address Registry  PID: $PID_ADDR"
+echo "  Account Service   PID: $PID_ACCOUNT"
+echo "  Resolver Service  PID: $PID_RESOLVER"
+if [ -n "$PID_ENCLAVE" ]; then
+  echo "  Mock TEE Enclave  PID: $PID_ENCLAVE"
+fi
+echo "  Oxide Relayer     PID: $PID_RELAYER"
+echo ""
+echo "Mobile env: EXPO_PUBLIC_NETWORK=sandbox EXPO_PUBLIC_OXIDE_ENV=local"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_FEES $PID_ADDR $PID_ACCOUNT 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_EMAIL $PID_FEES $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
 wait
