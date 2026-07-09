@@ -119,7 +119,7 @@ export interface NativeHomeTransactionDTO {
   paylink?: NativeSendFundsLinkSuccessDetail
 }
 
-export type ActivityFilter = "received" | "sent" | "pending"
+export type ActivityFilter = "received" | "sent" | "requests" | "links" | "pending"
 
 // ─── NativeHomeView ──────────────────────────────────────────────────────────
 

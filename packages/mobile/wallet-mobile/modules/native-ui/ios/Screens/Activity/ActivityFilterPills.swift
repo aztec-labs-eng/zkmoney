@@ -3,6 +3,8 @@ import SwiftUI
 enum ActivityFilter: String, CaseIterable, Identifiable {
     case received
     case sent
+    case requests
+    case links
     case pending
 
     var id: String { rawValue }

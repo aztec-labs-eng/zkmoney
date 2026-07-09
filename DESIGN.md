@@ -980,9 +980,8 @@ own letter avatar — a zero-address guard at the head of `resolveReceiveCounter
 parallel `displayFrom` in `TransferReceiveNotificationProducer`) catches both the 64-hex Aztec zero
 and the 40-hex Ethereum-style zero via the shared `isZeroAddress` helper (`@obsidion/front-core`),
 so a mint never surfaces as `0x000…` on the row, in the tx-detail sheet (which passes the row's
-`counterparty` through), or in the receive notification. The `ActivityView` filter chips were
-reduced from five to the Figma's three — **Received / Sent / Pending** — with deposits folding into
-Received and withdrawals into Sent. The Home card's **"Pending" tab** was broadened from
+`counterparty` through), or in the receive notification. The `ActivityView` filter chips are
+**Received / Sent / Requests / Links / Pending** — deposits fold into Received and withdrawals into Sent; **Requests** matches contact money requests (`incomingRequest` / non-link `outgoingRequest`) and **Links** matches paylinks and link-shared requests (`outgoingLink` plus any row carrying the chain-link glyph — the discriminator that splits a link-shared request from a contact one, since both project to `outgoingRequest`). The Home card's **"Pending" tab** was broadened from
 bridge-deposits-only to **all unsettled items** (pending P2P transfers from the merged feed plus the
 live in-flight deposits / withdrawals; request / paylink-awaiting-claim rows slot in once wired) and
 keeps its count badge. The two Home tabs are **mutually exclusive**: a pure helper
