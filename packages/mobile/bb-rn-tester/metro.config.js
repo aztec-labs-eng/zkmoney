@@ -59,7 +59,7 @@ const createBlockRegex = (relativePath) => {
 }
 
 config.resolver.blockList = exclusionList([
-  ...["../../backend", "../../l1-bridge"].map(createBlockRegex),
+  ...["../../backend"].map(createBlockRegex),
   ...["../../front-core/node_modules", "../../front-core/dist"].map(createBlockRegex),
   ...["../../sdk/node_modules", "../../sdk/dist"].map(createBlockRegex),
   ...[

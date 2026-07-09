@@ -2,7 +2,7 @@
 # Wipe build artifacts and rebuild the monorepo from scratch.
 #
 # Default: deletes build outputs only (dist/, *.tsbuildinfo, contract artifacts,
-# Forge out/cache, mobile native/build/, Pods, Metro/Expo caches) and rebuilds.
+# mobile native/build/, Pods, Metro/Expo caches) and rebuilds.
 # Preserves: node_modules, lockfiles, .env, CRS files, DB volumes, git state.
 #
 # Use --help to see opt-in flags for heavier resets.
@@ -114,8 +114,8 @@ command -v pnpm >/dev/null || fail "pnpm not found in PATH"
 
 # Ensure the vendored oxide submodule is checked out. The @oxide/* workspace
 # packages (oxide-lib, tee-attestation, tee-enclave, l1-contracts, oxide-client,
-# escape-door-proof) live in vendor/oxide and are real workspace:* deps of sdk /
-# l1-bridge. The root `prepare` hook would init the submodule on
+# escape-door-proof) live in vendor/oxide and are real workspace:* deps of sdk.
+# The root `prepare` hook would init the submodule on
 # `pnpm install` — but install resolves the workspace BEFORE prepare runs, so a
 # never-initialized submodule makes install die with
 # ERR_PNPM_WORKSPACE_PKG_NOT_FOUND before prepare can help. Bootstrap it here,
@@ -128,15 +128,15 @@ else
   log "vendor/oxide submodule: already initialized"
 fi
 
-# The vendored oxide l1-contracts build (l1-bridge prebuild → build-oxide-tee.mjs)
+# The vendored oxide l1-contracts build (SDK prebuild → build-oxide-tee.mjs)
 # runs `yarn install`, and that project pins yarn@4.5.2 via corepack. yarn is not
 # a dependency we install, so make sure the corepack-managed shim exists.
 if ! command -v yarn >/dev/null 2>&1; then
   if command -v corepack >/dev/null 2>&1; then
     step "Pre-flight: enabling corepack (provides yarn shim for vendored oxide build)"
-    corepack enable 2>/dev/null || warn "corepack enable failed — run it manually if the l1-bridge prebuild fails"
+    corepack enable 2>/dev/null || warn "corepack enable failed — run it manually if the vendor oxide prebuild fails"
   else
-    warn "yarn not found and corepack unavailable — the l1-bridge prebuild (build-oxide-tee.mjs) will fail."
+    warn "yarn not found and corepack unavailable — the vendor oxide prebuild (build-oxide-tee.mjs) will fail."
     warn "  → use Node ≥ 16.10 (ships corepack) and run 'corepack enable', or 'npm i -g yarn@4.5.2'."
   fi
 fi
@@ -144,7 +144,7 @@ fi
 # ── Plan summary ─────────────────────────────────────────────────────────────
 step "Plan"
 log "Repo:        $REPO_ROOT"
-log "Will wipe:   dist/, *.tsbuildinfo, contracts artifacts, Forge out/cache, native/build/, Pods, Metro/Expo caches"
+log "Will wipe:   dist/, *.tsbuildinfo, contracts artifacts, native/build/, Pods, Metro/Expo caches"
 log "Will keep:   node_modules, lockfiles, .env, CRS files, DB volumes, git state"
 [[ $RESET_DEPS -eq 1 ]]  && warn "--reset-deps:  will also wipe ALL node_modules + lockfiles and reinstall"
 [[ $RESET_CRS -eq 1 ]]   && warn "--reset-crs:   will delete CRS files and re-download (slow)"
@@ -163,7 +163,7 @@ fi
 step "1/5  Wiping build artifacts"
 
 # Root packages: dist/ + tsbuildinfo
-for pkg in core contracts sdk front-core proving-progress l1-bridge web-bench; do
+for pkg in core contracts sdk front-core proving-progress web-bench; do
   rm_path "$REPO_ROOT/packages/$pkg/dist" \
           "$REPO_ROOT/packages/$pkg/tsconfig.tsbuildinfo"
 done
@@ -190,10 +190,6 @@ fi
 # with their own Nargo.toml, not built by scripts/build_contracts.sh. We deliberately
 # leave them alone — wiping would strand them with no rebuild path.
 
-# Forge artifacts (regenerated below by `forge build` in packages/l1-bridge)
-rm_path "$REPO_ROOT/packages/l1-bridge/out" \
-        "$REPO_ROOT/packages/l1-bridge/cache"
-
 # pxe-* runtime dirs (SDK + backend create these)
 find "$REPO_ROOT/packages" -type d -name 'pxe-*' -prune -exec rm -rf {} + 2>/dev/null || true
 
@@ -207,7 +203,6 @@ mobile_pkgs=(
   obsidion/react-native-keys
   obsidion/front-core-mobile
   obsidion/sdk-mobile
-  obsidion/l1-bridge-mobile
 )
 for pkg in "${mobile_pkgs[@]}"; do
   rm_path "$REPO_ROOT/packages/mobile/$pkg/dist" \
@@ -296,16 +291,10 @@ else
 fi
 
 # ── 3. Root build chain ──────────────────────────────────────────────────────
-# Order: Noir contracts → Forge contracts → TS backend chain.
-# pnpm build:backend only typechecks TS; Noir and Forge compilation are separate
-# entry points (build-contracts and l1-bridge:build:contracts respectively).
+# Order: Noir contracts → TS backend chain. pnpm build:backend only typechecks TS;
+# Noir compilation remains a separate entry point.
 step "3/5  Compiling Noir contracts (pnpm build-contracts)"
 run_in "$REPO_ROOT" pnpm build-contracts
-
-step "3/5  Compiling L1 Solidity contracts (forge build)"
-command -v forge >/dev/null 2>&1 \
-  || fail "forge not found in PATH. Install Foundry: curl -L https://foundry.paradigm.xyz | bash && foundryup"
-run_in "$REPO_ROOT/packages/l1-bridge" forge build
 
 step "3/5  Building TS backend chain (pnpm build:backend)"
 run_in "$REPO_ROOT" pnpm build:backend

@@ -1,14 +1,14 @@
 /**
  * Shared, fail-closed resolution of the PasswordFPC for backend fee payment.
  *
- * The bridge-relayer (`createRelayerBackend`) and the email-registry JWK cron both need to, on
- * testnet+: validate `FPC_PASSWORD`, look up the deployed PasswordFPC address from the registry,
- * register it on their PXE so `fee_entrypoint_private` resolves during simulation, and obtain the
- * `{ address, password }` source used to build a `PasswordFPCPaymentMethod` per transaction.
+ * The email-registry JWK cron needs to, on testnet+: validate `FPC_PASSWORD`, look up the deployed
+ * PasswordFPC address from the registry, register it on its PXE so `fee_entrypoint_private`
+ * resolves during simulation, and obtain the `{ address, password }` source used to build a
+ * `PasswordFPCPaymentMethod` per transaction.
  *
  * This was duplicated in both callers; extracting it keeps the fail-closed semantics in one place
  * and makes the three failure branches unit-testable without standing up a real PXE. It throws on
- * every failure — callers decide how to surface it (the relayer aborts startup, the cron exits).
+ * every failure — callers decide how to surface it (the cron exits).
  */
 
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
@@ -18,7 +18,7 @@ import type { ContractName } from "@obsidion/core/types"
 import { DEFAULT_CONTRACTS } from "@obsidion/sdk"
 import { assertFpcPassword } from "../secrets/assertFpcPassword.js"
 
-/** The PasswordFPC fee source threaded to BridgeService → L2Claimer (and the JWK cron). */
+/** The PasswordFPC fee source threaded to the JWK cron. */
 export interface PasswordFpcSource {
   address: AztecAddress
   password: string

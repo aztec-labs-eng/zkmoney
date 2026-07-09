@@ -1,11 +1,9 @@
-# Backend stack — base compose. Used directly for staging; testnet overlays via docker-compose.testnet.yml.
+# Backend stack — base compose.
 # Env vars: see packages/backend/.env.example. Long-lived services read from AWS SSM when
 # OBSIDION_SECRETS_SOURCE=aws + OBSIDION_TIER are set.
 #
 # Usage (run from repo root):
-#   docker compose -f iac/backend-compose/docker-compose.yml \
-#                  [-f iac/backend-compose/docker-compose.testnet.yml] \
-#                  --env-file <env> up -d
+#   docker compose -f iac/backend-compose/docker-compose.yml --env-file <env> up -d
 
 x-common: &common
   restart: unless-stopped
@@ -44,10 +42,8 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      POSTGRES_MULTIPLE_DATABASES: email_registry,ens_gateway,bridge_relayer
+      POSTGRES_MULTIPLE_DATABASES: email_registry
       EMAIL_REGISTRY_DB_PASSWORD: ${EMAIL_REGISTRY_DB_PASSWORD:?required}
-      ENS_GATEWAY_DB_PASSWORD: ${ENS_GATEWAY_DB_PASSWORD:?required}
-      BRIDGE_RELAYER_DB_PASSWORD: ${BRIDGE_RELAYER_DB_PASSWORD:?required}
     volumes:
       - ./postgres-init.sh:/init/postgres-init.sh:ro
     entrypoint: ["/bin/sh", "-c"]
@@ -112,37 +108,6 @@ services:
       postgres: { condition: service_healthy }
       postgres-multidb-init: { condition: service_completed_successfully }
 
-  # GATEWAY_SIGNER_PRIVATE_KEY, DEPLOYER_PRIVATE_KEY, L1_RPC_URL are loaded from
-  # /obsidion/<tier>/ens-gateway/ via loadSecretsIntoEnv() at startup
-  # when OBSIDION_TIER is set.
-  ens-gateway:
-    <<: *common
-    build:
-      context: ../..
-      dockerfile: iac/backend-compose/Dockerfile.service
-      args:
-        SERVICE_DIR: packages/backend/ens-gateway
-    environment:
-      NETWORK: ${NETWORK:-testnet}
-      PORT: 5030
-      DATABASE_URL: postgresql://ens_gateway:${ENS_GATEWAY_DB_PASSWORD:?required}@postgres:5432/ens_gateway
-      OBSIDION_SECRETS_SOURCE: ${OBSIDION_SECRETS_SOURCE:-env}
-      OBSIDION_TIER: ${OBSIDION_TIER:-}
-      AWS_REGION: ${AWS_REGION:-eu-west-2}
-      ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-}
-      AZTEC_NODE_URL: ${AZTEC_NODE_URL:-}
-      RELAYER_URL: ${RELAYER_URL:-https://relayer.dev.zk.money}
-      RELAYER_CLIENT_SECRET: ${RELAYER_CLIENT_SECRET:-}
-    ports: ["5030:5030"]
-    depends_on:
-      postgres: { condition: service_healthy }
-      postgres-multidb-init: { condition: service_completed_successfully }
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:5030/health || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
   # fees is a health-check stub after alpha's FPC refactor (commit 0eb2285e2)
   # consolidated ObsidionFPC + App Attest into the sponsor-zk on-chain flow.
   # Kept in compose so the deploy host still publishes a /fees route.
@@ -168,34 +133,6 @@ services:
       # other routers but left /health under the same prefix. The container
       # serves the path correctly; the in-container probe just has to match.
       test: ["CMD-SHELL", "wget -qO- http://localhost:5040/fees/api/health || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
-  # RELAYER_PRIVATE_KEY, L1_RPC_URL, AZTEC_NODE_URL, ADMIN_SECRET_KEY are
-  # loaded from /obsidion/<tier>/bridge-relayer/ via loadSecretsIntoEnv()
-  # at startup when OBSIDION_TIER is set.
-  bridge-relayer:
-    <<: *common
-    build:
-      context: ../..
-      dockerfile: iac/backend-compose/Dockerfile.service
-      args:
-        SERVICE_DIR: packages/backend/bridge-relayer
-    environment:
-      NETWORK: ${NETWORK:-testnet}
-      PORT: 3457
-      DATABASE_URL: postgresql://bridge_relayer:${BRIDGE_RELAYER_DB_PASSWORD:?required}@postgres:5432/bridge_relayer
-      OBSIDION_SECRETS_SOURCE: ${OBSIDION_SECRETS_SOURCE:-env}
-      OBSIDION_TIER: ${OBSIDION_TIER:-}
-      AWS_REGION: ${AWS_REGION:-eu-west-2}
-      ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-}
-    ports: ["3457:3457"]
-    depends_on:
-      postgres: { condition: service_healthy }
-      postgres-multidb-init: { condition: service_completed_successfully }
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3457/health || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3

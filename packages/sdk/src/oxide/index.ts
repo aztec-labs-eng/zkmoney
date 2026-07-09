@@ -10,6 +10,8 @@ export {
   NoteStage,
 } from "./token_operations_collector.js"
 
+export { computeStealthRecipientHash } from "./contentHash.js"
+
 export type {
   CollectedTokenEffects,
   BridgeAssertions,

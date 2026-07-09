@@ -10,7 +10,6 @@ packages:
   - packages/backend/email-registry
   - packages/backend/fees
   - packages/cli/xmtp-bot
-  - packages/l1-bridge
   - packages/web-bench
   - packages/web-faucet
   - packages/paylink-web
@@ -35,13 +34,11 @@ packages:
   #   - oxide-client: canonical claim/transfer/withdraw orchestration
   #     (`submit()`); L2Claimer + the SDK's token-operation path call into it directly.
   #   - resolver-lib: TS mirror of resolver_circuit / content_hash.nr
-  #     (computeSharedSecret / deriveRecipientHash / deriveRecoveryAddress);
-  #     consumed by the l1-bridge SIPA-resolution parity test. Node-only
-  #     (native secp256k1).
+  #     (computeSharedSecret / deriveRecipientHash / deriveRecoveryAddress).
+  #     Node-only (native secp256k1).
   # `tee-attestation`, `tee-local`, `tee-proxy` exist upstream but are NOT
-  # imported by any workspace consumer (attestation moved into oxide-lib;
-  # `generateTestAttestation` is vendored into packages/l1-bridge/test-utils),
-  # so they're omitted from this list.
+  # imported by any workspace consumer (attestation moved into oxide-lib), so
+  # they're omitted from this list.
   # build-oxide-tee.mjs handles the build order + the refund-circuit stubs +
   # the oxide-client sipa.ts/barrel exclusion that drops the unbuilt
   # noir-contracts.js dependency.

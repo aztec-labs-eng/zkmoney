@@ -11,7 +11,6 @@ overrides:
   '@aztec/bb.js': workspace:*
   '@obsidion/front-core': workspace:../obsidion/front-core-mobile
   '@obsidion/sdk': workspace:../obsidion/sdk-mobile
-  '@obsidion/l1-bridge': workspace:../obsidion/l1-bridge-mobile
   '@oxide/l1-contracts': workspace:../obsidion/l1-contracts-mobile
   zod: ^3.23.8
   valtio: 2.1.8
@@ -501,18 +500,6 @@ importers:
         specifier: ^5.3.3
         version: 5.9.3
 
-  obsidion/l1-bridge-mobile:
-    dependencies:
-      '@aztec/foundation':
-        specifier: workspace:*
-        version: link:../../aztec/foundation
-      '@obsidion/l1-bridge-impl':
-        specifier: link:../../../l1-bridge
-        version: link:../../../l1-bridge
-      typescript:
-        specifier: ^5.3.3
-        version: 5.9.3
-
   obsidion/l1-contracts-mobile:
     dependencies:
       '@oxide/l1-contracts-impl':
@@ -630,9 +617,6 @@ importers:
       '@obsidion/front-core':
         specifier: workspace:../obsidion/front-core-mobile
         version: link:../obsidion/front-core-mobile
-      '@obsidion/l1-bridge':
-        specifier: workspace:../obsidion/l1-bridge-mobile
-        version: link:../obsidion/l1-bridge-mobile
       '@obsidion/proving-progress':
         specifier: link:../../proving-progress
         version: link:../../proving-progress

@@ -49,26 +49,10 @@ services:
         awslogs-group: /obsidion/dev/email-registry-jwk-cron
         awslogs-create-group: "false"
 
-  ens-gateway:
-    logging:
-      driver: awslogs
-      options:
-        awslogs-region: ${AWS_REGION:-eu-west-2}
-        awslogs-group: /obsidion/dev/ens-gateway
-        awslogs-create-group: "false"
-
   fees:
     logging:
       driver: awslogs
       options:
         awslogs-region: ${AWS_REGION:-eu-west-2}
         awslogs-group: /obsidion/dev/fees
-        awslogs-create-group: "false"
-
-  bridge-relayer:
-    logging:
-      driver: awslogs
-      options:
-        awslogs-region: ${AWS_REGION:-eu-west-2}
-        awslogs-group: /obsidion/dev/bridge-relayer
         awslogs-create-group: "false"

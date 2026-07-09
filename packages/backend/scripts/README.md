@@ -20,25 +20,6 @@ pnpm run:deploy -n sandbox --version 0.9.0 --includes oidcKeyRegistry
 pnpm run:deploy -n testnet --version 0.9.0 --recompilePaylinks
 ```
 
-## Fund a testnet address
-
-`pnpm fund:testnet <aztec-address> <amount-usdc>` funds an arbitrary Aztec testnet address with private asserted-token USDC over the L1 stealth-deposit path. It derives a one-off stealth deposit address from a per-run seed + nonce, asks the live `StealthDepositFactory` for the deployable CREATE2 address, mints the L1 shortfall to it (you must hold a registered oxide minter key), then POSTs `/sweep` to a bridge-relayer that owns the TEE-signed L2 claim. Sepolia/testnet only; the relayer defaults to loopback. Stealth deposit addresses are one-shot — pass `--nonce` to target a fresh address for the same recipient.
-
-```bash
-FUNDER_MINTER_PRIVATE_KEY="0x..." pnpm fund:testnet 0x<aztec-addr> 100
-```
-
-| Flag | Env | Description |
-| ---- | --- | ----------- |
-| — | `FUNDER_MINTER_PRIVATE_KEY` | **Required** — oxide token minter key (or `--funderPrivateKey`) |
-| `--relayerUrl <url>` | `RELAYER_URL` | Bridge-relayer URL (default `http://127.0.0.1:3457`) |
-| `--allowRemoteRelayer` | `ALLOW_REMOTE_RELAYER` | Permit a non-loopback HTTPS relayer |
-| `--relayerClientSecret <v>` | `EXPO_PUBLIC_RELAYER_CLIENT_SECRET` | `X-Obsidion-Client` header (required for a remote relayer) |
-| `--l1RpcUrl <url>` | `L1_RPC_URL_TESTNET` | Sepolia RPC URL |
-| `--nonce <int>` | — | Force a fresh stealth deposit address for the same recipient |
-| `--addressRegistryUrl <url>` | `ADDRESS_REGISTRY_URL` | Override the address registry |
-| `--yes`, `-y` | — | Skip the confirmation prompt |
-
 ## Network Defaults
 
 When you select a network, URLs and chain IDs are automatically configured:
@@ -63,7 +44,7 @@ deployed.
 | D    | SponsorFPC     | Deploy our Sponsored FPC with fee juice bridging from L1                                   |
 | D2   | ObsidionFPC    | Deploy ObsidionFPC (admin authority + initial cert-chain trust)                            |
 | E    | Contracts      | Deploy oidcKeyRegistry, obsidionAccount, etc.                                                |
-| F0   | L1 Bridge      | `--deployL1`: **sandbox only** — deploy the local L1 stack (MockERC20, OxidePortal, Pool) + mint test tokens. On testnet+ there is nothing to deploy: token/portal are oxide-deployed (env-registry manifest / sync-from-oxide) |
+| F0   | Local L1 Stack | `--deployL1`: **sandbox only** — deploy the local L1 stack (OxideTestERC20, OxidePortal, Pool) + mint test tokens. On testnet+ there is nothing to deploy: token/portal are oxide-deployed (env-registry manifest / sync-from-oxide) |
 | F    | Tokens         | **Sandbox-only.** Deploy the consolidated L2 bridge/token (assertedToken; display symbol "USDC") — fires on `--deployTokens`, `--tokens assertedToken`, or `--includes assertedToken`. Any token flag on testnet+ aborts the run |
 | F2   | Portal Init    | **Sandbox-only.** Link the locally-deployed L1 portal to the L2 bridge (oxide portals arrive pre-initialized) |
 | G    | Paylinks       | Patch Noir sources with assertedToken address, compile, register classes                   |

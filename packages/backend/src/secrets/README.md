@@ -13,7 +13,7 @@ service-specific path, then merges them into `process.env`.
 
 - `<env>` is the deployment **tier**, one of `dev`, `staging`, `prod`. The
   tier is orthogonal to the L2 network the services point at.
-- `<service>` is a slug like `bridge-relayer` or `email-registry-jwk`.
+- `<service>` is a slug like `email-registry-jwk` or `account-service`.
 - `<KEY>` is the env-var name (e.g. `RELAYER_PRIVATE_KEY`).
 
 Each parameter is a `SecureString`; its `Value` is the env-var value
@@ -26,10 +26,8 @@ values when both define the same key.
 | --------------------------------------- | ------------------------- | ------------------------------------------------------------------ |
 | `/obsidion/<env>/common/`               | every loader-aware service | `L1_RPC_URL`, `ADMIN_SECRET_KEY`                                  |
 | `/obsidion/<env>/deploy/`               | `scripts/deploy.ts` (CI)  | `L1_PRIVATE_KEY`, `DEPLOYER_PRIVATE_KEY` *(reads ADMIN + L1_RPC from common)* |
-| `/obsidion/<env>/bridge-relayer/`       | `bridge-relayer/app.ts`   | `RELAYER_PRIVATE_KEY`, `AZTEC_NODE_URL`, `DATABASE_URL` (rds-bootstrap) |
 | `/obsidion/<env>/fees/`                 | `fees/app.ts`             | *(empty after FPC refactor 0eb2285e2 — sponsor-zk is on-chain)*    |
 | `/obsidion/<env>/email-registry-jwk/`   | `email-registry-jwk-cron` | *(none; reads ADMIN_SECRET_KEY from common)*                       |
-| `/obsidion/<env>/ens-gateway/`          | `ens-gateway/app.ts`      | `GATEWAY_SIGNER_PRIVATE_KEY`, `RESOLVER_ADDRESS`, `ROLLUP_ID`, `APP_ATTEST_ENABLED`, `DATABASE_URL` (rds-bootstrap) |
 | `/obsidion/<env>/account-service/`      | `account-service/app.ts`  | `OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN`, `OXIDE_ACCOUNT_BUNDLER_KMS_KEY_ARN`, `OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN`, `OXIDE_ACCOUNT_REGISTRY`, `OXIDE_ACCOUNT_FACTORY`, `OXIDE_ACCOUNT_PAYMASTER`, `OXIDE_ACCOUNT_L1_RPC_URL`, `OXIDE_ACCOUNT_CHAIN_ID`, `DATABASE_URL` (rds-bootstrap) *(operator keys are KMS arns in staging/prod — §4.7 custody; raw `*_PRIVATE_KEY` is dev/IS_TEST_MODE only)* |
 | `/obsidion/<env>/email-registry/`       | `email-registry/app.ts`   | `DATABASE_URL` (rds-bootstrap)                                     |
 | `/obsidion/<env>/mailgun-deliver/`      | `mailgun-deliver` Lambda  | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `MAILGUN_FROM`                |
@@ -40,8 +38,8 @@ values when both define the same key.
 ```ts
 import { loadSecretsIntoEnv } from "../../src/secrets/index.js"
 
-await loadSecretsIntoEnv({ environment: "staging", service: "bridge-relayer" })
-// process.env now has: RELAYER_PRIVATE_KEY, AZTEC_NODE_URL (from /staging/bridge-relayer/)
+await loadSecretsIntoEnv({ environment: "staging", service: "email-registry" })
+// process.env now has: DATABASE_URL (from /staging/email-registry/)
 //                      L1_RPC_URL, ADMIN_SECRET_KEY (from /staging/common/)
 ```
 

@@ -53,9 +53,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Init l1-bridge submodules
-        run: git submodule update --init --recursive packages/l1-bridge/lib
-
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
@@ -98,8 +95,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build l1-bridge (materializes @oxide/l1-contracts/dest)
-        run: cd packages/l1-bridge && forge build && pnpm build
+      - name: Build vendor @oxide/* (materializes @oxide/l1-contracts/dest)
+        run: node scripts/build-oxide-tee.mjs
 
       - name: Build @obsidion/core
         run: pnpm --filter @obsidion/core build

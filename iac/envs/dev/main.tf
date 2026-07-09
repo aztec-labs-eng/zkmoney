@@ -13,15 +13,13 @@ locals {
   secrets = {
     common = {
       L1_RPC_URL       = "L1 RPC URL — same endpoint for every service in this tier"
-      ADMIN_SECRET_KEY = "Aztec admin account secret key — used by deploy.ts, bridge-relayer fee sponsorship, and email-registry-jwk-cron"
-      FPC_PASSWORD     = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC, and by the bridge-relayer (follow-up) to pay fees. High-entropy CSPRNG, ≤31 printable-ASCII chars, e.g. openssl rand -base64 24 | tr -d '=+/' | head -c 31"
+      ADMIN_SECRET_KEY = "Aztec admin account secret key — used by deploy.ts and email-registry-jwk-cron"
+      FPC_PASSWORD     = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC. High-entropy CSPRNG, ≤31 printable-ASCII chars, e.g. openssl rand -base64 24 | tr -d '=+/' | head -c 31"
     }
     compose = {
       NETWORK                    = "L2 network slug: testnet | mainnet | sandbox"
       POSTGRES_PASSWORD          = "Postgres superuser password (compose-time only)"
       EMAIL_REGISTRY_DB_PASSWORD = "Per-service Postgres role password"
-      ENS_GATEWAY_DB_PASSWORD    = "Per-service Postgres role password"
-      BRIDGE_RELAYER_DB_PASSWORD = "Per-service Postgres role password"
       OBSIDION_SECRETS_SOURCE    = "Set to `aws` so loader-aware services fetch from Parameter Store"
       OBSIDION_TIER              = "Set to `dev`"
       AWS_REGION                 = "Set to `eu-west-2`"
@@ -50,20 +48,6 @@ locals {
       # EMAIL_REGISTRY_URL is read from /compose/ by the deploy workflow (same
       # value used at runtime — no point duplicating).
     }
-    bridge-relayer = {
-      RELAYER_PRIVATE_KEY = "Bridge relayer L1 EOA private key"
-      AZTEC_NODE_URL      = "Aztec node URL the relayer connects to"
-      # Shared X-Obsidion-Client bearer; gate lives in the CF Function below, not in the service.
-      # To rotate: `aws ssm put-parameter --overwrite ...` then `terraform apply` so the data
-      # source re-reads the value and the CF Function republishes with the new SECRET literal.
-      RELAYER_CLIENT_SECRET = "Shared bearer token for X-Obsidion-Client — enforced at the CloudFront edge, not by the relayer service"
-      # Added 2026-05-28 for oxide v4.3.0 integration. Switches the relayer's TEE signer from a
-      # local secp256k1 key to the oxide-published enclave at TEE_ENCLAVE_HTTP_URL; local mode
-      # is sandbox-only. See packages/backend/bridge-relayer/src/createRelayerBackend.ts
-      # resolveTeeSigner() for the runtime switch logic.
-      TEE_BACKEND          = "TEE signer backend: 'local' (sandbox) or 'remote' (testnet/prod)"
-      TEE_ENCLAVE_HTTP_URL = "Oxide enclave HTTP endpoint (testnet value: http://54.235.34.228:8080/rpc)"
-    }
     fees = {
       # Empty for now. Alpha's FPC refactor (commit 0eb2285e2) folded App Attest
       # + Quote + ObsidionFPC into the sponsor-zk on-chain flow, so the fees
@@ -75,31 +59,14 @@ locals {
       # ADMIN_SECRET_KEY comes from /common/. Service-specific values would
       # land here if any get added later.
     }
-    ens-gateway = {
-      GATEWAY_SIGNER_PRIVATE_KEY = "ENS CCIP-Read response signer"
-      # Written by deploy-ens-dev after resolver deploy; "REPLACE" sentinel = no resolver yet.
-      RESOLVER_ADDRESS = "L1 OffchainResolver contract address (0x-prefixed, 42 chars)"
-      # L2 rollup id the tag resolver uses to scope tag lookups (e.g. testnet rollup id).
-      # Empty string disables tag scoping; production should set explicitly.
-      ROLLUP_ID = "L2 rollup id used by the tag resolver"
-      # Feature flag string `true` / `false`. Gates the App Attest middleware on
-      # registerTag / updateTag / attestKey routes — production sets `true`.
-      APP_ATTEST_ENABLED = "Enable App Attest middleware on tag-mutating routes (true|false)"
-      # Feature flag string `true` / `false`. When `true`, skips App Attest signature
-      # verification, Schnorr signature verification, and rate limiting — for dev
-      # tier convenience. Production sets `false` (or leaves unset).
-      IS_TEST_MODE = "Skip attest/Schnorr/rate-limit checks (true|false)"
-    }
   }
 
-  # Subdomain → { origin_id, port } for public services; relayer is shared-secret-gated.
+  # Subdomain → { origin_id, port } for public services.
   # The address-registry is served by its own S3+CloudFront distribution below.
   cf_routes = {
     email   = { origin_id = "email-registry", port = 5010 }
     paylink = { origin_id = "paylink-storage", port = 5020 }
-    ens     = { origin_id = "ens-gateway", port = 5030 }
     fees    = { origin_id = "fees", port = 5040 }
-    relayer = { origin_id = "bridge-relayer", port = 3457 }
   }
 }
 
@@ -128,10 +95,8 @@ locals {
     "postgres",
     "email-registry",
     "email-registry-jwk-cron",
-    "ens-gateway",
     "paylink-storage",
     "fees",
-    "bridge-relayer",
   ]
 }
 
@@ -226,15 +191,6 @@ data "aws_iam_policy_document" "dev_deploy" {
       "ssm:DescribeParameters",
     ]
     resources = ["arn:aws:ssm:${var.aws_region}:*:parameter/obsidion/dev/*"]
-  }
-
-  # Narrow PutParameter: deploy-ens-dev writes the on-chain resolver address
-  # back to SSM after deploy-sepolia.ts emits it. Scoped to the single key
-  # so the OIDC role can't accidentally overwrite any other secret value
-  # (writes should be tighter than reads).
-  statement {
-    actions   = ["ssm:PutParameter"]
-    resources = ["arn:aws:ssm:${var.aws_region}:*:parameter/obsidion/dev/ens-gateway/RESOLVER_ADDRESS"]
   }
 
   statement {
@@ -369,79 +325,6 @@ resource "aws_acm_certificate_validation" "edge" {
   validation_record_fqdns = [for r in aws_route53_record.edge_validation : r.fqdn]
 }
 
-# Live read of the relayer's shared-secret header value. Baked into the
-# `relayer_auth` CF Function source on every apply, so manual rotations
-# via `aws ssm put-parameter --overwrite` propagate to the edge on the
-# next `terraform apply` without touching this file. depends_on ensures
-# the parameter exists on first apply (the module.secrets module creates
-# it with the standard "REPLACE" placeholder + ignore_changes lifecycle).
-#
-# ─── Operator rotation runbook ─────────────────────────────────────────────
-#
-# RELAYER_CLIENT_SECRET is a shared bearer; rotating it requires updating
-# every caller in sync. There is no zero-downtime path today (the CF
-# Function holds a single literal). Plan a 5-10 minute maintenance window.
-#
-#   1. Mint a new value (32+ bytes of random):
-#        new=$(openssl rand -hex 32)
-#
-#   2. Update the SSM parameter:
-#        aws ssm put-parameter --overwrite --region eu-west-2 \
-#          --name /obsidion/dev/bridge-relayer/RELAYER_CLIENT_SECRET \
-#          --type SecureString --value "$new"
-#
-#   3. Run `terraform apply` from iac/envs/dev/ — the data source re-reads
-#      and CloudFront republishes the function with the new literal.
-#      Propagation to all edge POPs takes 1-2 minutes.
-#
-#   4. Update every client that holds the secret BEFORE the new literal
-#      goes live (or rapidly after, accepting brief 401s):
-#        - Mobile builds: EXPO_PUBLIC_RELAYER_CLIENT_SECRET in .env, rebuild
-#        - Web bench / any scripted callers
-#
-# If you need true zero-downtime rotation later: the CF Function would
-# need to accept either of two valid secrets during a transition window
-# (`SECRET_PRIMARY` + `SECRET_SECONDARY`), driven by two SSM parameters.
-# Out of scope until rotation cadence matters.
-data "aws_ssm_parameter" "relayer_client_secret" {
-  name       = "/obsidion/${local.env}/bridge-relayer/RELAYER_CLIENT_SECRET"
-  depends_on = [module.secrets]
-}
-
-# Relayer subdomain auth gate. `cf.updateRequestOrigin` doesn't actually swap
-# CloudFront's chosen origin connection for custom HTTP origins on the same
-# domain — confirmed empirically on 2026-05-19 — so we couldn't multiplex
-# six services through one distribution + a routing function. Instead we use
-# one distribution per service (below) and keep only this small viewer-request
-# function for the relayer's shared-secret header check, attached to the
-# relayer distribution alone.
-resource "aws_cloudfront_function" "relayer_auth" {
-  name    = "obsidion-dev-relayer-auth"
-  runtime = "cloudfront-js-2.0"
-  comment = "Gate relayer.<dev_zone> on X-Obsidion-Client shared secret"
-  publish = true
-  # GET /health is allowlisted so blackbox monitoring + the CloudFront
-  # origin health check (if ever enabled) can probe the relayer without
-  # holding the shared secret. All other paths require the X-Obsidion-Client
-  # header. GET-only — POST /health would still be rejected, blocking the
-  # obvious "send junk to /health" abuse vector.
-  code = <<-EOT
-    var RELAYER_CLIENT_SECRET = ${jsonencode(nonsensitive(data.aws_ssm_parameter.relayer_client_secret.value))}
-
-    function handler(event) {
-      var req = event.request
-      if (req.method === 'GET' && req.uri === '/health') {
-        return req
-      }
-      var hdr = req.headers['x-obsidion-client']
-      if (!hdr || hdr.value !== RELAYER_CLIENT_SECRET) {
-        return { statusCode: 401, statusDescription: 'Unauthorized' }
-      }
-      return req
-    }
-  EOT
-}
-
 # One CloudFront distribution per public service. All point at the same
 # EIP-bound host on different ports (the dev tier's compose-on-VM shape).
 # http-only on the origin side — CloudFront-to-origin runs over the public
@@ -461,9 +344,6 @@ module "service_edge" {
 
   cache_ttl       = { min = 0, default = 0, max = 0 }
   forward_headers = ["Host", "Authorization", "Origin", "X-Obsidion-Client"]
-
-  # Only the relayer distribution carries the shared-secret auth gate.
-  viewer_request_function_arn = each.key == "relayer" ? aws_cloudfront_function.relayer_auth.arn : null
 
   tags = {
     env       = "dev"

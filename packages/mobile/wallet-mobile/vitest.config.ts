@@ -42,7 +42,6 @@ export default defineConfig({
       "@obsidion/front-core": path.resolve(__dirname, "./test/shims/frontCore.ts"),
       "@obsidion/front-core-impl": path.resolve(__dirname, "./test/shims/frontCore.ts"),
       "@obsidion/contracts": path.resolve(__dirname, "./test/shims/contracts.ts"),
-      "@obsidion/l1-bridge": path.resolve(__dirname, "../../l1-bridge/src/index.ts"),
       // @oxide/l1-contracts isn't installed in the mobile workspace (Metro maps it
       // at bundle time; a mobile wrapper handles tsc). For Vitest, resolve the built
       // vendor output directly so the a1 onboarding hook + its tests can use the

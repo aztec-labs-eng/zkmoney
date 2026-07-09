@@ -11,8 +11,7 @@
 //                         after `isSpent` is already true, so it never throws and
 //                         never blocks `done` — a missing link is fine, a wrong
 //                         link is not.
-import { TEEPortalAbi } from "@obsidion/l1-bridge"
-
+import { OxidePortalAbi } from "@oxide/l1-contracts"
 import { type Hex, type PublicClient, decodeFunctionData } from "viem"
 
 /**
@@ -21,8 +20,8 @@ import { type Hex, type PublicClient, decodeFunctionData } from "viem"
  * needed to decode calldata — the `@oxide/l1-contracts` barrel is not imported
  * (Metro-safety + realm decoupling); the struct layout matches the compiled
  * `PoolAbi` byte-for-byte so `decodeFunctionData` succeeds. `processData` is the
- * ABI-encoded `OxidePortal.withdraw(WithdrawArgs)` calldata, decoded via the mirrored
- * l1-bridge `TEEPortalAbi` to recover each `withdrawalId`.
+ * ABI-encoded `OxidePortal.withdraw(WithdrawArgs)` calldata, decoded via `OxidePortalAbi`
+ * to recover each `withdrawalId`.
  */
 const POOL_WITHDRAWAL_ABI = [
   {
@@ -145,7 +144,7 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
   async isSpent(withdrawalId: Hex): Promise<boolean> {
     return (await this.client.readContract({
       address: this.portal,
-      abi: TEEPortalAbi,
+      abi: OxidePortalAbi,
       functionName: "$isWithdrawalSpent",
       args: [withdrawalId],
     })) as boolean
@@ -172,7 +171,7 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
         const end = start + this.logRangeBlocks - 1n < toBlock ? start + this.logRangeBlocks - 1n : toBlock
         const logs = await this.client.getContractEvents({
           address: this.portal,
-          abi: TEEPortalAbi,
+          abi: OxidePortalAbi,
           eventName: "WithdrawFromAztec",
           args: { recipient },
           fromBlock: start,
@@ -239,7 +238,7 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
   private decodeWithdrawalId(processData: Hex): Hex | undefined {
     let decoded
     try {
-      decoded = decodeFunctionData({ abi: TEEPortalAbi, data: processData })
+      decoded = decodeFunctionData({ abi: OxidePortalAbi, data: processData })
     } catch {
       return undefined
     }

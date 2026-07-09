@@ -73,15 +73,7 @@ KMS doesn't give you an EOA; it gives you a keypair. The address is just
 
 ### Usage
 
-```sh
-# bridge-relayer L1 EOA
-node iac/scripts/kms-eoa-address.mjs \
-  $(terraform -chdir=iac/envs/staging output -raw bridge_relayer_l1_eoa_key_arn)
-
-# ens-gateway CCIP-Read signer
-node iac/scripts/kms-eoa-address.mjs \
-  $(terraform -chdir=iac/envs/staging output -raw ens_gateway_signing_key_arn)
-```
+This was used for the retired bridge-relayer L1 EOA and ens-gateway CCIP-Read signer. Keep the helper for historical key audits; no live service in this branch should require those outputs.
 
 Prints the 0x-prefixed Ethereum address to stdout. Requires `aws` CLI on PATH and standard AWS
 credential resolution (profile / env / SSO / IMDS). Imports `keccak256` from `viem` (already in the

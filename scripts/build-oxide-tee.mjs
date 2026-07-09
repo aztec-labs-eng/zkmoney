@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Build glue: @obsidion/l1-bridge, @obsidion/sdk, and @obsidion/bridge-relayer
-// import from `@oxide/*` vendored packages via their `"./*": "./dest/*"`
-// exports maps, so each package's dest/ must exist before tsc / vitest run.
+// Build glue for vendored `@oxide/*` packages. Workspace packages import these
+// via `"./*": "./dest/*"` exports maps, so each package's dest/ must exist
+// before tsc / vitest run.
 //
 // The vendored yarn-project packages have a yarn `packageManager`
 // declaration that prevents `pnpm --filter` from running their build scripts.
@@ -31,7 +31,7 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const REPO_ROOT = resolve(HERE, "../../..")
+const REPO_ROOT = resolve(HERE, "..")
 const VENDOR_ROOT = resolve(REPO_ROOT, "vendor/oxide")
 const YARN_PROJECT = resolve(VENDOR_ROOT, "yarn-project")
 const L1_CONTRACTS = resolve(VENDOR_ROOT, "l1-contracts")
@@ -153,7 +153,7 @@ for (const stub of [
 const tscCandidates = [
   resolve(REPO_ROOT, "node_modules/.bin/tsc"),
   resolve(REPO_ROOT, "packages/core/node_modules/.bin/tsc"),
-  resolve(REPO_ROOT, "packages/l1-bridge/node_modules/.bin/tsc"),
+  resolve(REPO_ROOT, "packages/sdk/node_modules/.bin/tsc"),
 ]
 const tsc = tscCandidates.find((p) => existsSync(p))
 if (!tsc) {

@@ -58,8 +58,8 @@ jobs:
         # `@oxide/oxide-client/capsules.js`. That subpath resolves through the
         # package's exports map to `vendor/oxide/yarn-project/oxide-client/dest/`,
         # so we need the vendor packages compiled before vitest runs. Mirrors
-        # the prebuild hook in packages/l1-bridge/package.json.
-        run: node packages/l1-bridge/scripts/build-oxide-tee.mjs
+        # the prebuild hook in packages/sdk/package.json.
+        run: node scripts/build-oxide-tee.mjs
 
       - name: Install mobile nested workspace
         working-directory: packages/mobile

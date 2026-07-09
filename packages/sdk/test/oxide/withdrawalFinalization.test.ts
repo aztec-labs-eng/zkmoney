@@ -1,4 +1,4 @@
-import { TEEPortalAbi } from "@obsidion/l1-bridge"
+import { OxidePortalAbi } from "@oxide/l1-contracts"
 import { type Hex, type PublicClient, encodeFunctionData } from "viem"
 import { describe, expect, it, vi } from "vitest"
 
@@ -56,7 +56,7 @@ const POOL_ABI = [
 
 function encodeWithdrawProcessData(withdrawalId: Hex, recipient: Hex, amount: bigint): Hex {
   return encodeFunctionData({
-    abi: TEEPortalAbi,
+    abi: OxidePortalAbi,
     functionName: "withdraw",
     args: [
       {

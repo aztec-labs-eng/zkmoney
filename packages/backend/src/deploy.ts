@@ -67,6 +67,7 @@ import {
 } from "./deploy.types.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
+import type { Address, PublicClient, WalletClient } from "viem"
 dotenv.config()
 
 // ─────────────────────────────────────────────────────────────
@@ -74,6 +75,10 @@ dotenv.config()
 // ─────────────────────────────────────────────────────────────
 
 const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as const
+const OXIDE_TEST_TOKEN_DECIMALS = 6
+const CAPS_RATE = 10n ** 18n
+const CAPS_GLOBAL_LIMIT = 500_000n * 10n ** 18n
 
 // Network defaults. Private-API RPC URLs (Alchemy, Infura) must come from env.
 const NETWORK_DEFAULTS = {
@@ -93,6 +98,122 @@ const NETWORK_DEFAULTS = {
     l1ChainId: L1_CHAIN_ID.MAINNET,
   },
 } as const
+
+interface AztecL1Wiring {
+  registry: Address
+  rollup: Address
+  inbox: Address
+  outbox: Address
+  rollupVersion: bigint
+}
+
+async function deployLocalSandboxL1Stack(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  aztec: AztecL1Wiring,
+): Promise<{ tokenPortal: Address; testToken: Address; pool: Address }> {
+  const {
+    OxidePortalAbi,
+    OxidePortalBytecode,
+    OxideTestERC20Abi,
+    OxideTestERC20Bytecode,
+    PoolAbi,
+    PoolBytecode,
+  } = await import("@oxide/l1-contracts")
+  const account = walletClient.account!
+  const owner = account.address
+
+  const tokenHash = await walletClient.deployContract({
+    account,
+    chain: walletClient.chain!,
+    abi: OxideTestERC20Abi,
+    bytecode: OxideTestERC20Bytecode,
+    args: ["USD Coin", "USDC", owner],
+  })
+  const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
+  const testToken = tokenReceipt.contractAddress!
+
+  const poolHash = await walletClient.deployContract({
+    account,
+    chain: walletClient.chain!,
+    abi: PoolAbi,
+    bytecode: PoolBytecode,
+    args: [aztec.rollup, owner],
+  })
+  const poolReceipt = await publicClient.waitForTransactionReceipt({ hash: poolHash })
+  const pool = poolReceipt.contractAddress!
+
+  const portalHash = await walletClient.deployContract({
+    account,
+    chain: walletClient.chain!,
+    abi: OxidePortalAbi,
+    bytecode: OxidePortalBytecode,
+    args: [
+      owner,
+      pool,
+      ZERO_ADDRESS,
+      ZERO_ADDRESS,
+      testToken,
+      {
+        inbox: aztec.inbox,
+        outbox: aztec.outbox,
+        rollup: aztec.rollup,
+        registry: aztec.registry,
+        frozenNotesRefundVerifier: ZERO_ADDRESS,
+        frozenDepositRefundVerifier: ZERO_ADDRESS,
+        unprocessedDepositRefundVerifier: ZERO_ADDRESS,
+        rollupVersion: aztec.rollupVersion,
+      },
+      CAPS_RATE,
+      CAPS_GLOBAL_LIMIT,
+    ],
+  })
+  const portalReceipt = await publicClient.waitForTransactionReceipt({ hash: portalHash })
+  const tokenPortal = portalReceipt.contractAddress!
+
+  return { tokenPortal, testToken, pool }
+}
+
+async function initializeLocalSandboxPortal(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  portalAddress: Address,
+  l2BridgeAddress: AztecAddress,
+): Promise<void> {
+  const { OxidePortalAbi } = await import("@oxide/l1-contracts")
+  const { getContract } = await import("viem")
+  const portal = getContract({
+    address: portalAddress,
+    abi: OxidePortalAbi,
+    client: { public: publicClient, wallet: walletClient },
+  })
+  const hash = await portal.write.initialize([l2BridgeAddress.toString()], {
+    account: walletClient.account!,
+    chain: walletClient.chain!,
+  })
+  await publicClient.waitForTransactionReceipt({ hash })
+}
+
+async function mintTestTokens(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  tokenAddress: Address,
+  recipient: Address,
+  amount: bigint,
+): Promise<void> {
+  const { OxideTestERC20Abi } = await import("@oxide/l1-contracts")
+  const { getContract } = await import("viem")
+  const token = getContract({
+    address: tokenAddress,
+    abi: OxideTestERC20Abi,
+    client: { public: publicClient, wallet: walletClient },
+  })
+  const hash = await token.write.mint([recipient, amount], {
+    account: walletClient.account!,
+    chain: walletClient.chain!,
+  })
+  await publicClient.waitForTransactionReceipt({ hash })
+}
 
 // ─────────────────────────────────────────────────────────────
 // Helper Functions
@@ -1862,12 +1983,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       })
 
       if (isSandbox) {
-        const { deployBridgeContracts, mintTestTokens } = await import("@obsidion/l1-bridge")
-
         const nodeInfo = await node.getNodeInfo()
         const l1Addrs = nodeInfo.l1ContractAddresses
 
-        const l1Deployment = await deployBridgeContracts(l1Wallet as any, l1Public as any, {
+        const l1Deployment = await deployLocalSandboxL1Stack(l1Wallet, l1Public, {
           registry: l1Addrs.registryAddress.toString() as `0x${string}`,
           rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
           inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
@@ -1879,7 +1998,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         l1TokenAddress = l1Deployment.testToken
 
         console.log(`   ✅ TokenPortal: ${l1PortalAddress}`)
-        console.log(`   ✅ MockERC20:   ${l1TokenAddress}`)
+        console.log(`   ✅ OxideTestERC20: ${l1TokenAddress}`)
 
         saveL1Addresses(
           network,
@@ -1897,7 +2016,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           ? options.depositorAddress
           : "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
         const depositor = depositorAddr as `0x${string}`
-        const mintAmount = 10000n * 10n ** 6n // 10,000 USDC-decimals test tokens
+        const mintAmount = 10000n * 10n ** BigInt(OXIDE_TEST_TOKEN_DECIMALS)
 
         const ethTxHash = await l1Wallet.sendTransaction({
           to: depositor,
@@ -1908,8 +2027,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         console.log(`   ✅ Sent 10 ETH to depositor ${depositor}`)
 
         await mintTestTokens(
-          l1Wallet as any,
-          l1Public as any,
+          l1Wallet,
+          l1Public,
           l1TokenAddress! as `0x${string}`,
           depositor,
           mintAmount,
@@ -1919,7 +2038,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)
       console.error(`   ❌ L1 deployment failed: ${errorMsg}`)
-      errors.push({ contractName: "l1-bridge" as any, error: errorMsg })
+      errors.push({ contractName: "localL1Sandbox" as any, error: errorMsg })
     }
   }
 
@@ -2050,7 +2169,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const { createPublicClient, createWalletClient, http } = await import("viem")
         const { privateKeyToAccount } = await import("viem/accounts")
         const { foundry } = await import("viem/chains")
-        const { initializePortal } = await import("@obsidion/l1-bridge")
+        const { OxidePortalAbi } = await import("@oxide/l1-contracts")
 
         const _l1Key = (process.env.L1_PRIVATE_KEY_SANDBOX ??
           process.env.L1_PRIVATE_KEY) as `0x${string}`
@@ -2090,16 +2209,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             const portalBridge = (
               (await l1Public.readContract({
                 address: l1PortalAddress as `0x${string}`,
-                abi: [
-                  {
-                    name: "$l2Bridge",
-                    type: "function",
-                    inputs: [],
-                    outputs: [{ type: "bytes32" }],
-                    stateMutability: "view",
-                  },
-                ],
-                functionName: "$l2Bridge",
+                abi: OxidePortalAbi,
+                functionName: "$l2Portal",
               })) as `0x${string}`
             ).toLowerCase()
 
@@ -2126,9 +2237,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           } else {
             console.log(`\n📦 Step F2: Initializing L1 portal → L2 bridge link...`)
 
-            await initializePortal(
-              l1Wallet as any,
-              l1Public as any,
+            await initializeLocalSandboxPortal(
+              l1Wallet,
+              l1Public,
               l1PortalAddress as `0x${string}`,
               AztecAddress.fromString(l2BridgeAddress),
             )

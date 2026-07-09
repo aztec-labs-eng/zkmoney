@@ -53,7 +53,7 @@ import { splitSecpCoord } from "@oxide/oxide-lib/types.js"
 import { decodeAttestationTbs } from "@oxide/oxide-lib/attestation/attestation_tbs.js"
 import { getCertStagingEntries } from "@oxide/oxide-lib/attestation/cabundle.js"
 import { hashPcr0 } from "@oxide/oxide-lib/attestation/pcr0.js"
-import type { TestAttestationFixture } from "@obsidion/l1-bridge"
+import type { TestAttestationFixture } from "./gen_test_attestation.js"
 
 import { AssertedTokenContract } from "@obsidion/contracts"
 import { Network, type NetworkType } from "../../../src/index.js"
