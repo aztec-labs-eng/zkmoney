@@ -1082,9 +1082,11 @@ focused/unfocused overlay shared with the L2 `ContactAmountFlow` send screen) in
 `AppTheme.background` panel that rises with the keyboard and fades when it is dismissed. The
 Confirm-details sheet (frame 7585-11142) is `ReceiveConfirmSheet`, presented inline on the amount
 module via `floatingSheet`: a back-chevron + centered "Confirm details" header, a
-purple→cyan-bordered "Receive from `<addr>`" row, a Date/Fees/Estimated-time/[divider]/Amount table,
-the Token/Network card, and a "Confirm & Send" CTA that hands off to the external wallet immediately
-(no 5s window). The received-transfer detail (frames 7585-11350/11455) is a dedicated
+purple→cyan-bordered "Receive from `<addr>`" row, a Date/Fee/Estimated-time/Amount/[divider]/You'll-receive
+table, the Token/Network card, and a "Confirm & Send" CTA that hands off to the external wallet immediately
+(no 5s window). The Fee row shows the live protocol deposit fee (read from `depositFeeStore`, ~$0.25, with
+a `DEPOSIT_FEE_USD_FALLBACK` until it resolves) and the emphasized "You'll receive" line is the entered
+amount minus that fee, so the deduction is explicit before signing. The received-transfer detail (frames 7585-11350/11455) is a dedicated
 `ReceiveDetailSheet` (hosted by `NativeReceiveDetail` as a scrim + bottom-anchored card): a
 "Received" pill + the amount + the "Receive from `<addr>`" card + a
 Date/Fees/Estimated-time/[divider]/Status row + the Token/Network card. The Status shows an
@@ -1965,7 +1967,12 @@ is open, plus the WC receipt) instead of ens-gateway push — for third-party de
 first observable signal is the broadcast note by design — and the gateway's TTL/expiry model becomes
 the resolver retention window. New over the legacy flow: the fee-floor pre-check blocks sub-fee
 sends before signing (`amount > depositFee` — the pool hard-reverts at or below it, and a
-third-party sender has no client guard), and `recoverable` records surface the `recoverERC20` exit
+third-party sender has no client guard). The same live `depositFee` (formatted from the hook state,
+`DEPOSIT_FEE_USD_FALLBACK` until it resolves) is also surfaced across every deposit surface so the
+user sees the deduction up front — the two confirm sheets (`WalletDetail` `DepositConfirmationSheet`,
+`ReceiveConfirmSheet`) show a Fee row plus a net "you'll receive" amount, and the address-only screens
+(`ManualTransfer`, `ReceiveEthAddress`) carry a Fee row on their Token/Network detail card. And
+`recoverable` records surface the `recoverERC20` exit
 (`runSipaRecovery`: recovery key derived on-device from the stealth scalar + note secret,
 fail-closed on an address mismatch, EIP-191 signature, submitted through the connected wallet to the
 user's own L1 address, record flips `recovered` on confirmation).

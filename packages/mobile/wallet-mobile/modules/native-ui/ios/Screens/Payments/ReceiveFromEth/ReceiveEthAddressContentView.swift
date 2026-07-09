@@ -237,6 +237,11 @@ struct ReceiveEthAddressContentView: View {
                         .foregroundColor(AppTheme.primaryText)
                 }
             }
+            detailRow(label: "Fee") {
+                Text(feeText)
+                    .font(.scaledSen(14, weight: .semibold))
+                    .foregroundColor(AppTheme.primaryText)
+            }
         }
         .padding(24)
         .background(AppTheme.cardSurface)
@@ -369,6 +374,16 @@ struct ReceiveEthAddressContentView: View {
             OneTimeAddressInfoCard()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Protocol fee deducted from the deposit before it lands on L2.
+    private var feeText: String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencySymbol = "$"
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: viewModel.depositFeeUsd)) ?? "$0.00"
     }
 
     /// `0x4a88F2(...)3d6A9f` — first 8 + "(...)" + last 6, matching Figma.

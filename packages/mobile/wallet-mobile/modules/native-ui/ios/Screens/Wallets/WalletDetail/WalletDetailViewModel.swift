@@ -10,5 +10,7 @@ class WalletDetailViewModel: ObservableObject {
     @Published var balance: String = ""
     @Published var balanceLoading: Bool = false
     @Published var currency: String = "USDC"
+    /// Fixed protocol fee deducted from the deposit before it lands on L2.
+    @Published var depositFeeUsd: Double = 0.25
     @Published var txStatus: String = "idle"
 }

@@ -42,6 +42,12 @@ public class NativeManualTransferModule: Module {
                 }
             }
 
+            Prop("depositFeeUsd") { (view, fee: Double?) in
+                DispatchQueue.main.async {
+                    view.viewModel.depositFeeUsd = fee ?? 0.25
+                }
+            }
+
             Prop("isGenerating") { (view, generating: Bool?) in
                 DispatchQueue.main.async {
                     view.viewModel.isGenerating = generating ?? false

@@ -12,5 +12,7 @@ class ReceiveEthAddressViewModel: ObservableObject {
     @Published var depositAddress: String = ""
     @Published var tokenSymbol: String = "USDC"
     @Published var networkName: String = "Ethereum (ERC20)"
+    /// Fixed protocol fee deducted from the deposit before it lands on L2.
+    @Published var depositFeeUsd: Double = 0.25
     @Published var isGenerating: Bool = false
 }

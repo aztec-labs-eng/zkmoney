@@ -1297,6 +1297,8 @@ export interface NativeWalletDetailViewProps extends ViewProps {
   balance: string
   balanceLoading?: boolean
   currency: string
+  /** Fixed protocol fee (USD) deducted from the deposit before it lands on L2. */
+  depositFeeUsd?: number
   txStatus: string
   onAddFundsTap?: (event: { nativeEvent: { amount: string } }) => void
   onAmountChipTap?: (event: { nativeEvent: { amount: string } }) => void
@@ -1315,6 +1317,8 @@ export interface NativeManualTransferViewProps extends ViewProps {
   networkName: string
   /** Optional remote URL for the token logo. Falls back to a rendered "$" icon. */
   tokenLogoUrl?: string
+  /** Fixed protocol fee (USD) deducted from the deposit before it lands on L2. */
+  depositFeeUsd?: number
   /** True while a regenerate call is in flight — the refresh icon shows a spinner. */
   isGenerating: boolean
   /**
@@ -1346,6 +1350,8 @@ export interface NativeReceiveEthAddressViewProps extends ViewProps {
   tokenSymbol: string
   /** Display name for the supported chain, e.g. "Ethereum (ERC20)". */
   networkName: string
+  /** Fixed protocol fee (USD) deducted from the deposit before it lands on L2. */
+  depositFeeUsd?: number
   /** True while a regenerate call is in flight. */
   isGenerating: boolean
   onCopyTap?: () => void
@@ -1378,6 +1384,8 @@ export interface NativeReceiveEthAmountViewProps extends ViewProps {
   balance: string
   currency: string
   networkName: string
+  /** Fixed protocol fee (USD) deducted from the deposit before it lands on L2. */
+  depositFeeUsd?: number
   /** "idle" | "awaiting_signature" — drives the CTA loading state. */
   txStatus: string
   onSendMoney?: (event: { nativeEvent: { amount: string } }) => void

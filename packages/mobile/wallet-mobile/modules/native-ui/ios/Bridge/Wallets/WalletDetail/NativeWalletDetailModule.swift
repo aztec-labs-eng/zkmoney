@@ -65,6 +65,12 @@ public class NativeWalletDetailModule: Module {
                 }
             }
 
+            Prop("depositFeeUsd") { (view, fee: Double?) in
+                DispatchQueue.main.async {
+                    view.viewModel.depositFeeUsd = fee ?? 0.25
+                }
+            }
+
             Prop("txStatus") { (view, status: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.txStatus = status ?? "idle"

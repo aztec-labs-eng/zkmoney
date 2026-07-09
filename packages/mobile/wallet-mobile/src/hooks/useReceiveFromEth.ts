@@ -42,6 +42,7 @@ import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wa
 import { L1_RPC_URL, NETWORK, OXIDE_ENV_OVERRIDE } from "../config"
 import { asyncStorageAdapter } from "../platform"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { DEPOSIT_FEE_USD_FALLBACK } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { Network, readDepositFee, resolveSipaAddress } from "@obsidion/sdk"
 import type { WalletItemData } from "../../modules/native-ui"
@@ -605,11 +606,19 @@ export function useReceiveFromEth({
     ? "" // EIP-681 path: the user's address is unknown until they sign.
     : truncateAddress(walletConnect.connectedAddress ?? "")
 
+  // The protocol deducts this fixed fee from every L1→L2 deposit before it
+  // lands on L2. Surface the live on-chain value; fall back until it resolves.
+  const depositFeeUsd =
+    depositFeeFloor !== null
+      ? Number(formatUnits(depositFeeFloor, TOKEN_DECIMALS))
+      : DEPOSIT_FEE_USD_FALLBACK
+
   // ── Grouped props for the four native screens ───────────────────────────────
   const addressProps = {
     depositAddress: sipaAddress ?? "",
     tokenSymbol: "USDC",
     networkName,
+    depositFeeUsd,
     isGenerating,
     onCopyTap: handleCopy,
     onShareTap: handleShare,
@@ -629,6 +638,7 @@ export function useReceiveFromEth({
     balance: formatBalanceDisplay(walletConnect.balance),
     currency: "USDC",
     networkName,
+    depositFeeUsd,
     txStatus: walletConnect.txStatus,
     onSendMoney: handleSendMoney,
     onBack: () => setStep("picker"),

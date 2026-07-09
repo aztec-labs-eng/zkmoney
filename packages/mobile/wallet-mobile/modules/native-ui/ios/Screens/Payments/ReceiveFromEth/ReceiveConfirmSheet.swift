@@ -14,8 +14,12 @@ import SwiftUI
 struct ReceiveConfirmSheet: View {
     /// The connected wallet address funds are received from (display-truncated).
     let fromAddress: String
-    /// Formatted amount, e.g. "$100".
+    /// Gross amount debited on L1, e.g. "$100.00".
     let amountText: String
+    /// Amount that lands on L2 after the protocol fee, e.g. "$99.75".
+    let netAmountText: String
+    /// Formatted protocol fee, e.g. "$0.25".
+    let feeText: String
     let currency: String
     let networkName: String
     var onBack: () -> Void = {}
@@ -91,10 +95,11 @@ struct ReceiveConfirmSheet: View {
     private var detailsCard: some View {
         VStack(spacing: 20) {
             row("Date", dateText)
-            row("Fees", "Free")
+            row("Fee", feeText)
             row("Estimated time", "~15 minutes")
+            row("Amount", amountText)
             Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
-            row("Amount", amountText, emphasized: true)
+            row("You'll receive", netAmountText, emphasized: true)
         }
         .padding(24)
         .frame(maxWidth: .infinity)
@@ -163,7 +168,9 @@ struct ReceiveConfirmSheet: View {
             Spacer()
             ReceiveConfirmSheet(
                 fromAddress: "0x4a88F2(...)0E3d6A9f",
-                amountText: "$100",
+                amountText: "$100.00",
+                netAmountText: "$99.75",
+                feeText: "$0.25",
                 currency: "USDC",
                 networkName: "Ethereum (ERC20)"
             )

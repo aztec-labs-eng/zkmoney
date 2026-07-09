@@ -16,6 +16,8 @@ class ReceiveEthAmountViewModel: ObservableObject {
     @Published var balance: String = ""
     @Published var currency: String = "USDC"
     @Published var networkName: String = "Ethereum (ERC20)"
+    /// Fixed protocol fee deducted from the deposit before it lands on L2.
+    @Published var depositFeeUsd: Double = 0.25
     /// "idle" | "awaiting_signature" — drives the CTA loading state.
     @Published var txStatus: String = "idle"
 }

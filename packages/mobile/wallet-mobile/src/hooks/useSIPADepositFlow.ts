@@ -39,6 +39,7 @@ import { clearReceiveEthReturnPending } from "../wallet/pendingReceiveEthReturn"
 import { L1_RPC_URL, NETWORK, OXIDE_ENV_OVERRIDE } from "../config"
 import { asyncStorageAdapter } from "../platform"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { DEPOSIT_FEE_USD_FALLBACK } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { SIPADepositStore, type SIPADepositRecord } from "@obsidion/front-core"
 import {
@@ -844,6 +845,13 @@ export function useSIPADepositFlow({
     onBack: () => setDepositFlowVisible(false),
   }
 
+  // The protocol deducts this fixed fee from every L1→L2 deposit before it
+  // lands on L2. Surface the live on-chain value; fall back until it resolves.
+  const depositFeeUsd =
+    depositFeeFloor !== null
+      ? Number(formatUnits(depositFeeFloor, TOKEN_DECIMALS))
+      : DEPOSIT_FEE_USD_FALLBACK
+
   const walletDetailProps = {
     walletName: selectedExternalWallet?.name ?? walletConnect.connectedWalletName ?? "Wallet",
     walletAddress: selectedExternalWallet
@@ -859,6 +867,7 @@ export function useSIPADepositFlow({
       walletConnect.balance !== null ? `$${parseFloat(walletConnect.balance).toFixed(4)}` : "—",
     balanceLoading: walletConnect.balanceStatus === "loading",
     currency: "USDC",
+    depositFeeUsd,
     txStatus: walletConnect.txStatus,
     onAddFundsTap: handleDepositAddFunds,
     onAmountChipTap: () => {},
@@ -870,6 +879,7 @@ export function useSIPADepositFlow({
     tokenSymbol: "USDC",
     networkName: NETWORK === Network.SANDBOX ? "Anvil (Local)" : "Ethereum (ERC20)",
     qrPayload: manualTransferQrPayload,
+    depositFeeUsd,
     isGenerating: manualIsGenerating,
     validityNote:
       "Single-use address — send once, within 24 hours. Get a fresh one for the next deposit.",

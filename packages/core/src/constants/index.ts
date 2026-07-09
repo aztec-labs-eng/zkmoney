@@ -175,6 +175,10 @@ export const DEFAULT_DECIMALS = 18
 export const USDC_DECIMALS = 6
 export const FEE_JUICE_DECIMALS = 0
 
+// Shown for the L1→L2 deposit fee until the live value from `depositFeeStore`
+// resolves, so the UI never renders a blank or misleading "free" fee.
+export const DEPOSIT_FEE_USD_FALLBACK = 0.25
+
 // ── Chain ────────────────────────────────────────────────────────────
 
 export const L1_CHAIN_ID = {

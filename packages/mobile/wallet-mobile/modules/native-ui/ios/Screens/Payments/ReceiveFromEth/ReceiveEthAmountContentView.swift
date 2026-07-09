@@ -100,6 +100,8 @@ struct ReceiveEthAmountContentView: View {
             ReceiveConfirmSheet(
                 fromAddress: viewModel.walletAddress,
                 amountText: confirmAmountText,
+                netAmountText: confirmNetText,
+                feeText: feeText,
                 currency: viewModel.currency,
                 networkName: viewModel.networkName,
                 onBack: {
@@ -315,8 +317,31 @@ struct ReceiveEthAmountContentView: View {
         }
     }
 
+    private var enteredAmountValue: Double {
+        Double(amountText.replacingOccurrences(of: ",", with: ".")) ?? 0
+    }
+
+    private func formatUsd(_ value: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencySymbol = "$"
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: value)) ?? "$0.00"
+    }
+
     private var confirmAmountText: String {
-        "$\(amountText)"
+        formatUsd(enteredAmountValue)
+    }
+
+    /// Protocol fee, formatted for the confirm sheet.
+    private var feeText: String {
+        formatUsd(viewModel.depositFeeUsd)
+    }
+
+    /// Amount that lands on L2 after the fee — floored at zero.
+    private var confirmNetText: String {
+        formatUsd(max(0, enteredAmountValue - viewModel.depositFeeUsd))
     }
 
     private func openConfirm() {

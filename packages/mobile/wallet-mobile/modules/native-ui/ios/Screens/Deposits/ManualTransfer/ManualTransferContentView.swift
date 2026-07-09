@@ -56,6 +56,16 @@ struct ManualTransferContentView: View {
         }
     }
 
+    /// Protocol fee deducted from the deposit before it lands on L2.
+    private var feeText: String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencySymbol = "$"
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: viewModel.depositFeeUsd)) ?? "$0.00"
+    }
+
     private func dismissBack(animateOut: @escaping () -> Void) -> () -> Void {
         return {
             animateOut()
@@ -188,6 +198,13 @@ struct ManualTransferContentView: View {
                         .foregroundColor(.white)
                 }
                 .frame(width: 24, height: 24)
+            }
+
+            infoCard(label: "Fee", value: feeText) {
+                Image(systemName: "minus.circle")
+                    .font(.system(size: 16))
+                    .foregroundColor(.white)
+                    .frame(width: 24, height: 24)
             }
 
             destinationAddressCard

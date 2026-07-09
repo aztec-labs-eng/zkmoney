@@ -48,22 +48,38 @@ struct WalletDetailContentView: View {
         formatDisplayAmount(amountText)
     }
 
+    /// Amount that actually lands on L2 — the deposit minus the fixed protocol
+    /// fee, floored at zero. Surfaced so the user sees they receive less than
+    /// they deposit.
+    private var netReceiveUsd: Double {
+        max(0, (enteredAmount ?? 0) - viewModel.depositFeeUsd)
+    }
+
     private var receiveDisplayAmount: String {
-        hasInsufficientBalance ? "0.00" : displayAmount
+        hasInsufficientBalance ? "0.00" : String(format: "%.2f", netReceiveUsd)
     }
 
-    private var recipientAmountColor: Color {
-        amountIsValid && !hasInsufficientBalance ? AppTheme.accentGreen : AppTheme.primaryText
-    }
-
-    private var confirmationAmountText: String {
-        guard let value = enteredAmount else { return "$0.00" }
+    private func formatUsd(_ value: Double) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.currencySymbol = "$"
         formatter.minimumFractionDigits = 2
         formatter.maximumFractionDigits = 2
         return formatter.string(from: NSNumber(value: value)) ?? "$0.00"
+    }
+
+    private var feeText: String { formatUsd(viewModel.depositFeeUsd) }
+
+    private var recipientAmountColor: Color {
+        amountIsValid && !hasInsufficientBalance ? AppTheme.accentGreen : AppTheme.primaryText
+    }
+
+    private var confirmationAmountText: String {
+        formatUsd(enteredAmount ?? 0)
+    }
+
+    private var confirmationNetText: String {
+        formatUsd(netReceiveUsd)
     }
 
     var body: some View {
@@ -105,6 +121,8 @@ struct WalletDetailContentView: View {
                 fromPerson: fromPerson,
                 toPerson: toPerson,
                 amountText: confirmationAmountText,
+                netAmountText: confirmationNetText,
+                feeText: feeText,
                 currency: viewModel.currency,
                 onClose: { showDepositConfirmation = false },
                 onConfirm: submitDeposit
@@ -176,6 +194,7 @@ struct WalletDetailContentView: View {
                 person: toPerson,
                 balanceText: "$0",
                 amountColor: recipientAmountColor,
+                amountCaption: hasInsufficientBalance ? nil : "after \(feeText) fee",
                 cornerStyle: .roundedBottom,
                 amount: {
                     Text("+\(receiveDisplayAmount)")
@@ -313,7 +332,12 @@ struct WalletDetailContentView: View {
 private struct DepositConfirmationSheet: View {
     let fromPerson: TransferAmountPerson
     let toPerson: TransferAmountPerson
+    /// Gross amount debited on L1.
     let amountText: String
+    /// Amount that lands on L2 after the protocol fee.
+    let netAmountText: String
+    /// Formatted protocol fee, e.g. "$0.25".
+    let feeText: String
     let currency: String
     var onClose: () -> Void = {}
     var onConfirm: () -> Void = {}
@@ -361,7 +385,7 @@ private struct DepositConfirmationSheet: View {
             ConfirmationSheetPartyCard(
                 name: toPerson.name,
                 handle: toPerson.handle,
-                trailingText: "+\(amountText)",
+                trailingText: "+\(netAmountText)",
                 trailingColor: AppTheme.accentGreen
             ) {
                 GradientInitialAvatar(
@@ -377,7 +401,7 @@ private struct DepositConfirmationSheet: View {
     private var detailsBlock: some View {
         VStack(spacing: 8) {
             ConfirmationSheetDetailRow(label: "Estimated time", value: "~5 minutes")
-            ConfirmationSheetDetailRow(label: "Fees", value: "0 \(currency)")
+            ConfirmationSheetDetailRow(label: "Fee", value: feeText)
         }
         .frame(maxWidth: .infinity)
     }
