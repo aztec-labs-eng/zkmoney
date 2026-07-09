@@ -23,8 +23,8 @@ export interface TxInspection {
 }
 
 /**
- * The mined tx effect carries only the fee, not the gas split — L2/DA gas is
- * metered on the proven kernel tail (`wallet.lastGasUsed`), so pass it in.
+ * The mined tx effect carries only the fee, not the L2/DA gas split — pass
+ * `gasUsed` when available (e.g. from proven kernel tail public inputs).
  */
 export async function inspectTransaction(
   txHash: TxHash,

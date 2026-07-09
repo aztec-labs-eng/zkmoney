@@ -222,7 +222,7 @@ export function useSIPADepositFlow({
         if (cancelled || !tuple.l2SipaBroadcaster || !tuple.token) return
         const stealthKey = await getStealthKey()
         const broadcaster = SIPABroadcasterContract.at(
-          AztecAddress.fromString(tuple.l2SipaBroadcaster),
+          AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster),
           getSipaBroadcasterArtifact(),
           obsidionWallet as never,
         )
