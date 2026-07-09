@@ -5,7 +5,7 @@ public class NativeOnchainWithdrawModule: Module {
         Name("NativeOnchainWithdraw")
 
         View(NativeOnchainWithdrawExpoView.self) {
-            Events("onBack", "onSubmit", "onEditWallet", "onConnectWallet")
+            Events("onBack", "onSubmit", "onEditWallet", "onDeleteWallet", "onConnectWallet")
 
             Prop("visible") { (view, visible: Bool?) in
                 DispatchQueue.main.async {

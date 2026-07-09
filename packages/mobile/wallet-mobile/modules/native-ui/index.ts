@@ -241,6 +241,16 @@ export interface NativeOnchainWithdrawViewProps extends ViewProps {
       alias: string
     }
   }) => void
+  /**
+   * Confirm on the per-row "Remove wallet?" sheet. `address` + `provider`
+   * identify the saved contact being removed.
+   */
+  onDeleteWallet?: (event: {
+    nativeEvent: {
+      address: string
+      provider: string
+    }
+  }) => void
   /** "Connect your mobile wallet" card tap → opens the wallet picker. */
   onConnectWallet?: () => void
 }

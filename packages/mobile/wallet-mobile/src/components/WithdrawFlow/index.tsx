@@ -64,9 +64,10 @@ export interface WithdrawFlowNativeProps {
    */
   onActiveChange?: (active: boolean) => void
   /**
-   * Fires after a saved L1 recipient is written (edit-form save or a named
-   * form submit). Hosts wire it to their `refreshL1WalletContacts` so the
-   * `recentWallets` prop reflects the change immediately.
+   * Fires after a saved L1 recipient is written or removed (edit-form save, a
+   * named form submit, or a "Remove wallet?" confirm). Hosts wire it to their
+   * `refreshL1WalletContacts` so the `recentWallets` prop reflects the change
+   * immediately.
    */
   onRecentWalletsChanged?: () => void
 }
@@ -115,6 +116,7 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
       handleOnchainWithdrawBack,
       handleOnchainWithdrawSubmit,
       handleEditWallet,
+      handleDeleteWallet,
       handleConnectWallet,
       walletPickerVisible,
       walletPickerItems,
@@ -150,6 +152,7 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
           onBack={handleOnchainWithdrawBack}
           onSubmit={handleOnchainWithdrawSubmit}
           onEditWallet={handleEditWallet}
+          onDeleteWallet={handleDeleteWallet}
           onConnectWallet={handleConnectWallet}
         />
 

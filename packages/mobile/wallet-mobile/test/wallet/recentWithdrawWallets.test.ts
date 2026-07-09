@@ -11,6 +11,7 @@ function contact(o: {
   walletImageUrl?: string
   avatarUrl?: string
   replacedAddresses?: string[]
+  deletedAt?: number
   noWallet?: boolean
 }) {
   return {
@@ -26,6 +27,7 @@ function contact(o: {
           walletName: o.walletName,
           imageUrl: o.walletImageUrl,
           replacedAddresses: o.replacedAddresses,
+          deletedAt: o.deletedAt,
         },
   }
 }
@@ -150,5 +152,40 @@ describe("deriveRecentWithdrawWallets", () => {
     )
     expect(out).toHaveLength(1)
     expect(out[0].address).toBe("0xBB")
+  })
+
+  it("a tombstoned contact emits no row", () => {
+    const out = deriveRecentWithdrawWallets(
+      [contact({ address: "0xAA", provider: "rainbow", deletedAt: 500 })],
+      [],
+    )
+    expect(out).toEqual([])
+  })
+
+  it("suppresses deposit echoes at or before the removal, case-insensitively across providers", () => {
+    const out = deriveRecentWithdrawWallets(
+      [contact({ address: "0xAa", provider: "rainbow", deletedAt: 500 })],
+      [
+        deposit({ walletAddress: "0xaA", walletProvider: "metamask", startTime: 400 }),
+        deposit({ walletAddress: "0xAA", walletProvider: "rainbow", startTime: 500 }),
+      ],
+    )
+    expect(out).toEqual([])
+  })
+
+  it("a deposit newer than the removal revives the wallet", () => {
+    const out = deriveRecentWithdrawWallets(
+      [contact({ address: "0xAA", provider: "rainbow", deletedAt: 500 })],
+      [
+        deposit({
+          walletAddress: "0xAA",
+          walletProvider: "rainbow",
+          walletName: "Back",
+          startTime: 501,
+        }),
+      ],
+    )
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ address: "0xAA", alias: "Back", provenance: "deposit-attested" })
   })
 })
