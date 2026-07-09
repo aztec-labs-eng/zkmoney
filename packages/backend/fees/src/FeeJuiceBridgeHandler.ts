@@ -9,7 +9,7 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { createEthereumChain } from "@aztec/ethereum/chain"
 import { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
-import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
+import { isL1ToL2MessageReady, waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { retryUntil } from "@aztec/foundation/retry"
 import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -248,12 +248,18 @@ export class FeeJuiceBridgeHandler {
 
     this.logger.info(`Bridged tokens, waiting for L1->L2 message...`)
 
-    // Wait for message to be ready (send empty txs to advance blocks if needed)
-    // This is needed for local testing
-    // do not need this on testnet/mainnet
+    // The local sandbox mines blocks only when txs arrive, and a message is stamped
+    // `inbox lag + 1` checkpoints ahead of the tip — bounce empty txs until it's ready
+    // rather than guessing a fixed block count. Not needed on testnet/mainnet.
     if (mint && account) {
       console.log("sending empty txs to advance blocks")
-      await sendEmptyTxs(this.wallet as unknown as ObsidionWallet, account, 2)
+      const messageHash = Fr.fromHexString(result.messageHash)
+      const deadline = Date.now() + timeoutSeconds * 1000
+      while (!(await isL1ToL2MessageReady(this.wallet.node, messageHash))) {
+        // On deadline, fall through and let waitForL1ToL2MessageReady raise the timeout.
+        if (Date.now() > deadline) break
+        await sendEmptyTxs(this.wallet as unknown as ObsidionWallet, account, 1)
+      }
     }
 
     await waitForL1ToL2MessageReady(this.wallet.node, Fr.fromHexString(result.messageHash), {
@@ -266,9 +272,8 @@ export class FeeJuiceBridgeHandler {
     // v5 replaced isL1ToL2MessageSynced with getL1ToL2MessageCheckpoint,
     // which resolves to a checkpoint number once the message is synced.
     const isSynced = async () =>
-      (await this.wallet.node.getL1ToL2MessageCheckpoint(
-        Fr.fromHexString(result.messageHash),
-      )) !== undefined
+      (await this.wallet.node.getL1ToL2MessageCheckpoint(Fr.fromHexString(result.messageHash))) !==
+      undefined
     await retryUntil(isSynced, `L1 to L2 message ${result.messageHash} sync`, timeoutSeconds, 1)
     this.logger.info(`Message ${result.messageHash} synced by archiver`)
 

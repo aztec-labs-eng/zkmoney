@@ -8,9 +8,8 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FunctionSelector } from "@aztec/stdlib/abi"
 import type { FPCDeployer, RegisteredFPC } from "../../src/FPCDeployer.js"
 import type { FeeJuiceBridgeHandler } from "../../src/FeeJuiceBridgeHandler.js"
-import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { setupFeesTestHarnessWithBridge } from "../utils.js"
+import { setupFeesTestHarnessWithBridge, getSandboxGasSettings, deployDepositContract } from "../utils.js"
 import { PasswordFPCPaymentMethod } from "@obsidion/sdk"
 
 import dotenv from "dotenv"
@@ -39,9 +38,7 @@ describe("FeeJuiceBridgeHandler", () => {
     fpcDeployer = harness.fpcDeployer
     bridgeHandler = harness.bridgeHandler
     sponsoredFeePaymentMethod = harness.sponsoredFeePaymentMethod
-    gasSettings = GasSettings.fallback({
-      maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(1.5),
-    })
+    gasSettings = await getSandboxGasSettings(wallet.node)
   })
 
   it("encodes the password as a Noir str<31> argument", async () => {
@@ -96,28 +93,20 @@ describe("FeeJuiceBridgeHandler", () => {
     expect(finalBalance).toBeGreaterThanOrEqual(FEE_JUICE_AMOUNT)
   })
 
-  it("should be used to deploy token to L2", async () => {
+  it("should be used to deploy a contract to L2", async () => {
     const sendOptions = {
       from: deployerAccount.getAddress(),
       fee: {
         paymentMethod: new PasswordFPCPaymentMethod(PASSWORD, passwordFPC.address, gasSettings),
       },
     }
-    const token = await deployTestToken(
-      //@ts-ignore
+    const depositContract = await deployDepositContract(
       wallet,
       deployerAccount.getAddress(),
-      deployerAccount.getAddress(),
-      deployerAccount.getAddress(),
-      0n,
-      undefined,
-      "Test Token",
-      "TT",
-      18n,
       sendOptions,
     )
-    expect(token).toBeDefined()
-    console.log("Token deployed:", token.contract.address.toString())
+    expect(depositContract).toBeDefined()
+    console.log("Deposit contract deployed:", depositContract.address.toString())
   })
 
   it("fails with incorrect password", async () => {
@@ -132,19 +121,7 @@ describe("FeeJuiceBridgeHandler", () => {
       },
     }
     await expect(
-      deployTestToken(
-        //@ts-ignore
-        wallet,
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
-        0n,
-        undefined,
-        "Test Token",
-        "TT",
-        18n,
-        sendOptions,
-      ),
+      deployDepositContract(wallet, deployerAccount.getAddress(), sendOptions),
       // Bare toThrow(): a failing FPC fee-path private assert does not reliably surface the Noir
       // assert string (the sibling ObsidionFPC integration tests match nothing here either). Tighten
       // to /invalid password/ only after capturing the actual surfaced error from a live sandbox run.

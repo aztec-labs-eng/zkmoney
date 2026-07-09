@@ -161,7 +161,7 @@ Per-tx the FPC verifies:
 2. `tpkMHash` derived from `msg_sender()` matches the one bound in the proof.
 3. `certChainVkeyHash ∈ trusted_vkeys` (delayed-mutable list).
 4. `rootCaHash ∈ trusted_roots` (delayed-mutable list).
-5. Recursive UltraHonk proof of the cert chain (500 Fields).
+5. Recursive UltraHonk proof of the cert chain (458 on-chain Fields; bb.js may emit ~500).
 6. Grumpkin pubkey is on-curve.
 7. Date freshness: `date == pack_date(anchor_date)` and within 1 hour.
 8. Schnorr signature over `Poseidon2WithSeparator([date, tx_index, tpkMHash], selector)` with the
@@ -194,7 +194,7 @@ pipeline:
    `taggingPublicKey` is therefore always carried and is the _only_ public key the link holds — the
    recipient derives the other three master public keys (nullifier, incoming-viewing,
    outgoing-viewing) from `secret`, combines them with `taggingPublicKey` to reconstruct the
-   address, and never learns the tagging secret. There is no server and no encryption: the link is a
+   address, and never learns the tagging secret. In v5 `PublicKeys` exposes only `ivpkM` as a raw point and keeps the other master keys as hashes, so the SDK caches the derived raw paylink master keys locally and answers PXE key-validation lookups by `pkMHash`. There is no server and no encryption: the link is a
    bearer secret, so an encryption layer protected nothing. The fragment is never sent to a host,
    keeping the payload out of request logs and `Referer` headers.
 4. **Recipient** opens the link, decodes the fragment locally (no network call), and reconstructs
@@ -493,6 +493,8 @@ that swaps Aztec packages for the JSI forks at install time.
 | `@aztec/simulator`      | yes     | Not parameterizable.                                     |
 | `@aztec/pxe`            | **no**  | Used upstream; injected with our prover/simulator/store. |
 
+The `@aztec/foundation` fork keeps the upstream public API shape even where the implementation swaps WASM for JSI; in particular it exports `curves/bn254`'s `BaseFr` so upstream `@aztec/stdlib` branded field subtypes such as `BlockHash` can extend the unbranded scalar base during Metro evaluation, and it re-exports the `serialize` sink API (`BufferSink`, `serializeToSink`, `serializeArrayToSink`) used by v5 stdlib `toBuffer(sink?)` callers.
+
 **Overrides (`packages/mobile/package.json`):**
 
 - `@aztec/{foundation,noir-acvm_js,noir-noirc_abi,bb.js}` → workspace forks.
@@ -533,6 +535,34 @@ one binary across the migration cutover, the frozen v4 JS stack ships as a commi
 The v4 migration tests run in-repo against the snapshot (`generations/v4/tests`, driven by
 `packages/sdk/test/migration/run-migration-tests.sh`), so the dual-rollup e2e needs no separate v4
 worktree checkout.
+
+**The `GenerationStack` seam.** Above the JS/native forks, every generation is reached through one
+version-agnostic DTO interface (`GenerationStack` in `@obsidion/core/types`) so nothing above the
+seam branches on version. `packages/front-core/src/core/migration/` holds it: `makeV5GenerationStack`
+(canonical — `liveSend` delegates to the token layer, migration ops are no-ops) and
+`makeV4GenerationStack` (frozen — real `syncToFreeze`/`enumerateFrozenNotes`/`buildExitProof`, plus
+`liveSend` for the pre-cutover window when v4 is still canonical), both built from injected structural
+deps so no `@aztec/*` types cross the boundary (the v4 deps are constructed mobile-side from
+`sdk-mobile-v4`). `getGenerationStack(version)` is the sole version branch and wraps every adapter's
+`buildExitProof` output through the fail-closed exit-bundle codec — the frozen adapter is old, pinned
+code and its output is untrusted. `MigrationService` is the only consumer that instantiates a
+non-canonical stack. `detectGenerations` resolves canonicity from the node's `rollupVersion`
+(optionally cross-checked against the on-chain rollup registry via an injected `verifyCanonical` so a
+node cannot spoof a cutover — the registry read is injected to keep this module contract-call-free)
+and reports the migratable frozen set; `migrationCtaState` maps that to the prompt state, keeping a
+probe failure a distinct re-checkable `unknown` rather than folding it into "nothing to migrate". The
+migration itself is a resumable phase machine (`migrationFlow.ts` — `advanceMigration`) that survives
+a kill across the minutes-long L1 legs: it persists only progress markers (phase, freeze block,
+amount, the withdrawal tx ref) — never portal/recipient/L1-asset (KTD3, re-derived from chain on
+resume) — and reconciles the L1 withdrawal against chain before re-submitting, so a kill mid-broadcast
+cannot double-spend. Production backs `persist` with the same `RecordStorage` kernel as the bridge
+`WithdrawalStorage`. The `sdk-mobile-v4`-backed v4 exit is proven end-to-end through this seam by the
+dual-rollup harness (`run-migration-tests.sh`), which drives the real v4 UltraHonk exit through
+`makeV4GenerationStack`. The mobile surface (`wallet-mobile/src/migration/` — `MigrationFlowProvider`
++ `useMigrationDetection` + `MigrationProgressOverlay`, and the SwiftUI `NativeMigrationPrompt` screen)
+wraps `advanceMigration`/`detectGenerations` and mounts alongside `RefundFlowProvider`; it is staged
+against the tested front-core logic and lands on device once the `sdk-mobile-v4` steps (the v4 exit
+context) and the native v4 toolchain (U6) are wired in.
 
 **Oxide env selector.** `EXPO_PUBLIC_OXIDE_ENV` (`dev` | `staging`, default `staging`) picks which oxide manifest (§3.2.1) the wallet resolves at runtime, with no source edit; `EXPO_PUBLIC_OXIDE_VERSION` optionally re-pins the stream but is allowlisted to the parity-verified `{v4}` — any other value fails fast at config load (the vendored artifacts match exactly one deployed bytecode lineage). `wallet-mobile/src/config.ts` turns the selection into one `OXIDE_ENV_OVERRIDE` profile (the `dev` profile `OXIDE_DEV_ENV_PROFILE` from `@obsidion/core/constants`, or `undefined` for staging) and feeds that single value to **both** the release guards (via `resolveOxideEnvProfile`'s override arg) and the runtime `ContractService` (set on `contractServiceOptions.oxideEnvProfile` in `app/_layout.tsx`), so the guarded URL and the fetched URL can never diverge. `dev.json` is blocked from a release binary unless the local-smoke escape hatch `EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true` is set (§5.4).
 
