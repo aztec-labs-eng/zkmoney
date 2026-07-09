@@ -13,8 +13,10 @@
     "run:deploy": "rm -rf pxe-* && tsx scripts/deploy.ts",
     "run:deploy:sandbox": "rm -rf pxe-* && tsx scripts/deploy.ts --network sandbox",
     "run:deploy:testnet": "rm -rf pxe-* && tsx scripts/deploy.ts --network testnet",
-    "oxide:sandbox:deploy": "tsx scripts/deploySandboxOxide.ts",
+    "oxide:sandbox:deploy": "node ../../scripts/build-oxide-tee.mjs && tsx scripts/deploySandboxOxide.ts",
+    "oxide:sandbox:publish-fpc": "node ../../scripts/build-oxide-tee.mjs && tsx scripts/publishSandboxSponsoredFpc.ts",
     "oxide:sandbox:fund-sipa": "tsx scripts/fundSipaSandbox.ts",
+    "sandbox:fund-sponsor-fpc": "tsx scripts/fundSandboxSponsorFpc.ts",
     "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts",
     "test": "vitest run",
     "serve:registry": "node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./address-registry/serve.ts"
