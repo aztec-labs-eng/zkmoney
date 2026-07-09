@@ -284,6 +284,12 @@ function HomeWithAccount() {
     refreshL1WalletContacts().catch(console.warn)
   }, [depositFlow.sipaRecords, refreshL1WalletContacts])
 
+  // Saved-recipient writes from the withdraw flow (edit-form save / named form
+  // submit) — refresh so the picker's "Recent" list updates immediately.
+  const handleRecentWalletsChanged = useCallback(() => {
+    refreshL1WalletContacts().catch(console.warn)
+  }, [refreshL1WalletContacts])
+
   const terminalFlashTick = useBridgeTerminalFlashTick(depositFlow.sipaRecords)
 
   const contactsDirectoryForTx = useContactsDirectory()
@@ -957,6 +963,7 @@ function HomeWithAccount() {
         currentUserHandle={userHandle}
         recentWallets={recentWithdrawWallets}
         onActiveChange={setWithdrawFlowActive}
+        onRecentWalletsChanged={handleRecentWalletsChanged}
       />
 
       {/* V2 top-overlays */}

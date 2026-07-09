@@ -192,6 +192,8 @@ export type NativeOnchainWithdrawProvenance = "deposit-attested" | "saved-recipi
 export interface NativeOnchainWithdrawRecentWallet {
   id: string
   address: string
+  /** L1 wallet provider slug (e.g. "rainbow", "manual", "unknown") — the row's edit identity. */
+  provider: string
   alias?: string
   imageUrl?: string
   provenance?: NativeOnchainWithdrawProvenance
@@ -223,6 +225,20 @@ export interface NativeOnchainWithdrawViewProps extends ViewProps {
       address: string
       alias: string
       provenance: NativeOnchainWithdrawProvenance
+    }
+  }) => void
+  /**
+   * Save on the per-row "Edit wallet" form. `originalAddress` + `provider`
+   * identify the saved contact being rewritten; `address` + `alias` carry the
+   * new values.
+   */
+  onEditWallet?: (event: {
+    nativeEvent: {
+      originalAddress: string
+      provider: string
+      provenance: NativeOnchainWithdrawProvenance
+      address: string
+      alias: string
     }
   }) => void
   /** "Connect your mobile wallet" card tap → opens the wallet picker. */
@@ -821,14 +837,7 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    * before the prove (driven by the shared `RefundFlowProvider`); Confirm
    * fires `onConfirmRefund`, close fires `onBack`.
    */
-  step:
-    | "intro"
-    | "amount"
-    | "sending"
-    | "success"
-    | "share"
-    | "refunding"
-    | "refund-confirm"
+  step: "intro" | "amount" | "sending" | "success" | "share" | "refunding" | "refund-confirm"
   amount: string
   provingStage: string
   provingElapsed: number

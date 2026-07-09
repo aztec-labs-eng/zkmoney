@@ -21,7 +21,10 @@ import { useRouter } from "expo-router"
 import { isAddress, getAddress } from "viem"
 
 import { asyncStorageAdapter } from "../../platform/adapters"
-import { upsertSavedL1WalletContact } from "../../platform/bridge/l1WalletContacts"
+import {
+  updateSavedL1WalletContact,
+  upsertSavedL1WalletContact,
+} from "../../platform/bridge/l1WalletContacts"
 import { WithdrawalStorage, WithdrawalTrackingService } from "@obsidion/front-core"
 import { useWithdrawFlow, type UseWithdrawFlowResult } from "../../hooks/useWithdrawFlow"
 import { useWalletConnect } from "../../contexts/WalletConnectContext"
@@ -55,6 +58,12 @@ export interface UseWithdrawIntegrationOptions {
    * return already resolves to Home.
    */
   returnRoute?: string
+  /**
+   * Fires after a saved L1 recipient is written (edit-form save or a named
+   * form submit). Hosts wire it to their `refreshL1WalletContacts` so the
+   * `recentWallets` prop reflects the change immediately.
+   */
+  onRecentWalletsChanged?: () => void
 }
 
 export interface UseWithdrawIntegrationResult {
@@ -81,6 +90,15 @@ export interface UseWithdrawIntegrationResult {
       provenance: "deposit-attested" | "saved-recipient"
     }
   }) => void
+  handleEditWallet: (event: {
+    nativeEvent: {
+      originalAddress: string
+      provider: string
+      provenance: "deposit-attested" | "saved-recipient"
+      address: string
+      alias: string
+    }
+  }) => void
   handleConnectWallet: () => void
 
   // Wallet picker (reused ReceiveWalletPicker) props.
@@ -103,7 +121,7 @@ export interface UseWithdrawIntegrationResult {
 export function useWithdrawIntegration(
   options: UseWithdrawIntegrationOptions,
 ): UseWithdrawIntegrationResult {
-  const { returnRoute } = options
+  const { returnRoute, onRecentWalletsChanged } = options
   const router = useRouter()
   const withdrawFlow = useWithdrawFlow()
 
@@ -400,7 +418,9 @@ export function useWithdrawIntegration(
       // (the recentWithdrawWallets memo reads these l1WalletContacts). Only
       // when the user actually named it.
       if (alias) {
-        void upsertSavedL1WalletContact({ address: checksummed, name: alias })
+        void upsertSavedL1WalletContact({ address: checksummed, name: alias }).then(() =>
+          onRecentWalletsChanged?.(),
+        )
       }
       // No amount here — WithdrawFunds lands on its `amount` step (initiate set
       // step = "amount"). Keep OnchainWithdraw MOUNTED + visible underneath the
@@ -418,7 +438,45 @@ export function useWithdrawIntegration(
       // (`handleOnchainWithdrawBack`).
       setWithdrawFundsVisible(true)
     },
-    [setWithdrawFundsVisible, withdrawFlow],
+    [onRecentWalletsChanged, setWithdrawFundsVisible, withdrawFlow],
+  )
+
+  // Save on the per-row "Edit wallet" form. Persists the new label/address on
+  // the saved contact, then refreshes the hosts' recents. The native form
+  // already gates Save on the address shape; failures here are the residual
+  // cases (bad EIP-55 checksum, address collision with another saved row).
+  const handleEditWallet = useCallback(
+    (event: {
+      nativeEvent: {
+        originalAddress: string
+        provider: string
+        provenance: "deposit-attested" | "saved-recipient"
+        address: string
+        alias: string
+      }
+    }) => {
+      const raw = event.nativeEvent.address.trim()
+      if (!isAddress(raw)) {
+        Alert.alert("Invalid address", "The edit was not saved — enter a valid L1 address.")
+        return
+      }
+      const checksummed = getAddress(raw)
+      updateSavedL1WalletContact({
+        originalAddress: event.nativeEvent.originalAddress,
+        provider: event.nativeEvent.provider,
+        address: checksummed,
+        name: event.nativeEvent.alias,
+      })
+        .then(() => onRecentWalletsChanged?.())
+        .catch((err) => {
+          console.warn("[withdraw] edit wallet failed:", err)
+          Alert.alert(
+            "Couldn't save changes",
+            err instanceof Error ? err.message : "Please try again.",
+          )
+        })
+    },
+    [onRecentWalletsChanged],
   )
 
   const handleConnectWallet = useCallback(() => {
@@ -571,6 +629,7 @@ export function useWithdrawIntegration(
     prefillProvenance,
     handleOnchainWithdrawBack,
     handleOnchainWithdrawSubmit,
+    handleEditWallet,
     handleConnectWallet,
 
     walletPickerVisible,

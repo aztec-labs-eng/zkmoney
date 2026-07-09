@@ -63,6 +63,12 @@ export interface WithdrawFlowNativeProps {
    * writer races the Home effect, which would otherwise re-show the bar.)
    */
   onActiveChange?: (active: boolean) => void
+  /**
+   * Fires after a saved L1 recipient is written (edit-form save or a named
+   * form submit). Hosts wire it to their `refreshL1WalletContacts` so the
+   * `recentWallets` prop reflects the change immediately.
+   */
+  onRecentWalletsChanged?: () => void
 }
 
 export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNativeProps>(
@@ -76,10 +82,11 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
       currentUserHandle = "@",
       returnRoute,
       onActiveChange,
+      onRecentWalletsChanged,
     },
     ref,
   ) => {
-    const integration = useWithdrawIntegration({ balance, returnRoute })
+    const integration = useWithdrawIntegration({ balance, returnRoute, onRecentWalletsChanged })
 
     // Report active state up so the Home tab's single-writer effect hides the
     // bottom tab bar while any withdraw surface is open.
@@ -107,6 +114,7 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
       prefillProvenance,
       handleOnchainWithdrawBack,
       handleOnchainWithdrawSubmit,
+      handleEditWallet,
       handleConnectWallet,
       walletPickerVisible,
       walletPickerItems,
@@ -141,6 +149,7 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
           prefillProvenance={prefillProvenance}
           onBack={handleOnchainWithdrawBack}
           onSubmit={handleOnchainWithdrawSubmit}
+          onEditWallet={handleEditWallet}
           onConnectWallet={handleConnectWallet}
         />
 

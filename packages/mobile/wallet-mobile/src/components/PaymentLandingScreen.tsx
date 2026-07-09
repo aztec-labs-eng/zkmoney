@@ -356,6 +356,12 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     refreshL1WalletContacts().catch(console.warn)
   }, [sipaRecords, refreshL1WalletContacts])
 
+  // Saved-recipient writes from the withdraw flow (edit-form save / named form
+  // submit) — refresh so the picker's "Recent" list updates immediately.
+  const handleRecentWalletsChanged = useCallback(() => {
+    refreshL1WalletContacts().catch(console.warn)
+  }, [refreshL1WalletContacts])
+
   const recentWithdrawWallets = useMemo(
     () => deriveRecentWithdrawWallets(l1WalletContacts, sipaRecords),
     [l1WalletContacts, sipaRecords],
@@ -1439,6 +1445,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
           // here — a bare zkmoney:// return otherwise lands on Home.
           returnRoute="/payments"
           onActiveChange={setWithdrawActive}
+          onRecentWalletsChanged={handleRecentWalletsChanged}
         />
       )}
 
