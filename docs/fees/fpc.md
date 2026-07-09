@@ -198,7 +198,7 @@ fn fee_entrypoint_sponsor_zk(
     grumpkin_pk_y: Field,
     root_ca_hash: Field,             // From proof public outputs
     tpk_m_hash: Field,               // From proof public outputs
-    signature: [u8; 64],             // Per-tx Schnorr signature
+    signature: [Field; 4],             // Per-tx Schnorr signature
     date: u64,                       // YYYYMMDD packed integer
     tx_index: u16,                   // 0-based daily index
 )
@@ -211,7 +211,7 @@ Computed at compile time from the function's type signature:
 ```noir
 let sponsor_zk_selector = comptime {
     FunctionSelector::from_signature(
-        "fee_entrypoint_sponsor_zk([Field;115],[Field;458],Field,Field,Field,Field,[u8;64],u64,u16)",
+        "fee_entrypoint_sponsor_zk([Field;115],[Field;458],Field,Field,Field,Field,[Field;4],u64,u16)",
     ).to_field()
 };
 ```
@@ -245,7 +245,7 @@ The dispatch selector uses the same signature string as the contract:
 
 ```typescript
 FunctionSelector.fromSignature(
-  "fee_entrypoint_sponsor_zk([Field;115],[Field;458],Field,Field,Field,Field,[u8;64],u64,u16)"
+  "fee_entrypoint_sponsor_zk([Field;115],[Field;458],Field,Field,Field,Field,[Field;4],u64,u16)"
 )
 ```
 
@@ -290,7 +290,7 @@ fn sponsor_call_zk(
     grumpkin_pk_y: Field,
     root_ca_hash: Field,
     tpk_m_hash: Field,
-    signature: [u8; 64],
+    signature: [Field; 4],
     date: u64,
     tx_index: u16,
 )

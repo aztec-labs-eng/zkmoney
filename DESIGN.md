@@ -166,7 +166,8 @@ Per-tx the FPC verifies:
 6. Grumpkin pubkey is on-curve.
 7. Date freshness: `date == pack_date(anchor_date)` and within 1 hour.
 8. Schnorr signature over `Poseidon2WithSeparator([date, tx_index, tpkMHash], selector)` with the
-   user's Grumpkin pubkey.
+   user's Grumpkin pubkey (noir-lang/schnorr v0.4.0 Poseidon2-challenge scheme; signature travels as
+   the `[Field; 4]` s/e limb encoding of TS `SchnorrSignature.toLimbFields()`).
 9. Emit the same nullifier shape for replay protection.
 
 Two entrypoint shapes:
