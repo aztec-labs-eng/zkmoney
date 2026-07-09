@@ -18,12 +18,12 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@aztec/aztec.js": "v5.0.0-nightly.20260701",
-    "@aztec/accounts": "v5.0.0-nightly.20260701",
-    "@aztec/foundation": "v5.0.0-nightly.20260701",
-    "@aztec/pxe": "v5.0.0-nightly.20260701",
-    "@aztec/stdlib": "v5.0.0-nightly.20260701",
-    "@aztec/wallet-sdk": "v5.0.0-nightly.20260701",
+    "@aztec/aztec.js": "v5.0.0-nightly.20260708",
+    "@aztec/accounts": "v5.0.0-nightly.20260708",
+    "@aztec/foundation": "v5.0.0-nightly.20260708",
+    "@aztec/pxe": "v5.0.0-nightly.20260708",
+    "@aztec/stdlib": "v5.0.0-nightly.20260708",
+    "@aztec/wallet-sdk": "v5.0.0-nightly.20260708",
     "@obsidion/core": "workspace:*"
   },
   "devDependencies": {

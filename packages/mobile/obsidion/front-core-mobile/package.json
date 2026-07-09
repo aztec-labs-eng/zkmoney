@@ -10,9 +10,9 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@aztec/pxe": "v5.0.0-nightly.20260701",
+    "@aztec/pxe": "v5.0.0-nightly.20260708",
     "@aztec/foundation": "workspace:*",
-    "@aztec/simulator": "v5.0.0-nightly.20260701",
+    "@aztec/simulator": "v5.0.0-nightly.20260708",
     "@aztec/bb.js": "workspace:*",
     "@obsidion/front-core-impl": "link:../../../front-core",
     "ts-node": "^10.9.1",
