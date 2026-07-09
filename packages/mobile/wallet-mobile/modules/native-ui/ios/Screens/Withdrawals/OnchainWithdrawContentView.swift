@@ -11,22 +11,22 @@ struct OnchainWithdrawRecentWallet: Identifiable, Equatable {
     let provenance: String
 }
 
-// MARK: - Onchain Withdraw — recipient picker (frame 02) + address form (03/04)
+// MARK: - Onchain Withdraw — recipient picker + address form
 //
-// `.recent` (Figma 7458-8318): an intro "Paste or type an address" card →
-// `.form`, the recent NAMED wallets list (tap → straight to amount), an "or"
-// divider, and a "Connect your mobile wallet" card → the wallet picker (frame
-// 05, emitted via onConnectWallet).
+// `.recent`: an intro "Paste or type an address" card → `.form`, the recent
+// NAMED wallets list (tap → straight to amount), an "or" divider, and a
+// "Connect your mobile wallet" card → the wallet picker (emitted via
+// onConnectWallet).
 //
-// `.form` (Figma 7585-8932 / 7585-9344): "Paste or type an address" — a
-// "Wallet name" field + an "Address" field (QR + paste affordances) + Back /
-// Continue. NO amount (amount moves to the dedicated WithdrawFunds amount step)
-// and NO network/eta rows. Continue → onSubmit(address, alias, provenance).
+// `.form`: "Paste or type an address" — a "Wallet name" field + an "Address"
+// field (QR + paste affordances) + Back / Continue. NO amount (amount moves to
+// the dedicated WithdrawFunds amount step) and NO network/eta rows. Continue →
+// onSubmit(address, alias, provenance).
 //
 // `.edit`: the same form surface reached from a recent row's pencil (the
-// 16pt edit-line trailing each row per Figma 7458-8318), prefilled and
-// retitled "Edit wallet" with a Save CTA. Save → onEditWallet, back to
-// `.recent`; it never advances to the amount step.
+// 16pt edit-line trailing each row), prefilled and retitled "Edit wallet" with
+// a Save CTA. Save → onEditWallet, back to `.recent`; it never advances to the
+// amount step.
 struct OnchainWithdrawContentView: View {
     @ObservedObject var viewModel: OnchainWithdrawViewModel
     var onBack: (() -> Void)?
@@ -37,7 +37,7 @@ struct OnchainWithdrawContentView: View {
     /// the per-row edit form. React rewrites the saved contact and refreshes
     /// `recentWallets`.
     var onEditWallet: ((String, String, String, String, String) -> Void)?
-    /// "Connect your mobile wallet" card tap → opens the wallet picker (frame 05).
+    /// "Connect your mobile wallet" card tap → opens the wallet picker.
     var onConnectWallet: (() -> Void)?
 
     @State private var mode: Mode = .recent
@@ -168,7 +168,7 @@ struct OnchainWithdrawContentView: View {
         }
     }
 
-    // MARK: - Recent / picker (frame 02)
+    // MARK: - Recent / picker
 
     private var recentView: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -242,7 +242,7 @@ struct OnchainWithdrawContentView: View {
         VStack(spacing: 16) {
             ForEach(viewModel.recentWallets) { wallet in
                 // Row body selects the wallet (→ amount step); the trailing
-                // pencil (Figma 7458-8318) is its own target → the edit form.
+                // pencil is its own target → the edit form.
                 HStack(spacing: 24) {
                     Button(action: { selectRecent(wallet) }) {
                         recentRow(wallet)
@@ -254,7 +254,7 @@ struct OnchainWithdrawContentView: View {
                             .renderingMode(.template).resizable().scaledToFit()
                             .frame(width: 16, height: 16)
                             .foregroundColor(AppTheme.secondaryText)
-                            // 16pt glyph per Figma; widen only the hit area.
+                            // 16pt glyph; widen only the hit area.
                             .contentShape(Rectangle().inset(by: -12))
                     }
                     .buttonStyle(.plain)
@@ -342,7 +342,7 @@ struct OnchainWithdrawContentView: View {
                             .accessibilityLabel("Clear address")
                         }
 
-                        // QR scan is shown per Figma; an on-device scanner is not
+                        // QR scan is shown in the design; an on-device scanner is not
                         // wired yet (deferred) — rendered as decoration so it
                         // isn't a dead button.
                         Image("icon-qr-scan-line", bundle: NativeUIBundle.bundle)
