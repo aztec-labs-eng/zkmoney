@@ -8,10 +8,7 @@ pub contract ObsidionFPC {
 
     use aztec::{
         authwit::{auth::IS_VALID_SELECTOR, entrypoint::FunctionCall},
-        macros::{
-            functions::{allow_phase_change, external, initializer, view},
-            storage::storage,
-        },
+        macros::{functions::{allow_phase_change, external, initializer, view}, storage::storage},
         protocol::{
             abis::{function_selector::FunctionSelector, gas_settings::GasSettings},
             address::AztecAddress,
@@ -33,7 +30,7 @@ pub contract ObsidionFPC {
     global GRUMPKIN_CURVE_B: Field = 17;
 
     global VKEY_SIZE: u32 = 115;
-    global PROOF_SIZE: u32 = 500;
+    global PROOF_SIZE: u32 = 458;
     global HONK_IDENTIFIER: u32 = 6;
     global VKEY_HASH_SEP: u32 = 115;
     global CONFIG_UPDATE_DELAY: u64 = 3600;
@@ -64,11 +61,8 @@ pub contract ObsidionFPC {
         // This mirrors the previous per-field _bootstrap_* pattern, collapsed into one slot:
         // a ScheduledValueChange with `pre == post` and `timestamp_of_change == 0` is current
         // immediately, and an empty ScheduledDelayChange keeps the initial delay.
-        let cfg = Config {
-            max_fee,
-            trusted_vkey: initial_vkey_hash,
-            trusted_root: initial_root_ca_hash,
-        };
+        let cfg =
+            Config { max_fee, trusted_vkey: initial_vkey_hash, trusted_root: initial_root_ca_hash };
         let value_change = ScheduledValueChange::new(cfg, cfg, 0);
         let delay_change: ScheduledDelayChange<CONFIG_UPDATE_DELAY> =
             ScheduledDelayChange::new(Option::none(), Option::none(), 0);
