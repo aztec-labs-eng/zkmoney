@@ -44,6 +44,7 @@ import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import {
   createAlphaTeeHelpers,
+  teeContextFromSandbox,
 } from "./helpers.js"
 
 // Length of the entrypoint `intent_hashes` array. The account fills unused
@@ -82,7 +83,6 @@ let deployer: BaseAccount
 let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 let assertedToken: AssertedTokenContract
 let fundPrivateBalance: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["fundPrivateBalance"]
-let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 let tee: ReturnType<typeof createAlphaTeeHelpers>
 
 beforeAll(async () => {
@@ -95,14 +95,8 @@ beforeAll(async () => {
   sponsoredFeePaymentMethod = sandbox.sponsoredFeePaymentMethod
   assertedToken = sandbox.tokenContract
   fundPrivateBalance = sandbox.fundPrivateBalance
-  teeSigner = sandbox.teeSigner
 
-  tee = createAlphaTeeHelpers({
-    wallet: obsidionWallet,
-    tokenContract: assertedToken,
-    teeSigner,
-    paymentMethod: sponsoredFeePaymentMethod,
-  })
+  tee = createAlphaTeeHelpers(teeContextFromSandbox(sandbox))
 }, TIMEOUT)
 
 /**

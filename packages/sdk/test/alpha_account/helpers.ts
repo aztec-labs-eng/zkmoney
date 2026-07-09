@@ -1,13 +1,20 @@
 import type { BatchCall } from "@aztec/aztec.js/contracts"
 import type { FeePaymentMethod, SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { waitForTx } from "@aztec/aztec.js/node"
+import type { AztecNode } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
+import type { TxExecutionRequest } from "@aztec/stdlib/tx"
+import type { PXE } from "@aztec/pxe/server"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
 import type { AssertedTokenContract } from "../../src/index.js"
 import { buildTeeOperation } from "../../src/index.js"
+import { proveTxWithProgress } from "../../src/obsidion/proving-progress-helpers.js"
 import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import type { Operation, SpendMetadataResolver } from "../../src/oxide/index.js"
+import type { AssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import { profileExecutionPayload } from "../utils/profiler.js"
 
 export type AssertedTokenTeeTestContext = {
@@ -15,6 +22,41 @@ export type AssertedTokenTeeTestContext = {
   tokenContract: AssertedTokenContract
   teeSigner: TeeSigner
   paymentMethod: SponsoredFeePaymentMethod
+}
+
+export function teeContextFromSandbox(sandbox: AssertedTokenSandbox): AssertedTokenTeeTestContext {
+  return {
+    wallet: sandbox.wallet,
+    tokenContract: sandbox.tokenContract,
+    teeSigner: sandbox.teeSigner,
+    paymentMethod: sandbox.sponsoredFeePaymentMethod,
+  }
+}
+
+export async function getSandboxGasSettings(node: AztecNode): Promise<GasSettings> {
+  const [fees, { txsLimits }] = await Promise.all([node.getCurrentMinFees(), node.getNodeInfo()])
+  return GasSettings.fallback({ gasLimits: Gas.from(txsLimits.gas), maxFeesPerGas: fees })
+}
+
+/** Prove + submit a recovery tx outside `wallet.sendTx` (recovery builds its own TxExecutionRequest). */
+export async function submitRecoveryTx(
+  pxe: PXE,
+  node: AztecNode,
+  txRequest: TxExecutionRequest,
+) {
+  const provenTx = await proveTxWithProgress(
+    pxe,
+    txRequest,
+    {
+      scopes: [txRequest.origin],
+      senderForTags: txRequest.origin,
+    },
+    { sync: true },
+  )
+  const tx = await provenTx.toTx()
+  const txHash = tx.getTxHash()
+  await node.sendTx(tx)
+  return waitForTx(node, txHash)
 }
 
 export type TeeCallResult = {
