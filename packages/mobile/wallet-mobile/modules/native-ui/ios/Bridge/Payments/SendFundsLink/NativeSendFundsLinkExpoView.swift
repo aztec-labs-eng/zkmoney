@@ -13,10 +13,6 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
     let onRefundCancel = EventDispatcher()
     let onConfirmRefund = EventDispatcher()
     let onDone = EventDispatcher()
-    // React owns the amount→confirm step: the draft-carrying "Create link" tap
-    // and the confirm-sheet swipe/X dismiss.
-    let onCreateLink = EventDispatcher()
-    let onCancelConfirm = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -39,18 +35,7 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
                 onCancelPaylink: { [weak self] in self?.onCancelPaylink() },
                 onRefundCancel: { [weak self] in self?.onRefundCancel() },
                 onConfirmRefund: { [weak self] in self?.onConfirmRefund() },
-                onDone: { [weak self] in self?.onDone() },
-                onCreateLink: { [weak self] amount, note, expirationDays, protectionEnabled, validationType, validationValue in
-                    self?.onCreateLink([
-                        "amount": amount,
-                        "note": note,
-                        "expirationDays": expirationDays,
-                        "protectionEnabled": protectionEnabled,
-                        "validationType": validationType,
-                        "validationValue": validationValue,
-                    ])
-                },
-                onCancelConfirm: { [weak self] in self?.onCancelConfirm() }
+                onDone: { [weak self] in self?.onDone() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

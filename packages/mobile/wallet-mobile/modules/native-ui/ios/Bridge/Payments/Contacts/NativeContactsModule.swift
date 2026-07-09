@@ -5,11 +5,38 @@ public class NativeContactsModule: Module {
         Name("NativeContacts")
 
         View(NativeContactsExpoView.self) {
-            Events("onBack", "onContactTap", "onAddContactTap", "onShowMyCode")
+            Events("onBack", "onContactTap", "onAddContactTap", "onResolveTagRequest", "onShowMyCode")
 
             Prop("visible") { (view, visible: Bool?) in
                 DispatchQueue.main.async {
                     view.viewModel.visible = visible ?? false
+                }
+            }
+
+            Prop("resolvedTag") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    view.viewModel.resolvedTag = (trimmed?.isEmpty == false) ? trimmed : nil
+                }
+            }
+
+            Prop("resolveStatus") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    view.viewModel.resolveStatus = (trimmed?.isEmpty == false) ? trimmed : nil
+                }
+            }
+
+            Prop("isSavingContact") { (view, value: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.isSavingContact = value ?? false
+                }
+            }
+
+            Prop("saveErrorMessage") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    view.viewModel.saveErrorMessage = (trimmed?.isEmpty == false) ? trimmed : nil
                 }
             }
 

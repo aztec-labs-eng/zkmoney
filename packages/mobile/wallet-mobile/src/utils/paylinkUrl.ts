@@ -94,3 +94,17 @@ export function canonicalPaylinkUrl(url: string): string | null {
   const base = url.startsWith("zkmoney://") ? CANONICAL_BASE : new URL(url).origin
   return `${base}/claim#${p}`
 }
+
+/**
+ * Normalise a **request** paylink (any accepted shape) to the canonical
+ * `https://paylink.zk.money/request#<payload>` form so the request-fulfill
+ * flow always feeds `decodeRequestInline` the same https input. Returns `null`
+ * for a claim link or anything that isn't a recognisable request paylink.
+ */
+export function canonicalRequestUrl(url: string): string | null {
+  if (paylinkKind(url) !== "request") return null
+  const p = payload(url)
+  if (!p) return null
+  const base = url.startsWith("zkmoney://") ? CANONICAL_BASE : new URL(url).origin
+  return `${base}/request#${p}`
+}

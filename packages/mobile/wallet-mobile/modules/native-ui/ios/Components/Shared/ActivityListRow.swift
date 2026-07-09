@@ -159,12 +159,19 @@ struct ActivityListRow: View {
 
     private func actionButton(_ action: TransactionRowAction) -> some View {
         Button(action: action.onTap) {
-            Text(action.title)
-                .font(.appBodySemibold)
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .frame(height: 38)
-                .background(actionBackground(action.style))
+            HStack(spacing: 8) {
+                if action.icon == "share" {
+                    ShareActionIconShape()
+                        .fill(Color.white)
+                        .frame(width: 16, height: 16)
+                }
+                Text(action.title)
+                    .font(.appBodySemibold)
+                    .foregroundColor(.white)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
+            .background(actionBackground(action.style))
         }
         .buttonStyle(ScaleButtonStyle())
     }
@@ -201,7 +208,7 @@ extension ActivityListRow {
 
 /// The small amber/status pill rendered under a row's amount. Subtle
 /// `colour@3%` fill + coloured label, matching the Figma "verifier_wrapper".
-private struct StatusBadgeView: View {
+struct StatusBadgeView: View {
     let label: String
     let style: ActivityListRow.StatusBadgeStyle
 
@@ -290,6 +297,33 @@ private struct StatusBadgeView: View {
                 amount: "-$80.00",
                 kind: .sent,
                 phaseLabel: "Complete"
+            )
+        )
+        .padding(20)
+    }
+}
+
+#Preview("Requested via link — Share action") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityListRow(
+            transaction: HomeTransaction(
+                id: "4",
+                counterparty: "Requested via link",
+                timestamp: Date(),
+                amount: "+$47.63",
+                kind: .outgoingRequest,
+                avatar: .linkGlyph,
+                phaseLabel: "Pending",
+                actions: [
+                    TransactionRowAction(title: "Cancel", style: .neutral, onTap: { print("cancel") }),
+                    TransactionRowAction(
+                        title: "Share",
+                        style: .gradient,
+                        icon: "share",
+                        onTap: { print("share") }
+                    ),
+                ]
             )
         )
         .padding(20)

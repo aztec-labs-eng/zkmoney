@@ -276,19 +276,23 @@ struct NewPaymentContentView: View {
 
                 contactsCard(recentContacts)
 
-                Button(action: {
-                    isSearchFocused = false
-                    onGoToContactsTap?()
-                }) {
-                    // Figma 7406-7619: underlined, centered, white.
-                    Text("View all contacts")
-                        .font(.scaledSen(14, weight: .medium, relativeTo: .body))
-                        .underline()
-                        .foregroundColor(AppTheme.primaryText)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
+                // Only worth routing to the full Contacts page once the list
+                // outgrows what's shown inline.
+                if contacts.count > 3 {
+                    Button(action: {
+                        isSearchFocused = false
+                        onGoToContactsTap?()
+                    }) {
+                        // Figma 7406-7619: underlined, centered, white.
+                        Text("View all contacts")
+                            .font(.scaledSen(14, weight: .medium, relativeTo: .body))
+                            .underline()
+                            .foregroundColor(AppTheme.primaryText)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(ScaleButtonStyle())
                 }
-                .buttonStyle(ScaleButtonStyle())
             }
         }
     }

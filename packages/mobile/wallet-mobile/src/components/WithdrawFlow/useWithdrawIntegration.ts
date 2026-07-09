@@ -21,7 +21,10 @@ import { useRouter } from "expo-router"
 import { isAddress, getAddress } from "viem"
 
 import { asyncStorageAdapter } from "../../platform/adapters"
-import { upsertSavedL1WalletContact } from "../../platform/bridge/l1WalletContacts"
+import {
+  updateSavedL1WalletContact,
+  upsertSavedL1WalletContact,
+} from "../../platform/bridge/l1WalletContacts"
 import { WithdrawalStorage, WithdrawalTrackingService } from "@obsidion/front-core"
 import { useWithdrawFlow, type UseWithdrawFlowResult } from "../../hooks/useWithdrawFlow"
 import { useWalletConnect } from "../../contexts/WalletConnectContext"
@@ -29,6 +32,7 @@ import {
   markWithdrawReturnPending,
   clearWithdrawReturnPending,
 } from "../../wallet/pendingWithdrawReturn"
+import { clearReceiveEthReturnPending } from "../../wallet/pendingReceiveEthReturn"
 import { l1ExplorerTxUrl } from "../../utils/explorer"
 import { WALLETS, COINBASE_WALLET_ID } from "../../wallet/wallets"
 import type { WalletItemData } from "../../../modules/native-ui"
@@ -48,12 +52,18 @@ export interface UseWithdrawIntegrationOptions {
   /**
    * expo-router path to route the external-wallet deep-link return back to (the
    * "Connect your mobile wallet" path launches a wallet, which re-opens us via
-   * the bare `wallet-mobile://` redirect — see `pendingWithdrawReturn` +
+   * the bare `zkmoney://` redirect — see `pendingWithdrawReturn` +
    * `app/+native-intent.tsx`). Set it on mounts living off the default tab (the
    * Send landing passes `/payments`); omit on the Home-tab mount, whose bare
    * return already resolves to Home.
    */
   returnRoute?: string
+  /**
+   * Fires after a saved L1 recipient is written (edit-form save or a named
+   * form submit). Hosts wire it to their `refreshL1WalletContacts` so the
+   * `recentWallets` prop reflects the change immediately.
+   */
+  onRecentWalletsChanged?: () => void
 }
 
 export interface UseWithdrawIntegrationResult {
@@ -80,6 +90,15 @@ export interface UseWithdrawIntegrationResult {
       provenance: "deposit-attested" | "saved-recipient"
     }
   }) => void
+  handleEditWallet: (event: {
+    nativeEvent: {
+      originalAddress: string
+      provider: string
+      provenance: "deposit-attested" | "saved-recipient"
+      address: string
+      alias: string
+    }
+  }) => void
   handleConnectWallet: () => void
 
   // Wallet picker (reused ReceiveWalletPicker) props.
@@ -102,7 +121,7 @@ export interface UseWithdrawIntegrationResult {
 export function useWithdrawIntegration(
   options: UseWithdrawIntegrationOptions,
 ): UseWithdrawIntegrationResult {
-  const { returnRoute } = options
+  const { returnRoute, onRecentWalletsChanged } = options
   const router = useRouter()
   const withdrawFlow = useWithdrawFlow()
 
@@ -223,7 +242,7 @@ export function useWithdrawIntegration(
     (address: string, alias: string) => {
       if (!isAddress(address)) return
       // Re-focus the tab that hosts this flow. The external wallet re-foregrounds
-      // the app via a bare `wallet-mobile://` redirect that `app/+native-intent.tsx`
+      // the app via a bare `zkmoney://` redirect that `app/+native-intent.tsx`
       // tries to route back to the flow's tab — but that out-of-React redirect
       // does not reliably re-focus the tab for every wallet (MetaMask returns the
       // user to the default Home tab). So drive the navigation here too,
@@ -264,7 +283,7 @@ export function useWithdrawIntegration(
     ) {
       connectInitiatedRef.current = false
       // Do NOT clear the return flag here. A wallet round-trip can deliver more
-      // than one `wallet-mobile://` foreground; a later one arriving after a
+      // than one `zkmoney://` foreground; a later one arriving after a
       // clear would fall through `app/+native-intent.tsx` to the bare path and
       // bounce the user to Home. Mirror the Receive-from-Eth flow's
       // non-consuming model — the flag is disarmed on flow open/close (and on
@@ -290,9 +309,11 @@ export function useWithdrawIntegration(
         Alert.alert("Invalid recipient", "This linked wallet has no valid L1 address.")
         return
       }
-      // Fresh entry — drop any abandoned external-wallet return arm.
+      // Fresh entry — drop any abandoned external-wallet return arm (both flows',
+      // so a stale Receive-from-Eth arm can't hijack this withdraw's return).
       connectInitiatedRef.current = false
       clearWithdrawReturnPending()
+      clearReceiveEthReturnPending()
       withdrawFlow.reset()
       setWalletPickerVisible(false)
       setWithdrawFundsVisible(false)
@@ -313,9 +334,11 @@ export function useWithdrawIntegration(
   )
 
   const openSendToL1 = useCallback(() => {
-    // Fresh entry — drop any abandoned external-wallet return arm.
+    // Fresh entry — drop any abandoned external-wallet return arm (both flows',
+    // so a stale Receive-from-Eth arm can't hijack this withdraw's return).
     connectInitiatedRef.current = false
     clearWithdrawReturnPending()
+    clearReceiveEthReturnPending()
     setWalletPickerVisible(false)
     setWithdrawFundsVisible(false)
     withdrawFlow.reset()
@@ -395,7 +418,9 @@ export function useWithdrawIntegration(
       // (the recentWithdrawWallets memo reads these l1WalletContacts). Only
       // when the user actually named it.
       if (alias) {
-        void upsertSavedL1WalletContact({ address: checksummed, name: alias })
+        void upsertSavedL1WalletContact({ address: checksummed, name: alias }).then(() =>
+          onRecentWalletsChanged?.(),
+        )
       }
       // No amount here — WithdrawFunds lands on its `amount` step (initiate set
       // step = "amount"). Keep OnchainWithdraw MOUNTED + visible underneath the
@@ -413,7 +438,45 @@ export function useWithdrawIntegration(
       // (`handleOnchainWithdrawBack`).
       setWithdrawFundsVisible(true)
     },
-    [setWithdrawFundsVisible, withdrawFlow],
+    [onRecentWalletsChanged, setWithdrawFundsVisible, withdrawFlow],
+  )
+
+  // Save on the per-row "Edit wallet" form. Persists the new label/address on
+  // the saved contact, then refreshes the hosts' recents. The native form
+  // already gates Save on the address shape; failures here are the residual
+  // cases (bad EIP-55 checksum, address collision with another saved row).
+  const handleEditWallet = useCallback(
+    (event: {
+      nativeEvent: {
+        originalAddress: string
+        provider: string
+        provenance: "deposit-attested" | "saved-recipient"
+        address: string
+        alias: string
+      }
+    }) => {
+      const raw = event.nativeEvent.address.trim()
+      if (!isAddress(raw)) {
+        Alert.alert("Invalid address", "The edit was not saved — enter a valid L1 address.")
+        return
+      }
+      const checksummed = getAddress(raw)
+      updateSavedL1WalletContact({
+        originalAddress: event.nativeEvent.originalAddress,
+        provider: event.nativeEvent.provider,
+        address: checksummed,
+        name: event.nativeEvent.alias,
+      })
+        .then(() => onRecentWalletsChanged?.())
+        .catch((err) => {
+          console.warn("[withdraw] edit wallet failed:", err)
+          Alert.alert(
+            "Couldn't save changes",
+            err instanceof Error ? err.message : "Please try again.",
+          )
+        })
+    },
+    [onRecentWalletsChanged],
   )
 
   const handleConnectWallet = useCallback(() => {
@@ -566,6 +629,7 @@ export function useWithdrawIntegration(
     prefillProvenance,
     handleOnchainWithdrawBack,
     handleOnchainWithdrawSubmit,
+    handleEditWallet,
     handleConnectWallet,
 
     walletPickerVisible,

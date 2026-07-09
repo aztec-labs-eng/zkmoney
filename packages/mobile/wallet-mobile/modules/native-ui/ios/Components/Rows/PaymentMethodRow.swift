@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Shared building blocks used across payment-method picker screens
-// (PaymentLinkSheet, NewPayment overlays). Each row follows the same
+// (the NewPayment overlays). Each row follows the same
 // `leading icon + title/subtitle + trailing` shape.
 
 struct ChevronRight: View {

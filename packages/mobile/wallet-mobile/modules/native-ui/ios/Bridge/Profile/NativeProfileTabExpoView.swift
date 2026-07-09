@@ -14,6 +14,7 @@ public final class NativeProfileTabExpoView: ExpoView {
     let onNotificationsToggle = EventDispatcher()
     let onOpenExternalUrl = EventDispatcher()
     let onResetTap = EventDispatcher()
+    let onFullResetTap = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -32,7 +33,8 @@ public final class NativeProfileTabExpoView: ExpoView {
                 onOpenExternalUrl: { [weak self] kind in
                     self?.onOpenExternalUrl(["kind": kind])
                 },
-                onResetTap: { [weak self] in self?.onResetTap() }
+                onResetTap: { [weak self] in self?.onResetTap() },
+                onFullResetTap: { [weak self] in self?.onFullResetTap() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

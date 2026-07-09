@@ -40,6 +40,7 @@ struct ActivityView: View {
             // create tx is terminal so `pending` is false — match the
             // "Unclaimed" phaseLabel instead), or a money request.
             return tx.pending || tx.phaseLabel == "Unclaimed" || tx.kind == .incomingRequest
+                || tx.kind == .outgoingRequest
         // Deposits are incoming, withdrawals outgoing — they fold into the
         // Received / Sent facets (the dedicated bridge filters were dropped
         // to match the 3-chip Figma).

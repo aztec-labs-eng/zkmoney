@@ -35,6 +35,7 @@ public final class NativeActivityExpoView: ExpoView {
     let onBack = EventDispatcher()
     let onFilterChange = EventDispatcher()
     let onTransactionTap = EventDispatcher()
+    let onTransactionAction = EventDispatcher()
     let onRecoveryTap = EventDispatcher()
 
     public override func didMoveToWindow() {

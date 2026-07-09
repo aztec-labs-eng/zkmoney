@@ -1,4 +1,4 @@
-# Obsidion Wallet
+# zk.money Wallet
 
 Aztec-based privacy wallet monorepo — mobile (primary), backend, and smart contracts. Aztec SDK
 version: `v4.3.0`.

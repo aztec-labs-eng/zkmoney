@@ -4,7 +4,7 @@ title: Mobile Aztec Packages
 # Mobile Aztec Packages
 
 This is the documentation hub for the mobile-adapted versions of Aztec protocol packages (located
-in `packages/mobile/`), which enable the Obsidion wallet to run natively on iOS devices. The goal is
+in `packages/mobile/`), which enable the zk.money wallet to run natively on iOS devices. The goal is
 to bring full Aztec privacy features to mobile by replacing WASM-based components with native
 implementations via JSI.
 

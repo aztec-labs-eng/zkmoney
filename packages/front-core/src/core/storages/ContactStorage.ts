@@ -32,6 +32,20 @@ export interface ContactL1Wallet {
   walletName?: string
   imageUrl?: string
   provenance: L1WalletContactProvenance
+  /**
+   * The display name is a user-chosen label. Outranks auto-derived wallet names
+   * in merges regardless of provenance — without it a label survives exactly
+   * one deposit merge (`strongerProvenance` upgrades the row to
+   * `deposit-attested`, after which the next deposit's wallet name wins).
+   */
+  userLabeled?: boolean
+  /**
+   * Lowercased prior addresses this row was edited away from. Deposit history
+   * is immutable and independently feeds the withdraw "Recent" list, so
+   * without this an address edit would resurrect the old address as a ghost
+   * row (see `deriveRecentWithdrawWallets`).
+   */
+  replacedAddresses?: string[]
   lastUsedAt?: number
 }
 
@@ -80,8 +94,18 @@ export interface UpsertL1WalletContactInput {
   walletName?: string
   imageUrl?: string
   provenance: L1WalletContactProvenance
+  userLabeled?: boolean
   avatar?: ContactAvatar
   lastUsedAt?: number
+}
+
+export interface UpdateL1WalletContactInput {
+  /** Identity of the row being edited. */
+  originalAddress: string
+  provider: string
+  /** New values. An empty/placeholder name falls back to "External Wallet". */
+  name: string
+  address: string
 }
 
 const normalizeName = (name: string): string => name.trim().replace(/\s+/g, "").toLowerCase()
@@ -135,16 +159,27 @@ const sameL1WalletIdentity = (a: Contact, b: Contact): boolean => {
 }
 
 /**
+ * Whether a contact's display name is a user-given label. The explicit
+ * `userLabeled` flag is authoritative (it survives provenance upgrades on
+ * merge); the saved-recipient-provenance check covers rows written before the
+ * flag existed.
+ */
+const hasUserLabel = (contact: Contact): boolean => {
+  if (!isUserLabel(contact.name)) return false
+  return (
+    contact.l1Wallet?.userLabeled === true || contact.l1Wallet?.provenance === "saved-recipient"
+  )
+}
+
+/**
  * Merge rule for the display name of two same-address L1 contacts. A user-given
- * label (saved-recipient provenance) outranks an auto-derived deposit/provider
- * name; among the same rank a real label beats the "External Wallet"
- * placeholder; the incoming (newer) side wins ties so a rename takes effect.
+ * label outranks an auto-derived deposit/provider name; among the same rank a
+ * real label beats the "External Wallet" placeholder; the incoming (newer) side
+ * wins ties so a rename takes effect.
  */
 const mergeL1Name = (existing: Contact, incoming: Contact): string => {
-  const exUserLabel =
-    existing.l1Wallet?.provenance === "saved-recipient" && isUserLabel(existing.name)
-  const inUserLabel =
-    incoming.l1Wallet?.provenance === "saved-recipient" && isUserLabel(incoming.name)
+  const exUserLabel = hasUserLabel(existing)
+  const inUserLabel = hasUserLabel(incoming)
   if (inUserLabel) return incoming.name
   if (exUserLabel) return existing.name
   if (isUserLabel(incoming.name)) return incoming.name
@@ -177,6 +212,9 @@ const mergeProvider = (existing: string | undefined, incoming: string | undefine
 const mergeL1Contacts = (existing: Contact, incoming: Contact): Contact => {
   const ew = existing.l1Wallet
   const iw = incoming.l1Wallet
+  const replacedAddresses = [
+    ...new Set([...(ew?.replacedAddresses ?? []), ...(iw?.replacedAddresses ?? [])]),
+  ]
   return {
     ...existing,
     name: mergeL1Name(existing, incoming),
@@ -189,6 +227,8 @@ const mergeL1Contacts = (existing: Contact, incoming: Contact): Contact => {
       walletName: iw?.walletName ?? ew?.walletName,
       imageUrl: iw?.imageUrl ?? ew?.imageUrl,
       provenance: strongerProvenance(ew?.provenance, iw?.provenance ?? "saved-recipient"),
+      userLabeled: ew?.userLabeled || iw?.userLabeled || undefined,
+      replacedAddresses: replacedAddresses.length > 0 ? replacedAddresses : undefined,
       lastUsedAt: Math.max(ew?.lastUsedAt ?? 0, iw?.lastUsedAt ?? 0),
     },
   }
@@ -416,6 +456,11 @@ export class ContactStorage {
     if (v.walletId !== undefined && typeof v.walletId !== "string") return false
     if (v.walletName !== undefined && typeof v.walletName !== "string") return false
     if (v.imageUrl !== undefined && typeof v.imageUrl !== "string") return false
+    if (v.userLabeled !== undefined && typeof v.userLabeled !== "boolean") return false
+    if (v.replacedAddresses !== undefined) {
+      if (!Array.isArray(v.replacedAddresses)) return false
+      if (v.replacedAddresses.some((address) => typeof address !== "string")) return false
+    }
     if (v.lastUsedAt !== undefined && typeof v.lastUsedAt !== "number") return false
     return true
   }
@@ -467,6 +512,7 @@ export class ContactStorage {
       walletName: input.walletName,
       imageUrl: input.imageUrl,
       provenance: input.provenance,
+      userLabeled: input.userLabeled,
       lastUsedAt: input.lastUsedAt ?? now,
     }
     const incoming: Contact = {
@@ -500,6 +546,82 @@ export class ContactStorage {
     this.entries[existingIndex] = next
     await this.saveToStorage()
     return next
+  }
+
+  /**
+   * User edit of an L1 wallet row (label and/or address), keyed by L1 identity
+   * `(provider, originalAddress)`. Rewrites the row in place; when the address
+   * changed, the prior address is recorded in `replacedAddresses` so
+   * deposit-history echoes of it stop surfacing. A row backed only by deposit
+   * history (no contact) is created as a fresh `saved-recipient` entry. Like
+   * `upsertL1WalletContact` (R4a), this path skips name uniqueness — L1 rows
+   * key on `(provider, address)` only. Throws when the new address collides
+   * with a different existing L1 row.
+   */
+  public async updateL1WalletContact(input: UpdateL1WalletContactInput): Promise<Contact> {
+    await this.ensureLoaded()
+
+    const trimmedName = input.name.trim()
+    const name = isUserLabel(trimmedName) ? trimmedName : L1_PLACEHOLDER_NAME
+    const userLabeled = isUserLabel(trimmedName) ? true : undefined
+    const addressChanged =
+      normalizeAddress(input.originalAddress) !== normalizeAddress(input.address)
+
+    const identity: ContactIdentity = {
+      address: input.originalAddress,
+      addressKind: "ethereum-l1",
+      provider: input.provider,
+    }
+    const index = this.entries.findIndex((entry) => matchesIdentity(entry, identity))
+
+    if (index === -1) {
+      const created: Contact = {
+        name,
+        address: input.address,
+        addressKind: "ethereum-l1",
+        l1Wallet: {
+          provider: input.provider,
+          provenance: "saved-recipient",
+          userLabeled,
+          replacedAddresses: addressChanged ? [normalizeAddress(input.originalAddress)] : undefined,
+          lastUsedAt: Date.now(),
+        },
+      }
+      if (this.entries.some((entry) => sameL1WalletIdentity(entry, created))) {
+        throw new Error("A saved wallet with this address already exists")
+      }
+      this.entries.push(created)
+      await this.saveToStorage()
+      return created
+    }
+
+    const original = this.entries[index]
+    const wallet = original.l1Wallet as ContactL1Wallet
+    const replaced = new Set(wallet.replacedAddresses ?? [])
+    if (addressChanged) {
+      replaced.add(normalizeAddress(original.address))
+      // The new address is live again (A→B→A round-trip) — stop suppressing it.
+      replaced.delete(normalizeAddress(input.address))
+    }
+    const updated: Contact = {
+      ...original,
+      name,
+      address: input.address,
+      l1Wallet: {
+        ...wallet,
+        userLabeled,
+        replacedAddresses: replaced.size > 0 ? [...replaced] : undefined,
+      },
+    }
+    if (
+      addressChanged &&
+      this.entries.some((entry, i) => i !== index && sameL1WalletIdentity(entry, updated))
+    ) {
+      throw new Error("A saved wallet with this address already exists")
+    }
+    this.entries[index] = updated
+    await this.saveToStorage()
+    return updated
   }
 
   /**

@@ -1,22 +1,20 @@
 import ExpoModulesCore
 import SwiftUI
 
-public final class NativeOnchainTransferSheetExpoView: ExpoView {
-    private var hostingController: UIHostingController<OnchainTransferSheetWrapperView>?
-    let viewModel = OnchainTransferSheetViewModel()
+public final class NativeReceiveEthAmountExpoView: ExpoView {
+    private var hostingController: UIHostingController<ReceiveEthAmountContentView>?
+    let viewModel = ReceiveEthAmountViewModel()
 
-    let onDismiss = EventDispatcher()
-    let onDepositTap = EventDispatcher()
-    let onWithdrawTap = EventDispatcher()
+    let onSendMoney = EventDispatcher()
+    let onBack = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil && hostingController == nil {
-            let contentView = OnchainTransferSheetWrapperView(
+            let contentView = ReceiveEthAmountContentView(
                 viewModel: viewModel,
-                onDismiss: { [weak self] in self?.onDismiss() },
-                onDepositTap: { [weak self] in self?.onDepositTap() },
-                onWithdrawTap: { [weak self] in self?.onWithdrawTap() }
+                onSendMoney: { [weak self] amount in self?.onSendMoney(["amount": amount]) },
+                onBack: { [weak self] in self?.onBack() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

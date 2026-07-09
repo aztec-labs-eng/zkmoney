@@ -4,8 +4,8 @@ Pod::Spec.new do |s|
   s.summary        = 'Native SwiftUI home screen, tab bar, and search overlay'
   s.description    = 'Expo module providing native SwiftUI views for home screen, tab bar, and search'
   s.license        = 'MIT'
-  s.author         = 'Obsidion'
-  s.homepage       = 'https://obsidion.xyz'
+  s.author         = 'zk.money'
+  s.homepage       = 'https://zk.money'
   s.platforms      = { :ios => '15.0' }
   s.swift_version  = '5.9'
   s.source         = { git: '' }

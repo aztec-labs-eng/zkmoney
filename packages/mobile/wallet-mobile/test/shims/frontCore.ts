@@ -24,6 +24,17 @@ export type {
   HandshakeKind,
 } from "../../../../front-core/src/core/handshake/handshakeInlineCodec"
 
+// Serverless payment-request inline-CBOR codec (pure transform, no runtime deps).
+export {
+  decodeRequestInline,
+  encodeRequestInline,
+  RequestDecodeError,
+  RequestEncodeError,
+} from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
+export type {
+  RequestInlinePacket,
+} from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
+
 // Serverless connect-back retry outbox (pure storage + flusher).
 export {
   PendingConnectBackStorage,

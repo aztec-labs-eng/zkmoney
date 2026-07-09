@@ -15,5 +15,6 @@ export function createXmtpSenderAdapter(manager: XmtpClientManager): IXmtpSender
   return {
     canMessage: (addresses) => manager.canMessage(addresses),
     sendTransfer: (peerAddress, content) => manager.sendTransfer(peerAddress, content),
+    sendRequest: (peerAddress, content) => manager.sendRequest(peerAddress, content),
   }
 }
