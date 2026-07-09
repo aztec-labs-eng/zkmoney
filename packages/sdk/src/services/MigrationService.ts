@@ -13,7 +13,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { OxidePortalContract } from "@oxide/l1-contracts"
 import { type ArchiveRef, resolveArchive } from "@oxide/oxide-client/archive_ref.js"
 import * as frozenNotesApi from "@oxide/oxide-client/frozen_notes.js"
 import { deposit as l1Deposit } from "@oxide/oxide-client/l1_operations.js"
@@ -47,6 +46,45 @@ const erc20ApproveAbi = [
   },
 ] as const
 
+type PortalWriteOptions = { waitForReceipt?: boolean }
+
+type FrozenNotesPortal = {
+  getFreezeArchive(): Promise<Fr>
+  freeze(options?: PortalWriteOptions): Promise<unknown>
+  refundFrozenNotes?(
+    recipient: EthAddress,
+    amount: bigint,
+    processorTip: bigint,
+    nullifiers: Fr[],
+    proof: Buffer,
+    teeSignature: { toString(): string },
+    options?: PortalWriteOptions,
+  ): Promise<unknown>
+  withdrawFrozenNotes?(
+    recipient: EthAddress,
+    amount: bigint,
+    nullifiers: Fr[],
+    proof: Buffer,
+    teeSignature: { toString(): string },
+    options?: PortalWriteOptions,
+  ): Promise<unknown>
+  deposit?(recipientHash: Fr, amount: bigint, options?: PortalWriteOptions): Promise<unknown>
+}
+
+type PortalCtor = new (client: unknown, address: string) => FrozenNotesPortal
+
+async function loadPortalCtor(): Promise<PortalCtor> {
+  const mod = (await import("@oxide/l1-contracts")) as {
+    OxidePortalContract?: PortalCtor
+    TEEPortalContract?: PortalCtor
+  }
+  const ctor = mod.OxidePortalContract ?? mod.TEEPortalContract
+  if (!ctor) {
+    throw new Error("MigrationService: @oxide/l1-contracts exposes no portal wrapper")
+  }
+  return ctor
+}
+
 /** AssertedToken bound to the acting wallet (structural — any generated contract class fits). */
 type TokenContract = { address: AztecAddress; methods: Record<string, (...args: any[]) => any> }
 
@@ -63,7 +101,7 @@ export interface ExitProofOutput {
 
 /** v4-side context — everything the exit leg needs beyond node + token. */
 interface ExitContext {
-  portal: OxidePortalContract
+  portal: FrozenNotesPortal
   teeSigner: TeeSigner
   /** L2 account whose notes are being exited. */
   owner: AztecAddress
@@ -230,7 +268,7 @@ export class MigrationService {
     proof: Buffer
     signature: { toString(): string }
   }): Promise<void> {
-    const p = this.exit.portal as any
+    const p = this.exit.portal
     if (typeof p.refundFrozenNotes === "function") {
       await p.refundFrozenNotes(
         args.l1Recipient,
@@ -241,7 +279,7 @@ export class MigrationService {
         args.signature,
         { waitForReceipt: true },
       )
-    } else {
+    } else if (typeof p.withdrawFrozenNotes === "function") {
       await p.withdrawFrozenNotes(
         args.l1Recipient,
         args.amount,
@@ -250,6 +288,8 @@ export class MigrationService {
         args.signature,
         { waitForReceipt: true },
       )
+    } else {
+      throw new Error("MigrationService: portal wrapper cannot submit frozen-note exits")
     }
   }
 
@@ -375,12 +415,13 @@ export class MigrationService {
     })
     await publicClient.waitForTransactionReceipt({ hash: approveHash })
 
-    const depositorPortal = new OxidePortalContract(
+    const PortalContract = await loadPortalCtor()
+    const depositorPortal = new PortalContract(
       createExtendedL1Client([args.l1RpcUrl], args.depositorKey, args.l1Chain) as any,
       args.portalAddress,
     )
     const { event } = await l1Deposit(
-      depositorPortal,
+      depositorPortal as Parameters<typeof l1Deposit>[0],
       // ponytail: `as any` — the alpha-pinned oxide types this arg with `sharedSecret`, keeping
       // the file typecheckable in both trees; this method only ever runs against this tree.
       {

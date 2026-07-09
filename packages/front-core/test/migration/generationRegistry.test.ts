@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 import type { GenerationManifestEntry } from "@obsidion/core/types"
-import { detectGenerations, generationStorePrefix, migrationCtaState } from "../../src/index.js"
+import {
+  detectGenerations,
+  generationStorePrefix,
+  legacyStoreBaseName,
+  migrationCtaState,
+  prePrefixLineageVersion,
+} from "../../src/index.js"
 
 const MANIFEST: readonly GenerationManifestEntry[] = [
   {
@@ -115,5 +121,35 @@ describe("generationStorePrefix", () => {
   it("keys stores by generation×network", () => {
     expect(generationStorePrefix(4, "testnet")).toBe("v4_testnet")
     expect(generationStorePrefix(5, "sandbox")).toBe("v5_sandbox")
+  })
+})
+
+describe("prePrefixLineageVersion", () => {
+  it("post-cutover manifest (frozen v4 + canonical v5) → the frozen entry", () => {
+    expect(prePrefixLineageVersion(MANIFEST)).toBe(4)
+  })
+
+  it("pre-cutover manifest (canonical only) → canonical, matching today's adoption", () => {
+    const preCutover: readonly GenerationManifestEntry[] = [{ version: 4, status: "canonical" }]
+    expect(prePrefixLineageVersion(preCutover)).toBe(4)
+  })
+
+  it("two frozen generations → still the oldest (first) entry, never a later frozen one", () => {
+    const twoFrozen: readonly GenerationManifestEntry[] = [
+      { version: 4, status: "frozen" },
+      { version: 5, status: "frozen" },
+      { version: 6, status: "canonical" },
+    ]
+    expect(prePrefixLineageVersion(twoFrozen)).toBe(4)
+  })
+
+  it("empty manifest → throws", () => {
+    expect(() => prePrefixLineageVersion([])).toThrow()
+  })
+})
+
+describe("legacyStoreBaseName", () => {
+  it("is the unprefixed pre-generation store name", () => {
+    expect(legacyStoreBaseName("sandbox")).toBe("sandbox_pxe_data")
   })
 })

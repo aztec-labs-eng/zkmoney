@@ -70,10 +70,10 @@ describe("exitBundleCodec fail-closed behavior", () => {
 
   it("accepts status without optional detail and error without optional stage", () => {
     expect(
-      parseExitBundleMessage({ protocolVersion: 1, type: "status", stage: "booting" }),
-    ).toEqual({ protocolVersion: 1, type: "status", stage: "booting" })
+      parseExitBundleMessage({ protocolVersion: 4, type: "status", stage: "booting" }),
+    ).toEqual({ protocolVersion: 4, type: "status", stage: "booting" })
     expect(
-      parseExitBundleMessage({ protocolVersion: 1, type: "error", message: "boom" }),
-    ).toEqual({ protocolVersion: 1, type: "error", message: "boom" })
+      parseExitBundleMessage({ protocolVersion: 4, type: "error", message: "boom" }),
+    ).toEqual({ protocolVersion: 4, type: "error", message: "boom" })
   })
 })

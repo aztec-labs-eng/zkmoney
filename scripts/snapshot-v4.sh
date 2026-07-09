@@ -8,8 +8,7 @@
 #
 #   1. prepares a v4-pinned worktree (branch $V4_REF) with its own deps + the
 #      alpha-pinned vendor/oxide submodule, and builds it (Noir contracts, sdk
-#      chain, l1-bridge forge artifacts, the four refund circuits, the seven
-#      @oxide yarn packages)
+#      chain, the four refund circuits, the seven @oxide yarn packages)
 #   2. copies the built dists into generations/v4/ in the layout the Metro
 #      resolver and npm `file:` install consume (KTD2): flat @obsidion dirs,
 #      vendor-relative @oxide dirs, circuit JSONs at their noir-projects paths
@@ -40,10 +39,12 @@ aztec_ver() { grep -m1 '"@aztec/aztec.js"' "$1" | sed -E 's/.*: *"v?([^"]+)".*/\
 
 # The @obsidion packages vendored flat, and the @oxide closure the v4 sdk + the
 # v4 tests need (transitive: refund-proof + noir-contracts.js come via
-# oxide-client; tee-enclave + resolver-lib via the test helpers / l1-bridge).
-OBSIDION_PKGS=(sdk contracts core l1-bridge proving-progress)
+# oxide-client; tee-enclave + resolver-lib via the test helpers).
+OBSIDION_PKGS=(sdk contracts core proving-progress)
 OXIDE_PKGS=(oxide-client oxide-lib l1-contracts noir-contracts.js refund-proof tee-enclave resolver-lib)
-CIRCUITS=(frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund frozen_notes_escape_door)
+# The refund-era exit circuits (oxide efa76cc+). The pre-#602 escape-door pin named a
+# frozen_notes_escape_door circuit instead; the loop below skips any that a given pin lacks.
+CIRCUITS=(frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund)
 
 # ---------------------------------------------------------------- 1. v4 worktree
 # (prep lifted from packages/sdk/test/migration/run-migration-tests.sh — the
@@ -89,21 +90,17 @@ fi
 # vendor/oxide/noir-projects, so their fresh noir must exist first. Doing
 # build-contracts here (pre-bootstrap) is what vendored stale artifacts (e.g. the
 # AssertedToken claim-vs-store_unclaimed_deposit surface, drifted paylink class
-# IDs). Only the forge build (independent of oxide) runs here.
-
-# Fresh forge build (wipe out/ first) — l1-bridge/dist/deploy.js reads the mock
-# ERC20 artifact from out/MockERC20.sol/MockERC20.json at runtime (the seed's
-# portal setup). A stale out/ can key it under a deleted test source
-# (out/StealthDeposit.t.sol/) that no longer matches, so rebuild clean.
-log "forge build in v4 l1-bridge (fresh)"
-(cd "$V4_TREE/packages/l1-bridge" && rm -rf out && PATH="$HOME/.foundry/bin:$PATH" forge build) ||
-  die "v4 l1-bridge forge build failed"
-[[ -f "$V4_TREE/packages/l1-bridge/out/MockERC20.sol/MockERC20.json" ]] ||
-  die "forge build did not produce out/MockERC20.sol/MockERC20.json (the seed needs it)"
+# IDs). No standalone forge step runs here — the oxide bootstrap (below) compiles
+# the L1 contracts, including the TestERC20 the portal harness deploys.
 
 # The four refund circuits (proof-generation inputs, gitignored upstream).
 # Direct aztec-nargo: bootstrap.sh needs a yarn-layout aztec CLI this pnpm tree lacks.
 for proj in "${CIRCUITS[@]}"; do
+  # A circuit the checked-out oxide pin doesn't ship (e.g. escape-door names on newer pins) is skipped.
+  if [[ ! -d "$V4_TREE/vendor/oxide/noir-projects/$proj" ]]; then
+    log "SKIP circuit $proj — not present at this oxide pin"
+    continue
+  fi
   cj="$V4_TREE/vendor/oxide/noir-projects/$proj/target/$proj.json"
   if ! jq -e '.bytecode' "$cj" >/dev/null 2>&1; then
     log "compiling circuit $proj (aztec-nargo $V4_VER)"
@@ -131,7 +128,16 @@ OXIDE_DIR="$V4_TREE/vendor/oxide"
 if [[ ! -d "$OXIDE_DIR/yarn-project/l1-contracts/dest" ]] ||
   ! ls "$OXIDE_DIR/yarn-project/l1-contracts/src/abis/"*.ts >/dev/null 2>&1; then
   log "running oxide bootstrap (forge + noir + codegen + TS builds; heavy)"
-  (cd "$OXIDE_DIR" && ./bootstrap.sh) || die "oxide bootstrap.sh failed — the snapshot needs a fully bootstrapped oxide at this pin"
+  # The wallet pnpm install (step 1) plants pnpm symlinks in vendor/oxide's nested node_modules,
+  # leaking the hoisted @aztec/viem into oxide's yarn TS build → dual-viem "not assignable" type
+  # identity errors. Purge them so bootstrap's own yarn install repopulates a single clean viem.
+  find "$OXIDE_DIR" -type d -name node_modules -prune -exec rm -rf {} + 2>/dev/null || true
+  # Pin the v4 toolchain: oxide's noir-projects/bootstrap.sh takes NARGO from `command -v
+  # aztec-nargo` (the ambient one — now v5) but BB from its own yarn @aztec/bb.js (4.3.0), so an
+  # unpinned run feeds v5 nargo bytecode to 4.3.0 bb → "error converting into field". Force both to
+  # 4.3.0, matching the build-contracts step below.
+  (cd "$OXIDE_DIR" && PATH="$AZTEC_BIN:$PATH" NARGO="$AZTEC_BIN/aztec-nargo" ./bootstrap.sh) ||
+    die "oxide bootstrap.sh failed — the snapshot needs a fully bootstrapped oxide at this pin"
 fi
 # Circuits: the four refund circuits (above, via aztec-nargo) feed refund-proof.
 # bootstrap re-compiles them under its own noir setup; harmless to have both.
@@ -146,7 +152,15 @@ log "compiling v4 Noir contracts fresh (VERSION=$V4_VER; ~10-20min)"
 (cd "$V4_TREE" && PATH="$AZTEC_BIN:$PATH" VERSION="$V4_VER" pnpm build-contracts) ||
   die "v4 build-contracts failed"
 
-# Rebuild the @obsidion sdk chain fresh (core -> contracts -> l1-bridge -> sdk)
+# The oxide bootstrap's yarn install left a SECOND physical @aztec/viem in
+# vendor/oxide/yarn-project/node_modules — a distinct type identity from the pnpm-store copy the
+# sdk uses, so the sdk tsc trips dual-viem "not assignable". Purge oxide's node_modules and let
+# pnpm re-plant the shared store copy so oxide + sdk resolve ONE @aztec/viem. (oxide's dest/ from
+# the bootstrap survives; only node_modules is rebuilt.)
+find "$OXIDE_DIR" -type d -name node_modules -prune -exec rm -rf {} + 2>/dev/null || true
+(cd "$V4_TREE" && pnpm install --no-frozen-lockfile) || die "pnpm re-plant after oxide bootstrap failed"
+
+# Rebuild the @obsidion sdk chain fresh (core -> contracts -> sdk)
 # against the fresh artifacts — never trust a pre-existing dist/ (a stale one
 # carried imports the current source dropped, e.g. @oxide/tee-attestation after
 # the #598 reconcile).
@@ -166,10 +180,8 @@ copy_pkg() { # copy_pkg <src-dir> <dest-dir> <build-out-subdir>
 for p in "${OBSIDION_PKGS[@]}"; do
   copy_pkg "$V4_TREE/packages/$p" "$SNAP/$p" dist
 done
-# l1-bridge: its dist reads forge artifacts from out/ at runtime (loadMockERC20Artifact
-# → out/MockERC20.sol/MockERC20.json), which tsc does not emit — carry out/ alongside dist/.
-rm -rf "$SNAP/l1-bridge/out"
-cp -R "$V4_TREE/packages/l1-bridge/out" "$SNAP/l1-bridge/out"
+# Drop any stale l1-bridge dir from a pre-retirement cut (alpha #605 removed the package).
+rm -rf "$SNAP/l1-bridge"
 # contracts: tsc does not emit the artifact JSONs (imported via `with {type:json}`)
 # into dist/, so carry src/artifacts/target/ alongside for the runtime imports.
 cp -R "$V4_TREE/packages/contracts/src/artifacts" "$SNAP/contracts/src-artifacts-tmp" 2>/dev/null || true
@@ -212,10 +224,14 @@ for p in "${OXIDE_PKGS[@]}"; do
   fi
   copy_pkg "$V4_TREE/vendor/oxide/yarn-project/$p" "$SNAP/oxide/yarn-project/$p" dest
 done
+# Clear first so a circuit dropped between cuts (e.g. escape-door → refund) leaves no stale bytecode.
+rm -rf "$SNAP/oxide/noir-projects"
 for proj in "${CIRCUITS[@]}"; do
+  src="$V4_TREE/vendor/oxide/noir-projects/$proj/target/$proj.json"
+  [[ -f "$src" ]] || { log "SKIP copy circuit $proj — not present at this oxide pin"; continue; }
   d="$SNAP/oxide/noir-projects/$proj/target"
   mkdir -p "$d"
-  cp "$V4_TREE/vendor/oxide/noir-projects/$proj/target/$proj.json" "$d/$proj.json"
+  cp "$src" "$d/$proj.json"
 done
 
 # Normalize vendored package.json for an npm dist install: (1) drop
@@ -244,7 +260,7 @@ node -e '
   for (const r of roots) {
     if (fs.existsSync(path.join(r, "package.json"))) fix(path.join(r, "package.json"));
   }
-' "$SNAP/sdk" "$SNAP/contracts" "$SNAP/core" "$SNAP/l1-bridge" "$SNAP/proving-progress" \
+' "$SNAP/sdk" "$SNAP/contracts" "$SNAP/core" "$SNAP/proving-progress" \
   "$SNAP"/oxide/yarn-project/*
 
 # Vendor the repo's canonical (pnpm-format) PXE patch. npm has no patch

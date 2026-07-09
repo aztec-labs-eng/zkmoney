@@ -20,7 +20,7 @@ import type {
 } from "@obsidion/core/types"
 
 /** Mirrors EXIT_BUNDLE_PROTOCOL_VERSION in @obsidion/core/constants (inlined for copy-portability). */
-const PROTOCOL_VERSION = 1
+const PROTOCOL_VERSION = 4
 
 /** The single opaque reject. No field detail escapes (fail-closed). */
 export class ExitBundleCodecError extends Error {

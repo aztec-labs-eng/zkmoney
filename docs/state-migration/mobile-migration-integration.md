@@ -153,3 +153,35 @@ The runner plugs in behind that envelope; the migrate screen and the state machi
 The net: the migration *mechanics* are proven and the *host* side is mobile-ready; the single
 open question is the transport/prover for the v4 exit proof on-device, and the contract is built so
 answering it doesn't disturb anything above it.
+
+## Install-over verification runbook (two-build emulation)
+
+Until the dual-stack binary ships, the real user journey — a working v4 app upgraded to v5 after the
+cutover — is emulated with two builds sharing one bundle ID (`xyz.obsidion.mobile`): install-over
+preserves the keychain, AsyncStorage, and sqlite stores. The alpha app writes its PXE store as
+`${network}_pxe_data`; on the v5 build's first boot `adoptLegacyPxeStore` renames it to the frozen
+generation's prefix (`prePrefixLineageVersion` — the oldest `GENERATIONS` entry) and detection's
+`hasLocalState` probes both names, existence-checked so probing never creates DB files.
+
+Run on ONE simulator:
+
+1. Dual-rollup harness up: `make up` in `vendor/oxide/migration/harness` (v4 canonical :8080, v5
+   registered :8081, anvil :8545).
+2. v4 backends + contracts: `start-servers-sandbox.sh --v4` (delegates to the alpha worktree's
+   launcher against :8080).
+3. Alpha app: build/run from the alpha worktree, onboard, fund the account on v4.
+4. Cutover: `make upgrade`.
+5. v5 backends + contracts: `start-servers-sandbox.sh --v5` (this tree against :8081). Refresh the
+   `GENERATIONS` version pins for this harness run (`node_getNodeInfo` per node) — versions change
+   per harness deploy.
+6. Install this branch's build over the alpha app. Run BOTH builds in the same account mode
+   (`EXPO_PUBLIC_IS_TEST_ACCOUNT`) — the test-residue guard intentionally hard-fails a release-mode
+   boot on leftover test keys, which reads as a false install-over failure.
+
+Checklist:
+
+- [ ] v5 build boots to Home on inherited state — no crash, no Reset-App screen.
+- [ ] Frozen v4 store present under the frozen prefix after first boot (adoption ran).
+- [ ] Migrate CTA appears (`MigrationMount` detection).
+- [ ] `useLegacyInstallReset` reaches a terminal outcome on the inherited tag without wedging boot.
+- [ ] Second boot: adoption no-ops, CTA still appears.

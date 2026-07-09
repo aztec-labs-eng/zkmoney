@@ -10,7 +10,6 @@
     "@obsidion/sdk-impl-v4": "file:./sdk",
     "@obsidion/contracts": "file:./contracts",
     "@obsidion/core": "file:./core",
-    "@obsidion/l1-bridge": "file:./l1-bridge",
     "@obsidion/proving-progress": "file:./proving-progress",
     "@oxide/oxide-client": "file:./oxide/yarn-project/oxide-client",
     "@oxide/oxide-lib": "file:./oxide/yarn-project/oxide-lib",

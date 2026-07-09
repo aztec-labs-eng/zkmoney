@@ -114,10 +114,9 @@ export function migrationCtaState(detection: GenerationDetection): MigrationCtaS
   return "none"
 }
 
-/** Store-name prefix for a generation×network PXE store. */
-export function generationStorePrefix(version: number, networkName: string): string {
-  return `v${version}_${networkName}`
-}
+// Store naming lives in ./storeNames (pure, no node-client import); re-exported
+// here so detection consumers keep one import surface.
+export { generationStorePrefix, legacyStoreBaseName, prePrefixLineageVersion } from "./storeNames"
 
 /**
  * The manifest's canonical entry — the boot-time default generation. Offline

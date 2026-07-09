@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest"
+import { EthAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
 import type {
   ExitBundleRequest,
   ExitBundleResult,
@@ -24,6 +26,10 @@ const RESULT: ExitBundleResult = {
   teeSignature: "0xdef456",
   provingMs: 1000,
 }
+const L1_RECIPIENT = EthAddress.fromString(`0x${"aa".repeat(20)}`)
+const NULLIFIER = Fr.fromString(`0x${"11".repeat(32)}`)
+const PROOF = Buffer.from([0xde, 0xad])
+const SIGNATURE = { toString: () => `0x${"88".repeat(65)}` }
 
 function fakeStack(enumeration: FrozenNotesEnumeration) {
   const calls: string[] = []
@@ -64,5 +70,40 @@ describe("MigrationService.exitFrozenGeneration", () => {
     const out = await service.exitFrozenGeneration(stack, REQUEST)
     expect(calls).toEqual(["syncToFreeze", "enumerate"])
     expect(out.result).toBeNull()
+  })
+
+  it("submits via the old v4 TEEPortal refundFrozenNotes interface", async () => {
+    const calls: unknown[][] = []
+    const oldPortal = {
+      async getFreezeArchive() {
+        return Fr.ONE
+      },
+      async freeze() {},
+      async refundFrozenNotes(...args: unknown[]) {
+        calls.push(args)
+      },
+    }
+    const service = new MigrationService({
+      node: null as never,
+      token: null as never,
+      exit: {
+        portal: oldPortal,
+        teeSigner: null as never,
+        owner: null as never,
+        resolveSpendMetadata: null as never,
+      },
+    })
+
+    await service.submitExitToL1({
+      l1Recipient: L1_RECIPIENT,
+      amount: 5000n,
+      nullifiers: [NULLIFIER],
+      proof: PROOF,
+      signature: SIGNATURE,
+    })
+
+    expect(calls).toEqual([
+      [L1_RECIPIENT, 5000n, 0n, [NULLIFIER], PROOF, SIGNATURE, { waitForReceipt: true }],
+    ])
   })
 })

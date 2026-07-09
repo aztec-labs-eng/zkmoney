@@ -20,7 +20,7 @@ git.
   `syncContractNotes` postinstall), `scripts/apply-pxe-patch.mjs`, this `README.md`, and
   `.gitignore`.
 - **Gitignored (reproduced by the cut):** the vendored dists — `sdk/` (built as
-  `@obsidion/sdk-impl-v4`), `contracts/`, `core/`, `l1-bridge/`, `proving-progress/`, the `oxide/`
+  `@obsidion/sdk-impl-v4`), `contracts/`, `core/`, `proving-progress/`, the `oxide/`
   closure, the four refund-circuit JSONs, the copied PXE `patches/`, `SNAPSHOT.json`,
   `package-lock.json`, and `node_modules/`. These are frozen build output — never rebuilt in this
   tree by hand (a v4 recompile would change contract class IDs); `scripts/snapshot-v4.sh` produces

@@ -9,7 +9,7 @@ import {
 } from "../../src/index.js"
 
 const validResult: ExitBundleResult = {
-  protocolVersion: 1,
+  protocolVersion: 4,
   type: "exit-result",
   amount: "500000",
   proof: "0xabcdef",

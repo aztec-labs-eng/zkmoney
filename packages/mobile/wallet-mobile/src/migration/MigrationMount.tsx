@@ -9,49 +9,23 @@
  *      pre-start prompt, driven by detection's `has-migratable` CTA).
  *
  * `hasLocalState` probes the frozen generation's PXE store for content. It is a
- * presence heuristic — a precise balance read needs the frozen (v4) GenerationStack,
- * which is the harness-gated U7 exit seam. `createSteps` returns null until that
- * seam lands; the provider already skips gracefully, so the prompt shows but the
- * exit run is a no-op until the v4 ExitContext (portal/teeSigner/owner from
- * sdk-mobile-v4) is wired.
+ * presence heuristic — a precise balance read needs the frozen (v4) GenerationStack.
+ * `createSteps` returns real `MigrationSteps` for a frozen generation (null only for
+ * an unknown/non-frozen version); `buildExit` is live and fails loud until the U6
+ * device-gated v4 runtime (PXE + signer + native bb/acvm) is packaged — never a no-op.
  */
 import React, { useCallback } from "react"
-import { open } from "@op-engineering/op-sqlite"
 import type { GenerationManifestEntry } from "@obsidion/core/types"
-import { generationStorePrefix, useAztecContext, type MigrationSteps } from "@obsidion/front-core"
-import { NODE_URL } from "../config"
+import { GENERATIONS, L1_CHAIN_ID } from "@obsidion/core/constants"
+import { useAztecContext, type MigrationSteps } from "@obsidion/front-core"
+import { L1_RPC_URL, NODE_URL } from "../config"
+import { makeHasLocalState } from "./hasLocalState"
 import { useMigrationDetection } from "./useMigrationDetection"
+import { createMigrationSteps } from "./createMigrationSteps"
+import { buildExitBundleRequest } from "./buildExitRequest"
+import { assembleExitRequestInputs, makeDeviceV4Prover } from "./mobileV4Prover"
 import { MigrationFlowProvider } from "./MigrationFlowProvider"
 import { MigrationProgressOverlay } from "./MigrationProgressOverlay"
-
-/**
- * Does the frozen generation's on-device PXE store hold state worth migrating?
- * Opens `{prefix}_pxe_data` (the same name `_layout` creates via `createStore`)
- * and counts rows. ponytail: presence heuristic, not a balance — any populated
- * store reads as migratable; tighten to a note-container/balance query once the
- * v4 stack can decrypt notes (U7).
- */
-function makeHasLocalState(networkName: string) {
-  return async (generation: GenerationManifestEntry): Promise<boolean> => {
-    const dbName = `${generationStorePrefix(generation.version, networkName)}_pxe_data`
-    let db: ReturnType<typeof open> | undefined
-    try {
-      db = open({ name: dbName })
-      const { rows } = await db.execute("SELECT COUNT(*) AS n FROM data")
-      const n = Number((rows?.[0] as { n?: number } | undefined)?.n ?? 0)
-      return n > 0
-    } catch {
-      // No `data` table (store never initialized) → nothing to migrate.
-      return false
-    } finally {
-      try {
-        db?.close()
-      } catch {
-        // best-effort close
-      }
-    }
-  }
-}
 
 export function MigrationMount({ children }: { children: React.ReactNode }) {
   const { currentNetwork } = useAztecContext()
@@ -61,12 +35,30 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
 
   const { cta, migratable } = useMigrationDetection({ nodeUrl: NODE_URL, hasLocalState })
 
-  // Exit execution seam (U7): builds MigrationSteps wrapping MigrationService +
-  // getGenerationStack(frozenVersion). Returns null until the frozen v4
-  // ExitContext (portal/teeSigner/owner from sdk-mobile-v4) is constructed —
-  // harness-gated. The provider logs + skips on null, so the prompt is live but
-  // the run no-ops until this returns real steps.
-  const createSteps = useCallback((_frozenVersion: number): MigrationSteps | null => null, [])
+  // Exit execution seam: build the frozen v4 MigrationSteps. `buildExit` is live
+  // (registers the v4 stack + creates the escape proof); submit/reclaim are the
+  // relayer-delegated legs (deferred). The v4 proving runtime + secret inputs are
+  // the U6 device-gated seam inside mobileV4Prover — until packaged, a migrate tap
+  // fails loud, not silently. Returns null only for an unknown/non-frozen version.
+  const createSteps = useCallback((frozenVersion: number): MigrationSteps | null => {
+    const frozen = GENERATIONS.find(
+      (g: GenerationManifestEntry) => g.version === frozenVersion && g.status === "frozen",
+    )
+    if (!frozen) return null
+    return createMigrationSteps({
+      frozenVersion,
+      prover: makeDeviceV4Prover(),
+      buildRequest: () =>
+        buildExitBundleRequest(
+          assembleExitRequestInputs({
+            frozen,
+            // ponytail: L1 chain is the harness/sandbox LOCAL anvil; switch by
+            // network when a real testnet cutover is scheduled.
+            config: { nodeUrl: NODE_URL, l1RpcUrl: L1_RPC_URL, l1ChainId: L1_CHAIN_ID.LOCAL },
+          }),
+        ),
+    })
+  }, [])
 
   return (
     <MigrationFlowProvider createSteps={createSteps} frozenVersion={migratable?.version ?? null}>

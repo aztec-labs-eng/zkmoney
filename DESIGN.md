@@ -819,7 +819,10 @@ seam branches on version. `packages/front-core/src/core/migration/` holds it: `m
 `makeV4GenerationStack` (frozen — real `syncToFreeze`/`enumerateFrozenNotes`/`buildExitProof`, plus
 `liveSend` for the pre-cutover window when v4 is still canonical), both built from injected structural
 deps so no `@aztec/*` types cross the boundary (the v4 deps are constructed mobile-side from
-`sdk-mobile-v4`). `getGenerationStack(version)` is the sole version branch and wraps every adapter's
+`sdk-mobile-v4`). `MigrationService` also treats the portal wrapper structurally: the v4 exit path
+receives the frozen portal from the caller instead of importing the current v5 wrapper at module load,
+and reclaim-side portal construction resolves the constructor from whichever oxide package is active.
+`getGenerationStack(version)` is the sole version branch and wraps every adapter's
 `buildExitProof` output through the fail-closed exit-bundle codec — the frozen adapter is old, pinned
 code and its output is untrusted. `MigrationService` is the only consumer that instantiates a
 non-canonical stack. `detectGenerations` resolves canonicity from the node's `rollupVersion`
@@ -836,9 +839,26 @@ cannot double-spend. Production backs `persist` with the same `RecordStorage` ke
 dual-rollup harness (`run-migration-tests.sh`), which drives the real v4 UltraHonk exit through
 `makeV4GenerationStack`. The mobile surface (`wallet-mobile/src/migration/` — `MigrationFlowProvider`
 + `useMigrationDetection` + `MigrationProgressOverlay`, and the SwiftUI `NativeMigrationPrompt` screen)
-wraps `advanceMigration`/`detectGenerations` and mounts alongside `RefundFlowProvider`; it is staged
-against the tested front-core logic and lands on device once the `sdk-mobile-v4` steps (the v4 exit
-context) and the native v4 toolchain (U6) are wired in.
+wraps `advanceMigration`/`detectGenerations` and mounts alongside `RefundFlowProvider`. It now supplies
+the live exit seam: `createMigrationSteps` registers the frozen v4 stack (`makeV4GenerationStack` over
+the mobile-built `v4StackDeps`) and drives `buildExit` = sync-to-freeze → enumerate → `buildExitProof`,
+producing the escape proof on-device as an `ExitBundleResult`; the `submitWithdrawal`/`reclaim` legs are
+relayer/SubsidyManager-delegated (the frozen-notes refund rides the Atlatl-Pool withdrawal rails) and
+deferred. The mapped result is stamped with the exit-bundle codec's **wire** `protocolVersion` (4, per the
+golden vector and `EXIT_BUNDLE_PROTOCOL_VERSION`; the codec inlines the literal rather than importing, to
+stay dependency-free). The v4 proving runtime is the `mobileV4Prover` device-gated seam, and the
+`ExitBundleRequest` DTO is harness-shaped (raw keys for the SDK exit-runner's ECDSA test accounts) so
+its key fields do not all map to a production account: only the Aztec `secretKey` is device-held (it
+decrypts the frozen notes); account authorization for the enumeration simulation uses the on-device
+passkey/WebAuthn signer (a raw ECDSA `signingKey` exists only in test mode); and the TEE co-signature is
+**remote** — a `RemoteTeeSigner` bound to the enclave, never a device `teeSecretKey`. That runtime
+logic is factored into injected, unit-tested helpers (`v4ProverRuntime`: `selectV4AuthMode` picks the
+signer by account mode, `connectFrozenTeeSigner` binds the RemoteTeeSigner to the frozen portal at the
+shared manifest enclaveUrl, `buildV4ProofMaterial` assembles the refund-proof output) that the device
+adapter composes with the real collaborators; only that composition + the native v4 bb probe are
+device-gated. Until the native v4 toolchain (U6) + that runtime land, a migrate tap fails loud with an
+actionable message rather than no-ops. The post-migration self-heal that follows a successful exit is
+the sponsored `updateUserL2Address` op (§3.4.3).
 
 **Oxide env selector.** `EXPO_PUBLIC_OXIDE_ENV` (`staging` default, plus `dev`, `local`, or `sandbox`) picks which oxide manifest (§3.2.1) the wallet resolves at runtime, with no source edit; `EXPO_PUBLIC_OXIDE_VERSION` optionally re-pins the stream but is allowlisted to the parity-verified `{v4}` — any other value fails fast at config load (the vendored artifacts match exactly one deployed bytecode lineage). `local`/`sandbox` uses `EXPO_PUBLIC_OXIDE_MANIFEST_URL` or defaults to `http://localhost:8082/oxide/sandbox.json`, passed through the physical-device `EXPO_PUBLIC_DEV_MACHINE_IP` rewrite like the other local service URLs. `wallet-mobile/src/config.ts` turns the selection into one `OXIDE_ENV_OVERRIDE` profile and feeds that single value to **both** the release guards (via `resolveOxideEnvProfile`'s override arg) and the runtime `ContractService` (set on `contractServiceOptions.oxideEnvProfile` in `app/_layout.tsx`), so the guarded URL and the fetched URL can never diverge. `dev.json` and local `sandbox.json` are blocked from a release binary unless the local-smoke escape hatch `EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true` is set (§5.4).
 
@@ -852,6 +872,8 @@ const prover = new BBRNPrivateKernelProver(simulator) // JSI Rust → Barretenbe
 const store = await createStore("pxe_data", { dataDirectory }) // SQLite (op-sqlite)
 await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
 ```
+
+PXE stores are keyed by generation×network (`dataDirectory = v{version}_{network}`, via front-core's `generationStorePrefix`). Before opening the live store, boot adopts (renames, never copies) a pre-generation-prefix `${network}_pxe_data` store to the **pre-prefix lineage** generation's prefix — the oldest `GENERATIONS` entry (`prePrefixLineageVersion`), which post-cutover is the frozen generation — so an install-over from a pre-prefixing build feeds migration detection rather than the canonical PXE. Migration detection (`makeHasLocalState`) probes the prefixed store and, for the lineage generation, falls back to the unprefixed name; probes are existence-checked before any sqlite open, since op-sqlite creates missing DBs and a probe-created file would permanently trip the adoption no-op guard.
 
 The encrypted `PendingTxStore` and `TxRaceStorage` use `EncryptedStorageAdapter` +
 `MskDerivedCryptoProvider`, which derives the storage key from the unlocked master secret key.

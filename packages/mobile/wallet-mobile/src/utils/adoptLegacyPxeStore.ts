@@ -1,8 +1,9 @@
 // One-time adoption of the pre-generation-prefix PXE store. Before prefixing,
-// the store was `${network}_pxe_data`; a pre-cutover user's live funds live
-// there. On the first boot after the upgrade, rename (never copy) those SQLite
-// files to the prefixed name so the store is adopted, not orphaned. No-op when
-// the legacy files are gone or the prefixed store already exists.
+// the store was `${network}_pxe_data`; a pre-upgrade user's funds live there.
+// On the first boot after the upgrade, rename (never copy) those SQLite files
+// to the pre-prefix lineage generation's prefix (prePrefixLineageVersion —
+// the frozen generation post-cutover) so the store is adopted, not orphaned.
+// No-op when the legacy files are gone or the target store already exists.
 
 import RNFS from "react-native-fs"
 
@@ -13,9 +14,9 @@ export async function adoptLegacyPxeStore(
   generationPrefix: string,
 ): Promise<void> {
   const dir = RNFS.LibraryDirectoryPath
-  // generationPrefix = `v{gen}_{network}`, e.g. v5_testnet. The rollup address
-  // stays out of the filename — createStore's initStoreForRollup already
-  // stamps it inside the store as the cross-rollup guard.
+  // generationPrefix = `v{gen}_{network}` of the pre-prefix lineage. The rollup
+  // address stays out of the filename — createStore's initStoreForRollup
+  // already stamps it inside the store as the cross-rollup guard.
   const legacyBase = `${dir}/${networkName}_pxe_data`
   const prefixedBase = `${dir}/${generationPrefix}_pxe_data`
 

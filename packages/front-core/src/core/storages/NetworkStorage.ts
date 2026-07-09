@@ -136,8 +136,21 @@ export class NetworkStorage {
   }
 
   public async getAllNetworkConfigs(): Promise<Record<string, NetworkConfig>> {
-    let configsJson = await this.storage.getItem(NETWORK_STORAGE_KEY)
-    if (!configsJson) {
+    const configsJson = await this.storage.getItem(NETWORK_STORAGE_KEY)
+
+    // Malformed persisted configs (e.g. inherited from an older install) are
+    // treated like missing ones: discard and rebuild from defaults — configs
+    // carry no user-authored data.
+    let stored: Record<string, NetworkConfig> | null = null
+    if (configsJson) {
+      try {
+        stored = JSON.parse(configsJson) as Record<string, NetworkConfig>
+      } catch (e) {
+        console.warn("[NetworkStorage] Discarding malformed persisted configs:", e)
+      }
+    }
+
+    if (!stored) {
       // Initialize with default networks
       // Check if any default networks don't have network.id
       const networksWithIds = await Promise.all(
@@ -156,13 +169,11 @@ export class NetworkStorage {
       return configs
     }
 
-    const configs = JSON.parse(configsJson) as Record<string, NetworkConfig>
-
-    if (this.syncStoredConfigsWithRuntime(configs)) {
-      await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(configs))
+    if (this.syncStoredConfigsWithRuntime(stored)) {
+      await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(stored))
     }
 
-    return configs
+    return stored
   }
 
   private createNetworkConfigsMap(networks: NetworkConfig[]): Record<string, NetworkConfig> {

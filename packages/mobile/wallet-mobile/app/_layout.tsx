@@ -27,6 +27,7 @@ import {
   createOxideTeeSignerSource,
   generationStorePrefix,
   manifestCanonicalVersion,
+  prePrefixLineageVersion,
   type TeeSignerSource,
 } from "@obsidion/front-core"
 
@@ -169,9 +170,15 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           setPxeStage("Loading encrypted storage…")
           // Store keyed by generation×network (`v{N}_${network}_pxe_data`).
           // Adopt (rename) the legacy unprefixed store first so a pre-upgrade
-          // user's live store isn't orphaned.
+          // user's store isn't orphaned. It was written by the pre-prefix
+          // lineage (oldest generation) — post-cutover that is the FROZEN
+          // generation, not the canonical one the live store opens under.
+          const lineagePrefix = generationStorePrefix(
+            prePrefixLineageVersion(),
+            currentNetwork.name,
+          )
+          await adoptLegacyPxeStore(currentNetwork.name, lineagePrefix)
           const genPrefix = generationStorePrefix(manifestCanonicalVersion(), currentNetwork.name)
-          await adoptLegacyPxeStore(currentNetwork.name, genPrefix)
           const store = await createStore("pxe_data", { dataDirectory: genPrefix }, storeLogger)
 
           // Construct the encrypted PendingTxStore + TxRaceStorage
