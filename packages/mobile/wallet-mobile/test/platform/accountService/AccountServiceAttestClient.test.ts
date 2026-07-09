@@ -52,6 +52,7 @@ const MIN_OP: UserOpJson = {
 beforeEach(() => {
   mockAppAttest.generateKey.mockClear()
   mockAppAttest.attestKey.mockClear()
+  mockAppAttest.generateAssertion.mockClear()
 })
 
 describe("AccountServiceAttestClient", () => {
@@ -87,6 +88,23 @@ describe("AccountServiceAttestClient", () => {
     expect(mockAppAttest.generateKey).not.toHaveBeenCalled()
     expect(registerKey).not.toHaveBeenCalled()
     expect(store.saveAccountKeyId).not.toHaveBeenCalled()
+  })
+
+  it("uses a dummy key registration in account-service test mode", async () => {
+    const registerKey = vi.fn(async () => ({ keyId: "local-account-service-test-key" }))
+    const store = fakeKeyStore(null)
+    const attest = new AccountServiceAttestClient({ registerKey }, store, { testMode: true })
+
+    const keyId = await attest.ensureRegisteredKey()
+
+    expect(keyId).toBe("local-account-service-test-key")
+    expect(mockAppAttest.generateKey).not.toHaveBeenCalled()
+    expect(mockAppAttest.attestKey).not.toHaveBeenCalled()
+    expect(registerKey).toHaveBeenCalledWith({
+      keyId: "local-account-service-test-key",
+      attestation: "local-account-service-test-attestation",
+    })
+    expect(store.saveAccountKeyId).toHaveBeenCalledWith("local-account-service-test-key")
   })
 
   it("does not persist the keyId when registration fails", async () => {

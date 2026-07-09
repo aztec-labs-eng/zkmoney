@@ -155,7 +155,7 @@ export class PaymasterService {
     }
 
     const fingerprint = sponsorRequestFingerprint(userOp)
-    const nowSeconds = Math.floor(Date.now() / 1000)
+    const nowSeconds = await this.chainNowSeconds()
 
     let reservation
     try {
@@ -222,5 +222,14 @@ export class PaymasterService {
 
   private output(userOp: PackedUserOperation, userOpHash: Hex, validUntil: bigint): SponsorOutput {
     return { userOp, userOpHash, validUntil: validUntil.toString(), validAfter: "0" }
+  }
+
+  private async chainNowSeconds(): Promise<number> {
+    const block = await this.publicClient.getBlock({ blockTag: "latest" })
+    const timestamp = Number(block.timestamp)
+    if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+      throw new HttpError(503, "could not read L1 block timestamp")
+    }
+    return timestamp
   }
 }

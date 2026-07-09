@@ -11,7 +11,7 @@
  * behind Q1.
  */
 
-import express, { type Express } from "express"
+import express, { type Express, type NextFunction, type Request, type Response } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
 import { pathToFileURL } from "url"
@@ -48,6 +48,37 @@ import { AppAttestVerifier } from "./src/gating/AppAttestVerifier.js"
 
 dotenv.config({ path: [".env", "../.env"] })
 
+function accountServiceRequestLog(req: Request, res: Response, next: NextFunction): void {
+  if (!/^\/(attest|domain|paymaster|bundler)(\/|$)/.test(req.path)) {
+    next()
+    return
+  }
+
+  const started = Date.now()
+  const body = req.body as Record<string, unknown> | undefined
+  const userOp = body?.userOp as Record<string, unknown> | undefined
+  console.log("[account-service] request", {
+    method: req.method,
+    path: req.path,
+    testMode: res.locals?.testMode,
+    keyId: typeof body?.keyId === "string" ? body.keyId : undefined,
+    bootstrap: body?.bootstrap,
+    nameHash: body?.nameHash,
+    userAddress: body?.userAddress,
+    userOpSender: userOp?.sender,
+    userOpNonce: userOp?.nonce,
+  })
+  res.on("finish", () => {
+    console.log("[account-service] response", {
+      method: req.method,
+      path: req.path,
+      status: res.statusCode,
+      ms: Date.now() - started,
+    })
+  })
+  next()
+}
+
 export async function createApp(config: AccountServiceConfig): Promise<{
   app: Express
   domainService: DomainService | null
@@ -69,6 +100,11 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     }),
   )
   app.use(express.json())
+  app.use((req, res, next) => {
+    res.locals.testMode = config.IS_TEST_MODE
+    next()
+  })
+  app.use(accountServiceRequestLog)
   // Emergency freeze ahead of every router: mutating handlers 503, GET/info stays live.
   app.use(freezeGate(config.freeze))
 

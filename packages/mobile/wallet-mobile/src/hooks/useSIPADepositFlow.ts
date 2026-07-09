@@ -26,7 +26,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Linking, Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
-import { createPublicClient, formatUnits, http, type Address, type Hex } from "viem"
+import { ccipRequest, createPublicClient, formatUnits, http, type Address, type Hex } from "viem"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 import { useBottomSheet } from "../contexts/BottomSheetContext"
@@ -36,7 +36,7 @@ import { WALLETS, walletProviderSlug, type ListedWallet } from "../wallet/wallet
 import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { clearReceiveEthReturnPending } from "../wallet/pendingReceiveEthReturn"
-import { L1_RPC_URL, NETWORK, OXIDE_ENV_OVERRIDE } from "../config"
+import { L1_RPC_URL, NETWORK, OXIDE_ENV_OVERRIDE, toDeviceUrl } from "../config"
 import { asyncStorageAdapter } from "../platform"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -97,6 +97,18 @@ export function useSIPADepositFlow({
       createPublicClient({
         chain: TARGET_CHAIN,
         transport: http(L1_RPC_URL, { batch: true, timeout: 10_000 }),
+        // Sandbox only: the SIPA resolve is a CCIP read where the Registry reverts with
+        // `OffchainLookup` carrying the resolver gateway URL set on-chain at deploy — localhost (the
+        // dev Mac). viem takes the URLs verbatim, so on a physical device rewrite the host to the
+        // LAN IP before the gateway fetch (itself a no-op on the simulator / without a dev-machine
+        // IP). Testnet/mainnet resolve against the real remote gateway through viem's default CCIP.
+        ...(NETWORK === Network.SANDBOX
+          ? {
+              ccipRead: {
+                request: (params) => ccipRequest({ ...params, urls: params.urls.map(toDeviceUrl) }),
+              },
+            }
+          : {}),
       }),
     [],
   )

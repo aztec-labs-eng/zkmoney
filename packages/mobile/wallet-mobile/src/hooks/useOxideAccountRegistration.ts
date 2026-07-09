@@ -14,7 +14,12 @@ import { type Hex, type PublicClient, createPublicClient, http } from "viem"
 import { useAccountContext } from "@obsidion/front-core"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 
-import { ACCOUNT_SERVICE_URL, L1_RPC_URL, OXIDE_ENV_OVERRIDE } from "../config"
+import {
+  ACCOUNT_SERVICE_TEST_MODE,
+  ACCOUNT_SERVICE_URL,
+  L1_RPC_URL,
+  OXIDE_ENV_OVERRIDE,
+} from "../config"
 import { TARGET_CHAIN } from "../wallet/config"
 import { AccountServiceClient } from "../platform/accountService/AccountServiceClient"
 import { AccountServiceAttestClient } from "../platform/accountService/AccountServiceAttestClient"
@@ -44,7 +49,17 @@ export function useOxideAccountRegistration() {
   const { getSecretKey, obsidionAccount } = useAccountContext()
 
   return useCallback(
-    async (tag: string, accountOverride?: RegistrationAccount): Promise<OxideRegistrationResult> => {
+    async (
+      tag: string,
+      accountOverride?: RegistrationAccount,
+    ): Promise<OxideRegistrationResult> => {
+      console.log("[OxideRegistration] start", {
+        tag,
+        accountServiceUrl: ACCOUNT_SERVICE_URL,
+        accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
+        manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
+        version: OXIDE_ENV_OVERRIDE.version,
+      })
       if (!ACCOUNT_SERVICE_URL) throw new Error("a1 onboarding requires ACCOUNT_SERVICE_URL")
 
       const masterSecret = await getSecretKey()
@@ -79,11 +94,16 @@ export function useOxideAccountRegistration() {
       })
       const accountService = new AccountServiceClient(ACCOUNT_SERVICE_URL, {
         timeoutMs: A1_HTTP_TIMEOUT_MS,
+        testMode: ACCOUNT_SERVICE_TEST_MODE,
       })
-      const attest = new AccountServiceAttestClient(accountService, {
-        getAccountKeyId: () => AppAttestStorage.get().getAccountKeyId(),
-        saveAccountKeyId: (keyId) => AppAttestStorage.get().saveAccountKeyId(keyId),
-      })
+      const attest = new AccountServiceAttestClient(
+        accountService,
+        {
+          getAccountKeyId: () => AppAttestStorage.get().getAccountKeyId(),
+          saveAccountKeyId: (keyId) => AppAttestStorage.get().saveAccountKeyId(keyId),
+        },
+        { testMode: ACCOUNT_SERVICE_TEST_MODE },
+      )
       // The stored passkey key, installed as the first r1 key in the same sponsored batch
       // (no ceremony — popup-free). Undefined until a passkey exists; then the account
       // onboards k1-only and control stays with the bootstrap key.

@@ -21,6 +21,11 @@
 #   inline env vars still override it, e.g. `L1_PRIVATE_KEY=0x… ./run.sh`,
 #   `pnpm start` (real sweeps), or `pnpm start:dry` (boot/idle, never signs).
 #
+#   NETWORK=sandbox switches to the local sandbox: config comes from .env.sandbox (written by
+#   deploySandboxOxide.ts) instead of .env, the manifest is the local address-registry, and modes
+#   default to deposits-only (no enclave to back withdrawals until it's registered — set
+#   OXIDE_RELAYER_MODES=deposits,withdrawals once it is).
+#
 # Env (any of these can live in .env instead of the command line):
 #   L1_PRIVATE_KEY    required — the relayer EOA key (funded with Sepolia ETH
 #                     for real sweeps; any key boots with --disable-submission)
@@ -42,12 +47,17 @@
 set -euo pipefail
 
 SERVICE_DIR="$(cd "$(dirname "$0")" && pwd)"
+NETWORK="${NETWORK:-staging}"
 
 # Local secrets/overrides: auto-load a gitignored .env (KEY=value per line) so
 # L1_PRIVATE_KEY, SEPOLIA_RPC_URL, etc. stay out of the command line and shell
 # history. Values already set in the environment win, so `L1_PRIVATE_KEY=… ./run.sh`
 # still overrides the file.
-ENV_FILE="${ENV_FILE:-$SERVICE_DIR/.env}"
+if [[ "$NETWORK" == "sandbox" ]]; then
+  ENV_FILE="${ENV_FILE:-$SERVICE_DIR/.env.sandbox}"
+else
+  ENV_FILE="${ENV_FILE:-$SERVICE_DIR/.env}"
+fi
 if [[ -f "$ENV_FILE" ]]; then
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line#"${line%%[![:space:]]*}"}"                 # trim leading whitespace
@@ -67,7 +77,11 @@ WORKDIR="${RELAYER_WORKDIR:-$SERVICE_DIR/runtime}"
 # sha it was built from), so a bumped pin never silently runs a stale relayer.
 STAMP="$WORKDIR/.vendor-sha"
 VENDOR_SHA="$(git -C "$VENDOR" rev-parse HEAD)"
-ENV_REGISTRY_URL="${ENV_REGISTRY_URL:-https://d1g9k2awa2mp7i.cloudfront.net/staging.json}"
+if [[ "$NETWORK" == "sandbox" ]]; then
+  ENV_REGISTRY_URL="${OXIDE_ENV_REGISTRY_URL:?set OXIDE_ENV_REGISTRY_URL, written to .env.sandbox by deploySandboxOxide.ts}"
+else
+  ENV_REGISTRY_URL="${ENV_REGISTRY_URL:-https://d1g9k2awa2mp7i.cloudfront.net/staging.json}"
+fi
 RESOLVER_ALLOWLIST="${RESOLVER_ALLOWLIST:-0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30}"
 # The relayer's state DB is deployment-scoped: it hard-guards against a portal
 # address mismatch and refuses to reuse one deployment's DB for another. Namespace
@@ -122,14 +136,31 @@ echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="
 # needs no extra flag. The manager is passed for its address but left unfunded —
 # --allow-unprofitable now covers withdrawals too, so the relayer finalizes
 # zero-tip exits by absorbing the gas itself instead of drawing a subsidy reward.
-exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" run \
-  --env-registry "$ENV_REGISTRY_URL" --version v4 \
-  --l1-rpc "${SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}" \
-  --aztec-node "${AZTEC_NODE_URL:-https://v4.testnet.rpc.aztec-labs.com}" \
-  --modes deposits,withdrawals \
-  --signer env --private-key-env L1_PRIVATE_KEY \
-  --subsidy-manager "$SUBSIDY_MANAGER" \
-  --resolver-scope allowlist --resolver-allowlist "$RESOLVER_ALLOWLIST" \
-  --allow-unprofitable true \
-  --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.sqlite3" \
-  "$@"
+if [[ "$NETWORK" == "sandbox" ]]; then
+  # B1 baseline is deposits-only: withdrawals need a registered enclave (RemoteTeeSigner.connect
+  # would fail without one). --resolver-scope all is the relayer's own CLI default, stated
+  # explicitly. Override modes once the enclave is registered: OXIDE_RELAYER_MODES=deposits,withdrawals.
+  exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" run \
+    --env-registry "$ENV_REGISTRY_URL" --version "${OXIDE_VERSION:-v4}" \
+    --l1-rpc "${L1_RPC_URL:-http://localhost:8545}" \
+    --aztec-node "${AZTEC_NODE_URL:-http://localhost:8080}" \
+    --modes "${OXIDE_RELAYER_MODES:-deposits}" \
+    --signer env --private-key-env L1_PRIVATE_KEY \
+    --subsidy-manager "$SUBSIDY_MANAGER" \
+    --resolver-scope all \
+    --allow-unprofitable "${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}" \
+    --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.sqlite3" \
+    "$@"
+else
+  exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" run \
+    --env-registry "$ENV_REGISTRY_URL" --version v4 \
+    --l1-rpc "${SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}" \
+    --aztec-node "${AZTEC_NODE_URL:-https://v4.testnet.rpc.aztec-labs.com}" \
+    --modes deposits,withdrawals \
+    --signer env --private-key-env L1_PRIVATE_KEY \
+    --subsidy-manager "$SUBSIDY_MANAGER" \
+    --resolver-scope allowlist --resolver-allowlist "$RESOLVER_ALLOWLIST" \
+    --allow-unprofitable true \
+    --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.sqlite3" \
+    "$@"
+fi

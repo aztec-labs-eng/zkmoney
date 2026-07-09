@@ -70,6 +70,7 @@ import {
   NODE_URL,
   L1_RPC_URL,
   OXIDE_ENV_OVERRIDE,
+  toDeviceUrl,
 } from "../src/config"
 import { TARGET_CHAIN } from "../src/wallet/config"
 
@@ -120,14 +121,15 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
   const pxeInitRef = useRef(false)
 
   // Pick the TEE signer source for the active network and hand it to
-  // `useAsset` (which is environment-agnostic). Testnet/mainnet attest the
-  // enclave from the oxide manifest tuple; sandbox has no manifest — and the
-  // bridge-relayer that used to proxy a local dev signer was decommissioned —
-  // so there is no TEE signer there (TEE-signed ops are an oxide-rails
-  // feature). Memoised to a stable reference — `useAsset`'s connect effect
+  // `useAsset` (which is environment-agnostic). All networks attest the
+  // enclave from the oxide manifest tuple — sandbox's is the mock TEE/enclave
+  // (see docs/mobile/sandbox.md), registered on-chain by the launcher's
+  // `--with-enclave` flag. `transformEnclaveUrl` rewrites `localhost` to the
+  // dev-machine LAN IP on a physical device (sandbox only, via `toDeviceUrl`;
+  // a no-op elsewhere since a real remote enclave URL has no `localhost` to
+  // rewrite). Memoised to a stable reference — `useAsset`'s connect effect
   // re-runs when it changes.
   const teeSignerSource = useMemo<TeeSignerSource | undefined>(() => {
-    if (NETWORK === Network.SANDBOX) return undefined
     return L1_RPC_URL
       ? createOxideTeeSignerSource({
           l1RpcUrl: L1_RPC_URL,
@@ -137,6 +139,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           l1Chain: TARGET_CHAIN as unknown as Parameters<
             typeof createOxideTeeSignerSource
           >[0]["l1Chain"],
+          transformEnclaveUrl: toDeviceUrl,
         })
       : undefined
   }, [])

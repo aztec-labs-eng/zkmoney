@@ -46,6 +46,12 @@ export async function fetchSignupResolver(
   tuple: OxideEnvTuple,
 ): Promise<Address> {
   const { registry, pool, depositFeeStore } = tuple
+  console.log("[OxideRegistration] fetchSignupResolver", {
+    registry,
+    pool,
+    depositFeeStore,
+    resolverGatewayUrl: tuple.resolverGatewayUrl,
+  })
   if (!registry || !pool || !depositFeeStore) {
     throw new Error(
       "oxide manifest lacks the resolver-selection surface (registry / pool / depositFeeStore) — " +
@@ -58,11 +64,26 @@ export async function fetchSignupResolver(
     publicClient as unknown as Parameters<typeof fetchSipaResolverRecords>[0],
     registry as Parameters<typeof fetchSipaResolverRecords>[1],
   )
+  console.log("[OxideRegistration] resolver records", {
+    count: records.length,
+    records: records.map((record) => ({
+      owner: record.owner,
+      l2Address: record.l2Address,
+      url: record.url,
+      depositPool: record.depositPool,
+      depositFeeStore: record.depositFeeStore,
+    })),
+  })
   const record = selectManifestSipaResolver(records, {
     pool,
     depositFeeStore,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
     preferredOwner: PREFERRED_RESOLVER_OWNER,
+  })
+  console.log("[OxideRegistration] selected resolver", {
+    owner: record.owner,
+    l2Address: record.l2Address,
+    url: record.url,
   })
   return record.owner as Address
 }

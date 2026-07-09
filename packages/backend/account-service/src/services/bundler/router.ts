@@ -121,6 +121,7 @@ export function createBundlerRouter(
 
 function respondError(res: import("express").Response, err: unknown, label: string): void {
   if (err instanceof HttpError) {
+    console.warn(`[${label}] refused:`, err.status, err.message)
     res.status(err.status).json({ error: err.message })
   } else {
     console.error(`[${label}] error:`, err)

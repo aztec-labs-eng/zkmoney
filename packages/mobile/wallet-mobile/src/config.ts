@@ -93,9 +93,11 @@ export const USE_HARDCODED_ARTIFACT = process.env.EXPO_PUBLIC_USE_HARDCODED_ARTI
 export const USE_LOCAL_ARTIFACT_FOR_TOKEN =
   process.env.EXPO_PUBLIC_USE_LOCAL_ARTIFACT_FOR_TOKEN !== "false"
 
-// On physical device, replace localhost with the dev machine's LAN IP
-const DEV_MACHINE_IP = process.env.EXPO_PUBLIC_DEV_MACHINE_IP ?? ""
-const toDeviceUrl = (url: string) =>
+// On physical device, replace localhost with the dev machine's LAN IP. Exported so callers that
+// consume a URL not sourced from env — e.g. the resolver gateway URL viem reads from the Registry's
+// on-chain CCIP `OffchainLookup` — can apply the same rewrite before the phone dials localhost (itself).
+export const DEV_MACHINE_IP = process.env.EXPO_PUBLIC_DEV_MACHINE_IP ?? ""
+export const toDeviceUrl = (url: string) =>
   !IS_SIMULATOR && DEV_MACHINE_IP ? url.replace("localhost", DEV_MACHINE_IP) : url
 
 // Bridge EXPO_PUBLIC_ env vars to non-prefixed names for SDK consumption
@@ -117,6 +119,8 @@ export const ADDRESS_REGISTRY_URL = toDeviceUrl(
 // manifest's `accountServiceUrl` (oxide's reference service). HTTPS-guarded in
 // release below like the other backend URLs.
 export const ACCOUNT_SERVICE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL ?? "")
+export const ACCOUNT_SERVICE_TEST_MODE =
+  process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE === "true"
 // External Sepolia USDC faucet website (packages/web-faucet). Not a dev-machine
 // URL, so no toDeviceUrl. Bundled default points at the live Vercel deploy;
 // override via EXPO_PUBLIC_FAUCET_URL. The in-app "Dev faucet" row was removed
@@ -181,15 +185,16 @@ if (ADDRESS_REGISTRY_URL) process.env.ADDRESS_REGISTRY_URL = ADDRESS_REGISTRY_UR
 // _layout option is undefined.
 const effectiveAddressRegistryUrl = ADDRESS_REGISTRY_URL || CORE_ADDRESS_REGISTRY_URL
 
-// ─── Oxide env selector (dev | staging) ─────────────────────────────────────
+// ─── Oxide env selector (dev | staging | local) ─────────────────────────────
 // EXPO_PUBLIC_OXIDE_ENV picks the oxide manifest without a source edit: `staging`
 // (the default) is the shipped manifest; `dev` points at oxide's live v4
-// deployment (dev.json) and is gated by the dev.json release guard below. The
-// selected profile is the `override` arg to BOTH resolveOxideEnvProfile here (so
-// the guards inspect the selected URL) AND ContractService at runtime (set on
-// `contractServiceOptions.oxideEnvProfile` in app/_layout.tsx) — one exported
-// value, so the guard and the runtime fetch can never diverge (origin D3). For
-// `staging`/unset the profile is the shipped per-network manifest
+// deployment (dev.json), and `local`/`sandbox` points at a locally-served
+// schema-v2 sandbox manifest. The selected profile is the `override` arg to BOTH
+// resolveOxideEnvProfile here (so the guards inspect the selected URL) AND
+// ContractService at runtime (set on `contractServiceOptions.oxideEnvProfile` in
+// app/_layout.tsx) — one exported value, so the guard and the runtime fetch can
+// never diverge (origin D3). For `staging`/unset the profile is the shipped
+// per-network manifest
 // (OXIDE_ENV_PROFILES[network]) — the same value the default resolution would
 // pick, now materialized eagerly so the exported profile is always concrete.
 //
@@ -201,20 +206,30 @@ const effectiveAddressRegistryUrl = ADDRESS_REGISTRY_URL || CORE_ADDRESS_REGISTR
 // config load rather than silently resolving then falling back to the registry.
 const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4"]
 const OXIDE_ENV_SELECTOR = process.env.EXPO_PUBLIC_OXIDE_ENV ?? "staging"
-if (OXIDE_ENV_SELECTOR !== "dev" && OXIDE_ENV_SELECTOR !== "staging") {
+if (
+  OXIDE_ENV_SELECTOR !== "dev" &&
+  OXIDE_ENV_SELECTOR !== "staging" &&
+  OXIDE_ENV_SELECTOR !== "local" &&
+  OXIDE_ENV_SELECTOR !== "sandbox"
+) {
   throw new Error(
     `EXPO_PUBLIC_OXIDE_ENV=${OXIDE_ENV_SELECTOR} is not a valid oxide env selector ` +
-      `(expected "dev" or "staging"). Failing fast so a typo cannot silently resolve ` +
-      `staging during a dev smoke.`,
+      `(expected "dev", "staging", "local", or "sandbox"). Failing fast so a typo ` +
+      `cannot silently resolve staging during a dev smoke.`,
   )
 }
+const localOxideManifestUrl = toDeviceUrl(
+  process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL ||
+    `http://localhost:${SERVICE_PORTS.addressRegistry}/oxide/sandbox.json`,
+)
 // The oxide env profile is REQUIRED, not an optional dev override: registration
 // and every tag resolution now run against oxide's Registry (the ens-gateway is
 // gone), so a missing profile is a fatal misconfiguration rather than a
 // silently-disabled feature. `dev` selects the live-v4 dev.json; `staging`/unset
-// selects the shipped per-network manifest. A network with no profile (sandbox /
-// mainnet) has no Registry to reach, so we fail fast at load instead of booting
-// into a state where the first tag operation throws.
+// selects the shipped per-network manifest; `local`/`sandbox` selects the local
+// manifest URL above. A network with no profile (mainnet unless explicitly
+// overridden) has no Registry to reach, so we fail fast at load instead of
+// booting into a state where the first tag operation throws.
 function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
   if (OXIDE_ENV_SELECTOR === "dev") {
     return {
@@ -222,12 +237,19 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
       version: process.env.EXPO_PUBLIC_OXIDE_VERSION || OXIDE_DEV_ENV_PROFILE.version,
     }
   }
+  if (OXIDE_ENV_SELECTOR === "local" || OXIDE_ENV_SELECTOR === "sandbox") {
+    return {
+      manifestUrl: localOxideManifestUrl,
+      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || "v4",
+      expectedGitSha: process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA || undefined,
+    }
+  }
   const shipped = OXIDE_ENV_PROFILES[NETWORK as Network]
   if (!shipped) {
     throw new Error(
       `No oxide env profile is configured for network "${NETWORK}". Registration and tag ` +
         `resolution run entirely against oxide's Registry, so a profile is required. Use a ` +
-        `network with a shipped profile (testnet) or set EXPO_PUBLIC_OXIDE_ENV=dev.`,
+        `network with a shipped profile (testnet) or set EXPO_PUBLIC_OXIDE_ENV=dev/local.`,
     )
   }
   return shipped
@@ -267,13 +289,14 @@ const ALLOW_DEV_MANIFEST_IN_RELEASE =
 if (
   !__DEV__ &&
   !ALLOW_DEV_MANIFEST_IN_RELEASE &&
-  oxideEnvProfile?.manifestUrl.includes("dev.json")
+  (oxideEnvProfile?.manifestUrl.includes("dev.json") ||
+    oxideEnvProfile?.manifestUrl.includes("sandbox.json"))
 ) {
   throw new Error(
     `Release build resolves the oxide manifest to ${oxideEnvProfile.manifestUrl} — ` +
-      "dev.json must never ship in a released binary. Pin staging.json in " +
+      "dev.json must never ship in a released binary, and local sandbox.json must not ship either. Pin staging.json in " +
       "OXIDE_ENV_PROFILES (@obsidion/core/constants) before building for release. " +
-      "For a LOCAL Release-mode device smoke against the dev tier, set " +
+      "For a LOCAL Release-mode device smoke against the dev tier or sandbox, set " +
       "EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true in .env (never in an EAS profile).",
   )
 }
@@ -317,6 +340,12 @@ if (!__DEV__) {
     throw new Error(
       "Release build has non-HTTPS outbound endpoints (ATS arbitrary-loads is on, " +
         `so TLS must be enforced here): ${insecure.join(", ")}`,
+    )
+  }
+  if (ACCOUNT_SERVICE_TEST_MODE && !isPrivateHostUrl(ACCOUNT_SERVICE_URL)) {
+    throw new Error(
+      "EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=true is only allowed with a private/local " +
+        "account-service URL.",
     )
   }
 }

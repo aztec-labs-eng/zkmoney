@@ -5,6 +5,7 @@
  *      dev.json (the repurposable dev manifest must never ship)
  *   3. refuses to load a release build with non-HTTPS non-enclave outbound
  *      URLs (ATS arbitrary-loads is on, so TLS must be enforced app-side)
+ *   4. refuses account-service test mode outside private/local endpoints
  *
  * Re-imports `config.ts` per case via `vi.resetModules()`; mocks
  * `expo-device` so the unrelated `IS_SIMULATOR` constant doesn't blow
@@ -41,6 +42,7 @@ vi.mock("@obsidion/sdk", () => ({
 }))
 
 const ORIGINAL_ENV = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT
+const ORIGINAL_NETWORK = process.env.EXPO_PUBLIC_NETWORK
 
 function setDev(value: boolean): void {
   ;(globalThis as Record<string, unknown>).__DEV__ = value
@@ -79,9 +81,17 @@ describe("config.ts release-mode assertion", () => {
       process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = ORIGINAL_ENV
     }
     delete process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL
+    delete process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE
     delete process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE
     delete process.env.EXPO_PUBLIC_OXIDE_ENV
+    delete process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL
     delete process.env.EXPO_PUBLIC_OXIDE_VERSION
+    delete process.env.EXPO_PUBLIC_DEV_MACHINE_IP
+    if (ORIGINAL_NETWORK === undefined) {
+      delete process.env.EXPO_PUBLIC_NETWORK
+    } else {
+      process.env.EXPO_PUBLIC_NETWORK = ORIGINAL_NETWORK
+    }
     delete (globalThis as Record<string, unknown>).__DEV__
     vi.doUnmock("@obsidion/core/constants")
   })
@@ -163,6 +173,22 @@ describe("config.ts release-mode assertion", () => {
     await expect(importConfig()).resolves.toBeDefined()
   })
 
+  it("THROWS: release build with account-service test mode on a public URL", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "https://account.example"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE = "true"
+    setDev(false)
+    await expect(importConfig()).rejects.toThrow(/ACCOUNT_SERVICE_TEST_MODE/)
+  })
+
+  it("does NOT throw: release local-smoke build with account-service test mode on localhost", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "http://localhost:5060"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE = "true"
+    setDev(false)
+    await expect(importConfig()).resolves.toBeDefined()
+  })
+
   // ─── EXPO_PUBLIC_OXIDE_ENV selector ───────────────────────────────────────
   // OXIDE_ENV_OVERRIDE is the single value both the guards (via the
   // resolveOxideEnvProfile override arg) and app/_layout.tsx
@@ -188,9 +214,9 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     setDev(true)
     const config = await importConfig()
-    const { OXIDE_ENV_PROFILES } = await vi.importActual<
-      typeof import("@obsidion/core/constants")
-    >("@obsidion/core/constants")
+    const { OXIDE_ENV_PROFILES } = await vi.importActual<typeof import("@obsidion/core/constants")>(
+      "@obsidion/core/constants",
+    )
     expect(config.OXIDE_ENV_OVERRIDE).toEqual(
       OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES],
     )
@@ -207,9 +233,9 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_OXIDE_ENV = "staging"
     setDev(true)
     const config = await importConfig()
-    const { OXIDE_ENV_PROFILES } = await vi.importActual<
-      typeof import("@obsidion/core/constants")
-    >("@obsidion/core/constants")
+    const { OXIDE_ENV_PROFILES } = await vi.importActual<typeof import("@obsidion/core/constants")>(
+      "@obsidion/core/constants",
+    )
     expect(config.OXIDE_ENV_OVERRIDE).toEqual(
       OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES],
     )
@@ -245,6 +271,44 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_OXIDE_ENV = "deev" // typo for "dev"
     setDev(true)
     await expect(importConfig()).rejects.toThrow(/not a valid oxide env selector/)
+  })
+
+  it("local selector resolves the local sandbox manifest", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_NETWORK = "sandbox"
+    process.env.EXPO_PUBLIC_OXIDE_ENV = "local"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
+    setDev(true)
+    const config = await importConfig()
+    expect(config.OXIDE_ENV_OVERRIDE).toEqual({
+      manifestUrl: "http://localhost:8082/oxide/sandbox.json",
+      version: "v4",
+      expectedGitSha: undefined,
+    })
+  })
+
+  it("sandbox selector rewrites the local manifest URL for physical devices", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_NETWORK = "sandbox"
+    process.env.EXPO_PUBLIC_OXIDE_ENV = "sandbox"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
+    process.env.EXPO_PUBLIC_DEV_MACHINE_IP = "192.168.1.50"
+    vi.doMock("expo-device", () => ({
+      isDevice: true,
+    }))
+    setDev(true)
+    const config = await importConfig()
+    expect(config.OXIDE_ENV_OVERRIDE.manifestUrl).toBe(
+      "http://192.168.1.50:8082/oxide/sandbox.json",
+    )
+  })
+
+  it("THROWS: release + local selector, no escape hatch — sandbox manifest cannot ship", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_NETWORK = "sandbox"
+    process.env.EXPO_PUBLIC_OXIDE_ENV = "local"
+    setDev(false)
+    await expect(importConfig()).rejects.toThrow(/sandbox\.json must not ship/)
   })
 
   it("THROWS: release + dev selector, no escape hatch — guard sees the selected dev.json", async () => {

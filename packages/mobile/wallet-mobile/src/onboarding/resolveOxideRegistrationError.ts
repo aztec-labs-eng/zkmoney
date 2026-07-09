@@ -28,6 +28,8 @@ import { AccountServiceError } from "../platform/accountService/AccountServiceCl
  * unclassified likewise falls back to that steer — never a raw diagnostic string.
  */
 export function resolveOxideRegistrationError(err: unknown): string {
+  console.warn("[Onboarding] oxide registration failed:", summarizeError(err))
+
   if (err instanceof AccountServiceError) {
     if (err.status === 409) return AMBIGUOUS
     if (err.status === 429 || err.status >= 500) return SERVICE_UNAVAILABLE
@@ -70,4 +72,19 @@ function matches(err: unknown, pattern: RegExp): boolean {
 
 function isNamed(err: unknown, name: string): boolean {
   return err instanceof Error && err.name === name
+}
+
+function summarizeError(err: unknown): unknown {
+  if (err instanceof AccountServiceError) {
+    return {
+      name: err.name,
+      status: err.status,
+      message: err.message,
+      body: err.body,
+    }
+  }
+  if (err instanceof Error) {
+    return { name: err.name, message: err.message, stack: err.stack }
+  }
+  return err
 }

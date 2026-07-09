@@ -27,6 +27,12 @@ export interface OxideTeeSignerSourceOptions {
   l1RpcUrl: string
   /** Viem `Chain` for the L1 (must match `l1RpcUrl`). */
   l1Chain: Chain
+  /**
+   * Optional transform applied to the manifest's `enclaveUrl` before connecting — lets a caller
+   * rewrite a sandbox-local host (e.g. `localhost` to a LAN IP for a physical device) without this
+   * environment-agnostic module knowing about device-specific URL rewriting itself.
+   */
+  transformEnclaveUrl?(url: string): string
 }
 
 /**
@@ -39,7 +45,7 @@ export interface OxideTeeSignerSourceOptions {
  * so the source can be built before `ContractService` has its singleton.
  */
 export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions): TeeSignerSource {
-  const { l1RpcUrl, l1Chain } = options
+  const { l1RpcUrl, l1Chain, transformEnclaveUrl } = options
 
   const getClient = () => {
     try {
@@ -80,7 +86,8 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
         chain: l1Chain,
         transport: fallback([http(l1RpcUrl, { timeout: 10_000 })]),
       }) as unknown as Parameters<typeof loadTeeSigner>[2]
-      return await loadTeeSigner(enclaveUrl, portal as Hex, viemClient)
+      const resolvedEnclaveUrl = transformEnclaveUrl ? transformEnclaveUrl(enclaveUrl) : enclaveUrl
+      return await loadTeeSigner(resolvedEnclaveUrl, portal as Hex, viemClient)
     },
     subscribe(onChange) {
       const client = getClient()

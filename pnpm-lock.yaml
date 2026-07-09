@@ -64,6 +64,12 @@ importers:
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/l1-contracts
+      '@oxide/oxide-client':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/oxide-client
+      '@oxide/tee-enclave':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/tee-enclave
       '@peculiar/asn1-schema':
         specifier: ^2.3.13
         version: 2.7.0
