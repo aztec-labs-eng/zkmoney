@@ -18,18 +18,19 @@ struct PaylinkSuccessDetail: Equatable {
 /// "Share link to send payment" — result step for the redesigned escrow paylink
 /// flow (Figma node 7585:11728). Visually mirrors the requester-side
 /// `ReceiveMoneyLinkContentView` result (privacy banner → link + QR → details →
-/// Share/Copy → Additional information) with send-adapted copy, plus the
-/// escrow-only **Cancel payment link** (refund) affordance the Figma omits but
-/// the flow needs. Rendered as the `step == "success"` case in
-/// `SendFundsLinkContentView`; forwards taps to the bridge events
-/// (`onCopyLink` / `onShareLink` / `onCancelPaylink` / `onDone`).
+/// Share/Copy → Additional information) with send-adapted copy. Rendered as the
+/// `step == "success"` case in `SendFundsLinkContentView`; forwards taps to the
+/// bridge events (`onCopyLink` / `onShareLink` / `onDone`).
+///
+/// No reclaim/refund affordance here: a paylink is refundable only after its
+/// expiry, and this result always shows a just-created (non-expired) link, so
+/// reclaiming lives on the transaction detail sheet instead.
 struct PaymentLinkSuccessStep: View {
     let detail: PaylinkSuccessDetail
     var onDone: () -> Void = {}
     var onHelp: () -> Void = {}
     var onCopyLink: () -> Void = {}
     var onShareLink: () -> Void = {}
-    var onCancelReclaim: () -> Void = {}
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -42,7 +43,6 @@ struct PaymentLinkSuccessStep: View {
                         resultCard
                     }
                     additionalInfoSection
-                    cancelLink
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 104)
@@ -241,27 +241,6 @@ struct PaymentLinkSuccessStep: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - Cancel (refund) affordance
-
-    private var cancelLink: some View {
-        Button(action: { onCancelReclaim() }) {
-            HStack {
-                Text("Cancel payment link")
-                    .font(.scaledSen(14, weight: .semibold))
-                    .foregroundColor(AppTheme.accentPink)
-                Spacer()
-                Image(systemName: "trash")
-                    .font(.appCardTitleMedium)
-                    .foregroundColor(AppTheme.accentPink)
-            }
-            .padding(16)
-            .background(AppTheme.pinkSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(ScaleButtonStyle())
-        .accessibilityIdentifier("paylink-cancel-reclaim")
-    }
-
     // MARK: - Shared helpers
 
     private func detailRow<Trailing: View>(
@@ -322,8 +301,7 @@ struct PaymentLinkSuccessStep: View {
         ),
         onDone: { print("done") },
         onCopyLink: { print("copy_link") },
-        onShareLink: { print("share_link") },
-        onCancelReclaim: { print("cancel_reclaim") }
+        onShareLink: { print("share_link") }
     )
 }
 
@@ -343,7 +321,6 @@ struct PaymentLinkSuccessStep: View {
         ),
         onDone: { print("done") },
         onCopyLink: { print("copy_link") },
-        onShareLink: { print("share_link") },
-        onCancelReclaim: { print("cancel_reclaim") }
+        onShareLink: { print("share_link") }
     )
 }
