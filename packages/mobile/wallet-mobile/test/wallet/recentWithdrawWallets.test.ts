@@ -10,6 +10,7 @@ function contact(o: {
   walletName?: string
   walletImageUrl?: string
   avatarUrl?: string
+  replacedAddresses?: string[]
   noWallet?: boolean
 }) {
   return {
@@ -24,6 +25,7 @@ function contact(o: {
           lastUsedAt: o.lastUsedAt,
           walletName: o.walletName,
           imageUrl: o.walletImageUrl,
+          replacedAddresses: o.replacedAddresses,
         },
   }
 }
@@ -54,10 +56,19 @@ describe("deriveRecentWithdrawWallets", () => {
     expect(w).toEqual({
       id: "unknown:0xc1",
       address: "0xC1",
+      provider: "unknown",
       alias: "Alice",
       imageUrl: undefined,
       provenance: "saved-recipient",
     })
+  })
+
+  it("carries the wallet provider on every row", () => {
+    const out = deriveRecentWithdrawWallets(
+      [contact({ provider: "rainbow" })],
+      [deposit({ walletProvider: "metamask" })],
+    )
+    expect(out.map((w) => w.provider).sort()).toEqual(["metamask", "rainbow"])
   })
 
   it("keys on provider:address and carries the wallet's provenance", () => {
@@ -71,13 +82,24 @@ describe("deriveRecentWithdrawWallets", () => {
 
   it("marks a SIPA-attested deposit wallet as deposit-attested", () => {
     const [w] = deriveRecentWithdrawWallets([], [deposit({ walletName: "Ledger" })])
-    expect(w).toMatchObject({ id: "metamask:0xd1", alias: "Ledger", provenance: "deposit-attested" })
+    expect(w).toMatchObject({
+      id: "metamask:0xd1",
+      alias: "Ledger",
+      provenance: "deposit-attested",
+    })
   })
 
   it("a newer same-key deposit overrides an older contact", () => {
     const out = deriveRecentWithdrawWallets(
       [contact({ address: "0xAA", provider: "rainbow", lastUsedAt: 100, name: "Old" })],
-      [deposit({ walletAddress: "0xAA", walletProvider: "rainbow", walletName: "New", startTime: 200 })],
+      [
+        deposit({
+          walletAddress: "0xAA",
+          walletProvider: "rainbow",
+          walletName: "New",
+          startTime: 200,
+        }),
+      ],
     )
     expect(out).toHaveLength(1)
     expect(out[0]).toMatchObject({ alias: "New", provenance: "deposit-attested" })
@@ -108,5 +130,25 @@ describe("deriveRecentWithdrawWallets", () => {
       [deposit({ walletAddress: undefined })],
     )
     expect(out).toEqual([])
+  })
+
+  it("suppresses deposit echoes of an edited-away address", () => {
+    // Contact edited 0xAA → 0xBB; the immutable deposit record still carries
+    // 0xAA and must not resurrect it as a ghost row.
+    const out = deriveRecentWithdrawWallets(
+      [contact({ address: "0xBB", provider: "rainbow", replacedAddresses: ["0xaa"] })],
+      [deposit({ walletAddress: "0xAA", walletProvider: "rainbow", startTime: 999 })],
+    )
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ address: "0xBB", provider: "rainbow" })
+  })
+
+  it("replaced-address suppression matches case-insensitively and across providers", () => {
+    const out = deriveRecentWithdrawWallets(
+      [contact({ address: "0xBB", provider: "manual", replacedAddresses: ["0xaa"] })],
+      [deposit({ walletAddress: "0xAa", walletProvider: "metamask", startTime: 999 })],
+    )
+    expect(out).toHaveLength(1)
+    expect(out[0].address).toBe("0xBB")
   })
 })

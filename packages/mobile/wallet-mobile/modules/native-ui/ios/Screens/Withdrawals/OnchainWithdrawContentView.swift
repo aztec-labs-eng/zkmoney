@@ -4,6 +4,8 @@ import UIKit
 struct OnchainWithdrawRecentWallet: Identifiable, Equatable {
     let id: String
     let address: String
+    /// L1 wallet provider slug ("rainbow", "manual", "unknown", …) — the row's edit identity.
+    let provider: String
     let alias: String
     let imageUrl: String?
     let provenance: String
@@ -20,12 +22,21 @@ struct OnchainWithdrawRecentWallet: Identifiable, Equatable {
 // "Wallet name" field + an "Address" field (QR + paste affordances) + Back /
 // Continue. NO amount (amount moves to the dedicated WithdrawFunds amount step)
 // and NO network/eta rows. Continue → onSubmit(address, alias, provenance).
+//
+// `.edit`: the same form surface reached from a recent row's pencil (the
+// 16pt edit-line trailing each row per Figma 7458-8318), prefilled and
+// retitled "Edit wallet" with a Save CTA. Save → onEditWallet, back to
+// `.recent`; it never advances to the amount step.
 struct OnchainWithdrawContentView: View {
     @ObservedObject var viewModel: OnchainWithdrawViewModel
     var onBack: (() -> Void)?
     /// (address, alias/walletName, provenance) — amount is collected on the
     /// next (WithdrawFunds) screen.
     var onSubmit: ((String, String, String) -> Void)?
+    /// (originalAddress, provider, provenance, newAddress, newAlias) — Save on
+    /// the per-row edit form. React rewrites the saved contact and refreshes
+    /// `recentWallets`.
+    var onEditWallet: ((String, String, String, String, String) -> Void)?
     /// "Connect your mobile wallet" card tap → opens the wallet picker (frame 05).
     var onConnectWallet: (() -> Void)?
 
@@ -33,11 +44,15 @@ struct OnchainWithdrawContentView: View {
     @State private var addressText: String = ""
     @State private var aliasText: String = ""
     @State private var provenance: String = "saved-recipient"
+    /// The row being edited while in `.edit` — carries the original identity
+    /// (provider + address) the save event targets.
+    @State private var editingWallet: OnchainWithdrawRecentWallet?
     @FocusState private var focusedField: Field?
 
     private enum Mode {
         case recent
         case form
+        case edit
     }
 
     private enum Field: Hashable {
@@ -65,19 +80,20 @@ struct OnchainWithdrawContentView: View {
                     Group {
                         switch mode {
                         case .recent:
-                            // `.recent` ("Send to an Ethereum address") and `.form`
-                            // ("Paste or type an address") are two surfaces of one
-                            // native view; the mode flip is wrapped in
-                            // `withAnimation` (see `startNewWallet` / `handleLeading`
-                            // / `applyFormPrefill`). These paired horizontal-slide
-                            // transitions turn that flip into a nav-style push —
-                            // recent exits/enters from the leading edge, form from
-                            // the trailing edge — instead of the default fade +
-                            // resize, matching the push between the flow's other
-                            // overlays.
+                            // `.recent` ("Send to an Ethereum address") and the
+                            // form surfaces ("Paste or type an address" / "Edit
+                            // wallet") are faces of one native view; the mode
+                            // flip is wrapped in `withAnimation` (see
+                            // `startNewWallet` / `startEdit` / `handleLeading`
+                            // / `applyFormPrefill`). These paired
+                            // horizontal-slide transitions turn that flip into a
+                            // nav-style push — recent exits/enters from the
+                            // leading edge, form from the trailing edge —
+                            // instead of the default fade + resize, matching the
+                            // push between the flow's other overlays.
                             recentView
                                 .transition(.move(edge: .leading).combined(with: .opacity))
-                        case .form:
+                        case .form, .edit:
                             formView(animateOut: animateOut)
                                 .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
@@ -134,7 +150,11 @@ struct OnchainWithdrawContentView: View {
     }
 
     private var navTitle: String {
-        mode == .form ? "Paste or type\nan address" : "Send to an\nEthereum address"
+        switch mode {
+        case .recent: return "Send to an\nEthereum address"
+        case .form: return "Paste or type\nan address"
+        case .edit: return "Edit wallet"
+        }
     }
 
     private var helpButton: some View {
@@ -221,10 +241,27 @@ struct OnchainWithdrawContentView: View {
     private var recentWalletsCard: some View {
         VStack(spacing: 16) {
             ForEach(viewModel.recentWallets) { wallet in
-                Button(action: { selectRecent(wallet) }) {
-                    recentRow(wallet)
+                // Row body selects the wallet (→ amount step); the trailing
+                // pencil (Figma 7458-8318) is its own target → the edit form.
+                HStack(spacing: 24) {
+                    Button(action: { selectRecent(wallet) }) {
+                        recentRow(wallet)
+                    }
+                    .buttonStyle(ScaleButtonStyle())
+
+                    Button(action: { startEdit(wallet) }) {
+                        Image("icon-edit-line", bundle: NativeUIBundle.bundle)
+                            .renderingMode(.template).resizable().scaledToFit()
+                            .frame(width: 16, height: 16)
+                            .foregroundColor(AppTheme.secondaryText)
+                            // 16pt glyph per Figma; widen only the hit area.
+                            .contentShape(Rectangle().inset(by: -12))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(
+                        "Edit \(wallet.alias.isEmpty ? "wallet" : wallet.alias)"
+                    )
                 }
-                .buttonStyle(ScaleButtonStyle())
             }
         }
         .padding(12)
@@ -251,10 +288,9 @@ struct OnchainWithdrawContentView: View {
             }
 
             Spacer(minLength: 8)
-
-            ChevronRight()
         }
         .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 
     private var orDivider: some View {
@@ -345,7 +381,7 @@ struct OnchainWithdrawContentView: View {
                 .buttonStyle(ScaleButtonStyle())
 
                 Button(action: submit) {
-                    Text("Continue")
+                    Text(mode == .edit ? "Save" : "Continue")
                         .font(.scaledSen(18, weight: .semibold, relativeTo: .headline))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
@@ -356,7 +392,11 @@ struct OnchainWithdrawContentView: View {
                 .buttonStyle(ScaleButtonStyle())
                 .disabled(!canSubmit)
                 .opacity(canSubmit ? 1 : 0.3)
-                .accessibilityLabel(canSubmit ? "Continue" : "Continue disabled, enter a valid address")
+                .accessibilityLabel(
+                    canSubmit
+                        ? (mode == .edit ? "Save" : "Continue")
+                        : "\(mode == .edit ? "Save" : "Continue") disabled, enter a valid address"
+                )
             }
         }
     }
@@ -396,6 +436,18 @@ struct OnchainWithdrawContentView: View {
         }
     }
 
+    /// Pencil tap → the edit form, prefilled with the row's label + address.
+    private func startEdit(_ wallet: OnchainWithdrawRecentWallet) {
+        editingWallet = wallet
+        addressText = wallet.address
+        aliasText = wallet.alias
+        provenance = wallet.provenance
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) {
+            mode = .edit
+            focusedField = nil
+        }
+    }
+
     /// Land directly in `.form` (connect-wallet / chat-bubble entries).
     private func applyFormPrefill(address: String, alias: String, provenance prefillProvenance: String) {
         addressText = address
@@ -410,11 +462,20 @@ struct OnchainWithdrawContentView: View {
     private func submit() {
         guard canSubmit else { return }
         focusedField = nil
-        onSubmit?(
-            addressText.trimmingCharacters(in: .whitespacesAndNewlines),
-            aliasText.trimmingCharacters(in: .whitespacesAndNewlines),
-            provenance
-        )
+        let address = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let alias = aliasText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if mode == .edit, let wallet = editingWallet {
+            // Save the edit and pop back to the list — an edit never advances
+            // to the amount step. The row updates when React refreshes the
+            // `recentWallets` prop after persisting.
+            onEditWallet?(wallet.address, wallet.provider, wallet.provenance, address, alias)
+            editingWallet = nil
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) {
+                mode = .recent
+            }
+            return
+        }
+        onSubmit?(address, alias, provenance)
     }
 
     private func pasteAddress() {
@@ -429,13 +490,16 @@ struct OnchainWithdrawContentView: View {
         addressText = ""
         aliasText = ""
         provenance = "saved-recipient"
+        editingWallet = nil
         focusedField = nil
     }
 
     private func handleLeading(animateOut: @escaping () -> Void) {
-        // From the form: if we got here via the picker (startMode "recent"),
-        // back returns to the picker; otherwise (direct form entry) it pops out.
-        if mode == .form && viewModel.startMode == "recent" {
+        // From the form: if we got here via the picker (startMode "recent") or
+        // the edit form (always picker-reached), back returns to the picker;
+        // otherwise (direct form entry) it pops out.
+        if mode == .edit || (mode == .form && viewModel.startMode == "recent") {
+            editingWallet = nil
             withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) {
                 mode = .recent
                 focusedField = nil
@@ -505,6 +569,7 @@ func compactAddress(_ address: String) -> String {
         OnchainWithdrawRecentWallet(
             id: "1",
             address: "0x1234567890abcdef1234567890abcdef12345678",
+            provider: "rainbow",
             alias: "Trezor",
             imageUrl: nil,
             provenance: "deposit-attested"
@@ -512,6 +577,7 @@ func compactAddress(_ address: String) -> String {
         OnchainWithdrawRecentWallet(
             id: "2",
             address: "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+            provider: "manual",
             alias: "Cold Storage",
             imageUrl: nil,
             provenance: "saved-recipient"
@@ -523,6 +589,7 @@ func compactAddress(_ address: String) -> String {
             viewModel: vm,
             onBack: {},
             onSubmit: { _, _, _ in },
+            onEditWallet: { _, _, _, _, _ in },
             onConnectWallet: {}
         )
     }
@@ -538,6 +605,7 @@ func compactAddress(_ address: String) -> String {
             viewModel: vm,
             onBack: {},
             onSubmit: { _, _, _ in },
+            onEditWallet: { _, _, _, _, _ in },
             onConnectWallet: {}
         )
     }

@@ -22,6 +22,16 @@ export function deriveRecentWithdrawWallets(
 ): NativeOnchainWithdrawRecentWallet[] {
   const byAddress = new Map<string, NativeOnchainWithdrawRecentWallet & { startTime: number }>()
 
+  // Addresses edited away by the user (ContactL1Wallet.replacedAddresses,
+  // lowercased). Deposit records are immutable history, so without this an
+  // address edit would resurrect the old address as a ghost row.
+  const replacedAddresses = new Set<string>()
+  for (const contact of l1WalletContacts) {
+    for (const address of contact.l1Wallet?.replacedAddresses ?? []) {
+      replacedAddresses.add(address.toLowerCase())
+    }
+  }
+
   for (const contact of l1WalletContacts) {
     if (!contact.address) continue
     const provider = contact.l1Wallet?.provider ?? "unknown"
@@ -29,6 +39,7 @@ export function deriveRecentWithdrawWallets(
     byAddress.set(key, {
       id: key,
       address: contact.address,
+      provider,
       alias: contact.name || contact.l1Wallet?.walletName || "",
       imageUrl: contact.avatar?.url ?? contact.l1Wallet?.imageUrl,
       provenance: contact.l1Wallet?.provenance ?? "saved-recipient",
@@ -41,6 +52,7 @@ export function deriveRecentWithdrawWallets(
   // same-key contact only when it is more recent.
   for (const record of sipaRecords) {
     if (!record.walletAddress) continue
+    if (replacedAddresses.has(record.walletAddress.toLowerCase())) continue
     const provider = record.walletProvider ?? "unknown"
     const key = `${provider}:${record.walletAddress.toLowerCase()}`
     const existing = byAddress.get(key)
@@ -48,6 +60,7 @@ export function deriveRecentWithdrawWallets(
     byAddress.set(key, {
       id: key,
       address: record.walletAddress,
+      provider,
       alias: record.walletName || "",
       imageUrl: record.walletImageUrl,
       provenance: "deposit-attested",
@@ -61,6 +74,7 @@ export function deriveRecentWithdrawWallets(
     .map((wallet) => ({
       id: wallet.id,
       address: wallet.address,
+      provider: wallet.provider,
       alias: wallet.alias,
       imageUrl: wallet.imageUrl,
       provenance: wallet.provenance,
