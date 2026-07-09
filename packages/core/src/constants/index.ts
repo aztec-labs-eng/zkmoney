@@ -305,6 +305,13 @@ export const EXPECTED_TOKEN_CLASS_ID =
 export const ZKJWT_VKEY_HASH = "0x167f71fd754b7484486379795b851ba401e44a622b032c2a9df1b482d62936c4"
 // ── END AUTO-GEN: zkjwt vkey hash ──
 
+/** UltraHonk vk field count for the zkJWT circuit (`bb write_vk` output). */
+export const VKEY_FIELD_COUNT = 115
+/** UltraHonk proof field count for the zkJWT circuit. */
+export const PROOF_FIELD_COUNT = 458
+/** Public input count emitted by the zkJWT circuit. */
+export const ZKJWT_PUBLIC_INPUT_COUNT = 7
+
 // ── Exit-bundle protocol ─────────────────────────────────────────────
 // Wire version of the host↔exit-bundle postMessage envelope (types in
 // ../types/exitBundle.ts). Bump only on a non-additive wire change; the
