@@ -46,6 +46,15 @@ export interface ContactL1Wallet {
    * row (see `deriveRecentWithdrawWallets`).
    */
   replacedAddresses?: string[]
+  /**
+   * Set when the user removed this wallet from the withdraw picker. The row is
+   * kept as a tombstone rather than hard-deleted — deposit history is immutable
+   * and independently feeds the withdraw "Recent" list, so a hard delete would
+   * let old deposit records resurrect the row. Consumers hide tombstoned rows
+   * at read time; activity newer than this timestamp (a fresh deposit or a
+   * manual re-save) revives the row (`mergeL1Contacts`).
+   */
+  deletedAt?: number
   lastUsedAt?: number
 }
 
@@ -106,6 +115,12 @@ export interface UpdateL1WalletContactInput {
   /** New values. An empty/placeholder name falls back to "External Wallet". */
   name: string
   address: string
+}
+
+export interface DeleteL1WalletContactInput {
+  /** Identity of the row being removed. */
+  address: string
+  provider: string
 }
 
 const normalizeName = (name: string): string => name.trim().replace(/\s+/g, "").toLowerCase()
@@ -171,6 +186,9 @@ const hasUserLabel = (contact: Contact): boolean => {
   )
 }
 
+/** Tombstoned by a user removal (see `ContactL1Wallet.deletedAt`). */
+const isDeletedL1 = (contact: Contact): boolean => contact.l1Wallet?.deletedAt !== undefined
+
 /**
  * Merge rule for the display name of two same-address L1 contacts. A user-given
  * label outranks an auto-derived deposit/provider name; among the same rank a
@@ -215,6 +233,8 @@ const mergeL1Contacts = (existing: Contact, incoming: Contact): Contact => {
   const replacedAddresses = [
     ...new Set([...(ew?.replacedAddresses ?? []), ...(iw?.replacedAddresses ?? [])]),
   ]
+  const lastUsedAt = Math.max(ew?.lastUsedAt ?? 0, iw?.lastUsedAt ?? 0)
+  const deletedAt = Math.max(ew?.deletedAt ?? 0, iw?.deletedAt ?? 0)
   return {
     ...existing,
     name: mergeL1Name(existing, incoming),
@@ -229,7 +249,9 @@ const mergeL1Contacts = (existing: Contact, incoming: Contact): Contact => {
       provenance: strongerProvenance(ew?.provenance, iw?.provenance ?? "saved-recipient"),
       userLabeled: ew?.userLabeled || iw?.userLabeled || undefined,
       replacedAddresses: replacedAddresses.length > 0 ? replacedAddresses : undefined,
-      lastUsedAt: Math.max(ew?.lastUsedAt ?? 0, iw?.lastUsedAt ?? 0),
+      // Activity newer than the removal revives a tombstone; deletion wins ties.
+      deletedAt: deletedAt > 0 && deletedAt >= lastUsedAt ? deletedAt : undefined,
+      lastUsedAt,
     },
   }
 }
@@ -461,6 +483,7 @@ export class ContactStorage {
       if (!Array.isArray(v.replacedAddresses)) return false
       if (v.replacedAddresses.some((address) => typeof address !== "string")) return false
     }
+    if (v.deletedAt !== undefined && typeof v.deletedAt !== "number") return false
     if (v.lastUsedAt !== undefined && typeof v.lastUsedAt !== "number") return false
     return true
   }
@@ -572,7 +595,15 @@ export class ContactStorage {
       addressKind: "ethereum-l1",
       provider: input.provider,
     }
-    const index = this.entries.findIndex((entry) => matchesIdentity(entry, identity))
+    // Prefer a live row — the picker only offers live rows for editing, so a
+    // tombstone match is a fallback (and an edit revives it, see below).
+    const liveIndex = this.entries.findIndex(
+      (entry) => matchesIdentity(entry, identity) && !isDeletedL1(entry),
+    )
+    const index =
+      liveIndex !== -1
+        ? liveIndex
+        : this.entries.findIndex((entry) => matchesIdentity(entry, identity))
 
     if (index === -1) {
       const created: Contact = {
@@ -583,13 +614,13 @@ export class ContactStorage {
           provider: input.provider,
           provenance: "saved-recipient",
           userLabeled,
-          replacedAddresses: addressChanged ? [normalizeAddress(input.originalAddress)] : undefined,
           lastUsedAt: Date.now(),
         },
       }
-      if (this.entries.some((entry) => sameL1WalletIdentity(entry, created))) {
-        throw new Error("A saved wallet with this address already exists")
-      }
+      const replaced = new Set(this.absorbDeletedL1Collisions(created))
+      if (addressChanged) replaced.add(normalizeAddress(input.originalAddress))
+      replaced.delete(normalizeAddress(input.address))
+      created.l1Wallet!.replacedAddresses = replaced.size > 0 ? [...replaced] : undefined
       this.entries.push(created)
       await this.saveToStorage()
       return created
@@ -600,6 +631,12 @@ export class ContactStorage {
     const replaced = new Set(wallet.replacedAddresses ?? [])
     if (addressChanged) {
       replaced.add(normalizeAddress(original.address))
+      for (const address of this.absorbDeletedL1Collisions(
+        { ...original, address: input.address },
+        original,
+      )) {
+        replaced.add(address)
+      }
       // The new address is live again (A→B→A round-trip) — stop suppressing it.
       replaced.delete(normalizeAddress(input.address))
     }
@@ -611,17 +648,69 @@ export class ContactStorage {
         ...wallet,
         userLabeled,
         replacedAddresses: replaced.size > 0 ? [...replaced] : undefined,
+        // A user edit is a use — it revives a tombstoned row.
+        deletedAt: undefined,
       },
     }
-    if (
-      addressChanged &&
-      this.entries.some((entry, i) => i !== index && sameL1WalletIdentity(entry, updated))
-    ) {
-      throw new Error("A saved wallet with this address already exists")
-    }
-    this.entries[index] = updated
+    const updatedIndex = this.entries.indexOf(original)
+    this.entries[updatedIndex] = updated
     await this.saveToStorage()
     return updated
+  }
+
+  /**
+   * Collision handling for a rewritten/created L1 row: a LIVE row with the
+   * same identity is a real conflict (throws); tombstoned rows are absorbed —
+   * their address is live again under the new row, which inherits their
+   * `replacedAddresses` (returned for the caller to union in).
+   */
+  private absorbDeletedL1Collisions(candidate: Contact, exclude?: Contact): string[] {
+    const colliders = this.entries.filter(
+      (entry) => entry !== exclude && sameL1WalletIdentity(entry, candidate),
+    )
+    if (colliders.some((entry) => !isDeletedL1(entry))) {
+      throw new Error("A saved wallet with this address already exists")
+    }
+    if (colliders.length === 0) return []
+    this.entries = this.entries.filter((entry) => !colliders.includes(entry))
+    return colliders.flatMap((entry) => entry.l1Wallet?.replacedAddresses ?? [])
+  }
+
+  /**
+   * User removal of an L1 wallet row from the withdraw picker, keyed by L1
+   * identity `(provider, address)`. Soft delete: the row is kept (or, for a
+   * deposit-history-only row, created) as a tombstone via
+   * `ContactL1Wallet.deletedAt` — see that field for why a hard delete won't
+   * do. All fields (label, `replacedAddresses`, …) are preserved so a revival
+   * gets them back.
+   */
+  public async deleteL1WalletContact(input: DeleteL1WalletContactInput): Promise<void> {
+    await this.ensureLoaded()
+    const identity: ContactIdentity = {
+      address: input.address,
+      addressKind: "ethereum-l1",
+      provider: input.provider,
+    }
+    const index = this.entries.findIndex((entry) => matchesIdentity(entry, identity))
+    if (index === -1) {
+      this.entries.push({
+        name: L1_PLACEHOLDER_NAME,
+        address: input.address,
+        addressKind: "ethereum-l1",
+        l1Wallet: {
+          provider: input.provider,
+          provenance: "saved-recipient",
+          deletedAt: Date.now(),
+        },
+      })
+    } else {
+      const entry = this.entries[index]
+      this.entries[index] = {
+        ...entry,
+        l1Wallet: { ...(entry.l1Wallet as ContactL1Wallet), deletedAt: Date.now() },
+      }
+    }
+    await this.saveToStorage()
   }
 
   /**

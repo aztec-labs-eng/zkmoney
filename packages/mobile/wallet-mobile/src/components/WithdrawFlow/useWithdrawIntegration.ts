@@ -22,6 +22,7 @@ import { isAddress, getAddress } from "viem"
 
 import { asyncStorageAdapter } from "../../platform/adapters"
 import {
+  deleteSavedL1WalletContact,
   updateSavedL1WalletContact,
   upsertSavedL1WalletContact,
 } from "../../platform/bridge/l1WalletContacts"
@@ -59,9 +60,10 @@ export interface UseWithdrawIntegrationOptions {
    */
   returnRoute?: string
   /**
-   * Fires after a saved L1 recipient is written (edit-form save or a named
-   * form submit). Hosts wire it to their `refreshL1WalletContacts` so the
-   * `recentWallets` prop reflects the change immediately.
+   * Fires after a saved L1 recipient is written or removed (edit-form save, a
+   * named form submit, or a "Remove wallet?" confirm). Hosts wire it to their
+   * `refreshL1WalletContacts` so the `recentWallets` prop reflects the change
+   * immediately.
    */
   onRecentWalletsChanged?: () => void
 }
@@ -97,6 +99,12 @@ export interface UseWithdrawIntegrationResult {
       provenance: "deposit-attested" | "saved-recipient"
       address: string
       alias: string
+    }
+  }) => void
+  handleDeleteWallet: (event: {
+    nativeEvent: {
+      address: string
+      provider: string
     }
   }) => void
   handleConnectWallet: () => void
@@ -479,6 +487,28 @@ export function useWithdrawIntegration(
     [onRecentWalletsChanged],
   )
 
+  // Remove on the per-row "Remove wallet?" sheet. The native side already
+  // showed the confirmation (and its success card, optimistically); this
+  // persists the removal and refreshes the hosts' recents. On the unlikely
+  // storage failure the refresh never fires, so the row simply stays.
+  const handleDeleteWallet = useCallback(
+    (event: { nativeEvent: { address: string; provider: string } }) => {
+      deleteSavedL1WalletContact({
+        address: event.nativeEvent.address,
+        provider: event.nativeEvent.provider,
+      })
+        .then(() => onRecentWalletsChanged?.())
+        .catch((err) => {
+          console.warn("[withdraw] remove wallet failed:", err)
+          Alert.alert(
+            "Couldn't remove wallet",
+            err instanceof Error ? err.message : "Please try again.",
+          )
+        })
+    },
+    [onRecentWalletsChanged],
+  )
+
   const handleConnectWallet = useCallback(() => {
     // Open the reused wallet picker over the OnchainWithdraw screen (which
     // stays mounted in `.recent` underneath). Reset the connect guard so a stale
@@ -630,6 +660,7 @@ export function useWithdrawIntegration(
     handleOnchainWithdrawBack,
     handleOnchainWithdrawSubmit,
     handleEditWallet,
+    handleDeleteWallet,
     handleConnectWallet,
 
     walletPickerVisible,
