@@ -19,7 +19,7 @@ import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { stubGasSettingsFallback, stubNodeInfo } from "../utils/obsidionWalletStubs.js"
+import { stubGasSettingsFallback, stubNodeInfo, installCancelBuildCryptoStubs } from "../utils/obsidionWalletStubs.js"
 import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 
 import {
@@ -209,10 +209,12 @@ async function seedRecord(
 beforeEach(() => {
   provingProgress.removeAllListeners()
   provingProgress.clearOperationContext()
+  installCancelBuildCryptoStubs()
 })
 afterEach(() => {
   provingProgress.removeAllListeners()
   provingProgress.clearOperationContext()
+  vi.restoreAllMocks()
 })
 
 // ─── Tests ─────────────────────────────────────────────────────────────────

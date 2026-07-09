@@ -4,7 +4,7 @@ import { OuterCircuitInputs, OuterCircuitInputsHelper } from "../../src/identity
 import { ProofResult } from "@zkpassport/utils"
 
 const VKEY_SIZE = 115
-const BASE_PROOF_SIZE = 500
+const BASE_PROOF_SIZE = 458
 
 const EXPECTED_PROOF_SHAPES = {
   csc_to_dsc_proof: {
