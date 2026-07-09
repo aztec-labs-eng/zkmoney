@@ -13,22 +13,22 @@ Run commands below from the repo root unless noted.
 
 ## Start L1 and Aztec
 
-Use port `8555` for Anvil. The normal `8545` port is easy to collide with, and the sandbox env defaults in this repo now point at `8555`.
+Use port `8545` for Anvil — the default, matching CI and every sandbox env default in this repo, so nothing needs an explicit RPC-URL override. Start Anvil *before* Aztec and always pass `--l1-rpc-urls http://127.0.0.1:8545`: with your Odyssey Anvil already holding `8545`, a bare `aztec start --local-network` can't silently embed its own non-Odyssey Anvil there (see the embedded-Anvil trap in Troubleshooting).
 
 ```sh
-anvil --odyssey --host 0.0.0.0 --port 8555 --chain-id 31337
+anvil --odyssey --host 0.0.0.0 --port 8545 --chain-id 31337
 ```
 
 In a second terminal:
 
 ```sh
-aztec start --local-network --l1-rpc-urls http://127.0.0.1:8555
+aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545
 ```
 
 Aztec should still use `127.0.0.1`, but a physical phone reaches the L1 RPC through the Mac's LAN IP after `set-device-ip.sh` rewrites `localhost`. If Anvil is already running on `127.0.0.1` and you do not want to wipe state, keep it running and forward the LAN socket instead:
 
 ```sh
-socat TCP-LISTEN:8555,bind=<LAN-IP>,fork,reuseaddr TCP:127.0.0.1:8555
+socat TCP-LISTEN:8545,bind=<LAN-IP>,fork,reuseaddr TCP:127.0.0.1:8545
 ```
 
 Wait until the node responds:
@@ -72,10 +72,8 @@ Deploy Obsidion's own contracts into the local sandbox registry — `sponsorFPC`
 ```sh
 GOOGLE_CLIENT_ID_SANDBOX=local-sandbox-google-client-id \
 EMAIL_REGISTRY_URL_SANDBOX=http://localhost:5010/email \
-pnpm --prefix packages/backend run:deploy -n sandbox --version 0.0.2 --l1RpcUrl http://localhost:8555
+pnpm --prefix packages/backend run:deploy -n sandbox --version 0.0.2
 ```
-
-`--l1RpcUrl` matters: the script's sandbox default is hardcoded to `http://localhost:8545`, not the `8555` this guide otherwise uses everywhere — pass it explicitly or the script silently talks to whatever else happens to be listening on `8545` (harmless reads/writes against the wrong chain, L1↔L2 messages that never ripen; the same class of bug as the embedded-Anvil trap below).
 
 The command writes local sandbox addresses to `packages/backend/address-registry/deployed-contracts.json`. Those addresses are per-sandbox output and should not be committed.
 
@@ -169,7 +167,7 @@ In `packages/mobile/wallet-mobile/.env`, use sandbox values like:
 ```sh
 EXPO_PUBLIC_NETWORK=sandbox
 EXPO_PUBLIC_NODE_URL_SANDBOX=http://localhost:8080
-EXPO_PUBLIC_L1_RPC_URL_SANDBOX=http://localhost:8555
+EXPO_PUBLIC_L1_RPC_URL_SANDBOX=http://localhost:8545
 
 EXPO_PUBLIC_EMAIL_REGISTRY_URL=http://localhost:5010/email
 EXPO_PUBLIC_ADDRESS_REGISTRY_URL=http://localhost:8082/addresses/latest.json
@@ -238,7 +236,7 @@ All of the following are confirmed working end-to-end on-device, in this order:
 If the app cannot reach local services on a device, rerun
 `packages/mobile/wallet-mobile/scripts/set-device-ip.sh`, verify `EXPO_PUBLIC_DEV_MACHINE_IP`, and
 re-fetch `http://<LAN-IP>:8082/oxide/sandbox.json` from the device network. If only L1 RPC fails,
-check `http://<LAN-IP>:8555`; Anvil must be bound to `0.0.0.0` or forwarded with `socat`.
+check `http://<LAN-IP>:8545`; Anvil must be bound to `0.0.0.0` or forwarded with `socat`.
 
 If `pnpm oxide:sandbox:deploy` fails during account-service configuration, restart Anvil and Aztec from a clean state and rerun the deploy script.
 
@@ -254,7 +252,7 @@ If tapping "Create Link" (paylink) fails with `Payment service not initialized`,
 
 If the on-device `Couldn't resolve your deposit address` error persists on a physical device even though `set-device-ip.sh` ran and other services (account-service, the manifest fetch) are reachable, the resolver gateway URL is not the culprit `toDeviceUrl` normally rewrites: viem's CCIP-read pulls the gateway URL straight from the Registry's on-chain `OffchainLookup` revert (set at deploy time, hardcoded to `localhost`), not from the manifest's `resolverGatewayUrl` field. `resolver-service`'s own request log staying empty while everything else looks reachable is the tell. This is handled by a dedicated, sandbox-only `ccipRead.request` hook on the deposit-resolve `publicClient` (`useSIPADepositFlow.ts`) that rewrites the returned URLs through `toDeviceUrl` before the gateway fetch — it's a no-op on the simulator and on testnet/mainnet (real remote gateway URLs have no `localhost` to rewrite).
 
-If enclave registration (or any other L1→L2 message wait — a deposit sweep, a withdrawal) times out with no other symptom — the L1 read/writes all succeed, addresses match, the chain is visibly producing new blocks — check that Aztec was started with `--l1-rpc-urls http://127.0.0.1:8555` pointed at the Anvil you actually deployed against. Running bare `aztec start --local-network` (no `--l1-rpc-urls`) spins up its own embedded Anvil on `127.0.0.1:8545` instead, completely disconnected from a separately-started `:8555` Anvil. Because Anvil's default deployer and genesis state are deterministic, a stack deployed against the wrong instance can still produce contract addresses that happen to match a prior deployment, which makes this easy to misdiagnose as a code bug rather than an environment mismatch: `curl -s -X POST http://localhost:8555 -d '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}'` failing, or the deployed portal's `INBOX()` not matching `node_getNodeInfo`'s `l1ContractAddresses.inboxAddress`, both confirm the disconnect.
+If enclave registration (or any other L1→L2 message wait — a deposit sweep, a withdrawal) times out with no other symptom — the L1 read/writes all succeed, addresses match, the chain is visibly producing new blocks — Aztec may have embedded its own Anvil instead of using yours. Always start the Odyssey Anvil on `8545` *before* Aztec, then run Aztec with `--l1-rpc-urls http://127.0.0.1:8545`. A bare `aztec start --local-network` (no `--l1-rpc-urls`) embeds its own Anvil on `127.0.0.1:8545`: with your Anvil already bound there it collides and fails loudly, but if Aztec came up first its embedded Anvil is a plain, non-Odyssey chain — so P-256 gasless flows (onboarding) fail with `AA23`, and because Anvil's deployer and genesis state are deterministic a stack deployed against it can even produce contract addresses that match a prior deployment, which reads like a code bug rather than an environment mismatch. Confirm by checking the deployed portal's `INBOX()` against `node_getNodeInfo`'s `l1ContractAddresses.inboxAddress`.
 
 If a send fails before any passkey prompt with `FeeUnavailableError: ... feeService-not-configured`, `EXPO_PUBLIC_USE_SPONSOR_FPC=true` is missing from the on-device `.env` (see "Configure Mobile Env") — the app fell through to the real App-Attest SponsorZk flow, which sandbox cannot serve. This needs a rebuild, not just a Metro restart. If the flag is already set and this still fires, `obsidionFPC` is stale or undeployed (see "Deploy Obsidion Sandbox Registry Contracts") — no rebuild needed for that case, a redeploy is picked up immediately over HTTP. If the send instead fails *after* signing/proving, at final submission, with `Insufficient fee payer balance`, see the dedicated entry above — that's `sponsorFPC` needing funding, not this.
 

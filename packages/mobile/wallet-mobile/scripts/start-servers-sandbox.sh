@@ -111,7 +111,7 @@ PID_FEES=$!
 (cd "$BACKEND_DIR/account-service" && \
   if [ -f .env.sandbox ]; then set -a; . ./.env.sandbox; set +a; fi; \
   PORT="${PORT:-5060}" \
-  OXIDE_ACCOUNT_L1_RPC_URL="${OXIDE_ACCOUNT_L1_RPC_URL:-http://localhost:8555}" \
+  OXIDE_ACCOUNT_L1_RPC_URL="${OXIDE_ACCOUNT_L1_RPC_URL:-http://localhost:8545}" \
   npx tsx app.ts) &
 PID_ACCOUNT=$!
 

@@ -29,7 +29,7 @@ When you select a network, URLs and chain IDs are automatically configured:
 
 | Network | Node URL                           | L1 RPC URL                               | L1 Chain ID |
 | ------- | ---------------------------------- | ---------------------------------------- | ----------- |
-| sandbox | http://localhost:8080              | http://localhost:8555                    | 31337       |
+| sandbox | http://localhost:8080              | http://localhost:8545                    | 31337       |
 | testnet | https://v4.testnet.rpc.aztec-labs.com | https://eth-sepolia.g.alchemy.com/v2/... | 11155111    |
 | mainnet | TBD                                | TBD                                      | 1           |
 
@@ -115,8 +115,8 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 
 ```bash
 # Start full-parity sandbox first
-anvil --odyssey --host 0.0.0.0 --port 8555 --chain-id 31337
-aztec start --local-network --l1-rpc-urls http://127.0.0.1:8555
+anvil --odyssey --host 0.0.0.0 --port 8545 --chain-id 31337
+aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545
 
 # Deploy/configure local oxide contracts and generated env files
 pnpm oxide:sandbox:deploy

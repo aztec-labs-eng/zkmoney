@@ -19,7 +19,7 @@ import { sendEmptyTxs } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
 
 const DEFAULT_VERSION = "v4"
-const DEFAULT_L1_RPC_URL = "http://localhost:8555"
+const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
 const DEFAULT_MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
 const DEFAULT_MANIFEST_PATH = "address-registry/sandbox.json"

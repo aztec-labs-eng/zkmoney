@@ -12,7 +12,7 @@ import { ANVIL_TEST_MNEMONIC, L1_CHAIN_ID } from "@obsidion/core/constants"
 import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
 
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
-const DEFAULT_L1_RPC_URL = "http://localhost:8555"
+const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_REGISTRY_PATH = "address-registry/deployed-contracts.json"
 const DEFAULT_VERSION = "0.0.2"
 const DRIVE_TIMEOUT_MS = 2 * 60 * 1000

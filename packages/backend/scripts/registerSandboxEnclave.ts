@@ -16,7 +16,7 @@ import { registerLiveEnclave } from "./lib/oxideTeeRegistration.js"
 
 const DEFAULT_MANIFEST_PATH = "address-registry/sandbox.json"
 const DEFAULT_VERSION = "v4"
-const DEFAULT_L1_RPC_URL = "http://localhost:8555"
+const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
 // Same portal-owner key deploySandboxOxide.ts uses (the deployer is the portal owner).
 const DEFAULT_RELAYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"

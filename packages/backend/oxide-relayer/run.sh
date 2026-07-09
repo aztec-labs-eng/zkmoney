@@ -142,7 +142,7 @@ if [[ "$NETWORK" == "sandbox" ]]; then
   # explicitly. Override modes once the enclave is registered: OXIDE_RELAYER_MODES=deposits,withdrawals.
   exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" run \
     --env-registry "$ENV_REGISTRY_URL" --version "${OXIDE_VERSION:-v4}" \
-    --l1-rpc "${L1_RPC_URL:-http://localhost:8555}" \
+    --l1-rpc "${L1_RPC_URL:-http://localhost:8545}" \
     --aztec-node "${AZTEC_NODE_URL:-http://localhost:8080}" \
     --modes "${OXIDE_RELAYER_MODES:-deposits}" \
     --signer env --private-key-env L1_PRIVATE_KEY \
