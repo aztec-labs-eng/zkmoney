@@ -93,9 +93,11 @@ export const USE_HARDCODED_ARTIFACT = process.env.EXPO_PUBLIC_USE_HARDCODED_ARTI
 export const USE_LOCAL_ARTIFACT_FOR_TOKEN =
   process.env.EXPO_PUBLIC_USE_LOCAL_ARTIFACT_FOR_TOKEN !== "false"
 
-// On physical device, replace localhost with the dev machine's LAN IP
-const DEV_MACHINE_IP = process.env.EXPO_PUBLIC_DEV_MACHINE_IP ?? ""
-const toDeviceUrl = (url: string) =>
+// On physical device, replace localhost with the dev machine's LAN IP. Exported so callers that
+// consume a URL not sourced from env — e.g. the resolver gateway URL viem reads from the Registry's
+// on-chain CCIP `OffchainLookup` — can apply the same rewrite before the phone dials localhost (itself).
+export const DEV_MACHINE_IP = process.env.EXPO_PUBLIC_DEV_MACHINE_IP ?? ""
+export const toDeviceUrl = (url: string) =>
   !IS_SIMULATOR && DEV_MACHINE_IP ? url.replace("localhost", DEV_MACHINE_IP) : url
 
 // Bridge EXPO_PUBLIC_ env vars to non-prefixed names for SDK consumption
