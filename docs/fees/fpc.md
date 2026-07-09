@@ -80,7 +80,7 @@ genuine Apple device.
 - `tpk_m_hash` — `Poseidon2::hash([tpk_m.x, tpk_m.y], 2)` of the user's
 master tagging public key, also embedded in `client_data`
 
-**Proof size**: 500 Fields. **Verification key size**: 115 Fields.
+**Proof size**: 458 on-chain Fields (bb.js may emit ~500; only the first 458 are passed to `verify_proof_with_type`). **Verification key size**: 115 Fields.
 
 The proof is generated once per device enrollment and cached. It does not
 change between transactions — only the per-tx Schnorr signature varies.
@@ -211,7 +211,7 @@ Computed at compile time from the function's type signature:
 ```noir
 let sponsor_zk_selector = comptime {
     FunctionSelector::from_signature(
-        "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
+        "fee_entrypoint_sponsor_zk([Field;115],[Field;458],Field,Field,Field,Field,[u8;64],u64,u16)",
     ).to_field()
 };
 ```
@@ -245,7 +245,7 @@ The dispatch selector uses the same signature string as the contract:
 
 ```typescript
 FunctionSelector.fromSignature(
-  "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)"
+  "fee_entrypoint_sponsor_zk([Field;115],[Field;458],Field,Field,Field,Field,[u8;64],u64,u16)"
 )
 ```
 

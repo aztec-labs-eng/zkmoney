@@ -8,9 +8,9 @@ import {
 } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
-import { GasSettings } from "@aztec/stdlib/gas"
 import dotenv from "dotenv"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { getSandboxGasSettings } from "./utils.js"
 dotenv.config()
 
 // Testing the FPCManager class which will be used to deploy infrastructure contracts
@@ -96,9 +96,7 @@ describe("Fee Manager Initialization", () => {
   it("tops the sponsor FPC with fee juice", async () => {
     obsidionFeePaymentMethod = new ObsidionFeeJuicePaymentMethod(
       ourSponsoredFPCAddress,
-      GasSettings.fallback({
-        maxFeesPerGas: (await feeManager.getWallet().node.getCurrentMinFees()).mul(1.5),
-      }),
+      await getSandboxGasSettings(feeManager.getWallet().node),
     )
     const tx = await feeManager.topFPCWithFeeJuice(
       FEE_JUICE_AMOUNT,
