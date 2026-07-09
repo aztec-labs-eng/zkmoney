@@ -181,7 +181,6 @@ struct ContactAmountFlowContentView: View {
             errorMessage: viewModel.errorMessage,
             failureKind: viewModel.failureKind,
             signing: viewModel.signing,
-            cancelCountdown: viewModel.cancelCountdown,
             onClose: { onCancelConfirm() },
             onConfirm: { onConfirmTap() },
             onCancel: { onRequestLocalCancel() },
@@ -664,8 +663,6 @@ class ContactAmountFlowViewModel: ObservableObject {
     /// True while the native passkey modal is up — freezes the send `.sending`
     /// Cancel-button countdown (the manual signature is user-paced). Send-only.
     @Published var signing: Bool = false
-    /// Request-only: seconds left in the "Cancel (Ns)" undo window (frame 10).
-    @Published var cancelCountdown: Int = 0
     @Published var successTitle: String = "Funds sent!"
     @Published var successSubtitle: String = "Transaction complete, the funds should arrive in seconds"
     /// failure discriminator for the `.failed` mode of

@@ -83,9 +83,11 @@ import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxRecei
 import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaimReconcilerMount"
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
 import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
+import { RequestResultProvider } from "../src/requests/RequestResultProvider"
 import { BottomSheetProvider } from "../src/contexts/BottomSheetContext"
 import { PaylinkClaimProvider } from "../src/contexts/PaylinkClaimContext"
 import { PaylinkClaimMount } from "../src/components/PaylinkClaimMount"
+import { PaymentRequestClaimMount } from "../src/components/PaymentRequestClaimMount"
 import { UserProfileProvider } from "../src/profile/useUserProfile"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
@@ -411,7 +413,9 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           <WithdrawalTrackingBoot />
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
-              <RefundFlowProvider>{children}</RefundFlowProvider>
+              <RefundFlowProvider>
+                <RequestResultProvider>{children}</RequestResultProvider>
+              </RefundFlowProvider>
               <AppKitModal />
               <BootOverlay />
             </WalletConnectProvider>
@@ -803,6 +807,9 @@ export default function RootLayout() {
                     link surfaces the Accept/Decline sheet over Home, not just
                     inside the Send tab. */}
                 <PaylinkClaimMount />
+                {/* Inbound payment-request deeplinks route to the Send tab's
+                    fulfill flow (see PaymentRequestClaimMount). */}
+                <PaymentRequestClaimMount />
               </PaylinkClaimProvider>
             </BottomSheetProvider>
           </UserProfileProvider>

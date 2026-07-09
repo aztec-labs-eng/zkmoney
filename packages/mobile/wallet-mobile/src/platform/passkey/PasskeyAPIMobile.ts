@@ -27,7 +27,7 @@ import { PasskeyCreateError } from "./passkeyCreateError"
 
 // RP ID for iOS passkey domain
 const PASSKEY_RP_ID = "obsidion.xyz"
-const PASSKEY_RP_NAME = "Obsidion Wallet"
+const PASSKEY_RP_NAME = "zk.money"
 
 /** Both PRF outputs from one dual-salt ceremony, keyed by slot (an authenticator
  * may return only one, so both are optional in RESULTS). */

@@ -35,6 +35,7 @@ import { useAccountContext, useAztecContext, useAssetContext } from "@obsidion/f
 import { WALLETS, walletProviderSlug, type ListedWallet } from "../wallet/wallets"
 import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
+import { clearReceiveEthReturnPending } from "../wallet/pendingReceiveEthReturn"
 import { L1_RPC_URL, NETWORK, OXIDE_ENV_OVERRIDE, toDeviceUrl } from "../config"
 import { asyncStorageAdapter } from "../platform"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
@@ -428,6 +429,9 @@ export function useSIPADepositFlow({
   }, [ensureResolvedAddress])
 
   const openDepositFlow = useCallback(async () => {
+    // Disarm any Receive-from-Eth return-redirect the user armed then abandoned,
+    // so this flow's own wallet return lands on Home instead of /receive.
+    clearReceiveEthReturnPending()
     try {
       await walletConnect.disconnect()
     } catch (err) {
@@ -453,6 +457,7 @@ export function useSIPADepositFlow({
   useEffect(() => {
     if (!enabled) return
     setDepositFlowStartWithWalletHandler(async (wallet) => {
+      clearReceiveEthReturnPending()
       try {
         await walletConnect.disconnect()
       } catch {}

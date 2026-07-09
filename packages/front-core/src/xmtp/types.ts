@@ -11,7 +11,7 @@
  * their own.
  */
 
-import type { AztecSendTransferContent } from "@obsidion/sdk"
+import type { AztecPaymentRequestContent, AztecSendTransferContent } from "@obsidion/sdk"
 
 /**
  * Minimal interface the broadcaster needs from an XMTP transport.
@@ -28,10 +28,13 @@ import type { AztecSendTransferContent } from "@obsidion/sdk"
  */
 export interface IXmtpSender {
   canMessage(addresses: string[]): Promise<Record<string, boolean>>
-  sendTransfer(
-    peerAddress: string,
-    content: AztecSendTransferContent,
-  ): Promise<string>
+  sendTransfer(peerAddress: string, content: AztecSendTransferContent): Promise<string>
+  /**
+   * Send a payment-request lifecycle message (announce / fulfilled / declined).
+   * Same transport contract as `sendTransfer` — resolves to the XMTP message
+   * id, throws if the client isn't ready or the network call fails.
+   */
+  sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string>
 }
 
 /**

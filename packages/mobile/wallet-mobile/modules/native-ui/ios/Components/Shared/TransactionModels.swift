@@ -6,6 +6,7 @@ enum HomeTransactionKind: String {
     case deposit
     case withdraw
     case incomingRequest
+    case outgoingRequest
     case outgoingLink
 }
 
@@ -35,6 +36,8 @@ struct TransactionRowAction {
 
     let title: String
     let style: Style
+    /// Optional leading glyph — only "share" today.
+    var icon: String? = nil
     let onTap: () -> Void
 }
 

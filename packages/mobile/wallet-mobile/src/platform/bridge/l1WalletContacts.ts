@@ -5,6 +5,7 @@ import { asyncStorageAdapter } from "../adapters"
 import {
   UNKNOWN_PROVIDER_SLUG,
   WALLETS,
+  normalizeWalletName,
   walletProviderSlug,
   walletProviderSlugByName,
 } from "../../wallet/wallets"
@@ -38,8 +39,9 @@ export async function upsertDepositL1WalletContact({
     (walletId ? walletProviderSlug(walletId) : walletProviderSlugByName(walletName))
   const wallet = WALLETS.find((candidate) => candidate.slug === provider)
   const imageUrl = walletImageUrl ?? wallet?.image_url
+  const cleanName = normalizeWalletName(walletName)
   const displayName =
-    walletName ??
+    (cleanName || undefined) ??
     wallet?.name ??
     (provider === UNKNOWN_PROVIDER_SLUG ? "External Wallet" : provider)
 
@@ -100,9 +102,47 @@ export async function upsertSavedL1WalletContact({
       provider: "manual",
       walletName: displayName,
       provenance: "saved-recipient",
+      // Marks the label user-chosen so future deposit-attested merges keep it.
+      userLabeled: displayName !== "External Wallet" ? true : undefined,
       lastUsedAt: lastUsedAt ?? Date.now(),
     })
   } catch (err) {
     console.warn("[L1WalletContacts] Failed to upsert saved recipient:", err)
   }
+}
+
+export interface UpdateSavedL1WalletContactParams {
+  /** Identity of the row being edited (from the recents list). */
+  originalAddress: string
+  provider: string
+  /** New values from the "Edit wallet" form. */
+  address: string
+  name?: string | null
+}
+
+/**
+ * Rewrite a saved/attested L1 wallet row from the withdraw picker's edit form
+ * (label and/or address). ContactStorage records replaced addresses so the old
+ * address stops surfacing under "Recent", and creates a saved-recipient row
+ * when the edited row was deposit-history-only. Unlike the upsert helpers this
+ * THROWS on failure (invalid address, address collision) so the caller can
+ * surface the error.
+ */
+export async function updateSavedL1WalletContact({
+  originalAddress,
+  provider,
+  address,
+  name,
+}: UpdateSavedL1WalletContactParams): Promise<void> {
+  if (!isAddress(address) || isZeroAddress(address)) {
+    throw new Error("Invalid address")
+  }
+  const contactStorage = ContactStorage.get(asyncStorageAdapter)
+  await contactStorage.initialize()
+  await contactStorage.updateL1WalletContact({
+    originalAddress,
+    provider,
+    address,
+    name: name ?? "",
+  })
 }

@@ -1,9 +1,9 @@
 ---
-title: "Quick Start: Building the Obsidion Mobile Wallet"
+title: "Quick Start: Building the zk.money Mobile Wallet"
 ---
-# Quick Start Guide: Building Obsidion Mobile Wallet
+# Quick Start Guide: Building zk.money Mobile Wallet
 
-This guide will walk you through building the Obsidion mobile wallet from scratch and running it on
+This guide will walk you through building the zk.money mobile wallet from scratch and running it on
 your iPhone.
 
 ---
@@ -434,7 +434,7 @@ pnpm build:native
 
 ## Summary
 
-You should now have the Obsidion mobile wallet running on your iPhone! The app runs a full Private
+You should now have the zk.money mobile wallet running on your iPhone! The app runs a full Private
 Execution Environment (PXE) on-device with native zero-knowledge proof generation.
 
 For more details about the architecture, see [README.md](./README.md).

@@ -102,12 +102,26 @@ export function walletProviderSlug(walletId: string | null | undefined): string 
 }
 
 /**
+ * Strip emoji from a wallet display name and collapse surrounding whitespace.
+ * Some wallets report their WalletConnect peer name with a decorative glyph
+ * (Rainbow sends "🌈 Rainbow"); that glyph must not leak into saved contact
+ * labels. Returns the cleaned name, or an empty string if nothing remains.
+ */
+export function normalizeWalletName(walletName: string | null | undefined): string {
+  if (!walletName) return ""
+  return walletName
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+/**
  * Resolve a wallet provider slug from its display name (case-insensitive).
  * Fallback for records/contacts that carry a `walletName` but no `walletId`.
  */
 export function walletProviderSlugByName(walletName: string | null | undefined): string {
   if (!walletName) return UNKNOWN_PROVIDER_SLUG
-  const needle = walletName.trim().toLowerCase()
+  const needle = normalizeWalletName(walletName).toLowerCase()
   const match = WALLETS.find((w) => w.name.toLowerCase() === needle)
   return match?.slug ?? UNKNOWN_PROVIDER_SLUG
 }

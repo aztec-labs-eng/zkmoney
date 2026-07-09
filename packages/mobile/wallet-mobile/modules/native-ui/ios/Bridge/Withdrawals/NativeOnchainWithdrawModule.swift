@@ -5,7 +5,7 @@ public class NativeOnchainWithdrawModule: Module {
         Name("NativeOnchainWithdraw")
 
         View(NativeOnchainWithdrawExpoView.self) {
-            Events("onBack", "onSubmit", "onConnectWallet")
+            Events("onBack", "onSubmit", "onEditWallet", "onConnectWallet")
 
             Prop("visible") { (view, visible: Bool?) in
                 DispatchQueue.main.async {
@@ -74,6 +74,7 @@ public class NativeOnchainWithdrawModule: Module {
 private struct RecentWalletJSON: Decodable {
     let id: String
     let address: String
+    let provider: String?
     let alias: String?
     let imageUrl: String?
     let provenance: String?
@@ -90,6 +91,7 @@ private func parseRecentWallets(_ json: String?) -> [OnchainWithdrawRecentWallet
         OnchainWithdrawRecentWallet(
             id: $0.id,
             address: $0.address,
+            provider: $0.provider ?? "unknown",
             alias: $0.alias ?? "",
             imageUrl: $0.imageUrl,
             provenance: $0.provenance ?? "deposit-attested"

@@ -68,12 +68,12 @@ export function setL1Addresses(addresses: { token: string; portal: string; facto
 }
 
 export const APP_METADATA = {
-  name: "Obsidion",
-  description: "Obsidion Mobile Wallet",
+  name: "zk.money",
+  description: "zk.money mobile wallet",
   url: "https://obsidion.xyz",
   icons: ["https://obsidion.xyz/icon.png"],
   redirect: {
-    native: "wallet-mobile://",
+    native: "zkmoney://",
   },
 }
 

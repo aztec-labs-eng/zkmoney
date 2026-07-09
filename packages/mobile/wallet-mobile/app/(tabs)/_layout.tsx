@@ -19,6 +19,10 @@ function TabsNavigator() {
       // full-screen overlay over itself (contact detail, amount flow, …).
       hidden={tabBarHidden}
       minimizeBehavior="never"
+      // The iOS 26 liquid-glass bar material follows the trait collection, not
+      // this prop — the app is pinned dark app-wide (UIUserInterfaceStyle=Dark)
+      // so the bar stays dark in light mode. Blur set to match for iOS < 26.
+      blurEffect="systemChromeMaterialDark"
       labelStyle={{
         default: { color: "rgba(253, 253, 253, 0.8)" },
         selected: { color: "#FDFDFD" },

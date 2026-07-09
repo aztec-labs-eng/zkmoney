@@ -4,7 +4,7 @@
  *
  * When the withdraw flow launches an external L1 wallet over WalletConnect to
  * read back its account address (the withdrawal RECIPIENT), the wallet re-opens
- * the app via the bare `wallet-mobile://` redirect (`APP_METADATA.redirect.native`
+ * the app via the bare `zkmoney://` redirect (`APP_METADATA.redirect.native`
  * — no path). expo-router resolves that to the DEFAULT tab (Home), which would
  * strand the user off the Send tab (`/payments`) that hosts the flow. The
  * deep-link interceptor (`app/+native-intent.tsx`) reads this signal to instead
@@ -18,13 +18,13 @@
  * and so never arms.
  *
  * It lives outside React because `redirectSystemPath` runs outside the React
- * tree. One launch can produce SEVERAL `wallet-mobile://` returns (WC session
+ * tree. One launch can produce SEVERAL `zkmoney://` returns (WC session
  * approval, then the WC modal's own re-foreground), so the read is a
  * non-consuming **peek** within a TTL — every return for the round-trip is
  * routed, not just the first.
  *
  * Disarming is what keeps it scoped to this flow only (the Home deposit flow and
- * the Receive-from-Eth flow return via the same `wallet-mobile://` URL and must
+ * the Receive-from-Eth flow return via the same `zkmoney://` URL and must
  * NOT be redirected to `/payments`). It is disarmed four ways: (1) the withdraw
  * flow clears it on (re)open and close; (2) the Home deposit flow clears it when
  * it opens, so its own return is never hijacked by a stale arm the user
@@ -67,7 +67,7 @@ export function withdrawReturnRoute(): string | null {
 /**
  * Disarm. Call when the withdraw flow (re)opens or closes, and when the Home
  * deposit flow opens, so an abandoned arm can't hijack an unrelated
- * `wallet-mobile://` return.
+ * `zkmoney://` return.
  */
 export function clearWithdrawReturnPending(): void {
   armed = null
