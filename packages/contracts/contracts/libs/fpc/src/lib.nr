@@ -5,7 +5,7 @@ use aztec::{
     protocol::{address::AztecAddress, hash::poseidon2_hash_with_separator, traits::ToField},
 };
 use date::Date;
-use std::embedded_curve_ops::EmbeddedCurvePoint;
+use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
 // TODO: this needs to be a mutable that the admin can set.
 // Mirrored client-side by MAX_DAILY_SPONSOR_ZK_TX (appAttestConstants.ts); keep in sync.
@@ -17,6 +17,15 @@ global SECONDS_IN_DAY: u64 = 86400;
 
 fn pack_date(date: Date) -> u64 {
     date.year as u64 * 10000 + date.month as u64 * 100 + date.day as u64
+}
+
+/// (s, e) scalar pair from the [s.lo, s.hi, e.lo, e.hi] limb encoding of the TS
+/// `SchnorrSignature.toLimbFields()`.
+fn schnorr_sig_from_limbs(limbs: [Field; 4]) -> (EmbeddedCurveScalar, EmbeddedCurveScalar) {
+    (
+        EmbeddedCurveScalar::new(limbs[0], limbs[1]),
+        EmbeddedCurveScalar::new(limbs[2], limbs[3]),
+    )
 }
 
 pub fn assert_fresh_quote(context: &mut PrivateContext, valid_until: u64) {
@@ -59,7 +68,7 @@ pub fn assert_fresh_app_attest_approval(context: &mut PrivateContext, date: u64)
 /// The caller passes the domain separator (typically the function selector of the entrypoint).
 pub fn verify_app_attest_approval(
     signer_pub_key: std::embedded_curve_ops::EmbeddedCurvePoint,
-    signature: [u8; 64],
+    signature: [Field; 4],
     date: u64,
     tx_index: u16,
     tpk_m_hash: Field,
@@ -75,7 +84,7 @@ pub fn verify_app_attest_approval(
     let approval_hash =
         poseidon2_hash_with_separator([date as Field, tx_index as Field, tpk_m_hash], domain_sep);
 
-    schnorr::assert_valid_signature(signer_pub_key, signature, approval_hash.to_be_bytes::<32>());
+    schnorr::assert_valid_signature(signer_pub_key, schnorr_sig_from_limbs(signature), approval_hash);
 }
 
 /// Compute the quote hash and verify the operator's Schnorr signature
@@ -92,7 +101,7 @@ pub fn assert_valid_quote(
     aa_payment_amount: u128,
     valid_until: u64,
     user_address: AztecAddress,
-    quote_sig: [u8; 64],
+    quote_sig: [Field; 4],
     domain_sep: u32,
 ) {
     assert_fresh_quote(context, valid_until);
@@ -109,7 +118,7 @@ pub fn assert_valid_quote(
         domain_sep,
     );
 
-    schnorr::assert_valid_signature(operator_pubkey, quote_sig, quote_hash.to_be_bytes::<32>());
+    schnorr::assert_valid_signature(operator_pubkey, schnorr_sig_from_limbs(quote_sig), quote_hash);
 
     context.push_nullifier_unsafe(quote_hash);
 }

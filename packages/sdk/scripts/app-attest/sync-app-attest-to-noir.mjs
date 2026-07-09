@@ -9,9 +9,19 @@ import path from "path"
 import { fileURLToPath } from "url"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const root = path.resolve(__dirname, "..")
+const root = path.resolve(__dirname, "..", "..")
 const debugDir = path.join(root, "test", "fixtures", "app-attest")
-const utilsPath = path.join(root, "contracts", "libs", "fpc", "src", "tests", "utils.nr")
+const utilsPath = path.join(
+  root,
+  "..",
+  "contracts",
+  "contracts",
+  "libs",
+  "fpc",
+  "src",
+  "tests",
+  "utils.nr",
+)
 
 // Find all app-attest debug files
 const debugFiles = fs
@@ -34,13 +44,22 @@ function formatByteArray(arr, name, indent = "    ") {
   return `${indent}let ${name} = [\n${rows.join("\n")}\n${indent}];`
 }
 
+// [s.lo, s.hi, e.lo, e.hi] limbs from a bb-serialized signature (s || e, each 32 bytes BE),
+// matching the TS SchnorrSignature.toLimbFields() wire format schnorr v0.4.0 consumes.
+function formatSignatureLimbs(bytes, indent = "    ") {
+  const limb = (start) =>
+    "0x" + bytes.slice(start, start + 16).reduce((acc, b) => acc * 256n + BigInt(b), 0n).toString(16)
+  const limbs = [limb(16), limb(0), limb(48), limb(32)]
+  return `${indent}let signature_arr = [\n${limbs.map((l) => `${indent}    ${l},`).join("\n")}\n${indent}];`
+}
+
 function generateNoirFunction(testName, json) {
   const description = json.description || testName.replace(/_/g, " ")
   const functionName = `setup_app_attest_${testName}`
 
   const pubKeyX = formatByteArray(json.backend_pub_key_x, "pub_key_x_arr")
   const pubKeyY = formatByteArray(json.backend_pub_key_y, "pub_key_y_arr")
-  const signature = formatByteArray(json.signature, "signature_arr")
+  const signature = formatSignatureLimbs(json.signature)
   const tpkMHash = formatByteArray(json.tpk_m_hash, "tpk_m_hash_arr")
 
   return `
@@ -78,7 +97,7 @@ const utilsContent = `/// Auto-generated App Attest test fixtures.
 pub struct AppAttestInput {
     pub backend_pub_key_x: [u8; 32],
     pub backend_pub_key_y: [u8; 32],
-    pub signature: [u8; 64],
+    pub signature: [Field; 4],
     pub date: u64,
     pub tx_index: u16,
     pub tpk_m_hash: [u8; 32],

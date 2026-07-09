@@ -16,6 +16,12 @@ import { fileURLToPath } from "url"
 import { execSync } from "child_process"
 import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
 
+/** On-chain recursive proof size (ObsidionFPC PROOF_SIZE / PROOF_FIELD_COUNT). bb.js may emit ~500. */
+const ON_CHAIN_PROOF_FIELD_COUNT = 458
+
+// Must emit the ACIR format @aztec/bb.js expects — use NARGO=aztec-nargo (the pinned toolchain).
+const NARGO = process.env.NARGO ?? "nargo"
+
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const root = join(__dirname, "..", "..")
 const fixtureDir = join(root, "test", "fixtures", "cert-chain")
@@ -108,13 +114,19 @@ async function proveViaBbjs(circuitName, targetDir) {
     for (let i = 0; i < proof.length; i += 32) {
       proofHex.push(uint8ToHex(proof.subarray(i, i + 32)))
     }
-    writeFileSync(join(proofDir, "proof.json"), JSON.stringify({ proof: proofHex }, null, 2))
+    if (proofHex.length < ON_CHAIN_PROOF_FIELD_COUNT) {
+      throw new Error(
+        `bb proof too short: need at least ${ON_CHAIN_PROOF_FIELD_COUNT} fields, got ${proofHex.length}`,
+      )
+    }
+    const onChainProofHex = proofHex.slice(0, ON_CHAIN_PROOF_FIELD_COUNT)
+    writeFileSync(join(proofDir, "proof.json"), JSON.stringify({ proof: onChainProofHex }, null, 2))
     writeFileSync(
       join(proofDir, "public_inputs.json"),
       JSON.stringify({ public_inputs: publicInputs }, null, 2),
     )
     console.log(
-      `Proof written: ${proofDir}/proof.json (${proofHex.length} fields, ${publicInputs.length} public inputs)`,
+      `Proof written: ${proofDir}/proof.json (${onChainProofHex.length} on-chain fields, bb emitted ${proofHex.length}, ${publicInputs.length} public inputs)`,
     )
 
     console.log(`Verifying proof via bb.js UltraHonkBackend...`)
@@ -154,7 +166,7 @@ async function runSubCircuit(key, fixture, { prove = false } = {}) {
   // Try nargo compile
   console.log(`\nCompiling ${circuit.name}...`)
   try {
-    execSync("nargo compile", {
+    execSync(`${NARGO} compile`, {
       cwd: circuitDir,
       stdio: "inherit",
       timeout: 600_000, // 10 minutes
@@ -168,7 +180,7 @@ async function runSubCircuit(key, fixture, { prove = false } = {}) {
   // Try nargo execute (witness generation)
   console.log(`\nExecuting ${circuit.name}...`)
   try {
-    execSync("nargo execute", {
+    execSync(`${NARGO} execute`, {
       cwd: circuitDir,
       stdio: "inherit",
       timeout: 600_000, // 10 minutes
