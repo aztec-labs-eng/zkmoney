@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   UNKNOWN_PROVIDER_SLUG,
   WALLETS,
+  normalizeWalletName,
   walletProviderSlug,
   walletProviderSlugByName,
 } from "../../src/wallet/wallets"
@@ -50,6 +51,29 @@ describe("walletProviderSlug(walletId)", () => {
   })
 })
 
+describe("normalizeWalletName(walletName)", () => {
+  it("strips the leading emoji Rainbow reports over WalletConnect", () => {
+    expect(normalizeWalletName("🌈 Rainbow")).toBe("Rainbow")
+  })
+
+  it("removes emoji anywhere and collapses whitespace", () => {
+    expect(normalizeWalletName("Rainbow 🌈")).toBe("Rainbow")
+    expect(normalizeWalletName("My  Wallet")).toBe("My Wallet")
+  })
+
+  it("leaves plain names untouched", () => {
+    expect(normalizeWalletName("MetaMask")).toBe("MetaMask")
+    expect(normalizeWalletName("Trust Wallet")).toBe("Trust Wallet")
+  })
+
+  it("returns empty string for null / undefined / empty / emoji-only", () => {
+    expect(normalizeWalletName(null)).toBe("")
+    expect(normalizeWalletName(undefined)).toBe("")
+    expect(normalizeWalletName("")).toBe("")
+    expect(normalizeWalletName("🌈")).toBe("")
+  })
+})
+
 describe("walletProviderSlugByName(walletName)", () => {
   it("returns the slug for a known wallet name", () => {
     expect(walletProviderSlugByName("Rainbow")).toBe("rainbow")
@@ -62,6 +86,10 @@ describe("walletProviderSlugByName(walletName)", () => {
     expect(walletProviderSlugByName("rainbow")).toBe("rainbow")
     expect(walletProviderSlugByName("RAINBOW")).toBe("rainbow")
     expect(walletProviderSlugByName("  Rainbow  ")).toBe("rainbow")
+  })
+
+  it("matches an emoji-prefixed name (Rainbow's WalletConnect peer name)", () => {
+    expect(walletProviderSlugByName("🌈 Rainbow")).toBe("rainbow")
   })
 
   it("returns 'unknown' for an unrecognised name", () => {
