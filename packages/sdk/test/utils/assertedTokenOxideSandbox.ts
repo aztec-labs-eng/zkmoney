@@ -46,10 +46,14 @@ import { sendEmptyTxs } from "../../src/utils/helper.js"
 import type { ITEESigner } from "./tee/ITEESigner.js"
 import { registerTeeSigner } from "./tee/registerTeeSigner.js"
 import { setupTest } from "./helper.js"
+import { ensurePublicChecksPublished } from "./standardContracts.js"
 
 /** Anvil account #0 — the sandbox portal admin/relayer key. */
 export const OXIDE_SANDBOX_RELAYER_PRIVATE_KEY =
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
+
+/** L1 RPC for the asserted-token sandbox; override to run beside another anvil. */
+const SANDBOX_L1_RPC = process.env.SANDBOX_L1_RPC_URL || L1_RPC_URL.LOCAL
 
 export type SandboxTeePortalStack = {
   l1Deployment: Awaited<ReturnType<typeof deployBridgeContractsWithRealNitro>>
@@ -61,7 +65,7 @@ export async function tryDeploySandboxTeePortalStack(
   node: AztecNode,
   teeSigner: LocalTeeSigner,
 ): Promise<SandboxTeePortalStack | null> {
-  const httpUrl = L1_RPC_URL.LOCAL
+  const httpUrl = SANDBOX_L1_RPC
   try {
     const probe = createPublicClient({ chain: foundry, transport: http(httpUrl) })
     await probe.getChainId()
@@ -228,7 +232,7 @@ export async function initializePortalAndRegisterTeeForAssertedToken(params: {
   )
 
   const extendedL1Client = createExtendedL1Client(
-    [L1_RPC_URL.LOCAL],
+    [SANDBOX_L1_RPC],
     OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
     foundry,
   )
@@ -349,8 +353,15 @@ export async function setupAssertedTokenSandbox(
   }
 
   const accountsData = await getInitialTestAccountsData()
+  // v5: the wallet's deployed Schnorr account address no longer equals the
+  // fixture's canonical `accountData.address`, so key the spend-metadata
+  // lookup by the actual account address. `accounts` and `accountsData` are
+  // both in `getInitialTestAccountsData()` order, so they align by index.
+  const spendKeysByAddress = new Map(
+    accounts.map((account, i) => [account.getAddress().toString(), accountsData[i]!]),
+  )
   const resolveSpendMetadata: SpendMetadataResolver = async (nullified) => {
-    const accountData = accountsData.find((account) => account.address.equals(nullified.owner))
+    const accountData = spendKeysByAddress.get(nullified.owner.toString())
     if (!accountData) {
       throw new Error(`No test account data for nullified note owner ${nullified.owner}`)
     }
@@ -358,6 +369,7 @@ export async function setupAssertedTokenSandbox(
       secret: accountData.secret,
       salt: accountData.salt,
       signingKey: accountData.signingKey,
+      initializerless: accountData.type === "schnorr_initializerless",
       creationTxHash: nullified.creationTxHash,
     })
   }
@@ -418,6 +430,8 @@ export async function setupAssertedTokenSandbox(
   }
 
   await fundPrivateBalance({ amount: parseUnits(initialFundHuman, tokenDecimals) })
+
+  await ensurePublicChecksPublished(wallet, relayerAccount.getAddress())
 
   return {
     wallet,

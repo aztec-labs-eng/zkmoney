@@ -28,6 +28,8 @@ import { readFileSync } from "fs"
 import { resolve, join } from "path"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { ObsidionFPCContract } from "@obsidion/contracts"
+import type { AztecNode } from "@aztec/aztec.js/node"
+import { getChainTimestamp } from "./email.js"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
@@ -106,12 +108,9 @@ async function computeVkeyHash(vkey: Fr[]): Promise<Fr> {
  * tests must derive `date` from the chain, not the wall clock, to avoid flakes at
  * UTC midnight or against simulated time.
  */
-export async function getChainDateInt(
-  node: { getBlock(param: "latest"): Promise<{ timestamp: bigint } | undefined> },
-): Promise<number> {
-  const block = await node.getBlock("latest")
-  if (!block) throw new Error("No L2 block found — is the sandbox running?")
-  const d = new Date(Number(block.timestamp) * 1000)
+export async function getChainDateInt(node: AztecNode): Promise<number> {
+  const ts = await getChainTimestamp(node)
+  const d = new Date(ts * 1000)
   return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate()
 }
 
@@ -275,7 +274,7 @@ export async function registerObsidionFPCOnPXE(
  */
 export async function computeTpkMHash(secretKey: Fr): Promise<Fr> {
   const keys = await deriveKeys(secretKey)
-  const tpkM = keys.publicKeys.masterTaggingPublicKey
+  const tpkM = keys.masterTaggingPublicKey
   return poseidon2HashFoundation([tpkM.x, tpkM.y])
 }
 
@@ -301,7 +300,7 @@ export async function buildZkPaymentMethod(
   )
 
   const signature = await fixture.schnorrInstance.constructSignature(
-    approvalHash.toBuffer(),
+    approvalHash,
     fixture.grumpkinPrivKey,
   )
   const sigBytes = Array.from(signature.toBuffer())
