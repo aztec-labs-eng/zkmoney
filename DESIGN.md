@@ -1515,6 +1515,11 @@ tx-detail" below), and a `resolveWalletLabel` pass feeds the activity/home list 
 (`transformDeposits` / `transformInFlightDeposits`) — mirroring the withdrawal's `recipientAlias`,
 so a deposit from a saved wallet reads with the user's label. `isRealWalletLabel` (mobile) /
 `isUserLabel` (front-core) share the "not empty, not 'External Wallet'" rule across both layers.
+`upsertDepositL1WalletContact` runs the funding wallet's reported name through `normalizeWalletName`
+(mobile `wallets.ts`) before it becomes the label, stripping the decorative emoji some wallets put in
+their WalletConnect peer name (Rainbow reports "🌈 Rainbow") so the saved contact reads "Rainbow";
+`walletProviderSlugByName` shares the same normalization so an emoji-prefixed name still resolves to
+its real slug.
 **Mint-funded deposits → "Faucet" (2026-06-25).** A deposit funded by a token mint (a faucet drip)
 carries the **zero address** as its on-chain funder — the ENS-gateway Transfer scan reports the
 ERC-20 mint's `from`, which is `0x0` (40-hex). The zero address passes viem's `isAddress`, so it

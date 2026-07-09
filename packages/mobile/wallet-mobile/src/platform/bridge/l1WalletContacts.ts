@@ -5,6 +5,7 @@ import { asyncStorageAdapter } from "../adapters"
 import {
   UNKNOWN_PROVIDER_SLUG,
   WALLETS,
+  normalizeWalletName,
   walletProviderSlug,
   walletProviderSlugByName,
 } from "../../wallet/wallets"
@@ -38,8 +39,9 @@ export async function upsertDepositL1WalletContact({
     (walletId ? walletProviderSlug(walletId) : walletProviderSlugByName(walletName))
   const wallet = WALLETS.find((candidate) => candidate.slug === provider)
   const imageUrl = walletImageUrl ?? wallet?.image_url
+  const cleanName = normalizeWalletName(walletName)
   const displayName =
-    walletName ??
+    (cleanName || undefined) ??
     wallet?.name ??
     (provider === UNKNOWN_PROVIDER_SLUG ? "External Wallet" : provider)
 
