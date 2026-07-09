@@ -237,8 +237,7 @@ struct SendFundsLinkContentView: View {
                 detail: detail,
                 onDone: { onDone?() },
                 onCopyLink: { onCopyLink?() },
-                onShareLink: { onShareLink?() },
-                onCancelReclaim: { onCancelPaylink?() }
+                onShareLink: { onShareLink?() }
             )
         } else {
             // Defensive placeholder while TS populates successDetail. The bridge
