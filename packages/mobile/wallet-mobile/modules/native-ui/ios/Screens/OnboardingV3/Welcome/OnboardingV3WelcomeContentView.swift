@@ -411,22 +411,30 @@ private struct OnboardingV3AccountPickerSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                VStack(spacing: 8) {
-                    ForEach(usertags, id: \.self) { tag in
-                        pickerRow(action: { onSelect(tag) }) {
-                            HStack(spacing: 0) {
-                                Text("@\(tag)")
-                                    .font(.scaledSen(18, weight: .medium, relativeTo: .body))
-                                    .tracking(0.3)
-                                    .foregroundStyle(tagGradient)
-                                Text(".zk.money")
-                                    .font(.scaledSen(18, weight: .medium, relativeTo: .body))
-                                    .tracking(0.3)
-                                    .foregroundColor(AppTheme.secondaryText)
+                // The saved-account list is capped to a fraction of screen height and scrolls on
+                // its own — with many saved accounts the full sheet no longer fits, and everything
+                // below it (manual entry, passkey recovery) must stay reachable regardless.
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(spacing: 8) {
+                        ForEach(usertags, id: \.self) { tag in
+                            pickerRow(action: { onSelect(tag) }) {
+                                HStack(spacing: 0) {
+                                    Text("@\(tag)")
+                                        .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                                        .tracking(0.3)
+                                        .foregroundStyle(tagGradient)
+                                    Text(".zk.money")
+                                        .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                                        .tracking(0.3)
+                                        .foregroundColor(AppTheme.secondaryText)
+                                }
                             }
                         }
                     }
+                }
+                .frame(maxHeight: UIScreen.main.bounds.height * 0.4)
 
+                VStack(spacing: 8) {
                     orDivider
 
                     pickerRow(action: onTypeTagManually) {
