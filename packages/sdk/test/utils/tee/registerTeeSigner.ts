@@ -57,7 +57,7 @@ import type { TestAttestationFixture } from "./gen_test_attestation.js"
 
 import { AssertedTokenContract } from "@obsidion/contracts"
 import { Network, type NetworkType } from "../../../src/index.js"
-import { getBlockBaseMaxFees, sendEmptyTxs } from "../../../src/utils/helper.js"
+import { getBlockBaseMaxFees, waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
 import type { ObsidionWalletBackend } from "../../../src/obsidion/ObsidionWalletBackend.js"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
@@ -222,7 +222,7 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
 
 /**
  * Wait until the L1→L2 register_signer message can be consumed on L2.
- * Sandbox mode advances blocks via empty txs; production polls readiness.
+ * Sandbox mode advances blocks via `waitForSandboxL1ToL2Message`; production polls readiness.
  *
  * The `messageHash` is the inbox leaf hash returned by
  * `Inbox.sendL2Message` (and re-emitted in the `TEEAdded` event's
@@ -242,20 +242,23 @@ async function waitForL1ToL2MessageConsumable(args: {
 
   logger.info(`Waiting for L1→L2 message ${messageHash.toString()} to be consumable...`)
 
+  if (network === Network.SANDBOX) {
+    await waitForSandboxL1ToL2Message(wallet as never, adminAccount, messageHash, {
+      timeoutSeconds: args.timeoutSeconds,
+      feePaymentMethod: args.feePaymentMethod,
+    })
+    logger.info("L1→L2 message is consumable")
+    return
+  }
+
   const deadline = Date.now() + args.timeoutSeconds * 1000
   while (Date.now() < deadline) {
-    if (network === Network.SANDBOX) {
-      logger.debug("Sandbox: advancing chain via empty txs")
-      await sendEmptyTxs(wallet, adminAccount, 2, args.feePaymentMethod)
-    }
     const ready = await isL1ToL2MessageReady(wallet.node, messageHash)
     if (ready) {
       logger.info("L1→L2 message is consumable")
       return
     }
-    if (network !== Network.SANDBOX) {
-      await new Promise((r) => setTimeout(r, 10000))
-    }
+    await new Promise((r) => setTimeout(r, 10000))
   }
   throw new Error(
     `registerTeeSigner: timed out waiting for L1→L2 register_signer message ${messageHash.toString()} after ${args.timeoutSeconds}s`,

@@ -308,8 +308,7 @@ describe("TokenService (AssertedToken)", () => {
         wait: NO_WAIT,
       }
       const result = await batchCall.send(sendOptions)
-      const txHash = result.receipt.txHash
-      const receipt = await waitForTx(wallet.node, txHash)
+      const receipt = await waitForTx(wallet.node, result.txHash)
       if (!capture) {
         throw new Error("finalize spy never ran — the staged path is not wired through sendTx")
       }

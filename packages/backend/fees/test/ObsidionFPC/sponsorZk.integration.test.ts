@@ -309,10 +309,19 @@ describe("ZK Sponsor Flow Integration", () => {
     const instance = await wallet.node.getContract(fpcAddress)
     await wallet.pxe.registerContractClass(fpcArtifact)
     await wallet.pxe.registerContract(instance!)
-    await wallet.pxe.registerContractClass(fpcArtifact)
 
     const fpcPartialAddress = await computePartialAddress(instance!)
-    await wallet.pxe.registerAccount(fpcSecret, fpcPartialAddress)
+    await wallet.pxe.registerAccount(
+      {
+        masterNullifierHidingSecretKey: fpcDerivedKeys.masterNullifierHidingSecretKey,
+        masterIncomingViewingSecretKey: fpcDerivedKeys.masterIncomingViewingSecretKey,
+        masterOutgoingViewingSecretKey: fpcDerivedKeys.masterOutgoingViewingSecretKey,
+        masterTaggingSecretKey: fpcDerivedKeys.masterTaggingSecretKey,
+        masterMessageSigningPublicKey: fpcDerivedKeys.masterMessageSigningPublicKey,
+        masterFallbackPublicKey: fpcDerivedKeys.masterFallbackPublicKey,
+      },
+      fpcPartialAddress,
+    )
 
     fpcContract = ObsidionFPCContract.at(fpcAddress, fpcArtifact, wallet)
 

@@ -29,7 +29,7 @@ import {
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { SANDBOX_URL } from "../utils/constants.js"
 import type { SandboxTeePortalStack } from "../utils/assertedTokenOxideSandbox.js"
-import { deploySandboxOxidePortalStack } from "../utils/tee/oxidePortalHarness.js"
+import { deploySandboxOxidePortalStack, aztecL1WiringFromNodeInfo } from "../utils/tee/oxidePortalHarness.js"
 
 /** Anvil acct3 — dedicated L1 deployer/relayer for migration specs (acct0 belongs to the sequencers). */
 export const MIGRATION_RELAYER_KEY =
@@ -89,7 +89,7 @@ export async function deployHarnessTeePortalStack(
 ): Promise<SandboxTeePortalStack> {
   const httpUrl = L1_RPC_URL.LOCAL
   const nodeInfo = await node.getNodeInfo()
-  const l1Addrs = nodeInfo.l1ContractAddresses
+  const l1Wiring = aztecL1WiringFromNodeInfo(nodeInfo)
 
   const publicClient = createPublicClient({ chain: foundry, transport: http(httpUrl) })
   const relayerWallet = createWalletClient({
@@ -102,13 +102,7 @@ export async function deployHarnessTeePortalStack(
   const l1Deployment = await deploySandboxOxidePortalStack(
     relayerWallet,
     publicClient,
-    {
-      registry: l1Addrs.registryAddress.toString() as Hex,
-      rollup: l1Addrs.rollupAddress.toString() as Hex,
-      inbox: l1Addrs.inboxAddress.toString() as Hex,
-      outbox: l1Addrs.outboxAddress.toString() as Hex,
-      rollupVersion: BigInt(nodeInfo.rollupVersion),
-    },
+    l1Wiring,
     {
       pubKeyX: teeSigner.publicKey.x,
       pubKeyY: teeSigner.publicKey.y,

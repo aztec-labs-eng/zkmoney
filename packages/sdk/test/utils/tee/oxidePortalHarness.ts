@@ -29,11 +29,43 @@ const CAPS_RATE = ONE_ETH
 const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
 
 export interface AztecL1Wiring {
-  registry: Address
-  rollup: Address
-  inbox: Address
-  outbox: Address
+  registry: EthAddress
+  rollup: EthAddress
+  inbox: EthAddress
+  outbox: EthAddress
   rollupVersion: bigint
+}
+
+function requireEthAddress(value: unknown, name: string): EthAddress {
+  if (value == null || value === "") {
+    throw new Error(
+      `Aztec L1 wiring missing ${name} — is \`aztec start --local-network\` fully up? ` +
+        `node_getNodeInfo must return l1ContractAddresses.${name}.`,
+    )
+  }
+  if (value instanceof EthAddress) {
+    return value
+  }
+  return EthAddress.fromString(String(value))
+}
+
+export function aztecL1WiringFromNodeInfo(nodeInfo: {
+  rollupVersion: number
+  l1ContractAddresses: {
+    registryAddress?: unknown
+    rollupAddress?: unknown
+    inboxAddress?: unknown
+    outboxAddress?: unknown
+  }
+}): AztecL1Wiring {
+  const l1 = nodeInfo.l1ContractAddresses
+  return {
+    registry: requireEthAddress(l1.registryAddress, "registryAddress"),
+    rollup: requireEthAddress(l1.rollupAddress, "rollupAddress"),
+    inbox: requireEthAddress(l1.inboxAddress, "inboxAddress"),
+    outbox: requireEthAddress(l1.outboxAddress, "outboxAddress"),
+    rollupVersion: BigInt(nodeInfo.rollupVersion),
+  }
 }
 
 export interface TEEDraftKeys {
@@ -106,7 +138,7 @@ export async function deploySandboxOxidePortalStack(
 
   const certManagerEth = await deployTestCertManager(extendedClient, fixture.rootArgs)
   const nitroValidatorEth = await deployNitroValidator(extendedClient, certManagerEth)
-  const poolEth = await deployPool(extendedClient, EthAddress.fromString(aztec.rollup), owner)
+  const poolEth = await deployPool(extendedClient, aztec.rollup, owner)
   const frozenNotesVerifierEth = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositVerifierEth = await deployFrozenDepositRefundVerifier(extendedClient)
   const unprocessedDepositVerifierEth = await deployUnprocessedDepositRefundVerifier(extendedClient)
@@ -117,15 +149,12 @@ export async function deploySandboxOxidePortalStack(
     certManager: certManagerEth,
     nitroValidator: nitroValidatorEth,
     underlying: EthAddress.fromString(testToken),
-    aztec: {
-      inbox: EthAddress.fromString(aztec.inbox),
-      outbox: EthAddress.fromString(aztec.outbox),
-      rollup: EthAddress.fromString(aztec.rollup),
-      registry: EthAddress.fromString(aztec.registry),
-      frozenNotesRefundVerifier: frozenNotesVerifierEth,
-      frozenDepositRefundVerifier: frozenDepositVerifierEth,
-      unprocessedDepositRefundVerifier: unprocessedDepositVerifierEth,
-      rollupVersion: aztec.rollupVersion,
+    registry: aztec.registry,
+    rollupVersion: aztec.rollupVersion,
+    verifiers: {
+      frozenNotes: frozenNotesVerifierEth,
+      frozenDeposit: frozenDepositVerifierEth,
+      unprocessedDeposit: unprocessedDepositVerifierEth,
     },
     rate: CAPS_RATE,
     globalLimit: CAPS_GLOBAL_LIMIT,
@@ -138,7 +167,7 @@ export async function deploySandboxOxidePortalStack(
   return {
     tokenPortal: portal.address.toString() as Address,
     testToken,
-    registryAddress: aztec.registry,
+    registryAddress: aztec.registry.toString() as Address,
     pool: poolEth.toString() as Address,
     portal,
     nitroValidatorAddress: nitroValidatorEth.toString() as Address,

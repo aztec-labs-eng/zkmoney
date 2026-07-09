@@ -9,6 +9,8 @@ import { sha256 } from "@aztec/foundation/crypto/sha256"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
 import type { AztecNode } from "@aztec/aztec.js/node"
+import { isL1ToL2MessageReady, waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
+import { createAztecNodeAdminClient } from "@aztec/stdlib/interfaces/client"
 
 /**
  * The fee a new tx must actually cover to be admitted. `getCurrentMinFees` is only the
@@ -176,6 +178,52 @@ export const sendEmptyTxs = async (
         break
       }
     }
+  }
+}
+
+/**
+ * Sandbox-only: advance blocks until an L1→L2 inbox message is consumable.
+ *
+ * Fast path: flip the sequencer to `minTxsPerBlock: 0` via the node admin RPC so empty blocks
+ * tick for free (no client-side proving), then restore. Auth: set `AZTEC_ADMIN_API_KEY`, or start
+ * the sandbox with `AZTEC_DISABLE_ADMIN_API_KEY=1`. When the admin RPC is unreachable or
+ * unauthorized, falls back to driving blocks with fully-proven empty txs (slow: one proof each).
+ */
+export async function waitForSandboxL1ToL2Message(
+  wallet: ObsidionWallet,
+  account: Account,
+  messageHash: Fr,
+  options?: {
+    timeoutSeconds?: number
+    feePaymentMethod?: EmptyTxFeePaymentMethod
+    adminUrl?: string
+  },
+): Promise<void> {
+  const timeoutSeconds = options?.timeoutSeconds ?? 300
+
+  const admin = createAztecNodeAdminClient(
+    options?.adminUrl ?? process.env.AZTEC_NODE_ADMIN_URL ?? "http://localhost:8880",
+    undefined,
+    undefined,
+    process.env.AZTEC_ADMIN_API_KEY,
+  )
+  let prevMinTxsPerBlock: number | undefined
+  try {
+    prevMinTxsPerBlock = (await admin.getConfig()).minTxsPerBlock
+    await admin.setConfig({ minTxsPerBlock: 0 })
+  } catch {
+    const deadline = Date.now() + timeoutSeconds * 1000
+    while (!(await isL1ToL2MessageReady(wallet.node as never, messageHash as never))) {
+      if (Date.now() > deadline) break
+      await sendEmptyTxs(wallet, account, 1, options?.feePaymentMethod)
+    }
+    await waitForL1ToL2MessageReady(wallet.node as never, messageHash as never, { timeoutSeconds })
+    return
+  }
+  try {
+    await waitForL1ToL2MessageReady(wallet.node as never, messageHash as never, { timeoutSeconds })
+  } finally {
+    await admin.setConfig({ minTxsPerBlock: prevMinTxsPerBlock ?? 1 }).catch(() => {})
   }
 }
 
