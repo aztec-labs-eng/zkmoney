@@ -50,6 +50,7 @@ import {
   registerPaylinkContractWithKeys,
   reconstructPaylinkPublicKeys,
   derivePaylinkKeys,
+  derivePaylinkTaggingPublicKey,
   type PaylinkKeyMaterial,
 } from "./paylink/paylinkKeys.js"
 import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNoteData.js"
@@ -561,6 +562,16 @@ export class PaylinkService extends ServiceBase {
 
     const txHash = sent.txHash
 
+    const taggingPublicKey =
+      paylinkKeys.taggingPublicKey ??
+      (paylinkKeys.taggingSecret !== undefined
+        ? await derivePaylinkTaggingPublicKey(paylinkKeys.taggingSecret)
+        : undefined)
+    assert(
+      taggingPublicKey,
+      "paylink key material lacks a tagging key — pass taggingPublicKey or taggingSecret",
+    )
+
     const paylinkParams: PaylinkParams = {
       secret: secret,
       initHash: instance.initializationHash,
@@ -568,7 +579,7 @@ export class PaylinkService extends ServiceBase {
       paylinkType: paylinkType,
       amount: args.amount,
       commitment: args.hash,
-      taggingPublicKey: paylinkKeys.publicKeys.masterTaggingPublicKey,
+      taggingPublicKey,
       taggingSecret: paylinkKeys.taggingSecret,
     }
 

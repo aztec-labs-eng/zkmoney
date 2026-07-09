@@ -86,7 +86,7 @@ const DUMMY_URL = "https://registry.invalid/addresses"
 const EXPECTED_DEPLOYED: ContractName[] = [
   DEFAULT_CONTRACTS.sponsorFPC,
   DEFAULT_CONTRACTS.obsidionFPC,
-  DEFAULT_CONTRACTS.emailRegistry,
+  DEFAULT_CONTRACTS.oidcKeyRegistry,
   DEFAULT_CONTRACTS.assertedToken,
 ]
 
