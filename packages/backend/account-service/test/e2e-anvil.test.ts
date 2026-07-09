@@ -32,6 +32,7 @@ import {
   encodeExecuteBatch,
   encodeR1UserOpSignature,
   encodeSetData,
+  encodeUpdateUserL2Address,
   encodeUserSignup,
   getAccountData,
   getAccountNonce,
@@ -311,6 +312,43 @@ async function startA1App(): Promise<RunningApp> {
   })
 }
 
+/**
+ * U6 — the post-migration self-heal: a sponsored, k1-signed `updateUserL2Address`
+ * op (the `opAllowlist` update shape, U1; mirrors the wallet's
+ * `runOxideL2AddressUpdate`, U2) sent from an already-onboarded account. Sponsor →
+ * adopt the server's paymasterAndData → bootstrap-k1-sign → bundle.
+ */
+async function submitUpdateL2Address(
+  app: RunningApp,
+  device: A1Device,
+  account: Address,
+  l2Address: Hex,
+  rollupVersion: bigint,
+): Promise<{ status: number; json: any }> {
+  const callData = encodeExecuteBatch([
+    { target: set.registry, value: 0n, data: encodeUpdateUserL2Address(l2Address, rollupVersion) },
+  ])
+  const nonce = await getAccountNonce(clients.publicClient, ENTRYPOINT, account)
+  const op = buildUserOp({ sender: account, nonce, callData })
+  const sponsor = await postJson(app.baseUrl, "/paymaster/sponsor", {
+    keyId: device.keyId,
+    userOp: serializeUserOp(op),
+  })
+  if (sponsor.status !== 200) return sponsor
+  const sponsoredOp: PackedUserOperation = toPackedUserOp(sponsor.json.userOp)
+  // Post-onboarding the account has handed control to its r1 (passkey) key and no
+  // longer validates the bootstrap k1 sig (AA24), so the update op is r1-signed —
+  // exactly as a production wallet must sign it.
+  const signedOp: PackedUserOperation = {
+    ...sponsoredOp,
+    signature: encodeR1UserOpSignature(0n, webAuthnSign(device.r1Scalar, sponsor.json.userOpHash)),
+  }
+  return postJson(app.baseUrl, "/bundler/bundle", {
+    keyId: device.keyId,
+    userOp: serializeUserOp(signedOp),
+  })
+}
+
 describe("a1 gasless onboarding tracer (local anvil)", () => {
   let running: RunningApp
 
@@ -320,6 +358,30 @@ describe("a1 gasless onboarding tracer (local anvil)", () => {
 
   afterAll(async () => {
     await running?.shutdown()
+  })
+
+  it("sponsors updateUserL2Address post-onboarding — the resolver record flips rollup version + L2 address (U6)", async () => {
+    const device = makeDevice("device-update", "updater")
+    const nameHash = keccak256(toBytes("namehash(updater.oxide.eth)"))
+    const out = await onboardA1(running, device, nameHash)
+    expect(out.bundle.json.success).toBe(true)
+
+    // The onboarded record starts at rollupVersion 1n / zero l2Address (userRecord).
+    const before = await getUser(clients.publicClient, set.registry, out.account)
+    expect(before.rollupVersion).toBe(1n)
+
+    // The sponsored, k1-signed self-heal: opAllowlist accepts the update shape (U1),
+    // and it lands end to end through sponsor → bundle without user L1 gas.
+    const newL2 = `0x${"77".repeat(32)}` as Hex
+    const newVersion = 3823881088n
+    const res = await submitUpdateL2Address(running, device, out.account, newL2, newVersion)
+    expect(res.status).toBe(200)
+    expect(res.json.success).toBe(true)
+
+    // The record now names the new rollup version + L2 address.
+    const after = await getUser(clients.publicClient, set.registry, out.account)
+    expect(after.rollupVersion).toBe(newVersion)
+    expect(after.l2Address.toLowerCase()).toBe(newL2.toLowerCase())
   })
 
   it("sponsors a batched signup+addAuthKey onboarding — name claimed, r1 key installed, no L1 gas", async () => {

@@ -108,7 +108,7 @@ const POST_VERIFY_RETRY_DELAY_MS = 2000
 const ONBOARDING_CALL_GAS_LIMIT = 500_000n
 
 /** PackedUserOperation → the account-service JSON wire shape (bigints → decimal strings). */
-function packedToJson(op: PackedUserOperation): UserOpJson {
+export function packedToJson(op: PackedUserOperation): UserOpJson {
   return {
     sender: op.sender,
     nonce: op.nonce.toString(),

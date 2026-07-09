@@ -440,7 +440,8 @@ calls any of it, the package is deleted from this tree, and the staging deployme
 decommissioned**: in-app send resolution reads the oxide Registry (§3.3), the onboarding
 availability probe reads `userByNameHash` the same way, onboarding registration is the blocking a1
 `userSignup` (§3.4.3), tag rename is disabled in the app (the Registry has `updateUserNameHash` but
-the account-service sponsors `userSignup` only — no gasless rename exists), and own-tag recovery is
+the account-service sponsors only `userSignup` and `updateUserL2Address`, not `updateUserNameHash` —
+no gasless rename exists), and own-tag recovery is
 local-only: profile store + the synced Keychain identity map, plus a profile re-enter/verify
 affordance for the tag-less state (type the remembered tag → Registry-resolve → confirm it maps to
 the own address → restore persistence). The Registry stores only the one-way nameHash, so reverse
@@ -1921,8 +1922,19 @@ The client talks to `account-service` through `AccountServiceClient` (pure viem,
 **Legacy-install reset (not a migration).** On first launch per account, `useLegacyInstallReset`
 (mounted in the tabs layout) reconciles local tag state with the Registry via a three-outcome check
 (`runLegacyInstallReset`): a registered account whose `nameHash` matches the local tag is kept (a
-rolled `rollupVersion` / obsolete `l2Address` is logged as registered-but-stale — self-heal awaits
-sponsored profile mutations); a mismatched record discards the gateway-era local tag from both
+rolled `rollupVersion` / obsolete `l2Address` is registered-but-stale and self-heals — the hook lands
+a gasless `Registry.updateUserL2Address(l2Address, rollupVersion)` sponsored op via
+`runOxideL2AddressUpdate`, refreshing the record to the current generation so a migrated account's
+post-migration deposits resolve. Three pieces make it work: `account-service`'s `opAllowlist` sanctions
+the op as a single-call shape distinct from the four `userSignup`-led batches (same
+target/value/gas/paymaster bounds); the paymaster `sponsor` route branches an update op (null
+`nameHash`) around the signup ledger/quota/empty-record gate to the no-ledger `signSponsorship` atom;
+and the op is signed by the account's ACTIVE auth key — post-onboarding the r1/passkey UserOp signer,
+since an onboarded account rejects a bootstrap-k1 signature (`AA24`). The whole path (sponsor → r1-sign
+→ bundle → the on-chain record flip) is proven end to end by the account-service local-anvil e2e
+(`test/e2e-anvil.test.ts`). The mobile r1/passkey L1-UserOp signer is the one device-gated seam
+remaining; until it is wired the stale self-heal fails loud and retries next launch. A mismatched
+record discards the gateway-era local tag from both
 stores (the keychain clearing write is `usertag: ""` — the map upsert preserves on `undefined`) and
 lands tag-less for re-enter/verify; an unregistered account claims a fresh tag through the standard
 a1 flow in the background (the old local tag rides along as the preferred candidate; random retries

@@ -10,16 +10,20 @@
 
 import { useEffect, useRef } from "react"
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import { http, createPublicClient, type Address, type PublicClient } from "viem"
+import { http, createPublicClient, type Address, type Hex, type PublicClient } from "viem"
 import { getUser } from "@oxide/l1-contracts"
 import { composeWireNameHash, normalizeTag, useAccountContext } from "@obsidion/front-core"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { generate } from "random-words"
 
-import { L1_RPC_URL, OXIDE_ENV_OVERRIDE } from "../config"
+import { ACCOUNT_SERVICE_TEST_MODE, ACCOUNT_SERVICE_URL, L1_RPC_URL, OXIDE_ENV_OVERRIDE } from "../config"
 import { TARGET_CHAIN } from "../wallet/config"
 import { deriveBootstrapKey } from "../platform/oxide/oxideAccountKeys"
 import { createOxideL1Reader } from "../platform/oxide/oxideRegistrationDeps"
+import { runOxideL2AddressUpdate } from "../platform/oxide/oxideL2AddressUpdate"
+import { AccountServiceClient } from "../platform/accountService/AccountServiceClient"
+import { AccountServiceAttestClient } from "../platform/accountService/AccountServiceAttestClient"
+import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
 import { claimRandomTag } from "../onboarding/claimRandomTag"
 import {
   runLegacyInstallReset,
@@ -136,10 +140,52 @@ export function useLegacyInstallReset(): void {
           return
         }
         if (outcome.status === "kept" && outcome.stale) {
-          console.warn(
-            "[LegacyInstallReset] Registry record is stale (rolled rollupVersion or obsolete " +
-              "l2Address); self-heal awaits sponsored profile mutations",
-          )
+          // Self-heal a post-migration stale record: land a gasless, k1-signed
+          // updateUserL2Address so the resolver record names the current
+          // generation's rollup version + L2 address. Non-fatal — a failure leaves
+          // no terminal marker and retries next launch.
+          try {
+            if (!ACCOUNT_SERVICE_URL) throw new Error("stale self-heal requires ACCOUNT_SERVICE_URL")
+            if (!tuple.entryPoint) throw new Error("oxide manifest lacks entryPoint")
+            const accountService = new AccountServiceClient(ACCOUNT_SERVICE_URL, {
+              testMode: ACCOUNT_SERVICE_TEST_MODE,
+            })
+            const attest = new AccountServiceAttestClient(
+              accountService,
+              {
+                getAccountKeyId: () => AppAttestStorage.get().getAccountKeyId(),
+                saveAccountKeyId: (keyId) => AppAttestStorage.get().saveAccountKeyId(keyId),
+              },
+              { testMode: ACCOUNT_SERVICE_TEST_MODE },
+            )
+            await runOxideL2AddressUpdate({
+              registry: tuple.registry as Address,
+              entryPoint: tuple.entryPoint as Address,
+              oxideAccount,
+              l2Address: l2Address as Hex,
+              rollupVersion: BigInt(tuple.rollupVersion as string),
+              // The op is signed by the account's ACTIVE key. Post-onboarding that is
+              // the r1/passkey UserOp signer — a bootstrap-k1 sig reverts AA24 (proven
+              // by account-service e2e-anvil.test.ts). That WebAuthn L1-UserOp signer
+              // is device infra not yet wired, so this fails loud (retries next launch)
+              // rather than bundling a doomed k1 signature.
+              signUserOpHash: async () => {
+                throw new Error(
+                  "stale self-heal: passkey (r1) L1 UserOp signing not wired — an onboarded account rejects a bootstrap-k1 sig (AA24)",
+                )
+              },
+              accountService,
+              attest,
+              l1,
+            })
+            console.log("[LegacyInstallReset] stale record self-healed via updateUserL2Address")
+          } catch (updateErr) {
+            console.warn(
+              "[LegacyInstallReset] stale-record self-heal failed; will retry next launch:",
+              updateErr,
+            )
+            return
+          }
         }
         console.log(`[LegacyInstallReset] ${outcome.status}`, "tag" in outcome ? outcome.tag : "")
         await AsyncStorage.setItem(marker, JSON.stringify({ at: Date.now(), ...outcome }))
