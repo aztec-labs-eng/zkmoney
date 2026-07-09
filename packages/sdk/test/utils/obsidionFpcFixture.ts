@@ -34,6 +34,11 @@ import { sendEmptyTxs } from "../../src/utils/helper.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import { ZKAppAttestFeePaymentMethod } from "../../src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
+import {
+  CERT_CHAIN_VKEY_FIELD_COUNT,
+  SPONSOR_ZK_ENTRYPOINT_SIGNATURE,
+  toOnChainCertChainProof,
+} from "../../src/feePaymentMethod/app_attest_vkey.js"
 
 // ── Constants (internal) ──
 
@@ -42,13 +47,7 @@ const MNEMONIC = ANVIL_TEST_MNEMONIC
 const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
 const MAX_FEE = 1000000000000000000000n // 1e21
 
-// Matches the current ObsidionFPC.fee_entrypoint_sponsor_zk signature; used as the
-// Poseidon2 domain separator over (date, tx_index, tpk_m_hash) for the Schnorr
-// approval. Resolved dynamically so a contract signature change shows up as a test
-// failure here rather than as a silent mismatch.
-const SPONSOR_ZK_SIGNATURE =
-  "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)"
-
+// Resolved dynamically so a contract signature change shows up as a test failure here.
 // Paths to bb output from `node scripts/generate-cert-chain-proof.mjs full --prove`
 const PROOF_DIR = resolve(__dirname, "../../../contracts/circuits/app_attest_chain/target/proof")
 const VK_DIR = resolve(__dirname, "../../../contracts/circuits/app_attest_chain/target/vk")
@@ -64,7 +63,7 @@ const GRUMPKIN_SEED = Buffer.from([
 function loadVkey(): Fr[] {
   const vkBuf = readFileSync(join(VK_DIR, "vk"))
   const fields: Fr[] = []
-  for (let i = 0; i < 115; i++) {
+  for (let i = 0; i < CERT_CHAIN_VKEY_FIELD_COUNT; i++) {
     fields.push(Fr.fromBuffer(Buffer.from(vkBuf.subarray(i * 32, (i + 1) * 32))))
   }
   return fields
@@ -72,7 +71,8 @@ function loadVkey(): Fr[] {
 
 function loadProof(): Fr[] {
   const proofJson = JSON.parse(readFileSync(join(PROOF_DIR, "proof.json"), "utf-8"))
-  return (proofJson.proof as string[]).map((hex: string) => Fr.fromHexString(hex))
+  const raw = (proofJson.proof as string[]).map((hex: string) => Fr.fromHexString(hex))
+  return toOnChainCertChainProof(raw)
 }
 
 async function getObsidionFPCArtifact() {
@@ -274,8 +274,7 @@ export async function registerObsidionFPCOnPXE(
  */
 export async function computeTpkMHash(secretKey: Fr): Promise<Fr> {
   const keys = await deriveKeys(secretKey)
-  const tpkM = keys.masterTaggingPublicKey
-  return poseidon2HashFoundation([tpkM.x, tpkM.y])
+  return keys.publicKeys.tpkMHash
 }
 
 /**
@@ -293,7 +292,8 @@ export async function buildZkPaymentMethod(
   date: number,
   txIndex: number,
 ): Promise<ZKAppAttestFeePaymentMethod> {
-  const sponsorZkSelector = (await FunctionSelector.fromSignature(SPONSOR_ZK_SIGNATURE)).value
+  const sponsorZkSelector = (await FunctionSelector.fromSignature(SPONSOR_ZK_ENTRYPOINT_SIGNATURE))
+    .value
   const approvalHash = await poseidon2HashWithSeparator(
     [BigInt(date), BigInt(txIndex), fixture.tpkMHash],
     sponsorZkSelector,
