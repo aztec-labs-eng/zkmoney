@@ -36,11 +36,15 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { TokenContract, DepositContract } from "@obsidion/contracts"
-import { TIMEOUT, deployTestToken, profile, shouldProfile } from "../utils/index.js"
-import { setupTest } from "../utils/helper.js"
+import { AssertedTokenContract } from "../../src/index.js"
+import { TIMEOUT, deployTestToken, shouldProfile } from "../utils/index.js"
+import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import { SANDBOX_URL } from "../utils/constants.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import {
+  createAlphaTeeHelpers,
+} from "./helpers.js"
 
 // Length of the entrypoint `intent_hashes` array. The account fills unused
 // slots with a fresh per-build random so the per-intent marker lands at a
@@ -76,17 +80,29 @@ async function deployDepositContract(
 let obsidionWallet: ObsidionWalletTest
 let deployer: BaseAccount
 let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
+let assertedToken: AssertedTokenContract
+let fundPrivateBalance: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["fundPrivateBalance"]
+let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
+let tee: ReturnType<typeof createAlphaTeeHelpers>
 
 beforeAll(async () => {
-  const {
-    wallet,
-    accounts: _accounts,
-    sponsoredFeePaymentMethod: _sponsoredFeePaymentMethod,
-  } = await setupTest()
+  // AssertedToken via the sandbox TEE-portal stack — wonderland_token's class
+  // publication no longer fits the sandbox's per-tx DA gas cap.
+  const sandbox = await setupAssertedTokenSandbox()
 
-  obsidionWallet = wallet
-  deployer = _accounts[0]
-  sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
+  obsidionWallet = sandbox.wallet
+  deployer = sandbox.accounts[0]!
+  sponsoredFeePaymentMethod = sandbox.sponsoredFeePaymentMethod
+  assertedToken = sandbox.tokenContract
+  fundPrivateBalance = sandbox.fundPrivateBalance
+  teeSigner = sandbox.teeSigner
+
+  tee = createAlphaTeeHelpers({
+    wallet: obsidionWallet,
+    tokenContract: assertedToken,
+    teeSigner,
+    paymentMethod: sponsoredFeePaymentMethod,
+  })
 }, TIMEOUT)
 
 /**
@@ -116,21 +132,15 @@ async function createAlphaTestAccount(): Promise<{
 }
 
 /**
- * Helper: deploy token and fund an account. Uses deployer as both admin and minter,
- * mints to the target account.
+ * Helper: fund an account's private balance on the shared AssertedToken via an
+ * L1 deposit stored as a lazy-claim deposit (consumed on the account's first spend).
  */
 async function deployAndFundToken(
   targetAddress: AztecAddress,
   amount: bigint = BigInt(10e18),
-): Promise<TokenContract> {
-  const tokenResult = await deployTestToken(
-    obsidionWallet,
-    deployer.getAddress(),
-    deployer.getAddress(),
-    targetAddress,
-    amount,
-  )
-  return tokenResult.contract as TokenContract
+): Promise<AssertedTokenContract> {
+  await fundPrivateBalance({ amount, recipient: targetAddress })
+  return assertedToken
 }
 
 // ============================================================================
@@ -141,19 +151,14 @@ describe("Alpha Account: initialization guards", () => {
     "should fail entrypoint before account is initialized",
     async () => {
       const { account } = await createAlphaTestAccount()
-      const tokenContract = await deployAndFundToken(account.getAddress())
+      await deployAndFundToken(account.getAddress())
 
       // Force the account to think it's already initialized so it uses entrypoint (not entrypoint_setup)
       ;(account as any).isInitializedCache = true
 
-      const method = tokenContract.methods.transfer_private_to_private(
-        account.getAddress(),
-        await AztecAddress.random(),
-        1e18,
-        0,
-      )
-
-      await expect(method.send({ from: account.getAddress() })).rejects.toThrow()
+      await expect(
+        tee.sendTransferViaTee(account, await AztecAddress.random(), BigInt(1e18)),
+      ).rejects.toThrow()
     },
     TIMEOUT,
   )
@@ -162,25 +167,18 @@ describe("Alpha Account: initialization guards", () => {
     "should fail entrypoint_setup after account is already initialized",
     async () => {
       const { account } = await createAlphaTestAccount()
-      const tokenContract = await deployAndFundToken(account.getAddress())
+      await deployAndFundToken(account.getAddress())
 
       // First tx initializes the account via entrypoint_setup
-      await tokenContract.methods
-        .transfer_private_to_private(account.getAddress(), await AztecAddress.random(), 1e18, 0)
-        .send({ from: account.getAddress() })
+      await tee.sendTransferViaTee(account, await AztecAddress.random(), BigInt(1e18))
 
       // Force the account to think it's NOT initialized so it uses entrypoint_setup again
       ;(account as any).isInitializedCache = false
       ;(account as any).checkInitialized = undefined
 
-      const method = tokenContract.methods.transfer_private_to_private(
-        account.getAddress(),
-        await AztecAddress.random(),
-        1e18,
-        0,
-      )
-
-      await expect(method.send({ from: account.getAddress() })).rejects.toThrow()
+      await expect(
+        tee.sendTransferViaTee(account, await AztecAddress.random(), BigInt(1e18)),
+      ).rejects.toThrow()
     },
     TIMEOUT,
   )
@@ -191,14 +189,13 @@ describe("Alpha Account: initialization guards", () => {
 // ============================================================================
 describe("Alpha Account: entrypoint_setup", () => {
   let alphaAccount: ObsidionAccount
-  let tokenContract: TokenContract
 
   it(
     "should create alpha account and fund it",
     async () => {
       const { account } = await createAlphaTestAccount()
       alphaAccount = account
-      tokenContract = await deployAndFundToken(alphaAccount.getAddress())
+      await deployAndFundToken(alphaAccount.getAddress())
     },
     TIMEOUT,
   )
@@ -206,16 +203,16 @@ describe("Alpha Account: entrypoint_setup", () => {
   it(
     "should execute first tx via entrypoint_setup (profile)",
     async () => {
-      const method = tokenContract.methods.transfer_private_to_private(
-        alphaAccount.getAddress(),
-        await AztecAddress.random(),
-        1e18,
-        0,
-      )
+      const { batchCall, sendOptions } = await tee.buildTeeCall(alphaAccount, {
+        kind: "transfer",
+        from: alphaAccount.getAddress(),
+        to: await AztecAddress.random(),
+        amount: BigInt(1e18),
+      })
 
-      if (shouldProfile()) await profile(method, { from: alphaAccount.getAddress() })
+      if (shouldProfile()) await tee.profileTeeBatch(batchCall, sendOptions.from, "entrypoint_setup")
 
-      const tx = await method.send({ from: alphaAccount.getAddress() })
+      const tx = await batchCall.send(sendOptions)
       expect([TxStatus.CHECKPOINTED, TxStatus.PROVEN]).toContain(getTxStatus(tx))
     },
     TIMEOUT,
@@ -227,24 +224,16 @@ describe("Alpha Account: entrypoint_setup", () => {
 // ============================================================================
 describe("Alpha Account: entrypoint", () => {
   let alphaAccount: ObsidionAccount
-  let tokenContract: TokenContract
 
   it(
     "should create and initialize alpha account",
     async () => {
       const { account } = await createAlphaTestAccount()
       alphaAccount = account
-      tokenContract = await deployAndFundToken(alphaAccount.getAddress())
+      await deployAndFundToken(alphaAccount.getAddress())
 
       // First tx to initialize
-      await tokenContract.methods
-        .transfer_private_to_private(
-          alphaAccount.getAddress(),
-          await AztecAddress.random(),
-          1e18,
-          0,
-        )
-        .send({ from: alphaAccount.getAddress() })
+      await tee.sendTransferViaTee(alphaAccount, await AztecAddress.random(), BigInt(1e18))
     },
     TIMEOUT,
   )
@@ -252,16 +241,16 @@ describe("Alpha Account: entrypoint", () => {
   it(
     "should execute normal tx via entrypoint (profile)",
     async () => {
-      const method = tokenContract.methods.transfer_private_to_private(
-        alphaAccount.getAddress(),
-        await AztecAddress.random(),
-        1e18,
-        0,
-      )
+      const { batchCall, sendOptions } = await tee.buildTeeCall(alphaAccount, {
+        kind: "transfer",
+        from: alphaAccount.getAddress(),
+        to: await AztecAddress.random(),
+        amount: BigInt(1e18),
+      })
 
-      if (shouldProfile()) await profile(method, { from: alphaAccount.getAddress() })
+      if (shouldProfile()) await tee.profileTeeBatch(batchCall, sendOptions.from, "entrypoint")
 
-      const tx = await method.send({ from: alphaAccount.getAddress() })
+      const tx = await batchCall.send(sendOptions)
       expect([TxStatus.CHECKPOINTED, TxStatus.PROVEN]).toContain(getTxStatus(tx))
     },
     TIMEOUT,
@@ -274,7 +263,7 @@ describe("Alpha Account: entrypoint", () => {
 describe("Alpha Account: entrypoint_setup_with_intent", () => {
   let alphaAccount: ObsidionAccount
   let authProvider: EcdsaK256AlphaAuthProvider
-  let tokenContract: TokenContract
+  let tokenContract: AssertedTokenContract
   let depositContract: DepositContract
 
   it(
@@ -317,20 +306,23 @@ describe("Alpha Account: entrypoint_setup_with_intent", () => {
       })
 
       const authWitness = await authProvider.createAuthWit(requestHash)
-
-      const options = {
-        from: alphaAccount.getAddress(),
-        authWitnesses: [authWitness],
-      }
+      const authWitnesses = [authWitness]
 
       // The shipped intent flow stays within the diversifiable bound: fewer
       // authwitnesses than intent_hashes slots, so the per-intent marker slot
       // can always be randomized for retry safety.
-      expect(options.authWitnesses.length).toBeLessThan(INTENT_HASHES_LEN)
+      expect(authWitnesses.length).toBeLessThan(INTENT_HASHES_LEN)
 
-      if (shouldProfile()) await profile(depositCall, options)
+      const { batchCall, sendOptions } = await tee.buildTeeCall(alphaAccount, {
+        kind: "outerCall",
+        interaction: depositCall,
+        authwits: authWitnesses,
+      })
 
-      const tx = await depositCall.send(options)
+      if (shouldProfile())
+        await tee.profileTeeBatch(batchCall, sendOptions.from, "entrypoint_setup_with_intent")
+
+      const tx = await batchCall.send(sendOptions)
       expect([TxStatus.CHECKPOINTED, TxStatus.PROVEN]).toContain(getTxStatus(tx))
     },
     TIMEOUT,
@@ -343,7 +335,7 @@ describe("Alpha Account: entrypoint_setup_with_intent", () => {
 describe("Alpha Account: entrypoint_with_intent", () => {
   let alphaAccount: ObsidionAccount
   let authProvider: EcdsaK256AlphaAuthProvider
-  let tokenContract: TokenContract
+  let tokenContract: AssertedTokenContract
   let depositContract: DepositContract
 
   it(
@@ -356,14 +348,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
       tokenContract = await deployAndFundToken(alphaAccount.getAddress())
 
       // First tx to initialize
-      await tokenContract.methods
-        .transfer_private_to_private(
-          alphaAccount.getAddress(),
-          await AztecAddress.random(),
-          1e18,
-          0,
-        )
-        .send({ from: alphaAccount.getAddress() })
+      await tee.sendTransferViaTee(alphaAccount, await AztecAddress.random(), BigInt(1e18))
 
       depositContract = await deployDepositContract(obsidionWallet, deployer.getAddress())
     },
@@ -397,20 +382,23 @@ describe("Alpha Account: entrypoint_with_intent", () => {
       })
 
       const authWitness = await authProvider.createAuthWit(requestHash)
-
-      const options = {
-        from: alphaAccount.getAddress(),
-        authWitnesses: [authWitness],
-      }
+      const authWitnesses = [authWitness]
 
       // The shipped intent flow stays within the diversifiable bound: fewer
       // authwitnesses than intent_hashes slots, so the per-intent marker slot
       // can always be randomized for retry safety.
-      expect(options.authWitnesses.length).toBeLessThan(INTENT_HASHES_LEN)
+      expect(authWitnesses.length).toBeLessThan(INTENT_HASHES_LEN)
 
-      if (shouldProfile()) await profile(depositCall, options)
+      const { batchCall, sendOptions } = await tee.buildTeeCall(alphaAccount, {
+        kind: "outerCall",
+        interaction: depositCall,
+        authwits: authWitnesses,
+      })
 
-      const tx = await depositCall.send(options)
+      if (shouldProfile())
+        await tee.profileTeeBatch(batchCall, sendOptions.from, "entrypoint_with_intent")
+
+      const tx = await batchCall.send(sendOptions)
       expect([TxStatus.CHECKPOINTED, TxStatus.PROVEN]).toContain(getTxStatus(tx))
     },
     TIMEOUT,
@@ -523,6 +511,7 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
           accountData.secret,
           accountData.salt,
           accountData.signingKey,
+          accountData.type,
         )
         const completeAddress = await manager.getCompleteAddress()
         return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
