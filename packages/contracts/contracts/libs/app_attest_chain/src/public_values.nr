@@ -69,7 +69,7 @@ pub fn extract_public_values(
     let grumpkin_pk_y = bytes_to_field(pk_y_bytes);
     let tpk_m_x = bytes_to_field(tpk_m_x_bytes);
     let tpk_m_y = bytes_to_field(tpk_m_y_bytes);
-    let tpk_m_hash = Poseidon2::hash([tpk_m_x, tpk_m_y], TPK_M_HASH_SEP);
+    let tpk_m_hash = Poseidon2::hash([TPK_M_HASH_SEP as Field, tpk_m_x, tpk_m_y], 3);
 
     let (root_x_hi, root_x_lo) = pack_48_bytes(apple_root_key_x);
     let (root_y_hi, root_y_lo) = pack_48_bytes(apple_root_key_y);
@@ -115,7 +115,7 @@ fn test_extract_public_values_from_v2_client_data() {
 
     assert_eq(grumpkin_pk_x, 1);
     assert_eq(grumpkin_pk_y, 2);
-    assert_eq(tpk_m_hash, Poseidon2::hash([3 as Field, 4 as Field], TPK_M_HASH_SEP));
+    assert_eq(tpk_m_hash, Poseidon2::hash([TPK_M_HASH_SEP as Field, 3, 4], 3));
     assert_eq(
         root_ca_hash,
         Poseidon2::hash([0 as Field, 5 as Field, 0 as Field, 6 as Field], ROOT_CA_HASH_SEP),

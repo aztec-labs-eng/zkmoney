@@ -35,7 +35,7 @@ export const CLIENT_DATA_VERSION = 2
 
 /** Domain separator for the sponsor_zk Schnorr signature */
 export const SPONSOR_ZK_SELECTOR_SIGNATURE =
-  "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)"
+  "fee_entrypoint_sponsor_zk([Field;115],[Field;458],Field,Field,Field,Field,[Field;4],u64,u16)"
 
 /**
  * Max sponsor-zk fee transactions per UTC day. Mirrors the on-chain
