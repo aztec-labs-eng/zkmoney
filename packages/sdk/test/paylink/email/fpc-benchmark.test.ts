@@ -57,7 +57,7 @@ import {
   profileStepsFor,
 } from "../../utils/benchmarkReporter.js"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 
 const profile = shouldProfile()
@@ -245,8 +245,11 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   // =============================================
 
   async function getGasSettings(): Promise<GasSettings> {
-    const minFees = await node.getCurrentMinFees()
-    return GasSettings.fallback({ maxFeesPerGas: minFees })
+    const [minFees, { txsLimits }] = await Promise.all([node.getCurrentMinFees(), node.getNodeInfo()])
+    return GasSettings.fallback({
+      maxFeesPerGas: minFees,
+      gasLimits: Gas.from(txsLimits.gas),
+    })
   }
 
   describe("sponsor_zk flow", () => {

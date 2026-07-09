@@ -241,7 +241,7 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
   [Network.TESTNET]: {
     manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
     version: "v4",
-    expectedGitSha: "efa76cc5bf15070ce4f0d642ae6b333f5dd99100",
+    expectedGitSha: "fa29149ef74b790fe983dee1b489e250a82ccd81",
   },
   // sandbox / mainnet: no manifest — the oxide code path never runs there.
 }
@@ -254,14 +254,13 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
 // `expectedGitSha` is the FULL 40-char deploy sha of the pinned cut; the
 // boot-time drift WARN (OxideEnvRegistryClient) compares the live tuple.gitSha
 // against it full-to-full. Both the shipped staging profile and this dev
-// override carry the pinned STAGING cut; the pin follows staging rolls.
-// dev.json may deploy a different cut, in which case a dev boot fires the
-// drift WARN by design. Re-pin both alongside
+// override carry it, and the pin follows STAGING rolls — dev.json and
+// staging.json currently deploy the same cut. Re-pin both alongside
 // vendor/oxide (§5.5) per staging roll.
 export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
   manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
   version: "v4",
-  expectedGitSha: "efa76cc5bf15070ce4f0d642ae6b333f5dd99100",
+  expectedGitSha: "fa29149ef74b790fe983dee1b489e250a82ccd81",
 }
 
 // ── Service ports ────────────────────────────────────────────────────
@@ -287,14 +286,14 @@ export const SERVICE_PORTS = {
 // paylink Noir source changes).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x22cf7fd4505a6faba9d12b908e5c1c5361ff9f7d1d1655cab84137b8f4685816",
-  paylinkEmail: "0x1ae1a4fe8853fad1ce52d72a6e3da4449c54370a5a2fadddfbd5f70ce4396fc6",
-  paylinkTwitter: "0x10f619843fa121080dc5259be96bac9b90798e9e2d47dd7d8a235dc92bccb869",
-  paylinkZKPName: "0x0f0a6a7b418d111865d4d402554303c2900e11b218c4904d247df05fa5a3bb5a",
+  paylinkDirect: "0x0ab32ed3fbe4c9bd76fde56baf6ceff57c3c66f19954d7ef839bf68b66ab7a5f",
+  paylinkEmail: "0x2476c3375303691e49aab1a1c90767fc64ecc1f690c67770eb56ac2492a12189",
+  paylinkTwitter: "0x173627885f5e2626289b82ea611d9db16ae9483329b6daef31d3f2f7a6e323c1",
+  paylinkZKPName: "0x303d49b08f3510c76b18bfa163485f91dabbd50b623162a90547370bf44f13c6",
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x200153d4817676678917efa6e833eba2092f5e3a659693811aa421fae25c2889"
+  "0x276e3b3a71937b995333e0df41a6022065e525b20d4356301ebdf1eb7c3413cf"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
