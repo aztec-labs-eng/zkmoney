@@ -32,6 +32,9 @@ class RecordingPendingTxStore implements IPendingTxStore {
     this.createCalls.push({ record, at: Date.now() })
     return this.inner.create(record)
   }
+  load() {
+    return this.inner.load()
+  }
   get(txHash: string) {
     return this.inner.get(txHash)
   }
@@ -50,8 +53,14 @@ class RecordingPendingTxStore implements IPendingTxStore {
   removeExpired(txHash: string) {
     return this.inner.removeExpired(txHash)
   }
+  clearAll() {
+    return this.inner.clearAll()
+  }
   onUpdated(listener: (h: string) => void) {
     return this.inner.onUpdated(listener)
+  }
+  onListChanged(listener: (records: readonly PendingTxRecord[]) => void) {
+    return this.inner.onListChanged(listener)
   }
 }
 
