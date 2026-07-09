@@ -15,13 +15,20 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
+import { sendEmptyTxs } from "@obsidion/sdk"
+import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
 
 const DEFAULT_VERSION = "v4"
 const DEFAULT_L1_RPC_URL = "http://localhost:8555"
+const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
 const DEFAULT_MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
 const DEFAULT_MANIFEST_PATH = "address-registry/sandbox.json"
 const DEFAULT_MINTER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 const HEX_PRIVATE_KEY = /^0x[0-9a-fA-F]{64}$/
+// The sandbox L2 has no continuous sequencer — an L1->L2 message only becomes consumable once
+// blocks are produced, and only filler txs produce them here. The resolver's SIPA watcher polls
+// every ~12s, so give it (plus the relayer's sweep) a generous window before giving up.
+const SWEEP_WAIT_MS = 2 * 60 * 1000
 
 const tokenAbi = parseAbi([
   "function mint(address to, uint256 amount)",
@@ -51,8 +58,11 @@ Options:
   --manifestPath <path>     Fallback manifest path (default: ${DEFAULT_MANIFEST_PATH})
   --version <version>       Manifest version key (default: ${DEFAULT_VERSION})
   --l1RpcUrl <url>          Local L1 RPC URL (default: ${DEFAULT_L1_RPC_URL})
+  --aztecNodeUrl <url>      Local Aztec node URL, used to advance L2 blocks after the sweep
+                            (default: ${DEFAULT_AZTEC_NODE_URL})
   --privateKey <key>        Token-owner key (default: Anvil account #0; or L1_PRIVATE_KEY)
   --allowBelowFee           Allow funding at/below the SIPA deposit fee floor
+  --skipBlockAdvance        Skip waiting for the relayer's sweep and advancing L2 blocks
   -h, --help                Show this help
 `)
 }
@@ -95,8 +105,10 @@ async function main(): Promise<void> {
       manifestPath: { type: "string" },
       version: { type: "string" },
       l1RpcUrl: { type: "string" },
+      aztecNodeUrl: { type: "string" },
       privateKey: { type: "string" },
       allowBelowFee: { type: "boolean", default: false },
+      skipBlockAdvance: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   })
@@ -199,6 +211,46 @@ async function main(): Promise<void> {
   console.log(`  transfer:   ${transferHash}`)
   console.log(`  balance:    ${formatUnits(afterBalance, decimals)} ${symbol}`)
   console.log("If resolver-service/oxide-relayer are running, they should now discover and sweep it.")
+
+  if (values.skipBlockAdvance) return
+
+  // The sandbox L2 produces a block only when a tx lands in one — nothing drives it on a timer. The
+  // relayer's sweep sends an L1->L2 message that needs blocks to become consumable, so without this
+  // the deposit can sit "discovered but not credited" indefinitely. Poll the SIPA's L1 balance for
+  // the sweep, driving L2 blocks throughout, then advance a few more so the resulting message ripens.
+  console.log("")
+  console.log("Waiting for the sweep and advancing L2 blocks (sandbox has no continuous sequencer)...")
+  const aztecNodeUrl = values.aztecNodeUrl ?? env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
+  const { wallet, from: driver, paymentMethod } = await createAztecDeploymentWallet(aztecNodeUrl)
+  try {
+    const deadline = Date.now() + SWEEP_WAIT_MS
+    let swept = false
+    while (Date.now() < deadline) {
+      await sendEmptyTxs(wallet, driver, 2, paymentMethod)
+      const remaining = await publicClient.readContract({
+        address: token,
+        abi: tokenAbi,
+        functionName: "balanceOf",
+        args: [sipaAddress],
+      })
+      if (remaining === 0n) {
+        swept = true
+        break
+      }
+    }
+    if (swept) {
+      console.log("Swept by the relayer — advancing further blocks so the L2 credit becomes consumable...")
+      await sendEmptyTxs(wallet, driver, 2, paymentMethod)
+      console.log("Done.")
+    } else {
+      console.log(
+        `Timed out after ${SWEEP_WAIT_MS / 1000}s waiting for the relayer to sweep the SIPA; ` +
+          "check that resolver-service and oxide-relayer are running.",
+      )
+    }
+  } finally {
+    await wallet.stop()
+  }
 }
 
 main().catch((error) => {
