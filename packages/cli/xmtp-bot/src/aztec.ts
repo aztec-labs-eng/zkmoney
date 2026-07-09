@@ -99,7 +99,8 @@ async function resolveFeePaymentMethod(
       const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
       const instance = await backend.node.getContract(ourFpc)
       if (instance) {
-        await backend.pxe.registerContract({ instance, artifact })
+        await backend.pxe.registerContractClass(artifact)
+        await backend.pxe.registerContract(instance)
         backend.setOwnSponsorFPCAddress(ourFpc)
         const gasSettings = GasSettings.fallback({
           maxFeesPerGas: await backend.node.getCurrentMinFees(),
@@ -120,7 +121,8 @@ async function resolveFeePaymentMethod(
 
   log.info("using Aztec Labs default SponsoredFPC")
   const instance = await getSponsoredFPCInstance()
-  await backend.pxe.registerContract({ instance, artifact: SponsoredFPCContractArtifact })
+  await backend.pxe.registerContractClass(SponsoredFPCContractArtifact)
+  await backend.pxe.registerContract(instance)
   return getSponsoredFeePaymentMethod(backend.pxe)
 }
 

@@ -120,11 +120,10 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
       sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!.getAddress(),
     )
 
-    await claimerWallet.pxe.registerContract({ instance: tokenInstance!, artifact: tokenArtifact })
-    await claimerWallet.pxe.registerContract({
-      instance: await getSponsoredFPCInstance(),
-      artifact: SponsoredFPCContractArtifact,
-    })
+    await claimerWallet.pxe.registerContractClass(tokenArtifact)
+    await claimerWallet.pxe.registerContract(tokenInstance!)
+    await claimerWallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
+    await claimerWallet.pxe.registerContract(await getSponsoredFPCInstance())
 
     claimerTokenService = await TokenService.create(
       claimerWallet,

@@ -143,7 +143,8 @@ export async function bringUpAssertedTokenSpike(options: {
   if (!tokenInstance) {
     throw new Error("deployed AssertedToken instance not found on the node")
   }
-  await walletB.pxe.registerContract({ instance: tokenInstance, artifact: bridgeArtifact })
+  await walletB.pxe.registerContractClass(bridgeArtifact)
+  await walletB.pxe.registerContract(tokenInstance)
   const recipientTokenService = await TokenService.create(
     walletB,
     recipient,

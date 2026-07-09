@@ -213,14 +213,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     await registerObsidionFPCOnPXE(receiverWallet, fpcFixture)
 
     // Register token + email registry on receiver PXE
-    await receiverWallet.pxe.registerContract({
-      instance: tokenInstance,
-      artifact: tokenArtifact,
-    })
-    await receiverWallet.pxe.registerContract({
-      instance: emailRegistryInstance,
-      artifact: emailRegistryArtifact,
-    })
+    await receiverWallet.pxe.registerContractClass(tokenArtifact)
+    await receiverWallet.pxe.registerContract(tokenInstance)
+    await receiverWallet.pxe.registerContractClass(emailRegistryArtifact)
+    await receiverWallet.pxe.registerContract(emailRegistryInstance)
     await receiverWallet.setAccounts([recipientAccount])
 
     receiverPaylinkService = new PaylinkService(

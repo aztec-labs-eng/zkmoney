@@ -1,7 +1,7 @@
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { createLogger } from "@aztec/foundation/log"
-import { Account, AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"

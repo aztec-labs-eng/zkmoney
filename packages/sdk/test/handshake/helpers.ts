@@ -136,7 +136,8 @@ export async function setupUpstreamTokenTwoPxe(mint: bigint): Promise<UpstreamTo
   const walletB = setupB.wallet
   const { account: recipient } = await createFreshAccount(walletB)
   await ensureHandshakeRegistryPublished(walletB, setupB.accounts[0]!.getAddress())
-  await walletB.pxe.registerContract({ instance: tokenInstance, artifact: TokenContractArtifact })
+  await walletB.pxe.registerContractClass(TokenContractArtifact)
+  await walletB.pxe.registerContract(tokenInstance)
   const tokenB = TokenContract.at(tokenA.address, walletB)
 
   return { node, walletA, walletB, funder, sender, recipient, tokenA, tokenB }

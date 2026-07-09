@@ -267,10 +267,8 @@ describe("ZK Sponsor Flow Integration", () => {
 
     // Register sponsored FPC for bootstrapping
     const sponsoredFPCInstance = await getSponsoredFPCInstance()
-    await wallet.pxe.registerContract({
-      instance: sponsoredFPCInstance,
-      artifact: SponsoredFPCContractArtifact,
-    })
+    await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
+    await wallet.pxe.registerContract(sponsoredFPCInstance)
 
     sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
     deployOptions = {
@@ -309,10 +307,8 @@ describe("ZK Sponsor Flow Integration", () => {
 
     // Register contract and keys with PXE
     const instance = await wallet.node.getContract(fpcAddress)
-    await wallet.pxe.registerContract({
-      instance: instance!,
-      artifact: fpcArtifact,
-    })
+    await wallet.pxe.registerContractClass(fpcArtifact)
+    await wallet.pxe.registerContract(instance!)
     await wallet.pxe.registerContractClass(fpcArtifact)
 
     const fpcPartialAddress = await computePartialAddress(instance!)

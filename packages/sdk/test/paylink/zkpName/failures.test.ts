@@ -102,10 +102,8 @@ describe("PaylinkZKPName: failure cases", () => {
       token,
       teeSigner,
     )
-    await receiverWallet.pxe.registerContract({
-      instance: tokenInstance,
-      artifact: tokenArtifact,
-    })
+    await receiverWallet.pxe.registerContractClass(tokenArtifact)
+    await receiverWallet.pxe.registerContract(tokenInstance)
     await receiverWallet.setAccounts([recipientAccount])
 
     receiverPaylinkService = new PaylinkService(

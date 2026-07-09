@@ -17,7 +17,7 @@ import { readFileSync, writeFileSync, existsSync } from "fs"
 import { execFileSync } from "child_process"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
-import { Account, AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { Account } from "@aztec/aztec.js/account"
 import { FeePaymentMethod, FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
 import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
 import { GasSettings } from "@aztec/stdlib/gas"
@@ -449,7 +449,8 @@ async function setupFeePaymentMethod(
       const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
       const instance = await wallet.node.getContract(existingOurFPC)
       if (instance) {
-        await wallet.pxe.registerContract({ instance, artifact })
+        await wallet.pxe.registerContractClass(artifact)
+        await wallet.pxe.registerContract(instance)
         wallet.setOwnSponsorFPCAddress(existingOurFPC)
 
         // Use ObsidionFeeJuicePaymentMethod for our FPC (correct class!)
@@ -480,7 +481,8 @@ async function setupFeePaymentMethod(
       )
       const instance = await getSponsoredFPCInstance()
       const { SponsoredFPCContract } = await import("@aztec/noir-contracts.js/SponsoredFPC")
-      await wallet.pxe.registerContract({ instance, artifact: SponsoredFPCContract.artifact })
+      await wallet.pxe.registerContractClass(SponsoredFPCContract.artifact)
+      await wallet.pxe.registerContract(instance)
       return await getSponsoredFeePaymentMethod(wallet.pxe)
     }
     throw error
@@ -1383,7 +1385,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
       const instance = await wallet.node.getContract(existingSponsorFPC)
       if (instance) {
-        await wallet.pxe.registerContract({ instance, artifact })
+        await wallet.pxe.registerContractClass(artifact)
+        await wallet.pxe.registerContract(instance)
         wallet.setOwnSponsorFPCAddress(existingSponsorFPC)
         console.log(`   Using existing sponsorFPC at ${existingSponsorFPC.toString()}`)
       }
@@ -1545,10 +1548,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
       const { SponsoredFPCContract } = await import("@aztec/noir-contracts.js/SponsoredFPC")
       const sponsoredInstance = await getSponsoredFPCInstance()
-      await wallet.pxe.registerContract({
-        instance: sponsoredInstance,
-        artifact: SponsoredFPCContract.artifact,
-      })
+      await wallet.pxe.registerContractClass(SponsoredFPCContract.artifact)
+      await wallet.pxe.registerContract(sponsoredInstance)
     } catch {
       // Already registered or not available — not critical
     }

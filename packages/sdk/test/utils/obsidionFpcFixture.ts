@@ -194,10 +194,8 @@ export async function setupObsidionFPC(
 
   // 5. Register contract on PXE
   const fpcInstance = await node.getContract(fpcAddress)
-  await wallet.pxe.registerContract({
-    instance: fpcInstance!,
-    artifact: fpcArtifact,
-  })
+  await wallet.pxe.registerContractClass(fpcArtifact)
+  await wallet.pxe.registerContract(fpcInstance!)
   await wallet.pxe.registerContractClass(fpcArtifact)
 
   // 6. Fund ObsidionFPC with fee juice via L1 bridge
@@ -262,10 +260,8 @@ export async function registerObsidionFPCOnPXE(
   wallet: ObsidionWalletTest,
   fixture: ObsidionFPCFixture,
 ): Promise<void> {
-  await wallet.pxe.registerContract({
-    instance: fixture.fpcInstance,
-    artifact: fixture.fpcArtifact,
-  })
+  await wallet.pxe.registerContractClass(fixture.fpcArtifact)
+  await wallet.pxe.registerContract(fixture.fpcInstance)
   await wallet.pxe.registerContractClass(fixture.fpcArtifact)
 }
 

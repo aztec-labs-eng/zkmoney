@@ -485,10 +485,8 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
     // but applied to this proving-only PXE, since each PXE instance keeps
     // its own contract registry.
     const sponsoredFPCInstance = await getSponsoredFPCInstance()
-    await provingWallet.pxe.registerContract({
-      instance: sponsoredFPCInstance,
-      artifact: SponsoredFPCContractArtifact,
-    })
+    await provingWallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
+    await provingWallet.pxe.registerContract(sponsoredFPCInstance)
 
     // Re-register sandbox's fixture accounts on the proving wallet so we have
     // a deployer with funded fees + a known address.

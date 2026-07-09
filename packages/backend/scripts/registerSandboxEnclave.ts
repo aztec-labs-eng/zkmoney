@@ -56,10 +56,8 @@ async function main(): Promise<void> {
     }),
   )
   await wallet.setAccounts(accounts)
-  await wallet.pxe.registerContract({
-    instance: await getSponsoredFPCInstance(),
-    artifact: SponsoredFPCContractArtifact,
-  })
+  await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
+  await wallet.pxe.registerContract(await getSponsoredFPCInstance())
   const from = accounts[0]
   const paymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
 

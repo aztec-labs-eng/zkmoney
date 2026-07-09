@@ -15,7 +15,7 @@ import {
   computeAppSecretKey,
   deriveKeys,
   deriveMasterIncomingViewingSecretKey,
-  deriveMasterNullifierHidingKey,
+  deriveMasterNullifierHidingSecretKey,
   deriveMasterOutgoingViewingSecretKey,
   derivePublicKeyFromSecretKey,
   hashPublicKey,
@@ -171,7 +171,7 @@ async function buildPaylinkKeySet(
   completeAddress: CompleteAddress,
   keyMaterial: PaylinkKeyMaterial,
 ): Promise<PaylinkKeySet> {
-  const masterNullifierHidingKey = deriveMasterNullifierHidingKey(keyMaterial.secretKey)
+  const masterNullifierHidingKey = deriveMasterNullifierHidingSecretKey(keyMaterial.secretKey)
   const masterIncomingViewingSecretKey = deriveMasterIncomingViewingSecretKey(keyMaterial.secretKey)
   const masterOutgoingViewingSecretKey = deriveMasterOutgoingViewingSecretKey(keyMaterial.secretKey)
   const masterTaggingSecretKey = keyMaterial.taggingSecret

@@ -131,10 +131,8 @@ export const setupTest = async (): Promise<TestSetupResult> => {
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
 
   console.log("registering sponsored fpc contract...")
-  await wallet.pxe.registerContract({
-    instance: sponsoredFPCInstance,
-    artifact: SponsoredFPCContractArtifact,
-  })
+  await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
+  await wallet.pxe.registerContract(sponsoredFPCInstance)
 
   // Get fee payment method for direct contract method calls (not going through services)
   const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
@@ -219,10 +217,8 @@ export const setupAdditionalPXE = async (
 
   // Register sponsored FPC
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
-  await wallet.pxe.registerContract({
-    instance: sponsoredFPCInstance,
-    artifact: SponsoredFPCContractArtifact,
-  })
+  await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
+  await wallet.pxe.registerContract(sponsoredFPCInstance)
 
   // Get fee payment method for direct contract method calls (not going through services)
   const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)

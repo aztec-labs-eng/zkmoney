@@ -6,7 +6,7 @@ import {
 } from "@aztec/accounts/schnorr"
 import { AccountManager, ContractInitializationStatus } from "@aztec/aztec.js/wallet"
 import { NO_FROM } from "@aztec/aztec.js/account"
-import { Account, BaseAccount, type AccountWithSecretKey, type Salt } from "@aztec/aztec.js/account"
+import { Account, BaseAccount, type Salt } from "@aztec/aztec.js/account"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import type { AztecNode } from "@aztec/aztec.js/node"
@@ -228,7 +228,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
    * @param signingKey - Optional signing key (derived from secret if not provided)
    * @returns Object containing AccountManager and the account
    */
-  async getAdminAccount(secret: Fr, salt: Salt, signingKey?: Fq): Promise<AccountWithSecretKey> {
+  async getAdminAccount(secret: Fr, salt: Salt, signingKey?: Fq): Promise<Account> {
     const sk = signingKey ?? deriveMasterIncomingViewingSecretKey(secret)
     const contract = new SchnorrAccountContract(sk)
 

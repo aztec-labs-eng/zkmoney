@@ -70,10 +70,8 @@ export async function setupHarnessWallet(opts: {
     "",
   )
 
-  await wallet.pxe.registerContract({
-    instance: await getSponsoredFPCInstance(),
-    artifact: SponsoredFPCContractArtifact,
-  })
+  await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
+  await wallet.pxe.registerContract(await getSponsoredFPCInstance())
 
   return { node, wallet, contractService }
 }

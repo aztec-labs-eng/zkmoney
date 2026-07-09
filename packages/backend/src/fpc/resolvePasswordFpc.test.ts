@@ -25,7 +25,7 @@ function makeDeps(overrides?: {
       getArtifactForContract: vi.fn().mockResolvedValue({}),
     },
     node: { getContract: vi.fn().mockResolvedValue(instance) },
-    pxe: { registerContract: register },
+    pxe: { registerContractClass: vi.fn().mockResolvedValue(undefined), registerContract: register },
   } as unknown as PasswordFpcResolverDeps
   return { deps, register }
 }

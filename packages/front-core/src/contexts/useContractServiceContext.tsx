@@ -367,10 +367,8 @@ const initFPC = async (obsidionWallet: ObsidionWallet, contractService: Contract
   if (!instance) {
     throw new Error("Sponsored FPC instance not found")
   }
-  await obsidionWallet.pxe.registerContract({
-    instance: instance,
-    artifact: artifact,
-  })
+  await obsidionWallet.pxe.registerContractClass(artifact)
+  await obsidionWallet.pxe.registerContract(instance)
 
   contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPCAddress)
 

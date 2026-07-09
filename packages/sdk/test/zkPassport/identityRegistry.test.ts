@@ -4,7 +4,7 @@
 //that process the data.
 import { beforeAll, describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, Network } from "../../src/index.js"
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { setupTest } from "../utils"

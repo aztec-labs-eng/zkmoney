@@ -96,7 +96,8 @@ export async function setupSipaDiscovery(deps: {
   if (!instance) {
     throw new Error(`SIPABroadcaster instance not found at ${l2SipaBroadcaster}`)
   }
-  await pxe.registerContract({ instance, artifact: getSipaBroadcasterArtifact() })
+  await pxe.registerContractClass(getSipaBroadcasterArtifact())
+  await pxe.registerContract(instance)
 
   return { resolver, broadcaster }
 }

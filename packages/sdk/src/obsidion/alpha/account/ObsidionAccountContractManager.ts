@@ -188,7 +188,7 @@ export class ObsidionAccountContractManager {
       return {
         creationTxHash: nullified.creationTxHash,
         ownerAddressPreimage: completeAddress,
-        masterNullifierHidingKey: keys.masterNullifierHidingKey,
+        masterNullifierHidingKey: keys.masterNullifierHidingSecretKey,
         masterTaggingSecretKey: keys.masterTaggingSecretKey,
       }
     }
