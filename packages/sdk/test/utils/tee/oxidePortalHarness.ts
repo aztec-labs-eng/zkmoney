@@ -10,8 +10,8 @@ import {
   deployPool,
   deployUnprocessedDepositRefundVerifier,
   OxidePortalAbi,
-  OxideTestERC20Abi,
-  OxideTestERC20Bytecode,
+  TestERC20Abi,
+  TestERC20Bytecode,
   PoolContract,
   type OxidePortalContract,
 } from "@oxide/l1-contracts"
@@ -82,8 +82,8 @@ export async function deploySandboxOxidePortalStack(
     const tokenHash = await walletClient.deployContract({
       account,
       chain: walletClient.chain!,
-      abi: OxideTestERC20Abi,
-      bytecode: OxideTestERC20Bytecode,
+      abi: TestERC20Abi,
+      bytecode: TestERC20Bytecode,
       args: ["USD Coin", "USDC", account.address],
     })
     const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
@@ -177,7 +177,7 @@ export async function mintTestTokens(
 ): Promise<void> {
   const token = getContract({
     address: tokenAddress,
-    abi: OxideTestERC20Abi,
+    abi: TestERC20Abi,
     client: { public: publicClient, wallet: walletClient },
   })
   const hash = await token.write.mint([recipient, amount], {
