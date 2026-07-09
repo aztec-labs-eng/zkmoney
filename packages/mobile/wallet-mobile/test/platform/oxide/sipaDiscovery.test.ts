@@ -10,7 +10,7 @@ const { fetchRecordsMock, selectResolverMock, FAKE_ARTIFACT } = vi.hoisted(() =>
 // The composition's collaborators: the sdk reads are unit-tested in the sdk
 // package; the bundled artifact loader needs no real artifact here. The
 // mobile @aztec/foundation fork isn't built in CI, so AztecAddress gets a
-// minimal fromString/toString fake instead of the real aztec.js module.
+// minimal fromStringUnsafe/toString fake instead of the real aztec.js module.
 vi.mock("@obsidion/sdk", () => ({
   fetchSipaResolverRecords: fetchRecordsMock,
   selectManifestSipaResolver: selectResolverMock,
@@ -25,7 +25,7 @@ vi.mock("@obsidion/sdk", () => ({
 }))
 vi.mock("@aztec/aztec.js/addresses", () => ({
   AztecAddress: {
-    fromString: (value: string) => ({ toString: () => value.toLowerCase() }),
+    fromStringUnsafe: (value: string) => ({ toString: () => value.toLowerCase() }),
   },
 }))
 
@@ -52,6 +52,7 @@ const CLIENT = { readContract: vi.fn() } as never
 function makePxe() {
   return {
     registerSender: vi.fn(async (sender: AztecAddress) => sender),
+    registerContractClass: vi.fn(async () => undefined),
     registerContract: vi.fn(async () => undefined),
   }
 }
@@ -86,10 +87,8 @@ describe("setupSipaDiscovery", () => {
 
     expect(node.getContract).toHaveBeenCalledTimes(1)
     expect(node.getContract.mock.calls[0][0].toString()).toBe(TUPLE.l2SipaBroadcaster)
-    expect(pxe.registerContract).toHaveBeenCalledWith({
-      instance: INSTANCE,
-      artifact: FAKE_ARTIFACT,
-    })
+    expect(pxe.registerContractClass).toHaveBeenCalledWith(FAKE_ARTIFACT)
+    expect(pxe.registerContract).toHaveBeenCalledWith(INSTANCE)
 
     expect(result.resolver).toBe(RESOLVER_RECORD)
     expect(result.broadcaster.toString()).toBe(TUPLE.l2SipaBroadcaster)
