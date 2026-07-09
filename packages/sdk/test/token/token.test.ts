@@ -2,12 +2,12 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import {
-  NO_WAIT,
-  getGasLimits,
-  type ContractFunctionInteraction,
-} from "@aztec/aztec.js/contracts"
-import { waitForTx } from "@aztec/aztec.js/node"
+import { NO_WAIT, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
+import { getGasLimits } from "@aztec/wallet-sdk/base-wallet"
+import { Gas } from "@aztec/stdlib/gas"
+import { waitForTx, type AztecNode } from "@aztec/aztec.js/node"
+import { Fr } from "@aztec/aztec.js/fields"
+import { TxHash } from "@aztec/stdlib/tx"
 import type { TxSimulationResultWithAppOffset } from "@aztec/aztec.js/wallet"
 import type { Capsule } from "@aztec/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
@@ -25,11 +25,14 @@ import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { shouldProfile } from "../utils/testFlags.js"
+import { inspectTransaction } from "../utils/txInspector.js"
 
 const profile = shouldProfile()
 
 describe("TokenService (AssertedToken)", () => {
   let wallet: ObsidionWalletTest
+  let node: AztecNode
+  let networkTxGasLimits: Gas
   let tokenService: TokenService
   let contractService: ContractService
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
@@ -53,6 +56,7 @@ describe("TokenService (AssertedToken)", () => {
     const sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "1000" })
     ;({
       wallet,
+      node,
       contractService,
       sponsoredFeePaymentMethod,
       tokenService,
@@ -65,6 +69,7 @@ describe("TokenService (AssertedToken)", () => {
     deployerAccount = sandbox.accounts[0]!
     recipientAccount = sandbox.accounts[1]!
     userAccount = sandbox.accounts[2]!
+    networkTxGasLimits = Gas.from((await node.getNodeInfo()).txsLimits.gas)
   })
 
   it("should have deployed the token", () => {
@@ -114,7 +119,10 @@ describe("TokenService (AssertedToken)", () => {
         resolveSpendMetadata,
       })
 
-      await result.txPromise
+      const { txHash } = await result.txPromise
+
+      const { transactionFee } = await inspectTransaction(new TxHash(Fr.fromString(txHash)), node)
+      console.log(`TX FEE (transfer ${amount}): ${transactionFee}`)
 
       const fromFinalBalance = await tokenService.getBalance(fromWallet)
       const toFinalBalance = await tokenService.getBalance(to)
@@ -218,9 +226,9 @@ describe("TokenService (AssertedToken)", () => {
     // The staged path runs ONE wallet-side simulation per dispatch; the
     // finalizer declares the publish_da emissions and the wallet prices them
     // into the gas limits. These tests verify the staged estimate
-    // `getGasLimits(preSim, 0) + priceDeclaredEffectDeltas(declaredDeltas)`
+    // `getGasLimits(preSim.gasUsed, txsLimits, 0) + priceDeclaredEffectDeltas(declaredDeltas)`
     // is BIT-IDENTICAL to what the pre-staging flow estimated (a second
-    // simulation of the finalized payload with estimateGas), and that the tx
+    // simulation of the finalized payload), and that the tx
     // then lands under those limits. The wallet's own pre-submission guard
     // (`assertProvenGasWithinLimits`) additionally pins estimate ≥ proven on
     // every send in this suite — the last test proves that guard is live by
@@ -241,13 +249,17 @@ describe("TokenService (AssertedToken)", () => {
       ): ContractFunctionInteraction => {
         switch (op.kind) {
           case "transfer":
-            return tokenC.methods
-              .transfer_private_to_private!(op.from, op.to, op.amount, 0)
-              .with({ capsules })
+            return tokenC.methods.transfer_private_to_private!(op.from, op.to, op.amount, 0).with({
+              capsules,
+            })
           case "withdraw":
-            return tokenC.methods
-              .withdraw!(op.from, op.l1Recipient, op.amount, op.processorTip, op.proverTip)
-              .with({ capsules })
+            return tokenC.methods.withdraw!(
+              op.from,
+              op.l1Recipient,
+              op.amount,
+              op.processorTip,
+              op.proverTip,
+            ).with({ capsules })
           default:
             throw new Error(`unsupported op kind in staged gas test: ${op.kind}`)
         }
@@ -283,7 +295,6 @@ describe("TokenService (AssertedToken)", () => {
           additionalScopes: sendOpts.additionalScopes,
           skipTxValidation: true,
           skipFeeEnforcement: true,
-          fee: { estimateGas: true },
         })
         capture = { sim, finalized, legacySim }
         return finalized
@@ -296,7 +307,8 @@ describe("TokenService (AssertedToken)", () => {
         finalize,
         wait: NO_WAIT,
       }
-      const { txHash } = await batchCall.send(sendOptions)
+      const result = await batchCall.send(sendOptions)
+      const txHash = result.receipt.txHash
       const receipt = await waitForTx(wallet.node, txHash)
       if (!capture) {
         throw new Error("finalize spy never ran — the staged path is not wired through sendTx")
@@ -305,11 +317,11 @@ describe("TokenService (AssertedToken)", () => {
     }
 
     function expectStagedEqualsLegacy(capture: StagedCapture) {
-      const stagedSim = getGasLimits(capture.sim, 0)
+      const stagedSim = getGasLimits(capture.sim.gasUsed, networkTxGasLimits, 0)
       const declared = capture.finalized.gasDelta
       expect(declared).toBeDefined()
       const staged = stagedSim.gasLimits.add(declared!)
-      const legacy = getGasLimits(capture.legacySim, 0)
+      const legacy = getGasLimits(capture.legacySim.gasUsed, networkTxGasLimits, 0)
       // The delta is load-bearing: publish_da is absent from the staged
       // pre-simulation, so a zero delta would under-estimate.
       expect(declared!.daGas).toBeGreaterThan(0)
@@ -423,11 +435,15 @@ describe("TokenService (AssertedToken)", () => {
       async function drainPrivateBalance(account: BaseAccount) {
         const balance = await tokenService.getBalance(account)
         if (balance === 0n) return
-        const result = await tokenService.sendToken(recipientAccount.getAddress(), balance.toString(), {
-          userAccount: account,
-          useRawAmount: true,
-          resolveSpendMetadata,
-        })
+        const result = await tokenService.sendToken(
+          recipientAccount.getAddress(),
+          balance.toString(),
+          {
+            userAccount: account,
+            useRawAmount: true,
+            resolveSpendMetadata,
+          },
+        )
         await result.txPromise
       }
 

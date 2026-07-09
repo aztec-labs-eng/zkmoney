@@ -147,7 +147,7 @@ export class TokenService extends ServiceContractBase {
       if (!address) return
 
       const sender = AztecAddress.fromStringUnsafe(address)
-      await this.wallet.pxe.registerSender(sender)
+      await this.wallet.registerSender(sender)
       if (!this.relayerSenderAddress?.equals(sender)) {
         console.log("[TokenService] Registered relayer as sender:", address.slice(0, 10) + "...")
       }
