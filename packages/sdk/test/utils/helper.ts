@@ -6,7 +6,9 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { BaseAccount, NO_FROM } from "@aztec/aztec.js/account"
+import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   ContractService,
@@ -74,17 +76,17 @@ export const setupTest = async (): Promise<TestSetupResult> => {
   const wallet = await ObsidionWalletTest.create(node)
   const accountsData = await getInitialTestAccountsData()
   const secretKeys: Fr[] = []
-  const accounts = await Promise.all(
+  const managers = await Promise.all(
     accountsData.map(async (accountData) => {
       secretKeys.push(accountData.secret)
-      const manager = await wallet.createSchnorrAccount(
-        accountData.secret,
-        accountData.salt,
-        accountData.signingKey,
-      )
-      const completeAddress = await manager.getCompleteAddress()
-      return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
+      return wallet.createSchnorrAccount(accountData.secret, accountData.salt, accountData.signingKey)
     }),
+  )
+  const accounts = await Promise.all(
+    managers.map(
+      async (manager) =>
+        manager.getAccountContract().getAccount(await manager.getCompleteAddress()) as BaseAccount,
+    ),
   )
   // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
@@ -127,6 +129,34 @@ export const setupTest = async (): Promise<TestSetupResult> => {
 
   // Get fee payment method for direct contract method calls (not going through services)
   const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+
+  // v5 `aztec start --local-network` no longer pre-deploys the initial test
+  // accounts, so their SchnorrAccount signing-key note doesn't exist on-chain
+  // and the first tx panics "Failed to get a note". Deploy each (idempotent
+  // init-status check), signerless + sponsorFPC-paid — mirrors
+  // setupTestnet.ts's `deployAccount` path. Deploying delivers the signing
+  // note into this PXE; a second PXE (setupAdditionalPXE) discovers it on sync.
+  const { txsLimits } = await node.getNodeInfo()
+  const gasSettings = GasSettings.fallback({
+    maxFeesPerGas: await node.getCurrentMinFees(),
+    gasLimits: Gas.from(txsLimits.gas),
+  })
+  for (const manager of managers) {
+    const address = manager.address
+    const meta = await wallet.getContractMetadata(address)
+    if (meta.initializationStatus === ContractInitializationStatus.INITIALIZED) continue
+    const instance = await manager.getInstance()
+    const deployMethod = await manager.getDeployMethod()
+    // Object-first assignment so TS's excess-property check accepts
+    // `universalDeploy` (runtime-honored, absent from the declared type).
+    const deploySendOptions = {
+      from: NO_FROM,
+      universalDeploy: true,
+      contractAddressSalt: instance.salt,
+      fee: { paymentMethod: sponsoredFeePaymentMethod, gasSettings },
+    }
+    await deployMethod.send(deploySendOptions)
+  }
 
   return {
     node,

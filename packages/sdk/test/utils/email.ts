@@ -55,9 +55,10 @@ export interface JwtPayload {
  * this helper instead to keep JWT timestamps inside the chain's window.
  */
 export const getChainTimestamp = async (node: AztecNode): Promise<number> => {
-  const header = await node.getBlockHeader("latest")
+  // v5 removed node.getBlockHeader(); getBlockData carries the header.
+  const header = (await node.getBlockData("latest"))?.header
   if (!header) {
-    throw new Error("getChainTimestamp: getBlockHeader('latest') returned undefined")
+    throw new Error("getChainTimestamp: getBlockData('latest') returned undefined")
   }
   return Number(header.globalVariables.timestamp)
 }
