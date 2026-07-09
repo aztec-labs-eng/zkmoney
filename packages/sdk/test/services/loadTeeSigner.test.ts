@@ -50,7 +50,7 @@ describe("loadTeeSigner (SDK helper)", () => {
   })
 
   describe("loadTeeSigner", () => {
-    it("constructs TEEPortalContract from the viem client + portal address, then delegates to connect with default 10s timeout", async () => {
+    it("constructs TEEPortalContract from the viem client + portal address, then delegates to connect with default 20s timeout", async () => {
       const fakePortal = { __tag: "portal" } as any
       vi.mocked(TEEPortalContract).mockImplementationOnce(() => fakePortal)
       const fakeSigner = makeFakeSigner()
@@ -67,7 +67,7 @@ describe("loadTeeSigner (SDK helper)", () => {
       expect(TEEPortalContract).toHaveBeenCalledWith(FAKE_VIEM_CLIENT, FAKE_PORTAL_ADDRESS)
       expect(RemoteTeeSigner.connect).toHaveBeenCalledTimes(1)
       expect(RemoteTeeSigner.connect).toHaveBeenCalledWith("http://enclave/rpc", fakePortal, {
-        timeoutMs: 10_000,
+        timeoutMs: 20_000,
       })
     })
 
