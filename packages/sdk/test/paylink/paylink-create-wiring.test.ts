@@ -51,6 +51,7 @@ vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
     publicKeys: { masterTaggingPublicKey: "fake-tpk" },
     secretKey: "fake-secret",
     taggingSecret: "fake-tagging-secret",
+    taggingPublicKey: "fake-tpk",
   })),
   registerPaylinkContractWithKeys: vi.fn(async () => undefined),
   reconstructPaylinkPublicKeys: vi.fn(async () => ({})),
