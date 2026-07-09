@@ -1174,6 +1174,152 @@ describe("ContactStorage (flat single-network shape)", () => {
     })
   })
 
+  describe("deleteL1WalletContact (soft delete / tombstone)", () => {
+    const ETH_A = "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01"
+    const ETH_B = "0x0123456789abCdEf0123456789aBcDeF01234567"
+
+    it("tombstones an existing row in place, preserving its fields", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.upsertL1WalletContact({
+        name: "My Wallet",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+        userLabeled: true,
+      })
+      await contactStorage.deleteL1WalletContact({ address: ETH_A, provider: "rainbow" })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.name).toBe("My Wallet")
+      expect(entries[0]?.l1Wallet?.userLabeled).toBe(true)
+      expect(entries[0]?.l1Wallet?.deletedAt).toBeTypeOf("number")
+    })
+
+    it("creates a tombstone when the removed row was deposit-history-only", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.deleteL1WalletContact({ address: ETH_A, provider: "metamask" })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.address).toBe(ETH_A)
+      expect(entries[0]?.addressKind).toBe("ethereum-l1")
+      expect(entries[0]?.l1Wallet?.provider).toBe("metamask")
+      expect(entries[0]?.l1Wallet?.deletedAt).toBeTypeOf("number")
+    })
+
+    it("a deposit newer than the removal revives the row, keeping the label", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.upsertL1WalletContact({
+        name: "My Wallet",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "saved-recipient",
+        userLabeled: true,
+      })
+      await contactStorage.deleteL1WalletContact({ address: ETH_A, provider: "rainbow" })
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+        lastUsedAt: Date.now() + 1000,
+      })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.name).toBe("My Wallet")
+      expect(entries[0]?.l1Wallet?.deletedAt).toBeUndefined()
+    })
+
+    it("a merge carrying only activity older than the removal stays tombstoned", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.deleteL1WalletContact({ address: ETH_A, provider: "rainbow" })
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+        lastUsedAt: Date.now() - 100_000,
+      })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.l1Wallet?.deletedAt).toBeTypeOf("number")
+    })
+
+    it("editing another row onto a tombstoned address absorbs the tombstone", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.upsertL1WalletContact({
+        name: "Removed",
+        address: ETH_B,
+        provider: "manual",
+        provenance: "saved-recipient",
+      })
+      await contactStorage.deleteL1WalletContact({ address: ETH_B, provider: "manual" })
+      await contactStorage.upsertL1WalletContact({
+        name: "Live",
+        address: ETH_A,
+        provider: "metamask",
+        provenance: "saved-recipient",
+      })
+      await contactStorage.updateL1WalletContact({
+        originalAddress: ETH_A,
+        provider: "metamask",
+        name: "Live",
+        address: ETH_B,
+      })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.name).toBe("Live")
+      expect(entries[0]?.address).toBe(ETH_B)
+      expect(entries[0]?.l1Wallet?.deletedAt).toBeUndefined()
+    })
+
+    it("editing a tombstoned row revives it", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.upsertL1WalletContact({
+        name: "Removed",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "saved-recipient",
+      })
+      await contactStorage.deleteL1WalletContact({ address: ETH_A, provider: "rainbow" })
+      await contactStorage.updateL1WalletContact({
+        originalAddress: ETH_A,
+        provider: "rainbow",
+        name: "Back",
+        address: ETH_A,
+      })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.name).toBe("Back")
+      expect(entries[0]?.l1Wallet?.deletedAt).toBeUndefined()
+    })
+
+    it("doLoad keeps a numeric deletedAt and drops a malformed one", async () => {
+      const { contactStorage, adapter } = setup()
+      adapter.seed(
+        CONTACT_STORAGE_KEY,
+        JSON.stringify([
+          {
+            name: "Good",
+            address: ETH_A,
+            addressKind: "ethereum-l1",
+            l1Wallet: { provider: "rainbow", provenance: "saved-recipient", deletedAt: 123 },
+          },
+          {
+            name: "Bad",
+            address: ETH_B,
+            addressKind: "ethereum-l1",
+            l1Wallet: { provider: "rainbow", provenance: "saved-recipient", deletedAt: "123" },
+          },
+        ]),
+      )
+      await contactStorage.initialize()
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.name).toBe("Good")
+      expect(entries[0]?.l1Wallet?.deletedAt).toBe(123)
+    })
+  })
+
   describe("rejection recovery (load gate clears on failure)", () => {
     it("retries doLoad after a transient adapter failure on the first call", async () => {
       let getItemCalls = 0

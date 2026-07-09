@@ -1360,7 +1360,8 @@ contact) and Token (USDC) / Network (Ethereum ERC20) rows on the cards. The reci
 picker+form: **`.recent`** (frame 02) is an intro "Paste or type an address" gradient-circle card
 (`icon-eth-line`) → the form, the recent NAMED wallets list (the `recentWithdrawWallets` memo,
 deduped from `l1WalletContacts` + past deposits; tapping the row body skips the form straight to the
-amount step, and each row trails a 16pt `icon-edit-line` pencil → **`.edit`**), an "or" divider, and
+amount step, and each row trails a 16pt `icon-edit-line` pencil → **`.edit`** plus a 16pt
+`icon-delete-bin-line` bin in `accentPink` → the remove sheet), an "or" divider, and
 a "Connect your mobile wallet" card (`icon-mobile-download-line`) → the picker; **`.form`** (frames
 03/04, a `startMode="form"` landing used by the chat-bubble Withdraw entry and the connect-wallet
 entry) is "Paste or type an address" — a "Wallet name" field + an "Address" field
@@ -1371,11 +1372,21 @@ provenance, address, alias)` → `updateSavedL1WalletContact` →
 `ContactStorage.updateL1WalletContact` (rewrites the saved contact in place, records an address
 edit's prior address in `replacedAddresses`, or creates a fresh `saved-recipient` row when only
 deposit history backed the edited row; throws on a collision with another saved row, surfaced as an
-alert) and pops back to `.recent`, never advancing to amount. `deriveRecentWithdrawWallets`
-suppresses deposit-record echoes of replaced addresses so an edited-away address doesn't resurface
-(deposit records are immutable history), and hosts refresh the `recentWallets` prop through the
-`onRecentWalletsChanged` callback (also fired by the named form-submit save, which previously only
-reached the list on the next deposit-triggered refresh). The `.recent` ↔ `.form`/`.edit` flip
+alert) and pops back to `.recent`, never advancing to amount. The bin floats a "Remove {name}?"
+confirm sheet over the picker (`floatingSheet` custom overlay: `accentPink`-tinted bin badge,
+read-only name/address fields, Cancel / Remove) — Remove fires `onDeleteWallet(address, provider)` →
+`deleteSavedL1WalletContact` → `ContactStorage.deleteL1WalletContact` and optimistically swaps to a
+transient green-check "Address removed successfully" card (auto-dismissed after 2s). The removal is
+a **soft delete**: the contact survives as a tombstone (`ContactL1Wallet.deletedAt`, created fresh
+for a deposit-history-only row) because deposit records are immutable and independently feed the
+recents — a hard delete would let old deposits resurrect the row. `deriveRecentWithdrawWallets`
+suppresses deposit-record echoes of replaced addresses so an edited-away address doesn't resurface,
+skips tombstoned contacts, and suppresses deposit echoes at or before `deletedAt` (a NEWER deposit —
+or a manual re-save/edit, via `mergeL1Contacts`' activity-newer-than-removal rule — legitimately
+revives the wallet, label intact); `isPaymentContactEntry` hides tombstones from the contacts
+directory too. Hosts refresh the `recentWallets` prop through the `onRecentWalletsChanged` callback
+(also fired by the edit-form save and the named form-submit save, which previously only reached the
+list on the next deposit-triggered refresh). The `.recent` ↔ `.form`/`.edit` flip
 animates as a horizontal nav-push — paired `.move(edge:)` slide transitions (recent from the leading
 edge, form from the trailing edge) wrapped in the existing `withAnimation`, replacing the default
 fade-and-resize so the flip matches the push between the flow's other overlays. Continue fires
@@ -1510,7 +1521,12 @@ merged row to the real provider slug (`mergeProvider`, canonicalizing an all-gen
 which `mergeL1Name` treats as the authoritative user-label signal and `mergeL1Contacts` carries
 through merges — the provenance-only rule kept a label for exactly one deposit merge (the merge
 upgrades the row to `deposit-attested`, after which the next deposit's wallet name won again); rows
-written before the flag keep the saved-recipient-provenance fallback. The provider-matching rule is
+written before the flag keep the saved-recipient-provenance fallback. A user removal from the
+withdraw picker soft-deletes the row (`ContactL1Wallet.deletedAt` tombstone — see the withdraw-flow
+section for why); `mergeL1Contacts` clears the tombstone when the merged activity is newer than the
+removal, and `updateL1WalletContact` treats only LIVE rows as address collisions — an edit landing
+on a tombstoned address absorbs the tombstone (inheriting its `replacedAddresses`) instead of
+throwing. The provider-matching rule is
 factored into one `l1ProvidersMatch` helper shared by `sameL1WalletIdentity` (dedup-on-write)
 **and** `matchesIdentity` (the `removeEntry`/`modifyEntry` targeting): both wildcard generic
 providers, so a delete whose target provider came from the source deposit record (often `"unknown"`)

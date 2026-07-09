@@ -146,3 +146,25 @@ export async function updateSavedL1WalletContact({
     name: name ?? "",
   })
 }
+
+export interface DeleteSavedL1WalletContactParams {
+  /** Identity of the row being removed (from the recents list). */
+  address: string
+  provider: string
+}
+
+/**
+ * Remove an L1 wallet row from the withdraw picker's "Remove wallet?" sheet.
+ * Soft-deletes in ContactStorage (a tombstone keeps deposit-history echoes of
+ * the address from resurfacing under "Recent"); a fresh deposit or re-save
+ * revives it. Like `updateSavedL1WalletContact`, THROWS on failure so the
+ * caller can surface the error.
+ */
+export async function deleteSavedL1WalletContact({
+  address,
+  provider,
+}: DeleteSavedL1WalletContactParams): Promise<void> {
+  const contactStorage = ContactStorage.get(asyncStorageAdapter)
+  await contactStorage.initialize()
+  await contactStorage.deleteL1WalletContact({ address, provider })
+}

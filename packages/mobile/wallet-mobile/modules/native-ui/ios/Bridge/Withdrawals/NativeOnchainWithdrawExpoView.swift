@@ -8,6 +8,7 @@ public final class NativeOnchainWithdrawExpoView: ExpoView {
     let onBack = EventDispatcher()
     let onSubmit = EventDispatcher()
     let onEditWallet = EventDispatcher()
+    let onDeleteWallet = EventDispatcher()
     let onConnectWallet = EventDispatcher()
 
     public override func didMoveToWindow() {
@@ -30,6 +31,12 @@ public final class NativeOnchainWithdrawExpoView: ExpoView {
                         "provenance": provenance,
                         "address": address,
                         "alias": alias,
+                    ])
+                },
+                onDeleteWallet: { [weak self] address, provider in
+                    self?.onDeleteWallet([
+                        "address": address,
+                        "provider": provider,
                     ])
                 },
                 onConnectWallet: { [weak self] in self?.onConnectWallet() }

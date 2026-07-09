@@ -21,6 +21,9 @@ export function isPaymentContactEntry(entry: Contact): boolean {
   // / "0x000…". This read-time filter also keeps it out of every consumer that
   // scans `contacts` (resolveWalletLabel, the tx-detail contact enrichment).
   if (isZeroAddress(entry.address)) return false
+  // L1 wallets removed by the user survive in storage as tombstones (see
+  // ContactL1Wallet.deletedAt) — hide them here too.
+  if (entry.l1Wallet?.deletedAt !== undefined) return false
   return addressKind === "ethereum-l1" || (addressKind === "aztec-l2" && !!entry.tag)
 }
 

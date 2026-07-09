@@ -26,14 +26,24 @@ export function deriveRecentWithdrawWallets(
   // lowercased). Deposit records are immutable history, so without this an
   // address edit would resurrect the old address as a ghost row.
   const replacedAddresses = new Set<string>()
+  // Addresses removed by the user (ContactL1Wallet.deletedAt tombstones),
+  // lowercased → removal time. Deposit echoes at or before the removal stay
+  // suppressed; a NEWER deposit legitimately revives the wallet.
+  const deletedAddresses = new Map<string, number>()
   for (const contact of l1WalletContacts) {
     for (const address of contact.l1Wallet?.replacedAddresses ?? []) {
       replacedAddresses.add(address.toLowerCase())
+    }
+    const deletedAt = contact.l1Wallet?.deletedAt
+    if (deletedAt !== undefined && contact.address) {
+      const key = contact.address.toLowerCase()
+      deletedAddresses.set(key, Math.max(deletedAddresses.get(key) ?? 0, deletedAt))
     }
   }
 
   for (const contact of l1WalletContacts) {
     if (!contact.address) continue
+    if (contact.l1Wallet?.deletedAt !== undefined) continue
     const provider = contact.l1Wallet?.provider ?? "unknown"
     const key = `${provider}:${contact.address.toLowerCase()}`
     byAddress.set(key, {
@@ -52,9 +62,12 @@ export function deriveRecentWithdrawWallets(
   // same-key contact only when it is more recent.
   for (const record of sipaRecords) {
     if (!record.walletAddress) continue
-    if (replacedAddresses.has(record.walletAddress.toLowerCase())) continue
+    const recordAddress = record.walletAddress.toLowerCase()
+    if (replacedAddresses.has(recordAddress)) continue
+    const deletedAt = deletedAddresses.get(recordAddress)
+    if (deletedAt !== undefined && record.startTime <= deletedAt) continue
     const provider = record.walletProvider ?? "unknown"
-    const key = `${provider}:${record.walletAddress.toLowerCase()}`
+    const key = `${provider}:${recordAddress}`
     const existing = byAddress.get(key)
     if (existing && existing.startTime >= record.startTime) continue
     byAddress.set(key, {
