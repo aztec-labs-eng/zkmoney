@@ -100,7 +100,6 @@ vi.mock("src/utils", async () => {
       equals: (other: any) => other?.toString?.() === "0xcomplete",
       toString: () => "0xcomplete",
     })),
-    ASSET_CONSTANTS: actual.ASSET_CONSTANTS,
   }
 })
 

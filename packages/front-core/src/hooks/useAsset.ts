@@ -10,11 +10,11 @@ import {
   type WithdrawalRecord,
   globalEventEmitter,
 } from "src/core"
-import { TokenService, Token, ContractService, ContractName, type TeeSigner } from "@obsidion/sdk"
+import { TokenService, Token, ContractService, ContractName, Network, type TeeSigner } from "@obsidion/sdk"
 import { type TeeSignerSource } from "src/tee/teeSignerSource"
 import { Asset, Transaction } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
-import { compAddrToAztecAddr, ASSET_CONSTANTS } from "src/utils"
+import { compAddrToAztecAddr, resolveAssetConstants, type AssetConstants } from "src/utils"
 
 export type LoadAssetsOptions = {
   onlyLocal?: boolean
@@ -42,8 +42,13 @@ export type UseAssetOptions = {
 }
 
 export const useAsset = (options?: UseAssetOptions) => {
-  const { obsidionWallet } = useAztecContext()
+  const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
+
+  // Per-network display/decimals table. `currentNetwork` is always set before
+  // any asset work runs (wallet init gates on it), so the fallback is an inert
+  // placeholder for the pre-network render.
+  const assetConstants = resolveAssetConstants(currentNetwork?.type ?? Network.SANDBOX)
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
   const [teeSigner, setTeeSignerState] = useState<TeeSigner | undefined>(undefined)
@@ -86,7 +91,7 @@ export const useAsset = (options?: UseAssetOptions) => {
             const contractName: ContractName =
               symbol === "USDC" ? "assertedToken" : (symbol as ContractName)
             const addr = await ContractService.getInstance().getContractAddress(contractName)
-            const constEntry = ASSET_CONSTANTS[symbol as keyof typeof ASSET_CONSTANTS]
+            const constEntry = assetConstants[symbol as keyof AssetConstants]
             if (addr && constEntry) {
               initialTokens.push({
                 address: addr.toString(),
@@ -194,7 +199,7 @@ export const useAsset = (options?: UseAssetOptions) => {
 
       const processedTokens = Array.from(allTokens).map((tokenStr) => {
         const token = JSON.parse(tokenStr)
-        const constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
+        const constAssetParams = assetConstants[token.symbol as keyof AssetConstants]
         return {
           ...token,
           ...constAssetParams,
@@ -287,7 +292,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         try {
           const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
           if (!usdcAddr) return
-          const usdc = ASSET_CONSTANTS.USDC
+          const usdc = assetConstants.USDC
           await loadAssets({
             bypassLoadingCheck: true,
             tokensToUpdateBalance: [
@@ -374,7 +379,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         try {
           const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
           if (!usdcAddr) return
-          const usdc = ASSET_CONSTANTS.USDC
+          const usdc = assetConstants.USDC
           await loadAssets({
             bypassLoadingCheck: true,
             tokensToUpdateBalance: [
@@ -578,6 +583,10 @@ export const useAsset = (options?: UseAssetOptions) => {
     // Default fallback from existing asset or 0
     const defaultBalance = existingAsset?.balance ?? 0
 
+    // A token's own decimals win over the network-derived constants. On a
+    // decimals change, stale persisted metadata (TokenStorage) clears when the
+    // token address changes (sandbox redeploy) or the token is re-added via
+    // useTokenAction; testnet decimals don't change, so no shadowing there.
     const decimals = token.decimals ?? constAssetParams?.decimals ?? 0
     const rawBalance =
       isBalanceFetched && tokenBalance !== undefined ? Number(tokenBalance) : defaultBalance
@@ -597,26 +606,26 @@ export const useAsset = (options?: UseAssetOptions) => {
   // Helper function to match tokens to asset constants by symbol and name
   const matchTokenToAssetConstant = (token: Token) => {
     // 1. First try direct symbol match (case-sensitive)
-    let assetConstant = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
+    let assetConstant = assetConstants[token.symbol as keyof AssetConstants]
 
     if (assetConstant) return assetConstant
 
     // 2. Try case-insensitive symbol match
     const symbolUpper = token.symbol.toUpperCase()
-    for (const key in ASSET_CONSTANTS) {
+    for (const key in assetConstants) {
       if (key.toUpperCase() === symbolUpper) {
-        return ASSET_CONSTANTS[key as keyof typeof ASSET_CONSTANTS]
+        return assetConstants[key as keyof AssetConstants]
       }
     }
 
     // 3. Try matching by name for the USDC asset
     const nameLower = token.name.toLowerCase()
     if (nameLower.includes("usdc") || nameLower.includes("usd coin")) {
-      return ASSET_CONSTANTS.USDC
+      return assetConstants.USDC
     }
 
     // 4. Default to unknown if no matches found
-    return ASSET_CONSTANTS.ANY
+    return assetConstants.ANY
   }
 
   const checkIsSameAccount = async (accountAddressFromState: AztecAddress) => {
@@ -668,7 +677,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       // wired from `initialTokensToLoad`), produces `tokensToLoad.length === 0`,
       // and clobbers `assets` to `[]`.
       const symbol = "USDC"
-      const constEntry = ASSET_CONSTANTS[symbol as keyof typeof ASSET_CONSTANTS]
+      const constEntry = assetConstants[symbol as keyof AssetConstants]
       const tokenAddress = tokenService.tokenAddress?.toString()
       const tokensToUpdateBalance =
         tokenAddress && constEntry

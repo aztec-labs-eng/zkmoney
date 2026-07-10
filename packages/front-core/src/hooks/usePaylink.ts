@@ -6,6 +6,8 @@ import {
   ContractService,
   PaylinkParams,
   DEFAULT_CONTRACTS,
+  Network,
+  tokenDecimalsForNetwork,
   SubmittedPendingRecordPersistError,
   isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
@@ -63,7 +65,7 @@ export interface PaylinkRefundResult {
  * For direct paylinks, no identity verification or registry is needed.
  */
 export const usePaylink = () => {
-  const { obsidionWallet } = useAztecContext()
+  const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService, teeSigner, assets } = useAssetContext()
   const paylinkRegistry = useOidcKeyRegistryContext()
@@ -494,7 +496,7 @@ export const usePaylink = () => {
         // token field is presentation-layer; the cancel/terminalize routing
         // only needs the row to exist).
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? 6
+        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: usdcAsset?.symbol ?? "USDC",
           name: usdcAsset?.name ?? "USDC",
@@ -701,7 +703,7 @@ export const usePaylink = () => {
         }
 
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? 6
+        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: usdcAsset?.symbol ?? "USDC",
           name: usdcAsset?.name ?? "USDC",

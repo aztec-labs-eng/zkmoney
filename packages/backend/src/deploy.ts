@@ -76,7 +76,7 @@ dotenv.config()
 
 const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as const
-const OXIDE_TEST_TOKEN_DECIMALS = 6
+const OXIDE_TEST_TOKEN_DECIMALS = 18
 const CAPS_RATE = 10n ** 18n
 const CAPS_GLOBAL_LIMIT = 500_000n * 10n ** 18n
 
@@ -102,8 +102,6 @@ const NETWORK_DEFAULTS = {
 interface AztecL1Wiring {
   registry: Address
   rollup: Address
-  inbox: Address
-  outbox: Address
   rollupVersion: bigint
 }
 
@@ -115,8 +113,8 @@ async function deployLocalSandboxL1Stack(
   const {
     OxidePortalAbi,
     OxidePortalBytecode,
-    OxideTestERC20Abi,
-    OxideTestERC20Bytecode,
+    TestERC20Abi,
+    TestERC20Bytecode,
     PoolAbi,
     PoolBytecode,
   } = await import("@oxide/l1-contracts")
@@ -126,8 +124,8 @@ async function deployLocalSandboxL1Stack(
   const tokenHash = await walletClient.deployContract({
     account,
     chain: walletClient.chain!,
-    abi: OxideTestERC20Abi,
-    bytecode: OxideTestERC20Bytecode,
+    abi: TestERC20Abi,
+    bytecode: TestERC20Bytecode,
     args: ["USD Coin", "USDC", owner],
   })
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
@@ -151,18 +149,15 @@ async function deployLocalSandboxL1Stack(
     args: [
       owner,
       pool,
-      ZERO_ADDRESS,
-      ZERO_ADDRESS,
-      testToken,
+      ZERO_ADDRESS, // certManager — sandbox has no TEE attestation
+      ZERO_ADDRESS, // nitroValidator
+      testToken, // underlying
+      aztec.registry, // portal resolves rollup + inbox/outbox from the registry by version
+      aztec.rollupVersion,
       {
-        inbox: aztec.inbox,
-        outbox: aztec.outbox,
-        rollup: aztec.rollup,
-        registry: aztec.registry,
-        frozenNotesRefundVerifier: ZERO_ADDRESS,
-        frozenDepositRefundVerifier: ZERO_ADDRESS,
-        unprocessedDepositRefundVerifier: ZERO_ADDRESS,
-        rollupVersion: aztec.rollupVersion,
+        frozenNotes: ZERO_ADDRESS,
+        frozenDeposit: ZERO_ADDRESS,
+        unprocessedDeposit: ZERO_ADDRESS,
       },
       CAPS_RATE,
       CAPS_GLOBAL_LIMIT,
@@ -201,11 +196,11 @@ async function mintTestTokens(
   recipient: Address,
   amount: bigint,
 ): Promise<void> {
-  const { OxideTestERC20Abi } = await import("@oxide/l1-contracts")
+  const { TestERC20Abi } = await import("@oxide/l1-contracts")
   const { getContract } = await import("viem")
   const token = getContract({
     address: tokenAddress,
-    abi: OxideTestERC20Abi,
+    abi: TestERC20Abi,
     client: { public: publicClient, wallet: walletClient },
   })
   const hash = await token.write.mint([recipient, amount], {
@@ -2016,8 +2011,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const l1Deployment = await deployLocalSandboxL1Stack(l1Wallet, l1Public, {
           registry: l1Addrs.registryAddress.toString() as `0x${string}`,
           rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
-          inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
-          outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
           rollupVersion: BigInt(nodeInfo.rollupVersion),
         })
 
@@ -2025,7 +2018,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         l1TokenAddress = l1Deployment.testToken
 
         console.log(`   ✅ TokenPortal: ${l1PortalAddress}`)
-        console.log(`   ✅ OxideTestERC20: ${l1TokenAddress}`)
+        console.log(`   ✅ TestERC20: ${l1TokenAddress}`)
 
         saveL1Addresses(
           network,

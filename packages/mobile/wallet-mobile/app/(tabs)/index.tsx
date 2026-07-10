@@ -47,6 +47,7 @@ import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { deriveRecentWithdrawWallets } from "../../src/wallet/recentWithdrawWallets"
+import { TOKEN_DECIMALS } from "../../src/wallet/config"
 
 import { useSIPADepositFlow } from "../../src/hooks/useSIPADepositFlow"
 import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
@@ -173,7 +174,7 @@ function HomeWithAccount() {
             {
               address: usdcAddr.toString(),
               symbol: "USDC",
-              decimals: 6,
+              decimals: TOKEN_DECIMALS,
               name: "USDC",
             },
           ],
@@ -192,8 +193,8 @@ function HomeWithAccount() {
   // ─── Deposit flow ────────────────────────────────────────────────────────
 
   const handleDepositComplete = useCallback(async () => {
-    // ASSET_CONSTANTS handled inside the deposit flow; here we just bump the
-    // wallet balance once the flow's done.
+    // Asset display metadata is handled inside the deposit flow; here we just
+    // bump the wallet balance once the flow's done.
     const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
     if (usdcAddr) {
       loadAssets({
@@ -202,7 +203,7 @@ function HomeWithAccount() {
           {
             address: usdcAddr.toString(),
             symbol: "USDC",
-            decimals: 6,
+            decimals: TOKEN_DECIMALS,
             name: "USDC",
           },
         ],
@@ -509,7 +510,7 @@ function HomeWithAccount() {
             {
               address: usdcAddr.toString(),
               symbol: "USDC",
-              decimals: 6,
+              decimals: TOKEN_DECIMALS,
               name: "USDC",
             },
           ],

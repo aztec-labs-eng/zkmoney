@@ -4,7 +4,7 @@
  * Pinned to
  *   `0x200153d4817676678917efa6e833eba2092f5e3a659693811aa421fae25c2889`
  * — the LOCAL-build class id of `vendor/oxide`'s oxide_token_contract at the
- * pinned commit (`efa76cc`, oxide `main`), compiled with the same
+ * pinned commit (`3e22bc8`, oxide `main`), compiled with the same
  * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. It matches the
  * on-chain instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` (the STAGING
  * `v4.current` l2Token, same gitSha), so `VERIFY_ONCHAIN_CLASS_ID=1` passes: the

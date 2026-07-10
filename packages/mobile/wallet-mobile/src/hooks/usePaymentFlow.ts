@@ -7,12 +7,13 @@ import {
   RequestBroadcaster,
   TxRaceStorage,
   getEstTime,
-  ASSET_CONSTANTS,
+  resolveAssetConstants,
   type Token as TokenSDK,
 } from "@obsidion/front-core"
 import {
   QueueStatus,
   ContractService,
+  Network,
   ObsidionWallet,
   nextOperationId,
   SubmittedPendingRecordPersistError,
@@ -35,6 +36,8 @@ import { peekBroadcastQueue } from "../backend/transactions/sharedBroadcastQueue
 import { type Deferred, fingerprint } from "./lazyStart"
 import { routeConfirmDismiss, useLazyPrepare } from "./useLazyPrepare"
 import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
+import { NETWORK } from "../config"
+import { TOKEN_DECIMALS } from "../wallet/config"
 
 // "handed-off": the wallet's `result.txHash` has resolved
 // (post-submit + post-persist), so the modal can dismiss to home; the activity
@@ -108,7 +111,7 @@ function buildParkedProveInputsCandidate(args: {
   // values; here we have the SDK-friendly string form. The wallet only calls
   // `.toString()` on the address — it never inspects the runtime class —
   // so a type assertion is safe. Tests use the same shape.
-  const decimals = usdcAsset?.decimals ?? 6
+  const decimals = usdcAsset?.decimals ?? TOKEN_DECIMALS
   const amountUnits = BigInt(Math.round(numericAmount * 10 ** decimals))
   type SendInputs = Extract<ParkedProveInputs, { kind: "send" }>
   return {
@@ -1326,7 +1329,7 @@ export function usePaymentFlow({
       // Refresh balance + transactions before firing the page callback so the
       // page returns to a fresh state.
       refreshTransactions()
-      const usdc = ASSET_CONSTANTS.USDC
+      const usdc = resolveAssetConstants(NETWORK as Network).USDC
       const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
       if (usdcAddr) {
         loadAssets({

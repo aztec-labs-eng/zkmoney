@@ -1,15 +1,11 @@
 // Vendored from `@oxide/oxide-client/l2_operations.ts` (upstream
-// `vendor/oxide/yarn-project/oxide-client/src/l2_operations.ts`), with three
+// `vendor/oxide/yarn-project/oxide-client/src/l2_operations.ts`), with two
 // local edits:
-//   1. `L2SubmitContext.paymentMethod` is typed against `FeePaymentMethod`
-//      (the parent interface from `@aztec/aztec.js/fee`) instead of the
-//      testing-only `SponsoredFeePaymentMethod`. Drops the `as
-//      SponsoredFeePaymentMethod | undefined` casts in caller code.
-//   2. `Operation` carries a new `kind: 'outerCall'` variant for cross-
+//   1. `Operation` carries a new `kind: 'outerCall'` variant for cross-
 //      contract flows (paylink deposit / claim / refund) that ride the
 //      same TEE choreography as a direct token transfer. Mirrors the
 //      colleague's upstream PR (`ch/paylinkInterface`, commit `300e8ac`).
-//   3. The `submit()` function and its local `buildOperationCall` helper
+//   2. The `submit()` function and its local `buildOperationCall` helper
 //      are NOT vendored. Our dispatch path is `buildTeeOperation` in
 //      `services/teeOperation.ts`; callers provide their own
 //      `buildOperationCall` closure (which knows how to handle the new

@@ -21,8 +21,10 @@ import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/tes
 import {
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
-  OxideTestERC20Abi,
-  OxideTestERC20Bytecode,
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
+  TestERC20Abi,
+  TestERC20Bytecode,
   PoolContract,
   RegistryAbi,
   deployDepositFeeStore,
@@ -246,6 +248,16 @@ function envOutputs(): OxideSandboxOutputs {
 
 async function deployMockNitroValidator(client: ExtendedViemWalletClient): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, MockNitroValidatorAbi, MockNitroValidatorBytecode, [])
+  return address
+}
+
+// Chainlink-shaped ETH/USD feed stub: 8 decimals, $3,000 fixed answer. SubsidyManager prices via
+// PRICE_FEED.decimals() + latestRoundData(), so these set deterministic sandbox subsidy economics.
+async function deployMockPriceFeed(client: ExtendedViemWalletClient): Promise<EthAddress> {
+  const { address } = await deployL1Contract(client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
+    8,
+    3000_00000000n,
+  ])
   return address
 }
 
@@ -485,19 +497,19 @@ async function deployLocalOxideSandbox(params: {
     verifier,
     privateKeyToAccount(domainOwnerKey).address,
   )
-  const depositFeeStore = await deployDepositFeeStore(extendedClient, owner)
+  const depositFeeStore = await deployDepositFeeStore(extendedClient)
 
   console.log("Deploying L1 token/portal/pool stack...")
   const tokenHash = await walletClient.deployContract({
     account: deployer,
     chain: foundry,
-    abi: OxideTestERC20Abi,
-    bytecode: OxideTestERC20Bytecode,
+    abi: TestERC20Abi,
+    bytecode: TestERC20Bytecode,
     args: ["USD Coin", "USDC", deployer.address],
   })
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
   const token = tokenReceipt.contractAddress
-  if (!token) throw new Error("OxideTestERC20 deployment returned no contract address")
+  if (!token) throw new Error("TestERC20 deployment returned no contract address")
 
   const pool = await deployPool(
     extendedClient,
@@ -520,15 +532,12 @@ async function deployLocalOxideSandbox(params: {
     certManager,
     nitroValidator,
     underlying: EthAddress.fromString(token),
-    aztec: {
-      inbox: EthAddress.fromString(l1.inboxAddress.toString()),
-      outbox: EthAddress.fromString(l1.outboxAddress.toString()),
-      rollup: EthAddress.fromString(l1.rollupAddress.toString()),
-      registry: EthAddress.fromString(l1.registryAddress.toString()),
-      frozenNotesRefundVerifier,
-      frozenDepositRefundVerifier,
-      unprocessedDepositRefundVerifier,
-      rollupVersion: BigInt(nodeInfo.rollupVersion),
+    registry: EthAddress.fromString(l1.registryAddress.toString()),
+    rollupVersion: BigInt(nodeInfo.rollupVersion),
+    verifiers: {
+      frozenNotes: frozenNotesRefundVerifier,
+      frozenDeposit: frozenDepositRefundVerifier,
+      unprocessedDeposit: unprocessedDepositRefundVerifier,
     },
     rate: CAPS_RATE,
     globalLimit: CAPS_GLOBAL_LIMIT,
@@ -536,7 +545,13 @@ async function deployLocalOxideSandbox(params: {
   await new PoolContract(extendedClient, pool).registerPortal(portalContract.address, {
     waitForReceipt: true,
   })
-  const subsidyManager = await deploySubsidyManager(extendedClient, owner, portalContract.address)
+  const priceFeed = await deployMockPriceFeed(extendedClient)
+  const subsidyManager = await deploySubsidyManager(
+    extendedClient,
+    owner,
+    portalContract.address,
+    priceFeed,
+  )
 
   console.log("Deploying L2 AssertedToken and SIPABroadcaster...")
   const { node: deployNode, wallet, from, paymentMethod } = await createAztecDeploymentWallet(
@@ -544,13 +559,17 @@ async function deployLocalOxideSandbox(params: {
   )
   await ensureSponsoredFpcPublished({ node: deployNode, wallet, from, paymentMethod })
   const assertedTokenArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken)
+  // Mirror the L1 token's decimals (TestERC20 is 18-dp) so L1/L2 units stay aligned.
+  const l1TokenDecimals = Number(
+    await publicClient.readContract({ address: token, abi: TestERC20Abi, functionName: "decimals" }),
+  )
   const { contract: l2Token } = await AssertedTokenContract.deploy(
     wallet,
     assertedTokenArtifact,
     AztecEthAddress.fromString(portalContract.address.toString()),
     "USD Coin",
     "USDC",
-    6,
+    l1TokenDecimals,
   ).send({ from: from.getAddress(), fee: { paymentMethod } })
   await portalContract.initialize(l2Token.address.toField(), { waitForReceipt: true })
   const { contract: l2SipaBroadcaster } = await SIPABroadcasterContract.deploy(wallet).send({
@@ -781,9 +800,9 @@ deployment and only writes config from those supplied addresses.`)
         L1_RPC_URL: l1RpcUrl,
         OXIDE_ENV_REGISTRY_URL: `${hostUrl}:8082/oxide/sandbox.json`,
         OXIDE_VERSION: version,
-        // B1 baseline is deposits-only (no enclave yet); run.sh's sandbox branch passes --modes
-        // explicitly and fetches --subsidy-manager live from this same manifest, matching the
-        // staging branch's pattern — this value documents the default, it isn't the sole source.
+        // Sandbox baseline is deposits-only (no enclave yet); run.sh passes --modes explicitly and
+        // reads the subsidy-manager live from this same manifest (as --deposit-subsidy-manager, plus
+        // --withdrawal-subsidy-manager in withdrawals mode) — this value just documents the default.
         OXIDE_RELAYER_MODES: "deposits",
         OXIDE_RELAYER_ALLOW_UNPROFITABLE: "true",
         L1_PRIVATE_KEY: env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY),

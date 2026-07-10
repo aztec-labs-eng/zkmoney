@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node"
-import { createWalletClient, http, isAddress } from "viem"
+import { createWalletClient, http, isAddress, publicActions } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { sepolia } from "viem/chains"
 // Explicit .js extension: the deployed function runs as native Node ESM
@@ -18,10 +18,18 @@ const erc20Abi = [
     ],
     outputs: [],
   },
+  {
+    type: "function",
+    name: "decimals",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint8" }],
+  },
 ] as const
 
-const DECIMALS = 6 // OxideTestERC20.decimals(), pinned (see plan Key Decisions)
-const AMOUNT = 1000n * 10n ** BigInt(DECIMALS)
+// Faucet mints 1000 tokens; the base-unit amount is scaled by the token's live
+// decimals() so it stays correct across a 6→18 decimals change.
+const MINT_WHOLE_TOKENS = 1000n
 const HEX_PRIVATE_KEY = /^0x[0-9a-fA-F]{64}$/
 
 // Neutral public fallback only — no credentials in source. Set SEPOLIA_RPC_URL
@@ -34,7 +42,9 @@ class ConfigError extends Error {}
 function buildWalletClient(pk: `0x${string}`) {
   const account = privateKeyToAccount(pk)
   const transport = http(process.env.SEPOLIA_RPC_URL ?? DEFAULT_SEPOLIA_RPC_URL)
-  return createWalletClient({ account, chain: sepolia, transport })
+  // publicActions adds read methods (readContract) so the mint can query
+  // decimals() on the same transport before scaling the amount.
+  return createWalletClient({ account, chain: sepolia, transport }).extend(publicActions)
 }
 
 let cachedWalletClient: ReturnType<typeof buildWalletClient> | undefined
@@ -78,13 +88,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const walletClient = getWalletClient()
     const tokenAddress = await resolveTokenAddress()
 
-    console.log("[faucet] minting", { address, tokenAddress })
+    // Read the token's decimals live and fail the mint loudly if unreadable —
+    // no pinned fallback that could over/under-mint after a decimals change.
+    const decimals = await walletClient.readContract({
+      address: tokenAddress,
+      abi: erc20Abi,
+      functionName: "decimals",
+    })
+    const amount = MINT_WHOLE_TOKENS * 10n ** BigInt(decimals)
+
+    console.log("[faucet] minting", { address, tokenAddress, decimals })
 
     const txHash = await walletClient.writeContract({
       address: tokenAddress,
       abi: erc20Abi,
       functionName: "mint",
-      args: [address, AMOUNT],
+      args: [address, amount],
     })
 
     return res.status(200).json({

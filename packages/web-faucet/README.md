@@ -69,6 +69,6 @@ only) and optionally `SEPOLIA_RPC_URL`. After that it's hands-off per change.
 ### Secret rotation
 
 The minter key is a Vercel env var. To rotate: generate a new EOA, fund it with
-Sepolia ETH, ensure it is an authorized minter on `OxideTestERC20`, set the new
+Sepolia ETH, ensure it is an authorized minter on `TestERC20`, set the new
 `MINTER_PRIVATE_KEY` in Vercel, and redeploy. Past-key tx history stays public;
 the new key is unaffected.

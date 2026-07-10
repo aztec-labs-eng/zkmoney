@@ -118,7 +118,7 @@ account-service enforces a per-device signup quota (`OXIDE_ACCOUNT_SIGNUP_QUOTA_
 OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE=100000 packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh --with-enclave
 ```
 
-Every launcher run ensures `resolver_circuit`'s proving artifacts exist (`scripts/build-oxide-resolver-circuit.sh`, idempotent — compiles on the first run, then skipped unless the vendored circuit changed); the first run additionally does a one-time out-of-tree yarn build for `resolver-service` and `oxide-relayer` (see `packages/backend/oxide-relayer/run.sh`'s header comment for why — a pnpm/yarn dual `@aztec/foundation` realm breaks `instanceof` checks at runtime). The mock enclave itself needs no such build: `@oxide/tee-enclave` is already pnpm-buildable (`scripts/build-oxide-tee.mjs`) and `tee-proxy` has zero runtime dependencies, so both run directly via `tsx` in the same realm as the rest of the backend.
+Every launcher run verifies the committed `resolver_circuit` pin (`scripts/build-oxide-resolver-circuit.sh`, idempotent on the vendor sha — the pinned vk + verifier are committed, so it checks their consistency rather than compiling); the first run additionally does a one-time out-of-tree yarn build for `resolver-service` and `oxide-relayer` (see `packages/backend/oxide-relayer/run.sh`'s header comment for why — a pnpm/yarn dual `@aztec/foundation` realm breaks `instanceof` checks at runtime). The mock enclave itself needs no such build: `@oxide/tee-enclave` is already pnpm-buildable (`scripts/build-oxide-tee.mjs`) and `tee-proxy` has zero runtime dependencies, so both run directly via `tsx` in the same realm as the rest of the backend.
 
 **Enclave identity is not persistent.** `EnclaveSession.create()` mints fresh keys every boot, so the launcher registers the enclave fresh on every `--with-enclave` run — restarting the mock enclave always requires re-registration, and there is nothing to "resume": if registration fails partway (attestation staged on L1 but the L2 consume didn't land), the launcher kills and restarts the enclave once (fresh keys sidestep the `AlreadyRegistered` revert a same-key retry would hit) before giving up and exiting.
 
@@ -149,7 +149,7 @@ pnpm --prefix packages/backend oxide:sandbox:fund-sipa --sipa 0xSipaAddress --am
 ```
 
 The helper reads `address-registry/sandbox.json` or `http://localhost:8082/oxide/sandbox.json`,
-uses the local `OxideTestERC20`, checks the configured SIPA deposit-fee floor, mints to the local
+uses the local `TestERC20`, checks the configured SIPA deposit-fee floor, mints to the local
 token-owner EOA, and transfers to the SIPA address. `resolver-service` and `oxide-relayer` (started
 by the launcher above) discover and sweep it automatically — no enclave needed for deposits.
 

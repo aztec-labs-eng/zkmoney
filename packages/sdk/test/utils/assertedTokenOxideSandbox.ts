@@ -86,8 +86,6 @@ export async function tryDeploySandboxTeePortalStack(
     {
       registry: l1Addrs.registryAddress.toString() as Hex,
       rollup: l1Addrs.rollupAddress.toString() as Hex,
-      inbox: l1Addrs.inboxAddress.toString() as Hex,
-      outbox: l1Addrs.outboxAddress.toString() as Hex,
       rollupVersion: BigInt(nodeInfo.rollupVersion),
     },
     {

@@ -6,6 +6,7 @@ import { useAztecContext, useAssetContext, useBalance } from "@obsidion/front-co
 import { computeFeePayerBalanceStorageSlot } from "@aztec/protocol-contracts/fee-juice"
 import { ContractService, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 
+import { TOKEN_DECIMALS } from "../src/wallet/config"
 import { useEnrollment } from "../src/contexts/EnrollmentContext"
 import { AppAttestStorage } from "../src/platform/appAttest/AppAttestStorage"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
@@ -115,7 +116,7 @@ export default function SettingsScreen() {
           {
             address: usdcAddress.toString(),
             symbol: "USDC",
-            decimals: 6,
+            decimals: TOKEN_DECIMALS,
             name: "USDC",
           },
         ],

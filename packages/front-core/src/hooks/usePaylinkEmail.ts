@@ -10,7 +10,7 @@ import {
   isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
-import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
+import { ZKJWT_VKEY_HASH, Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   TxLifecycleService,
   TransactionStorage,
@@ -65,7 +65,7 @@ export interface EmailRefundResult {
 }
 
 export const usePaylinkEmail = () => {
-  const { obsidionWallet } = useAztecContext()
+  const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService, teeSigner, assets } = useAssetContext()
   const { oidcKeyRegistryAddress } = useOidcKeyRegistryContext()
@@ -467,7 +467,7 @@ export const usePaylinkEmail = () => {
 
       try {
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? 6
+        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: usdcAsset?.symbol ?? "USDC",
           name: usdcAsset?.name ?? "USDC",
@@ -625,7 +625,7 @@ export const usePaylinkEmail = () => {
 
       try {
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? 6
+        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: usdcAsset?.symbol ?? "USDC",
           name: usdcAsset?.name ?? "USDC",
@@ -803,7 +803,7 @@ export const usePaylinkEmail = () => {
         }
 
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? 6
+        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: usdcAsset?.symbol ?? "USDC",
           name: usdcAsset?.name ?? "USDC",

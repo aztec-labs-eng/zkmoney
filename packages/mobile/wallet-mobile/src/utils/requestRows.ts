@@ -77,6 +77,7 @@ export function buildRequestShareUrl(request: PaymentRequest, requesterTag: stri
     requesterTag,
     amountAtomic: BigInt(request.amountAtomic ?? "0"),
     tokenSymbol: request.asset,
+    ...(request.tokenDecimals !== undefined && { tokenDecimals: request.tokenDecimals }),
     ...(request.note !== undefined && { note: request.note }),
     ...(request.expiresAt !== undefined && { expiresAt: request.expiresAt }),
     networkId: request.networkId,

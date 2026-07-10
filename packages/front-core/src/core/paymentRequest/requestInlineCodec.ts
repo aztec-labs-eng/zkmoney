@@ -45,14 +45,22 @@ export interface RequestInlinePacket {
   expiresAt?: number
   /** Aztec network the request targets. */
   networkId: string
+  /**
+   * Decimal exponent that scales `amountAtomic` back to a human amount. Absent
+   * in legacy (pre-v2) links, whose amounts were always 6-dp — a missing value
+   * is read as 6 by consumers.
+   */
+  tokenDecimals?: number
 }
 
 /* -------------------------------------------------------------------------- */
 /*  Format / keys / sizes                                                     */
 /* -------------------------------------------------------------------------- */
 
-// Bump when the packet layout changes. Decode rejects any other value.
-const FORMAT = 1
+// The layout the encoder emits. v2 added the optional decimals key; decode still
+// accepts v1 (no decimals), whose amounts were always 6-dp.
+const FORMAT = 2
+const SUPPORTED_FORMATS = new Set<number>([1, 2])
 
 const KEY_FORMAT = 1
 const KEY_REQUEST_ID = 2
@@ -62,6 +70,7 @@ const KEY_TOKEN_SYMBOL = 5
 const KEY_NOTE = 6
 const KEY_EXPIRES_AT = 7
 const KEY_NETWORK_ID = 8
+const KEY_DECIMALS = 9
 
 /** Every key the current wire format knows. An unknown key fails closed. */
 const KNOWN_KEYS = new Set<number>([
@@ -73,6 +82,7 @@ const KNOWN_KEYS = new Set<number>([
   KEY_NOTE,
   KEY_EXPIRES_AT,
   KEY_NETWORK_ID,
+  KEY_DECIMALS,
 ])
 
 const MAX_FRAGMENT_BYTES = 512 // DoS guard before decode.
@@ -119,6 +129,10 @@ export function encodeRequestInline(packet: RequestInlinePacket): string {
     if (!isWireTime(packet.expiresAt)) throw new RequestEncodeError("Invalid expiresAt")
     map.set(KEY_EXPIRES_AT, packet.expiresAt)
   }
+  if (packet.tokenDecimals !== undefined) {
+    if (!isDecimals(packet.tokenDecimals)) throw new RequestEncodeError("Invalid tokenDecimals")
+    map.set(KEY_DECIMALS, packet.tokenDecimals)
+  }
 
   return toBase64Url(cborEncode(map))
 }
@@ -151,7 +165,7 @@ function decodeStrict(b64url: string): RequestInlinePacket {
     if (!KNOWN_KEYS.has(k)) throw new RequestDecodeError()
   }
 
-  if (asUint(readRequired(decoded, KEY_FORMAT)) !== FORMAT) throw new RequestDecodeError()
+  if (!SUPPORTED_FORMATS.has(asUint(readRequired(decoded, KEY_FORMAT)))) throw new RequestDecodeError()
 
   const packet: RequestInlinePacket = {
     requestId: asString(readRequired(decoded, KEY_REQUEST_ID)),
@@ -171,6 +185,12 @@ function decodeStrict(b64url: string): RequestInlinePacket {
     if (!isWireTime(expiresAt)) throw new RequestDecodeError()
     packet.expiresAt = expiresAt
   }
+
+  // A present decimals key must be valid — unlike the cosmetic optionals, a
+  // silently-dropped decimals defaults to 6 and would mis-scale, so read the raw
+  // field and let asDecimals reject an explicit null / wrong type (fail-closed).
+  const rawDecimals = readField(decoded, KEY_DECIMALS)
+  if (rawDecimals !== undefined) packet.tokenDecimals = asDecimals(rawDecimals)
 
   return packet
 }
@@ -248,6 +268,16 @@ function asUint(value: unknown): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
     throw new RequestDecodeError()
   }
+  return value
+}
+
+/** Token decimal exponent: a small non-negative int. Fail-closed on anything else. */
+function isDecimals(value: number): boolean {
+  return Number.isInteger(value) && value >= 0 && value <= 36
+}
+
+function asDecimals(value: unknown): number {
+  if (typeof value !== "number" || !isDecimals(value)) throw new RequestDecodeError()
   return value
 }
 

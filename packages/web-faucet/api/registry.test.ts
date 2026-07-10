@@ -1,5 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+// Stub only the wallet client so the mint handler's decimals()/mint calls are
+// controllable; everything else in viem (isAddress, http, publicActions) is real.
+const viemMocks = vi.hoisted(() => ({ readContract: vi.fn(), writeContract: vi.fn() }))
+vi.mock("viem", async () => {
+  const actual = await vi.importActual<typeof import("viem")>("viem")
+  const client = {
+    account: { address: "0x0000000000000000000000000000000000000001" },
+    readContract: viemMocks.readContract,
+    writeContract: viemMocks.writeContract,
+  }
+  return { ...actual, createWalletClient: () => ({ ...client, extend: () => client }) }
+})
+
 const SEED_TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
 const VALID_PK = `0x${"1".repeat(64)}`
 
@@ -229,5 +242,47 @@ describe("mint handler guards", () => {
     await handler(mockReq({ body: { address: SEED_TOKEN } }), res)
     expect(captured.status).toBe(502)
     expect(captured.body).toEqual({ error: "network down" })
+  })
+})
+
+describe("mint handler amount scaling", () => {
+  beforeEach(() => {
+    vi.resetModules()
+    process.env.MINTER_PRIVATE_KEY = VALID_PK
+    mockManifest() // resolveTokenAddress → SEED_TOKEN
+    viemMocks.readContract.mockReset()
+    viemMocks.writeContract.mockReset().mockResolvedValue("0xdeadbeef")
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("mints 1000×10^6 when the token reports 6 decimals", async () => {
+    viemMocks.readContract.mockResolvedValue(6)
+    const { default: handler } = await import("./mint")
+    const { res, captured } = mockRes()
+    await handler(mockReq({ body: { address: SEED_TOKEN } }), res)
+    expect(captured.status).toBe(200)
+    expect(viemMocks.writeContract).toHaveBeenCalledWith(
+      expect.objectContaining({ args: [SEED_TOKEN, 1_000_000_000n] }),
+    )
+  })
+
+  it("mints 1000×10^18 when the token reports 18 decimals", async () => {
+    viemMocks.readContract.mockResolvedValue(18)
+    const { default: handler } = await import("./mint")
+    const { res, captured } = mockRes()
+    await handler(mockReq({ body: { address: SEED_TOKEN } }), res)
+    expect(captured.status).toBe(200)
+    expect(viemMocks.writeContract).toHaveBeenCalledWith(
+      expect.objectContaining({ args: [SEED_TOKEN, 1_000_000_000_000_000_000_000n] }),
+    )
+  })
+
+  it("aborts with 502 and never mints when decimals() is unreadable", async () => {
+    viemMocks.readContract.mockRejectedValue(new Error("decimals revert"))
+    const { default: handler } = await import("./mint")
+    const { res, captured } = mockRes()
+    await handler(mockReq({ body: { address: SEED_TOKEN } }), res)
+    expect(captured.status).toBe(502)
+    expect(viemMocks.writeContract).not.toHaveBeenCalled()
   })
 })

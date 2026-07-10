@@ -17,14 +17,14 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
+import { parseUnits } from "viem"
 import { encodeRequestInline, useAztecContext } from "@obsidion/front-core"
 
 import { RequestStorage } from "../utils/requestStorage"
+import { TOKEN_DECIMALS } from "../wallet/config"
 
 export type ReceiveLinkStep = "form" | "result"
 
-// USDC decimals — the only requested asset today.
-const USDC_DECIMALS = 6
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 
 interface UseReceiveMoneyLinkArgs {
@@ -70,9 +70,16 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
       const parsed = parseFloat(amount)
       const hasAmount = Number.isFinite(parsed) && parsed > 0
       // "Any amount" links carry amount 0 and fulfill on the first payment.
-      const amountAtomic = hasAmount
-        ? BigInt(Math.round(parsed * 10 ** USDC_DECIMALS)).toString()
-        : "0"
+      // parseUnits keeps atomic units exact at 18-dp; fall back to the float path
+      // for any input it rejects (e.g. locale grouping) rather than crash the mint.
+      let amountAtomic = "0"
+      if (hasAmount) {
+        try {
+          amountAtomic = parseUnits(amount, TOKEN_DECIMALS).toString()
+        } catch {
+          amountAtomic = BigInt(Math.round(parsed * 10 ** TOKEN_DECIMALS)).toString()
+        }
+      }
       const expiresAt = Date.now() + expirationDays * MS_PER_DAY
       const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
       const note = noteValue?.trim() || undefined
@@ -90,6 +97,7 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
         requestId,
         requesterTag: userTag,
         amountAtomic: BigInt(amountAtomic),
+        tokenDecimals: TOKEN_DECIMALS,
         tokenSymbol: "USDC",
         note,
         expiresAt,
@@ -108,6 +116,7 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
         createdAt: Date.now(),
         kind: "link",
         amountAtomic,
+        tokenDecimals: TOKEN_DECIMALS,
         note,
         expiresAt,
         networkId: rollupAddress,

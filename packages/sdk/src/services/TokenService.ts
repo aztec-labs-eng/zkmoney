@@ -9,7 +9,7 @@ import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "./teeOperation.js"
 import { DEFAULT_CONTRACTS, AssertedTokenContract, type TransferEvent } from "@obsidion/contracts"
-import { USDC_DECIMALS } from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { Operation, SpendMetadataResolver } from "../oxide/index.js"
@@ -50,15 +50,14 @@ export type VerifyTransferClaimsResult =
   | { ok: false; reason: "mismatch" | "not-yet-available" | "threw"; cause?: unknown }
 
 /**
- * Static token metadata. The consolidated bridge does not expose `name()` /
- * `symbol()` / `decimals()` on-chain; metadata is sourced from this table
- * per `ContractName`. Only USDC is shipped today; other token names fall back
- * to `DEFAULT_DECIMALS` via `getStaticTokenMetadata` below.
+ * Static display identity for the consolidated token. The bridge does not
+ * expose `name()` / `symbol()` / `decimals()` on-chain. Decimals are NOT baked
+ * here — they are per-network (sandbox 18 / testnet 6) and resolved in
+ * `fetchTokenInformation` from `contractService.getNetwork()`.
  */
-const TOKEN_DISPLAY_METADATA: Omit<Token, "address"> = {
+const TOKEN_DISPLAY_METADATA: Pick<Token, "name" | "symbol"> = {
   name: "USD Coin",
   symbol: "USDC",
-  decimals: USDC_DECIMALS,
 }
 
 /**
@@ -294,8 +293,9 @@ export class TokenService extends ServiceContractBase {
 
   /**
    * Token metadata. The consolidated bridge does not expose
-   * name/symbol/decimals on-chain; the display identity is the hardcoded
-   * `TOKEN_DISPLAY_METADATA`. The address comes from `requireTokenAddress()`.
+   * name/symbol/decimals on-chain; name/symbol come from
+   * `TOKEN_DISPLAY_METADATA`, decimals from the per-network source, and the
+   * address from `requireTokenAddress()`.
    */
   public async fetchTokenInformation(): Promise<Token> {
     if (!this.wallet || !this.account) {
@@ -311,6 +311,7 @@ export class TokenService extends ServiceContractBase {
     this.tokenInfo = {
       address: address.toString(),
       ...TOKEN_DISPLAY_METADATA,
+      decimals: tokenDecimalsForNetwork(this.contractService.getNetwork()),
     }
 
     return this.tokenInfo

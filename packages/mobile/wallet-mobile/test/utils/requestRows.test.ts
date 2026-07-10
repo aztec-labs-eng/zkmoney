@@ -126,6 +126,25 @@ describe("buildRequestShareUrl", () => {
     expect(packet.amountAtomic).toBe(12500000n)
     expect(packet.note).toBe("Pizza dinner")
     expect(packet.networkId).toBe("0xrollup")
+    // Legacy row (no stored decimals) → omitted, decoder treats as 6.
+    expect(packet.tokenDecimals).toBeUndefined()
+  })
+
+  it("carries the stored tokenDecimals so a re-shared link stays self-describing", () => {
+    const stored = req({
+      id: "req-link-18",
+      direction: "outgoing",
+      kind: "link",
+      contactTag: "",
+      amount: 5,
+      amountAtomic: "5000000000000000000",
+      tokenDecimals: 18,
+      networkId: "0xrollup",
+    })
+    const url = buildRequestShareUrl(stored, "honktheg00se")
+    const packet = decodeRequestInline(url!.split("#")[1])
+    expect(packet.tokenDecimals).toBe(18)
+    expect(packet.amountAtomic).toBe(5_000_000_000_000_000_000n)
   })
 
   it("returns null when networkId is missing", () => {

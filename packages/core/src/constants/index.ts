@@ -172,8 +172,25 @@ export enum Visibility {
 export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 2
 export const DEFAULT_DECIMALS = 18
-export const USDC_DECIMALS = 6
 export const FEE_JUICE_DECIMALS = 0
+
+// Token decimals are per-network: sandbox runs the 18-dec test token, testnet
+// and mainnet stay 6-dec. Callers pass their network explicitly — nothing here
+// reads env or ambient network, so this stays outside the eager-evaluation
+// ordering contract for the URL block below.
+export const TOKEN_DECIMALS_BY_NETWORK: Record<Network, number> = {
+  [Network.SANDBOX]: 18,
+  [Network.TESTNET]: 6,
+  [Network.MAINNET]: 6,
+}
+
+export function tokenDecimalsForNetwork(network: Network): number {
+  const decimals = TOKEN_DECIMALS_BY_NETWORK[network]
+  // Guard the `NETWORK as Network` casts at the call sites: an unrecognized env value would
+  // otherwise return undefined and mis-scale every amount as NaN deep in the math. Fail loud instead.
+  if (decimals === undefined) throw new Error(`tokenDecimalsForNetwork: unknown network ${network}`)
+  return decimals
+}
 
 // ── Chain ────────────────────────────────────────────────────────────
 

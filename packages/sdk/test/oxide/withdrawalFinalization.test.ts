@@ -144,6 +144,129 @@ function releaseTx(portal: Hex, withdrawalIds: Hex[], recipient: Hex, logRecipie
   }
 }
 
+// New-deployment Pool shape: 7-field subsidyContext (adds pathLength + policyData)
+// and a RewardFloors floor pair. Distinct selectors from POOL_ABI above; used to
+// encode post-cutover fixtures the reader must also decode.
+const POOL_ABI_NEW = [
+  {
+    type: "function",
+    name: "processWithdrawals",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "_portal", type: "address" },
+      { name: "_subsidyManager", type: "address" },
+      {
+        name: "_withdrawals",
+        type: "tuple[]",
+        components: [
+          { name: "processData", type: "bytes" },
+          {
+            name: "subsidyContext",
+            type: "tuple",
+            components: [
+              { name: "operationSelector", type: "bytes4" },
+              { name: "epochNumber", type: "uint256" },
+              { name: "checkpointNumber", type: "uint256" },
+              { name: "messageLeafIndex", type: "uint256" },
+              { name: "pathLength", type: "uint256" },
+              { name: "tip", type: "uint256" },
+              { name: "policyData", type: "bytes" },
+            ],
+          },
+        ],
+      },
+      {
+        name: "_floors",
+        type: "tuple",
+        components: [
+          { name: "perOp", type: "uint256" },
+          { name: "batch", type: "uint256" },
+        ],
+      },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "processWithdrawalsAllowingSkip",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "_portal", type: "address" },
+      { name: "_subsidyManager", type: "address" },
+      {
+        name: "_withdrawals",
+        type: "tuple[]",
+        components: [
+          { name: "processData", type: "bytes" },
+          {
+            name: "subsidyContext",
+            type: "tuple",
+            components: [
+              { name: "operationSelector", type: "bytes4" },
+              { name: "epochNumber", type: "uint256" },
+              { name: "checkpointNumber", type: "uint256" },
+              { name: "messageLeafIndex", type: "uint256" },
+              { name: "pathLength", type: "uint256" },
+              { name: "tip", type: "uint256" },
+              { name: "policyData", type: "bytes" },
+            ],
+          },
+        ],
+      },
+      {
+        name: "_floors",
+        type: "tuple",
+        components: [
+          { name: "perOp", type: "uint256" },
+          { name: "batch", type: "uint256" },
+        ],
+      },
+    ],
+    outputs: [{ name: "results", type: "tuple[]", components: [{ name: "success", type: "bool" }] }],
+  },
+] as const
+
+type NewWithdrawalFn = "processWithdrawals" | "processWithdrawalsAllowingSkip"
+
+function encodePoolWithdrawalsNew(
+  portal: Hex,
+  withdrawalIds: Hex[],
+  recipient: Hex,
+  amount: bigint,
+  functionName: NewWithdrawalFn,
+): Hex {
+  return encodeFunctionData({
+    abi: POOL_ABI_NEW,
+    functionName,
+    args: [
+      portal,
+      SUBSIDY_MANAGER,
+      withdrawalIds.map((id) => ({
+        processData: encodeWithdrawProcessData(id, recipient, amount),
+        subsidyContext: {
+          operationSelector: "0x00000000" as Hex,
+          epochNumber: 0n,
+          checkpointNumber: 0n,
+          messageLeafIndex: 0n,
+          pathLength: 0n,
+          tip: 0n,
+          policyData: "0x" as Hex,
+        },
+      })),
+      { perOp: 0n, batch: 0n },
+    ],
+  })
+}
+
+function releaseTxNew(portal: Hex, withdrawalIds: Hex[], recipient: Hex, functionName: NewWithdrawalFn): FakeTx {
+  return {
+    to: POOL,
+    input: encodePoolWithdrawalsNew(portal, withdrawalIds, recipient, AMOUNT, functionName),
+    status: "success",
+    logs: [{ recipient, amount: AMOUNT }],
+  }
+}
+
 describe("isSpent", () => {
   it("returns the mirrored-ABI $isWithdrawalSpent value", async () => {
     const spent = makeClient({}, true)
@@ -222,6 +345,43 @@ describe("resolveL1TxHash", () => {
     const client = {
       getBlockNumber: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
+    expect(await reader(client).resolveL1TxHash(WID_A, RECIPIENT, AMOUNT)).toBeUndefined()
+  })
+})
+
+describe("dual-era Pool calldata mirror", () => {
+  it("still decodes old-shape processWithdrawals (window-safety regression guard)", async () => {
+    const { client } = makeClient({
+      [TX1]: releaseTx(PORTAL, [WID_A], RECIPIENT, RECIPIENT, POOL),
+    })
+    expect(await reader(client).resolveL1TxHash(WID_A, RECIPIENT, AMOUNT)).toBe(TX1)
+  })
+
+  it("decodes new-shape processWithdrawals and extracts the same portal + withdrawalId", async () => {
+    const { client } = makeClient({
+      [TX1]: releaseTxNew(PORTAL, [WID_A], RECIPIENT, "processWithdrawals"),
+    })
+    expect(await reader(client).resolveL1TxHash(WID_A, RECIPIENT, AMOUNT)).toBe(TX1)
+  })
+
+  it("decodes new-shape processWithdrawalsAllowingSkip", async () => {
+    const { client } = makeClient({
+      [TX1]: releaseTxNew(PORTAL, [WID_A], RECIPIENT, "processWithdrawalsAllowingSkip"),
+    })
+    expect(await reader(client).resolveL1TxHash(WID_A, RECIPIENT, AMOUNT)).toBe(TX1)
+  })
+
+  it("new-shape spoof guard: decoded portal arg != our portal → undefined", async () => {
+    const { client } = makeClient({
+      [TX1]: releaseTxNew(WRONG_PORTAL, [WID_A], RECIPIENT, "processWithdrawals"),
+    })
+    expect(await reader(client).resolveL1TxHash(WID_A, RECIPIENT, AMOUNT)).toBeUndefined()
+  })
+
+  it("unrelated calldata (wrong selector) is safely ignored, not misclassified", async () => {
+    const { client } = makeClient({
+      [TX1]: { to: POOL, input: "0xdeadbeef" as Hex, status: "success", logs: [{ recipient: RECIPIENT, amount: AMOUNT }] },
+    })
     expect(await reader(client).resolveL1TxHash(WID_A, RECIPIENT, AMOUNT)).toBeUndefined()
   })
 })

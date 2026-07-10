@@ -209,7 +209,12 @@ export class TxLifecycleService {
   }
 }
 
-export const ASSET_CONSTANTS = {}
+export function resolveAssetConstants() {
+  return {
+    USDC: { name: "USDC", symbol: "USDC", decimals: 18 },
+    ANY: { name: "Unknown", symbol: "??", decimals: 18 },
+  }
+}
 
 export function getEstTime(): never {
   return unsupportedFrontCoreExport("getEstTime")
