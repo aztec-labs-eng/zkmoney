@@ -1,9 +1,37 @@
 import { BarretenbergApiNative } from '../barretenberg_api/index.js';
 import type { ChonkProofFields } from '../proof/index.js';
+import { Fr } from '../types/index.js';
 import { createDebugLogger } from '../log/index.js';
 
 let barretenbergNativeSingletonPromise: Promise<BarretenbergNative>;
 let barretenbergNativeSingleton: BarretenbergNative;
+let barretenbergSingletonPromise: Promise<Barretenberg> | undefined;
+let barretenbergSingleton: Barretenberg | undefined;
+let barretenbergSyncSingletonPromise: Promise<BarretenbergSync> | undefined;
+let barretenbergSyncSingleton: BarretenbergSync | undefined;
+
+type BarretenbergLogger = (msg: string) => void;
+type BarretenbergOptions = { logger?: BarretenbergLogger } | BarretenbergLogger;
+type FieldInput = { inputs: Uint8Array[] };
+type PointOutput = { x: Uint8Array; y: Uint8Array };
+
+const getLogger = (options: BarretenbergOptions = {}) => (typeof options === 'function' ? options : options.logger);
+
+const exactBytes = (value: Uint8Array) => new Uint8Array(value);
+const concatExact = (chunks: Uint8Array[]) => {
+  const output = Buffer.alloc(chunks.reduce((total, chunk) => total + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return output;
+};
+const toFr = (value: Uint8Array) => Fr.fromBuffer(Buffer.from(value));
+const pointFromBytes = (bytes: Uint8Array): PointOutput => ({
+  x: bytes.slice(0, 32),
+  y: bytes.slice(32, 64),
+});
 
 export class BarretenbergNative extends BarretenbergApiNative {
   private constructor() {
@@ -27,19 +55,344 @@ export class BarretenbergNative extends BarretenbergApiNative {
   }
 }
 
+export class Barretenberg {
+  private constructor(private readonly native: BarretenbergNative) {}
+
+  static async new(options: BarretenbergOptions = {}): Promise<Barretenberg> {
+    const native = await BarretenbergNative.initSingleton(getLogger(options));
+    return new Barretenberg(native);
+  }
+
+  static async initSingleton(options: BarretenbergOptions = {}): Promise<Barretenberg> {
+    if (!barretenbergSingletonPromise) {
+      barretenbergSingletonPromise = Barretenberg.new(options);
+    }
+
+    try {
+      barretenbergSingleton = await barretenbergSingletonPromise;
+      return barretenbergSingleton;
+    } catch (error) {
+      barretenbergSingleton = undefined;
+      barretenbergSingletonPromise = undefined;
+      throw error;
+    }
+  }
+
+  static async destroySingleton() {
+    barretenbergSingleton = undefined;
+    barretenbergSingletonPromise = undefined;
+  }
+
+  static getSingleton(): Barretenberg {
+    if (!barretenbergSingleton) {
+      throw new Error('First call Barretenberg.initSingleton() on @aztec/bb.js module.');
+    }
+    return barretenbergSingleton;
+  }
+
+  async destroy() {}
+
+  async poseidon2Hash(input: FieldInput) {
+    const hash = await this.native.poseidon2Hash(input.inputs.map(toFr));
+    return { hash: hash.toBuffer() };
+  }
+
+  async poseidon2Permutation(input: FieldInput) {
+    const outputs = await this.native.poseidon2Permutation(input.inputs.map(toFr));
+    return { outputs: outputs.map(output => output.toBuffer()) };
+  }
+
+  async blake2s(input: { data: Uint8Array }) {
+    const hash = await this.native.blake2s(exactBytes(input.data));
+    return { hash: hash.toBuffer() };
+  }
+
+  async blake2sToField(input: { data: Uint8Array }) {
+    const field = await this.native.blake2sToField(exactBytes(input.data));
+    return { field: field.toBuffer() };
+  }
+
+  async megaVkAsFields(input: { verificationKey: Uint8Array }) {
+    const fields = await this.native.acirVkAsFieldsMegaHonk(exactBytes(input.verificationKey));
+    return { fields: fields.map(field => field.toBuffer()) };
+  }
+
+  async pedersenCommit(input: { inputs: Uint8Array[]; hashIndex: number }) {
+    const point = await this.native.pedersenCommit(input.inputs.map(toFr), input.hashIndex);
+    return { point: { x: point.x.toBuffer(), y: point.y.toBuffer() } };
+  }
+
+  async pedersenHash(input: { inputs: Uint8Array[]; hashIndex: number }) {
+    const hash = await this.native.pedersenHash(input.inputs.map(toFr), input.hashIndex);
+    return { hash: hash.toBuffer() };
+  }
+
+  async pedersenHashBuffer(input: { input: Uint8Array; hashIndex: number }) {
+    const hash = await this.native.pedersenHashBuffer(exactBytes(input.input), input.hashIndex);
+    return { hash: hash.toBuffer() };
+  }
+
+  async aesEncrypt(input: { plaintext: Uint8Array; iv: Uint8Array; key: Uint8Array; length: number }) {
+    const ciphertext = await this.native.aesEncryptBufferCbc(
+      exactBytes(input.plaintext),
+      exactBytes(input.iv),
+      exactBytes(input.key),
+      input.length,
+    );
+    return { ciphertext };
+  }
+
+  async aesDecrypt(input: { ciphertext: Uint8Array; iv: Uint8Array; key: Uint8Array; length: number }) {
+    const plaintext = await this.native.aesDecryptBufferCbc(
+      exactBytes(input.ciphertext),
+      exactBytes(input.iv),
+      exactBytes(input.key),
+      input.length,
+    );
+    return { plaintext };
+  }
+
+  async grumpkinMul(input: { point: PointOutput; scalar: Uint8Array }) {
+    const point = await this.native.eccGrumpkinMul(
+      concatExact([input.point.x, input.point.y]),
+      exactBytes(input.scalar),
+    );
+    return { point: pointFromBytes(point) };
+  }
+
+  async grumpkinAdd(input: { pointA: PointOutput; pointB: PointOutput }) {
+    const point = await this.native.eccGrumpkinAdd(
+      concatExact([input.pointA.x, input.pointA.y]),
+      concatExact([input.pointB.x, input.pointB.y]),
+    );
+    return { point: pointFromBytes(point) };
+  }
+
+  async grumpkinBatchMul(input: { points: PointOutput[]; scalar: Uint8Array }) {
+    const points = concatExact(input.points.flatMap(point => [point.x, point.y]));
+    const output = await this.native.eccGrumpkinBatchMul(points, exactBytes(input.scalar), input.points.length);
+    const parsed: PointOutput[] = [];
+    for (let i = 0; i < output.length; i += 64) {
+      parsed.push(pointFromBytes(output.slice(i, i + 64)));
+    }
+    return { points: parsed };
+  }
+
+  async grumpkinGetRandomFr(_input: { dummy: number }) {
+    const value = await this.native.eccGrumpkinGetRandomScalarModCircuitModulus();
+    return { value };
+  }
+
+  async grumpkinReduce512(input: { input: Uint8Array }) {
+    const value = await this.native.eccGrumpkinReduce512BufferModCircuitModulus(exactBytes(input.input));
+    return { value };
+  }
+}
+
+class UnsupportedBackend {
+  constructor(name: string) {
+    throw new Error(
+      `${name} is unavailable on the mobile @aztec/bb.js fork. Use the native mobile prover ` +
+        'runtime for device proving or package the generation-pinned native backend first.',
+    );
+  }
+}
+
+export class UltraHonkBackend extends UnsupportedBackend {
+  constructor() {
+    super('UltraHonkBackend');
+  }
+}
+
+export class UltraHonkVerifierBackend extends UnsupportedBackend {
+  constructor() {
+    super('UltraHonkVerifierBackend');
+  }
+}
+
+export class AztecClientBackend extends UnsupportedBackend {
+  constructor() {
+    super('AztecClientBackend');
+  }
+}
+
 // ponytail: BarretenbergSync shim — the mobile build has no sync WASM Barretenberg.
-// The only mobile-resolved caller is stdlib ChonkProof.fromCompressedBytes, a path
-// unreachable here: the native prover emits UNCOMPRESSED proofs (raw field arrays)
-// and nothing on-device deserializes a compressed ChonkProof. This exists so that
-// import resolves and the dead path fails loudly instead of throwing on `undefined`.
+// v4 packages import @aztec/foundation/crypto/sync at module load, which calls
+// initSingleton(). Real sync crypto remains unavailable on mobile.
 // Upgrade path if a compressed proof ever must be decompressed on-device: add a
 // synchronous native chonkDecompressProof binding (Rust-v5 crate + BBRN nitro spec)
 // and route this through it.
 export class BarretenbergSync {
-  private static readonly singleton = new BarretenbergSync();
+  static async new(): Promise<BarretenbergSync> {
+    return new BarretenbergSync();
+  }
+
+  static async initSingleton(): Promise<BarretenbergSync> {
+    if (!barretenbergSyncSingletonPromise) {
+      barretenbergSyncSingletonPromise = BarretenbergSync.new();
+    }
+
+    barretenbergSyncSingleton = await barretenbergSyncSingletonPromise;
+    return barretenbergSyncSingleton;
+  }
+
+  static destroySingleton() {
+    barretenbergSyncSingleton = undefined;
+    barretenbergSyncSingletonPromise = undefined;
+  }
 
   static getSingleton(): BarretenbergSync {
-    return BarretenbergSync.singleton;
+    if (!barretenbergSyncSingleton) {
+      throw new Error('First call BarretenbergSync.initSingleton() on @aztec/bb.js module.');
+    }
+    return barretenbergSyncSingleton;
+  }
+
+  private unavailable(method: string): never {
+    throw new Error(
+      `${method} is unavailable on the mobile build: @aztec/bb.js native bindings are async. ` +
+        'Use the mobile foundation async crypto paths or add a synchronous native binding.',
+    );
+  }
+
+  poseidon2Hash(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.poseidon2Hash');
+  }
+
+  poseidon2Permutation(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.poseidon2Permutation');
+  }
+
+  pedersenCommit(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.pedersenCommit');
+  }
+
+  pedersenHash(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.pedersenHash');
+  }
+
+  pedersenHashBuffer(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.pedersenHashBuffer');
+  }
+
+  blake2s(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.blake2s');
+  }
+
+  blake2sToField(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.blake2sToField');
+  }
+
+  aesEncrypt(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.aesEncrypt');
+  }
+
+  aesDecrypt(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.aesDecrypt');
+  }
+
+  megaVkAsFields(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.megaVkAsFields');
+  }
+
+  grumpkinMul(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.grumpkinMul');
+  }
+
+  grumpkinAdd(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.grumpkinAdd');
+  }
+
+  grumpkinBatchMul(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.grumpkinBatchMul');
+  }
+
+  grumpkinGetRandomFr(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.grumpkinGetRandomFr');
+  }
+
+  grumpkinReduce512(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.grumpkinReduce512');
+  }
+
+  secp256k1Mul(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.secp256k1Mul');
+  }
+
+  secp256k1GetRandomFr(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.secp256k1GetRandomFr');
+  }
+
+  secp256k1Reduce512(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.secp256k1Reduce512');
+  }
+
+  bn254FrSqrt(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.bn254FrSqrt');
+  }
+
+  bn254FqSqrt(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.bn254FqSqrt');
+  }
+
+  bn254G1Mul(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.bn254G1Mul');
+  }
+
+  bn254G2Mul(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.bn254G2Mul');
+  }
+
+  bn254G1IsOnCurve(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.bn254G1IsOnCurve');
+  }
+
+  bn254G1FromCompressed(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.bn254G1FromCompressed');
+  }
+
+  schnorrComputePublicKey(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.schnorrComputePublicKey');
+  }
+
+  schnorrConstructSignature(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.schnorrConstructSignature');
+  }
+
+  schnorrVerifySignature(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.schnorrVerifySignature');
+  }
+
+  ecdsaSecp256k1ComputePublicKey(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.ecdsaSecp256k1ComputePublicKey');
+  }
+
+  ecdsaSecp256r1ComputePublicKey(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.ecdsaSecp256r1ComputePublicKey');
+  }
+
+  ecdsaSecp256k1ConstructSignature(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.ecdsaSecp256k1ConstructSignature');
+  }
+
+  ecdsaSecp256r1ConstructSignature(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.ecdsaSecp256r1ConstructSignature');
+  }
+
+  ecdsaSecp256k1RecoverPublicKey(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.ecdsaSecp256k1RecoverPublicKey');
+  }
+
+  ecdsaSecp256r1RecoverPublicKey(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.ecdsaSecp256r1RecoverPublicKey');
+  }
+
+  ecdsaSecp256k1VerifySignature(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.ecdsaSecp256k1VerifySignature');
+  }
+
+  ecdsaSecp256r1VerifySignature(_input: unknown): never {
+    return this.unavailable('BarretenbergSync.ecdsaSecp256r1VerifySignature');
   }
 
   chonkDecompressProof(_input: { compressedProof: Uint8Array }): { proof: ChonkProofFields } {

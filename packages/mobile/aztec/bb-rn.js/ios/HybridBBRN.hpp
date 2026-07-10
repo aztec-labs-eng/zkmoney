@@ -3,7 +3,7 @@
 #include "HybridBBRNSpec.hpp"
 
 extern "C" {
-#include "../native/Rust/include/bbrn.h"
+#include "../native/Rust-v5/include/bbrn.h"
 }
 
 namespace margelo::nitro::bbrn {
