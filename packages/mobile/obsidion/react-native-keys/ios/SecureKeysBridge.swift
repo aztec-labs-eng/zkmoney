@@ -710,8 +710,9 @@ struct BigUInt: Comparable {
         // Simulator has no real biometric / Secure Enclave; skip biometric flags
         let flags: SecAccessControlCreateFlags = []
         #else
-        // Require biometrics for MSK access on real devices
-        let flags: SecAccessControlCreateFlags = [.biometryAny]
+        // Biometrics with device-passcode fallback, so the MSK stays reachable
+        // when Face ID is unavailable, not enrolled, or repeatedly fails.
+        let flags: SecAccessControlCreateFlags = [.biometryAny, .or, .devicePasscode]
         #endif
         
         let accessControl = SecAccessControlCreateWithFlags(
