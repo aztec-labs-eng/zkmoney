@@ -1318,6 +1318,19 @@ on-chain replacement-cancel surface, `useActivityRowRemediation`), not duplicate
 deposit/withdrawal bubbles keep the legacy From/To detail layout (`.transfer(isSent:)`); only P2P
 sends use `.sentTransfer`.
 
+**(3) In-app transaction toast (ULT-124).** Alongside the hand-off, the send raises a bottom
+**toast** (`NativeTransactionToast`, a non-interactive capsule mounted once over every tab via the
+root `TransactionToastProvider` + `TransactionToastMount`, mirroring the `RequestResultProvider`
+split). `usePaymentFlow` drives it directly from its own known branches — no global inference: the
+op-id-matched `stage-start` handler calls `toast.showLoading(...)` with per-stage copy
+(witgen→"Generating witness…", proving→"Generating proof…", mining→"Sending payment…"), the detached
+mining-wait flips it to `showSuccess("Payment sent")` once `result.txPromise` resolves, and the
+failure branches (detached onchain-fail + post-hand-off catch) call `showError("Payment failed")`.
+Success/error auto-dismiss after 5s (timer owned by the provider); loading persists until replaced.
+The toast is scoped to the current send by `operationId`, so the shared proving-progress stream
+(also fired by withdraw/paylink) never drives it. Send-only for now; the component is reusable for
+the other flows.
+
 The **send-to-an-Ethereum-address flow** (the L2→L1 withdraw, frames 7458-8318 recipient picker →
 7585-8932/9344 address form → 7585-7386 connect-mobile-wallet picker → 7458-5366/7585-9149 amount →
 7585-9420 confirm → 7585-9570 sending → 7585-9703 sent-detail pending → 7585-9891 sent-detail

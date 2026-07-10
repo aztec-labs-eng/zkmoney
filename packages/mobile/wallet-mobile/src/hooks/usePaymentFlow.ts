@@ -35,6 +35,23 @@ import { peekBroadcastQueue } from "../backend/transactions/sharedBroadcastQueue
 import { type Deferred, fingerprint } from "./lazyStart"
 import { routeConfirmDismiss, useLazyPrepare } from "./useLazyPrepare"
 import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
+import { useTransactionToast } from "../toast/TransactionToastProvider"
+
+// Loading copy shown in the transaction toast for each proving stage. Kept
+// module-level so the empty-deps proving-progress effect can read it without
+// re-subscribing.
+function toastLabelForStage(stage: string): string {
+  switch (stage) {
+    case ProvingStage.Witgen:
+      return "Generating witness…"
+    case ProvingStage.Proving:
+      return "Generating proof…"
+    case ProvingStage.Mining:
+      return "Sending payment…"
+    default:
+      return "Preparing payment…"
+  }
+}
 
 // "handed-off": the wallet's `result.txHash` has resolved
 // (post-submit + post-persist), so the modal can dismiss to home; the activity
@@ -291,6 +308,18 @@ export function usePaymentFlow({
     onSendCompleteRef.current = onSendComplete
   }, [onSendComplete])
 
+  // Global transaction toast. Held in a ref so the empty-deps proving-progress
+  // effect and the detached success/failure continuation (which outlives a
+  // component unmount) always call the current controller.
+  const toast = useTransactionToast()
+  const toastRef = useRef(toast)
+  useEffect(() => {
+    toastRef.current = toast
+  }, [toast])
+  // Op id of the send currently owning the toast, so the shared proving-progress
+  // stream (also fired by withdraw / paylink) only updates our toast.
+  const currentToastOpIdRef = useRef<string | null>(null)
+
   // Memoize the broadcaster once over the XmtpClientManager singleton.
   // Same access pattern as XmtpInboxReceiverDriverMount and useXmtpInbox.
   const transferBroadcaster = useMemo(
@@ -491,7 +520,15 @@ export function usePaymentFlow({
   })
 
   useEffect(() => {
-    const handleStageStart = ({ stage, startTime }: { stage: string; startTime: number }) => {
+    const handleStageStart = ({
+      stage,
+      startTime,
+      operationId,
+    }: {
+      stage: string
+      startTime: number
+      operationId?: string
+    }) => {
       setProvingStage(stage)
       provingStartRef.current = startTime
       setProvingElapsed(0)
@@ -499,6 +536,14 @@ export function usePaymentFlow({
       provingTimerRef.current = setInterval(() => {
         setProvingElapsed(Math.floor((Date.now() - provingStartRef.current) / 1000))
       }, 1000)
+
+      // Drive the toast for OUR send only — the proving-progress stream is
+      // shared, so match the op id. The first matching stage (fired right after
+      // signature, alongside the hand-off below) is what pops the toast up; each
+      // later stage updates the loading copy.
+      if (operationId !== undefined && operationId === currentToastOpIdRef.current) {
+        toastRef.current.showLoading(toastLabelForStage(stage))
+      }
 
       // At-signature hand-off. The passkey signature is captured inside
       // `buildSendRequest`, BEFORE the wallet opens `withProvingScope` and
@@ -735,6 +780,9 @@ export function usePaymentFlow({
     // Mint op id BEFORE startTrackingTx + tag resolution so a double-tap path
     // can reason about identity by op id alone.
     const operationId = nextOperationId("send")
+    // Claim the toast for this send so the shared proving-progress stream only
+    // updates our toast (see handleStageStart's op-id gate).
+    currentToastOpIdRef.current = operationId
     const txLifecycleService = TxLifecycleService.getInstance()
     let queueId: string | undefined
 
@@ -1022,6 +1070,9 @@ export function usePaymentFlow({
         signedHandoffRef.current = true
         setFlowStep("handed-off")
         onSendComplete()
+        // Fallback toast pop: normally the first proving stage already showed
+        // it; covers the no-stage-before-txHash path.
+        toastRef.current.showLoading(toastLabelForStage(ProvingStage.Mining))
       }
       confirmInFlightRef.current = false
       confirmContextRef.current = null
@@ -1060,6 +1111,7 @@ export function usePaymentFlow({
           if (queueId) {
             txLifecycleService.completeTransaction(queueId, QueueStatus.SUCCESS, submittedTxHash)
           }
+          toastRef.current.showSuccess("Payment sent")
           refreshTransactions()
         } catch (error: unknown) {
           // Lazy-start: `silent` suppresses ServiceBase's failure-path
@@ -1088,6 +1140,7 @@ export function usePaymentFlow({
               error instanceof Error ? error.message : "Unknown error",
             )
           }
+          toastRef.current.showError("Payment failed")
         }
       })()
     } catch (error) {
@@ -1156,6 +1209,9 @@ export function usePaymentFlow({
         // on the SwiftUI side, surfacing the "View in Activity" CTA.
         setFlowError(`Submitted; tracking failed: ${error.cause.message}`)
         setFlowStep("failed")
+        // Tx is on-chain but local tracking failed — neither success nor
+        // failure is truthful here. Drop the toast and let Activity own it.
+        toastRef.current.dismiss()
         confirmInFlightRef.current = false
         confirmContextRef.current = null
         return
@@ -1188,6 +1244,7 @@ export function usePaymentFlow({
           error instanceof Error ? error.message : "Unknown error",
         )
       }
+      toastRef.current.showError("Payment failed")
       setFlowError(error instanceof Error ? error.message : "Unknown error")
       setFlowStep("failed")
       confirmInFlightRef.current = false

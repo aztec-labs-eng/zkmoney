@@ -1449,6 +1449,14 @@ export interface NativeRequestResultSheetViewProps extends ViewProps {
   onFinished?: () => void
 }
 
+// ─── NativeTransactionToastView ─────────────────────────────────────────────
+
+export interface NativeTransactionToastViewProps extends ViewProps {
+  visible: boolean
+  status: "loading" | "success" | "error"
+  message: string
+}
+
 // ─── NativeRequestPayView ────────────────────────────────────────────────────
 
 export interface NativeRequestPayViewProps extends ViewProps {
@@ -1565,6 +1573,9 @@ function resolveViews() {
       requestResultSheet: requireNativeViewManager<NativeRequestResultSheetViewProps>(
         "NativeRequestResultSheet",
       ) as React.ComponentType<NativeRequestResultSheetViewProps>,
+      transactionToast: requireNativeViewManager<NativeTransactionToastViewProps>(
+        "NativeTransactionToast",
+      ) as React.ComponentType<NativeTransactionToastViewProps>,
       requestPay: requireNativeViewManager<NativeRequestPayViewProps>(
         "NativeRequestPay",
       ) as React.ComponentType<NativeRequestPayViewProps>,
@@ -1614,6 +1625,7 @@ function resolveViews() {
     receiveDetail: Fallback as React.ComponentType<NativeReceiveDetailViewProps>,
     receiveMoneyLink: Fallback as React.ComponentType<NativeReceiveMoneyLinkViewProps>,
     requestResultSheet: Fallback as React.ComponentType<NativeRequestResultSheetViewProps>,
+    transactionToast: Fallback as React.ComponentType<NativeTransactionToastViewProps>,
     requestPay: Fallback as React.ComponentType<NativeRequestPayViewProps>,
     notifications: Fallback as React.ComponentType<NativeNotificationsViewProps>,
     qr: Fallback as React.ComponentType<NativeQRViewProps>,
@@ -1653,6 +1665,7 @@ export const NativeReceiveEthAmountView = views.receiveEthAmount
 export const NativeReceiveDetailView = views.receiveDetail
 export const NativeReceiveMoneyLinkView = views.receiveMoneyLink
 export const NativeRequestResultSheetView = views.requestResultSheet
+export const NativeTransactionToastView = views.transactionToast
 export const NativeRequestPayView = views.requestPay
 export const NativeNotificationsView = views.notifications
 export const NativeQRView = views.qr

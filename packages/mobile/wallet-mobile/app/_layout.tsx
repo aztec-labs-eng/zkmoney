@@ -84,6 +84,8 @@ import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaim
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
 import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
 import { RequestResultProvider } from "../src/requests/RequestResultProvider"
+import { TransactionToastProvider } from "../src/toast/TransactionToastProvider"
+import { TransactionToastMount } from "../src/toast/TransactionToastMount"
 import { BottomSheetProvider } from "../src/contexts/BottomSheetContext"
 import { PaylinkClaimProvider } from "../src/contexts/PaylinkClaimContext"
 import { PaylinkClaimMount } from "../src/components/PaylinkClaimMount"
@@ -414,7 +416,9 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
               <RefundFlowProvider>
-                <RequestResultProvider>{children}</RequestResultProvider>
+                <RequestResultProvider>
+                  <TransactionToastProvider>{children}</TransactionToastProvider>
+                </RequestResultProvider>
               </RefundFlowProvider>
               <AppKitModal />
               <BootOverlay />
@@ -810,6 +814,9 @@ export default function RootLayout() {
                 {/* Inbound payment-request deeplinks route to the Send tab's
                     fulfill flow (see PaymentRequestClaimMount). */}
                 <PaymentRequestClaimMount />
+                {/* Global transaction toast — floats over every tab, tracks the
+                    detached send after the confirm sheet hands off. */}
+                <TransactionToastMount />
               </PaylinkClaimProvider>
             </BottomSheetProvider>
           </UserProfileProvider>
