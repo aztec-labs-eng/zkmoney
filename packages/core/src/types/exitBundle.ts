@@ -145,4 +145,11 @@ export interface GenerationManifestEntry {
   bundleAsset?: string
   /** Per-generation backend service URLs (frozen entries); routed to by the active generation. */
   services?: GenerationServices
+  /**
+   * True for the generation whose native on-device runtime (JSI bb/acvm + RN PXE) is compiled into
+   * THIS binary. Exactly one entry sets it. PXE init registers the real native toolchain for it and
+   * a fail-loud stub for the rest — a frozen generation only boots on device once its own
+   * symbol-namespaced native fork is packaged.
+   */
+  nativeRuntime?: boolean
 }

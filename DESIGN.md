@@ -868,11 +868,12 @@ the sponsored `updateUserL2Address` op (§3.4.3).
 `packages/mobile/wallet-mobile/app/_layout.tsx` (RootLayout → PXEInitializer):
 
 ```ts
-const simulator = new ACVMRNSimulator() // JSI Rust
-const prover = new BBRNPrivateKernelProver(simulator) // JSI Rust → Barretenberg C++
+const { simulator, prover } = getGenerationToolchain(manifestCanonicalVersion()) // JSI Rust → Barretenberg C++
 const store = await createStore("pxe_data", { dataDirectory }) // SQLite (op-sqlite)
 await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
 ```
+
+The native `{simulator, prover}` come from `generationToolchain.ts`'s registry, which binds the real JSI classes to the single generation whose native fork is compiled into this binary (`GENERATIONS[].nativeRuntime`) and registers a **fail-loud stub** for every other generation. So booting a generation whose native fork isn't built (e.g. v4 before its symbol-namespaced fork lands) throws a clear "not packaged" error at the toolchain lookup rather than handing back the wrong version's classes and dying later at PXE init with a cryptic node RPC mismatch (`aztec_getL1ContractAddresses` on a 4.3.0 `node_*` node). The v4 PXE itself, once its fork lands, is built by driving the v4-origin `sdk-mobile-v4` create path (whose `@aztec/pxe` resolves to 4.3.0 via `generationV4Resolver`) — front-core's `@aztec/pxe` import is type-only.
 
 PXE stores are keyed by generation×network (`dataDirectory = v{version}_{network}`, via front-core's `generationStorePrefix`). Before opening the live store, boot adopts (renames, never copies) a pre-generation-prefix `${network}_pxe_data` store to the **pre-prefix lineage** generation's prefix — the oldest `GENERATIONS` entry (`prePrefixLineageVersion`), which post-cutover is the frozen generation — so an install-over from a pre-prefixing build feeds migration detection rather than the canonical PXE. Migration detection (`makeHasLocalState`) probes the prefixed store and, for the lineage generation, falls back to the unprefixed name; probes are existence-checked before any sqlite open, since op-sqlite creates missing DBs and a probe-created file would permanently trip the adoption no-op guard.
 
@@ -2200,6 +2201,8 @@ contract addresses. Schema (per version key, e.g. `"0.1.0"`):
 `artifactHash` is a determinism check — the compiled artifact has to hash to the same value the
 registry recorded, or the deployer refuses. Backend services read from `address-registry:8082` on
 boot and resolve contracts by network + name.
+
+The top-level version key doubles as the per-generation selector: each generation resolves the slot named by its own compiled-in `CONTRACT_SERVICE_VERSION`, so coexisting generations MUST use distinct versions — the v4 snapshot stays at `0.0.2` while the v5 stack uses `0.0.3`, keeping their differently-class-ID'd addresses from colliding in the shared file. `l1Addresses` is versioned the same way — `registry[version].l1Addresses[network]` — so each generation's oxide L1 stack (portal, token) records into its own slot; readers fall back to a legacy top-level `l1Addresses` for pre-versioning files.
 
 ### 5.4 Mobile release
 

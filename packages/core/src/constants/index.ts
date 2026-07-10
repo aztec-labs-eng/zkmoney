@@ -362,7 +362,11 @@ export const GENERATIONS = [
   },
   {
     version: 3984303557, // sandbox/harness registered v5 rollup (:8081) — re-pin from harness state/addresses.json .v5.version after each cut
-    status: "frozen", // maybe next is beter
+    status: "frozen", // TODO: maybe next is beter
+    // The only native on-device runtime compiled into this binary today (JSI bb/acvm resolve to the
+    // nightly aztec via mobile pnpm.overrides). The v4 native fork isn't built yet, so its entry omits
+    // this and `generationToolchain` fail-loud-stubs it. Set on v4 once its fork lands (native-fork plan).
+    nativeRuntime: true,
     nodeUrl: "http://localhost:8081",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.

@@ -1,12 +1,17 @@
 // Per-generation native toolchain selection: PXE init asks for the canonical
-// generation's {simulator, prover} instead of hardcoding one version's
-// classes. Registration is sync and side-effect-free so boot order is
-// unchanged — v5 registers the current JSI classes; a frozen generation's
-// entry lands with its dynamic-framework toolchain.
+// generation's {simulator, prover} instead of hardcoding one version's classes.
+//
+// The real JSI classes (@obsidion/aztec-react-native-prover / -simulator)
+// resolve, via mobile pnpm.overrides, to the ONE generation whose native fork
+// is compiled into this binary — the entry marked `nativeRuntime` in
+// GENERATIONS. Every other generation gets a fail-loud stub, so booting a
+// generation whose native fork isn't built surfaces a clear "not packaged"
+// error at the toolchain lookup instead of silently handing back the wrong
+// version's classes and dying later with a cryptic node RPC mismatch.
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
-import { manifestCanonicalVersion } from "@obsidion/front-core"
+import { GENERATIONS } from "@obsidion/core/constants"
 
 export interface GenerationToolchain {
   simulator: ACVMRNSimulator
@@ -28,11 +33,36 @@ export function getGenerationToolchain(version: number): GenerationToolchain {
   return factory()
 }
 
-// The canonical (live) toolchain. Keyed off the manifest's canonical rollup
-// version — the same value PXE init looks it up by (getGenerationToolchain in
-// _layout) — so registration and lookup never drift when GENERATIONS changes.
-registerGenerationToolchain(manifestCanonicalVersion(), () => {
+/** The bundled JSI classes for the generation whose native fork is compiled here. */
+function nativeToolchain(): GenerationToolchain {
   const simulator = new ACVMRNSimulator()
   const prover = new BBRNPrivateKernelProver(simulator)
   return { simulator, prover }
-})
+}
+
+/**
+ * Register `realFactory` for the generation marked `nativeRuntime`, a fail-loud
+ * stub for the rest. Pure over its args so the registry logic is testable
+ * without the native modules. When a second (v4) native fork lands, mark its
+ * GENERATIONS entry `nativeRuntime` and register its v4-origin factory here.
+ */
+export function registerToolchains(
+  generations: readonly { version: number; nativeRuntime?: boolean }[],
+  realFactory: ToolchainFactory,
+): void {
+  for (const gen of generations) {
+    if (gen.nativeRuntime) {
+      registerGenerationToolchain(gen.version, realFactory)
+    } else {
+      registerGenerationToolchain(gen.version, () => {
+        throw new Error(
+          `Native proving runtime for rollup version ${gen.version} is not packaged in this ` +
+            `binary — only a generation with a compiled native fork can prove on device. Build ` +
+            `its native fork and set nativeRuntime on its GENERATIONS entry (see the v4 native-fork plan).`,
+        )
+      })
+    }
+  }
+}
+
+registerToolchains(GENERATIONS, nativeToolchain)
