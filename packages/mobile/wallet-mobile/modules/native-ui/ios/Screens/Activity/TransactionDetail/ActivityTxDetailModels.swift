@@ -197,6 +197,9 @@ struct ActivityTxDetail: Identifiable {
     /// status, and the wallet's `IPendingTxStore` (TTL-evicted records hide
     /// the affordance).
     var canShowCancel: Bool = false
+    /// When true, the sheet auto-presents the cancel confirmation on appear
+    /// (opened via the card-level Cancel button). Fires once per open.
+    var autoPresentCancel: Bool = false
     /// Sibling cancel-leg rows to render under the original tx. Empty for
     /// a row that itself is a leg (no nested legs supported).
     var legs: [ActivityTxLegRow] = []

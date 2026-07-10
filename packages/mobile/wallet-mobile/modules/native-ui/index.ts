@@ -1090,6 +1090,12 @@ export interface NativeTxDetailDTO {
    */
   canShowCancel?: boolean
   /**
+   * When true, the detail sheet auto-presents the cancel confirmation on
+   * appear. Set when the sheet was opened via the card-level Cancel button
+   * so the user lands straight on the confirm prompt. Fires once per open.
+   */
+  autoPresentCancel?: boolean
+  /**
    * cancel-leg sibling rows to render under the original.
    */
   legs?: NativeTxDetailLegDTO[]
