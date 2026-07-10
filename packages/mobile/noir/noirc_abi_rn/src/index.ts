@@ -44,7 +44,7 @@ function extractWitness(witness: WitnessInput): Uint8Array | WitnessMap {
 // ============================================================================
 
 // JSI module installed on globalThis by native
-interface NoircAbiRNJSI {
+export interface NoircAbiRNJSI {
   serializeWitnessJSI(witnessMsgpack: ArrayBuffer): Promise<ArrayBuffer>
   abiEncodeJSI(abiMsgpack: ArrayBuffer, inputsMsgpack: ArrayBuffer): Promise<ArrayBuffer>
   abiDecodeJSI(abiMsgpack: ArrayBuffer, witnessMsgpack: ArrayBuffer): Promise<ArrayBuffer>
@@ -73,6 +73,28 @@ if (hasJSI) {
 } else {
   console.error("[noirc_abi_rn] ❌ JSI not available - ABI operations will fail")
   console.error("[noirc_abi_rn]    Check native logs for JSI installation errors")
+}
+
+// Active generation's native handle, selected by NAME. noirc has upstream
+// (@aztec/stdlib) consumers we can't inject into, so selection is ambient —
+// one active generation at a time — not per-call. Defaults to the
+// single-runtime global; the dual-generation runtime installs
+// __noircabinativeV4/V5 and the toolchain calls setNoircGeneration() for the
+// canonical generation at boot (and again on a cutover flip).
+// ponytail: single active generation; if concurrent dual-gen ABI is ever
+// needed, thread the handle through the abi* signatures like acvm does.
+let __activeNoircName = "__noircabinative"
+
+export function setNoircGeneration(globalName: string): void {
+  __activeNoircName = globalName
+}
+
+export function resolveNoircNative(globalName: string = __activeNoircName): NoircAbiRNJSI | undefined {
+  return (globalThis as any)[globalName] as NoircAbiRNJSI | undefined
+}
+
+function activeJsi(): NoircAbiRNJSI | undefined {
+  return (globalThis as any)[__activeNoircName] as NoircAbiRNJSI | undefined
 }
 
 // MessagePack encoder/decoder for JSI communication
@@ -242,7 +264,8 @@ function convertHexStringsToBinary(obj: any): any {
  * @returns Uint8Array of serialized witness
  */
 export async function serializeWitness(witnessMap: WitnessMap): Promise<Uint8Array> {
-  if (!hasJSI || !jsi) {
+  const j = activeJsi()
+  if (typeof j?.serializeWitnessJSI !== "function") {
     throw new Error("JSI not available - cannot serialize witness")
   }
 
@@ -254,7 +277,7 @@ export async function serializeWitness(witnessMap: WitnessMap): Promise<Uint8Arr
   const witnessMsgpackAB = toArrayBuffer(witnessMsgpack)
 
   // Call JSI function (zero-copy!)
-  const resultAB = await jsi.serializeWitnessJSI(witnessMsgpackAB)
+  const resultAB = await j.serializeWitnessJSI(witnessMsgpackAB)
 
   // Return as Uint8Array
   return new Uint8Array(resultAB)
@@ -270,7 +293,8 @@ export async function serializeWitness(witnessMap: WitnessMap): Promise<Uint8Arr
  * @returns Decoded error message (string) or structured error (object)
  */
 export function abiDecodeError(abi: any, payload: RawAssertionPayload): string | Record<string, any> {
-  if (!hasJSI || !jsi || typeof jsi.abiDecodeErrorJSI !== "function") {
+  const j = activeJsi()
+  if (typeof j?.abiDecodeErrorJSI !== "function") {
     // Fallback if native module not available (shouldn't happen in production)
     return `Error (selector: ${payload.selector})`
   }
@@ -282,7 +306,7 @@ export function abiDecodeError(abi: any, payload: RawAssertionPayload): string |
       data: payload.data,
     })
 
-    const resultJson = jsi.abiDecodeErrorJSI(input)
+    const resultJson = j.abiDecodeErrorJSI(input)
     return JSON.parse(resultJson)
   } catch (e) {
     // If native decode fails, return a basic error message rather than crashing
@@ -298,7 +322,8 @@ export function abiDecodeError(abi: any, payload: RawAssertionPayload): string |
  * @returns Witness map
  */
 export async function abiEncode(abi: any, inputs: Record<string, any>): Promise<WitnessMap> {
-  if (!hasJSI || !jsi) {
+  const j = activeJsi()
+  if (typeof j?.abiEncodeJSI !== "function") {
     throw new Error("JSI not available - cannot encode ABI")
   }
 
@@ -311,7 +336,7 @@ export async function abiEncode(abi: any, inputs: Record<string, any>): Promise<
   const abiMsgpackAB = toArrayBuffer(abiMsgpack)
   const inputsMsgpackAB = toArrayBuffer(inputsMsgpack)
 
-  const resultAB = await jsi.abiEncodeJSI(abiMsgpackAB, inputsMsgpackAB)
+  const resultAB = await j.abiEncodeJSI(abiMsgpackAB, inputsMsgpackAB)
 
   const witnessBinary = decoder.decode(new Uint8Array(resultAB)) as Uint8Array
 
@@ -334,7 +359,8 @@ export async function abiEncode(abi: any, inputs: Record<string, any>): Promise<
  * @returns Decoded values with { inputs, return_value }
  */
 export async function abiDecode(abi: any, witness: WitnessInput): Promise<any> {
-  if (!hasJSI || !jsi) {
+  const j = activeJsi()
+  if (typeof j?.abiDecodeJSI !== "function") {
     throw new Error("JSI not available - cannot decode ABI")
   }
 
@@ -355,7 +381,7 @@ export async function abiDecode(abi: any, witness: WitnessInput): Promise<any> {
   const witnessMsgpackAB = toArrayBuffer(witnessMsgpack)
 
   // Call JSI function (zero-copy!)
-  const resultAB = await jsi.abiDecodeJSI(abiMsgpackAB, witnessMsgpackAB)
+  const resultAB = await j.abiDecodeJSI(abiMsgpackAB, witnessMsgpackAB)
 
   // Decode MessagePack result {inputs, return_value} (using configured decoder)
   const result = decoder.decode(new Uint8Array(resultAB))

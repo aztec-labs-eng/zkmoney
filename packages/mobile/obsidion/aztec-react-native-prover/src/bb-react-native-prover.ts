@@ -109,14 +109,18 @@ function currentOpId(): string | undefined {
  * via bb-rn.js for efficient proof generation on mobile devices.
  */
 export class BBRNPrivateKernelProver implements PrivateKernelProver {
-  private api = new BarretenbergApiNative();
+  private api: BarretenbergApiNative;
   private crsInitialized = false;
   protected artifactProvider: ArtifactProvider;
 
   constructor(
     protected simulator: CircuitSimulator,
     protected log: Logger = createLogger('bb-prover:rn'),
+    // Nitro HybridObject to bind proving to. Default 'BBRN' (single-runtime); the
+    // dual-generation toolchain injects the per-generation image ('BBRNV4' | 'BBRNV5').
+    bbHybridName: string = 'BBRN',
   ) {
+    this.api = new BarretenbergApiNative(bbHybridName);
     this.artifactProvider = new BundleArtifactProvider();
   }
 
