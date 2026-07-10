@@ -51,18 +51,19 @@ export interface NoircAbiRNJSI {
   abiDecodeErrorJSI(inputJson: string): string // Synchronous — runs on JS thread
 }
 
-// Install JSI bindings at module load time
-try {
-  const NoircAbiRNModule = NativeModules.NoircAbiRN as { install?: () => boolean } | undefined
-  if (NoircAbiRNModule && typeof NoircAbiRNModule.install === "function") {
-    console.log("[noirc_abi_rn] 🔧 Installing JSI bindings...")
-    const success = NoircAbiRNModule.install()
-    console.log("[noirc_abi_rn] 📊 install() returned:", success)
-  } else {
-    console.error("[noirc_abi_rn] ❌ NoircAbiRN module not found or no install() method")
+// Install JSI bindings at module load time. Each installed module writes its own
+// global: NoircAbiRN → __noircabinative (default), NoircAbiRNV4/V5 →
+// __noircabinativeV4/V5 (dual-runtime). Only linked modules are present.
+for (const name of ["NoircAbiRN", "NoircAbiRNV4", "NoircAbiRNV5"]) {
+  try {
+    const mod = (NativeModules as any)[name] as { install?: () => boolean } | undefined
+    if (mod && typeof mod.install === "function") {
+      const success = mod.install()
+      console.log(`[noirc_abi_rn] 🔧 ${name}.install() returned:`, success)
+    }
+  } catch (error) {
+    console.error(`[noirc_abi_rn] ❌ Error installing ${name}:`, error)
   }
-} catch (error) {
-  console.error("[noirc_abi_rn] ❌ Error during JSI installation:", error)
 }
 
 const jsi = (globalThis as any).__noircabinative as NoircAbiRNJSI | undefined

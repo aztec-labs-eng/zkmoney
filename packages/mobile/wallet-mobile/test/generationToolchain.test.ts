@@ -10,6 +10,10 @@ vi.mock("@obsidion/aztec-react-native-prover", () => ({
 vi.mock("@obsidion/aztec-react-native-simulator", () => ({
   ACVMRNSimulator: class {},
 }))
+// The toolchain imports these for the dual-runtime handle injection; stub so
+// the fork modules (which pull react-native) don't load under node.
+vi.mock("@aztec/noir-acvm_js", () => ({ resolveAcvmNative: () => undefined }))
+vi.mock("@aztec/noir-noirc_abi", () => ({ setNoircGeneration: () => {} }))
 
 import {
   registerToolchains,

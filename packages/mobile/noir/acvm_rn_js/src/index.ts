@@ -113,18 +113,20 @@ export function resolveAcvmNative(globalName: string = "__acvmnative"): ACVMRNJS
   return (globalThis as any)[globalName] as ACVMRNJSI | undefined
 }
 
-// Install JSI bindings at module load time
-try {
-  const ACVMRNModule = NativeModules.ACVMRN as { install?: () => boolean } | undefined
-  if (ACVMRNModule && typeof ACVMRNModule.install === "function") {
-    console.log("[acvm_rn_js] 🔧 Installing JSI bindings...")
-    const success = ACVMRNModule.install()
-    console.log("[acvm_rn_js] 📊 install() returned:", success)
-  } else {
-    console.error("[acvm_rn_js] ❌ ACVMRN module not found or no install() method")
+// Install JSI bindings at module load time. Each installed module writes its own
+// global: ACVMRN → __acvmnative (single-runtime default), ACVMRNV4/V5 →
+// __acvmnativeV4/V5 (dual-runtime). Only the modules actually linked into this
+// binary are present; the rest are absent and skipped.
+for (const name of ["ACVMRN", "ACVMRNV4", "ACVMRNV5"]) {
+  try {
+    const mod = (NativeModules as any)[name] as { install?: () => boolean } | undefined
+    if (mod && typeof mod.install === "function") {
+      const success = mod.install()
+      console.log(`[acvm_rn_js] 🔧 ${name}.install() returned:`, success)
+    }
+  } catch (error) {
+    console.error(`[acvm_rn_js] ❌ Error installing ${name}:`, error)
   }
-} catch (error) {
-  console.error("[acvm_rn_js] ❌ Error during JSI installation:", error)
 }
 
 const jsi = (globalThis as any).__acvmnative as ACVMRNJSI | undefined

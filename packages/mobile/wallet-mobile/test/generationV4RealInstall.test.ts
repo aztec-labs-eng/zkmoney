@@ -52,4 +52,13 @@ describe.skipIf(!INSTALLED)("generationV4Resolver against the real v4 install", 
     const shared = JSON.parse(fs.readFileSync(sharedPkgPath, "utf8"))
     expect(shared.version.startsWith("5.")).toBe(true)
   })
+
+  it("@aztec/foundation/crypto/poseidon resolves to the v4 mobile async shim", () => {
+    const r = resolveV4Generation(ctx, "@aztec/foundation/crypto/poseidon", { v4Root: V4_ROOT })
+    expect(r).not.toBeNull()
+    expect(r!.filePath.endsWith("metroResolvers/v4Shims/aztec-foundation/crypto/poseidon.js")).toBe(
+      true,
+    )
+    expect(fs.existsSync(r!.filePath)).toBe(true)
+  })
 })

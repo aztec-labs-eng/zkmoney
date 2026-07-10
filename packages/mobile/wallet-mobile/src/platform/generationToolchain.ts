@@ -8,14 +8,30 @@
 // generation whose native fork isn't built surfaces a clear "not packaged"
 // error at the toolchain lookup instead of silently handing back the wrong
 // version's classes and dying later with a cryptic node RPC mismatch.
+//
+// Dual-runtime seam: when both generations' symbol-namespaced native forks are
+// packaged, each GENERATIONS entry names its handles (`nativeHandles`) and this
+// binds each JSI module to that generation's image — bb via the Nitro
+// HybridObject name, acvm via an injected JSI handle, noirc ambiently (its ABI
+// encode/decode has upstream @aztec/stdlib consumers, so it can't take a
+// constructor arg). While single-runtime, `nativeHandles` is omitted and all
+// three fall back to the shared defaults ('BBRN' / __acvmnative / __noircabinative).
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
+import { resolveAcvmNative } from "@aztec/noir-acvm_js"
+import { setNoircGeneration } from "@aztec/noir-noirc_abi"
 import { GENERATIONS } from "@obsidion/core/constants"
 
 export interface GenerationToolchain {
   simulator: ACVMRNSimulator
   prover: BBRNPrivateKernelProver
+}
+
+interface NativeHandles {
+  bb?: string
+  acvm?: string
+  noirc?: string
 }
 
 type ToolchainFactory = () => GenerationToolchain
@@ -33,26 +49,33 @@ export function getGenerationToolchain(version: number): GenerationToolchain {
   return factory()
 }
 
-/** The bundled JSI classes for the generation whose native fork is compiled here. */
-function nativeToolchain(): GenerationToolchain {
-  const simulator = new ACVMRNSimulator()
-  const prover = new BBRNPrivateKernelProver(simulator)
+/**
+ * Build the real native toolchain, binding each JSI module to this generation's
+ * handle when the manifest names one; otherwise the single-runtime defaults.
+ * bb → Nitro HybridObject name (prover), acvm → injected JSI handle (simulator),
+ * noirc → ambient active-generation selector (upstream consumers).
+ */
+function makeNativeToolchain(handles?: NativeHandles): GenerationToolchain {
+  if (handles?.noirc) setNoircGeneration(handles.noirc)
+  const simulator = new ACVMRNSimulator(handles?.acvm ? resolveAcvmNative(handles.acvm) : undefined)
+  const prover = new BBRNPrivateKernelProver(simulator, undefined, handles?.bb ?? "BBRN")
   return { simulator, prover }
 }
 
+type ToolchainGen = { version: number; nativeRuntime?: boolean; nativeHandles?: NativeHandles }
+
 /**
- * Register `realFactory` for the generation marked `nativeRuntime`, a fail-loud
- * stub for the rest. Pure over its args so the registry logic is testable
- * without the native modules. When a second (v4) native fork lands, mark its
- * GENERATIONS entry `nativeRuntime` and register its v4-origin factory here.
+ * Register the real toolchain for each generation marked `nativeRuntime`
+ * (binding its `nativeHandles`), a fail-loud stub for the rest. `makeReal` is
+ * injectable so the registry logic is testable without the native modules.
  */
 export function registerToolchains(
-  generations: readonly { version: number; nativeRuntime?: boolean }[],
-  realFactory: ToolchainFactory,
+  generations: readonly ToolchainGen[],
+  makeReal: (gen: ToolchainGen) => GenerationToolchain = (gen) => makeNativeToolchain(gen.nativeHandles),
 ): void {
   for (const gen of generations) {
     if (gen.nativeRuntime) {
-      registerGenerationToolchain(gen.version, realFactory)
+      registerGenerationToolchain(gen.version, () => makeReal(gen))
     } else {
       registerGenerationToolchain(gen.version, () => {
         throw new Error(
@@ -65,4 +88,4 @@ export function registerToolchains(
   }
 }
 
-registerToolchains(GENERATIONS, nativeToolchain)
+registerToolchains(GENERATIONS)

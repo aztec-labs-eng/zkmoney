@@ -5,7 +5,20 @@ import path from "path"
 const { resolveV4Generation, isV4Origin } = require("../metroResolvers/generationV4Resolver")
 
 const V4_ROOT = path.resolve(__dirname, "fixtures/generations-v4")
+const MOBILE_FORKS_ROOT = path.resolve(__dirname, "fixtures/mobile-forks")
+const FV4_CRYPTO = path.resolve(__dirname, "fixtures/foundation-v4-crypto")
 const opts = { v4Root: V4_ROOT }
+const optsWithNativeForks = {
+  ...opts,
+  nativeForkShadowDirs: {
+    "@aztec/bb.js": path.join(MOBILE_FORKS_ROOT, "aztec-bb-js"),
+  },
+}
+const optsWithCryptoGraft = {
+  ...opts,
+  foundationV4CryptoDir: FV4_CRYPTO,
+  foundationV4Crypto: new Set(["poseidon"]),
+}
 
 // Origins
 const V4_WRAPPER_ORIGIN = "/repo/packages/mobile/obsidion/sdk-mobile-v4/src/index.ts"
@@ -23,18 +36,46 @@ describe("generationV4Resolver", () => {
     expect(require(r!.filePath).AZTEC_STACK_VERSION).toBe("v4")
   })
 
-  it("TRANSITIVE: a native-fork import from inside v4 aztec.js resolves to the v4 fork, not the shared one", () => {
+  it("TRANSITIVE: a foundation import from inside v4 aztec.js stays on the v4 copy (schemas/zod-v3 + v4 Fr intact)", () => {
     const r = resolveV4Generation(ctx(V4_TRANSITIVE_ORIGIN), "@aztec/foundation", opts)
     expect(r?.filePath).toBe(path.join(V4_ROOT, "node_modules/@aztec/foundation/index.js"))
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     expect(require(r!.filePath).FORK).toBe("v4-native-fork")
-    // and NOT the shared workspace fork path
-    expect(r!.filePath).not.toContain(`${path.sep}aztec${path.sep}foundation${path.sep}dest`)
   })
 
-  it("subpath exports walk within the v4 install", () => {
+  it("foundation subpaths (schemas/fields) stay on the v4 install — NOT shadowed (keeps zod-v3)", () => {
     const r = resolveV4Generation(ctx(V4_WRAPPER_ORIGIN), "@aztec/foundation/fields", opts)
     expect(r?.filePath).toBe(path.join(V4_ROOT, "node_modules/@aztec/foundation/fields/index.js"))
+  })
+
+  it("shadows v4-origin proving packages to the mobile native forks", () => {
+    const r = resolveV4Generation(ctx(V4_WRAPPER_ORIGIN), "@aztec/bb.js", optsWithNativeForks)
+    expect(r?.filePath).toBe(
+      path.join(MOBILE_FORKS_ROOT, "aztec-bb-js/index.js"),
+    )
+    expect(r!.filePath).not.toContain(
+      path.join("fixtures", "generations-v4", "node_modules/@aztec/bb.js"),
+    )
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    expect(require(r!.filePath).FORK).toBe("mobile-native-bb")
+  })
+
+  it("grafts v4-origin foundation bb-crypto to the native v4 crypto module (poseidon), leaving schemas on v4", () => {
+    const r = resolveV4Generation(
+      ctx(V4_WRAPPER_ORIGIN),
+      "@aztec/foundation/crypto/poseidon",
+      optsWithCryptoGraft,
+    )
+    expect(r?.filePath).toBe(path.join(FV4_CRYPTO, "poseidon/index.ts"))
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    expect(require(r!.filePath).FORK).toBe("v4-native-crypto")
+  })
+
+  it("non-grafted foundation crypto (sha256) stays on the v4 install", () => {
+    const r = resolveV4Generation(ctx(V4_WRAPPER_ORIGIN), "@aztec/foundation/crypto/sha256", optsWithCryptoGraft)
+    expect(r?.filePath).toBe(
+      path.join(V4_ROOT, "node_modules/@aztec/foundation/crypto/sha256/index.js"),
+    )
   })
 
   it("non-v4 origins decline (shared stack resolution untouched)", () => {
