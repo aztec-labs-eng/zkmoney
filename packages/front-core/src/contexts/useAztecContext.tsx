@@ -41,6 +41,16 @@ export interface InitializePXEOptions {
   simulator?: CircuitSimulator
   pendingTxStore?: IPendingTxStore
   masterKeyProvider?: MasterKeyProvider
+  /**
+   * Pre-built wallet to adopt instead of constructing one here. The generation
+   * seam: when the canonical generation's `stack` is "v4", the platform layer
+   * builds the wallet from the v4-origin sdk create path (sdk-mobile-v4, whose
+   * @aztec/* resolve to 4.3.0) and hands it in — this module's own runtime
+   * imports are the current (nightly) stack and must not touch a v4 node.
+   * When set, the other options are ignored (they were consumed by the caller's
+   * create).
+   */
+  wallet?: ObsidionWallet
 }
 
 interface AztecContextProps {
@@ -122,7 +132,8 @@ export const AztecProvider = ({
         "store" in proverOrOptions ||
         "simulator" in proverOrOptions ||
         "pendingTxStore" in proverOrOptions ||
-        "masterKeyProvider" in proverOrOptions)
+        "masterKeyProvider" in proverOrOptions ||
+        "wallet" in proverOrOptions)
     const opts: InitializePXEOptions = isOptionsBag
       ? (proverOrOptions as InitializePXEOptions)
       : {
@@ -150,6 +161,17 @@ export const AztecProvider = ({
     const isProd = network.type === Network.TESTNET
     console.log("isProd", isProd)
     try {
+      // Adoption path: the caller already built the wallet through a
+      // generation-specific create (v4 boot). Skip construction, keep the
+      // same context wiring.
+      if (opts.wallet) {
+        setObsidionWallet(opts.wallet)
+        const nodeInfo = await opts.wallet.node.getNodeInfo()
+        setRollupAddress(nodeInfo.l1ContractAddresses.rollupAddress.toString())
+        setNetworkStatus("stable")
+        return opts.wallet.pxe
+      }
+
       // console.time("createPXEService")
 
       // const node = createAztecNodeClient(network.nodeUrl, {}, fetch)

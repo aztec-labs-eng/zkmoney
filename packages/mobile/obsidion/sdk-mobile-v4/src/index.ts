@@ -14,3 +14,10 @@
 
 // Re-export the pinned v4 SDK snapshot (populated in generations/v4).
 export * from "@obsidion/sdk-impl-v4"
+
+// The v4 wallet create surface the boot path drives when the canonical
+// generation is stack:"v4" (wallet-mobile's v4BootWallet). Resolves into the
+// 4.3.0 install: via generationV4Resolver at bundle time, via the link: deps
+// in package.json at typecheck time.
+export { createAztecNodeClient } from "@aztec/aztec.js/node"
+export { getPXEConfig } from "@aztec/pxe/config"

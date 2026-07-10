@@ -105,8 +105,9 @@ const createCustomResolver = (defaultResolver) => {
     // so transitive importers pulled from the ROOT .pnpm store (e.g. @aztec/noir-noir_js
     // → @aztec/noir-acvm_js) still resolve upstream WASM — whose nodejs entry runs
     // `readFileSync(`${__dirname}/acvm_js_bg.wasm`)` at load and throws (no __dirname / no
-    // WASM in RN). Mobile is native-only, never WASM. Runs after the v4 resolver so the
-    // frozen v4 generation keeps its own copies.
+    // WASM in RN). Mobile is native-only, never WASM. v4-origin imports are
+    // shadowed inside generationV4Resolver before it routes everything else to
+    // the frozen v4 install.
     const NATIVE_FORK_MAINS = {
       "@aztec/noir-acvm_js": path.resolve(__dirname, "../../noir/acvm_rn_js/dest/index.js"),
       "@aztec/noir-noirc_abi": path.resolve(__dirname, "../../noir/noirc_abi_rn/dest/index.js"),

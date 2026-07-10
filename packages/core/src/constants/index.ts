@@ -342,6 +342,11 @@ export const GENERATIONS = [
   {
     version: 3702081260, // sandbox/harness canonical v4 rollup (:8080, pre-upgrade)
     status: "canonical",
+    stack: "v4", // wallet/PXE built from the frozen sdk snapshot (sdk-mobile-v4), 4.3.0 node_* RPC
+    // The compiled JSI runtime (nightly bb/acvm via mobile pnpm.overrides) serves this generation:
+    // its acvm/noirc crates pin noir 1d9727a6 (v4.3.0). Moves to a dedicated per-generation dynamic
+    // framework once the build-generations.sh wiring lands (native-fork plan).
+    nativeRuntime: true,
     nodeUrl: "http://localhost:8080",
     // Sandbox/harness deploy addresses (deterministic CREATE from the scripted
     // deploy — vendor/oxide/l1-contracts/script/DeployPortal.s.sol). Pinned as
@@ -363,10 +368,10 @@ export const GENERATIONS = [
   {
     version: 3984303557, // sandbox/harness registered v5 rollup (:8081) — re-pin from harness state/addresses.json .v5.version after each cut
     status: "frozen", // TODO: maybe next is beter
-    // The only native on-device runtime compiled into this binary today (JSI bb/acvm resolve to the
-    // nightly aztec via mobile pnpm.overrides). The v4 native fork isn't built yet, so its entry omits
-    // this and `generationToolchain` fail-loud-stubs it. Set on v4 once its fork lands (native-fork plan).
-    nativeRuntime: true,
+    stack: "v5", // wallet/PXE built from the current @obsidion/sdk (nightly aztec_* RPC)
+    // No nativeRuntime: v5 proving on device needs the rust-v5 fork (noir c57152f9) built and wired
+    // as a per-generation dynamic framework + a registered factory in generationToolchain (U1/U2).
+    // Until then this entry fail-loud-stubs.
     nodeUrl: "http://localhost:8081",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.

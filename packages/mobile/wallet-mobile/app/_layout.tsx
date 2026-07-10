@@ -33,6 +33,9 @@ import {
 
 import { adoptLegacyPxeStore } from "../src/utils/adoptLegacyPxeStore"
 import { getGenerationToolchain } from "../src/platform/generationToolchain"
+import { createV4BootWallet } from "../src/platform/v4BootWallet"
+import { GENERATIONS } from "@obsidion/core/constants"
+import type { GenerationManifestEntry } from "@obsidion/core/types"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsidion/sdk"
@@ -266,7 +269,28 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // `recover_account`.
           const masterKeyProvider = new MobileMasterKeyProvider(authService)
           setPxeStage("Setting up secure environment…")
-          await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
+          // Generation seam: a stack:"v4" canonical generation must build its
+          // wallet from the frozen sdk create path — front-core's nightly node
+          // client can't handshake a 4.3.0 node (see v4BootWallet).
+          const canonical = GENERATIONS.find(
+            (g: GenerationManifestEntry) => g.version === manifestCanonicalVersion(),
+          )
+          if (canonical?.stack === "v4") {
+            const wallet = await createV4BootWallet({
+              nodeUrl: currentNetwork.nodeUrl,
+              isProd: currentNetwork.type === Network.TESTNET,
+              dataDirectory: genPrefix,
+              isTestAccount: IS_TEST_ACCOUNT,
+              prover,
+              store,
+              simulator,
+              pendingTxStore,
+              masterKeyProvider,
+            })
+            await initializePXE({ wallet })
+          } else {
+            await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
+          }
           console.log("[_layout.tsx] PXE initialized")
           setPxeStage("Restoring activity…")
 

@@ -10,6 +10,8 @@
     "build": "tsc -b"
   },
   "dependencies": {
+    "@aztec/aztec.js": "link:../../generations/v4/node_modules/@aztec/aztec.js",
+    "@aztec/pxe": "link:../../generations/v4/node_modules/@aztec/pxe",
     "@obsidion/sdk-impl-v4": "link:../../generations/v4/sdk"
   }
 }

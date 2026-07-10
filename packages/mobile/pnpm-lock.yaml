@@ -483,10 +483,10 @@ importers:
         version: link:../../aztec/foundation
       '@aztec/pxe':
         specifier: v5.0.0-nightly.20260708
-        version: 5.0.0-nightly.20260708(typescript@5.9.3)(zod@4.4.3)
+        version: 5.0.0-nightly.20260708(typescript@5.9.3)
       '@aztec/simulator':
         specifier: v5.0.0-nightly.20260708
-        version: 5.0.0-nightly.20260708(typescript@5.9.3)(zod@4.4.3)
+        version: 5.0.0-nightly.20260708(typescript@5.9.3)
       '@obsidion/front-core-impl':
         specifier: link:../../../front-core
         version: link:../../../front-core
@@ -535,10 +535,10 @@ importers:
         version: link:../../aztec/foundation
       '@aztec/pxe':
         specifier: v5.0.0-nightly.20260708
-        version: 5.0.0-nightly.20260708(typescript@5.9.3)(zod@4.4.3)
+        version: 5.0.0-nightly.20260708(typescript@5.9.3)
       '@aztec/simulator':
         specifier: v5.0.0-nightly.20260708
-        version: 5.0.0-nightly.20260708(typescript@5.9.3)(zod@4.4.3)
+        version: 5.0.0-nightly.20260708(typescript@5.9.3)
       '@obsidion/sdk-impl':
         specifier: link:../../../sdk
         version: link:../../../sdk
@@ -551,6 +551,12 @@ importers:
 
   obsidion/sdk-mobile-v4:
     dependencies:
+      '@aztec/aztec.js':
+        specifier: link:../../generations/v4/node_modules/@aztec/aztec.js
+        version: link:../../generations/v4/node_modules/@aztec/aztec.js
+      '@aztec/pxe':
+        specifier: link:../../generations/v4/node_modules/@aztec/pxe
+        version: link:../../generations/v4/node_modules/@aztec/pxe
       '@obsidion/sdk-impl-v4':
         specifier: link:../../generations/v4/sdk
         version: link:../../generations/v4/sdk
@@ -10260,6 +10266,32 @@ snapshots:
       - typescript
       - utf-8-validate
 
+  '@aztec/bb-prover@5.0.0-nightly.20260708(typescript@5.9.3)':
+    dependencies:
+      '@aztec/bb.js': link:aztec/bb-rn.js
+      '@aztec/constants': 5.0.0-nightly.20260708
+      '@aztec/foundation': link:aztec/foundation
+      '@aztec/noir-noirc_abi': link:noir/noirc_abi_rn
+      '@aztec/noir-protocol-circuits-types': 5.0.0-nightly.20260708(typescript@5.9.3)
+      '@aztec/noir-types': 5.0.0-nightly.20260708
+      '@aztec/simulator': 5.0.0-nightly.20260708(typescript@5.9.3)
+      '@aztec/stdlib': 5.0.0-nightly.20260708(typescript@5.9.3)
+      '@aztec/telemetry-client': 5.0.0-nightly.20260708(typescript@5.9.3)
+      '@aztec/world-state': 5.0.0-nightly.20260708(typescript@5.9.3)
+      commander: 12.1.0
+      msgpackr: 1.11.14
+      pako: 2.1.0
+      source-map-support: 0.5.21
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+      - zod
+
   '@aztec/bb-prover@5.0.0-nightly.20260708(typescript@5.9.3)(zod@4.4.3)':
     dependencies:
       '@aztec/bb.js': link:aztec/bb-rn.js
@@ -10441,6 +10473,37 @@ snapshots:
       - supports-color
       - typescript
       - utf-8-validate
+
+  '@aztec/pxe@5.0.0-nightly.20260708(typescript@5.9.3)':
+    dependencies:
+      '@aztec/bb-prover': 5.0.0-nightly.20260708(typescript@5.9.3)
+      '@aztec/bb.js': link:aztec/bb-rn.js
+      '@aztec/builder': 5.0.0-nightly.20260708(typescript@5.9.3)
+      '@aztec/constants': 5.0.0-nightly.20260708
+      '@aztec/ethereum': 5.0.0-nightly.20260708(typescript@5.9.3)
+      '@aztec/foundation': link:aztec/foundation
+      '@aztec/key-store': 5.0.0-nightly.20260708(typescript@5.9.3)
+      '@aztec/kv-store': 5.0.0-nightly.20260708(typescript@5.9.3)
+      '@aztec/noir-protocol-circuits-types': 5.0.0-nightly.20260708(typescript@5.9.3)
+      '@aztec/noir-types': 5.0.0-nightly.20260708
+      '@aztec/protocol-contracts': 5.0.0-nightly.20260708(typescript@5.9.3)
+      '@aztec/simulator': 5.0.0-nightly.20260708(typescript@5.9.3)
+      '@aztec/standard-contracts': 5.0.0-nightly.20260708(typescript@5.9.3)
+      '@aztec/stdlib': 5.0.0-nightly.20260708(typescript@5.9.3)
+      koa: 2.16.4
+      koa-router: 13.1.1
+      lodash.omit: 4.18.0
+      sha3: 2.1.4
+      tslib: 2.8.1
+      viem: '@aztec/viem@2.38.2(typescript@5.9.3)'
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+      - zod
 
   '@aztec/pxe@5.0.0-nightly.20260708(typescript@5.9.3)(zod@4.4.3)':
     dependencies:

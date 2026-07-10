@@ -152,4 +152,23 @@ export interface GenerationManifestEntry {
    * symbol-namespaced native fork is packaged.
    */
   nativeRuntime?: boolean
+  /**
+   * Per-generation native handle NAMES for the dual-runtime seam (`generationToolchain`). When both
+   * generations' symbol-namespaced native forks are packaged, each registers a distinct handle and
+   * this names them so the toolchain binds the right one: `bb` = Nitro HybridObject (e.g. "BBRNV5"),
+   * `acvm`/`noirc` = JSI globals (e.g. "__acvmnativeV5"). Omit while single-runtime — the toolchain
+   * falls back to the shared defaults ('BBRN' / __acvmnative / __noircabinative), so the seam is inert
+   * until the native side registers the per-generation objects.
+   */
+  nativeHandles?: {
+    bb?: string
+    acvm?: string
+    noirc?: string
+  }
+  /**
+   * Which TS sdk lineage constructs this generation's wallet/PXE on device: "v4" = the frozen
+   * snapshot via @obsidion/sdk-mobile-v4 (4.3.0 `node_*` RPC), "v5" = the current @obsidion/sdk
+   * (nightly `aztec_*` RPC). Boot picks the create path from the canonical entry's value.
+   */
+  stack?: "v4" | "v5"
 }

@@ -30,9 +30,49 @@ const V4_REWRITE_SCOPES = ["@aztec/", "@obsidion/", "@oxide/"]
 const V4_ORIGIN_MARKERS = [
   `${path.sep}obsidion${path.sep}sdk-mobile-v4${path.sep}`,
   `${path.sep}generations${path.sep}v4${path.sep}`,
+  // The v4 native-crypto graft lives outside the v4 root; mark it so its own
+  // @aztec/foundation/* imports (Fr, serialize, buffer, …) route back to the v4
+  // tree, keeping v4 field types + zod-v3 schemas.
+  `${path.sep}aztec${path.sep}foundation-v4${path.sep}`,
 ]
 
 const DEFAULT_V4_ROOT = path.resolve(__dirname, "../../generations/v4")
+
+// Native-fork SHADOW (U4). The v4 tree's node_modules carries the upstream
+// Node/WASM proving packages, which can't run on device: @aztec/bb.js pulls a
+// native socket backend that imports node net/fs/child_process (Metro's
+// builtin mocks then trip `_interopNamespace`), and acvm/noirc ship WASM.
+// Resolve these v4-origin imports to the shared mobile JSI forks instead of the
+// v4 root — the SAME forks the v5 stack uses via pnpm.overrides. bb crypto is
+// generation-agnostic so this boots correctly today; the v4-pinned native
+// proving (bb-rn-v4 etc.) repoints here once those forks are packaged.
+const NATIVE_FORK_SHADOW_DIRS = {
+  "@aztec/bb.js": path.resolve(__dirname, "../../aztec/bb-rn.js"),
+  "@aztec/noir-acvm_js": path.resolve(__dirname, "../../noir/acvm_rn_js"),
+  "@aztec/noir-noirc_abi": path.resolve(__dirname, "../../noir/noirc_abi_rn"),
+}
+
+// Foundation CRYPTO graft (U4). @aztec/foundation is NOT whole-package shadowed:
+// its schemas are zod-v3 and its Fr is v4, both of which v4 @aztec/stdlib depends
+// on (the v5 fork is zod-v4 → `keyValidator._parse is not a function`). Only the
+// bb-dependent crypto — which the v4 upstream runs through a broken
+// self→BarretenbergSync (WASM) branch — is replaced by native modules grafted
+// from the v5 fork, but importing v4 Fr/serialize via @aztec/foundation/* (routed
+// back to the v4 tree). Everything else in foundation stays on the v4 install.
+const FOUNDATION_V4_CRYPTO_DIR = path.resolve(__dirname, "../../aztec/foundation-v4/src/crypto")
+const FOUNDATION_V4_CRYPTO = new Set([
+  "poseidon",
+  "pedersen",
+  "grumpkin",
+  "ecdsa",
+  "keccak",
+  "schnorr",
+  "aes128",
+  "secp256k1",
+  "bn254",
+  "keys",
+  "random",
+])
 
 function isV4Origin(originModulePath, v4Root = DEFAULT_V4_ROOT) {
   if (!originModulePath) return false
@@ -60,6 +100,7 @@ function resolveExportEntry(pkgDir, entry) {
 function resolveV4Generation(context, moduleName, options = {}) {
   const v4Root = options.v4Root || DEFAULT_V4_ROOT
   if (!isV4Origin(context && context.originModulePath, v4Root)) return null
+
   if (!V4_REWRITE_SCOPES.some((scope) => moduleName.startsWith(scope))) return null
 
   // Split "@aztec/foundation/fields" -> pkg "@aztec/foundation", subpath "./fields"
@@ -67,10 +108,33 @@ function resolveV4Generation(context, moduleName, options = {}) {
   const pkg = parts.slice(0, 2).join("/")
   const subpath = parts.length > 2 ? "./" + parts.slice(2).join("/") : "."
 
-  const pkgDir = path.join(v4Root, "node_modules", pkg)
+  // Foundation crypto graft: @aztec/foundation/crypto/<bb-dep> -> the native v4
+  // crypto module. Only the grafted set; every other foundation subpath (schemas,
+  // curves, serialize, …) falls through to the v4 install below.
+  if (pkg === "@aztec/foundation" && subpath.startsWith("./crypto/")) {
+    const mod = subpath.slice("./crypto/".length).split("/")[0]
+    const cryptoDir = options.foundationV4CryptoDir || FOUNDATION_V4_CRYPTO_DIR
+    const graftSet = options.foundationV4Crypto || FOUNDATION_V4_CRYPTO
+    if (graftSet.has(mod)) {
+      const entry = path.join(cryptoDir, mod, "index.ts")
+      if (fs.existsSync(entry)) {
+        if (DEBUG) console.log(`[resolver:gen-v4] ${moduleName} -> ${entry} (foundation-v4 crypto)`)
+        return { type: "sourceFile", filePath: entry }
+      }
+    }
+  }
+
+  // Native-fork shadow: proving packages resolve to the mobile JSI fork, not the
+  // v4 root's Node/WASM copy. Everything else routes into generations/v4.
+  const nativeForkShadowDirs = options.nativeForkShadowDirs || NATIVE_FORK_SHADOW_DIRS
+  const shadowDir = nativeForkShadowDirs[pkg]
+  const pkgDir = shadowDir || path.join(v4Root, "node_modules", pkg)
   const pkgJsonPath = path.join(pkgDir, "package.json")
   if (!fs.existsSync(pkgJsonPath)) {
-    if (DEBUG) console.log(`[resolver:gen-v4] MISS ${moduleName} (no v4 install of ${pkg})`)
+    if (DEBUG)
+      console.log(
+        `[resolver:gen-v4] MISS ${moduleName} (no ${shadowDir ? "fork" : "v4 install"} of ${pkg})`,
+      )
     return null
   }
 
