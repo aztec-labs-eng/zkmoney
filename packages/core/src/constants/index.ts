@@ -16,7 +16,9 @@ export const networks = [Network.TESTNET, Network.SANDBOX]
 
 // ── Contracts catalog ─────────────────────────────────────────────────
 
-export const CONTRACT_SERVICE_VERSION = "0.0.2"
+// Keys the address registry (`registry[version][contract].address[network]`). Each generation must
+// resolve its own slot, so this MUST differ from the frozen v4 snapshot's baked "0.0.2".
+export const CONTRACT_SERVICE_VERSION = "0.0.3"
 
 export const DEFAULT_CONTRACTS = {
   // The oxide-owned consolidated token+bridge contract. This is the ONLY
@@ -338,8 +340,8 @@ export const EXIT_BUNDLE_PROTOCOL_VERSION = 4
 // changes. Real testnet values replace these when a cutover is scheduled.
 export const GENERATIONS = [
   {
-    version: 3702081260, // sandbox/harness demoted v4 rollup (:8080)
-    status: "frozen",
+    version: 3702081260, // sandbox/harness canonical v4 rollup (:8080, pre-upgrade)
+    status: "canonical",
     nodeUrl: "http://localhost:8080",
     // Sandbox/harness deploy addresses (deterministic CREATE from the scripted
     // deploy — vendor/oxide/l1-contracts/script/DeployPortal.s.sol). Pinned as
@@ -349,8 +351,29 @@ export const GENERATIONS = [
     portalAddress: "0x8955e22c9824c1842bcabe018c5a4e277bbcc7ac",
     erc20Address: "0xe4df41fc62ceac583e854e841a8c060e53afe17a",
     bundleAsset: "exit-v4",
+    // Canonical v4 backend runs on base ports (the app's default EXPO_PUBLIC_* set).
+    services: {
+      addressRegistry: "http://localhost:8082",
+      emailRegistry: "http://localhost:5010",
+      fees: "http://localhost:5040",
+      accountService: "http://localhost:5060",
+      resolver: "http://localhost:5070",
+    },
   },
-  { version: 1095927382, status: "canonical" }, // sandbox/harness canonical v5 rollup (:8081)
+  {
+    version: 3984303557, // sandbox/harness registered v5 rollup (:8081) — re-pin from harness state/addresses.json .v5.version after each cut
+    status: "frozen", // maybe next is beter
+    nodeUrl: "http://localhost:8081",
+    // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
+    // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
+    services: {
+      addressRegistry: "http://localhost:8182",
+      emailRegistry: "http://localhost:5110",
+      fees: "http://localhost:5140",
+      accountService: "http://localhost:5160",
+      resolver: "http://localhost:5170",
+    },
+  },
 ] as const
 
 // ── Test fixtures ────────────────────────────────────────────────────

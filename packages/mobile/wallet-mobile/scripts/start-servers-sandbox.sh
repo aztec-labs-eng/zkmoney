@@ -12,12 +12,12 @@ set -e
 
 # cast send 0x959922bE3CAee4b8Cd9a407cc3ac1C251C2007B1 "mint(address)" 0xf39F…2266 --private-key 0xac0974…ff80 --rpc-url http://localhost:8545,
 
+# - node-v4 (:8880): d67c3a3d347dfe73c953ed5cd0cd3ca0224261db948f8c4d62527b4b8316c693
+# - node-v5 (:8881): 33e74264e82f0f904a4ac59ed85ee4bff2ed038ce3c372267a48d2e153bc3c7d
+
 BACKEND_DIR="$(cd "$(dirname "$0")/../../../backend" && pwd)"
 REPO_ROOT="$(cd "$BACKEND_DIR/../.." && pwd)"
 NETWORK="sandbox"
-# Must match CONTRACT_SERVICE_VERSION (@obsidion/core/constants) — the version block the
-# address-registry serves at /addresses/latest.json.
-CONTRACT_VERSION="0.0.2"
 
 WITH_ENCLAVE=0
 FORCE_DEPLOY=0
@@ -31,6 +31,10 @@ for arg in "$@"; do
   esac
 done
 
+# Per-generation contract version — must match each tree's CONTRACT_SERVICE_VERSION so the
+# address-registry serves the right slot (v5 this tree = 0.0.3, v4 alpha worktree = 0.0.2).
+CONTRACT_VERSION=$([ "$GEN" = "v4" ] && echo "0.0.2" || echo "0.0.3")
+
 # Dual-rollup harness modes (vendor/oxide/migration/harness). This tree's Aztec pin can't speak to
 # the 4.3.0 node-v4, so --v4 delegates to the alpha worktree's launcher against :8080; --v5 targets
 # harness node-v5 on :8081. Run them sequentially — both stacks use the same backend ports.
@@ -43,11 +47,17 @@ if [ "$GEN" = "v4" ]; then
   fi
   PASS_ARGS=()
   for arg in "$@"; do [ "$arg" != "--v4" ] && PASS_ARGS+=("$arg"); done
+  # Pre-upgrade v4 is canonical → base ports (its hardcoded SERVICE_PORTS clients work). PORT_OFFSET=0.
+  # (Flips to the offset band once `make upgrade` demotes v4 to frozen; see GENERATIONS[v4].services.)
+  export PORT_OFFSET="${PORT_OFFSET:-0}"
   exec "$V4_LAUNCHER" "${PASS_ARGS[@]}"
 fi
 if [ "$GEN" = "v5" ]; then
   export AZTEC_NODE_URL="${AZTEC_NODE_URL:-http://localhost:8081}"
-  echo "Harness v5 mode: AZTEC_NODE_URL=$AZTEC_NODE_URL"
+  # Pre-upgrade v5 is frozen (non-canonical) → offset band so it coexists with the canonical v4 stack
+  # on base ports. Must match GENERATIONS[v5].services (@obsidion/core).
+  export PORT_OFFSET="${PORT_OFFSET:-100}"
+  echo "Harness v5 mode: AZTEC_NODE_URL=$AZTEC_NODE_URL PORT_OFFSET=$PORT_OFFSET"
 fi
 
 prepend_path_dir() {
@@ -95,6 +105,17 @@ resolve_pnpm() {
 resolve_node
 resolve_pnpm
 
+if [ "$GEN" = "v5" ] && [ -z "${FEE_ASSET_HANDLER:-}" ]; then
+  HARNESS_ADDRS="$REPO_ROOT/vendor/oxide/migration/harness/state/addresses.json"
+  if [ -f "$HARNESS_ADDRS" ]; then
+    FEE_ASSET_HANDLER="$(node -e "const fs=require('fs'); const v=JSON.parse(fs.readFileSync(process.argv[1], 'utf8')).feeAssetHandler; if (v) process.stdout.write(v)" "$HARNESS_ADDRS")"
+    if [ -n "$FEE_ASSET_HANDLER" ]; then
+      export FEE_ASSET_HANDLER
+      echo "Harness v5 mode: FEE_ASSET_HANDLER=$FEE_ASSET_HANDLER"
+    fi
+  fi
+fi
+
 echo "Starting backend services for $NETWORK..."
 echo "Backend dir: $BACKEND_DIR"
 echo ""
@@ -125,11 +146,25 @@ if [ ! -f "$MANIFEST_PATH" ] || [ "$FORCE_DEPLOY" = "1" ]; then
 elif ! node -e "const v = require('$MANIFEST_PATH').shared?.nitroValidator; process.exit(v && !/^0x0+$/i.test(v) ? 0 : 1)" 2>/dev/null; then
   echo "Existing sandbox.json predates resolver-service/oxide-relayer/mock-tee support; redeploying."
   NEEDS_DEPLOY=1
+else
+  # Chain-liveness probe: the manifest outlives a sandbox/harness reset. If its
+  # L1 nitroValidator has no code on the live chain, every address in it is stale.
+  NV=$(node -e "process.stdout.write(require('$MANIFEST_PATH').shared.nitroValidator || '')")
+  L1_CODE=$(curl -s -X POST "${L1_RPC_URL:-http://localhost:8545}" -H 'Content-Type: application/json' \
+    -d "{\"jsonrpc\":\"2.0\",\"method\":\"eth_getCode\",\"params\":[\"$NV\",\"latest\"],\"id\":1}" \
+    | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(JSON.parse(s).result||'0x')}catch{process.stdout.write('0x')}})")
+  if [ "$L1_CODE" = "0x" ] || [ -z "$L1_CODE" ]; then
+    echo "Manifest's L1 contracts have no code on the live chain (sandbox/harness was reset); redeploying oxide stack."
+    NEEDS_DEPLOY=1
+  fi
 fi
 if [ "$NEEDS_DEPLOY" = "1" ]; then
   echo "Deploying sandbox oxide stack..."
   (cd "$BACKEND_DIR" && "${PNPM[@]}" run oxide:sandbox:deploy)
   echo ""
+  # A fresh oxide deploy means a fresh (or reset) chain — every address in
+  # deployed-contracts.json is stale too, so force the Obsidion contract redeploy.
+  FORCE_DEPLOY=1
 fi
 
 # 0c. Deploy the Obsidion-owned contracts (FPCs, identityRegistry, assertedToken, paylinks) on top
@@ -163,13 +198,22 @@ echo "Ensuring DB tables exist..."
   DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
   "${PNPM[@]}" exec tsx src/scripts/create_tables.ts 2>/dev/null) || echo "  Tables already exist"
 
+# Per-generation port offset (frozen/non-canonical uses +100; canonical/base uses 0). Must match
+# GENERATIONS[<gen>].services (@obsidion/core) — the URLs the app routes each generation to.
+PORT_OFFSET="${PORT_OFFSET:-0}"
+EMAIL_PORT=$((5010 + PORT_OFFSET))
+FEES_PORT=$((5040 + PORT_OFFSET))
+ACCOUNT_PORT=$((5060 + PORT_OFFSET))
+ADDR_PORT=$((8082 + PORT_OFFSET))
+RESOLVER_PORT=$((5070 + PORT_OFFSET))
+
 echo ""
-echo "Starting services..."
-echo "  Email Registry      → localhost:5010"
-echo "  Fees Service        → localhost:5040"
-echo "  Address Registry    → localhost:8082"
-echo "  Account Service     → localhost:5060"
-echo "  Resolver Service    → localhost:5070"
+echo "Starting services (PORT_OFFSET=$PORT_OFFSET)..."
+echo "  Email Registry      → localhost:$EMAIL_PORT"
+echo "  Fees Service        → localhost:$FEES_PORT"
+echo "  Address Registry    → localhost:$ADDR_PORT"
+echo "  Account Service     → localhost:$ACCOUNT_PORT"
+echo "  Resolver Service    → localhost:$RESOLVER_PORT"
 if [ "$WITH_ENCLAVE" = "1" ]; then
   echo "  Mock TEE Enclave    → localhost:5071"
 fi
@@ -177,7 +221,7 @@ echo ""
 
 # Kill any existing processes on these ports (5071/5001 are idempotent even without --with-enclave —
 # harmless if nothing is listening, and cleans up a prior --with-enclave run's leftovers)
-for port in 5010 5040 5060 8082 5070 5071 5001; do
+for port in $EMAIL_PORT $FEES_PORT $ACCOUNT_PORT $ADDR_PORT $RESOLVER_PORT 5071 5001; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -185,7 +229,7 @@ sleep 1
 
 # 3. Start address registry first — other services fetch L1 addresses from it
 (cd "$BACKEND_DIR/address-registry" && \
-  PORT=8082 \
+  PORT=$ADDR_PORT \
   OXIDE_SANDBOX_MANIFEST_PATH="${OXIDE_SANDBOX_MANIFEST_PATH:-sandbox.json}" \
   "${PNPM[@]}" exec tsx serve.ts) &
 PID_ADDR=$!
@@ -194,18 +238,18 @@ sleep 2
 # 4. Start all other services in background
 (cd "$BACKEND_DIR/email-registry" && \
   DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
-  NETWORK=$NETWORK \
+  PORT=$EMAIL_PORT NETWORK=$NETWORK \
   "${PNPM[@]}" exec tsx app.ts) &
 PID_EMAIL=$!
 
 (cd "$BACKEND_DIR/fees" && \
-  PORT=5040 NETWORK=$NETWORK \
+  PORT=$FEES_PORT NETWORK=$NETWORK \
   "${PNPM[@]}" exec tsx app.ts) &
 PID_FEES=$!
 
 (cd "$BACKEND_DIR/account-service" && \
   if [ -f .env.sandbox ]; then set -a; . ./.env.sandbox; set +a; fi; \
-  PORT="${PORT:-5060}" \
+  PORT="$ACCOUNT_PORT" \
   OXIDE_ACCOUNT_L1_RPC_URL="${OXIDE_ACCOUNT_L1_RPC_URL:-http://localhost:8545}" \
   "${PNPM[@]}" exec tsx app.ts) &
 PID_ACCOUNT=$!

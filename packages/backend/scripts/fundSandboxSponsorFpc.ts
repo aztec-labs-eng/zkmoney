@@ -1,13 +1,14 @@
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 import { ensureSponsorFpcFunded } from "../src/ensureSponsorFpcFunded.js"
 import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
 
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_REGISTRY_PATH = "address-registry/deployed-contracts.json"
-const DEFAULT_VERSION = "0.0.2"
+const DEFAULT_VERSION = CONTRACT_SERVICE_VERSION
 
 function env(name: string, fallback: string): string {
   return process.env[name] || fallback

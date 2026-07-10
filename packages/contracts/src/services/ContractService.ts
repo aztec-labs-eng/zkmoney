@@ -442,9 +442,16 @@ export class ContractService {
     if (!this.registryData) {
       await this.fetchAddressesForRegistry()
     }
-    const l1 = this.registryData?.l1Addresses?.[this.network]
+    // L1 addresses are versioned (registry[version].l1Addresses[network]) so v4/v5 coexist; fall
+    // back to the legacy top-level slot for pre-versioning registry files.
+    const version = await this.storage.getLocalVersion()
+    const l1 =
+      (this.registryData as any)?.[version]?.l1Addresses?.[this.network] ??
+      this.registryData?.l1Addresses?.[this.network]
     if (!l1) {
-      throw new Error(`No L1 addresses found for network "${this.network}" in registry`)
+      throw new Error(
+        `No L1 addresses found for network "${this.network}" (version "${version}") in registry`,
+      )
     }
     return {
       token: l1.token,

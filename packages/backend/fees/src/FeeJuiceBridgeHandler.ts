@@ -3,6 +3,7 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { createLogger, Logger } from "@aztec/foundation/log"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
@@ -126,8 +127,27 @@ export class FeeJuiceBridgeHandler {
    */
   private async initialize(): Promise<void> {
     if (!this.portalManager) {
-      this.portalManager = await L1FeeJuicePortalManager.new(
-        this.wallet.node,
+      const {
+        l1ContractAddresses: {
+          feeJuiceAddress,
+          feeJuicePortalAddress,
+          feeAssetHandlerAddress,
+        },
+      } = await this.wallet.node.getNodeInfo()
+      if (feeJuiceAddress.isZero() || feeJuicePortalAddress.isZero()) {
+        throw new Error("Portal or token not deployed on L1")
+      }
+      const configuredHandler = process.env.FEE_ASSET_HANDLER
+      const handlerAddress =
+        feeAssetHandlerAddress && !feeAssetHandlerAddress.isZero()
+          ? feeAssetHandlerAddress
+          : configuredHandler
+            ? EthAddress.fromString(configuredHandler)
+            : undefined
+      this.portalManager = new L1FeeJuicePortalManager(
+        feeJuicePortalAddress,
+        feeJuiceAddress,
+        handlerAddress,
         this.l1Client,
         this.logger,
       )
@@ -214,29 +234,29 @@ export class FeeJuiceBridgeHandler {
 
     this.logger.info(`Bridging ${amount} fee juice to ${recipient.toString()}`)
 
-    // NOTE: The Aztec SDK's bridgeTokensPublic `mint` param is broken (commented out in v3.0.0-devnet.20251212),
-    // cuz the code has bugs in minting which blocked us from bridging for testnet.
-    // so we need to manually mint before bridging when mint=true
+    // Mint locally only when the L1 sender is actually short. The aztec.js
+    // bridge helper mints unconditionally when `mint=true`, so after any manual
+    // mint we still deposit with `mint=false`.
+    let l1Balance = await this.getL1Balance()
     if (mint) {
-      const currentBalance = await this.getL1Balance()
-      this.logger.info(`Current L1 balance: ${currentBalance}`)
+      this.logger.info(`Current L1 balance: ${l1Balance}`)
 
-      if (currentBalance < amount) {
+      if (l1Balance < amount) {
         this.logger.info(`Insufficient L1 balance, minting fee juice...`)
         await this.mintOnL1()
+        l1Balance = await this.getL1Balance()
       }
     }
 
     // Bridge tokens from L1 to L2
-    // mint=true only for sandbox (pre-mints on L1 handler before bridging)
+    // Minting, when needed, has already happened above.
     // For testnet, L1 account must already hold fee juice tokens
-    const shouldMint = mint ?? false
+    const shouldMint = false
     this.logger.info(
       `bridgeTokensPublic: recipient=${recipient.toString()}, amount=${amount}, mint=${shouldMint}`,
     )
 
     // Check L1 balance before bridging
-    const l1Balance = await this.getL1Balance()
     this.logger.info(`L1 fee juice balance: ${l1Balance}`)
     if (!shouldMint && l1Balance < amount) {
       this.logger.warn(

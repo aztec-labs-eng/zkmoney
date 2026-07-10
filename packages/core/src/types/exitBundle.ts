@@ -117,6 +117,20 @@ export type GenerationStatus = "frozen" | "canonical"
  * registry (`getCanonicalRollup()`) stays the runtime source of truth — a
  * follow-up adds the cross-check.
  */
+/**
+ * Per-generation backend service URLs. Present on frozen entries whose stack must reach a
+ * SEPARATE service instance from the canonical one (both generations run live at once, on distinct
+ * ports). Canonical entries omit this and use the app's base `EXPO_PUBLIC_*` URLs. Each generation's
+ * stack passes these into its ContractService/clients, overriding the hardcoded `SERVICE_PORTS`.
+ */
+export interface GenerationServices {
+  addressRegistry?: string
+  emailRegistry?: string
+  fees?: string
+  accountService?: string
+  resolver?: string
+}
+
 export interface GenerationManifestEntry {
   /** On-chain rollup version number (the portal's ROLLUP_VERSION). */
   version: number
@@ -129,4 +143,6 @@ export interface GenerationManifestEntry {
   erc20Address?: string
   /** Exit-bundle asset name (frozen entries), e.g. "exit-v4". */
   bundleAsset?: string
+  /** Per-generation backend service URLs (frozen entries); routed to by the active generation. */
+  services?: GenerationServices
 }

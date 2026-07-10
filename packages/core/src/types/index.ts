@@ -501,6 +501,7 @@ export type {
   ExitBundleMessage,
   GenerationStatus,
   GenerationManifestEntry,
+  GenerationServices,
 } from "./exitBundle.js"
 
 // ── Generation stack (migration seam) ────────────────────────────────

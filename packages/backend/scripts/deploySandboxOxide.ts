@@ -637,9 +637,11 @@ function mergeRegistryFallback(params: {
   if (existsSync(params.registryPath)) {
     registry = JSON.parse(readFileSync(params.registryPath, "utf8"))
   }
-  registry.l1Addresses = registry.l1Addresses || {}
-  registry.l1Addresses[params.network] = {
-    ...(registry.l1Addresses[params.network] || {}),
+  // Versioned so v4/v5 L1 addresses coexist: registry[contractVersion].l1Addresses[network].
+  const versionBlock = (registry[params.contractVersion] = registry[params.contractVersion] || {})
+  versionBlock.l1Addresses = versionBlock.l1Addresses || {}
+  versionBlock.l1Addresses[params.network] = {
+    ...(versionBlock.l1Addresses[params.network] || {}),
     token: params.token,
     portal: params.portal,
   }

@@ -21,7 +21,11 @@ VENDOR_SHA="$(git -C "$VENDOR" rev-parse HEAD)"
 
 CIRCUIT_JSON="$VENDOR/noir-projects/resolver_circuit/target/resolver_circuit.json"
 CIRCUIT_VK="$VENDOR/noir-projects/resolver_circuit/target/keys/vk"
-[[ -f "$CIRCUIT_JSON" && -f "$CIRCUIT_VK" ]] || {
+CIRCUIT_PINNED_JSON="$VENDOR/noir-projects/resolver_circuit/pinned/resolver_circuit.json"
+CIRCUIT_PINNED_VK="$VENDOR/noir-projects/resolver_circuit/pinned/vk"
+RUNTIME_CIRCUIT_PINNED_JSON="$WORKDIR/noir-projects/resolver_circuit/pinned/resolver_circuit.json"
+RUNTIME_CIRCUIT_PINNED_VK="$WORKDIR/noir-projects/resolver_circuit/pinned/vk"
+[[ -f "$CIRCUIT_JSON" && -f "$CIRCUIT_VK" && -f "$CIRCUIT_PINNED_JSON" && -f "$CIRCUIT_PINNED_VK" ]] || {
   echo "ERROR: resolver_circuit artifacts not found. Run scripts/build-oxide-resolver-circuit.sh first." >&2
   exit 1
 }
@@ -42,13 +46,16 @@ fi
 REBUILD=0
 [[ "${1:-}" == "--rebuild" ]] && REBUILD=1
 
-if [[ ! -f "$WORKDIR/yarn-project/resolver-service/dest/main.js" || "$REBUILD" == "1" || "$(cat "$STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]]; then
+if [[ ! -f "$WORKDIR/yarn-project/resolver-service/dest/main.js" || "$REBUILD" == "1" || "$(cat "$STAMP" 2>/dev/null)" != "$VENDOR_SHA" || ! -f "$RUNTIME_CIRCUIT_PINNED_JSON" || ! -f "$RUNTIME_CIRCUIT_PINNED_VK" ]]; then
   echo "== building resolver-service runtime copy in $WORKDIR (vendor $VENDOR_SHA) =="
   mkdir -p "$WORKDIR"
   rsync -a --delete --exclude node_modules --exclude dest "$VENDOR/yarn-project" "$WORKDIR/"
   mkdir -p "$WORKDIR/noir-projects/resolver_circuit/target/keys"
   cp "$CIRCUIT_JSON" "$WORKDIR/noir-projects/resolver_circuit/target/"
   cp "$CIRCUIT_VK" "$WORKDIR/noir-projects/resolver_circuit/target/keys/"
+  mkdir -p "$WORKDIR/noir-projects/resolver_circuit/pinned"
+  cp "$CIRCUIT_PINNED_JSON" "$WORKDIR/noir-projects/resolver_circuit/pinned/"
+  cp "$CIRCUIT_PINNED_VK" "$WORKDIR/noir-projects/resolver_circuit/pinned/"
   # resolver-service's dependency chain (@oxide/oxide-client / @oxide/noir-contracts.js) also reads
   # the oxide_token_contract + sipa_broadcaster_contract artifacts — same source oxide-relayer/run.sh
   # copies from: this repo's own pre-built copy (matches the deployed bytecode's class id).

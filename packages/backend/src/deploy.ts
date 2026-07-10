@@ -20,7 +20,7 @@ import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
 import { FeePaymentMethod, FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
 import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import {
   SendInteractionOptions,
   DeployOptions as AztecDeployOptions,
@@ -40,6 +40,7 @@ import {
   TokenService,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
+  getBlockBaseMaxFees,
   getAppAttestCertChainVkeyHash,
   getAppAttestRootCaHash,
   Network,
@@ -401,6 +402,7 @@ function getSavedArtifactHash(contractName: string, options: DeployOptions): str
  * (the CREATE2 stealth factory this used to write is retired).
  */
 function saveL1Addresses(
+  version: string,
   network: string,
   addresses: { token: string; portal: string },
   registryPath: string = DEFAULT_REGISTRY_PATH,
@@ -414,10 +416,13 @@ function saveL1Addresses(
     console.warn(`Could not read existing registry, creating new one`)
   }
 
-  const l1Addresses = (registry.l1Addresses as Record<string, unknown>) || {}
+  // Versioned so v4 (0.0.2) and v5 (0.0.3) L1 addresses coexist: registry[version].l1Addresses[network].
+  const versionBlock = (registry[version] as Record<string, unknown>) || {}
+  const l1Addresses = (versionBlock.l1Addresses as Record<string, unknown>) || {}
   const existing = (l1Addresses[network] as Record<string, unknown>) || {}
   l1Addresses[network] = { ...existing, ...addresses }
-  registry.l1Addresses = l1Addresses
+  versionBlock.l1Addresses = l1Addresses
+  registry[version] = versionBlock
 
   writeFileSync(registryPath, JSON.stringify(registry, null, 2))
   console.log(`   📝 Saved L1 addresses for ${network} to registry`)
@@ -454,9 +459,7 @@ async function setupFeePaymentMethod(
         wallet.setOwnSponsorFPCAddress(existingOurFPC)
 
         // Use ObsidionFeeJuicePaymentMethod for our FPC (correct class!)
-        const gasSettings = GasSettings.fallback({
-          maxFeesPerGas: await wallet.node.getCurrentMinFees(),
-        })
+        const gasSettings = await createDeploymentGasSettings(wallet)
         return new ObsidionFeeJuicePaymentMethod(existingOurFPC, gasSettings)
       }
     } catch (error) {
@@ -487,6 +490,20 @@ async function setupFeePaymentMethod(
     }
     throw error
   }
+}
+
+async function createDeploymentGasSettings(
+  wallet: ObsidionWalletBackend,
+  maxFeesMultiplier = 1,
+): Promise<GasSettings> {
+  const [maxFeesPerGas, { txsLimits }] = await Promise.all([
+    getBlockBaseMaxFees(wallet.node),
+    wallet.node.getNodeInfo(),
+  ])
+  return GasSettings.fallback({
+    maxFeesPerGas: maxFeesPerGas.mul(maxFeesMultiplier),
+    gasLimits: Gas.from(txsLimits.gas),
+  })
 }
 
 // Amount of fee juice to bridge to the admin account on its first deploy.
@@ -641,9 +658,7 @@ async function createSendOptions(
       from,
       fee: {
         paymentMethod: feePaymentMethod,
-        gasSettings: GasSettings.fallback({
-          maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(2),
-        }),
+        gasSettings: await createDeploymentGasSettings(wallet, 2),
       },
     }
   }
@@ -671,9 +686,7 @@ async function createDeployOptions(
       ...additionalOptions,
       fee: {
         paymentMethod: feePaymentMethod,
-        gasSettings: GasSettings.fallback({
-          maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(2),
-        }),
+        gasSettings: await createDeploymentGasSettings(wallet, 2),
       },
     }
   }
@@ -1673,7 +1686,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         if (!obsidionFpcFeeMethod && ownFpcAddress) {
           obsidionFpcFeeMethod = new ObsidionFeeJuicePaymentMethod(
             ownFpcAddress,
-            GasSettings.fallback({ maxFeesPerGas: await wallet.node.getCurrentMinFees() }),
+            await createDeploymentGasSettings(wallet),
           )
         }
 
@@ -1706,6 +1719,31 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const errorMsg = error instanceof Error ? error.message : String(error)
         console.error(`   ❌ Failed to deploy ObsidionFPC: ${errorMsg}`)
         errors.push({ contractName: DEFAULT_CONTRACTS.obsidionFPC, error: errorMsg })
+      }
+    }
+  }
+
+  // Sandbox check-and-fund for the ObsidionFPC: same failure shape as the
+  // sponsorFPC — a crash between its deploy and its funding leaves it at zero,
+  // and reruns take the skip path which funds nothing.
+  if (network === Network.SANDBOX) {
+    const obsidionFpcToFund = await contractService.getContractAddress(
+      DEFAULT_CONTRACTS.obsidionFPC,
+    )
+    if (obsidionFpcToFund) {
+      try {
+        const { ensureSponsorFpcFunded } = await import("./ensureSponsorFpcFunded.js")
+        await ensureSponsorFpcFunded({
+          wallet,
+          from: adminAccount,
+          paymentMethod: sandboxBootstrapPaymentMethod,
+          sponsorFpcAddress: obsidionFpcToFund,
+          l1RpcUrl,
+        })
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error)
+        console.error(`   ❌ ObsidionFPC funding check failed: ${errorMsg}`)
+        errors.push({ contractName: "obsidionFPC:funding", error: errorMsg })
       }
     }
   }
@@ -1798,7 +1836,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         if (!passwordFpcFeeMethod && ownFpcAddress) {
           passwordFpcFeeMethod = new ObsidionFeeJuicePaymentMethod(
             ownFpcAddress,
-            GasSettings.fallback({ maxFeesPerGas: await wallet.node.getCurrentMinFees() }),
+            await createDeploymentGasSettings(wallet),
           )
         }
 
@@ -1920,8 +1958,14 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         throw new Error("GOOGLE_CLIENT_ID or EMAIL_REGISTRY_URL is not set")
       }
 
-      const networkId =
-        (await (await wallet.node.getBlock(BlockNumber(1)))?.hash())?.toString() || ""
+      const firstBlock = (await wallet.node.getBlock(BlockNumber(1))) as
+        | { hash?: unknown }
+        | undefined
+      const firstBlockHash =
+        typeof firstBlock?.hash === "function"
+          ? await (firstBlock.hash as () => Promise<unknown> | unknown)()
+          : firstBlock?.hash
+      const networkId = firstBlockHash?.toString() || ""
 
       const emailRegistryServer = new OidcKeyRegistryServer(
         wallet,
@@ -2012,7 +2056,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   try {
     const regPath = options.registryPath || DEFAULT_REGISTRY_PATH
     const regData = JSON.parse(readFileSync(regPath, "utf8"))
-    const l1Addrs = regData?.l1Addresses?.[network]
+    const l1Addrs = regData?.[options.version]?.l1Addresses?.[network] ?? regData?.l1Addresses?.[network]
     if (l1Addrs && !skipL1Load) {
       if (!l1PortalAddress && l1Addrs.portal) l1PortalAddress = l1Addrs.portal
       if (!l1TokenAddress && l1Addrs.token) l1TokenAddress = l1Addrs.token
@@ -2074,6 +2118,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         console.log(`   ✅ TestERC20: ${l1TokenAddress}`)
 
         saveL1Addresses(
+          options.version,
           network,
           {
             token: l1TokenAddress!,
