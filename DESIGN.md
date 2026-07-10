@@ -136,7 +136,7 @@ Step 2 transitively proves knowledge of the master secret: only someone who can 
 `tsk_m` can produce an address that matches.
 
 **Trust assumption:** the master secret never leaves the device. The mobile app gates reads of it
-behind Face ID (`MobileAlphaAuthService` → `SecureKeys.*` JSI bindings → iOS Keychain). In test mode
+behind Face ID with a device-passcode fallback (`MobileAlphaAuthService` → `SecureKeys.*` JSI bindings → iOS Keychain), so the MSK stays reachable when Face ID is unavailable or not enrolled. In test mode
 it sits in plain `AsyncStorage` — that is why a release build refuses to run with
 `IS_TEST_ACCOUNT=true`.
 
@@ -804,12 +804,13 @@ transactions and races from the previous session.
 
 In test mode the auth service is `TestAlphaAuthService` + `TestModeAsyncStorageMasterKeyVault`
 (plain AsyncStorage, ECDSA K256). In production it's `MobileAlphaAuthService` → `SecureKeys.*` JSI
-bindings → iOS Keychain (Face-ID-gated).
+bindings → iOS Keychain (Face-ID-gated, device-passcode fallback).
 
 `PXEInitializer` warms the master-secret cache eagerly: right after the auth-service singleton is
 constructed (and after the cross-mode test-residue guard) it fires a fire-and-forget
 `authService.getSecretKey()`, gated on `AccountStorage.hasAccount()`. Reading the
-`.biometryAny`-protected MSK Keychain slot is what triggers Face ID, so warming it here surfaces the
+`[.biometryAny, .or, .devicePasscode]`-protected MSK Keychain slot is what triggers the unlock
+prompt (Face ID, or device passcode as fallback), so warming it here surfaces the
 unlock prompt at the **start** of the loading screen — concurrently with the slow `createStore` /
 `initializePXE` work — instead of lazily in `useAccount` (`getAccountContract` → `getSecretKey`)
 _after_ PXE init resolves, which previously made the prompt appear near the end of boot. The warm-up
@@ -819,7 +820,7 @@ in-flight reads — so the later `useAccount` read (and any encrypted-store cons
 collapses onto the one Keychain round-trip and never re-prompts. It is called on the singleton
 directly (never via the `useAuthenticator` React hook) to preserve the FIX-CRIT1 auth↔wallet↔PXE
 boot-deadlock guard, gated on `hasAccount()` so a fresh-install / onboarding device never prompts,
-and on Face ID cancel `getSecretKey()` resolves `undefined` (it does not throw) leaving the cache
+and on unlock cancel (Face ID or passcode) `getSecretKey()` resolves `undefined` (it does not throw) leaving the cache
 cold so `useAccount`'s existing `retryUnlock` path re-prompts unchanged.
 
 #### 3.4.2 SwiftUI native screens via Expo Modules
