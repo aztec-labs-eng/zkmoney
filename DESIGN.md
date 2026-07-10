@@ -87,7 +87,7 @@ delegated to module contracts and cost ~107k extra gates per tx).
 
 | Auth                                                | When                                                                              |
 | --------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `WEB_AUTHN` (P-256, domain-bound to `obsidion.xyz`) | Production.                                                                       |
+| `WEB_AUTHN` (P-256, domain-bound to `auth.zk.money`) | Production.                                                                       |
 | `ECDSA_K256`                                        | Test mode (`EXPO_PUBLIC_IS_TEST_ACCOUNT=true`) — no biometrics, used for Maestro. |
 | `SCHNORR`, `MULTISIG`                               | Reserved; not wired in alpha.                                                     |
 
@@ -109,7 +109,7 @@ that were never initialized — needed because a user can lose their passkey bef
 
 #### 2.1.1 Recovery via master-secret-key derivation
 
-Problem: passkeys are domain-bound. If `obsidion.xyz` is unreachable (or the user's iCloud Keychain
+Problem: passkeys are domain-bound. If `auth.zk.money` is unreachable (or the user's iCloud Keychain
 doesn't have the passkey on a new device), the user cannot sign. They _can_, however, still have the
 master secret key (stored in iCloud Keychain on the original device; the master key has its own
 backup path).
@@ -218,7 +218,11 @@ on Vercel whose current job is serving the `apple-app-site-association` file
 `YL5MS3Z639.xyz.obsidion.mobile`. With the app uninstalled the browser falls back to that (currently
 blank) page — `vercel.json` rewrites `/claim` and `/request` to `index.html` so the bare path (the
 payload is fragment-only, never sent to the host) renders instead of 404ing; the paylink UI will
-land in this package later. DNS CNAMEs to Vercel live in `iac/dns/records.tf`. In-app
+land in this package later. DNS CNAMEs to Vercel live in `iac/dns/records.tf`.
+
+**WebAuthn RP domain (`auth.zk.money`):** passkey credentials are a separate association from paylink universal links, so they live on their own host. `auth.zk.money` is the WebAuthn Relying Party — `PASSKEY_RP_ID` in `packages/mobile/wallet-mobile/src/platform/passkey/rp.ts`, mirrored by the `webcredentials:auth.zk.money` entitlement (both `*.entitlements` + `app.json`). It is served by `packages/auth-web`, a second static Vercel site (kept separate from paylink-web so the RP files are not co-served on paylink domains) whose `.well-known/apple-app-site-association` names the app as a `webcredentials` app, and whose `.well-known/webauthn` related-origins file grants other origins (currently `recovery.zk.money`) the right to use this RP. The RP cutover from the prior `obsidion.xyz` binding invalidates existing passkeys; the synced passkey identity map (`PasskeyIdentityMapStore`) handles this via a schema-version bump (`IDENTITY_MAP_VERSION` 1 → 2) — a pre-cutover document is dropped on read and each entry is now tagged with the RP it was registered under, so obsidion.xyz-era credentials never resolve and the user re-registers under `auth.zk.money`. Deploy order is load-bearing: `auth.zk.money` must serve its AASA and Apple's CDN must cache it (~24h) before an app build carrying the flipped RP ships, or passkey ceremonies fail.
+
+In-app
 routing of an opened **claim** link runs through `usePaylinkDeeplink`, which normalises the link and
 presents the global claim sheet; a `/request` link is normalised by `useRequestDeeplink` (mounted at
 the root via `PaymentRequestClaimMount`) and routed to the Send tab as `?openRequest=<fragment>`,

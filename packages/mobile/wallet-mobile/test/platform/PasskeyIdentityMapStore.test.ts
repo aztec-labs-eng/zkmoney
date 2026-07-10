@@ -22,10 +22,45 @@ describe("PasskeyIdentityMapStore", () => {
     await store.upsert("cred-1", { usertag: "alice", l2Address: "0xABC" })
 
     const doc = JSON.parse(backend.value!)
-    expect(doc.version).toBe(1)
+    expect(doc.version).toBe(2)
     expect(doc.entries["cred-1"].usertag).toBe("alice")
     expect(doc.entries["cred-1"].l2Address).toBe("0xabc") // lowercased
+    expect(doc.entries["cred-1"].rpId).toBe("auth.zk.money")
     expect(doc.entries["cred-1"].updatedAt).toBeGreaterThan(0)
+  })
+
+  it("drops a pre-cutover (version 1) document so obsidion.xyz creds never resolve", async () => {
+    const backend = new FakeBackend()
+    // A v1 document as written by the obsidion.xyz-era app (no rpId tag).
+    backend.value = JSON.stringify({
+      version: 1,
+      entries: { "old-cred": { usertag: "alice", l2Address: "0xabc", updatedAt: 1 } },
+    })
+    const store = new PasskeyIdentityMapStore(backend)
+
+    expect(await store.lookup("old-cred")).toBeNull()
+    expect(await store.entries()).toEqual({})
+
+    // The next write re-versions the document and drops the stale entry.
+    await store.upsert("new-cred", { usertag: "bob", l2Address: "0xdef" })
+    const doc = JSON.parse(backend.value!)
+    expect(doc.version).toBe(2)
+    expect(Object.keys(doc.entries)).toEqual(["new-cred"])
+  })
+
+  it("drops entries tagged with a different RP", async () => {
+    const backend = new FakeBackend()
+    backend.value = JSON.stringify({
+      version: 2,
+      entries: {
+        "auth-cred": { usertag: "alice", l2Address: "0xaa", rpId: "auth.zk.money", updatedAt: 2 },
+        "old-cred": { usertag: "bob", l2Address: "0xbb", rpId: "obsidion.xyz", updatedAt: 2 },
+      },
+    })
+    const store = new PasskeyIdentityMapStore(backend)
+
+    expect((await store.lookup("auth-cred"))?.usertag).toBe("alice")
+    expect(await store.lookup("old-cred")).toBeNull()
   })
 
   it("merges partial patches without dropping existing fields", async () => {
