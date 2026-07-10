@@ -24,10 +24,7 @@ import {
   isSecurityKeyPrfSupported,
 } from "./prfOsFloor"
 import { PasskeyCreateError } from "./passkeyCreateError"
-
-// RP ID for iOS passkey domain
-const PASSKEY_RP_ID = "obsidion.xyz"
-const PASSKEY_RP_NAME = "zk.money"
+import { PASSKEY_RP_ID, PASSKEY_RP_NAME } from "./rp"
 
 /** Both PRF outputs from one dual-salt ceremony, keyed by slot (an authenticator
  * may return only one, so both are optional in RESULTS). */

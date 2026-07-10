@@ -17,6 +17,12 @@ importers:
 
   .: {}
 
+  packages/auth-web:
+    devDependencies:
+      vite:
+        specifier: ^6.0.11
+        version: 6.4.3(@types/node@22.19.20)(jiti@1.21.7)(tsx@4.22.4)
+
   packages/backend:
     dependencies:
       '@aws-sdk/client-ssm':
