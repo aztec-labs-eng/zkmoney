@@ -91,7 +91,7 @@ export type ProtocolCircuitResultBinary = {
 // ============================================================================
 
 // JSI module installed on globalThis by native
-interface ACVMRNJSI {
+export interface ACVMRNJSI {
   executeProtocolCircuit(
     acirBytes: ArrayBuffer,
     witnessPairs: Array<[number, string]>,
@@ -101,6 +101,16 @@ interface ACVMRNJSI {
     witnessPairs: Array<[number, string]>,
   ): Promise<ArrayBuffer>
   resumeExecuteUserCircuit(token: string, responses: any[][]): Promise<ArrayBuffer>
+}
+
+/**
+ * Resolve the native ACVM handle for a generation. Default is the single-runtime
+ * global `__acvmnative`; the dual-generation runtime installs `__acvmnativeV4` /
+ * `__acvmnativeV5` and the simulator injects the matching one. Returns undefined
+ * if that generation's native fork isn't installed.
+ */
+export function resolveAcvmNative(globalName: string = "__acvmnative"): ACVMRNJSI | undefined {
+  return (globalThis as any)[globalName] as ACVMRNJSI | undefined
 }
 
 // Install JSI bindings at module load time
@@ -175,8 +185,10 @@ function createExecutionError(rejection: unknown): ExecutionError {
 export async function beginExecuteUserCircuit(
   acirBytes: Uint8Array,
   witness: Array<[number, string]>,
+  handle?: ACVMRNJSI,
 ): Promise<BeginOrResumeResult> {
-  if (!hasJSI || !jsi) {
+  const j = handle ?? jsi
+  if (typeof j?.beginExecuteUserCircuit !== "function") {
     throw new Error("JSI not available - cannot execute circuit")
   }
 
@@ -186,7 +198,7 @@ export async function beginExecuteUserCircuit(
 
   let resultAB: ArrayBuffer
   try {
-    resultAB = await jsi.beginExecuteUserCircuit(acirAB, witness)
+    resultAB = await j.beginExecuteUserCircuit(acirAB, witness)
   } catch (rejection) {
     throw createExecutionError(rejection)
   }
@@ -216,14 +228,16 @@ export async function beginExecuteUserCircuit(
 export async function resumeExecuteUserCircuit(
   token: string,
   responses: any[][],
+  handle?: ACVMRNJSI,
 ): Promise<BeginOrResumeResult> {
-  if (!hasJSI || !jsi) {
+  const j = handle ?? jsi
+  if (typeof j?.resumeExecuteUserCircuit !== "function") {
     throw new Error("JSI not available - cannot execute circuit")
   }
 
   let resultAB: ArrayBuffer
   try {
-    resultAB = await jsi.resumeExecuteUserCircuit(token, responses)
+    resultAB = await j.resumeExecuteUserCircuit(token, responses)
   } catch (rejection) {
     throw createExecutionError(rejection)
   }
@@ -248,8 +262,10 @@ export async function resumeExecuteUserCircuit(
 export async function executeProtocolCircuit(
   acirBytes: Uint8Array,
   witness: Array<[number, string]>,
+  handle?: ACVMRNJSI,
 ): Promise<ProtocolCircuitResultBinary> {
-  if (!hasJSI || !jsi) {
+  const j = handle ?? jsi
+  if (typeof j?.executeProtocolCircuit !== "function") {
     throw new Error("JSI not available - cannot execute circuit")
   }
 
@@ -258,7 +274,7 @@ export async function executeProtocolCircuit(
   const acirAB = buffer.slice(byteOffset, byteOffset + byteLength) as ArrayBuffer
 
   const t_jsi = performance.now()
-  const resultAB = await jsi.executeProtocolCircuit(acirAB, witness)
+  const resultAB = await j.executeProtocolCircuit(acirAB, witness)
   const jsi_ms = performance.now() - t_jsi
 
   const t_unpack = performance.now()
@@ -287,9 +303,10 @@ export async function executeCircuit(
   program: Uint8Array,
   initialWitness: Map<number, string>,
   foreignCallHandler: ForeignCallHandler,
+  handle?: ACVMRNJSI,
 ): Promise<Map<number, string>> {
   const witnessPairs = Array.from(initialWitness.entries())
-  let res = await beginExecuteUserCircuit(program, witnessPairs)
+  let res = await beginExecuteUserCircuit(program, witnessPairs, handle)
 
   while (!res.done) {
     const responses: ForeignCallOutput[] = []
@@ -297,7 +314,7 @@ export async function executeCircuit(
       const response = await foreignCallHandler(request.name, request.args)
       responses.push(...response)
     }
-    res = await resumeExecuteUserCircuit(res.token, responses as any)
+    res = await resumeExecuteUserCircuit(res.token, responses as any, handle)
   }
 
   return new Map(res.partialWitness)

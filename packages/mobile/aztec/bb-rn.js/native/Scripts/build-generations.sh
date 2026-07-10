@@ -4,13 +4,10 @@
 #
 #   BBRN_v4.xcframework — wraps the current (v4-pinned) static build's slices.
 #   BBRN_v5.xcframework — builds native/Rust-v5 (barretenberg-rs
-#     5.0.0-nightly.20260701, ported glue; prebuilt bb → fast) for device +
-#     simulator, then wraps the cargo outputs.
-#
-# Note: the v5 crate's acir/acvm git pins still track the v4 noir rev — the
-# glue compiles and bb proves, but the matching v5 noir rev should land with
-# the full mobile v5 bump (runtime ACIR-format compatibility for real
-# app circuits).
+#     5.0.0-nightly.20260708, ported glue; prebuilt bb → fast) for device +
+#     simulator, then wraps the cargo outputs. Its acir/acvm pin noir c57152f9
+#     (aztec 5.0.0-nightly.20260708), so ACIR from real v5 app circuits
+#     deserializes.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"          # native/
@@ -29,7 +26,7 @@ echo "🏗  Generation v5: building $V5_CRATE"
 echo "──────────────────────────────────────────────"
 [ -d "$V5_CRATE" ] || { echo "❌ $V5_CRATE missing"; exit 1; }
 cd "$V5_CRATE"
-export BARRETENBERG_VERSION="5.0.0-nightly.20260701"
+export BARRETENBERG_VERSION="5.0.0-nightly.20260708"
 for TARGET in aarch64-apple-ios aarch64-apple-ios-sim; do
   echo "📦 cargo build --release --target $TARGET"
   rustup run "$RUST_TOOLCHAIN" cargo build --release --target "$TARGET"
