@@ -20,6 +20,8 @@ struct ReceiveDetailSheet: View {
     /// The connected wallet address funds are received from (display-truncated).
     let fromAddress: String
     let dateText: String
+    /// Formatted deposit fee, e.g. "$0.25"; "Free" when the fee is unknown.
+    var feeText: String = "Free"
     let estimatedTime: String
     let currency: String
     let networkName: String
@@ -99,7 +101,7 @@ struct ReceiveDetailSheet: View {
                 Text(dateText).font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
             }
             row(label: "Fees") {
-                Text("Free").font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
+                Text(feeText).font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
             }
             row(label: "Estimated time") {
                 Text(estimatedTime).font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)

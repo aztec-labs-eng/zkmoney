@@ -25,7 +25,12 @@ import * as Clipboard from "expo-clipboard"
 import { createPublicClient, formatUnits, http, type Address, type Hex } from "viem"
 
 import { useWalletConnect } from "../contexts/WalletConnectContext"
-import { useAccountContext, SIPADepositStore, type SIPADepositRecord } from "@obsidion/front-core"
+import {
+  useAccountContext,
+  SIPADepositStore,
+  depositAmounts,
+  type SIPADepositRecord,
+} from "@obsidion/front-core"
 import {
   WALLETS,
   walletProviderSlug,
@@ -652,18 +657,24 @@ export function useReceiveFromEth({
     onBack: () => setStep("picker"),
   }
 
+  // The header shows the net that credits the L2 balance (gross − fee), matching
+  // the activity row and the tx-detail sheet; the gross the user signs is the
+  // deeplink/transfer amount, surfaced on the confirm sheet. Prefer the observed
+  // record (authoritative net once swept, gross − fee while pending); the
+  // resolved record carries a "0" placeholder, so fall back to the typed amount
+  // plus the fee floor until a real amount lands.
+  const detailSource =
+    activeRecord && activeRecord.amount && activeRecord.amount !== "0"
+      ? activeRecord
+      : sentAmount
+        ? { amount: sentAmount, fee: depositFeeFloor?.toString() }
+        : null
+  const detailAmounts = detailSource ? depositAmounts(detailSource) : null
+
   const detailProps = {
     status: detailStatus,
-    // Prefer the on-chain amount once observed (authoritative, esp. on the
-    // EIP-681 path where the user can edit the amount in their wallet); the
-    // resolved record carries a "0" placeholder, so fall back to the typed hint
-    // until a real amount lands.
-    amount:
-      activeRecord && activeRecord.amount && activeRecord.amount !== "0"
-        ? `$${activeRecord.amount}`
-        : sentAmount
-          ? `$${sentAmount}`
-          : "$0",
+    amount: detailAmounts ? `$${detailAmounts.netDisplay}` : "$0",
+    feeText: detailAmounts?.feeKnown ? `$${detailAmounts.feeDisplay}` : "Free",
     fromAddress: connectedAddressDisplay,
     dateText: detailDate,
     estimatedTime: "~15 minutes",

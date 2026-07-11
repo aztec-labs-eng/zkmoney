@@ -1408,12 +1408,14 @@ export interface NativeReceiveDetailViewProps extends ViewProps {
   visible: boolean
   /** "pending" | "completed" — in-progress (gold spinner) vs Completed (green). */
   status: string
-  /** Formatted amount, e.g. "$100". */
+  /** Formatted net amount that credits the L2 balance, e.g. "$99.75". */
   amount: string
   /** Connected wallet address funds came from, pre-truncated. */
   fromAddress: string
   /** Formatted record date, e.g. "Today, 14:32". */
   dateText: string
+  /** Formatted deposit fee, e.g. "$0.25"; "Free" when the fee is unknown. */
+  feeText?: string
   estimatedTime: string
   /** In-progress remaining-time text, e.g. "3 minutes...". */
   statusRemaining: string

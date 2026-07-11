@@ -24,6 +24,7 @@ struct ReceiveDetailContentView: View {
                         amount: viewModel.amount,
                         fromAddress: viewModel.fromAddress,
                         dateText: viewModel.dateText,
+                        feeText: viewModel.feeText,
                         estimatedTime: viewModel.estimatedTime,
                         currency: viewModel.currency,
                         networkName: viewModel.networkName,
