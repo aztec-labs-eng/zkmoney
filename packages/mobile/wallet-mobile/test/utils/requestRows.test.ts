@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { formatUnits } from "viem"
 import { decodeRequestInline } from "@obsidion/front-core"
 
 import {
@@ -149,6 +150,39 @@ describe("buildRequestShareUrl", () => {
 
   it("returns null when networkId is missing", () => {
     expect(buildRequestShareUrl(req({ kind: "link", networkId: undefined }), "x")).toBeNull()
+  })
+})
+
+// The decode side of the link contract: PaymentLandingScreen scales a decoded
+// packet by `formatUnits(amountAtomic, tokenDecimals ?? 6)`. Exercise that exact
+// expression against real decoded packets — a modern 18-dp link at its stamped
+// decimals, and a legacy link at 6 via the `?? 6` fallback. Both must recover $5.
+describe("request-link decode → human amount", () => {
+  function decodeLink(overrides: Partial<PaymentRequest>) {
+    const stored = req({ kind: "link", contactTag: "", networkId: "0xrollup", ...overrides })
+    return decodeRequestInline(buildRequestShareUrl(stored, "honktheg00se")!.split("#")[1])
+  }
+
+  it("decodes a modern 18-dp link at its stamped decimals", () => {
+    const packet = decodeLink({
+      id: "req-modern",
+      amount: 5,
+      amountAtomic: "5000000000000000000",
+      tokenDecimals: 18,
+    })
+    expect(packet.tokenDecimals).toBe(18)
+    expect(formatUnits(packet.amountAtomic, packet.tokenDecimals ?? 6)).toBe("5")
+  })
+
+  it("decodes a legacy link (no tokenDecimals) at 6-dp via the fallback", () => {
+    const packet = decodeLink({
+      id: "req-legacy",
+      amount: 5,
+      amountAtomic: "5000000",
+      tokenDecimals: undefined,
+    })
+    expect(packet.tokenDecimals).toBeUndefined()
+    expect(formatUnits(packet.amountAtomic, packet.tokenDecimals ?? 6)).toBe("5")
   })
 })
 
