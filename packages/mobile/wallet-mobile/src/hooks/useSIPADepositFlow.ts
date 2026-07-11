@@ -124,6 +124,9 @@ export function useSIPADepositFlow({
   const [resolvedName, setResolvedName] = useState<string | null>(null)
   const [tuple, setTuple] = useState<OxideEnvTuple | null>(null)
   const [depositFeeFloor, setDepositFeeFloor] = useState<bigint | null>(null)
+  // Mirror of depositFeeFloor for stamping the fee onto the record at each
+  // gross-`amount` write, without taking it as a callback dep (it resolves late).
+  const depositFeeFloorRef = useRef<bigint | null>(null)
   const [selectedExternalWallet, setSelectedExternalWallet] = useState<ListedWallet | null>(null)
   const [viewingSipaAddress, setViewingSipaAddress] = useState<string | null>(null)
   const [sipaRecords, setSipaRecords] = useState<SIPADepositRecord[]>(() =>
@@ -181,7 +184,10 @@ export function useSIPADepositFlow({
             resolved.depositFeeStore as Address,
             resolved.token as Address,
           )
-          if (!cancelled) setDepositFeeFloor(fee)
+          if (!cancelled) {
+            setDepositFeeFloor(fee)
+            depositFeeFloorRef.current = fee
+          }
         }
       } catch (err) {
         console.warn("[SIPADepositFlow] env tuple resolution failed:", err)
@@ -191,6 +197,11 @@ export function useSIPADepositFlow({
       cancelled = true
     }
   }, [enabled, publicClient])
+
+  // Fee patch stamped onto the record wherever the gross `amount` is written;
+  // omitted (not cleared) while the fee read is still pending.
+  const depositFeePatch = (): { fee?: string } =>
+    depositFeeFloorRef.current != null ? { fee: depositFeeFloorRef.current.toString() } : {}
 
   // ────────────────────────────────────────────────────────────────────────
   // Discovery setup + claim sync loop
@@ -544,6 +555,7 @@ export function useSIPADepositFlow({
         await SIPADepositStore.get(asyncStorageAdapter).upsert(fundedAddress, {
           phase: "funding",
           amount,
+          ...depositFeePatch(),
           ...identity,
         })
         // Persist the funding wallet as a deposit-attested contact — the
@@ -570,7 +582,7 @@ export function useSIPADepositFlow({
             await store.upsert(
               fundedAddress,
               receipt.status === "success"
-                ? { phase: "funded", amount }
+                ? { phase: "funded", amount, ...depositFeePatch() }
                 : { phase: "failed", error: "Funding transaction reverted" },
             )
           })
@@ -621,6 +633,7 @@ export function useSIPADepositFlow({
             await SIPADepositStore.get(asyncStorageAdapter).upsert(sipaAddress, {
               phase: funding.sweepable ? "funded" : "recoverable",
               amount: formatUnits(funding.balance, TOKEN_DECIMALS),
+              fee: funding.fee.toString(),
             })
             setDepositStep("history")
           }

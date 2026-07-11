@@ -130,6 +130,9 @@ export function useReceiveFromEth({
   const openEpochRef = useRef(0)
   const [tuple, setTuple] = useState<OxideEnvTuple | null>(null)
   const [depositFeeFloor, setDepositFeeFloor] = useState<bigint | null>(null)
+  // Mirror of depositFeeFloor for stamping the fee onto the record at each
+  // gross-`amount` write, without taking it as a callback dep (it resolves late).
+  const depositFeeFloorRef = useRef<bigint | null>(null)
   /** Set when the user picks a non-WC wallet (Coinbase) — routes the send
    *  through the EIP-681 deeplink and supplies the amount-screen identity. */
   const [selectedExternalWallet, setSelectedExternalWallet] = useState<ListedWallet | null>(null)
@@ -173,7 +176,10 @@ export function useReceiveFromEth({
             resolved.depositFeeStore as Address,
             resolved.token as Address,
           )
-          if (!cancelled) setDepositFeeFloor(fee)
+          if (!cancelled) {
+            setDepositFeeFloor(fee)
+            depositFeeFloorRef.current = fee
+          }
         }
       } catch (err) {
         console.warn("[ReceiveEth] env tuple resolution failed:", err)
@@ -183,6 +189,11 @@ export function useReceiveFromEth({
       cancelled = true
     }
   }, [visible, publicClient])
+
+  // Fee patch stamped onto the record wherever the gross `amount` is written;
+  // omitted (not cleared) while the fee read is still pending.
+  const depositFeePatch = (): { fee?: string } =>
+    depositFeeFloorRef.current != null ? { fee: depositFeeFloorRef.current.toString() } : {}
 
   // ── Sender-wallet display identity, stamped onto the record so the feed can
   // thread the deposit under the funding wallet. Evaluated at send time. ──────
@@ -561,7 +572,7 @@ export function useReceiveFromEth({
           const hash = await walletConnect.sendErc20Transfer(target, amount)
           const identity = senderWalletIdentity()
           const store = SIPADepositStore.get(asyncStorageAdapter)
-          await store.upsert(target, { phase: "funding", amount, ...identity })
+          await store.upsert(target, { phase: "funding", amount, ...depositFeePatch(), ...identity })
           // Confirm the funding stage from the receipt without dragging a record
           // the sync loop already advanced (broadcast/sweeping/claimed) backwards.
           void publicClient
@@ -572,7 +583,7 @@ export function useReceiveFromEth({
               await store.upsert(
                 target as Address,
                 receipt.status === "success"
-                  ? { phase: "funded", amount }
+                  ? { phase: "funded", amount, ...depositFeePatch() }
                   : { phase: "failed", error: "Funding transaction reverted" },
               )
             })
