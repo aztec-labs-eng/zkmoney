@@ -174,14 +174,15 @@ export const FEE_MULTIPLIER = 2
 export const DEFAULT_DECIMALS = 18
 export const FEE_JUICE_DECIMALS = 0
 
-// Token decimals are per-network: sandbox runs the 18-dec test token, testnet
-// and mainnet stay 6-dec. Callers pass their network explicitly — nothing here
-// reads env or ambient network, so this stays outside the eager-evaluation
-// ordering contract for the URL block below.
+// Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, BOLD on
+// mainnet). The resolver + fail-loud guard are retained so a future token with
+// different decimals is a single-entry change. Nothing here reads env or ambient
+// network, so this stays outside the eager-evaluation ordering contract for the
+// URL block below.
 export const TOKEN_DECIMALS_BY_NETWORK: Record<Network, number> = {
   [Network.SANDBOX]: 18,
-  [Network.TESTNET]: 6,
-  [Network.MAINNET]: 6,
+  [Network.TESTNET]: 18,
+  [Network.MAINNET]: 18,
 }
 
 export function tokenDecimalsForNetwork(network: Network): number {

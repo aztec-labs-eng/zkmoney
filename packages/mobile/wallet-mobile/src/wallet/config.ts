@@ -56,8 +56,8 @@ export function isL1AddressesLoaded(): boolean {
   return _l1Token !== null
 }
 
-// Per-network token decimals (sandbox 18 / testnet 6). Mobile runs one network
-// per process, so this bakes the active NETWORK's value once at module load.
+// Token decimals are 18 on every network. Mobile runs one network per process,
+// so this bakes the active NETWORK's value once at module load.
 export const TOKEN_DECIMALS = tokenDecimalsForNetwork(NETWORK as Network)
 export const MAINNET_USDC_ADDRESS = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
 

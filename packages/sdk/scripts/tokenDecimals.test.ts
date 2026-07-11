@@ -4,10 +4,10 @@ import { Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { TokenService } from "../src/services/TokenService.js"
 
 describe("tokenDecimalsForNetwork (core source)", () => {
-  it("resolves 18 on sandbox, 6 on testnet/mainnet", () => {
+  it("resolves 18 on every network", () => {
     expect(tokenDecimalsForNetwork(Network.SANDBOX)).toBe(18)
-    expect(tokenDecimalsForNetwork(Network.TESTNET)).toBe(6)
-    expect(tokenDecimalsForNetwork(Network.MAINNET)).toBe(6)
+    expect(tokenDecimalsForNetwork(Network.TESTNET)).toBe(18)
+    expect(tokenDecimalsForNetwork(Network.MAINNET)).toBe(18)
   })
 })
 
@@ -23,10 +23,10 @@ function makeTokenService(network: Network): TokenService {
   return svc as TokenService
 }
 
-describe("TokenService per-network amounts", () => {
-  it("fetchTokenInformation reports network decimals", async () => {
+describe("TokenService amounts (18-dp on every network)", () => {
+  it("fetchTokenInformation reports 18 decimals", async () => {
     expect((await makeTokenService(Network.SANDBOX).fetchTokenInformation()).decimals).toBe(18)
-    expect((await makeTokenService(Network.TESTNET).fetchTokenInformation()).decimals).toBe(6)
+    expect((await makeTokenService(Network.TESTNET).fetchTokenInformation()).decimals).toBe(18)
   })
 
   it("parseAmount/formatAmount round-trip at 18-dp on sandbox", async () => {
@@ -35,9 +35,9 @@ describe("TokenService per-network amounts", () => {
     expect(await svc.formatAmount(1_500_000_000_000_000_000n)).toBe("1.5")
   })
 
-  it("parseAmount/formatAmount round-trip at 6-dp on testnet", async () => {
+  it("parseAmount/formatAmount round-trip at 18-dp on testnet", async () => {
     const svc = makeTokenService(Network.TESTNET)
-    expect(await svc.parseAmount("1.5")).toBe(1_500_000n)
-    expect(await svc.formatAmount(1_500_000n)).toBe("1.5")
+    expect(await svc.parseAmount("1.5")).toBe(1_500_000_000_000_000_000n)
+    expect(await svc.formatAmount(1_500_000_000_000_000_000n)).toBe("1.5")
   })
 })

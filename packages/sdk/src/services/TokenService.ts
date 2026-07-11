@@ -50,10 +50,10 @@ export type VerifyTransferClaimsResult =
   | { ok: false; reason: "mismatch" | "not-yet-available" | "threw"; cause?: unknown }
 
 /**
- * Static display identity for the consolidated token. The bridge does not
- * expose `name()` / `symbol()` / `decimals()` on-chain. Decimals are NOT baked
- * here — they are per-network (sandbox 18 / testnet 6) and resolved in
- * `fetchTokenInformation` from `contractService.getNetwork()`.
+ * Static display identity for the consolidated token. `OxideToken` exposes
+ * on-chain `name`/`symbol`/`decimals` views, but the wallet takes name/symbol
+ * from here and decimals (18 on every network) from `tokenDecimalsForNetwork` in
+ * `fetchTokenInformation`, rather than reading the on-chain views.
  */
 const TOKEN_DISPLAY_METADATA: Pick<Token, "name" | "symbol"> = {
   name: "USD Coin",
@@ -292,10 +292,10 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
-   * Token metadata. The consolidated bridge does not expose
-   * name/symbol/decimals on-chain; name/symbol come from
-   * `TOKEN_DISPLAY_METADATA`, decimals from the per-network source, and the
-   * address from `requireTokenAddress()`.
+   * Token metadata. `OxideToken` exposes name/symbol/decimals on-chain, but the
+   * wallet sources name/symbol from `TOKEN_DISPLAY_METADATA`, decimals (18 on
+   * every network) from `tokenDecimalsForNetwork`, and the address from
+   * `requireTokenAddress()`.
    */
   public async fetchTokenInformation(): Promise<Token> {
     if (!this.wallet || !this.account) {
@@ -674,8 +674,9 @@ export class TokenService extends ServiceContractBase {
   /**
    * Deploy a fresh bridge instance under the assertedToken
    * `ContractName`. Token + bridge are consolidated; the resulting contract
-   * IS the token from the SDK's point of view. Decimals / name / symbol are
-   * sourced from the static metadata table — they are not stored on-chain.
+   * IS the token from the SDK's point of view. `name`/`symbol`/`decimals` are
+   * passed to the constructor and stored on-chain (`OxideToken` holds them as
+   * public immutables + views).
    */
   public async deployToken(
     portal: EthAddress,

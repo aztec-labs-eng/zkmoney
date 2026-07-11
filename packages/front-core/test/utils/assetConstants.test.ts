@@ -7,8 +7,8 @@ describe("resolveAssetConstants", () => {
     expect(resolveAssetConstants(Network.SANDBOX).USDC.decimals).toBe(18)
   })
 
-  it("returns 6-decimal USDC on testnet", () => {
-    expect(resolveAssetConstants(Network.TESTNET).USDC.decimals).toBe(6)
+  it("returns 18-decimal USDC on testnet", () => {
+    expect(resolveAssetConstants(Network.TESTNET).USDC.decimals).toBe(18)
   })
 
   it("keeps the ANY fallback at DEFAULT_DECIMALS across networks", () => {
