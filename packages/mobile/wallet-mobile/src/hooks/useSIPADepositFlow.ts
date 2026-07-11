@@ -34,6 +34,7 @@ import { useWalletConnect } from "../contexts/WalletConnectContext"
 import { useAccountContext, useAztecContext, useAssetContext } from "@obsidion/front-core"
 import { WALLETS, walletProviderSlug, type ListedWallet } from "../wallet/wallets"
 import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
+import { depositFeeProps } from "./depositFeeProps"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { clearReceiveEthReturnPending } from "../wallet/pendingReceiveEthReturn"
 import { L1_RPC_URL, NETWORK, OXIDE_ENV_OVERRIDE, toDeviceUrl } from "../config"
@@ -885,6 +886,7 @@ export function useSIPADepositFlow({
     balanceLoading: walletConnect.balanceStatus === "loading",
     currency: "USDC",
     txStatus: walletConnect.txStatus,
+    ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
     onAddFundsTap: handleDepositAddFunds,
     onAmountChipTap: () => {},
     onBack: () => setDepositStep("connect"),

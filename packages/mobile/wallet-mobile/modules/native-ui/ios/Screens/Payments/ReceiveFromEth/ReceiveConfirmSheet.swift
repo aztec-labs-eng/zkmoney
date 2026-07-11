@@ -18,6 +18,9 @@ struct ReceiveConfirmSheet: View {
     let amountText: String
     let currency: String
     let networkName: String
+    /// Formatted fee + net, present only when the gross clears a known fee.
+    var feeText: String? = nil
+    var netText: String? = nil
     var onBack: () -> Void = {}
     var onConfirm: () -> Void = {}
 
@@ -91,8 +94,11 @@ struct ReceiveConfirmSheet: View {
     private var detailsCard: some View {
         VStack(spacing: 20) {
             row("Date", dateText)
-            row("Fees", "Free")
+            row("Fees", feeText ?? "Free")
             row("Estimated time", "~15 minutes")
+            if let netText {
+                row("You'll receive", netText)
+            }
             Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
             row("Amount", amountText, emphasized: true)
         }

@@ -1308,6 +1308,10 @@ export interface NativeWalletDetailViewProps extends ViewProps {
   balanceLoading?: boolean
   currency: string
   txStatus: string
+  /** Flat deposit fee as a decimal string (e.g. "0.25"). Empty until read. */
+  depositFee?: string
+  /** True once the on-chain fee has been read; gates the net breakdown. */
+  feeReady?: boolean
   onAddFundsTap?: (event: { nativeEvent: { amount: string } }) => void
   onAmountChipTap?: (event: { nativeEvent: { amount: string } }) => void
   onBack?: () => void
@@ -1390,6 +1394,10 @@ export interface NativeReceiveEthAmountViewProps extends ViewProps {
   networkName: string
   /** "idle" | "awaiting_signature" — drives the CTA loading state. */
   txStatus: string
+  /** Flat deposit fee as a decimal string (e.g. "0.25"). Empty until read. */
+  depositFee?: string
+  /** True once the on-chain fee has been read; gates the net breakdown. */
+  feeReady?: boolean
   onSendMoney?: (event: { nativeEvent: { amount: string } }) => void
   onBack?: () => void
 }

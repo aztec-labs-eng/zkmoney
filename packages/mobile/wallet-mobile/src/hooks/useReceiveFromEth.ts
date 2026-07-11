@@ -38,6 +38,7 @@ import {
   markReceiveEthReturnPending,
 } from "../wallet/pendingReceiveEthReturn"
 import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
+import { depositFeeProps } from "./depositFeeProps"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { L1_RPC_URL, NETWORK, OXIDE_ENV_OVERRIDE } from "../config"
 import { asyncStorageAdapter } from "../platform"
@@ -572,7 +573,12 @@ export function useReceiveFromEth({
           const hash = await walletConnect.sendErc20Transfer(target, amount)
           const identity = senderWalletIdentity()
           const store = SIPADepositStore.get(asyncStorageAdapter)
-          await store.upsert(target, { phase: "funding", amount, ...depositFeePatch(), ...identity })
+          await store.upsert(target, {
+            phase: "funding",
+            amount,
+            ...depositFeePatch(),
+            ...identity,
+          })
           // Confirm the funding stage from the receipt without dragging a record
           // the sync loop already advanced (broadcast/sweeping/claimed) backwards.
           void publicClient
@@ -641,6 +647,7 @@ export function useReceiveFromEth({
     currency: "USDC",
     networkName,
     txStatus: walletConnect.txStatus,
+    ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
     onSendMoney: handleSendMoney,
     onBack: () => setStep("picker"),
   }

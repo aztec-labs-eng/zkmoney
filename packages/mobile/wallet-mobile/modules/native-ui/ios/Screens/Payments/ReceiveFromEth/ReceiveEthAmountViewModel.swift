@@ -18,4 +18,8 @@ class ReceiveEthAmountViewModel: ObservableObject {
     @Published var networkName: String = "Ethereum (ERC20)"
     /// "idle" | "awaiting_signature" — drives the CTA loading state.
     @Published var txStatus: String = "idle"
+    /// Flat deposit fee as a decimal string (e.g. "0.25"). Empty until read.
+    @Published var depositFee: String = ""
+    /// True once the on-chain fee has been read; gates the net breakdown.
+    @Published var feeReady: Bool = false
 }

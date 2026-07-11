@@ -51,6 +51,18 @@ public class NativeReceiveEthAmountModule: Module {
                     view.viewModel.txStatus = status ?? "idle"
                 }
             }
+
+            Prop("depositFee") { (view, fee: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.depositFee = fee ?? ""
+                }
+            }
+
+            Prop("feeReady") { (view, ready: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.feeReady = ready ?? false
+                }
+            }
         }
     }
 }

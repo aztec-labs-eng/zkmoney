@@ -50,6 +50,43 @@ struct ReceiveEthAmountContentView: View {
         return Double(sanitized)
     }
 
+    // MARK: - Deposit fee / net
+
+    private var enteredAmount: Double? {
+        Double(amountText.replacingOccurrences(of: ",", with: "."))
+    }
+
+    /// The flat fee as a number, once React has read it on-chain. `nil` while
+    /// unknown so the breakdown stays hidden rather than showing a fake $0.
+    private var depositFeeValue: Double? {
+        guard viewModel.feeReady else { return nil }
+        return Double(viewModel.depositFee.replacingOccurrences(of: ",", with: "."))
+    }
+
+    /// Net credited to the L2 balance = gross − fee, once both are known and the
+    /// gross clears the fee. `nil` (breakdown hidden) for empty/partial input or
+    /// an amount at/below the fee (that case is blocked downstream anyway).
+    private var netReceiveAmount: Double? {
+        guard let amount = enteredAmount, let fee = depositFeeValue, amount > fee else { return nil }
+        return amount - fee
+    }
+
+    private var showsFeeBreakdown: Bool { netReceiveAmount != nil }
+
+    private func formatUsd(_ value: Double) -> String {
+        String(format: "$%.2f", value)
+    }
+
+    private var confirmFeeText: String? {
+        guard let fee = depositFeeValue, netReceiveAmount != nil else { return nil }
+        return formatUsd(fee)
+    }
+
+    private var confirmNetText: String? {
+        guard let net = netReceiveAmount else { return nil }
+        return formatUsd(net)
+    }
+
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { _ in
             ZStack(alignment: .top) {
@@ -60,6 +97,9 @@ struct ReceiveEthAmountContentView: View {
                         VStack(spacing: 4) {
                             balanceRow
                             amountSelectorCard
+                        }
+                        if showsFeeBreakdown {
+                            feeBreakdownCard
                         }
                         tokenNetworkCard
                     }
@@ -102,6 +142,8 @@ struct ReceiveEthAmountContentView: View {
                 amountText: confirmAmountText,
                 currency: viewModel.currency,
                 networkName: viewModel.networkName,
+                feeText: confirmFeeText,
+                netText: confirmNetText,
                 onBack: {
                     showConfirm = false
                     // Backed out to keep editing — restore the keyboard.
@@ -250,6 +292,36 @@ struct ReceiveEthAmountContentView: View {
             RoundedRectangle(cornerRadius: 16)
                 .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
         )
+    }
+
+    /// Subordinate fee/net breakdown below the amount selector. The selector keeps
+    /// the gross (the amount actually pulled from the connected wallet); this reads
+    /// as the deduction that follows it.
+    private var feeBreakdownCard: some View {
+        VStack(spacing: 20) {
+            breakdownRow(label: "Deposit fee", value: formatUsd(depositFeeValue ?? 0))
+            breakdownRow(label: "You'll receive", value: formatUsd(netReceiveAmount ?? 0))
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(AppTheme.cardSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+        )
+    }
+
+    private func breakdownRow(label: String, value: String) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.scaledSen(14))
+                .foregroundColor(AppTheme.secondaryText)
+            Spacer(minLength: 0)
+            Text(value)
+                .font(.scaledSen(14, weight: .semibold))
+                .foregroundColor(AppTheme.primaryText)
+        }
     }
 
     private func detailRow<Trailing: View>(
