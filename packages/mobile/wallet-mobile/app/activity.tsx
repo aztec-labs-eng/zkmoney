@@ -23,7 +23,13 @@ import type { PendingTxRecord, ObsidionWallet } from "@obsidion/sdk"
 // `@obsidion/core`, and `@obsidion/contracts/dist` requires Noir codegen
 // that CI doesn't run.
 import { QueueStatus } from "@obsidion/core/constants"
-import { useAztecContext, validateAddress, isZeroAddress, normalizeTag } from "@obsidion/front-core"
+import {
+  useAztecContext,
+  validateAddress,
+  isZeroAddress,
+  normalizeTag,
+  depositAmounts,
+} from "@obsidion/front-core"
 import { useActivityRowRemediation } from "../src/hooks/useActivityRowRemediation"
 import {
   NativeActivityView,
@@ -634,14 +640,12 @@ export function transformSipaDeposits(
   return records
     .filter((r) => r.phase !== "resolved")
     .map((r) => {
-      const amountNumber = Number(r.amount)
-      const amount = Number.isFinite(amountNumber) ? amountNumber : 0
       const isPending = r.phase !== "claimed" && r.phase !== "failed" && r.phase !== "recovered"
       return {
         id: r.sipaAddress,
         counterparty: "Stealth deposit",
         timestampMs: r.startTime,
-        amountFormatted: formatFiat(amount, 1, "+"),
+        amountFormatted: formatFiat(Number(depositAmounts(r).netDisplay), 1, "+"),
         kind: "deposit" as const,
         pending: isPending,
         phaseLabel: sipaPhaseSubline(r.phase),

@@ -350,6 +350,22 @@ describe("buildChatMessages", () => {
     ])
   })
 
+  it("shows the net (gross - fee) for a SIPA deposit with a persisted fee", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        sipaDeposits: [
+          sipaDeposit({
+            sipaAddress: "0x00000000000000000000000000000000000000b1",
+            phase: "funded",
+            amount: "100",
+            fee: "250000000000000000",
+          }),
+        ],
+      },
+    })
+    expect(result).toEqual([expect.objectContaining({ amount: "+$99.75" })])
+  })
+
   it("maps a done L1 withdrawal into the recipient's contact chat as sent-confirmed", () => {
     const result = buildChatMessages(l1Wallet, {
       bridge: {
