@@ -30,7 +30,7 @@ const EXPECTED_CLASS_ID =
 
 const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =
-  "0x0c3e4fc8b1b671d987fc536a7209d19b7b12b09e98933d6ccd47251b01669444"
+  "0x0f0db43c8b9fa995006f843e1c10f525f37e1193dd229ade58d08913b7bf168d"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 
