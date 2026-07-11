@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { Address } from "viem"
+import { parseUnits, type Address } from "viem"
 import type { RequestBroadcaster } from "@obsidion/front-core"
 import { Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 
@@ -45,21 +45,21 @@ describe("mobile amount constructors (flat-18)", () => {
     expect(fractional).toContain("uint256=5250000000000000000")
   })
 
-  it("deposit fee-floor scaling yields exact 18-dp base units", () => {
-    // Mirrors useSIPADepositFlow / useReceiveFromEth / useReceiveMoneyLink:
-    // BigInt(Math.round(Number(amount) * 10 ** decimals)).
+  it("fee-floor comparison scales by the resolved decimals", () => {
+    // useSIPADepositFlow / useReceiveFromEth gate on
+    // BigInt(Math.round(Number(amount) * 10 ** decimals)) > feeFloor — a coarse
+    // threshold check, not the on-chain amount (that goes through parseUnits).
     expect(BigInt(Math.round(Number("5") * 10 ** DECIMALS))).toBe(5_000_000_000_000_000_000n)
   })
 
-  it("request delivery announces the exact 18-dp atomic amount from token.decimals", async () => {
-    let announced: string | bigint | undefined
+  const makeAnnounce = () => {
+    const announced = { value: undefined as string | bigint | undefined }
     const broadcaster = {
       announce: async (input: { amountAtomic: string | bigint }) => {
-        announced = input.amountAtomic
+        announced.value = input.amountAtomic
         return { status: "sent" as const, messageId: "m1" }
       },
     } as unknown as RequestBroadcaster
-
     const announce = createRequestAnnounce({
       broadcaster,
       resolveXmtpAddress: async () => "0xabc",
@@ -67,19 +67,40 @@ describe("mobile amount constructors (flat-18)", () => {
       getToken: async () => ({ address: TOKEN, symbol: "USDC", decimals: DECIMALS }),
       logger: { log: () => {}, warn: () => {} },
     })
+    return { announce, announced }
+  }
 
-    const request: PaymentRequest = {
-      id: "req-1",
-      contactTag: "bob",
-      amount: 5,
-      asset: "USDC",
-      direction: "outgoing",
-      status: "pending",
-      createdAt: 0,
-      kind: "contact",
-    }
-    await announce(request)
+  const baseRequest = (over: Partial<PaymentRequest>): PaymentRequest => ({
+    id: "req-1",
+    contactTag: "bob",
+    amount: 5,
+    asset: "USDC",
+    direction: "outgoing",
+    status: "pending",
+    createdAt: 0,
+    kind: "contact",
+    ...over,
+  })
 
-    expect(announced).toBe("5000000000000000000")
+  it("request delivery falls back to float scaling for legacy rows without amountAtomic", async () => {
+    // Pre-cutover rows carry only the USD number; the adapter derives atomic
+    // units from it. Whole amounts are exact under the float path.
+    const { announce, announced } = makeAnnounce()
+    await announce(baseRequest({ amount: 5 }))
+    expect(announced.value).toBe("5000000000000000000")
+  })
+
+  it("request delivery broadcasts a precomputed atomic amount verbatim", async () => {
+    // The origin now stamps an exact amountAtomic; delivery passes it through.
+    const { announce, announced } = makeAnnounce()
+    await announce(baseRequest({ amount: 0.07, amountAtomic: "70000000000000000" }))
+    expect(announced.value).toBe("70000000000000000")
+  })
+
+  it("the origin computes a fractional atomic amount exactly, not via float", () => {
+    // handleConfirmRequest stamps parseUnits(String(amount)) — exact at 18 dp,
+    // where Math.round(amount * 10 ** dp) drifts by a few base units.
+    expect(parseUnits(String(0.07), DECIMALS).toString()).toBe("70000000000000000")
+    expect(BigInt(Math.round(0.07 * 10 ** DECIMALS)).toString()).not.toBe("70000000000000000")
   })
 })

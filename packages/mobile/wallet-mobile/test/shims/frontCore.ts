@@ -79,6 +79,9 @@ export { TransferReceiver } from "../../../../front-core/src/xmtp/TransferReceiv
 
 export { normalizeTag, validateTag } from "../../../../front-core/src/utils/normalizeTag"
 
+// Pure escrow-amount parse (comma-normalize → parseUnits); no runtime deps.
+export { parseEscrowAmount } from "../../../../front-core/src/utils/escrowAmount"
+
 // Self-contained copy of front-core's `isZeroAddress` (validate.ts), inlined
 // here rather than re-exported so the shim doesn't pull validate.ts's
 // `@aztec/stdlib` AztecAddress import into the mobile test env. Keep in sync

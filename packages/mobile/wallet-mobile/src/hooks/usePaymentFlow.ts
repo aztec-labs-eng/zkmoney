@@ -36,6 +36,7 @@ import { peekBroadcastQueue } from "../backend/transactions/sharedBroadcastQueue
 import { type Deferred, fingerprint } from "./lazyStart"
 import { routeConfirmDismiss, useLazyPrepare } from "./useLazyPrepare"
 import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
+import { parseUnits } from "viem"
 import { NETWORK } from "../config"
 import { TOKEN_DECIMALS } from "../wallet/config"
 
@@ -87,6 +88,8 @@ interface AddOutgoingArgs {
   contactTag: string
   amount: number
   asset: string
+  amountAtomic?: string
+  tokenDecimals?: number
 }
 
 /**
@@ -1288,7 +1291,17 @@ export function usePaymentFlow({
     setFlowError("")
     requestFinalizingRef.current = true
     try {
-      await addOutgoingRequest({ contactTag: flowContact.tag, amount, asset: "USDC" })
+      // Exact base units from the entered value — the contact numpad caps at
+      // 2 dp, so String(amount) round-trips exactly and parseUnits avoids the
+      // float error of Math.round(amount * 10 ** decimals) at 18 dp.
+      const amountAtomic = parseUnits(String(amount), TOKEN_DECIMALS).toString()
+      await addOutgoingRequest({
+        contactTag: flowContact.tag,
+        amount,
+        asset: "USDC",
+        amountAtomic,
+        tokenDecimals: TOKEN_DECIMALS,
+      })
       setFlowStep("amount")
       setEnteredAmount("")
       setFlowContact(null)

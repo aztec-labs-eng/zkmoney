@@ -8,9 +8,9 @@ export const AUTO_COLLAPSE_TIME = 5000 // 5 seconds
 export const AUTO_CLOSE_TIME = 15000 // 15 seconds
 export const ANIMATION_TIMEOUT = 1000 // 1 second safety timeout
 
-// USDC decimals are per-network (sandbox 18 / testnet 6), so the asset table
-// can't be a static const — callers resolve it with their network. The named
-// return type keeps `keyof` typing at consumer sites.
+// Token decimals are a flat 18 on every network; `tokenDecimalsForNetwork`
+// keeps the asset table network-parameterized so a future per-network token is
+// a one-line change. The named return type keeps `keyof` typing at consumer sites.
 export const resolveAssetConstants = (network: Network) => ({
   USDC: {
     name: "USDC",

@@ -31,7 +31,7 @@ import { Asset, PaylinkTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
-import { parseUnits } from "viem"
+import { parseEscrowAmount } from "../utils/escrowAmount"
 
 export interface EmailPaymentResult {
   success: boolean
@@ -241,9 +241,10 @@ export const usePaylinkEmail = () => {
         const untilClaimable =
           nowSeconds + BigInt(useOverride ? expirySecondsOverride : expirationDays * 86400)
 
-        // parseUnits (not parseFloat * 10 ** decimals) so an 18-dp escrow amount
-        // keeps full precision — float loses significant digits past ~1e16.
-        const amountBigInt = parseUnits(amount, selectedAsset.decimals)
+        const { atomic: amountBigInt, human: amountHuman } = parseEscrowAmount(
+          amount,
+          selectedAsset.decimals,
+        )
 
         const initParams: PaylinkInitParams = {
           amount: amountBigInt,
@@ -263,7 +264,7 @@ export const usePaylinkEmail = () => {
           name: selectedAsset.name,
           address: selectedAsset.address,
           logo: selectedAsset.logo,
-          amount: parseFloat(amount),
+          amount: amountHuman,
           decimals: selectedAsset.decimals,
           price: selectedAsset.price || 0,
           hasUnknownAmount: false,
