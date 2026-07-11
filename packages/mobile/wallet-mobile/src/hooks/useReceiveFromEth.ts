@@ -677,7 +677,7 @@ export function useReceiveFromEth({
     feeText: detailAmounts?.feeKnown ? `$${detailAmounts.feeDisplay}` : "Free",
     fromAddress: connectedAddressDisplay,
     dateText: detailDate,
-    estimatedTime: "~15 minutes",
+    estimatedTime: "3 mins",
     statusRemaining: "Processing…",
     currency: "USDC",
     networkName,

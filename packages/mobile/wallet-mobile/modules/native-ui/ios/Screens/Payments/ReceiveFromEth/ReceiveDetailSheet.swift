@@ -194,7 +194,7 @@ struct ReceiveDetailSheet: View {
                 amount: "$100",
                 fromAddress: "0x4a88F2(...)0E3d6A9f",
                 dateText: "Today, 14:32",
-                estimatedTime: "~15 minutes",
+                estimatedTime: "3 mins",
                 currency: "USDC",
                 networkName: "Ethereum (ERC20)"
             )
@@ -218,7 +218,7 @@ struct ReceiveDetailSheet: View {
                 amount: "$100",
                 fromAddress: "0x4a88F2(...)0E3d6A9f",
                 dateText: "Today, 14:32",
-                estimatedTime: "~15 minutes",
+                estimatedTime: "3 mins",
                 currency: "USDC",
                 networkName: "Ethereum (ERC20)"
             )

@@ -94,8 +94,8 @@ struct ReceiveConfirmSheet: View {
     private var detailsCard: some View {
         VStack(spacing: 20) {
             row("Date", dateText)
+            row("Estimated time", "3 mins")
             row("Fees", feeText ?? "Free")
-            row("Estimated time", "~15 minutes")
             if let netText {
                 row("You'll receive", netText)
             }
