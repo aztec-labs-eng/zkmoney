@@ -9,7 +9,7 @@ import {
   OnboardingV3Phase,
   OnboardingV3WelcomeVariant,
 } from "../modules/native-ui"
-import { WAITLIST_URL } from "../src/config"
+import { IS_SANDBOX, WAITLIST_URL } from "../src/config"
 import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
 import { PasskeyIdentityMapStore } from "../src/platform/passkey/PasskeyIdentityMapStore"
 import { isSecurityKeyPrfSupported } from "../src/platform/passkey/prfOsFloor"
@@ -140,12 +140,16 @@ export default function OnboardingScreen() {
         // credential is labeled "@<tag>" in the system sheet and iOS
         // passkeys can't be renamed after creation. Availability is read from
         // the oxide Registry (null userByNameHash = free).
-        tagToClaim = await resolveAvailableTag({
-          preferredTag: usertag,
-          isTaken: (tag) => isTagRegisteredOnRegistry(tag),
-          generateTag: generateRandomTag,
-        })
-        if (tagToClaim !== usertag) setUsertag(tagToClaim)
+        // v5 proving smoke (throwaway): sandbox has no oxide Registry to probe
+        // tag availability against, so keep the requested tag as-is.
+        if (!IS_SANDBOX) {
+          tagToClaim = await resolveAvailableTag({
+            preferredTag: usertag,
+            isTaken: (tag) => isTagRegisteredOnRegistry(tag),
+            generateTag: generateRandomTag,
+          })
+          if (tagToClaim !== usertag) setUsertag(tagToClaim)
+        }
         // Present the COMBINED sheet (platform passkey + security key) on iOS
         // 26.4+ so the user can pick either in one popup; platform-only below.
         // useAccount detects the chosen authenticator from the resulting
@@ -163,6 +167,17 @@ export default function OnboardingScreen() {
         // Seed the identity map with the address + credential pubkey now; the
         // usertag is added once the registration below confirms the claim.
         await recordPasskeyIdentityMapping({ l2Address: account.getAddress().toString() })
+      }
+
+      // v5 proving smoke (throwaway): sandbox has no oxide Registry/account-service;
+      // the account is already constructed + PXE-registered above, so finish
+      // onboarding directly without the blocking tag registration.
+      if (IS_SANDBOX) {
+        // Surface the app's own account address so the seed script can mint the
+        // smoke token to it (mint target = this on-device wallet).
+        console.log("[v5-smoke] APP ACCOUNT ADDRESS:", account.getAddress().toString())
+        setStep("tutorial")
+        return
       }
 
       // Blocking registration on oxide's Registry — onboarding does not complete

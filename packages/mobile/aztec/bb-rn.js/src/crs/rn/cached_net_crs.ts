@@ -9,7 +9,9 @@ import type { BarretenbergApiNative } from '../../barretenberg_api/native.js';
 const CRS_URLS = {
   BN254_G1: 'https://crs.aztec.network/g1.dat',
   BN254_G2: 'https://crs.aztec.network/g2.dat',
-  GRUMPKIN_G1: 'https://crs.aztec.network/grumpkin_g1.dat',
+  // v2 grumpkin SRS: bb 5.0.0-nightly.20260701's hardcoded ECCVM VK is MSMs over these points;
+  // the pre-fix grumpkin_g1.dat (v1) fails the IPA G_0 check.
+  GRUMPKIN_G1: 'https://crs.aztec.network/grumpkin_g1_v2.dat',
 } as const;
 
 const BYTES_PER_POINT = 64;
@@ -362,7 +364,8 @@ export class CachedNetGrumpkinCrs {
     await this.ensureCacheDir();
     const tEnsureEnd = Date.now();
 
-    const g1Path = `${this.cacheDir}/grumpkin_g1_${this.numPoints}.dat`;
+    // _v2 in the filename invalidates any stale v1 cache (size-only check below can't tell them apart).
+    const g1Path = `${this.cacheDir}/grumpkin_g1_v2_${this.numPoints}.dat`;
     const g1DataLength = this.numPoints * BYTES_PER_POINT;
 
     // Check and load/download G1

@@ -47,6 +47,9 @@ export function useLegacyInstallReset(): void {
 
   useEffect(() => {
     if (!obsidionAccount) return
+    // v5 proving smoke (throwaway): sandbox boots with no oxide profile; the
+    // legacy-install reset needs the Registry manifest, so skip it entirely.
+    if (!OXIDE_ENV_OVERRIDE) return
     const l2Address = obsidionAccount.getAddress().toString().toLowerCase()
     if (startedForRef.current === l2Address) return
     startedForRef.current = l2Address

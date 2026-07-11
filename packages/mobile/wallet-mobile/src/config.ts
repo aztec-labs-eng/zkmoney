@@ -88,6 +88,8 @@ export const FORCE_TEST_EXPIRY_OPTION = true
 export const USE_SPONSOR_FPC = IS_SIMULATOR || process.env.EXPO_PUBLIC_USE_SPONSOR_FPC === "true"
 
 export const NETWORK = process.env.EXPO_PUBLIC_NETWORK ?? Network.TESTNET
+// v5 proving smoke (throwaway): gates the oxide-free sandbox paths.
+export const IS_SANDBOX = NETWORK === Network.SANDBOX
 
 export const USE_HARDCODED_ARTIFACT = process.env.EXPO_PUBLIC_USE_HARDCODED_ARTIFACT !== "false"
 export const USE_LOCAL_ARTIFACT_FOR_TOKEN =
@@ -146,6 +148,16 @@ export const WAITLIST_URL = process.env.EXPO_PUBLIC_WAITLIST_URL ?? "https://zk.
 export const BENCHMARK_POST_URL = toDeviceUrl(
   process.env.EXPO_PUBLIC_OBSIDION_BENCHMARK_POST_URL ?? "",
 )
+
+// v5 proving smoke (throwaway): Mac sink for the on-device chonk proof + prover-input dump
+// (packages/sdk/scripts/v5-proof-sink.mjs). Uses the same DEV_MACHINE_IP rewrite as the node URL
+// so it always tracks the dev machine — no second IP to keep in sync across wifi changes. Stashed
+// on globalThis because the prover fork is consumed from dest/ and can't see this module's env.
+;(globalThis as any).__PROOF_SINK_URL = toDeviceUrl("http://localhost:9099/proof")
+// v5 proving smoke (throwaway): separate sink for the on-device ULTRA-HONK (App Attest) proof
+// (packages/sdk/scripts/v5-ultrahonk-sink.mjs, port 9098). Distinct port so it never clobbers the
+// chonk dump above.
+;(globalThis as any).__ULTRAHONK_SINK_URL = toDeviceUrl("http://localhost:9098/ultrahonk")
 
 /** Active rollup id used when resolving tags to L2 addresses. */
 export const ROLLUP_ID = process.env.EXPO_PUBLIC_ROLLUP_ID ?? ""
@@ -215,7 +227,7 @@ if (OXIDE_ENV_SELECTOR !== "dev" && OXIDE_ENV_SELECTOR !== "staging") {
 // selects the shipped per-network manifest. A network with no profile (sandbox /
 // mainnet) has no Registry to reach, so we fail fast at load instead of booting
 // into a state where the first tag operation throws.
-function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
+function resolveRequiredOxideEnvProfile(): OxideEnvProfile | null {
   if (OXIDE_ENV_SELECTOR === "dev") {
     return {
       ...OXIDE_DEV_ENV_PROFILE,
@@ -224,6 +236,10 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
   }
   const shipped = OXIDE_ENV_PROFILES[NETWORK as Network]
   if (!shipped) {
+    // v5 proving smoke (throwaway): sandbox has no oxide Registry, so boot with a
+    // null profile — resolveOxideEnvProfile(SANDBOX, null) keeps the ContractService
+    // overlay inert instead of crashing at module load.
+    if ((NETWORK as Network) === Network.SANDBOX) return null
     throw new Error(
       `No oxide env profile is configured for network "${NETWORK}". Registration and tag ` +
         `resolution run entirely against oxide's Registry, so a profile is required. Use a ` +
@@ -232,8 +248,8 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
   }
   return shipped
 }
-export const OXIDE_ENV_OVERRIDE: OxideEnvProfile = resolveRequiredOxideEnvProfile()
-if (!OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
+export const OXIDE_ENV_OVERRIDE: OxideEnvProfile | null = resolveRequiredOxideEnvProfile()
+if (OXIDE_ENV_OVERRIDE && !OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
   throw new Error(
     `EXPO_PUBLIC_OXIDE_VERSION=${OXIDE_ENV_OVERRIDE.version} is not a parity-verified oxide stream. ` +
       `Only ${OXIDE_VERSION_ALLOWLIST.join(

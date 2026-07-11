@@ -33,7 +33,8 @@ import { useInFlowCancel } from "./useInFlowCancel"
 import { peekBroadcastQueue } from "../backend/transactions/sharedBroadcastQueue"
 import { type Deferred, fingerprint } from "./lazyStart"
 import { routeConfirmDismiss, useLazyPrepare } from "./useLazyPrepare"
-import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
+// v5 proving smoke (throwaway): send-to-self bypasses the oxide Registry resolver.
+import type { RegistryTagResolution } from "@obsidion/front-core"
 
 // "handed-off": the wallet's `result.txHash` has resolved
 // (post-submit + post-persist), so the modal can dismiss to home; the activity
@@ -744,7 +745,16 @@ export function usePaymentFlow({
       // them.
       confirmContextRef.current = { queueId, operationId }
 
-      const resolveResult = await resolveTagViaRegistry(flowContact.tag)
+      // v5 proving smoke (throwaway): the oxide Registry isn't deployed on the
+      // sandbox, so skip tag resolution and send to self (the app's own address).
+      // xmtpAddress null → the XMTP broadcast below is skipped.
+      const resolveResult: RegistryTagResolution = {
+        status: "resolved",
+        l2Address: (obsidionAccount.getAddress() as { toString(): string }).toString(),
+        rollupId: "",
+        sipaStealthPublicKey: { x: 0n, y: 0n },
+        xmtpAddress: null,
+      }
 
       // Second resume gate. The Registry resolve is also a
       // pre-wallet-context await — the wallet's `withProvingScope`
@@ -913,10 +923,14 @@ export function usePaymentFlow({
             obsidionAccount?.getAddress?.() as { toString?: () => string } | undefined
           )?.toString?.()
           const queue = peekBroadcastQueue() ?? undefined
-          broadcastSendResult({
-            broadcaster: transferBroadcaster,
-            senderTag: senderTagRef.current,
-            recipientXmtpAddress: resolveResult.xmtpAddress,
+          // v5 proving smoke (throwaway): send-to-self has no XMTP recipient, so
+          // skip the broadcast (wrap, not return — the success/cleanup path below
+          // must still run).
+          if (resolveResult.xmtpAddress)
+            broadcastSendResult({
+              broadcaster: transferBroadcaster,
+              senderTag: senderTagRef.current,
+              recipientXmtpAddress: resolveResult.xmtpAddress,
             sendResolved: {
               txHash,
               amount: sentAmount,

@@ -24,7 +24,8 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FunctionSelector } from "@aztec/stdlib/abi"
 import { Schnorr } from "@aztec/foundation/crypto/schnorr"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { poseidon2Hash, poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { DomainSeparator } from "@aztec/constants"
 import { poseidon2HashPacked } from "./appAttestCrypto"
 
 import {
@@ -97,7 +98,12 @@ export class AppAttestService {
 
       const tpkMX = taggingPublicKey.x.toBuffer()
       const tpkMY = taggingPublicKey.y.toBuffer()
-      const tpkMHash = await poseidon2Hash([taggingPublicKey.x, taggingPublicKey.y])
+      // Hash the tagging pubkey with the v5 single-public-key domain separator — matches the
+      // circuit's Poseidon2([DOM_SEP__SINGLE_PUBLIC_KEY_HASH, x, y]) and @aztec/stdlib hashPublicKey.
+      const tpkMHash = await poseidon2HashWithSeparator(
+        [taggingPublicKey.x, taggingPublicKey.y],
+        DomainSeparator.SINGLE_PUBLIC_KEY_HASH,
+      )
 
       // 2. Build client_data with Grumpkin pubkey and tagging pubkey
       const clientData = buildClientData(

@@ -1,6 +1,6 @@
 [package]
 name = "noirc_abi_rn"
-version = "4.3.0"
+version = "5.0.0"
 edition = "2021"
 
 [lib]
@@ -16,14 +16,14 @@ serde_bytes = "0.11"
 
 # Pin to Noir monorepo commit (same as acvm_rn_js)
 # https://github.com/noir-lang/noir
-noirc_abi = { git = "https://github.com/noir-lang/noir.git", rev = "1d9727a6e0a9df75a71bb9c87daacbe30659ba09", package = "noirc_abi", features = ["bn254"] }
-acir = { git = "https://github.com/noir-lang/noir.git", rev = "1d9727a6e0a9df75a71bb9c87daacbe30659ba09", package = "acir" }
-acir_field = { git = "https://github.com/noir-lang/noir.git", rev = "1d9727a6e0a9df75a71bb9c87daacbe30659ba09", package = "acir_field" }
-acvm = { git = "https://github.com/noir-lang/noir.git", rev = "1d9727a6e0a9df75a71bb9c87daacbe30659ba09", package = "acvm", features = ["bn254"] }
-iter-extended = { git = "https://github.com/noir-lang/noir.git", rev = "1d9727a6e0a9df75a71bb9c87daacbe30659ba09", package = "iter-extended" }
-noirc_printable_type = { git = "https://github.com/noir-lang/noir.git", rev = "1d9727a6e0a9df75a71bb9c87daacbe30659ba09", package = "noirc_printable_type" }
+noirc_abi = { git = "https://github.com/noir-lang/noir.git", rev = "c57152f91260ecdb9faad4efc20abb14b6d2ece7", package = "noirc_abi", features = ["bn254"] }
+acir = { git = "https://github.com/noir-lang/noir.git", rev = "c57152f91260ecdb9faad4efc20abb14b6d2ece7", package = "acir" }
+acir_field = { git = "https://github.com/noir-lang/noir.git", rev = "c57152f91260ecdb9faad4efc20abb14b6d2ece7", package = "acir_field" }
+acvm = { git = "https://github.com/noir-lang/noir.git", rev = "c57152f91260ecdb9faad4efc20abb14b6d2ece7", package = "acvm", features = ["bn254"] }
+iter-extended = { git = "https://github.com/noir-lang/noir.git", rev = "c57152f91260ecdb9faad4efc20abb14b6d2ece7", package = "iter-extended" }
+noirc_printable_type = { git = "https://github.com/noir-lang/noir.git", rev = "c57152f91260ecdb9faad4efc20abb14b6d2ece7", package = "noirc_printable_type" }
 
-# keccak 0.2.0 (stable) works with noir 1d9727a6 — RC pin removed on the v4.3.0-nightly bump.
+# keccak 0.2.0 (stable) is compatible with the pinned noir rev.
 
 [profile.release]
 strip = "symbols"

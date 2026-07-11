@@ -62,8 +62,12 @@ import {
   convertPrivateKernelTailOutputsFromWitnessMapWithAbi,
   convertPrivateKernelTailToPublicInputsToWitnessMapWithAbi,
 } from './noir-protocol-circuits-types/execution/client.js';
-import { foreignCallHandler, prepareStepsForNative, parseBigEndianU32Array } from './utils.js';
+import { foreignCallHandler, prepareStepsForNative, parseBigEndianU32Array, witnessMapToBytes } from './utils.js';
 import { ProvingStage, provingProgress } from '@obsidion/proving-progress';
+
+// v5 proving smoke (throwaway): Node sink URL for the on-device proof + prover-input dump. Set on
+// globalThis by wallet-mobile config.ts (via toDeviceUrl, so it tracks the dev machine across wifi
+// changes). Read at call time; unset ⇒ dump disabled.
 
 /**
  * Locally-defined `AbortError` factory + `checkAbort()` helper for the
@@ -526,8 +530,9 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     const tPrepare = Date.now();
 
     let proofBuf: Uint8Array;
+    let vkBuf: Uint8Array;
     try {
-      [proofBuf] = await this.api.acirProveAztecClient(rawStepsMessagePack);
+      [proofBuf, vkBuf] = await this.api.acirProveAztecClient(rawStepsMessagePack);
     } catch (err: any) {
       const msg: string = err?.message ?? String(err);
       const isVerification = msg.includes('verification failed');
@@ -551,6 +556,44 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     );
 
     provingProgress.emitStageComplete(ProvingStage.Proving, opId);
+
+    // v5 proving smoke (throwaway): ship the exact native-prover inputs (per-circuit bytecode +
+    // witness + vk, the same bytes prepareStepsForNative feeds) AND the resulting proof to the Node
+    // sink. Lets Node re-prove the identical inputs via bb.js to isolate native-prover vs witgen.
+    // Fire-and-forget so it never blocks or fails the send.
+    const PROOF_SINK_URL = (globalThis as any).__PROOF_SINK_URL as string | undefined;
+    if (PROOF_SINK_URL) {
+      try {
+        const steps = executionSteps.map((s) => {
+          const hasBinary = !!(s.witness as any).__witnessBinary;
+          const witnessBin = hasBinary
+            ? ((s.witness as any).__witnessBinary as Uint8Array)
+            : witnessMapToBytes(s.witness);
+          return {
+            functionName: s.functionName,
+            bytecodeB64: Buffer.from(s.bytecode).toString('base64'),
+            witnessB64: Buffer.from(witnessBin).toString('base64'),
+            vkB64: Buffer.from(s.vk).toString('base64'),
+          };
+        });
+        const body = JSON.stringify({
+          numFields,
+          proofB64: Buffer.from(proofBytes).toString('base64'),
+          numSteps: steps.length,
+          steps,
+        });
+        this.log.info(`[ProofDump] posting ${steps.length} steps, ${(body.length / 1e6).toFixed(1)}MB -> ${PROOF_SINK_URL}`);
+        void fetch(PROOF_SINK_URL, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body,
+        })
+          .then(() => this.log.info(`[ProofDump] posted ${steps.length} steps + ${numFields}-field proof to sink`))
+          .catch((e) => this.log.info(`[ProofDump] sink post failed: ${e}`));
+      } catch (e) {
+        this.log.info(`[ProofDump] encode failed: ${e}`);
+      }
+    }
 
     return ChonkProofWithPublicInputs.fromBufferArray(fields);
   }

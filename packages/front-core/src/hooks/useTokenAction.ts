@@ -119,18 +119,13 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       // `proving-progress` stage events fire under the right scope and the
       // synth-row bridge in `TxLifecycleService` can correlate them.
       // Immediate-cancel-dismiss: also forward `isCancelled`.
-      // ObsidionAccount nullifies sender notes inside `transfer_private_to_private`,
-      // so `TokenService.sendToken` requires a `resolveSpendMetadata` resolver
-      // for the TEE-signed spend-metadata path. Build it from the current
-      // account's `makeSpendMetadataResolver()`.
+      // v5 proving smoke (throwaway): the oxide-free send dispatch is a plain
+      // vanilla-token transfer, so no TEE spend-metadata resolver is built here.
       if (!obsidionAccount) {
-        const err = new Error(
-          "ObsidionAccount not available — required for spend-metadata resolution.",
-        )
+        const err = new Error("ObsidionAccount not available.")
         setError(err.message)
         throw err
       }
-      const resolveSpendMetadata = await obsidionAccount.makeSpendMetadataResolver()
 
       const txHandle = await tokenService.sendToken(AztecAddress.fromStringUnsafe(to), amount, {
         ...(opts?.operationId !== undefined ? { operationId: opts.operationId } : {}),
@@ -139,7 +134,6 @@ export const useTokenAction = (tokenService: TokenService | null) => {
         // pre-confirm leg blocks signing/prove/submit and stays status-silent.
         ...(opts?.confirmGate !== undefined ? { confirmGate: opts.confirmGate } : {}),
         ...(opts?.silent !== undefined ? { silent: opts.silent } : {}),
-        resolveSpendMetadata,
       })
 
       setSendTxHash(txHandle.txHash.toString())

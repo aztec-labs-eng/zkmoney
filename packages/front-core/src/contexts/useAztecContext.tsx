@@ -162,8 +162,10 @@ export const AztecProvider = ({
         // Create browser-compatible PXE using client/lazy (imported at top)
         // Workaround: Browser environments have proving issues, so we disable it
         // Mobile environments work fine, so we enable proving in production
-        // const proverEnabled = isBrowserEnvironment() ? false : isProd
-        const proverEnabled = isProd
+        // Enable client proving whenever a native prover is injected (mobile),
+        // not only on testnet — otherwise sandbox boots would submit an empty
+        // proof and never exercise the native chonk prover.
+        const proverEnabled = isProd || !!customProver
 
         const pxeConfig = Object.assign(getPXEConfig(), {
           proverEnabled,

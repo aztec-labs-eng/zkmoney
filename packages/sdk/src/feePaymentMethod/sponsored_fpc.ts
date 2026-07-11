@@ -1,4 +1,5 @@
 import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
+import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { SPONSORED_FPC_SALT } from "@aztec/constants"
@@ -16,6 +17,22 @@ export async function getSponsoredFPCInstance(): Promise<ContractInstanceWithAdd
   return await getContractInstanceFromInstantiationParams(SponsoredFPCContract.artifact, {
     salt: new Fr(SPONSORED_FPC_SALT),
   })
+}
+
+/**
+ * v5 proving smoke (throwaway): register the canonical SponsoredFPC instance in
+ * a PXE so {@link getSponsoredFeePaymentMethod} resolves it (it checks
+ * `pxe.getContracts()`). Structural PXE param so the mobile PXE fork passes
+ * without the nominal `@aztec/pxe` type clash.
+ */
+export async function registerSponsoredFPC(pxe: {
+  registerContract(contract: {
+    instance: ContractInstanceWithAddress
+    artifact: ContractArtifact
+  }): Promise<unknown>
+}): Promise<void> {
+  const instance = await getSponsoredFPCInstance()
+  await pxe.registerContract({ instance, artifact: SponsoredFPCContract.artifact })
 }
 
 export async function getSponsoredFPCAddress() {

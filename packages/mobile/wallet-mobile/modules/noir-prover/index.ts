@@ -180,6 +180,29 @@ export async function generateProof(
       Fr.fromBuffer(Buffer.from(bytes)),
     )
 
+    // v5 proving smoke (throwaway): dump the ultra-honk proof for off-device bb.js WASM verify
+    // (packages/sdk/scripts/v5-ultrahonk-{sink,verify}). Fire-and-forget; no-op if the sink is down.
+    const sinkUrl = (globalThis as any).__ULTRAHONK_SINK_URL as string | undefined
+    if (sinkUrl) {
+      try {
+        const flat = new Uint8Array(proofFields.length * 32)
+        proofFields.forEach((f, i) => flat.set(f, i * 32))
+        const body = JSON.stringify({
+          numProofFields: proofFields.length,
+          numPublicInputs: publicInputFields.length,
+          proofB64: Buffer.from(flat).toString("base64"),
+          publicInputsHex: publicInputs.map((f) => f.toString()),
+          vkB64: Buffer.from(vkBytes).toString("base64"),
+        })
+        console.log(`[UltraHonkDump] posting ${proofFields.length} proof fields -> ${sinkUrl}`)
+        void fetch(sinkUrl, { method: "POST", headers: { "content-type": "application/json" }, body })
+          .then(() => console.log(`[UltraHonkDump] posted ${proofFields.length} proof fields to sink`))
+          .catch((e) => console.log(`[UltraHonkDump] sink post failed: ${e}`))
+      } catch (e) {
+        console.log(`[UltraHonkDump] encode failed: ${e}`)
+      }
+    }
+
     return { proof, publicInputs, vkBytes }
   })
 }

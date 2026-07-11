@@ -178,6 +178,34 @@ const createCustomResolver = (defaultResolver) => {
       }
     }
 
+    // @aztec/noir-contracts.js is absent from the mobile workspace, so Metro
+    // resolves it from the root pnpm store — which holds a stale 4.3.0 copy
+    // alongside v5. Its `dest/<Name>.js` does a relative
+    // `import '../artifacts/<c>.json'`, and the 4.3.0 artifacts lack the
+    // `function_locations` field the v5 loadContractArtifact schema requires
+    // (crashes on FeeJuice at boot). Force the v5 store copy so the relative
+    // artifact imports anchor on v5 JSON. Glob the store — the pnpm peer-suffix
+    // makes the exact dir name unpredictable (same approach as the stubs above).
+    if (moduleName === "@aztec/noir-contracts.js" || moduleName.startsWith("@aztec/noir-contracts.js/")) {
+      const fs = require("fs")
+      const pnpmRoot = path.resolve(__dirname, "../../../../node_modules/.pnpm")
+      try {
+        const v5Dir = fs.readdirSync(pnpmRoot).find((e) => e.startsWith("@aztec+noir-contracts.js@5.0.0-nightly"))
+        if (v5Dir) {
+          const destDir = path.join(pnpmRoot, v5Dir, "node_modules/@aztec/noir-contracts.js/dest")
+          const sub =
+            moduleName === "@aztec/noir-contracts.js" ? "index" : moduleName.slice("@aztec/noir-contracts.js/".length)
+          const candidate = path.join(destDir, `${sub}.js`)
+          if (fs.existsSync(candidate)) {
+            if (DEBUG) console.log(`[resolver:noir-contracts-v5] ${moduleName} -> ${candidate}`)
+            return { type: "sourceFile", filePath: candidate }
+          }
+        }
+      } catch {
+        // Fall through to default resolver
+      }
+    }
+
     // @aztec/kv-store uses package `imports` maps (#msgpackr / #ordered-binary)
     // that Metro doesn't honor for these `#` specifiers, so emulate the
     // browser/react-native condition here.

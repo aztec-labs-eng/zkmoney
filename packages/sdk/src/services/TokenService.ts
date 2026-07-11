@@ -8,6 +8,8 @@ import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "./teeOperation.js"
+// v5 proving smoke (throwaway): oxide-free send fee path.
+import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/sponsored_fpc.js"
 import { DEFAULT_CONTRACTS, AssertedTokenContract, type TransferEvent } from "@obsidion/contracts"
 import { USDC_DECIMALS } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
@@ -345,78 +347,40 @@ export class TokenService extends ServiceContractBase {
 
     const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
 
-    // Merge caller-supplied operationId onto sendOptions. With the U4 dispatch
-    // path (`buildTeeOperation` + `sendAndWait`), the final `BatchCall.send`
-    // routes back through `wallet.sendTx`, so op-id minting / withProvingScope
-    // / persistPendingRecord / cancelled-local emits fire as expected.
-    const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
+    // v5 proving smoke (throwaway): oxide-free direct private transfer. The TEE
+    // dispatch (buildTeeOperation / getTeeSigner / spend-metadata resolver) is
+    // AssertedToken note-validation machinery a vanilla wonderland token doesn't
+    // need. Fee is the canonical SponsoredFPC, materialized here WITH `from`
+    // before getSendOptions so the flow never reaches getDefaultSendOptions,
+    // which throws on the empty obsidionFPC address.
+    const methodOptions = options ?? {}
+    methodOptions.sendOptions = {
+      ...(methodOptions.sendOptions ?? {}),
+      from: userAccount.getAddress(),
+      fee: { paymentMethod: await getSponsoredFeePaymentMethod(this.wallet.pxe) },
+    }
+
+    const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), methodOptions)
     const sendOptions =
-      options?.operationId !== undefined
-        ? { ...sendOptionsBase, operationId: options.operationId }
+      methodOptions.operationId !== undefined
+        ? { ...sendOptionsBase, operationId: methodOptions.operationId }
         : sendOptionsBase
 
     const humanReadableAmount = await this.formatAmount(rawAmount)
 
-    // Pre-dispatch cancel gate (immediate-cancel-dismiss plan, 2026-05-12).
-    // Closes the post-prep / pre-dispatch window. Caller
-    // (`useTokenAction.sendToken` → `usePaymentFlow.handleConfirmSend`)
-    // discriminates the resulting AbortError via `isPaylinkPreDispatchAbortError`
-    // and owns the synth-row terminalize. Fires before `buildTeeOperation` runs.
-    assertNotCancelled(options)
-
-    const resolveSpendMetadata = requireSpendMetadataResolver(
-      options ?? {},
-      "TokenService.sendToken",
-    )
-
-    // Reuse the already-resolved fee payment method from `sendOptionsBase` —
-    // `getSendOptions` returned either the caller's `sendOptions` or the wallet
-    // default. Calling `resolveFeePaymentMethod` again here would invoke
-    // `wallet.getDefaultSendOptions` a second time (e.g. on the sponsor-zk path
-    // that creates a fresh proof each call, burning quota or failing single-use
-    // providers). The non-paylink TokenService paths have no `submitContext`
-    // and therefore don't need the 3-step chain.
-    const paymentMethod = sendOptions.fee?.paymentMethod
+    assertNotCancelled(methodOptions)
 
     return this.sendAndWait(
       async () => {
-        // The consolidated bridge owns balances directly, so private transfer
-        // routes through `transfer_private_to_private(from, to, amount)`. The
-        // TEE-attested DA capsules built by `buildTeeOperation` accompany the
-        // tx — without them, `validate_note` fails on PXE discovery and the
-        // recipient's note is silently dropped.
         const tokenContract = await this.getTokenContract()
-        const { batchCall, sendOpts } = await buildTeeOperation(
-          {
-            wallet: this.wallet,
-            node: this.wallet.node,
-            paymentMethod,
-            // Benchmark correlation (U3) — inert unless the flag + a caller
-            // operationId are both set. Flow tag = the kind send-option.
-            operationId: options?.operationId,
-            benchmarkFlow: options?.kind,
-          },
+        const interaction = tokenContract.methods.transfer_private_to_private!(
           userAccount.getAddress(),
-          {
-            tokenContract,
-            signer: this.getTeeSigner(),
-            operations: [
-              {
-                kind: "transfer",
-                from: userAccount.getAddress(),
-                to: recipient,
-                amount: rawAmount,
-              },
-            ],
-            buildOperationCall: (op, capsules) =>
-              this.buildTokenOperationCall(tokenContract, op, capsules),
-            resolveSpendMetadata,
-            additionalScopes: undefined,
-          },
+          recipient,
+          rawAmount,
+          0,
         )
         return {
-          interaction: batchCall,
-          sendOpts,
+          interaction,
           amount: rawAmount,
           humanReadableAmount,
           recipient,
@@ -445,17 +409,14 @@ export class TokenService extends ServiceContractBase {
       },
       {
         sendOptions,
-        profile: options?.profile,
-        operationId: options?.operationId,
-        kind: options?.kind,
+        profile: methodOptions.profile,
+        operationId: methodOptions.operationId,
+        kind: methodOptions.kind,
         // Lazy-start: the sendAndWait third-arg options bag is cherry-picked
         // (not the full `options`), so both `confirmGate` and `silent` must be
         // listed explicitly or they never reach wallet.sendTx / sendAndWait.
-        // `silent` keeps the speculative pre-confirm leg from emitting
-        // PROVING/FAILED status; `confirmGate` blocks signing/prove/submit until
-        // the user confirms. Both undefined for non-lazy callers (inert).
-        confirmGate: options?.confirmGate,
-        silent: options?.silent,
+        confirmGate: methodOptions.confirmGate,
+        silent: methodOptions.silent,
       },
     )
   }

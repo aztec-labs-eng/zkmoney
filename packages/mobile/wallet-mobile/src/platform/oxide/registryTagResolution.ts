@@ -15,7 +15,7 @@ import {
   type RegistryTagResolverConfig,
 } from "@obsidion/front-core"
 
-import { L1_RPC_URL, OXIDE_ENV_OVERRIDE } from "../../config"
+import { IS_SANDBOX, L1_RPC_URL, OXIDE_ENV_OVERRIDE } from "../../config"
 import { TARGET_CHAIN } from "../../wallet/config"
 
 async function buildResolver(): Promise<{
@@ -73,6 +73,18 @@ async function buildResolver(): Promise<{
  * unregistered name is `notFound`, a record on another rollup is `staleRollup`.
  */
 export async function resolveTagViaRegistry(tag: string): Promise<RegistryTagResolution> {
+  // v5 proving smoke (throwaway): no oxide Registry on the sandbox. Resolve any
+  // typed tag to a stable address so the send UI can add/select a contact and
+  // proceed; the transfer itself is overridden to send-to-self in usePaymentFlow.
+  if (IS_SANDBOX) {
+    return {
+      status: "resolved",
+      l2Address: "0x0d7321a5a523c59146ac8e14b9c42a2ea1144768f7d84e1d1bf8b687cd4736b0",
+      rollupId: "",
+      sipaStealthPublicKey: { x: 0n, y: 0n },
+      xmtpAddress: null,
+    }
+  }
   const { resolver, currentRollupVersion } = await buildResolver()
   return resolver.resolveTag(tag, currentRollupVersion)
 }

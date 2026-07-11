@@ -27,11 +27,10 @@ export class SponsorZkFeeProvider implements SponsorZkProvider {
         return null
       }
 
-      // v5 PublicKeys carries only hashed keys (domain-separated), while the
-      // app-attest circuit exposes its own plain-poseidon2 tpk_m_hash as
-      // publicInputs[3]. Use the cached proof's value so the FPC arg stays
-      // consistent with the proof; the per-account cross-check went away with
-      // the raw point (single enrolled account per device).
+      // The app-attest circuit exposes tpk_m_hash as publicInputs[3], domain-separated the same way
+      // v5 PublicKeys hashes keys (DOM_SEP__SINGLE_PUBLIC_KEY_HASH). Use the cached proof's value so
+      // the FPC arg stays consistent with the proof; the per-account cross-check went away with the
+      // raw point (single enrolled account per device).
       const cached = await this.service.loadCachedProof()
       if (!cached) {
         console.warn("[SponsorZkFeeProvider] No cached proof found, falling back")

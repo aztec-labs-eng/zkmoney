@@ -33,6 +33,11 @@ import type { PXE } from "@aztec/pxe/client/lazy"
 
 let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = null
 
+// v5 proving smoke (throwaway): the seeded smoke token address, from the
+// `token` line of scripts/v5-smoke-seed.ts output. FILL before the on-device
+// run. Only read on NETWORK=sandbox (the assetToken override below).
+const SMOKE_TOKEN_ADDRESS = "0x233b4757e4ad7c564be317f67bbc3c5ec244cc16e59623f84a7de4077b600329"
+
 /**
  * Simplified service for managing contract artifacts and instances
  */
@@ -475,6 +480,16 @@ export class ContractService {
   }
 
   public async getContractAddress(contract: ContractName): Promise<AztecAddress | undefined> {
+    // v5 proving smoke (throwaway): on sandbox the token resolves to the seeded
+    // smoke token, returned BEFORE loadContractsIfNeeded so boot never reaches
+    // the (absent) address-registry.
+    if (this.network === Network.SANDBOX && contract === DEFAULT_CONTRACTS.assertedToken) {
+      if (!SMOKE_TOKEN_ADDRESS) {
+        throw new Error("v5 smoke: fill SMOKE_TOKEN_ADDRESS from v5-smoke-seed.ts output")
+      }
+      return AztecAddress.fromStringUnsafe(SMOKE_TOKEN_ADDRESS)
+    }
+
     await this.loadContractsIfNeeded()
 
     // Oxide-owned contracts (assertedToken/USDC → manifest l2Token) are

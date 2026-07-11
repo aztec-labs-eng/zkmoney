@@ -34,7 +34,9 @@ import { adoptLegacyPxeStore } from "../src/utils/adoptLegacyPxeStore"
 import { getGenerationToolchain } from "../src/platform/generationToolchain"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
-import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsidion/sdk"
+import { ContractService, Network, L1WithdrawalFinalizationReader, registerSponsoredFPC } from "@obsidion/sdk"
+// v5 proving smoke (throwaway): boot-time PXE registrations.
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { createPublicClient, http } from "viem"
 import { resolveWithdrawalWiring } from "../src/wallet/withdrawalWiring"
@@ -254,7 +256,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // `recover_account`.
           const masterKeyProvider = new MobileMasterKeyProvider(authService)
           setPxeStage("Setting up secure environment…")
-          await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
+          const pxe = await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
           console.log("[_layout.tsx] PXE initialized")
           setPxeStage("Restoring activity…")
 
@@ -336,6 +338,28 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
 
           } catch (err) {
             console.warn("[_layout.tsx] bridge resume failed:", err)
+          }
+
+          // v5 proving smoke (throwaway): before AssetProvider mounts, register
+          // the canonical SponsoredFPC (so getSponsoredFeePaymentMethod resolves)
+          // and the seed's minter as a sender (so the app PXE discovers the seeded
+          // note and shows a non-zero balance). Fill SMOKE_MINTER from
+          // v5-smoke-seed.ts output. The smoke token itself is registered lazily
+          // by TokenService (Contract.at) when useAsset builds the asset.
+          if (pxe && NETWORK === Network.SANDBOX) {
+            const SMOKE_MINTER = "0x0d7321a5a523c59146ac8e14b9c42a2ea1144768f7d84e1d1bf8b687cd4736b0"
+            try {
+              await registerSponsoredFPC(pxe)
+              if (SMOKE_MINTER) {
+                await pxe.registerSender(AztecAddress.fromStringUnsafe(SMOKE_MINTER))
+              } else {
+                console.warn(
+                  "[_layout.tsx] v5 smoke: SMOKE_MINTER unset — seeded balance will not appear until filled",
+                )
+              }
+            } catch (err) {
+              console.warn("[_layout.tsx] v5 smoke boot registration failed:", err)
+            }
           }
 
           setPxeReady(true)
