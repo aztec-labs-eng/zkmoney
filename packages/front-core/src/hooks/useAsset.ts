@@ -10,7 +10,15 @@ import {
   type WithdrawalRecord,
   globalEventEmitter,
 } from "src/core"
-import { TokenService, Token, ContractService, ContractName, Network, type TeeSigner } from "@obsidion/sdk"
+import {
+  TokenService,
+  Token,
+  ContractService,
+  ContractName,
+  Network,
+  tokenDecimalsForNetwork,
+  type TeeSigner,
+} from "@obsidion/sdk"
 import { type TeeSignerSource } from "src/tee/teeSignerSource"
 import { Asset, Transaction } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
@@ -201,8 +209,12 @@ export const useAsset = (options?: UseAssetOptions) => {
         const token = JSON.parse(tokenStr)
         const constAssetParams = assetConstants[token.symbol as keyof AssetConstants]
         return {
-          ...token,
+          // Token's own decimals win, matching createAssetWithBalance so effective
+          // decimals don't depend on which path built the asset. The active token's
+          // persisted decimals are refreshed to the live resolver value in
+          // loadAssets; an old-address record keeps its real (possibly 6-dp) scale.
           ...constAssetParams,
+          ...token,
         }
       })
       setGlobalTokens(processedTokens)
@@ -413,6 +425,31 @@ export const useAsset = (options?: UseAssetOptions) => {
     }
   }, [tokenService])
 
+  // Correct a stale persisted decimals row for the ACTIVE token before it is
+  // read into the asset set. An upgraded install can carry a pre-cutover 6-dp
+  // row against the current token address (it touched staging on a 6-dp build);
+  // left alone it wins in createAssetWithBalance and mis-scales paylink escrow
+  // amounts by 10^12. Scoped to the active assertedToken address ONLY — a
+  // symbol/name match would wrongly rewrite a legitimately-6-dp old-address
+  // record. Best-effort: any failure (address unresolved, storage error) is
+  // swallowed so a refresh can never block asset loading.
+  const refreshStalePersistedDecimals = async () => {
+    const network = currentNetwork?.type
+    if (!network) return
+    try {
+      const activeAddress = await ContractService.getInstance().getContractAddress("assertedToken")
+      if (!activeAddress) return
+      const addressStr = activeAddress.toString()
+      const liveDecimals = tokenDecimalsForNetwork(network)
+      const persisted = (await TokenStorage.get().getTokens()).find((t) => t.address === addressStr)
+      if (persisted && persisted.decimals !== liveDecimals) {
+        await TokenStorage.get().addToken({ ...persisted, decimals: liveDecimals })
+      }
+    } catch (error) {
+      console.warn("[useAsset] persisted-decimals refresh skipped:", error)
+    }
+  }
+
   const loadAssets = async (options: LoadAssetsOptions = {}) => {
     let { onlyLocal, skipLocal, tokensToUpdateBalance, bypassLoadingCheck } = options
 
@@ -452,6 +489,10 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     if (_tokenService && !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress))))
       return
+
+    // Rewrite a stale persisted decimals row before it is read below (and by
+    // getAssets' additionalTokens) — see refreshStalePersistedDecimals.
+    await refreshStalePersistedDecimals()
 
     // Get all tokens, not just current account tokens
     const tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
@@ -583,10 +624,11 @@ export const useAsset = (options?: UseAssetOptions) => {
     // Default fallback from existing asset or 0
     const defaultBalance = existingAsset?.balance ?? 0
 
-    // A token's own decimals win over the network-derived constants. On a
-    // decimals change, stale persisted metadata (TokenStorage) clears when the
-    // token address changes (sandbox redeploy) or the token is re-added via
-    // useTokenAction; testnet decimals don't change, so no shadowing there.
+    // A token's own decimals win over the network-derived constants, so each
+    // token renders at its real scale. The active token's persisted decimals are
+    // refreshed to the live resolver value in loadAssets (see
+    // refreshStalePersistedDecimals) before this runs, so an upgraded install's
+    // stale 6-dp row can't shadow the 18-dp source here.
     const decimals = token.decimals ?? constAssetParams?.decimals ?? 0
     const rawBalance =
       isBalanceFetched && tokenBalance !== undefined ? Number(tokenBalance) : defaultBalance
