@@ -100,6 +100,9 @@ export type {
   SIPADepositRecord,
 } from "../../../../front-core/src/core/services/deposits/SIPADepositStore"
 
+export { depositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
+export type { DepositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
+
 export {
   RegistryTagResolver,
   TagValidationError,
