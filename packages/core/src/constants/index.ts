@@ -259,7 +259,7 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
   [Network.TESTNET]: {
     manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
     version: "v4",
-    expectedGitSha: "efa76cc5bf15070ce4f0d642ae6b333f5dd99100",
+    expectedGitSha: "3e22bc848458039c94b406de93075581e00177e5",
   },
   // sandbox / mainnet: no manifest — the oxide code path never runs there.
 }
@@ -279,7 +279,7 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
 export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
   manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
   version: "v4",
-  expectedGitSha: "efa76cc5bf15070ce4f0d642ae6b333f5dd99100",
+  expectedGitSha: "3e22bc848458039c94b406de93075581e00177e5",
 }
 
 // ── Service ports ────────────────────────────────────────────────────

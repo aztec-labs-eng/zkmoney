@@ -206,7 +206,7 @@ describe("config.ts release-mode assertion", () => {
     )
     expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v4")
     expect(config.OXIDE_ENV_OVERRIDE?.expectedGitSha).toBe(
-      "efa76cc5bf15070ce4f0d642ae6b333f5dd99100",
+      "3e22bc848458039c94b406de93075581e00177e5",
     )
   })
 
@@ -224,7 +224,7 @@ describe("config.ts release-mode assertion", () => {
     // The shipped staging profile now carries the pinned deploy sha for the
     // boot-time drift WARN (staging is the channel that actually ships).
     expect(config.OXIDE_ENV_OVERRIDE.expectedGitSha).toBe(
-      "efa76cc5bf15070ce4f0d642ae6b333f5dd99100",
+      "3e22bc848458039c94b406de93075581e00177e5",
     )
   })
 
