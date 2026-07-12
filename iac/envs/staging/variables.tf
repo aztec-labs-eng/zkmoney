@@ -121,6 +121,17 @@ variable "account_service_per_op_max_cost_wei" {
   default     = "0"
 }
 
+variable "account_service_paymaster_owner_multisig_address" {
+  description = "Optional external multisig/hardware address for the R11 gated OxidePaymaster owner. Empty (default) provisions a separate-approval KMS key (module.account_service_paymaster_owner_key) as the owner-transfer target; set a 0x address to transfer ownership to a multisig instead, in which case the KMS owner key is not created. Either way the target's signing authority stays off the routine CI/laptop path."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.account_service_paymaster_owner_multisig_address == "" || can(regex("^0x[0-9a-fA-F]{40}$", var.account_service_paymaster_owner_multisig_address))
+    error_message = "Must be a 0x-prefixed 20-byte hex Ethereum address, or empty to use the KMS owner key."
+  }
+}
+
 # ─── Lambda packaging ────────────────────────────────────────────────────────
 
 variable "paylink_get_lambda_zip_path" {

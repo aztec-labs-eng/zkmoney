@@ -56,8 +56,11 @@ locals {
       OXIDE_ACCOUNT_L1_RPC_URL = "Paid Sepolia RPC endpoint — config.ts reads this OXIDE_ACCOUNT_-prefixed key, not /common/L1_RPC_URL"
       # Raw secp256k1 operator keys (0x-prefixed, 32-byte) — reuses the existing
       # staging keys already wired into the deployed contracts. ALLOW_RAW_KEYS=true
-      # (service env) permits them outside IS_TEST_MODE. domainOwner is
-      # non-rotatable if leaked — treat it as a root key.
+      # (service env) permits them outside IS_TEST_MODE. Retired at the KMS
+      # cutover (see the account-service KMS keys section); until then they remain
+      # the live signing path. domainOwner IS rotatable via
+      # Registry.transferDomainOwnership (a leak is recoverable by racing a
+      # rotation), but it is still high-value — treat it accordingly.
       OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY     = "domainOwner secp256k1 private key — must be Registry-authorized to sign NameClaim"
       OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = "paymaster signer secp256k1 private key — must equal OxidePaymaster.signer"
       OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY          = "bundler L1 EOA secp256k1 private key — pays handleOps gas; must be allowlisted"
@@ -333,14 +336,81 @@ module "email_registry_jwk_cron" {
 }
 
 
+# ── account-service KMS signing keys ─────────────────────────────────────────
+# Restores KMS custody so staging rehearses the prod signing path. Each operator
+# role gets its own secp256k1 KMS key; derive its Ethereum address from the
+# public key via iac/scripts/kms-eoa-address.mjs. AWS-generated material (byok =
+# false) for staging simplicity — prod may flip domainOwner to BYOK for an
+# offline backup. Each ARN is a terraform output; the runbook seeds them into
+# SSM as OXIDE_ACCOUNT_*_KMS_KEY_ARN at cutover (coupled to the ALLOW_RAW_KEYS
+# drop below). kms:Sign is granted out-of-band: the three runtime keys to the
+# task role (aws_iam_role_policy.account_service_kms_sign), the deployer + owner
+# keys NOT (they sign from off-task principals — see their comments).
+
+module "account_service_domain_owner_key" {
+  source = "../../modules/kms-signing-key"
+
+  name        = "${local.name_prefix}-account-service-domain-owner"
+  description = "account-service domainOwner — EIP-712 NameClaim signer (secp256k1). Rotatable via Registry.transferDomainOwnership."
+  byok        = false
+}
+
+module "account_service_paymaster_signer_key" {
+  source = "../../modules/kms-signing-key"
+
+  name        = "${local.name_prefix}-account-service-paymaster-signer"
+  description = "account-service OxidePaymaster sponsor signer (secp256k1). Baked into the paymaster constructor as _signer (immutable)."
+  byok        = false
+}
+
+module "account_service_bundler_key" {
+  source = "../../modules/kms-signing-key"
+
+  name        = "${local.name_prefix}-account-service-bundler"
+  description = "account-service bundler L1 EOA — pays handleOps gas (secp256k1). Baked into the paymaster constructor as _firstAllowedBundler."
+  byok        = false
+}
+
+# Deployer signs the ERC-4337 stack deploy. Its kms:Sign is deliberately NOT on
+# the task role (the running service never deploys) — on staging the deploy runs
+# under laptop-SSO/CI privileged credentials per the runbook; on prod it moves to
+# the reviewer-gated ops-workflow OIDC role.
+module "account_service_deployer_key" {
+  source = "../../modules/kms-signing-key"
+
+  name        = "${local.name_prefix}-account-service-deployer"
+  description = "account-service ERC-4337 stack deployer (secp256k1). kms:Sign lives on the deploy principal, not the task role."
+  byok        = false
+}
+
+# R11 gated owner-transfer target. Post-deploy, OxidePaymaster ownership is
+# Ownable2Step-transferred here (off the deploy key) BEFORE any funds land,
+# because BasePaymaster's onlyOwner withdrawTo drains the whole EntryPoint
+# deposit in one tx. Its kms:Sign is granted to NEITHER the task role NOR the CI
+# OIDC role — the runbook signs the ownership-accept + addStake with it via a
+# gated principal (dual-control laptop-SSO / a dedicated approval step). Set
+# account_service_paymaster_owner_multisig_address to transfer to an external
+# multisig/hardware wallet instead, in which case this KMS key is not created.
+module "account_service_paymaster_owner_key" {
+  source = "../../modules/kms-signing-key"
+  count  = var.account_service_paymaster_owner_multisig_address == "" ? 1 : 0
+
+  name        = "${local.name_prefix}-account-service-paymaster-owner"
+  description = "account-service OxidePaymaster owner — gated (withdrawTo drain + addStake). kms:Sign off the routine CI/laptop path."
+  byok        = false
+}
+
 # ── account-service (a1 gasless onboarding operator) ─────────────────────────
 # ERC-4337 onboarding: domain NameClaim signer + funded OxidePaymaster sponsor +
-# single-EOA bundler. The three secp256k1 operator keys are supplied as raw
-# private keys via SSM (the OXIDE_ACCOUNT_*_PRIVATE_KEY secrets + ALLOW_RAW_KEYS
-# below): staging reuses the keys already wired into the deployed contracts, so
-# no KMS keys are minted and no on-chain re-authorization is needed. SINGLETON —
-# the bundler serializes its shared L1 EOA nonce in-process only (BundlerService
-# NonceLock), so it pins min == max == 1 and never scales horizontally.
+# single-EOA bundler. Operator keys are KMS-backed (the account_service_*_key
+# modules above); the task role signs with the three runtime keys via
+# aws_iam_role_policy.account_service_kms_sign. During the staging cutover the
+# service still boots on the raw OXIDE_ACCOUNT_*_PRIVATE_KEY SSM secrets under
+# ALLOW_RAW_KEYS=true; the runbook seeds the KMS ARNs and drops ALLOW_RAW_KEYS
+# once the KMS stack is live (see the ALLOW_RAW_KEYS comment in env below).
+# SINGLETON — the bundler serializes its shared L1 EOA nonce in-process only
+# (BundlerService NonceLock), so it pins min == max == 1 and never scales
+# horizontally.
 
 module "account_service" {
   source = "../../modules/ecs-service"
@@ -384,10 +454,12 @@ module "account_service" {
     ENABLED_SERVICES = var.account_service_enabled_services
     # Sepolia. Unset, config.ts defaults to 31337 (which would also bypass auth).
     OXIDE_ACCOUNT_CHAIN_ID = "11155111"
-    # Operator signing keys are supplied as raw secp256k1 private keys via SSM
-    # (the three OXIDE_ACCOUNT_*_PRIVATE_KEY secrets in local.secrets); this flag
-    # lets config.ts accept them outside IS_TEST_MODE. Reuses the existing staging
-    # keys, so the on-chain signer/authorization/allowlist state already matches.
+    # Boots the service from the raw OXIDE_ACCOUNT_*_PRIVATE_KEY SSM secrets
+    # (config.ts accepts them outside IS_TEST_MODE). COUPLED TO THE KMS CUTOVER —
+    # do NOT drop this line here: the runbook removes it only AFTER seeding the
+    # KMS ARNs (the account_service_*_key outputs) into SSM as
+    # OXIDE_ACCOUNT_*_KMS_KEY_ARN. Dropping it before the ARNs are seeded strands
+    # the live service with no signable keys.
     ALLOW_RAW_KEYS = "true"
     # Funding monitor on (config default is off) → alarm-only; autoTopUp stays off.
     OXIDE_ACCOUNT_FUNDING_MONITOR_ENABLED = "true"
@@ -410,6 +482,31 @@ module "account_service" {
   ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
   ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
   alb_https_listener_arn      = module.core.alb_https_listener_arn
+}
+
+# Runtime signing grant. The task role signs NameClaims, paymaster sponsorships,
+# and bundler txs with the three runtime KMS keys. createKmsAccount
+# (packages/backend/account-service/src/signers/kmsAccount.ts) calls GetPublicKey
+# at construction to derive the address BEFORE its first Sign, so kms:Sign alone
+# fails at boot — both actions are required. The deployer + owner keys are
+# absent by design: the deployer signs from the deploy principal, the owner from
+# a gated principal off the CI path (R11). Attached here, not on the OIDC deploy
+# role, because this is the task role's runtime need.
+data "aws_iam_policy_document" "account_service_kms_sign" {
+  statement {
+    actions = ["kms:GetPublicKey", "kms:Sign"]
+    resources = [
+      module.account_service_domain_owner_key.key_arn,
+      module.account_service_paymaster_signer_key.key_arn,
+      module.account_service_bundler_key.key_arn,
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "account_service_kms_sign" {
+  name   = "kms-sign"
+  role   = module.account_service.task_role_name
+  policy = data.aws_iam_policy_document.account_service_kms_sign.json
 }
 
 # account-service edge. ALB SG only accepts CloudFront-origin ingress, so the
@@ -985,4 +1082,37 @@ output "paylink_api_endpoint" {
 output "paylink_cloudfront_domain" {
   description = "Public CDN domain for paylink. The `paylink.<service_domain_suffix>` Route53 ALIAS (aws_route53_record.paylink) points here automatically."
   value       = module.paylink_cloudfront.distribution_domain
+}
+
+# ─── account-service KMS operator keys ───────────────────────────────────────
+# Derive each key's Ethereum address via `node iac/scripts/kms-eoa-address.mjs
+# <arn>`. The runbook seeds the three runtime ARNs into SSM as
+# OXIDE_ACCOUNT_*_KMS_KEY_ARN and drops ALLOW_RAW_KEYS.
+
+output "account_service_domain_owner_key_arn" {
+  description = "KMS key ARN for the account-service domainOwner (NameClaim signer). Seed into SSM as OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN at cutover."
+  value       = module.account_service_domain_owner_key.key_arn
+}
+
+output "account_service_paymaster_signer_key_arn" {
+  description = "KMS key ARN for the account-service OxidePaymaster sponsor signer. Seed into SSM as OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN; its address is baked into the paymaster constructor as the immutable _signer."
+  value       = module.account_service_paymaster_signer_key.key_arn
+}
+
+output "account_service_bundler_key_arn" {
+  description = "KMS key ARN for the account-service bundler L1 EOA. Seed into SSM as OXIDE_ACCOUNT_BUNDLER_KMS_KEY_ARN; its address is baked into the paymaster constructor as _firstAllowedBundler."
+  value       = module.account_service_bundler_key.key_arn
+}
+
+output "account_service_deployer_key_arn" {
+  description = "KMS key ARN for the account-service ERC-4337 stack deployer. kms:Sign lives on the deploy principal (laptop-SSO/CI), NOT the task role."
+  value       = module.account_service_deployer_key.key_arn
+}
+
+output "account_service_paymaster_owner_target" {
+  description = "R11 gated owner-transfer target for the OxidePaymaster. When account_service_paymaster_owner_multisig_address is set, ownership transfers to that multisig and no KMS owner key is created; otherwise use kms_key_arn (derive its address via iac/scripts/kms-eoa-address.mjs). The target's signing authority is off the routine CI/laptop path either way."
+  value = {
+    kms_key_arn      = one(module.account_service_paymaster_owner_key[*].key_arn)
+    multisig_address = var.account_service_paymaster_owner_multisig_address
+  }
 }

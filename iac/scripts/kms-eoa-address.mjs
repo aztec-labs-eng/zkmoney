@@ -18,7 +18,7 @@ import { execFileSync } from "node:child_process"
 import { createRequire } from "node:module"
 
 const require = createRequire(new URL("../../packages/backend/package.json", import.meta.url))
-const { keccak256, toHex } = require("viem")
+const { keccak256, toHex, getAddress } = require("viem")
 
 const keyId = process.argv[2]
 if (!keyId) {
@@ -71,6 +71,8 @@ if (marker !== 0x04) {
 
 const xy = spki.subarray(spki.length - 64) // 64 bytes: X || Y
 const hash = keccak256(toHex(xy))
-const address = "0x" + hash.slice(-40) // last 20 bytes (40 hex chars)
+// EIP-55 checksummed — the runbook's checksummed handshake round-trip (R7)
+// must be executable directly from this output.
+const address = getAddress("0x" + hash.slice(-40)) // last 20 bytes (40 hex chars)
 
 console.log(address)
