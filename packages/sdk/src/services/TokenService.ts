@@ -448,13 +448,16 @@ export class TokenService extends ServiceContractBase {
         profile: options?.profile,
         operationId: options?.operationId,
         kind: options?.kind,
-        // Lazy-start: the sendAndWait third-arg options bag is cherry-picked
-        // (not the full `options`), so both `confirmGate` and `silent` must be
-        // listed explicitly or they never reach wallet.sendTx / sendAndWait.
-        // `silent` keeps the speculative pre-confirm leg from emitting
-        // PROVING/FAILED status; `confirmGate` blocks signing/prove/submit until
-        // the user confirms. Both undefined for non-lazy callers (inert).
+        // Lazy-start / cancel: the sendAndWait third-arg options bag is
+        // cherry-picked (not the full `options`), so `confirmGate`, `isCancelled`,
+        // and `silent` must be listed explicitly or they never reach
+        // wallet.sendTx / sendAndWait. `silent` keeps the speculative pre-confirm
+        // leg from emitting PROVING/FAILED status; `confirmGate` blocks
+        // signing/prove/submit until the user confirms; `isCancelled` reaches the
+        // pre-sign guard so a confirm→sign-window cancel aborts before the passkey.
+        // All undefined for non-lazy callers (inert).
         confirmGate: options?.confirmGate,
+        isCancelled: options?.isCancelled,
         silent: options?.silent,
       },
     )
@@ -654,13 +657,16 @@ export class TokenService extends ServiceContractBase {
         profile: options?.profile,
         operationId: options?.operationId,
         kind: options?.kind,
-        // Lazy-start: the sendAndWait third-arg options bag is cherry-picked
-        // (not the full `options`), so both `confirmGate` and `silent` must be
-        // listed explicitly or they never reach wallet.sendTx / sendAndWait.
-        // `silent` keeps the speculative pre-confirm leg from emitting
-        // PROVING/FAILED status; `confirmGate` blocks signing/prove/submit until
-        // the user confirms. Both undefined for non-lazy callers (inert).
+        // Lazy-start / cancel: the sendAndWait third-arg options bag is
+        // cherry-picked (not the full `options`), so `confirmGate`, `isCancelled`,
+        // and `silent` must be listed explicitly or they never reach
+        // wallet.sendTx / sendAndWait. `silent` keeps the speculative pre-confirm
+        // leg from emitting PROVING/FAILED status; `confirmGate` blocks
+        // signing/prove/submit until the user confirms; `isCancelled` reaches the
+        // pre-sign guard so a confirm→sign-window cancel aborts before the passkey.
+        // All undefined for non-lazy callers (inert).
         confirmGate: options?.confirmGate,
+        isCancelled: options?.isCancelled,
         silent: options?.silent,
       },
     )

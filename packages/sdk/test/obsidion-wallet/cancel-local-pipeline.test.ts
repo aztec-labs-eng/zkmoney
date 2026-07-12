@@ -410,6 +410,45 @@ describe("ObsidionWallet — suspend / resume parked-prove", () => {
     proveTxDeferreds[0]!.resolve(undefined)
   })
 
+  it("a throw from the parked key-check discards the slot and clears the suspended context (no cancel/speed-up lockout)", async () => {
+    const build = buildStubWallet()
+    const { wallet, proveTxDeferreds } = build
+    const from = await AztecAddress.random()
+    const fingerprint = ObsidionWallet.computeInputFingerprint(sampleInputs())
+
+    // Tap 1: start + suspend → a ready parked prove with a registered suspended context.
+    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), { from, wait: NO_WAIT } as any) as Promise<any>
+    await settleUntil(() => proveTxDeferreds.length >= 1)
+    wallet.suspendCurrentProve({ inputFingerprint: fingerprint })
+    await p1
+    proveTxDeferreds[0]!.resolve(undefined)
+    await settleUntil(() => wallet.parkedProveStatus() === "ready")
+    expect(provingProgress.getCurrentOperationContext()).toBeDefined()
+
+    // Tap 2: the key-check buildSendRequest throws. A transient getChainInfo error
+    // stands in for the new cancel guard / a dismissed retap sheet — all reach the
+    // same catch, and all would otherwise leave the same lockout-prone suspended
+    // context. The catch discards on ANY throw (deliberate — see the catch comment).
+    ;(wallet as any).getChainInfo = vi.fn(async () => {
+      throw new Error("transient key-check failure")
+    })
+    await expect(
+      wallet.sendTx(new ExecutionPayload([], [], [], []), { from, wait: NO_WAIT } as any),
+    ).rejects.toThrow("transient key-check failure")
+
+    // Slot AND suspended context are cleared, so the next scope-registering op
+    // (cancel / speed-up / fresh send) cannot hit LocalProvingInFlight.
+    expect(wallet.parkedProveStatus()).toBe("none")
+    expect(provingProgress.getCurrentOperationContext()).toBeUndefined()
+
+    // Confirm: a fresh send registers a scope cleanly (no stranded context).
+    ;(wallet as any).getChainInfo = vi.fn(async () => ({ chainId: new Fr(31337), version: new Fr(1) }))
+    const p3 = wallet.sendTx(new ExecutionPayload([], [], [], []), { from, wait: NO_WAIT } as any) as Promise<any>
+    await settleUntil(() => proveTxDeferreds.length >= 2)
+    proveTxDeferreds[1]!.resolve(undefined)
+    await expect(p3).resolves.toBeDefined()
+  })
+
   it("background prove fails → parked status flips to 'failed', retap starts a fresh prove", async () => {
     const { wallet, proveTxDeferreds } = buildStubWallet()
     const from = await AztecAddress.random()

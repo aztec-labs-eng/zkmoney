@@ -1286,8 +1286,12 @@ hand-off; this also covers the `IS_TEST_ACCOUNT` ECDSA path, which emits no sign
 proves). This is deliberately _earlier_ than the withdraw flow's submit-time dismiss — it matches
 the product ask (2026-06-30) that the send sheet disappear straight after Face ID, with
 proving/submit/mining continuing detached on the chat bubble + Activity row. Cancelling before
-signing aborts the prove off-chain (the existing `cancel()` → `useInFlowCancel` →
-`wallet.requestLocalCancel` path, which writes the synth row CANCELLED); a **declined** passkey (a
+signing aborts off-chain: the Cancel tap both drives `cancel()` → `useInFlowCancel` →
+`wallet.requestLocalCancel` (which covers cancels once proving starts) AND flips a client-wired
+`isCancelled` predicate threaded — beside `confirmGate`, through the service `sendAndWait` bag into
+`wallet.sendTx` — to a guard fired immediately before `createAuthWit`, so a cancel in the
+confirm→sign window throws the marked pre-dispatch AbortError before the passkey sheet. Either path
+writes the synth row CANCELLED; a **declined** passkey (a
 pre-hand-off failure, tracked by a new `signedHandoffRef`) keeps the user in the flow —
 `handleConfirmSend`'s catch returns to the confirm recap with inputs preserved and marks the synth
 row CANCELLED, distinct from a post-hand-off background failure which writes the row FAILED (the
