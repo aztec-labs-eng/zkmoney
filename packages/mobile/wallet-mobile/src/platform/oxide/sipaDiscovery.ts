@@ -21,15 +21,14 @@ import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import type { PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-// getSipaBroadcasterArtifact comes through the sdk barrel (which re-exports
-// @obsidion/contracts) — the contracts package itself is not tsc-resolvable
-// in wallet-mobile; Metro and tsc both resolve the sdk wrapper.
 import {
   fetchSipaResolverRecords,
-  getSipaBroadcasterArtifact,
   selectManifestSipaResolver,
   type SipaResolverRecord,
 } from "@obsidion/sdk"
+// Generation-aware: the sdk barrel bundles only the v5 broadcaster artifact,
+// whose VK size a v4 PXE rejects at registerContractClass. See the local loader.
+import { getGenerationSipaBroadcasterArtifact } from "./sipaBroadcasterArtifact"
 
 import { PREFERRED_RESOLVER_OWNER } from "./oxideRegistrationDeps"
 
@@ -96,7 +95,7 @@ export async function setupSipaDiscovery(deps: {
   if (!instance) {
     throw new Error(`SIPABroadcaster instance not found at ${l2SipaBroadcaster}`)
   }
-  await pxe.registerContractClass(getSipaBroadcasterArtifact())
+  await pxe.registerContractClass(getGenerationSipaBroadcasterArtifact())
   await pxe.registerContract(instance)
 
   return { resolver, broadcaster }

@@ -146,6 +146,20 @@ export class ContractService {
     ContractService.instance = null
   }
 
+  /**
+   * Adopt an externally-built instance as the singleton. The generation seam:
+   * on a v4-canonical device the platform builds the v4 ContractService (from
+   * the frozen v4 sdk, with v4 artifacts + node/PXE) and installs it here, so
+   * every `getInstance()` caller in the current (nightly) stack — TokenService /
+   * ServiceBase registration, useAsset, etc. — operates on v4 data instead of
+   * loading v5 artifacts against a v4 node (which fails the bb VK size check).
+   * Idempotent-ish: a later `getInstance(...)` with args won't recreate while
+   * this is set.
+   */
+  public static adoptInstance(instance: ContractService): void {
+    ContractService.instance = instance
+  }
+
   private constructor(
     storage: IContractServiceStorage | undefined,
     node: AztecNode | undefined,

@@ -14,6 +14,10 @@
  * silent wrong-version proof.
  */
 import { createLogger } from "@aztec/foundation/log"
+// The ContractService class front-core is statically bound to (nightly sdk).
+// Distinct class + singleton from the v4 snapshot's ContractService below; we
+// point its singleton at the v4 instance so front-core serves v4 artifacts.
+import { ContractService as FrontCoreContractService } from "@obsidion/sdk"
 import type { IPendingTxStore, MasterKeyProvider, ObsidionWallet } from "@obsidion/sdk"
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import type { NetworkType } from "@obsidion/core/types"
@@ -92,7 +96,7 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
   // cache can't serve a v5 artifact to the v4 loader; AsyncStorage keys are
   // shared and version-reconciled to the canonical 0.0.2.
   const v4ContractStorage = new MobileContractServiceStorage(args.network)
-  ;(V4ContractService.getInstance as any)(
+  const v4ContractService = (V4ContractService.getInstance as any)(
     v4ContractStorage,
     node,
     (wallet as any).pxe,
@@ -101,6 +105,14 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
     args.contractOptions.addressRegistryURL,
     args.contractOptions.artifactRegistryURL,
   )
+
+  // Route front-core's contract layer onto the v4 instance. Every front-core
+  // `getInstance()` site (TokenService/ServiceBase registration, useAsset, fee
+  // paths) reads the nightly ContractService singleton, so without this it
+  // loads v5 artifacts against the v4 node — failing the bb VK size check
+  // (mega_vk_as_fields 4064 vs 4576). The provider's own `getInstance()` check
+  // then adopts this instead of creating a fresh one.
+  FrontCoreContractService.adoptInstance(v4ContractService as unknown as FrontCoreContractService)
 
   return wallet as unknown as ObsidionWallet
 }

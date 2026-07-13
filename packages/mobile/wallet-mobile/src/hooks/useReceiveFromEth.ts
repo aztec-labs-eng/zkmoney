@@ -22,7 +22,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Linking, Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
-import { createPublicClient, formatUnits, http, type Address, type Hex } from "viem"
+import { ccipRequest, createPublicClient, formatUnits, http, type Address, type Hex } from "viem"
 
 import { useWalletConnect } from "../contexts/WalletConnectContext"
 import { useAccountContext, SIPADepositStore, type SIPADepositRecord } from "@obsidion/front-core"
@@ -39,7 +39,7 @@ import {
 } from "../wallet/pendingReceiveEthReturn"
 import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
-import { L1_RPC_URL, NETWORK, OXIDE_ENV_OVERRIDE } from "../config"
+import { L1_RPC_URL, NETWORK, OXIDE_ENV_OVERRIDE, toDeviceUrl } from "../config"
 import { asyncStorageAdapter } from "../platform"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -97,6 +97,16 @@ export function useReceiveFromEth({
       createPublicClient({
         chain: TARGET_CHAIN,
         transport: http(L1_RPC_URL, { batch: true, timeout: 10_000 }),
+        // Sandbox only: the CCIP resolver gateway URL from the on-chain OffchainLookup revert is
+        // localhost (the dev Mac) — rewrite to the LAN IP on a physical device, same as
+        // useSIPADepositFlow's client.
+        ...(NETWORK === Network.SANDBOX
+          ? {
+              ccipRead: {
+                request: (params) => ccipRequest({ ...params, urls: params.urls.map(toDeviceUrl) }),
+              },
+            }
+          : {}),
       }),
     [],
   )

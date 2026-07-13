@@ -42,13 +42,13 @@ import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { SIPADepositStore, type SIPADepositRecord } from "@obsidion/front-core"
 import {
-  getSipaBroadcasterArtifact,
   Network,
   readDepositFee,
   readSipaFundingStatus,
   resolveSipaAddress,
   SIPABroadcasterContract,
 } from "@obsidion/sdk"
+import { getGenerationSipaBroadcasterArtifact } from "../platform/oxide/sipaBroadcasterArtifact"
 import type { WalletItemData } from "../../modules/native-ui"
 
 import { COINBASE_WALLET_ID, truncateAddress } from "../wallet/wallets"
@@ -236,7 +236,7 @@ export function useSIPADepositFlow({
         const stealthKey = await getStealthKey()
         const broadcaster = SIPABroadcasterContract.at(
           AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster),
-          getSipaBroadcasterArtifact(),
+          getGenerationSipaBroadcasterArtifact(),
           obsidionWallet as never,
         )
         const result = await syncSipaDeposits({
