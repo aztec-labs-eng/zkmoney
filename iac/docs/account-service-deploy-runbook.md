@@ -114,6 +114,33 @@ OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN=<account_service_domain_owner_key_arn>
 Off-mainnet only, a script accepts a CLI-prefixed raw key (`OXIDE_ACCOUNT_*_PRIVATE_KEY`) in place
 of its KMS ARN; on chain-id `1` the deployer refuses a raw key.
 
+> **Signing-access precondition.** The KMS key policy is account-root-only — it delegates to IAM,
+> so a principal can `kms:Sign` only where an IAM policy grants it. Terraform grants runtime
+> `kms:Sign` to the ECS task role; the operator running these scripts signs under their own SSO
+> role, which must independently carry `kms:Sign` on the deployer / owner / funding key ARNs. The
+> read-only steps (`--plan`, address derivation, `fund:operator` report) exercise only
+> `kms:GetPublicKey`, so their success does not prove signing works — the first `--execute` is the
+> canary. Funding the operator EOAs is separate — a plain token transfer that needs no KMS access.
+> On the Phase-1 staging rehearsal the operator's admin SSO covers this; prod signing runs
+> through the reviewer-gated ops workflow, whose CI role holds the grant.
+
+### Funding the operator EOAs
+
+The KMS EOAs hold the native token they spend; an externally-funded EOA (a treasury or gated
+wallet) tops them up. Funding is a **plain token transfer** — the funder needs only a funded EOA
+(no AWS or KMS access), and is separable from *running* the scripts, which needs `kms:Sign` (the
+signing-access precondition above). The funder tops up **addresses**, never keys. Two addresses
+need the token, sized from the `fund:operator` report and `deploy:erc4337 --plan` output:
+
+- the **deployer** (also the funding wallet on staging): deploy + owner-transfer gas, plus the
+  `deposit` + bundler `float` value it forwards in
+  [Step 7](#step-7--fund-all-or-nothing-after-the-owner-transfer);
+- the **gated owner**: the `stake` value + gas for the `onlyOwner` `addStake`.
+
+Run the report / `--plan` first to read exact shortfalls, top up, then `--execute`. On the staging
+rehearsal keep `<PER_OP_MAX_COST_WEI>` a **small test value** — left unset it defaults high (targets
+are `perOpMaxCost × ops`), so a blank value silently balloons the deposit/float magnitudes.
+
 ---
 
 ## Step 0 — Machine + KMS keys
@@ -201,6 +228,10 @@ cast call <OXIDE_ACCOUNT_REGISTRY> 'domainOwner()(address)' --rpc-url <RPC>
 our paymaster-signer baked in as the immutable `_signer`, our bundler EOA as `_firstAllowedBundler`.
 It preflights the EntryPoint, refuses to redeploy over a seeded live contract, and persists each
 address to `.env` the instant it lands.
+
+> **Pre-fund the deployer first.** The deploy broadcasts are gas-only, but the deployer EOA must
+> hold enough native token to send them — top it up from an externally-funded EOA before this step
+> (see [Funding the operator EOAs](#funding-the-operator-eoas)).
 
 ```sh
 cd packages/backend/account-service
