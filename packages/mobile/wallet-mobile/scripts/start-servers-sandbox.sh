@@ -197,6 +197,12 @@ echo "Ensuring DB tables exist..."
 (cd "$BACKEND_DIR/email-registry" && \
   DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
   "${PNPM[@]}" exec tsx src/scripts/create_tables.ts 2>/dev/null) || echo "  Tables already exist"
+# account-service (App-Attest counters + claim ledgers) on the shared root-compose Postgres (:5432).
+# CREATE DATABASE covers volumes predating POSTGRES_DB=account_service; migrations are idempotent.
+(docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE account_service" 2>/dev/null) \
+  || echo "  account_service DB already exists"
+(cd "$BACKEND_DIR/account-service" && "${PNPM[@]}" db:migrate) \
+  || echo "  WARNING: account-service migrations failed — App-Attest endpoints will 500"
 
 # Per-generation port offset (frozen/non-canonical uses +100; canonical/base uses 0). Must match
 # GENERATIONS[<gen>].services (@obsidion/core) — the URLs the app routes each generation to.
