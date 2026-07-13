@@ -191,6 +191,7 @@ generation.
 | Mainnet fee / FPC path | device build with the real `USE_SPONSOR_FPC` path |
 | Real L2 send | staged-mainnet smoke |
 | Token address == expected BOLD + live decimals | on-chain `decimals()` read (`verify-live-decimals`) |
+| Boot read vs oxide-tuple-apply ordering on empty registry rows | staged-mainnet smoke: with the manifest live but registry rows not yet synced, confirm the boot L1-address read resolves *after* the tuple overlay applies rather than throwing-then-wedging — populate the rows (sync) before enabling flows |
 
 ---
 
