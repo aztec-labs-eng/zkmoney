@@ -27,6 +27,7 @@ import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Fr } from "@aztec/aztec.js/fields"
+import { canonicalGenerationStack } from "@obsidion/front-core"
 import { formatUnits, type Address, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -46,10 +47,31 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 
+/** Node surface for the settlement check — the union of the v4 (`getBlock`) and
+ * v5 (`getBlockData`) readiness reads; only the generation's own pair is called. */
+export interface SipaClaimsNode {
+  getL1ToL2MessageCheckpoint(messageHash: Fr): Promise<number | undefined>
+  getBlock?(tag: string): Promise<{ checkpointNumber: number } | undefined>
+  getBlockData?(tag: string): Promise<unknown>
+}
+
+/** Generation-aware L1→L2 message readiness: the v4 node client predates
+ * `getBlockData`, so the v5 `isL1ToL2MessageReady` throws on it — replicate the
+ * frozen 4.3.0 check (first block of a settled checkpoint) instead. */
+async function isSweepMessageReady(node: SipaClaimsNode, messageHash: Fr): Promise<boolean> {
+  if (canonicalGenerationStack() === "v4") {
+    const checkpoint = await node.getL1ToL2MessageCheckpoint(messageHash)
+    if (checkpoint === undefined) return false
+    const latest = await node.getBlock!("latest")
+    return latest !== undefined && latest.checkpointNumber >= checkpoint
+  }
+  return isL1ToL2MessageReady(node as never, messageHash as never)
+}
+
 export interface SipaDepositSyncDeps {
   publicClient: PublicClient
-  /** Node handle for the settlement check (`isL1ToL2MessageReady`). */
-  node: Parameters<typeof isL1ToL2MessageReady>[0]
+  /** Node handle for the settlement check (`isSweepMessageReady`). */
+  node: SipaClaimsNode
   /** Publisher handle at the manifest `l2SipaBroadcaster` (bundled artifact). */
   broadcaster: SIPABroadcasterContract
   tokenService: Pick<TokenService, "claimSweptDeposit">
@@ -267,7 +289,7 @@ async function syncOneNote(
         )
       }
 
-      if (!(await isL1ToL2MessageReady(deps.node, messageKey as never))) {
+      if (!(await isSweepMessageReady(deps.node, messageKey as never))) {
         console.log(
           `[sipaClaims] sweep ${indexKey}: message ${String(messageKey).slice(
             0,

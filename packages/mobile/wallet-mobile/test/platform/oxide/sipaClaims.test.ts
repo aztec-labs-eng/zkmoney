@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   deriveRecoveryAddress: vi.fn(),
   computeSIPAAddress: vi.fn(),
   isL1ToL2MessageReady: vi.fn(),
+  canonicalGenerationStack: vi.fn(() => "v5"),
 }))
 
 // The composition's collaborators are all unit-tested in their own packages
@@ -28,6 +29,7 @@ vi.mock("@obsidion/front-core", () => ({
   computeStealthRecipientHash: mocks.computeStealthRecipientHash,
   deriveRecoveryAddress: mocks.deriveRecoveryAddress,
   computeSIPAAddress: mocks.computeSIPAAddress,
+  canonicalGenerationStack: mocks.canonicalGenerationStack,
 }))
 vi.mock("@aztec/aztec.js/messaging", () => ({
   isL1ToL2MessageReady: mocks.isL1ToL2MessageReady,
@@ -161,6 +163,30 @@ describe("syncSipaDeposits", () => {
     expect(result).toMatchObject({ claimed: 0, pendingSettlement: 1 })
     expect(tokenService.claimSweptDeposit).not.toHaveBeenCalled()
     expect(store.records.get(SIPA_A)).toMatchObject({ phase: "pendingClaim", inboxIndex: "7" })
+  })
+
+  it("on the v4 generation, checks readiness via getBlock/checkpoint instead of the v5 helper", async () => {
+    mocks.canonicalGenerationStack.mockReturnValue("v4")
+    try {
+      const store = makeStore()
+      const { deps, tokenService } = makeDeps(store)
+      ;(deps as { node: unknown }).node = {
+        getL1ToL2MessageCheckpoint: vi.fn(async () => 5),
+        getBlock: vi.fn(async () => ({ checkpointNumber: 6 })),
+      }
+      mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+      mocks.readSweepEvents.mockResolvedValue([
+        { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
+      ])
+
+      const result = await syncSipaDeposits(deps)
+
+      expect(result).toMatchObject({ claimed: 1, failed: 0 })
+      expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(1)
+      expect(mocks.isL1ToL2MessageReady).not.toHaveBeenCalled()
+    } finally {
+      mocks.canonicalGenerationStack.mockReturnValue("v5")
+    }
   })
 
   it("skips inbox indexes already claimed; a NEW sweep on the same SIPA claims independently", async () => {
