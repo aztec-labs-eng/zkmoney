@@ -386,6 +386,29 @@ describe("OxideEnvRegistryClient", () => {
     expect(seen).toHaveLength(0)
   })
 
+  it("mainnet: a transient fetch failure does not mask a known-incompatible cached tuple", async () => {
+    // hydrate finds the cached tuple incompatible under the prod gate (gitSha
+    // mismatch), then the live fetch fails transiently. The actionable
+    // "manifest-incompatible" must survive — not be downgraded to "fetch-failed",
+    // which the mainnet boot brick ignores, letting a proven-bad build boot quietly.
+    vi.useFakeTimers()
+    const { tuple } = extractOxideEnvTuple(fixture, "v4")
+    const cached: CachedOxideTuple = { tuple, manifestVersion: "v4", fetchedAt: 1 }
+    const { storage } = makeCacheStorage(cached)
+    const profile: OxideEnvProfile = { ...PROFILE, expectedGitSha: "1".repeat(40) }
+    const client = makeClient({
+      profile,
+      requireProdSchema: true,
+      fetchFunction: fetchThrowing(),
+      storage,
+    })
+
+    await client.initialize()
+
+    expect(client.getCurrentTuple()).toBeNull()
+    expect(client.getResolutionState().failureMode).toBe("manifest-incompatible")
+  })
+
   it("pinned version key missing classifies as manifest-incompatible", async () => {
     const client = makeClient({
       profile: { ...PROFILE, version: "v99" },

@@ -279,14 +279,26 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
     if (!mainnetManifestUrl) {
       throw new Error(
         "EXPO_PUBLIC_NETWORK=mainnet requires EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET " +
-          "(plus _VERSION_MAINNET / _EXPECTED_GIT_SHA_MAINNET). A mainnet build must not boot " +
-          "without an oxide manifest pointer.",
+          "(plus _EXPECTED_GIT_SHA_MAINNET). A mainnet build must not boot without an oxide " +
+          "manifest pointer.",
+      )
+    }
+    // The same-sha pin is a real-funds safety input, not an optional hint: the
+    // prod manifest gate only checks the gitSha when one is supplied, so a
+    // missing pin silently degrades mainnet validation to schema-only and would
+    // accept a wrong deploy cut. Require it here (the sync writer requires it too).
+    const mainnetExpectedGitSha = process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET
+    if (!mainnetExpectedGitSha) {
+      throw new Error(
+        "EXPO_PUBLIC_NETWORK=mainnet requires EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET — the " +
+          "same-sha parity pin. Without it the mainnet manifest gate degrades to schema-only and " +
+          "would accept a manifest from a different, incompatible deploy cut.",
       )
     }
     return {
       manifestUrl: toDeviceUrl(mainnetManifestUrl),
       version: process.env.EXPO_PUBLIC_OXIDE_VERSION_MAINNET || "v4",
-      expectedGitSha: process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET || undefined,
+      expectedGitSha: mainnetExpectedGitSha,
     }
   }
   const shipped = OXIDE_ENV_PROFILES[NETWORK as Network]
@@ -397,7 +409,8 @@ if (!__DEV__) {
   // HTTPS guard above only checks non-empty URLs, so an empty mainnet pointer
   // passes silently and ships misconfigured. Scoped to mainnet so testnet/sandbox
   // (which tolerate an empty L1_RPC_URL today) stay byte-for-byte unchanged. The
-  // oxide manifest URL/version/gitSha are enforced by the profile resolver above.
+  // oxide manifest URL and same-sha gitSha are enforced (thrown on empty) by the
+  // profile resolver above; version defaults to the allowlisted v4.
   if (NETWORK === Network.MAINNET) {
     const missing = Object.entries({ NODE_URL, L1_RPC_URL, ACCOUNT_SERVICE_URL })
       .filter(([, url]) => url === "")

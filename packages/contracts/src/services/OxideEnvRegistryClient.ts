@@ -213,7 +213,17 @@ export class OxideEnvRegistryClient {
               `(pinned version "${this.profile.version}") — app update may be required: ${error.message}`,
           )
         } else {
-          this.failureMode = "fetch-failed"
+          // A transient fetch failure must not mask a known-incompatible cached
+          // manifest: on mainnet the boot brick fires only on "manifest-incompatible"
+          // with no applied tuple, so downgrading that to "fetch-failed" here would
+          // let a build with a proven-bad pinned manifest boot quietly and retry
+          // instead of failing loud. Keep the actionable classification. Scoped to
+          // the prod gate so testnet/sandbox failure classification is unchanged.
+          const keepIncompatible =
+            this.requireProdSchema && this.failureMode === "manifest-incompatible" && !this.appliedTuple
+          if (!keepIncompatible) {
+            this.failureMode = "fetch-failed"
+          }
           console.warn(
             `[OxideEnvRegistryClient] manifest fetch failed (${(error as Error)?.message}); ` +
               `serving ${this.appliedTuple ? `${this.source} tuple` : "no tuple (registry fallback)"}`,
