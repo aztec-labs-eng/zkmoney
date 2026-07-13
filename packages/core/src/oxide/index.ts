@@ -80,6 +80,25 @@ function requirePattern(value: unknown, pattern: RegExp, field: string): string 
   return value
 }
 
+/** True for `0x0`, `0x00…0` — any all-zero hex string. */
+export function isAllZeroHex(value: string): boolean {
+  return /^0x0+$/i.test(value)
+}
+
+/** L1 address that is well-formed AND not the zero address (a zero address is truthy). */
+export function requireNonZeroL1Address(value: unknown, field: string): string {
+  const v = requirePattern(value, L1_ADDRESS, field)
+  if (isAllZeroHex(v)) throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
+  return v
+}
+
+/** L2 address that is well-formed AND not the zero address. */
+export function requireNonZeroL2Address(value: unknown, field: string): string {
+  const v = requirePattern(value, L2_ADDRESS, field)
+  if (isAllZeroHex(v)) throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
+  return v
+}
+
 function requireHttpUrl(value: unknown, field: string): string {
   if (typeof value !== "string") {
     throw new OxideManifestValidationError(`oxide env registry: ${field} is not a string`)
@@ -101,28 +120,14 @@ function optionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined
 }
 
-// Fields the live mainnet app paths read beyond the always-required base tuple:
-// tag resolution + a1 onboarding read registry/ensDomain/accountFactory/
-// entryPoint; SIPA + withdrawal wiring read pool/depositFeeStore/
-// resolverGatewayUrl/l2SipaBroadcaster. On dev.json these live in `shared`; a
-// mainnet `prod.json` must carry them all. `resolverProofVerifier` is parsed but
-// has no live app-path consumer, so it is deliberately NOT required.
-const PROD_REQUIRED_TUPLE_FIELDS = [
-  "registry",
-  "ensDomain",
-  "accountFactory",
-  "entryPoint",
-  "pool",
-  "depositFeeStore",
-  "resolverGatewayUrl",
-  "l2SipaBroadcaster",
-] as const satisfies readonly (keyof OxideEnvTuple)[]
-
 export interface ExtractOxideEnvTupleOptions {
   /**
-   * Enforce the strict mainnet (`prod.json`) schema: every
-   * PROD_REQUIRED_TUPLE_FIELDS entry present and a numeric `rollupVersion`.
-   * Off for testnet/staging/dev/sandbox, which tolerate the leaner tuple.
+   * Enforce the strict mainnet (`prod.json`) schema: the a1/SIPA/fee address
+   * surface present as well-formed NON-ZERO addresses and a numeric
+   * `rollupVersion`. `accountFactory`/`entryPoint`/`ensDomain` are NOT required
+   * here — the app hardcodes entryPoint/ensDomain and reads the self-deployed
+   * factory from the address registry. Off for testnet/staging/dev/sandbox,
+   * which tolerate the leaner tuple.
    */
   requireProdSchema?: boolean
   /**
@@ -141,13 +146,23 @@ export interface ExtractOxideEnvTupleOptions {
  */
 export function assertProdOxideTuple(tuple: OxideEnvTuple, opts: ExtractOxideEnvTupleOptions): void {
   if (opts.requireProdSchema) {
-    const missing: string[] = PROD_REQUIRED_TUPLE_FIELDS.filter((field) => !tuple[field])
-    if (!/^\d+$/.test(tuple.rollupVersion ?? "")) missing.unshift("rollupVersion (numeric)")
-    if (missing.length > 0) {
+    if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
       throw new OxideManifestValidationError(
-        `oxide env registry: mainnet manifest is missing required field(s): ${missing.join(", ")}`,
+        `oxide env registry: mainnet manifest has a missing or non-numeric rollupVersion ` +
+          `(got ${JSON.stringify(tuple.rollupVersion)})`,
       )
     }
+    // a1 / tag resolution reads registry; SIPA + fee wiring reads pool /
+    // depositFeeStore / resolverGatewayUrl / l2SipaBroadcaster; token/portal/l2Token
+    // are the base tuple. All must be well-formed and non-zero on mainnet.
+    requireNonZeroL1Address(tuple.registry, "registry")
+    requireNonZeroL1Address(tuple.pool, "pool")
+    requireNonZeroL1Address(tuple.depositFeeStore, "depositFeeStore")
+    requireNonZeroL2Address(tuple.l2SipaBroadcaster, "l2SipaBroadcaster")
+    requireHttpUrl(tuple.resolverGatewayUrl, "resolverGatewayUrl")
+    requireNonZeroL1Address(tuple.token, "token")
+    requireNonZeroL1Address(tuple.portal, "portal")
+    requireNonZeroL2Address(tuple.l2Token, "l2Token")
   }
   if (opts.expectedGitSha && tuple.gitSha !== opts.expectedGitSha) {
     throw new OxideManifestValidationError(
