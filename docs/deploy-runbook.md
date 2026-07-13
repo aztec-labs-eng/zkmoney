@@ -34,16 +34,20 @@ node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge und
 That is the **whole** setup for Part 2 — the L1 ERC-4337 script pulls only viem + `@oxide/l1-contracts`,
 so it needs no Aztec toolchain and no SDK build.
 
-Part 1 (the L2 deploy) is heavier. Beyond the above it also needs the SDK chain built:
+Part 1 (the L2 deploy) is heavier — it **compiles Noir contracts**, so it needs the Aztec toolchain
+pinned to the SDK version (`v4.3.0`); a mismatched `aztec-nargo` / `bb` produces different bytecode
+and class-ids.
 
 ```sh
-pnpm build:backend                # builds the @obsidion/sdk chain (tsc only; no Noir compile)
+aztec-up -v 4.3.0     # aztec-nargo + bb at v4.3.0 — MUST match the pinned @aztec/* SDK
+pnpm build:backend    # builds the @obsidion/sdk chain (tsc only)
+pnpm build-contracts  # compiles the Noir contracts from the pinned sources, regenerates artifacts
 ```
 
-and, **only when it compiles paylinks** (the default full deploy does), the Aztec toolchain
-(`aztec-up`, which provides `aztec-nargo` + `bb`) — or skip paylinks with
-`--excludes oidcKeyRegistry,paylinkEmail,paylinkDirect`. See `packages/backend/scripts/README.md`
-for the deployer's full env/flag reference.
+`pnpm build-contracts` also serves as a toolchain pre-flight before a mainnet run. The non-paylink
+contracts ship as committed injectable artifacts and the deploy recompiles paylinks itself, so a
+paylink-free deploy (`--excludes paylinkEmail,paylinkDirect`) can skip the toolchain entirely. See
+`packages/backend/scripts/README.md` for the deployer's full env/flag reference.
 
 ## What you provide vs. what we provide
 
