@@ -15,6 +15,11 @@ on:
         description: "Comma-separated services to roll (empty = all)"
         required: false
         type: string
+      build_only:
+        description: "Build + push images only; skip the roll"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   id-token: write
@@ -231,6 +236,8 @@ jobs:
   plan-roll:
     name: Plan rollout
     needs: build-images
+    # Skipped by a build_only dispatch; a v-tag push has no input, so it runs.
+    if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -267,6 +274,7 @@ jobs:
   roll-services:
     name: Roll ${{ matrix.service.name }}
     needs: [build-images, plan-roll]
+    if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 20
