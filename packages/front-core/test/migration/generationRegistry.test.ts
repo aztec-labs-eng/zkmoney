@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { GenerationManifestEntry } from "@obsidion/core/types"
 import {
   canonicalContractServiceVersion,
+  canonicalGenerationStack,
   contractServiceVersionForBoot,
   detectGenerations,
   generationStorePrefix,
@@ -111,6 +112,12 @@ describe("contractServiceVersion (generation-sourced)", () => {
 
   it("canonical version comes from the canonical entry", () => {
     expect(canonicalContractServiceVersion(GENS)).toBe("0.0.2")
+  })
+
+  it("canonical stack comes from the canonical entry (defaults v5)", () => {
+    expect(canonicalGenerationStack([{ version: 4, status: "canonical", stack: "v4" }])).toBe("v4")
+    expect(canonicalGenerationStack([{ version: 5, status: "canonical", stack: "v5" }])).toBe("v5")
+    expect(canonicalGenerationStack([{ version: 5, status: "canonical" }])).toBe("v5")
   })
 
   it("empty stored → canonical", () => {

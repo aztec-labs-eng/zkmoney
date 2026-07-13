@@ -152,6 +152,21 @@ export function canonicalContractServiceVersion(
 }
 
 /**
+ * The canonical generation's `stack` ("v4" | "v5"). Selects the matching
+ * version of a version-bearing bundled artifact — the standalone honk circuits
+ * (App Attest / zkJWT manifests + VK) must match the seamed bb runtime, exactly
+ * like `nativeHandles` select the native fork. Defaults to "v5" for a
+ * single-generation build whose canonical entry omits `stack`.
+ */
+export function canonicalGenerationStack(
+  generations: readonly GenerationManifestEntry[] = GENERATIONS,
+): "v4" | "v5" {
+  const canonical = generations.find((g) => g.status === "canonical")
+  if (!canonical) throw new Error("GENERATIONS manifest has no canonical entry")
+  return canonical.stack ?? "v5"
+}
+
+/**
  * The contract-service version a device should boot with, correcting a stale
  * stored value. Empty → the canonical version. A value that belongs to a
  * NON-canonical generation (e.g. v5's "0.0.3" left on a v4-canonical device, or
