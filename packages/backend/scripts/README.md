@@ -31,7 +31,7 @@ When you select a network, URLs and chain IDs are automatically configured:
 | ------- | ---------------------------------- | ---------------------------------------- | ----------- |
 | sandbox | http://localhost:8080              | http://localhost:8545                    | 31337       |
 | testnet | https://v4.testnet.rpc.aztec-labs.com | https://eth-sepolia.g.alchemy.com/v2/... | 11155111    |
-| mainnet | TBD                                | TBD                                      | 1           |
+| mainnet | requires `--nodeUrl` (no default)  | https://eth-mainnet.public.blastapi.io   | 1           |
 
 You can override any of these with CLI options (e.g., `--nodeUrl`, `--l1RpcUrl`, `--l1ChainId`).
 
