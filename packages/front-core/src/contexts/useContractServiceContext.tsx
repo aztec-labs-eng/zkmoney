@@ -9,6 +9,7 @@ import {
   DEFAULT_CONTRACTS,
   DEFAULT_CONTRACTS_NAME,
   IContractServiceStorage,
+  Network,
   ObsidionWallet,
 } from "@obsidion/sdk"
 import { BalanceStorage, NetworkStorage, TokenStorage } from "src/core"
@@ -51,6 +52,8 @@ export const ContractServiceProvider = ({
     isOpen: false,
     type: null,
   })
+  // Mainnet-only hard boot error surfaced from the oxide manifest gate below.
+  const [fatalError, setFatalError] = useState<Error | null>(null)
 
   useEffect(() => {
     const initializeContractService = async () => {
@@ -184,6 +187,24 @@ export const ContractServiceProvider = ({
     void (async () => {
       await client.initialize()
       if (cancelled) return
+      // Mainnet: a wrong/partial/mismatched-gitSha manifest leaves the client
+      // with no applied tuple and failureMode "manifest-incompatible". Surface a
+      // hard boot error rather than silently degrading to empty registry rows
+      // with real funds. Gated on mainnet so testnet/sandbox are unchanged; a
+      // transient "fetch-failed" is NOT fatal (the client retries).
+      if (
+        contractService.getNetwork() === Network.MAINNET &&
+        !client.getCurrentTuple() &&
+        client.getResolutionState().failureMode === "manifest-incompatible"
+      ) {
+        setFatalError(
+          new Error(
+            "Mainnet oxide manifest is incompatible (wrong schema, missing required field, or " +
+              "gitSha mismatch). Refusing to boot against empty registry rows.",
+          ),
+        )
+        return
+      }
       const seeded = client.getCurrentTuple()
       if (seeded) {
         previousTuple = seeded
@@ -336,6 +357,10 @@ export const ContractServiceProvider = ({
 
     await contractService.setVersion(CONTRACT_SERVICE_VERSION)
   }
+
+  // Brick loudly on a fatal mainnet manifest incompatibility — the nearest error
+  // boundary renders it instead of the app running against empty registry rows.
+  if (fatalError) throw fatalError
 
   return (
     <ContractServiceContext.Provider

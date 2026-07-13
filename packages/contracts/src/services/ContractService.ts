@@ -174,11 +174,14 @@ export class ContractService {
 
   /**
    * The oxide env-registry client for this instance, or null when no profile
-   * applies (sandbox, mainnet, deploy mode, explicit opt-out). Construction is
-   * lazy and never fetches — consumers drive the lifecycle via initialize()
-   * (front-core provider, relayer boot) and refresh() (failure / foreground /
-   * interval triggers). Direct tuple consumers (TEE connect paths) must take
-   * enclaveUrl AND portal from ONE getCurrentTuple() snapshot.
+   * applies (sandbox, deploy mode, explicit opt-out). Construction is lazy and
+   * never fetches — consumers drive the lifecycle via initialize() (front-core
+   * provider, relayer boot) and refresh() (failure / foreground / interval
+   * triggers). Direct tuple consumers (TEE connect paths) must take enclaveUrl
+   * AND portal from ONE getCurrentTuple() snapshot. On mainnet the client
+   * enforces the strict prod manifest schema + fatal same-sha gitSha
+   * (requireProdSchema) so a wrong manifest fails closed rather than degrading
+   * to empty registry rows with real funds.
    */
   public getOxideClient(): OxideEnvRegistryClient | null {
     if (!this.oxideProfile) return null
@@ -187,6 +190,7 @@ export class ContractService {
         profile: this.oxideProfile,
         fetchFunction: this.fetch,
         storage: this.storage ?? undefined,
+        requireProdSchema: this.network === Network.MAINNET,
       })
     }
     return this.oxideClient

@@ -263,6 +263,27 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
       expectedGitSha: process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA || undefined,
     }
   }
+  if (NETWORK === Network.MAINNET) {
+    // Design B: the mainnet profile is env-supplied via static EXPO_PUBLIC reads
+    // (so Metro inlines them), NOT a baked OXIDE_ENV_PROFILES constant — the prod
+    // manifest URL isn't published yet. Version defaults to the same-sha "v4" cut
+    // (already allowlisted). A mainnet build with no manifest pointer must fail
+    // here rather than boot pointer-less; manifest-incompatible is made fatal
+    // downstream (OxideEnvRegistryClient prod-schema gate).
+    const mainnetManifestUrl = process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET
+    if (!mainnetManifestUrl) {
+      throw new Error(
+        "EXPO_PUBLIC_NETWORK=mainnet requires EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET " +
+          "(plus _VERSION_MAINNET / _EXPECTED_GIT_SHA_MAINNET). A mainnet build must not boot " +
+          "without an oxide manifest pointer.",
+      )
+    }
+    return {
+      manifestUrl: toDeviceUrl(mainnetManifestUrl),
+      version: process.env.EXPO_PUBLIC_OXIDE_VERSION_MAINNET || "v4",
+      expectedGitSha: process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET || undefined,
+    }
+  }
   const shipped = OXIDE_ENV_PROFILES[NETWORK as Network]
   if (!shipped) {
     throw new Error(

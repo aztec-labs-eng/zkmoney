@@ -15,6 +15,7 @@ import type {
 // parity fixture asserts the two agree on the shared address fields.
 import {
   OxideManifestValidationError,
+  assertProdOxideTuple,
   extractOxideEnvTuple,
   resolveOxideEnvProfile,
 } from "@obsidion/core/oxide"
@@ -77,6 +78,14 @@ export interface OxideEnvRegistryClientDeps {
   storage?: IContractServiceStorage
   /** Fetch timeout override (ms). */
   timeoutMs?: number
+  /**
+   * Mainnet: enforce the strict prod manifest schema + fatal same-sha gitSha on
+   * every applied tuple (fresh AND cache), so a wrong/partial manifest fails
+   * closed instead of degrading to empty registry rows with real funds. Off
+   * (default) keeps the lenient tuple + non-blocking gitSha-drift WARN used on
+   * testnet/staging.
+   */
+  requireProdSchema?: boolean
 }
 
 export class OxideEnvRegistryClient {
@@ -84,6 +93,7 @@ export class OxideEnvRegistryClient {
   private readonly fetchImpl: FetchFunction
   private readonly storage?: IContractServiceStorage
   private readonly timeoutMs: number
+  private readonly requireProdSchema: boolean
 
   private appliedTuple: OxideEnvTuple | null = null
   private appliedTimestampMs: number | null = null
@@ -107,6 +117,7 @@ export class OxideEnvRegistryClient {
     this.fetchImpl = deps.fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
     this.storage = deps.storage
     this.timeoutMs = deps.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS
+    this.requireProdSchema = deps.requireProdSchema ?? false
   }
 
   getProfile(): OxideEnvProfile {
@@ -183,7 +194,13 @@ export class OxideEnvRegistryClient {
           throw new Error(`oxide env registry: HTTP ${response.status}`)
         }
         const manifest: unknown = await response.json()
-        const { tuple, timestampMs } = extractOxideEnvTuple(manifest, this.profile.version)
+        const { tuple, timestampMs } = extractOxideEnvTuple(
+          manifest,
+          this.profile.version,
+          this.requireProdSchema
+            ? { requireProdSchema: true, expectedGitSha: this.profile.expectedGitSha }
+            : undefined,
+        )
         if (this.disposed) return
         this.failureMode = null
         this.applyLive(tuple, timestampMs)
@@ -238,6 +255,23 @@ export class OxideEnvRegistryClient {
       }
       const timestampMs = Date.parse(cached.tuple.timestamp)
       if (Number.isNaN(timestampMs)) return
+      // Mainnet: a cached tuple restored from storage skips the raw-manifest
+      // parse, so re-apply the same prod gate here — a stale/mismatched cached
+      // tuple (wrong gitSha, missing prod field) must not go live warn-only.
+      if (this.requireProdSchema) {
+        try {
+          assertProdOxideTuple(cached.tuple, {
+            requireProdSchema: true,
+            expectedGitSha: this.profile.expectedGitSha,
+          })
+        } catch (error) {
+          this.failureMode = "manifest-incompatible"
+          console.error(
+            `[OxideEnvRegistryClient] discarding cached mainnet tuple — ${(error as Error).message}`,
+          )
+          return
+        }
+      }
       this.appliedTuple = Object.freeze({ ...cached.tuple })
       this.appliedTimestampMs = timestampMs
       this.source = "cache"
