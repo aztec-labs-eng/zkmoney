@@ -266,6 +266,14 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
   // so neither is baked here.
 }
 
+// Mainnet a1 values the app supplies itself — prod.json leaves them zero/empty by
+// design. entryPoint is the canonical ERC-4337 v0.8 singleton (same address on
+// every chain); ensDomain is the naming domain the wallet composes tags under.
+// Deployment-invariant, so safe to pin here; the tradeoff is one-way — a change
+// only ships via an app release, not a manifest rotation.
+export const MAINNET_ENTRY_POINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
+export const MAINNET_ENS_DOMAIN = "zk.money"
+
 // The `dev` env profile — oxide's live v4 deployment on Sepolia. It is NOT in
 // OXIDE_ENV_PROFILES (that map holds the shipped per-network default, staging);
 // it is selected only when EXPO_PUBLIC_OXIDE_ENV=dev (wallet-mobile config.ts),
