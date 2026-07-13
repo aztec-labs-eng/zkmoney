@@ -82,13 +82,15 @@ fn main() {
     let bn254_path = output_dir.join("bn254.local");
     save_srs(&bn254_srs, bn254_path.to_str().unwrap());
 
-    // Grumpkin SRS (for inner proofs)
+    // Grumpkin SRS (for inner proofs / ECCVM IPA)
     // Size: 2^16 + 1 = 65,537 points (~4 MB)
+    // v2 points: bb 5.0.0-nightly.20260701 hardcodes the ECCVM VK as MSMs over the v2 grumpkin SRS.
+    // The pre-fix grumpkin_g1.dat (v1) makes on-device chonk proofs fail the IPA G_0 check.
     let grumpkin_num_points = 65537;
     println!("\n📥 Downloading Grumpkin SRS...");
     let grumpkin_srs = Srs {
         num_points: grumpkin_num_points,
-        g1_data: download_g1_data("https://crs.aztec.network/grumpkin_g1.dat", grumpkin_num_points),
+        g1_data: download_g1_data("https://crs.aztec.network/grumpkin_g1_v2.dat", grumpkin_num_points),
         g2_data: vec![], // Grumpkin doesn't use G2
     };
     
