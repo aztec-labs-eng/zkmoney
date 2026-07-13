@@ -1,0 +1,139 @@
+---
+title: Prod tier deploy runbook
+---
+
+# Prod tier deploy runbook
+
+Bring up the prod tier: mainnet-shape ECS/Fargate + ALB + RDS + CloudFront + WAF, in a separate
+AWS account, `eu-west-2`. It mirrors the staging tier
+([staging-deploy-runbook.md](./staging-deploy-runbook.md)) — if staging works, prod works. The
+branch / tag / security model is in [ci-and-release-strategy.md](./ci-and-release-strategy.md).
+
+Each item is marked **done** or **todo**. Markers reflect what's been applied so far — adjust as
+you go. Run Terraform with prod-account credentials; region is `eu-west-2` throughout. Nothing here
+is triggered from a branch — the final prod roll runs from a `v*` tag via `deploy-backend-prod.yml`.
+
+## Phase 0 — Prerequisites
+
+- **done** — Prod AWS account + `obsidion-tfstate-prod` state bucket
+  (`iac/scripts/bootstrap-tfstate.sh`; the Phase 1 apply already used it).
+- **todo** — Prod OIDC admin role applied (`iac/iam/prod`): `terraform output oidc_role_arn` →
+  GitHub secret `AWS_DEPLOY_ROLE_PROD`. Verify it's set.
+- **todo** — `production` GitHub Environment created with **required reviewers** (repo Settings →
+  Environments) — the deploy approval gate; the workflow assumes it exists.
+- **todo** — `zk.money` hosted zone exists in the prod account (`core.tf`'s `aws_route53_zone` data
+  source resolves it at plan time).
+- **todo** — GitHub secret `OXIDE_SUBMODULE_PAT` present (vendored oxide submodule during build).
+
+## Phase 1 — Operator signing keys (the seed)
+
+The prod root's first slice — account-service's KMS signing keys plus the SSM secret shells.
+
+- **done** — KMS signing keys created (`terraform apply` of `secrets.tf`):
+  `module.account_service_domain_owner` (BYOK) and `module.account_service_paymaster_signer`
+  (AWS-generated).
+- **done** — Bundler key seeded — a raw secp256k1 key at
+  `/obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` (generated with
+  `cast wallet new`; see the prod env README).
+- **done** — domainOwner BYOK material imported (`iac/scripts/kms-import-hex.sh` /
+  `kms-import-material.sh`; see
+  [prod env README, step 2](../envs/prod/README.md#2-import-the-domainowner-material-byok)). The key
+  is active — no longer `PendingImport`.
+- **todo** — Derive + record the key addresses for the Phase 6 on-chain wiring, e.g.
+  `node iac/scripts/kms-eoa-address.mjs "$(terraform -chdir=iac/envs/prod output -raw
+  domain_owner_alias)"` (and `paymaster_signer_key_arn`).
+
+> The KMS-signing PoC keys (`module.eoa` / `module.eoa_byok`) are gone from the config; the apply
+> that drops them schedules a 7-day KMS deletion (their funded EOA is preserved offline). See the
+> prod env README's teardown section.
+
+## Phase 2 — Foundation, address registry, images
+
+The big apply — `core.tf` (VPC/ALB/RDS/ECS cluster/ECR/WAF/bastion + zone lookup + edge/ALB certs),
+`address-registry.tf`, the three services, and the remaining SSM shells. Chicken-and-egg with the
+immutable ECR: services can't pull images before they're pushed, images can't push before the ECR
+exists.
+
+- **todo** — 2a. Apply the tier. `terraform apply` from `iac/envs/prod`. Stands up the foundation
+  (incl. the `obsidion-prod` ECR + the SSM `REPLACE` shells), the address registry, and the ECS
+  services. **Services will crashloop here** — no image tag exists yet (2b), DBs aren't bootstrapped
+  (Phase 4), secrets are unseeded (Phase 3). Each service's `deployment_circuit_breaker`
+  auto-rolls-back; that's expected. Keep `account_service_track_deployed_image = false` for this
+  first apply (the track data source errors on a not-yet-existing task-def family).
+- **todo** — 2b. Build + push images. Dispatch `deploy-backend-prod.yml` with
+  **`build_only: true`** (empty `services` = all three) — builds + pushes to ECR as
+  `obsidion-prod:<service>-<sha>` and **skips the roll** (the roll is the Phase-7 `v*`-tag run).
+  Needs one reviewer approval (a prod-ECR write). Note the 8-char SHA.
+- **todo** — 2c. Pin the image tags (`*_image_tag` tfvars = the SHA) and re-apply so services pull
+  real images; then flip `account_service_track_deployed_image = true` so CI owns the image.
+
+The address registry (S3 + CloudFront) is created here but **populated by the contract deploy**
+(Phase 5), not the backend workflow.
+
+## Phase 3 — Seed the remaining SSM secrets
+
+The Phase-2 apply left every non-bundler secret as a `REPLACE` shell. Seed them out-of-band; the
+`TIER=prod iac/scripts/validate-secrets.sh` gate fails the deploy on any remaining `REPLACE`.
+
+- **todo** — `common`: `L1_RPC_URL`, `ADMIN_SECRET_KEY`, `FPC_PASSWORD`.
+- **todo** — `account-service`: `OXIDE_ACCOUNT_REGISTRY`, `OXIDE_ACCOUNT_FACTORY`,
+  `OXIDE_ACCOUNT_PAYMASTER`, `OXIDE_ACCOUNT_L1_RPC_URL` (a paid mainnet endpoint). Bundler key
+  already done; `DATABASE_URL` from Phase 4.
+- **todo** — `email-registry`: `ALLOWED_PAYLINK_DOMAINS`, `EMAIL_REGISTRY_URL`. `DATABASE_URL` from
+  Phase 4.
+
+Seed each with `aws ssm put-parameter --overwrite --type SecureString --region eu-west-2 --name
+/obsidion/prod/<service>/<KEY> --value <…>`; read secret values from a hidden prompt, never inline.
+Then confirm with `TIER=prod iac/scripts/validate-secrets.sh`.
+
+## Phase 4 — Bootstrap the databases
+
+RDS exists after Phase 2. Run `iac/scripts/rds-bootstrap.sh` from the bastion (SSM Session Manager)
+with `TIER=prod`; it creates a DB + LOGIN role per service and writes
+`/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list already covers `email-registry` +
+`account-service`.
+
+- **todo** — `aws ssm start-session --target "$(terraform -chdir=iac/envs/prod output -raw
+  bastion_instance_id)"`, then run the script with `TIER=prod` and `RDS_MASTER_SECRET_ARN` /
+  `RDS_ENDPOINT` / `RDS_PORT` from the terraform outputs.
+- **todo** — Apply account-service DB migrations through an RDS tunnel (the runtime image has no AWS
+  CLI) — see [the staging runbook, AS-7](./staging-deploy-runbook.md#as-7--apply-schema-migrations)
+  for the tunnel pattern.
+
+## Phase 5 — Deploy mainnet contracts + publish the address registry
+
+- **todo** — Deploy contracts to mainnet and upload `addresses/<version>.json` +
+  `addresses/latest.json` to the address-registry S3 bucket. **Gap:** there is no
+  `deploy-contracts-prod.yml` yet (only dev / staging) — build it from
+  `deploy-contracts-staging.yml`, or run `deploy.ts --network mainnet` by hand and upload. Services
+  read the registry via the `address_registry_url` output.
+
+## Phase 6 — On-chain wiring (account-service)
+
+Once the mainnet contracts and the Phase-1 key addresses are known:
+
+- **todo** — domainOwner: authorize its address to sign `NameClaim` on the `Registry`.
+- **todo** — paymaster-signer: `OxidePaymaster.setSigner(<addr>)` so the on-chain signer matches (a
+  startup preflight fails closed otherwise).
+- **todo** — bundler: allowlist its address on `OxidePaymaster` (`setBundlerAllowed`, or
+  `packages/backend/account-service/scripts/allowlist-bundler.ts`) and fund it with L1 gas.
+- The task-role `kms:Sign` grant is Terraform-managed (`account-service.tf` →
+  `aws_iam_role_policy.account_service_kms_sign`), so it lands with the Phase-2 apply — confirm it.
+
+## Phase 7 — Cut the release
+
+- **todo** — Phased first launch (recommended): `account_service_enabled_services = "domain"` first
+  — proves App-Attest with zero funds at risk — then flip to `"domain,paymaster,bundler"`.
+- **todo** — Reset the stale `main` to `alpha`, promote, and tag `v-X.Y.Z` on `main`.
+- **todo** — The `v*` tag triggers `deploy-backend-prod.yml`; it **pauses for reviewer approval**
+  (the `production` environment) before building + rolling — the first actual service roll.
+- **todo** — Smoke: `curl -fsS https://{fees,email-registry,account}.zk.money/health`.
+
+## Incident controls
+
+- **FREEZE** — account-service's kill switch: set an ad-hoc SSM param
+  `/obsidion/prod/account-service/FREEZE=true` and force a new deployment; every mutating handler
+  503s while `/health` stays live. The domainOwner key is non-rotatable, so on a suspected leak
+  FREEZE is the only fast stop.
+- **Rollback** — each ECS service has a `deployment_circuit_breaker` (auto-rollback on a failed
+  deploy); to roll back manually, re-point the service at an earlier task-def revision.
