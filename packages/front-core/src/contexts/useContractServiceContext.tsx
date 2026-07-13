@@ -355,22 +355,30 @@ export const useContractServiceContext = (): ContractServiceContextProps => {
 // when we have more complexity around fpc in the future
 // fpc service in client should exist in which registration is handled via service base.
 const initFPC = async (obsidionWallet: ObsidionWallet, contractService: ContractService) => {
-  const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
-
-  const sponsoredFPCAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
-  console.log("sponsoredFPCAddress: ", sponsoredFPCAddress?.toString())
-  if (!sponsoredFPCAddress) {
-    throw new Error("Sponsored FPC address not found")
+  // Sponsor FPC is optional gasless-fee infra — if it isn't in the registry or
+  // on-chain yet, skip its registration and continue. It must NOT abort
+  // contract-service init / boot (fees just fall back to another method).
+  try {
+    const sponsoredFPCAddress = await contractService.getContractAddress(
+      DEFAULT_CONTRACTS.sponsorFPC,
+    )
+    console.log("sponsoredFPCAddress: ", sponsoredFPCAddress?.toString())
+    if (!sponsoredFPCAddress) {
+      console.warn("Sponsored FPC address not found in registry — skipping sponsor FPC")
+    } else {
+      const instance = await obsidionWallet.node.getContract(sponsoredFPCAddress)
+      if (!instance) {
+        console.warn("Sponsored FPC instance not found on node — skipping sponsor FPC")
+      } else {
+        const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
+        await obsidionWallet.pxe.registerContractClass(artifact)
+        await obsidionWallet.pxe.registerContract(instance)
+        contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPCAddress)
+      }
+    }
+  } catch (e) {
+    console.warn("Failed to register sponsor FPC:", e)
   }
-
-  const instance = await obsidionWallet.node.getContract(sponsoredFPCAddress)
-  if (!instance) {
-    throw new Error("Sponsored FPC instance not found")
-  }
-  await obsidionWallet.pxe.registerContractClass(artifact)
-  await obsidionWallet.pxe.registerContract(instance)
-
-  contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPCAddress)
 
   // Register ObsidionFPC from registry (if deployed on this network)
   try {

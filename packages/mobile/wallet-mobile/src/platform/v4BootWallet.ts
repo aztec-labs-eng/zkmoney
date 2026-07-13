@@ -16,6 +16,8 @@
 import { createLogger } from "@aztec/foundation/log"
 import type { IPendingTxStore, MasterKeyProvider, ObsidionWallet } from "@obsidion/sdk"
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
+import type { NetworkType } from "@obsidion/core/types"
+import { MobileContractServiceStorage } from "./adapters"
 
 // The v4 sdk snapshot is imported DYNAMICALLY inside createV4BootWallet (below),
 // never at module load. Its whole ESM tree (generations/v4) evaluates only when
@@ -34,6 +36,10 @@ export interface V4BootWalletArgs {
   simulator: unknown
   pendingTxStore: IPendingTxStore
   masterKeyProvider: MasterKeyProvider
+  /** L2 network the v4 stack runs against — keys the v4 ContractService. */
+  network: NetworkType
+  /** Contract-service options (fetch fn, registry URLs) for the v4 ContractService. */
+  contractOptions: { addressRegistryURL?: string; artifactRegistryURL?: string; [k: string]: unknown }
 }
 
 /** Build the LIVE wallet from the v4-origin sdk create path. */
@@ -44,6 +50,7 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
     ObsidionAlphaTestWallet: V4ObsidionAlphaTestWallet,
     createAztecNodeClient: createV4AztecNodeClient,
     getPXEConfig: getV4PXEConfig,
+    ContractService: V4ContractService,
   } = await import("@obsidion/sdk-mobile-v4")
   type V4CreationOptions = Parameters<typeof V4ObsidionWallet.create>[2]
   type V4WalletOpts = Parameters<typeof V4ObsidionWallet.create>[3]
@@ -75,5 +82,25 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
       masterKeyProvider: args.masterKeyProvider,
     } as unknown as V4WalletOpts,
   )
+
+  // Initialize the v4 generation's ContractService static. The v4 wallet's
+  // account path (ObsidionAccountContractManager) reads `ContractService.
+  // getInstance()` from the v4 snapshot's class — a DIFFERENT singleton than
+  // front-core's v5 ContractService (which the provider creates). Without this
+  // the v4 account manager throws "getInstance requires storage or network".
+  // Its own storage instance (not the provider's) so the in-memory artifact
+  // cache can't serve a v5 artifact to the v4 loader; AsyncStorage keys are
+  // shared and version-reconciled to the canonical 0.0.2.
+  const v4ContractStorage = new MobileContractServiceStorage(args.network)
+  ;(V4ContractService.getInstance as any)(
+    v4ContractStorage,
+    node,
+    (wallet as any).pxe,
+    args.network,
+    args.contractOptions,
+    args.contractOptions.addressRegistryURL,
+    args.contractOptions.artifactRegistryURL,
+  )
+
   return wallet as unknown as ObsidionWallet
 }

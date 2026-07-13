@@ -286,6 +286,8 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
               simulator,
               pendingTxStore,
               masterKeyProvider,
+              network: currentNetwork.type as Network,
+              contractOptions: contractServiceOptions,
             })
             await initializePXE({ wallet })
           } else {
