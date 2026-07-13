@@ -152,7 +152,7 @@ struct ConfirmationSheetPartyCard<Avatar: View>: View {
                             .foregroundColor(AppTheme.secondaryText)
 
                         if showsTrailingTokenIcon {
-                            Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                            Image("bold-logo", bundle: NativeUIBundle.bundle)
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
                                 .frame(width: 9.6, height: 9.6)

@@ -195,7 +195,7 @@ export interface ParkedWithdrawInputs {
 /**
  * Paylink-create parked inputs. Recipient-less for direct flavor; email
  * flavor carries the recipient email in `validationValue`. Token defaults to
- * USDC today; `assetAddress` is omitted to keep the fingerprint stable when
+ * BOLD today; `assetAddress` is omitted to keep the fingerprint stable when
  * multi-asset paylinks land later (extending this interface remains
  * back-compat as long as the new field is part of `computeInputFingerprint`).
  */

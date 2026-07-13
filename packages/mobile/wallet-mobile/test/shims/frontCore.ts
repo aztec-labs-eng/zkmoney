@@ -217,7 +217,7 @@ export class TxLifecycleService {
 
 export function resolveAssetConstants() {
   return {
-    USDC: { name: "USDC", symbol: "USDC", decimals: 18 },
+    BOLD: { name: "BOLD", symbol: "BOLD", decimals: 18 },
     ANY: { name: "Unknown", symbol: "??", decimals: 18 },
   }
 }

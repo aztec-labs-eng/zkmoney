@@ -9,7 +9,7 @@ class WithdrawFundsViewModel: ObservableObject {
     @Published var amount: String = ""
     @Published var balanceDisplay: String = ""
     @Published var balanceRaw: Double = 0
-    @Published var tokenSymbol: String = "USDC"
+    @Published var tokenSymbol: String = "BOLD"
     @Published var etaText: String = ""
     @Published var errorMessage: String = ""
     @Published var provingStage: String = ""

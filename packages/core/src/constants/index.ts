@@ -20,7 +20,7 @@ export const CONTRACT_SERVICE_VERSION = "0.0.2"
 
 export const DEFAULT_CONTRACTS = {
   // The oxide-owned consolidated token+bridge contract. This is the ONLY
-  // token contract identity — "USDC" survives strictly as a display symbol
+  // token contract identity — "BOLD" survives strictly as a display symbol
   // (TOKEN_METADATA in TokenService, UI strings), never as a ContractName.
   assertedToken: "assertedToken",
   oidcKeyRegistry: "oidcKeyRegistry",

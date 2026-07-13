@@ -311,11 +311,11 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
           try {
             const addr = await ContractService.getInstance().getContractAddress("assertedToken")
             if (!addr) return null
-            const usdc = resolveAssetConstants(NETWORK as Network).USDC
+            const bold = resolveAssetConstants(NETWORK as Network).BOLD
             return {
               address: addr.toString(),
-              symbol: usdc.symbol,
-              decimals: usdc.decimals,
+              symbol: bold.symbol,
+              decimals: bold.decimals,
             }
           } catch {
             return null

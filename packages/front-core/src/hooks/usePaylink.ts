@@ -495,20 +495,20 @@ export const usePaylink = () => {
       setCurrentQueueId(queueId)
 
       try {
-        // Alpha-USDC: resolve token for the synth row from assets. Falls back
-        // to a minimal placeholder if assets aren't loaded yet (the row's
-        // token field is presentation-layer; the cancel/terminalize routing
-        // only needs the row to exist).
-        const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
+        // Single-asset (BOLD): resolve token for the synth row from assets.
+        // Falls back to a minimal placeholder if assets aren't loaded yet
+        // (the row's token field is presentation-layer; the cancel/terminalize
+        // routing only needs the row to exist).
+        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
+        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
-          symbol: usdcAsset?.symbol ?? "USDC",
-          name: usdcAsset?.name ?? "USDC",
-          address: usdcAsset?.address ?? "",
-          logo: usdcAsset?.logo ?? "",
+          symbol: boldAsset?.symbol ?? "BOLD",
+          name: boldAsset?.name ?? "BOLD",
+          address: boldAsset?.address ?? "",
+          logo: boldAsset?.logo ?? "",
           amount: Number(paylinkParams.amount) / 10 ** decimals,
           decimals,
-          price: usdcAsset?.price ?? 0,
+          price: boldAsset?.price ?? 0,
           hasUnknownAmount: false,
         }
 
@@ -518,7 +518,7 @@ export const usePaylink = () => {
           flavor: "direct",
           token: usedToken,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
-          tokenAddress: usdcAsset?.address,
+          tokenAddress: boldAsset?.address,
         })
 
         // Pre-dispatch isCancelled gate (closes the pre-`reconstructPaylinkContract` race).
@@ -706,16 +706,16 @@ export const usePaylink = () => {
           return { success: false, error: "Tagging secret not found" }
         }
 
-        const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
+        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
+        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
-          symbol: usdcAsset?.symbol ?? "USDC",
-          name: usdcAsset?.name ?? "USDC",
-          address: usdcAsset?.address ?? "",
-          logo: usdcAsset?.logo ?? "",
+          symbol: boldAsset?.symbol ?? "BOLD",
+          name: boldAsset?.name ?? "BOLD",
+          address: boldAsset?.address ?? "",
+          logo: boldAsset?.logo ?? "",
           amount: Number(paylinkParams.amount) / 10 ** decimals,
           decimals,
-          price: usdcAsset?.price ?? 0,
+          price: boldAsset?.price ?? 0,
           hasUnknownAmount: false,
         }
 
@@ -725,7 +725,7 @@ export const usePaylink = () => {
           flavor: "direct",
           token: usedToken,
           obsidionAccountAddress: accountStr,
-          tokenAddress: usdcAsset?.address,
+          tokenAddress: boldAsset?.address,
         })
 
         if (opts.isCancelled?.()) {

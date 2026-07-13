@@ -16,7 +16,7 @@ function req(overrides: Partial<PaymentRequest>): PaymentRequest {
     id: "req-a",
     contactTag: "cyphergirl",
     amount: 50.25,
-    asset: "USDC",
+    asset: "BOLD",
     direction: "incoming",
     status: "pending",
     createdAt: NOW - 60_000,

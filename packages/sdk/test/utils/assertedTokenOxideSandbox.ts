@@ -283,9 +283,9 @@ export type AssertedTokenSandboxOptions = {
   relayerAccountIndex?: number
   /** Human-readable amount to seed the relayer's private balance with via L1 deposit + stored unclaimed deposit. Default `"1000"`. */
   initialFundHuman?: string
-  /** On-chain `name()` value passed to `deployToken`. Default `"USD Coin"`. */
+  /** On-chain `name()` value passed to `deployToken`. Default `"BOLD"`. */
   tokenName?: string
-  /** On-chain `symbol()` value passed to `deployToken`. Default `"USDC"`. */
+  /** On-chain `symbol()` value passed to `deployToken`. Default `"BOLD"`. */
   tokenSymbolOnChain?: string
   /** Forwarded to `setupTest`. Default `false` (matches all current token tests). */
   simulatedSimulations?: boolean
@@ -307,8 +307,8 @@ export async function setupAssertedTokenSandbox(
     holderAccountIndex = 2,
     relayerAccountIndex = 0,
     initialFundHuman = "1000",
-    tokenName = "USD Coin",
-    tokenSymbolOnChain = "USDC",
+    tokenName = "BOLD",
+    tokenSymbolOnChain = "BOLD",
   } = opts
 
   const setup = await setupTest()

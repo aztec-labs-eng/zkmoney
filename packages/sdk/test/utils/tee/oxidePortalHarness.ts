@@ -75,7 +75,7 @@ export async function deploySandboxOxidePortalStack(
     chain: walletClient.chain!,
     abi: TestERC20Abi,
     bytecode: TestERC20Bytecode,
-    args: ["USD Coin", "USDC", account.address],
+    args: ["BOLD", "BOLD", account.address],
   })
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
   const testToken = tokenReceipt.contractAddress!

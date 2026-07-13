@@ -247,7 +247,7 @@ export function useReceiveFromEth({
         recoveryAddress: "",
         l1ChainId: TARGET_CHAIN.id,
         amount: "0",
-        tokenSymbol: "USDC",
+        tokenSymbol: "BOLD",
         startTime: Date.now(),
         resolvedName: name,
         tokenAddress: tuple.token as Address | undefined,
@@ -512,7 +512,7 @@ export function useReceiveFromEth({
         const floorHuman = formatUnits(depositFeeFloor, TOKEN_DECIMALS)
         Alert.alert(
           "Amount too small",
-          `Deposits must exceed the protocol fee of ${floorHuman} USDC — smaller amounts can never be swept and would need manual recovery.`,
+          `Deposits must exceed the protocol fee of ${floorHuman} BOLD — smaller amounts can never be swept and would need manual recovery.`,
         )
         return false
       } catch {
@@ -630,7 +630,7 @@ export function useReceiveFromEth({
   // ── Grouped props for the four native screens ───────────────────────────────
   const addressProps = {
     depositAddress: sipaAddress ?? "",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     networkName,
     isGenerating,
     onCopyTap: handleCopy,
@@ -649,7 +649,7 @@ export function useReceiveFromEth({
     walletName: connectedWalletName,
     walletAddress: connectedAddressDisplay,
     balance: formatBalanceDisplay(walletConnect.balance),
-    currency: "USDC",
+    currency: "BOLD",
     networkName,
     txStatus: walletConnect.txStatus,
     ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
@@ -679,7 +679,7 @@ export function useReceiveFromEth({
     dateText: detailDate,
     estimatedTime: "3 mins",
     statusRemaining: "Processing…",
-    currency: "USDC",
+    currency: "BOLD",
     networkName,
     onClose: () => onClose(),
   }

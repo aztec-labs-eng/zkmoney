@@ -94,7 +94,7 @@ function makeDeps(store = makeStore()) {
     stealthPublicKey: { x: 1n, y: 2n },
     token: {
       address: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address,
-      symbol: "USDC",
+      symbol: "BOLD",
       decimals: 6,
     },
     l1ChainId: 11155111,

@@ -19,7 +19,7 @@ function makeFallback(): Omit<SIPADepositRecord, "sipaAddress" | "phase"> {
     recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
     l1ChainId: 11155111,
     amount: "12.5",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     startTime: 1000,
   }
 }

@@ -64,7 +64,7 @@ describe("mobile amount constructors (flat-18)", () => {
       broadcaster,
       resolveXmtpAddress: async () => "0xabc",
       currentAccount: async () => ({ tag: "alice", rollupId: "0xrollup" }),
-      getToken: async () => ({ address: TOKEN, symbol: "USDC", decimals: DECIMALS }),
+      getToken: async () => ({ address: TOKEN, symbol: "BOLD", decimals: DECIMALS }),
       logger: { log: () => {}, warn: () => {} },
     })
     return { announce, announced }
@@ -74,7 +74,7 @@ describe("mobile amount constructors (flat-18)", () => {
     id: "req-1",
     contactTag: "bob",
     amount: 5,
-    asset: "USDC",
+    asset: "BOLD",
     direction: "outgoing",
     status: "pending",
     createdAt: 0,

@@ -21,7 +21,7 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets()
   const { state, isEnrolling, enroll, reset } = useEnrollment()
   const { obsidionWallet } = useAztecContext()
-  const { usdcAsset } = useBalance()
+  const { boldAsset } = useBalance()
   const { loadAssets } = useAssetContext()
   const [refreshingBalance, setRefreshingBalance] = useState(false)
   const [proofFieldCount, setProofFieldCount] = useState<number | null>(null)
@@ -84,40 +84,40 @@ export default function SettingsScreen() {
   const fetchTokenDebug = useCallback(async () => {
     try {
       const contractService = ContractService.getInstance()
-      const usdcAddress = await contractService.getContractAddress("assertedToken")
+      const tokenAddress = await contractService.getContractAddress("assertedToken")
       const fpcAddr = await contractService.getContractAddress("obsidionFPC")
       setTokenDebug({
-        address: usdcAddress?.toString() ?? "not found",
-        symbol: usdcAsset?.symbol ?? "—",
-        decimals: usdcAsset?.decimals ?? 0,
-        balance: usdcAsset?.balance?.toString() ?? "—",
+        address: tokenAddress?.toString() ?? "not found",
+        symbol: boldAsset?.symbol ?? "—",
+        decimals: boldAsset?.decimals ?? 0,
+        balance: boldAsset?.balance?.toString() ?? "—",
         fpcAddress: fpcAddr?.toString() ?? "not found",
       })
     } catch (e) {
       console.warn("[Settings] Token debug fetch failed:", e)
     }
-  }, [usdcAsset])
+  }, [boldAsset])
 
   const handleRefreshBalance = useCallback(async () => {
     if (refreshingBalance) return
     setRefreshingBalance(true)
     try {
       const contractService = ContractService.getInstance()
-      const usdcAddress = await contractService.getContractAddress("assertedToken")
-      if (!usdcAddress) {
-        console.warn("[Settings] USDC address not found")
+      const tokenAddress = await contractService.getContractAddress("assertedToken")
+      if (!tokenAddress) {
+        console.warn("[Settings] BOLD address not found")
         return
       }
-      console.log("[Settings] Refreshing balance for USDC at:", usdcAddress.toString())
+      console.log("[Settings] Refreshing balance for BOLD at:", tokenAddress.toString())
       await loadAssets({
         bypassLoadingCheck: true,
         skipLocal: true,
         tokensToUpdateBalance: [
           {
-            address: usdcAddress.toString(),
-            symbol: "USDC",
+            address: tokenAddress.toString(),
+            symbol: "BOLD",
             decimals: TOKEN_DECIMALS,
-            name: "USDC",
+            name: "BOLD",
           },
         ],
       })
@@ -224,7 +224,7 @@ export default function SettingsScreen() {
 
         <View style={styles.card}>
           <StatusRow
-            label="USDC Address"
+            label="BOLD Address"
             value={
               tokenDebug
                 ? `${tokenDebug.address.slice(0, 8)}...${tokenDebug.address.slice(-6)}`

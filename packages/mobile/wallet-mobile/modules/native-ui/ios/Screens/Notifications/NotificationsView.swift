@@ -195,7 +195,7 @@ private struct NotificationRow: View {
             AppNotification(
                 id: "1",
                 title: "Payment received",
-                description: "You received 25.00 USDC from honktheg00se",
+                description: "You received 25.00 BOLD from honktheg00se",
                 timestamp: Date().addingTimeInterval(-60 * 5),
                 systemIcon: "arrow.down.left",
                 isUnread: true
@@ -203,7 +203,7 @@ private struct NotificationRow: View {
             AppNotification(
                 id: "2",
                 title: "Withdrawal complete",
-                description: "Your withdrawal of 100.00 USDC has been processed",
+                description: "Your withdrawal of 100.00 BOLD has been processed",
                 timestamp: Date().addingTimeInterval(-60 * 60 * 3),
                 systemIcon: "checkmark.circle",
                 isUnread: true
@@ -211,7 +211,7 @@ private struct NotificationRow: View {
             AppNotification(
                 id: "3",
                 title: "Deposit confirmed",
-                description: "Your deposit of 50.00 USDC was confirmed on-chain",
+                description: "Your deposit of 50.00 BOLD was confirmed on-chain",
                 timestamp: Date().addingTimeInterval(-60 * 60 * 24 * 2),
                 systemIcon: "arrow.up.right",
                 isUnread: false

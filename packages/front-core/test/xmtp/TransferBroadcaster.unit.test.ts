@@ -18,7 +18,7 @@ function validInput(overrides: Partial<BroadcastInput> = {}): BroadcastInput {
     senderTag: "alice",
     token: {
       address: "0x00000000000000000000000000000000000000000000000000000000deadbeef",
-      symbol: "USDC",
+      symbol: "BOLD",
       decimals: 6,
     },
     amountAtomic: "1000000",

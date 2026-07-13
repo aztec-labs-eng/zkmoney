@@ -397,7 +397,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       registryUrl={EMAIL_REGISTRY_URL}
       useAuthenticator={useAuthenticator}
       assetOptions={{
-        initialTokensToLoad: ["USDC"],
+        initialTokensToLoad: ["BOLD"],
         // The hook background-connects this signer and fans it into
         // TokenService + PaylinkService (via AssetContext). The source
         // encapsulates the enclave-vs-sandbox decision (see above).

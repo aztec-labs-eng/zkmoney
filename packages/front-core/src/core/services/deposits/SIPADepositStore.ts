@@ -47,7 +47,7 @@ export interface SIPADepositRecord {
   l1ChainId: number
   /** Decimal display amount (gross before the sweep, net once known). */
   amount: string
-  /** Token ticker for display ("USDC"). */
+  /** Token ticker for display ("BOLD"). */
   tokenSymbol: string
   /** Current phase. */
   phase: SIPADepositPhase

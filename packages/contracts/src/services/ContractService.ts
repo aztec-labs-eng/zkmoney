@@ -477,7 +477,7 @@ export class ContractService {
   public async getContractAddress(contract: ContractName): Promise<AztecAddress | undefined> {
     await this.loadContractsIfNeeded()
 
-    // Oxide-owned contracts (assertedToken/USDC → manifest l2Token) are
+    // Oxide-owned contracts (assertedToken/BOLD → manifest l2Token) are
     // overlaid at read time; storage keeps the raw registry value (it is the
     // pre-overlay comparison anchor — see getRegistryContractAddress).
     const overlay = await this.oxideOverlayAddress(contract)

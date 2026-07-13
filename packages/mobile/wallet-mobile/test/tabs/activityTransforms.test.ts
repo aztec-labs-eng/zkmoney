@@ -204,7 +204,7 @@ describe("transformTransactions counterparty resolution", () => {
       status: "success",
       txHash: overrides.txHash ?? "0xtxhash",
       action: overrides.action,
-      token: { amount: 5, price: 1, symbol: "USDC" },
+      token: { amount: 5, price: 1, symbol: "BOLD" },
       to: overrides.to,
       from: overrides.from,
     } as unknown as Transaction
@@ -296,10 +296,10 @@ describe("transformTransactions counterparty resolution", () => {
   })
 })
 
-const USDC = {
+const BOLD = {
   address: "0x0000000000000000000000000000000000000010",
-  name: "USD Coin",
-  symbol: "USDC",
+  name: "BOLD",
+  symbol: "BOLD",
   decimals: 6,
   logo: "",
   amount: 1.5,
@@ -314,7 +314,7 @@ function paylinkClaim(overrides: Partial<PaylinkTransaction> = {}): PaylinkTrans
     action: PaylinkActionEnum.CLAIM,
     emailPaymentAction: PaylinkActionEnum.CLAIM,
     flavor: "email",
-    token: USDC,
+    token: BOLD,
     kind: "paylink-claim",
     ...overrides,
   }
@@ -328,7 +328,7 @@ function paylinkRefund(overrides: Partial<PaylinkTransaction> = {}): PaylinkTran
     action: PaylinkActionEnum.CLAIM_BACK,
     emailPaymentAction: PaylinkActionEnum.CLAIM_BACK,
     flavor: "email",
-    token: USDC,
+    token: BOLD,
     kind: "paylink-refund",
     ...overrides,
   }
@@ -342,7 +342,7 @@ function paylinkCreate(overrides: Partial<PaylinkTransaction> = {}): PaylinkTran
     action: PaylinkActionEnum.PAY,
     emailPaymentAction: PaylinkActionEnum.PAY,
     flavor: "email",
-    token: USDC,
+    token: BOLD,
     kind: "paylink-create",
     ...overrides,
   }
@@ -467,7 +467,7 @@ describe("transformWithdrawals — activity rows", () => {
       recipient: RECIPIENT,
       recipientProvenance: "saved-recipient",
       amount: "12.5",
-      tokenSymbol: "USDC",
+      tokenSymbol: "BOLD",
       phase: "l2_mined",
       startTime: NOW,
       ...over,
@@ -537,7 +537,7 @@ describe("transformSipaDeposits — net amount", () => {
     recoveryAddress: "0x0000000000000000000000000000000000000009",
     l1ChainId: 11155111,
     amount: "100",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     phase: "funded",
     startTime: NOW,
   } as SIPADepositRecord

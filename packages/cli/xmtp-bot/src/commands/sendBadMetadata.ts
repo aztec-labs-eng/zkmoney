@@ -5,13 +5,13 @@ import { loadOrCreateIdentity } from "../identity.ts"
 import { createXmtpClient, sendPaymentMetadata } from "../xmtp.ts"
 import { resolveTag } from "../ens.ts"
 
-/** Default token used when --token is not supplied. Matches the USDC fixture
+/** Default token used when --token is not supplied. Matches the BOLD fixture
  * the wallet seeds in sandbox. Exception to the per-network decimals rule: this
  * is a synthetic bad-metadata payload (`amountAtomic` is pre-atomized by the
  * caller), so the decimals field is a fixed fixture value, not network-derived. */
 const DEFAULT_TOKEN_ADDRESS =
   "0x0c8c7e67a3eccac31a00153678c30c5179f250c7302c2b9ee4c72dbd3b38f118"
-const DEFAULT_TOKEN = { address: DEFAULT_TOKEN_ADDRESS, symbol: "USDC", decimals: 6 }
+const DEFAULT_TOKEN = { address: DEFAULT_TOKEN_ADDRESS, symbol: "BOLD", decimals: 6 }
 
 export interface SendBadMetadataOptions {
   tag: string

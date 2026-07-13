@@ -4,12 +4,13 @@ import { render, waitFor } from "@testing-library/react"
 import { parseUnits } from "viem"
 
 // ---------------------------------------------------------------------------
-// U5 — persisted-decimals refresh. An upgraded install can carry a pre-cutover
-// 6-dp TokenStorage row against the CURRENT token address; left alone it wins in
-// createAssetWithBalance and mis-scales paylink escrow amounts by 10^12. These
-// tests render useAsset with a seeded stale row and assert the row is actually
-// REWRITTEN to 18 (a test that only checked the resolved asset value could pass
-// without the refresh existing), scoped to the active assertedToken address only.
+// U5 — persisted token-row refresh. An upgraded install can carry a pre-cutover
+// TokenStorage row against the CURRENT token address: 6-dp decimals (left alone
+// it wins in createAssetWithBalance and mis-scales paylink escrow amounts by
+// 10^12) and/or the legacy "USDC" display identity. These tests render useAsset
+// with a seeded stale row and assert the row is actually REWRITTEN to 18-dp
+// BOLD (a test that only checked the resolved asset value could pass without
+// the refresh existing), scoped to the active assertedToken address only.
 // ---------------------------------------------------------------------------
 
 const ACTIVE_ADDR = "0xactivetoken"
@@ -122,11 +123,12 @@ function renderUseAsset() {
   return { result: result as { current: ReturnType<typeof useAsset> }, ...utils }
 }
 
-function usdc(address: string, decimals: number) {
+// Legacy pre-BOLD row shape, as persisted by older builds.
+function legacyUsdcRow(address: string, decimals: number) {
   return { address, name: "USD Coin", symbol: "USDC", decimals }
 }
 
-describe("useAsset persisted-decimals refresh", () => {
+describe("useAsset persisted token-row refresh", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     tokenStoreRef.current = []
@@ -137,32 +139,37 @@ describe("useAsset persisted-decimals refresh", () => {
     vi.restoreAllMocks()
   })
 
-  it("rewrites the active token's stale 6-dp persisted row to 18 before setAssets", async () => {
-    tokenStoreRef.current = [usdc(ACTIVE_ADDR, 6)]
+  it("rewrites the active token's stale persisted row to 18-dp BOLD before setAssets", async () => {
+    tokenStoreRef.current = [legacyUsdcRow(ACTIVE_ADDR, 6)]
     const { result, unmount } = renderUseAsset()
 
     await waitFor(() =>
       expect(tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)?.decimals).toBe(18),
     )
+    const migrated = tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)
+    expect(migrated?.symbol).toBe("BOLD")
+    expect(migrated?.name).toBe("BOLD")
     await waitFor(() => expect(result.current.assets?.length).toBeGreaterThan(0))
     expect(result.current.assets?.find((a) => a.address === ACTIVE_ADDR)?.decimals).toBe(18)
     unmount()
   })
 
   it("does not rewrite a non-active old-address record (address-scoped)", async () => {
-    tokenStoreRef.current = [usdc(ACTIVE_ADDR, 6), usdc(OLD_ADDR, 6)]
+    tokenStoreRef.current = [legacyUsdcRow(ACTIVE_ADDR, 6), legacyUsdcRow(OLD_ADDR, 6)]
     const { unmount } = renderUseAsset()
 
     await waitFor(() =>
       expect(tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)?.decimals).toBe(18),
     )
-    expect(tokenStoreRef.current.find((t) => t.address === OLD_ADDR)?.decimals).toBe(6)
+    const untouched = tokenStoreRef.current.find((t) => t.address === OLD_ADDR)
+    expect(untouched?.decimals).toBe(6)
+    expect(untouched?.symbol).toBe("USDC")
     unmount()
   })
 
   it("skips the refresh when no active address is resolved yet", async () => {
     activeAddressRef.current = undefined
-    tokenStoreRef.current = [usdc(ACTIVE_ADDR, 6)]
+    tokenStoreRef.current = [legacyUsdcRow(ACTIVE_ADDR, 6)]
     const { result, unmount } = renderUseAsset()
 
     await waitFor(() => expect(result.current.assets).not.toBeNull())

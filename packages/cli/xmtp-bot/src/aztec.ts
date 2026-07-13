@@ -42,13 +42,13 @@ import { log } from "./log.ts"
 export interface AztecWallet {
   /** L2 address of the CLI account on the sandbox. */
   l2Address: string
-  /** Default token (USDC) address resolved from the address registry. */
+  /** Default token (BOLD) address resolved from the address registry. */
   defaultTokenAddress: string
   tokenSymbol: string
   tokenDecimals: number
   /**
    * Tag-to-tag private transfer via TokenService. Amount is human-readable
-   * (e.g. "10" for 10 USDC). Returns the L2 tx hash and the parsed atomic
+   * (e.g. "10" for 10 BOLD). Returns the L2 tx hash and the parsed atomic
    * amount. Under codec 2.0 the recipient discovers the on-chain
    * `TransferEvent` via PXE sync — no offchain envelope is shipped on the
    * XMTP wire.

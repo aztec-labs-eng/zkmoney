@@ -14,7 +14,7 @@ const baseRequest = {
   id: "req-1",
   contactTag: "alice",
   amount: 10,
-  asset: "USDC",
+  asset: "BOLD",
   direction: "incoming" as const,
   status: "pending" as const,
   createdAt: 1,

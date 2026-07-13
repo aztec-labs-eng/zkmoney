@@ -14,7 +14,7 @@ class ReceiveEthAmountViewModel: ObservableObject {
     @Published var walletAddress: String = ""
     /// Connected wallet balance string, e.g. "$200".
     @Published var balance: String = ""
-    @Published var currency: String = "USDC"
+    @Published var currency: String = "BOLD"
     @Published var networkName: String = "Ethereum (ERC20)"
     /// "idle" | "awaiting_signature" — drives the CTA loading state.
     @Published var txStatus: String = "idle"
