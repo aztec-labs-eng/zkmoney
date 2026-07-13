@@ -261,7 +261,9 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
     version: "v4",
     expectedGitSha: "3e22bc848458039c94b406de93075581e00177e5",
   },
-  // sandbox / mainnet: no manifest — the oxide code path never runs there.
+  // Only testnet has a baked default. Sandbox uses the local-smoke override;
+  // mainnet's profile is env-supplied (EXPO_PUBLIC_OXIDE_*_MAINNET, Design B),
+  // so neither is baked here.
 }
 
 // The `dev` env profile — oxide's live v4 deployment on Sepolia. It is NOT in

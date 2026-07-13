@@ -50,7 +50,10 @@ export class OxideManifestValidationError extends Error {}
  *      aren't in the local registry and the deploy would skip contracts that
  *      aren't actually on-chain.
  *   2. explicit override: a profile forces it; `null` disables.
- *   3. default: `OXIDE_ENV_PROFILES[network]` (sandbox/mainnet have none).
+ *   3. default: `OXIDE_ENV_PROFILES[network]` — only testnet has a baked
+ *      default. Sandbox and mainnet get their profile from the override arm
+ *      (step 2): sandbox via the local-smoke selector, mainnet env-supplied
+ *      (`EXPO_PUBLIC_OXIDE_*_MAINNET`, Design B).
  */
 export function resolveOxideEnvProfile(
   network: Network | undefined,
