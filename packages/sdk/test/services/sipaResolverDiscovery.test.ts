@@ -158,6 +158,62 @@ describe("selectManifestSipaResolver", () => {
   })
 })
 
+describe("selectManifestSipaResolver — failOnAmbiguousMatch (mainnet fail-closed)", () => {
+  const twoMatching: SipaResolverRecord[] = [
+    {
+      owner: OWNER_LIVE,
+      l2Address: L2_LIVE,
+      url: "https://gw.live/{sender}/{data}.json",
+      depositPool: POOL_LIVE,
+      depositFeeStore: FEE_STORE,
+    },
+    {
+      owner: "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0",
+      l2Address: L2_STALE,
+      url: "https://gw.live/{sender}/{data}.json",
+      depositPool: POOL_LIVE,
+      depositFeeStore: FEE_STORE,
+    },
+  ] as SipaResolverRecord[]
+
+  it("fails closed on multiple manifest-matching candidates with no preferred owner", () => {
+    expect(() =>
+      selectManifestSipaResolver(twoMatching, {
+        pool: POOL_LIVE,
+        depositFeeStore: FEE_STORE,
+        failOnAmbiguousMatch: true,
+      }),
+    ).toThrow(/anti-squatter fail-closed/)
+  })
+
+  it("returns the sole candidate under failOnAmbiguousMatch when unambiguous", () => {
+    const chosen = selectManifestSipaResolver([twoMatching[0]!], {
+      pool: POOL_LIVE,
+      depositFeeStore: FEE_STORE,
+      failOnAmbiguousMatch: true,
+    })
+    expect(chosen.owner).toBe(OWNER_LIVE)
+  })
+
+  it("still honors a matching preferred owner even with failOnAmbiguousMatch set", () => {
+    const chosen = selectManifestSipaResolver(twoMatching, {
+      pool: POOL_LIVE,
+      depositFeeStore: FEE_STORE,
+      preferredOwner: OWNER_LIVE,
+      failOnAmbiguousMatch: true,
+    })
+    expect(chosen.owner).toBe(OWNER_LIVE)
+  })
+
+  it("first-matches (no throw) when failOnAmbiguousMatch is off — testnet behavior", () => {
+    const chosen = selectManifestSipaResolver(twoMatching, {
+      pool: POOL_LIVE,
+      depositFeeStore: FEE_STORE,
+    })
+    expect(chosen.owner).toBe(OWNER_LIVE)
+  })
+})
+
 describe.runIf(process.env.LIVE_OXIDE === "1")("live dev.json resolver discovery", () => {
   it("selects the Labs resolver record consistent with the live manifest", async () => {
     const manifest = await (await fetch("https://d1162cdsa8f9md.cloudfront.net/dev.json")).json()

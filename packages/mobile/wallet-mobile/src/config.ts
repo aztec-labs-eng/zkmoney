@@ -102,6 +102,11 @@ function resolveNetwork(raw: string | undefined): Network {
 }
 export const NETWORK: Network = resolveNetwork(process.env.EXPO_PUBLIC_NETWORK)
 
+// Build-time gate for the mainnet network entry (R9). A STATIC EXPO_PUBLIC_*
+// read so Metro inlines it; default off, so testnet/sandbox builds never
+// surface or persist a mainnet network. The mainnet-pointer build sets it true.
+export const ENABLE_MAINNET = process.env.EXPO_PUBLIC_ENABLE_MAINNET === "true"
+
 export const USE_HARDCODED_ARTIFACT = process.env.EXPO_PUBLIC_USE_HARDCODED_ARTIFACT !== "false"
 export const USE_LOCAL_ARTIFACT_FOR_TOKEN =
   process.env.EXPO_PUBLIC_USE_LOCAL_ARTIFACT_FOR_TOKEN !== "false"

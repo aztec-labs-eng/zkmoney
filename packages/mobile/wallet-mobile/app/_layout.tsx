@@ -63,6 +63,7 @@ import { useAuthenticator, useShakeToReset } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
   NETWORK,
+  ENABLE_MAINNET,
   USE_HARDCODED_ARTIFACT,
   USE_LOCAL_ARTIFACT_FOR_TOKEN,
   EMAIL_REGISTRY_URL,
@@ -781,9 +782,10 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ObsidionCoreProvider
         networkConfig={{
-          env: NETWORK === Network.SANDBOX ? "development" : "production",
+          activeNetwork: NETWORK,
           nodeUrl: NODE_URL || undefined,
           l1RpcUrl: L1_RPC_URL || undefined,
+          enableMainnet: ENABLE_MAINNET,
         }}
         storageAdapter={asyncStorageAdapter}
         contractServiceStorage={contractServiceStorage}

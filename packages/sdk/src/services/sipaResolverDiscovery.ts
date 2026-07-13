@@ -56,6 +56,9 @@ export async function fetchSipaResolverRecords(
  * squatter can also register manifest-matching values — callers that know
  * the operator's EOA pass it as `preferredOwner`, which wins over any other
  * candidate (a squatter can copy every record field except the owner key).
+ * A caller with no known operator (e.g. the first mainnet build) sets
+ * `failOnAmbiguousMatch` so multiple manifest-matching candidates fail closed
+ * rather than silently first-matching a possible squatter.
  */
 export function selectManifestSipaResolver(
   records: SipaResolverRecord[],
@@ -64,6 +67,7 @@ export function selectManifestSipaResolver(
     depositFeeStore: string
     resolverGatewayUrl?: string
     preferredOwner?: string
+    failOnAmbiguousMatch?: boolean
   },
 ): SipaResolverRecord {
   const candidates = records.filter(
@@ -83,5 +87,13 @@ export function selectManifestSipaResolver(
     candidates.find(
       (record) => record.owner.toLowerCase() === manifest.preferredOwner!.toLowerCase(),
     )
-  return preferred || candidates[0]!
+  if (preferred) return preferred
+  if (manifest.failOnAmbiguousMatch && candidates.length > 1) {
+    throw new Error(
+      `${candidates.length} resolver records match the manifest pool ${manifest.pool} + fee ` +
+        `store ${manifest.depositFeeStore} and no preferred owner disambiguates them — refusing ` +
+        `to first-match (anti-squatter fail-closed).`,
+    )
+  }
+  return candidates[0]!
 }
