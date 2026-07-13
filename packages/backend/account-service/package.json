@@ -9,6 +9,7 @@
     "dev": "tsx watch app.ts",
     "allowlist-bundler": "tsx scripts/allowlist-bundler.ts",
     "deploy:erc4337": "tsx scripts/deploy-erc4337-stack.ts",
+    "transfer:ownership": "tsx scripts/transfer-paymaster-ownership.ts",
     "fund:operator": "tsx scripts/fund-operator.ts",
     "verify:bootstrap": "tsx scripts/verify-bootstrap.ts",
     "test": "vitest run",
