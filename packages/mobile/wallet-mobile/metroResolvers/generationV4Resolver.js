@@ -29,6 +29,10 @@ const V4_REWRITE_SCOPES = ["@aztec/", "@obsidion/", "@oxide/"]
 // A module belongs to the v4 generation when it lives under either root.
 const V4_ORIGIN_MARKERS = [
   `${path.sep}obsidion${path.sep}sdk-mobile-v4${path.sep}`,
+  // The v4 kernel-prover wrapper (proving sibling of sdk-mobile-v4); its
+  // @aztec/bb.js import must hit the native-fork shadow, not the shared v5
+  // workspace resolution.
+  `${path.sep}obsidion${path.sep}prover-mobile-v4${path.sep}`,
   `${path.sep}generations${path.sep}v4${path.sep}`,
   // The v4 native-crypto graft lives outside the v4 root; mark it so its own
   // @aztec/foundation/* imports (Fr, serialize, buffer, …) route back to the v4
@@ -50,6 +54,11 @@ const NATIVE_FORK_SHADOW_DIRS = {
   "@aztec/bb.js": path.resolve(__dirname, "../../aztec/bb-rn.js"),
   "@aztec/noir-acvm_js": path.resolve(__dirname, "../../noir/acvm_rn_js"),
   "@aztec/noir-noirc_abi": path.resolve(__dirname, "../../noir/noirc_abi_rn"),
+  // Not a native fork, but the same shadow mechanics: proving-progress is a
+  // process-wide event singleton the UI subscribes to. A v4-origin import must
+  // land on the SAME live module instance (not the v4 root's frozen copy) or
+  // v4 proving-stage events never reach the proving modal.
+  "@obsidion/proving-progress": path.resolve(__dirname, "../../../proving-progress"),
 }
 
 // Foundation CRYPTO graft (U4). @aztec/foundation is NOT whole-package shadowed:

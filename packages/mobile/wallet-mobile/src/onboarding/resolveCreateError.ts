@@ -38,7 +38,28 @@ export function resolveCreateError(err: unknown, fallback: string): CreateErrorO
   if (err instanceof Error && /cancel/i.test(err.message)) {
     return { kind: "silent" }
   }
-  return { kind: "message", text: err instanceof Error ? err.message : fallback }
+  return { kind: "message", text: describeThrown(err) || fallback }
+}
+
+/**
+ * Best-effort message from any thrown value. Native JSI/bb rejects with plain
+ * objects or strings (not `Error`s), so an `err.message`-only path drops them to
+ * the generic fallback — this pulls `.message`/string/JSON so the real failure
+ * (mega_vk size, grumpkin off-curve, etc.) reaches the screen.
+ */
+function describeThrown(err: unknown): string {
+  if (err instanceof Error) return err.message
+  if (typeof err === "string") return err
+  if (err && typeof err === "object") {
+    const msg = (err as { message?: unknown }).message
+    if (typeof msg === "string" && msg) return msg
+    try {
+      return JSON.stringify(err)
+    } catch {
+      return String(err)
+    }
+  }
+  return err == null ? "" : String(err)
 }
 
 /**

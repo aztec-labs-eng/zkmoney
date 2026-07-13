@@ -182,6 +182,31 @@ for p in "${OBSIDION_PKGS[@]}"; do
 done
 # Drop any stale l1-bridge dir from a pre-retirement cut (alpha #605 removed the package).
 rm -rf "$SNAP/l1-bridge"
+
+# v4 kernel-prover JS: vendored as SOURCE, not dist — Metro compiles the TS, and
+# its @aztec/@obsidion imports resolve via generationV4Resolver (v4 install +
+# native-fork shadows), so no worktree mobile-workspace build is needed. The
+# on-device chonk path needs the 4.3.0 kernel ABIs + witness conversion this
+# tree carries; the live @obsidion/aztec-react-native-prover bundles the nightly
+# ones (143-field VKs vs v4's 127). Consumed by prover-mobile-v4 via a relative
+# import — no file: entry in the v4 install's package.json.
+log "vendoring aztec-react-native-prover source"
+rm -rf "$SNAP/prover"
+mkdir -p "$SNAP/prover"
+cp -R "$V4_TREE/packages/mobile/obsidion/aztec-react-native-prover/src" "$SNAP/prover/src"
+node -e '
+  const fs = require("fs");
+  fs.writeFileSync(process.argv[1] + "/prover/package.json", JSON.stringify({
+    name: "@obsidion/aztec-react-native-prover-impl-v4",
+    version: "1.0.0",
+    type: "module",
+    main: "./src/index.ts",
+    private: true,
+    license: "(MIT-0 OR Apache-2.0)",
+    description: "Frozen v4 kernel-prover JS (vendored SOURCE from the alpha worktree by scripts/snapshot-v4.sh — 4.3.0 kernel ABIs + witness conversion). Metro-only: resolved via generationV4Resolver; never typechecked against the nightly workspace.",
+    dependencies: { msgpackr: "^1.10.2", pako: "^2.1.0" },
+  }, null, 2) + "\n");
+' "$SNAP"
 # contracts: tsc does not emit the artifact JSONs (imported via `with {type:json}`)
 # into dist/, so carry src/artifacts/target/ alongside for the runtime imports.
 cp -R "$V4_TREE/packages/contracts/src/artifacts" "$SNAP/contracts/src-artifacts-tmp" 2>/dev/null || true

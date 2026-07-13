@@ -1,0 +1,9 @@
+{
+  "name": "@obsidion/prover-mobile-v4",
+  "version": "0.1.0",
+  "main": "src/index.js",
+  "type": "module",
+  "private": true,
+  "license": "(MIT-0 OR Apache-2.0)",
+  "description": "Frozen-generation (v4) wrapper: the v4 kernel-prover sibling of sdk-mobile-v4. Re-exports the vendored v4 prover source (generations/v4/prover) with the bb api rebound to the generation's Nitro handle. JS-with-.d.ts on purpose — tsc must never follow into the v4-typed impl source."
+}

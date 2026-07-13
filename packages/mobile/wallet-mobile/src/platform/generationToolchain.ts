@@ -35,7 +35,10 @@ interface NativeHandles {
   noirc?: string
 }
 
-type ToolchainFactory = () => GenerationToolchain
+// A factory may be async: the v4 kernel prover is a dynamic import (the v4 JS
+// tree must not evaluate on a v5 boot). Callers `await` the result — a plain
+// value awaits to itself, so sync factories (tests, v5) need no change.
+type ToolchainFactory = () => GenerationToolchain | Promise<GenerationToolchain>
 
 const factories = new Map<number, ToolchainFactory>()
 
@@ -44,7 +47,9 @@ export function registerGenerationToolchain(version: number, factory: ToolchainF
 }
 
 /** The PXE-init seam's single version branch for native proving. */
-export function getGenerationToolchain(version: number): GenerationToolchain {
+export function getGenerationToolchain(
+  version: number,
+): GenerationToolchain | Promise<GenerationToolchain> {
   const factory = factories.get(version)
   if (!factory) throw new Error(`No native toolchain registered for rollup version ${version}`)
   return factory()
@@ -58,15 +63,41 @@ export function getGenerationToolchain(version: number): GenerationToolchain {
  * handles bind the honk path (App Attest / exit UltraHonk) via setHonkGeneration,
  * so both proving paths track one generation's native fork.
  */
-function makeNativeToolchain(handles?: NativeHandles): GenerationToolchain {
+function makeNativeToolchain(
+  handles?: NativeHandles,
+  stack?: string,
+): GenerationToolchain | Promise<GenerationToolchain> {
   if (handles?.noirc) setNoircGeneration(handles.noirc)
   setHonkGeneration({ bb: handles?.bb, acvm: handles?.acvm })
   const simulator = new ACVMRNSimulator(handles?.acvm ? resolveAcvmNative(handles.acvm) : undefined)
+  if (stack === "v4") {
+    // Kernel-prover JS follows the generation too: the live class bundles the
+    // nightly kernel ABIs + witness conversion (143-field VKs), but a v4 tx
+    // carries 127-field VKs and 4.3.0 kernel input shapes. Prove with the
+    // vendored v4 impl (generations/v4/prover via prover-mobile-v4). Dynamic
+    // import — the v4 tree evaluates only when a stack:"v4" generation boots
+    // (same discipline as v4BootWallet).
+    return import("../../../obsidion/prover-mobile-v4/src/index.js").then(
+      ({ BBRNPrivateKernelProverV4 }) => ({
+        simulator,
+        prover: new BBRNPrivateKernelProverV4(
+          simulator,
+          handles?.bb,
+        ) as unknown as BBRNPrivateKernelProver,
+      }),
+    )
+  }
   const prover = new BBRNPrivateKernelProver(simulator, undefined, handles?.bb ?? "BBRN")
   return { simulator, prover }
 }
 
-type ToolchainGen = { version: number; nativeRuntime?: boolean; nativeHandles?: NativeHandles }
+type ToolchainGen = {
+  version: number
+  nativeRuntime?: boolean
+  nativeHandles?: NativeHandles
+  /** Generation stack ("v4" | "v5") — selects the kernel-prover JS lineage. */
+  stack?: string
+}
 
 /**
  * Register the real toolchain for each generation marked `nativeRuntime`
@@ -75,7 +106,8 @@ type ToolchainGen = { version: number; nativeRuntime?: boolean; nativeHandles?: 
  */
 export function registerToolchains(
   generations: readonly ToolchainGen[],
-  makeReal: (gen: ToolchainGen) => GenerationToolchain = (gen) => makeNativeToolchain(gen.nativeHandles),
+  makeReal: (gen: ToolchainGen) => GenerationToolchain | Promise<GenerationToolchain> = (gen) =>
+    makeNativeToolchain(gen.nativeHandles, gen.stack),
 ): void {
   for (const gen of generations) {
     if (gen.nativeRuntime) {

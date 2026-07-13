@@ -279,6 +279,9 @@ config.watchFolders = [
   // @aztec/* install (generations/v4/node_modules), all resolved v4-origin
   // via generationV4Resolver — Metro must watch both to compute their SHA-1.
   path.resolve(__dirname, "../obsidion/sdk-mobile-v4"),
+  // Frozen-generation (v4) kernel-prover wrapper; its vendored impl lives
+  // under generations/v4/prover (covered by the entry below).
+  path.resolve(__dirname, "../obsidion/prover-mobile-v4"),
   path.resolve(__dirname, "../generations/v4"),
   path.resolve(__dirname, "../../proving-progress"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-prover"),

@@ -172,7 +172,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           setPxeStage("Initializing wallet…")
           // The canonical generation's {simulator, prover}, not a hardcoded
           // version. Same classes/order as before for v5.
-          const { simulator, prover } = getGenerationToolchain(manifestCanonicalVersion())
+          const { simulator, prover } = await getGenerationToolchain(manifestCanonicalVersion())
           const storeLogger = createLogger("pxe:store:sqlite")
           setPxeStage("Loading encrypted storage…")
           // Store keyed by generation×network (`v{N}_${network}_pxe_data`).
