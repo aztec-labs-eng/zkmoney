@@ -4,19 +4,21 @@
  * Pinned to
  *   `0x200153d4817676678917efa6e833eba2092f5e3a659693811aa421fae25c2889`
  * — the LOCAL-build class id of `vendor/oxide`'s oxide_token_contract at the
- * pinned commit (`3e22bc8`, oxide `main`), compiled with the same
- * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. It matches the
- * on-chain instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` (the STAGING
- * `v4.current` l2Token, same gitSha), so `VERIFY_ONCHAIN_CLASS_ID=1` passes: the
- * artifact the wallet bundles registers against the live class id.
+ * pinned commit (`c92f24e`, oxide `v4`, the mainnet prod cut), compiled with the
+ * same `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. It matches
+ * the on-chain instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` (the STAGING
+ * `v4.current` l2Token, deployed from ancestor `3e22bc8` with identical contract
+ * sources), so `VERIFY_ONCHAIN_CLASS_ID=1` passes: the artifact the wallet
+ * bundles registers against the live class id.
  *
  * Re-pin per oxide deployment roll:
  * 1. Bump `vendor/oxide` to the new deploy commit.
  * 2. Run `pnpm build-contracts -c oxide_token_contract`.
  * 3. Run with `VERIFY_ONCHAIN_CLASS_ID=1` to confirm local-build == on-chain.
- * 4. Update `EXPECTED_CLASS_ID` + `TESTNET_ASSERTED_TOKEN_ADDRESS` to the new
- *    deploy. If they diverge with no pending redeploy, investigate (toolchain
- *    drift or a genuine source-level change).
+ * 4. Update `EXPECTED_CLASS_ID` + `TESTNET_ASSERTED_TOKEN_ADDRESS` only if the
+ *    live deployment actually moved — an interface-identical pin advance leaves
+ *    both as-is. If they diverge with no pending redeploy, investigate
+ *    (toolchain drift or a genuine source-level change).
  */
 
 import { describe, expect, it } from "vitest"

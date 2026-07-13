@@ -269,13 +269,16 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
 // it is selected only when EXPO_PUBLIC_OXIDE_ENV=dev (wallet-mobile config.ts),
 // and the release guard blocks it from a shipped binary unless the local-smoke
 // escape hatch (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE) is set.
-// `expectedGitSha` is the FULL 40-char deploy sha of the pinned cut; the
+// `expectedGitSha` is the FULL 40-char deploy sha of the deployed STAGING cut; the
 // boot-time drift WARN (OxideEnvRegistryClient) compares the live tuple.gitSha
 // against it full-to-full. Both the shipped staging profile and this dev
-// override carry the pinned STAGING cut; the pin follows staging rolls.
-// dev.json may deploy a different cut, in which case a dev boot fires the
-// drift WARN by design. Re-pin both alongside
-// vendor/oxide (§5.5) per staging roll.
+// override carry that staging cut, and it moves only when staging redeploys.
+// The `vendor/oxide` pin is separate: it may sit on a NEWER deploy cut than
+// this sha when that cut is interface-identical (same contract sources → same
+// class-ids/VKs), which serves multiple live deployments from one pin (§5.5).
+// So do NOT sync these shas to the vendor pin — bump each only when its own
+// deployment rolls. dev.json may deploy a different cut, in which case a dev
+// boot fires the drift WARN by design.
 export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
   manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
   version: "v4",
