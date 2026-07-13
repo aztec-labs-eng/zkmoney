@@ -97,8 +97,8 @@ Run with **prod-account** credentials.
 iac/scripts/bootstrap-tfstate.sh obsidion-tfstate-prod --account <PROD_ACCOUNT_ID>
 
 cd iac/envs/prod
-AWS_PROFILE=<prod-profile> terraform init
-AWS_PROFILE=<prod-profile> terraform apply
+terraform init
+terraform apply
 ```
 
 The paymaster-signer key is usable immediately. The domainOwner key sits in
@@ -113,32 +113,40 @@ account-service `domain` sub-service can't be enabled.
 Import the **existing** domainOwner key — the secp256k1 key that is (or will be)
 authorized to sign `NameClaim` on the Registry. Do **not** generate a fresh one:
 the on-chain authorization binds a specific address, so the imported material
-must be that exact key. `kms-import-material.sh` takes a PKCS#8 secp256k1 PEM
-(`--priv-pem`):
+must be that exact key.
+
+**Raw hex key** (`0x…`, the form `cast wallet new` prints) — use the wrapper. It
+converts the scalar to a PKCS#8 PEM and imports it in one step; run from the repo
+root and it defaults to the domainOwner key, reading the key from a hidden prompt
+(never a CLI arg, so it can't leak via `ps`/history):
 
 ```bash
-# Point --priv-pem at your existing key. If it's a SEC1 PEM
-# ("-----BEGIN EC PRIVATE KEY-----"), convert the format once (this reads your
-# key, it does not generate one):
-#   openssl pkcs8 -topk8 -nocrypt -in <your-domain-owner-key>.pem -out domain-owner.pem
-# If it's already PKCS#8 ("-----BEGIN PRIVATE KEY-----"), pass it directly.
-AWS_PROFILE=<prod-profile> iac/scripts/kms-import-material.sh \
-  --key-id "$(terraform -chdir=iac/envs/prod output -raw domain_owner_alias)" \
-  --priv-pem ./domain-owner.pem
-# prints the derived Ethereum address on success — confirm it matches the
-# expected domainOwner address (the one authorized on the Registry).
+iac/scripts/kms-import-hex.sh                 # prompts for the key
+# or pipe it:  echo 0x… | iac/scripts/kms-import-hex.sh
 ```
 
-The script validates the curve is secp256k1 and refuses anything else. Any PEM
-you materialize here is a copy of a key you already hold — `*.pem` is gitignored,
-but remove/shred the local copy after import and keep your existing offline
-backup as the source of truth.
+**PEM key** — pass it to the base importer. A SEC1 PEM
+(`-----BEGIN EC PRIVATE KEY-----`) converts once with
+`openssl pkcs8 -topk8 -nocrypt -in <key>.pem -out domain-owner.pem`; a PKCS#8 PEM
+(`-----BEGIN PRIVATE KEY-----`) is used directly:
+
+```bash
+iac/scripts/kms-import-material.sh \
+  --key-id "$(terraform -chdir=iac/envs/prod output -raw domain_owner_alias)" \
+  --priv-pem ./domain-owner.pem
+```
+
+Either path prints the derived Ethereum address on success — **confirm it matches
+the expected domainOwner** (the address authorized on the Registry). The importer
+validates the curve is secp256k1 and refuses anything else. Any key material you
+materialize is a copy of a key you already hold — `*.pem` is gitignored, but
+remove the local copy after import and keep your offline backup as source of truth.
 
 ### 3. Derive each address and wire it on-chain
 
 ```bash
 for key in domain_owner_key_arn paymaster_signer_key_arn; do
-  AWS_PROFILE=<prod-profile> node iac/scripts/kms-eoa-address.mjs \
+  node iac/scripts/kms-eoa-address.mjs \
     "$(terraform -chdir=iac/envs/prod output -raw $key)"
 done
 ```
@@ -162,13 +170,32 @@ OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN = <paymaster_signer_key_arn>
 The bundler stays a raw hot key. Its SSM shell is **pre-created** at
 `/obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` (value
 `REPLACE`, by `module.secrets`); seed it out-of-band (run the service with
-`ALLOW_RAW_KEYS=true`):
+`ALLOW_RAW_KEYS=true`). It's rotatable, so **generate a fresh key** for prod
+rather than reusing one — apply first so the shell exists, then overwrite it:
+
+```bash
+# fresh secp256k1 EOA — captured into vars, key never printed
+NEW=$(cast wallet new --json)
+BUNDLER_ADDR=$(echo "$NEW" | jq -r '.[0].address')
+BUNDLER_PK=$(echo "$NEW"  | jq -r '.[0].private_key')
+echo "bundler EOA: $BUNDLER_ADDR"   # fund with L1 gas + allowlist on OxidePaymaster
+aws ssm put-parameter --overwrite --type SecureString --region eu-west-2 \
+  --name /obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY --value "$BUNDLER_PK"
+unset NEW BUNDLER_PK
+```
+
+To seed an **existing** key instead, prompt for it (no generation):
 
 ```bash
 read -rs -p "bundler key: " PK; echo
-AWS_PROFILE=<prod-profile> aws ssm put-parameter --overwrite --type SecureString \
+aws ssm put-parameter --overwrite --type SecureString --region eu-west-2 \
   --name /obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY --value "$PK"; unset PK
 ```
+
+Before enabling the `bundler` sub-service: fund the bundler EOA with L1 gas and
+allowlist it on `OxidePaymaster` (`setBundlerAllowed`, or
+`packages/backend/account-service/scripts/allowlist-bundler.ts`) — the startup
+preflight fails closed until it's allowlisted.
 
 The remaining account-service SSM keys (`OXIDE_ACCOUNT_REGISTRY` / `FACTORY` /
 `PAYMASTER` / `L1_RPC_URL`, and `DATABASE_URL`) are added to `local.secrets` when
