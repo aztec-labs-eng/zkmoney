@@ -691,6 +691,12 @@ deployment and only writes config from those supplied addresses.`)
   }
 
   const hostUrl = String(values.hostUrl || env("OXIDE_SANDBOX_HOST_URL", "http://localhost"))
+  // Per-generation port band (dual-rollup harness): the frozen/non-canonical stack deploys with
+  // PORT_OFFSET=100 so its services coexist with the canonical stack on base ports. Every port
+  // stamped into the manifest and the generated .env.sandbox files must ride the same offset —
+  // must match GENERATIONS[<gen>].services (@obsidion/core) and the launcher's computed ports.
+  const portOffset = Number(env("PORT_OFFSET", "0"))
+  const port = (base: number) => String(base + portOffset)
   const version = String(values.version)
   const l1RpcUrl = env("L1_RPC_URL", DEFAULT_L1_RPC_URL)
   const aztecNodeUrl = env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
@@ -702,9 +708,9 @@ deployment and only writes config from those supplied addresses.`)
     : await deployLocalOxideSandbox({ l1RpcUrl, aztecNodeUrl })
   const resolverGatewayUrl = requireHttpUrl(
     "OXIDE_SANDBOX_RESOLVER_GATEWAY_URL",
-    `${hostUrl}:5070/{sender}/{data}.json`,
+    `${hostUrl}:${port(5070)}/{sender}/{data}.json`,
   )
-  const enclaveUrl = requireHttpUrl("OXIDE_SANDBOX_ENCLAVE_URL", `${hostUrl}:5071/rpc`)
+  const enclaveUrl = requireHttpUrl("OXIDE_SANDBOX_ENCLAVE_URL", `${hostUrl}:${port(5071)}/rpc`)
 
   await ensureSandboxResolver({
     l1RpcUrl,
@@ -736,7 +742,7 @@ deployment and only writes config from those supplied addresses.`)
       ensDomain: env("OXIDE_SANDBOX_ENS_DOMAIN", "sandbox.oxide"),
       ensNode: env("OXIDE_SANDBOX_ENS_NODE"),
       resolverGatewayUrl,
-      accountServiceUrl: env("OXIDE_SANDBOX_ACCOUNT_SERVICE_URL", `${hostUrl}:5060`),
+      accountServiceUrl: env("OXIDE_SANDBOX_ACCOUNT_SERVICE_URL", `${hostUrl}:${port(5060)}`),
     },
     versions: {
       [version]: {
@@ -786,7 +792,7 @@ deployment and only writes config from those supplied addresses.`)
       envFile({
         ENABLED_SERVICES: "domain,paymaster,bundler",
         IS_TEST_MODE: "true",
-        PORT: "5060",
+        PORT: port(5060),
         OXIDE_ACCOUNT_CHAIN_ID: chainId,
         OXIDE_ACCOUNT_L1_RPC_URL: l1RpcUrl,
         OXIDE_ACCOUNT_REGISTRY: outputs.registry,
@@ -812,7 +818,7 @@ deployment and only writes config from those supplied addresses.`)
         NETWORK: "sandbox",
         AZTEC_NODE_URL: aztecNodeUrl,
         L1_RPC_URL: l1RpcUrl,
-        OXIDE_ENV_REGISTRY_URL: `${hostUrl}:8082/oxide/sandbox.json`,
+        OXIDE_ENV_REGISTRY_URL: `${hostUrl}:${port(8082)}/oxide/sandbox.json`,
         OXIDE_VERSION: version,
         // B1 baseline is deposits-only (no enclave yet); run.sh's sandbox branch passes --modes
         // explicitly and fetches --subsidy-manager live from this same manifest, matching the
@@ -839,7 +845,7 @@ deployment and only writes config from those supplied addresses.`)
           DEFAULT_RESOLVER_L2_ACCOUNT_SALT,
         ),
         OXIDE_RESOLVER_HTTP_HOST: "0.0.0.0",
-        OXIDE_RESOLVER_HTTP_PORT: "5070",
+        OXIDE_RESOLVER_HTTP_PORT: port(5070),
         OXIDE_RESOLVER_DATA_DIR: "data/sandbox-resolver",
         // Must be the same keypair registered as this resolver's stealthPublicKey (see
         // ensureSandboxResolver) — the gateway proves with this key, and Registry.resolveWithProof
@@ -856,9 +862,9 @@ deployment and only writes config from those supplied addresses.`)
         L1_CHAIN_ID: chainId,
         L2_TOKEN_ADDRESS: outputs.l2Token,
         ROLLUP_VERSION: outputs.rollupVersion,
-        OXIDE_TEE_LISTEN_PORT: "5001",
-        OXIDE_PROXY_HTTP_PORT: "5071",
-        OXIDE_PROXY_TCP_PORT: "5001",
+        OXIDE_TEE_LISTEN_PORT: port(5001),
+        OXIDE_PROXY_HTTP_PORT: port(5071),
+        OXIDE_PROXY_TCP_PORT: port(5001),
         // Same value as the manifest's `pcr0` (see pcr0Hex above) — the mock enclave's attestation
         // provider and the registration script must agree on the exact same 48-byte PCR0.
         OXIDE_LOCAL_DEV_PCR0_HEX: pcr0Hex,
@@ -867,7 +873,7 @@ deployment and only writes config from those supplied addresses.`)
   }
 
   console.log(`Wrote oxide sandbox manifest: ${manifestPath}`)
-  console.log(`Manifest URL: ${hostUrl}:8082/oxide/sandbox.json`)
+  console.log(`Manifest URL: ${hostUrl}:${port(8082)}/oxide/sandbox.json`)
   console.log(`Mobile env: EXPO_PUBLIC_NETWORK=sandbox EXPO_PUBLIC_OXIDE_ENV=local`)
 }
 

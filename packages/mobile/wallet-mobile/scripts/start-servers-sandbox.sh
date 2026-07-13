@@ -31,9 +31,9 @@ for arg in "$@"; do
   esac
 done
 
-# Per-generation contract version — must match each tree's CONTRACT_SERVICE_VERSION so the
-# address-registry serves the right slot (v5 this tree = 0.0.3, v4 alpha worktree = 0.0.2).
-CONTRACT_VERSION=$([ "$GEN" = "v4" ] && echo "0.0.2" || echo "0.0.3")
+# Per-generation contract version — default/base ports follow the canonical v4 slot; --v5 uses the
+# v5 slot. Override CONTRACT_VERSION for one-off plain current-stack sandboxes.
+CONTRACT_VERSION=${CONTRACT_VERSION:-$([ "$GEN" = "v5" ] && echo "0.0.3" || echo "0.0.2")}
 
 # Dual-rollup harness modes (vendor/oxide/migration/harness). This tree's Aztec pin can't speak to
 # the 4.3.0 node-v4, so --v4 delegates to the alpha worktree's launcher against :8080; --v5 targets
@@ -206,6 +206,8 @@ FEES_PORT=$((5040 + PORT_OFFSET))
 ACCOUNT_PORT=$((5060 + PORT_OFFSET))
 ADDR_PORT=$((8082 + PORT_OFFSET))
 RESOLVER_PORT=$((5070 + PORT_OFFSET))
+ENCLAVE_HTTP_PORT=$((5071 + PORT_OFFSET))
+ENCLAVE_TCP_PORT=$((5001 + PORT_OFFSET))
 
 echo ""
 echo "Starting services (PORT_OFFSET=$PORT_OFFSET)..."
@@ -215,13 +217,13 @@ echo "  Address Registry    → localhost:$ADDR_PORT"
 echo "  Account Service     → localhost:$ACCOUNT_PORT"
 echo "  Resolver Service    → localhost:$RESOLVER_PORT"
 if [ "$WITH_ENCLAVE" = "1" ]; then
-  echo "  Mock TEE Enclave    → localhost:5071"
+  echo "  Mock TEE Enclave    → localhost:$ENCLAVE_HTTP_PORT"
 fi
 echo ""
 
 # Kill any existing processes on these ports (5071/5001 are idempotent even without --with-enclave —
 # harmless if nothing is listening, and cleans up a prior --with-enclave run's leftovers)
-for port in $EMAIL_PORT $FEES_PORT $ACCOUNT_PORT $ADDR_PORT $RESOLVER_PORT 5071 5001; do
+for port in $EMAIL_PORT $FEES_PORT $ACCOUNT_PORT $ADDR_PORT $RESOLVER_PORT $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -230,6 +232,7 @@ sleep 1
 # 3. Start address registry first — other services fetch L1 addresses from it
 (cd "$BACKEND_DIR/address-registry" && \
   PORT=$ADDR_PORT \
+  ADDRESS_REGISTRY_LATEST_VERSION="$CONTRACT_VERSION" \
   OXIDE_SANDBOX_MANIFEST_PATH="${OXIDE_SANDBOX_MANIFEST_PATH:-sandbox.json}" \
   "${PNPM[@]}" exec tsx serve.ts) &
 PID_ADDR=$!
@@ -272,7 +275,7 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
   PID_ENCLAVE=$!
   for i in $(seq 1 30); do
-    curl -sf http://localhost:5071/health >/dev/null 2>&1 && break
+    curl -sf http://localhost:$ENCLAVE_HTTP_PORT/health >/dev/null 2>&1 && break
     sleep 1
   done
 
@@ -283,12 +286,12 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
     # reverts AlreadyRegistered. Restart the enclave (fresh keys) before one retry.
     echo "Registration failed — restarting the enclave (fresh keys) before one retry..."
     kill "$PID_ENCLAVE" 2>/dev/null || true
-    lsof -ti:5071 2>/dev/null | xargs kill -9 2>/dev/null || true
-    lsof -ti:5001 2>/dev/null | xargs kill -9 2>/dev/null || true
+    lsof -ti:$ENCLAVE_HTTP_PORT 2>/dev/null | xargs kill -9 2>/dev/null || true
+    lsof -ti:$ENCLAVE_TCP_PORT 2>/dev/null | xargs kill -9 2>/dev/null || true
     (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
     PID_ENCLAVE=$!
     for i in $(seq 1 30); do
-      curl -sf http://localhost:5071/health >/dev/null 2>&1 && break
+      curl -sf http://localhost:$ENCLAVE_HTTP_PORT/health >/dev/null 2>&1 && break
       sleep 1
     done
     if ! (cd "$BACKEND_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
