@@ -1,0 +1,35 @@
+# Prod deploy: assume the prod OIDC role, print caller identity.
+# secrets.AWS_DEPLOY_ROLE_PROD = iac/iam/prod `oidc_role_arn`. `environment:
+# production` below emits the OIDC subject the role trusts (also trusts v* tags).
+
+name: Deploy (prod)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-west-2
+
+jobs:
+  whoami:
+    name: Assume prod role + whoami
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Caller identity
+        run: aws sts get-caller-identity
