@@ -133,6 +133,11 @@ async function main() {
       ? L1_CHAIN_ID.MAINNET
       : L1_CHAIN_ID.SEPOLIA
 
+  if (isMainnet && !nodeUrl) {
+    console.error("❌ --network mainnet requires NODE_URL_MAINNET (no default node URL for mainnet)")
+    process.exit(1)
+  }
+
   console.log("\n🌉 Fee Juice Bridge Script")
   console.log("─".repeat(50))
   console.log(`  Network:     ${network}`)
