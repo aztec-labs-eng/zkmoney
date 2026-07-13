@@ -365,12 +365,26 @@ describe("config.ts release-mode assertion", () => {
     await expect(importConfig()).rejects.toThrow(/requires EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET/)
   })
 
+  it("THROWS: mainnet build with a manifest pointer but no same-sha gitSha", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_NETWORK = "mainnet"
+    process.env.EXPO_PUBLIC_NODE_URL_MAINNET = "https://mainnet-node.example"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "https://account.example"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/prod.json"
+    // EXPECTED_GIT_SHA_MAINNET intentionally unset → the manifest gate would
+    // otherwise degrade to schema-only. Fires at the profile resolver in dev too.
+    setDev(true)
+    await expect(importConfig()).rejects.toThrow(/requires EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET/)
+  })
+
   it("THROWS: release mainnet build with an empty NODE_URL pointer", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_NETWORK = "mainnet"
     // NODE_URL_MAINNET intentionally unset → NODE_URL === ""
     process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "https://account.example"
     process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/prod.json"
+    // gitSha set so the profile resolver passes and the empty NODE_URL is what trips.
+    process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET = MAINNET_SHA
     setDev(false)
     await expect(importConfig()).rejects.toThrow(/Mainnet release build is missing required pointer/)
   })
