@@ -118,7 +118,7 @@ struct ReceiveConfirmSheet: View {
                 Text("Token").font(.scaledSen(14)).foregroundColor(AppTheme.secondaryText)
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
+                    Image("bold-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
                     Text(currency).font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
                 }
             }
@@ -170,7 +170,7 @@ struct ReceiveConfirmSheet: View {
             ReceiveConfirmSheet(
                 fromAddress: "0x4a88F2(...)0E3d6A9f",
                 amountText: "$100",
-                currency: "USDC",
+                currency: "BOLD",
                 networkName: "Ethereum (ERC20)"
             )
             .background(AppTheme.sheetSurface)

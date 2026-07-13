@@ -126,7 +126,7 @@ async function deployLocalSandboxL1Stack(
     chain: walletClient.chain!,
     abi: TestERC20Abi,
     bytecode: TestERC20Bytecode,
-    args: ["USD Coin", "USDC", owner],
+    args: ["BOLD", "BOLD", owner],
   })
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
   const testToken = tokenReceipt.contractAddress!
@@ -2135,7 +2135,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       }
 
       // The legacy separate "USDC" token deploy is gone: token + bridge are
-      // the same consolidated assertedToken contract ("USDC" survives only as
+      // the same consolidated assertedToken contract ("BOLD" survives only as
       // its display symbol). The bridge deploy above IS the token deploy.
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)

@@ -402,10 +402,10 @@ describe("useLazyPrepare — bench logging", () => {
   it("inserts the logLabel verbatim (WITHDRAW parity)", () => {
     const { result } = setup(makeConfig({ logLabel: "withdraw" }))
     const log = vi.mocked(lazyLog)
-    result.current.armPrepare("r|1|USDC")
+    result.current.armPrepare("r|1|BOLD")
     result.current.teardownPrepare("reset")
     const messages = log.mock.calls.map((c) => c[0])
-    expect(messages).toContain("prepare start withdraw fp=r|1|USDC")
+    expect(messages).toContain("prepare start withdraw fp=r|1|BOLD")
     expect(messages).toContain("teardownPrepare withdraw reason=reset")
   })
 })

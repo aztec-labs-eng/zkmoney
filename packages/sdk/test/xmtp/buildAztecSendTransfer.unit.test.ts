@@ -13,7 +13,7 @@ function args(overrides: Partial<BuildAztecSendTransferArgs> = {}): BuildAztecSe
     senderTag: "alice",
     token: {
       address: "0x00000000000000000000000000000000000000000000000000000000deadbeef",
-      symbol: "USDC",
+      symbol: "BOLD",
       decimals: 6,
     },
     amountAtomic: "1000000",
@@ -39,7 +39,7 @@ describe("buildAztecSendTransfer — happy path", () => {
     expect(content.token).toBe(
       "0x00000000000000000000000000000000000000000000000000000000deadbeef",
     )
-    expect(content.tokenSymbol).toBe("USDC")
+    expect(content.tokenSymbol).toBe("BOLD")
     expect(content.amount).toBe("1000000")
     expect(content.decimals).toBe(6)
     expect(content.memo).toBe("thanks for the coffee")

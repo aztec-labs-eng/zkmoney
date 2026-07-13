@@ -27,7 +27,7 @@ export const AztecSendTransferContentSchema = z.object({
     .regex(/^0x[0-9a-fA-F]+$/)
     .min(4),
 
-  /** Optional token symbol/ticker for UI convenience (e.g. `"USDC"`) */
+  /** Optional token symbol/ticker for UI convenience (e.g. `"BOLD"`) */
   tokenSymbol: z.string().max(16).optional(),
 
   /**
@@ -141,7 +141,7 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
       .string()
       .regex(/^0x[0-9a-fA-F]+$/)
       .min(4),
-    /** Optional token symbol/ticker for UI convenience (e.g. `"USDC"`). */
+    /** Optional token symbol/ticker for UI convenience (e.g. `"BOLD"`). */
     tokenSymbol: z.string().max(16).optional(),
     /** Decimals for the token (UI formatting only). */
     decimals: z.number().int().min(0).max(36),

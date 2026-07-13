@@ -14,7 +14,7 @@ function validContent(overrides: Partial<AztecSendTransferContent> = {}): AztecS
   return {
     senderTag: "alice",
     token: "0x00000000000000000000000000000000000000000000000000000000deadbeef",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     amount: "1000000",
     decimals: 6,
     memo: "thanks",
@@ -39,7 +39,7 @@ describe("AztecSendTransferCodec.encode / decode", () => {
     const encoded = CODEC.encode(content)
     expect(encoded.type).toBe(AztecSendTransferContentTypeId)
     expect(encoded.content).toBeInstanceOf(Uint8Array)
-    expect(encoded.fallback).toMatch(/USDC/)
+    expect(encoded.fallback).toMatch(/BOLD/)
 
     const decoded = CODEC.decode(encoded)
     expect(decoded).toEqual(content)
@@ -173,31 +173,31 @@ describe("AztecSendTransferCodec.decode error paths", () => {
 describe("AztecSendTransferCodec.fallback", () => {
   it("formats whole-token amounts correctly (decimals = 6, amount = 1000000)", () => {
     expect(CODEC.fallback(validContent({ amount: "1000000", decimals: 6 }))).toBe(
-      "Sent 1 USDC on Aztec",
+      "Sent 1 BOLD on Aztec",
     )
   })
 
   it("formats fractional amounts correctly", () => {
     expect(CODEC.fallback(validContent({ amount: "1234567", decimals: 6 }))).toBe(
-      "Sent 1.234567 USDC on Aztec",
+      "Sent 1.234567 BOLD on Aztec",
     )
   })
 
   it("strips trailing zeros from the fractional portion", () => {
     expect(CODEC.fallback(validContent({ amount: "1500000", decimals: 6 }))).toBe(
-      "Sent 1.5 USDC on Aztec",
+      "Sent 1.5 BOLD on Aztec",
     )
   })
 
   it("formats sub-unit amounts correctly (< 1 whole token)", () => {
     expect(CODEC.fallback(validContent({ amount: "500", decimals: 6 }))).toBe(
-      "Sent 0.0005 USDC on Aztec",
+      "Sent 0.0005 BOLD on Aztec",
     )
   })
 
   it("handles decimals = 0", () => {
     expect(CODEC.fallback(validContent({ amount: "42", decimals: 0 }))).toBe(
-      "Sent 42 USDC on Aztec",
+      "Sent 42 BOLD on Aztec",
     )
   })
 

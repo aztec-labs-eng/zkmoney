@@ -22,7 +22,7 @@ export function createRequestStoreWrites(): RequestStoreWrites {
         id: input.requestId,
         contactTag: input.requesterTag,
         amount: Number.isFinite(amount) ? amount : 0,
-        asset: input.tokenSymbol ?? "USDC",
+        asset: input.tokenSymbol ?? "BOLD",
         direction: "incoming",
         status: "pending",
         createdAt: Date.now(),

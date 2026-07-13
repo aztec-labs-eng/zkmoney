@@ -9,7 +9,7 @@ import { getOrCreateWallet } from "../aztec.ts"
 export interface SendPaymentOptions {
   tag: string
   recipient: string
-  /** Human-readable amount, e.g. "10" for 10 USDC. Decimals OK. */
+  /** Human-readable amount, e.g. "10" for 10 BOLD. Decimals OK. */
   amount: string
   config: ResolvedConfig
 }

@@ -77,9 +77,9 @@ const { mockObsidionAccount, mockObsidionWallet, mockTokenService, mockAssets } 
     mockTokenService: { _id: "tokenService" } as unknown,
     mockAssets: [
       {
-        symbol: "USDC",
-        name: "USD Coin",
-        address: "0xusdc-address",
+        symbol: "BOLD",
+        name: "BOLD",
+        address: "0xbold-address",
         decimals: 6,
         balance: 1000,
         publicBalance: 0,
@@ -87,7 +87,7 @@ const { mockObsidionAccount, mockObsidionWallet, mockTokenService, mockAssets } 
         price: 1,
         change: 0,
         changeAmount: 0,
-        logo: "usdc.png",
+        logo: "bold.png",
       },
     ],
   }),
@@ -198,7 +198,7 @@ const stubPaylinkParams = () => ({
   // inside refundPaylink doesn't reject in the mocked SDK path.
   txHash: "0x" + "01".repeat(32),
   paylinkType: "paylinkDirect",
-  amount: 5_000_000n, // 5 USDC at 6 decimals
+  amount: 5_000_000n, // 5 BOLD at 6 decimals
 })
 
 // Result of a successful `createPaylinkContract` — the create paths read
@@ -214,10 +214,10 @@ const stubCreatedParams = (txHash: string) => ({
 
 // Valid BN254-safe address so `AztecAddress.fromString(selectedAsset.address)`
 // (called in the create path, NOT mocked) parses. mockAssets[0]'s
-// "0xusdc-address" is not valid hex and only suits the claim/refund paths.
+// "0xbold-address" is not valid hex and only suits the claim/refund paths.
 const createAsset = {
-  symbol: "USDC",
-  name: "USD Coin",
+  symbol: "BOLD",
+  name: "BOLD",
   address: "0x" + "01".repeat(32),
   decimals: 6,
   balance: 1000,
@@ -226,7 +226,7 @@ const createAsset = {
   price: 1,
   change: 0,
   changeAmount: 0,
-  logo: "usdc.png",
+  logo: "bold.png",
 }
 
 const renderUsePaylink = () => {
@@ -265,8 +265,8 @@ const buildClaimResult = (txHash = "0xdeadbeef") => ({
 // row token snapshot). `address` must be a valid 32-byte hex — the create
 // flow runs it through the REAL `AztecAddress.fromString`.
 const stubAsset = () => ({
-  symbol: "USDC",
-  name: "USD Coin",
+  symbol: "BOLD",
+  name: "BOLD",
   address: "0x" + "01".repeat(32),
   decimals: 6,
   balance: 1000,
@@ -275,7 +275,7 @@ const stubAsset = () => ({
   price: 1,
   change: 0,
   changeAmount: 0,
-  logo: "usdc.png",
+  logo: "bold.png",
 })
 
 // createPaylinkContract return stub. The hook reads txHash + stringifiable

@@ -511,11 +511,11 @@ struct ActivityTransactionDetailSheet: View {
                     .foregroundColor(AppTheme.secondaryText)
                 Spacer()
                 HStack(spacing: 6) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                    Image("bold-logo", bundle: NativeUIBundle.bundle)
                         .resizable()
                         .scaledToFit()
                         .frame(width: 16, height: 16)
-                    Text("USDC")
+                    Text("BOLD")
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)
                 }

@@ -505,7 +505,7 @@ async function deployLocalOxideSandbox(params: {
     chain: foundry,
     abi: TestERC20Abi,
     bytecode: TestERC20Bytecode,
-    args: ["USD Coin", "USDC", deployer.address],
+    args: ["BOLD", "BOLD", deployer.address],
   })
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
   const token = tokenReceipt.contractAddress
@@ -567,8 +567,8 @@ async function deployLocalOxideSandbox(params: {
     wallet,
     assertedTokenArtifact,
     AztecEthAddress.fromString(portalContract.address.toString()),
-    "USD Coin",
-    "USDC",
+    "BOLD",
+    "BOLD",
     l1TokenDecimals,
   ).send({ from: from.getAddress(), fee: { paymentMethod } })
   await portalContract.initialize(l2Token.address.toField(), { waitForReceipt: true })

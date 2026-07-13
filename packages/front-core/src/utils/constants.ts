@@ -1,5 +1,5 @@
 import { DEFAULT_DECIMALS, tokenDecimalsForNetwork, type Network } from "@obsidion/sdk"
-import { unknownLogo, usdcLogo, walletLogo } from "src/assets"
+import { boldLogo, unknownLogo, walletLogo } from "src/assets"
 
 export const EXPLORER_URL = "https://testnet.aztecscan.xyz/tx-effects/"
 
@@ -12,11 +12,11 @@ export const ANIMATION_TIMEOUT = 1000 // 1 second safety timeout
 // keeps the asset table network-parameterized so a future per-network token is
 // a one-line change. The named return type keeps `keyof` typing at consumer sites.
 export const resolveAssetConstants = (network: Network) => ({
-  USDC: {
-    name: "USDC",
-    symbol: "USDC",
-    color: "cyan",
-    logo: usdcLogo,
+  BOLD: {
+    name: "BOLD",
+    symbol: "BOLD",
+    color: "green",
+    logo: boldLogo,
     price: 1.0,
     change: 0,
     changeAmount: 0,

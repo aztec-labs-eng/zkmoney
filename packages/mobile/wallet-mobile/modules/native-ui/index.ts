@@ -1323,7 +1323,7 @@ export interface NativeManualTransferViewProps extends ViewProps {
   visible: boolean
   /** CREATE2 stealth deposit address — regenerates on refresh tap. */
   depositAddress: string
-  /** Display ticker for the supported token, e.g. "USDC". */
+  /** Display ticker for the supported token, e.g. "BOLD". */
   tokenSymbol: string
   /** Display name for the supported chain, e.g. "Ethereum (ERC20)". */
   networkName: string
@@ -1356,7 +1356,7 @@ export interface NativeReceiveEthAddressViewProps extends ViewProps {
   visible: boolean
   /** Full 0x CREATE2 stealth deposit address. Empty while generating. */
   depositAddress: string
-  /** Display ticker for the supported token, e.g. "USDC". */
+  /** Display ticker for the supported token, e.g. "BOLD". */
   tokenSymbol: string
   /** Display name for the supported chain, e.g. "Ethereum (ERC20)". */
   networkName: string

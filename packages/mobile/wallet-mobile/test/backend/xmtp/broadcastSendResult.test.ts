@@ -16,7 +16,7 @@ import {
 const TX_HASH = "0xdeadbeef"
 const RECIPIENT_XMTP = "0xRecipient"
 const SENDER_TAG = "alice"
-const TOKEN = { address: "0xToken", symbol: "USDC", decimals: 6 }
+const TOKEN = { address: "0xToken", symbol: "BOLD", decimals: 6 }
 const NETWORK_ID = "aztec-sandbox"
 
 function makeBaseSendResolved(

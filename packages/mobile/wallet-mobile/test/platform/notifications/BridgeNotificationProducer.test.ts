@@ -54,7 +54,7 @@ function sipaDeposit(overrides: Partial<SIPADepositRecord> = {}): BridgeActivity
       inboxIndex: 7,
       l1ChainId: 11155111,
       amount: "10",
-      tokenSymbol: "USDC",
+      tokenSymbol: "BOLD",
       walletAddress: WALLET_ADDRESS,
       phase: "claimed",
       startTime: 900,
@@ -73,7 +73,7 @@ function withdrawal(overrides: Partial<WithdrawalRecord> = {}): BridgeActivityIt
       recipient: WITHDRAWAL_RECIPIENT,
       recipientProvenance: "saved-recipient",
       amount: "4",
-      tokenSymbol: "USDC",
+      tokenSymbol: "BOLD",
       phase: "failed",
       startTime: 900,
       endTime: 1_100,
@@ -163,7 +163,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       expect.objectContaining({
         id: "bridge:withdrawal:withdraw-local-id:done",
         title: "Withdrawal complete",
-        description: "4 USDC sent to L1",
+        description: "4 BOLD sent to L1",
         severity: "success",
         target: {
           type: "bridge.txDetail",

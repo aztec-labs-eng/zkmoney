@@ -30,7 +30,7 @@ export interface PaymentRequest {
   contactTag: string
   /** USD amount as a number. */
   amount: number
-  /** Asset symbol — currently always "USDC". */
+  /** Asset symbol — currently always "BOLD". */
   asset: string
   direction: RequestDirection
   status: RequestStatus

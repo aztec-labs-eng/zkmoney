@@ -125,7 +125,7 @@ export interface PaymentLandingScreenProps {
 export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const { obsidionAccount } = useAccountContext()
   const { rollupAddress, obsidionWallet } = useAztecContext()
-  const { usdcAsset, totalBalanceUsd } = useBalance()
+  const { boldAsset, totalBalanceUsd } = useBalance()
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { refresh: refreshTransactions, transactions } = useTransactions(obsidionAccount)
@@ -368,7 +368,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     [l1WalletContacts, sipaRecords],
   )
 
-  const l2UsdcBalance = useMemo(() => {
+  const l2BoldBalance = useMemo(() => {
     const parsed = parseFloat(totalBalanceUsd)
     return Number.isFinite(parsed) ? parsed : 0
   }, [totalBalanceUsd])
@@ -682,7 +682,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   const paymentFlow = usePaymentFlow({
     obsidionAccount,
-    usdcAsset,
+    boldAsset,
     tokenService,
     sendToken,
     rollupAddress,
@@ -1452,7 +1452,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       {variant === "send" && (
         <WithdrawFlowNative
           ref={withdrawRef}
-          balance={l2UsdcBalance}
+          balance={l2BoldBalance}
           recentWallets={recentWithdrawWallets}
           currentUserName={currentUserName}
           currentUserHandle={currentUserHandle}

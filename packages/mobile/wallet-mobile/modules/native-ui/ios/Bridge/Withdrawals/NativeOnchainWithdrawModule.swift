@@ -40,7 +40,7 @@ public class NativeOnchainWithdrawModule: Module {
 
             Prop("tokenSymbol") { (view, value: String?) in
                 DispatchQueue.main.async {
-                    view.viewModel.tokenSymbol = value ?? "USDC"
+                    view.viewModel.tokenSymbol = value ?? "BOLD"
                 }
             }
 

@@ -262,7 +262,7 @@ export function useSIPADepositFlow({
           stealthPublicKey: stealthKey.publicKey,
           token: {
             address: tuple.token as Address,
-            symbol: "USDC",
+            symbol: "BOLD",
             decimals: TOKEN_DECIMALS,
           },
           l1ChainId: TARGET_CHAIN.id,
@@ -362,7 +362,7 @@ export function useSIPADepositFlow({
         recoveryAddress: "",
         l1ChainId: TARGET_CHAIN.id,
         amount: "0",
-        tokenSymbol: "USDC",
+        tokenSymbol: "BOLD",
         startTime: Date.now(),
         resolvedName: name,
         tokenAddress: tuple.token as Address | undefined,
@@ -495,7 +495,7 @@ export function useSIPADepositFlow({
         const floorHuman = formatUnits(depositFeeFloor, TOKEN_DECIMALS)
         Alert.alert(
           "Amount too small",
-          `Deposits must exceed the protocol fee of ${floorHuman} USDC — smaller amounts can never be swept and would need manual recovery.`,
+          `Deposits must exceed the protocol fee of ${floorHuman} BOLD — smaller amounts can never be swept and would need manual recovery.`,
         )
         return false
       } catch {
@@ -884,7 +884,7 @@ export function useSIPADepositFlow({
     balance:
       walletConnect.balance !== null ? `$${parseFloat(walletConnect.balance).toFixed(4)}` : "—",
     balanceLoading: walletConnect.balanceStatus === "loading",
-    currency: "USDC",
+    currency: "BOLD",
     txStatus: walletConnect.txStatus,
     ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
     onAddFundsTap: handleDepositAddFunds,
@@ -894,7 +894,7 @@ export function useSIPADepositFlow({
 
   const manualTransferProps = {
     depositAddress: sipaAddress ?? "",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     networkName: NETWORK === Network.SANDBOX ? "Anvil (Local)" : "Ethereum (ERC20)",
     qrPayload: manualTransferQrPayload,
     isGenerating: manualIsGenerating,

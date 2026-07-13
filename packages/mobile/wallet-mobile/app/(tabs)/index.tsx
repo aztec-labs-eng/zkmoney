@@ -140,7 +140,7 @@ function HomeWithAccount() {
   // Cold-start balance fetch. The `useAsset` hook in front-core fires its
   // own `loadAssets` when `tokenService` is first created, but on a fresh
   // app load that call can land before `ContractService` has resolved the
-  // USDC address from the registry. The resulting `initialTokens` ends
+  // BOLD address from the registry. The resulting `initialTokens` ends
   // up empty, `loadAssets` hits its `tokensToLoad.length === 0` early-
   // return, and `assets` is set to `[]` — leaving the home-screen balance
   // stuck at $0.00 until the user pulls to refresh.
@@ -167,15 +167,15 @@ function HomeWithAccount() {
     coldStartBalanceFiredRef.current = true
     void (async () => {
       try {
-        const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
-        if (!usdcAddr) return
+        const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+        if (!tokenAddr) return
         await loadAssets({
           tokensToUpdateBalance: [
             {
-              address: usdcAddr.toString(),
-              symbol: "USDC",
+              address: tokenAddr.toString(),
+              symbol: "BOLD",
               decimals: TOKEN_DECIMALS,
-              name: "USDC",
+              name: "BOLD",
             },
           ],
         })
@@ -195,16 +195,16 @@ function HomeWithAccount() {
   const handleDepositComplete = useCallback(async () => {
     // Asset display metadata is handled inside the deposit flow; here we just
     // bump the wallet balance once the flow's done.
-    const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
-    if (usdcAddr) {
+    const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+    if (tokenAddr) {
       loadAssets({
         bypassLoadingCheck: true,
         tokensToUpdateBalance: [
           {
-            address: usdcAddr.toString(),
-            symbol: "USDC",
+            address: tokenAddr.toString(),
+            symbol: "BOLD",
             decimals: TOKEN_DECIMALS,
-            name: "USDC",
+            name: "BOLD",
           },
         ],
       })
@@ -242,7 +242,7 @@ function HomeWithAccount() {
     }
   }, [setWithdrawFlowStartHandler])
 
-  const l2UsdcBalance = useMemo(() => {
+  const l2BoldBalance = useMemo(() => {
     const parsed = parseFloat(totalBalanceUsd)
     return Number.isFinite(parsed) ? parsed : 0
   }, [totalBalanceUsd])
@@ -401,8 +401,8 @@ function HomeWithAccount() {
   }, [totalBalanceUsd])
 
   const userHasFunded = useMemo(
-    () => l2UsdcBalance > 0 || mergedTransactions.length > 0,
-    [l2UsdcBalance, mergedTransactions.length],
+    () => l2BoldBalance > 0 || mergedTransactions.length > 0,
+    [l2BoldBalance, mergedTransactions.length],
   )
 
   const { startRefund } = useRefundFlow()
@@ -503,15 +503,15 @@ function HomeWithAccount() {
       // JSON-RPC responses (see the loading-gate note above).
       await runReceiveCatchUp()
 
-      const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
-      if (usdcAddr) {
+      const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+      if (tokenAddr) {
         await loadAssets({
           tokensToUpdateBalance: [
             {
-              address: usdcAddr.toString(),
-              symbol: "USDC",
+              address: tokenAddr.toString(),
+              symbol: "BOLD",
               decimals: TOKEN_DECIMALS,
-              name: "USDC",
+              name: "BOLD",
             },
           ],
         })
@@ -959,7 +959,7 @@ function HomeWithAccount() {
 
       <WithdrawFlowNative
         ref={withdrawRef}
-        balance={l2UsdcBalance}
+        balance={l2BoldBalance}
         currentUserName={userName}
         currentUserHandle={userHandle}
         recentWallets={recentWithdrawWallets}

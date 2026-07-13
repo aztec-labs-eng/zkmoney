@@ -337,7 +337,7 @@ export function transformTransactions(
     // Every row now renders a signed fiat figure (`+$47.63` / `-$25.00`).
     // The receive pipeline doesn't always populate `tx.token.price`,
     // so fall back to a 1:1 rate. The wallet's assets are
-    // USD-pegged (USDC).
+    // USD-pegged (BOLD).
     const amountFormatted =
       isSend || isPaylinkCreate
         ? formatFiat(tx.token?.amount ?? 0, tx.token?.price ?? 0, "-")

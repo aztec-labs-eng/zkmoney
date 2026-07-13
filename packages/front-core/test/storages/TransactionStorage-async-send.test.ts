@@ -25,11 +25,11 @@ const setup = () => {
 }
 
 const sampleToken = (overrides: Partial<TokenInTxService> = {}): TokenInTxService => ({
-  name: "USDC",
+  name: "BOLD",
   decimals: 6,
-  logo: "https://example.com/usdc.png",
+  logo: "https://example.com/bold.png",
   price: 1,
-  symbol: "USDC",
+  symbol: "BOLD",
   address: "0xtoken",
   amount: 5,
   hasUnknownAmount: false,

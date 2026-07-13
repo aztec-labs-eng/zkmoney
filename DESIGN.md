@@ -16,7 +16,7 @@ small fleet of Express services and oxide-provided L1 contracts.
 
 A privacy-preserving wallet that lets a user:
 
-1. Hold ERC-20 value as **private notes on Aztec L2** (USDC, EURC, etc.).
+1. Hold ERC-20 value as **private notes on Aztec L2** (BOLD, EURC, etc.).
 2. **Deposit from L1** by sending tokens to a counterfactual SIPA address resolved for the
    recipient; oxide's relayer sweeps and the wallet lazy-claims on L2 (§2.4, §3.4.4). The user needs
    neither L1 gas nor L1 secrets.
@@ -1030,7 +1030,7 @@ intact, so the two eth-deposit UXs coexist until a later unification. The first 
 screen is the entry and the wallet picker becomes a card on it (not the entry): a purple→cyan
 "Privacy by default" gradient card (a bundled shield-eye illustration + "this address can't be
 linked to your @tag"), a card showing the fresh single-use SIPA address (truncated `0x…(…)…`) with
-Token (USDC) + Network (Ethereum (ERC20)) rows, a glass **Share** + gradient **Copy** pair, an "or"
+Token (BOLD) + Network (Ethereum (ERC20)) rows, a glass **Share** + gradient **Copy** pair, an "or"
 divider, a "Connect your mobile wallet" card (→ the wallet picker), and an "Additional information"
 section. The three one-time-address warnings (Risk of loss / changes every time / keep single use)
 live in one reusable `OneTimeAddressInfoCard` shared between this section and the first-tap warning
@@ -1136,7 +1136,7 @@ receive/request flow. The flow is one native view, **`NativeReceiveMoneyLink`**,
 `ReceiveFromEthNative`). The **form** (7406-7050) shows a shared `OnchainPrivacyBanner` (a
 purple→cyan gradient card reusing the `privacy-shield-eye` illustration + "Privacy by default" /
 "This is a one-time unique address. It can't be linked to your zk.money @tag."), a "New payment
-link" card (Your address `<tag>.zk.money` / Token USDC / Network Ethereum (ERC20)), an optional
+link" card (Your address `<tag>.zk.money` / Token BOLD / Network Ethereum (ERC20)), an optional
 amount
 ($10/$25/$50 quick chips + a custom `$`field), an optional note, and a "Link expiration" dropdown that reuses the shared`PaymentLinkExpiration`7/15/30/60-day enum — over a Back / gradient "Create link" pair. The form's amount/note/expiry are entered natively and emitted via the`onCreateLink`bridge event; the hook formats them (amount → "$N" or "Any amount", expiry → "N days") and flips to the result. The **result** (7406-7051) shows the same banner, a "Share link to get paid" header with the truncated underlined link (the`ChainLinkIconShape`glyph), the gradient-masked QR (the shared`QRCodeCard`, given a new `showLabel:
 false`option so the link sits above the code per Figma instead of in the card footer), a details card (Amount / Note / Expiry duration), a glass **Share** + gradient **Copy link** pair, and an "Additional information" section (Link expiry — the "About the resolver" info point was dropped); Copy and Share run in React via`expo-clipboard`and React Native`Share`. Nav-back pops result → form (edit & regenerate) then form → close. New bundled assets follow the exact-Figma rule: template SVG glyphs `icon-{shield-user,calendar-close,arrow-down-s}-line`(the banner shield reuses the existing`privacy-shield-eye`
@@ -1145,7 +1145,7 @@ raster).
 The Send page's "Via payment link" card opens the redesigned **Send-money-via-link flow** (frames
 7585-10551/10671 create form / 7585-11728 result) — the send-side escrow paylink (§2.3,
 `SendFundsLinkNative` → `usePaylink` / `usePaylinkEmail` / `PaylinkService`, which locks the
-_sender's_ USDC for a recipient to _claim_, email-protectable and refundable) re-skinned onto the
+_sender's_ BOLD for a recipient to _claim_, email-protectable and refundable) re-skinned onto the
 same "money via link" visual language as the receive-money-link flow above. Confirmed product
 decision (2026-06-19, AskUserQuestion): this drives the **real escrow paylink**, not a request link
 — so the entire escrow logic, the cancel/refund orchestration (`useInFlowCancel` ×2 + the
@@ -1157,7 +1157,7 @@ create flow directly too (both formerly routed through that intro sheet). The fl
 **form → proving → result** — there is no confirm step (`PaymentLinkConfirmSheet` /
 `PaymentLinkDraft` were removed with it). The create form
 (`PaymentLinkAmountView`) shows the shared `OnchainPrivacyBanner`, a "Create your payment link" card
-(Your address `<tag>.zk.money` / Token USDC / Network Ethereum (ERC20)), a **required** amount
+(Your address `<tag>.zk.money` / Token BOLD / Network Ethereum (ERC20)), a **required** amount
 ($10/$25/$50 chips + a custom `$`field — the Figma "(optional)" label is dropped since an escrow can't lock $0, so the CTA gates on amount > 0), an optional note, the shared`PaymentLinkExpiration`7/15/30/60-day dropdown, and a **Protect payment → Require email to claim** toggle + email field (email-only; the X-handle binding stays hidden) — over a Back / gradient "Create link" pair that fires `onSendTap(amount, note, expirationDays, protectionEnabled, "email", email)` straight into `createDirectPaylink`/`createEmailPaylink`. With no confirm dwell to overlap, nothing arms a lazy-start speculative prepare in this flow: the shared `useLazyPrepare` hook's **eager path** (`resolveConfirm()` with nothing armed) hands the runner an already-resolved SDK confirm gate, so the create starts on the tap while keeping the hook's single-flight drain guard. The result (`PaymentLinkSuccessStep`, rewritten from the old `ActivityTransactionDetailSheet`wrapper) shows the banner, a "Share link to send payment" header with the link +`ChainLinkIconShape` + copy glyph, the gradient-masked QR (`QRCodeCard`, `showLabel:
 false`), a details card (Amount face value / Note / Expiry duration / Validation = the bound email when protected), a glass **Share** + gradient **Copy link** pair, an "Additional information" section (*Link expiry* — the send-adapted *About the link* info point was dropped). It carries **no reclaim/refund affordance**: a paylink is reclaimable only after its expiry (the escrow gates `refund_pre_claim`/`refund_post_claim` on the claim window, and the create flow sets `from_claimable = creation`), and this result always shows a just-created — hence still-active, non-expired — link, so reclaiming lives on the transaction detail sheet instead. The note is **display-only** (round-trips via the`onSendTap` `note`field into`successDetail`; not written on-chain). A new bridge `userAddress`prop (from`PaymentLandingScreen`'s `currentUserTag`) feeds the "Your address" row, and `successDetail`gained`note`+`expiryDuration`fields. Tab-bar hiding is already covered by`PaymentLandingScreen`'s `useOverlayVisibility` (`sendLinkVisible`is in the aggregate). **Proving + success animations (2026-06-26, frames 8208-6529 create-loading / 8208-6746 link-ready):** the create flow's`sending`/`success` states are no longer a full-screen circular spinner — they render as two bottom-sheet overlays floating over the *dimmed* create form (`SendFundsLinkContentView`, all native — the `step`plumbing and the entire TS abort/refund orchestration are unchanged; the old per-second`provingElapsed` counter is no longer shown, the Cancel pill being a self-contained native countdown now). While proving, a **"Creating link…"** sheet plays a looping zk-proof Lottie (`generating-zk-proof`) above a gradient **"Cancel (Ns)"** pill with a single leading spinner — the exact Figma loading glyph (Remix `loader-4-line`, a 270° open ring, bundled as `icon-loader-4-line`and continuously rotated, replacing the system`ProgressView`); the same tap still fires `onBack`→ the abort path. The "(Ns)" is a **fixed 40s countdown** (a rough proving estimate, owned natively by`PaylinkProvingSheet`via a`@State` `Timer.publish`so it survives parent re-renders), clamping to a plain "Cancel" at 0. It **pauses while the native passkey/WebAuthn signing modal is up** — a user-paced manual step that shouldn't burn the estimate:`MobileAlphaAuthService.createSignFn`brackets the passkey assertion with new`provingProgress.emitSigningStart()`/`emitSigningEnd()` events (`signing-start`/`signing-end`, fired in a `try/finally`), which `SendFundsLinkNative`relays into a`signing`bridge prop the sheet reads as`paused`. (Test-account ECDSA signing never routes through that passkey path, so the countdown simply runs.) On success a one-shot **"Link ready"** checkmark Lottie (`transaction-sent`) plays once and auto-advances to the `PaymentLinkSuccessStep`result via Lottie's completion callback (a 3.5s timer is a fallback for a missed completion), gated on a genuine`sending
 →
@@ -1335,7 +1335,7 @@ render no custom screens for it: the wallet app shows its own approval) reuses t
 `useWithdrawFlow` pipeline (`initiate` → `goToConfirm` → `submit` → detached mining-wait +
 `WithdrawalTrackingService`) wholesale; this milestone (2026-06-19) is a SwiftUI + thin-TS redesign
 of the three withdraw screens onto the send visual language, with the recipient an L1 address (not a
-contact) and Token (USDC) / Network (Ethereum ERC20) rows on the cards. The recipient screen
+contact) and Token (BOLD) / Network (Ethereum ERC20) rows on the cards. The recipient screen
 (`OnchainWithdrawContentView`, driven via `useWithdrawIntegration`) splits the legacy combined
 picker+form: **`.recent`** (frame 02) is an intro "Paste or type an address" gradient-circle card
 (`icon-eth-line`) → the form, the recent NAMED wallets list (the `recentWithdrawWallets` memo,
@@ -2096,7 +2096,8 @@ build/upload stays manual (§5.4).
 Capabilities:
 
 - `--includes` / `--excludes` — pick specific contracts (sponsorFPC, obsidionFPC, emailRegistry,
-  paylink\*, obsidionTokenBridge, obsidionAccountAlpha, USDC, EURC, …).
+  paylink\*, obsidionAccountAlpha, …). The only deployable token is the consolidated
+  `assertedToken` (`--tokens`); the legacy `USDC` identity aborts the run.
 - `--force` — redeploy even if a current address exists.
 - `--registryPath` — override the registry JSON location.
 - `--recompilePaylinks` — offline recompile only, no on-chain txs.
@@ -2114,9 +2115,9 @@ contract addresses. Schema (per version key, e.g. `"0.1.0"`):
     "adminAccount":     { "address": { "testnet": "0x…", "sandbox": "0x…" }, "artifactHash": "0x…" },
     "sponsorFPC":       { … },
     "obsidionFPC":      { … },
-    "emailRegistry":    { … },
-    "obsidionTokenBridge": { … },
-    "USDC":             { … },
+    "oidcKeyRegistry":  { … },
+    "passwordFPC":      { … },
+    "assertedToken":    { … },
     "l1Addresses":      { "testnet": { "factory": "0x…", "portal": "0x…", "token": "0x…" } }
   }
 }

@@ -36,7 +36,7 @@ const sampleWithdrawal = (localId: string): WithdrawalRecord => ({
   recipient: "0x1234567890abcdef1234567890abcdef12345678" as Address,
   recipientProvenance: "saved-recipient",
   amount: "5.0",
-  tokenSymbol: "USDC",
+  tokenSymbol: "BOLD",
   phase: "submitting",
   startTime: 1_700_000_000_000,
 })
@@ -51,11 +51,11 @@ const setup = async () => {
 }
 
 const sampleToken = (): TokenInTxService => ({
-  name: "USDC",
+  name: "BOLD",
   decimals: 6,
-  logo: "https://example.com/usdc.png",
+  logo: "https://example.com/bold.png",
   price: 1,
-  symbol: "USDC",
+  symbol: "BOLD",
   address: "0xtoken",
   amount: 5,
   hasUnknownAmount: false,

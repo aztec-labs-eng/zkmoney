@@ -122,7 +122,7 @@ vi.mock("@obsidion/front-core", () => ({
     },
   }),
   useAssetContext: () => ({
-    assets: [{ symbol: "USDC", decimals: 6, address: "0xUSDC", price: 1 }],
+    assets: [{ symbol: "BOLD", decimals: 6, address: "0xBOLD", price: 1 }],
   }),
   useAztecContext: () => ({
     obsidionWallet: { requestLocalCancel: mocks.requestLocalCancel },

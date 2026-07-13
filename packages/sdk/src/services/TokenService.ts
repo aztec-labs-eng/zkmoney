@@ -56,8 +56,8 @@ export type VerifyTransferClaimsResult =
  * `fetchTokenInformation`, rather than reading the on-chain views.
  */
 const TOKEN_DISPLAY_METADATA: Pick<Token, "name" | "symbol"> = {
-  name: "USD Coin",
-  symbol: "USDC",
+  name: "BOLD",
+  symbol: "BOLD",
 }
 
 /**

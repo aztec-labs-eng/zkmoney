@@ -19,7 +19,7 @@ function fullPacket(): RequestInlinePacket {
     requesterTag: "alice",
     amountAtomic: 1_000_000n,
     tokenDecimals: 18,
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     note: "lunch",
     expiresAt: 1_750_000_000_000,
     networkId: "aztec-sandbox",

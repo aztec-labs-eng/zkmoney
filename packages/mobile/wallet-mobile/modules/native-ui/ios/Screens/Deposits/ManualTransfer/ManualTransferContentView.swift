@@ -3,10 +3,10 @@ import CoreImage.CIFilterBuiltins
 
 /// Manual Transfer screen — shown when the user taps "Transfer manually" on
 /// the Connect Wallet screen. Displays the CREATE2 stealth deposit address
-/// so the user can send USDC from any external wallet (MetaMask in-browser,
+/// so the user can send BOLD from any external wallet (MetaMask in-browser,
 /// hardware wallet, CEX withdrawal, etc.) without going through WalletConnect.
 ///
-/// Matches Figma node 842:6212 — "Onchain Deposit / Add funds USDC".
+/// Matches Figma node 842:6212 — "Onchain Deposit / Add funds BOLD".
 struct ManualTransferContentView: View {
     @ObservedObject var viewModel: ManualTransferViewModel
     var onCopyTap: (() -> Void)?
@@ -69,9 +69,8 @@ struct ManualTransferContentView: View {
 
     private var heroSection: some View {
         VStack(spacing: 4) {
-            // USDC icon — use SF Symbol as a fallback since we don't have a
-            // bundled asset for USDC. If a logo URL is passed through the
-            // ViewModel we honor it.
+            // Token icon — bundled BOLD logo, unless a logo URL is passed
+            // through the ViewModel.
             if let url = viewModel.tokenLogoUrl, let imageURL = URL(string: url) {
                 AsyncImage(url: imageURL) { phase in
                     switch phase {
@@ -115,13 +114,10 @@ struct ManualTransferContentView: View {
     }
 
     private var tokenIconPlaceholder: some View {
-        ZStack {
-            Circle()
-                .fill(Color(hex: "#2775CA"))  // USDC brand blue
-            Text("$")
-                .font(.system(size: 28, weight: .bold))
-                .foregroundColor(.white)
-        }
+        Image("bold-logo", bundle: NativeUIBundle.bundle)
+            .resizable()
+            .scaledToFit()
+            .clipShape(Circle())
     }
 
     private var warningBanner: some View {
@@ -179,15 +175,11 @@ struct ManualTransferContentView: View {
             }
 
             infoCard(label: "Token", value: viewModel.tokenSymbol) {
-                // USDC logo — match the hero placeholder for consistency
-                ZStack {
-                    Circle()
-                        .fill(Color(hex: "#2775CA"))
-                    Text("$")
-                        .font(.appCaptionMedium)
-                        .foregroundColor(.white)
-                }
-                .frame(width: 24, height: 24)
+                Image("bold-logo", bundle: NativeUIBundle.bundle)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 24, height: 24)
+                    .clipShape(Circle())
             }
 
             destinationAddressCard
@@ -465,7 +457,7 @@ struct ManualTransferContentView: View {
     let vm = ManualTransferViewModel()
     vm.visible = true
     vm.depositAddress = "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0"
-    vm.tokenSymbol = "USDC"
+    vm.tokenSymbol = "BOLD"
     vm.networkName = "Ethereum (ERC20)"
     vm.qrPayload = "ethereum:0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0"
     return ZStack {
@@ -484,7 +476,7 @@ struct ManualTransferContentView: View {
     let vm = ManualTransferViewModel()
     vm.visible = true
     vm.depositAddress = ""
-    vm.tokenSymbol = "USDC"
+    vm.tokenSymbol = "BOLD"
     vm.networkName = "Ethereum (ERC20)"
     vm.isGenerating = true
     return ZStack {

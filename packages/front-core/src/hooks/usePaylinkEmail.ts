@@ -469,16 +469,16 @@ export const usePaylinkEmail = () => {
       setCurrentQueueId(queueId)
 
       try {
-        const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
+        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
+        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
-          symbol: usdcAsset?.symbol ?? "USDC",
-          name: usdcAsset?.name ?? "USDC",
-          address: usdcAsset?.address ?? "",
-          logo: usdcAsset?.logo ?? "",
+          symbol: boldAsset?.symbol ?? "BOLD",
+          name: boldAsset?.name ?? "BOLD",
+          address: boldAsset?.address ?? "",
+          logo: boldAsset?.logo ?? "",
           amount: Number(paylinkParams.amount) / 10 ** decimals,
           decimals,
-          price: usdcAsset?.price ?? 0,
+          price: boldAsset?.price ?? 0,
           hasUnknownAmount: false,
         }
 
@@ -488,7 +488,7 @@ export const usePaylinkEmail = () => {
           flavor: "email",
           token: usedToken,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
-          tokenAddress: usdcAsset?.address,
+          tokenAddress: boldAsset?.address,
         })
 
         if (opts.isCancelled?.()) {
@@ -627,16 +627,16 @@ export const usePaylinkEmail = () => {
       setCurrentQueueId(queueId)
 
       try {
-        const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
+        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
+        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
-          symbol: usdcAsset?.symbol ?? "USDC",
-          name: usdcAsset?.name ?? "USDC",
-          address: usdcAsset?.address ?? "",
-          logo: usdcAsset?.logo ?? "",
+          symbol: boldAsset?.symbol ?? "BOLD",
+          name: boldAsset?.name ?? "BOLD",
+          address: boldAsset?.address ?? "",
+          logo: boldAsset?.logo ?? "",
           amount: Number(paylinkParams.amount) / 10 ** decimals,
           decimals,
-          price: usdcAsset?.price ?? 0,
+          price: boldAsset?.price ?? 0,
           hasUnknownAmount: false,
         }
 
@@ -646,7 +646,7 @@ export const usePaylinkEmail = () => {
           flavor: "zk",
           token: usedToken,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
-          tokenAddress: usdcAsset?.address,
+          tokenAddress: boldAsset?.address,
         })
 
         if (opts.isCancelled?.()) {
@@ -805,16 +805,16 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "Tagging secret not found" }
         }
 
-        const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
+        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
+        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
-          symbol: usdcAsset?.symbol ?? "USDC",
-          name: usdcAsset?.name ?? "USDC",
-          address: usdcAsset?.address ?? "",
-          logo: usdcAsset?.logo ?? "",
+          symbol: boldAsset?.symbol ?? "BOLD",
+          name: boldAsset?.name ?? "BOLD",
+          address: boldAsset?.address ?? "",
+          logo: boldAsset?.logo ?? "",
           amount: Number(paylinkParams.amount) / 10 ** decimals,
           decimals,
-          price: usdcAsset?.price ?? 0,
+          price: boldAsset?.price ?? 0,
           hasUnknownAmount: false,
         }
 
@@ -824,7 +824,7 @@ export const usePaylinkEmail = () => {
           flavor: "email",
           token: usedToken,
           obsidionAccountAddress: accountStr,
-          tokenAddress: usdcAsset?.address,
+          tokenAddress: boldAsset?.address,
         })
 
         if (opts.isCancelled?.()) {
