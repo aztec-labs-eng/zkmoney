@@ -54,6 +54,12 @@ export interface ContractServiceOptions {
    * script's "local registry file is the source of truth" mode).
    */
   oxideEnvProfile?: OxideEnvProfile | null
+  /**
+   * Generation seam for hardcoded artifacts: return the canonical generation's
+   * compiled artifact JSON for a contract, or null to use this branch's
+   * compilation (the dual-stack mobile app supplies its vendored v4 set).
+   */
+  resolveGenerationArtifact?: (contract: ContractName) => unknown | null
   /** Called after L1 addresses are fetched from registry (token, portal, factory) */
   onL1AddressesLoaded?: (addresses: {
     token: string

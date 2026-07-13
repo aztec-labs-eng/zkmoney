@@ -10,6 +10,7 @@ import {
   computePartialAddress,
   ContractInstanceWithAddress,
   ContractInstancePreimageWithAddress,
+  computeArtifactHash,
 } from "@aztec/stdlib/contract"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
@@ -29,7 +30,7 @@ import type {
   OxideEnvProfile,
   OxideEnvTuple,
 } from "@obsidion/core/types"
-import { getHardcodedArtifact } from "./utils.js"
+import { getHardcodedArtifact, registerContractInPXE } from "./utils.js"
 import { OxideEnvRegistryClient, resolveOxideEnvProfile } from "./OxideEnvRegistryClient.js"
 import type { PXE } from "@aztec/pxe/client/lazy"
 
@@ -45,6 +46,8 @@ export class ContractService {
   private storage: IContractServiceStorage
   private addressRegistryURL: string
   private artifactRegistryURL: string
+  /** One refetch per boot when a known contract misses the cached address map. */
+  private missRefetchDone = false
   private options: ContractServiceOptions
   private fetch: FetchFunction
   // Oxide env-registry overlay: profile resolved at construction; client is
@@ -514,6 +517,15 @@ export class ContractService {
       return contractAddress
     }
 
+    // Miss with a non-empty map: the stored map may predate a contract added to
+    // the registry later (loadContractsIfNeeded fetches only when the map is
+    // EMPTY). Refetch once per boot, then retry.
+    if (!this.missRefetchDone) {
+      this.missRefetchDone = true
+      await this.fetchAddressesForRegistry()
+      return (await this.storage.getContractAddress(contract)) ?? undefined
+    }
+
     return undefined
   }
 
@@ -877,9 +889,18 @@ export class ContractService {
         address: contractAddress,
       })
 
-      // Register the class artifact, then the instance (v5 PXE splits these)
-      await this.pxe.registerContractClass(artifact)
-      await this.pxe.registerContract(contractInstanceFromNode)
+      // ⚠️ TEMP DIAGNOSTIC (dual-generation artifact debugging) — revert after.
+      const diagArtifactHash = await computeArtifactHash(artifact)
+        .then((h) => h.toString())
+        .catch((e) => `unavailable (${e instanceof Error ? e.message : e})`)
+      console.log(
+        `[ContractService] registering ${contractName ?? "?"} at ${contractAddress.toString()}\n` +
+          `  artifact.name=${artifact.name}\n` +
+          `  computed artifactHash=${diagArtifactHash}\n` +
+          `  instance class=${contractInstanceFromNode.currentContractClassId.toString()}`,
+      )
+
+      await registerContractInPXE(this.pxe, contractInstanceFromNode, artifact)
 
       console.log(
         `Successfully registered contract at ${contractAddress.toString().slice(0, 6)}...`,
@@ -912,9 +933,7 @@ export class ContractService {
           contractName ?? DEFAULT_CONTRACTS.obsidionAccountAlpha,
         )
 
-        // Register the class artifact, then the instance (v5 PXE splits these)
-        await this.pxe.registerContractClass(artifact)
-        await this.pxe.registerContract(instance)
+        await registerContractInPXE(this.pxe, instance, artifact)
 
         console.log(
           `Successfully registered obsidion account contract at ${address

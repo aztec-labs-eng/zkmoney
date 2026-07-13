@@ -37,6 +37,10 @@ export const CLIENT_DATA_VERSION = 2
 export const SPONSOR_ZK_SELECTOR_SIGNATURE =
   "fee_entrypoint_sponsor_zk([Field;115],[Field;458],Field,Field,Field,Field,[Field;4],u64,u16)"
 
+/** v4 FPC variant (500-field proof, raw u8 signature) — selected by canonical generation. */
+export const SPONSOR_ZK_SELECTOR_SIGNATURE_V4 =
+  "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)"
+
 /**
  * Max sponsor-zk fee transactions per UTC day. Mirrors the on-chain
  * `MAX_DAILY_TX` in `packages/contracts/contracts/libs/fpc/src/lib.nr`, which

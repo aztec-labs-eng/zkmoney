@@ -44,7 +44,10 @@ import { SecureGrumpkinKey } from "@obsidion/react-native-keys"
 
 import { AppAttestStorage } from "./AppAttestStorage"
 import type { AppAttestEnrollment } from "./AppAttestStorage"
-import { SPONSOR_ZK_SELECTOR_SIGNATURE } from "./appAttestConstants"
+import {
+  SPONSOR_ZK_SELECTOR_SIGNATURE,
+  SPONSOR_ZK_SELECTOR_SIGNATURE_V4,
+} from "./appAttestConstants"
 import {
   parseAppleKeyAttestation,
   buildClientData,
@@ -60,7 +63,7 @@ export interface TaggingPublicKey {
 export class AppAttestService {
   private schnorr = new Schnorr()
   private enrollmentData: AppAttestEnrollment | null = null
-  private sponsorZkSelector: number | null = null
+  private sponsorZkSelectorByStack: Partial<Record<"v4" | "v5", number>> = {}
 
   /**
    * Check if the device supports App Attest.
@@ -233,7 +236,7 @@ export class AppAttestService {
     const signature = await this.schnorr.constructSignature(approvalHash, grumpkinPrivKey)
     const sigBytes = Array.from(signature.toBuffer())
 
-    return new ZKAppAttestFeePaymentMethod(
+    const methodArgs = [
       params.fpcAddress,
       params.gasSettings,
       params.certChainVkey,
@@ -245,7 +248,18 @@ export class AppAttestService {
       sigBytes,
       params.date,
       params.txIndex,
-    )
+    ] as const
+
+    // Generation seam: the deployed v4 FPC's entrypoint takes a 500-field
+    // proof and raw u8 signature — the nightly payment method encodes the v5
+    // shape (458 fields, limb-packed signature) and computes the wrong
+    // selector for it. Same dynamic-import discipline as v4BootWallet.
+    if (canonicalGenerationStack() === "v4") {
+      const { ZKAppAttestFeePaymentMethod: V4Method } = await import("@obsidion/sdk-mobile-v4")
+      return new (V4Method as any)(...methodArgs) as ZKAppAttestFeePaymentMethod
+    }
+
+    return new ZKAppAttestFeePaymentMethod(...methodArgs)
   }
 
   private validateProofPublicInputs(
@@ -262,11 +276,19 @@ export class AppAttestService {
     this.assertFrEqual(publicInputs[3]!, tpkMHash, "generated proof tpk_m_hash mismatch")
   }
 
+  // The approval-hash domain is the FPC entrypoint selector, which differs per
+  // generation (the v4/v5 contracts take different proof/signature shapes).
+  // Keyed by stack so a runtime cutover flip recomputes.
   private async getSponsorZkSelector(): Promise<number> {
-    if (this.sponsorZkSelector !== null) return this.sponsorZkSelector
-    const selector = await FunctionSelector.fromSignature(SPONSOR_ZK_SELECTOR_SIGNATURE)
-    this.sponsorZkSelector = Number(selector.toField().toBigInt())
-    return this.sponsorZkSelector
+    const stack = canonicalGenerationStack()
+    const cached = this.sponsorZkSelectorByStack[stack]
+    if (cached !== undefined) return cached
+    const signature =
+      stack === "v4" ? SPONSOR_ZK_SELECTOR_SIGNATURE_V4 : SPONSOR_ZK_SELECTOR_SIGNATURE
+    const selector = await FunctionSelector.fromSignature(signature)
+    const value = Number(selector.toField().toBigInt())
+    this.sponsorZkSelectorByStack[stack] = value
+    return value
   }
 
   private assertFrEqual(actual: Fr, expected: Fr, message: string) {

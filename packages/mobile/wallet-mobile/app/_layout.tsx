@@ -58,6 +58,7 @@ import {
   registerTransferNotificationTargets,
   PaylinkClaimedNotificationProducer,
   registerPaylinkClaimedNotificationTargets,
+  resolveGenerationArtifact,
 } from "../src/platform"
 import { TransactionStorage } from "@obsidion/front-core"
 import { startBenchmarkRecorder } from "../src/platform/benchmark/startBenchmarkRecorder"
@@ -116,6 +117,9 @@ const contractServiceOptions = {
   // the config.ts release guards inspect, so guard and runtime fetch can never
   // diverge (origin D3).
   oxideEnvProfile: OXIDE_ENV_OVERRIDE,
+  // Hardcoded-artifact generation seam: on a v4-canonical device the on-chain
+  // classes are the v4 compilation, so registration uses the vendored v4 set.
+  resolveGenerationArtifact,
   onL1AddressesLoaded: setL1Addresses,
 }
 
