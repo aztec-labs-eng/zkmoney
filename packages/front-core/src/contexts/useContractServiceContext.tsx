@@ -2,7 +2,6 @@ import { createContext, useContext, ReactNode, useState, useEffect } from "react
 import { assert } from "ts-essentials"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
-  CONTRACT_SERVICE_VERSION,
   ContractName,
   ContractService,
   ContractServiceOptions,
@@ -11,6 +10,7 @@ import {
   IContractServiceStorage,
   ObsidionWallet,
 } from "@obsidion/sdk"
+import { canonicalContractServiceVersion } from "../core/migration/generationRegistry"
 import { BalanceStorage, NetworkStorage, TokenStorage } from "src/core"
 import { useAztecContext } from "./useAztecContext"
 import { useStorageContext } from "./useStorageContext"
@@ -202,7 +202,7 @@ export const ContractServiceProvider = ({
 
     const detectVersionBump = async () => {
       const currentLocalVersion = await contractService.getVersion()
-      const versionBump = getVersionBump(currentLocalVersion, CONTRACT_SERVICE_VERSION)
+      const versionBump = getVersionBump(currentLocalVersion, canonicalContractServiceVersion())
       setVersionToBump(versionBump)
     }
 
@@ -238,10 +238,10 @@ export const ContractServiceProvider = ({
       }
 
       const data = await response.json()
-      const contractsData = data[CONTRACT_SERVICE_VERSION]
+      const contractsData = data[canonicalContractServiceVersion()]
 
       if (!contractsData) {
-        throw new Error(`No data found for version ${CONTRACT_SERVICE_VERSION} in registry`)
+        throw new Error(`No data found for version ${canonicalContractServiceVersion()} in registry`)
       }
 
       const contractsChanged: ContractName[] = []
@@ -334,7 +334,7 @@ export const ContractServiceProvider = ({
       await contractService.removeContract(DEFAULT_CONTRACTS.assertedToken)
     }
 
-    await contractService.setVersion(CONTRACT_SERVICE_VERSION)
+    await contractService.setVersion(canonicalContractServiceVersion())
   }
 
   return (

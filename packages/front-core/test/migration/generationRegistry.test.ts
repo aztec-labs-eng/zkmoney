@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import type { GenerationManifestEntry } from "@obsidion/core/types"
 import {
+  canonicalContractServiceVersion,
+  contractServiceVersionForBoot,
   detectGenerations,
   generationStorePrefix,
   legacyStoreBaseName,
@@ -97,6 +99,35 @@ describe("detectGenerations", () => {
     })
     expect(d.spoofRejected).toBe(false)
     expect(d.canonical?.version).toBe(5)
+  })
+})
+
+describe("contractServiceVersion (generation-sourced)", () => {
+  // v4 canonical (0.0.2), v5 frozen (0.0.3) — the pre-cutover dual-runtime shape.
+  const GENS: readonly GenerationManifestEntry[] = [
+    { version: 4, status: "canonical", contractServiceVersion: "0.0.2" },
+    { version: 5, status: "frozen", contractServiceVersion: "0.0.3" },
+  ]
+
+  it("canonical version comes from the canonical entry", () => {
+    expect(canonicalContractServiceVersion(GENS)).toBe("0.0.2")
+  })
+
+  it("empty stored → canonical", () => {
+    expect(contractServiceVersionForBoot("", GENS)).toBe("0.0.2")
+    expect(contractServiceVersionForBoot(null, GENS)).toBe("0.0.2")
+  })
+
+  it("a non-canonical generation's version is corrected to canonical", () => {
+    expect(contractServiceVersionForBoot("0.0.3", GENS)).toBe("0.0.2")
+  })
+
+  it("the canonical version passes through", () => {
+    expect(contractServiceVersionForBoot("0.0.2", GENS)).toBe("0.0.2")
+  })
+
+  it("an unrecognized version is left for the in-generation bump flow", () => {
+    expect(contractServiceVersionForBoot("0.0.1", GENS)).toBe("0.0.1")
   })
 })
 

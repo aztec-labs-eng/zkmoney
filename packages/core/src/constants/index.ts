@@ -348,6 +348,7 @@ export const GENERATIONS = [
     // toolchain (prover/simulator) and the honk path (setHonkGeneration) to this fork.
     nativeRuntime: true,
     nativeHandles: { bb: "BBRNV4", acvm: "__acvmnativeV4", noirc: "__noircabinativeV4" },
+    contractServiceVersion: "0.0.2", // v4 deployed contracts live in the registry's 0.0.2 slot
     nodeUrl: "http://localhost:8080",
     // Sandbox/harness deploy addresses (deterministic CREATE from the scripted
     // deploy — vendor/oxide/l1-contracts/script/DeployPortal.s.sol). Pinned as
@@ -375,6 +376,7 @@ export const GENERATIONS = [
     // alongside v4 (both nativeRuntime) — the JS toolchain selects per generation.
     nativeRuntime: true,
     nativeHandles: { bb: "BBRNV5", acvm: "__acvmnativeV5", noirc: "__noircabinativeV5" },
+    contractServiceVersion: "0.0.3", // v5 deployed contracts live in the registry's 0.0.3 slot
     nodeUrl: "http://localhost:8081",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.

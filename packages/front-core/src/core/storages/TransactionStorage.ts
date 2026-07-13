@@ -1,5 +1,6 @@
 import { QueueStatus, TokenActionEnum } from "@obsidion/sdk"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { getActiveGenerationNode } from "../activeGenerationNode.js"
 import { TxHash, TxStatus } from "@aztec/stdlib/tx"
 import { assert } from "ts-essentials"
 import {
@@ -1049,7 +1050,9 @@ export class TransactionStorage {
 
     try {
       const network = await NetworkStorage.get().getNetwork()
-      const node = createAztecNodeClient(network.nodeUrl)
+      // Prefer the canonical generation's node (a fresh nightly client can't talk
+      // to a v4 node); fall back only if the wallet hasn't published one yet.
+      const node = getActiveGenerationNode() ?? createAztecNodeClient(network.nodeUrl)
 
       for (const tx of pendingTxs) {
         if (!tx.txHash) continue

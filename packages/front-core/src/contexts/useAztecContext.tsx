@@ -14,6 +14,7 @@ import {
   type NetworkConfig,
   generationStorePrefix,
   manifestCanonicalVersion,
+  setActiveGenerationNode,
 } from "src/core"
 import { assert } from "ts-essentials"
 import { PXE } from "@aztec/pxe/client/lazy"
@@ -166,6 +167,9 @@ export const AztecProvider = ({
       // same context wiring.
       if (opts.wallet) {
         setObsidionWallet(opts.wallet)
+        // Publish this generation's node so front-core node-RPC callers use it
+        // instead of a fresh nightly client (which can't talk to a v4 node).
+        setActiveGenerationNode(opts.wallet.node)
         const nodeInfo = await opts.wallet.node.getNodeInfo()
         setRollupAddress(nodeInfo.l1ContractAddresses.rollupAddress.toString())
         setNetworkStatus("stable")
@@ -229,6 +233,7 @@ export const AztecProvider = ({
         )
         newPxe = obsidionWallet.pxe
         setObsidionWallet(obsidionWallet)
+        setActiveGenerationNode(obsidionWallet.node)
 
         const nodeInfo = await obsidionWallet.node.getNodeInfo()
         setRollupAddress(nodeInfo.l1ContractAddresses.rollupAddress.toString())

@@ -4,10 +4,10 @@ import {
   IContractServiceStorage,
   NetworkType,
   Network,
-  CONTRACT_SERVICE_VERSION,
   NetworkMap,
   type CachedOxideTuple,
 } from "@obsidion/sdk"
+import { contractServiceVersionForBoot } from "@obsidion/front-core"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
@@ -50,8 +50,13 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
   private async initialize() {
     await this.ensureInitialized()
     const localVersion = await this.getLocalVersion()
-    if (!localVersion) {
-      await this.setLocalVersion(CONTRACT_SERVICE_VERSION)
+    // Version follows the canonical generation's registry slot (v4 → "0.0.2"),
+    // not the live-core constant. Also corrects a stale value from another
+    // generation (e.g. a device left at v5's "0.0.3" from before this fix), so a
+    // v4-canonical device reads v4's deployed contracts.
+    const resolved = contractServiceVersionForBoot(localVersion)
+    if (resolved !== localVersion) {
+      await this.setLocalVersion(resolved)
     }
   }
 

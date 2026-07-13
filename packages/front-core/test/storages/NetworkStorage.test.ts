@@ -4,15 +4,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../__test-helpers__/resetSingleton"
-
-vi.mock("@aztec/aztec.js/node", () => ({
-  createAztecNodeClient: () => ({
-    getBlock: async () => ({ hash: "0xfirstblock" }),
-  }),
-}))
-
 import { NetworkStorage } from "../../src/core/storages/NetworkStorage"
 import { NETWORK_STORAGE_KEY } from "../../src/core/storages/storage-constants"
+import { setActiveGenerationNode } from "../../src/core/activeGenerationNode"
+
+// getNetworkId fingerprints the network from the generation node's
+// getNodeInfo().l1ContractAddresses.rollupAddress — publish a fake one.
+const fakeNode = {
+  getNodeInfo: async () => ({
+    l1ContractAddresses: { rollupAddress: { toString: () => "0xrollup" } },
+  }),
+} as unknown as Parameters<typeof setActiveGenerationNode>[0]
 
 const freshStorage = () => {
   resetSingleton(NetworkStorage as unknown as { instance: NetworkStorage | null })
@@ -24,6 +26,7 @@ const freshStorage = () => {
 describe("NetworkStorage.getAllNetworkConfigs", () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    setActiveGenerationNode(fakeNode)
   })
 
   it("malformed persisted JSON → rebuilt defaults, no throw", async () => {
@@ -49,6 +52,17 @@ describe("NetworkStorage.getAllNetworkConfigs", () => {
     const configs = await storage.getAllNetworkConfigs()
     const current = Object.values(configs).find((c) => c.current)
     expect(current).toBeDefined()
-    expect(current!.id).toBe("0xfirstblock")
+    expect(current!.id).toBe("0xrollup")
+  })
+
+  it("back-fills a stored current network whose id never populated", async () => {
+    const { adapter, storage } = freshStorage()
+    const seeded = await storage.getAllNetworkConfigs()
+    // Simulate a pre-fix boot that stored an empty id (fingerprint RPC failed).
+    Object.values(seeded).find((c) => c.current)!.id = ""
+    await adapter.setItem(NETWORK_STORAGE_KEY, JSON.stringify(seeded))
+
+    const configs = await storage.getAllNetworkConfigs()
+    expect(Object.values(configs).find((c) => c.current)!.id).toBe("0xrollup")
   })
 })

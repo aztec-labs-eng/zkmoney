@@ -9,7 +9,8 @@
 // WHICH generations are in play. Node RPC only; no contract calls.
 
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { GENERATIONS } from "@obsidion/core/constants"
+import { GENERATIONS, CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
+import { getActiveGenerationNode } from "../activeGenerationNode.js"
 import type { GenerationManifestEntry } from "@obsidion/core/types"
 
 export interface GenerationDetection {
@@ -49,7 +50,10 @@ export interface DetectGenerationsOptions {
 }
 
 async function fetchRollupVersion(nodeUrl: string): Promise<number> {
-  const node = createAztecNodeClient(nodeUrl)
+  // Prefer the canonical generation's node (published by the wallet) — a fresh
+  // nightly client speaks aztec_* and fails against a v4 node. Falls back to a
+  // fresh client only pre-boot; callers already tolerate a probe failure.
+  const node = getActiveGenerationNode() ?? createAztecNodeClient(nodeUrl)
   const info = await node.getNodeInfo()
   return Number(info.rollupVersion)
 }
@@ -129,4 +133,40 @@ export function manifestCanonicalVersion(
   const canonical = generations.find((g) => g.status === "canonical")
   if (!canonical) throw new Error("GENERATIONS manifest has no canonical entry")
   return canonical.version
+}
+
+/**
+ * The canonical generation's contract-service registry version — the slot its
+ * deployed contracts live under. Use this instead of the static live-core
+ * `CONTRACT_SERVICE_VERSION` for storage init and version-bump targets, so a
+ * v4-canonical device reads the v4 slot ("0.0.2") rather than the current
+ * stack's ("0.0.3"). Falls back to `CONTRACT_SERVICE_VERSION` for a manifest
+ * entry that predates the field (single-generation builds).
+ */
+export function canonicalContractServiceVersion(
+  generations: readonly GenerationManifestEntry[] = GENERATIONS,
+): string {
+  const canonical = generations.find((g) => g.status === "canonical")
+  if (!canonical) throw new Error("GENERATIONS manifest has no canonical entry")
+  return canonical.contractServiceVersion ?? CONTRACT_SERVICE_VERSION
+}
+
+/**
+ * The contract-service version a device should boot with, correcting a stale
+ * stored value. Empty → the canonical version. A value that belongs to a
+ * NON-canonical generation (e.g. v5's "0.0.3" left on a v4-canonical device, or
+ * seeded from live-core before the generation-sourced fix) is cross-generation
+ * staleness → reset to canonical. Any other stored value is left untouched for
+ * the in-generation version-bump flow to handle.
+ */
+export function contractServiceVersionForBoot(
+  stored: string | null | undefined,
+  generations: readonly GenerationManifestEntry[] = GENERATIONS,
+): string {
+  const canonical = canonicalContractServiceVersion(generations)
+  if (!stored) return canonical
+  const foreign = generations.some(
+    (g) => g.status !== "canonical" && g.contractServiceVersion === stored,
+  )
+  return foreign ? canonical : stored
 }
