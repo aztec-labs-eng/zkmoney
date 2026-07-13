@@ -216,9 +216,13 @@ export class AztecClientBackend extends UnsupportedBackend {
   }
 }
 
+import { BN254_FR_MODULUS, BN254_FQ_MODULUS, sqrtResponse } from './sync_sqrt.js';
+
 // ponytail: BarretenbergSync shim — the mobile build has no sync WASM Barretenberg.
 // v4 packages import @aztec/foundation/crypto/sync at module load, which calls
-// initSingleton(). Real sync crypto remains unavailable on mobile.
+// initSingleton(). Field sqrt (bn254FrSqrt/bn254FqSqrt) is implemented in pure JS
+// because upstream foundation's Fr/Fq.sqrt drive it synchronously during tagged-log
+// sync; everything else remains unavailable on mobile.
 // Upgrade path if a compressed proof ever must be decompressed on-device: add a
 // synchronous native chonkDecompressProof binding (Rust-v5 crate + BBRN nitro spec)
 // and route this through it.
@@ -327,12 +331,12 @@ export class BarretenbergSync {
     return this.unavailable('BarretenbergSync.secp256k1Reduce512');
   }
 
-  bn254FrSqrt(_input: unknown): never {
-    return this.unavailable('BarretenbergSync.bn254FrSqrt');
+  bn254FrSqrt(input: { input: Uint8Array }): { isSquareRoot: boolean; value: Uint8Array } {
+    return sqrtResponse(input.input, BN254_FR_MODULUS);
   }
 
-  bn254FqSqrt(_input: unknown): never {
-    return this.unavailable('BarretenbergSync.bn254FqSqrt');
+  bn254FqSqrt(input: { input: Uint8Array }): { isSquareRoot: boolean; value: Uint8Array } {
+    return sqrtResponse(input.input, BN254_FQ_MODULUS);
   }
 
   bn254G1Mul(_input: unknown): never {

@@ -29,16 +29,21 @@ import {
 // Generation-aware: the sdk barrel bundles only the v5 broadcaster artifact,
 // whose VK size a v4 PXE rejects at registerContractClass. See the local loader.
 import { getGenerationSipaBroadcasterArtifact } from "./sipaBroadcasterArtifact"
+import { canonicalGenerationStack } from "@obsidion/front-core"
 
 import { PREFERRED_RESOLVER_OWNER } from "./oxideRegistrationDeps"
 
-/** The narrow PXE surface the setup drives. */
+/** The narrow PXE surface the setup drives. Registration shape is per-generation:
+ * the 4.3.0 PXE takes the combined `{ instance, artifact }`, the v5 PXE splits
+ * class and instance registration. */
 export interface SipaDiscoveryPxe {
   registerSender(sender: AztecAddress): Promise<unknown>
-  registerContract(contract: {
-    instance: ContractInstanceWithAddress
-    artifact: ContractArtifact
-  }): Promise<unknown>
+  registerContractClass(artifact: ContractArtifact): Promise<unknown>
+  registerContract(
+    contract:
+      | ContractInstanceWithAddress
+      | { instance: ContractInstanceWithAddress; artifact: ContractArtifact },
+  ): Promise<unknown>
 }
 
 /** The narrow node surface the setup drives. */
@@ -95,8 +100,13 @@ export async function setupSipaDiscovery(deps: {
   if (!instance) {
     throw new Error(`SIPABroadcaster instance not found at ${l2SipaBroadcaster}`)
   }
-  await pxe.registerContractClass(getGenerationSipaBroadcasterArtifact())
-  await pxe.registerContract(instance)
+  const artifact = getGenerationSipaBroadcasterArtifact()
+  if (canonicalGenerationStack() === "v4") {
+    await pxe.registerContract({ instance, artifact })
+  } else {
+    await pxe.registerContractClass(artifact)
+    await pxe.registerContract(instance)
+  }
 
   return { resolver, broadcaster }
 }

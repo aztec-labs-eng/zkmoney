@@ -28,6 +28,14 @@ vi.mock("@aztec/aztec.js/addresses", () => ({
     fromStringUnsafe: (value: string) => ({ toString: () => value.toLowerCase() }),
   },
 }))
+// Deterministic artifact + generation: the real loader pulls large JSON artifacts and
+// front-core's generation registry; the registration-shape branch is what's under test.
+vi.mock("../../../src/platform/oxide/sipaBroadcasterArtifact", () => ({
+  getGenerationSipaBroadcasterArtifact: () => FAKE_ARTIFACT,
+}))
+vi.mock("@obsidion/front-core", () => ({
+  canonicalGenerationStack: () => "v4",
+}))
 
 import { setupSipaDiscovery } from "../../../src/platform/oxide/sipaDiscovery"
 
@@ -87,8 +95,10 @@ describe("setupSipaDiscovery", () => {
 
     expect(node.getContract).toHaveBeenCalledTimes(1)
     expect(node.getContract.mock.calls[0][0].toString()).toBe(TUPLE.l2SipaBroadcaster)
-    expect(pxe.registerContractClass).toHaveBeenCalledWith(FAKE_ARTIFACT)
-    expect(pxe.registerContract).toHaveBeenCalledWith(INSTANCE)
+    // canonical stack is v4 here → the combined 4.3.0 registration shape; the v5
+    // split (registerContractClass + registerContract(instance)) is the other branch.
+    expect(pxe.registerContractClass).not.toHaveBeenCalled()
+    expect(pxe.registerContract).toHaveBeenCalledWith({ instance: INSTANCE, artifact: FAKE_ARTIFACT })
 
     expect(result.resolver).toBe(RESOLVER_RECORD)
     expect(result.broadcaster.toString()).toBe(TUPLE.l2SipaBroadcaster)
