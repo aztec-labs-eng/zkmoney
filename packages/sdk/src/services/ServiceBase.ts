@@ -57,8 +57,10 @@ export interface BaseServiceMethodOptions {
   /**
    * Optional cancellation predicate. Routers (PaylinkService.claimPaylink,
    * refundPaylink) check this AFTER consumeNote and BEFORE leaf dispatch;
-   * if true, throw `makePaylinkPreDispatchAbortError`. Per-flavor leaves do
-   * NOT consume this — it is router-only.
+   * if true, throw `makePaylinkPreDispatchAbortError`. Leaves do not consume it
+   * themselves, but they forward it through their `sendAndWait` bag (into
+   * `mergedSendOptions` below) so it reaches `wallet.sendTx`'s pre-sign guard —
+   * do not drop the forward as "dead."
    */
   isCancelled?: () => boolean
   /**
@@ -365,6 +367,9 @@ export class ServiceBase extends EventEmitter {
             // signing/prove/submit until the user confirms. (`silent` is NOT put
             // here — it is consumed by sendAndWait itself, above, not by sendTx.)
             confirmGate: options.confirmGate,
+            // Forward the cancel predicate to wallet.sendTx's pre-sign guard so a
+            // confirm→sign-window cancel aborts before the passkey sheet.
+            isCancelled: options.isCancelled,
           }
 
           // Send with NO_WAIT to get txHash immediately

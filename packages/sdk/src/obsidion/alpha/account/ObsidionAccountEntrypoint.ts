@@ -14,6 +14,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { encodeArguments, FunctionAbi, FunctionCall, FunctionSelector } from "@aztec/stdlib/abi"
 import { AlphaAuthProvider } from "../auth/AlphaAuthProvider.js"
+import { assertNotCancelled } from "../../cancel/abort.js"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { DomainSeparator } from "@aztec/constants"
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
@@ -37,6 +38,13 @@ export interface AlphaSetupParams {
 export interface AlphaEntrypointOptions extends DefaultAccountEntrypointOptions {
   isSetup: boolean
   setupParams?: AlphaSetupParams
+  /**
+   * Cancel predicate, threaded from `ObsidionWallet.sendTx` via `executionOptions`.
+   * Checked immediately before the passkey sign so an off-chain cancel in the
+   * confirm→sign window aborts before the OS sheet. Undefined for callers that
+   * don't wire cancellation (setup, speed-up, cancel) — the guard is then a no-op.
+   */
+  isCancelled?: () => boolean
 }
 
 export class ObsidionAccountEntrypoint implements EntrypointInterface {
@@ -130,6 +138,14 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       entrypointHashedArgs = await HashedValues.fromArgs(encodedArgs)
       payloadHash = appEncodedCallsHash
     }
+
+    // Last cancel checkpoint before the passkey sign. Every awaited pre-sign step
+    // (node round-trips, account checks, and the native hashing above — which can
+    // init Barretenberg on mobile) sits behind this line; the sign itself is the OS
+    // sheet inside `createAuthWit`, un-abortable once up. A cancel landing in the
+    // confirm→sign window throws the marked pre-dispatch AbortError here, so no
+    // sheet appears for an already-cancelled tx.
+    assertNotCancelled({ isCancelled: options.isCancelled })
 
     const combinedPayloadAuthWitness = await this.authProvider.createAuthWit(payloadHash)
 
