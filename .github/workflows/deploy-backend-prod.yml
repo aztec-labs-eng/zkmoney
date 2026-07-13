@@ -1,0 +1,359 @@
+# Prod backend deploy — build service images, push to the immutable obsidion-prod
+# ECR as <service>-<sha>, register a task-def revision, roll each ECS service.
+# A v<semver> tag triggers it; `environment: production` gates on required
+# reviewers (and emits the OIDC subject the prod role trusts). No build cache, so
+# prod images are from-scratch. Mirrors deploy-backend-staging.yml.
+
+name: Deploy backend (prod)
+
+on:
+  push:
+    tags: ["v[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      services:
+        description: "Comma-separated services to roll (empty = all)"
+        required: false
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-backend-prod
+  cancel-in-progress: false
+
+env:
+  AZTEC_VERSION: 4.3.0 # must match pnpm-lock.yaml
+  AWS_REGION: eu-west-2
+  NAME_PREFIX: obsidion-prod
+
+jobs:
+  # Three images, four services — email-registry-jwk-cron shares the
+  # email-registry image (different task-def command).
+  build-images:
+    name: Build + push images
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 90
+    outputs:
+      sha: ${{ steps.short.outputs.sha }}
+      registry: ${{ steps.ecr.outputs.registry }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - id: short
+        run: echo "sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+
+      # inputs.services → images to build (empty/tag-push = all); errors on unknown names.
+      - id: images
+        env:
+          REQUESTED: ${{ inputs.services }}
+        run: |
+          set -euo pipefail
+          declare -A SERVICE_TO_IMAGE=(
+            [fees]=fees
+            [email-registry]=email-registry
+            [email-registry-jwk-cron]=email-registry
+            [account-service]=account-service
+          )
+          declare -A NEED=()
+          if [ -z "${REQUESTED// /}" ]; then
+            NEED=([fees]=1 [email-registry]=1 [account-service]=1)
+          else
+            IFS=',' read -ra SVCS <<< "$REQUESTED"
+            for raw in "${SVCS[@]}"; do
+              s=$(echo "$raw" | xargs)
+              [ -z "$s" ] && continue
+              img="${SERVICE_TO_IMAGE[$s]:-}"
+              if [ -z "$img" ]; then
+                echo "::error::Unknown service '$s'. Valid: ${!SERVICE_TO_IMAGE[*]}"
+                exit 1
+              fi
+              NEED[$img]=1
+            done
+          fi
+          {
+            echo "fees=${NEED[fees]:-0}"
+            echo "email_registry=${NEED[email-registry]:-0}"
+            echo "account_service=${NEED[account-service]:-0}"
+            echo "built=${!NEED[*]}"
+          } >> "$GITHUB_OUTPUT"
+          echo "::notice::Building images: ${!NEED[*]}"
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Restore Aztec installation
+        id: cache-aztec
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
+          restore-keys: |
+            aztec-installation-${{ env.AZTEC_VERSION }}-
+
+      - name: Install Foundry (pinned nightly)
+        run: |
+          set -euo pipefail
+          FOUNDRY_TAG=nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8
+          curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_TAG}/foundry_nightly_linux_amd64.tar.gz" -o /tmp/foundry.tar.gz
+          sudo mkdir -p /opt/foundry/bin
+          sudo tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin
+          rm /tmp/foundry.tar.gz
+          echo "/opt/foundry/bin" >> "$GITHUB_PATH"
+          /opt/foundry/bin/forge --version
+
+      - name: Install Aztec
+        id: install-aztec
+        run: |
+          if [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::notice::aztec install present from cache restore"
+            echo "did_install=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
+          echo "did_install=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save Aztec installation
+        if: steps.install-aztec.outputs.did_install == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      - name: Cache compiled Noir contracts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
+      # Pass 1 --ignore-scripts (artifacts don't exist yet); codegen creates them, then build.
+      - name: Install deps (no scripts)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build Noir contracts
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: pnpm build-contracts
+
+      - name: Codegen TS artifacts
+        run: pnpm codegen
+
+      - name: Build workspace dists
+        run: pnpm --filter @obsidion/sdk build
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Validate prod secrets
+        run: TIER=prod iac/scripts/validate-secrets.sh
+
+      - name: ECR login
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build + push (fees)
+        if: steps.images.outputs.fees == '1'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: iac/backend-compose/Dockerfile.service
+          build-args: |
+            SERVICE_DIR=packages/backend/fees
+            ENTRY=app.ts
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:fees-${{ steps.short.outputs.sha }}
+          push: true
+
+      - name: Build + push (email-registry)
+        if: steps.images.outputs.email_registry == '1'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: iac/backend-compose/Dockerfile.service
+          build-args: |
+            SERVICE_DIR=packages/backend/email-registry
+            ENTRY=app.ts
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:email-registry-${{ steps.short.outputs.sha }}
+          push: true
+
+      - name: Build + push (account-service)
+        if: steps.images.outputs.account_service == '1'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: iac/backend-compose/Dockerfile.service
+          build-args: |
+            SERVICE_DIR=packages/backend/account-service
+            ENTRY=app.ts
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:account-service-${{ steps.short.outputs.sha }}
+          push: true
+
+      - name: Summary
+        run: |
+          {
+            echo "## Built images (sha ${{ steps.short.outputs.sha }})"
+            for s in ${{ steps.images.outputs.built }}; do
+              echo "- \`${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:$s-${{ steps.short.outputs.sha }}\`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  plan-roll:
+    name: Plan rollout
+    needs: build-images
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          REQUESTED: ${{ inputs.services }}
+        run: |
+          set -euo pipefail
+          # kind: service = register + update-service + wait; scheduled = register
+          # only (the EventBridge Scheduler resolves the family to LATEST each fire).
+          ALL=$(jq -nc '[
+            {"name":"fees", "image":"fees", "kind":"service"},
+            {"name":"email-registry", "image":"email-registry", "kind":"service"},
+            {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
+            {"name":"account-service", "image":"account-service", "kind":"service"}
+          ]')
+          if [ -z "${REQUESTED:-}" ]; then
+            echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ASKED=$(echo "$REQUESTED" | jq -Rc 'split(",") | map(sub("^\\s+"; "") | sub("\\s+$"; ""))')
+          FILTERED=$(echo "$ALL" | jq -c --argjson asked "$ASKED" '
+            [.[] | select(.name as $n | $asked | index($n))]
+          ')
+          if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
+            echo "::error::No matching services in '$REQUESTED'. Valid: fees, email-registry, email-registry-jwk-cron, account-service"
+            exit 1
+          fi
+          echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
+
+  # Per service: describe current task def → patch image → register revision →
+  # update-service → wait stable. deployment_circuit_breaker auto-rolls-back.
+  roll-services:
+    name: Roll ${{ matrix.service.name }}
+    needs: [build-images, plan-roll]
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.plan-roll.outputs.matrix) }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Register task definition + (optionally) update service
+        env:
+          CLUSTER: ${{ env.NAME_PREFIX }}-cluster
+          SERVICE: ${{ env.NAME_PREFIX }}-${{ matrix.service.name }}
+          KIND: ${{ matrix.service.kind }}
+          NEW_IMAGE: ${{ needs.build-images.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.service.image }}-${{ needs.build-images.outputs.sha }}
+        run: |
+          set -euo pipefail
+
+          # First deploy pushes images before terraform apply creates the services.
+          if ! aws ecs describe-task-definition --task-definition "$SERVICE" >/dev/null 2>&1; then
+            echo "::warning::$SERVICE task definition not found — skipping roll. Run 'terraform apply' from iac/envs/prod to create it, then re-run this workflow."
+            exit 0
+          fi
+
+          if [ "$KIND" = "service" ]; then
+            STATUS=$(aws ecs describe-services \
+              --cluster "$CLUSTER" --services "$SERVICE" \
+              --query 'services[0].status' --output text 2>/dev/null || echo "MISSING")
+            if [ "$STATUS" != "ACTIVE" ]; then
+              echo "::warning::$SERVICE not ACTIVE (status=$STATUS) — skipping roll. Run 'terraform apply' to create the service."
+              exit 0
+            fi
+          fi
+
+          echo "Rolling $SERVICE ($KIND) → $NEW_IMAGE"
+
+          # Patch the image; strip server-managed fields register-task-definition rejects.
+          OLD=$(aws ecs describe-task-definition --task-definition "$SERVICE" --query taskDefinition)
+          NEW_DEF=$(echo "$OLD" | jq --arg image "$NEW_IMAGE" '
+            .containerDefinitions[0].image = $image
+            | del(
+                .taskDefinitionArn,
+                .revision,
+                .status,
+                .requiresAttributes,
+                .compatibilities,
+                .registeredAt,
+                .registeredBy,
+                .enableFaultInjection
+              )
+          ')
+
+          # Real temp file — AWS CLI v2 rejects piped stdin via file:// ("Invalid JSON received").
+          TD_FILE=$(mktemp)
+          echo "$NEW_DEF" | jq -e . > "$TD_FILE"
+          NEW_ARN=$(aws ecs register-task-definition \
+            --cli-input-json "file://$TD_FILE" \
+            --query 'taskDefinition.taskDefinitionArn' \
+            --output text)
+          rm -f "$TD_FILE"
+          echo "Registered: $NEW_ARN"
+
+          # Scheduled task has no ECS service; registering the revision is the deploy.
+          if [ "$KIND" = "scheduled" ]; then
+            echo "::notice::$SERVICE task def registered ($NEW_ARN). Next scheduled fire picks it up."
+            exit 0
+          fi
+
+          aws ecs update-service \
+            --cluster "$CLUSTER" \
+            --service "$SERVICE" \
+            --task-definition "$NEW_ARN" \
+            --query 'service.serviceName' \
+            --output text
+
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
+          echo "::notice::$SERVICE stable on $NEW_ARN"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## ${{ matrix.service.name }}"
+            echo "- image: \`${{ matrix.service.image }}-${{ needs.build-images.outputs.sha }}\`"
+            echo "- service: \`${{ env.NAME_PREFIX }}-${{ matrix.service.name }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
