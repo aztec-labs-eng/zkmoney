@@ -19,6 +19,32 @@ Nothing here needs AWS access.
 > Networks: `sandbox` (local anvil), `testnet` (Sepolia, chain 11155111), `mainnet` (chain 1). Run
 > whichever job(s) the bring-up needs.
 
+## Setup (from a fresh clone)
+
+**Prerequisites:** Node ≥ 20.10 and pnpm 9.14.4 (`corepack enable`), **yarn** (classic), and
+**Foundry** (`forge`). The last two are the non-obvious ones — building the vendored oxide contracts
+shells out to `yarn install` + `forge build`.
+
+```sh
+git clone --recurse-submodules <repo-url> && cd obsidion-wallet
+pnpm i                            # installs deps AND inits the vendor/oxide submodule (prepare hook)
+node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1-2 min cold)
+```
+
+That is the **whole** setup for Part 2 — the L1 ERC-4337 script pulls only viem + `@oxide/l1-contracts`,
+so it needs no Aztec toolchain and no SDK build.
+
+Part 1 (the L2 deploy) is heavier. Beyond the above it also needs the SDK chain built:
+
+```sh
+pnpm build:backend                # builds the @obsidion/sdk chain (tsc only; no Noir compile)
+```
+
+and, **only when it compiles paylinks** (the default full deploy does), the Aztec toolchain
+(`aztec-up`, which provides `aztec-nargo` + `bb`) — or skip paylinks with
+`--excludes oidcKeyRegistry,paylinkEmail,paylinkDirect`. See `packages/backend/scripts/README.md`
+for the deployer's full env/flag reference.
+
 ## What you provide vs. what we provide
 
 - **You (operator):** a funded EOA. Its L1 key pays gas for every deploy, funds the L2 admin's
