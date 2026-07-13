@@ -104,9 +104,27 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         return
       }
 
-      const storedCompleteAddress = currentAccount.completeAddress
-        ? await CompleteAddress.fromString(currentAccount.completeAddress)
-        : undefined
+      // front-core's `CompleteAddress` is the nightly (v5) parser — the 288-byte
+      // layout. A v4 (320-byte) address parsed here silently misaligns the
+      // publicKeys (→ off-curve `ivpkM`, a cryptic downstream crash). So NEVER
+      // let the v5 parser touch a non-v5 format: only parse a v5 address; for
+      // anything else leave it undefined and let the generation's own wallet
+      // re-derive the (deterministic — same secret + salt) address v4-side. This
+      // is the guard against v5 code processing v4 data.
+      let storedCompleteAddress: CompleteAddress | undefined = undefined
+      if (currentAccount.completeAddress) {
+        const hexChars = currentAccount.completeAddress.replace(/^0x/i, "").length
+        const byteLength = hexChars / 2
+        const format = byteLength === 320 ? "v4" : byteLength === 288 ? "v5" : "unknown"
+        if (format === "v5") {
+          storedCompleteAddress = await CompleteAddress.fromString(currentAccount.completeAddress)
+        } else {
+          console.log(
+            `[Account restore] stored completeAddress is ${format} (${byteLength}B) — not parseable ` +
+              `by the v5 stack; re-deriving via the generation wallet instead of mis-parsing`,
+          )
+        }
+      }
 
       const obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
         secretKey,

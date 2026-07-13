@@ -23,8 +23,7 @@ bincode = "1.3"         # For deserializing bundled CRS files
 acir = { git = "https://github.com/noir-lang/noir.git", rev = "c57152f91260ecdb9faad4efc20abb14b6d2ece7", package = "acir" }
 acvm = { git = "https://github.com/noir-lang/noir.git", rev = "c57152f91260ecdb9faad4efc20abb14b6d2ece7", package = "acvm", features = ["bn254"] }
 
-# NOTE (v5 bump): acir/acvm pinned to noir c57152f9 (aztec 5.0.0-nightly.20260708 noir/noir-repo).
-# Re-verify keccak / transitive crate-version constraints against this rev at first build.
+# keccak 0.2.0 (stable) is compatible with the pinned noir rev.
 
 [profile.release]
 strip = "symbols"
