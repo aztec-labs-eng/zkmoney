@@ -87,7 +87,25 @@ export const FORCE_TEST_EXPIRY_OPTION = true
  */
 export const USE_SPONSOR_FPC = IS_SIMULATOR || process.env.EXPO_PUBLIC_USE_SPONSOR_FPC === "true"
 
-export const NETWORK = process.env.EXPO_PUBLIC_NETWORK ?? Network.TESTNET
+// Normalize the free-form EXPO_PUBLIC_NETWORK once. Absent/empty → testnet (the
+// historical default); an unknown explicit value throws rather than silently
+// resolving to bogus/testnet config, so a typo'd "mainnet" can't ship a
+// mainnet-intended binary pointed at testnet.
+function resolveNetwork(raw: string | undefined): Network {
+  if (!raw) return Network.TESTNET
+  if ((Object.values(Network) as string[]).includes(raw)) return raw as Network
+  throw new Error(
+    `EXPO_PUBLIC_NETWORK="${raw}" is not a valid network ` +
+      `(expected ${Object.values(Network).join(", ")}). Failing fast so a typo cannot ` +
+      `silently ship a misconfigured binary.`,
+  )
+}
+export const NETWORK: Network = resolveNetwork(process.env.EXPO_PUBLIC_NETWORK)
+
+// Build-time gate for the mainnet network entry (R9). A STATIC EXPO_PUBLIC_*
+// read so Metro inlines it; default off, so testnet/sandbox builds never
+// surface or persist a mainnet network. The mainnet-pointer build sets it true.
+export const ENABLE_MAINNET = process.env.EXPO_PUBLIC_ENABLE_MAINNET === "true"
 
 export const USE_HARDCODED_ARTIFACT = process.env.EXPO_PUBLIC_USE_HARDCODED_ARTIFACT !== "false"
 export const USE_LOCAL_ARTIFACT_FOR_TOKEN =
@@ -154,16 +172,22 @@ export const BENCHMARK_POST_URL = toDeviceUrl(
 /** Active rollup id used when resolving tags to L2 addresses. */
 export const ROLLUP_ID = process.env.EXPO_PUBLIC_ROLLUP_ID ?? ""
 
-export const NODE_URL = toDeviceUrl(
-  NETWORK === Network.SANDBOX
-    ? process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL
-    : process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL,
-)
-export const L1_RPC_URL = toDeviceUrl(
-  NETWORK === Network.SANDBOX
-    ? process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL
-    : process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "",
-)
+// Per-network node + L1-RPC pointers. Static EXPO_PUBLIC_* reads (Metro inlines
+// only static member access), so each network's var is named literally. Mainnet
+// node URL defaults empty — the arm exists; the value is filled by the mainnet
+// build profile and asserted non-empty in the release guard below.
+const NODE_URL_BY_NETWORK: Record<Network, string> = {
+  [Network.SANDBOX]: process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL,
+  [Network.TESTNET]: process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL,
+  [Network.MAINNET]: process.env.EXPO_PUBLIC_NODE_URL_MAINNET ?? "",
+}
+const L1_RPC_URL_BY_NETWORK: Record<Network, string> = {
+  [Network.SANDBOX]: process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL,
+  [Network.TESTNET]: process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "",
+  [Network.MAINNET]: process.env.EXPO_PUBLIC_L1_RPC_URL_MAINNET ?? CORE_L1_RPC_URL.MAINNET,
+}
+export const NODE_URL = toDeviceUrl(NODE_URL_BY_NETWORK[NETWORK])
+export const L1_RPC_URL = toDeviceUrl(L1_RPC_URL_BY_NETWORK[NETWORK])
 
 // Set on process.env so SDK constants pick them up
 if (EMAIL_REGISTRY_URL) process.env.EMAIL_REGISTRY_URL = EMAIL_REGISTRY_URL
@@ -242,6 +266,39 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
       manifestUrl: localOxideManifestUrl,
       version: process.env.EXPO_PUBLIC_OXIDE_VERSION || "v4",
       expectedGitSha: process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA || undefined,
+    }
+  }
+  if (NETWORK === Network.MAINNET) {
+    // Design B: the mainnet profile is env-supplied via static EXPO_PUBLIC reads
+    // (so Metro inlines them), NOT a baked OXIDE_ENV_PROFILES constant — the prod
+    // manifest URL isn't published yet. Version defaults to the same-sha "v4" cut
+    // (already allowlisted). A mainnet build with no manifest pointer must fail
+    // here rather than boot pointer-less; manifest-incompatible is made fatal
+    // downstream (OxideEnvRegistryClient prod-schema gate).
+    const mainnetManifestUrl = process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET
+    if (!mainnetManifestUrl) {
+      throw new Error(
+        "EXPO_PUBLIC_NETWORK=mainnet requires EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET " +
+          "(plus _EXPECTED_GIT_SHA_MAINNET). A mainnet build must not boot without an oxide " +
+          "manifest pointer.",
+      )
+    }
+    // The same-sha pin is a real-funds safety input, not an optional hint: the
+    // prod manifest gate only checks the gitSha when one is supplied, so a
+    // missing pin silently degrades mainnet validation to schema-only and would
+    // accept a wrong deploy cut. Require it here (the sync writer requires it too).
+    const mainnetExpectedGitSha = process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET
+    if (!mainnetExpectedGitSha) {
+      throw new Error(
+        "EXPO_PUBLIC_NETWORK=mainnet requires EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET — the " +
+          "same-sha parity pin. Without it the mainnet manifest gate degrades to schema-only and " +
+          "would accept a manifest from a different, incompatible deploy cut.",
+      )
+    }
+    return {
+      manifestUrl: toDeviceUrl(mainnetManifestUrl),
+      version: process.env.EXPO_PUBLIC_OXIDE_VERSION_MAINNET || "v4",
+      expectedGitSha: mainnetExpectedGitSha,
     }
   }
   const shipped = OXIDE_ENV_PROFILES[NETWORK as Network]
@@ -347,6 +404,23 @@ if (!__DEV__) {
       "EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=true is only allowed with a private/local " +
         "account-service URL.",
     )
+  }
+  // A mainnet release binary must ship with its build-baked pointers filled: the
+  // HTTPS guard above only checks non-empty URLs, so an empty mainnet pointer
+  // passes silently and ships misconfigured. Scoped to mainnet so testnet/sandbox
+  // (which tolerate an empty L1_RPC_URL today) stay byte-for-byte unchanged. The
+  // oxide manifest URL and same-sha gitSha are enforced (thrown on empty) by the
+  // profile resolver above; version defaults to the allowlisted v4.
+  if (NETWORK === Network.MAINNET) {
+    const missing = Object.entries({ NODE_URL, L1_RPC_URL, ACCOUNT_SERVICE_URL })
+      .filter(([, url]) => url === "")
+      .map(([name]) => name)
+    if (missing.length > 0) {
+      throw new Error(
+        `Mainnet release build is missing required pointer(s): ${missing.join(", ")}. ` +
+          "Set the corresponding EXPO_PUBLIC_*_MAINNET vars before building.",
+      )
+    }
   }
 }
 

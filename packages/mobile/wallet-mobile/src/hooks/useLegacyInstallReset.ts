@@ -13,10 +13,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage"
 import { http, createPublicClient, type Address, type PublicClient } from "viem"
 import { getUser } from "@oxide/l1-contracts"
 import { composeWireNameHash, normalizeTag, useAccountContext } from "@obsidion/front-core"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import { generate } from "random-words"
 
-import { L1_RPC_URL, OXIDE_ENV_OVERRIDE } from "../config"
+import { L1_RPC_URL } from "../config"
 import { TARGET_CHAIN } from "../wallet/config"
 import { deriveBootstrapKey } from "../platform/oxide/oxideAccountKeys"
 import { createOxideL1Reader } from "../platform/oxide/oxideRegistrationDeps"
@@ -56,14 +56,7 @@ export function useLegacyInstallReset(): void {
         const marker = `${MARKER_PREFIX}${l2Address}`
         if (await AsyncStorage.getItem(marker)) return
 
-        const manifestResponse = await fetch(OXIDE_ENV_OVERRIDE.manifestUrl)
-        if (!manifestResponse.ok) {
-          throw new Error(`legacy reset: oxide manifest HTTP ${manifestResponse.status}`)
-        }
-        const { tuple } = extractOxideEnvTuple(
-          await manifestResponse.json(),
-          OXIDE_ENV_OVERRIDE.version,
-        )
+        const tuple = await loadOxideManifestTuple()
         if (!tuple.registry || !tuple.accountFactory || !tuple.ensDomain) {
           throw new Error("legacy reset: oxide manifest lacks registry/accountFactory/ensDomain")
         }

@@ -12,7 +12,7 @@
 import { useCallback } from "react"
 import { type Hex, type PublicClient, createPublicClient, http } from "viem"
 import { useAccountContext } from "@obsidion/front-core"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 
 import {
   ACCOUNT_SERVICE_TEST_MODE,
@@ -68,16 +68,9 @@ export function useOxideAccountRegistration() {
       const l2Address = account?.getAddress().toString()
       if (!l2Address) throw new Error("a1 onboarding: account address unavailable")
 
-      // Resolve the a1 env tuple from the pinned dev manifest (one-shot fetch,
-      // same extractor ContractService uses at runtime).
-      const manifestResponse = await fetch(OXIDE_ENV_OVERRIDE.manifestUrl)
-      if (!manifestResponse.ok) {
-        throw new Error(`a1 onboarding: oxide manifest HTTP ${manifestResponse.status}`)
-      }
-      const { tuple } = extractOxideEnvTuple(
-        await manifestResponse.json(),
-        OXIDE_ENV_OVERRIDE.version,
-      )
+      // Resolve the a1 env tuple from the pinned manifest via the shared loader
+      // (mainnet prod gate applied; testnet/sandbox unchanged).
+      const tuple = await loadOxideManifestTuple()
       const publicClient = createPublicClient({
         chain: TARGET_CHAIN,
         transport: http(L1_RPC_URL),

@@ -60,12 +60,19 @@ export function isL1AddressesLoaded(): boolean {
 // so this bakes the active NETWORK's value once at module load.
 export const TOKEN_DECIMALS = tokenDecimalsForNetwork(NETWORK as Network)
 
-/** Called once at app startup after ContractService fetches the registry. */
-export function setL1Addresses(addresses: { token: string; portal: string; factory: string }) {
+/**
+ * Called once at app startup after ContractService fetches the registry.
+ * `factory` is optional: the CREATE2 stealth factory is retired, so mainnet's
+ * L1 registry block carries only token/portal.
+ */
+export function setL1Addresses(addresses: { token: string; portal: string; factory?: string }) {
   _l1Token = addresses.token as Address
   _l1Portal = addresses.portal as Address
-  _l1Factory = addresses.factory as Address
-  console.log(`[L1 Addresses] token=${_l1Token}, portal=${_l1Portal}, factory=${_l1Factory}`)
+  _l1Factory = addresses.factory ? (addresses.factory as Address) : null
+  console.log(
+    `[L1 Addresses] token=${_l1Token}, portal=${_l1Portal}` +
+      (_l1Factory ? `, factory=${_l1Factory}` : ""),
+  )
 }
 
 export const APP_METADATA = {

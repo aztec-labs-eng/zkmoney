@@ -11,8 +11,10 @@ import { BlockNumber } from "@aztec/foundation/branded-types"
 
 export const DEFAULT_TESTNET_NAME = Network.TESTNET
 export const DEFAULT_SANDBOX_NAME = Network.SANDBOX
+export const DEFAULT_MAINNET_NAME = Network.MAINNET
 export const DEFAULT_TESTNET_NODE_URL = TESTNET_NODE_URL
 export const DEFAULT_TESTNET_L1_RPC_URL = L1_RPC_URL.SEPOLIA
+export const DEFAULT_MAINNET_L1_RPC_URL = L1_RPC_URL.MAINNET
 
 export interface NetworkConfig {
   name: string
@@ -26,9 +28,12 @@ export interface NetworkConfig {
 }
 
 export interface NetworkStorageConfig {
-  env: "production" | "development"
+  /** The active network this build runs as — drives which default entry is `current`. */
+  activeNetwork: Network
   nodeUrl?: string
   l1RpcUrl?: string
+  /** Build-flag gate for the mainnet default entry; off keeps testnet installs mainnet-free (R9). */
+  enableMainnet?: boolean
 }
 
 export class NetworkStorage {
@@ -68,37 +73,24 @@ export class NetworkStorage {
    */
   private syncStoredConfigsWithRuntime(configs: Record<string, NetworkConfig>): boolean {
     const cfg = this.runtimeConfig
+    const active = configs[cfg.activeNetwork]
+    if (!active) return false
+
     let changed = false
-
-    if (cfg.env === "development") {
-      const sandbox = configs[DEFAULT_SANDBOX_NAME]
-      if (sandbox && cfg.nodeUrl && sandbox.nodeUrl !== cfg.nodeUrl) {
-        sandbox.nodeUrl = cfg.nodeUrl
-        sandbox.id = ""
-        changed = true
-      }
-      if (sandbox && cfg.l1RpcUrl && sandbox.l1RpcUrl !== cfg.l1RpcUrl) {
-        sandbox.l1RpcUrl = cfg.l1RpcUrl
-        changed = true
-      }
-    } else {
-      const testnet = configs[DEFAULT_TESTNET_NAME]
-      if (testnet && cfg.nodeUrl && testnet.nodeUrl !== cfg.nodeUrl) {
-        testnet.nodeUrl = cfg.nodeUrl
-        testnet.id = ""
-        changed = true
-      }
-      if (testnet && cfg.l1RpcUrl && testnet.l1RpcUrl !== cfg.l1RpcUrl) {
-        testnet.l1RpcUrl = cfg.l1RpcUrl
-        changed = true
-      }
+    if (cfg.nodeUrl && active.nodeUrl !== cfg.nodeUrl) {
+      active.nodeUrl = cfg.nodeUrl
+      active.id = ""
+      changed = true
     }
-
+    if (cfg.l1RpcUrl && active.l1RpcUrl !== cfg.l1RpcUrl) {
+      active.l1RpcUrl = cfg.l1RpcUrl
+      changed = true
+    }
     return changed
   }
 
   private getDefaultNetworks(config: NetworkStorageConfig): NetworkConfig[] {
-    return [
+    const networks: NetworkConfig[] = [
       {
         name: DEFAULT_TESTNET_NAME,
         displayName: Network.TESTNET,
@@ -107,7 +99,7 @@ export class NetworkStorage {
         type: Network.TESTNET,
         nodeUrl: DEFAULT_TESTNET_NODE_URL,
         l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
-        current: config.env === "production",
+        current: config.activeNetwork === Network.TESTNET,
       },
       {
         name: DEFAULT_SANDBOX_NAME,
@@ -117,9 +109,25 @@ export class NetworkStorage {
         type: Network.SANDBOX,
         nodeUrl: config.nodeUrl ?? AZTEC_NODE_URL,
         l1RpcUrl: config.l1RpcUrl ?? L1_RPC_URL.LOCAL,
-        current: config.env === "development",
+        current: config.activeNetwork === Network.SANDBOX,
       },
     ]
+    // Gated behind the mainnet build flag (U4): a fresh testnet/sandbox install
+    // must not persist a mainnet row (R9). Node URL rides the active-network
+    // `config.nodeUrl` like sandbox; L1 defaults to the public mainnet RPC.
+    if (config.enableMainnet) {
+      networks.push({
+        name: DEFAULT_MAINNET_NAME,
+        displayName: Network.MAINNET,
+        description: "Aztec Mainnet",
+        id: "",
+        type: Network.MAINNET,
+        nodeUrl: config.nodeUrl ?? "",
+        l1RpcUrl: DEFAULT_MAINNET_L1_RPC_URL,
+        current: config.activeNetwork === Network.MAINNET,
+      })
+    }
+    return networks
   }
 
   public async getNetwork(): Promise<NetworkConfig> {
@@ -172,9 +180,12 @@ export class NetworkStorage {
     }, {} as Record<string, NetworkConfig>)
   }
 
+  // Testnet AND mainnet are production (native prover on, long tx timeout); only
+  // the local sandbox is not. The one genuinely per-network value (`l1ChainId`)
+  // is selected by `network.type` at its call site, not via this flag.
   public async isProd(): Promise<boolean> {
     const network = await this.getNetwork()
-    return network.type === Network.TESTNET
+    return network.type !== Network.SANDBOX
   }
 
   public async getNetworkId(nodeUrl: string): Promise<string> {

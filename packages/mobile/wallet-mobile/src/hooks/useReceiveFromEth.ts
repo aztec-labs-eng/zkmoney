@@ -45,9 +45,9 @@ import {
 import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
 import { depositFeeProps } from "./depositFeeProps"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
-import { L1_RPC_URL, NETWORK, OXIDE_ENV_OVERRIDE } from "../config"
+import { L1_RPC_URL, NETWORK } from "../config"
 import { asyncStorageAdapter } from "../platform"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { Network, readDepositFee, resolveSipaAddress } from "@obsidion/sdk"
 import type { WalletItemData } from "../../modules/native-ui"
@@ -172,8 +172,7 @@ export function useReceiveFromEth({
     let cancelled = false
     void (async () => {
       try {
-        const manifest = await (await fetch(OXIDE_ENV_OVERRIDE.manifestUrl)).json()
-        const { tuple: resolved } = extractOxideEnvTuple(manifest, OXIDE_ENV_OVERRIDE.version)
+        const resolved = await loadOxideManifestTuple()
         if (cancelled) return
         setTuple(resolved)
         if (resolved.depositFeeStore && resolved.token) {

@@ -54,6 +54,10 @@
       "token": "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
       "portal": "0xa2d6695b8DEA539dCaE87479E67De3875D652700",
       "factory": "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
+    },
+    "mainnet": {
+      "token": "",
+      "portal": ""
     }
   }
 }

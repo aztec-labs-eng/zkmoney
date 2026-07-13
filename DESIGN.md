@@ -673,6 +673,7 @@ Two blocks carry the values:
   plus the additive `relayerAddress` (oxide's hosted-relayer EOA, carried in `current`) — roll with
   every redeploy, so — like the attestation triple — they are read from `current` only; a stray
   `shared` copy is ignored.
+- **Mainnet prod schema (fail-closed).** On `Network.MAINNET`, `extractOxideEnvTuple` requires the *full* set of fields the live app reads — a numeric `rollupVersion`, plus `registry` / `ensDomain` / `accountFactory` / `entryPoint` / `pool` / `depositFeeStore` / `resolverGatewayUrl` / `l2SipaBroadcaster` — and a **matching `gitSha`**, all of which are optional/absent-tolerant on testnet. A partial or wrong-sha mainnet manifest is fatal at the parser (the shared chokepoint every consumer routes through), not a mid-flow surprise after boot. Mainnet supplies its profile via env (`EXPO_PUBLIC_OXIDE_*_MAINNET`, Design B — §3.4) rather than a baked `OXIDE_ENV_PROFILES` default; `resolverProofVerifier` stays excluded (no live consumer). See §5.7.
 
 Consumers of the canonical parser:
 
@@ -791,7 +792,7 @@ mobile-compatible deps without source modification.
 **Metro resolution** aliases `@obsidion/core/types` and `@obsidion/core/constants` to source files
 so Metro does not fall through to compiled `dist/` paths.
 
-**Oxide env selector.** `EXPO_PUBLIC_OXIDE_ENV` (`staging` default, plus `dev`, `local`, or `sandbox`) picks which oxide manifest (§3.2.1) the wallet resolves at runtime, with no source edit; `EXPO_PUBLIC_OXIDE_VERSION` optionally re-pins the stream but is allowlisted to the parity-verified `{v4}` — any other value fails fast at config load (the vendored artifacts match exactly one deployed bytecode lineage). `local`/`sandbox` uses `EXPO_PUBLIC_OXIDE_MANIFEST_URL` or defaults to `http://localhost:8082/oxide/sandbox.json`, passed through the physical-device `EXPO_PUBLIC_DEV_MACHINE_IP` rewrite like the other local service URLs. `wallet-mobile/src/config.ts` turns the selection into one `OXIDE_ENV_OVERRIDE` profile and feeds that single value to **both** the release guards (via `resolveOxideEnvProfile`'s override arg) and the runtime `ContractService` (set on `contractServiceOptions.oxideEnvProfile` in `app/_layout.tsx`), so the guarded URL and the fetched URL can never diverge. `dev.json` and local `sandbox.json` are blocked from a release binary unless the local-smoke escape hatch `EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true` is set (§5.4).
+**Oxide env selector.** `EXPO_PUBLIC_OXIDE_ENV` (`staging` default, plus `dev`, `local`, or `sandbox`) picks which oxide manifest (§3.2.1) the wallet resolves at runtime, with no source edit; `EXPO_PUBLIC_OXIDE_VERSION` optionally re-pins the stream but is allowlisted to the parity-verified `{v4}` — any other value fails fast at config load (the vendored artifacts match exactly one deployed bytecode lineage). `local`/`sandbox` uses `EXPO_PUBLIC_OXIDE_MANIFEST_URL` or defaults to `http://localhost:8082/oxide/sandbox.json`, passed through the physical-device `EXPO_PUBLIC_DEV_MACHINE_IP` rewrite like the other local service URLs. `wallet-mobile/src/config.ts` turns the selection into one `OXIDE_ENV_OVERRIDE` profile and feeds that single value to **both** the release guards (via `resolveOxideEnvProfile`'s override arg) and the runtime `ContractService` (set on `contractServiceOptions.oxideEnvProfile` in `app/_layout.tsx`), so the guarded URL and the fetched URL can never diverge. `dev.json` and local `sandbox.json` are blocked from a release binary unless the local-smoke escape hatch `EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true` is set (§5.4). On **mainnet** the profile is env-supplied rather than defaulted (Design B): `EXPO_PUBLIC_OXIDE_{MANIFEST_URL,VERSION,EXPECTED_GIT_SHA}_MAINNET` feed the same override arm, and the manifest is validated against the strict prod schema with a fatal same-sha `gitSha` (§3.2.1) — a wrong/partial mainnet manifest fails closed at boot rather than degrading to empty rows with real funds. Which network a build targets is `EXPO_PUBLIC_NETWORK`, and the mainnet arm additionally requires `EXPO_PUBLIC_ENABLE_MAINNET=true` — a shipped testnet build carries all mainnet code gated off (§5.7).
 
 #### 3.4.1 On-device PXE bootstrap
 
@@ -2104,7 +2105,7 @@ Capabilities:
 - `--registryPath` — override the registry JSON location.
 - `--recompilePaylinks` — offline recompile only, no on-chain txs.
 
-Env: `ADMIN_SECRET_KEY`, `GOOGLE_CLIENT_ID`, `BACKEND_URL`, `L1_RPC_URL_TESTNET`.
+Env: `ADMIN_SECRET_KEY`, `GOOGLE_CLIENT_ID`, `BACKEND_URL`, `L1_RPC_URL_TESTNET`. Per-network defaults (node URL, L1 RPC, `L1_CHAIN_ID`) resolve from the active `NETWORK`; the mainnet arm reads `NODE_URL_MAINNET` / `L1_RPC_URL_MAINNET` (chain 1) and refuses to fall back to a testnet default (§5.7).
 
 ### 5.3 The address-registry pattern
 
@@ -2114,13 +2115,14 @@ contract addresses. Schema (per version key, e.g. `"0.1.0"`):
 ```jsonc
 {
   "0.1.0": {
-    "adminAccount":     { "address": { "testnet": "0x…", "sandbox": "0x…" }, "artifactHash": "0x…" },
+    "adminAccount":     { "address": { "testnet": "0x…", "mainnet": "0x…" }, "artifactHash": "0x…" },
     "sponsorFPC":       { … },
     "obsidionFPC":      { … },
     "oidcKeyRegistry":  { … },
     "passwordFPC":      { … },
     "assertedToken":    { … },
-    "l1Addresses":      { "testnet": { "factory": "0x…", "paymaster": "0x…", "portal": "0x…", "token": "0x…" } }
+    "l1Addresses":      { "testnet": { "factory": "0x…", "paymaster": "0x…", "portal": "0x…", "token": "0x…" },
+                          "mainnet": { "portal": "…", "token": "…" } }
   }
 }
 ```
@@ -2134,6 +2136,12 @@ boot and resolve contracts by network + name.
 (`packages/backend/account-service/scripts/deploy-and-fund.local.ts`, per `docs/deploy-runbook.md`)
 writes them there so the registry file is the single deploy handoff, and `sync-from-oxide` preserves
 them (it overwrites only `token`/`portal`).
+
+Every address map carries a **mainnet** key, present-and-blank until cutover; `sync-from-oxide`
+patches the oxide-owned rows (`assertedToken`, `l1Addresses.{token,portal}`) and the rest come from
+the mainnet L2 deployment (§5.7). Reading an empty mainnet slot fails closed rather than being taken
+as a resolved address — a mainnet `ContractService` refuses tuple-less empty `token`/`portal`, and
+`initFPC()` throws without `sponsorFPC`.
 
 ### 5.4 Mobile release
 
@@ -2175,6 +2183,20 @@ The current pin (`c92f24e`, oxide's mainnet-prod cut) is interface-identical to 
 
 `scripts/nuke-and-rebuild.sh` is the documented escape hatch when the build chain (core → contracts
 → vendored oxide L1 artifacts → sdk → backend) drifts out of sync.
+
+### 5.7 Mainnet migration
+
+Mainnet is a recognized network everywhere the code branches on environment, but no shipped build turns it on. The goal is that bring-up is **publish a manifest, fill in values, flip a flag** — not a code scramble at cutover. The operational master — every value slot, its owner, where it's set, and what a dry run can and can't prove — is [`docs/mainnet-migration-checklist.md`](docs/mainnet-migration-checklist.md); the per-service `.env.mainnet.example` templates are its executable form (present-and-blank, no secrets). This section is the design behind that checklist.
+
+**Three-network model.** `Network` is `{ testnet, sandbox, mainnet }`. Runtime config is selected by the **active network**, not by an `isProd`/`type===TESTNET` proxy: `isProd` means `network !== SANDBOX`, so testnet and mainnet share the production prover and the production tx-timeout, and sandbox alone gets the dev-fast path. The *only* per-network runtime axis is `l1ChainId` — `MAINNET → 1`, `TESTNET → Sepolia`, `SANDBOX → local` — selected by a three-way on `network.type`. Collapsing any of these into a two-way (the old `isProd === TESTNET` shape) silently runs mainnet on the sandbox chain id with the prover off, so they move together.
+
+**Gated off in testnet builds (parity).** A shipped testnet build carries all mainnet code paths but never activates them: the mobile `getDefaultNetworks` adds the mainnet entry only when the build-baked `EXPO_PUBLIC_ENABLE_MAINNET=true`, and every mainnet arm (node/L1-RPC table, oxide profile, registry rows) defaults empty/inert. A fresh testnet install's persisted `NetworkStorage` config is byte-for-byte what it was before mainnet existed.
+
+**Where values live.** Four classes, by how you change them: **build-baked** mobile `EXPO_PUBLIC_*` reads (need a new App-Store-reviewed binary — `NETWORK`, `ENABLE_MAINNET`, node/L1-RPC, the Design-B oxide pointers, backend URLs); **backend runtime env** (`NETWORK=mainnet`, `NODE_URL_MAINNET`, `L1_RPC_URL_MAINNET`, `L1_CHAIN_ID=1`, account-service operator KMS ARNs, fees signer); **runtime-fetched** (the oxide manifest content, plus the `token`/`portal`/`assertedToken` registry rows patched by `sync-from-oxide` under a mandatory `OXIDE_EXPECTED_GIT_SHA` strict-schema preflight); and **cutover blockers `sync` does not write** — `sponsorFPC` / `obsidionFPC` / `oidcKeyRegistry` / `passwordFPC` / `adminAccount`, which come from the mainnet L2 deployment and without which `initFPC()` throws at boot. The hard-required build-baked pointers are covered by a Release non-empty assertion at config load so a forgotten var fails the build rather than shipping misconfigured.
+
+**Oxide profile — Design B.** Mainnet does not bundle a manifest URL; it is env-supplied (`EXPO_PUBLIC_OXIDE_*_MAINNET`) and pinned to **v4 at the same gitSha** as the live cut, so no re-vendor, re-pin, class-id regen, or allowlist widening is needed. On mainnet `extractOxideEnvTuple` enforces the full prod schema and a fatal same-sha `gitSha` (§3.2.1) — a wrong or partial manifest fails closed rather than degrading to empty registry rows with real funds.
+
+**What prep does not give you.** Token decimals are flat-18 on every network already (§3.2.1); the account-service onboarding gate needs the L1 P256/EIP-7951 precompile live on mainnet; mainnet withdrawal finalization is **oxide-hosted** (there is no wallet-operated mainnet relayer — only a cutover check that oxide's is live + funded). A testnet-pointed "shadow" build validates config-boot / oxide-profile / tag-resolution but is hardwired to chain 1, so its L2 send is best-effort and the L1 legs, real fee path, and live-token behavior are proven only at the staged-mainnet smoke — the checklist carries that residue with each item's validation.
 
 ---
 

@@ -174,11 +174,14 @@ export class ContractService {
 
   /**
    * The oxide env-registry client for this instance, or null when no profile
-   * applies (sandbox, mainnet, deploy mode, explicit opt-out). Construction is
-   * lazy and never fetches — consumers drive the lifecycle via initialize()
-   * (front-core provider, relayer boot) and refresh() (failure / foreground /
-   * interval triggers). Direct tuple consumers (TEE connect paths) must take
-   * enclaveUrl AND portal from ONE getCurrentTuple() snapshot.
+   * applies (sandbox, deploy mode, explicit opt-out). Construction is lazy and
+   * never fetches — consumers drive the lifecycle via initialize() (front-core
+   * provider, relayer boot) and refresh() (failure / foreground / interval
+   * triggers). Direct tuple consumers (TEE connect paths) must take enclaveUrl
+   * AND portal from ONE getCurrentTuple() snapshot. On mainnet the client
+   * enforces the strict prod manifest schema + fatal same-sha gitSha
+   * (requireProdSchema) so a wrong manifest fails closed rather than degrading
+   * to empty registry rows with real funds.
    */
   public getOxideClient(): OxideEnvRegistryClient | null {
     if (!this.oxideProfile) return null
@@ -187,6 +190,7 @@ export class ContractService {
         profile: this.oxideProfile,
         fetchFunction: this.fetch,
         storage: this.storage ?? undefined,
+        requireProdSchema: this.network === Network.MAINNET,
       })
     }
     return this.oxideClient
@@ -407,7 +411,8 @@ export class ContractService {
    * from the manifest (read-time overlay). `factory`/`resolver` are
    * obsidion-owned, absent from the manifest, and always come from the
    * registry. No tuple (sandbox / manifest down with no cache) → raw registry
-   * values, whole-source.
+   * values, whole-source — except mainnet, which fails closed when those raw
+   * values are the empty placeholders (no valid deployment to boot against).
    */
   public async getL1Addresses(): Promise<{
     token: string
@@ -417,7 +422,18 @@ export class ContractService {
   }> {
     const l1 = await this.getRegistryL1Addresses()
     const tuple = await this.resolveOxideTuple()
-    if (!tuple) return l1
+    if (!tuple) {
+      if (this.network === Network.MAINNET) {
+        const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
+        if (!L1_ADDRESS.test(l1.token) || !L1_ADDRESS.test(l1.portal)) {
+          throw new Error(
+            "mainnet L1 token/portal are unresolved — no oxide tuple and the registry values are " +
+              "empty/malformed; refusing to boot with placeholder addresses",
+          )
+        }
+      }
+      return l1
+    }
     return {
       token: tuple.token,
       portal: tuple.portal,

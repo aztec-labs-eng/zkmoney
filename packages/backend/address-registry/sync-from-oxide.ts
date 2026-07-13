@@ -1,6 +1,10 @@
 import { readFileSync, writeFileSync, renameSync, rmSync } from "fs"
 import { pathToFileURL } from "url"
-import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
+import { CONTRACT_SERVICE_VERSION, Network } from "@obsidion/core/constants"
+// The aztec-free leaf validator. Used ONLY as the mainnet preflight (strict prod
+// schema + fatal same-sha gitSha) — the narrow extractOxideAddresses below still
+// does the address lift. core is a leaf, so this drags no @aztec/* into the tsx run.
+import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 
 // Pull oxide's per-version contract addresses into the served
 // deployed-contracts.json — the DEMOTED role of this script.
@@ -46,25 +50,39 @@ import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 // script. A shared fixture (contracts/test/oxide/fixtures/manifest.json) is
 // asserted by BOTH test suites so the two extractors cannot silently diverge.
 //
-// This patches ONLY the oxide-owned fields of a pinned version into the testnet
-// slot. obsidion stays authoritative over its served file: factory, the FPCs,
-// paylink, oidcKeyRegistry, etc. are never touched. The write is atomic and
-// fail-closed — on any malformed/missing input nothing is written, so the
-// last-good file keeps serving.
+// This patches ONLY the oxide-owned fields of a pinned version into the target
+// network slot (default testnet; SYNC_TARGET_NETWORK=mainnet targets mainnet).
+// obsidion stays authoritative over its served file: factory, the FPCs, paylink,
+// oidcKeyRegistry, etc. are never touched. The write is atomic and fail-closed —
+// on any malformed/missing input nothing is written, so the last-good file keeps
+// serving.
 //
 // Manual run (transition window only — see the deletion banner above):
 //   OXIDE_ENV_REGISTRY_URL=https://.../testnet.json OXIDE_VERSION=v4 pnpm sync
+// Mainnet writes real-money addresses, so they require a gitSha input and pass a
+// strict prod-schema + same-sha preflight before any write:
+//   SYNC_TARGET_NETWORK=mainnet OXIDE_EXPECTED_GIT_SHA=<sha> \
+//     OXIDE_ENV_REGISTRY_URL=https://.../prod.json OXIDE_VERSION=v4 pnpm sync
 
-/** The network slot oxide values are mapped into. */
-export const TARGET_NETWORK = "testnet"
+/** Default network slot oxide values map into; override via SYNC_TARGET_NETWORK. */
+export const DEFAULT_TARGET_NETWORK: Network = Network.TESTNET
+
+/** Resolve the target slot from SYNC_TARGET_NETWORK: absent → testnet; unknown → throw (fail closed). */
+export function resolveTargetNetwork(raw: string | undefined): Network {
+  if (!raw) return DEFAULT_TARGET_NETWORK
+  if ((Object.values(Network) as string[]).includes(raw)) return raw as Network
+  throw new Error(
+    `SYNC_TARGET_NETWORK="${raw}" is not a valid network (expected ${Object.values(Network).join(", ")})`,
+  )
+}
 
 /** Oxide-owned values lifted from a single env-registry version's `current` tuple. */
 export interface OxideAddresses {
-  /** L1 ERC-20 token address (`l1Addresses.testnet.token`). */
+  /** L1 ERC-20 token address (`l1Addresses.<target>.token`). */
   token: string
-  /** L1 TEE portal address (`l1Addresses.testnet.portal`). */
+  /** L1 TEE portal address (`l1Addresses.<target>.portal`). */
   portal: string
-  /** L2 asserted-token address (`assertedToken.address.testnet`). */
+  /** L2 asserted-token address (`assertedToken.address.<target>`). */
   l2Token: string
 }
 
@@ -77,6 +95,10 @@ export interface SyncOptions {
   registryPath: string
   /** Contract-version key holding assertedToken (defaults to CONTRACT_SERVICE_VERSION). */
   contractVersion?: string
+  /** Network slot to patch (default testnet). Mainnet triggers the strict preflight. */
+  targetNetwork?: Network
+  /** Required for a mainnet sync: the manifest `gitSha` must equal this (same-sha parity). */
+  expectedGitSha?: string
   /** Abort the fetch after this many ms so a hung registry can't stall a deploy (default 15000). */
   timeoutMs?: number
   /** Injectable fetch for testing; defaults to the global fetch. */
@@ -159,7 +181,7 @@ export function applyOxideAddresses(
   deployed: Record<string, unknown>,
   oxide: OxideAddresses,
   contractVersion: string = CONTRACT_SERVICE_VERSION,
-  network: string = TARGET_NETWORK,
+  network: string = DEFAULT_TARGET_NETWORK,
 ): Record<string, unknown> {
   const versionBlock = deployed[contractVersion]
   if (!isRecord(versionBlock)) {
@@ -208,6 +230,7 @@ export function applyOxideAddresses(
  * last-good file in place. Returns the values that were applied.
  */
 export async function syncFromOxide(opts: SyncOptions): Promise<OxideAddresses> {
+  const targetNetwork = opts.targetNetwork ?? DEFAULT_TARGET_NETWORK
   const fetchImpl = opts.fetchImpl ?? fetch
   const res = await fetchImpl(opts.registryUrl, {
     signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS),
@@ -216,13 +239,27 @@ export async function syncFromOxide(opts: SyncOptions): Promise<OxideAddresses> 
     throw new Error(`oxide env registry: fetch ${opts.registryUrl} returned HTTP ${res.status}`)
   }
   const manifest: unknown = await res.json()
+
+  // Mainnet writes real-money addresses: run the canonical strict validator
+  // (full prod schema + fatal same-sha gitSha) BEFORE lifting any value, so a
+  // gitSha-mismatched or partial manifest fails closed with nothing written.
+  if (targetNetwork === Network.MAINNET) {
+    if (!opts.expectedGitSha) {
+      throw new Error("mainnet sync requires OXIDE_EXPECTED_GIT_SHA (same-sha parity)")
+    }
+    extractOxideEnvTuple(manifest, opts.version, {
+      requireProdSchema: true,
+      expectedGitSha: opts.expectedGitSha,
+    })
+  }
+
   const oxide = extractOxideAddresses(manifest, opts.version)
 
   const current: unknown = JSON.parse(readFileSync(opts.registryPath, "utf8"))
   if (!isRecord(current)) {
     throw new Error(`deployed-contracts.json: ${opts.registryPath} is not a JSON object`)
   }
-  const next = applyOxideAddresses(current, oxide, opts.contractVersion)
+  const next = applyOxideAddresses(current, oxide, opts.contractVersion, targetNetwork)
 
   // Write to a same-directory temp then rename so the swap is atomic on one
   // filesystem; clean up the temp if the rename never lands (fail closed).
@@ -260,12 +297,15 @@ function getErrorMessage(error: unknown): string {
 async function main(): Promise<void> {
   const registryPath = process.env.DEPLOYED_CONTRACTS_PATH ?? "deployed-contracts.json"
   try {
+    const targetNetwork = resolveTargetNetwork(process.env.SYNC_TARGET_NETWORK)
     const oxide = await syncFromOxide({
       registryUrl: requireHttpUrl("OXIDE_ENV_REGISTRY_URL"),
       version: requireEnv("OXIDE_VERSION"),
       registryPath,
+      targetNetwork,
+      expectedGitSha: process.env.OXIDE_EXPECTED_GIT_SHA,
     })
-    console.log(`[sync-from-oxide] patched ${registryPath} (${TARGET_NETWORK})`)
+    console.log(`[sync-from-oxide] patched ${registryPath} (${targetNetwork})`)
     console.log(`  l1 token:    ${oxide.token}`)
     console.log(`  l1 portal:   ${oxide.portal}`)
     console.log(`  l2 token:    ${oxide.l2Token}`)

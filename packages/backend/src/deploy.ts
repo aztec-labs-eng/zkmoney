@@ -93,8 +93,8 @@ const NETWORK_DEFAULTS = {
     l1ChainId: L1_CHAIN_ID.SEPOLIA,
   },
   mainnet: {
-    nodeUrl: "", // no default until oxide's mainnet Aztec node is live — pass --nodeUrl
-    l1RpcUrl: process.env.L1_RPC_URL_MAINNET || L1_RPC_URL.MAINNET,
+    nodeUrl: process.env.NODE_URL_MAINNET || "",
+    l1RpcUrl: process.env.L1_RPC_URL_MAINNET || "",
     l1ChainId: L1_CHAIN_ID.MAINNET,
   },
 } as const
@@ -1229,22 +1229,34 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         `--l1RpcUrl). Alchemy/Infura URLs carry private API keys and must not be hardcoded.`,
     )
   }
+  if (!nodeUrl) {
+    throw new Error(
+      `Aztec node URL is not configured for network=${network}. Set NODE_URL_MAINNET in env ` +
+        `(or pass --nodeUrl) — a mainnet deploy must not fall back to the localhost node.`,
+    )
+  }
   const registryPath = options.registryPath ?? DEFAULT_REGISTRY_PATH
   const timeout = options.timeout ?? (network === Network.SANDBOX ? undefined : TESTNET_TIMEOUT)
 
-  // Network-specific env vars for email configuration
+  // Network-specific env vars for email configuration. Three-way so a mainnet
+  // deploy doesn't register against the testnet email registry / Google client;
+  // the generic (unsuffixed) vars remain the final fallback for any network.
   const googleClientId =
     options.googleClientId ??
     (network === Network.SANDBOX
       ? process.env.GOOGLE_CLIENT_ID_SANDBOX
-      : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
+      : network === Network.MAINNET
+        ? process.env.GOOGLE_CLIENT_ID_MAINNET
+        : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
     process.env.GOOGLE_CLIENT_ID
 
   const emailRegistryUrl =
     options.emailRegistryUrl ??
     (network === Network.SANDBOX
       ? process.env.EMAIL_REGISTRY_URL_SANDBOX
-      : process.env.EMAIL_REGISTRY_URL_TESTNET) ??
+      : network === Network.MAINNET
+        ? process.env.EMAIL_REGISTRY_URL_MAINNET
+        : process.env.EMAIL_REGISTRY_URL_TESTNET) ??
     process.env.EMAIL_REGISTRY_URL ??
     EMAIL_REGISTRY_URL
 

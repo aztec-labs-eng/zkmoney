@@ -50,7 +50,10 @@ export class OxideManifestValidationError extends Error {}
  *      aren't in the local registry and the deploy would skip contracts that
  *      aren't actually on-chain.
  *   2. explicit override: a profile forces it; `null` disables.
- *   3. default: `OXIDE_ENV_PROFILES[network]` (sandbox/mainnet have none).
+ *   3. default: `OXIDE_ENV_PROFILES[network]` — only testnet has a baked
+ *      default. Sandbox and mainnet get their profile from the override arm
+ *      (step 2): sandbox via the local-smoke selector, mainnet env-supplied
+ *      (`EXPO_PUBLIC_OXIDE_*_MAINNET`, Design B).
  */
 export function resolveOxideEnvProfile(
   network: Network | undefined,
@@ -98,6 +101,62 @@ function optionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined
 }
 
+// Fields the live mainnet app paths read beyond the always-required base tuple:
+// tag resolution + a1 onboarding read registry/ensDomain/accountFactory/
+// entryPoint; SIPA + withdrawal wiring read pool/depositFeeStore/
+// resolverGatewayUrl/l2SipaBroadcaster. On dev.json these live in `shared`; a
+// mainnet `prod.json` must carry them all. `resolverProofVerifier` is parsed but
+// has no live app-path consumer, so it is deliberately NOT required.
+const PROD_REQUIRED_TUPLE_FIELDS = [
+  "registry",
+  "ensDomain",
+  "accountFactory",
+  "entryPoint",
+  "pool",
+  "depositFeeStore",
+  "resolverGatewayUrl",
+  "l2SipaBroadcaster",
+] as const satisfies readonly (keyof OxideEnvTuple)[]
+
+export interface ExtractOxideEnvTupleOptions {
+  /**
+   * Enforce the strict mainnet (`prod.json`) schema: every
+   * PROD_REQUIRED_TUPLE_FIELDS entry present and a numeric `rollupVersion`.
+   * Off for testnet/staging/dev/sandbox, which tolerate the leaner tuple.
+   */
+  requireProdSchema?: boolean
+  /**
+   * When set, the manifest's `gitSha` MUST equal this or extraction throws —
+   * mainnet enforces same-sha parity fatally (vs the non-blocking drift WARN
+   * OxideEnvRegistryClient emits for testnet/staging).
+   */
+  expectedGitSha?: string
+}
+
+/**
+ * Apply the strict mainnet gate to an already-extracted tuple. Split out from
+ * extractOxideEnvTuple so the cached-tuple path — which restores a persisted
+ * OxideEnvTuple without re-parsing the raw manifest — can reuse the exact same
+ * checks, so a stale/mismatched cached tuple cannot go live on mainnet.
+ */
+export function assertProdOxideTuple(tuple: OxideEnvTuple, opts: ExtractOxideEnvTupleOptions): void {
+  if (opts.requireProdSchema) {
+    const missing: string[] = PROD_REQUIRED_TUPLE_FIELDS.filter((field) => !tuple[field])
+    if (!/^\d+$/.test(tuple.rollupVersion ?? "")) missing.unshift("rollupVersion (numeric)")
+    if (missing.length > 0) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: mainnet manifest is missing required field(s): ${missing.join(", ")}`,
+      )
+    }
+  }
+  if (opts.expectedGitSha && tuple.gitSha !== opts.expectedGitSha) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: mainnet manifest gitSha ${JSON.stringify(tuple.gitSha)} != expected ` +
+        `${JSON.stringify(opts.expectedGitSha)} — same-sha parity is enforced on mainnet.`,
+    )
+  }
+}
+
 /**
  * Validate an env-registry manifest (schema v2) and extract the pinned
  * version's `current` tuple plus its parsed timestamp. Throws
@@ -112,6 +171,7 @@ function optionalString(value: unknown): string | undefined {
 export function extractOxideEnvTuple(
   manifest: unknown,
   version: string,
+  opts?: ExtractOxideEnvTupleOptions,
 ): { tuple: OxideEnvTuple; timestampMs: number } {
   if (!isRecord(manifest)) {
     throw new OxideManifestValidationError("oxide env registry: manifest is not an object")
@@ -186,5 +246,6 @@ export function extractOxideEnvTuple(
     frozenNotesRefundVkSha256: optionalString(current.frozenNotesRefundVkSha256),
     frozenDepositRefundVkSha256: optionalString(current.frozenDepositRefundVkSha256),
   }
+  if (opts) assertProdOxideTuple(tuple, opts)
   return { tuple: Object.freeze(tuple), timestampMs }
 }

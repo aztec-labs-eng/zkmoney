@@ -13,6 +13,9 @@ dest
 .env.*
 !.env.example
 !**/.env.example
+# Mainnet-pointer templates (present-and-blank; NO secrets) must be committable.
+!.env.mainnet.example
+!**/.env.mainnet.example
 *storybook.log
 *storybook-static
 .tsbuildinfo

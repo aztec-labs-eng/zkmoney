@@ -15,8 +15,9 @@ import {
 } from "@oxide/l1-contracts"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { AccountStorage } from "@obsidion/front-core"
-import { fetchSipaResolverRecords, selectManifestSipaResolver } from "@obsidion/sdk"
+import { Network, fetchSipaResolverRecords, selectManifestSipaResolver } from "@obsidion/sdk"
 
+import { NETWORK } from "../../config"
 import type { OxideL1Reader, OxideRegistrationEnv } from "./oxideRegistration"
 import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
 
@@ -33,6 +34,20 @@ import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
  * each roll (`Registry.getResolvers()` on the live staging registry).
  */
 export const PREFERRED_RESOLVER_OWNER: Address = "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30"
+
+/**
+ * Per-network anti-squatter policy for `selectManifestSipaResolver`, shared by
+ * BOTH resolver callers (signup + SIPA deposit discovery) so they can't drift.
+ * Testnet/sandbox use the known staging operator as the `preferredOwner`
+ * tie-break; the first mainnet build ships with NO known operator and instead
+ * fails closed on multiple manifest-matching candidates rather than silently
+ * first-matching. If oxide later designates a canonical mainnet resolver owner
+ * it becomes a manifest/config value.
+ */
+export const RESOLVER_SELECTION_POLICY: { preferredOwner?: Address; failOnAmbiguousMatch: boolean } =
+  NETWORK === Network.MAINNET
+    ? { failOnAmbiguousMatch: true }
+    : { preferredOwner: PREFERRED_RESOLVER_OWNER, failOnAmbiguousMatch: false }
 
 /**
  * The resolver owner to record into `User.resolver` at signup, read from the live
@@ -78,7 +93,7 @@ export async function fetchSignupResolver(
     pool,
     depositFeeStore,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
-    preferredOwner: PREFERRED_RESOLVER_OWNER,
+    ...RESOLVER_SELECTION_POLICY,
   })
   console.log("[OxideRegistration] selected resolver", {
     owner: record.owner,
