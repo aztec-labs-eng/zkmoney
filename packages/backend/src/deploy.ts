@@ -93,8 +93,8 @@ const NETWORK_DEFAULTS = {
     l1ChainId: L1_CHAIN_ID.SEPOLIA,
   },
   mainnet: {
-    nodeUrl: "", // TBD
-    l1RpcUrl: "", // TBD
+    nodeUrl: "", // no default until oxide's mainnet Aztec node is live — pass --nodeUrl
+    l1RpcUrl: process.env.L1_RPC_URL_MAINNET || L1_RPC_URL.MAINNET,
     l1ChainId: L1_CHAIN_ID.MAINNET,
   },
 } as const
@@ -1215,6 +1215,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const nodeUrl = options.nodeUrl ?? networkDefaults.nodeUrl
   const l1RpcUrl = options.l1RpcUrl ?? networkDefaults.l1RpcUrl
   const l1ChainId = options.l1ChainId ?? networkDefaults.l1ChainId
+
+  if (!nodeUrl) {
+    throw new Error(
+      `Aztec node URL is not configured for network=${network}. Pass --nodeUrl — mainnet has no ` +
+        `default node until oxide's mainnet deployment is live.`,
+    )
+  }
 
   if (!l1RpcUrl) {
     throw new Error(

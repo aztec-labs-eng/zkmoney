@@ -2091,7 +2091,10 @@ build/upload stays manual (§5.4).
 ### 5.2 Contract deployment
 
 `packages/backend/scripts/deploy.ts` is the unified deployer. Driven by `pnpm run:deploy:testnet`
-(and sandbox/mainnet equivalents).
+(and the `run:deploy:sandbox` / `run:deploy:mainnet` equivalents). Mainnet has no default Aztec node
+URL (no live mainnet node exists), so a mainnet run refuses to start without an explicit `--nodeUrl`.
+The operator-facing deploy + funding procedure — this deployer plus the account-service ERC-4337
+stack — is `docs/deploy-runbook.md`.
 
 Capabilities:
 
@@ -2117,7 +2120,7 @@ contract addresses. Schema (per version key, e.g. `"0.1.0"`):
     "emailRegistry":    { … },
     "obsidionTokenBridge": { … },
     "USDC":             { … },
-    "l1Addresses":      { "testnet": { "factory": "0x…", "portal": "0x…", "token": "0x…" } }
+    "l1Addresses":      { "testnet": { "factory": "0x…", "paymaster": "0x…", "portal": "0x…", "token": "0x…" } }
   }
 }
 ```
@@ -2125,6 +2128,12 @@ contract addresses. Schema (per version key, e.g. `"0.1.0"`):
 `artifactHash` is a determinism check — the compiled artifact has to hash to the same value the
 registry recorded, or the deployer refuses. Backend services read from `address-registry:8082` on
 boot and resolve contracts by network + name.
+
+`l1Addresses.<network>.{factory, paymaster}` are the account-service ERC-4337 sponsor stack
+(`OxideAccountFactory` + `OxidePaymaster`); the operator's dev deploy script
+(`packages/backend/account-service/scripts/deploy-and-fund.local.ts`, per `docs/deploy-runbook.md`)
+writes them there so the registry file is the single deploy handoff, and `sync-from-oxide` preserves
+them (it overwrites only `token`/`portal`).
 
 ### 5.4 Mobile release
 
