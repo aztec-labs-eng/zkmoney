@@ -80,9 +80,15 @@ export function EnrollmentProvider({ children }: { children: React.ReactNode }) 
             throw new Error("EnrollmentContext: account is not ready")
           }
 
-          // v5 PublicKeys only carries the tagging key hash; re-derive the
-          // raw point from the account secret.
-          const taggingPublicKey = await obsidionAccount.getTaggingPublicKey()
+          // Generation seam: v5 PublicKeys only carries the tagging key hash,
+          // so v5 accounts re-derive the raw point from the account secret.
+          // v4-origin accounts lack getTaggingPublicKey but carry the full
+          // point in their CompleteAddress publicKeys — read it directly.
+          const acct = obsidionAccount as any
+          const taggingPublicKey =
+            typeof acct.getTaggingPublicKey === "function"
+              ? await acct.getTaggingPublicKey()
+              : acct.getCompleteAddress().publicKeys.masterTaggingPublicKey
 
           service.enrollInBackground(circuitManifest, vk, taggingPublicKey, {
             onProgress: (p) => {
@@ -90,6 +96,7 @@ export function EnrollmentProvider({ children }: { children: React.ReactNode }) 
               setState("enrolling")
             },
             onError: (err) => {
+              console.error("[EnrollmentContext] enrollment failed:", err.message)
               setError(err.message)
               setState("error")
               setProgress(null)
@@ -101,6 +108,7 @@ export function EnrollmentProvider({ children }: { children: React.ReactNode }) 
           })
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err)
+          console.error("[EnrollmentContext] enrollment start failed:", message)
           setError(message)
           setState("error")
           setProgress(null)
@@ -115,6 +123,10 @@ export function EnrollmentProvider({ children }: { children: React.ReactNode }) 
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
+    // ponytail: diagnostic — which gate is closed when enrollment "does nothing".
+    console.log(
+      `[AutoEnroll] gate: service=${!!service} accountExists=${accountExists} state=${state}`,
+    )
     if (!service) return
 
     const decision = decideAutoEnrollAction({

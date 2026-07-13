@@ -24,8 +24,9 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FunctionSelector } from "@aztec/stdlib/abi"
 import { Schnorr } from "@aztec/foundation/crypto/schnorr"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { poseidon2Hash, poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { DomainSeparator } from "@aztec/constants"
+import { canonicalGenerationStack } from "@obsidion/front-core"
 import { poseidon2HashPacked } from "./appAttestCrypto"
 
 import {
@@ -98,12 +99,17 @@ export class AppAttestService {
 
       const tpkMX = taggingPublicKey.x.toBuffer()
       const tpkMY = taggingPublicKey.y.toBuffer()
-      // Hash the tagging pubkey with the v5 single-public-key domain separator — matches the
-      // circuit's Poseidon2([DOM_SEP__SINGLE_PUBLIC_KEY_HASH, x, y]) and @aztec/stdlib hashPublicKey.
-      const tpkMHash = await poseidon2HashWithSeparator(
-        [taggingPublicKey.x, taggingPublicKey.y],
-        DomainSeparator.SINGLE_PUBLIC_KEY_HASH,
-      )
+      // Hash the tagging pubkey the way the selected generation's circuit does
+      // (same seam as getAppAttestCircuitManifest): v4 circuits use plain
+      // Poseidon2([x, y]); v5 uses the single-public-key domain separator,
+      // matching @aztec/stdlib hashPublicKey.
+      const tpkMHash =
+        canonicalGenerationStack() === "v4"
+          ? await poseidon2Hash([taggingPublicKey.x, taggingPublicKey.y])
+          : await poseidon2HashWithSeparator(
+              [taggingPublicKey.x, taggingPublicKey.y],
+              DomainSeparator.SINGLE_PUBLIC_KEY_HASH,
+            )
 
       // 2. Build client_data with Grumpkin pubkey and tagging pubkey
       const clientData = buildClientData(
@@ -224,10 +230,7 @@ export class AppAttestService {
       sponsorZkSelector,
     )
 
-    const signature = await this.schnorr.constructSignature(
-      approvalHash.toBuffer(),
-      grumpkinPrivKey,
-    )
+    const signature = await this.schnorr.constructSignature(approvalHash, grumpkinPrivKey)
     const sigBytes = Array.from(signature.toBuffer())
 
     return new ZKAppAttestFeePaymentMethod(

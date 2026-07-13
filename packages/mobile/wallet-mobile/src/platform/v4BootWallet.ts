@@ -18,6 +18,7 @@ import { createLogger } from "@aztec/foundation/log"
 // Distinct class + singleton from the v4 snapshot's ContractService below; we
 // point its singleton at the v4 instance so front-core serves v4 artifacts.
 import { ContractService as FrontCoreContractService } from "@obsidion/sdk"
+import { setPaylinkServiceFactory } from "@obsidion/front-core"
 import type { IPendingTxStore, MasterKeyProvider, ObsidionWallet } from "@obsidion/sdk"
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import type { NetworkType } from "@obsidion/core/types"
@@ -113,6 +114,21 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
   // (mega_vk_as_fields 4064 vs 4576). The provider's own `getInstance()` check
   // then adopts this instead of creating a fresh one.
   FrontCoreContractService.adoptInstance(v4ContractService as unknown as FrontCoreContractService)
+
+  // Paylink creation DEPLOYS an escrow instance, and instance computation
+  // (class id / address / init hash) is version-sensitive — the nightly stdlib
+  // hashes the v4 artifact to a class id neither chain accepts. Route
+  // front-core's paylink hooks (both flavors) onto the v4-origin PaylinkService.
+  setPaylinkServiceFactory(async (deps) => {
+    const { PaylinkService: V4PaylinkService } = await import("@obsidion/sdk-mobile-v4")
+    return new (V4PaylinkService as any)(
+      deps.wallet,
+      deps.sender,
+      deps.tokenService,
+      deps.contractService,
+      deps.registryAddress,
+    ) as never
+  })
 
   return wallet as unknown as ObsidionWallet
 }

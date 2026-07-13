@@ -15,9 +15,10 @@ import {
   usePaylink,
   useAssetContext,
   useAztecContext,
+  useOidcKeyRegistryContext,
 } from "@obsidion/front-core"
 import type { PaylinkTransaction } from "@obsidion/front-core"
-import { nextOperationId, PaylinkActionEnum, QueueStatus, type PaylinkParams } from "@obsidion/sdk"
+import { nextOperationId, PaylinkActionEnum, QueueStatus, type PaylinkParams, type PaylinkService } from "@obsidion/sdk"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 import { PAYLINK_TEST_EXPIRY_SECONDS, FORCE_TEST_EXPIRY_OPTION } from "../config"
@@ -37,6 +38,30 @@ interface PaylinkDraft {
   protectionEnabled: boolean
   validationType: string
   validationValue: string
+}
+
+function isEmailPaylinkCreate(protectionEnabled: boolean, validationType: string): boolean {
+  return protectionEnabled && validationType === "email"
+}
+
+function paylinkCreateServiceFor(
+  protectionEnabled: boolean,
+  validationType: string,
+  emailService: PaylinkService | null,
+  directService: PaylinkService | null,
+): PaylinkService | null {
+  return isEmailPaylinkCreate(protectionEnabled, validationType) ? emailService : directService
+}
+
+function paylinkCreateInitError(
+  protectionEnabled: boolean,
+  validationType: string,
+  oidcKeyRegistryAddress: unknown,
+): string {
+  if (isEmailPaylinkCreate(protectionEnabled, validationType) && !oidcKeyRegistryAddress) {
+    return "Identity registry not available — email paylinks can't be created on this network"
+  }
+  return "Payment service not initialized"
 }
 
 // "amount" → "sending" → "success".
@@ -133,10 +158,15 @@ export function SendFundsLinkNative({
   }, [linkStep])
 
   const { obsidionWallet } = useAztecContext()
+  const { oidcKeyRegistryAddress } = useOidcKeyRegistryContext()
   const paylinkHook = usePaylinkEmail()
   const { createEmailPaylink, refundPayment, paylinkService } = paylinkHook
   const directHook = usePaylink()
-  const { createDirectPaylink, refundPaylink: refundDirectPaylink } = directHook
+  const {
+    createDirectPaylink,
+    refundPaylink: refundDirectPaylink,
+    paylinkService: directPaylinkService,
+  } = directHook
   const { assets } = useAssetContext()
   const currentWalletIdentity = useCurrentWalletIdentity()
   const senderName = currentWalletIdentity.name
@@ -622,8 +652,25 @@ export function SendFundsLinkNative({
         confirmInFlightRef.current = false
         return
       }
-      if (!paylinkService) {
-        setErrorMessage("Payment service not initialized")
+      const activePaylinkService = paylinkCreateServiceFor(
+        protectionEnabled,
+        validationType,
+        paylinkService,
+        directPaylinkService,
+      )
+      if (!activePaylinkService) {
+        console.error("[SendFundsLink] create confirm: payment service not initialized", {
+          paylinkService: !!paylinkService,
+          directPaylinkService: !!directPaylinkService,
+          activePaylinkService: !!activePaylinkService,
+          obsidionWallet: !!obsidionWallet,
+          oidcKeyRegistryAddress: oidcKeyRegistryAddress ?? null,
+          protectionEnabled,
+          validationType,
+        })
+        setErrorMessage(
+          paylinkCreateInitError(protectionEnabled, validationType, oidcKeyRegistryAddress),
+        )
         setLinkStep("amount")
         confirmInFlightRef.current = false
         return
@@ -638,7 +685,7 @@ export function SendFundsLinkNative({
         queueId = await txLifecycleService.startTrackingTx(
           PaylinkActionEnum.PAY,
           240000,
-          paylinkService,
+          activePaylinkService,
         )
       } catch (mintErr) {
         console.log("[SendFundsLink] startTrackingTx failed:", mintErr)
@@ -785,6 +832,9 @@ export function SendFundsLinkNative({
       assets,
       successDetailFor,
       paylinkService,
+      directPaylinkService,
+      obsidionWallet,
+      oidcKeyRegistryAddress,
       onDone,
       settleConfirmed,
     ],
@@ -822,7 +872,16 @@ export function SendFundsLinkNative({
         // the CANCELLED row + surface the message (Activity parity).
         setLinkStep("sending")
         void (async () => {
-          if (!paylinkService) {
+          const trackingService = directPaylinkService ?? paylinkService
+          if (!trackingService) {
+            console.error("[SendFundsLink] create tap: payment service not initialized", {
+              paylinkService: !!paylinkService,
+              directPaylinkService: !!directPaylinkService,
+              obsidionWallet: !!obsidionWallet,
+              oidcKeyRegistryAddress: oidcKeyRegistryAddress ?? null,
+              protectionEnabled,
+              validationType,
+            })
             setErrorMessage("Payment service not initialized")
             setLinkStep("amount")
             return
@@ -833,7 +892,7 @@ export function SendFundsLinkNative({
             queueId = await txLifecycleService.startTrackingTx(
               PaylinkActionEnum.PAY,
               240000,
-              paylinkService,
+              trackingService,
             )
           } catch (mintErr) {
             console.log("[SendFundsLink] startTrackingTx failed:", mintErr)
@@ -868,7 +927,7 @@ export function SendFundsLinkNative({
       }
       resolveConfirm()
     },
-    [paylinkService, resolveConfirm],
+    [paylinkService, directPaylinkService, obsidionWallet, oidcKeyRegistryAddress, resolveConfirm],
   )
 
   // Copy/share the actionable `zkmoney://` deeplink (see deeplinkPaylinkUrl);
