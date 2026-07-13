@@ -241,23 +241,26 @@ the deployer here; it flips to the gated owner after Step 6.
 ## Step 6 — Transfer paymaster ownership to the gated key (R11)
 
 **Before any funds land.** `OxidePaymaster` is `Ownable2Step`; ownership moves in a transfer→accept
-pair so a fat-fingered address can't strand the paymaster:
-
-1. `transferOwnership(<gated>)` — signed by the **deployer** (current owner).
-2. `acceptOwnership()` — signed by the **gated owner** (the KMS
-   `account_service_paymaster_owner_target.kms_key_arn`, or executed from the Safe UI when
-   `multisig_address` is set).
-3. Verify `owner() == <gated>` **and** `pendingOwner() == 0x0`.
+pair (both txs KMS-signed) so a fat-fingered address can't strand the paymaster. `transfer:ownership`
+drives it: `transferOwnership(<gated>)` signed by the deployer, then `acceptOwnership()` signed by
+the gated owner — idempotent, resumable (sends only the accept when a transfer is already pending),
+and fails closed on an unexpected current owner.
 
 ```sh
+cd packages/backend/account-service
+pnpm transfer:ownership                # report-only: prints owner / pendingOwner / gated target
+pnpm transfer:ownership -- --execute   # transfer → accept toward the gated owner
+
+# verify it settled
 cast call <OXIDE_ACCOUNT_PAYMASTER> 'owner()(address)' --rpc-url <RPC>          # == gated owner
 cast call <OXIDE_ACCOUNT_PAYMASTER> 'pendingOwner()(address)' --rpc-url <RPC>   # == 0x0…0
 ```
 
-Both txs are signed by KMS keys (deployer, then gated owner). On **prod** they run through the
-reviewer-gated ops workflow (`account-service-ops-prod.yml`, Phase 2); a multisig owner accepts from
-the Safe UI. On the **Phase-1 staging rehearsal** they run from laptop-SSO through a KMS-capable
-owner-tx path (the same `OperatorSigner` signing the scripts use).
+The gated owner is the KMS `account_service_paymaster_owner_target.kms_key_arn`; when
+`multisig_address` is set instead, `transfer:ownership` initiates the transfer and the Safe executes
+`acceptOwnership()` from its own UI. On **prod** these broadcasts run through the reviewer-gated ops
+workflow (`account-service-ops-prod.yml`, Phase 2); on the **Phase-1 staging rehearsal** they run
+from laptop-SSO.
 
 > The deployer must never own a funded paymaster — this transfer is the gate that keeps the
 > `withdrawTo` drain off a routine hot key. Alert on `withdrawTo` and keep the gated owner's
