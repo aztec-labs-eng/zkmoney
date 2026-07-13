@@ -21,6 +21,7 @@ import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { resolveAcvmNative } from "@aztec/noir-acvm_js"
 import { setNoircGeneration } from "@aztec/noir-noirc_abi"
+import { setHonkGeneration } from "../../modules/noir-prover"
 import { GENERATIONS } from "@obsidion/core/constants"
 
 export interface GenerationToolchain {
@@ -53,10 +54,13 @@ export function getGenerationToolchain(version: number): GenerationToolchain {
  * Build the real native toolchain, binding each JSI module to this generation's
  * handle when the manifest names one; otherwise the single-runtime defaults.
  * bb → Nitro HybridObject name (prover), acvm → injected JSI handle (simulator),
- * noirc → ambient active-generation selector (upstream consumers).
+ * noirc → ambient active-generation selector (upstream consumers). The same
+ * handles bind the honk path (App Attest / exit UltraHonk) via setHonkGeneration,
+ * so both proving paths track one generation's native fork.
  */
 function makeNativeToolchain(handles?: NativeHandles): GenerationToolchain {
   if (handles?.noirc) setNoircGeneration(handles.noirc)
+  setHonkGeneration({ bb: handles?.bb, acvm: handles?.acvm })
   const simulator = new ACVMRNSimulator(handles?.acvm ? resolveAcvmNative(handles.acvm) : undefined)
   const prover = new BBRNPrivateKernelProver(simulator, undefined, handles?.bb ?? "BBRN")
   return { simulator, prover }

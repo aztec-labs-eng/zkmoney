@@ -12,22 +12,39 @@
 
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { abiEncode } from "@aztec/noir-noirc_abi"
-import { executeProtocolCircuit } from "@aztec/noir-acvm_js"
-import { BarretenbergNative, Crs } from "@aztec/bb.js"
+import { executeProtocolCircuit, resolveAcvmNative, type ACVMRNJSI } from "@aztec/noir-acvm_js"
+import { BarretenbergApiNative, Crs } from "@aztec/bb.js"
 import { unpack } from "msgpackr"
 
-// Lazily initialized singleton
-let bbInstance: BarretenbergNative | null = null
-let srsInitialized = false
-async function getBB(): Promise<BarretenbergNative> {
-  if (!bbInstance) {
-    bbInstance = await BarretenbergNative.initSingleton()
+// Honk generation seam — the parallel of the chonk toolchain's per-generation
+// binding. generationToolchain.makeNativeToolchain calls setHonkGeneration at
+// boot so App Attest / exit UltraHonk proves on the same generation's native
+// fork the chonk kernel path uses, instead of hardcoding one. bb selects the
+// Nitro HybridObject, acvm the JSI execute handle; noirc stays ambient (abiEncode
+// reads the generation set via setNoircGeneration). Unset = single-runtime
+// defaults ('BBRN' / __acvmnative).
+let honkBBName = "BBRN"
+let honkAcvm: ACVMRNJSI | undefined
+
+export function setHonkGeneration(handles: { bb?: string; acvm?: string }): void {
+  honkBBName = handles.bb ?? "BBRN"
+  honkAcvm = handles.acvm ? resolveAcvmNative(handles.acvm) : undefined
+}
+
+// One bb instance + SRS init per generation's HybridObject name.
+const bbByName = new Map<string, BarretenbergApiNative>()
+const srsReady = new Set<string>()
+async function getBB(): Promise<BarretenbergApiNative> {
+  let bb = bbByName.get(honkBBName)
+  if (!bb) {
+    bb = new BarretenbergApiNative(honkBBName)
+    bbByName.set(honkBBName, bb)
   }
-  if (!srsInitialized) {
-    await Crs.new(2 ** 20, undefined, bbInstance)
-    srsInitialized = true
+  if (!srsReady.has(honkBBName)) {
+    await Crs.new(2 ** 20, undefined, bb)
+    srsReady.add(honkBBName)
   }
-  return bbInstance
+  return bb
 }
 
 // ============================================================================
@@ -145,7 +162,7 @@ export async function generateProof(
     // 2. Execute circuit via protocol path (returns binary witness directly from Rust,
     //    avoiding 360k-entry JS Map which exceeds Hermes property limit)
     const witnessPairs = Array.from(initialWitness.entries())
-    const { witnessBinary } = await executeProtocolCircuit(cached.bytecode, witnessPairs)
+    const { witnessBinary } = await executeProtocolCircuit(cached.bytecode, witnessPairs, honkAcvm)
 
     // 3. Prove with BBRN (accepts binary witness — converted to WitnessStack in Rust)
     const bb = await getBB()

@@ -10,7 +10,9 @@
 
 #import <type_traits>
 
-#include "HybridBBRN.hpp"
+#include "HybridBBRNV4.hpp"
+#include "HybridBBRNV4.hpp"
+#include "HybridBBRNV5.hpp"
 
 @interface BBRNAutolinking : NSObject
 @end
@@ -24,10 +26,28 @@
   HybridObjectRegistry::registerHybridObjectConstructor(
     "BBRN",
     []() -> std::shared_ptr<HybridObject> {
-      static_assert(std::is_default_constructible_v<HybridBBRN>,
-                    "The HybridObject \"HybridBBRN\" is not default-constructible! "
+      static_assert(std::is_default_constructible_v<HybridBBRNV4>,
+                    "The HybridObject \"HybridBBRNV4\" is not default-constructible! "
                     "Create a public constructor that takes zero arguments to be able to autolink this HybridObject.");
-      return std::make_shared<HybridBBRN>();
+      return std::make_shared<HybridBBRNV4>();
+    }
+  );
+  HybridObjectRegistry::registerHybridObjectConstructor(
+    "BBRNV4",
+    []() -> std::shared_ptr<HybridObject> {
+      static_assert(std::is_default_constructible_v<HybridBBRNV4>,
+                    "The HybridObject \"HybridBBRNV4\" is not default-constructible! "
+                    "Create a public constructor that takes zero arguments to be able to autolink this HybridObject.");
+      return std::make_shared<HybridBBRNV4>();
+    }
+  );
+  HybridObjectRegistry::registerHybridObjectConstructor(
+    "BBRNV5",
+    []() -> std::shared_ptr<HybridObject> {
+      static_assert(std::is_default_constructible_v<HybridBBRNV5>,
+                    "The HybridObject \"HybridBBRNV5\" is not default-constructible! "
+                    "Create a public constructor that takes zero arguments to be able to autolink this HybridObject.");
+      return std::make_shared<HybridBBRNV5>();
     }
   );
 }

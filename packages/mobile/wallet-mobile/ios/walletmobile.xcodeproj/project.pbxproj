@@ -452,12 +452,24 @@
 			inputPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-walletmobile/Pods-walletmobile-frameworks.sh",
 				"${PODS_XCFRAMEWORKS_BUILD_DIR}/OpenSSL-Universal/OpenSSL.framework/OpenSSL",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/acvm-rn-v4/ACVMRN_v4.framework/ACVMRN_v4",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/acvm-rn-v5/ACVMRN_v5.framework/ACVMRN_v5",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/bb-rn/BBRN_v4.framework/BBRN_v4",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/bb-rn/BBRN_v5.framework/BBRN_v5",
 				"${PODS_XCFRAMEWORKS_BUILD_DIR}/hermes-engine/Pre-built/hermesvm.framework/hermesvm",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/noirc-abi-rn-v4/NoircAbiRN_v4.framework/NoircAbiRN_v4",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/noirc-abi-rn-v5/NoircAbiRN_v5.framework/NoircAbiRN_v5",
 			);
 			name = "[CP] Embed Pods Frameworks";
 			outputPaths = (
 				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/OpenSSL.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/ACVMRN_v4.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/ACVMRN_v5.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/BBRN_v4.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/BBRN_v5.framework",
 				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/hermesvm.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/NoircAbiRN_v4.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/NoircAbiRN_v5.framework",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;

@@ -1,5 +1,35 @@
 PODS:
-  - acvm-rn (0.1.0):
+  - acvm-rn-v4 (0.1.0):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
+    - React
+    - React-callinvoker
+    - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+    - Yoga
+  - acvm-rn-v5 (0.1.0):
     - boost
     - DoubleConversion
     - fast_float
@@ -469,7 +499,37 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - noirc-abi-rn (0.1.0):
+  - noirc-abi-rn-v4 (0.1.0):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
+    - React
+    - React-callinvoker
+    - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+    - Yoga
+  - noirc-abi-rn-v5 (0.1.0):
     - boost
     - DoubleConversion
     - fast_float
@@ -3652,7 +3712,8 @@ PODS:
   - YttriumWrapper (0.10.50)
 
 DEPENDENCIES:
-  - acvm-rn (from `../../noir/acvm_rn_js`)
+  - acvm-rn-v4 (from `../../noir/acvm_rn_js`)
+  - acvm-rn-v5 (from `../../noir/acvm_rn_js`)
   - bb-rn (from `../../aztec/bb-rn.js`)
   - "boost (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/third-party-podspecs/boost.podspec`)"
   - "CoinbaseWalletSDKExpo (from `../../node_modules/.pnpm/@coinbase+wallet-mobile-sdk@1.1.2_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-_lbtg442h2t6og3o4ptjqmoderi/node_modules/@coinbase/wallet-mobile-sdk/ios`)"
@@ -3696,7 +3757,8 @@ DEPENDENCIES:
   - NativeUI (from `../modules/native-ui/ios`)
   - "NitroMmkv (from `../../node_modules/.pnpm/react-native-mmkv@4.3.1_react-native-nitro-modules@0.33.9_react-native@0.83.6_@babel+core@7.2_isrjfmaj4zlaacdeetjo4kfgse/node_modules/react-native-mmkv`)"
   - "NitroModules (from `../../node_modules/.pnpm/react-native-nitro-modules@0.33.9_react-native@0.83.6_@babel+core@7.29.7_@react-native-commun_u6kdszfbcytrcx3wmzg4ask5z4/node_modules/react-native-nitro-modules`)"
-  - noirc-abi-rn (from `../../noir/noirc_abi_rn`)
+  - noirc-abi-rn-v4 (from `../../noir/noirc_abi_rn`)
+  - noirc-abi-rn-v5 (from `../../noir/noirc_abi_rn`)
   - "op-sqlite (from `../../node_modules/.pnpm/@op-engineering+op-sqlite@10.1.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-communi_ios7ftzlazmboa2yq3lvnx2l3y/node_modules/@op-engineering/op-sqlite`)"
   - OpenSSL-Universal (= 3.6.2000)
   - "RCT-Folly (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/third-party-podspecs/RCT-Folly.podspec`)"
@@ -3816,7 +3878,9 @@ SPEC REPOS:
     - YttriumWrapper
 
 EXTERNAL SOURCES:
-  acvm-rn:
+  acvm-rn-v4:
+    :path: "../../noir/acvm_rn_js"
+  acvm-rn-v5:
     :path: "../../noir/acvm_rn_js"
   bb-rn:
     :path: "../../aztec/bb-rn.js"
@@ -3905,7 +3969,9 @@ EXTERNAL SOURCES:
     :path: "../../node_modules/.pnpm/react-native-mmkv@4.3.1_react-native-nitro-modules@0.33.9_react-native@0.83.6_@babel+core@7.2_isrjfmaj4zlaacdeetjo4kfgse/node_modules/react-native-mmkv"
   NitroModules:
     :path: "../../node_modules/.pnpm/react-native-nitro-modules@0.33.9_react-native@0.83.6_@babel+core@7.29.7_@react-native-commun_u6kdszfbcytrcx3wmzg4ask5z4/node_modules/react-native-nitro-modules"
-  noirc-abi-rn:
+  noirc-abi-rn-v4:
+    :path: "../../noir/noirc_abi_rn"
+  noirc-abi-rn-v5:
     :path: "../../noir/noirc_abi_rn"
   op-sqlite:
     :path: "../../node_modules/.pnpm/@op-engineering+op-sqlite@10.1.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-communi_ios7ftzlazmboa2yq3lvnx2l3y/node_modules/@op-engineering/op-sqlite"
@@ -4087,9 +4153,10 @@ EXTERNAL SOURCES:
     :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/yoga"
 
 SPEC CHECKSUMS:
-  acvm-rn: 5162fea12adbb0a4ca6ca89382e3074263e49a54
+  acvm-rn-v4: cb00fa1c72fd7f58d2387eca922263e23cc743a0
+  acvm-rn-v5: 645c66e44d7e40a5ac01ee3efea4af66ce561ccf
   AppAuth: 1c1a8afa7e12f2ec3a294d9882dfa5ab7d3cb063
-  bb-rn: ce22571c179ae5056d25f2803cca739a5fc5cccd
+  bb-rn: aa28ba3b43a172f60ef2119450b381bfdabf113f
   boost: 7e761d76ca2ce687f7cc98e698152abd03a18f90
   CoinbaseWalletSDK: f8cef9d72e86d6ac4782e4d0054baf9302cf05bb
   CoinbaseWalletSDKExpo: ca2f2a1e307701a04f06ffc746192ba797ba5b32
@@ -4142,7 +4209,8 @@ SPEC CHECKSUMS:
   NativeUI: 33421f1caa0613b6c26ce262d8147fe8b0438c82
   NitroMmkv: c68bb2c29c154913707bc6e66791b2b30dd723c1
   NitroModules: 1ef0796714251dbdaea49af187e291d8b6a7c5ea
-  noirc-abi-rn: b7d1ec71fee681ce4906fc13e3fb653a2a429ef4
+  noirc-abi-rn-v4: bbb68ef1ab3d02302c1caa51ec5ae2e0011f38fb
+  noirc-abi-rn-v5: fa7a5de596daac5fce8a751a4d6645857cd4b811
   op-sqlite: 7c40c4ca62dff02575ead4a0284dfee0e6838be8
   OpenSSL-Universal: ecee7b138fa75a74ecf00d7ffd248fb584739b9e
   RCT-Folly: b29feb752b08042c62badaef7d453f3bb5e6ae23
@@ -4244,6 +4312,6 @@ SPEC CHECKSUMS:
   Yoga: cf2a67aa1c8a225f0cb98a5f531d6f305d3f12e5
   YttriumWrapper: d7f63336830536f1da41b745ed8bacedb04228c4
 
-PODFILE CHECKSUM: beb0245148520b0a4f6e15c09b029b23103009af
+PODFILE CHECKSUM: 1b96b5f5b44e22907d5b32f44ce747487a92b882
 
 COCOAPODS: 1.16.2

@@ -16,7 +16,8 @@
     "build:native": "cd native && ./Scripts/build.sh ios_sim && ./Scripts/build.sh ios && ./Scripts/build-generations.sh",
     "build:generations": "cd native && ./Scripts/build-generations.sh",
     "clean:native": "cd native && ./Scripts/clean.sh",
-    "codegen": "nitrogen",
+    "gen:hybrids": "native/Scripts/gen-generation-hybrids.sh",
+    "codegen": "native/Scripts/gen-generation-hybrids.sh && nitrogen",
     "start": "react-native start",
     "test": "jest"
   },

@@ -14,6 +14,8 @@ vi.mock("@obsidion/aztec-react-native-simulator", () => ({
 // the fork modules (which pull react-native) don't load under node.
 vi.mock("@aztec/noir-acvm_js", () => ({ resolveAcvmNative: () => undefined }))
 vi.mock("@aztec/noir-noirc_abi", () => ({ setNoircGeneration: () => {} }))
+// noir-prover pulls @aztec/bb.js (Nitro) at import — stub the honk seam setter.
+vi.mock("../../modules/noir-prover", () => ({ setHonkGeneration: () => {} }))
 
 import {
   registerToolchains,

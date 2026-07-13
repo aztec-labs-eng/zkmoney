@@ -9,7 +9,13 @@
   },
   "autolinking": {
     "BBRN": {
-      "cpp": "HybridBBRN"
+      "cpp": "HybridBBRNV4"
+    },
+    "BBRNV4": {
+      "cpp": "HybridBBRNV4"
+    },
+    "BBRNV5": {
+      "cpp": "HybridBBRNV5"
     }
   }
 }
