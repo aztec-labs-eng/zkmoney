@@ -11,9 +11,11 @@
 #   prod     → obsidion-tfstate-prod
 #
 # Usage:
-#   ./iac/scripts/bootstrap-tfstate.sh <bucket-name> [region]
+#   ./iac/scripts/bootstrap-tfstate.sh <bucket-name> [region] [--account <id>]
 #
 # Defaults: region eu-west-2 (matches every tier's backend.tf today).
+# --account <id> aborts unless the caller's account matches — guards against
+# bootstrapping a bucket in the wrong account (e.g. prod vs staging).
 #
 # Idempotent — re-running is a no-op if the bucket already exists with
 # the expected configuration. Safe to run as part of disaster-recovery
@@ -32,11 +34,21 @@
 
 set -euo pipefail
 
-BUCKET="${1:-}"
-REGION="${2:-eu-west-2}"
+EXPECTED_ACCOUNT_ID="${EXPECTED_ACCOUNT_ID:-}"
+POSITIONAL=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --account) EXPECTED_ACCOUNT_ID="$2"; shift 2 ;;
+    --account=*) EXPECTED_ACCOUNT_ID="${1#*=}"; shift ;;
+    -*) echo "unknown flag: $1" >&2; exit 1 ;;
+    *) POSITIONAL+=("$1"); shift ;;
+  esac
+done
+BUCKET="${POSITIONAL[0]:-}"
+REGION="${POSITIONAL[1]:-eu-west-2}"
 
 if [ -z "$BUCKET" ]; then
-  echo "Usage: $0 <bucket-name> [region]" >&2
+  echo "Usage: $0 <bucket-name> [region] [--account <id>]" >&2
   exit 1
 fi
 
@@ -45,7 +57,15 @@ if ! command -v aws >/dev/null; then
   exit 1
 fi
 
-echo "==> Bootstrapping TF state bucket: $BUCKET (region: $REGION)"
+# Account guard: abort if --account was passed and the caller's account doesn't
+# match — prevents bootstrapping the bucket in the wrong account.
+ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+if [ -n "$EXPECTED_ACCOUNT_ID" ] && [ "$ACCOUNT_ID" != "$EXPECTED_ACCOUNT_ID" ]; then
+  echo "::error::caller account $ACCOUNT_ID != expected $EXPECTED_ACCOUNT_ID — aborting" >&2
+  exit 1
+fi
+
+echo "==> Bootstrapping TF state bucket: $BUCKET (region: $REGION, account: $ACCOUNT_ID)"
 
 # 1. Create the bucket if missing.
 if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
