@@ -20,7 +20,7 @@ import { useEffect, useRef } from "react"
 import { AppState, type AppStateStatus } from "react-native"
 
 import {
-  ASSET_CONSTANTS,
+  resolveAssetConstants,
   ConnectBackReceiver,
   ContactStorage,
   IssuedConnectStorage,
@@ -40,7 +40,8 @@ import {
   type TransactionStoreWrites,
   type XmtpReverseResolver,
 } from "@obsidion/front-core"
-import { ContractService } from "@obsidion/sdk"
+import { ContractService, Network } from "@obsidion/sdk"
+import { NETWORK } from "../../config"
 import { RequestDelivery } from "../../utils/requestStorage"
 import { resolveTagViaRegistry } from "../../platform/oxide/registryTagResolution"
 import { createRequestAnnounce } from "./RequestDeliveryAdapter"
@@ -310,10 +311,11 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
           try {
             const addr = await ContractService.getInstance().getContractAddress("assertedToken")
             if (!addr) return null
+            const usdc = resolveAssetConstants(NETWORK as Network).USDC
             return {
               address: addr.toString(),
-              symbol: ASSET_CONSTANTS.USDC.symbol,
-              decimals: ASSET_CONSTANTS.USDC.decimals,
+              symbol: usdc.symbol,
+              decimals: usdc.decimals,
             }
           } catch {
             return null

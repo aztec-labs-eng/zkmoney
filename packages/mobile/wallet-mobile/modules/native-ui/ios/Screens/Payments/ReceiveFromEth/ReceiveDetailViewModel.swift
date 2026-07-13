@@ -14,7 +14,9 @@ class ReceiveDetailViewModel: ObservableObject {
     @Published var fromAddress: String = ""
     /// Formatted record date, e.g. "Today, 14:32".
     @Published var dateText: String = ""
-    @Published var estimatedTime: String = "~15 minutes"
+    /// Formatted deposit fee, e.g. "$0.25"; "Free" when the fee is unknown.
+    @Published var feeText: String = "Free"
+    @Published var estimatedTime: String = "3 mins"
     /// In-progress remaining-time text, e.g. "3 minutes...".
     @Published var statusRemaining: String = ""
     @Published var currency: String = "USDC"

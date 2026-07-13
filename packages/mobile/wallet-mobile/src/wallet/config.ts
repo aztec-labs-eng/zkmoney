@@ -1,7 +1,7 @@
 import { sepolia, mainnet, foundry } from "viem/chains"
 import type { Address } from "viem"
 import { NETWORK } from "../config"
-import { Network } from "@obsidion/sdk"
+import { Network, tokenDecimalsForNetwork } from "@obsidion/sdk"
 
 export const WALLETCONNECT_PROJECT_ID = process.env.EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID ?? ""
 
@@ -56,7 +56,9 @@ export function isL1AddressesLoaded(): boolean {
   return _l1Token !== null
 }
 
-export const TOKEN_DECIMALS = 6 // MockERC20 uses 6 decimals (USDC-like)
+// Token decimals are 18 on every network. Mobile runs one network per process,
+// so this bakes the active NETWORK's value once at module load.
+export const TOKEN_DECIMALS = tokenDecimalsForNetwork(NETWORK as Network)
 export const MAINNET_USDC_ADDRESS = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
 
 /** Called once at app startup after ContractService fetches the registry. */

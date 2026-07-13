@@ -61,6 +61,16 @@ describe("SIPADepositStore", () => {
     expect(record?.messageSecret).toBe(makeFallback().messageSecret)
   })
 
+  it("round-trips the raw-units fee field", async () => {
+    await store.upsert(SIPA_ADDR, { phase: "funded", fee: "250000000000000000" }, makeFallback())
+    expect(store.get(SIPA_ADDR)?.fee).toBe("250000000000000000")
+  })
+
+  it("leaves fee undefined when unstamped", async () => {
+    await store.upsert(SIPA_ADDR, { phase: "broadcast" }, makeFallback())
+    expect(store.get(SIPA_ADDR)?.fee).toBeUndefined()
+  })
+
   it("stamps endTime exactly on the terminal phases {claimed, failed, recovered}", async () => {
     const terminal: SIPADepositPhase[] = ["claimed", "failed", "recovered"]
     const nonTerminal: SIPADepositPhase[] = [

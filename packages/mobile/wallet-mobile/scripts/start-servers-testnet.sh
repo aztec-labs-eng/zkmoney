@@ -119,27 +119,14 @@ PID_EMAIL=$!
   npx tsx app.ts) &
 PID_FEES=$!
 
-# Oxide relayer (SIPA deposit sweeper + zero-tip L2->L1 withdrawal finalizer),
-# built + run out-of-tree from vendor/oxide via its own run.sh — NOT a pnpm
-# workspace member. Opt-in: needs a funded Sepolia key in the shell env or
-# packages/backend/oxide-relayer/.env; skipped otherwise.
-PID_RELAYER=
-if [ -n "${L1_PRIVATE_KEY:-}" ] || [ -f "$BACKEND_DIR/oxide-relayer/.env" ]; then
-  ("$BACKEND_DIR/oxide-relayer/run.sh") &
-  PID_RELAYER=$!
-else
-  echo "  (oxide-relayer skipped — set L1_PRIVATE_KEY or create oxide-relayer/.env to enable SIPA sweeps + withdrawal finalization)"
-fi
-
 echo ""
 echo "All services started ($NETWORK)"
 echo "  Address Registry PID: $PID_ADDR"
 echo "  Email Registry   PID: $PID_EMAIL"
 echo "  Fees Service     PID: $PID_FEES"
 [ -n "$PID_ACCOUNT" ] && echo "  Account Service  PID: $PID_ACCOUNT"
-[ -n "$PID_RELAYER" ] && echo "  Oxide Relayer    PID: $PID_RELAYER"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_FEES $PID_ADDR $PID_ACCOUNT $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_EMAIL $PID_FEES $PID_ADDR $PID_ACCOUNT 2>/dev/null; exit" SIGINT SIGTERM
 wait

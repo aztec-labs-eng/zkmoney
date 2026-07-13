@@ -37,6 +37,12 @@ public class NativeReceiveDetailModule: Module {
                 }
             }
 
+            Prop("feeText") { (view, fee: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.feeText = fee ?? "Free"
+                }
+            }
+
             Prop("estimatedTime") { (view, time: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.estimatedTime = time ?? "~15 minutes"

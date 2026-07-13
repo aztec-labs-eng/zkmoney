@@ -172,8 +172,26 @@ export enum Visibility {
 export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 2
 export const DEFAULT_DECIMALS = 18
-export const USDC_DECIMALS = 6
 export const FEE_JUICE_DECIMALS = 0
+
+// Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, BOLD on
+// mainnet). The resolver + fail-loud guard are retained so a future token with
+// different decimals is a single-entry change. Nothing here reads env or ambient
+// network, so this stays outside the eager-evaluation ordering contract for the
+// URL block below.
+export const TOKEN_DECIMALS_BY_NETWORK: Record<Network, number> = {
+  [Network.SANDBOX]: 18,
+  [Network.TESTNET]: 18,
+  [Network.MAINNET]: 18,
+}
+
+export function tokenDecimalsForNetwork(network: Network): number {
+  const decimals = TOKEN_DECIMALS_BY_NETWORK[network]
+  // Guard the `NETWORK as Network` casts at the call sites: an unrecognized env value would
+  // otherwise return undefined and mis-scale every amount as NaN deep in the math. Fail loud instead.
+  if (decimals === undefined) throw new Error(`tokenDecimalsForNetwork: unknown network ${network}`)
+  return decimals
+}
 
 // ── Chain ────────────────────────────────────────────────────────────
 
@@ -241,7 +259,7 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
   [Network.TESTNET]: {
     manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
     version: "v4",
-    expectedGitSha: "efa76cc5bf15070ce4f0d642ae6b333f5dd99100",
+    expectedGitSha: "3e22bc848458039c94b406de93075581e00177e5",
   },
   // sandbox / mainnet: no manifest — the oxide code path never runs there.
 }
@@ -261,7 +279,7 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
 export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
   manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
   version: "v4",
-  expectedGitSha: "efa76cc5bf15070ce4f0d642ae6b333f5dd99100",
+  expectedGitSha: "3e22bc848458039c94b406de93075581e00177e5",
 }
 
 // ── Service ports ────────────────────────────────────────────────────

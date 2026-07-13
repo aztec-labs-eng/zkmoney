@@ -6,6 +6,8 @@ import {
   ContractService,
   PaylinkParams,
   DEFAULT_CONTRACTS,
+  Network,
+  tokenDecimalsForNetwork,
   SubmittedPendingRecordPersistError,
   isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
@@ -25,6 +27,7 @@ import { Asset, PaylinkTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
+import { parseEscrowAmount } from "../utils/escrowAmount"
 
 export interface PaylinkResult {
   success: boolean
@@ -63,7 +66,7 @@ export interface PaylinkRefundResult {
  * For direct paylinks, no identity verification or registry is needed.
  */
 export const usePaylink = () => {
-  const { obsidionWallet } = useAztecContext()
+  const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService, teeSigner, assets } = useAssetContext()
   const paylinkRegistry = useOidcKeyRegistryContext()
@@ -240,7 +243,10 @@ export const usePaylink = () => {
           expirySecondsOverride > 0
         const untilClaimable =
           nowSeconds + BigInt(useOverride ? expirySecondsOverride : expirationDays * 86400)
-        const amountBigInt = BigInt(Math.round(parseFloat(amount) * 10 ** selectedAsset.decimals))
+        const { atomic: amountBigInt, human: amountHuman } = parseEscrowAmount(
+          amount,
+          selectedAsset.decimals,
+        )
 
         const initParams: PaylinkInitParams = {
           amount: amountBigInt,
@@ -255,7 +261,7 @@ export const usePaylink = () => {
           name: selectedAsset.name,
           address: selectedAsset.address,
           logo: selectedAsset.logo,
-          amount: parseFloat(amount),
+          amount: amountHuman,
           decimals: selectedAsset.decimals,
           price: selectedAsset.price || 0,
           hasUnknownAmount: false,
@@ -494,7 +500,7 @@ export const usePaylink = () => {
         // token field is presentation-layer; the cancel/terminalize routing
         // only needs the row to exist).
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? 6
+        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: usdcAsset?.symbol ?? "USDC",
           name: usdcAsset?.name ?? "USDC",
@@ -701,7 +707,7 @@ export const usePaylink = () => {
         }
 
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? 6
+        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: usdcAsset?.symbol ?? "USDC",
           name: usdcAsset?.name ?? "USDC",

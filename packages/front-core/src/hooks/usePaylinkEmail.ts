@@ -10,7 +10,7 @@ import {
   isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
-import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
+import { ZKJWT_VKEY_HASH, Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   TxLifecycleService,
   TransactionStorage,
@@ -31,6 +31,7 @@ import { Asset, PaylinkTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
+import { parseEscrowAmount } from "../utils/escrowAmount"
 
 export interface EmailPaymentResult {
   success: boolean
@@ -65,7 +66,7 @@ export interface EmailRefundResult {
 }
 
 export const usePaylinkEmail = () => {
-  const { obsidionWallet } = useAztecContext()
+  const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService, teeSigner, assets } = useAssetContext()
   const { oidcKeyRegistryAddress } = useOidcKeyRegistryContext()
@@ -240,8 +241,10 @@ export const usePaylinkEmail = () => {
         const untilClaimable =
           nowSeconds + BigInt(useOverride ? expirySecondsOverride : expirationDays * 86400)
 
-        // Parse amount to bigint with decimals
-        const amountBigInt = BigInt(Math.round(parseFloat(amount) * 10 ** selectedAsset.decimals))
+        const { atomic: amountBigInt, human: amountHuman } = parseEscrowAmount(
+          amount,
+          selectedAsset.decimals,
+        )
 
         const initParams: PaylinkInitParams = {
           amount: amountBigInt,
@@ -261,7 +264,7 @@ export const usePaylinkEmail = () => {
           name: selectedAsset.name,
           address: selectedAsset.address,
           logo: selectedAsset.logo,
-          amount: parseFloat(amount),
+          amount: amountHuman,
           decimals: selectedAsset.decimals,
           price: selectedAsset.price || 0,
           hasUnknownAmount: false,
@@ -467,7 +470,7 @@ export const usePaylinkEmail = () => {
 
       try {
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? 6
+        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: usdcAsset?.symbol ?? "USDC",
           name: usdcAsset?.name ?? "USDC",
@@ -625,7 +628,7 @@ export const usePaylinkEmail = () => {
 
       try {
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? 6
+        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: usdcAsset?.symbol ?? "USDC",
           name: usdcAsset?.name ?? "USDC",
@@ -803,7 +806,7 @@ export const usePaylinkEmail = () => {
         }
 
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? 6
+        const decimals = usdcAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: usdcAsset?.symbol ?? "USDC",
           name: usdcAsset?.name ?? "USDC",

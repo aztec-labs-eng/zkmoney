@@ -77,6 +77,10 @@ export function buildRequestShareUrl(request: PaymentRequest, requesterTag: stri
     requesterTag,
     amountAtomic: BigInt(request.amountAtomic ?? "0"),
     tokenSymbol: request.asset,
+    // Omit when the stored row has no decimals: a legacy (pre-v2) row's
+    // amountAtomic is 6-dp, and the decoder falls back to 6 dp only while the
+    // field stays absent. Never force-stamp 18 here.
+    ...(request.tokenDecimals !== undefined && { tokenDecimals: request.tokenDecimals }),
     ...(request.note !== undefined && { note: request.note }),
     ...(request.expiresAt !== undefined && { expiresAt: request.expiresAt }),
     networkId: request.networkId,

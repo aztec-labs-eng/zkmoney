@@ -18,10 +18,16 @@ import { type Hex, type PublicClient, decodeFunctionData } from "viem"
  * Minimal mirror of the Atlatl `Pool` withdrawal-settlement functions the relayer
  * submits to (`vendor/oxide/l1-contracts/src/periphery/Pool.sol`). Only what's
  * needed to decode calldata — the `@oxide/l1-contracts` barrel is not imported
- * (Metro-safety + realm decoupling); the struct layout matches the compiled
- * `PoolAbi` byte-for-byte so `decodeFunctionData` succeeds. `processData` is the
- * ABI-encoded `OxidePortal.withdraw(WithdrawArgs)` calldata, decoded via `OxidePortalAbi`
- * to recover each `withdrawalId`.
+ * (Metro-safety + realm decoupling).
+ *
+ * Both Pool process-entrypoint shapes are carried: the currently-deployed one
+ * (5-field `subsidyContext`, a `_minProcessorReward` floor) and the newer one
+ * (7-field `subsidyContext` adding `pathLength` + `policyData`, and a `RewardFloors`
+ * floor pair). They have distinct 4-byte selectors, so `decodeFunctionData`
+ * dispatches to whichever shape the relayer actually submitted. The reader consumes
+ * only `args[0]` (portal) and `args[2]` (withdrawals), whose positions are identical
+ * in both shapes. `processData` is the ABI-encoded `OxidePortal.withdraw(WithdrawArgs)`
+ * calldata, decoded via `OxidePortalAbi` to recover each `withdrawalId`.
  */
 const POOL_WITHDRAWAL_ABI = [
   {
@@ -79,6 +85,82 @@ const POOL_WITHDRAWAL_ABI = [
         ],
       },
       { name: "_minProcessorReward", type: "uint256" },
+    ],
+    outputs: [{ name: "results", type: "tuple[]", components: [{ name: "success", type: "bool" }] }],
+  },
+  {
+    type: "function",
+    name: "processWithdrawals",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "_portal", type: "address" },
+      { name: "_subsidyManager", type: "address" },
+      {
+        name: "_withdrawals",
+        type: "tuple[]",
+        components: [
+          { name: "processData", type: "bytes" },
+          {
+            name: "subsidyContext",
+            type: "tuple",
+            components: [
+              { name: "operationSelector", type: "bytes4" },
+              { name: "epochNumber", type: "uint256" },
+              { name: "checkpointNumber", type: "uint256" },
+              { name: "messageLeafIndex", type: "uint256" },
+              { name: "pathLength", type: "uint256" },
+              { name: "tip", type: "uint256" },
+              { name: "policyData", type: "bytes" },
+            ],
+          },
+        ],
+      },
+      {
+        name: "_floors",
+        type: "tuple",
+        components: [
+          { name: "perOp", type: "uint256" },
+          { name: "batch", type: "uint256" },
+        ],
+      },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "processWithdrawalsAllowingSkip",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "_portal", type: "address" },
+      { name: "_subsidyManager", type: "address" },
+      {
+        name: "_withdrawals",
+        type: "tuple[]",
+        components: [
+          { name: "processData", type: "bytes" },
+          {
+            name: "subsidyContext",
+            type: "tuple",
+            components: [
+              { name: "operationSelector", type: "bytes4" },
+              { name: "epochNumber", type: "uint256" },
+              { name: "checkpointNumber", type: "uint256" },
+              { name: "messageLeafIndex", type: "uint256" },
+              { name: "pathLength", type: "uint256" },
+              { name: "tip", type: "uint256" },
+              { name: "policyData", type: "bytes" },
+            ],
+          },
+        ],
+      },
+      {
+        name: "_floors",
+        type: "tuple",
+        components: [
+          { name: "perOp", type: "uint256" },
+          { name: "batch", type: "uint256" },
+        ],
+      },
     ],
     outputs: [{ name: "results", type: "tuple[]", components: [{ name: "success", type: "bool" }] }],
   },
@@ -226,7 +308,9 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
     if (decoded.functionName !== "processWithdrawals" && decoded.functionName !== "processWithdrawalsAllowingSkip") {
       return undefined
     }
-    const args = decoded.args as readonly [Hex, Hex, ReadonlyArray<{ processData: Hex }>, bigint]
+    // Only args[0] (portal) and args[2] (withdrawals) are read; the trailing element is bigint
+    // in the old shapes and a floors struct in the new ones, so it stays `unknown`.
+    const args = decoded.args as readonly [Hex, Hex, ReadonlyArray<{ processData: Hex }>, unknown]
     const withdrawalIds: Hex[] = []
     for (const withdrawal of args[2]) {
       const id = this.decodeWithdrawalId(withdrawal.processData)

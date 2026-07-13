@@ -2,7 +2,7 @@
  * SIPABroadcaster class-id drift sentinel.
  *
  * Pinned to the LOCAL-build class id of `vendor/oxide`'s
- * sipa_broadcaster_contract at the pinned commit (`d860a516`, oxide `main`),
+ * sipa_broadcaster_contract at the pinned commit (`3e22bc8`, oxide `main`),
  * compiled with the same `--inliner-aggressiveness 0` flag oxide's deploy
  * pipeline uses. It matches the on-chain instance at
  * `TESTNET_SIPA_BROADCASTER_ADDRESS` (oxide's `v4.current.l2SipaBroadcaster`,
@@ -28,7 +28,7 @@ const EXPECTED_CLASS_ID = "0x008314d442997f72190a02231cf949b4e20c0b55832bca92033
 
 const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 const TESTNET_SIPA_BROADCASTER_ADDRESS =
-  "0x16f4b395dbf665f5695f1bbd662a77757b2c2d85100c0e703bf7210fef8eb6eb"
+  "0x0998110b435e28f9c8358a94f5edc35f7e57175a6e3b478f0120100df4fa9365"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

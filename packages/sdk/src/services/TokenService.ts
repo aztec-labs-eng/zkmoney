@@ -9,7 +9,7 @@ import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "./teeOperation.js"
 import { DEFAULT_CONTRACTS, AssertedTokenContract, type TransferEvent } from "@obsidion/contracts"
-import { USDC_DECIMALS } from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { Operation, SpendMetadataResolver } from "../oxide/index.js"
@@ -50,15 +50,14 @@ export type VerifyTransferClaimsResult =
   | { ok: false; reason: "mismatch" | "not-yet-available" | "threw"; cause?: unknown }
 
 /**
- * Static token metadata. The consolidated bridge does not expose `name()` /
- * `symbol()` / `decimals()` on-chain; metadata is sourced from this table
- * per `ContractName`. Only USDC is shipped today; other token names fall back
- * to `DEFAULT_DECIMALS` via `getStaticTokenMetadata` below.
+ * Static display identity for the consolidated token. `OxideToken` exposes
+ * on-chain `name`/`symbol`/`decimals` views, but the wallet takes name/symbol
+ * from here and decimals (18 on every network) from `tokenDecimalsForNetwork` in
+ * `fetchTokenInformation`, rather than reading the on-chain views.
  */
-const TOKEN_DISPLAY_METADATA: Omit<Token, "address"> = {
+const TOKEN_DISPLAY_METADATA: Pick<Token, "name" | "symbol"> = {
   name: "USD Coin",
   symbol: "USDC",
-  decimals: USDC_DECIMALS,
 }
 
 /**
@@ -293,9 +292,10 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
-   * Token metadata. The consolidated bridge does not expose
-   * name/symbol/decimals on-chain; the display identity is the hardcoded
-   * `TOKEN_DISPLAY_METADATA`. The address comes from `requireTokenAddress()`.
+   * Token metadata. `OxideToken` exposes name/symbol/decimals on-chain, but the
+   * wallet sources name/symbol from `TOKEN_DISPLAY_METADATA`, decimals (18 on
+   * every network) from `tokenDecimalsForNetwork`, and the address from
+   * `requireTokenAddress()`.
    */
   public async fetchTokenInformation(): Promise<Token> {
     if (!this.wallet || !this.account) {
@@ -311,6 +311,7 @@ export class TokenService extends ServiceContractBase {
     this.tokenInfo = {
       address: address.toString(),
       ...TOKEN_DISPLAY_METADATA,
+      decimals: tokenDecimalsForNetwork(this.contractService.getNetwork()),
     }
 
     return this.tokenInfo
@@ -448,13 +449,16 @@ export class TokenService extends ServiceContractBase {
         profile: options?.profile,
         operationId: options?.operationId,
         kind: options?.kind,
-        // Lazy-start: the sendAndWait third-arg options bag is cherry-picked
-        // (not the full `options`), so both `confirmGate` and `silent` must be
-        // listed explicitly or they never reach wallet.sendTx / sendAndWait.
-        // `silent` keeps the speculative pre-confirm leg from emitting
-        // PROVING/FAILED status; `confirmGate` blocks signing/prove/submit until
-        // the user confirms. Both undefined for non-lazy callers (inert).
+        // Lazy-start / cancel: the sendAndWait third-arg options bag is
+        // cherry-picked (not the full `options`), so `confirmGate`, `isCancelled`,
+        // and `silent` must be listed explicitly or they never reach
+        // wallet.sendTx / sendAndWait. `silent` keeps the speculative pre-confirm
+        // leg from emitting PROVING/FAILED status; `confirmGate` blocks
+        // signing/prove/submit until the user confirms; `isCancelled` reaches the
+        // pre-sign guard so a confirm→sign-window cancel aborts before the passkey.
+        // All undefined for non-lazy callers (inert).
         confirmGate: options?.confirmGate,
+        isCancelled: options?.isCancelled,
         silent: options?.silent,
       },
     )
@@ -654,13 +658,16 @@ export class TokenService extends ServiceContractBase {
         profile: options?.profile,
         operationId: options?.operationId,
         kind: options?.kind,
-        // Lazy-start: the sendAndWait third-arg options bag is cherry-picked
-        // (not the full `options`), so both `confirmGate` and `silent` must be
-        // listed explicitly or they never reach wallet.sendTx / sendAndWait.
-        // `silent` keeps the speculative pre-confirm leg from emitting
-        // PROVING/FAILED status; `confirmGate` blocks signing/prove/submit until
-        // the user confirms. Both undefined for non-lazy callers (inert).
+        // Lazy-start / cancel: the sendAndWait third-arg options bag is
+        // cherry-picked (not the full `options`), so `confirmGate`, `isCancelled`,
+        // and `silent` must be listed explicitly or they never reach
+        // wallet.sendTx / sendAndWait. `silent` keeps the speculative pre-confirm
+        // leg from emitting PROVING/FAILED status; `confirmGate` blocks
+        // signing/prove/submit until the user confirms; `isCancelled` reaches the
+        // pre-sign guard so a confirm→sign-window cancel aborts before the passkey.
+        // All undefined for non-lazy callers (inert).
         confirmGate: options?.confirmGate,
+        isCancelled: options?.isCancelled,
         silent: options?.silent,
       },
     )
@@ -673,8 +680,9 @@ export class TokenService extends ServiceContractBase {
   /**
    * Deploy a fresh bridge instance under the assertedToken
    * `ContractName`. Token + bridge are consolidated; the resulting contract
-   * IS the token from the SDK's point of view. Decimals / name / symbol are
-   * sourced from the static metadata table — they are not stored on-chain.
+   * IS the token from the SDK's point of view. `name`/`symbol`/`decimals` are
+   * passed to the constructor and stored on-chain (`OxideToken` holds them as
+   * public immutables + views).
    */
   public async deployToken(
     portal: EthAddress,

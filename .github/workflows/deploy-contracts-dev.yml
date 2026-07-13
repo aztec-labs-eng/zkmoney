@@ -24,7 +24,7 @@ on:
         type: boolean
         default: false
       deploy_l1:
-        description: "Also deploy the sandbox-only local L1 stack (OxideTestERC20, OxidePortal, Pool). No-op on testnet+ because L1 contracts are oxide-owned. Default false."
+        description: "Also deploy the sandbox-only local L1 stack (TestERC20, OxidePortal, Pool). No-op on testnet+ because L1 contracts are oxide-owned. Default false."
         required: false
         type: boolean
         default: false

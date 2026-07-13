@@ -10,6 +10,10 @@ interface AddOutgoingArgs {
   contactTag: string
   amount: number
   asset: string
+  /** Exact base units for the entered amount, precomputed at the origin so
+   *  delivery broadcasts it instead of re-deriving via lossy float math. */
+  amountAtomic?: string
+  tokenDecimals?: number
 }
 
 /**
@@ -37,7 +41,13 @@ export function usePaymentRequests() {
   useEffect(() => subscribeToRequestChanges(() => void refresh().catch(console.warn)), [refresh])
 
   const addOutgoing = useCallback(
-    async ({ contactTag, amount, asset }: AddOutgoingArgs): Promise<PaymentRequest> => {
+    async ({
+      contactTag,
+      amount,
+      asset,
+      amountAtomic,
+      tokenDecimals,
+    }: AddOutgoingArgs): Promise<PaymentRequest> => {
       const request: PaymentRequest = {
         id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         contactTag,
@@ -46,6 +56,8 @@ export function usePaymentRequests() {
         direction: "outgoing",
         status: "pending",
         createdAt: Date.now(),
+        ...(amountAtomic !== undefined && { amountAtomic }),
+        ...(tokenDecimals !== undefined && { tokenDecimals }),
       }
       await RequestStorage.add(request)
       void RequestDelivery.announce(request).catch((err) =>

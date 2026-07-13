@@ -21,7 +21,7 @@ describe("@oxide/l1-contracts resolution (mobile vitest)", () => {
   })
 
   it("exports the k1-era symbols the registration flow + L1 reader depend on", () => {
-    // A missing export here means the efa76cc pin didn't propagate to the mobile bundle.
+    // A missing export here means the vendored oxide pin didn't propagate to the mobile bundle.
     for (const fn of [encodeAddAuthKey, signK1UserOpHash, getUserOpHash, getAuthKeys]) {
       expect(typeof fn).toBe("function")
     }

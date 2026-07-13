@@ -34,7 +34,7 @@
     },
     "assertedToken": {
       "address": {
-        "testnet": "0x0c3e4fc8b1b671d987fc536a7209d19b7b12b09e98933d6ccd47251b01669444",
+        "testnet": "0x0f0db43c8b9fa995006f843e1c10f525f37e1193dd229ade58d08913b7bf168d",
         "mainnet": "",
         "sandbox": ""
       },
@@ -51,8 +51,8 @@
   },
   "l1Addresses": {
     "testnet": {
-      "token": "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
-      "portal": "0xd0f9d0c24acd6374a654c61cb2662e6250cdb4f1",
+      "token": "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
+      "portal": "0xa2d6695b8DEA539dCaE87479E67De3875D652700",
       "factory": "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
     }
   }

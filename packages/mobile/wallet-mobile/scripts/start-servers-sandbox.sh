@@ -32,10 +32,11 @@ if [ ! -f "$CONTRACTS_DIST" ] || [ ! -f "$SDK_DIST" ]; then
   echo ""
 fi
 
-# 0a. resolver-service needs the gitignored resolver_circuit artifacts regardless of whether the
-# manifest is fresh — a manual `pnpm oxide:sandbox:deploy` leaves the manifest fresh without them.
-# Idempotent: no-op while the vendor sha matches the last build.
-echo "Ensuring resolver_circuit artifacts..."
+# 0a. Verify the committed resolver_circuit pin (the verifier regenerated from the pinned vk still
+# matches PinnedResolverVerifier.sol) before starting services, so a drifted pin fails loudly here
+# instead of reverting every on-chain resolve. Idempotent: no-op while the vendor sha matches the
+# last verify.
+echo "Verifying resolver_circuit pin..."
 "$REPO_ROOT/scripts/build-oxide-resolver-circuit.sh"
 
 # 0b. Deploy the sandbox oxide stack if it hasn't been deployed yet, is stale (a manifest with a

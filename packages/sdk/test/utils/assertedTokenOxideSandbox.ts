@@ -18,7 +18,7 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
+import { L1_CHAIN_ID, L1_RPC_URL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
@@ -86,8 +86,6 @@ export async function tryDeploySandboxTeePortalStack(
     {
       registry: l1Addrs.registryAddress.toString() as Hex,
       rollup: l1Addrs.rollupAddress.toString() as Hex,
-      inbox: l1Addrs.inboxAddress.toString() as Hex,
-      outbox: l1Addrs.outboxAddress.toString() as Hex,
       rollupVersion: BigInt(nodeInfo.rollupVersion),
     },
     {
@@ -289,8 +287,6 @@ export type AssertedTokenSandboxOptions = {
   tokenName?: string
   /** On-chain `symbol()` value passed to `deployToken`. Default `"USDC"`. */
   tokenSymbolOnChain?: string
-  /** Decimals passed to `deployToken`. Default `6` (USDC standard). */
-  tokenDecimals?: number
   /** Forwarded to `setupTest`. Default `false` (matches all current token tests). */
   simulatedSimulations?: boolean
 }
@@ -313,11 +309,14 @@ export async function setupAssertedTokenSandbox(
     initialFundHuman = "1000",
     tokenName = "USD Coin",
     tokenSymbolOnChain = "USDC",
-    tokenDecimals = 6,
   } = opts
 
   const setup = await setupTest()
   const { wallet, node, contractService, sponsoredFeePaymentMethod, accounts } = setup
+  // TokenService reads decimals from the network (`tokenDecimalsForNetwork`), not
+  // the on-chain token view, so deploy + fund at that same value. Any other value
+  // mis-scales every balance in this harness by 10^(networkDecimals - n).
+  const tokenDecimals = tokenDecimalsForNetwork(contractService.getNetwork())
   const relayerAccount = accounts[relayerAccountIndex]
   const holderAccount = accounts[holderAccountIndex]
   if (!relayerAccount || !holderAccount) {
