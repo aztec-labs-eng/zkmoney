@@ -38,14 +38,13 @@ and class-ids.
 
 ```sh
 aztec-up -v 4.3.0     # aztec-nargo + bb at v4.3.0 — MUST match the pinned @aztec/* SDK
-pnpm build:backend    # builds the @obsidion/sdk chain (tsc only)
-pnpm build-contracts  # compiles the Noir contracts from the pinned sources, regenerates artifacts
+pnpm build-contracts  # compiles the Noir contracts, generates the TS artifacts
+pnpm build:backend    # builds the @obsidion/sdk chain (tsc; imports the generated artifacts)
 ```
 
-`pnpm build-contracts` also serves as a toolchain pre-flight before the run. The launch contracts
-ship as committed injectable artifacts and deploy no paylinks, so the toolchain is only needed to
-(re)generate artifacts if the committed ones are stale. See `packages/backend/scripts/README.md` for
-the deployer's full env/flag reference.
+**Order matters:** the generated artifacts are gitignored, and `pnpm build:backend` imports them —
+on a fresh clone it fails until `pnpm build-contracts` has run. See
+`packages/backend/scripts/README.md` for the deployer's full env/flag reference.
 
 ## What you provide vs. what we provide
 
@@ -136,6 +135,7 @@ OXIDE_ACCOUNT_CHAIN_ID=1
 OXIDE_ACCOUNT_DEPLOYER_PRIVATE_KEY=<your funded EOA key>   # same EOA as Part 1 — or omit and export L1_PRIVATE_KEY
 OXIDE_ACCOUNT_PAYMASTER_SIGNER_ADDRESS=0xec825984e53c966a99af8bb4b4fe39d84d851649   # we provide
 OXIDE_ACCOUNT_BUNDLER_ADDRESS=0xd09F7FD0535E3bA37E6351474160b2Df7646014C           # we provide
+# OXIDE_ACCOUNT_PAYMASTER=0x...   # set after 2.3 prints it — required by --verify / --fund-only
 
 # funding sizes — real ETH, size them deliberately
 PAYMASTER_DEPOSIT_ETH=0.3 # admin can withdraw later
@@ -161,7 +161,8 @@ pnpm exec tsx scripts/deploy-and-fund.local.ts --execute
 Deploy factory → deploy paymaster (baking in signer + bundler) → re-check the baked args → fund
 deposit → stake → bundler float. It **fails closed** if the paymaster didn't bake the expected
 signer / bundler, so a wrong address never gets funded. On success it writes `factory` + `paymaster`
-into `l1Addresses.mainnet` of `deployed-contracts.json`.
+into `l1Addresses.mainnet` of `deployed-contracts.json`. Copy the printed paymaster address into
+`.env` as `OXIDE_ACCOUNT_PAYMASTER` — `--verify` and `--fund-only` read it from there.
 
 ### 2.4 Verify (read-only, anytime)
 
