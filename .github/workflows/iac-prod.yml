@@ -1,0 +1,251 @@
+name: IaC Prod — plan (PR) & apply (main)
+
+# PR to `main` touching prod IaC -> detect changed roots -> plan, comment the
+# plan on the PR (no apply). Push to `main` (merge) -> detect -> re-plan + apply.
+# Both plan and apply run in the `production` GitHub Environment, whose required
+# reviewers ARE the approval gate. Prod-only for now: dev/staging tiers are
+# skipped (no creds for those accounts).
+#
+# Plan uses `pull_request` (not `pull_request_target`): same-repo-branch PRs get OIDC
+# creds so the plan runs and comments, while fork PRs get no secrets — so untrusted
+# PR Terraform can never reach prod creds even though plan executes it. And the prod
+# role trusts only the `environment:production` OIDC subject, so no job assumes it
+# without passing the reviewer gate first (the real control, trigger-independent).
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "iac/**"
+      - "!iac/docs/**"
+  push:
+    branches: [main]
+    paths:
+      - "iac/**"
+      - "!iac/docs/**"
+  workflow_dispatch:
+    inputs:
+      roots:
+        description: "Comma-separated roots to apply (blank = all in-scope). e.g. iac/dns,iac/envs/prod"
+        required: false
+        default: ""
+
+permissions:
+  id-token: write # OIDC -> AWS
+  contents: read
+  pull-requests: write # comment the plan on PRs
+
+env:
+  AWS_REGION: eu-west-2
+  TF_VERSION: "1.10.5" # >= 1.10 for S3-native locking (use_lockfile)
+  TF_INPUT: "false"
+  TF_IN_AUTOMATION: "true"
+
+# Cancel superseded PR plans; never cancel an apply (serialized against the
+# S3-native state lock).
+concurrency:
+  group: iac-prod-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'apply' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  detect:
+    name: Detect changed roots
+    runs-on: ubuntu-latest
+    outputs:
+      roots: ${{ steps.map.outputs.roots }}
+      has_changes: ${{ steps.map.outputs.has_changes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - id: map
+        env:
+          EVENT: ${{ github.event_name }}
+          DISPATCH_ROOTS: ${{ github.event.inputs.roots }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          declare -A R=()
+          add() { R["$1"]=1; }
+
+          if [ "$EVENT" = "workflow_dispatch" ] && [ -n "${DISPATCH_ROOTS:-}" ]; then
+            IFS=',' read -ra D <<< "$DISPATCH_ROOTS"
+            for r in "${D[@]}"; do add "$(echo "$r" | xargs)"; done
+          elif [ "$EVENT" = "workflow_dispatch" ]; then
+            add iac/dns; add iac/iam/prod; add iac/envs/prod
+          else
+            if [ "$EVENT" = "pull_request" ]; then
+              base="$PR_BASE"; after="$PR_HEAD"
+            else
+              base="$BEFORE"; after="$AFTER"
+              [ "$base" = "0000000000000000000000000000000000000000" ] && base="$(git rev-parse "$after^" 2>/dev/null || true)"
+            fi
+            if [ -n "$base" ]; then
+              changed="$(git diff --name-only "$base" "$after" -- iac/)"
+            else
+              changed="$(git show --name-only --pretty=format: "$after" -- iac/)"
+            fi
+
+            skipped=""
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              case "$f" in
+                iac/dns/*)                          add iac/dns ;;
+                iac/iam/*)                          add iac/iam/prod ;;
+                iac/envs/prod/*)                    add iac/envs/prod ;;
+                iac/modules/*)                      add iac/envs/prod ;;   # prod is the only module consumer with creds; TODO: fan out to dev/staging when those accounts are wired
+                iac/envs/dev/*|iac/envs/staging/*)  skipped="${skipped}\n- \`$f\` (non-prod tier — no creds yet)" ;;
+                iac/docs/*)                         : ;;
+                *)                                  skipped="${skipped}\n- \`$f\` (not a prod TF root)" ;;
+              esac
+            done <<< "$changed"
+            [ -n "$skipped" ] && printf '### Skipped changes%b\n' "$skipped" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [ ${#R[@]} -eq 0 ]; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "roots=[]" >> "$GITHUB_OUTPUT"
+            echo "_No in-scope prod roots changed — nothing to do._" >> "$GITHUB_STEP_SUMMARY"
+          else
+            json="$(printf '%s\n' "${!R[@]}" | sort -u | jq -R -s -c 'split("\n")|map(select(length>0))')"
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            echo "roots=$json" >> "$GITHUB_OUTPUT"
+            { echo "### Prod roots"; printf '%s\n' "${!R[@]}" | sort -u | sed 's/^/- `/;s/$/`/'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  plan:
+    name: Plan — ${{ matrix.root }}
+    needs: detect
+    if: github.event_name == 'pull_request' && needs.detect.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    environment: production # reviewer-gated: approve to run a prod-read plan on this PR
+    strategy:
+      fail-fast: false
+      matrix:
+        root: ${{ fromJSON(needs.detect.outputs.roots) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Init
+        working-directory: ${{ matrix.root }}
+        run: terraform init -input=false
+      - name: Validate
+        working-directory: ${{ matrix.root }}
+        run: terraform validate
+      - name: Plan
+        id: plan
+        working-directory: ${{ matrix.root }}
+        continue-on-error: true
+        run: terraform plan -input=false -lock-timeout=120s -no-color -out=tfplan 2>&1 | tee plan_output.txt
+      - name: Build plan summary
+        working-directory: ${{ matrix.root }}
+        env:
+          OUTCOME: ${{ steps.plan.outcome }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Terraform plan — \`${{ matrix.root }}\` ($OUTCOME)"
+            echo ""
+            if [ -f tfplan ]; then
+              terraform show -json tfplan > plan.json
+              sel() { jq "[.resource_changes[]|select(.change.actions==$1)]|length" plan.json; }
+              create=$(sel '["create"]'); update=$(sel '["update"]'); destroy=$(sel '["delete"]')
+              replace=$(jq '[.resource_changes[]|select(.change.actions|(.==["delete","create"] or .==["create","delete"]))]|length' plan.json)
+              echo "🟢 create **$create** · 🟡 update **$update** · 🟠 replace **$replace** · 🔴 destroy **$destroy**"
+              echo ""
+              echo "| Action | Resource |"
+              echo "|--------|----------|"
+              jq -r '.resource_changes[]|select(.change.actions!=["no-op"] and .change.actions!=["read"])|"| \(.change.actions|join("+")) | `\(.address)` |"' plan.json
+              echo ""
+            else
+              echo "> ⚠️ plan did not produce a plan file — see the error below."
+              echo ""
+            fi
+            echo "<details><summary>Full plan output</summary>"
+            echo ""
+            echo '```'
+            head -c 50000 plan_output.txt
+            echo '```'
+            echo "</details>"
+          } > plan-comment.md
+          cat plan-comment.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Comment plan on PR
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          ROOT: ${{ matrix.root }}
+        with:
+          script: |
+            const fs = require('fs')
+            const root = process.env.ROOT
+            const marker = `<!-- iac-plan:${root} -->`
+            let body = marker + '\n'
+            try { body += fs.readFileSync(`${root}/plan-comment.md`, 'utf8') }
+            catch { body += `_No plan output generated for \`${root}\`._` }
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
+            })
+            const existing = comments.find(c => c.body?.includes(marker))
+            if (existing) {
+              await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: existing.id, body })
+            } else {
+              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body })
+            }
+      - name: Fail if plan errored
+        if: steps.plan.outcome == 'failure'
+        run: exit 1
+
+  apply:
+    name: Apply — ${{ matrix.root }}
+    needs: detect
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.detect.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    environment: production # reviewer-gated: approve to apply to prod
+    strategy:
+      fail-fast: false
+      matrix:
+        root: ${{ fromJSON(needs.detect.outputs.roots) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Init
+        working-directory: ${{ matrix.root }}
+        run: terraform init -input=false
+      # Re-plan at merge time and apply that plan atomically (post-merge state is
+      # the source of truth; the PR comment was the advisory preview).
+      - name: Plan
+        working-directory: ${{ matrix.root }}
+        run: terraform plan -input=false -lock-timeout=120s -out=tfplan
+      - name: Apply
+        working-directory: ${{ matrix.root }}
+        run: terraform apply -input=false -lock-timeout=120s tfplan
+      - name: Summary
+        if: always()
+        run: |
+          if [ "${{ job.status }}" = "success" ]; then
+            echo "### ✅ \`${{ matrix.root }}\` applied" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### ❌ \`${{ matrix.root }}\` apply FAILED" >> "$GITHUB_STEP_SUMMARY"
+          fi

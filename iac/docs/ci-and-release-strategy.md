@@ -64,6 +64,24 @@ alpha --> main (promote) --> tag v-X.Y.Z --> prod deploy (reviewer approval) -->
   no build cache (from-scratch, deterministic prod images).
 - **`deploy-contracts-{dev,staging}.yml`** — deploy contracts + publish the
   address registry to S3/CloudFront. A prod contracts workflow is still to come.
+- **`iac-prod.yml`** — Terraform plan/apply for the prod roots, event-routed:
+  **PR to `main`** plans, **push to `main`** applies. A shared `detect` job (on
+  `iac/**` minus `iac/docs/**`) maps changed files to the in-scope roots
+  (`iac/dns`, `iac/iam/prod`, `iac/envs/prod`; `iac/modules/**` maps to
+  `iac/envs/prod`, its only credentialed consumer); dev/staging tiers are skipped
+  (no creds yet). On a PR it runs `terraform plan` per root and posts/updates a
+  plan comment on the PR (counts + resource table + full output); no apply, no
+  artifact. On merge it re-plans and applies — the PR comment is the advisory
+  preview, post-merge state is the source of truth. Both plan and apply run in
+  `environment: production` (reviewer-gated) via the `github-actions-admin-prod`
+  role. Concurrency cancels superseded PR plans, serializes applies against the
+  S3-native state lock. Plan uses `pull_request` (not `pull_request_target`):
+  same-repo PRs get OIDC creds so the plan runs, fork PRs get no secrets, and the
+  prod role's `environment:production`-only OIDC trust means no job reaches prod
+  creds without the reviewer gate (the real control). `iac/iam/prod` is in apply
+  scope; the first-ever apply of any root is still manual (state-bucket + OIDC-role
+  bootstrap), and a trust-breaking iam change can lock CI out (break-glass = manual
+  apply via SSO).
 - Both backend workflows share ~90% of their logic. The planned cleanup is to
   extract a reusable `deploy-backend.yml` (`on: workflow_call`) and reduce
   staging + prod to thin callers that differ only in inputs (tier, environment,
