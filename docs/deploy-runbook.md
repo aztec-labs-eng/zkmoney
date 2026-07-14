@@ -73,7 +73,9 @@ export ADMIN_SECRET_KEY=0x...         # L2 admin account secret (we provide)
 export L1_PRIVATE_KEY=0x...           # your funded EOA key — funds the fee-juice bridge
 export GOOGLE_CLIENT_ID=...           # for the OIDC key registry (we provide)
 export EMAIL_REGISTRY_URL=https://... # email-registry URL (we provide)
-export L1_RPC_URL_TESTNET=https://... # optional; falls back to public Sepolia
+export FPC_PASSWORD=...               # PasswordFPC secret (we provide); ≤31 ASCII, must match the relayer's value
+export L1_RPC_URL_TESTNET=https://... # testnet: optional, falls back to public Sepolia
+export L1_RPC_URL_MAINNET=https://... # mainnet: REQUIRED (no default)
 ```
 
 > **On testnet/mainnet the deployer's L1 account must already hold the fee-juice asset** (the L2 gas
@@ -103,9 +105,9 @@ registry, and compiles + registers the paylink classes. Addresses land under the
 The L1 token + portal are **oxide-deployed** on testnet/mainnet — the deployer doesn't touch them
 (their registry slots are filled by `sync-from-oxide`).
 
-> **Mainnet is fail-loud.** There is no default Aztec node URL for mainnet until oxide's mainnet
-> deployment is live, so a mainnet run refuses to start without `--nodeUrl`. Pass oxide's mainnet
-> node once you have it.
+> **Mainnet is fail-loud.** Neither the Aztec node URL nor the L1 RPC URL has a mainnet default, so a
+> mainnet run refuses to start without `--nodeUrl` (or `NODE_URL_MAINNET`) and without
+> `L1_RPC_URL_MAINNET` (or `--l1RpcUrl`). Pass oxide's mainnet node and your mainnet L1 RPC.
 
 ---
 
@@ -115,8 +117,9 @@ Run from `packages/backend/account-service`. One script, three modes: deploy + f
 (`--fund-only`), and a read-only check (`--verify`). Deployer / owner is your funded EOA; the
 paymaster-signer and bundler are baked in as **addresses** (you never hold those keys).
 
-> Sepolia (chain 11155111) only — the script refuses chain-id 1. Mainnet L1 goes through the
-> KMS-signed production path, not this dev script.
+> Runs on testnet (Sepolia, chain 11155111) and mainnet (chain 1). On mainnet the deployer EOA
+> becomes the **permanent paymaster owner** — it owns `withdrawTo` / `addStake` / `setBundlerAllowed`,
+> so treat that key like a treasury key.
 
 ### 2.1 Configure
 
@@ -134,6 +137,12 @@ PAYMASTER_DEPOSIT_ETH=0.1
 PAYMASTER_STAKE_ETH=0.01
 BUNDLER_FLOAT_ETH=0.05
 ```
+
+> **Mainnet:** set `OXIDE_ACCOUNT_CHAIN_ID=1`, `OXIDE_ACCOUNT_L1_RPC_URL=<mainnet rpc>`, and the
+> mainnet signer/bundler we provide —
+> `OXIDE_ACCOUNT_PAYMASTER_SIGNER_ADDRESS=0xec825984e53c966a99af8bb4b4fe39d84d851649` and
+> `OXIDE_ACCOUNT_BUNDLER_ADDRESS=0xd09F7FD0535E3bA37E6351474160b2Df7646014C`. Funding sizes are real
+> ETH — size them deliberately.
 
 ### 2.2 Preview (no transactions)
 

@@ -10,9 +10,10 @@
  * (l1Addresses.<network>), so that one file is the whole deploy handoff — hand it back and we seed the
  * addresses into SSM.
  *
- * This is a dev shortcut that trades away the KMS + staged-ownership guards of the production path.
- * Mainnet (chain-id 1) is out of scope here. --verify covers only the L1 slice the operator owns;
- * the full startup gate (P-256 precompile, Registry domainOwner, funding thresholds) runs on our side.
+ * Runs on sandbox, testnet, and mainnet with a single funded operator EOA (deployer = owner =
+ * funder); on mainnet that EOA is the permanent paymaster owner. --verify covers only the L1 slice
+ * the operator owns; the full startup gate (P-256 precompile, Registry domainOwner, funding
+ * thresholds) runs on our side.
  *
  * The paymaster-signer and bundler are passed as ADDRESSES (not keys), so this needs no KMS access:
  * derive them once from the KMS keys (iac/scripts/kms-eoa-address.mjs) and pass the 0x strings. The
@@ -248,7 +249,6 @@ async function main() {
 
   const rpc = reqEnv("OXIDE_ACCOUNT_L1_RPC_URL")
   const chainId = BigInt(reqEnv("OXIDE_ACCOUNT_CHAIN_ID"))
-  if (chainId === 1n) throw new Error("this dev script refuses chain-id 1 — use the KMS-signed scripts on mainnet")
 
   const bundler = getAddress(reqEnv("OXIDE_ACCOUNT_BUNDLER_ADDRESS"))
   const publicClient = createL1PublicClient(rpc, chainId)
