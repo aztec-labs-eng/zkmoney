@@ -113,6 +113,7 @@ export {
 export {
   advanceMigration,
   newMigrationRecord,
+  retryMigrationRecord,
   MIGRATION_TERMINAL_PHASES,
 } from "../../../../front-core/src/core/migration/migrationFlow"
 export type {

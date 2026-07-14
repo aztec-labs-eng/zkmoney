@@ -41,6 +41,8 @@ export interface MigrationRecord {
   exitTxRef?: string
   /** Failure message when phase === "failed". */
   error?: string
+  /** The phase that threw (set alongside phase === "failed") — where retry resumes. */
+  failedFrom?: MigrationPhase
   startTime: number
   phaseEnteredAt: number
   endTime?: number
@@ -98,6 +100,12 @@ async function enter(
  * re-running them blindly. Never throws on a step failure: a throw terminalizes
  * to `failed` (with the message) so the caller can retry from the persisted phase.
  */
+/** A failed record rewound to the phase that threw, ready to drive again. */
+export function retryMigrationRecord(record: MigrationRecord): MigrationRecord {
+  const { error: _error, failedFrom: _failedFrom, endTime: _endTime, ...rest } = record
+  return { ...rest, phase: record.failedFrom ?? "discovering" }
+}
+
 export async function advanceMigration(
   record: MigrationRecord,
   steps: MigrationSteps,
@@ -136,7 +144,7 @@ export async function advanceMigration(
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    r = await enter({ ...r, error: message }, "failed", persist, clock())
+    r = await enter({ ...r, error: message, failedFrom: r.phase }, "failed", persist, clock())
   }
   return r
 }

@@ -139,6 +139,15 @@ if (hasJSI) {
   console.error("[acvm_rn_js]    Check native logs for JSI installation errors")
 }
 
+// Ambient generation handle for callers that can't inject one (noir_js's
+// executeProgram). Mirrors setNoircGeneration; the generation toolchain sets it
+// at boot. Default is the single-runtime global (absent in dual-fork builds).
+let ambientJsi: ACVMRNJSI | undefined = jsi
+
+export function setAcvmGeneration(globalName: string): void {
+  ambientJsi = resolveAcvmNative(globalName)
+}
+
 // ============================================================================
 // Error Construction
 // ============================================================================
@@ -189,7 +198,7 @@ export async function beginExecuteUserCircuit(
   witness: Array<[number, string]>,
   handle?: ACVMRNJSI,
 ): Promise<BeginOrResumeResult> {
-  const j = handle ?? jsi
+  const j = handle ?? ambientJsi
   if (typeof j?.beginExecuteUserCircuit !== "function") {
     throw new Error("JSI not available - cannot execute circuit")
   }
@@ -232,7 +241,7 @@ export async function resumeExecuteUserCircuit(
   responses: any[][],
   handle?: ACVMRNJSI,
 ): Promise<BeginOrResumeResult> {
-  const j = handle ?? jsi
+  const j = handle ?? ambientJsi
   if (typeof j?.resumeExecuteUserCircuit !== "function") {
     throw new Error("JSI not available - cannot execute circuit")
   }
@@ -266,7 +275,7 @@ export async function executeProtocolCircuit(
   witness: Array<[number, string]>,
   handle?: ACVMRNJSI,
 ): Promise<ProtocolCircuitResultBinary> {
-  const j = handle ?? jsi
+  const j = handle ?? ambientJsi
   if (typeof j?.executeProtocolCircuit !== "function") {
     throw new Error("JSI not available - cannot execute circuit")
   }
@@ -320,6 +329,45 @@ export async function executeCircuit(
   }
 
   return new Map(res.partialWitness)
+}
+
+/** WitnessStack entry — noir_js's `Noir.execute` reads `stack[0].witness`. */
+export type WitnessStackEntry = { index: number; witness: WitnessMap }
+
+/**
+ * `executeProgram` shim for noir_js: mobile standalone circuits are single-circuit
+ * programs, so this is executeCircuit wrapped in a one-entry witness stack.
+ */
+export async function executeProgram(
+  program: Uint8Array,
+  initialWitness: WitnessMap,
+  foreignCallHandler: ForeignCallHandler,
+  handle?: ACVMRNJSI,
+): Promise<WitnessStackEntry[]> {
+  const witness = await executeCircuit(program, initialWitness, foreignCallHandler, handle)
+  return [{ index: 0, witness }]
+}
+
+/**
+ * Serialize a solved single-circuit witness stack to the flat binary the native bb
+ * `circuitProve` consumes: (u32 BE index ‖ 32-byte BE field) per entry, ascending
+ * index. Pairs with the mobile UltraHonkBackend — NOT upstream's gzipped bincode.
+ */
+export function compressWitnessStack(stack: WitnessStackEntry[]): Uint8Array {
+  if (stack.length !== 1 || !stack[0]?.witness) {
+    throw new Error(`compressWitnessStack: expected a single-circuit stack, got ${stack.length}`)
+  }
+  const entries = Array.from(stack[0].witness.entries()).sort((a, b) => a[0] - b[0])
+  const out = new Uint8Array(entries.length * 36)
+  const view = new DataView(out.buffer)
+  entries.forEach(([index, hex], i) => {
+    view.setUint32(i * 36, index)
+    const h = hex.replace(/^0x/, "").padStart(64, "0")
+    for (let j = 0; j < 32; j++) {
+      out[i * 36 + 4 + j] = parseInt(h.slice(j * 2, j * 2 + 2), 16)
+    }
+  })
+  return out
 }
 
 export async function executeCircuitWithReturnWitness(

@@ -49,6 +49,14 @@ build_slice() { # <slice-dir-name> <platform-flag> [<explicit-lib>]
   local COUNT; COUNT=$(wc -l < "$ABI" | tr -d ' ')
   echo "📌 $SLICE: exporting $COUNT ${ABI_PREFIX}* symbols"
 
+  # v-suffixed aliases: also export <sym>_<gen>. The generation pod TUs bind the
+  # suffixed names (via the alias headers) — pods compile as static libs into ONE
+  # app image, so unsuffixed names would all resolve to whichever framework links
+  # first, silently crossing the generations.
+  local ALIASES="$WORK/aliases_$SLICE.txt"
+  awk -v g="_${GEN}" '{print $1 " " $1 g}' "$ABI" > "$ALIASES"
+  awk -v g="_${GEN}" '{print $1 g}' "$ABI" >> "$ABI"
+
   local SDK_FLAGS
   if [ "$PLATFORM" = "simulator" ]; then
     SDK_FLAGS="-isysroot $(xcrun --sdk iphonesimulator --show-sdk-path) -mios-simulator-version-min=$MIN_IOS"
@@ -59,7 +67,7 @@ build_slice() { # <slice-dir-name> <platform-flag> [<explicit-lib>]
   mkdir -p "$WORK/$SLICE"
   # shellcheck disable=SC2086
   xcrun clang -dynamiclib -arch arm64 $SDK_FLAGS \
-    -Wl,-all_load "$LIB" -exported_symbols_list "$ABI" \
+    -Wl,-all_load "$LIB" -exported_symbols_list "$ABI" -Wl,-alias_list,"$ALIASES" \
     -install_name "@rpath/${FRAME}_${GEN}.framework/${FRAME}_${GEN}" \
     -o "$WORK/$SLICE/${FRAME}_${GEN}" \
     -lc++ -framework Foundation

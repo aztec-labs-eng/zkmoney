@@ -25,16 +25,23 @@ import {
   useAztecContext,
   type MigrationSteps,
 } from "@obsidion/front-core"
-import { IS_TEST_ACCOUNT, L1_RPC_URL, NODE_URL, toDeviceUrl } from "../config"
+import {
+  IS_TEST_ACCOUNT,
+  L1_RPC_URL,
+  NODE_URL,
+  toDeviceUrl,
+  USE_HARDCODED_ARTIFACT,
+  USE_LOCAL_ARTIFACT_FOR_TOKEN,
+} from "../config"
 import { MobileAlphaAuthService } from "../platform/passkey/MobileAlphaAuthService"
 import { TestModeAsyncStorageMasterKeyVault } from "../platform/passkey/TestModeAsyncStorageMasterKeyVault"
 import { asyncStorageAdapter } from "../platform/adapters"
-import { MobileContractServiceStorage } from "../platform/adapters/MobileContractServiceStorage"
 import { makeHasLocalState } from "./hasLocalState"
 import { useMigrationDetection } from "./useMigrationDetection"
 import { createMigrationSteps } from "./createMigrationSteps"
 import { buildExitBundleRequest } from "./buildExitRequest"
 import { makeDeviceV4Prover, restoreCanonicalToolchain } from "./mobileV4Prover"
+import { getGenerationToolchain } from "../platform/generationToolchain"
 import { MigrationFlowProvider } from "./MigrationFlowProvider"
 import { MigrationProgressOverlay } from "./MigrationProgressOverlay"
 
@@ -69,10 +76,13 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         // network when a real testnet cutover is scheduled.
         l1ChainId: L1_CHAIN_ID.LOCAL,
         authService,
-        contractStorage: new MobileContractServiceStorage(networkType),
         // The frozen band's own registry — the app's base URLs now point at the
-        // canonical (v5) band.
+        // canonical (v5) band. Artifact flags mirror the boot contractServiceOptions:
+        // without useHardcodedArtifact the v4 service tries a remote artifact
+        // download that sandbox doesn't serve ("Cannot fetch artifact ...").
         contractOptions: {
+          useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
+          useLocalArtifactForToken: USE_LOCAL_ARTIFACT_FOR_TOKEN,
           addressRegistryURL: frozen.services?.addressRegistry
             ? toDeviceUrl(`${frozen.services.addressRegistry}/addresses`)
             : undefined,
@@ -84,6 +94,11 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         frozenVersion,
         prover,
         buildRequest: async () => buildExitBundleRequest(await getRequestInputs()),
+        // Re-assert the frozen generation's ambient native selectors — a prior
+        // exit's afterExit restored the canonical ones (side-effect-only; cheap).
+        beforeExit: async () => {
+          await getGenerationToolchain(frozen.version)
+        },
         afterExit: restoreCanonicalToolchain,
       })
     },

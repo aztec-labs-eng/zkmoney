@@ -16,7 +16,8 @@ Pod::Spec.new do |s|
   s.source       = { :git => "https://github.com/obsidionlabs/obsidion-wallet.git", :tag => "#{s.version}" }
 
   s.source_files = [
-    'ios/NoircAbiRNV5.{h,mm}'
+    'ios/NoircAbiRNV5.{h,mm}',
+    'ios/noircabirn_alias_v5.h'
   ]
   s.requires_arc = true
 

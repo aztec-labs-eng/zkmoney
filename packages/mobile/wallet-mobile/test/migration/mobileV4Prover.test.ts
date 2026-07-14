@@ -41,7 +41,6 @@ const DEPS: DeviceV4ProverDeps = {
   l1RpcUrl: "http://localhost:8545",
   l1ChainId: 31337,
   authService: { getSecretKey: async () => undefined, getAuthProvider: async () => undefined },
-  contractStorage: {},
   contractOptions: {},
   toDeviceUrl: (u) => u,
 }
@@ -63,10 +62,17 @@ const BOOTED: BootedRuntime = {
   l1Recipient: "0x" + "bb".repeat(20),
 }
 
+// The boot memo is process-wide, keyed by frozen version — each test gets its own.
+let nextVersion = 900_000_001
+const freshDeps = (): DeviceV4ProverDeps => ({
+  ...DEPS,
+  frozen: { ...FROZEN, version: nextVersion++ },
+})
+
 describe("mobileV4Prover (wired runtime)", () => {
   it("boots the runtime lazily, exactly once across prover calls + request assembly", async () => {
     const boot = vi.fn(async () => BOOTED)
-    const { prover, getRequestInputs } = makeDeviceV4Prover(DEPS, boot)
+    const { prover, getRequestInputs } = makeDeviceV4Prover(freshDeps(), boot)
     expect(boot).not.toHaveBeenCalled()
 
     expect(await prover.getBlockNumber()).toBe(42)
@@ -85,30 +91,31 @@ describe("mobileV4Prover (wired runtime)", () => {
       .fn<() => Promise<BootedRuntime>>()
       .mockRejectedValueOnce(new Error("enclave down"))
       .mockResolvedValue(BOOTED)
-    const { prover } = makeDeviceV4Prover(DEPS, boot)
+    const { prover } = makeDeviceV4Prover(freshDeps(), boot)
     await expect(prover.getBlockNumber()).rejects.toThrow("enclave down")
     expect(await prover.getBlockNumber()).toBe(42)
     expect(boot).toHaveBeenCalledTimes(2)
   })
 
   it("proves to the request's l1Recipient", async () => {
-    const { prover } = makeDeviceV4Prover(DEPS, async () => BOOTED)
+    const { prover } = makeDeviceV4Prover(freshDeps(), async () => BOOTED)
     const material = await prover.buildProof({ l1Recipient: "0x" + "cc".repeat(20) } as never)
     expect(material.signature.toString()).toContain("0x" + "cc".repeat(20))
   })
 
   it("the signer fields stay non-key sentinels (passkey + remote TEE)", async () => {
-    const { getRequestInputs } = makeDeviceV4Prover(DEPS, async () => BOOTED)
+    const { getRequestInputs } = makeDeviceV4Prover(freshDeps(), async () => BOOTED)
     const inputs = await getRequestInputs()
     expect(inputs.teeSecretKey).toBe("0x" + "00".repeat(32))
     expect(inputs.signingKey).toBe("00".repeat(32))
   })
 
   it("isProvingAvailable mirrors the manifest's nativeRuntime flag", () => {
-    const { prover } = makeDeviceV4Prover(DEPS, async () => BOOTED)
+    const { prover } = makeDeviceV4Prover(freshDeps(), async () => BOOTED)
     expect(prover.isProvingAvailable()).toBe(true)
+    const deps = freshDeps()
     const { prover: noFork } = makeDeviceV4Prover(
-      { ...DEPS, frozen: { ...FROZEN, nativeRuntime: false } },
+      { ...deps, frozen: { ...deps.frozen, nativeRuntime: false } },
       async () => BOOTED,
     )
     expect(noFork.isProvingAvailable()).toBe(false)

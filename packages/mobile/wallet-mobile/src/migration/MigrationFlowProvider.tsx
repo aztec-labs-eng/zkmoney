@@ -21,6 +21,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import {
   advanceMigration,
+  retryMigrationRecord,
   newMigrationRecord,
   MIGRATION_TERMINAL_PHASES,
   type MigrationRecord,
@@ -64,11 +65,16 @@ export function MigrationFlowProvider({ children, createSteps, frozenVersion }: 
         return
       }
       runningRef.current = true
+      console.log(`[MigrationFlow] drive: id=${rec.localId} from phase=${rec.phase}`)
       try {
         const final = await advanceMigration(rec, steps, async (r) => {
+          console.log(`[MigrationFlow] phase → ${r.phase}${r.error ? ` (error: ${r.error})` : ""}`)
           await persist(r)
           setRecord(r)
         })
+        console.log(
+          `[MigrationFlow] settled: phase=${final.phase}${final.error ? ` error=${final.error}` : ""}`,
+        )
         setRecord(final)
       } finally {
         runningRef.current = false
@@ -104,7 +110,8 @@ export function MigrationFlowProvider({ children, createSteps, frozenVersion }: 
   }, [frozenVersion, record, drive])
 
   const retry = useCallback(() => {
-    if (record) void drive({ ...record, error: undefined })
+    // Rewind to the phase that threw — driving a terminal "failed" record is a no-op.
+    if (record) void drive(retryMigrationRecord(record))
   }, [record, drive])
 
   const dismiss = useCallback(() => {

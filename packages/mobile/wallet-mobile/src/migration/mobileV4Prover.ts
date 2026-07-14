@@ -53,8 +53,6 @@ export interface DeviceV4ProverDeps {
   l1RpcUrl: string
   l1ChainId: number
   authService: V4ExitAuthService
-  /** ContractService storage adapter for the frozen generation's instance. */
-  contractStorage: unknown
   /** Contract-service options routed at the FROZEN band's registries. */
   contractOptions: { addressRegistryURL?: string; [k: string]: unknown }
   /** localhost → dev-machine rewrite for physical devices. */
@@ -89,6 +87,7 @@ async function fetchFrozenEnclaveUrl(deps: DeviceV4ProverDeps): Promise<string> 
  * native generation to v4 — call `restoreCanonicalToolchain` when the exit settles.
  */
 async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
+  console.log(`[v4exit] boot: gen=${deps.frozen.version} node=${deps.frozen.nodeUrl}`)
   const secretKey = await deps.authService.getSecretKey()
   if (!secretKey) {
     throw new Error("v4 exit: master secret unavailable (authentication cancelled?)")
@@ -102,6 +101,7 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     Promise.resolve(getGenerationToolchain(deps.frozen.version)),
     fetchFrozenEnclaveUrl(deps),
   ])
+  console.log(`[v4exit] toolchain bound (AMBIENT now v4); enclaveUrl=${enclaveUrl}`)
 
   const dataDirectory = generationStorePrefix(deps.frozen.version, deps.networkName)
   const store = await createStore("pxe_data", { dataDirectory }, createLogger("pxe:v4exit:sqlite"))
@@ -122,7 +122,9 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     simulator,
     network: deps.network,
     contractOptions: deps.contractOptions,
-    contractStorage: deps.contractStorage,
+    // The frozen registry slot — the runtime builds its own ISOLATED in-memory
+    // storage from it (shared mobile storage caches the canonical addresses).
+    contractServiceVersion: deps.frozen.contractServiceVersion ?? "0.0.2",
   })
 
   // Exit L1 recipient: the MSK-derived stealth EOA — an address only this user
@@ -132,6 +134,9 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     `0x${stealthScalar.toString(16).padStart(64, "0")}` as Hex,
   ).address
 
+  console.log(
+    `[v4exit] runtime ready: account=${runtime.accountAddress} token=${runtime.l2TokenAddress} l1Recipient=${l1Recipient}`,
+  )
   return { runtime, secretKeyHex: secretKey.toString(), l1Recipient }
 }
 
@@ -145,6 +150,12 @@ export async function restoreCanonicalToolchain(): Promise<void> {
  * The device v4 prover plus the async ExitBundleRequest input source. The runtime
  * boots once, on the first prover call, and is shared with `getRequestInputs`.
  */
+// Process-wide boot memo, keyed by frozen generation. The runtime holds the
+// generation's ONE sqlite connection (op-sqlite allows a single connection per
+// DB), and each drive/retry constructs a fresh prover — they must all share
+// the same booted runtime, never re-boot it.
+const bootedByVersion = new Map<number, Promise<BootedRuntime>>()
+
 export function makeDeviceV4Prover(
   deps: DeviceV4ProverDeps,
   boot: (deps: DeviceV4ProverDeps) => Promise<BootedRuntime> = bootRuntime,
@@ -152,12 +163,15 @@ export function makeDeviceV4Prover(
   prover: MobileV4Prover
   getRequestInputs: () => Promise<ExitRequestInputs>
 } {
-  let booted: Promise<BootedRuntime> | undefined
-  const getBooted = (): Promise<BootedRuntime> => {
-    booted ??= boot(deps).catch((err) => {
-      booted = undefined // allow retry after a failed boot
-      throw err
-    })
+  const getBooted = async (): Promise<BootedRuntime> => {
+    let booted = bootedByVersion.get(deps.frozen.version)
+    if (!booted) {
+      booted = boot(deps).catch((err) => {
+        bootedByVersion.delete(deps.frozen.version) // allow retry after a failed boot
+        throw err
+      })
+      bootedByVersion.set(deps.frozen.version, booted)
+    }
     return booted
   }
 

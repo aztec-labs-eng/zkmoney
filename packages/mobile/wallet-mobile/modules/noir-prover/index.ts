@@ -34,15 +34,15 @@ export function setHonkGeneration(handles: { bb?: string; acvm?: string }): void
 // One bb instance + SRS init per generation's HybridObject name.
 const bbByName = new Map<string, BarretenbergApiNative>()
 const srsReady = new Set<string>()
-async function getBB(): Promise<BarretenbergApiNative> {
-  let bb = bbByName.get(honkBBName)
+async function getBB(name: string): Promise<BarretenbergApiNative> {
+  let bb = bbByName.get(name)
   if (!bb) {
-    bb = new BarretenbergApiNative(honkBBName)
-    bbByName.set(honkBBName, bb)
+    bb = new BarretenbergApiNative(name)
+    bbByName.set(name, bb)
   }
-  if (!srsReady.has(honkBBName)) {
+  if (!srsReady.has(name)) {
     await Crs.new(2 ** 20, undefined, bb)
-    srsReady.add(honkBBName)
+    srsReady.add(name)
   }
   return bb
 }
@@ -156,16 +156,22 @@ export async function generateProof(
   }
 
   return enqueueProof(async () => {
+    // Snapshot the generation handles for the WHOLE proof: a concurrent v4-exit
+    // toolchain build flips the ambient selectors mid-flight otherwise (witness
+    // exec on one generation, prove on another).
+    const bbName = honkBBName
+    const acvm = honkAcvm
+
     // 1. ABI encode inputs → initial witness
     const initialWitness = await abiEncode(cached.manifest.abi, inputs)
 
     // 2. Execute circuit via protocol path (returns binary witness directly from Rust,
     //    avoiding 360k-entry JS Map which exceeds Hermes property limit)
     const witnessPairs = Array.from(initialWitness.entries())
-    const { witnessBinary } = await executeProtocolCircuit(cached.bytecode, witnessPairs, honkAcvm)
+    const { witnessBinary } = await executeProtocolCircuit(cached.bytecode, witnessPairs, acvm)
 
     // 3. Prove with BBRN (accepts binary witness — converted to WitnessStack in Rust)
-    const bb = await getBB()
+    const bb = await getBB(bbName)
     const resultBinary = await bb.circuitProve(cached.bytecode, witnessBinary)
 
     // 4. Decode msgpack CircuitProveResponse

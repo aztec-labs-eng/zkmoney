@@ -7,6 +7,7 @@
 #import <vector>
 
 extern "C" {
+#include "acvmrn_alias_v4.h"
 #include "../native/rust/include/acvmrn.h"
 }
 

@@ -6,7 +6,8 @@
  *
  *   1. read the resolver records off the L1 `Registry` (sdk reads) and pick
  *      the one matching the live manifest pool + fee store,
- *   2. `pxe.registerSender(resolver.l2Address)` — the broadcast account,
+ *   2. register the broadcast account as a discovery sender (nightly:
+ *      `registerTaggingSecretSource`; 4.3.0: `registerSender` — duck-typed),
  *   3. `pxe.registerContract(Publisher)` — instance from the node at the
  *      manifest's `l2SipaBroadcaster`, artifact bundled via
  *      `@obsidion/contracts` (class-id parity pinned by the drift sentinel
@@ -37,7 +38,12 @@ import { PREFERRED_RESOLVER_OWNER } from "./oxideRegistrationDeps"
  * the 4.3.0 PXE takes the combined `{ instance, artifact }`, the v5 PXE splits
  * class and instance registration. */
 export interface SipaDiscoveryPxe {
-  registerSender(sender: AztecAddress): Promise<unknown>
+  /** 4.3.0 sender registration; the nightly PXE replaced it with registerTaggingSecretSource. */
+  registerSender?(sender: AztecAddress): Promise<unknown>
+  registerTaggingSecretSource?(source: {
+    kind: "address-derived"
+    sender: AztecAddress
+  }): Promise<unknown>
   registerContractClass(artifact: ContractArtifact): Promise<unknown>
   registerContract(
     contract:
@@ -93,7 +99,16 @@ export async function setupSipaDiscovery(deps: {
     resolverGatewayUrl: tuple.resolverGatewayUrl,
     preferredOwner: PREFERRED_RESOLVER_OWNER,
   })
-  await pxe.registerSender(AztecAddress.fromStringUnsafe(resolver.l2Address))
+  // Duck-typed like registerContractInPXE: the nightly PXE registers senders via
+  // registerTaggingSecretSource; the 4.3.0 PXE via registerSender.
+  const resolverAddress = AztecAddress.fromStringUnsafe(resolver.l2Address)
+  if (typeof pxe.registerTaggingSecretSource === "function") {
+    await pxe.registerTaggingSecretSource({ kind: "address-derived", sender: resolverAddress })
+  } else if (typeof pxe.registerSender === "function") {
+    await pxe.registerSender(resolverAddress)
+  } else {
+    throw new Error("SIPA discovery: PXE exposes neither registerTaggingSecretSource nor registerSender")
+  }
 
   const broadcaster = AztecAddress.fromStringUnsafe(l2SipaBroadcaster)
   const instance = await node.getContract(broadcaster)

@@ -7,6 +7,7 @@
 #import <vector>
 
 extern "C" {
+#include "noircabirn_alias_v5.h"
 #include "../native/rust-v5/include/noircabirn.h"
 }
 
