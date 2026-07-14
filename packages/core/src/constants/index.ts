@@ -227,7 +227,7 @@ export const WALLET_URL = "https://app.obsidion.xyz"
 //   _env("EMAIL_REGISTRY_URL") || "https://registry.obsidion.xyz/email"
 
 export const EMAIL_REGISTRY_URL =
-  _env("EMAIL_REGISTRY_URL") || "https://email-registry.prod.zk.money/email"
+  _env("EMAIL_REGISTRY_URL") || "https://email-registry.zk.money/email"
 
 export const GOOGLE_CLIENT_ID =
   _env("GOOGLE_CLIENT_ID") ||
@@ -240,7 +240,7 @@ export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 // ── Registry URLs ────────────────────────────────────────────────────
 
 export const ADDRESS_REGISTRY_URL =
-  _env("ADDRESS_REGISTRY_URL") || "https://registry.obsidion.xyz/addresses"
+  _env("ADDRESS_REGISTRY_URL") || "https://addresses.zk.money/addresses/latest.json"
 export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
 
 // ── Oxide env-registry ───────────────────────────────────────────────
