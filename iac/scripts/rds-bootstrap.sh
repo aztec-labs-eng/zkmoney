@@ -43,7 +43,10 @@ set -euo pipefail
 
 # dashed slug = Secrets Manager path / runtime service name; underscored = Postgres role/db.
 SERVICES=(
-  "email-registry:email_registry"
+  # DEFERRED (2026-07-14): email-registry not in the initial prod launch — see the
+  # runbook's "Re-enabling deferred services" section. account-service still needs
+  # its DB, so RDS stays. Re-add the line below to re-enable.
+  # "email-registry:email_registry"
   "account-service:account_service"
 )
 
