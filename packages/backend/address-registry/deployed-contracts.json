@@ -57,8 +57,9 @@
     },
     "mainnet": {
       "token": "0x6440f144b7e50D6a8439336510312d2F54beB01D",
-      "portal": "0x4cdcb56943088919e881f8d00a6db9083ef3b788",
-      "factory": "0xa91f07f8897755fa041ba2e850b17b1243e227ab"
+      "portal": "0x1E6142c98D83c8D14b09668d90583E940A646458",
+      "factory": "0x4cdcb56943088919e881f8d00a6db9083ef3b788",
+      "paymaster": "0xa91f07f8897755fa041ba2e850b17b1243e227ab"
     }
   }
 }
