@@ -5,6 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GoogleClaims } from "./auth.js"
+import { resetCooldowns } from "./cooldown.js"
 
 const state = vi.hoisted(() => ({ claims: null as unknown }))
 
@@ -44,7 +45,13 @@ function drip(): Promise<MockRes> {
 }
 
 function claims(overrides: Partial<GoogleClaims>): GoogleClaims {
-  return { email: "mike@zkpassport.id", emailVerified: true, expiresAt: 0, ...overrides }
+  return {
+    sub: "google-account-id-1",
+    email: "mike@zkpassport.id",
+    emailVerified: true,
+    expiresAt: 0,
+    ...overrides,
+  }
 }
 
 describe("POST /api/drip server-side whitelist enforcement", () => {
@@ -54,6 +61,7 @@ describe("POST /api/drip server-side whitelist enforcement", () => {
   afterEach(() => {
     delete process.env.ALLOWED_DOMAINS
     state.claims = null
+    resetCooldowns()
   })
 
   it("403s a verified session whose domain is not whitelisted", async () => {
@@ -84,5 +92,15 @@ describe("POST /api/drip server-side whitelist enforcement", () => {
     const res = await drip()
     expect(res.statusCode).toBe(500)
     expect((res.body as { error: string }).error).toContain("MAINNET_FAUCET_PRIVATE_KEY")
+  })
+
+  it("consumes the per-account cooldown on the attempt even when the send fails", async () => {
+    delete process.env.MAINNET_FAUCET_PRIVATE_KEY
+    state.claims = claims({})
+    const first = await drip()
+    const second = await drip()
+    expect(first.statusCode).toBe(500)
+    expect(second.statusCode).toBe(429)
+    expect((second.body as { error: string }).error).toMatch(/wait/i)
   })
 })

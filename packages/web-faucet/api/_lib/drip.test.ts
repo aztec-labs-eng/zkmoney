@@ -1,7 +1,8 @@
 // Endpoint wiring smoke tests. Every case here fails before any RPC call, so
 // the suite runs offline.
 
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
+import { resetCooldowns } from "./cooldown.js"
 import handler from "../drip.js"
 
 type MockRes = {
@@ -39,6 +40,8 @@ function run(req: Partial<Record<string, unknown>>): Promise<MockRes> {
 }
 
 describe("POST /api/drip", () => {
+  afterEach(resetCooldowns)
+
   it("rejects non-POST", async () => {
     const res = await run({ method: "GET" })
     expect(res.statusCode).toBe(405)

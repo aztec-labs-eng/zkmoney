@@ -16,6 +16,7 @@ The purpose of the mainnet faucet is to let team members grab BOLD for testing z
   - `GET /api/auth/me`, `POST /api/auth/logout`: session introspection / sign-out.
   - `GET /api/resolve?name=...`: ENS preview for the recipient field (the resolved address shown under the input). Server-side so the RPC key stays out of the browser. Deliberately uncached end to end: stealth-address names (e.g. Fluidkey `*.fkey.id`) return a fresh address per lookup, so the preview address and the address actually funded at submit time will differ for such names; both belong to the recipient.
   - `POST /api/drip { network, recipient }`: the faucet. For auth-gated networks it re-verifies the cookie's Google JWT on **every request** against Google's JWKS (signature, `aud`, `iss`, `exp`), requires `email_verified: true`, and requires the email domain to be whitelisted. Then it resolves the recipient (hex address, or ENS name via viem's universal resolver on mainnet, which covers CCIP-read offchain names like `*.cb.id`), simulates the contract call, and submits it.
+  - `POST /api/quota { network, recipient? }`: authenticated test endpoint that consumes exactly the cooldown a real drip would (same keys, same store) without touching a chain. See "Testing the rate limit".
 
 ### Security properties
 
@@ -24,7 +25,7 @@ The purpose of the mainnet faucet is to let team members grab BOLD for testing z
 - Amounts are fixed server-side from `config.json`; the client only picks a network and a recipient.
 - OAuth callback errors redirect with fixed error codes, never reflected text. `POST` endpoints require a JSON `Content-Type`, which blocks HTML-form CSRF; the session cookie is additionally `SameSite=Lax`.
 - Mixed-case addresses are checksum-validated; a failed checksum is rejected rather than "fixed".
-- Best-effort per-actor and per-recipient cooldowns (in-memory, per serverless instance; see `config.json` `cooldownSeconds`). The hard gates for mainnet remain the whitelist and the fixed amount.
+- Cooldowns (`config.json` `cooldownSeconds`) are keyed by the **Google account id** (the ID token `sub` claim) on gated networks and by client IP on open ones, plus the resolved recipient address. The attempt itself consumes the window at check time, so concurrent duplicates collapse to one drip and a failed send still burns the window. Note: for rotating stealth names (fkey.id) the recipient key rotates with each drip, so the account key is the binding limit. With the Upstash Redis integration connected (see Deploy) the reserve runs as one atomic Lua script shared by all serverless instances, and store outages fail closed; without it, the store is in-process memory (local dev). The hard gates for mainnet remain the whitelist and the fixed amount.
 - `vercel.json` sets `X-Frame-Options: DENY` (clickjacking), `nosniff`, and a no-referrer policy.
 - Optional site-wide HTTP basic auth (`middleware.ts`, Vercel Edge Middleware; mirrored by the dev server): set `BASIC_AUTH_USER` / `BASIC_AUTH_PASS` and every request, static or API, gets a 401 challenge first. Off when `BASIC_AUTH_USER` is unset.
 
@@ -73,6 +74,19 @@ Set `FAUCET_DEBUG=1` to log, for every drip and ENS lookup, exactly what is bein
 }
 ```
 
+### Testing the rate limit
+
+Sign in on the site, copy the `faucet_session` cookie value from devtools (Application → Cookies), then:
+
+```sh
+curl -i -X POST https://obsidion-faucet.vercel.app/api/quota \
+  -H "Content-Type: application/json" \
+  -H "Cookie: faucet_session=<value>" \
+  -d '{"network":"mainnet"}'
+```
+
+The first call returns 200 and burns your account's window; repeats within `cooldownSeconds` return 429 with a `Retry-After` header, exactly as a real drip would (shared keys, shared store). Pass `"recipient"` too to also consume the per-recipient key. Add `-u user:pass` if basic auth is enabled.
+
 Ops notes:
 
 - The Sepolia key must be an **authorized minter** on the test token and hold Sepolia ETH for gas.
@@ -90,7 +104,7 @@ pnpm --filter @obsidion/web-faucet dev      # SPA + API on :5173, one process
 
 ```sh
 pnpm --filter @obsidion/web-faucet build      # production SPA bundle → dist/
-pnpm --filter @obsidion/web-faucet test       # vitest (config, whitelist, recipient, cooldown)
+pnpm --filter @obsidion/web-faucet test       # vitest (config, auth, cooldown, endpoints)
 pnpm --filter @obsidion/web-faucet typecheck
 ```
 
@@ -101,6 +115,8 @@ Vercel project with **Root Directory = `packages/web-faucet`**, currently deploy
 One-time setup: create the Google OAuth client (Web application) with an `/auth/google/callback` redirect URI per domain (see `.env.example`), then set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_DOMAINS`, `PUBLIC_BASE_URL`, `SEPOLIA_FAUCET_PRIVATE_KEY`, and `MAINNET_FAUCET_PRIVATE_KEY` (Production only) in the Vercel project.
 
 Set `PUBLIC_BASE_URL` to the canonical URL. Vercel serves the app on unbounded per-deployment and branch hostnames; a sign-in started from one of those would derive an unregistered redirect URI and Google rejects it with `redirect_uri_mismatch`. With `PUBLIC_BASE_URL` set, `/api/auth/login` first bounces the browser to the canonical host, so the whole OAuth flow (state cookie, callback, session cookie) runs on one registered domain no matter where the user started.
+
+For the shared cooldown store, connect **Upstash (Redis)** from the project's Storage tab (Marketplace, free plan is ample) and redeploy; the injected `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_*`) vars are picked up automatically. Without it the cooldown degrades to per-instance memory.
 
 ### Auto-deploy on every change
 

@@ -21,6 +21,8 @@ export class AuthError extends Error {
 }
 
 export type GoogleClaims = {
+  /** Google's stable account id (`sub`). Rate-limit key; emails are mutable. */
+  sub: string
   email: string
   emailVerified: boolean
   name?: string
@@ -50,10 +52,14 @@ export async function verifyGoogleIdToken(idToken: string): Promise<GoogleClaims
     if (err instanceof AuthError) throw err
     throw new AuthError(401, "Google session is invalid or expired; sign in again")
   }
+  if (typeof payload.sub !== "string" || payload.sub.length === 0) {
+    throw new AuthError(401, "Google token carries no subject")
+  }
   if (typeof payload.email !== "string" || !payload.email.includes("@")) {
     throw new AuthError(401, "Google token carries no email")
   }
   return {
+    sub: payload.sub,
     email: payload.email,
     emailVerified: payload.email_verified === true,
     name: typeof payload.name === "string" ? payload.name : undefined,

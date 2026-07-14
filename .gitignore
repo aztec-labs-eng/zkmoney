@@ -85,3 +85,5 @@ res
 
 # obsidian
 docs/.obsidian/workspace.json
+.vercel
+.env*

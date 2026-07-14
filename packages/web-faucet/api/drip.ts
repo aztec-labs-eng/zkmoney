@@ -10,6 +10,7 @@ import {
 import { privateKeyToAccount } from "viem/accounts"
 import { mainnet, sepolia, type Chain } from "viem/chains"
 // Explicit .js extensions: the deployed function runs as native Node ESM.
+import { clientIp, cooldownKeys } from "./_lib/actor.js"
 import { AuthError, assertFaucetAccess, parseAllowedDomains, readSession } from "./_lib/auth.js"
 import {
   ConfigError,
@@ -18,7 +19,7 @@ import {
   rpcUrlFor,
   type NetworkConfig,
 } from "./_lib/config.js"
-import { checkCooldown, CooldownError, stampCooldown } from "./_lib/cooldown.js"
+import { CooldownError, reserveCooldown } from "./_lib/cooldown.js"
 import { debugLog } from "./_lib/debug.js"
 import { resolveEnsName } from "./_lib/ens.js"
 import { classifyRecipient, RecipientError } from "./_lib/recipient.js"
@@ -50,12 +51,6 @@ const faucetAbi = [
     outputs: [{ type: "bool" }],
   },
 ] as const
-
-function clientIp(req: VercelRequest): string {
-  const forwarded = req.headers["x-forwarded-for"]
-  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]?.trim()
-  return first || req.socket.remoteAddress || "unknown"
-}
 
 async function send(network: NetworkConfig, to: `0x${string}`): Promise<`0x${string}`> {
   const chain = CHAINS[network.chainId]
@@ -131,25 +126,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: `Unknown network "${networkId}"` })
     }
 
+    // Cooldown key: Google account id (sub) on gated networks, client IP on
+    // open ones. Email is only for the whitelist and logs.
     let actor: string
+    let actorLabel: string
     if (network.requireAuth) {
       const claims = await readSession(req)
       if (!claims) throw new AuthError(401, "Sign in with Google to use this faucet")
       assertFaucetAccess(claims, parseAllowedDomains(process.env.ALLOWED_DOMAINS))
-      actor = claims.email.toLowerCase()
+      actor = claims.sub
+      actorLabel = claims.email.toLowerCase()
     } else {
       actor = clientIp(req)
+      actorLabel = actor
     }
 
     const target = classifyRecipient(body.recipient)
     const to = target.kind === "address" ? target.address : await resolveEnsName(target.name)
 
-    const cooldownKeys = [`${network.id}:actor:${actor}`, `${network.id}:to:${to.toLowerCase()}`]
-    checkCooldown(cooldownKeys, network.cooldownSeconds)
+    // The attempt itself consumes the window, success or not.
+    await reserveCooldown(cooldownKeys(network.id, actor, to), network.cooldownSeconds)
 
-    console.log("[faucet] drip", { network: network.id, to, actor })
+    console.log("[faucet] drip", { network: network.id, to, actor: actorLabel })
     const txHash = await send(network, to)
-    stampCooldown(cooldownKeys)
 
     return res.status(200).json({
       txHash,
