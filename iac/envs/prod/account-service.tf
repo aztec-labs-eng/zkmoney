@@ -23,9 +23,9 @@ variable "account_service_enabled_services" {
 }
 
 variable "account_service_per_op_max_cost_wei" {
-  description = "Funding-monitor per-op cost anchor. \"0\" leaves the monitor inert; set a real mainnet-scale value before enabling paymaster/bundler."
+  description = "Funding-monitor per-op cost anchor (wei). Read only when paymaster/bundler are enabled (the monitor is gated on them in app.ts) — unused/inert in domain mode. Default 430000000000000000 (0.43 ETH) matches the app-side fallback in config.ts."
   type        = string
-  default     = "0"
+  default     = "430000000000000000"
 }
 
 module "account_service" {
