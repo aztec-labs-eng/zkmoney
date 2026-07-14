@@ -7,14 +7,23 @@
 # resource policies possible) and native version history per key
 # (`aws ssm get-parameter-history`).
 #
-# This module only creates the *shells* (parameters with placeholder
-# values) — real values are pasted in via the AWS console or
-# `aws ssm put-parameter --overwrite ...`. Terraform doesn't store the
-# values; lifecycle.ignore_changes prevents apply from clobbering
-# populated payloads.
+# Two modes (var.create_parameters):
+#   true  — Terraform creates the *shells* (value=REPLACE); the operator seeds
+#           real values out-of-band with `aws ssm put-parameter --overwrite`.
+#           lifecycle.ignore_changes stops apply from clobbering the seeded
+#           payload, but does NOT keep it out of state: a refresh reads the
+#           decrypted value back into Terraform state. Fine for low-value config.
+#   false — Terraform creates nothing; the operator/seeder owns every parameter
+#           end-to-end. The service reads them at runtime via GetParametersByPath
+#           (path-based IAM below), so no value ever touches Terraform state.
+#           Use for tiers holding funded / high-value keys.
+#
+# The path/ARN outputs are pure string construction, so IAM scoping is identical
+# in both modes — the task role is granted the /obsidion/<env>/<service>/* path,
+# not per-parameter ARNs.
 
 resource "aws_ssm_parameter" "this" {
-  for_each = var.keys
+  for_each = var.create_parameters ? var.keys : {}
 
   name        = "/obsidion/${var.env}/${var.service}/${each.key}"
   description = each.value

@@ -78,8 +78,9 @@ The address registry (S3 + CloudFront) is created here but **populated by the co
 
 ## Phase 3 — Seed the remaining SSM secrets
 
-Run the seeder (after Phase 2, so it overwrites TF-owned shells rather than creating params TF later
-collides with):
+Run the seeder. Prod's `service-secret` module is `create_parameters = false`, so Terraform never
+creates or reads these values — the seeder is their sole owner (values never enter tfstate). It can
+run any time after the Phase-1 KMS keys exist; there are no TF shells to collide with.
 
     iac/scripts/seed-prod-secrets.sh
 
@@ -97,8 +98,11 @@ already existing). It:
   (default `zk.money`) — **currently commented out**, email-registry is deferred;
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
 
-Confirm with `TIER=prod iac/scripts/validate-secrets.sh` (the deploy gate; `DATABASE_URL` deferrals
-are allow-listed).
+Confirm with `TIER=prod iac/scripts/validate-secrets.sh` (the deploy gate). It cross-checks the
+expected-key manifest (`iac/scripts/secrets-expected/prod.txt`) — required now that prod has no
+`REPLACE` shells to scan — and fails on any missing or unseeded required key. `DATABASE_URL` and the
+Phase-5 contract addresses (`OXIDE_ACCOUNT_{REGISTRY,FACTORY,PAYMASTER}`) are deferred (reported as
+info, never block the gate).
 
 ## Phase 4 — Bootstrap the databases
 

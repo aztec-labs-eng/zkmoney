@@ -1,17 +1,25 @@
 #!/usr/bin/env bash
-# Fail the build if any /obsidion/<TIER>/* SSM parameter still holds the
-# `REPLACE` sentinel that the service-secret module writes at create-time.
+# Pre-deploy gate: fail the build if any required /obsidion/<TIER>/* SSM secret
+# is missing or still holds the `REPLACE` sentinel / an empty value.
 #
-# Why this exists: iac/modules/service-secret/main.tf sets
-# `lifecycle.ignore_changes = [value]` so terraform apply doesn't clobber
-# operator-populated secrets — but it ALSO means a partially-seeded tier
-# silently leaves `REPLACE` literals in SSM. Those flow through the backend
-# secrets loader into process.env.KEY = "REPLACE" and crash downstream parsers
-# (Fr.fromString, viem.privateKeyToAccount, etc.) with confusing errors that
-# don't say "your secret isn't seeded".
+# Two complementary checks (either fails the gate):
+#   1. REPLACE scan — any PRESENT parameter whose value is `REPLACE` (the shell
+#      placeholder written by the service-secret module when create_parameters
+#      is true) or empty is unseeded. Catches half-seeded shell-based tiers.
+#   2. Expected-key manifest — iac/scripts/secrets-expected/<TIER>.txt lists the
+#      keys that MUST exist and be seeded. Required for tiers whose secrets are
+#      created out-of-band (prod runs service-secret with create_parameters=false,
+#      so there are NO shells to scan): a missing key is caught here even though
+#      there is no REPLACE sentinel to find. Tiers without a manifest fall back
+#      to the REPLACE scan alone.
 #
-# Wired into the deploy-backend-<tier> workflows as a pre-roll gate. TIER is
-# required — the script refuses to guess which tier to validate.
+# No fail-open: a failed AWS call aborts the gate (set -e). A silent pass on a
+# throttle/permission error is exactly how an unseeded tier reaches a roll.
+#
+# Deferred keys (populated by later bring-up steps) are reported as info, never
+# fail the gate:
+#   */DATABASE_URL                              → iac/scripts/rds-bootstrap.sh
+#   OXIDE_ACCOUNT_{REGISTRY,FACTORY,PAYMASTER}  → seeded after the Phase-5 deploy
 #
 # Usage:
 #   TIER=prod ./validate-secrets.sh
@@ -19,6 +27,7 @@
 
 set -euo pipefail
 
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TIER="${TIER:?TIER is required (e.g. TIER=prod) — refusing to guess which tier to validate}"
 REGION="${AWS_REGION:-eu-west-2}"
 PROFILE_FLAG=""
@@ -27,51 +36,77 @@ if [ -n "${AWS_PROFILE:-}" ]; then
 fi
 
 PATH_PREFIX="/obsidion/${TIER}/"
-echo "Scanning ${PATH_PREFIX}* for REPLACE sentinels in region $REGION..."
+MANIFEST="$SCRIPT_DIR/secrets-expected/${TIER}.txt"
+DEFERRED_REGEX='/(DATABASE_URL|OXIDE_ACCOUNT_REGISTRY|OXIDE_ACCOUNT_FACTORY|OXIDE_ACCOUNT_PAYMASTER)$'
 
-# Keys legitimately deferred to later bring-up steps:
-#   - */DATABASE_URL → written by iac/scripts/rds-bootstrap.sh
-# Without this allowlist, the pre-roll gate rejects a first-run tier before the
-# DB is bootstrapped.
-DEFERRED_REGEX='/DATABASE_URL$'
+echo "Validating ${PATH_PREFIX}* secrets in region $REGION..."
 
-# `query` filters server-side; output is whitespace-separated parameter names.
-all_unseeded=$(aws $PROFILE_FLAG ssm get-parameters-by-path \
+# One fetch, NO fail-open — any CLI error aborts here (set -e) instead of
+# silently reporting "all seeded". $PROFILE_FLAG is intentionally unquoted.
+params_json=$(aws $PROFILE_FLAG ssm get-parameters-by-path \
   --region "$REGION" \
   --path "$PATH_PREFIX" \
   --recursive \
   --with-decryption \
-  --query 'Parameters[?Value==`REPLACE`].Name' \
-  --output text || true)
+  --query 'Parameters[].{Name:Name,Value:Value}' \
+  --output json)
 
-# Strip deferred keys; report them as info only.
+present=$(echo "$params_json" | jq -r '.[].Name')
+unseeded_present=$(echo "$params_json" | jq -r '.[] | select(.Value=="REPLACE" or .Value=="") | .Name')
+
+missing=""
 unseeded=""
 deferred=""
-for name in $all_unseeded; do
+
+# Check 1: present-but-unseeded (REPLACE / empty).
+for name in $unseeded_present; do
   if [[ "$name" =~ $DEFERRED_REGEX ]]; then
-    deferred+="  - $name"$'\n'
+    deferred+="  - $name (unseeded, deferred)"$'\n'
   else
-    unseeded+="$name "
+    unseeded+="  - $name"$'\n'
   fi
 done
+
+# Check 2: manifest — required keys that must be present.
+if [ -f "$MANIFEST" ]; then
+  while IFS= read -r line; do
+    key="${line%%#*}"                    # strip trailing comment
+    key="$(echo "$key" | xargs || true)" # trim whitespace
+    [ -z "$key" ] && continue
+    name="/obsidion/${TIER}/${key}"
+    if ! grep -qxF "$name" <<< "$present"; then
+      if [[ "$name" =~ $DEFERRED_REGEX ]]; then
+        deferred+="  - $name (absent, deferred)"$'\n'
+      else
+        missing+="  - $name"$'\n'
+      fi
+    fi
+  done < "$MANIFEST"
+else
+  echo "ℹ No manifest at $MANIFEST — REPLACE scan only for this tier."
+fi
 
 if [ -n "$deferred" ]; then
   echo "ℹ Deferred keys (populated by later bring-up steps; ignored):"
   printf '%s' "$deferred"
 fi
 
-if [ -z "$unseeded" ]; then
-  echo "✓ All ${PATH_PREFIX}* parameters seeded (modulo deferred keys above)."
+if [ -z "$missing" ] && [ -z "$unseeded" ]; then
+  echo "✓ All required ${PATH_PREFIX}* secrets present and seeded (modulo deferred above)."
   exit 0
 fi
 
 echo
-echo "::error::Found unseeded ${PATH_PREFIX}* parameters (value == 'REPLACE'):"
-for name in $unseeded; do
-  echo "  - $name"
-done
+if [ -n "$missing" ]; then
+  echo "::error::Missing required ${PATH_PREFIX}* secrets (not present in SSM):"
+  printf '%s' "$missing"
+fi
+if [ -n "$unseeded" ]; then
+  echo "::error::Unseeded ${PATH_PREFIX}* secrets (value is REPLACE or empty):"
+  printf '%s' "$unseeded"
+fi
 echo
-echo "Seed them via 'aws ssm put-parameter --overwrite'."
-echo "Deploys against an unseeded tier fail at task boot with confusing"
+echo "Seed them with iac/scripts/seed-prod-secrets.sh (or 'aws ssm put-parameter --overwrite')."
+echo "Deploying against an unseeded tier crashes at task boot with confusing"
 echo "Fr.fromString / privateKeyToAccount errors — fail fast here instead."
 exit 1
