@@ -287,6 +287,24 @@ describe("runOxideRegistration — sponsor-response integrity", () => {
   })
 })
 
+describe("runOxideRegistration — factory reconciliation", () => {
+  it("throws before signing when the deployed account differs from the predicted account", async () => {
+    const { deps, accountService } = makeDeps()
+    accountService.deploy.mockReset().mockResolvedValue({ account: OTHER_ACCOUNT, deployed: true })
+    await expect(runOxideRegistration(deps)).rejects.toThrow(/factory is stale or wrong/i)
+    expect(accountService.signDomain).not.toHaveBeenCalled()
+    expect(accountService.sponsor).not.toHaveBeenCalled()
+    expect(accountService.bundle).not.toHaveBeenCalled()
+  })
+
+  it("proceeds when the deployed account matches the predicted account", async () => {
+    const { deps, accountService } = makeDeps()
+    const result = await runOxideRegistration(deps)
+    expect(result.status).toBe("registered")
+    expect(accountService.signDomain).toHaveBeenCalled()
+  })
+})
+
 describe("runOxideRegistration — resume + contention", () => {
   it("short-circuits to registered when the name already resolves to our account", async () => {
     const { deps, accountService, l1 } = makeDeps()

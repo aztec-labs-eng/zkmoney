@@ -28,6 +28,9 @@ vi.mock("@aztec/aztec.js/addresses", () => ({
     fromString: (value: string) => ({ toString: () => value.toLowerCase() }),
   },
 }))
+// oxideRegistrationDeps reads NETWORK from the app config, which boots the expo
+// runtime under vitest — mock it out like the sibling oxide tests do.
+vi.mock("../../../src/config", () => ({ NETWORK: "testnet" }))
 
 import { setupSipaDiscovery } from "../../../src/platform/oxide/sipaDiscovery"
 
@@ -78,6 +81,7 @@ describe("setupSipaDiscovery", () => {
       depositFeeStore: TUPLE.depositFeeStore,
       resolverGatewayUrl: TUPLE.resolverGatewayUrl,
       preferredOwner: "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30",
+      failOnAmbiguousMatch: false,
     })
 
     expect(pxe.registerSender).toHaveBeenCalledTimes(1)

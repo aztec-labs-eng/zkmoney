@@ -84,4 +84,10 @@ describe("loadConfig — live-dev a1 stack", () => {
     delete process.env.OXIDE_ACCOUNT_CHAIN_ID
     expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_CHAIN_ID unset/)
   })
+
+  it("refuses a zero-address operator contract (fails the operator boot loudly)", () => {
+    setDevLiveKmsEnv()
+    process.env.OXIDE_ACCOUNT_FACTORY = `0x${"0".repeat(40)}`
+    expect(() => loadConfig()).toThrow(/non-zero 0x-prefixed 20-byte address/)
+  })
 })

@@ -7,20 +7,23 @@ import {
   AUTH_TYPE,
   AlphaAuthService,
   AlphaAuthProvider,
-  buildRecoveryTxRequest,
-  ContractService,
-  DEFAULT_CONTRACTS,
-  proveTxWithProgress,
+  // Used only by the temporarily-disabled recoverSigningKey (see below):
+  // buildRecoveryTxRequest,
+  // ContractService,
+  // DEFAULT_CONTRACTS,
+  // proveTxWithProgress,
 } from "@obsidion/sdk"
-import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+// Used only by the temporarily-disabled recoverSigningKey (see below):
+// import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { useAztecContext } from "src/contexts"
 import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
 import { CompleteAddress } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/foundation/curves/bn254"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
-import { waitForTx } from "@aztec/aztec.js/node"
+// Used only by the temporarily-disabled recoverSigningKey (see below):
+// import { GasSettings } from "@aztec/stdlib/gas"
+// import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
+// import { waitForTx } from "@aztec/aztec.js/node"
 
 export type UseAuthenticator = () => {
   showUnlockModal: boolean
@@ -302,6 +305,14 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
    * The recovery entrypoint proves MSK knowledge and enables the new key on-chain.
    */
   const recoverSigningKey = async (updateStatus?: (status: string) => void): Promise<boolean> => {
+    // Temporarily disabled for the mainnet launch: recovery pays its fee through
+    // the SponsorFPC (fee_entrypoint_private), which is not deployed on mainnet.
+    // Re-enable by uncommenting the body below once SponsorFPC is available, or
+    // repoint the fee call to ObsidionFPC.
+    updateStatus?.("Recovery is temporarily unavailable.")
+    return false
+
+    /* Temporarily disabled — see note above.
     assert(obsidionWallet, "wallet not found")
     assert(authService, "authService not found")
     assert(obsidionAccount, "account not found")
@@ -423,6 +434,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       updateStatus?.(`Recovery failed: ${error instanceof Error ? error.message : "Unknown error"}`)
       return false
     }
+    */
   }
 
   return {

@@ -490,11 +490,10 @@ XMTP inbox the account does not control.
 
 **Deployment-identity discipline.** The oxide manifest overlay (§3.2.1) rolls oxide-owned addresses
 at runtime, while the vendored Noir/Solidity artifacts are pinned to one deployed cut for class-ID /
-VK parity (§5.5). A deployment that rolls away from the pin would silently desync the two. The
-wallet surfaces this with a **boot-time `gitSha` drift WARN**: when the active env profile pins an
+VK parity (§5.5). A deployment whose contract sources diverge from the pin would silently desync the two; a deployment that merely sits on a different but **interface-identical** cut (same contract sources → same class-IDs/VKs) does not — one pin serves every such deployment at once, so the pin may legitimately lead a live deployment's `expectedGitSha`. The wallet surfaces true drift with a **boot-time `gitSha` drift WARN**: when the active env profile pins an
 `expectedGitSha` (both the `dev` and `staging` profiles pin the deploy sha),
 `OxideEnvRegistryClient` logs a loud, NON-BLOCKING warning if the applied tuple's non-empty `gitSha`
-differs, telling the operator to re-pin before trusting a smoke. The artifact pin and the profile sha move in two steps — a contract-side reconcile bumps `vendor/oxide` first, and the cutover commit advances the profile sha once oxide publishes the new cut (§5.5) — so between them the WARN fires by design against the not-yet-live deployment. It
+differs, telling the operator to re-pin before trusting a smoke. The `expectedGitSha` tracks its own deployment's cut, not the `vendor/oxide` pin: the two move independently — a contract-side reconcile bumps `vendor/oxide` (possibly onto a newer interface-identical cut that other deployments share), while each profile sha advances only when ITS deployment redeploys (§5.5) — so the WARN fires exactly when a deployment's live tuple leaves the sha its profile still expects. It
 is observability only — the tuple still applies, and a profile that leaves `expectedGitSha` unset is
 silent. The fund-protecting counterpart — snapshotting the deposit-derivation inputs at generation
 and failing closed if the live tuple changes mid-flow — travels with the deposit-path rewire (the
@@ -674,6 +673,7 @@ Two blocks carry the values:
   plus the additive `relayerAddress` (oxide's hosted-relayer EOA, carried in `current`) — roll with
   every redeploy, so — like the attestation triple — they are read from `current` only; a stray
   `shared` copy is ignored.
+- **Mainnet prod schema (fail-closed).** On `Network.MAINNET`, `extractOxideEnvTuple` requires the manifest fields the live app reads directly — a numeric `rollupVersion`, **non-zero** `registry` / `pool` / `depositFeeStore` / `l2SipaBroadcaster` and the base `token` / `portal` / `l2Token`, an http(s) `resolverGatewayUrl`, and a **matching `gitSha`** — all of which are optional/absent-tolerant on testnet. `accountFactory` / `entryPoint` / `ensDomain` are **not** required: prod.json leaves them zero/empty by design, so the app hardcodes `entryPoint` (the canonical ERC-4337 singleton) and `ensDomain` (`zk.money`) and reads the self-deployed factory from the registry (§5.3). The gate rejects zero/malformed values (not just absence) for every required address field — a placeholder can no longer pass and blow up mid-flow — and the same non-zero check guards the `ContractService` no-tuple fallback and the account-service operator config. A partial or wrong-sha mainnet manifest is fatal at the parser (the shared chokepoint every consumer routes through), not a mid-flow surprise after boot. Mainnet supplies its profile via env (`EXPO_PUBLIC_OXIDE_*_MAINNET`, Design B — §3.4) rather than a baked `OXIDE_ENV_PROFILES` default; `resolverProofVerifier` stays excluded (no live consumer). See §5.7.
 
 Consumers of the canonical parser:
 
@@ -704,7 +704,8 @@ Consumers of the canonical parser:
   in the mobile flow hook.)
 - **Forward tag resolution** runs entirely in front-core: `composeWireNameHash` (relocated here from
   the mobile workspace to keep the resolver layer-legal — it raw-`namehash`es
-  `<bareTag>.<ensDomain>` off the manifest wire domain, never the `zk.money` display brand) builds
+  `<bareTag>.<ensDomain>` off the wire domain `tuple.ensDomain`: `oxidestaging.eth` on testnet,
+  `zk.money` on mainnet, where the app overlays it since prod.json leaves it empty) builds
   the node, and `RegistryTagResolver.resolveTag` composes it with the sdk `readUserByNameHash`
   primitive (§3.2), returning a discriminated `resolved | notFound | staleRollup`. The
   `rollupVersion` guard (`staleRollup` on mismatch) restores the legacy server-side rollup-scoping
@@ -792,7 +793,7 @@ mobile-compatible deps without source modification.
 **Metro resolution** aliases `@obsidion/core/types` and `@obsidion/core/constants` to source files
 so Metro does not fall through to compiled `dist/` paths.
 
-**Oxide env selector.** `EXPO_PUBLIC_OXIDE_ENV` (`staging` default, plus `dev`, `local`, or `sandbox`) picks which oxide manifest (§3.2.1) the wallet resolves at runtime, with no source edit; `EXPO_PUBLIC_OXIDE_VERSION` optionally re-pins the stream but is allowlisted to the parity-verified `{v4}` — any other value fails fast at config load (the vendored artifacts match exactly one deployed bytecode lineage). `local`/`sandbox` uses `EXPO_PUBLIC_OXIDE_MANIFEST_URL` or defaults to `http://localhost:8082/oxide/sandbox.json`, passed through the physical-device `EXPO_PUBLIC_DEV_MACHINE_IP` rewrite like the other local service URLs. `wallet-mobile/src/config.ts` turns the selection into one `OXIDE_ENV_OVERRIDE` profile and feeds that single value to **both** the release guards (via `resolveOxideEnvProfile`'s override arg) and the runtime `ContractService` (set on `contractServiceOptions.oxideEnvProfile` in `app/_layout.tsx`), so the guarded URL and the fetched URL can never diverge. `dev.json` and local `sandbox.json` are blocked from a release binary unless the local-smoke escape hatch `EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true` is set (§5.4).
+**Oxide env selector.** `EXPO_PUBLIC_OXIDE_ENV` (`staging` default, plus `dev`, `local`, or `sandbox`) picks which oxide manifest (§3.2.1) the wallet resolves at runtime, with no source edit; `EXPO_PUBLIC_OXIDE_VERSION` optionally re-pins the stream but is allowlisted to the parity-verified `{v4}` — any other value fails fast at config load (the vendored artifacts match exactly one deployed bytecode lineage). `local`/`sandbox` uses `EXPO_PUBLIC_OXIDE_MANIFEST_URL` or defaults to `http://localhost:8082/oxide/sandbox.json`, passed through the physical-device `EXPO_PUBLIC_DEV_MACHINE_IP` rewrite like the other local service URLs. `wallet-mobile/src/config.ts` turns the selection into one `OXIDE_ENV_OVERRIDE` profile and feeds that single value to **both** the release guards (via `resolveOxideEnvProfile`'s override arg) and the runtime `ContractService` (set on `contractServiceOptions.oxideEnvProfile` in `app/_layout.tsx`), so the guarded URL and the fetched URL can never diverge. `dev.json` and local `sandbox.json` are blocked from a release binary unless the local-smoke escape hatch `EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true` is set (§5.4). On **mainnet** the profile is env-supplied rather than defaulted (Design B): `EXPO_PUBLIC_OXIDE_{MANIFEST_URL,VERSION,EXPECTED_GIT_SHA}_MAINNET` feed the same override arm, and the manifest is validated against the strict prod schema with a fatal same-sha `gitSha` (§3.2.1) — a wrong/partial mainnet manifest fails closed at boot rather than degrading to empty rows with real funds. Which network a build targets is `EXPO_PUBLIC_NETWORK`, and the mainnet arm additionally requires `EXPO_PUBLIC_ENABLE_MAINNET=true` — a shipped testnet build carries all mainnet code gated off (§5.7).
 
 #### 3.4.1 On-device PXE bootstrap
 
@@ -2098,7 +2099,10 @@ build/upload stays manual (§5.4).
 ### 5.2 Contract deployment
 
 `packages/backend/scripts/deploy.ts` is the unified deployer. Driven by `pnpm run:deploy:testnet`
-(and sandbox/mainnet equivalents).
+(and the `run:deploy:sandbox` / `run:deploy:mainnet` equivalents). Mainnet has no default Aztec node
+URL (no live mainnet node exists), so a mainnet run refuses to start without an explicit `--nodeUrl`.
+The operator-facing deploy + funding procedure — this deployer plus the account-service ERC-4337
+stack — is `docs/deploy-runbook.md`.
 
 Capabilities:
 
@@ -2109,7 +2113,7 @@ Capabilities:
 - `--registryPath` — override the registry JSON location.
 - `--recompilePaylinks` — offline recompile only, no on-chain txs.
 
-Env: `ADMIN_SECRET_KEY`, `GOOGLE_CLIENT_ID`, `BACKEND_URL`, `L1_RPC_URL_TESTNET`.
+Env: `ADMIN_SECRET_KEY`, `GOOGLE_CLIENT_ID`, `BACKEND_URL`, `L1_RPC_URL_TESTNET`. Per-network defaults (node URL, L1 RPC, `L1_CHAIN_ID`) resolve from the active `NETWORK`; the mainnet arm reads `NODE_URL_MAINNET` / `L1_RPC_URL_MAINNET` (chain 1) and refuses to fall back to a testnet default (§5.7).
 
 ### 5.3 The address-registry pattern
 
@@ -2119,13 +2123,14 @@ contract addresses. Schema (per version key, e.g. `"0.1.0"`):
 ```jsonc
 {
   "0.1.0": {
-    "adminAccount":     { "address": { "testnet": "0x…", "sandbox": "0x…" }, "artifactHash": "0x…" },
+    "adminAccount":     { "address": { "testnet": "0x…", "mainnet": "0x…" }, "artifactHash": "0x…" },
     "sponsorFPC":       { … },
     "obsidionFPC":      { … },
     "oidcKeyRegistry":  { … },
     "passwordFPC":      { … },
     "assertedToken":    { … },
-    "l1Addresses":      { "testnet": { "factory": "0x…", "portal": "0x…", "token": "0x…" } }
+    "l1Addresses":      { "testnet": { "factory": "0x…", "paymaster": "0x…", "portal": "0x…", "token": "0x…" },
+                          "mainnet": { "factory": "…", "portal": "…", "token": "…" } }
   }
 }
 ```
@@ -2133,6 +2138,28 @@ contract addresses. Schema (per version key, e.g. `"0.1.0"`):
 `artifactHash` is a determinism check — the compiled artifact has to hash to the same value the
 registry recorded, or the deployer refuses. Backend services read from `address-registry:8082` on
 boot and resolve contracts by network + name.
+
+`l1Addresses.<network>.{factory, paymaster}` are the account-service ERC-4337 sponsor stack
+(`OxideAccountFactory` + `OxidePaymaster`); the operator's dev deploy script
+(`packages/backend/account-service/scripts/deploy-and-fund.local.ts`, per `docs/deploy-runbook.md`)
+writes them there so the registry file is the single deploy handoff, and `sync-from-oxide` preserves
+them (it overwrites only `token`/`portal`).
+
+Every address map carries a **mainnet** key, present-and-blank until cutover; `sync-from-oxide`
+patches the oxide-owned rows (`assertedToken`, `l1Addresses.{token,portal}`), the mainnet
+`l1Addresses.factory` slot holds the operator's self-deployed `OxideAccountFactory` (published there,
+not synced — onboarding reads it and reconciles it against the account-service's deployed account,
+§3.4), and the rest come from the mainnet L2 deployment (§5.7). The `l1Addresses.factory` slot is
+network-divergent under one key — the legacy CREATE2 stealth factory on testnet, the
+`OxideAccountFactory` on mainnet — so the runtime factory read is mainnet-guarded. Reading an
+empty/zero mainnet slot fails closed rather than being taken as a resolved address — a mainnet
+`ContractService` refuses tuple-less empty/zero `token`/`portal`, and onboarding refuses an
+empty/zero `factory`. `initFPC()` requires `sponsorFPC` on testnet/sandbox but tolerates its absence
+on mainnet, whose initial launch skips the ungated (drainable) `sponsorFPC` — `obsidionFPC`
+(App-Attest) is the runtime fee payer there, and the admin pays deploys from its own bridged fee
+juice (`getDefaultSendOptions` falls back to `PREEXISTING_FEE_JUICE`). For the same reason the client
+signing-key recovery flow (`recoverSigningKey`) is disabled on the initial mainnet launch: its
+recovery tx pays through `sponsorFPC`'s `fee_entrypoint_private`, which is not deployed there.
 
 ### 5.4 Mobile release
 
@@ -2164,9 +2191,9 @@ pnpm update-versions && pnpm install && pnpm build-contracts
 `AZTEC_VERSION` is also pinned as an env var in each CI workflow that needs the Aztec CLI installed
 (`ci-sandbox.yml`, `ci-postgres.yml`, `ci-app-attest-vk-drift.yml`, `ci-bb-rn.yml`).
 
-**`vendor/oxide` pin.** The oxide submodule (`vendor/oxide`, remote `aztec-labs-eng/oxide`) is pinned to an explicit commit, not a moving branch: the vendored Noir/Solidity contract sources must match the **deployed** bytecode for class-ID / verification-key parity, so the pin tracks the **deploy lineage** (`arv/deployments`) rather than `main` (which carries contract-changing work a given deployment lacks — pinning there breaks parity). The exact commit lives in the gitlink and is the source of truth; because the live deployment is a moving pointer, the pin is re-verified and re-bumped per deployment roll. Bumping is order-sensitive: checkout the new commit, recursively update nested submodules, **stage the `vendor/oxide` gitlink before any `pnpm install`** (else the root `prepare` hook's `git submodule update` reverts it), then for any consumed Noir contract that changed, rebuild the artifact (`pnpm build-contracts -c <contract>`), and for any consumed L1 contract that changed, run `node scripts/build-oxide-tee.mjs` so `@oxide/l1-contracts/dest` and the SDK/backend test harness are refreshed from the vendored sources; re-diff the SDK's checked-in `oxide-client` copy against the pin, and re-mirror any `Pool` process-entrypoint calldata-shape change into `withdrawalFinalization.ts`'s dual-era `POOL_WITHDRAWAL_ABI` — a hidden ABI surface the finalization reader owns, where an unmirrored new-era shape silently drops the L1-tx link on post-cutover finalizations. The `dev` and `staging` env profiles' `expectedGitSha` (`OXIDE_DEV_ENV_PROFILE` and the `Network.TESTNET` entry of `OXIDE_ENV_PROFILES`, in `@obsidion/core/constants`) — the full 40-char deploy sha of the pinned cut — move on a **separate** step from the artifact pin: a contract-side reconcile bumps `vendor/oxide` while the profile sha stays on the live deployment, and the cutover commit advances the sha once oxide publishes the new cut's manifest. A boot-time WARN fires when the live tuple's `gitSha` drifts from either (§2.6), so between the reconcile and the cutover the not-yet-live cut warns by design, and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin desync.
+**`vendor/oxide` pin.** The oxide submodule (`vendor/oxide`, remote `aztec-labs-eng/oxide`) is pinned to an explicit commit, not a moving branch: the vendored Noir/Solidity contract sources must match the **deployed** bytecode for class-ID / verification-key parity, so the pin tracks the **deploy lineage** (`arv/deployments`) rather than `main` (which carries contract-changing work a given deployment lacks — pinning there breaks parity). The exact commit lives in the gitlink and is the source of truth; because the live deployment is a moving pointer, the pin is re-verified and re-bumped per deployment roll. When several deployments are live from **interface-identical** cuts (identical contract sources → identical class-IDs/VKs), one pin — sitting on the newest such cut — satisfies parity for all of them at once, and each deployment's `expectedGitSha` still tracks its own cut independently (§2.6); e.g. the pin may advance to a mainnet-prod cut while the `staging` profile stays on its (interface-identical) ancestor. Bumping is order-sensitive: checkout the new commit, recursively update nested submodules, **stage the `vendor/oxide` gitlink before any `pnpm install`** (else the root `prepare` hook's `git submodule update` reverts it), then for any consumed Noir contract that changed, rebuild the artifact (`pnpm build-contracts -c <contract>`), and for any consumed L1 contract that changed, run `node scripts/build-oxide-tee.mjs` so `@oxide/l1-contracts/dest` and the SDK/backend test harness are refreshed from the vendored sources; re-diff the SDK's checked-in `oxide-client` copy against the pin, and re-mirror any `Pool` process-entrypoint calldata-shape change into `withdrawalFinalization.ts`'s dual-era `POOL_WITHDRAWAL_ABI` — a hidden ABI surface the finalization reader owns, where an unmirrored new-era shape silently drops the L1-tx link on post-cutover finalizations. The `dev` and `staging` env profiles' `expectedGitSha` (`OXIDE_DEV_ENV_PROFILE` and the `Network.TESTNET` entry of `OXIDE_ENV_PROFILES`, in `@obsidion/core/constants`) — the full 40-char deploy sha of the pinned cut — move on a **separate** step from the artifact pin: a contract-side reconcile bumps `vendor/oxide` while the profile sha stays on the live deployment, and the cutover commit advances the sha once oxide publishes the new cut's manifest. A boot-time WARN fires when the live tuple's `gitSha` drifts from either (§2.6), so between the reconcile and the cutover the not-yet-live cut warns by design, and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin desync.
 
-At the current pin the contract-side reconcile is verified complete with **no class-id drift**: the `OxideToken` and `SIPABroadcaster` class-ids recomputed from the freshly-built vendored artifacts match their committed drift-sentinels (§3.6; the delta's only Noir change is an appended constant unreferenced by these circuits), and the env-gated live leg of each still targets the currently-deployed instances. The four paylink class-ids are likewise unchanged — this delta renames nothing they hash, and the asserted-token address they bake stays on the live cut until cutover recompiles them (§4.3 Check C guards them thereafter). The `OxideAccountFactory` address is manifest-`shared` — it rolls with the deployment, not with the vendored account sources, so a contract-only bump migrates no existing account. The one finalization semantic the offline reconcile cannot cover is `OxidePortal`'s `epoch < freezeEpoch` withdrawal-eligibility gate, confirmed only at the withdrawal live smoke (§3.3).
+The current pin (`c92f24e`, oxide's mainnet-prod cut) is interface-identical to the deployed `staging` cut (`3e22bc8`, its direct ancestor): the delta touches no `.sol`, no Noir, no enclave source, and no manifest schema, so one pin serves both deployments. The reconcile is verified complete with **no class-id drift** — a full artifact rebuild at the pin reproduced every committed artifact byte-for-byte, the `OxideToken` and `SIPABroadcaster` drift-sentinels pass unchanged (§3.6), and the env-gated live leg of each still targets the deployed staging instances (same class). The range's other per-bump obligations came up empty and are recorded so: no `oxide-client` copy re-diff (upstream unchanged), and no new `Pool` selectors for the dual-era `POOL_WITHDRAWAL_ABI` mirror. The four paylink class-ids are likewise unchanged — this delta renames nothing they hash, and the asserted-token address they bake stays on the live cut until cutover recompiles them (§4.3 Check C guards them thereafter). The `OxideAccountFactory` address is manifest-`shared` on testnet/staging — it rolls with the deployment, not with the vendored account sources, so a contract-only bump migrates no existing account. (On mainnet oxide ships no account factory; we self-deploy one and read its address from the registry `l1Addresses.mainnet.factory` — §5.3 — so a contract-only bump migrates nothing there either.) The one finalization semantic the offline reconcile cannot cover is `OxidePortal`'s `epoch < freezeEpoch` withdrawal-eligibility gate, confirmed only at the withdrawal live smoke (§3.3).
 
 ### 5.6 Local end-to-end
 
@@ -2174,6 +2201,20 @@ At the current pin the contract-side reconcile is verified complete with **no cl
 
 `scripts/nuke-and-rebuild.sh` is the documented escape hatch when the build chain (core → contracts
 → vendored oxide L1 artifacts → sdk → backend) drifts out of sync.
+
+### 5.7 Mainnet migration
+
+Mainnet is a recognized network everywhere the code branches on environment, but no shipped build turns it on. The goal is that bring-up is **publish a manifest, fill in values, flip a flag** — not a code scramble at cutover. The operational master — every value slot, its owner, where it's set, and what a dry run can and can't prove — is [`docs/mainnet-migration-checklist.md`](docs/mainnet-migration-checklist.md); the per-service `.env.mainnet.example` templates are its executable form (present-and-blank, no secrets). This section is the design behind that checklist.
+
+**Three-network model.** `Network` is `{ testnet, sandbox, mainnet }`. Runtime config is selected by the **active network**, not by an `isProd`/`type===TESTNET` proxy: `isProd` means `network !== SANDBOX`, so testnet and mainnet share the production prover and the production tx-timeout, and sandbox alone gets the dev-fast path. The *only* per-network runtime axis is `l1ChainId` — `MAINNET → 1`, `TESTNET → Sepolia`, `SANDBOX → local` — selected by a three-way on `network.type`. Collapsing any of these into a two-way (the old `isProd === TESTNET` shape) silently runs mainnet on the sandbox chain id with the prover off, so they move together.
+
+**Gated off in testnet builds (parity).** A shipped testnet build carries all mainnet code paths but never activates them: the mobile `getDefaultNetworks` adds the mainnet entry only when the build-baked `EXPO_PUBLIC_ENABLE_MAINNET=true`, and every mainnet arm (node/L1-RPC table, oxide profile, registry rows) defaults empty/inert. A fresh testnet install's persisted `NetworkStorage` config is byte-for-byte what it was before mainnet existed.
+
+**Where values live.** Four classes, by how you change them: **build-baked** mobile `EXPO_PUBLIC_*` reads (need a new App-Store-reviewed binary — `NETWORK`, `ENABLE_MAINNET`, node/L1-RPC, the Design-B oxide pointers, backend URLs); **backend runtime env** (`NETWORK=mainnet`, `NODE_URL_MAINNET`, `L1_RPC_URL_MAINNET`, `L1_CHAIN_ID=1`, account-service operator KMS ARNs, fees signer); **runtime-fetched** (the oxide manifest content, plus the `token`/`portal`/`assertedToken` registry rows patched by `sync-from-oxide` under a mandatory `OXIDE_EXPECTED_GIT_SHA` strict-schema preflight); and **cutover blockers `sync` does not write** — `adminAccount` / `obsidionFPC` / `oidcKeyRegistry`, which come from the mainnet L2 deployment (the initial launch skips the ungated `sponsorFPC` and the JWK-cron `passwordFPC`; `initFPC()` tolerates a missing `sponsorFPC` on mainnet, where `obsidionFPC` is the runtime fee payer), plus the L1 `OxideAccountFactory` (+ `OxidePaymaster`) the operator self-deploys and publishes to `l1Addresses.mainnet.factory`, read and reconciled at onboarding (§5.3). The hard-required build-baked pointers are covered by a Release non-empty assertion at config load so a forgotten var fails the build rather than shipping misconfigured.
+
+**Oxide profile — Design B.** Mainnet does not bundle a manifest URL; it is env-supplied (`EXPO_PUBLIC_OXIDE_*_MAINNET`, the templates carry the live `prod.json` URL + the pinned `c92f24e` gitSha) and pinned to **v4 at the same gitSha** as the live cut, so no re-vendor, re-pin, class-id regen, or allowlist widening is needed. On mainnet `extractOxideEnvTuple` enforces the prod schema — every required address present and **non-zero**, with `entryPoint`/`ensDomain` hardcoded app-side and the factory read from the registry (§3.2.1) — and a fatal same-sha `gitSha`, so a wrong or partial manifest fails closed rather than degrading to empty registry rows with real funds.
+
+**What prep does not give you.** Token decimals are flat-18 on every network already (§3.2.1); the account-service onboarding gate needs the L1 P256/EIP-7951 precompile live on mainnet; mainnet withdrawal finalization is **oxide-hosted** (there is no wallet-operated mainnet relayer — only a cutover check that oxide's is live + funded). A testnet-pointed "shadow" build validates config-boot / oxide-profile / tag-resolution but is hardwired to chain 1, so its L2 send is best-effort and the L1 legs, real fee path, and live-token behavior are proven only at the staged-mainnet smoke — the checklist carries that residue with each item's validation.
 
 ---
 

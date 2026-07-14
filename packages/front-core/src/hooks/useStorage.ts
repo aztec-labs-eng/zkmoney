@@ -19,8 +19,8 @@ export const useStorage = (
   useEffect(() => {
     const initStorage = async () => {
       console.log("initStorage...")
-      console.log("env", networkConfig.env)
-      if (storageAdapter || !networkConfig.env) return
+      console.log("activeNetwork", networkConfig.activeNetwork)
+      if (storageAdapter || !networkConfig.activeNetwork) return
 
       NetworkStorage.get(_storageAdapter, networkConfig)
       AccountStorage.get(_storageAdapter)
