@@ -22,7 +22,7 @@ namespace margelo::nitro::bbrn {
  */
 class HybridBBRNV4 : public HybridBBRNSpec {
 public:
-  HybridBBRNV4() : HybridObject(TAG) {}
+  HybridBBRNV4() : HybridObject("BBRNV4") {}
   ~HybridBBRNV4() override = default;
 
   // ============================================================================

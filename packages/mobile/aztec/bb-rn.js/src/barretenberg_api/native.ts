@@ -35,7 +35,8 @@ const toAB = (buf: ArrayBufferLike): ArrayBuffer => buf as ArrayBuffer;
 // Ambient handle for no-arg constructions (the Barretenberg singletons that upstream
 // @aztec code and foundation crypto use). setBbGeneration re-points it at the canonical
 // generation's image at boot; explicit per-generation constructions are unaffected.
-let defaultHybridObjectName = 'BBRN';
+// Pre-selection fallback = canonical generation. setBbGeneration re-points at boot.
+let defaultHybridObjectName = 'BBRNV5';
 
 export function setDefaultBBRNHybridObjectName(name: string): void {
   defaultHybridObjectName = name;
@@ -47,6 +48,8 @@ export function getDefaultBBRNHybridObjectName(): string {
 
 export class BarretenbergApiNative {
   private readonly bbrn: BBRN;
+  /** Resolved Nitro handle this api is bound to — generation-dependent consumers (grumpkin CRS) key off it. */
+  readonly hybridObjectName: string;
 
   /**
    * @param hybridObjectName Nitro HybridObject to bind. Defaults to the ambient
@@ -55,7 +58,8 @@ export class BarretenbergApiNative {
    * bb image.
    */
   constructor(hybridObjectName?: string) {
-    this.bbrn = NitroModules.createHybridObject<BBRN>(hybridObjectName ?? defaultHybridObjectName);
+    this.hybridObjectName = hybridObjectName ?? defaultHybridObjectName;
+    this.bbrn = NitroModules.createHybridObject<BBRN>(this.hybridObjectName);
   }
 
   async pedersenCommit(inputsBuffer: Fr[], ctxIndex: number): Promise<Point> {

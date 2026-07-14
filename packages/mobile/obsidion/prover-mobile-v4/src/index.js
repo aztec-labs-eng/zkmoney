@@ -18,8 +18,8 @@ import { BarretenbergApiNative } from "@aztec/bb.js"
 export class BBRNPrivateKernelProverV4 extends V4KernelProverBase {
   constructor(simulator, bbHybridName) {
     super(simulator)
-    // The vendored prover field-initializes its bb api with the single-runtime
-    // 'BBRN' handle; rebind to this generation's image before first use.
+    // The vendored prover field-initializes its bb api with the ambient default;
+    // rebind to this generation's image ('BBRNV4') before first use.
     if (bbHybridName) this.api = new BarretenbergApiNative(bbHybridName)
   }
 }

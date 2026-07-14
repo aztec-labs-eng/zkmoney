@@ -116,9 +116,9 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   constructor(
     protected simulator: CircuitSimulator,
     protected log: Logger = createLogger('bb-prover:rn'),
-    // Nitro HybridObject to bind proving to. Default 'BBRN' (single-runtime); the
-    // dual-generation toolchain injects the per-generation image ('BBRNV4' | 'BBRNV5').
-    bbHybridName: string = 'BBRN',
+    // Nitro HybridObject to bind proving to. Default canonical image; the
+    // dual-generation toolchain injects the per-generation name ('BBRNV4' | 'BBRNV5').
+    bbHybridName: string = 'BBRNV5',
   ) {
     this.api = new BarretenbergApiNative(bbHybridName);
     this.artifactProvider = new BundleArtifactProvider();

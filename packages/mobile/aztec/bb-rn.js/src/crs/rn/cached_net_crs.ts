@@ -9,10 +9,22 @@ import type { BarretenbergApiNative } from '../../barretenberg_api/native.js';
 const CRS_URLS = {
   BN254_G1: 'https://crs.aztec.network/g1.dat',
   BN254_G2: 'https://crs.aztec.network/g2.dat',
-  // v2 grumpkin SRS: bb 5.0.0-nightly.20260701's hardcoded ECCVM VK is MSMs over these points;
-  // the pre-fix grumpkin_g1.dat (v1) fails the IPA G_0 check.
-  GRUMPKIN_G1: 'https://crs.aztec.network/grumpkin_g1_v2.dat',
+  // Each bb generation hardcodes its ECCVM VK as MSMs over one grumpkin point set — v5-line bb
+  // (5.0.0-nightly.20260701+) over v2, the frozen v4 fork over v1. The wrong set fails the IPA
+  // G_0 check, so the loader picks per generation (see grumpkinSrsVersion).
+  GRUMPKIN_G1_V1: 'https://crs.aztec.network/grumpkin_g1.dat',
+  GRUMPKIN_G1_V2: 'https://crs.aztec.network/grumpkin_g1_v2.dat',
 } as const;
+
+type GrumpkinSrsVersion = 'v1' | 'v2';
+
+const grumpkinSrsVersion = (api?: BarretenbergApiNative): GrumpkinSrsVersion =>
+  api?.hybridObjectName === 'BBRNV4' ? 'v1' : 'v2';
+
+const GRUMPKIN_BUNDLE_FILES: Record<GrumpkinSrsVersion, string> = {
+  v1: 'grumpkin-v1.local',
+  v2: 'grumpkin.local',
+};
 
 const BYTES_PER_POINT = 64;
 
@@ -314,7 +326,7 @@ export class CachedNetGrumpkinCrs {
       return false;
     }
 
-    const bundlePath = `${MainBundlePath}/grumpkin.local`;
+    const bundlePath = `${MainBundlePath}/${GRUMPKIN_BUNDLE_FILES[grumpkinSrsVersion(this.api)]}`;
     const exists = await RNFS.exists(bundlePath);
 
     if (!exists) {
@@ -364,8 +376,8 @@ export class CachedNetGrumpkinCrs {
     await this.ensureCacheDir();
     const tEnsureEnd = Date.now();
 
-    // _v2 in the filename invalidates any stale v1 cache (size-only check below can't tell them apart).
-    const g1Path = `${this.cacheDir}/grumpkin_g1_v2_${this.numPoints}.dat`;
+    // Version in the filename keeps the v1/v2 caches apart (size-only check below can't tell them apart).
+    const g1Path = `${this.cacheDir}/grumpkin_g1_${grumpkinSrsVersion(this.api)}_${this.numPoints}.dat`;
     const g1DataLength = this.numPoints * BYTES_PER_POINT;
 
     // Check and load/download G1
@@ -414,7 +426,7 @@ export class CachedNetGrumpkinCrs {
     const totalBytes = g1End + 1;
 
     const downloadOptions = {
-      fromUrl: CRS_URLS.GRUMPKIN_G1,
+      fromUrl: grumpkinSrsVersion(this.api) === 'v1' ? CRS_URLS.GRUMPKIN_G1_V1 : CRS_URLS.GRUMPKIN_G1_V2,
       toFile: destPath,
       headers: {
         Range: `bytes=0-${g1End}`,

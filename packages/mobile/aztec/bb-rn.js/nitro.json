@@ -8,9 +8,6 @@
     "androidCxxLibName": "BBRN"
   },
   "autolinking": {
-    "BBRN": {
-      "cpp": "HybridBBRNV4"
-    },
     "BBRNV4": {
       "cpp": "HybridBBRNV4"
     },
