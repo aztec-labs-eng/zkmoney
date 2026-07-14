@@ -71,7 +71,7 @@ import { Oracle } from './oracle/oracle.js';
 import { executePrivateFunction, verifyCurrentClassId } from './oracle/private_execution.js';
 import { PrivateExecutionOracle } from './oracle/private_execution_oracle.js';
 import { UtilityExecutionOracle } from './oracle/utility_execution_oracle.js';
-import { perfLog } from '../utils/perf_logger.js';
+import { perfLog } from "../utils/perf_logger.js";
 
 /**
  * The contract function simulator.
@@ -79,10 +79,7 @@ import { perfLog } from '../utils/perf_logger.js';
 export class ContractFunctionSimulator {
   private log: Logger;
 
-  constructor(
-    public executionDataProvider: ExecutionDataProvider,
-    private simulator: CircuitSimulator,
-  ) {
+  constructor(public executionDataProvider: ExecutionDataProvider, private simulator: CircuitSimulator) {
     this.log = createLogger('simulator');
   }
 

@@ -11,6 +11,7 @@ crate-type = ["staticlib"]
 [dependencies]
 # bb_rs = { git = "https://github.com/zkpassport/aztec-packages", branch = "pr/obsidion-mobile-devnet" }
 bb_rs = { path = "../../../../../../../aztec-packages/barretenberg/bb_rs" }
+
 # For native witness processing optimization
 flate2 = "1.0"          # GZ compression/decompression (native zlib)
 rmp-serde = "1.1"       # MessagePack serialization/deserialization

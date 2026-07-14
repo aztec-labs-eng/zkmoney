@@ -21,7 +21,7 @@ import { readDelayedPublicMutableValuesParallel } from '../contract_function_sim
 import type { ExecutionDataProvider } from '../contract_function_simulator/execution_data_provider.js';
 import type { ContractDataProvider } from '../storage/index.js';
 import type { PrivateKernelOracle } from './private_kernel_oracle.js';
-import { perfLog } from '../utils/perf_logger.js';
+import { perfLog } from "../utils/perf_logger.js";
 
 // TODO: Block number should not be "latest".
 // It should be fixed at the time the proof is being simulated. I.e., it should be the same as the value defined in the constant data.
