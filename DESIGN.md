@@ -2146,8 +2146,13 @@ not synced — onboarding reads it and reconciles it against the account-service
 network-divergent under one key — the legacy CREATE2 stealth factory on testnet, the
 `OxideAccountFactory` on mainnet — so the runtime factory read is mainnet-guarded. Reading an
 empty/zero mainnet slot fails closed rather than being taken as a resolved address — a mainnet
-`ContractService` refuses tuple-less empty/zero `token`/`portal`, onboarding refuses an empty/zero
-`factory`, and `initFPC()` throws without `sponsorFPC`.
+`ContractService` refuses tuple-less empty/zero `token`/`portal`, and onboarding refuses an
+empty/zero `factory`. `initFPC()` requires `sponsorFPC` on testnet/sandbox but tolerates its absence
+on mainnet, whose initial launch skips the ungated (drainable) `sponsorFPC` — `obsidionFPC`
+(App-Attest) is the runtime fee payer there, and the admin pays deploys from its own bridged fee
+juice (`getDefaultSendOptions` falls back to `PREEXISTING_FEE_JUICE`). For the same reason the client
+signing-key recovery flow (`recoverSigningKey`) is disabled on the initial mainnet launch: its
+recovery tx pays through `sponsorFPC`'s `fee_entrypoint_private`, which is not deployed there.
 
 ### 5.4 Mobile release
 
@@ -2198,7 +2203,7 @@ Mainnet is a recognized network everywhere the code branches on environment, but
 
 **Gated off in testnet builds (parity).** A shipped testnet build carries all mainnet code paths but never activates them: the mobile `getDefaultNetworks` adds the mainnet entry only when the build-baked `EXPO_PUBLIC_ENABLE_MAINNET=true`, and every mainnet arm (node/L1-RPC table, oxide profile, registry rows) defaults empty/inert. A fresh testnet install's persisted `NetworkStorage` config is byte-for-byte what it was before mainnet existed.
 
-**Where values live.** Four classes, by how you change them: **build-baked** mobile `EXPO_PUBLIC_*` reads (need a new App-Store-reviewed binary — `NETWORK`, `ENABLE_MAINNET`, node/L1-RPC, the Design-B oxide pointers, backend URLs); **backend runtime env** (`NETWORK=mainnet`, `NODE_URL_MAINNET`, `L1_RPC_URL_MAINNET`, `L1_CHAIN_ID=1`, account-service operator KMS ARNs, fees signer); **runtime-fetched** (the oxide manifest content, plus the `token`/`portal`/`assertedToken` registry rows patched by `sync-from-oxide` under a mandatory `OXIDE_EXPECTED_GIT_SHA` strict-schema preflight); and **cutover blockers `sync` does not write** — `sponsorFPC` / `obsidionFPC` / `oidcKeyRegistry` / `passwordFPC` / `adminAccount`, which come from the mainnet L2 deployment and without which `initFPC()` throws at boot, plus the L1 `OxideAccountFactory` (+ `OxidePaymaster`) the operator self-deploys and publishes to `l1Addresses.mainnet.factory`, read and reconciled at onboarding (§5.3). The hard-required build-baked pointers are covered by a Release non-empty assertion at config load so a forgotten var fails the build rather than shipping misconfigured.
+**Where values live.** Four classes, by how you change them: **build-baked** mobile `EXPO_PUBLIC_*` reads (need a new App-Store-reviewed binary — `NETWORK`, `ENABLE_MAINNET`, node/L1-RPC, the Design-B oxide pointers, backend URLs); **backend runtime env** (`NETWORK=mainnet`, `NODE_URL_MAINNET`, `L1_RPC_URL_MAINNET`, `L1_CHAIN_ID=1`, account-service operator KMS ARNs, fees signer); **runtime-fetched** (the oxide manifest content, plus the `token`/`portal`/`assertedToken` registry rows patched by `sync-from-oxide` under a mandatory `OXIDE_EXPECTED_GIT_SHA` strict-schema preflight); and **cutover blockers `sync` does not write** — `adminAccount` / `obsidionFPC` / `oidcKeyRegistry`, which come from the mainnet L2 deployment (the initial launch skips the ungated `sponsorFPC` and the JWK-cron `passwordFPC`; `initFPC()` tolerates a missing `sponsorFPC` on mainnet, where `obsidionFPC` is the runtime fee payer), plus the L1 `OxideAccountFactory` (+ `OxidePaymaster`) the operator self-deploys and publishes to `l1Addresses.mainnet.factory`, read and reconciled at onboarding (§5.3). The hard-required build-baked pointers are covered by a Release non-empty assertion at config load so a forgotten var fails the build rather than shipping misconfigured.
 
 **Oxide profile — Design B.** Mainnet does not bundle a manifest URL; it is env-supplied (`EXPO_PUBLIC_OXIDE_*_MAINNET`, the templates carry the live `prod.json` URL + the pinned `c92f24e` gitSha) and pinned to **v4 at the same gitSha** as the live cut, so no re-vendor, re-pin, class-id regen, or allowlist widening is needed. On mainnet `extractOxideEnvTuple` enforces the prod schema — every required address present and **non-zero**, with `entryPoint`/`ensDomain` hardcoded app-side and the factory read from the registry (§3.2.1) — and a fatal same-sha `gitSha`, so a wrong or partial manifest fails closed rather than degrading to empty registry rows with real funds.
 

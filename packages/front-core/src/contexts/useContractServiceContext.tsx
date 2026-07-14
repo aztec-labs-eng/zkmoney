@@ -380,24 +380,24 @@ export const useContractServiceContext = (): ContractServiceContextProps => {
 // when we have more complexity around fpc in the future
 // fpc service in client should exist in which registration is handled via service base.
 const initFPC = async (obsidionWallet: ObsidionWallet, contractService: ContractService) => {
-  const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
-
   const sponsoredFPCAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
   console.log("sponsoredFPCAddress: ", sponsoredFPCAddress?.toString())
-  if (!sponsoredFPCAddress) {
+  if (sponsoredFPCAddress) {
+    const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
+    const instance = await obsidionWallet.node.getContract(sponsoredFPCAddress)
+    if (!instance) {
+      throw new Error("Sponsored FPC instance not found")
+    }
+    await obsidionWallet.pxe.registerContract({
+      instance: instance,
+      artifact: artifact,
+    })
+    contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPCAddress)
+  } else if (contractService.getNetwork() !== Network.MAINNET) {
+    // Mainnet skips the drainable SponsorFPC — ObsidionFPC (App-Attest) is the
+    // runtime fee payer there. Every other network still requires it.
     throw new Error("Sponsored FPC address not found")
   }
-
-  const instance = await obsidionWallet.node.getContract(sponsoredFPCAddress)
-  if (!instance) {
-    throw new Error("Sponsored FPC instance not found")
-  }
-  await obsidionWallet.pxe.registerContract({
-    instance: instance,
-    artifact: artifact,
-  })
-
-  contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPCAddress)
 
   // Register ObsidionFPC from registry (if deployed on this network)
   try {

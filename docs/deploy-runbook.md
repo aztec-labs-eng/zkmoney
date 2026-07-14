@@ -73,7 +73,7 @@ export ADMIN_SECRET_KEY=0x...         # L2 admin account secret (we provide)
 export L1_PRIVATE_KEY=0x...           # your funded EOA key — funds the fee-juice bridge
 export GOOGLE_CLIENT_ID=...           # for the OIDC key registry (we provide)
 export EMAIL_REGISTRY_URL=https://... # email-registry URL (we provide)
-export FPC_PASSWORD=...               # PasswordFPC secret (we provide); ≤31 ASCII, must match the relayer's value
+export FPC_PASSWORD=...               # PasswordFPC secret (we provide); only for a full deploy incl. PasswordFPC — omit for the minimal mainnet launch (§1.4). ≤31 ASCII, must match the relayer's value
 export L1_RPC_URL_TESTNET=https://... # testnet: optional, falls back to public Sepolia
 export L1_RPC_URL_MAINNET=https://... # mainnet: REQUIRED (no default)
 ```
@@ -108,6 +108,29 @@ The L1 token + portal are **oxide-deployed** on testnet/mainnet — the deployer
 > **Mainnet is fail-loud.** Neither the Aztec node URL nor the L1 RPC URL has a mainnet default, so a
 > mainnet run refuses to start without `--nodeUrl` (or `NODE_URL_MAINNET`) and without
 > `L1_RPC_URL_MAINNET` (or `--l1RpcUrl`). Pass oxide's mainnet node and your mainnet L1 RPC.
+
+### 1.4 Minimal mainnet launch (obsidionFPC + OIDC only)
+
+The initial mainnet bring-up deploys the smallest working set — the admin account, the App-Attest
+`obsidionFPC` (the runtime fee payer), and the `oidcKeyRegistry` (seeded once with the current
+Google/Apple JWK sets):
+
+```sh
+pnpm run:deploy:mainnet --version 0.0.2 --nodeUrl <mainnet-node> --includes obsidionFPC,oidcKeyRegistry
+```
+
+- **No `sponsorFPC`** — it is an ungated (drainable) FPC, and on device the runtime fee payer is
+  `obsidionFPC`, not `sponsorFPC`, so mainnet skips it. The admin pays every deploy directly from its
+  bridged fee juice (`initFPC` tolerates the missing `sponsorFPC` on mainnet).
+- **No `passwordFPC`** — it only funds the email-registry JWK-sync cron, which is not run at launch
+  (provider keys don't rotate within the window), so `FPC_PASSWORD` is not required.
+- **`fees` and `email-registry` services are not deployed/run** — the app calls neither at runtime.
+- **Account recovery is disabled in the launch build** (it pays through `sponsorFPC`); re-enabling it
+  means deploying `sponsorFPC` or repointing recovery to `obsidionFPC`.
+
+`GOOGLE_CLIENT_ID` (the mainnet OAuth client id) is still required — `oidcKeyRegistry` bakes it as an
+allowed `aud` and fetches live Google/Apple JWKS at deploy, so the deploy host needs egress to those
+endpoints.
 
 ---
 

@@ -1226,9 +1226,16 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   }
 
   if (!l1RpcUrl) {
+    const envVar =
+      network === Network.MAINNET
+        ? "L1_RPC_URL_MAINNET"
+        : network === Network.TESTNET
+          ? "L1_RPC_URL_TESTNET"
+          : "L1_RPC_URL"
     throw new Error(
-      `L1 RPC URL is not configured for network=${network}. Set L1_RPC_URL in env (or pass ` +
-        `--l1RpcUrl). Alchemy/Infura URLs carry private API keys and must not be hardcoded.`,
+      `L1 RPC URL is not configured for network=${network}. Set ${envVar} in env (or pass ` +
+        `--l1RpcUrl). Mainnet has no public fallback — provide your own private endpoint. ` +
+        `Alchemy/Infura URLs carry private API keys and must not be hardcoded.`,
     )
   }
   if (!nodeUrl) {
@@ -1262,8 +1269,16 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     process.env.EMAIL_REGISTRY_URL ??
     EMAIL_REGISTRY_URL
 
-  const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
-  const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
+  // Mainnet defaults both on so a bare `run:deploy:mainnet` resolves the locally
+  // compiled artifacts with no artifact env to configure. An explicit env value
+  // (including "false") always wins; testnet/sandbox keep the explicit opt-in.
+  const artifactDefault = network === Network.MAINNET
+  const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT
+    ? process.env.USE_HARDCODED_ARTIFACT === "true"
+    : artifactDefault
+  const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN
+    ? process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
+    : artifactDefault
 
   console.log(`\n🚀 Starting deployment to ${network}...`)
   console.log(`   Version: ${version}`)
@@ -1283,6 +1298,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // proverEnabled: true only for testnet/mainnet (sandbox uses simulated proofs)
   const proverEnabled = network !== Network.SANDBOX
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
+  // Mainnet skips the drainable SponsorFPC, so its deploys pay from the admin's
+  // own bridged fee juice. testnet/sandbox keep the fail-loud "SponsorFPC not set"
+  // guard (a missing SponsorFPC there is an error, not the intended state).
+  wallet.setAllowDirectFeeJuice(network === Network.MAINNET)
   console.log(`   Connected to Aztec node (prover: ${proverEnabled ? "enabled" : "disabled"})`)
 
   // Create ContractService with in-memory storage

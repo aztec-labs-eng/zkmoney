@@ -112,8 +112,8 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | `APPLE_AUD`                    | Apple Sign-In audience                             | Default: xyz.obsidion.mobile                 |
 | `EMAIL_REGISTRY_URL`           | Email-registry URL (embedded in deployed contracts) | Default: https://registry.obsidion.xyz/email |
 | `EMAIL_REGISTRY_URL_MAINNET`   | Email-registry URL (mainnet override)              | Optional                                     |
-| `USE_HARDCODED_ARTIFACT`       | Use hardcoded artifacts in ContractService         | Optional                                     |
-| `USE_LOCAL_ARTIFACT_FOR_TOKEN` | Use local artifact for token contracts             | Optional                                     |
+| `USE_HARDCODED_ARTIFACT`       | Use hardcoded artifacts in ContractService         | Default: true on mainnet, else false         |
+| `USE_LOCAL_ARTIFACT_FOR_TOKEN` | Use local artifact for token contracts             | Default: true on mainnet, else false         |
 
 ## Examples
 
