@@ -1,12 +1,32 @@
-import { BarretenbergApiNative } from '../barretenberg_api/index.js';
+import {
+  BarretenbergApiNative,
+  getDefaultBBRNHybridObjectName,
+  setDefaultBBRNHybridObjectName,
+} from '../barretenberg_api/index.js';
+import { Crs } from '../crs/rn/index.js';
+import { unpack } from 'msgpackr';
 import type { ChonkProofFields } from '../proof/index.js';
 import { Fr } from '../types/index.js';
 import { createDebugLogger } from '../log/index.js';
 
-let barretenbergNativeSingletonPromise: Promise<BarretenbergNative>;
-let barretenbergNativeSingleton: BarretenbergNative;
+let barretenbergNativeSingletonPromise: Promise<BarretenbergNative> | undefined;
+let barretenbergNativeSingleton: BarretenbergNative | undefined;
 let barretenbergSingletonPromise: Promise<Barretenberg> | undefined;
 let barretenbergSingleton: Barretenberg | undefined;
+
+/**
+ * Bind the ambient (no-arg) BBRN handle to a generation's native image ('BBRNV4' | 'BBRNV5')
+ * and drop any singleton constructed before the generation was selected so the next use
+ * rebinds. Called by the generation toolchain at PXE init, alongside setNoircGeneration /
+ * setHonkGeneration.
+ */
+export function setBbGeneration(hybridObjectName: string): void {
+  setDefaultBBRNHybridObjectName(hybridObjectName);
+  barretenbergNativeSingletonPromise = undefined;
+  barretenbergNativeSingleton = undefined;
+  barretenbergSingletonPromise = undefined;
+  barretenbergSingleton = undefined;
+}
 let barretenbergSyncSingletonPromise: Promise<BarretenbergSync> | undefined;
 let barretenbergSyncSingleton: BarretenbergSync | undefined;
 
@@ -198,10 +218,83 @@ class UnsupportedBackend {
   }
 }
 
-export class UltraHonkBackend extends UnsupportedBackend {
-  constructor() {
-    super('UltraHonkBackend');
+// SRS init once per generation handle (mirrors noir-prover's getBB).
+const honkApiByName = new Map<string, BarretenbergApiNative>();
+const honkSrsReady = new Set<string>();
+async function getHonkApi(): Promise<BarretenbergApiNative> {
+  const name = getDefaultBBRNHybridObjectName();
+  let api = honkApiByName.get(name);
+  if (!api) {
+    api = new BarretenbergApiNative(name);
+    honkApiByName.set(name, api);
   }
+  if (!honkSrsReady.has(name)) {
+    await Crs.new(2 ** 20, undefined, api);
+    honkSrsReady.add(name);
+  }
+  return api;
+}
+
+const base64ToBytes = (base64: string): Uint8Array => {
+  const raw = atob(base64);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+};
+
+const toHex = (bytes: Uint8Array): string =>
+  '0x' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+
+/**
+ * Standalone-circuit UltraHonk prover over the native bb backend (upstream runs
+ * WASM here). The witness is the flat binary from this fork's
+ * `compressWitnessStack` (acvm_rn_js), NOT upstream's gzipped bincode stack.
+ * EVM verifier targets need a native framework with `circuitProveFlavored`
+ * (keccak oracle / no-zk); the poseidon2 default works on any framework.
+ */
+export class UltraHonkBackend {
+  private readonly bytecode: Uint8Array;
+
+  constructor(acirBytecodeBase64: string, _backend?: unknown, _options?: unknown) {
+    this.bytecode = base64ToBytes(acirBytecodeBase64);
+  }
+
+  async generateProof(
+    compressedWitness: Uint8Array,
+    options?: { verifierTarget?: string; keccak?: boolean; keccakZK?: boolean },
+  ): Promise<{ proof: Uint8Array; publicInputs: string[] }> {
+    const target = options?.verifierTarget ?? (options?.keccak || options?.keccakZK ? 'evm' : undefined);
+    const oracleHashType = target?.startsWith('evm') || options?.keccak || options?.keccakZK ? 'keccak' : 'poseidon2';
+    const disableZk = target === 'evm-no-zk' || (options?.keccak === true && !options?.keccakZK);
+
+    const api = await getHonkApi();
+    let resultBinary: Uint8Array;
+    if (oracleHashType === 'poseidon2' && !disableZk) {
+      resultBinary = await api.circuitProve(this.bytecode, compressedWitness);
+    } else if (api.hasCircuitProveFlavored()) {
+      resultBinary = await api.circuitProveFlavored(this.bytecode, compressedWitness, oracleHashType, disableZk);
+    } else {
+      throw new Error(
+        `UltraHonkBackend: the packaged native framework has no circuitProveFlavored — rebuild the ` +
+          `bb native forks (pnpm build:native) to prove the ${oracleHashType}${disableZk ? '/no-zk' : ''} flavor.`,
+      );
+    }
+
+    // msgpack CircuitProveResponse: positional [public_inputs, proof, vk] or named map.
+    const decoded = unpack(resultBinary);
+    const publicInputFields: Uint8Array[] = Array.isArray(decoded) ? decoded[0] : decoded.public_inputs;
+    const proofFields: Uint8Array[] = Array.isArray(decoded) ? decoded[1] : decoded.proof;
+
+    const proof = new Uint8Array(proofFields.reduce((n, f) => n + f.length, 0));
+    let off = 0;
+    for (const f of proofFields) {
+      proof.set(f, off);
+      off += f.length;
+    }
+    return { proof, publicInputs: publicInputFields.map(toHex) };
+  }
+
+  async destroy(): Promise<void> {}
 }
 
 export class UltraHonkVerifierBackend extends UnsupportedBackend {

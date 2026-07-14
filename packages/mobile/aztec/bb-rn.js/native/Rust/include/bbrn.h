@@ -866,6 +866,23 @@ bool bb_circuit_prove(
 );
 
 /**
+ * circuit_prove with an explicit proof flavor.
+ *
+ * @param oracle_hash_type 0 = poseidon2, 1 = keccak (EVM verifiers)
+ * @param disable_zk true = the no-zk flavor EVM HonkVerifiers expect
+ */
+bool bb_circuit_prove_flavored(
+    const uint8_t* bytecode_ptr,
+    size_t bytecode_len,
+    const uint8_t* witness_ptr,
+    size_t witness_len,
+    uint32_t oracle_hash_type,
+    bool disable_zk,
+    uint8_t** result_out,
+    size_t* result_len_out
+);
+
+/**
  * Verify a standalone ACIR circuit proof with UltraHonk backend.
  *
  * @param vk_ptr Verification key buffer

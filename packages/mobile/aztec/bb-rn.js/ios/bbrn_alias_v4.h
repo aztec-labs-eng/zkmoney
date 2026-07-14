@@ -10,6 +10,7 @@
 #define bb_bn254_fq_sqrt bb_bn254_fq_sqrt_v4
 #define bb_bn254_fr_sqrt bb_bn254_fr_sqrt_v4
 #define bb_circuit_prove bb_circuit_prove_v4
+#define bb_circuit_prove_flavored bb_circuit_prove_flavored_v4
 #define bb_circuit_verify bb_circuit_verify_v4
 #define bb_ecc_bn254_g1_add bb_ecc_bn254_g1_add_v4
 #define bb_ecc_bn254_g1_eq bb_ecc_bn254_g1_eq_v4

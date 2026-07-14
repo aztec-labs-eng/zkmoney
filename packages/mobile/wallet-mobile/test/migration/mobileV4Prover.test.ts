@@ -1,49 +1,116 @@
-import { describe, expect, it } from "vitest"
-import { assembleExitRequestInputs, makeDeviceV4Prover } from "@/migration/mobileV4Prover"
-import type { GenerationManifestEntry } from "@obsidion/core/types"
+import { describe, expect, it, vi } from "vitest"
+
+// Native JSI / sqlite modules can't load under node — stub the import chain.
+vi.mock("@obsidion/aztec-sqlite-store", () => ({ createStore: async () => ({}) }))
+vi.mock("@aztec/foundation/log", () => ({ createLogger: () => ({}) }))
+vi.mock("@obsidion/aztec-react-native-prover", () => ({
+  BBRNPrivateKernelProver: class {
+    constructor(public simulator: unknown) {}
+  },
+}))
+vi.mock("@obsidion/aztec-react-native-simulator", () => ({ ACVMRNSimulator: class {} }))
+vi.mock("@aztec/bb.js", () => ({ setBbGeneration: () => {} }))
+vi.mock("@aztec/noir-acvm_js", () => ({
+  resolveAcvmNative: () => undefined,
+  setAcvmGeneration: () => {},
+}))
+vi.mock("@aztec/noir-noirc_abi", () => ({ setNoircGeneration: () => {} }))
+vi.mock("../../modules/noir-prover", () => ({ setHonkGeneration: () => {} }))
+
+import {
+  makeDeviceV4Prover,
+  type BootedRuntime,
+  type DeviceV4ProverDeps,
+} from "@/migration/mobileV4Prover"
+import type { GenerationManifestEntry, NetworkType } from "@obsidion/core/types"
 
 const FROZEN: GenerationManifestEntry = {
   version: 3702081260,
   status: "frozen",
+  nodeUrl: "http://localhost:8080",
   portalAddress: "0x" + "aa".repeat(20),
   bundleAsset: "exit-v4",
+  nativeRuntime: true,
 }
 
-const CONFIG = { nodeUrl: "http://localhost:8080", l1RpcUrl: "http://localhost:8545", l1ChainId: 31337 }
+const DEPS: DeviceV4ProverDeps = {
+  frozen: FROZEN,
+  networkName: "sandbox",
+  network: "sandbox" as NetworkType,
+  isTestAccount: true,
+  l1RpcUrl: "http://localhost:8545",
+  l1ChainId: 31337,
+  authService: { getSecretKey: async () => undefined, getAuthProvider: async () => undefined },
+  contractStorage: {},
+  contractOptions: {},
+  toDeviceUrl: (u) => u,
+}
 
-// The device runtime (v4 PXE boot, passkey/ECDSA account signer, RemoteTeeSigner,
-// native v4 bb) is the U6-gated seam. These tests pin the fail-LOUD contract (R5)
-// and the trust-model shape (teeSecretKey is NOT a device secret).
-describe("mobileV4Prover (device-gated seam)", () => {
-  it("prover reports native proving unavailable and fails loud on every runtime call", async () => {
-    const p = makeDeviceV4Prover()
-    expect(p.isProvingAvailable()).toBe(false)
-    await expect(p.getBlockNumber()).rejects.toThrow(/v4 migration runtime not wired/)
-    await expect(p.enumerateFrozenNotes()).rejects.toThrow(/v4 migration runtime not wired/)
-    await expect(p.buildProof({} as never)).rejects.toThrow(/v4 migration runtime not wired/)
+const BOOTED: BootedRuntime = {
+  runtime: {
+    accountAddress: "0x" + "11".repeat(32),
+    l2TokenAddress: "0x" + "22".repeat(32),
+    getBlockNumber: async () => 42,
+    enumerateFrozenNotes: async () => ({ noteCount: 2, totalAmount: "300" }),
+    buildProof: async (l1Recipient: string) => ({
+      amount: 300n,
+      proof: new Uint8Array([1]),
+      nullifiers: [{ toString: () => "0x01" }],
+      signature: { toString: () => `0xsig:${l1Recipient}` },
+    }),
+  },
+  secretKeyHex: "0x" + "33".repeat(32),
+  l1Recipient: "0x" + "bb".repeat(20),
+}
+
+describe("mobileV4Prover (wired runtime)", () => {
+  it("boots the runtime lazily, exactly once across prover calls + request assembly", async () => {
+    const boot = vi.fn(async () => BOOTED)
+    const { prover, getRequestInputs } = makeDeviceV4Prover(DEPS, boot)
+    expect(boot).not.toHaveBeenCalled()
+
+    expect(await prover.getBlockNumber()).toBe(42)
+    expect((await prover.enumerateFrozenNotes()).totalAmount).toBe("300")
+    const inputs = await getRequestInputs()
+    expect(boot).toHaveBeenCalledTimes(1)
+    expect(inputs.accountAddress).toBe(BOOTED.runtime.accountAddress)
+    expect(inputs.l2TokenAddress).toBe(BOOTED.runtime.l2TokenAddress)
+    expect(inputs.secretKey).toBe(BOOTED.secretKeyHex)
+    expect(inputs.l1Recipient).toBe(BOOTED.l1Recipient)
+    expect(inputs.nodeUrl).toBe(FROZEN.nodeUrl)
   })
 
-  it("assembles the non-secret routing from the manifest + config", () => {
-    const inputs = assembleExitRequestInputs({ frozen: FROZEN, config: CONFIG })
-    expect(inputs.nodeUrl).toBe(CONFIG.nodeUrl)
-    expect(inputs.l1RpcUrl).toBe(CONFIG.l1RpcUrl)
-    expect(inputs.l1ChainId).toBe(31337)
-    expect(inputs.frozen).toBe(FROZEN)
+  it("a failed boot is retryable (no poisoned cache)", async () => {
+    const boot = vi
+      .fn<() => Promise<BootedRuntime>>()
+      .mockRejectedValueOnce(new Error("enclave down"))
+      .mockResolvedValue(BOOTED)
+    const { prover } = makeDeviceV4Prover(DEPS, boot)
+    await expect(prover.getBlockNumber()).rejects.toThrow("enclave down")
+    expect(await prover.getBlockNumber()).toBe(42)
+    expect(boot).toHaveBeenCalledTimes(2)
   })
 
-  it("the signer fields are prover-held, NOT device raw keys (passkey + remote TEE)", () => {
-    const inputs = assembleExitRequestInputs({ frozen: FROZEN, config: CONFIG })
-    // Neither throws: the prover holds the account passkey/WebAuthn signer and a
-    // RemoteTeeSigner; these DTO fields are non-key placeholders it ignores.
+  it("proves to the request's l1Recipient", async () => {
+    const { prover } = makeDeviceV4Prover(DEPS, async () => BOOTED)
+    const material = await prover.buildProof({ l1Recipient: "0x" + "cc".repeat(20) } as never)
+    expect(material.signature.toString()).toContain("0x" + "cc".repeat(20))
+  })
+
+  it("the signer fields stay non-key sentinels (passkey + remote TEE)", async () => {
+    const { getRequestInputs } = makeDeviceV4Prover(DEPS, async () => BOOTED)
+    const inputs = await getRequestInputs()
     expect(inputs.teeSecretKey).toBe("0x" + "00".repeat(32))
     expect(inputs.signingKey).toBe("00".repeat(32))
   })
 
-  it("device-sourced fields fail loud until the v4 runtime is wired (R5)", () => {
-    const inputs = assembleExitRequestInputs({ frozen: FROZEN, config: CONFIG })
-    expect(() => inputs.secretKey).toThrow(/v4 migration runtime not wired/)
-    expect(() => inputs.accountAddress).toThrow(/v4 migration runtime not wired/)
-    expect(() => inputs.l2TokenAddress).toThrow(/v4 migration runtime not wired/)
-    expect(() => inputs.l1Recipient).toThrow(/v4 migration runtime not wired/)
+  it("isProvingAvailable mirrors the manifest's nativeRuntime flag", () => {
+    const { prover } = makeDeviceV4Prover(DEPS, async () => BOOTED)
+    expect(prover.isProvingAvailable()).toBe(true)
+    const { prover: noFork } = makeDeviceV4Prover(
+      { ...DEPS, frozen: { ...FROZEN, nativeRuntime: false } },
+      async () => BOOTED,
+    )
+    expect(noFork.isProvingAvailable()).toBe(false)
   })
 })

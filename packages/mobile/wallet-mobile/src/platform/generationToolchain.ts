@@ -19,7 +19,8 @@
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
-import { resolveAcvmNative } from "@aztec/noir-acvm_js"
+import { setBbGeneration } from "@aztec/bb.js"
+import { resolveAcvmNative, setAcvmGeneration } from "@aztec/noir-acvm_js"
 import { setNoircGeneration } from "@aztec/noir-noirc_abi"
 import { setHonkGeneration } from "../../modules/noir-prover"
 import { GENERATIONS } from "@obsidion/core/constants"
@@ -68,6 +69,12 @@ function makeNativeToolchain(
   stack?: string,
 ): GenerationToolchain | Promise<GenerationToolchain> {
   if (handles?.noirc) setNoircGeneration(handles.noirc)
+  // Ambient bb handle: upstream consumers (PXE VK hashing, foundation crypto) construct
+  // Barretenberg without a name — point the no-arg default at this generation's image
+  // (the Nitro registry maps plain "BBRN" to the v4 image).
+  if (handles?.bb) setBbGeneration(handles.bb)
+  // Ambient acvm handle: noir_js's executeProgram (v4 refund circuits) can't inject one.
+  if (handles?.acvm) setAcvmGeneration(handles.acvm)
   setHonkGeneration({ bb: handles?.bb, acvm: handles?.acvm })
   const simulator = new ACVMRNSimulator(handles?.acvm ? resolveAcvmNative(handles.acvm) : undefined)
   if (stack === "v4") {

@@ -12,7 +12,7 @@ import {
 // mocks @obsidion/sdk, so pulling the dev profile straight from the unmocked
 // leaf keeps the test from having to extend that mock. Established mobile
 // pattern (see appAttestCircuit.ts, paymentsChat.ts).
-import { OXIDE_DEV_ENV_PROFILE, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
+import { GENERATIONS, OXIDE_DEV_ENV_PROFILE, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
 import * as Device from "expo-device"
 import Constants from "expo-constants"
@@ -100,9 +100,20 @@ export const DEV_MACHINE_IP = process.env.EXPO_PUBLIC_DEV_MACHINE_IP ?? ""
 export const toDeviceUrl = (url: string) =>
   !IS_SIMULATOR && DEV_MACHINE_IP ? url.replace("localhost", DEV_MACHINE_IP) : url
 
+// Canonical generation's band (GENERATIONS[].{nodeUrl,services}): sandbox node + service URLs
+// default from the manifest so a cutover flip reroutes the app without env edits. Env overrides
+// still win.
+const GEN_CANONICAL =
+  NETWORK === Network.SANDBOX ? GENERATIONS.find((g) => g.status === "canonical") : undefined
+const GEN_SERVICES: { addressRegistry?: string; emailRegistry?: string; accountService?: string } =
+  GEN_CANONICAL?.services ?? {}
+
 // Bridge EXPO_PUBLIC_ env vars to non-prefixed names for SDK consumption
 export const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? ""
-export const EMAIL_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_EMAIL_REGISTRY_URL ?? "")
+export const EMAIL_REGISTRY_URL = toDeviceUrl(
+  process.env.EXPO_PUBLIC_EMAIL_REGISTRY_URL ||
+    (GEN_SERVICES.emailRegistry ? `${GEN_SERVICES.emailRegistry}/email` : ""),
+)
 // Sandbox default is filled in HERE (not left to ContractService's
 // undefined→localhost fallback) so it goes through toDeviceUrl(): on a
 // physical device with EXPO_PUBLIC_DEV_MACHINE_IP set, "localhost" must be
@@ -111,14 +122,16 @@ export const EMAIL_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_EMAIL_REGI
 export const ADDRESS_REGISTRY_URL = toDeviceUrl(
   (process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? "") ||
     (NETWORK === Network.SANDBOX
-      ? `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
+      ? `${GEN_SERVICES.addressRegistry ?? `http://localhost:${SERVICE_PORTS.addressRegistry}`}/addresses`
       : ""),
 )
 // Obsidion's productionized account-service (a1 gasless onboarding: bundler +
 // paymaster-signer + domain-signer). OUR service at OUR URL — never the
 // manifest's `accountServiceUrl` (oxide's reference service). HTTPS-guarded in
 // release below like the other backend URLs.
-export const ACCOUNT_SERVICE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL ?? "")
+export const ACCOUNT_SERVICE_URL = toDeviceUrl(
+  process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL || (GEN_SERVICES.accountService ?? ""),
+)
 export const ACCOUNT_SERVICE_TEST_MODE =
   process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE === "true"
 // External Sepolia USDC faucet website (packages/web-faucet). Not a dev-machine
@@ -156,8 +169,8 @@ export const ROLLUP_ID = process.env.EXPO_PUBLIC_ROLLUP_ID ?? ""
 
 export const NODE_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
-    ? process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL
-    : process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL,
+    ? process.env.EXPO_PUBLIC_NODE_URL_SANDBOX || GEN_CANONICAL?.nodeUrl || AZTEC_NODE_URL
+    : process.env.EXPO_PUBLIC_NODE_URL_TESTNET || TESTNET_NODE_URL,
 )
 export const L1_RPC_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
@@ -220,7 +233,7 @@ if (
 }
 const localOxideManifestUrl = toDeviceUrl(
   process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL ||
-    `http://localhost:${SERVICE_PORTS.addressRegistry}/oxide/sandbox.json`,
+    `${GEN_SERVICES.addressRegistry ?? `http://localhost:${SERVICE_PORTS.addressRegistry}`}/oxide/sandbox.json`,
 )
 // The oxide env profile is REQUIRED, not an optional dev override: registration
 // and every tag resolution now run against oxide's Registry (the ens-gateway is

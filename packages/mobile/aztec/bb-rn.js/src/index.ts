@@ -3,6 +3,7 @@ export {
   Barretenberg,
   BarretenbergSync,
   BarretenbergNative,
+  setBbGeneration,
   // BarretenbergSyncTest,
   // BarretenbergVerifier,
   UltraHonkBackend,

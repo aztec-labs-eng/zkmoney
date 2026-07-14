@@ -32,16 +32,30 @@ const toAB = (buf: ArrayBufferLike): ArrayBuffer => buf as ArrayBuffer;
  * NOTE: With Nitro, we no longer need `buffer.slice()` calls!
  * Nitro handles ArrayBuffer zero-copy access natively.
  */
+// Ambient handle for no-arg constructions (the Barretenberg singletons that upstream
+// @aztec code and foundation crypto use). setBbGeneration re-points it at the canonical
+// generation's image at boot; explicit per-generation constructions are unaffected.
+let defaultHybridObjectName = 'BBRN';
+
+export function setDefaultBBRNHybridObjectName(name: string): void {
+  defaultHybridObjectName = name;
+}
+
+export function getDefaultBBRNHybridObjectName(): string {
+  return defaultHybridObjectName;
+}
+
 export class BarretenbergApiNative {
   private readonly bbrn: BBRN;
 
   /**
-   * @param hybridObjectName Nitro HybridObject to bind. Defaults to 'BBRN' (the
-   * single-runtime name). For the dual-generation runtime, pass the per-generation
-   * name ('BBRNV4' | 'BBRNV5') so proving binds that generation's bb image.
+   * @param hybridObjectName Nitro HybridObject to bind. Defaults to the ambient
+   * generation handle (see setBbGeneration). For the dual-generation runtime, pass
+   * the per-generation name ('BBRNV4' | 'BBRNV5') so proving binds that generation's
+   * bb image.
    */
-  constructor(hybridObjectName: string = 'BBRN') {
-    this.bbrn = NitroModules.createHybridObject<BBRN>(hybridObjectName);
+  constructor(hybridObjectName?: string) {
+    this.bbrn = NitroModules.createHybridObject<BBRN>(hybridObjectName ?? defaultHybridObjectName);
   }
 
   async pedersenCommit(inputsBuffer: Fr[], ctxIndex: number): Promise<Point> {
@@ -527,6 +541,34 @@ export class BarretenbergApiNative {
 
     const resultAB = await this.bbrn.circuitProve(bytecodeAB, witnessAB);
     return new Uint8Array(resultAB);
+  }
+
+  /**
+   * circuitProve with explicit proof-system settings. `oracleHashType`
+   * "poseidon2" | "keccak"; `disableZk` true produces the no-zk flavor EVM
+   * HonkVerifiers expect. Requires a native framework built with
+   * `bb_circuit_prove_flavored`; older frameworks lack it (see hasCircuitProveFlavored).
+   */
+  async circuitProveFlavored(
+    bytecode: Uint8Array,
+    witness: Uint8Array,
+    oracleHashType: string,
+    disableZk: boolean,
+  ): Promise<Uint8Array> {
+    const { buffer: bBuf, byteOffset: bOff, byteLength: bLen } = bytecode;
+    const bytecodeAB =
+      bOff === 0 && bLen === bBuf.byteLength ? toAB(bBuf) : (bBuf.slice(bOff, bOff + bLen) as ArrayBuffer);
+
+    const { buffer: wBuf, byteOffset: wOff, byteLength: wLen } = witness;
+    const witnessAB =
+      wOff === 0 && wLen === wBuf.byteLength ? toAB(wBuf) : (wBuf.slice(wOff, wOff + wLen) as ArrayBuffer);
+
+    const resultAB = await this.bbrn.circuitProveFlavored(bytecodeAB, witnessAB, oracleHashType, disableZk);
+    return new Uint8Array(resultAB);
+  }
+
+  hasCircuitProveFlavored(): boolean {
+    return typeof (this.bbrn as { circuitProveFlavored?: unknown }).circuitProveFlavored === 'function';
   }
 
   /**

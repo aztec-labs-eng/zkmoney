@@ -27,13 +27,15 @@ export interface CreateMigrationStepsArgs {
   /** The device v4 proving surface (built from sdk-mobile-v4 at the wiring site). */
   prover: MobileV4Prover
   /** Assemble the ExitBundleRequest per run from device state (buildExitBundleRequest). */
-  buildRequest: () => ExitBundleRequest
+  buildRequest: () => ExitBundleRequest | Promise<ExitBundleRequest>
   /** Sink for the built proof — consumed by the (deferred) submit leg. */
   onProof?: (result: ExitBundleResult) => void
+  /** Runs when buildExit settles (success OR failure) — restores the ambient native toolchain. */
+  afterExit?: () => Promise<void>
 }
 
 export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationSteps {
-  const { frozenVersion, prover, buildRequest, onProof } = args
+  const { frozenVersion, prover, buildRequest, onProof, afterExit } = args
 
   // Register the frozen stack lazily; getGenerationStack wraps it fail-closed.
   registerGenerationStack(frozenVersion, () =>
@@ -42,15 +44,19 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
 
   return {
     async buildExit(_record: MigrationRecord): Promise<{ amount: string; freezeBlock: number }> {
-      const stack = getGenerationStack(frozenVersion)
-      // Mirrors MigrationService.exitFrozenGeneration — pure stack orchestration.
-      const freezeBlock = await stack.syncToFreeze()
-      const enumeration = await stack.enumerateFrozenNotes()
-      if (enumeration.noteCount === 0) return { amount: "0", freezeBlock }
-      // Assemble the request (reads device secrets) only once there's something to exit.
-      const result = await stack.buildExitProof(buildRequest())
-      onProof?.(result)
-      return { amount: enumeration.totalAmount, freezeBlock }
+      try {
+        const stack = getGenerationStack(frozenVersion)
+        // Mirrors MigrationService.exitFrozenGeneration — pure stack orchestration.
+        const freezeBlock = await stack.syncToFreeze()
+        const enumeration = await stack.enumerateFrozenNotes()
+        if (enumeration.noteCount === 0) return { amount: "0", freezeBlock }
+        // Assemble the request (reads device secrets) only once there's something to exit.
+        const result = await stack.buildExitProof(await buildRequest())
+        onProof?.(result)
+        return { amount: enumeration.totalAmount, freezeBlock }
+      } finally {
+        await afterExit?.()
+      }
     },
 
     async withdrawalLanded(): Promise<boolean> {

@@ -43,6 +43,13 @@ build_slice() { # <slice-dir-name> <platform-flag> [<explicit-lib>]
   local COUNT; COUNT=$(wc -l < "$ABI" | tr -d ' ')
   echo "📌 $SLICE: exporting $COUNT bb_* symbols"
 
+  # v-suffixed aliases: also export bb_x_<gen> for every bb_x. The variant
+  # hybrid TUs (bbrn_alias_<gen>.h) bind the suffixed names, which are unique
+  # per framework — that's what lets both generations link into one binary.
+  local ALIASES="$WORK/aliases_$SLICE.txt"
+  awk -v g="_${GEN}" '{print $1 " " $1 g}' "$ABI" > "$ALIASES"
+  awk -v g="_${GEN}" '{print $1 g}' "$ABI" >> "$ABI"
+
   local SDK_FLAGS
   if [ "$PLATFORM" = "simulator" ]; then
     SDK_FLAGS="-isysroot $(xcrun --sdk iphonesimulator --show-sdk-path) -mios-simulator-version-min=$MIN_IOS"
@@ -53,7 +60,7 @@ build_slice() { # <slice-dir-name> <platform-flag> [<explicit-lib>]
   mkdir -p "$WORK/$SLICE"
   # shellcheck disable=SC2086
   xcrun clang -dynamiclib -arch arm64 $SDK_FLAGS \
-    -Wl,-all_load "$LIB" -exported_symbols_list "$ABI" \
+    -Wl,-all_load "$LIB" -exported_symbols_list "$ABI" -Wl,-alias_list,"$ALIASES" \
     -install_name "@rpath/BBRN_${GEN}.framework/BBRN_${GEN}" \
     -o "$WORK/$SLICE/BBRN_${GEN}" \
     -lc++ -framework Foundation

@@ -28,6 +28,7 @@
     ]
   },
   "dependencies": {
+    "msgpackr": "^1.11.5",
     "react-native-fs": "^2.20.0",
     "react-native-nitro-modules": "^0.33.1",
     "text-encoding": "^0.7.0",

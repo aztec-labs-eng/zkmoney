@@ -1754,6 +1754,56 @@ pub extern "C" fn bb_circuit_prove(
     result_out: *mut *mut c_uchar,
     result_len_out: *mut usize,
 ) -> bool {
+    circuit_prove_with_settings(
+        bytecode_ptr,
+        bytecode_len,
+        witness_ptr,
+        witness_len,
+        ultra_honk_settings(),
+        result_out,
+        result_len_out,
+    )
+}
+
+/// circuit_prove with an explicit proof flavor: oracle_hash_type 0 = poseidon2,
+/// 1 = keccak; disable_zk true = the no-zk flavor EVM HonkVerifiers expect.
+#[no_mangle]
+pub extern "C" fn bb_circuit_prove_flavored(
+    bytecode_ptr: *const c_uchar,
+    bytecode_len: usize,
+    witness_ptr: *const c_uchar,
+    witness_len: usize,
+    oracle_hash_type: u32,
+    disable_zk: bool,
+    result_out: *mut *mut c_uchar,
+    result_len_out: *mut usize,
+) -> bool {
+    let settings = ProofSystemSettings {
+        ipa_accumulation: false,
+        oracle_hash_type: if oracle_hash_type == 1 { "keccak" } else { "poseidon2" }.to_string(),
+        disable_zk,
+        optimized_solidity_verifier: false,
+    };
+    circuit_prove_with_settings(
+        bytecode_ptr,
+        bytecode_len,
+        witness_ptr,
+        witness_len,
+        settings,
+        result_out,
+        result_len_out,
+    )
+}
+
+fn circuit_prove_with_settings(
+    bytecode_ptr: *const c_uchar,
+    bytecode_len: usize,
+    witness_ptr: *const c_uchar,
+    witness_len: usize,
+    settings: ProofSystemSettings,
+    result_out: *mut *mut c_uchar,
+    result_len_out: *mut usize,
+) -> bool {
     let Some(bytecode) = slice_from_ptr(bytecode_ptr, bytecode_len) else {
         return false;
     };
@@ -1829,8 +1879,6 @@ pub extern "C" fn bb_circuit_prove(
             bytecode: decompressed,
             verification_key: vec![],
         };
-
-        let settings = ultra_honk_settings();
 
         // Enable low-memory mode: file-backed mmap for polynomial storage.
         // Reduces peak RAM from ~2.5GB to <1GB at the cost of ~2x slower proving.

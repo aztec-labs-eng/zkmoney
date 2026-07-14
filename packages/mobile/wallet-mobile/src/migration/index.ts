@@ -1,6 +1,6 @@
 // Migration UI + exit layer. Detect→prompt via MigrationMount; on-device escape
-// proof creation via the v4 stack (createMigrationSteps → v4StackDeps). The v4
-// proving runtime + secrets are the U6 device-gated seam (mobileV4Prover).
+// proof creation via the frozen v4 stack (createMigrationSteps → v4StackDeps →
+// mobileV4Prover → sdk-mobile-v4's createV4ExitRuntime).
 export * from "./useMigrationDetection"
 export * from "./useMigrationFlow"
 export * from "./MigrationFlowProvider"
