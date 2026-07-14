@@ -1,3 +1,12 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# DEFERRED (2026-07-14): fees is NOT part of the initial prod launch. The whole
+# service is commented out below. account-service is the only service that ships
+# first. To turn fees back on, see the runbook's "Re-enabling deferred services"
+# section (iac/docs/prod-deploy-runbook.md) — reversal is uncomment + re-add the
+# secrets.tf / rds-bootstrap.sh / deploy-backend-prod.yml lines it lists.
+# ─────────────────────────────────────────────────────────────────────────────
+
+/*
 # fees.tf — fee-payment service. The first ECS service, so it sits on the shared
 # foundation in core.tf (VPC/ALB/ECS cluster/ECR/WAF) and the edge cert. No DB,
 # no service-specific secrets — the minimal ECS service; it reads /common/ and a
@@ -51,6 +60,7 @@ module "fees" {
   ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
   ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
   alb_https_listener_arn      = module.core.alb_https_listener_arn
+  origin_verify_secret        = random_password.origin_verify.result
 }
 
 # ALB SG only accepts CloudFront-origin ingress, so the service needs its own
@@ -69,6 +79,10 @@ module "fees_cloudfront" {
   # Forward Host so the ALB listener rule matches on the public hostname.
   forward_headers = ["Host", "Authorization", "Origin"]
 
+  # Lock the ALB to this distribution: always sent to the origin (independent of
+  # the origin-request policy), and required by the ALB listener rule.
+  origin_custom_headers = [{ name = "x-origin-verify", value = random_password.origin_verify.result }]
+
   cache_ttl       = { min = 0, default = 0, max = 0 }
   allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
   cached_methods  = ["GET", "HEAD"]
@@ -86,3 +100,4 @@ resource "aws_route53_record" "fees" {
     evaluate_target_health = false
   }
 }
+*/

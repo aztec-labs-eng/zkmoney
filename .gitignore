@@ -77,8 +77,8 @@ res
 /docs/futurework
 /docs/feedback
 
-# seed-staging-secrets.sh key backups — NEVER commit (fresh private keys)
-staging-secrets-backup-*.txt
+# seed-{staging,prod}-secrets.sh key backups — NEVER commit (fresh private keys)
+*-secrets-backup-*.txt
 
 # obsidian
 docs/.obsidian/workspace.json

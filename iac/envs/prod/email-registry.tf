@@ -1,3 +1,14 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# DEFERRED (2026-07-14): email-registry (HTTP service + JWK cron) is NOT part of
+# the initial prod launch. The whole service is commented out below.
+# account-service is the only service that ships first. To turn it back on, see
+# the runbook's "Re-enabling deferred services" section
+# (iac/docs/prod-deploy-runbook.md) — reversal is uncomment + re-add the
+# secrets.tf / rds-bootstrap.sh / seed-prod-secrets.sh / deploy-backend-prod.yml
+# lines it lists, then re-bootstrap the email-registry DB.
+# ─────────────────────────────────────────────────────────────────────────────
+
+/*
 # email-registry.tf — email-verification service (DB-backed) + its JWK cron.
 # Rides on core.tf's foundation. DATABASE_URL is bootstrapped out-of-band
 # (core.tf bastion / rds-bootstrap.sh), not by Terraform.
@@ -49,6 +60,7 @@ module "email_registry" {
   ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
   ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
   alb_https_listener_arn      = module.core.alb_https_listener_arn
+  origin_verify_secret        = random_password.origin_verify.result
 }
 
 # Hourly cron: pushes Google's current JWK set into the EmailRegistry contract.
@@ -102,6 +114,10 @@ module "email_registry_cloudfront" {
 
   forward_headers = ["Host", "Authorization", "Origin"]
 
+  # Lock the ALB to this distribution: always sent to the origin (independent of
+  # the origin-request policy), and required by the ALB listener rule.
+  origin_custom_headers = [{ name = "x-origin-verify", value = random_password.origin_verify.result }]
+
   cache_ttl       = { min = 0, default = 0, max = 0 }
   allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
   cached_methods  = ["GET", "HEAD"]
@@ -119,3 +135,4 @@ resource "aws_route53_record" "email_registry" {
     evaluate_target_health = false
   }
 }
+*/

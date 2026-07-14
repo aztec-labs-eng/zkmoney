@@ -200,8 +200,10 @@ prompt "account-service/OXIDE_ACCOUNT_PAYMASTER" "OXIDE_ACCOUNT_PAYMASTER (deplo
 
 echo
 echo "==> Hardcode (from --domain $DOMAIN)"
-hardcode "email-registry/ALLOWED_PAYLINK_DOMAINS" "$DOMAIN" "paylink domain allowlist"
-hardcode "email-registry/EMAIL_REGISTRY_URL" "https://email-registry.$DOMAIN/email" "self-reference URL"
+# DEFERRED (2026-07-14): email-registry is not in the initial prod launch — see
+# the runbook's "Re-enabling deferred services" section. Uncomment to re-enable.
+# hardcode "email-registry/ALLOWED_PAYLINK_DOMAINS" "$DOMAIN" "paylink domain allowlist"
+# hardcode "email-registry/EMAIL_REGISTRY_URL" "https://email-registry.$DOMAIN/email" "self-reference URL"
 
 # ── 4. Report ─────────────────────────────────────────────────────────────────
 

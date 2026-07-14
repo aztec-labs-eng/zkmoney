@@ -21,17 +21,21 @@ locals {
       ADMIN_SECRET_KEY = "Aztec admin account secret key — used by deploy.ts and email-registry-jwk-cron"
       FPC_PASSWORD     = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC. High-entropy CSPRNG, ≤31 printable-ASCII chars"
     }
+    # DEFERRED (2026-07-14): fees + email-registry are not part of the initial
+    # prod launch (see iac/envs/prod/{fees,email-registry}.tf and the runbook's
+    # "Re-enabling deferred services" section). Their secret bundles are commented
+    # out so no unseeded REPLACE shells are created for services that won't run.
     # fees has no service-specific secrets — it reads /common/. ADDRESS_REGISTRY_URL
     # is a plain task env var (fees.tf), not a secret. The empty bundle still yields
     # the path ARNs the task role scopes to.
-    fees = {}
-    email-registry = {
-      # DATABASE_URL is patched in post-bootstrap by rds-bootstrap.sh (placeholder
-      # until then); the JWK cron reads it from this same bundle.
-      DATABASE_URL            = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
-      ALLOWED_PAYLINK_DOMAINS = "Comma-separated paylink domain allowlist for the prod tier (e.g. zk.money)"
-      EMAIL_REGISTRY_URL      = "Public email-registry URL for the prod tier (e.g. https://email-registry.zk.money/email)"
-    }
+    # fees = {}
+    # email-registry = {
+    #   # DATABASE_URL is patched in post-bootstrap by rds-bootstrap.sh (placeholder
+    #   # until then); the JWK cron reads it from this same bundle.
+    #   DATABASE_URL            = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
+    #   ALLOWED_PAYLINK_DOMAINS = "Comma-separated paylink domain allowlist for the prod tier (e.g. zk.money)"
+    #   EMAIL_REGISTRY_URL      = "Public email-registry URL for the prod tier (e.g. https://email-registry.zk.money/email)"
+    # }
     account-service = {
       # Deployment-specific L1 wiring — operator-seeded, rotatable without a TF apply.
       OXIDE_ACCOUNT_REGISTRY   = "Deployed Registry address (EIP-712 verifyingContract for NameClaim), 0x-prefixed"

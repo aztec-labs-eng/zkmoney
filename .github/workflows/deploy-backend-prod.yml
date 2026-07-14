@@ -35,8 +35,9 @@ env:
   NAME_PREFIX: obsidion-prod
 
 jobs:
-  # Three images, four services — email-registry-jwk-cron shares the
-  # email-registry image (different task-def command).
+  # DEFERRED (2026-07-14): fees + email-registry (and its jwk-cron) are not in the
+  # initial prod launch — only account-service ships. Their build/roll entries are
+  # commented out below; see the runbook's "Re-enabling deferred services" section.
   build-images:
     name: Build + push images
     runs-on: ubuntu-latest
@@ -46,7 +47,7 @@ jobs:
       sha: ${{ steps.short.outputs.sha }}
       registry: ${{ steps.ecr.outputs.registry }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
       - name: Init oxide submodule
         env:
@@ -65,14 +66,15 @@ jobs:
         run: |
           set -euo pipefail
           declare -A SERVICE_TO_IMAGE=(
-            [fees]=fees
-            [email-registry]=email-registry
-            [email-registry-jwk-cron]=email-registry
+            # DEFERRED (2026-07-14): re-add to re-enable — see runbook.
+            # [fees]=fees
+            # [email-registry]=email-registry
+            # [email-registry-jwk-cron]=email-registry
             [account-service]=account-service
           )
           declare -A NEED=()
           if [ -z "${REQUESTED// /}" ]; then
-            NEED=([fees]=1 [email-registry]=1 [account-service]=1)
+            NEED=([account-service]=1) # DEFERRED: fees + email-registry not in initial launch
           else
             IFS=',' read -ra SVCS <<< "$REQUESTED"
             for raw in "${SVCS[@]}"; do
@@ -87,16 +89,15 @@ jobs:
             done
           fi
           {
-            echo "fees=${NEED[fees]:-0}"
-            echo "email_registry=${NEED[email-registry]:-0}"
+            # DEFERRED (2026-07-14): fees + email_registry outputs omitted — services not built.
             echo "account_service=${NEED[account-service]:-0}"
             echo "built=${!NEED[*]}"
           } >> "$GITHUB_OUTPUT"
           echo "::notice::Building images: ${!NEED[*]}"
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -106,7 +107,7 @@ jobs:
 
       - name: Restore Aztec installation
         id: cache-aztec
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.aztec
           key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
@@ -137,7 +138,7 @@ jobs:
 
       - name: Save Aztec installation
         if: steps.install-aztec.outputs.did_install == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.aztec
           key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
@@ -151,7 +152,7 @@ jobs:
 
       - name: Cache compiled Noir contracts
         id: cache-contracts
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: packages/contracts/src/artifacts/target
           key:
@@ -174,7 +175,7 @@ jobs:
         run: pnpm --filter @obsidion/sdk build
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
           aws-region: ${{ env.AWS_REGION }}
@@ -184,37 +185,41 @@ jobs:
 
       - name: ECR login
         id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
+        uses: aws-actions/amazon-ecr-login@d539f0932e70871a027e9d5a9d8fc38589180a64 # v2.1.6
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-      - name: Build + push (fees)
-        if: steps.images.outputs.fees == '1'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: iac/backend-compose/Dockerfile.service
-          build-args: |
-            SERVICE_DIR=packages/backend/fees
-            ENTRY=app.ts
-          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:fees-${{ steps.short.outputs.sha }}
-          push: true
-
-      - name: Build + push (email-registry)
-        if: steps.images.outputs.email_registry == '1'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: iac/backend-compose/Dockerfile.service
-          build-args: |
-            SERVICE_DIR=packages/backend/email-registry
-            ENTRY=app.ts
-          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:email-registry-${{ steps.short.outputs.sha }}
-          push: true
+      # DEFERRED (2026-07-14): fees + email-registry are not in the initial prod
+      # launch — see the runbook's "Re-enabling deferred services" section.
+      # Uncomment both steps (and their SERVICE_TO_IMAGE / NEED / plan-roll matrix
+      # entries) to re-enable.
+      # - name: Build + push (fees)
+      #   if: steps.images.outputs.fees == '1'
+      #   uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+      #   with:
+      #     context: .
+      #     file: iac/backend-compose/Dockerfile.service
+      #     build-args: |
+      #       SERVICE_DIR=packages/backend/fees
+      #       ENTRY=app.ts
+      #     tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:fees-${{ steps.short.outputs.sha }}
+      #     push: true
+      #
+      # - name: Build + push (email-registry)
+      #   if: steps.images.outputs.email_registry == '1'
+      #   uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+      #   with:
+      #     context: .
+      #     file: iac/backend-compose/Dockerfile.service
+      #     build-args: |
+      #       SERVICE_DIR=packages/backend/email-registry
+      #       ENTRY=app.ts
+      #     tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:email-registry-${{ steps.short.outputs.sha }}
+      #     push: true
 
       - name: Build + push (account-service)
         if: steps.images.outputs.account_service == '1'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: iac/backend-compose/Dockerfile.service
@@ -249,10 +254,12 @@ jobs:
           set -euo pipefail
           # kind: service = register + update-service + wait; scheduled = register
           # only (the EventBridge Scheduler resolves the family to LATEST each fire).
+          # DEFERRED (2026-07-14): fees + email-registry (+ jwk-cron) not in the
+          # initial launch — see the runbook. jq ignores the #-commented lines.
           ALL=$(jq -nc '[
-            {"name":"fees", "image":"fees", "kind":"service"},
-            {"name":"email-registry", "image":"email-registry", "kind":"service"},
-            {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
+            # {"name":"fees", "image":"fees", "kind":"service"},
+            # {"name":"email-registry", "image":"email-registry", "kind":"service"},
+            # {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
             {"name":"account-service", "image":"account-service", "kind":"service"}
           ]')
           if [ -z "${REQUESTED:-}" ]; then
@@ -264,7 +271,7 @@ jobs:
             [.[] | select(.name as $n | $asked | index($n))]
           ')
           if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No matching services in '$REQUESTED'. Valid: fees, email-registry, email-registry-jwk-cron, account-service"
+            echo "::error::No matching services in '$REQUESTED'. Valid: account-service (fees + email-registry deferred — see runbook)"
             exit 1
           fi
           echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
@@ -283,7 +290,7 @@ jobs:
       matrix:
         service: ${{ fromJson(needs.plan-roll.outputs.matrix) }}
     steps:
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
           aws-region: ${{ env.AWS_REGION }}

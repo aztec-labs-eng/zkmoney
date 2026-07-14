@@ -80,7 +80,9 @@ resource "aws_acm_certificate_validation" "alb" {
 }
 
 # ─── ECS foundation ──────────────────────────────────────────────────────────
-# Shared by fees, email-registry, account-service.
+# Shared foundation for the backend services. account-service is the only one in
+# the initial launch; fees + email-registry are deferred (their *.tf files are
+# commented out — see the runbook's "Re-enabling deferred services" section).
 
 # ALB ingress lock: only accept traffic proxied through CloudFront edge nodes;
 # direct ALB-hostname hits get TCP RST.
@@ -130,12 +132,25 @@ module "waf_cloudfront" {
   block_anonymous_ips = false
 }
 
+# Shared origin-verify secret. Each CloudFront distribution injects it as the
+# `x-origin-verify` header on every origin request; each service's ALB listener
+# rule requires it. The CloudFront-origin prefix list only proves traffic came
+# from *some* CloudFront distribution — this proves it came through *ours*, so an
+# attacker who points their own distribution at the public ALB matches no rule
+# and gets the listener's 404. Rotate by tainting this resource (re-applies the
+# header and the rule in one plan). Alphanumeric only: an ALB http-header match
+# treats `*`/`?` as wildcards.
+resource "random_password" "origin_verify" {
+  length  = 48
+  special = false
+}
+
 # ─── Bastion / DB bootstrap ──────────────────────────────────────────────────
 # The bastion exists to bootstrap RDS (created above by module.core). Per-service
 # databases, LOGIN roles, and the DATABASE_URL SSM values are created out-of-band
 # by iac/scripts/rds-bootstrap.sh (run on the bastion via SSM Session Manager
-# with TIER=prod; its SERVICES list already covers email-registry +
-# account-service), NOT by Terraform.
+# with TIER=prod; its SERVICES list covers account-service for the initial launch
+# — email-registry is deferred), NOT by Terraform.
 
 module "bastion" {
   source = "../../modules/bastion"

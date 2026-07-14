@@ -82,6 +82,13 @@ variable "listener_rule" {
   })
 }
 
+variable "origin_verify_secret" {
+  description = "When non-empty, the ALB listener rule additionally requires the `x-origin-verify` header to equal this value. CloudFront injects it as a custom origin header, so only traffic through our distribution is routed; a direct ALB hit matches no rule and falls through to the listener's 404. Empty = host-header match only."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "healthcheck_path" {
   type    = string
   default = "/health"

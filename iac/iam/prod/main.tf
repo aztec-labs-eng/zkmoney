@@ -32,9 +32,12 @@ resource "aws_iam_policy" "boundary" {
 module "admin_role" {
   source = "../modules/oidc-role"
 
-  role_name    = "github-actions-admin-${local.env}"
-  repo         = var.github_repo
-  allowed_refs = ["environment:production", "refs/tags/v*"]
+  role_name = "github-actions-admin-${local.env}"
+  repo      = var.github_repo
+  # Trust only the production-environment OIDC subject, which GitHub stamps only
+  # after required-reviewer approval. A bare `refs/tags/v*` subject would let any
+  # tag-push job that omits `environment:` assume this admin role with no gate.
+  allowed_refs = ["environment:production"]
 
   oidc_provider_arn        = local.oidc_provider_arn
   permissions_boundary_arn = aws_iam_policy.boundary.arn

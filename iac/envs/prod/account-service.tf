@@ -85,6 +85,7 @@ module "account_service" {
   ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
   ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
   alb_https_listener_arn      = module.core.alb_https_listener_arn
+  origin_verify_secret        = random_password.origin_verify.result
 }
 
 # The kms-signing-key policy is account-root only, so the task role needs an
@@ -121,6 +122,10 @@ module "account_service_cloudfront" {
   web_acl_arn         = module.waf_cloudfront.web_acl_arn
 
   forward_headers = ["Host", "Authorization", "Origin", "x-app-attest-assertion"]
+
+  # Lock the ALB to this distribution: always sent to the origin (independent of
+  # the origin-request policy), and required by the ALB listener rule.
+  origin_custom_headers = [{ name = "x-origin-verify", value = random_password.origin_verify.result }]
 
   cache_ttl       = { min = 0, default = 0, max = 0 }
   allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
