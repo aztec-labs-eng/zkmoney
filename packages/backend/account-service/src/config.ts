@@ -10,6 +10,7 @@
  */
 
 import { SERVICE_PORTS } from "@obsidion/core/constants"
+import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { Address, Hex } from "viem"
 
 export type SubService = "domain" | "paymaster" | "bundler"
@@ -120,8 +121,8 @@ function parseEnabledServices(raw: string | undefined): SubService[] {
 }
 
 function requireAddress(name: string, v: string | undefined): Address {
-  if (!v || !/^0x[0-9a-fA-F]{40}$/.test(v)) {
-    throw new Error(`${name} must be a 0x-prefixed 20-byte address (got "${v ?? ""}")`)
+  if (!v || !/^0x[0-9a-fA-F]{40}$/.test(v) || isAllZeroHex(v)) {
+    throw new Error(`${name} must be a non-zero 0x-prefixed 20-byte address (got "${v ?? ""}")`)
   }
   return v as Address
 }

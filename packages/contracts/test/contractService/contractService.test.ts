@@ -185,9 +185,42 @@ describe("ContractService", () => {
   describe("mainnet L1 fail-closed", () => {
     it("throws when token/portal are empty and no oxide tuple resolves", async () => {
       const service = buildService({ fetchFunction: fileFetch, network: Network.MAINNET })
-      await expect(service.getL1Addresses()).rejects.toThrow(
-        /mainnet L1 token\/portal are unresolved/,
-      )
+      await expect(service.getL1Addresses()).rejects.toThrow(/mainnet L1 token/)
+    })
+
+    it("throws when token/portal are all-zero placeholders and no oxide tuple resolves", async () => {
+      const zeroRegistry = {
+        ...registryJson,
+        l1Addresses: {
+          ...registryJson.l1Addresses,
+          mainnet: { token: `0x${"0".repeat(40)}`, portal: `0x${"0".repeat(40)}`, factory: "" },
+        },
+      }
+      const zeroFetch: FetchFunction = async () =>
+        new Response(JSON.stringify(zeroRegistry), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      const service = buildService({ fetchFunction: zeroFetch, network: Network.MAINNET })
+      await expect(service.getL1Addresses()).rejects.toThrow(/mainnet L1 token is the zero address/)
+    })
+
+    it("returns the registry L1 addresses when they are valid and no oxide tuple resolves", async () => {
+      const token = "0x1111111111111111111111111111111111111111"
+      const portal = "0x2222222222222222222222222222222222222222"
+      const validRegistry = {
+        ...registryJson,
+        l1Addresses: { ...registryJson.l1Addresses, mainnet: { token, portal, factory: "" } },
+      }
+      const validFetch: FetchFunction = async () =>
+        new Response(JSON.stringify(validRegistry), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      const service = buildService({ fetchFunction: validFetch, network: Network.MAINNET })
+      const l1 = await service.getL1Addresses()
+      expect(l1.token).toBe(token)
+      expect(l1.portal).toBe(portal)
     })
 
     it("overlays token/portal from a valid oxide tuple and boots (guard does not false-trip)", async () => {
@@ -214,7 +247,7 @@ describe("ContractService", () => {
               enclaveUrl: "http://54.144.26.3:8080/rpc",
               rollupVersion: "4127419662",
               pool: "0x1111111111111111111111111111111111111111",
-              l2SipaBroadcaster: "0x2222222222222222222222222222222222222222",
+              l2SipaBroadcaster: `0x${"22".repeat(32)}`,
             },
           },
         },

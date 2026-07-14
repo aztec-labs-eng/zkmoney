@@ -27,6 +27,7 @@ import type {
   OxideEnvProfile,
   OxideEnvTuple,
 } from "@obsidion/core/types"
+import { requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { getHardcodedArtifact } from "./utils.js"
 import { OxideEnvRegistryClient, resolveOxideEnvProfile } from "./OxideEnvRegistryClient.js"
 import type { PXE } from "@aztec/pxe/client/lazy"
@@ -424,13 +425,11 @@ export class ContractService {
     const tuple = await this.resolveOxideTuple()
     if (!tuple) {
       if (this.network === Network.MAINNET) {
-        const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
-        if (!L1_ADDRESS.test(l1.token) || !L1_ADDRESS.test(l1.portal)) {
-          throw new Error(
-            "mainnet L1 token/portal are unresolved — no oxide tuple and the registry values are " +
-              "empty/malformed; refusing to boot with placeholder addresses",
-          )
-        }
+        // No oxide tuple and the registry values are the empty/zero placeholders →
+        // refuse to boot flows against them (all-zero is truthy, so a plain regex
+        // would let it through).
+        requireNonZeroL1Address(l1.token, "mainnet L1 token")
+        requireNonZeroL1Address(l1.portal, "mainnet L1 portal")
       }
       return l1
     }
