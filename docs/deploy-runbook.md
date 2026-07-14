@@ -24,7 +24,7 @@ Nothing here needs AWS access.
 shells out to `yarn install` + `forge build`.
 
 ```sh
-git clone --recurse-submodules <repo-url> && cd obsidion-wallet
+git clone --recurse-submodules -b v4-mainnet <repo-url> && cd obsidion-wallet   # branch matters: the launch ships from v4-mainnet, NOT the default branch
 pnpm i                            # installs deps AND inits the vendor/oxide submodule (prepare hook)
 node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1-2 min cold)
 ```
