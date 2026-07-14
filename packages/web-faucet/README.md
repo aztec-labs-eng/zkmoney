@@ -26,6 +26,7 @@ The purpose of the mainnet faucet is to let team members grab BOLD for testing z
 - Mixed-case addresses are checksum-validated; a failed checksum is rejected rather than "fixed".
 - Best-effort per-actor and per-recipient cooldowns (in-memory, per serverless instance; see `config.json` `cooldownSeconds`). The hard gates for mainnet remain the whitelist and the fixed amount.
 - `vercel.json` sets `X-Frame-Options: DENY` (clickjacking), `nosniff`, and a no-referrer policy.
+- Optional site-wide HTTP basic auth (`middleware.ts`, Vercel Edge Middleware; mirrored by the dev server): set `BASIC_AUTH_USER` / `BASIC_AUTH_PASS` and every request, static or API, gets a 401 challenge first. Off when `BASIC_AUTH_USER` is unset.
 
 ## Configuration
 

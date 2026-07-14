@@ -4,6 +4,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import react from "@vitejs/plugin-react-swc"
 import { defineConfig, loadEnv, type Plugin, type ViteDevServer } from "vite"
+import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./api/_lib/basicAuth.js"
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url))
 const ROUTE = /^[a-z0-9/_-]+$/
@@ -77,6 +78,13 @@ function devApi(): Plugin {
     },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
+        // Same site-wide basic-auth gate the Vercel edge middleware applies.
+        if (checkBasicAuth(req.headers.authorization) === "challenge") {
+          res.statusCode = 401
+          res.setHeader("WWW-Authenticate", BASIC_AUTH_CHALLENGE)
+          res.end("Authentication required")
+          return
+        }
         const url = new URL(req.url ?? "/", "http://localhost")
         const route =
           url.pathname === "/auth/google/callback"
