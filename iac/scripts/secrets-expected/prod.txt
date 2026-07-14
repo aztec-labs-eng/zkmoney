@@ -1,0 +1,18 @@
+# Expected SSM secret keys for the PROD tier — one `service/KEY` per line.
+# validate-secrets.sh fails the deploy gate if any listed key is absent or still
+# holds REPLACE/empty. Needed because prod's service-secret module runs with
+# create_parameters=false (no REPLACE shells to scan), so a missing key would
+# otherwise slip past the gate. Seeded by iac/scripts/seed-prod-secrets.sh.
+# Keep in sync with iac/envs/prod/secrets.tf `local.secrets`.
+#
+# Deferred keys are NOT listed (validated by their own bring-up phase):
+#   */DATABASE_URL                              → rds-bootstrap.sh (Phase 4)
+#   account-service/OXIDE_ACCOUNT_{REGISTRY,FACTORY,PAYMASTER} → after the Phase-5 contract deploy
+# These are also matched by the DEFERRED_REGEX in validate-secrets.sh, so a
+# present-but-blank value is reported as info rather than failing the gate.
+
+common/L1_RPC_URL
+common/ADMIN_SECRET_KEY
+common/FPC_PASSWORD
+account-service/OXIDE_ACCOUNT_L1_RPC_URL
+account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY

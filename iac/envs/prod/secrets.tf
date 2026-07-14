@@ -7,12 +7,15 @@ locals {
   env         = "prod"
   name_prefix = "obsidion-${local.env}"
 
-  # SSM SecureString shells — values seeded out-of-band (never in TF state); see
-  # the service-secret module. Naming: /obsidion/<env>/<service>/<KEY>. Only the
-  # bundler raw key is pre-created here: domainOwner + paymaster-signer are KMS
-  # (their ARNs are non-secret, wired as plain task env vars from the outputs),
-  # and the rest of account-service's config (REGISTRY/FACTORY/PAYMASTER/
-  # L1_RPC_URL, DATABASE_URL) lands with the ECS service build-out.
+  # Expected SSM SecureString keys per service (documentation + IAM scoping).
+  # Terraform does NOT create these — module.secrets is create_parameters=false
+  # for prod (below), so no value ever enters TF state. The seeder
+  # (iac/scripts/seed-prod-secrets.sh) and rds-bootstrap.sh create every
+  # parameter out-of-band; the task role reads them at runtime by path. This map
+  # doubles as the expected-key manifest cross-checked by validate-secrets.sh.
+  # Naming: /obsidion/<env>/<service>/<KEY>. domainOwner + paymaster-signer are
+  # KMS (their ARNs are non-secret, wired as plain task env vars from the
+  # outputs); DATABASE_URL is written by rds-bootstrap.sh.
   secrets = {
     # Shared across services (/obsidion/prod/common/<KEY>); the loader merges
     # common with each service's own path (service overrides common).
@@ -52,15 +55,19 @@ locals {
   }
 }
 
-# SSM shells for operator secrets seeded out-of-band. Extend local.secrets
-# (add a `common` block / more services) as the rest of the tier is built out.
+# Prod holds funded / high-value keys (bundler EOA, admin key), so the values
+# are NEVER managed by Terraform: create_parameters=false means this only
+# computes the /obsidion/prod/<service>/* ARN patterns for the task-role IAM
+# grant. The seeder + rds-bootstrap.sh create the actual parameters. Extend
+# local.secrets as the rest of the tier is built out.
 module "secrets" {
   for_each = local.secrets
   source   = "../../modules/service-secret"
 
-  env     = local.env
-  service = each.key
-  keys    = each.value
+  env               = local.env
+  service           = each.key
+  keys              = each.value
+  create_parameters = false
 }
 
 # ── account-service KMS signing keys ─────────────────────────────────────────

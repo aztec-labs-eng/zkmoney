@@ -2081,7 +2081,11 @@ falls through to the listener's 404), a CloudFront-scoped WAF, a
 shared RDS Postgres (per-service DB + LOGIN role, bootstrapped from a bastion via
 `iac/scripts/rds-bootstrap.sh`), per-service SSM SecureString bundles loaded into `process.env` at
 boot (`packages/backend/src/secrets`; account-service's operator keys ride in its bundle as raw
-secrets), and a shared per-tier ECR repo. Each service is built into a `<service>-<sha>` image from
+secrets). In staging the `service-secret` module creates `REPLACE` shells the operator overwrites;
+the **prod** tier runs it with `create_parameters = false`, so Terraform creates and reads nothing —
+the seeder + `rds-bootstrap.sh` own every prod parameter out-of-band and no secret value ever enters
+prod tfstate (the services read them at runtime by path, so access is identical either way). A shared
+per-tier ECR repo completes the tier. Each service is built into a `<service>-<sha>` image from
 `iac/backend-compose/Dockerfile.service` and rolled by
 `.github/workflows/deploy-backend-staging.yml` (GitHub OIDC, no static creds; ECR is immutable).
 Live services: `fees`, `email-registry` (+ a JWK-cron worker), `paylink` (DynamoDB + two Lambdas +

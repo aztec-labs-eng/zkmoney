@@ -10,7 +10,7 @@
 #      - common/FPC_PASSWORD                                (PasswordFPC secret)
 #      - account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY  (secp256k1 EOA)
 #
-#   2. PROMPT (operator-supplied); blank defers (leaves REPLACE):
+#   2. PROMPT (operator-supplied); blank defers (leaves the key unset):
 #      - common/L1_RPC_URL                          (paid mainnet RPC)
 #      - account-service/OXIDE_ACCOUNT_L1_RPC_URL   (paid mainnet RPC)
 #      - account-service/OXIDE_ACCOUNT_REGISTRY     (deployed Registry addr)
@@ -30,9 +30,11 @@
 # Not handled: */DATABASE_URL (written by rds-bootstrap.sh after RDS is up). The
 # account-service KMS ARNs ride as plain task env vars, not secrets.
 #
-# Run AFTER `terraform apply` has created the SSM shells (prod runbook Phase 2)
-# so put-parameter --overwrite updates a TF-owned param rather than creating one
-# TF later collides with.
+# Prod's service-secret module is create_parameters=false, so Terraform creates
+# NO shells and never reads these values — this seeder is their sole owner.
+# put-parameter --overwrite creates each param when absent (and re-seeds under
+# --force), so there is no ordering requirement vs `terraform apply` and no
+# secret value ever enters Terraform state.
 #
 # Format gotchas (same as staging):
 #   - ADMIN_SECRET_KEY: Fr.fromString throws on values >= Fr.MODULUS (~2^254); a
@@ -153,7 +155,7 @@ prompt() { # sub_path prompt_text desc hidden(true|false)
   else
     read -r -p "  $ptext (blank to defer): " val
   fi
-  [ -z "$val" ] && { echo "  deferred (left REPLACE): /obsidion/$TIER/$sub"; return 0; }
+  [ -z "$val" ] && { echo "  deferred (left unset): /obsidion/$TIER/$sub"; return 0; }
   _seed "$sub" "$val" "$desc"
 }
 
@@ -211,10 +213,12 @@ echo
 echo "=============================================================="
 echo "Done seeding /obsidion/$TIER/*."
 echo
-echo "Still REPLACE (deferred or handled elsewhere):"
-paws ssm get-parameters-by-path --path "/obsidion/$TIER/" --recursive --with-decryption \
-  --query 'Parameters[?Value==`REPLACE`].Name' --output text | tr '\t' '\n' | sed 's/^/  /' || true
+echo "Seeded parameters now present under /obsidion/$TIER/:"
+paws ssm get-parameters-by-path --path "/obsidion/$TIER/" --recursive \
+  --query 'Parameters[].Name' --output text | tr '\t' '\n' | sed 's/^/  /' || true
 echo
+echo "  Anything still expected-but-missing (no shells exist, so unseeded keys"
+echo "  are simply absent) is caught by:  TIER=$TIER iac/scripts/validate-secrets.sh"
 echo "  DATABASE_URLs come from rds-bootstrap.sh; contract addresses you left"
 echo "  blank get seeded after the contract deploy (re-run this script)."
 
