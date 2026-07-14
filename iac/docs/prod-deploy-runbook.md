@@ -63,15 +63,19 @@ publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible 
   (incl. the `obsidion-prod` ECR + the SSM `REPLACE` shells), the address registry, and the ECS
   services. **Services will crashloop here** — no image tag exists yet (2b), DBs aren't bootstrapped
   (Phase 4), secrets are unseeded (Phase 3). Each service's `deployment_circuit_breaker`
-  auto-rolls-back; that's expected. Keep `account_service_track_deployed_image = false` for this
-  first apply (the track data source errors on a not-yet-existing task-def family).
+  auto-rolls-back; that's expected. This first apply MUST pass
+  `-var 'account_service_track_deployed_image=false'` — the var now defaults to `true` (steady-state
+  reuses the CI-rolled image), but the track data source errors on a not-yet-existing task-def
+  family, so override it for the cold apply only.
 - **todo** — 2b. Build + push images. Dispatch `deploy-backend-prod.yml` with
   **`build_only: true`** (empty `services` = account-service only while fees + email-registry are
   deferred) — builds + pushes to ECR as `obsidion-prod:<service>-<sha>` and **skips the roll** (the
   roll is the Phase-7 `v*`-tag run).
   Needs one reviewer approval (a prod-ECR write). Note the 8-char SHA.
-- **todo** — 2c. Pin the image tags (`*_image_tag` tfvars = the SHA) and re-apply so services pull
-  real images; then flip `account_service_track_deployed_image = true` so CI owns the image.
+- **todo** — 2c. Pin the image: re-apply with `-var 'account_service_image_tag=<sha>' -var
+  'account_service_track_deployed_image=false'` so Terraform writes the real image into the task-def.
+  No separate flip step — `track_deployed_image` defaults to `true`, so every later apply reuses the
+  CI-rolled image automatically.
 
 The address registry (S3 + CloudFront) is created here but **populated by the contract deploy**
 (Phase 5), not the backend workflow.

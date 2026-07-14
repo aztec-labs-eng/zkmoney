@@ -11,9 +11,9 @@ variable "account_service_image_tag" {
 }
 
 variable "account_service_track_deployed_image" {
-  description = "Reuse the live task-def image (true) or pin account_service_image_tag (false). A brand-new task-def family fails the track data source on its first apply — bring up with false, then flip to true so CI roll jobs own the image."
+  description = "Reuse the live task-def image (true, the default; CI deploy rolls own it) vs pin account_service_image_tag (false). Default true so steady-state applies never clobber the CI-rolled image. A cold bring-up MUST pass -var 'account_service_track_deployed_image=false' for the first apply (the track data source errors when the task-def family does not exist yet), then let it fall back to the default."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "account_service_enabled_services" {
