@@ -108,6 +108,7 @@ module "email_registry_cloudfront" {
 }
 
 resource "aws_route53_record" "email_registry" {
+  count   = var.publish_dns ? 1 : 0 # gated pre-launch — see variables.tf
   zone_id = data.aws_route53_zone.service.zone_id
   name    = "email-registry.${var.service_domain_zone}"
   type    = "A"

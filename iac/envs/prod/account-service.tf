@@ -128,6 +128,7 @@ module "account_service_cloudfront" {
 }
 
 resource "aws_route53_record" "account_service" {
+  count   = var.publish_dns ? 1 : 0 # gated pre-launch — see variables.tf
   zone_id = data.aws_route53_zone.service.zone_id
   name    = "account.${var.service_domain_zone}"
   type    = "A"

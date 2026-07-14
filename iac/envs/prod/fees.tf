@@ -75,6 +75,7 @@ module "fees_cloudfront" {
 }
 
 resource "aws_route53_record" "fees" {
+  count   = var.publish_dns ? 1 : 0 # gated pre-launch — see variables.tf
   zone_id = data.aws_route53_zone.service.zone_id
   name    = "fees.${var.service_domain_zone}"
   type    = "A"

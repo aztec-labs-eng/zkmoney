@@ -54,6 +54,10 @@ The big apply — `core.tf` (VPC/ALB/RDS/ECS cluster/ECR/WAF/bastion + zone look
 immutable ECR: services can't pull images before they're pushed, images can't push before the ECR
 exists.
 
+By default (`publish_dns = false`) the apply creates **no** public `<service>.zk.money` records —
+services stand up on their `*.cloudfront.net` domains only, undiscoverable under zk.money until you
+publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible in CT logs).
+
 - **todo** — 2a. Apply the tier. `terraform apply` from `iac/envs/prod`. Stands up the foundation
   (incl. the `obsidion-prod` ECR + the SSM `REPLACE` shells), the address registry, and the ECS
   services. **Services will crashloop here** — no image tag exists yet (2b), DBs aren't bootstrapped
@@ -72,19 +76,27 @@ The address registry (S3 + CloudFront) is created here but **populated by the co
 
 ## Phase 3 — Seed the remaining SSM secrets
 
-The Phase-2 apply left every non-bundler secret as a `REPLACE` shell. Seed them out-of-band; the
-`TIER=prod iac/scripts/validate-secrets.sh` gate fails the deploy on any remaining `REPLACE`.
+Run the seeder (after Phase 2, so it overwrites TF-owned shells rather than creating params TF later
+collides with):
 
-- **todo** — `common`: `L1_RPC_URL`, `ADMIN_SECRET_KEY`, `FPC_PASSWORD`.
-- **todo** — `account-service`: `OXIDE_ACCOUNT_REGISTRY`, `OXIDE_ACCOUNT_FACTORY`,
-  `OXIDE_ACCOUNT_PAYMASTER`, `OXIDE_ACCOUNT_L1_RPC_URL` (a paid mainnet endpoint). Bundler key
-  already done; `DATABASE_URL` from Phase 4.
-- **todo** — `email-registry`: `ALLOWED_PAYLINK_DOMAINS`, `EMAIL_REGISTRY_URL`. `DATABASE_URL` from
-  Phase 4.
+    iac/scripts/seed-prod-secrets.sh
 
-Seed each with `aws ssm put-parameter --overwrite --type SecureString --region eu-west-2 --name
-/obsidion/prod/<service>/<KEY> --value <…>`; read secret values from a hidden prompt, never inline.
-Then confirm with `TIER=prod iac/scripts/validate-secrets.sh`.
+It's idempotent — every param is skipped if already set, so the admin key + bundler key from Phase 1
+are left alone (nothing is categorically excluded; the skip is just a consequence of the value
+already existing). It:
+
+- **generates** `common/ADMIN_SECRET_KEY`, `common/FPC_PASSWORD`, and
+  `account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` if unset (all three already done → skipped),
+  backing up any freshly generated value to a 0600 file;
+- **prompts** for `common/L1_RPC_URL` and account-service's `OXIDE_ACCOUNT_L1_RPC_URL` +
+  `OXIDE_ACCOUNT_{REGISTRY,FACTORY,PAYMASTER}` — leave the contract addresses blank until Phase 5,
+  then re-run to fill them;
+- **hardcodes** `email-registry/{ALLOWED_PAYLINK_DOMAINS,EMAIL_REGISTRY_URL}` from `--domain`
+  (default `zk.money`);
+- leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
+
+Confirm with `TIER=prod iac/scripts/validate-secrets.sh` (the deploy gate; `DATABASE_URL` deferrals
+are allow-listed).
 
 ## Phase 4 — Bootstrap the databases
 
@@ -127,6 +139,11 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 - **todo** — Reset the stale `main` to `alpha`, promote, and tag `v-X.Y.Z` on `main`.
 - **todo** — The `v*` tag triggers `deploy-backend-prod.yml`; it **pauses for reviewer approval**
   (the `production` environment) before building + rolling — the first actual service roll.
+- **todo** — Verify healthy on the `*.cloudfront.net` domains first (the ECS ones need a
+  `-H "Host: <service>.zk.money"` override — the ALB routes by that host header).
+- **todo** — Publish DNS: set `publish_dns = true` and `terraform apply` — creates the four
+  `*.zk.money` A-alias records. Only once the services are healthy, so the hostnames resolve
+  straight to working services.
 - **todo** — Smoke: `curl -fsS https://{fees,email-registry,account}.zk.money/health`.
 
 ## Incident controls
