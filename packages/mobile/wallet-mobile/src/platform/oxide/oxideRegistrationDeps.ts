@@ -14,6 +14,7 @@ import {
   readUserAddress,
 } from "@oxide/l1-contracts"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { AccountStorage } from "@obsidion/front-core"
 import { Network, fetchSipaResolverRecords, selectManifestSipaResolver } from "@obsidion/sdk"
 
@@ -104,16 +105,38 @@ export async function fetchSignupResolver(
 }
 
 /**
- * Map a resolved OxideEnvTuple into the a1 registration env. The tuple's a1 block
- * (registry / accountFactory / entryPoint / ensDomain) is optional — absent on
- * staging.json — so a missing field means this deployment isn't a1-capable.
+ * The a1 account factory to predict against. On mainnet oxide ships no factory
+ * (prod.json's `accountFactory` is zero), so we deploy our own OxideAccountFactory
+ * and read it from the published address registry — L1-format + non-zero validated,
+ * failing closed rather than predicting a garbage account from a stale/empty slot.
+ * On testnet/sandbox the factory is oxide's, carried in the manifest tuple, returned
+ * unchanged (validation stays mainnet-only so testnet behavior is byte-for-byte).
+ */
+export async function resolveOxideAccountFactory(deps: {
+  network: Network
+  tuple: OxideEnvTuple
+  getRegistryL1Addresses: () => Promise<{ factory: string }>
+}): Promise<Address> {
+  if (deps.network !== Network.MAINNET) {
+    return deps.tuple.accountFactory as Address
+  }
+  const { factory } = await deps.getRegistryL1Addresses()
+  return requireNonZeroL1Address(factory, "l1Addresses.mainnet.factory") as Address
+}
+
+/**
+ * Map a resolved OxideEnvTuple into the a1 registration env. The a1 inputs
+ * (registry / entryPoint / ensDomain, plus the resolved factory) are required —
+ * a missing field means this deployment isn't a1-capable. The factory is supplied
+ * (from `resolveOxideAccountFactory`) rather than read off the tuple, since on
+ * mainnet it comes from the registry, not the manifest.
  */
 export function oxideEnvFromTuple(
   tuple: OxideEnvTuple,
-  opts: { resolver: Address; l1ChainId: number },
+  opts: { resolver: Address; l1ChainId: number; accountFactory: Address },
 ): OxideRegistrationEnv {
-  const { registry, accountFactory, entryPoint, ensDomain } = tuple
-  if (!registry || !accountFactory || !entryPoint || !ensDomain) {
+  const { registry, entryPoint, ensDomain } = tuple
+  if (!registry || !opts.accountFactory || !entryPoint || !ensDomain) {
     throw new Error(
       "oxide manifest lacks the a1 shared block (registry / accountFactory / entryPoint / ensDomain) — " +
         "a1 onboarding requires a dev.json-shaped deployment",
@@ -129,7 +152,7 @@ export function oxideEnvFromTuple(
   }
   return {
     registry: registry as Address,
-    factory: accountFactory as Address,
+    factory: opts.accountFactory,
     entryPoint: entryPoint as Address,
     ensDomain,
     resolver: opts.resolver,

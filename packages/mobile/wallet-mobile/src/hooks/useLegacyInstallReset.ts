@@ -13,13 +13,14 @@ import AsyncStorage from "@react-native-async-storage/async-storage"
 import { http, createPublicClient, type Address, type PublicClient } from "viem"
 import { getUser } from "@oxide/l1-contracts"
 import { composeWireNameHash, normalizeTag, useAccountContext } from "@obsidion/front-core"
+import { ContractService } from "@obsidion/sdk"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import { generate } from "random-words"
 
-import { L1_RPC_URL } from "../config"
+import { L1_RPC_URL, NETWORK } from "../config"
 import { TARGET_CHAIN } from "../wallet/config"
 import { deriveBootstrapKey } from "../platform/oxide/oxideAccountKeys"
-import { createOxideL1Reader } from "../platform/oxide/oxideRegistrationDeps"
+import { createOxideL1Reader, resolveOxideAccountFactory } from "../platform/oxide/oxideRegistrationDeps"
 import { claimRandomTag } from "../onboarding/claimRandomTag"
 import {
   runLegacyInstallReset,
@@ -57,8 +58,8 @@ export function useLegacyInstallReset(): void {
         if (await AsyncStorage.getItem(marker)) return
 
         const tuple = await loadOxideManifestTuple()
-        if (!tuple.registry || !tuple.accountFactory || !tuple.ensDomain) {
-          throw new Error("legacy reset: oxide manifest lacks registry/accountFactory/ensDomain")
+        if (!tuple.registry || !tuple.ensDomain) {
+          throw new Error("legacy reset: oxide manifest lacks registry/ensDomain")
         }
         if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
           throw new Error("legacy reset: oxide manifest rollupVersion missing/non-numeric")
@@ -72,8 +73,15 @@ export function useLegacyInstallReset(): void {
         const masterSecret = await getSecretKey()
         if (!masterSecret) throw new Error("legacy reset: master secret unavailable")
         const bootstrap = deriveBootstrapKey(masterSecret)
+        // Mainnet: the self-deployed factory from the published registry; testnet: the
+        // manifest's. Mainnet-side non-zero validation happens inside the resolver.
+        const accountFactory = await resolveOxideAccountFactory({
+          network: NETWORK,
+          tuple,
+          getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
+        })
         const oxideAccount = await l1.predictAccountAddress(
-          tuple.accountFactory as Address,
+          accountFactory,
           bootstrap.address as Address,
         )
 
