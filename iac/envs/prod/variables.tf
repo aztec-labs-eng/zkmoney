@@ -22,7 +22,7 @@ variable "service_domain_zone" {
 }
 
 variable "publish_dns" {
-  description = "Create the public <service>.zk.money A-alias records (addresses + account for the initial launch; fees + email-registry are deferred — their records are commented out with the services). Default false so the tier can be applied pre-launch WITHOUT publicly-discoverable endpoints — services stand up on their *.cloudfront.net domains only; flip to true at launch to publish. Note: the *.zk.money ACM cert is issued regardless (visible in CT logs) — gate that separately if CT-log stealth also matters."
+  description = "Create the public <service>.zk.money A-alias records (addresses + account for the initial launch; fees + email-registry deferred). Default true (launched). Set false only for a pre-launch bring-up that must not have publicly-discoverable endpoints (services still stand up on their *.cloudfront.net domains). Note: the *.zk.money ACM cert is issued regardless (visible in CT logs)."
   type        = bool
-  default     = false
+  default     = true
 }

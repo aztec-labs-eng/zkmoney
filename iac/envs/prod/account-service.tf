@@ -17,15 +17,15 @@ variable "account_service_track_deployed_image" {
 }
 
 variable "account_service_enabled_services" {
-  description = "account-service ENABLED_SERVICES. Phased prod bring-up: \"domain\" first (proves App-Attest with zero funds at risk), then flip to \"domain,paymaster,bundler\"."
+  description = "account-service ENABLED_SERVICES. Default is the full gasless stack (\"domain,paymaster,bundler\"). A cold bring-up MUST pass -var 'account_service_enabled_services=domain' for the initial apply — paymaster/bundler fail closed without funding + OxidePaymaster.setSigner + bundler allowlist (phase-7b checklist) — then fall back to the default once those are green."
   type        = string
-  default     = "domain"
+  default     = "domain,paymaster,bundler"
 }
 
 variable "account_service_per_op_max_cost_wei" {
-  description = "Funding-monitor per-op cost anchor. \"0\" leaves the monitor inert; set a real mainnet-scale value before enabling paymaster/bundler."
+  description = "Funding-monitor per-op cost anchor (wei). Read only when paymaster/bundler are enabled (the monitor is gated on them in app.ts) — unused/inert in domain mode. Default 430000000000000000 (0.43 ETH) matches the app-side fallback in config.ts."
   type        = string
-  default     = "0"
+  default     = "430000000000000000"
 }
 
 module "account_service" {
