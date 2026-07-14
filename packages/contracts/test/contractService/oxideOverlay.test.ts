@@ -4,7 +4,7 @@
  * Proves the read-time overlay invariants from the plan:
  *   - profile active + applied tuple → getL1Addresses returns manifest
  *     token/portal with registry factory/resolver; getContractAddress and
- *     getContractAddresses substitute tuple.l2Token for assertedToken/USDC
+ *     getContractAddresses substitute tuple.l2Token for assertedToken/BOLD
  *   - storage keeps RAW registry values while reads return overlaid ones
  *     (read-time derivation, nothing persisted)
  *   - getRegistry* pre-overlay accessors expose the comparison anchors

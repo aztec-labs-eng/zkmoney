@@ -34,11 +34,12 @@ import { useWalletConnect } from "../contexts/WalletConnectContext"
 import { useAccountContext, useAztecContext, useAssetContext } from "@obsidion/front-core"
 import { WALLETS, walletProviderSlug, type ListedWallet } from "../wallet/wallets"
 import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
+import { depositFeeProps } from "./depositFeeProps"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { clearReceiveEthReturnPending } from "../wallet/pendingReceiveEthReturn"
-import { L1_RPC_URL, NETWORK, OXIDE_ENV_OVERRIDE, toDeviceUrl } from "../config"
+import { L1_RPC_URL, NETWORK, toDeviceUrl } from "../config"
 import { asyncStorageAdapter } from "../platform"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { SIPADepositStore, type SIPADepositRecord } from "@obsidion/front-core"
 import {
@@ -124,6 +125,9 @@ export function useSIPADepositFlow({
   const [resolvedName, setResolvedName] = useState<string | null>(null)
   const [tuple, setTuple] = useState<OxideEnvTuple | null>(null)
   const [depositFeeFloor, setDepositFeeFloor] = useState<bigint | null>(null)
+  // Mirror of depositFeeFloor for stamping the fee onto the record at each
+  // gross-`amount` write, without taking it as a callback dep (it resolves late).
+  const depositFeeFloorRef = useRef<bigint | null>(null)
   const [selectedExternalWallet, setSelectedExternalWallet] = useState<ListedWallet | null>(null)
   const [viewingSipaAddress, setViewingSipaAddress] = useState<string | null>(null)
   const [sipaRecords, setSipaRecords] = useState<SIPADepositRecord[]>(() =>
@@ -171,8 +175,7 @@ export function useSIPADepositFlow({
     let cancelled = false
     void (async () => {
       try {
-        const manifest = await (await fetch(OXIDE_ENV_OVERRIDE.manifestUrl)).json()
-        const { tuple: resolved } = extractOxideEnvTuple(manifest, OXIDE_ENV_OVERRIDE.version)
+        const resolved = await loadOxideManifestTuple()
         if (cancelled) return
         setTuple(resolved)
         if (resolved.depositFeeStore && resolved.token) {
@@ -181,7 +184,10 @@ export function useSIPADepositFlow({
             resolved.depositFeeStore as Address,
             resolved.token as Address,
           )
-          if (!cancelled) setDepositFeeFloor(fee)
+          if (!cancelled) {
+            setDepositFeeFloor(fee)
+            depositFeeFloorRef.current = fee
+          }
         }
       } catch (err) {
         console.warn("[SIPADepositFlow] env tuple resolution failed:", err)
@@ -191,6 +197,11 @@ export function useSIPADepositFlow({
       cancelled = true
     }
   }, [enabled, publicClient])
+
+  // Fee patch stamped onto the record wherever the gross `amount` is written;
+  // omitted (not cleared) while the fee read is still pending.
+  const depositFeePatch = (): { fee?: string } =>
+    depositFeeFloorRef.current != null ? { fee: depositFeeFloorRef.current.toString() } : {}
 
   // ────────────────────────────────────────────────────────────────────────
   // Discovery setup + claim sync loop
@@ -250,7 +261,7 @@ export function useSIPADepositFlow({
           stealthPublicKey: stealthKey.publicKey,
           token: {
             address: tuple.token as Address,
-            symbol: "USDC",
+            symbol: "BOLD",
             decimals: TOKEN_DECIMALS,
           },
           l1ChainId: TARGET_CHAIN.id,
@@ -350,7 +361,7 @@ export function useSIPADepositFlow({
         recoveryAddress: "",
         l1ChainId: TARGET_CHAIN.id,
         amount: "0",
-        tokenSymbol: "USDC",
+        tokenSymbol: "BOLD",
         startTime: Date.now(),
         resolvedName: name,
         tokenAddress: tuple.token as Address | undefined,
@@ -483,7 +494,7 @@ export function useSIPADepositFlow({
         const floorHuman = formatUnits(depositFeeFloor, TOKEN_DECIMALS)
         Alert.alert(
           "Amount too small",
-          `Deposits must exceed the protocol fee of ${floorHuman} USDC — smaller amounts can never be swept and would need manual recovery.`,
+          `Deposits must exceed the protocol fee of ${floorHuman} BOLD — smaller amounts can never be swept and would need manual recovery.`,
         )
         return false
       } catch {
@@ -544,6 +555,7 @@ export function useSIPADepositFlow({
         await SIPADepositStore.get(asyncStorageAdapter).upsert(fundedAddress, {
           phase: "funding",
           amount,
+          ...depositFeePatch(),
           ...identity,
         })
         // Persist the funding wallet as a deposit-attested contact — the
@@ -570,7 +582,7 @@ export function useSIPADepositFlow({
             await store.upsert(
               fundedAddress,
               receipt.status === "success"
-                ? { phase: "funded", amount }
+                ? { phase: "funded", amount, ...depositFeePatch() }
                 : { phase: "failed", error: "Funding transaction reverted" },
             )
           })
@@ -621,6 +633,7 @@ export function useSIPADepositFlow({
             await SIPADepositStore.get(asyncStorageAdapter).upsert(sipaAddress, {
               phase: funding.sweepable ? "funded" : "recoverable",
               amount: formatUnits(funding.balance, TOKEN_DECIMALS),
+              fee: funding.fee.toString(),
             })
             setDepositStep("history")
           }
@@ -870,8 +883,9 @@ export function useSIPADepositFlow({
     balance:
       walletConnect.balance !== null ? `$${parseFloat(walletConnect.balance).toFixed(4)}` : "—",
     balanceLoading: walletConnect.balanceStatus === "loading",
-    currency: "USDC",
+    currency: "BOLD",
     txStatus: walletConnect.txStatus,
+    ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
     onAddFundsTap: handleDepositAddFunds,
     onAmountChipTap: () => {},
     onBack: () => setDepositStep("connect"),
@@ -879,7 +893,7 @@ export function useSIPADepositFlow({
 
   const manualTransferProps = {
     depositAddress: sipaAddress ?? "",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     networkName: NETWORK === Network.SANDBOX ? "Anvil (Local)" : "Ethereum (ERC20)",
     qrPayload: manualTransferQrPayload,
     isGenerating: manualIsGenerating,

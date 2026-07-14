@@ -102,7 +102,7 @@ vi.mock("../../src/hooks/useWithdrawFlow", () => ({
     recipientAlias: "",
     recipientProvenance: "saved-recipient" as const,
     amount: "",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     errorMessage: "",
     l1TxHash: "",
     activeKey: null,
@@ -303,7 +303,7 @@ describe("handleOnchainWithdrawSubmit", () => {
       recipient: VALID_L1,
       recipientAlias: "Eve",
       recipientProvenance: "deposit-attested",
-      tokenSymbol: "USDC",
+      tokenSymbol: "BOLD",
     })
     // Address entry no longer advances to confirm — the amount step does.
     expect(flowMethods.goToConfirm).not.toHaveBeenCalled()

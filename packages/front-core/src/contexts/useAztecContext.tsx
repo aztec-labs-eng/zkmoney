@@ -142,7 +142,10 @@ export const AztecProvider = ({
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
-    const isProd = network.type === Network.TESTNET
+    // Prod = not the local sandbox (testnet AND mainnet enable the native prover
+    // and the production tx timeout). The one per-network value is `l1ChainId`,
+    // selected by `network.type` below rather than off this flag.
+    const isProd = network.type !== Network.SANDBOX
     console.log("isProd", isProd)
     try {
       // console.time("createPXEService")
@@ -166,7 +169,12 @@ export const AztecProvider = ({
           // so enable proveTx perf logs for that runtime only.
           proveTxPerfLogs: !!customProver || !!customStore || !!customSimulator,
           dataDirectory: network.name,
-          l1ChainId: isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL,
+          l1ChainId:
+            network.type === Network.MAINNET
+              ? L1_CHAIN_ID.MAINNET
+              : network.type === Network.TESTNET
+                ? L1_CHAIN_ID.SEPOLIA
+                : L1_CHAIN_ID.LOCAL,
         })
 
         // Enable loggers to see detailed timing information

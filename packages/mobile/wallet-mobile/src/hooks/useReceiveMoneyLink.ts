@@ -17,14 +17,13 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
-import { encodeRequestInline, useAztecContext } from "@obsidion/front-core"
+import { encodeRequestInline, parseEscrowAmount, useAztecContext } from "@obsidion/front-core"
 
 import { RequestStorage } from "../utils/requestStorage"
+import { TOKEN_DECIMALS } from "../wallet/config"
 
 export type ReceiveLinkStep = "form" | "result"
 
-// USDC decimals — the only requested asset today.
-const USDC_DECIMALS = 6
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 
 interface UseReceiveMoneyLinkArgs {
@@ -67,12 +66,25 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
     (event: { nativeEvent: { amount: string; note: string; expirationDays: number } }) => {
       // Capture synchronously — the synthetic native event is recycled.
       const { amount, note: noteValue, expirationDays } = event.nativeEvent
-      const parsed = parseFloat(amount)
-      const hasAmount = Number.isFinite(parsed) && parsed > 0
-      // "Any amount" links carry amount 0 and fulfill on the first payment.
-      const amountAtomic = hasAmount
-        ? BigInt(Math.round(parsed * 10 ** USDC_DECIMALS)).toString()
-        : "0"
+      // parseEscrowAmount accepts a comma decimal separator and keeps atomic
+      // units exact at 18 dp. A blank / non-positive amount mints an "any amount"
+      // link (amountAtomic 0); a non-empty amount it rejects fails the mint
+      // rather than silently minting a wrong value.
+      let human = 0
+      let amountAtomic = "0"
+      if (amount.trim()) {
+        try {
+          const escrow = parseEscrowAmount(amount, TOKEN_DECIMALS)
+          if (escrow.human > 0) {
+            human = escrow.human
+            amountAtomic = escrow.atomic.toString()
+          }
+        } catch {
+          console.warn("[ReceiveMoneyLink] invalid amount — cannot mint link:", amount)
+          return
+        }
+      }
+      const hasAmount = human > 0
       const expiresAt = Date.now() + expirationDays * MS_PER_DAY
       const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
       const note = noteValue?.trim() || undefined
@@ -90,7 +102,8 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
         requestId,
         requesterTag: userTag,
         amountAtomic: BigInt(amountAtomic),
-        tokenSymbol: "USDC",
+        tokenDecimals: TOKEN_DECIMALS,
+        tokenSymbol: "BOLD",
         note,
         expiresAt,
         networkId: rollupAddress,
@@ -101,13 +114,14 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
       void RequestStorage.add({
         id: requestId,
         contactTag: "",
-        amount: hasAmount ? parsed : 0,
-        asset: "USDC",
+        amount: human,
+        asset: "BOLD",
         direction: "outgoing",
         status: "pending",
         createdAt: Date.now(),
         kind: "link",
         amountAtomic,
+        tokenDecimals: TOKEN_DECIMALS,
         note,
         expiresAt,
         networkId: rollupAddress,
@@ -115,7 +129,7 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
 
       setLinkUrl(`https://paylink.zk.money/request#${fragment}`)
       setLinkDisplay("paylink.zk.money/request")
-      setAmountLabel(hasAmount ? `$${amount}` : "Any amount")
+      setAmountLabel(hasAmount ? `$${human}` : "Any amount")
       setNote(note ?? "")
       setExpiryLabel(`${expirationDays} days`)
       setStep("result")

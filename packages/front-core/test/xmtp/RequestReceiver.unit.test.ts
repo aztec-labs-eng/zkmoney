@@ -43,7 +43,7 @@ const requestContent: AztecPaymentRequestContent = {
   requesterTag: "alice",
   amountAtomic: "1000000",
   token: "0x00000000000000000000000000000000000000000000000000000000deadbeef",
-  tokenSymbol: "USDC",
+  tokenSymbol: "BOLD",
   decimals: 6,
   networkId: "aztec-sandbox",
 }

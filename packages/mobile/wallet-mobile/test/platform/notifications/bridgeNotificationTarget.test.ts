@@ -66,7 +66,7 @@ function seedSipaRecord(): void {
     recoveryAddress: "0x4",
     l1ChainId: 11155111,
     amount: "1",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     phase: "claimed",
     startTime: 1_700_000_000_000,
   })
@@ -79,7 +79,7 @@ function seedWithdrawalRecord(): void {
     recipient: "0x0000000000000000000000000000000000000003",
     recipientProvenance: "saved-recipient",
     amount: "4",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     phase: "done",
     startTime: 1_700_000_000_000,
     endTime: 1_700_000_100_000,

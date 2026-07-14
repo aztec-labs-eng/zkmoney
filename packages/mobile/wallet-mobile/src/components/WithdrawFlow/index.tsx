@@ -33,11 +33,11 @@ export type { WithdrawFlowHandle } from "./types"
 
 export interface WithdrawFlowNativeProps {
   /**
-   * Current L2 balance in token units (USDC). Used to drive the amount
+   * Current L2 balance in token units (BOLD). Used to drive the amount
    * screen's balance display + Max button gate.
    */
   balance: number
-  /** Optional pre-formatted balance label. Falls back to `${balance.toFixed(2)} USDC`. */
+  /** Optional pre-formatted balance label. Falls back to `${balance.toFixed(2)} BOLD`. */
   balanceDisplay?: string
   /** ETA copy rendered on the confirm + detail screens' "Estimated time" row. */
   etaText?: string
@@ -131,7 +131,7 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
       handleWithdrawRetry,
     } = integration
 
-    const resolvedBalanceDisplay = balanceDisplay ?? `${balance.toFixed(2)} USDC`
+    const resolvedBalanceDisplay = balanceDisplay ?? `${balance.toFixed(2)} BOLD`
     const recentWalletsJson = JSON.stringify(recentWallets)
 
     return (
@@ -144,7 +144,7 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
           recentWallets={recentWalletsJson}
           balance={resolvedBalanceDisplay}
           balanceRaw={balance}
-          tokenSymbol="USDC"
+          tokenSymbol="BOLD"
           etaText={etaText}
           prefillAddress={prefillAddress}
           prefillAlias={prefillAlias}

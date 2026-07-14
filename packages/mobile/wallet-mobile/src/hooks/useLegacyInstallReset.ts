@@ -13,13 +13,14 @@ import AsyncStorage from "@react-native-async-storage/async-storage"
 import { http, createPublicClient, type Address, type PublicClient } from "viem"
 import { getUser } from "@oxide/l1-contracts"
 import { composeWireNameHash, normalizeTag, useAccountContext } from "@obsidion/front-core"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { ContractService } from "@obsidion/sdk"
+import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import { generate } from "random-words"
 
-import { L1_RPC_URL, OXIDE_ENV_OVERRIDE } from "../config"
+import { L1_RPC_URL, NETWORK } from "../config"
 import { TARGET_CHAIN } from "../wallet/config"
 import { deriveBootstrapKey } from "../platform/oxide/oxideAccountKeys"
-import { createOxideL1Reader } from "../platform/oxide/oxideRegistrationDeps"
+import { createOxideL1Reader, resolveOxideAccountFactory } from "../platform/oxide/oxideRegistrationDeps"
 import { claimRandomTag } from "../onboarding/claimRandomTag"
 import {
   runLegacyInstallReset,
@@ -56,16 +57,9 @@ export function useLegacyInstallReset(): void {
         const marker = `${MARKER_PREFIX}${l2Address}`
         if (await AsyncStorage.getItem(marker)) return
 
-        const manifestResponse = await fetch(OXIDE_ENV_OVERRIDE.manifestUrl)
-        if (!manifestResponse.ok) {
-          throw new Error(`legacy reset: oxide manifest HTTP ${manifestResponse.status}`)
-        }
-        const { tuple } = extractOxideEnvTuple(
-          await manifestResponse.json(),
-          OXIDE_ENV_OVERRIDE.version,
-        )
-        if (!tuple.registry || !tuple.accountFactory || !tuple.ensDomain) {
-          throw new Error("legacy reset: oxide manifest lacks registry/accountFactory/ensDomain")
+        const tuple = await loadOxideManifestTuple()
+        if (!tuple.registry || !tuple.ensDomain) {
+          throw new Error("legacy reset: oxide manifest lacks registry/ensDomain")
         }
         if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
           throw new Error("legacy reset: oxide manifest rollupVersion missing/non-numeric")
@@ -79,8 +73,15 @@ export function useLegacyInstallReset(): void {
         const masterSecret = await getSecretKey()
         if (!masterSecret) throw new Error("legacy reset: master secret unavailable")
         const bootstrap = deriveBootstrapKey(masterSecret)
+        // Mainnet: the self-deployed factory from the published registry; testnet: the
+        // manifest's. Mainnet-side non-zero validation happens inside the resolver.
+        const accountFactory = await resolveOxideAccountFactory({
+          network: NETWORK,
+          tuple,
+          getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
+        })
         const oxideAccount = await l1.predictAccountAddress(
-          tuple.accountFactory as Address,
+          accountFactory,
           bootstrap.address as Address,
         )
 

@@ -25,7 +25,12 @@ import * as Clipboard from "expo-clipboard"
 import { createPublicClient, formatUnits, http, type Address, type Hex } from "viem"
 
 import { useWalletConnect } from "../contexts/WalletConnectContext"
-import { useAccountContext, SIPADepositStore, type SIPADepositRecord } from "@obsidion/front-core"
+import {
+  useAccountContext,
+  SIPADepositStore,
+  depositAmounts,
+  type SIPADepositRecord,
+} from "@obsidion/front-core"
 import {
   WALLETS,
   walletProviderSlug,
@@ -38,10 +43,11 @@ import {
   markReceiveEthReturnPending,
 } from "../wallet/pendingReceiveEthReturn"
 import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
+import { depositFeeProps } from "./depositFeeProps"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
-import { L1_RPC_URL, NETWORK, OXIDE_ENV_OVERRIDE } from "../config"
+import { L1_RPC_URL, NETWORK } from "../config"
 import { asyncStorageAdapter } from "../platform"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { Network, readDepositFee, resolveSipaAddress } from "@obsidion/sdk"
 import type { WalletItemData } from "../../modules/native-ui"
@@ -130,6 +136,9 @@ export function useReceiveFromEth({
   const openEpochRef = useRef(0)
   const [tuple, setTuple] = useState<OxideEnvTuple | null>(null)
   const [depositFeeFloor, setDepositFeeFloor] = useState<bigint | null>(null)
+  // Mirror of depositFeeFloor for stamping the fee onto the record at each
+  // gross-`amount` write, without taking it as a callback dep (it resolves late).
+  const depositFeeFloorRef = useRef<bigint | null>(null)
   /** Set when the user picks a non-WC wallet (Coinbase) — routes the send
    *  through the EIP-681 deeplink and supplies the amount-screen identity. */
   const [selectedExternalWallet, setSelectedExternalWallet] = useState<ListedWallet | null>(null)
@@ -163,8 +172,7 @@ export function useReceiveFromEth({
     let cancelled = false
     void (async () => {
       try {
-        const manifest = await (await fetch(OXIDE_ENV_OVERRIDE.manifestUrl)).json()
-        const { tuple: resolved } = extractOxideEnvTuple(manifest, OXIDE_ENV_OVERRIDE.version)
+        const resolved = await loadOxideManifestTuple()
         if (cancelled) return
         setTuple(resolved)
         if (resolved.depositFeeStore && resolved.token) {
@@ -173,7 +181,10 @@ export function useReceiveFromEth({
             resolved.depositFeeStore as Address,
             resolved.token as Address,
           )
-          if (!cancelled) setDepositFeeFloor(fee)
+          if (!cancelled) {
+            setDepositFeeFloor(fee)
+            depositFeeFloorRef.current = fee
+          }
         }
       } catch (err) {
         console.warn("[ReceiveEth] env tuple resolution failed:", err)
@@ -183,6 +194,11 @@ export function useReceiveFromEth({
       cancelled = true
     }
   }, [visible, publicClient])
+
+  // Fee patch stamped onto the record wherever the gross `amount` is written;
+  // omitted (not cleared) while the fee read is still pending.
+  const depositFeePatch = (): { fee?: string } =>
+    depositFeeFloorRef.current != null ? { fee: depositFeeFloorRef.current.toString() } : {}
 
   // ── Sender-wallet display identity, stamped onto the record so the feed can
   // thread the deposit under the funding wallet. Evaluated at send time. ──────
@@ -230,7 +246,7 @@ export function useReceiveFromEth({
         recoveryAddress: "",
         l1ChainId: TARGET_CHAIN.id,
         amount: "0",
-        tokenSymbol: "USDC",
+        tokenSymbol: "BOLD",
         startTime: Date.now(),
         resolvedName: name,
         tokenAddress: tuple.token as Address | undefined,
@@ -495,7 +511,7 @@ export function useReceiveFromEth({
         const floorHuman = formatUnits(depositFeeFloor, TOKEN_DECIMALS)
         Alert.alert(
           "Amount too small",
-          `Deposits must exceed the protocol fee of ${floorHuman} USDC — smaller amounts can never be swept and would need manual recovery.`,
+          `Deposits must exceed the protocol fee of ${floorHuman} BOLD — smaller amounts can never be swept and would need manual recovery.`,
         )
         return false
       } catch {
@@ -561,7 +577,12 @@ export function useReceiveFromEth({
           const hash = await walletConnect.sendErc20Transfer(target, amount)
           const identity = senderWalletIdentity()
           const store = SIPADepositStore.get(asyncStorageAdapter)
-          await store.upsert(target, { phase: "funding", amount, ...identity })
+          await store.upsert(target, {
+            phase: "funding",
+            amount,
+            ...depositFeePatch(),
+            ...identity,
+          })
           // Confirm the funding stage from the receipt without dragging a record
           // the sync loop already advanced (broadcast/sweeping/claimed) backwards.
           void publicClient
@@ -572,7 +593,7 @@ export function useReceiveFromEth({
               await store.upsert(
                 target as Address,
                 receipt.status === "success"
-                  ? { phase: "funded", amount }
+                  ? { phase: "funded", amount, ...depositFeePatch() }
                   : { phase: "failed", error: "Funding transaction reverted" },
               )
             })
@@ -608,7 +629,7 @@ export function useReceiveFromEth({
   // ── Grouped props for the four native screens ───────────────────────────────
   const addressProps = {
     depositAddress: sipaAddress ?? "",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     networkName,
     isGenerating,
     onCopyTap: handleCopy,
@@ -627,30 +648,37 @@ export function useReceiveFromEth({
     walletName: connectedWalletName,
     walletAddress: connectedAddressDisplay,
     balance: formatBalanceDisplay(walletConnect.balance),
-    currency: "USDC",
+    currency: "BOLD",
     networkName,
     txStatus: walletConnect.txStatus,
+    ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
     onSendMoney: handleSendMoney,
     onBack: () => setStep("picker"),
   }
 
+  // The header shows the net that credits the L2 balance (gross − fee), matching
+  // the activity row and the tx-detail sheet; the gross the user signs is the
+  // deeplink/transfer amount, surfaced on the confirm sheet. Prefer the observed
+  // record (authoritative net once swept, gross − fee while pending); the
+  // resolved record carries a "0" placeholder, so fall back to the typed amount
+  // plus the fee floor until a real amount lands.
+  const detailSource =
+    activeRecord && activeRecord.amount && activeRecord.amount !== "0"
+      ? activeRecord
+      : sentAmount
+        ? { amount: sentAmount, fee: depositFeeFloor?.toString() }
+        : null
+  const detailAmounts = detailSource ? depositAmounts(detailSource) : null
+
   const detailProps = {
     status: detailStatus,
-    // Prefer the on-chain amount once observed (authoritative, esp. on the
-    // EIP-681 path where the user can edit the amount in their wallet); the
-    // resolved record carries a "0" placeholder, so fall back to the typed hint
-    // until a real amount lands.
-    amount:
-      activeRecord && activeRecord.amount && activeRecord.amount !== "0"
-        ? `$${activeRecord.amount}`
-        : sentAmount
-          ? `$${sentAmount}`
-          : "$0",
+    amount: detailAmounts ? `$${detailAmounts.netDisplay}` : "$0",
+    feeText: detailAmounts?.feeKnown ? `$${detailAmounts.feeDisplay}` : "Free",
     fromAddress: connectedAddressDisplay,
     dateText: detailDate,
-    estimatedTime: "~15 minutes",
+    estimatedTime: "3 mins",
     statusRemaining: "Processing…",
-    currency: "USDC",
+    currency: "BOLD",
     networkName,
     onClose: () => onClose(),
   }

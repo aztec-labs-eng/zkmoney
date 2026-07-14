@@ -76,7 +76,7 @@ dotenv.config()
 
 const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as const
-const OXIDE_TEST_TOKEN_DECIMALS = 6
+const OXIDE_TEST_TOKEN_DECIMALS = 18
 const CAPS_RATE = 10n ** 18n
 const CAPS_GLOBAL_LIMIT = 500_000n * 10n ** 18n
 
@@ -93,8 +93,8 @@ const NETWORK_DEFAULTS = {
     l1ChainId: L1_CHAIN_ID.SEPOLIA,
   },
   mainnet: {
-    nodeUrl: "", // TBD
-    l1RpcUrl: "", // TBD
+    nodeUrl: process.env.NODE_URL_MAINNET || "",
+    l1RpcUrl: process.env.L1_RPC_URL_MAINNET || "",
     l1ChainId: L1_CHAIN_ID.MAINNET,
   },
 } as const
@@ -102,8 +102,6 @@ const NETWORK_DEFAULTS = {
 interface AztecL1Wiring {
   registry: Address
   rollup: Address
-  inbox: Address
-  outbox: Address
   rollupVersion: bigint
 }
 
@@ -115,8 +113,8 @@ async function deployLocalSandboxL1Stack(
   const {
     OxidePortalAbi,
     OxidePortalBytecode,
-    OxideTestERC20Abi,
-    OxideTestERC20Bytecode,
+    TestERC20Abi,
+    TestERC20Bytecode,
     PoolAbi,
     PoolBytecode,
   } = await import("@oxide/l1-contracts")
@@ -126,9 +124,9 @@ async function deployLocalSandboxL1Stack(
   const tokenHash = await walletClient.deployContract({
     account,
     chain: walletClient.chain!,
-    abi: OxideTestERC20Abi,
-    bytecode: OxideTestERC20Bytecode,
-    args: ["USD Coin", "USDC", owner],
+    abi: TestERC20Abi,
+    bytecode: TestERC20Bytecode,
+    args: ["BOLD", "BOLD", owner],
   })
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
   const testToken = tokenReceipt.contractAddress!
@@ -151,18 +149,15 @@ async function deployLocalSandboxL1Stack(
     args: [
       owner,
       pool,
-      ZERO_ADDRESS,
-      ZERO_ADDRESS,
-      testToken,
+      ZERO_ADDRESS, // certManager — sandbox has no TEE attestation
+      ZERO_ADDRESS, // nitroValidator
+      testToken, // underlying
+      aztec.registry, // portal resolves rollup + inbox/outbox from the registry by version
+      aztec.rollupVersion,
       {
-        inbox: aztec.inbox,
-        outbox: aztec.outbox,
-        rollup: aztec.rollup,
-        registry: aztec.registry,
-        frozenNotesRefundVerifier: ZERO_ADDRESS,
-        frozenDepositRefundVerifier: ZERO_ADDRESS,
-        unprocessedDepositRefundVerifier: ZERO_ADDRESS,
-        rollupVersion: aztec.rollupVersion,
+        frozenNotes: ZERO_ADDRESS,
+        frozenDeposit: ZERO_ADDRESS,
+        unprocessedDeposit: ZERO_ADDRESS,
       },
       CAPS_RATE,
       CAPS_GLOBAL_LIMIT,
@@ -201,11 +196,11 @@ async function mintTestTokens(
   recipient: Address,
   amount: bigint,
 ): Promise<void> {
-  const { OxideTestERC20Abi } = await import("@oxide/l1-contracts")
+  const { TestERC20Abi } = await import("@oxide/l1-contracts")
   const { getContract } = await import("viem")
   const token = getContract({
     address: tokenAddress,
-    abi: OxideTestERC20Abi,
+    abi: TestERC20Abi,
     client: { public: publicClient, wallet: walletClient },
   })
   const hash = await token.write.mint([recipient, amount], {
@@ -397,8 +392,10 @@ function getSavedArtifactHash(contractName: string, options: DeployOptions): str
  * Only sandbox writes here now: the local anvil stack is obsidion-deployed
  * end to end. On testnet+ the L1 contracts (token, portal) are oxide-owned —
  * the runtime reads them from the manifest, and sync-from-oxide owns the
- * registry-file fallback slots; obsidion tooling deploys nothing on L1 there
- * (the CREATE2 stealth factory this used to write is retired).
+ * registry-file fallback slots; deploy.ts writes no L1 contract there. It writes
+ * no account factory either: the mainnet OxideAccountFactory is deployed
+ * out-of-band by the operator runbook and its address is published straight
+ * into the registry `l1Addresses.mainnet.factory`.
  */
 function saveL1Addresses(
   network: string,
@@ -1221,33 +1218,67 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const l1RpcUrl = options.l1RpcUrl ?? networkDefaults.l1RpcUrl
   const l1ChainId = options.l1ChainId ?? networkDefaults.l1ChainId
 
-  if (!l1RpcUrl) {
+  if (!nodeUrl) {
     throw new Error(
-      `L1 RPC URL is not configured for network=${network}. Set L1_RPC_URL in env (or pass ` +
-        `--l1RpcUrl). Alchemy/Infura URLs carry private API keys and must not be hardcoded.`,
+      `Aztec node URL is not configured for network=${network}. Pass --nodeUrl — mainnet has no ` +
+        `default node until oxide's mainnet deployment is live.`,
+    )
+  }
+
+  if (!l1RpcUrl) {
+    const envVar =
+      network === Network.MAINNET
+        ? "L1_RPC_URL_MAINNET"
+        : network === Network.TESTNET
+          ? "L1_RPC_URL_TESTNET"
+          : "L1_RPC_URL"
+    throw new Error(
+      `L1 RPC URL is not configured for network=${network}. Set ${envVar} in env (or pass ` +
+        `--l1RpcUrl). Mainnet has no public fallback — provide your own private endpoint. ` +
+        `Alchemy/Infura URLs carry private API keys and must not be hardcoded.`,
+    )
+  }
+  if (!nodeUrl) {
+    throw new Error(
+      `Aztec node URL is not configured for network=${network}. Set NODE_URL_MAINNET in env ` +
+        `(or pass --nodeUrl) — a mainnet deploy must not fall back to the localhost node.`,
     )
   }
   const registryPath = options.registryPath ?? DEFAULT_REGISTRY_PATH
   const timeout = options.timeout ?? (network === Network.SANDBOX ? undefined : TESTNET_TIMEOUT)
 
-  // Network-specific env vars for email configuration
+  // Network-specific env vars for email configuration. Three-way so a mainnet
+  // deploy doesn't register against the testnet email registry / Google client;
+  // the generic (unsuffixed) vars remain the final fallback for any network.
   const googleClientId =
     options.googleClientId ??
     (network === Network.SANDBOX
       ? process.env.GOOGLE_CLIENT_ID_SANDBOX
-      : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
+      : network === Network.MAINNET
+        ? process.env.GOOGLE_CLIENT_ID_MAINNET
+        : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
     process.env.GOOGLE_CLIENT_ID
 
   const emailRegistryUrl =
     options.emailRegistryUrl ??
     (network === Network.SANDBOX
       ? process.env.EMAIL_REGISTRY_URL_SANDBOX
-      : process.env.EMAIL_REGISTRY_URL_TESTNET) ??
+      : network === Network.MAINNET
+        ? process.env.EMAIL_REGISTRY_URL_MAINNET
+        : process.env.EMAIL_REGISTRY_URL_TESTNET) ??
     process.env.EMAIL_REGISTRY_URL ??
     EMAIL_REGISTRY_URL
 
-  const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
-  const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
+  // Mainnet defaults both on so a bare `run:deploy:mainnet` resolves the locally
+  // compiled artifacts with no artifact env to configure. An explicit env value
+  // (including "false") always wins; testnet/sandbox keep the explicit opt-in.
+  const artifactDefault = network === Network.MAINNET
+  const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT
+    ? process.env.USE_HARDCODED_ARTIFACT === "true"
+    : artifactDefault
+  const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN
+    ? process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
+    : artifactDefault
 
   console.log(`\n🚀 Starting deployment to ${network}...`)
   console.log(`   Version: ${version}`)
@@ -1267,6 +1298,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // proverEnabled: true only for testnet/mainnet (sandbox uses simulated proofs)
   const proverEnabled = network !== Network.SANDBOX
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
+  // Mainnet skips the drainable SponsorFPC, so its deploys pay from the admin's
+  // own bridged fee juice. testnet/sandbox keep the fail-loud "SponsorFPC not set"
+  // guard (a missing SponsorFPC there is an error, not the intended state).
+  wallet.setAllowDirectFeeJuice(network === Network.MAINNET)
   console.log(`   Connected to Aztec node (prover: ${proverEnabled ? "enabled" : "disabled"})`)
 
   // Create ContractService with in-memory storage
@@ -1976,11 +2011,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // Step F0 is SANDBOX-ONLY: deploy the local L1 stack (MockERC20 +
   // OxidePortal + pool) on anvil and mint test tokens — the local environment
   // is obsidion-deployed end to end (mocked enclave signer). On testnet+
-  // there is nothing left to deploy: the L1 token and OxidePortal are
-  // oxide-owned (addresses arrive via oxide's env-registry manifest at
-  // runtime, sync-from-oxide fills the registry-file fallback slots), and
-  // the CREATE2 stealth factory — formerly the single obsidion-owned L1
-  // contract — is retired.
+  // deploy.ts deploys nothing on L1: the token and OxidePortal are oxide-owned
+  // (addresses arrive via oxide's env-registry manifest at runtime,
+  // sync-from-oxide fills the registry-file fallback slots), and the mainnet
+  // OxideAccountFactory is deployed by the operator runbook, not here.
   const isSandbox = network === Network.SANDBOX
   const needsL1Deploy = isSandbox && !l1PortalAddress
   if (options.deployL1 && needsL1Deploy) {
@@ -2016,8 +2050,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const l1Deployment = await deployLocalSandboxL1Stack(l1Wallet, l1Public, {
           registry: l1Addrs.registryAddress.toString() as `0x${string}`,
           rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
-          inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
-          outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
           rollupVersion: BigInt(nodeInfo.rollupVersion),
         })
 
@@ -2025,7 +2057,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         l1TokenAddress = l1Deployment.testToken
 
         console.log(`   ✅ TokenPortal: ${l1PortalAddress}`)
-        console.log(`   ✅ OxideTestERC20: ${l1TokenAddress}`)
+        console.log(`   ✅ TestERC20: ${l1TokenAddress}`)
 
         saveL1Addresses(
           network,
@@ -2142,7 +2174,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       }
 
       // The legacy separate "USDC" token deploy is gone: token + bridge are
-      // the same consolidated assertedToken contract ("USDC" survives only as
+      // the same consolidated assertedToken contract ("BOLD" survives only as
       // its display symbol). The bridge deploy above IS the token deploy.
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)

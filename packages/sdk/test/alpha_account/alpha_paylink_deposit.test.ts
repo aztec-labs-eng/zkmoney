@@ -3,7 +3,7 @@
  *
  * Replicates the exact mobile wallet flow:
  *   - ObsidionAccountAlphaTest (K256) as sender
- *   - AssertedToken (USDC) as the token
+ *   - AssertedToken (BOLD) as the token
  *   - PaylinkEmail.deposit as the deposit method (with authwit)
  *
  * This isolates whether the PaylinkEmail deposit + alpha account authwit
@@ -63,7 +63,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
 
   beforeAll(async () => {
     // 1. Sandbox bring-up: deploys the L1 portal + TEE stack, registers the
-    //    TEE signer on L2, deploys asserted-token (USDC), and L1-claims an
+    //    TEE signer on L2, deploys asserted-token (BOLD), and L1-claims an
     //    initial private balance into `accounts[DEFAULT_ACCOUNT_INDEX]`.
     const sandbox = await setupAssertedTokenSandbox({
       relayerAccountIndex: DEFAULT_ACCOUNT_INDEX,
@@ -165,7 +165,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
 
       const paylinkParams = await paylinkService.createPaylinkContract(
         {
-          amount: 1000000n, // 1 USDC (6 decimals)
+          amount: 1000000n, // 1 BOLD (6 decimals)
           hash: commitment,
           token: token,
           registry_address: oidcKeyRegistryAddress,

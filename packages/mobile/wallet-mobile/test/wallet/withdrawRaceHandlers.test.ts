@@ -15,7 +15,7 @@ const sampleWithdrawal = (overrides: Partial<WithdrawalRecord> = {}): Withdrawal
   recipient: VALID_RECIPIENT,
   recipientProvenance: "saved-recipient",
   amount: "1.0",
-  tokenSymbol: "USDC",
+  tokenSymbol: "BOLD",
   phase: "l2_mined",
   startTime: 1_700_000_000_000,
   ...overrides,

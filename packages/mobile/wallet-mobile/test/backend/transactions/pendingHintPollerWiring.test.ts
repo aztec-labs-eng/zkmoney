@@ -91,7 +91,7 @@ describe("sharedBroadcastQueue — isTerminalForTxHash oracle", () => {
       {
         recipientXmtpAddress: null,
         senderTag: "alice",
-        token: { address: "0xT", symbol: "USDC", decimals: 6 },
+        token: { address: "0xT", symbol: "BOLD", decimals: 6 },
         amountAtomic: "1000",
         networkId: NETWORK,
       },
@@ -118,7 +118,7 @@ describe("sharedBroadcastQueue — isTerminalForTxHash oracle", () => {
       {
         recipientXmtpAddress: null,
         senderTag: "alice",
-        token: { address: "0xT", symbol: "USDC", decimals: 6 },
+        token: { address: "0xT", symbol: "BOLD", decimals: 6 },
         amountAtomic: "1000",
         networkId: NETWORK,
       },
@@ -145,7 +145,7 @@ describe("sharedBroadcastQueue — isTerminalForTxHash oracle", () => {
       {
         recipientXmtpAddress: null,
         senderTag: "alice",
-        token: { address: "0xT", symbol: "USDC", decimals: 6 },
+        token: { address: "0xT", symbol: "BOLD", decimals: 6 },
         amountAtomic: "1000",
         networkId: NETWORK,
       },
@@ -210,7 +210,7 @@ describe("PendingReceiveHintPoller end-to-end with the wiring shape", () => {
       },
       senderTag: "alice",
       receivedAt,
-      tokenSymbol: "USDC",
+      tokenSymbol: "BOLD",
       tokenDecimals: 6,
     })
 

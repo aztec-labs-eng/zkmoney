@@ -95,7 +95,7 @@ function submittingRecord(localId: string): WithdrawalRecord {
     recipient: RECIPIENT,
     recipientProvenance: "saved-recipient",
     amount: "1.0",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     phase: "submitting",
     startTime: 1_700_000_000_000,
   }

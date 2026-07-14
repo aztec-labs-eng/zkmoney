@@ -4,6 +4,7 @@ export * from "./compAddrToAztecAddr"
 export * from "./environment"
 export * from "./validate"
 export * from "./normalizeTag"
+export * from "./escrowAmount"
 
 export function isDefined<T>(value: T, name: string): value is NonNullable<T> {
   if (value === undefined || value === null) {

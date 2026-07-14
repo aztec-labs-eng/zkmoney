@@ -19,7 +19,7 @@ function makeFallback(): Omit<SIPADepositRecord, "sipaAddress" | "phase"> {
     recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
     l1ChainId: 11155111,
     amount: "12.5",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     startTime: 1000,
   }
 }
@@ -59,6 +59,16 @@ describe("SIPADepositStore", () => {
     expect(record?.phase).toBe("pendingClaim")
     expect(record?.inboxIndex).toBe("42")
     expect(record?.messageSecret).toBe(makeFallback().messageSecret)
+  })
+
+  it("round-trips the raw-units fee field", async () => {
+    await store.upsert(SIPA_ADDR, { phase: "funded", fee: "250000000000000000" }, makeFallback())
+    expect(store.get(SIPA_ADDR)?.fee).toBe("250000000000000000")
+  })
+
+  it("leaves fee undefined when unstamped", async () => {
+    await store.upsert(SIPA_ADDR, { phase: "broadcast" }, makeFallback())
+    expect(store.get(SIPA_ADDR)?.fee).toBeUndefined()
   })
 
   it("stamps endTime exactly on the terminal phases {claimed, failed, recovered}", async () => {

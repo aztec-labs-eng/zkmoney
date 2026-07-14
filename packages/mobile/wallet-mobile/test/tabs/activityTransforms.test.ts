@@ -19,78 +19,85 @@ vi.mock("expo-clipboard", () => ({
   setStringAsync: vi.fn(),
 }))
 
-vi.mock("@obsidion/front-core", () => ({
-  ContactStorage: {
-    get: () => ({
-      initialize: vi.fn(),
-      getEntries: vi.fn(async () => []),
-    }),
-  },
-  ActivityFeed: {
-    get: () => ({
-      list: () => [],
-      onChanged: vi.fn(() => vi.fn()),
-    }),
-  },
-  WithdrawalStorage: {
-    get: () => ({
-      list: () => [],
-      load: vi.fn(async () => undefined),
-      onListChanged: vi.fn(() => vi.fn()),
-    }),
-  },
-  SIPADepositStore: {
-    get: () => ({
-      list: () => [],
-      load: vi.fn(async () => undefined),
-      onListChanged: vi.fn(() => vi.fn()),
-    }),
-  },
-  useAccountContext: () => ({ obsidionAccount: null }),
-  useTransactions: () => ({ transactions: [] }),
-  // Test-only sentinel: `resolveCounterparty` gates contact lookup on
-  // `validateAddress`. Approximate the real check (Aztec L2 address →
-  // 0x-prefixed 64-hex) so the counterparty tests exercise the
-  // address-shaped vs tag-shaped branches realistically.
-  validateAddress: (value: string) => /^0x[0-9a-fA-F]{1,64}$/.test(value),
-  // Mirror the real `isZeroAddress` (front-core): all-zeros, 40- or 64-hex,
-  // optional 0x prefix. The receive-counterparty resolver calls this first to
-  // label zero-address mints "Faucet".
-  isZeroAddress: (value: string | undefined | null) => {
-    if (!value) return false
-    const hex = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value
-    return (hex.length === 40 || hex.length === 64) && /^0+$/.test(hex)
-  },
-  // Numeric constant — `transformTransactions`'s `canShowCancel` threshold
-  // math (`now - submittedAtMs >= CANCEL_VISIBLE_THRESHOLD_MS`) silently
-  // degrades to false when this is undefined, which would mask every
-  // past-threshold test assertion. Pin to a small positive value so
-  // threshold-crossing scenarios are actually exercised.
-  CANCEL_VISIBLE_THRESHOLD_MS: 5_000,
-  // Hooks / classes that `app/activity.tsx` imports at module load
-  // time. None of them are invoked by the pure transform functions
-  // under test; the stubs just prevent ReferenceError at module
-  // evaluation.
-  usePendingTxList: () => ({ pendingTxHashes: new Set(), pendingRecordsByHash: new Map() }),
-  useAztecContext: () => ({ obsidionWallet: null, obsidionAccount: null }),
-  TxLifecycleService: {
-    getInstance: vi.fn(() => ({
-      onListChanged: vi.fn(() => vi.fn()),
-    })),
-  },
-  TxRaceStorage: {
-    get: vi.fn(() => ({
-      list: () => [],
-      onChanged: vi.fn(() => vi.fn()),
-    })),
-  },
-  PendingTxStore: {
-    get: vi.fn(() => ({
-      list: vi.fn(async () => []),
-      onUpdated: vi.fn(() => vi.fn()),
-    })),
-  },
-}))
+vi.mock("@obsidion/front-core", async () => {
+  // Pull the real (pure) derivation helper directly; the rest of the module is
+  // stubbed to keep the app's load-time deps out of these pure-transform tests.
+  const { depositAmounts } =
+    await import("../../../../front-core/src/core/services/deposits/depositAmounts")
+  return {
+    depositAmounts,
+    ContactStorage: {
+      get: () => ({
+        initialize: vi.fn(),
+        getEntries: vi.fn(async () => []),
+      }),
+    },
+    ActivityFeed: {
+      get: () => ({
+        list: () => [],
+        onChanged: vi.fn(() => vi.fn()),
+      }),
+    },
+    WithdrawalStorage: {
+      get: () => ({
+        list: () => [],
+        load: vi.fn(async () => undefined),
+        onListChanged: vi.fn(() => vi.fn()),
+      }),
+    },
+    SIPADepositStore: {
+      get: () => ({
+        list: () => [],
+        load: vi.fn(async () => undefined),
+        onListChanged: vi.fn(() => vi.fn()),
+      }),
+    },
+    useAccountContext: () => ({ obsidionAccount: null }),
+    useTransactions: () => ({ transactions: [] }),
+    // Test-only sentinel: `resolveCounterparty` gates contact lookup on
+    // `validateAddress`. Approximate the real check (Aztec L2 address →
+    // 0x-prefixed 64-hex) so the counterparty tests exercise the
+    // address-shaped vs tag-shaped branches realistically.
+    validateAddress: (value: string) => /^0x[0-9a-fA-F]{1,64}$/.test(value),
+    // Mirror the real `isZeroAddress` (front-core): all-zeros, 40- or 64-hex,
+    // optional 0x prefix. The receive-counterparty resolver calls this first to
+    // label zero-address mints "Faucet".
+    isZeroAddress: (value: string | undefined | null) => {
+      if (!value) return false
+      const hex = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value
+      return (hex.length === 40 || hex.length === 64) && /^0+$/.test(hex)
+    },
+    // Numeric constant — `transformTransactions`'s `canShowCancel` threshold
+    // math (`now - submittedAtMs >= CANCEL_VISIBLE_THRESHOLD_MS`) silently
+    // degrades to false when this is undefined, which would mask every
+    // past-threshold test assertion. Pin to a small positive value so
+    // threshold-crossing scenarios are actually exercised.
+    CANCEL_VISIBLE_THRESHOLD_MS: 5_000,
+    // Hooks / classes that `app/activity.tsx` imports at module load
+    // time. None of them are invoked by the pure transform functions
+    // under test; the stubs just prevent ReferenceError at module
+    // evaluation.
+    usePendingTxList: () => ({ pendingTxHashes: new Set(), pendingRecordsByHash: new Map() }),
+    useAztecContext: () => ({ obsidionWallet: null, obsidionAccount: null }),
+    TxLifecycleService: {
+      getInstance: vi.fn(() => ({
+        onListChanged: vi.fn(() => vi.fn()),
+      })),
+    },
+    TxRaceStorage: {
+      get: vi.fn(() => ({
+        list: () => [],
+        onChanged: vi.fn(() => vi.fn()),
+      })),
+    },
+    PendingTxStore: {
+      get: vi.fn(() => ({
+        list: vi.fn(async () => []),
+        onUpdated: vi.fn(() => vi.fn()),
+      })),
+    },
+  }
+})
 
 vi.mock("../../modules/native-ui", () => ({
   NativeActivityView: "NativeActivityView",
@@ -116,7 +123,7 @@ vi.mock("../../src/platform/bridge", () => ({
       finalizing_l1: "Finalizing on L1...",
       done: "Complete",
       failed: "Failed",
-    }[phase] ?? "Bridge in progress..."),
+    })[phase] ?? "Bridge in progress...",
   buildBridgeTxDetailDTO: vi.fn(),
 }))
 
@@ -169,8 +176,12 @@ vi.mock("../../src/utils/explorer", () => ({
   l2ExplorerTxEffectsBase: () => "https://l2.example/tx/",
 }))
 
-import { transformTransactions, transformWithdrawals } from "../../app/activity"
-import type { Transaction, WithdrawalRecord } from "@obsidion/front-core"
+import {
+  transformSipaDeposits,
+  transformTransactions,
+  transformWithdrawals,
+} from "../../app/activity"
+import type { Transaction, WithdrawalRecord, SIPADepositRecord } from "@obsidion/front-core"
 
 const NOW = 1_700_000_010_000
 
@@ -193,7 +204,7 @@ describe("transformTransactions counterparty resolution", () => {
       status: "success",
       txHash: overrides.txHash ?? "0xtxhash",
       action: overrides.action,
-      token: { amount: 5, price: 1, symbol: "USDC" },
+      token: { amount: 5, price: 1, symbol: "BOLD" },
       to: overrides.to,
       from: overrides.from,
     } as unknown as Transaction
@@ -285,10 +296,10 @@ describe("transformTransactions counterparty resolution", () => {
   })
 })
 
-const USDC = {
+const BOLD = {
   address: "0x0000000000000000000000000000000000000010",
-  name: "USD Coin",
-  symbol: "USDC",
+  name: "BOLD",
+  symbol: "BOLD",
   decimals: 6,
   logo: "",
   amount: 1.5,
@@ -303,7 +314,7 @@ function paylinkClaim(overrides: Partial<PaylinkTransaction> = {}): PaylinkTrans
     action: PaylinkActionEnum.CLAIM,
     emailPaymentAction: PaylinkActionEnum.CLAIM,
     flavor: "email",
-    token: USDC,
+    token: BOLD,
     kind: "paylink-claim",
     ...overrides,
   }
@@ -317,7 +328,7 @@ function paylinkRefund(overrides: Partial<PaylinkTransaction> = {}): PaylinkTran
     action: PaylinkActionEnum.CLAIM_BACK,
     emailPaymentAction: PaylinkActionEnum.CLAIM_BACK,
     flavor: "email",
-    token: USDC,
+    token: BOLD,
     kind: "paylink-refund",
     ...overrides,
   }
@@ -331,7 +342,7 @@ function paylinkCreate(overrides: Partial<PaylinkTransaction> = {}): PaylinkTran
     action: PaylinkActionEnum.PAY,
     emailPaymentAction: PaylinkActionEnum.PAY,
     flavor: "email",
-    token: USDC,
+    token: BOLD,
     kind: "paylink-create",
     ...overrides,
   }
@@ -456,7 +467,7 @@ describe("transformWithdrawals — activity rows", () => {
       recipient: RECIPIENT,
       recipientProvenance: "saved-recipient",
       amount: "12.5",
-      tokenSymbol: "USDC",
+      tokenSymbol: "BOLD",
       phase: "l2_mined",
       startTime: NOW,
       ...over,
@@ -514,5 +525,38 @@ describe("transformWithdrawals — activity rows", () => {
     const [row] = transformWithdrawals([withdrawal({ recipientAlias: undefined })])
     expect(row.counterparty).not.toBe(RECIPIENT)
     expect(row.counterparty).toMatch(/^0x.+\.\.\./)
+  })
+})
+
+describe("transformSipaDeposits — net amount", () => {
+  const base = {
+    sipaAddress: "0x0000000000000000000000000000000000000001",
+    recipientL2Address: "0x" + "11".repeat(32),
+    messageSecret: "0x" + "22".repeat(32),
+    recipientHash: "0x" + "33".repeat(32),
+    recoveryAddress: "0x0000000000000000000000000000000000000009",
+    l1ChainId: 11155111,
+    amount: "100",
+    tokenSymbol: "BOLD",
+    phase: "funded",
+    startTime: NOW,
+  } as SIPADepositRecord
+
+  it("shows the net (gross - fee) while pending", () => {
+    const [row] = transformSipaDeposits([{ ...base, fee: "250000000000000000" }])
+    expect(row.amountFormatted).toBe("+$99.75")
+  })
+
+  it("shows the authoritative net once claimed", () => {
+    const [row] = transformSipaDeposits([
+      {
+        ...base,
+        phase: "claimed",
+        amount: "99.75",
+        netAmount: "99750000000000000000",
+        fee: "250000000000000000",
+      },
+    ])
+    expect(row.amountFormatted).toBe("+$99.75")
   })
 })

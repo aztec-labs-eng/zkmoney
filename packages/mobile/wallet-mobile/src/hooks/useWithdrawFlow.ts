@@ -237,7 +237,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   const [recipientProvenance, setRecipientProvenance] =
     useState<WithdrawalProvenance>("saved-recipient")
   const [amount, setAmountState] = useState<string>("")
-  const [tokenSymbol, setTokenSymbol] = useState<string>("USDC")
+  const [tokenSymbol, setTokenSymbol] = useState<string>("BOLD")
   const [errorMessage, setErrorMessage] = useState<string>("")
   const [l1TxHash, setL1TxHash] = useState<string>("")
   const [activeKey, setActiveKey] = useState<string | null>(null)
@@ -431,7 +431,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     setRecipient(params.recipient)
     setRecipientAlias(params.recipientAlias ?? "")
     setRecipientProvenance(params.recipientProvenance)
-    setTokenSymbol(params.tokenSymbol ?? "USDC")
+    setTokenSymbol(params.tokenSymbol ?? "BOLD")
     setAmountState("")
     setErrorMessage("")
     setL1TxHash("")

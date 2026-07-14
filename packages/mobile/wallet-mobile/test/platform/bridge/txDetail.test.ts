@@ -11,9 +11,17 @@ vi.mock("../../../src/utils/explorer", () => ({
 // the presenter's delayed sub-label branch toggles deterministically without
 // dragging the tracker/sdk into this pure-presenter test.
 const delayFlags = vi.hoisted(() => ({ delayed: false }))
-vi.mock("@obsidion/front-core", () => ({
-  isWithdrawalDelayed: () => delayFlags.delayed,
-}))
+vi.mock("@obsidion/front-core", async () => {
+  // Pull the real (pure) derivation helper directly — importing the whole
+  // module would drag in the sdk-backed tracker this test stubs out.
+  const { depositAmounts } = await import(
+    "../../../../../front-core/src/core/services/deposits/depositAmounts"
+  )
+  return {
+    isWithdrawalDelayed: () => delayFlags.delayed,
+    depositAmounts,
+  }
+})
 
 afterEach(() => {
   delayFlags.delayed = false
@@ -29,7 +37,7 @@ const baseSipaDeposit: SIPADepositRecord = {
   recoveryAddress: "0x0000000000000000000000000000000000000009",
   l1ChainId: 11155111,
   amount: "200.00",
-  tokenSymbol: "USDC",
+  tokenSymbol: "BOLD",
   walletAddress: "0x0000000000000000000000000000000000000002",
   walletName: "Rainbow",
   walletProvider: "rainbow",
@@ -46,7 +54,7 @@ const baseWithdrawal: WithdrawalRecord = {
   recipientProvenance: "deposit-attested",
   amount: "125.00",
   rawAmount: "125000000",
-  tokenSymbol: "USDC",
+  tokenSymbol: "BOLD",
   phase: "awaiting_proven",
   startTime: Date.UTC(2026, 1, 15, 11, 15),
   walletProvider: "rainbow",
@@ -106,6 +114,51 @@ describe("buildBridgeTxDetailDTO (SIPA — the only bridge source)", () => {
     }
     expect(Number.isFinite(detail.state.progress)).toBe(true)
     expect(detail.state.progress).toBe(0)
+  })
+
+  it("shows the net as the header with a gross/fee breakdown when a fee is set", () => {
+    const detail = buildBridgeTxDetailDTO({
+      kind: "sipaDeposit",
+      record: { ...baseSipaDeposit, amount: "100", fee: "250000000000000000" },
+    })
+    expect(detail.amountFormatted).toBe("+$99.75")
+    expect(detail.infoRows?.slice(0, 2)).toEqual([
+      { label: "Deposit amount", value: "$100.00" },
+      { label: "Deposit fee", value: "-$0.25" },
+    ])
+  })
+
+  it("reconstructs the gross from netAmount + fee once claimed", () => {
+    const detail = buildBridgeTxDetailDTO({
+      kind: "sipaDeposit",
+      record: {
+        ...baseSipaDeposit,
+        phase: "claimed",
+        amount: "99.75",
+        netAmount: "99750000000000000000",
+        fee: "250000000000000000",
+      },
+    })
+    expect(detail.amountFormatted).toBe("+$99.75")
+    expect(detail.infoRows?.slice(0, 2)).toEqual([
+      { label: "Deposit amount", value: "$100.00" },
+      { label: "Deposit fee", value: "-$0.25" },
+    ])
+  })
+
+  it("omits the breakdown rows for a record with no persisted fee", () => {
+    const detail = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: baseSipaDeposit })
+    expect(detail.infoRows?.some((r) => r.label === "Deposit amount")).toBe(false)
+    expect(detail.infoRows?.some((r) => r.label === "Deposit fee")).toBe(false)
+  })
+
+  it("clamps the net header to zero for a sub-fee recoverable deposit, keeping the status row", () => {
+    const detail = buildBridgeTxDetailDTO({
+      kind: "sipaDeposit",
+      record: { ...baseSipaDeposit, phase: "recoverable", amount: "0.10", fee: "250000000000000000" },
+    })
+    expect(detail.amountFormatted).toBe("+$0.00")
+    expect(detail.infoRows?.some((r) => r.label === "Status")).toBe(true)
   })
 })
 

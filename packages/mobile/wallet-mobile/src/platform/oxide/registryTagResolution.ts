@@ -8,7 +8,7 @@
  */
 
 import { type Address, type PublicClient, createPublicClient, http } from "viem"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { loadOxideManifestTuple } from "./loadOxideManifestTuple"
 import {
   RegistryTagResolver,
   type RegistryTagResolution,
@@ -25,11 +25,7 @@ async function buildResolver(): Promise<{
   if (!OXIDE_ENV_OVERRIDE) {
     throw new Error("forward tag resolution requires the dev oxide env (EXPO_PUBLIC_OXIDE_ENV=dev)")
   }
-  const manifestResponse = await fetch(OXIDE_ENV_OVERRIDE.manifestUrl)
-  if (!manifestResponse.ok) {
-    throw new Error(`forward tag resolution: oxide manifest HTTP ${manifestResponse.status}`)
-  }
-  const { tuple } = extractOxideEnvTuple(await manifestResponse.json(), OXIDE_ENV_OVERRIDE.version)
+  const tuple = await loadOxideManifestTuple()
   if (!tuple.registry || !tuple.ensDomain) {
     throw new Error(
       "oxide manifest lacks the Registry surface (registry / ensDomain) — " +

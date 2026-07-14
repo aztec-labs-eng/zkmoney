@@ -35,8 +35,8 @@ function buildReceiveTx(overrides: Partial<TokenTransaction> = {}): TokenTransac
   return {
     action: "receive",
     token: {
-      name: "Obsidion USDC",
-      symbol: "USDC",
+      name: "Obsidion BOLD",
+      symbol: "BOLD",
       decimals: 6,
       logo: "x",
       price: 1,
@@ -99,7 +99,7 @@ describe("TransferReceiveNotificationProducer", () => {
       const e = entries[0]!
       expect(e.id).toBe("transfer:receive:0xtx-receive-1")
       expect(e.title).toBe("Transfer received")
-      expect(e.description).toBe("+5 USDC from alice")
+      expect(e.description).toBe("+5 BOLD from alice")
       expect(e.systemIcon).toBe("arrow.down.left")
       expect(e.severity).toBe("success")
       expect(e.target).toEqual({ type: "transfer.txDetail", txHash: "0xtx-receive-1" })
@@ -168,7 +168,7 @@ describe("TransferReceiveNotificationProducer", () => {
       globalEventEmitter.emitIncomingTransfer(buildReceiveTx({ from: "alice" }))
       await producer.flush()
 
-      expect(notificationStore.list()[0]!.description).toBe("+5 USDC from alice")
+      expect(notificationStore.list()[0]!.description).toBe("+5 BOLD from alice")
     })
 
     it("truncates the L2 address when no tag is known", async () => {
@@ -184,7 +184,7 @@ describe("TransferReceiveNotificationProducer", () => {
       await producer.flush()
 
       const desc = notificationStore.list()[0]!.description
-      expect(desc).toMatch(/^\+5 USDC from 0x/)
+      expect(desc).toMatch(/^\+5 BOLD from 0x/)
       // truncateMiddle with maxLength 15 produces "0x123...45678"-ish.
       expect(desc.length).toBeLessThan(40)
     })
@@ -232,7 +232,7 @@ describe("TransferReceiveNotificationProducer", () => {
         domain: "transfer",
         sourceId: "0xa",
         title: "Transfer received",
-        description: "+5 USDC from alice",
+        description: "+5 BOLD from alice",
         timestampMs: tx.timestamp,
         systemIcon: "arrow.down.left",
         severity: "success",
@@ -302,7 +302,7 @@ describe("resolveTransferNotificationTarget", () => {
       domain: "transfer",
       sourceId: tx.txHash,
       title: "Transfer received",
-      description: "+5 USDC from alice",
+      description: "+5 BOLD from alice",
       timestampMs: tx.timestamp,
       systemIcon: "arrow.down.left",
       severity: "success",
@@ -330,7 +330,7 @@ describe("resolveTransferNotificationTarget", () => {
       domain: "transfer",
       sourceId: "0xmissing",
       title: "Transfer received",
-      description: "+5 USDC from alice",
+      description: "+5 BOLD from alice",
       timestampMs: tx.timestamp,
       systemIcon: "arrow.down.left",
       severity: "success",
@@ -350,7 +350,7 @@ describe("resolveTransferNotificationTarget", () => {
       domain: "bridge",
       sourceId: "0x123",
       title: "Deposit",
-      description: "5 USDC arrived",
+      description: "5 BOLD arrived",
       timestampMs: 1,
       systemIcon: "x",
       severity: "success",
@@ -376,7 +376,7 @@ describe("registerTransferNotificationTargets", () => {
       domain: "transfer",
       sourceId: tx.txHash,
       title: "Transfer received",
-      description: "+5 USDC from alice",
+      description: "+5 BOLD from alice",
       timestampMs: tx.timestamp,
       systemIcon: "arrow.down.left",
       severity: "success",
@@ -397,7 +397,7 @@ describe("buildReceiveTxDetailDTO", () => {
       kind: "transferReceived",
       id: tx.txHash,
       transactionId: tx.txHash,
-      amountFormatted: "+5 USDC",
+      amountFormatted: "+5 BOLD",
       counterparty: "alice",
       state: { kind: "completed" },
       bottomAction: "none",

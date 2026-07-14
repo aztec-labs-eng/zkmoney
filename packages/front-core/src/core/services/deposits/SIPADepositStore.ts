@@ -47,7 +47,7 @@ export interface SIPADepositRecord {
   l1ChainId: number
   /** Decimal display amount (gross before the sweep, net once known). */
   amount: string
-  /** Token ticker for display ("USDC"). */
+  /** Token ticker for display ("BOLD"). */
   tokenSymbol: string
   /** Current phase. */
   phase: SIPADepositPhase
@@ -69,6 +69,8 @@ export interface SIPADepositRecord {
   claimedInboxIndexes?: string[]
   /** Net amount forwarded to the portal (gross − fee), raw token units. */
   netAmount?: string
+  /** Protocol deposit fee at funding time, raw token units. Stamped alongside the gross `amount`. */
+  fee?: string
   /** L1 deploy-and-sweep tx hash. */
   sweepTxHash?: Hash
   /** L2 claim (store_unclaimed_deposit consumer) tx hash, once one exists. */

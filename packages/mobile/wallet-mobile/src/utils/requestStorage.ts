@@ -30,7 +30,7 @@ export interface PaymentRequest {
   contactTag: string
   /** USD amount as a number. */
   amount: number
-  /** Asset symbol — currently always "USDC". */
+  /** Asset symbol — currently always "BOLD". */
   asset: string
   direction: RequestDirection
   status: RequestStatus
@@ -44,6 +44,9 @@ export interface PaymentRequest {
   tokenAddress?: string
   /** Raw amount in the token's base units (stringified). `"0"` = "any amount". */
   amountAtomic?: string
+  /** Decimal exponent `amountAtomic` was scaled by — keeps a re-shared link
+   * self-describing even after the ambient per-network decimals change. */
+  tokenDecimals?: number
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
   /** Hash of the L2 send that fulfilled this request. */

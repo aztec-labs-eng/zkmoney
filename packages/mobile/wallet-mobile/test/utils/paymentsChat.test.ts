@@ -56,7 +56,7 @@ function request(overrides: Partial<PaymentRequest>): PaymentRequest {
     id: "req-1",
     contactTag: "maria",
     amount: 10,
-    asset: "USDC",
+    asset: "BOLD",
     direction: "outgoing",
     status: "pending",
     createdAt: 1_700_000_000_000,
@@ -73,7 +73,7 @@ function sipaDeposit(overrides: Partial<SIPADepositRecord>): SIPADepositRecord {
     recoveryAddress: "0x0000000000000000000000000000000000000003",
     l1ChainId: 1,
     amount: "10",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     walletAddress: MARIA_ADDRESS,
     phase: "claimed",
     startTime: 1_700_000_000_000,
@@ -87,7 +87,7 @@ function withdrawal(overrides: Partial<WithdrawalRecord>): WithdrawalRecord {
     recipient: MARIA_ADDRESS,
     recipientProvenance: "deposit-attested",
     amount: "4",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     phase: "done",
     startTime: 1_700_000_001_000,
     ...overrides,
@@ -348,6 +348,22 @@ describe("buildChatMessages", () => {
         timeLabel: "Recovered",
       }),
     ])
+  })
+
+  it("shows the net (gross - fee) for a SIPA deposit with a persisted fee", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        sipaDeposits: [
+          sipaDeposit({
+            sipaAddress: "0x00000000000000000000000000000000000000b1",
+            phase: "funded",
+            amount: "100",
+            fee: "250000000000000000",
+          }),
+        ],
+      },
+    })
+    expect(result).toEqual([expect.objectContaining({ amount: "+$99.75" })])
   })
 
   it("maps a done L1 withdrawal into the recipient's contact chat as sent-confirmed", () => {

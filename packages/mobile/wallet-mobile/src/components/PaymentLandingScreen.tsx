@@ -38,6 +38,7 @@ import {
 } from "../../modules/native-ui"
 import { qrPayloadDisplayLabel } from "../utils/qrPayload"
 import { useQRHandshakeShare } from "../hooks/useQRHandshakeShare"
+import { formatUnits } from "viem"
 import { useQRHandshakeScan } from "../hooks/useQRHandshakeScan"
 import { buildBridgeTxDetailDTO, enrichTxDetailWithContact } from "../platform/bridge"
 import { SendFundsLinkNative } from "./SendFundsLinkNative"
@@ -124,7 +125,7 @@ export interface PaymentLandingScreenProps {
 export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const { obsidionAccount } = useAccountContext()
   const { rollupAddress, obsidionWallet } = useAztecContext()
-  const { usdcAsset, totalBalanceUsd } = useBalance()
+  const { boldAsset, totalBalanceUsd } = useBalance()
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { refresh: refreshTransactions, transactions } = useTransactions(obsidionAccount)
@@ -367,7 +368,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     [l1WalletContacts, sipaRecords],
   )
 
-  const l2UsdcBalance = useMemo(() => {
+  const l2BoldBalance = useMemo(() => {
     const parsed = parseFloat(totalBalanceUsd)
     return Number.isFinite(parsed) ? parsed : 0
   }, [totalBalanceUsd])
@@ -681,7 +682,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   const paymentFlow = usePaymentFlow({
     obsidionAccount,
-    usdcAsset,
+    boldAsset,
     tokenService,
     sendToken,
     rollupAddress,
@@ -966,6 +967,10 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       return
     }
     if (handledOpenRequestRef.current === openRequestParam) return
+    // Wait for the network context before touching the link — the guard below and
+    // the tag resolution both need it. This effect re-runs when rollupAddress
+    // arrives, so a cold-open before hydration is deferred, not processed blind.
+    if (!rollupAddress) return
     handledOpenRequestRef.current = openRequestParam
 
     let packet
@@ -984,6 +989,14 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       return
     }
 
+    // A link minted for another network scales its amount in that network's token
+    // decimals; rollupAddress is the same string the encoder stamps as networkId.
+    if (packet.networkId !== rollupAddress) {
+      Alert.alert("Wrong network", "This payment request is for a different network.")
+      router.setParams({ openRequest: undefined })
+      return
+    }
+
     const contact: SelectedContact = {
       id: packet.requesterTag,
       name: packet.requesterTag,
@@ -995,19 +1008,22 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     // the auto-add that fires when this link's fulfilling send confirms.
     linkAutoAddTagRef.current = packet.requesterTag
 
-    const usd = Number(packet.amountAtomic) / 1_000_000
-    if (packet.amountAtomic > 0n && Number.isFinite(usd)) {
+    // Scale by the link's own decimals — legacy (pre-v2) links omit them and were
+    // always 6-dp. formatUnits stays exact and never emits scientific notation,
+    // which the downstream amount parser can't read.
+    const amountStr = formatUnits(packet.amountAtomic, packet.tokenDecimals ?? 6)
+    if (packet.amountAtomic > 0n) {
       // Fixed-amount link → open the RequestPay review sheet (startConfirm arms
       // the lazy prepare gate). No stored row exists for a link, so a decline
       // signals the requester directly (`source: "link"`).
-      const amountLabel = `$${usd.toLocaleString("en-US", {
+      const amountLabel = `$${Number(amountStr).toLocaleString("en-US", {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })}`
       paymentFlow.startConfirm({
         mode: "send",
         contact,
-        amount: String(usd),
+        amount: amountStr,
         fulfillsRequestId: packet.requestId,
       })
       requestPayReachedHandoffRef.current = false
@@ -1015,7 +1031,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         requestId: packet.requestId,
         requesterTag: packet.requesterTag,
         contact,
-        amount: String(usd),
+        amount: amountStr,
         amountLabel,
         dateLabel: formatRequestDateLabel(Date.now(), Date.now()),
         note: packet.note || undefined,
@@ -1036,7 +1052,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     setAmountFlowVisible(true)
     router.setParams({ openRequest: undefined })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openRequestParam])
+  }, [openRequestParam, rollupAddress])
 
   // Stored incoming request → RequestPay sheet. Task 5's Send actions (Home
   // card, pending/activity rows) route here as `?openRequestId=<id>`. A row that
@@ -1436,7 +1452,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       {variant === "send" && (
         <WithdrawFlowNative
           ref={withdrawRef}
-          balance={l2UsdcBalance}
+          balance={l2BoldBalance}
           recentWallets={recentWithdrawWallets}
           currentUserName={currentUserName}
           currentUserHandle={currentUserHandle}

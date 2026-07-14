@@ -48,7 +48,7 @@ const WALLETCONNECT_ROW_ID = "walletconnect"
 export type WithdrawTxStatus = "pending" | "completed" | "failed"
 
 export interface UseWithdrawIntegrationOptions {
-  /** Current L2 balance in token units (USDC). Passed through to the amount screen. */
+  /** Current L2 balance in token units (BOLD). Passed through to the amount screen. */
   balance: number
   /**
    * expo-router path to route the external-wallet deep-link return back to (the
@@ -420,7 +420,7 @@ export function useWithdrawIntegration(
         recipient: checksummed,
         recipientAlias: alias || undefined,
         recipientProvenance: event.nativeEvent.provenance,
-        tokenSymbol: "USDC",
+        tokenSymbol: "BOLD",
       })
       // Persist the named recipient so it appears under "Recent" next time
       // (the recentWithdrawWallets memo reads these l1WalletContacts). Only

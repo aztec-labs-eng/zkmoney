@@ -18,6 +18,9 @@ struct ReceiveConfirmSheet: View {
     let amountText: String
     let currency: String
     let networkName: String
+    /// Formatted fee + net, present only when the gross clears a known fee.
+    var feeText: String? = nil
+    var netText: String? = nil
     var onBack: () -> Void = {}
     var onConfirm: () -> Void = {}
 
@@ -91,8 +94,11 @@ struct ReceiveConfirmSheet: View {
     private var detailsCard: some View {
         VStack(spacing: 20) {
             row("Date", dateText)
-            row("Fees", "Free")
-            row("Estimated time", "~15 minutes")
+            row("Estimated time", "3 mins")
+            row("Fees", feeText ?? "Free")
+            if let netText {
+                row("You'll receive", netText)
+            }
             Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
             row("Amount", amountText, emphasized: true)
         }
@@ -112,7 +118,7 @@ struct ReceiveConfirmSheet: View {
                 Text("Token").font(.scaledSen(14)).foregroundColor(AppTheme.secondaryText)
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
+                    Image("bold-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
                     Text(currency).font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
                 }
             }
@@ -164,7 +170,7 @@ struct ReceiveConfirmSheet: View {
             ReceiveConfirmSheet(
                 fromAddress: "0x4a88F2(...)0E3d6A9f",
                 amountText: "$100",
-                currency: "USDC",
+                currency: "BOLD",
                 networkName: "Ethereum (ERC20)"
             )
             .background(AppTheme.sheetSurface)

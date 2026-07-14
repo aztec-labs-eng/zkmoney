@@ -31,7 +31,7 @@ import {
   type SipaResolverRecord,
 } from "@obsidion/sdk"
 
-import { PREFERRED_RESOLVER_OWNER } from "./oxideRegistrationDeps"
+import { RESOLVER_SELECTION_POLICY } from "./oxideRegistrationDeps"
 
 /** The narrow PXE surface the setup drives. */
 export interface SipaDiscoveryPxe {
@@ -80,14 +80,15 @@ export async function setupSipaDiscovery(deps: {
     publicClient as unknown as Parameters<typeof fetchSipaResolverRecords>[0],
     registry as Parameters<typeof fetchSipaResolverRecords>[1],
   )
-  // resolverSignup is permissionless, so match the gateway URL too and prefer
-  // the known Labs operator EOA — a squatter can copy every record field
-  // except the owner key.
+  // resolverSignup is permissionless, so match the gateway URL too and apply the
+  // shared per-network anti-squatter policy — a squatter can copy every record
+  // field except the owner key (testnet prefers the known operator; mainnet
+  // fails closed on ambiguity).
   const resolver = selectManifestSipaResolver(records, {
     pool,
     depositFeeStore,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
-    preferredOwner: PREFERRED_RESOLVER_OWNER,
+    ...RESOLVER_SELECTION_POLICY,
   })
   await pxe.registerSender(AztecAddress.fromString(resolver.l2Address))
 

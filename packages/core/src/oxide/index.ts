@@ -50,7 +50,10 @@ export class OxideManifestValidationError extends Error {}
  *      aren't in the local registry and the deploy would skip contracts that
  *      aren't actually on-chain.
  *   2. explicit override: a profile forces it; `null` disables.
- *   3. default: `OXIDE_ENV_PROFILES[network]` (sandbox/mainnet have none).
+ *   3. default: `OXIDE_ENV_PROFILES[network]` — only testnet has a baked
+ *      default. Sandbox and mainnet get their profile from the override arm
+ *      (step 2): sandbox via the local-smoke selector, mainnet env-supplied
+ *      (`EXPO_PUBLIC_OXIDE_*_MAINNET`, Design B).
  */
 export function resolveOxideEnvProfile(
   network: Network | undefined,
@@ -77,6 +80,25 @@ function requirePattern(value: unknown, pattern: RegExp, field: string): string 
   return value
 }
 
+/** True for `0x0`, `0x00…0` — any all-zero hex string. */
+export function isAllZeroHex(value: string): boolean {
+  return /^0x0+$/i.test(value)
+}
+
+/** L1 address that is well-formed AND not the zero address (a zero address is truthy). */
+export function requireNonZeroL1Address(value: unknown, field: string): string {
+  const v = requirePattern(value, L1_ADDRESS, field)
+  if (isAllZeroHex(v)) throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
+  return v
+}
+
+/** L2 address that is well-formed AND not the zero address. */
+export function requireNonZeroL2Address(value: unknown, field: string): string {
+  const v = requirePattern(value, L2_ADDRESS, field)
+  if (isAllZeroHex(v)) throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
+  return v
+}
+
 function requireHttpUrl(value: unknown, field: string): string {
   if (typeof value !== "string") {
     throw new OxideManifestValidationError(`oxide env registry: ${field} is not a string`)
@@ -98,6 +120,58 @@ function optionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined
 }
 
+export interface ExtractOxideEnvTupleOptions {
+  /**
+   * Enforce the strict mainnet (`prod.json`) schema: the a1/SIPA/fee address
+   * surface present as well-formed NON-ZERO addresses and a numeric
+   * `rollupVersion`. `accountFactory`/`entryPoint`/`ensDomain` are NOT required
+   * here — the app hardcodes entryPoint/ensDomain and reads the self-deployed
+   * factory from the address registry. Off for testnet/staging/dev/sandbox,
+   * which tolerate the leaner tuple.
+   */
+  requireProdSchema?: boolean
+  /**
+   * When set, the manifest's `gitSha` MUST equal this or extraction throws —
+   * mainnet enforces same-sha parity fatally (vs the non-blocking drift WARN
+   * OxideEnvRegistryClient emits for testnet/staging).
+   */
+  expectedGitSha?: string
+}
+
+/**
+ * Apply the strict mainnet gate to an already-extracted tuple. Split out from
+ * extractOxideEnvTuple so the cached-tuple path — which restores a persisted
+ * OxideEnvTuple without re-parsing the raw manifest — can reuse the exact same
+ * checks, so a stale/mismatched cached tuple cannot go live on mainnet.
+ */
+export function assertProdOxideTuple(tuple: OxideEnvTuple, opts: ExtractOxideEnvTupleOptions): void {
+  if (opts.requireProdSchema) {
+    if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: mainnet manifest has a missing or non-numeric rollupVersion ` +
+          `(got ${JSON.stringify(tuple.rollupVersion)})`,
+      )
+    }
+    // a1 / tag resolution reads registry; SIPA + fee wiring reads pool /
+    // depositFeeStore / resolverGatewayUrl / l2SipaBroadcaster; token/portal/l2Token
+    // are the base tuple. All must be well-formed and non-zero on mainnet.
+    requireNonZeroL1Address(tuple.registry, "registry")
+    requireNonZeroL1Address(tuple.pool, "pool")
+    requireNonZeroL1Address(tuple.depositFeeStore, "depositFeeStore")
+    requireNonZeroL2Address(tuple.l2SipaBroadcaster, "l2SipaBroadcaster")
+    requireHttpUrl(tuple.resolverGatewayUrl, "resolverGatewayUrl")
+    requireNonZeroL1Address(tuple.token, "token")
+    requireNonZeroL1Address(tuple.portal, "portal")
+    requireNonZeroL2Address(tuple.l2Token, "l2Token")
+  }
+  if (opts.expectedGitSha && tuple.gitSha !== opts.expectedGitSha) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: mainnet manifest gitSha ${JSON.stringify(tuple.gitSha)} != expected ` +
+        `${JSON.stringify(opts.expectedGitSha)} — same-sha parity is enforced on mainnet.`,
+    )
+  }
+}
+
 /**
  * Validate an env-registry manifest (schema v2) and extract the pinned
  * version's `current` tuple plus its parsed timestamp. Throws
@@ -112,6 +186,7 @@ function optionalString(value: unknown): string | undefined {
 export function extractOxideEnvTuple(
   manifest: unknown,
   version: string,
+  opts?: ExtractOxideEnvTupleOptions,
 ): { tuple: OxideEnvTuple; timestampMs: number } {
   if (!isRecord(manifest)) {
     throw new OxideManifestValidationError("oxide env registry: manifest is not an object")
@@ -186,5 +261,6 @@ export function extractOxideEnvTuple(
     frozenNotesRefundVkSha256: optionalString(current.frozenNotesRefundVkSha256),
     frozenDepositRefundVkSha256: optionalString(current.frozenDepositRefundVkSha256),
   }
+  if (opts) assertProdOxideTuple(tuple, opts)
   return { tuple: Object.freeze(tuple), timestampMs }
 }

@@ -97,7 +97,7 @@ export interface WithdrawalRecord {
    */
   rawAmount?: string
 
-  /** Token ticker for display ("USDC"). */
+  /** Token ticker for display ("BOLD"). */
   tokenSymbol: string
 
   /**

@@ -12,12 +12,14 @@
 import { useCallback } from "react"
 import { type Hex, type PublicClient, createPublicClient, http } from "viem"
 import { useAccountContext } from "@obsidion/front-core"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { ContractService } from "@obsidion/sdk"
+import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 
 import {
   ACCOUNT_SERVICE_TEST_MODE,
   ACCOUNT_SERVICE_URL,
   L1_RPC_URL,
+  NETWORK,
   OXIDE_ENV_OVERRIDE,
 } from "../config"
 import { TARGET_CHAIN } from "../wallet/config"
@@ -28,6 +30,7 @@ import {
   createOxideL1Reader,
   fetchSignupResolver,
   oxideEnvFromTuple,
+  resolveOxideAccountFactory,
   resolveStoredR1Key,
 } from "../platform/oxide/oxideRegistrationDeps"
 import {
@@ -68,16 +71,9 @@ export function useOxideAccountRegistration() {
       const l2Address = account?.getAddress().toString()
       if (!l2Address) throw new Error("a1 onboarding: account address unavailable")
 
-      // Resolve the a1 env tuple from the pinned dev manifest (one-shot fetch,
-      // same extractor ContractService uses at runtime).
-      const manifestResponse = await fetch(OXIDE_ENV_OVERRIDE.manifestUrl)
-      if (!manifestResponse.ok) {
-        throw new Error(`a1 onboarding: oxide manifest HTTP ${manifestResponse.status}`)
-      }
-      const { tuple } = extractOxideEnvTuple(
-        await manifestResponse.json(),
-        OXIDE_ENV_OVERRIDE.version,
-      )
+      // Resolve the a1 env tuple from the pinned manifest via the shared loader
+      // (mainnet prod gate applied; testnet/sandbox unchanged).
+      const tuple = await loadOxideManifestTuple()
       const publicClient = createPublicClient({
         chain: TARGET_CHAIN,
         transport: http(L1_RPC_URL),
@@ -88,9 +84,17 @@ export function useOxideAccountRegistration() {
       // deployment rolls, and a stale owner in the user record makes every resolve
       // of the tag revert with `Registry__ResolverNotFound`.
       const resolver = await fetchSignupResolver(publicClient, tuple)
+      // On mainnet the factory is our self-deployed OxideAccountFactory read from the
+      // published registry (prod.json's is zero); on testnet it stays the manifest's.
+      const accountFactory = await resolveOxideAccountFactory({
+        network: NETWORK,
+        tuple,
+        getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
+      })
       const env = oxideEnvFromTuple(tuple, {
         resolver,
         l1ChainId: TARGET_CHAIN.id,
+        accountFactory,
       })
       const accountService = new AccountServiceClient(ACCOUNT_SERVICE_URL, {
         timeoutMs: A1_HTTP_TIMEOUT_MS,

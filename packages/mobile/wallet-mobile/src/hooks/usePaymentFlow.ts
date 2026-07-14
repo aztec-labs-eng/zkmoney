@@ -7,12 +7,13 @@ import {
   RequestBroadcaster,
   TxRaceStorage,
   getEstTime,
-  ASSET_CONSTANTS,
+  resolveAssetConstants,
   type Token as TokenSDK,
 } from "@obsidion/front-core"
 import {
   QueueStatus,
   ContractService,
+  Network,
   ObsidionWallet,
   nextOperationId,
   SubmittedPendingRecordPersistError,
@@ -35,6 +36,9 @@ import { peekBroadcastQueue } from "../backend/transactions/sharedBroadcastQueue
 import { type Deferred, fingerprint } from "./lazyStart"
 import { routeConfirmDismiss, useLazyPrepare } from "./useLazyPrepare"
 import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
+import { parseUnits } from "viem"
+import { NETWORK } from "../config"
+import { TOKEN_DECIMALS } from "../wallet/config"
 
 // "handed-off": the wallet's `result.txHash` has resolved
 // (post-submit + post-persist), so the modal can dismiss to home; the activity
@@ -84,6 +88,8 @@ interface AddOutgoingArgs {
   contactTag: string
   amount: number
   asset: string
+  amountAtomic?: string
+  tokenDecimals?: number
 }
 
 /**
@@ -95,11 +101,11 @@ interface AddOutgoingArgs {
  */
 function buildParkedProveInputsCandidate(args: {
   flowContact: SelectedContact | null
-  usdcAsset: any
+  boldAsset: any
   enteredAmount: string
 }): ParkedProveInputs | null {
-  const { flowContact, usdcAsset, enteredAmount } = args
-  if (!flowContact || !usdcAsset) return null
+  const { flowContact, boldAsset, enteredAmount } = args
+  if (!flowContact || !boldAsset) return null
   const recipient = flowContact.address
   if (!recipient) return null
   const numericAmount = Number(enteredAmount)
@@ -108,14 +114,14 @@ function buildParkedProveInputsCandidate(args: {
   // values; here we have the SDK-friendly string form. The wallet only calls
   // `.toString()` on the address — it never inspects the runtime class —
   // so a type assertion is safe. Tests use the same shape.
-  const decimals = usdcAsset?.decimals ?? 6
+  const decimals = boldAsset?.decimals ?? TOKEN_DECIMALS
   const amountUnits = BigInt(Math.round(numericAmount * 10 ** decimals))
   type SendInputs = Extract<ParkedProveInputs, { kind: "send" }>
   return {
     kind: "send",
     recipient: recipient as unknown as SendInputs["recipient"],
     amount: amountUnits,
-    assetAddress: usdcAsset.address as unknown as SendInputs["assetAddress"],
+    assetAddress: boldAsset.address as unknown as SendInputs["assetAddress"],
     feeMethodKind: "zkapp-attest",
   }
 }
@@ -151,7 +157,7 @@ function safeIsRaceInPrep(txHash: string): boolean {
 // drift.
 interface UsePaymentFlowArgs {
   obsidionAccount: { getAddress: () => unknown } | null | undefined
-  usdcAsset: any
+  boldAsset: any
   tokenService: any
   sendToken: (
     token: TokenSDK,
@@ -250,7 +256,7 @@ interface UsePaymentFlowArgs {
  */
 export function usePaymentFlow({
   obsidionAccount,
-  usdcAsset,
+  boldAsset,
   tokenService,
   sendToken,
   rollupAddress,
@@ -713,7 +719,7 @@ export function usePaymentFlow({
     // pre-signature failure from a post-hand-off background failure.
     signedHandoffRef.current = false
 
-    if (!usdcAsset || !obsidionAccount || !tokenService || !flowContact) {
+    if (!boldAsset || !obsidionAccount || !tokenService || !flowContact) {
       Alert.alert("Error", "Account, token, or token service not available")
       confirmInFlightRef.current = false
       return
@@ -839,13 +845,13 @@ export function usePaymentFlow({
       })
 
       const tokenInTx = {
-        address: usdcAsset.address,
-        name: usdcAsset.name,
-        symbol: usdcAsset.symbol,
-        decimals: usdcAsset.decimals,
-        logo: usdcAsset.logo,
+        address: boldAsset.address,
+        name: boldAsset.name,
+        symbol: boldAsset.symbol,
+        decimals: boldAsset.decimals,
+        logo: boldAsset.logo,
         amount: parseFloat(enteredAmount),
-        price: usdcAsset.price,
+        price: boldAsset.price,
       }
 
       // Synth row MUST exist before sendToken dispatches so the bridge in
@@ -879,10 +885,10 @@ export function usePaymentFlow({
       }
 
       const tokenSDK: TokenSDK = {
-        address: usdcAsset.address,
-        name: usdcAsset.name,
-        symbol: usdcAsset.symbol,
-        decimals: usdcAsset.decimals,
+        address: boldAsset.address,
+        name: boldAsset.name,
+        symbol: boldAsset.symbol,
+        decimals: boldAsset.decimals,
       }
 
       // AWAIT sendToken so the modal stays mounted through prove + submit
@@ -988,9 +994,9 @@ export function usePaymentFlow({
               amount: sentAmount,
             },
             token: {
-              address: usdcAsset.address,
-              symbol: usdcAsset.symbol,
-              decimals: usdcAsset.decimals,
+              address: boldAsset.address,
+              symbol: boldAsset.symbol,
+              decimals: boldAsset.decimals,
             },
             networkId: rollupAddress ?? "",
             queue,
@@ -1194,7 +1200,7 @@ export function usePaymentFlow({
       confirmContextRef.current = null
     }
   }, [
-    usdcAsset,
+    boldAsset,
     obsidionAccount,
     tokenService,
     flowContact,
@@ -1215,7 +1221,7 @@ export function usePaymentFlow({
   // `useLazyPrepare` and wired here (render-phase) rather than passed as a
   // constructor arg. The hook reads the latest runner via its own ref, so the
   // prepare effect never depends on `startSend`'s churning identity (its deps
-  // include `usdcAsset`, whose object identity changes on every balance refresh).
+  // include `boldAsset`, whose object identity changes on every balance refresh).
   registerRunPrepare(startSend)
 
   // ─── Confirm tap ─────────────────────────────────────────────────────────
@@ -1236,30 +1242,30 @@ export function usePaymentFlow({
   // the speculative prepare on leaving "confirm" (dismiss → "amount"; or
   // confirm → "sending", where teardown no-ops because phase is "confirmed")
   // and on unmount.
-  // Stable primitives the prepare effect keys on. `usdcAsset` (a fresh object
+  // Stable primitives the prepare effect keys on. `boldAsset` (a fresh object
   // from a [assets] memo) and `flowContact` churn identity on balance refreshes,
   // but only their address/tag are load-bearing here — depending on the stable
   // strings keeps the single-flight fingerprint from being re-armed by
   // incidental re-renders.
-  const usdcAddress = usdcAsset?.address
+  const boldAddress = boldAsset?.address
   const contactTag = flowContact?.tag
 
   useEffect(() => {
     if (flowMode !== "send" || flowStep !== "confirm") return
-    if (!usdcAddress || !obsidionAccount || !tokenService || !contactTag) return
+    if (!boldAddress || !obsidionAccount || !tokenService || !contactTag) return
     // Don't speculate while a prior send is still in flight / draining — mirrors
     // startSend's own double-tap/drain guard. Without this, the effect could set
     // a "speculative" gate that startSend then refuses to start, hanging the
     // Confirm tap that later resolves that dead gate.
     if (confirmInFlightRef.current || confirmContextRef.current !== null) return
-    armPrepare(fingerprint(contactTag, enteredAmount, usdcAddress))
+    armPrepare(fingerprint(contactTag, enteredAmount, boldAddress))
     return () => {
       teardownPrepare("left-confirm")
     }
   }, [
     flowMode,
     flowStep,
-    usdcAddress,
+    boldAddress,
     obsidionAccount,
     tokenService,
     contactTag,
@@ -1285,7 +1291,17 @@ export function usePaymentFlow({
     setFlowError("")
     requestFinalizingRef.current = true
     try {
-      await addOutgoingRequest({ contactTag: flowContact.tag, amount, asset: "USDC" })
+      // Exact base units from the entered value — the contact numpad caps at
+      // 2 dp, so String(amount) round-trips exactly and parseUnits avoids the
+      // float error of Math.round(amount * 10 ** decimals) at 18 dp.
+      const amountAtomic = parseUnits(String(amount), TOKEN_DECIMALS).toString()
+      await addOutgoingRequest({
+        contactTag: flowContact.tag,
+        amount,
+        asset: "BOLD",
+        amountAtomic,
+        tokenDecimals: TOKEN_DECIMALS,
+      })
       setFlowStep("amount")
       setEnteredAmount("")
       setFlowContact(null)
@@ -1326,17 +1342,17 @@ export function usePaymentFlow({
       // Refresh balance + transactions before firing the page callback so the
       // page returns to a fresh state.
       refreshTransactions()
-      const usdc = ASSET_CONSTANTS.USDC
-      const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
-      if (usdcAddr) {
+      const bold = resolveAssetConstants(NETWORK as Network).BOLD
+      const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+      if (tokenAddr) {
         loadAssets({
           bypassLoadingCheck: true,
           tokensToUpdateBalance: [
             {
-              address: usdcAddr.toString(),
-              symbol: usdc.symbol,
-              decimals: usdc.decimals,
-              name: usdc.name,
+              address: tokenAddr.toString(),
+              symbol: bold.symbol,
+              decimals: bold.decimals,
+              name: bold.name,
             },
           ],
         })
@@ -1368,8 +1384,8 @@ export function usePaymentFlow({
   // same logic without TDZ-referencing this memo.
   const candidateInputs = useMemo<ParkedProveInputs | null>(() => {
     if (!wallet) return null
-    return buildParkedProveInputsCandidate({ flowContact, usdcAsset, enteredAmount })
-  }, [wallet, flowContact, usdcAsset, enteredAmount])
+    return buildParkedProveInputsCandidate({ flowContact, boldAsset, enteredAmount })
+  }, [wallet, flowContact, boldAsset, enteredAmount])
 
   const isParkedMatch = useMemo<boolean>(() => {
     if (!wallet || !candidateInputs) return false
@@ -1458,14 +1474,14 @@ export function usePaymentFlow({
   // ─── Derived ─────────────────────────────────────────────────────────────
 
   const balance = useMemo(() => {
-    const bal = (usdcAsset as any)?.balance
+    const bal = (boldAsset as any)?.balance
     if (typeof bal === "number") return bal
     if (typeof bal === "string") {
       const n = parseFloat(bal)
       return Number.isFinite(n) ? n : 0
     }
     return 0
-  }, [usdcAsset])
+  }, [boldAsset])
 
   const successCopy = useMemo(() => {
     if (flowMode === "request") {
