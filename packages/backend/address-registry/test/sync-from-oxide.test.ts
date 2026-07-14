@@ -78,7 +78,7 @@ function prodManifest(overrides: Record<string, unknown> = {}): Record<string, u
           enclaveUrl: ENCLAVE_URL,
           rollupVersion: "4127419662",
           pool: "0x1111111111111111111111111111111111111111",
-          l2SipaBroadcaster: "0x2222222222222222222222222222222222222222",
+          l2SipaBroadcaster: "0x2222222222222222222222222222222222222222222222222222222222222222",
         },
       },
     },
@@ -426,7 +426,7 @@ describe("syncFromOxide", () => {
         expectedGitSha: PROD_SHA,
         fetchImpl: okFetch(baseValidNonProd),
       }),
-    ).rejects.toThrow(/missing required field/)
+    ).rejects.toThrow(/missing or malformed/)
     expect(readFileSync(registryPath, "utf8")).toBe(before)
   })
 

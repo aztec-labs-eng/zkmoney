@@ -179,12 +179,25 @@ describe("ContractService", () => {
     expect(l1.resolver).toBeUndefined()
   })
 
-  // Mainnet reads token/portal from the oxide manifest tuple; the registry
-  // block carries empty placeholders. Without a tuple those placeholders must
-  // fail closed rather than boot flows against "".
+  // Mainnet reads token/portal from the oxide manifest tuple. Without a tuple,
+  // empty or zero registry values must fail closed rather than boot flows
+  // against "" — asserted on synthetic registries so the tests hold regardless
+  // of what the committed registry file carries.
   describe("mainnet L1 fail-closed", () => {
     it("throws when token/portal are empty and no oxide tuple resolves", async () => {
-      const service = buildService({ fetchFunction: fileFetch, network: Network.MAINNET })
+      const emptyRegistry = {
+        ...registryJson,
+        l1Addresses: {
+          ...registryJson.l1Addresses,
+          mainnet: { token: "", portal: "", factory: "" },
+        },
+      }
+      const emptyFetch: FetchFunction = async () =>
+        new Response(JSON.stringify(emptyRegistry), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      const service = buildService({ fetchFunction: emptyFetch, network: Network.MAINNET })
       await expect(service.getL1Addresses()).rejects.toThrow(/mainnet L1 token/)
     })
 
