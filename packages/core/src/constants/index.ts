@@ -223,8 +223,11 @@ const _env = (name: string): string | undefined =>
 
 export const WALLET_URL = "https://app.obsidion.xyz"
 
+// export const EMAIL_REGISTRY_URL =
+//   _env("EMAIL_REGISTRY_URL") || "https://registry.obsidion.xyz/email"
+
 export const EMAIL_REGISTRY_URL =
-  _env("EMAIL_REGISTRY_URL") || "https://registry.obsidion.xyz/email"
+  _env("EMAIL_REGISTRY_URL") || "https://email-registry.prod.zk.money/email"
 
 export const GOOGLE_CLIENT_ID =
   _env("GOOGLE_CLIENT_ID") ||
