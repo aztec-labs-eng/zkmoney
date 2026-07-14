@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use acvm::acir::circuit::Program;
 use acvm::acir::native_types::{Witness, WitnessMap, WitnessStack};
 use acvm::brillig_vm::brillig::{ForeignCallParam, ForeignCallResult};
-use acvm::pwg::{ForeignCallWaitInfo, ACVMStatus, ACVM};
+use acvm::pwg::{ForeignCallWaitInfo, ACVMStatus, ACVM, OpcodeResolutionError, ResolvedAssertionPayload};
 use acvm::{AcirField, FieldElement};
 use bn254_blackbox_solver::Bn254BlackBoxSolver;
 use serde::{Deserialize, Serialize};
@@ -97,6 +97,82 @@ fn foreign_call_to_json(foreign_call: &ForeignCallWaitInfo<FieldElement>) -> Vec
         name: foreign_call.function.clone(),
         args,
     }]
+}
+
+// ============================================================================
+// Assertion Error Extraction
+// ============================================================================
+
+#[derive(Serialize)]
+struct SerializedAssertionPayload {
+    selector: String,
+    data: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct ExecutionErrorDetail {
+    message: String,
+    #[serde(rename = "rawAssertionPayload", skip_serializing_if = "Option::is_none")]
+    raw_assertion_payload: Option<SerializedAssertionPayload>,
+}
+
+/// Custom error type that carries optional serialized error data for the JSI bridge
+struct CircuitError {
+    _message: String,
+    /// JSON-encoded ExecutionErrorDetail, to be written to the output buffer
+    error_json: Vec<u8>,
+}
+
+/// Extract assertion payload from OpcodeResolutionError and produce a CircuitError
+/// with serialized error details (message + optional rawAssertionPayload).
+fn extract_circuit_error(error: OpcodeResolutionError<FieldElement>) -> CircuitError {
+    let (message, payload) = match &error {
+        OpcodeResolutionError::UnsatisfiedConstrain { payload: Some(payload), .. }
+        | OpcodeResolutionError::BrilligFunctionFailed { payload: Some(payload), .. } => {
+            match payload {
+                ResolvedAssertionPayload::Raw(raw) => {
+                    let serialized = SerializedAssertionPayload {
+                        selector: raw.selector.as_u64().to_string(),
+                        data: raw.data.iter().map(|f| format!("0x{}", f.to_hex())).collect(),
+                    };
+                    (format!("Assertion failed"), Some(serialized))
+                }
+                ResolvedAssertionPayload::String(msg) => {
+                    (format!("Assertion failed: {}", msg), None)
+                }
+            }
+        }
+        _ => (format!("{}", error), None),
+    };
+
+    let detail = ExecutionErrorDetail {
+        message: message.clone(),
+        raw_assertion_payload: payload,
+    };
+
+    let error_json = serde_json::to_vec(&detail).unwrap_or_else(|_| {
+        // Fallback: just the message
+        serde_json::to_vec(&ExecutionErrorDetail {
+            message: message.clone(),
+            raw_assertion_payload: None,
+        }).unwrap()
+    });
+
+    CircuitError { _message: message, error_json }
+}
+
+/// Write error data to the FFI output buffer. Returns false (the FFI return value).
+fn write_error_to_output(
+    error: CircuitError,
+    result_msgpack_ptr: *mut *mut c_uchar,
+    result_msgpack_len: *mut usize,
+) -> bool {
+    let boxed = error.error_json.into_boxed_slice();
+    unsafe {
+        *result_msgpack_len = boxed.len();
+        *result_msgpack_ptr = Box::into_raw(boxed) as *mut c_uchar;
+    }
+    false // Still indicates failure
 }
 
 // ============================================================================
@@ -224,7 +300,7 @@ pub extern "C" fn acvm_exec_protocol_jsi(
             .map_err(|e| format!("Failed to parse ACIR: {:?}", e))?;
         
         // Execute protocol circuit
-        let blackbox_solver = Bn254BlackBoxSolver(false);
+        let blackbox_solver = Bn254BlackBoxSolver;
         let main_circuit = &program.functions[0];
         let mut acvm = ACVM::new(
             &blackbox_solver,
@@ -316,17 +392,18 @@ pub extern "C" fn acvm_begin_user_jsi(
     let result = std::panic::catch_unwind(|| {
         let acir_bytes = unsafe { std::slice::from_raw_parts(acir_ptr, acir_len) };
         let witness_msgpack = unsafe { std::slice::from_raw_parts(witness_msgpack_ptr, witness_msgpack_len) };
-        
-        let initial_witness = msgpack_to_witness_map(witness_msgpack)?;
-        
+
+        let initial_witness = msgpack_to_witness_map(witness_msgpack)
+            .map_err(|e| CircuitError { _message: e.clone(), error_json: serde_json::to_vec(&ExecutionErrorDetail { message: e, raw_assertion_payload: None }).unwrap() })?;
+
         let program = Program::deserialize_program(acir_bytes)
-            .map_err(|e| format!("Failed to parse ACIR: {:?}", e))?;
-        
+            .map_err(|e| { let msg = format!("Failed to parse ACIR: {:?}", e); CircuitError { _message: msg.clone(), error_json: serde_json::to_vec(&ExecutionErrorDetail { message: msg, raw_assertion_payload: None }).unwrap() } })?;
+
         // Leak program and blackbox_solver to get 'static lifetimes (required by ACVM)
         let program_box = Box::new(program);
         let program_ref: &'static Program<FieldElement> = Box::leak(program_box);
-        
-        let blackbox_solver = Bn254BlackBoxSolver(false);
+
+        let blackbox_solver = Bn254BlackBoxSolver;
         let mut acvm = ACVM::new(
             Box::leak(Box::new(blackbox_solver)),
             &program_ref.functions[0].opcodes,
@@ -334,16 +411,16 @@ pub extern "C" fn acvm_begin_user_jsi(
             &program_ref.unconstrained_functions,
             &program_ref.functions[0].assert_messages,
         );
-        
+
         // Try to solve immediately
         let status = acvm.solve();
-        
+
         let result = match status {
             ACVMStatus::Solved => {
                 let witness_stack = acvm.finalize();
-                
+
                 let return_witness: Vec<u32> = program_ref.functions[0].return_values.0.iter().map(|w| w.witness_index()).collect();
-                
+
                 // Check if all return witnesses are present
                 for idx in &return_witness {
                     let witness = Witness(*idx);
@@ -351,10 +428,10 @@ pub extern "C" fn acvm_begin_user_jsi(
                         eprintln!("[acvm_begin_user_jsi] ⚠️ WARNING: Return witness index {} NOT FOUND in witness stack!", idx);
                     }
                 }
-                
+
                 // Convert witness to binary format (FAST!)
                 let partial_witness_binary = witness_map_to_binary(&witness_stack);
-                
+
                 BeginOrResumeResult::Done {
                     done: true,
                     partial_witness_binary,
@@ -362,11 +439,9 @@ pub extern "C" fn acvm_begin_user_jsi(
                 }
             }
             ACVMStatus::RequiresForeignCall(foreign_call) => {
-                // eprintln!("[acvm_begin_user_jsi] ⏸️ Circuit requires oracle call: {}", foreign_call.function);
-                // Need to store state - create state after getting foreign_call
                 let token = Uuid::new_v4().to_string();
                 let requests = foreign_call_to_json(&foreign_call);
-                
+
                 let witness_stack = WitnessStack::default();
                 let state = Box::new(ExecutionState {
                     program: unsafe { std::ptr::read(program_ref as *const _) },
@@ -374,9 +449,9 @@ pub extern "C" fn acvm_begin_user_jsi(
                     acvm,
                     _witness_stack: witness_stack,
                 });
-                
+
                 EXECUTIONS.lock().unwrap().insert(token.clone(), state);
-                
+
                 BeginOrResumeResult::Pending {
                     done: false,
                     token,
@@ -385,21 +460,22 @@ pub extern "C" fn acvm_begin_user_jsi(
             }
             ACVMStatus::Failure(error) => {
                 eprintln!("[acvm_begin_user_jsi] ❌ Execution failed: {:?}", error);
-                return Err(format!("Execution failed: {:?}", error));
+                return Err(extract_circuit_error(error));
             }
             _ => {
                 eprintln!("[acvm_begin_user_jsi] ❌ Unexpected ACVM status");
-                return Err("Unexpected ACVM status".to_string());
+                let msg = "Unexpected ACVM status".to_string();
+                return Err(CircuitError { _message: msg.clone(), error_json: serde_json::to_vec(&ExecutionErrorDetail { message: msg, raw_assertion_payload: None }).unwrap() });
             }
         };
-        
+
         // Use to_vec_named to create MessagePack maps (not tuples) - critical for JS decoding!
         let result_msgpack = rmp_serde::to_vec_named(&result)
-            .map_err(|e| format!("Failed to serialize result: {}", e))?;
+            .map_err(|e| { let msg = format!("Failed to serialize result: {}", e); CircuitError { _message: msg.clone(), error_json: serde_json::to_vec(&ExecutionErrorDetail { message: msg, raw_assertion_payload: None }).unwrap() } })?;
 
         Ok(result_msgpack)
     });
-    
+
     match result {
         Ok(Ok(msgpack_data)) => {
             let boxed = msgpack_data.into_boxed_slice();
@@ -409,9 +485,9 @@ pub extern "C" fn acvm_begin_user_jsi(
             }
             true
         }
-        Ok(Err(e)) => {
-            eprintln!("[acvm_begin_user_jsi] ERROR: {}", e);
-            false
+        Ok(Err(circuit_error)) => {
+            eprintln!("[acvm_begin_user_jsi] ERROR (with detail)");
+            write_error_to_output(circuit_error, result_msgpack_ptr, result_msgpack_len)
         }
         Err(e) => {
             eprintln!("[acvm_begin_user_jsi] PANIC: {:?}", e);
@@ -438,74 +514,73 @@ pub extern "C" fn acvm_resume_user_jsi(
     let result = std::panic::catch_unwind(|| {
         let token_cstr = unsafe { CStr::from_ptr(token_ptr) };
         let token = token_cstr.to_str()
-            .map_err(|e| format!("Invalid token string: {}", e))?;
-        
+            .map_err(|e| { let msg = format!("Invalid token string: {}", e); CircuitError { _message: msg.clone(), error_json: serde_json::to_vec(&ExecutionErrorDetail { message: msg, raw_assertion_payload: None }).unwrap() } })?;
+
         let responses_msgpack = unsafe { std::slice::from_raw_parts(responses_msgpack_ptr, responses_msgpack_len) };
-        
+
         let mut executions = EXECUTIONS.lock().unwrap();
         let mut state = executions.remove(token)
-            .ok_or_else(|| "Invalid token: execution not found".to_string())?;
-        
-        let responses = msgpack_to_foreign_call_result(responses_msgpack)?;
+            .ok_or_else(|| { let msg = "Invalid token: execution not found".to_string(); CircuitError { _message: msg.clone(), error_json: serde_json::to_vec(&ExecutionErrorDetail { message: msg, raw_assertion_payload: None }).unwrap() } })?;
+
+        let responses = msgpack_to_foreign_call_result(responses_msgpack)
+            .map_err(|e| CircuitError { _message: e.clone(), error_json: serde_json::to_vec(&ExecutionErrorDetail { message: e, raw_assertion_payload: None }).unwrap() })?;
         state.acvm.resolve_pending_foreign_call(responses);
-        
+
         loop {
             match state.acvm.solve() {
                 ACVMStatus::Solved => {
                     let witness_stack = state.acvm.finalize();
-                    
+
                     let main_circuit = &state.program.functions[0];
                     let return_witness: Vec<u32> = main_circuit.return_values.0.iter().map(|w| w.witness_index()).collect();
-                    
+
                     // Convert witness to binary format (FAST!)
                     let partial_witness_binary = witness_map_to_binary(&witness_stack);
-                    
+
                     let result = BeginOrResumeResult::Done {
                         done: true,
                         partial_witness_binary,
                         return_witness,
                     };
-                    
-                    // Use to_vec_named to create MessagePack maps (not tuples)
+
                     let result_msgpack = rmp_serde::to_vec_named(&result)
-                        .map_err(|e| format!("Failed to serialize result: {}", e))?;
-                    
+                        .map_err(|e| { let msg = format!("Failed to serialize result: {}", e); CircuitError { _message: msg.clone(), error_json: serde_json::to_vec(&ExecutionErrorDetail { message: msg, raw_assertion_payload: None }).unwrap() } })?;
+
                     return Ok(result_msgpack);
                 }
                 ACVMStatus::RequiresForeignCall(foreign_call) => {
                     let new_token = Uuid::new_v4().to_string();
                     let requests = foreign_call_to_json(&foreign_call);
-                    
+
                     executions.insert(new_token.clone(), state);
-                    
+
                     let result = BeginOrResumeResult::Pending {
                         done: false,
                         token: new_token,
                         requests,
                     };
-                    
-                    // Use to_vec_named to create MessagePack maps (not tuples)
+
                     let result_msgpack = rmp_serde::to_vec_named(&result)
-                        .map_err(|e| format!("Failed to serialize result: {}", e))?;
-                    
+                        .map_err(|e| { let msg = format!("Failed to serialize result: {}", e); CircuitError { _message: msg.clone(), error_json: serde_json::to_vec(&ExecutionErrorDetail { message: msg, raw_assertion_payload: None }).unwrap() } })?;
+
                     return Ok(result_msgpack);
                 }
                 ACVMStatus::Failure(error) => {
                     eprintln!("[acvm_resume_user_jsi] ❌ Execution failed: {:?}", error);
-                    return Err(format!("Execution failed: {:?}", error));
+                    return Err(extract_circuit_error(error));
                 }
                 ACVMStatus::InProgress => {
-                    eprintln!("[acvm_resume_user_jsi] ❌ Unexpected InProgress state");
-                    return Err("Unexpected InProgress state".to_string());
+                    let msg = "Unexpected InProgress state".to_string();
+                    return Err(CircuitError { _message: msg.clone(), error_json: serde_json::to_vec(&ExecutionErrorDetail { message: msg, raw_assertion_payload: None }).unwrap() });
                 }
                 ACVMStatus::RequiresAcirCall(_) => {
-                    eprintln!("[acvm_resume_user_jsi] ❌ ACIR calls not yet supported");
-                    return Err("ACIR calls not yet supported".to_string());
+                    let msg = "ACIR calls not yet supported".to_string();
+                    return Err(CircuitError { _message: msg.clone(), error_json: serde_json::to_vec(&ExecutionErrorDetail { message: msg, raw_assertion_payload: None }).unwrap() });
                 }
             }
         }
     });
-    
+
     match result {
         Ok(Ok(msgpack_data)) => {
             let boxed = msgpack_data.into_boxed_slice();
@@ -515,9 +590,9 @@ pub extern "C" fn acvm_resume_user_jsi(
             }
             true
         }
-        Ok(Err(e)) => {
-            eprintln!("[acvm_resume_user_jsi] ERROR: {}", e);
-            false
+        Ok(Err(circuit_error)) => {
+            eprintln!("[acvm_resume_user_jsi] ERROR (with detail)");
+            write_error_to_output(circuit_error, result_msgpack_ptr, result_msgpack_len)
         }
         Err(e) => {
             eprintln!("[acvm_resume_user_jsi] PANIC: {:?}", e);

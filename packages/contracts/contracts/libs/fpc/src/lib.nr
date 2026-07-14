@@ -1,0 +1,115 @@
+mod tests;
+
+use aztec::{
+    context::PrivateContext,
+    protocol::{address::AztecAddress, hash::poseidon2_hash_with_separator, traits::ToField},
+};
+use date::Date;
+use std::embedded_curve_ops::EmbeddedCurvePoint;
+
+// TODO: this needs to be a mutable that the admin can set.
+// Mirrored client-side by MAX_DAILY_SPONSOR_ZK_TX (appAttestConstants.ts); keep in sync.
+global MAX_DAILY_TX: u16 = 100;
+global MAX_AUTHORIZATION_TTL_SECONDS: u64 = 3600;
+global SECONDS_IN_DAY: u64 = 86400;
+
+// Some fun public immutable helpers
+
+fn pack_date(date: Date) -> u64 {
+    date.year as u64 * 10000 + date.month as u64 * 100 + date.day as u64
+}
+
+pub fn assert_fresh_quote(context: &mut PrivateContext, valid_until: u64) {
+    let anchor_ts = context.get_anchor_block_header().timestamp();
+    assert(anchor_ts < valid_until, "quote expired");
+
+    let quote_ttl = valid_until - anchor_ts;
+    assert(quote_ttl <= MAX_AUTHORIZATION_TTL_SECONDS, "quote ttl too large");
+
+    context.set_expiration_timestamp(valid_until);
+}
+
+pub fn assert_fresh_app_attest_approval(context: &mut PrivateContext, date: u64) {
+    let anchor_ts = context.get_anchor_block_header().timestamp();
+    let anchor_date = Date::from_timestamp(anchor_ts);
+    let anchor_day_start = anchor_date.to_timestamp();
+    let time_in_day = anchor_ts - anchor_day_start;
+
+    let is_anchor_date = date == pack_date(anchor_date);
+    // Last hour: accept next day (client clock crossed midnight, anchor hasn't yet)
+    let next_day = Date::from_timestamp(anchor_day_start + SECONDS_IN_DAY);
+    let is_next_day = (date == pack_date(next_day))
+        & (time_in_day >= SECONDS_IN_DAY - MAX_AUTHORIZATION_TTL_SECONDS);
+    // First hour: accept previous day (anchor crossed midnight, client signed moments before)
+    let prev_day = Date::from_timestamp(anchor_day_start - 1);
+    let is_prev_day = (date == pack_date(prev_day)) & (time_in_day < MAX_AUTHORIZATION_TTL_SECONDS);
+
+    assert(is_anchor_date | is_next_day | is_prev_day, "invalid sponsor date");
+
+    let end_of_anchor_day = anchor_day_start + SECONDS_IN_DAY - 1;
+    let ttl_expiration = anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS;
+    context.set_expiration_timestamp(std::cmp::min(ttl_expiration, end_of_anchor_day));
+}
+
+/// Verify an App Attest approval.
+///
+/// The derived Grumpkin key signs Poseidon2(date, tx_index, tpk_m_hash) per-tx.
+/// `date` is a packed YYYYMMDD integer (e.g. 20260318) that scopes the nullifier to a UTC day.
+/// This function reconstructs the hash, validates the date, and verifies the signature.
+/// The caller passes the domain separator (typically the function selector of the entrypoint).
+pub fn verify_app_attest_approval(
+    signer_pub_key: std::embedded_curve_ops::EmbeddedCurvePoint,
+    signature: [u8; 64],
+    date: u64,
+    tx_index: u16,
+    tpk_m_hash: Field,
+    domain_sep: u32,
+) {
+    let year = (date / 10000) as u32;
+    let month = ((date / 100) % 100) as u8;
+    let day = (date % 100) as u8;
+    let _d = Date::new(year, month, day);
+
+    assert(tx_index < MAX_DAILY_TX, "tx_index exceeds daily limit");
+
+    let approval_hash =
+        poseidon2_hash_with_separator([date as Field, tx_index as Field, tpk_m_hash], domain_sep);
+
+    schnorr::assert_valid_signature(signer_pub_key, signature, approval_hash.to_be_bytes::<32>());
+}
+
+/// Compute the quote hash and verify the operator's Schnorr signature
+/// inline. Pushes a nullifier to prevent replay.
+///
+/// Quote preimage (hashed with poseidon2_hash_with_separator):
+///   poseidon2([fpc_address, accepted_asset, fj_fee_amount, aa_payment_amount,
+///              valid_until, user_address], domain_sep)
+pub fn assert_valid_quote(
+    context: &mut PrivateContext,
+    operator_pubkey: EmbeddedCurvePoint,
+    accepted_asset: AztecAddress,
+    fj_fee_amount: u128,
+    aa_payment_amount: u128,
+    valid_until: u64,
+    user_address: AztecAddress,
+    quote_sig: [u8; 64],
+    domain_sep: u32,
+) {
+    assert_fresh_quote(context, valid_until);
+
+    let quote_hash = poseidon2_hash_with_separator(
+        [
+            context.this_address().to_field(),
+            accepted_asset.to_field(),
+            fj_fee_amount as Field,
+            aa_payment_amount as Field,
+            valid_until as Field,
+            user_address.to_field(),
+        ],
+        domain_sep,
+    );
+
+    schnorr::assert_valid_signature(operator_pubkey, quote_sig, quote_hash.to_be_bytes::<32>());
+
+    context.push_nullifier(quote_hash);
+}

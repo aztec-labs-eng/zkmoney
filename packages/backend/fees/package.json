@@ -1,0 +1,40 @@
+{
+  "name": "@obsidion/fees-service",
+  "version": "1.0.0",
+  "main": "app.ts",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./app": "./app.ts"
+  },
+  "scripts": {
+    "start": "tsx app.ts",
+    "dev": "tsx --watch app.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "rm -rf pxe-* && USE_LOCAL_ARTIFACT=true vitest run",
+    "test:watch": "USE_LOCAL_ARTIFACT=true vitest",
+    "deploy:fpc": "tsx scripts/deployFPC.ts",
+    "deploy:sponsor-fpc": "tsx scripts/deploySponsorFPC.ts"
+  },
+  "dependencies": {
+    "@aztec/aztec.js": "v4.3.0",
+    "@aztec/entrypoints": "v4.3.0",
+    "@aztec/pxe": "v4.3.0",
+    "@obsidion/core": "workspace:*",
+    "@obsidion/sdk": "workspace:*",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "cbor-x": "^1.6.0",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/supertest": "^6.0.2",
+    "supertest": "^7.1.4",
+    "tsx": "^4.21.0",
+    "typescript": "5.7.3",
+    "vite-node": "^3.1.1",
+    "vitest": "^2.1.5"
+  }
+}

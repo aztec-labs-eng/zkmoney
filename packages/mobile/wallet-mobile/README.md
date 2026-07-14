@@ -1,96 +1,47 @@
-# Obsidion Mobile Wallet
+# @obsidion/zkmoney
 
-A React Native Expo app for testing the compatibility of `@obsidion/front-core` business logic in a
-mobile environment.
+## What belongs here
 
-## Purpose
+React Native / Expo / JSI / SwiftUI bridge prop builders, and the
+iOS-only / mobile-flavored glue that composes `@obsidion/front-core`
+services into a working app. The three buckets:
 
-This mobile app serves as a testing ground for:
+- **`src/platform/`** — Mobile-flavored adapters and services that aren't
+  part of the React/TS app surface. Most of this is RN/Expo/CryptoKit-
+  coupled: `AsyncStorageAdapter` and `MobileContractServiceStorage` (RN
+  AsyncStorage / Expo SecureStore), App Attest service + circuit
+  (CryptoKit + JSI), passkey + zkJWT prover wrappers,
+  `SponsorZkFeeProvider` / `SimulatorFeeProvider` (mobile fee sourcing),
+  `TagAttestService`.
+  A few entries here are pure-TS or HTTP-only (`DepositAddressService`
+  is an ENS-gateway HTTP client, `fees/dateUtils.ts` is a leaf helper)
+  and are noted in the root `CLAUDE.md` "Pending follow-ups" as
+  candidates to migrate to `@obsidion/front-core` later.
+- **`src/`** — React/TS app surface: hooks, contexts, components,
+  navigation, deep-link handling, screen state machines. These compose
+  `@obsidion/front-core` services with `src/platform/` adapters and
+  the `modules/native-ui/` SwiftUI views.
+- **`modules/native-ui/`** — SwiftUI screens hosted via Expo Modules.
+  Each screen has a Module + ExpoView + ContentView triplet (see root
+  `CLAUDE.md` "SwiftUI native UI architecture").
 
-- Validating front-core's business logic on React Native
-- Testing storage adapters with AsyncStorage
-- Ensuring Aztec.js compatibility in React Native JavaScript environment
-- Preparing for future native module integration
+The heuristic for splitting work between this package and
+`@obsidion/front-core`: **anything you'd want to share with a future
+web build of the wallet belongs in front-core, not here.** If a piece
+of code only makes sense on iOS — or only against the bb-rn JSI prover,
+the op-sqlite store, AsyncStorage, App Attest, etc. — it belongs in
+this package.
 
-## Setup
+What does NOT belong here:
 
-1. **Install dependencies**:
+- Storage classes for shared/portable data → `@obsidion/front-core`
+  (the storage class itself), with the mobile `IStorageAdapter`
+  implementation here under `src/platform/adapters/`.
+- HTTP service clients (relayer, gateway) → `@obsidion/front-core`.
+- `contract.methods.X()` calls → `@obsidion/sdk`.
+- Noir source or contract codegen → `@obsidion/contracts`.
 
-   ```bash
-   cd /path/to/obsidion-wallet
-   pnpm install
-   ```
-
-2. **Build front-core**:
-
-   ```bash
-   pnpm --prefix packages/front-core build
-   ```
-
-3. **Start the Expo development server**:
-
-   ```bash
-   cd packages/wallet-mobile
-   pnpm start
-   ```
-
-4. **Run on device/simulator**:
-   - iOS: `pnpm ios` or scan QR code with Expo Go
-
-## Architecture
-
-### Storage Layer
-
-- **AsyncStorageAdapter**: React Native implementation of `IStorageAdapter`
-- **StorageProviderNative**: React Native version of the storage context provider
-- **useStorageNative**: Hook that initializes all storage services with AsyncStorage
-
-### Core Integration
-
-- Uses `ObsidionCoreProvider` from front-core for business logic
-- Implements React Native-specific polyfills for crypto and networking
-- Provides mock implementations for web-specific hooks
-
-## Current Status
-
-✅ **Working**:
-
-- Front-core provider integration
-- AsyncStorage adapter
-- Basic UI and navigation
-- Storage context management
-
-🚧 **In Progress**:
-
-- Account creation testing
-- Network connectivity validation
-- Aztec.js compatibility verification
-
-❌ **TODO**:
-
-- WebAuthn native module integration
-- Secure storage implementation
-- Push notifications
-- Biometric authentication
-
-## Key Files
-
-- `App.tsx` - Main app component with provider setup
-- `src/adapters/AsyncStorageAdapter.ts` - React Native storage implementation
-- `src/contexts/StorageProviderNative.tsx` - Native storage provider
-- `src/hooks/useStorageNative.ts` - Native storage hook
-
-## Development Notes
-
-- Uses Expo Go for rapid development and testing
-- Implements the same storage interface as web version
-- Can be ejected to bare React Native when native modules are needed
-- Follows the same provider pattern as wallet-web for consistency
-
-## Next Steps
-
-1. Test account creation and wallet functionality
-2. Validate network requests and PXE connectivity
-3. Test token operations and balance management
-4. Implement proper error handling and loading states
-5. Add native modules when needed (WebAuthn, secure storage, etc.)
+See the root `CLAUDE.md` "Package Layering" section for the full rule
+set, decision tree, and gotchas, plus the existing `Mobile Architecture`
+notes for WASM elimination, JSI bindings, pnpm.overrides, and Metro
+config quirks.

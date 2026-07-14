@@ -33,26 +33,17 @@ export type TokenInTxService = {
   hasUnknownAmount?: boolean
 }
 
-export type TokenAction = "send" | "shield" | "unshield" | "redeem" | "mint" | "burn" | ""
+export type TokenAction = "send" | "receive"
 
-export type EmailPaymentAction =
+// PaylinkAction (formerly EmailPaymentAction) — stored values unchanged for
+// back-compat with persisted rows; the email-specific labels predate direct
+// paylinks. Direct vs email is now distinguished by the row's flavor field
+// (see types/transactions.ts), not by separate action strings.
+export type PaylinkAction =
   | "Pay To Email"
   | "Claim With Email"
   | "Claim Back"
   | "Refunded"
   | "Claimed"
 
-export type EmailRegistryAction = "Register Email" | "Change Email" | "Remove Email"
-
-export type IdentityRegistryAction =
-  | "Add ZKID"
-  | "Remove ZKID"
-  | "Remove ZKID with Address"
-  | "Remove ZKID with Proof"
-
-export type Action =
-  | EmailPaymentAction
-  | EmailRegistryAction
-  | IdentityRegistryAction
-  | TokenAction
-  | FaucetAction
+export type Action = PaylinkAction | TokenAction | FaucetAction

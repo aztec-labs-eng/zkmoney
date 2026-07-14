@@ -4,7 +4,7 @@ import path from "path"
 export default defineConfig({
   resolve: {
     alias: {
-      "@obsidion/sdk": path.resolve(__dirname, "../aztec-contracts/dist/index.js"),
+      "@obsidion/sdk": path.resolve(__dirname, "../sdk/dist/index.js"),
     },
   },
   test: {
@@ -13,6 +13,11 @@ export default defineConfig({
     testTimeout: 9999999,
     deps: {
       inline: [/@zkpassport\/utils/, /@obsidion\/sdk/],
+    },
+    server: {
+      deps: {
+        inline: [/@aztec\/accounts/],
+      },
     },
   },
 })

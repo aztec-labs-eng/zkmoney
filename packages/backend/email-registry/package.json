@@ -4,35 +4,51 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
     "dev": "tsc --watch",
     "start": "tsx app.ts",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "db:up": "docker-compose up -d",
+    "db:down": "docker-compose down",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "script:update-aud": "tsx src/scripts/update_aud.ts",
+    "script:remove-aud": "tsx src/scripts/remove_aud.ts",
+    "script:update-jwk": "tsx src/scripts/update_jwk.ts",
+    "script:remove-jwk": "tsx src/scripts/remove_jwk.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node-cron": "^3.0.11",
+    "@types/pg": "^8.16.0",
     "@types/supertest": "^6.0.3",
+    "drizzle-kit": "^0.30.6",
     "supertest": "^7.1.4",
-    "vitest": "^1.6.1"
+    "vitest": "^2.1.5"
   },
   "peerDependencies": {
     "typescript": "5.7.3"
   },
   "dependencies": {
-    "@aztec/aztec.js": "3.0.0-devnet.2",
-    "@aztec/stdlib": "3.0.0-devnet.2",
+    "@aztec/aztec.js": "v4.3.0",
+    "@aztec/stdlib": "v4.3.0",
+    "@zkpassport/poseidon2": "0.6.2",
+    "@obsidion/core": "workspace:*",
+    "@obsidion/sdk": "workspace:*",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
+    "drizzle-orm": "^0.38.4",
     "express": "^4.21.2",
     "express-rate-limit": "^7.1.5",
     "ky": "^1.7.5",
-    "mailgun.js": "11.1.0",
+    "neverthrow": "^8.2.0",
     "node-cron": "^3.0.3",
     "ox": "^0.1.1",
+    "pg": "^8.20.0",
     "ts-essentials": "^10.0.4",
-    "tsx": "^4.19.3"
+    "tsx": "^4.19.3",
+    "zod": "^3.25.76"
   }
 }

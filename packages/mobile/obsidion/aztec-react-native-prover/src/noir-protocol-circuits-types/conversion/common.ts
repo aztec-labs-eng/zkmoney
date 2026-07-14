@@ -8,8 +8,10 @@ import {
   MAX_PROTOCOL_CONTRACTS,
   PRIVATE_LOG_SIZE_IN_FIELDS,
 } from '@aztec/constants';
+import { BlockNumber, SlotNumber } from '@aztec/foundation/branded-types';
+import { Fr } from '@aztec/foundation/curves/bn254';
+import { GrumpkinScalar, Point } from '@aztec/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec/foundation/eth-address';
-import { Fr, GrumpkinScalar, Point } from '@aztec/foundation/fields';
 import { type Serializable, type Tuple, assertLength, mapTuple } from '@aztec/foundation/serialize';
 import type { MembershipWitness } from '@aztec/foundation/trees';
 import { FunctionSelector } from '@aztec/stdlib/abi';
@@ -20,7 +22,6 @@ import {
   ClaimedLengthArray,
   CountedLogHash,
   LogHash,
-  OptionalNumber,
   PrivateToPublicAccumulatedData,
   PrivateToPublicKernelCircuitPublicInputs,
   PrivateToRollupAccumulatedData,
@@ -75,7 +76,6 @@ import type {
   Field as NoirField,
   EmbeddedCurvePoint as NoirPoint,
   NullifierLeafPreimage as NullifierLeafPreimageNoir,
-  Option as OptionalNumberNoir,
   PartialStateReference as PartialStateReferenceNoir,
   Log as PrivateLogNoir,
   PrivateToPublicAccumulatedData as PrivateToPublicAccumulatedDataNoir,
@@ -99,48 +99,26 @@ import type {
 
 /* eslint-disable camelcase */
 
-/**
- * Maps a field to a noir field.
- * @param field - The field.
- * @returns The noir field.
- */
 export function mapFieldToNoir(field: Fr): NoirField {
   return field.toString();
 }
 
-/**
- * Maps a noir field to a fr.
- * @param field - The noir field.
- * @returns The fr.
- */
 export function mapFieldFromNoir(field: NoirField): Fr {
   return Fr.fromHexString(field);
 }
 
-/**
- * Maps a bigint to a noir field.
- * @param bigInt - The bigint.
- * @returns The noir field.
- */
 export function mapBigIntToNoir(bigInt: bigint): NoirField {
   return new Fr(bigInt).toString();
 }
 
-/**
- * Maps a noir field to a bigint.
- * @param field - The noir field.
- * @returns The bigint.
- */
 export function mapBigIntFromNoir(field: NoirField): bigint {
   return Fr.fromHexString(field).toBigInt();
 }
 
-/** Maps a field to a noir wrapped field type (ie any type implemented as struct with an inner Field). */
 export function mapWrappedFieldToNoir(field: Fr): { inner: NoirField } {
   return { inner: mapFieldToNoir(field) };
 }
 
-/** Maps a noir wrapped field type (ie any type implemented as struct with an inner Field) to a typescript field. */
 export function mapWrappedFieldFromNoir(wrappedField: { inner: NoirField }): Fr {
   return mapFieldFromNoir(wrappedField.inner);
 }
@@ -153,11 +131,6 @@ export function mapU64FromNoir(u64: U64Noir): UInt64 {
   return mapBigIntFromNoir(u64);
 }
 
-/**
- * Maps a number coming from noir.
- * @param number - The field representing the number.
- * @returns The number
- */
 export function mapNumberFromNoir(number: NoirField): number {
   return Number(Fr.fromHexString(number).toBigInt());
 }
@@ -166,11 +139,6 @@ export function mapNumberToNoir(number: number): NoirField {
   return new Fr(BigInt(number)).toString();
 }
 
-/**
- * Maps a point to a noir point.
- * @param point - The point.
- * @returns The noir point.
- */
 export function mapPointToNoir(point: Point): NoirPoint {
   return {
     x: mapFieldToNoir(point.x),
@@ -179,20 +147,10 @@ export function mapPointToNoir(point: Point): NoirPoint {
   };
 }
 
-/**
- * Maps a noir point to a point.
- * @param point - The noir point.
- * @returns The point.
- */
 export function mapPointFromNoir(point: NoirPoint): Point {
   return new Point(mapFieldFromNoir(point.x), mapFieldFromNoir(point.y), point.is_infinite);
 }
 
-/**
- * Maps a GrumpkinScalar to a noir GrumpkinScalar.
- * @param privateKey - The GrumpkinScalar.
- * @returns The noir GrumpkinScalar.
- */
 export function mapGrumpkinScalarToNoir(privateKey: GrumpkinScalar): GrumpkinScalarNoir {
   return {
     hi: mapFieldToNoir(privateKey.hi),
@@ -200,51 +158,26 @@ export function mapGrumpkinScalarToNoir(privateKey: GrumpkinScalar): GrumpkinSca
   };
 }
 
-/**
- * Maps a noir GrumpkinScalar to a GrumpkinScalar.
- * @param privateKey - The noir GrumpkinScalar.
- * @returns The GrumpkinScalar.
- */
 export function mapGrumpkinScalarFromNoir(privateKey: GrumpkinScalarNoir): GrumpkinScalar {
   return GrumpkinScalar.fromHighLow(mapFieldFromNoir(privateKey.hi), mapFieldFromNoir(privateKey.lo));
 }
 
-/**
- * Maps an aztec address to a noir aztec address.
- * @param address - The address.
- * @returns The noir aztec address.
- */
 export function mapAztecAddressToNoir(address: AztecAddress): NoirAztecAddress {
   return {
     inner: mapFieldToNoir(address.toField()),
   };
 }
 
-/**
- * Maps a noir aztec address to an aztec address.
- * @param address - The noir aztec address.
- * @returns The aztec address.
- */
 export function mapAztecAddressFromNoir(address: NoirAztecAddress): AztecAddress {
   return AztecAddress.fromField(mapFieldFromNoir(address.inner));
 }
 
-/**
- * Maps an eth address to a noir eth address.
- * @param address - The address.
- * @returns The noir eth address.
- */
 export function mapEthAddressToNoir(address: EthAddress): NoirEthAddress {
   return {
     inner: mapFieldToNoir(address.toField()),
   };
 }
 
-/**
- * Maps a noir eth address to an eth address.
- * @param address - The noir eth address.
- * @returns The eth address.
- */
 export function mapEthAddressFromNoir(address: NoirEthAddress): EthAddress {
   return EthAddress.fromField(mapFieldFromNoir(address.inner));
 }
@@ -306,13 +239,6 @@ export function mapPrivateLogFromNoir(log: PrivateLogNoir) {
   );
 }
 
-/**
- * Maps an array from noir types to a tuple of parsed types.
- * @param noirArray - The noir array.
- * @param length - The length of the tuple.
- * @param mapper - The mapper function applied to each element.
- * @returns The tuple.
- */
 export function mapTupleFromNoir<T, N extends number, M>(
   noirArray: T[],
   length: N,
@@ -357,11 +283,6 @@ export function mapClaimedLengthArrayToNoir<T extends Serializable, N extends nu
   };
 }
 
-/**
- * Maps a AOT snapshot to noir.
- * @param snapshot - The stdlib AOT snapshot.
- * @returns The noir AOT snapshot.
- */
 export function mapAppendOnlyTreeSnapshotFromNoir(snapshot: AppendOnlyTreeSnapshotNoir): AppendOnlyTreeSnapshot {
   return new AppendOnlyTreeSnapshot(
     mapFieldFromNoir(snapshot.root),
@@ -369,11 +290,6 @@ export function mapAppendOnlyTreeSnapshotFromNoir(snapshot: AppendOnlyTreeSnapsh
   );
 }
 
-/**
- * Maps a AOT snapshot from noir to the stdlib type.
- * @param snapshot - The noir AOT snapshot.
- * @returns The stdlib AOT snapshot.
- */
 export function mapAppendOnlyTreeSnapshotToNoir(snapshot: AppendOnlyTreeSnapshot): AppendOnlyTreeSnapshotNoir {
   return {
     root: mapFieldToNoir(snapshot.root),
@@ -381,11 +297,6 @@ export function mapAppendOnlyTreeSnapshotToNoir(snapshot: AppendOnlyTreeSnapshot
   };
 }
 
-/**
- * Maps a block header to Noir
- * @param header - The block header.
- * @returns BlockHeader.
- */
 export function mapBlockHeaderToNoir(header: BlockHeader): BlockHeaderNoir {
   return {
     last_archive: mapAppendOnlyTreeSnapshotToNoir(header.lastArchive),
@@ -397,11 +308,6 @@ export function mapBlockHeaderToNoir(header: BlockHeader): BlockHeaderNoir {
   };
 }
 
-/**
- * Maps a block header from Noir.
- * @param header - The block header.
- * @returns BlockHeader.
- */
 export function mapBlockHeaderFromNoir(header: BlockHeaderNoir): BlockHeader {
   return new BlockHeader(
     mapAppendOnlyTreeSnapshotFromNoir(header.last_archive),
@@ -413,22 +319,6 @@ export function mapBlockHeaderFromNoir(header: BlockHeaderNoir): BlockHeader {
   );
 }
 
-export function mapOptionalNumberToNoir(option: OptionalNumber): OptionalNumberNoir {
-  return {
-    _is_some: option.isSome,
-    _value: mapNumberToNoir(option.value),
-  };
-}
-
-export function mapOptionalNumberFromNoir(option: OptionalNumberNoir) {
-  return new OptionalNumber(option._is_some, mapNumberFromNoir(option._value));
-}
-
-/**
- * Maps a L2 to L1 message to a noir L2 to L1 message.
- * @param message - The L2 to L1 message.
- * @returns The noir L2 to L1 message.
- */
 function mapL2ToL1MessageToNoir(message: L2ToL1Message): L2ToL1MessageNoir {
   return {
     recipient: mapEthAddressToNoir(message.recipient),
@@ -481,22 +371,12 @@ export function mapScopedCountedL2ToL1MessageFromNoir(message: Scoped<Counted<L2
   );
 }
 
-/**
- * Maps a function selector to a noir function selector.
- * @param functionSelector - The function selector.
- * @returns The noir function selector.
- */
 export function mapFunctionSelectorToNoir(functionSelector: FunctionSelector): FunctionSelectorNoir {
   return {
     inner: mapFieldToNoir(functionSelector.toField()),
   };
 }
 
-/**
- * Maps a noir function selector to a function selector.
- * @param functionSelector - The noir function selector.
- * @returns The function selector.
- */
 export function mapFunctionSelectorFromNoir(functionSelector: FunctionSelectorNoir): FunctionSelector {
   return FunctionSelector.fromField(mapFieldFromNoir(functionSelector.inner));
 }
@@ -550,17 +430,12 @@ export function mapVkDataToNoir<N extends number>(vkData: VkData, length: N): Vk
   };
 }
 
-/**
- * Maps global variables to the noir type.
- * @param globalVariables - The global variables.
- * @returns The noir global variables.
- */
 export function mapGlobalVariablesToNoir(globalVariables: GlobalVariables): GlobalVariablesNoir {
   return {
     chain_id: mapFieldToNoir(globalVariables.chainId),
     version: mapFieldToNoir(globalVariables.version),
     block_number: mapNumberToNoir(globalVariables.blockNumber),
-    slot_number: mapFieldToNoir(globalVariables.slotNumber),
+    slot_number: mapFieldToNoir(new Fr(globalVariables.slotNumber)),
     timestamp: mapBigIntToNoir(globalVariables.timestamp),
     coinbase: mapEthAddressToNoir(globalVariables.coinbase),
     fee_recipient: mapAztecAddressToNoir(globalVariables.feeRecipient),
@@ -568,17 +443,12 @@ export function mapGlobalVariablesToNoir(globalVariables: GlobalVariables): Glob
   };
 }
 
-/**
- * Maps global variables from the noir type.
- * @param globalVariables - The noir global variables.
- * @returns The global variables.
- */
 export function mapGlobalVariablesFromNoir(globalVariables: GlobalVariablesNoir): GlobalVariables {
   return new GlobalVariables(
     mapFieldFromNoir(globalVariables.chain_id),
     mapFieldFromNoir(globalVariables.version),
-    mapNumberFromNoir(globalVariables.block_number),
-    mapFieldFromNoir(globalVariables.slot_number),
+    BlockNumber(mapNumberFromNoir(globalVariables.block_number)),
+    SlotNumber(mapFieldFromNoir(globalVariables.slot_number).toNumber()),
     mapBigIntFromNoir(globalVariables.timestamp),
     mapEthAddressFromNoir(globalVariables.coinbase),
     mapAztecAddressFromNoir(globalVariables.fee_recipient),
@@ -586,11 +456,6 @@ export function mapGlobalVariablesFromNoir(globalVariables: GlobalVariablesNoir)
   );
 }
 
-/**
- * Maps state reference to Noir.
- * @param stateReference - The state reference.
- * @returns Noir representation of state reference.
- */
 export function mapStateReferenceToNoir(stateReference: StateReference): StateReferenceNoir {
   return {
     l1_to_l2_message_tree: mapAppendOnlyTreeSnapshotToNoir(stateReference.l1ToL2MessageTree),
@@ -598,11 +463,6 @@ export function mapStateReferenceToNoir(stateReference: StateReference): StateRe
   };
 }
 
-/**
- * Maps state reference from Noir.
- * @param stateReference - The state reference.
- * @returns State reference
- */
 export function mapStateReferenceFromNoir(stateReference: StateReferenceNoir): StateReference {
   return new StateReference(
     mapAppendOnlyTreeSnapshotFromNoir(stateReference.l1_to_l2_message_tree),
@@ -610,11 +470,6 @@ export function mapStateReferenceFromNoir(stateReference: StateReferenceNoir): S
   );
 }
 
-/**
- * Maps a partial state reference to a noir partial state reference.
- * @param partialStateReference - The partial state reference.
- * @returns The noir partial state reference.
- */
 export function mapPartialStateReferenceToNoir(
   partialStateReference: PartialStateReference,
 ): PartialStateReferenceNoir {
@@ -625,11 +480,6 @@ export function mapPartialStateReferenceToNoir(
   };
 }
 
-/**
- * Maps partial state reference from Noir.
- * @param partialStateReference - The state reference.
- * @returns Partial state reference
- */
 export function mapPartialStateReferenceFromNoir(
   partialStateReference: PartialStateReferenceNoir,
 ): PartialStateReference {
@@ -640,11 +490,6 @@ export function mapPartialStateReferenceFromNoir(
   );
 }
 
-/**
- * Maps a nullifier leaf preimage to noir
- * @param nullifierLeafPreimage - The nullifier leaf preimage.
- * @returns The noir nullifier leaf preimage.
- */
 export function mapNullifierLeafPreimageToNoir(
   nullifierLeafPreimage: NullifierLeafPreimage,
 ): NullifierLeafPreimageNoir {
@@ -655,9 +500,6 @@ export function mapNullifierLeafPreimageToNoir(
   };
 }
 
-/**
- * Maps a leaf preimage of the public data tree to noir.
- */
 export function mapPublicDataTreePreimageToNoir(preimage: PublicDataTreeLeafPreimage): PublicDataTreeLeafPreimageNoir {
   return {
     slot: mapFieldToNoir(preimage.leaf.slot),
@@ -675,11 +517,6 @@ export function mapMembershipWitnessToNoir<N extends number>(witness: Membership
   };
 }
 
-/**
- * Maps a LogHash to a noir LogHash.
- * @param logHash - The LogHash.
- * @returns The noir log hash.
- */
 function mapLogHashToNoir(logHash: LogHash): LogHashNoir {
   return {
     value: mapFieldToNoir(logHash.value),
@@ -687,11 +524,6 @@ function mapLogHashToNoir(logHash: LogHash): LogHashNoir {
   };
 }
 
-/**
- * Maps a noir LogHash to a LogHash.
- * @param logHash - The noir LogHash.
- * @returns The TS log hash.
- */
 function mapLogHashFromNoir(logHash: LogHashNoir): LogHash {
   return new LogHash(mapFieldFromNoir(logHash.value), mapNumberFromNoir(logHash.length));
 }
@@ -707,11 +539,6 @@ export function mapCountedLogHashFromNoir(countedLogHash: Counted<LogHashNoir>):
   return new CountedLogHash(mapLogHashFromNoir(countedLogHash.inner), mapNumberFromNoir(countedLogHash.counter));
 }
 
-/**
- * Maps a ts ScopedLogHash to a noir ScopedLogHash.
- * @param logHash - The ts LogHash.
- * @returns The noir log hash.
- */
 export function mapScopedLogHashToNoir(scopedLogHash: ScopedLogHash): Scoped<LogHashNoir> {
   return {
     inner: mapLogHashToNoir(scopedLogHash.logHash),
@@ -733,11 +560,6 @@ export function mapScopedCountedLogHashFromNoir(scopedCountedLogHash: Scoped<Cou
   );
 }
 
-/**
- * Maps a noir ScopedLogHash to a ts ScopedLogHash.
- * @param logHash - The noir LogHash.
- * @returns The TS log hash.
- */
 export function mapScopedLogHashFromNoir(scopedLogHash: Scoped<LogHashNoir>): ScopedLogHash {
   return new ScopedLogHash(
     mapLogHashFromNoir(scopedLogHash.inner),
@@ -752,11 +574,6 @@ export function mapPublicDataWriteToNoir(write: PublicDataWrite): PublicDataWrit
   };
 }
 
-/**
- * Maps private to rollup accumulated data to noir to the parsed type.
- * @param privateToRollupAccumulatedData - The ts private to rollup accumulated data.
- * @returns The noir private to rollup accumulated data.
- */
 export function mapPrivateToRollupAccumulatedDataToNoir(
   privateToRollupAccumulatedData: PrivateToRollupAccumulatedData,
 ): PrivateToRollupAccumulatedDataNoir {
@@ -772,11 +589,6 @@ export function mapPrivateToRollupAccumulatedDataToNoir(
   };
 }
 
-/**
- * Maps private to rollup accumulated data from noir to the parsed type.
- * @param PrivateToRollupAccumulatedData - The noir private to rollup accumulated data.
- * @returns The parsed private to rollup accumulated data.
- */
 export function mapPrivateToRollupAccumulatedDataFromNoir(
   privateToRollupAccumulatedData: PrivateToRollupAccumulatedDataNoir,
 ) {
@@ -822,11 +634,6 @@ function mapPrivateToPublicAccumulatedDataToNoir(
   };
 }
 
-/**
- * Maps a tx context to a noir tx context.
- * @param txContext - The tx context.
- * @returns The noir tx context.
- */
 export function mapTxContextToNoir(txContext: TxContext): TxContextNoir {
   return {
     chain_id: mapFieldToNoir(txContext.chainId),
@@ -835,11 +642,6 @@ export function mapTxContextToNoir(txContext: TxContext): TxContextNoir {
   };
 }
 
-/**
- * Maps a noir tx context to a tx context.
- * @param txContext - The noir tx context.
- * @returns The tx context.
- */
 export function mapTxContextFromNoir(txContext: TxContextNoir): TxContext {
   return new TxContext(
     mapFieldFromNoir(txContext.chain_id),
@@ -904,7 +706,7 @@ export function mapPrivateToRollupKernelCircuitPublicInputsToNoir(
     end: mapPrivateToRollupAccumulatedDataToNoir(inputs.end),
     gas_used: mapGasToNoir(inputs.gasUsed),
     fee_payer: mapAztecAddressToNoir(inputs.feePayer),
-    include_by_timestamp: mapU64ToNoir(inputs.includeByTimestamp),
+    expiration_timestamp: mapU64ToNoir(inputs.expirationTimestamp),
   };
 }
 
@@ -918,6 +720,6 @@ export function mapPrivateToPublicKernelCircuitPublicInputsToNoir(
     public_teardown_call_request: mapPublicCallRequestToNoir(inputs.publicTeardownCallRequest),
     gas_used: mapGasToNoir(inputs.gasUsed),
     fee_payer: mapAztecAddressToNoir(inputs.feePayer),
-    include_by_timestamp: mapU64ToNoir(inputs.includeByTimestamp),
+    expiration_timestamp: mapU64ToNoir(inputs.expirationTimestamp),
   };
 }

@@ -2,8 +2,9 @@
 // This file uses .native.ts versions of modules where available
 
 export * from "./assets/index.native"
-export * from "./backend"
+export * from "./core"
 export * from "./contexts"
 export * from "./hooks"
+export * from "./tee/teeSignerSource"
 export * from "./utils"
 export * from "./types"

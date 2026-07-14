@@ -1,0 +1,162 @@
+/**
+ * Forward tag resolution against the Registry — unit tests over a stub viem
+ * client (the sdk primitives' contract reads are exercised through it, so this
+ * pins the full normalize → compose → read → shape path plus the rollup guard,
+ * the throw-vs-null contract, and the best-effort XMTP binding read).
+ */
+
+import { describe, expect, it } from "vitest"
+import { getAddress, type Address, type Hex, type PublicClient } from "viem"
+import { buildXmtpBinding, deriveXmtpSigner } from "@obsidion/sdk"
+import {
+  RegistryTagResolver,
+  TagValidationError,
+} from "../../src/core/services/RegistryTagResolver"
+import { composeWireNameHash } from "../../src/core/services/wireDomain"
+
+const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
+const ENS_DOMAIN = "oxidestaging.eth"
+const CHAIN_ID = 11155111 // Sepolia
+const ACCOUNT = "0x00000000000000000000000000000000000000aa"
+const OTHER_ACCOUNT = "0x00000000000000000000000000000000000000bb"
+const ZERO = "0x0000000000000000000000000000000000000000"
+const L2_ADDRESS = `0x${"11".repeat(32)}` as Hex
+const STEALTH = { x: 0x1234n, y: 0x5678n }
+
+// `cast namehash "alice.oxidestaging.eth"` — the byte-exact wire node.
+const ALICE_NAME_HASH = "0x362ff52ec1322af82c3743567f194601ce6513a0f846f8851a1334e3bdd706cd"
+
+function userRecord(overrides: { rollupVersion?: bigint } = {}) {
+  return {
+    nameHash: ALICE_NAME_HASH,
+    l2Address: L2_ADDRESS,
+    rollupVersion: overrides.rollupVersion ?? 4n,
+    stealthPublicKey: STEALTH,
+    resolver: "0x00000000000000000000000000000000000000cc",
+  }
+}
+
+function stubClient(opts: {
+  account: string
+  user?: unknown
+  throws?: boolean
+  getData?: () => unknown
+}) {
+  const calls: { functionName: string; args: unknown[] }[] = []
+  const client = {
+    readContract: async (params: { functionName: string; args: unknown[] }) => {
+      calls.push({ functionName: params.functionName, args: params.args })
+      if (opts.throws) throw new Error("RPC down")
+      if (params.functionName === "userByNameHash") return opts.account
+      if (params.functionName === "getUser") return opts.user
+      if (params.functionName === "getData") return opts.getData ? opts.getData() : "0x"
+      throw new Error(`unexpected read: ${params.functionName}`)
+    },
+  } as unknown as PublicClient
+  return { client, calls }
+}
+
+function resolver(client: PublicClient) {
+  return new RegistryTagResolver({
+    client,
+    registry: REGISTRY,
+    ensDomain: ENS_DOMAIN,
+    chainId: CHAIN_ID,
+  })
+}
+
+describe("RegistryTagResolver.resolveTag", () => {
+  it("maps a registered on-rollup record to a resolved result (no binding published)", async () => {
+    const { client } = stubClient({ account: ACCOUNT, user: userRecord() })
+
+    const result = await resolver(client).resolveTag("alice", 4n)
+
+    expect(result).toEqual({
+      status: "resolved",
+      l2Address: L2_ADDRESS,
+      rollupId: "4",
+      sipaStealthPublicKey: STEALTH,
+      xmtpAddress: null,
+    })
+  })
+
+  it("populates xmtpAddress from a verified KV binding", async () => {
+    const material = deriveXmtpSigner(0xabcn)
+    const envelope = buildXmtpBinding({
+      xmtpMaterial: material,
+      account: getAddress(ACCOUNT),
+      chainId: CHAIN_ID,
+    })
+    const { client } = stubClient({ account: ACCOUNT, user: userRecord(), getData: () => envelope })
+
+    const result = await resolver(client).resolveTag("alice", 4n)
+
+    expect(result).toMatchObject({ status: "resolved", xmtpAddress: material.address })
+  })
+
+  it("resolves with xmtpAddress null when the binding fails verification (wrong account)", async () => {
+    const material = deriveXmtpSigner(0xabcn)
+    // Binding signed for OTHER_ACCOUNT, but published under ACCOUNT's slot.
+    const foreign = buildXmtpBinding({
+      xmtpMaterial: material,
+      account: getAddress(OTHER_ACCOUNT),
+      chainId: CHAIN_ID,
+    })
+    const { client } = stubClient({ account: ACCOUNT, user: userRecord(), getData: () => foreign })
+
+    const result = await resolver(client).resolveTag("alice", 4n)
+
+    expect(result).toMatchObject({ status: "resolved", xmtpAddress: null })
+  })
+
+  it("resolves with xmtpAddress null when the KV read throws (send-to-tag survives)", async () => {
+    const { client } = stubClient({
+      account: ACCOUNT,
+      user: userRecord(),
+      getData: () => {
+        throw new Error("getData reverted")
+      },
+    })
+
+    const result = await resolver(client).resolveTag("alice", 4n)
+
+    expect(result).toMatchObject({ status: "resolved", xmtpAddress: null })
+  })
+
+  it("returns notFound for an unregistered name", async () => {
+    const { client } = stubClient({ account: ZERO })
+    expect(await resolver(client).resolveTag("ghost", 4n)).toEqual({ status: "notFound" })
+  })
+
+  it("returns staleRollup when the record is scoped to a different rollup", async () => {
+    const { client } = stubClient({ account: ACCOUNT, user: userRecord({ rollupVersion: 3n }) })
+    expect(await resolver(client).resolveTag("alice", 4n)).toEqual({ status: "staleRollup" })
+  })
+
+  it("propagates a transport failure as a throw (deferred-retry contract)", async () => {
+    const { client } = stubClient({ account: ACCOUNT, throws: true })
+    await expect(resolver(client).resolveTag("alice", 4n)).rejects.toThrow(/RPC down/)
+  })
+
+  it("normalizes display chrome to the same wire nameHash as the bare tag", async () => {
+    const bare = stubClient({ account: ZERO })
+    await resolver(bare.client).resolveTag("alice", 4n)
+    const display = stubClient({ account: ZERO })
+    await resolver(display.client).resolveTag("@Alice.zk.money", 4n)
+
+    expect(bare.calls[0].args[0]).toBe(ALICE_NAME_HASH)
+    expect(display.calls[0].args[0]).toBe(ALICE_NAME_HASH)
+    expect(bare.calls[0].args[0]).toBe(composeWireNameHash("alice", ENS_DOMAIN))
+  })
+
+  it("rejects invalid / non-ASCII input before hashing or reading the Registry", async () => {
+    const { client, calls } = stubClient({ account: ZERO })
+
+    await expect(resolver(client).resolveTag("ab", 4n)).rejects.toBeInstanceOf(TagValidationError)
+    await expect(resolver(client).resolveTag("bad tag!", 4n)).rejects.toBeInstanceOf(
+      TagValidationError,
+    )
+    await expect(resolver(client).resolveTag("café", 4n)).rejects.toBeInstanceOf(TagValidationError)
+    expect(calls).toHaveLength(0)
+  })
+})

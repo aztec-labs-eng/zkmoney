@@ -1,124 +1,124 @@
-# backend
+# Backend Services
 
-obsidion.xyz backend doc.
+## Local Development
 
-## Log-in to the server
+Start all services needed for wallet-mobile testing:
 
-```shell
+```bash
+# 1. Start PostgreSQL (required for email-registry)
+cd packages/backend/email-registry && docker compose up -d
+
+# 2. Create tables (first time only)
+DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" npx tsx src/scripts/create_tables.ts
+```
+
+Then start each service in a separate terminal:
+
+### Email Registry (port 5010)
+
+Stores email-to-address mappings, sub-hash lookups, and JWK IDs. On testnet, runs hourly JWK sync with Google.
+
+```bash
+cd packages/backend/email-registry
+
+# Sandbox
+DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" pnpm start
+
+# Testnet
+NETWORK=testnet DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" pnpm start
+```
+
+| Env Var | Default | Description |
+|---------|---------|-------------|
+| `NETWORK` | `sandbox` | `sandbox` or `testnet` |
+| `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5433/email_registry` | PostgreSQL connection |
+| `PORT` | `5010` | Server port |
+| `ADMIN_SECRET_KEY` | *(from `../.env`)* | Required for JWK sync cron (testnet only) |
+| `AZTEC_NODE_URL` | Auto per network | Aztec node RPC |
+
+## Admin Scripts (Email Registry)
+
+```bash
+cd packages/backend/email-registry
+
+pnpm script:deploy          # Deploy email registry contract
+pnpm script:update-jwk      # Sync JWK keys from Google
+pnpm script:update-aud      # Add audience (Google client ID)
+pnpm script:remove-aud      # Remove audience
+pnpm script:remove-jwk      # Remove specific JWK key
+```
+
+## Contract Deployment (Testnet)
+
+```bash
+cd packages/backend
+
+# Deploy everything
+pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0
+
+# Deploy only OIDC key registry
+pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0 --includes oidcKeyRegistry
+
+# Force redeploy
+pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0 --includes oidcKeyRegistry --force
+```
+
+Required env vars (`packages/backend/.env`) — see `.env.example` for the full contract:
+```
+ADMIN_SECRET_KEY=0x...                                   # required; deployer refuses to start without it
+L1_PRIVATE_KEY=...                                       # required for testnet/mainnet
+L1_RPC_URL=https://eth-sepolia.g.alchemy.com/v2/<key>    # required for testnet/mainnet
+USE_HARDCODED_ARTIFACT=true
+```
+
+> **Secrets policy.** The deployer refuses to use hardcoded RPC URLs or the Anvil test mnemonic
+> for non-sandbox networks. In CI / staging, secrets are fetched from AWS Secrets Manager via the
+> GitHub Actions OIDC role; never commit a real key to `.env` or `deployed-contracts.json`.
+
+## Database
+
+```bash
+cd packages/backend/email-registry
+docker compose up -d      # Start postgres
+docker compose down       # Stop postgres
+```
+
+Clean all data:
+```bash
+DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" npx tsx -e "import pg from 'pg'; const p = new pg.Pool({connectionString: process.env.DATABASE_URL}); p.query('DELETE FROM jwk_ids')).then(() => p.query('DELETE FROM escrow_records')).then(() => { console.log('cleaned'); return p.end() })"
+```
+
+## Server Operations
+
+### SSH
+
+```bash
 ssh -i ~/.ssh/id_ed25519 ubuntu@pxe.obsidion.xyz
 ```
 
-Run PXE For Devnet in the server
+### Deploy to server
 
-local
+```bash
+# Email registry
+rsync -av --exclude='.git' --exclude='node_modules' --exclude='data' --exclude='.env' --exclude='*.log' -e "ssh -i ~/.ssh/id_ed25519" ./email-registry/ ubuntu@35.223.207.154:/home/ubuntu/email-registry/
 
-```shell
-VERSION=2.0.3 aztec start --pxe --pxe.nodeUrl="https://aztec-testnet-fullnode.zkv.xyz" --l1-rpc-urls=[https://eth-sepolia.public.blastapi.io] --l1-chain-id=11155111
-# PXE_PROVER_ENABLED=none
-```
-
-## Address Registry
-
-upload address registry to our server
-
-```shell
+# Address registry
 rsync -av -e "ssh -i ~/.ssh/id_ed25519" ./address-registry/ ubuntu@35.223.207.154:/home/ubuntu/address-registry
-```
 
-run script locally ( not on the server )
-
-```shell
-# node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./index.ts
-pnpm test index.test.ts
-```
-
-### run the script on the server
-
-```shell
-# start tmux session
-tmux new -s address
-# run the script
-node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./serve.ts
-# or
-tsx serve
-```
-
-## Artifact Registry
-
-upload address registry to our server
-
-```shell
+# Artifact registry
 rsync -av -e "ssh -i ~/.ssh/id_ed25519" ./artifact-registry/ ubuntu@35.223.207.154:/home/ubuntu/artifact-registry
 ```
 
-### run the script on the server
+### Server tmux sessions
 
-```shell
-# in artifact-registry
-pnpm i
-# start tmux session
-tmux new -s artifact
-# run the script
-node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./index.ts
+```bash
+tmux a -t email     # Email registry logs
+tmux a -t address   # Address registry logs
+tmux a -t artifact  # Artifact registry logs
 ```
 
-## Email Registry
+### Nginx
 
-upload email registry to our server
-
-```shell
-rsync -av --exclude='.git' --exclude='node_modules'  --exclude='data' --exclude='.env' --exclude='*.log' -e "ssh -i ~/.ssh/id_ed25519" ./email-registry/ ubuntu@35.223.207.154:/home/ubuntu/email-registry/
-```
-
-### run the script on the server
-
-```shell
-# in email-registry
-
-# install dependencies
-bun install
-# start tmux session
-tmux new -s email
-# run the script
-bun run app.ts
-```
-
-## See server logs
-
-```shell
-tmux a -t email # or address or artifact
-```
-
-## Nginx command
-
-### Add a new site
-
-```shell
-cd /etc/nginx/sites-available
-sudo nano default
-```
-
-### Save and reload nginx
-
-```shell
-sudo nginx -t
-sudo nginx -s reload
-sudo systemctl restart nginx
-```
-
-## Clean up server
-
-### Get storage usage
-
-```shell
-ubuntu@aws-pixie:~$ df -h
-Filesystem      Size  Used Avail Use% Mounted on
-/dev/root        29G  9.0G   20G  33% /
-...
-```
-
-### Delete a specific docker image
-
-```shell
-docker rmi <IMAGE_ID_or_NAME>
+```bash
+sudo nginx -t && sudo nginx -s reload
 ```

@@ -1,0 +1,37 @@
+{
+  "name": "@obsidion/bb-rn-tester",
+  "version": "0.1.0",
+  "main": "./index.js",
+  "private": true,
+  "scripts": {
+    "generate-fixtures": "cd scripts && npm install && npm run generate",
+    "start": "npx expo start --dev-client --clear",
+    "ios": "npx expo run:ios --device",
+    "android": "expo run:android"
+  },
+  "dependencies": {
+    "@aztec/bb.js": "workspace:*",
+    "@aztec/foundation": "workspace:*",
+    "@expo/metro-runtime": "~6.1.2",
+    "assert": "^2.1.0",
+    "buffer": "^6.0.3",
+    "expo": "~54.0.33",
+    "expo-dev-client": "~6.0.20",
+    "process": "^0.11.10",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "react-native-get-random-values": "^1.11.0",
+    "react-native-fs": "^2.20.0",
+    "react-native-nitro-modules": "^0.33.1",
+    "react-native-quick-crypto": "^0.7.17",
+    "react-native-safe-area-context": "~5.6.0",
+    "text-encoding": "^0.7.0"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.2",
+    "@types/react": "~19.1.0",
+    "babel-preset-expo": "^54.0.6",
+    "metro-config": "^0.81.0",
+    "typescript": "5.7.3"
+  }
+}

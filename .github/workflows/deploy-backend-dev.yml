@@ -1,0 +1,373 @@
+# Deploy backend services (dev) — build-on-host via SSM SendCommand.
+# See iac/docs/dev-deploy-runbook.md for prerequisites + secret layout.
+
+name: Deploy backend (dev)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch/tag/SHA to deploy"
+        required: false
+        type: string
+        default: alpha
+      services:
+        description: "Comma-separated services to recreate (empty = all). Useful for hotfixes."
+        required: false
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-backend-dev
+  cancel-in-progress: false
+
+# Aztec SDK version pin — must match cloud-init.yml + pnpm-lock.yaml.
+# Hoisted to workflow env so both prepare-contracts and the cache-key
+# hash see the same value.
+env:
+  AZTEC_VERSION: 4.3.0
+
+jobs:
+  # Builds contracts on the GH runner only when the .nr inputs change,
+  # caches the artifacts tarball in S3 keyed by sha256(inputs). The
+  # deploy job downloads by that sha so the EC2 host never runs nargo.
+  prepare-contracts:
+    name: Cache compiled contracts
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 30
+    outputs:
+      sha: ${{ steps.hash.outputs.sha }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      # build_contracts.sh compiles Noir under vendor/oxide/noir-projects/, so the
+      # submodule MUST be initialized before any contracts build (cache hit or
+      # miss). Pattern mirrors ci-bridge.yml — credential rewrite keeps the PAT
+      # out of git config history.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_DEV }}
+          aws-region: eu-west-2
+
+      - name: Compute input hash
+        id: hash
+        run: |
+          set -euo pipefail
+          # VERSION comes from package.json's update-versions script
+          VERSION=$(grep -m 1 '"update-versions":' package.json \
+            | grep -o -- "--newVersion [0-9a-zA-Z.-]*" | awk '{print $2}')
+          sha=$( \
+            { \
+              find packages/contracts/contracts -type f \( -name '*.nr' -o -name 'Nargo.toml' \) \
+                | sort \
+                | xargs cat ; \
+              printf 'AZTEC_VERSION=%s\nVERSION=%s\n' "$AZTEC_VERSION" "$VERSION" ; \
+            } | sha256sum | cut -d' ' -f1)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Contracts input hash: $sha"
+
+      - name: Check S3 cache
+        id: cache
+        env:
+          BUCKET: ${{ vars.OBSIDION_CONTRACTS_ARTIFACTS_BUCKET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BUCKET:-}" ]; then
+            echo "::error::vars.OBSIDION_CONTRACTS_ARTIFACTS_BUCKET is not set"
+            exit 1
+          fi
+          SHA="${{ steps.hash.outputs.sha }}"
+          if aws s3api head-object --bucket "$BUCKET" --key "artifacts/${SHA}.tar.gz" >/dev/null 2>&1; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Cache HIT for $SHA"
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Cache MISS for $SHA — will build + upload"
+          fi
+
+      # Cache-miss path mirrors deploy-contracts-dev.yml — keep them in lockstep.
+      - uses: pnpm/action-setup@v4
+        if: steps.cache.outputs.hit == 'false'
+
+      - uses: actions/setup-node@v4
+        if: steps.cache.outputs.hit == 'false'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        if: steps.cache.outputs.hit == 'false'
+        run: pnpm install --frozen-lockfile
+
+      # Cache key includes run_id so successful installs get unique entries; restore-keys
+      # prefix-matches the most recent. Repairs the bad-tree-stuck-forever failure mode of the
+      # combined cache action by separating restore + save.
+      - name: Restore Aztec installation
+        if: steps.cache.outputs.hit == 'false'
+        id: cache-aztec
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
+          restore-keys: |
+            aztec-installation-${{ env.AZTEC_VERSION }}-
+
+      - name: Install Foundry
+        if: steps.cache.outputs.hit == 'false'
+        uses: foundry-rs/foundry-toolchain@v1
+
+      # Installer needs .bashrc PATH visible in the same shell — don't wrap in `bash -i -c`.
+      # Probe `aztec-up` directly rather than the cache-hit boolean: a prefix-matched restore can
+      # leave a partial tree, and `aztec-up` is the earliest-written binary.
+      - name: Install Aztec
+        if: steps.cache.outputs.hit == 'false'
+        id: install-aztec
+        run: |
+          if [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::notice::aztec install present from cache restore, skipping installer"
+            echo "did_install=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::notice::aztec install missing — running installer"
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
+          echo "did_install=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save Aztec installation
+        if: steps.cache.outputs.hit == 'false' && steps.install-aztec.outputs.did_install == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
+
+      - name: Add Aztec binaries to PATH
+        if: steps.cache.outputs.hit == 'false'
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      - name: Build contracts
+        if: steps.cache.outputs.hit == 'false'
+        run: bash scripts/build_contracts.sh
+
+      - name: Upload tarball to S3
+        if: steps.cache.outputs.hit == 'false'
+        env:
+          BUCKET: ${{ vars.OBSIDION_CONTRACTS_ARTIFACTS_BUCKET }}
+        run: |
+          set -euo pipefail
+          SHA="${{ steps.hash.outputs.sha }}"
+          tar -czf "/tmp/${SHA}.tar.gz" -C packages/contracts/src/artifacts .
+          aws s3 cp "/tmp/${SHA}.tar.gz" "s3://${BUCKET}/artifacts/${SHA}.tar.gz" \
+            --content-type application/gzip
+          echo "::notice::Uploaded artifacts/${SHA}.tar.gz"
+
+  deploy:
+    needs: prepare-contracts
+    name: Roll dev stack via SSM
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 120
+    env:
+      INSTANCE_ID: ${{ vars.DEV_INSTANCE_ID }}
+      REPO_PATH: ${{ vars.DEV_REPO_PATH || '/home/ubuntu/obsidion-wallet' }}
+      DEPLOY_REF: ${{ inputs.ref }}
+      SERVICES: ${{ inputs.services }}
+      AWS_REGION: eu-west-2
+      CONTRACTS_SHA: ${{ needs.prepare-contracts.outputs.sha }}
+      CONTRACTS_ARTIFACTS_BUCKET: ${{ vars.OBSIDION_CONTRACTS_ARTIFACTS_BUCKET }}
+
+    steps:
+      - name: Validate inputs
+        run: |
+          set -euo pipefail
+          if [ -z "${INSTANCE_ID:-}" ]; then
+            echo "::error::DEV_INSTANCE_ID GH variable is not set"
+            exit 1
+          fi
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_DEV }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Two-step pattern (kickoff + poll) so each SSM cmd stays under the 30-min IPC heartbeat.
+      # Real work runs detached in deploy-host.sh → /var/log/obsidion-deploy.log,
+      # status to /tmp/obsidion-deploy.status.
+      - name: Kick off deploy on host
+        env:
+          KICKOFF: |
+            set -eu
+
+            REPO_PATH='${{ env.REPO_PATH }}'
+            DEPLOY_REF='${{ env.DEPLOY_REF }}'
+            SERVICES='${{ env.SERVICES }}'
+            REPO_SLUG='${{ github.repository }}'
+            GH_TOKEN='${{ secrets.GITHUB_TOKEN }}'
+            OXIDE_SUBMODULE_PAT='${{ secrets.OXIDE_SUBMODULE_PAT }}'
+            CONTRACTS_SHA='${{ env.CONTRACTS_SHA }}'
+            CONTRACTS_ARTIFACTS_BUCKET='${{ env.CONTRACTS_ARTIFACTS_BUCKET }}'
+
+            AUTH_URL="https://x-access-token:${GH_TOKEN}@github.com/${REPO_SLUG}.git"
+            PUBLIC_URL="https://github.com/${REPO_SLUG}.git"
+            if [ ! -d "$REPO_PATH/.git" ]; then
+              sudo mkdir -p "$REPO_PATH"
+              sudo chown ubuntu:ubuntu "$REPO_PATH"
+              sudo -u ubuntu git clone "$AUTH_URL" "$REPO_PATH"
+            fi
+            cd "$REPO_PATH"
+            sudo -u ubuntu git remote set-url origin "$PUBLIC_URL"
+            # --no-recurse-submodules: vendor/oxide is a private aztec-labs-eng
+            # repo. Once the submodule exists on the host (from a prior deploy),
+            # git's default fetch.recurseSubmodules=on-demand tries to fetch
+            # submodule changes using the parent fetch's credentials — which
+            # is the GH_TOKEN scoped to obsidion-wallet, not OXIDE_SUBMODULE_PAT.
+            # deploy-host.sh handles vendor/oxide explicitly with the right PAT
+            # via the credential-rewrite pattern, so skip the auto-recurse here.
+            sudo -u ubuntu git fetch --no-recurse-submodules "$AUTH_URL" --prune --tags '+refs/heads/*:refs/remotes/origin/*'
+            sudo -u ubuntu git checkout "$DEPLOY_REF"
+            # reset --hard rather than pull --ff-only: the dev host has no local
+            # commits to protect, and force-pushes to feature branches are normal
+            # (a rebase against alpha rewrites SHAs and breaks fast-forward).
+            if sudo -u ubuntu git symbolic-ref -q HEAD >/dev/null; then
+              sudo -u ubuntu git reset --hard "origin/$DEPLOY_REF"
+            fi
+
+            # Reset prior state, claim log + pid + status files as ubuntu.
+            sudo rm -f /var/log/obsidion-deploy.log /tmp/obsidion-deploy.pid /tmp/obsidion-deploy.status
+            sudo install -o ubuntu -g ubuntu -m 644 /dev/null /var/log/obsidion-deploy.log
+
+            # setsid detaches from this session so SSM cmd exits while the
+            # deploy continues. stdin closed, stdout+stderr → log file.
+            sudo -u ubuntu setsid env \
+              REPO_PATH="$REPO_PATH" DEPLOY_REF="$DEPLOY_REF" SERVICES="$SERVICES" \
+              CONTRACTS_SHA="$CONTRACTS_SHA" \
+              CONTRACTS_ARTIFACTS_BUCKET="$CONTRACTS_ARTIFACTS_BUCKET" \
+              OXIDE_SUBMODULE_PAT="$OXIDE_SUBMODULE_PAT" \
+              bash "$REPO_PATH/iac/scripts/deploy-host.sh" \
+              </dev/null >>/var/log/obsidion-deploy.log 2>&1 &
+            DEPLOY_PID=$!
+            echo "$DEPLOY_PID" | sudo tee /tmp/obsidion-deploy.pid >/dev/null
+
+            sleep 2
+            if ! kill -0 "$DEPLOY_PID" 2>/dev/null; then
+              echo "ERROR: deploy process exited immediately:" >&2
+              cat /var/log/obsidion-deploy.log >&2
+              exit 1
+            fi
+            echo "Deploy kicked off as PID $DEPLOY_PID"
+        run: |
+          set -euo pipefail
+          params=$(jq -n --arg s "$KICKOFF" '{commands: [$s], executionTimeout: ["300"]}')
+          cmd_id=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "deploy-backend-dev kickoff ref=$DEPLOY_REF" \
+            --parameters "$params" \
+            --query "Command.CommandId" --output text)
+          echo "Kickoff cmd $cmd_id"
+          for i in $(seq 1 60); do
+            status=$(aws ssm get-command-invocation \
+              --command-id "$cmd_id" --instance-id "$INSTANCE_ID" \
+              --query "Status" --output text 2>/dev/null || echo "Pending")
+            case "$status" in
+              Success) break ;;
+              Cancelled|TimedOut|Failed) echo "::error::Kickoff $status"; aws ssm get-command-invocation --command-id "$cmd_id" --instance-id "$INSTANCE_ID"; exit 1 ;;
+              *) sleep 2 ;;
+            esac
+          done
+          aws ssm get-command-invocation --command-id "$cmd_id" --instance-id "$INSTANCE_ID" \
+            --query StandardOutputContent --output text
+
+      - name: Poll deploy until done
+        env:
+          POLL: |
+            set -eu
+            if [ -f /tmp/obsidion-deploy.status ]; then
+              cat /tmp/obsidion-deploy.status
+              echo "--- last 80 log lines ---"
+              tail -80 /var/log/obsidion-deploy.log 2>/dev/null || true
+            elif [ -f /tmp/obsidion-deploy.pid ] && kill -0 "$(cat /tmp/obsidion-deploy.pid)" 2>/dev/null; then
+              echo "RUNNING pid=$(cat /tmp/obsidion-deploy.pid)"
+              tail -10 /var/log/obsidion-deploy.log 2>/dev/null || true
+            else
+              echo "MISSING — process gone but no status file"
+              tail -80 /var/log/obsidion-deploy.log 2>/dev/null || true
+            fi
+        run: |
+          set -euo pipefail
+          params=$(jq -n --arg s "$POLL" '{commands: [$s], executionTimeout: ["60"]}')
+          # Poll every 30s for up to 90 min.
+          for poll in $(seq 1 180); do
+            cmd_id=$(aws ssm send-command \
+              --instance-ids "$INSTANCE_ID" \
+              --document-name "AWS-RunShellScript" \
+              --parameters "$params" \
+              --query "Command.CommandId" --output text)
+            for i in $(seq 1 15); do
+              cmd_status=$(aws ssm get-command-invocation \
+                --command-id "$cmd_id" --instance-id "$INSTANCE_ID" \
+                --query "Status" --output text 2>/dev/null || echo "Pending")
+              case "$cmd_status" in
+                Success|Cancelled|TimedOut|Failed) break ;;
+                *) sleep 2 ;;
+              esac
+            done
+            output=$(aws ssm get-command-invocation \
+              --command-id "$cmd_id" --instance-id "$INSTANCE_ID" \
+              --query "StandardOutputContent" --output text 2>/dev/null || echo "")
+            first=$(echo "$output" | head -1)
+            case "$first" in
+              DEPLOY_OK*)
+                echo "$output"
+                echo "::notice::Deploy succeeded"
+                exit 0
+                ;;
+              DEPLOY_FAILED*|MISSING*)
+                echo "$output"
+                echo "::error::Deploy failed"
+                exit 1
+                ;;
+              RUNNING*)
+                echo "[$(date -u +%H:%M:%S)] $first"
+                echo "$output" | tail -5
+                sleep 30
+                ;;
+              *)
+                echo "[$(date -u +%H:%M:%S)] poll returned unexpected output:"
+                echo "$output" | head -10
+                sleep 30
+                ;;
+            esac
+          done
+          echo "::error::Poll timed out after 90 min"
+          exit 1
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Deploy backend (dev)"
+            echo "- ref: \`$DEPLOY_REF\`"
+            echo "- services: \`${SERVICES:-all}\`"
+            echo "- instance: \`$INSTANCE_ID\`"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -22,15 +22,15 @@
   },
   "peerDependencies": {
     "react": "^18",
-    "react-native": "^0.74"
+    "react-native": ">=0.76"
   },
   "dependencies": {
     "msgpackr": "^1.11.5",
     "tslib": "^2.4.0"
   },
   "devDependencies": {
-    "react-native": "0.74.5", 
-    "react": "18.2.0",
+    "react-native": "0.76.9", 
+    "react": "19.1.0",
     "@types/node": "^22.15.17",
     "typescript": "^5.3.3"
   }

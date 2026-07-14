@@ -1,80 +1,56 @@
 import { useEffect, useState } from "react"
-
-import {
-  AccountStorage,
-  NetworkStorage,
-  RpcQueueRequest,
-  ExtraSimulateTxParams,
-  ExtraParams,
-  ObsidionRpcService,
-} from "src/backend"
+import { AccountStorage, NetworkStorage, selectRecoveredMsk } from "src/core"
 import {
   TESTNET_TIMEOUT,
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
   ObsidionWallet,
   AUTH_TYPE,
-  ObsidionAuthenticatorService,
-  TokenService,
+  AlphaAuthService,
+  AlphaAuthProvider,
+  buildRecoveryTxRequest,
+  ContractService,
+  DEFAULT_CONTRACTS,
+  proveTxWithProgress,
 } from "@obsidion/sdk"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { useAztecContext } from "src/contexts"
 import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
-import { BridgeInterface } from "@obsidion/bridge"
-import { LoadAssetsOptions } from "./useAsset"
-import { BaseAccount } from "@aztec/aztec.js/account"
 import { CompleteAddress } from "@aztec/stdlib/contract"
-import { Fr } from "@aztec/aztec.js/fields"
-import { PXE } from "@aztec/pxe/server"
+import { Fr } from "@aztec/foundation/curves/bn254"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
+import { waitForTx } from "@aztec/aztec.js/node"
 
 export type UseAuthenticator = () => {
   showUnlockModal: boolean
-  authenticatorService: ObsidionAuthenticatorService | undefined
-  getAuthenticatorService: (
-    authType: AUTH_TYPE,
-    obsidionWallet: ObsidionWallet,
-    obsidionDeployer?: BaseAccount,
-  ) => Promise<ObsidionAuthenticatorService | undefined>
+  authService: AlphaAuthService | undefined
 }
 
-export type UseCommunicator = (params: {
-  account?: ObsidionAccountWithSecretKey | undefined
-  accountExists?: boolean | undefined
-  tokenService?: TokenService | null
-  switchAccount?: (index: number) => Promise<void>
-  loadAssets?: (options: LoadAssetsOptions) => Promise<void>
-}) => {
-  obsidionRpcService: ObsidionRpcService | null
-  loadBridge: (obsidionRpcService?: ObsidionRpcService) => Promise<void>
-  getConnectionForRequest: (requestId: string) => string | undefined
-  handleSendResponseToHost: (
-    connectionString: string,
-    requestId: string,
-    result: any,
-    _bridge?: BridgeInterface,
-  ) => Promise<boolean>
-  getBridge: (connectionString: string) => BridgeInterface | undefined
-}
-
-export const useAccount = (
-  useAuthenticator: UseAuthenticator,
-  useCommunicator: UseCommunicator,
-) => {
-  // states
+export const useAccount = (useAuthenticator: UseAuthenticator) => {
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
-  const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccountWithSecretKey | undefined>()
+  const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccount | undefined>()
+  const [callingGetAccountContract, setCallingGetAccountContract] = useState<boolean>(false)
+  /**
+   * Non-empty when the most recent unlock attempt failed (Face ID
+   * cancelled, biometric mismatch, or any auth-service error). Consumers
+   * (e.g. the boot loading screen) can render this and call
+   * `retryUnlock()` to invoke another Face ID prompt without forcing a
+   * full app restart.
+   */
+  const [unlockError, setUnlockError] = useState<string | undefined>(undefined)
 
-  // hooks
   const { obsidionWallet } = useAztecContext()
-  const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
+  const { showUnlockModal, authService } = useAuthenticator()
 
   useEffect(() => {
     const _getAccountContract = async () => {
-      const accountExists = (await AccountStorage.get().getTotalAccountLen()) > 0 ? true : false
+      const accountExists = await AccountStorage.get().hasAccount()
       setAccountExists(accountExists)
 
       if (
         obsidionWallet &&
-        authenticatorService &&
+        authService &&
         obsidionAccount === undefined &&
         accountExists &&
         !showUnlockModal
@@ -86,41 +62,57 @@ export const useAccount = (
     }
 
     _getAccountContract()
-  }, [obsidionWallet, obsidionAccount, showUnlockModal, authenticatorService])
+  }, [obsidionWallet, obsidionAccount, showUnlockModal, authService])
 
-  const getAccountContract = async (authService?: ObsidionAuthenticatorService) => {
+  const getAccountContract = async (service?: AlphaAuthService) => {
+    setCallingGetAccountContract(true)
+
+    if (callingGetAccountContract) {
+      console.log("callingGetAccountContract is true, returning")
+      return
+    }
+
+    // Clear any previous unlock error — if this attempt fails the catch
+    // block below sets a fresh message; if it succeeds the state stays
+    // cleared.
+    setUnlockError(undefined)
+
     console.log("getAccountContract...")
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
+    const currentAccount = await AccountStorage.get().getAccount()
 
-    authService = authService || authenticatorService
+    service = service || authService
 
     if (
       !isDefined(currentAccount, "currentAccount") ||
       !isDefined(obsidionWallet, "obsidionWallet") ||
-      !isDefined(authService, "authenticatorService")
+      !isDefined(service, "authService")
     ) {
       return
     }
 
-    const authenticator = await authService.getAuthenticator()
-    if (!isDefined(authenticator, "authenticator not found")) return
-
-    if (authenticator.getAuthType() !== currentAccount.signKeyConfig.type) {
-      console.log("authenticator authType does not match currentAccount authType")
-      return
-    }
-
     try {
-      const secretKey = await authService.getSecretKey()
-      if (!isDefined(secretKey, "secretKey")) return
+      const authProvider = await service.getAuthProvider()
+      if (!isDefined(authProvider, "authProvider not found")) return
 
-      const salt = await authenticator.getSalt()
+      const secretKey = await service.getSecretKey()
+      console.log("secretKey in getAccountContract: ", secretKey?.toString())
+      if (!isDefined(secretKey, "secretKey")) {
+        // Mobile auth service returns `undefined` (not throws) when Face ID
+        // is cancelled or fails — surface a retryable error so the UI can
+        // prompt the user to try again instead of getting stuck.
+        setUnlockError("Authentication failed. Tap retry to unlock your account.")
+        return
+      }
+
+      const storedCompleteAddress = currentAccount.completeAddress
+        ? await CompleteAddress.fromString(currentAccount.completeAddress)
+        : undefined
+
       const obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
         secretKey,
-        authenticator,
-        salt,
+        authProvider,
         {
-          completeAddress: await CompleteAddress.fromString(currentAccount.completeAddress),
+          completeAddress: storedCompleteAddress,
           register: true,
         },
       )
@@ -132,121 +124,149 @@ export const useAccount = (
       return obsidionAccount
     } catch (error) {
       console.error("Failed to get obsidion account: ", error)
+      setUnlockError(error instanceof Error ? error.message : "Failed to unlock account.")
       return
+    } finally {
+      setCallingGetAccountContract(false)
     }
   }
 
-  const switchAccount = async (_index: number): Promise<void> => {
-    console.log("switchAccount...")
-
-    const currentIndex = await AccountStorage.get().getCurrentIndex()
-
-    if (currentIndex === undefined || currentIndex === _index) {
-      console.log("currentIndex is undefined or the same as _index")
-      return
+  /**
+   * Re-attempt unlocking the account after a failed Face ID / biometric
+   * prompt. Calls `getAccountContract` (which triggers a fresh
+   * `getSecretKey` → Face ID prompt) and installs the recovered account
+   * on success. The auth service is a process singleton with no cached
+   * MSK after failure, so calling `getSecretKey` again surfaces a new
+   * biometric prompt.
+   */
+  const retryUnlock = async (): Promise<void> => {
+    const recoveredObsidionAccount = await getAccountContract()
+    if (isDefined(recoveredObsidionAccount, "obsidionAccount")) {
+      setObsidionAccount(recoveredObsidionAccount)
     }
-
-    // this change should come first. otherwise, the secret key will be different in the following processes
-    await AccountStorage.get().setCurrentIndex(_index)
-    // Add a small delay to ensure storage is updated
-    await new Promise((resolve) => setTimeout(resolve, 100))
-
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
-    console.log("currentAccount in switchAccount: ", currentAccount?.name)
-
-    assert(currentAccount, "currentAccount not found")
-    assert(obsidionWallet, "obsidionWallet not found")
-
-    const authenticatorService = await getAuthenticatorService(
-      currentAccount.signKeyConfig.type,
-      obsidionWallet,
-    )
-
-    if (!isDefined(authenticatorService, "authenticatorService")) return
-
-    authenticatorService.clearAuthenticator()
-
-    const newObsidionAccount = await getAccountContract(authenticatorService)
-    if (!isDefined(newObsidionAccount, "newObsidionAccount")) return
-    setObsidionAccount(newObsidionAccount)
   }
 
   const createAccount = async (
     isImport: boolean,
-    authType: AUTH_TYPE,
+    _authType: AUTH_TYPE,
     updateStatus: (status: string) => void,
     accountName?: string,
-  ): Promise<ObsidionAccountWithSecretKey> => {
-    updateStatus(
-      `${isImport ? "Recovering" : "Creating"} ${
-        authType === AUTH_TYPE.DEV ? "signer" : "passkey"
-      }...`,
-    )
+    credentialId?: string,
+    opts?: {
+      /** CREATE dispatch: "combined" presents both (iOS 26.4+), the forced variants
+       * back the fallback button. Default platform. */
+      mode?: "combined" | "platform" | "security-key"
+      replaceCurrentWallet?: boolean
+      /** Post-detect/pre-deploy hook: when a fresh CREATE resolves to a security
+       * key, await acknowledgement of the no-backup warning before any on-chain
+       * deploy. Returning false aborts (only an orphan passkey remains). */
+      onSecurityKeyDetected?: () => Promise<boolean>
+    },
+  ): Promise<ObsidionAccount> => {
+    updateStatus(`${isImport ? "Recovering" : "Creating"} passkey...`)
 
     console.log("createAccount...")
-    const latestIndex = await AccountStorage.get().getTotalAccountLen()
-    console.log("latestIndex in createAccount: ", latestIndex)
-
-    if (!accountName) {
-      accountName = latestIndex === 0 ? "Account 1" : "Account " + (latestIndex + 1)
-    }
+    if (!accountName) accountName = "Account 1"
 
     assert(obsidionWallet, "wallet not found")
-    const authenticatorService = await getAuthenticatorService(authType, obsidionWallet)
-    assert(authenticatorService, "authenticatorService not found")
+    assert(authService, "authService not found")
 
-    let obsidionAccount: ObsidionAccountWithSecretKey
+    let obsidionAccount: ObsidionAccount
     if (isImport) {
-      const recoveredAuthenticator = await authenticatorService.recoverAuthenticator()
-      assert(recoveredAuthenticator?.secretkey, "recoveredAuthenticator failed")
-      const secretKey = Fr.fromString(recoveredAuthenticator.secretkey)
+      const recovered = await authService.recoverPasskey(credentialId)
+
+      // R10 verify-before-commit: pick the candidate whose derived account
+      // address matches the stored one (fail closed otherwise), then commit —
+      // the ONLY Keychain reseed point. `deriveAccountAddress` is the pure,
+      // side-effect-free derivation, so it never registers a wrong account.
+      updateStatus(`Verifying recovered key...`)
+      const secretKey = await selectRecoveredMsk(recovered, async (msk) =>
+        (await obsidionWallet.deriveAccountAddress(msk)).toString(),
+      )
+
+      // No-anchor guard: a security-key recover with no expected address commits
+      // "the wallet this key roots" and OVERWRITES the single MSK Keychain slot.
+      // Only allow it when the device has no current wallet (or with an explicit
+      // replace flag from the UI), so it can't silently switch the active wallet.
+      if (recovered.authenticatorType === "security-key" && !recovered.expectedAddress) {
+        const deviceHasWallet = await AccountStorage.get().hasAccount()
+        if (deviceHasWallet && !opts?.replaceCurrentWallet) {
+          throw new Error(
+            "This device already has a wallet. Recovering a different security key here would " +
+              "replace it — confirm 'replace this device's wallet' to proceed.",
+          )
+        }
+      }
+
+      await authService.commitSecret({ secretKey, authProvider: recovered.authProvider })
 
       updateStatus(`Creating imported account...`)
 
-      const obsidionAuthenticator = await authenticatorService.getAuthenticator()
-      assert(obsidionAuthenticator, "obsidionAuthenticator not found")
-
-      const salt = await recoveredAuthenticator.authenticator.getSalt()
-
       obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
         secretKey,
-        obsidionAuthenticator,
-        salt, // TODO: use secret key as salt?
-        {
-          register: true,
-        },
+        recovered.authProvider,
+        { register: true },
       )
 
-      await storeAccount(obsidionAccount, accountName, salt.toString(), authType, latestIndex)
+      await storeAccount(
+        obsidionAccount,
+        accountName,
+        recovered.credentialId,
+        recovered.pubkey,
+        recovered.authenticatorType,
+      )
       setObsidionAccount(obsidionAccount)
       return obsidionAccount
     } else {
       try {
-        const secretKey = Fr.random()
-        console.log("secretKey in createSecretKey: ", secretKey.toString())
+        // The MSK comes out of credential creation, never in: mobile derives
+        // it from the passkey's PRF output (regenerable at login from the
+        // credential itself); the test-mode service mints its own.
+        const { authProvider, credentialId, pubkey, secretKey, prfSlot, prfAaguid, authenticatorType } =
+          await authService.createPasskey(accountName, updateStatus, {
+            mode: opts?.mode,
+          })
 
-        const obsidionAuthenticator = await authenticatorService.createAuthenticator(
-          secretKey.toString(),
-          accountName,
-        )
+        // No-backup acknowledgement gate (R4): a security-key wallet has no iCloud
+        // backup. Fire AFTER the class is detected and BEFORE the on-chain deploy,
+        // so a decline leaves only an orphan passkey — no on-chain account, no
+        // recovery record, no committed MSK. (Below 26.4 a security key is never
+        // offered, so this never triggers there; a caller with no callback proceeds.)
+        if (authenticatorType === "security-key") {
+          const acknowledged = (await opts?.onSecurityKeyDetected?.()) ?? true
+          if (!acknowledged) {
+            const declined = new Error("Security-key wallet creation was cancelled")
+            declined.name = "SecurityKeyWarningDeclined"
+            throw declined
+          }
+        }
 
-        assert(obsidionAuthenticator, "obsidionAuthenticator not found")
+        obsidionAccount = await obsidionWallet.createObsidionAccount(secretKey, authProvider, {
+          timeout: (await NetworkStorage.get().isProd()) ? TESTNET_TIMEOUT : undefined,
+          updateStatus,
+        })
 
-        const salt = await obsidionAuthenticator.getSalt()
-        obsidionAccount = await obsidionWallet.createObsidionAccount(
-          secretKey,
-          obsidionAuthenticator,
-          {
-            salt: salt,
-            timeout: (await NetworkStorage.get().isProd()) ? TESTNET_TIMEOUT : undefined,
-          },
-        )
+        const l2Address = obsidionAccount.getAddress().toString()
+        console.log("Account created at:", l2Address)
 
-        console.log("Account created at:", obsidionAccount.getAddress().toString())
+        // REQUIRED before committing the MSK: persist the recovery record so a
+        // fresh-device recover has an address to verify against. A failure
+        // aborts onboarding (retryable) — never an account without a record.
+        updateStatus("Securing recovery info...")
+        await authService.recordRecoveryMetadata({
+          credentialId,
+          pubkey,
+          l2Address,
+          prfSlot,
+          prfAaguid,
+          isMskRoot: true,
+          authenticatorType,
+        })
+        updateStatus("Securing your master key...")
+        await authService.commitSecret({ secretKey, authProvider })
 
-        // Now, create and set up the account
-        await storeAccount(obsidionAccount, accountName, salt.toString(), authType, latestIndex)
-        // setObsidionAccount(obsidionAccount)
+        await storeAccount(obsidionAccount, accountName, credentialId, pubkey, authenticatorType)
+        setObsidionAccount(obsidionAccount)
         return obsidionAccount
       } catch (error) {
         console.error("Failed to create obsidion account:", error)
@@ -256,226 +276,154 @@ export const useAccount = (
   }
 
   const storeAccount = async (
-    obsidionAccount: ObsidionAccountWithSecretKey,
+    obsidionAccount: ObsidionAccount,
     accountName: string,
-    salt: string,
-    authType: AUTH_TYPE,
-    latestIndex: number,
+    credentialId: string,
+    pubkey: string,
+    authenticatorType?: "platform" | "security-key",
   ) => {
-    const authKey = obsidionAccount.getAuthenticator().getAuthKey()
-    console.log("authKey in createAccount: ", authKey)
-    console.log("authType in createAccount: ", authType)
+    console.log("addWebauthnAccount...")
+    await AccountStorage.get().addWebauthnAccount(
+      accountName,
+      obsidionAccount.getCompleteAddress().toString(),
+      { credentialId, pubkey, ...(authenticatorType ? { authenticatorType } : {}) },
+    )
+  }
 
-    if (authType === AUTH_TYPE.WEB_AUTHN) {
-      console.log("addWebauthnAccount...")
-      await AccountStorage.get().addWebauthnAccount(
+  const getSecretKey = async (): Promise<Fr | undefined> => {
+    return authService?.getSecretKey()
+  }
+
+  /**
+   * Recover the signing key by generating a new passkey and submitting
+   * a self-service recovery transaction to the account contract.
+   *
+   * Assumes the master secret key is available (stored in Keychain).
+   * The recovery entrypoint proves MSK knowledge and enables the new key on-chain.
+   */
+  const recoverSigningKey = async (updateStatus?: (status: string) => void): Promise<boolean> => {
+    assert(obsidionWallet, "wallet not found")
+    assert(authService, "authService not found")
+    assert(obsidionAccount, "account not found")
+
+    try {
+      // 1. Load master secret key. Beyond the availability check, this warms
+      // the auth service's MSK cache — the rotation contract of
+      // `createPasskey` (keep the existing MSK, ignore the new credential's
+      // PRF) is keyed off that warm cache.
+      updateStatus?.("Loading master secret key...")
+      const secretKey = await authService.getSecretKey()
+      if (!secretKey) throw new Error("Master secret key not available")
+
+      // 2. Create a new passkey (generates fresh WebAuthn credential)
+      updateStatus?.("Creating new passkey...")
+      const currentAccount = await AccountStorage.get().getAccount()
+      const accountName = currentAccount?.name ?? "Recovered Account"
+      const { authProvider, credentialId, pubkey } = await authService.createPasskey(
         accountName,
-        obsidionAccount.getCompleteAddress().toString(),
+        updateStatus,
+      )
+
+      // 3. Get the new public key for the recovery tx
+      const [newPubKeyX, newPubKeyY] = await authProvider.getPubkeys()
+
+      // 4. Build the self-service recovery TxExecutionRequest
+      updateStatus?.("Building recovery transaction...")
+      const nodeInfo = await obsidionWallet.node.getNodeInfo()
+      const minFees = await obsidionWallet.node.getCurrentMinFees()
+      const gasSettings = GasSettings.fallback({ maxFeesPerGas: minFees })
+
+      // Build fee call to our custom SponsorFPC (fee_entrypoint_private)
+      const fpcAddress = await ContractService.getInstance().getContractAddress(
+        DEFAULT_CONTRACTS.sponsorFPC,
+      )
+      if (!fpcAddress) throw new Error("SponsorFPC address not found")
+      const feeLimit = gasSettings.getFeeLimit()
+      const feeSetupCall = FunctionCall.from({
+        name: "fee_entrypoint_private",
+        to: fpcAddress,
+        selector: await FunctionSelector.fromSignature("fee_entrypoint_private(u128,Field)"),
+        type: FunctionType.PRIVATE,
+        hideMsgSender: false,
+        isStatic: false,
+        args: [feeLimit, Fr.random()],
+        returnTypes: [],
+      })
+
+      // Check if account is initialized — use setup variant if not
+      const isInitialized = await obsidionAccount.getIsInitialized()
+
+      const txRequest = await buildRecoveryTxRequest(
+        obsidionAccount.getAddress(),
+        secretKey,
+        newPubKeyX,
+        newPubKeyY,
+        gasSettings,
+        nodeInfo.l1ChainId,
+        nodeInfo.rollupVersion,
+        0, // EXTERNAL — SponsorFPC pays
+        feeSetupCall,
+        !isInitialized, // use recover_account_setup if not initialized
+      )
+
+      // 5. Submit directly to PXE (no signing key needed)
+      updateStatus?.("Proving recovery transaction...")
+      const provenTx = await proveTxWithProgress(
+        obsidionWallet.pxe,
+        txRequest,
         {
-          credentialId: authKey.credentialId,
-          pubkey: authKey.publicKey.toString("hex"),
+          scopes: [txRequest.origin],
         },
-        salt,
+        // Recovery proves outside `wallet.sendTx`, so the prove owns its
+        // sync: the recovery circuit reads the account's settled init
+        // nullifier, which needs a fresh anchor block.
+        { sync: true },
       )
-    } else if (authType === AUTH_TYPE.DEV) {
-      console.log("addDevAccount...")
+      const tx = await provenTx.toTx()
+      const txHash = tx.getTxHash()
 
-      await AccountStorage.get().addDevAccount(
-        accountName,
-        obsidionAccount.getCompleteAddress().toString(),
-        obsidionAccount.getSecretKey().toString(),
-      )
-    }
+      updateStatus?.("Submitting recovery transaction...")
+      provingProgress.emitStageStart(ProvingStage.Mining)
+      await obsidionWallet.node.sendTx(tx)
+      await waitForTx(obsidionWallet.node, txHash)
+      provingProgress.emitStageComplete(ProvingStage.Mining)
 
-    // Set the current index to the new account
-    await AccountStorage.get().setCurrentIndex(latestIndex)
-  }
+      // 6. Switch to the new auth provider, and refresh the service's cached
+      // signer + MSK. The MSK is unchanged (rotation keeps it); createPasskey no
+      // longer commits, so commitSecret re-seeds it and swaps cachedProvider to
+      // the new signing key.
+      updateStatus?.("Updating account...")
+      obsidionAccount.setAuthProvider(authProvider)
+      await authService.commitSecret({ secretKey, authProvider })
 
-  const removeAccount = async () => {
-    console.log("removeAccount...")
-    setObsidionAccount(undefined)
-
-    // TODO: REMOVE ACCOUNT FROM ACCOUNT STORAGE
-  }
-
-  const { obsidionRpcService, getConnectionForRequest, handleSendResponseToHost, getBridge } =
-    useCommunicator({
-      account: obsidionAccount,
-      accountExists: accountExists,
-      switchAccount: switchAccount,
-    })
-
-  useEffect(() => {
-    if (!obsidionRpcService || !obsidionAccount) return
-
-    // Handler for queue updates
-    const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
-      if (queue.length === 0) {
-        return
-      }
-
-      const latestRequest = queue[queue.length - 1]
-
-      let extraParams: ExtraParams | null = null
-
-      switch (latestRequest.rpcRequest.method) {
-        // if method is aztec_call, handle it (this is the non-popup version)
-        case "aztec_call":
-          extraParams = {
-            account: obsidionAccount,
-            pxe: obsidionWallet?.pxe as PXE,
-          } as ExtraSimulateTxParams
-          break
-        default:
-          break
-      }
-
-      if (!extraParams) {
-        const error = new Error("extraParams is null")
-        console.error("extraParams is null for method:", latestRequest.rpcRequest.method)
-
-        // Get connection string and request ID for error response
-        const requestId = latestRequest.requestId as string
-        const connectionString = getConnectionForRequest(requestId)
-        if (connectionString) {
-          const errorResponse = {
-            code: -32601,
-            message: `Method not supported: ${latestRequest.rpcRequest.method}`,
-          }
-          try {
-            await handleSendResponseToHost(connectionString, requestId, {
-              error: errorResponse,
-            })
-            console.log("Error response sent to app for unsupported method")
-          } catch (sendError) {
-            console.error("Failed to send error response:", sendError)
-          }
-        }
-        latestRequest.promise.reject(error)
-        obsidionRpcService.removeFromQueue(latestRequest.requestId)
-        return
-      }
-
+      // 7. Record the rotated credential as a NON-root signer (its PRF does not
+      // reproduce the account MSK, so recovery must refuse it). Best-effort: the
+      // on-chain recovery already succeeded, and R10's address check fails closed
+      // on this credential even without the record. Then update stored creds.
       try {
-        // Get connection string for this request
-        const requestId = latestRequest.requestId as string
-        console.log("requestId: ", requestId)
-        const connectionString = getConnectionForRequest(requestId)
-        console.log("connectionString: ", connectionString)
-        if (!connectionString) {
-          console.error("No connection found for request:", requestId)
-          const error = new Error("No connection found for request")
-          latestRequest.promise.reject(error)
-          obsidionRpcService.removeFromQueue(latestRequest.requestId)
-          return
-        }
-
-        // Validate that the bridge still exists before processing
-        const bridge = getBridge(connectionString)
-        if (!bridge) {
-          console.error("Bridge no longer exists for connection:", connectionString)
-          const error = new Error(`Bridge disconnected for connection: ${connectionString}`)
-          latestRequest.promise.reject(error)
-          obsidionRpcService.removeFromQueue(latestRequest.requestId)
-          return
-        }
-
-        console.log(
-          "Executing method:",
-          latestRequest.rpcRequest.method,
-          "with current account:",
-          obsidionAccount.getAddress().toString(),
-        )
-
-        const methodResult = await obsidionRpcService.executeMethod(
-          latestRequest.rpcRequest.method,
-          latestRequest.rpcRequest.params,
-          extraParams,
-        )
-
-        console.log("methodResult: ", methodResult)
-
-        const responseSent = await handleSendResponseToHost(
-          connectionString,
-          requestId,
-          methodResult,
-        )
-        console.log("responseSent: ", responseSent)
-        if (!responseSent) {
-          throw new Error(
-            `Failed to send response - no bridge found for connection: ${connectionString}`,
-          )
-        }
-
-        // Also resolve the promise
-        latestRequest.promise.resolve(methodResult)
-      } catch (error) {
-        console.log("error: ", error)
-
-        const message = error instanceof Error ? error.message : String(error)
-        console.log("message: ", message)
-
-        // Create error response with specific error codes for different types of errors
-        let errorCode = -32000 // Default generic error
-        let errorMessage = message
-
-        // Handle specific error types
-        if (message.includes("Account address mismatch")) {
-          errorCode = -32601 // Method not found/not applicable
-          errorMessage =
-            "Account mismatch: This connection was made with a different account. Please switch to the correct account or reconnect."
-        } else if (message.includes("Caller account doesn't match")) {
-          errorCode = -32601
-          errorMessage =
-            "Account mismatch: The connected account doesn't match the current wallet account."
-        }
-
-        const errorResponse = {
-          code: errorCode,
-          message: errorMessage,
-        }
-
-        // Get connection string and request ID
-        const requestId = latestRequest.requestId as string
-        const connectionString = getConnectionForRequest(requestId)
-        if (!connectionString) {
-          console.error("No connection found for request:", requestId)
-        } else {
-          // Send error response to app via the bridge
-          try {
-            await handleSendResponseToHost(connectionString, requestId, {
-              error: errorResponse,
-            })
-            console.log("Error response sent to app:", errorResponse)
-          } catch (sendError) {
-            console.error("Failed to send error response:", sendError)
-          }
-        }
-
-        latestRequest.promise.reject(error)
-      } finally {
-        obsidionRpcService.removeFromQueue(latestRequest.requestId)
+        await authService.recordRecoveryMetadata({
+          credentialId,
+          pubkey,
+          l2Address: obsidionAccount.getAddress().toString(),
+          isMskRoot: false,
+        })
+      } catch (err) {
+        console.warn("[recoverSigningKey] failed to record rotated credential metadata:", err)
       }
+      if (currentAccount) {
+        currentAccount.signKeyConfig.webauthnData = { credentialId, pubkey }
+        await AccountStorage.get().updateAccount(currentAccount)
+      }
+
+      updateStatus?.("Recovery complete!")
+      return true
+    } catch (error) {
+      provingProgress.emitReset()
+      console.error("recoverSigningKey failed:", error)
+      updateStatus?.(`Recovery failed: ${error instanceof Error ? error.message : "Unknown error"}`)
+      return false
     }
-
-    // Subscribe to the 'queueUpdated' event
-    obsidionRpcService.on("queueUpdated", handleQueueUpdate)
-
-    // Initialize with the current queue state
-    handleQueueUpdate(obsidionRpcService.queue)
-
-    // Cleanup the event listener on unmount or when rpcService changes
-    return () => {
-      obsidionRpcService.off("queueUpdated", handleQueueUpdate)
-    }
-  }, [
-    obsidionRpcService,
-    obsidionAccount,
-    obsidionWallet,
-    getConnectionForRequest,
-    handleSendResponseToHost,
-    getBridge,
-  ])
+  }
 
   return {
     showUnlockModal,
@@ -483,7 +431,9 @@ export const useAccount = (
     obsidionAccount,
     setObsidionAccount,
     createAccount,
-    removeAccount,
-    switchAccount,
+    getSecretKey,
+    recoverSigningKey,
+    unlockError,
+    retryUnlock,
   }
 }

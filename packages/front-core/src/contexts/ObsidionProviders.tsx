@@ -1,83 +1,66 @@
 import { ReactNode } from "react"
 import {
-  UIConfigProvider,
-  UseWindowDimensions,
-  UseThemeSystem,
   AztecProvider,
   ContractServiceProvider,
   AccountProvider,
   AssetProvider,
-  UserPreferencesProvider,
-  EmailProvider,
-  IdentityProvider,
   useContractServiceContext,
-  ObsidionBridgeProvider,
+  OidcKeyRegistryProvider,
 } from "./"
-import { IStorageAdapter } from "src/backend"
-import { IContractServiceStorage } from "@obsidion/sdk"
-import { UseAuthenticator, UseCommunicator } from "src/hooks"
+import type { IContractServiceStorage, ContractServiceOptions } from "@obsidion/sdk"
+import type { IStorageAdapter, NetworkStorageConfig } from "src/core"
+import type { UseAuthenticator, UseAssetOptions } from "src/hooks"
 import { StorageProvider, useStorageContext } from "./useStorageContext"
 
 /**
  * ObsidionCoreProvider wraps the core infrastructure providers needed for the Obsidion application:
- * - UIConfigProvider: Manages UI state, theme, and configuration
  * - AztecProvider: Manages PXE, Aztec node, and network connections
  * - ContractServiceProvider: Manages contract services and interactions
  */
 export const ObsidionCoreProvider = ({
   children,
-  env,
+  networkConfig,
   storageAdapter,
   contractServiceStorage,
-  useHardcodedArtifact,
-  useLocalArtifactForToken,
-  useWindowDimensions,
-  useThemeSystem,
+  contractServiceOptions,
+  isTestAccount,
 }: {
   children: ReactNode
-  env: string
+  networkConfig: NetworkStorageConfig
   storageAdapter: IStorageAdapter
   contractServiceStorage: IContractServiceStorage
-  useHardcodedArtifact: boolean
-  useLocalArtifactForToken: boolean
-  useWindowDimensions: UseWindowDimensions
-  useThemeSystem: UseThemeSystem
+  contractServiceOptions: ContractServiceOptions
+  isTestAccount?: boolean
 }) => {
   return (
-    <UIConfigProvider useWindowDimensions={useWindowDimensions} useThemeSystem={useThemeSystem}>
-      <StorageProvider env={env} storageAdapter={storageAdapter}>
-        <ObsidionCoreProviderInner
-          contractServiceStorage={contractServiceStorage}
-          useHardcodedArtifact={useHardcodedArtifact}
-          useLocalArtifactForToken={useLocalArtifactForToken}
-        >
-          {children}
-        </ObsidionCoreProviderInner>
-      </StorageProvider>
-    </UIConfigProvider>
+    <StorageProvider networkConfig={networkConfig} storageAdapter={storageAdapter}>
+      <ObsidionCoreProviderInner
+        contractServiceStorage={contractServiceStorage}
+        contractServiceOptions={contractServiceOptions}
+        isTestAccount={isTestAccount}
+      >
+        {children}
+      </ObsidionCoreProviderInner>
+    </StorageProvider>
   )
 }
 
 const ObsidionCoreProviderInner = ({
   children,
   contractServiceStorage,
-  useHardcodedArtifact,
-  useLocalArtifactForToken,
+  contractServiceOptions,
+  isTestAccount,
 }: {
   children: ReactNode
   contractServiceStorage: IContractServiceStorage
-  useHardcodedArtifact: boolean
-  useLocalArtifactForToken: boolean
+  contractServiceOptions: ContractServiceOptions
+  isTestAccount?: boolean
 }) => {
   const { storageAdapter } = useStorageContext()
   if (!storageAdapter) return null
   return (
-    <AztecProvider>
-      <ContractServiceProvider
-        storage={contractServiceStorage}
-        useHardcodedArtifact={useHardcodedArtifact}
-        useLocalArtifactForToken={useLocalArtifactForToken}
-      >
+    <AztecProvider isTestAccount={isTestAccount}>
+      <ContractServiceProvider storage={contractServiceStorage} options={contractServiceOptions}>
         {children}
       </ContractServiceProvider>
     </AztecProvider>
@@ -86,38 +69,32 @@ const ObsidionCoreProviderInner = ({
 
 /**
  * ObsidionAppProvider wraps all the application-level providers:
- * - GoogleOAuthProvider: Google OAuth integration
  * - AccountProvider: Manages user accounts and wallet state
  * - AssetProvider: Manages token assets and balances
- * - UserPreferencesProvider: Manages user preferences and settings
- * - EmailProvider: Manages email-related functionality
- * - IdentityProvider: Manages identity and authentication
+ * - PaylinkRegistryProvider: Exposes the on-chain EmailRegistry surface that
+ *   paylink-by-email claim depends on (JWK / aud validation, address
+ *   resolution by email hash). The account ↔ email binding feature was
+ *   removed; this provider is the residual paylink-registry slice that
+ *   survived.
  */
 export const ObsidionAppProvider = ({
   children,
   registryUrl,
-  googleClientId,
   useAuthenticator,
-  useCommunicator,
+  assetOptions,
 }: {
   children: ReactNode
   registryUrl: string
-  googleClientId: string
   useAuthenticator: UseAuthenticator
-  useCommunicator: UseCommunicator
+  assetOptions?: UseAssetOptions
 }) => {
   const { contractService } = useContractServiceContext()
   if (!contractService) return null
 
   return (
-    <AccountProvider useAuthenticator={useAuthenticator} useCommunicator={useCommunicator}>
-      <AssetProvider useCommunicator={useCommunicator}>
-        <UserPreferencesProvider>
-          <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId}>
-            <IdentityProvider>{children}</IdentityProvider>
-            {/* {children} */}
-          </EmailProvider>
-        </UserPreferencesProvider>
+    <AccountProvider useAuthenticator={useAuthenticator}>
+      <AssetProvider assetOptions={assetOptions}>
+        <OidcKeyRegistryProvider registryUrl={registryUrl}>{children}</OidcKeyRegistryProvider>
       </AssetProvider>
     </AccountProvider>
   )

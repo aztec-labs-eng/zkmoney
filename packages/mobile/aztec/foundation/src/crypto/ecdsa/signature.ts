@@ -1,12 +1,7 @@
-// import { toBufferBE } from '@aztec/foundation/bigint-buffer';
-// import { randomBytes } from '@aztec/foundation/crypto';
-// import { Fr } from '@aztec/foundation/fields';
-// import { mapTuple } from '@aztec/foundation/serialize';
-
-import { toBufferBE } from '../../bigint-buffer/index.js';
-import { randomBytes } from '../../crypto/index.js';
-import { Fr } from '../../fields/index.js';
-import { mapTuple } from '../../serialize/index.js';
+import { toBufferBE } from '@aztec/foundation/bigint-buffer';
+import { randomBytes } from '@aztec/foundation/crypto/random';
+import { Fr } from '@aztec/foundation/curves/bn254';
+import { mapTuple } from '@aztec/foundation/serialize';
 
 import type { Signature } from '../signature/index.js';
 

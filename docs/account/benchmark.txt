@@ -1,0 +1,132 @@
+
+
+
+### entrypoint
+
+================================================================================
+EXECUTION PROFILE:  [ 'transfer_private_to_private' ]
+================================================================================
+┌─────┬──────────────────────────────────────┬─────────────┐
+│ ID  │ Method                               │ Gate Count  │
+├─────┼──────────────────────────────────────┼─────────────┤
+│   1 │ ObsidionAccount:entrypoint           │       85489 │
+│   2 │ private_kernel_init                  │       53128 │
+│   3 │ EcdsaK256Module:validate             │       50054 │
+│   4 │ private_kernel_inner                 │      107186 │
+│   5 │ SponsoredFPC:sponsor_unconditionally │        5609 │
+│   6 │ private_kernel_inner                 │      107186 │
+│   7 │ Token:transfer_private_to_private    │       72778 │
+│   8 │ private_kernel_inner                 │      107186 │
+│   9 │ private_kernel_reset                 │      116309 │
+│  10 │ private_kernel_tail                  │       47219 │
+│  11 │ hiding_kernel                        │       39338 │
+├─────┼──────────────────────────────────────┼─────────────┤
+│     │ TOTAL                                │      791482 │
+└─────┴──────────────────────────────────────┴─────────────┘
+================================================================================
+
+
+### entrypoint_with_intent
+
+================================================================================
+EXECUTION PROFILE:  [ 'deposit_private' ]
+================================================================================
+┌─────┬──────────────────────────────────────┬─────────────┐
+│ ID  │ Method                               │ Gate Count  │
+├─────┼──────────────────────────────────────┼─────────────┤
+│   1 │ ObsidionAccount:entrypoint_with_intent │       90368 │
+│   2 │ private_kernel_init                  │       53128 │
+│   3 │ EcdsaK256Module:validate             │       50054 │
+│   4 │ private_kernel_inner                 │      107186 │
+│   5 │ SponsoredFPC:sponsor_unconditionally │        5609 │
+│   6 │ private_kernel_inner                 │      107186 │
+│   7 │ Deposit:deposit_private              │        5945 │
+│   8 │ private_kernel_inner                 │      107186 │
+│   9 │ Token:transfer_private_to_private    │       72778 │
+│  10 │ private_kernel_inner                 │      107186 │
+│  11 │ ObsidionAccount:verify_private_authwit │        6419 │
+│  12 │ private_kernel_inner                 │      107186 │
+│  13 │ private_kernel_reset                 │      125079 │
+│  14 │ private_kernel_tail                  │       47219 │
+│  15 │ hiding_kernel                        │       39338 │
+├─────┼──────────────────────────────────────┼─────────────┤
+│     │ TOTAL                                │     1031867 │
+└─────┴──────────────────────────────────────┴─────────────┘
+================================================================================
+
+
+### entrypoint_setup
+
+================================================================================
+EXECUTION PROFILE:  [ 'transfer_private_to_private' ]
+================================================================================
+┌─────┬──────────────────────────────────────┬─────────────┐
+│ ID  │ Method                               │ Gate Count  │
+├─────┼──────────────────────────────────────┼─────────────┤
+│   1 │ ObsidionAccount:entrypoint_setup     │       95427 │
+│   2 │ private_kernel_init                  │       53128 │
+│   3 │ EcdsaK256Module:install_and_validate │       52852 │
+│   4 │ private_kernel_inner                 │      107186 │
+│   5 │ SponsoredFPC:sponsor_unconditionally │        5609 │
+│   6 │ private_kernel_inner                 │      107186 │
+│   7 │ Token:transfer_private_to_private    │       72778 │
+│   8 │ private_kernel_inner                 │      107186 │
+│   9 │ private_kernel_reset                 │      153864 │
+│  10 │ private_kernel_tail                  │       47219 │
+│  11 │ hiding_kernel                        │       39338 │
+├─────┼──────────────────────────────────────┼─────────────┤
+│     │ TOTAL                                │      841773 │
+└─────┴──────────────────────────────────────┴─────────────┘
+================================================================================
+
+
+### entrypoint_setup_with_intent
+
+================================================================================
+EXECUTION PROFILE:  [ 'deposit_private' ]
+================================================================================
+┌─────┬──────────────────────────────────────┬─────────────┐
+│ ID  │ Method                               │ Gate Count  │
+├─────┼──────────────────────────────────────┼─────────────┤
+│   1 │ ObsidionAccount:entrypoint_setup_with_intent │      107061 │
+│   2 │ private_kernel_init                  │       53128 │
+│   3 │ EcdsaK256Module:install_and_validate │       52852 │
+│   4 │ private_kernel_inner                 │      107186 │
+│   5 │ SponsoredFPC:sponsor_unconditionally │        5609 │
+│   6 │ private_kernel_inner                 │      107186 │
+│   7 │ Deposit:deposit_private              │        5945 │
+│   8 │ private_kernel_inner                 │      107186 │
+│   9 │ Token:transfer_private_to_private    │       72778 │
+│  10 │ private_kernel_inner                 │      107186 │
+│  11 │ ObsidionAccount:verify_private_authwit │        6419 │
+│  12 │ private_kernel_inner                 │      107186 │
+│  13 │ private_kernel_reset                 │      153864 │
+│  14 │ private_kernel_tail                  │       47219 │
+│  15 │ hiding_kernel                        │       39338 │
+├─────┼──────────────────────────────────────┼─────────────┤
+│     │ TOTAL                                │     1080143 │
+└─────┴──────────────────────────────────────┴─────────────┘
+================================================================================
+
+
+================================================================================
+EXECUTION PROFILE:  [ 'execute_auto_shield' ]
+================================================================================
+┌─────┬──────────────────────────────────────┬─────────────┐
+│ ID  │ Method                               │ Gate Count  │
+├─────┼──────────────────────────────────────┼─────────────┤
+│   1 │ SchnorrAccount:entrypoint            │       54441 │
+│   2 │ private_kernel_init                  │       53128 │
+│   3 │ SponsoredFPC:sponsor_unconditionally │        5609 │
+│   4 │ private_kernel_inner                 │      107186 │
+│   5 │ AutoShielder:execute_auto_shield     │        7057 │
+│   6 │ private_kernel_inner                 │      107186 │
+│   7 │ ObsidionAccount:execute_from_delegator │       45637 │
+│   8 │ private_kernel_inner                 │      107186 │
+│   9 │ Token:transfer_public_to_private     │       24783 │
+│  10 │ private_kernel_inner                 │      107186 │
+│  11 │ private_kernel_reset                 │      116309 │
+│  12 │ private_kernel_tail                  │       94439 │
+│  13 │ hiding_kernel                        │       41148 │
+├─────┼──────────────────────────────────────┼─────────────┤
+│     │ TOTAL                                │      871295 │

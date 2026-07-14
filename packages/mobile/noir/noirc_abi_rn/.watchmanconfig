@@ -1,0 +1,10 @@
+{
+  "ignore_dirs": [
+    "native",
+    "XCFrameworks",
+    "build",
+    "ios",
+    "Scripts",
+    "node_modules"
+  ]
+}

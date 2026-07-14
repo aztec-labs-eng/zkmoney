@@ -1,6 +1,6 @@
 [package]
 name = "bbrn"
-version = "3.0.0-devnet.2"
+version = "4.3.0"
 authors = ["Porco"]
 license = "Apache-2.0"
 edition = "2021"
@@ -9,8 +9,8 @@ edition = "2021"
 crate-type = ["staticlib"]
 
 [dependencies]
-# bb_rs = { git = "https://github.com/zkpassport/aztec-packages", branch = "pr/obsidion-mobile-devnet" }
-bb_rs = { path = "../../../../../../../aztec-packages/barretenberg/bb_rs" }
+barretenberg-rs = { version = "=4.3.0", default-features = false, features = ["ffi"] }
+libdeflate-sys = "1.24.0"  # Provides libdeflate symbols required by libbb-external.a
 
 # For native witness processing optimization
 flate2 = "1.0"          # GZ compression/decompression (native zlib)
@@ -20,10 +20,11 @@ serde_bytes = "0.11"    # Efficient byte array serialization
 bincode = "1.3"         # For deserializing bundled CRS files
 
 # ACIR/ACVM deps for proper witness serialization (same as noirc_abi_rn)
-acir = { git = "https://github.com/noir-lang/noir", rev = "60ccd48e18ad8ce50d5ecda9baf813b712145051", package = "acir" }
-acvm = { git = "https://github.com/noir-lang/noir", rev = "60ccd48e18ad8ce50d5ecda9baf813b712145051", package = "acvm", features = ["bn254"] }
+acir = { git = "https://github.com/noir-lang/noir.git", rev = "1d9727a6e0a9df75a71bb9c87daacbe30659ba09", package = "acir" }
+acvm = { git = "https://github.com/noir-lang/noir.git", rev = "1d9727a6e0a9df75a71bb9c87daacbe30659ba09", package = "acvm", features = ["bn254"] }
+
+# keccak 0.2.0 (stable) works with noir 1d9727a6 — RC pin removed on the v4.3.0-nightly bump.
 
 [profile.release]
 strip = "symbols"
 lto = true
-  

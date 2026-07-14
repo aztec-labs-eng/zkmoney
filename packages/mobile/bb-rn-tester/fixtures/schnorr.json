@@ -1,0 +1,36 @@
+{
+  "category": "schnorr",
+  "version": "v4.3.0",
+  "generatedAt": "2026-05-22T13:00:24.511Z",
+  "tests": [
+    {
+      "name": "schnorrComputePublicKey_key1",
+      "method": "schnorrComputePublicKey",
+      "input": {
+        "privateKey": "0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "output": {
+        "publicKey": {
+          "x": "0000000000000000000000000000000000000000000000000000000000000001",
+          "y": "0000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"
+        }
+      }
+    },
+    {
+      "name": "schnorrVerifySignature_wasm_signed",
+      "method": "schnorrVerifySignature",
+      "input": {
+        "message": "62622d726e2d746573746572207363686e6f72722074657374",
+        "publicKey": {
+          "x": "0000000000000000000000000000000000000000000000000000000000000001",
+          "y": "0000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"
+        },
+        "s": "175bef7e836bb9e8b7cb8aa5c78ded2e96bd8d74c5b555e9551249ebd093f9da",
+        "e": "b56a6d3aa32525c4cb811ef448b2d73c43ac62cf8323624eeb5eb2850472d07d"
+      },
+      "output": {
+        "verified": true
+      }
+    }
+  ]
+}

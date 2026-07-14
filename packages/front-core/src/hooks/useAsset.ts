@@ -1,31 +1,24 @@
-import { useEffect, useState, useCallback } from "react"
-import { type AztecAddress } from "@aztec/stdlib/aztec-address"
+import { useEffect, useRef, useState } from "react"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   AccountStorage,
   BalanceStorage,
-  TokenStorage,
-  NetworkStorage,
-  SelectedAssetStorage,
   TokenPriceStorage,
-} from "src/backend"
-import {
-  TokenService,
-  Balance,
-  Balances,
-  Token,
-  ContractService,
-  ContractName,
-  Visibility,
-} from "@obsidion/sdk"
-import { Asset } from "src/types"
+  TokenStorage,
+  TransactionStorage,
+  WithdrawalStorage,
+  type WithdrawalRecord,
+  globalEventEmitter,
+} from "src/core"
+import { TokenService, Token, ContractService, ContractName, type TeeSigner } from "@obsidion/sdk"
+import { type TeeSignerSource } from "src/tee/teeSignerSource"
+import { Asset, Transaction } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
-import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
-import { UseCommunicator } from "./useAccount"
+import { compAddrToAztecAddr, ASSET_CONSTANTS } from "src/utils"
 
 export type LoadAssetsOptions = {
   onlyLocal?: boolean
   skipLocal?: boolean
-  onlyPrivateOrPublic?: Visibility
   tokensToUpdateBalance?: Token[]
   bypassLoadingCheck?: boolean
   tokenService?: TokenService
@@ -33,26 +26,31 @@ export type LoadAssetsOptions = {
 
 let bypassLoadingCheckCounter = 0
 
-export const useAsset = (useCommunicator: UseCommunicator) => {
+export type UseAssetOptions = {
+  initialTokensToLoad?: string[]
+  /** Bridge-relayer URL for fetching the relayer's L2 sender address */
+  relayerUrl?: string
+  /** Extra headers sent on every relayer request (e.g. dev tier's edge shared-secret). */
+  relayerHeaders?: Record<string, string>
+  /** Injectable source for the background TEE signer connect (attested oxide
+   *  enclave on testnet/mainnet, local relayer proxy on sandbox). The hook is
+   *  environment-agnostic — the app picks the source. **Must be a stable
+   *  reference** (module-level or memoised); the connect effect re-runs when
+   *  this changes, so a per-render new object would reconnect every render.
+   *  Omit to skip the TEE connect entirely. */
+  teeSignerSource?: TeeSignerSource
+}
+
+export const useAsset = (options?: UseAssetOptions) => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
+  const [teeSigner, setTeeSignerState] = useState<TeeSigner | undefined>(undefined)
   const [globalTokens, setGlobalTokens] = useState<Token[]>([])
 
   const [assets, setAssets] = useState<Asset[] | null>(null)
-  const [selectedAsset, setSelectedAsset] = useState<Asset | undefined>(undefined)
   const [assetsLoading, setAssetsLoading] = useState(false)
-
-  useEffect(() => {
-    const initializeSelectedAsset = async () => {
-      const storedAsset = await SelectedAssetStorage.get().getSelectedAsset()
-      if (storedAsset) {
-        setSelectedAsset(storedAsset)
-      }
-    }
-    initializeSelectedAsset()
-  }, [])
 
   // Initialize services and load global tokens
   useEffect(() => {
@@ -64,19 +62,119 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
           await tokenService.setAccount(obsidionAccount)
         }
       } else {
-        const newTokenService = await TokenService.create(obsidionWallet, obsidionAccount)
+        // TokenService is single-asset (the consolidated assertedToken) —
+        // no token name to pass. The relayer-sender registration side effect
+        // is preserved via the `relayerUrl` positional arg.
+        // TODO: pass real AttestedLedger once available in front-core
+        const newTokenService = await TokenService.create(
+          obsidionWallet,
+          obsidionAccount,
+          undefined,
+          undefined,
+          options?.relayerUrl,
+          options?.relayerHeaders,
+        )
         setTokenService(newTokenService)
+
+        let initialTokens: Token[] | undefined
+        if (options?.initialTokensToLoad) {
+          initialTokens = []
+          for (const symbol of options.initialTokensToLoad) {
+            // initialTokensToLoad carries DISPLAY symbols; map to the contract
+            // identity for address resolution ("USDC" is the assertedToken's
+            // display symbol, not a ContractName).
+            const contractName: ContractName =
+              symbol === "USDC" ? "assertedToken" : (symbol as ContractName)
+            const addr = await ContractService.getInstance().getContractAddress(contractName)
+            const constEntry = ASSET_CONSTANTS[symbol as keyof typeof ASSET_CONSTANTS]
+            if (addr && constEntry) {
+              initialTokens.push({
+                address: addr.toString(),
+                name: constEntry.name,
+                symbol: constEntry.symbol,
+                decimals: constEntry.decimals,
+              })
+            }
+          }
+        }
 
         loadAssets({
           skipLocal: true,
           bypassLoadingCheck: true,
           tokenService: newTokenService,
+          tokensToUpdateBalance: initialTokens,
         })
       }
     }
 
     initializeTokenService()
   }, [obsidionWallet, tokenService, obsidionAccount])
+
+  // Background-connect the TEE signer once a `TokenService` is in place.
+  //
+  // Connect is OFF the asset-bootstrap critical path: `TokenService.create`
+  // is called above with `teeSigner=undefined`; the signer fans in via
+  // `setTeeSigner` (TokenService) and through `AssetContext` to
+  // `PaylinkService` (see `usePaylink`'s effect) once the connect resolves.
+  // While it loads, any signing op throws via `getTeeSigner()` with the
+  // "TEE signer not wired" error, which the mobile send-flow surfaces.
+  //
+  // The hook is environment-agnostic: it drives whatever `teeSignerSource`
+  // is injected. `load()` returns `undefined` for a benign skip and throws
+  // for a real failure (which asks the source to `refresh()`). `subscribe`
+  // lets a source (e.g. the oxide manifest) request a reconnect; a
+  // `generation` token discards a connect superseded by a newer one.
+  //
+  // Stale-clear: each connect clears state first, and the cleanup calls
+  // `tokenService.setTeeSigner(undefined)` so a prior signer cannot linger
+  // across an account / source / manifest change. In-flight signing ops
+  // resolve lazily via `getTeeSigner()`, so an op mid-proving when a roll
+  // lands fails at submit and the user retries — accepted (rolls are rare).
+  const teeSignerSource = options?.teeSignerSource
+  useEffect(() => {
+    setTeeSignerState(undefined)
+    if (!tokenService || !teeSignerSource) return
+
+    let active = true
+    let generation = 0
+    const connect = async () => {
+      const gen = ++generation
+      // Clear first so a prior signer cannot linger across a reconnect (a
+      // manifest roll fires `subscribe` → `connect` without re-running the
+      // effect, so the cleanup below does not run between attempts).
+      setTeeSignerState(undefined)
+      tokenService.setTeeSigner(undefined)
+      try {
+        const signer = await teeSignerSource.load()
+        if (!active || gen !== generation || !signer) return
+        // Non-secret connect log for smoke debugging (the signer's eth
+        // address is public via the on-chain portal binding).
+        console.log("[useAsset] TEE signer connected", {
+          ethAddress: signer.ethAddress.toString(),
+          source: teeSignerSource.label,
+        })
+        setTeeSignerState(signer)
+        tokenService.setTeeSigner(signer)
+      } catch (err) {
+        if (!active || gen !== generation) return
+        console.warn("[useAsset] TEE signer connect failed:", err)
+        // teeSigner stays undefined; signing ops throw via getTeeSigner().
+        // Ask the source to re-fetch (single-flight) — if its `subscribe`
+        // then fires, this reconnects with the fresh snapshot.
+        teeSignerSource.refresh?.()
+      }
+    }
+
+    void connect()
+    const unsubscribe = teeSignerSource.subscribe?.(() => void connect())
+    return () => {
+      active = false
+      unsubscribe?.()
+      // Supported clear path on ServiceBase — drop a stale signer if the
+      // service instance is reused after a config switch.
+      tokenService.setTeeSigner(undefined)
+    }
+  }, [tokenService, teeSignerSource])
 
   // Keep track of all tokens
   useEffect(() => {
@@ -107,9 +205,211 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     loadGlobalTokens()
   }, [tokenService])
 
+  // Auto-refresh balance after a tx terminalizes.
+  //
+  // Pre-async-send, the success-screen `onDone` (in usePaymentFlow)
+  // was the authoritative balance-refresh trigger: confirm → sending →
+  // success → user taps Done → loadAssets. Post-async-send the row is
+  // handed to the activity tab the moment proving starts, so the
+  // success screen never mounts on the happy path and `onDone` never
+  // fires — balance staled until the next manual refresh.
+  //
+  // Subscribe to TransactionStorage updates, diff the set of
+  // non-pending tx keys against the previous snapshot, and fire a
+  // scoped USDC `loadAssets` whenever a new tx terminalizes (success
+  // or failed). Covers both send-side and receive-side paths because
+  // either writes a terminal row to TransactionStorage. Debounced so
+  // race terminalizations (which write both the original and the
+  // replacement leg in quick succession) collapse into a single
+  // refresh.
+  const seenTerminalRef = useRef<Set<string> | null>(null)
+  const refreshDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    if (!tokenService) return
+
+    let cancelled = false
+
+    const buildKey = (tx: Transaction) =>
+      tx.txHash || tx.queueId || String(tx.timestamp)
+
+    const collectTerminal = (txs: Transaction[]): Set<string> => {
+      const out = new Set<string>()
+      for (const tx of txs) {
+        if (tx.status !== "pending") out.add(buildKey(tx))
+      }
+      return out
+    }
+
+    const initBaseline = async () => {
+      try {
+        const txs = await TransactionStorage.get().getTransactions()
+        if (cancelled) return
+        if (seenTerminalRef.current === null) {
+          seenTerminalRef.current = collectTerminal(txs)
+        }
+      } catch {
+        // Storage read failures are non-fatal — the next event will retry.
+      }
+    }
+
+    const onTransactionsUpdated = async () => {
+      let txs: Transaction[]
+      try {
+        txs = await TransactionStorage.get().getTransactions()
+      } catch {
+        return
+      }
+      if (cancelled) return
+
+      const current = collectTerminal(txs)
+
+      if (seenTerminalRef.current === null) {
+        seenTerminalRef.current = current
+        return
+      }
+
+      let newTerminalLanded = false
+      for (const key of current) {
+        if (!seenTerminalRef.current.has(key)) {
+          newTerminalLanded = true
+          break
+        }
+      }
+      seenTerminalRef.current = current
+      if (!newTerminalLanded) return
+
+      if (refreshDebounceRef.current) {
+        clearTimeout(refreshDebounceRef.current)
+      }
+      refreshDebounceRef.current = setTimeout(async () => {
+        if (cancelled) return
+        try {
+          const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+          if (!usdcAddr) return
+          const usdc = ASSET_CONSTANTS.USDC
+          await loadAssets({
+            bypassLoadingCheck: true,
+            tokensToUpdateBalance: [
+              {
+                address: usdcAddr.toString(),
+                symbol: usdc.symbol,
+                decimals: usdc.decimals,
+                name: usdc.name,
+              },
+            ],
+          })
+        } catch (err) {
+          console.warn("[useAsset] auto-refresh after tx terminal failed", err)
+        }
+      }, 500)
+    }
+
+    void initBaseline()
+    globalEventEmitter.onTransactionsUpdated(onTransactionsUpdated)
+
+    return () => {
+      cancelled = true
+      globalEventEmitter.offTransactionsUpdated(onTransactionsUpdated)
+      if (refreshDebounceRef.current) {
+        clearTimeout(refreshDebounceRef.current)
+        refreshDebounceRef.current = null
+      }
+      seenTerminalRef.current = null
+    }
+  }, [tokenService])
+
+  // Auto-refresh balance after a withdrawal advances past `submitting`.
+  //
+  // Withdrawals are stored in `WithdrawalStorage`, NOT `TransactionStorage`,
+  // so the transactions-side subscription above never fires for them. The
+  // L2 burn confirms at phase `l2_mined`; everything after `submitting`
+  // means the balance-changing on-chain effect has landed (or will land
+  // imminently). Fire a scoped USDC `loadAssets` whenever a withdrawal
+  // record transitions out of `submitting` for the first time. Reuses the
+  // same `refreshDebounceRef` so a withdrawal terminal landing close to a
+  // token-tx terminal collapses into one refresh.
+  const seenAdvancedWithdrawalsRef = useRef<Set<string> | null>(null)
+
+  useEffect(() => {
+    if (!tokenService) return
+
+    let cancelled = false
+
+    const buildKey = (record: WithdrawalRecord) => record.l2TxHash || record.localId
+
+    const collectAdvanced = (records: readonly WithdrawalRecord[]): Set<string> => {
+      const out = new Set<string>()
+      for (const r of records) {
+        if (r.phase !== "submitting") out.add(buildKey(r))
+      }
+      return out
+    }
+
+    const onWithdrawalsUpdated = (records: readonly WithdrawalRecord[]) => {
+      if (cancelled) return
+
+      const current = collectAdvanced(records)
+
+      if (seenAdvancedWithdrawalsRef.current === null) {
+        seenAdvancedWithdrawalsRef.current = current
+        return
+      }
+
+      let newAdvancedLanded = false
+      for (const key of current) {
+        if (!seenAdvancedWithdrawalsRef.current.has(key)) {
+          newAdvancedLanded = true
+          break
+        }
+      }
+      seenAdvancedWithdrawalsRef.current = current
+      if (!newAdvancedLanded) return
+
+      if (refreshDebounceRef.current) {
+        clearTimeout(refreshDebounceRef.current)
+      }
+      refreshDebounceRef.current = setTimeout(async () => {
+        if (cancelled) return
+        try {
+          const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+          if (!usdcAddr) return
+          const usdc = ASSET_CONSTANTS.USDC
+          await loadAssets({
+            bypassLoadingCheck: true,
+            tokensToUpdateBalance: [
+              {
+                address: usdcAddr.toString(),
+                symbol: usdc.symbol,
+                decimals: usdc.decimals,
+                name: usdc.name,
+              },
+            ],
+          })
+        } catch (err) {
+          console.warn("[useAsset] auto-refresh after withdrawal advanced failed", err)
+        }
+      }, 500)
+    }
+
+    // Initial baseline so existing advanced records don't trigger a spurious refresh.
+    try {
+      seenAdvancedWithdrawalsRef.current = collectAdvanced(WithdrawalStorage.get().list())
+    } catch {
+      // non-fatal; first event will set the baseline
+    }
+
+    const unsubscribe = WithdrawalStorage.get().onListChanged(onWithdrawalsUpdated)
+
+    return () => {
+      cancelled = true
+      unsubscribe()
+      seenAdvancedWithdrawalsRef.current = null
+    }
+  }, [tokenService])
+
   const loadAssets = async (options: LoadAssetsOptions = {}) => {
-    const { onlyLocal, skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } =
-      options
+    let { onlyLocal, skipLocal, tokensToUpdateBalance, bypassLoadingCheck } = options
 
     const _tokenService = options.tokenService ?? tokenService
 
@@ -135,7 +435,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     if (_tokenService) {
       accountCompAddress = _tokenService.account.getCompleteAddress().toString()
     } else if (!_tokenService && onlyLocal) {
-      const accountFromStorage = await AccountStorage.get().getCurrentAccount()
+      const accountFromStorage = await AccountStorage.get().getAccount()
       if (!accountFromStorage) {
         setAssetsLoading(false)
         return
@@ -149,18 +449,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
       return
 
     // Get all tokens, not just current account tokens
-    let tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
-
-    // if testnet, push faucet assets to tokens (avoiding duplicates)
-    if (await NetworkStorage.get().isProd()) {
-      tokensToLoad = await addFaucetAssetsOnTestnet(
-        tokensToLoad,
-        tokensToUpdateBalance !== undefined && tokensToUpdateBalance.length > 0,
-      )
-    }
-
-    // Update asset prices
-    await updateAssetPrices()
+    const tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
 
     if (tokensToLoad.length === 0) {
       setAssets([])
@@ -169,12 +458,12 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     }
 
     if (skipLocal && !onlyLocal) {
-      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic) // only on-chain
+      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService)
     } else if (!skipLocal && onlyLocal) {
-      getAssets(tokensToLoad, true, accountCompAddress, _tokenService, onlyPrivateOrPublic) // only local storage
+      getAssets(tokensToLoad, true, accountCompAddress, _tokenService)
     } else if (!skipLocal && !onlyLocal) {
-      getAssets(tokensToLoad, !skipLocal, accountCompAddress, _tokenService, onlyPrivateOrPublic)
-      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic)
+      getAssets(tokensToLoad, !skipLocal, accountCompAddress, _tokenService)
+      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService)
     }
 
     // if there is another call overriding current call, return w/o setting assetsLoading to false
@@ -196,35 +485,36 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     isLocal = false,
     accountCompAddress: string,
     tokenService: TokenService | null,
-    onlyPrivateOrPublic?: Visibility,
   ) => {
+    const getAssetsStart = Date.now()
     try {
-      let balances: Balances | undefined = {}
+      let balances: { [key: string]: bigint } | undefined = {}
       if (isLocal) {
         tokens.forEach(async (token) => {
-          const balance = await BalanceStorage.get().getBalance(accountCompAddress, token.address)
-          if (balances && balance) {
+          const balance = await BalanceStorage.get().getBalance(token.address)
+          if (balances && balance !== undefined) {
             balances[token.address] = balance
           }
         })
 
         // if no balances, likely meaning its aborted, so set assetsLoading to false
         if (!balances) {
-          console.log("No balances from local storage found in getAssets")
           setAssetsLoading(false)
           return
         }
       } else {
         if (!tokenService) {
-          console.log("No tokenService found in getAssets for on-chain balances")
           setAssetsLoading(false)
           return
         }
 
-        balances = await tokenService.getBalances(tokens, tokenService.account, onlyPrivateOrPublic)
+        // Single-token: fetch balance for the service's token (private only)
+        const balance = await tokenService.getBalance(tokenService.account)
+        if (tokenService.tokenAddress) {
+          balances = { [tokenService.tokenAddress.toString()]: balance }
+        }
 
         if (balances === undefined) {
-          console.log("No balances found from on-chain in getAssets")
           setAssetsLoading(false)
           return
         }
@@ -236,12 +526,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
           return
 
         for (const [token, balance] of Object.entries(balances)) {
-          await BalanceStorage.get().updateBalance(
-            accountCompAddress,
-            token,
-            balance as Balance,
-            onlyPrivateOrPublic,
-          )
+          await BalanceStorage.get().updateBalance(token, balance as bigint)
         }
       }
 
@@ -256,7 +541,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
       const assetsWithBalances = combinedTokens
         .map((token, index) => {
           const isBalanceFetched = index < tokens.length
-          return createAssetWithBalance(token, isBalanceFetched, balances, onlyPrivateOrPublic)
+          return createAssetWithBalance(token, isBalanceFetched, balances)
         })
         .filter((asset) => asset.balance > 0)
         .sort((a, b) => a.symbol.localeCompare(b.symbol))
@@ -269,17 +554,6 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
 
       // 4. Set assets
       setAssets(assetsWithBalances)
-
-      const storedAsset = await SelectedAssetStorage.get().getSelectedAsset()
-      if (storedAsset) {
-        const _selectedAsset = assetsWithBalances.find(
-          (asset: Asset) => asset.address === storedAsset.address,
-        )
-
-        if (_selectedAsset) {
-          await saveSelectedAsset(_selectedAsset)
-        }
-      }
     } catch (error: any) {
       console.error("Error loading assets:", error)
       setAssets([])
@@ -291,42 +565,32 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
   const createAssetWithBalance = (
     token: Token,
     isBalanceFetched: boolean,
-    balances: Balances,
-    onlyPrivateOrPublic?: Visibility,
+    balances: { [key: string]: bigint },
   ) => {
     const constAssetParams = matchTokenToAssetConstant(token)
 
     // search for token in balances
-    const tokenBalance = balances[token.address] || undefined
-
+    const tokenBalance = balances[token.address]
+    console.log("tokenBalance: ", tokenBalance)
     // search for token in assets
     const existingAsset = assets?.find((asset) => asset.address === token.address)
 
-    // Default fallback values from existing asset or 0
-    const defaultPrivateBalance = existingAsset?.privateBalance ?? 0
-    const defaultPublicBalance = existingAsset?.publicBalance ?? 0
+    // Default fallback from existing asset or 0
+    const defaultBalance = existingAsset?.balance ?? 0
 
-    let privateBalance: number
-    let publicBalance: number
+    const decimals = token.decimals ?? constAssetParams?.decimals ?? 0
+    const rawBalance =
+      isBalanceFetched && tokenBalance !== undefined ? Number(tokenBalance) : defaultBalance
+    const balance = decimals > 0 ? rawBalance / 10 ** decimals : rawBalance
 
-    if (isBalanceFetched && onlyPrivateOrPublic === Visibility.PRIVATE) {
-      privateBalance = tokenBalance?.privateBalance ?? 0
-      publicBalance = defaultPublicBalance
-    } else if (isBalanceFetched && onlyPrivateOrPublic === Visibility.PUBLIC) {
-      privateBalance = defaultPrivateBalance
-      publicBalance = tokenBalance?.publicBalance ?? defaultPublicBalance
-    } else {
-      // For both isBalanceFetched without restrictions and !isBalanceFetched cases
-      privateBalance = tokenBalance?.privateBalance ?? defaultPrivateBalance
-      publicBalance = tokenBalance?.publicBalance ?? defaultPublicBalance
-    }
+    console.log("balance: ", balance)
 
     return {
       ...constAssetParams,
       ...token,
-      balance: privateBalance + publicBalance,
-      publicBalance,
-      privateBalance,
+      balance,
+      publicBalance: 0,
+      privateBalance: balance,
     }
   }
 
@@ -345,13 +609,9 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
       }
     }
 
-    // 3. Try matching by name for common tokens (more reliable for some tokens)
+    // 3. Try matching by name for the USDC asset
     const nameLower = token.name.toLowerCase()
-    if (nameLower.includes("weth")) {
-      return ASSET_CONSTANTS.WETH
-    } else if (nameLower.includes("dai")) {
-      return ASSET_CONSTANTS.DAI
-    } else if (nameLower.includes("usdc")) {
+    if (nameLower.includes("usdc") || nameLower.includes("usd coin")) {
       return ASSET_CONSTANTS.USDC
     }
 
@@ -359,79 +619,9 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     return ASSET_CONSTANTS.ANY
   }
 
-  const updateAssetPrices = async () => {
-    try {
-      // If tokenService is available, fetch from server and store in local storage
-      if (tokenService) {
-        const priceData = await tokenService.getTokenPrice()
-
-        if (!priceData) return false
-
-        // Check which data format we received
-        let ethData = null
-
-        if (priceData.ethereum) {
-          // Direct API response or email registry response
-          ethData = priceData.ethereum
-        } else if (priceData.eth) {
-          // Alternate format
-          ethData = priceData.eth
-        }
-
-        if (ethData && ethData.usd) {
-          // Store price data in local storage
-          await TokenPriceStorage.get().setTokenPrice("ethereum", {
-            usd: ethData.usd,
-            usd_24h_change: ethData.usd_24h_change || 0,
-          })
-
-          // Update ASSET_CONSTANTS with fresh data
-          ASSET_CONSTANTS.WETH.price = ethData.usd
-          ASSET_CONSTANTS.WETH.change = parseFloat((ethData.usd_24h_change || 0).toFixed(2))
-          ASSET_CONSTANTS.WETH.changeAmount = parseFloat(
-            ((ethData.usd * (ethData.usd_24h_change || 0)) / 100).toFixed(2),
-          )
-        }
-
-        // Keep DAI and USDC at 1.0 USD (also store in local storage for consistency)
-        await TokenPriceStorage.get().setTokenPrice("dai", { usd: 1.0, usd_24h_change: 0 })
-        await TokenPriceStorage.get().setTokenPrice("usdc", { usd: 1.0, usd_24h_change: 0 })
-
-        ASSET_CONSTANTS.DAI.price = 1.0
-        ASSET_CONSTANTS.USDC.price = 1.0
-      } else {
-        // If tokenService is null, fetch from local storage
-        const storedEthPrice = await TokenPriceStorage.get().getTokenPrice("ethereum")
-        const storedDaiPrice = await TokenPriceStorage.get().getTokenPrice("dai")
-        const storedUsdcPrice = await TokenPriceStorage.get().getTokenPrice("usdc")
-
-        if (storedEthPrice) {
-          ASSET_CONSTANTS.WETH.price = storedEthPrice.usd
-          ASSET_CONSTANTS.WETH.change = parseFloat(storedEthPrice.usd_24h_change.toFixed(2))
-          ASSET_CONSTANTS.WETH.changeAmount = parseFloat(
-            ((storedEthPrice.usd * storedEthPrice.usd_24h_change) / 100).toFixed(2),
-          )
-        }
-
-        if (storedDaiPrice) {
-          ASSET_CONSTANTS.DAI.price = storedDaiPrice.usd
-        }
-
-        if (storedUsdcPrice) {
-          ASSET_CONSTANTS.USDC.price = storedUsdcPrice.usd
-        }
-      }
-
-      return true
-    } catch (error) {
-      console.error("Error updating asset prices:", error)
-      return false
-    }
-  }
-
   const checkIsSameAccount = async (accountAddressFromState: AztecAddress) => {
     if (!accountAddressFromState) return false
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
+    const currentAccount = await AccountStorage.get().getAccount()
     if (!currentAccount) {
       console.log("No current account found in checkIsSameAccount: ", currentAccount)
       return false
@@ -451,73 +641,75 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     return isSameAccount
   }
 
-  const saveSelectedAsset = useCallback(async (asset: Asset | undefined) => {
-    if (asset) {
-      setSelectedAsset(asset)
-      await SelectedAssetStorage.get().setSelectedAsset(asset)
-    } else {
-      setSelectedAsset(undefined)
-      await SelectedAssetStorage.get().setSelectedAsset(undefined)
-    }
-  }, [])
-
-  const addFaucetAssetsOnTestnet = async (
-    allTokens: Token[],
-    isTokensToUpdateBalance: boolean,
-  ): Promise<Token[]> => {
-    // Get existing symbols to avoid duplicates
-    const existingSymbols = new Set(allTokens.map((token) => token.symbol.toLowerCase()))
-
-    // Filter out faucet assets that already exist
-    const newFaucetAssets = faucetAssets.filter(
-      (asset) => !existingSymbols.has(asset.symbol.toLowerCase()),
-    )
-
-    for (const asset of newFaucetAssets) {
-      // What if new non default asset is added?
-      const address = await ContractService.getInstance().getContractAddress(
-        asset.symbol as ContractName,
-      )
-
-      if (!address) {
-        console.log("No address found for the asset")
-        continue
-      }
-
-      const token = {
-        address: address.toString(),
-        name: asset.name,
-        symbol: asset.symbol,
-        decimals: asset.decimals,
-      }
-
-      // looks duplicate ofTokenStorage.addToken in getFaucet
-      // but this is needed for balance loading after importing account
-      // ( supposin prev token local storage is gone )
-      await TokenStorage.get().addToken(token)
-
-      if (!isTokensToUpdateBalance) {
-        allTokens.push(token)
-      }
-    }
-
-    return allTokens
-  }
-
-  useCommunicator({
-    tokenService,
-    loadAssets,
+  // Refresh balances when an incoming XMTP-driven transfer is written into
+  // the local store. `incomingTransfer` fires from
+  // `TransactionStore.addIncomingTokenTransaction` after the lock-protected
+  // write, by which point the recipient's PXE has already ingested the
+  // spendable note (via the verifier adapter's `offchain_receive` simulate
+  // + `registerSender` setup). Without this subscription, the home/asset
+  // balance stays at whatever the last `loadAssets` call cached, and the
+  // user has to pull-to-refresh or restart to see the new amount.
+  //
+  // Routed through a ref because `loadAssets` is re-created on every render
+  // (it's a plain function, not memoised). Without the ref, the effect
+  // would re-subscribe on every render and the off-listener cleanup would
+  // remove the wrong handler.
+  const loadAssetsRef = useRef(loadAssets)
+  useEffect(() => {
+    loadAssetsRef.current = loadAssets
   })
+  useEffect(() => {
+    if (!tokenService) return
+    const handler = () => {
+      // Pass the token the receive landed in explicitly — matches the
+      // cold-start path (`initialTokens`) and avoids the empty-TokenStorage
+      // case on sandbox/dev where `loadAssets` falls back to
+      // `TokenStorage.get().getTokens()` (empty because the asset list is
+      // wired from `initialTokensToLoad`), produces `tokensToLoad.length === 0`,
+      // and clobbers `assets` to `[]`.
+      const symbol = "USDC"
+      const constEntry = ASSET_CONSTANTS[symbol as keyof typeof ASSET_CONSTANTS]
+      const tokenAddress = tokenService.tokenAddress?.toString()
+      const tokensToUpdateBalance =
+        tokenAddress && constEntry
+          ? [
+              {
+                address: tokenAddress,
+                name: constEntry.name,
+                symbol: constEntry.symbol,
+                decimals: constEntry.decimals,
+              },
+            ]
+          : undefined
+      void loadAssetsRef.current({
+        bypassLoadingCheck: true,
+        tokensToUpdateBalance,
+      })
+    }
+    globalEventEmitter.onIncomingTransfer(handler)
+    console.log("onIncomingTransfer registered")
+    return () => {
+      globalEventEmitter.offIncomingTransfer(handler)
+    }
+  }, [tokenService])
 
   return {
     // services
     tokenService,
+    /**
+     * Connected TEE signer or `undefined` while loading / on connect
+     * failure. Consumers that need to drive TEE-signed flows from a
+     * separately-constructed service (e.g. `PaylinkService` in
+     * `usePaylink`) should subscribe to this via `useAssetContext()` and
+     * call `service.setTeeSigner(teeSigner)` reactively — passing
+     * `undefined` clears any stale signer when the underlying config
+     * changes (network / account / portal switch).
+     */
+    teeSigner,
 
     // assets
     assets,
     setAssets,
-    selectedAsset,
-    saveSelectedAsset,
     loadAssets,
     assetsLoading,
     globalTokens,

@@ -1,34 +1,46 @@
 /**
- * Simple logger implementation to replace pino-logger
- * This avoids the complex pino type issues while building
+ * Mobile logger implementation replacing pino.
+ * Matches the upstream API surface (LoggerBindings, 2-arg createLogger, getBindings, etc.)
+ * while using console.log instead of pino streams.
  */
 
-export const LogLevels = ['silent', 'fatal', 'error', 'warn', 'info', 'verbose', 'debug', 'trace'] as const;
+import { getLogLevelFromFilters, parseLogLevelEnvVar } from './log-filters.js';
+import type { LogLevel } from './log-levels.js';
+import type { LogData, LogFn } from './log_fn.js';
 
-export type LogLevel = (typeof LogLevels)[number];
+/** Optional bindings to pass to createLogger for additional context. */
+export type LoggerBindings = {
+  /** Actor label shown in logs (e.g., 'MAIN', 'prover-node'). */
+  actor?: string;
+  /** Instance identifier for distinguishing multiple instances of the same component. */
+  instanceId?: string;
+};
 
-export interface Logger {
-  silent: LogFn;
-  fatal: LogFn;
-  error: LogFn;
-  warn: LogFn;
-  info: LogFn;
-  verbose: LogFn;
-  debug: LogFn;
-  trace: LogFn;
-  level: string;
-  isLevelEnabled(level: LogLevel): boolean;
+type LogBindingsHandler = () => LoggerBindings | undefined;
+const logBindingsHandlers: LogBindingsHandler[] = [];
+
+export function addLogBindingsHandler(handler: LogBindingsHandler): void {
+  logBindingsHandlers.push(handler);
 }
 
-// LogFn type that's compatible with both pino-style and simple console.log-style functions
-// Uses `any` for maximum flexibility to support all calling patterns:
-// - log("message")
-// - log({ data })
-// - log({ data }, "message")
-// - (message: string) => void functions from bb-prover
-export type LogFn = (msgOrObj: any, ...args: any[]) => void;
+export function removeLogBindingsHandler(handler: LogBindingsHandler) {
+  const index = logBindingsHandlers.indexOf(handler);
+  if (index !== -1) {
+    logBindingsHandlers.splice(index, 1);
+  }
+}
 
-const logLevels: Record<LogLevel, number> = {
+function getBindingsFromHandlers(): LoggerBindings | undefined {
+  for (const handler of logBindingsHandlers) {
+    const bindings = handler();
+    if (bindings) {
+      return bindings;
+    }
+  }
+  return undefined;
+}
+
+const logLevelValues: Record<LogLevel, number> = {
   silent: 0,
   fatal: 10,
   error: 20,
@@ -39,134 +51,126 @@ const logLevels: Record<LogLevel, number> = {
   trace: 70,
 };
 
-class SimpleLogger implements Logger {
-  public level: string = 'info';
-  private currentLevel: number = logLevels.info;
-
-  constructor(name?: string) {
-    // Set level from environment or default to info
-    const envLevel = (globalThis as any).process?.env?.LOG_LEVEL || 'info';
-    this.setLevel(envLevel as LogLevel);
-  }
-
-  setLevel(level: LogLevel) {
-    this.level = level;
-    this.currentLevel = logLevels[level] || logLevels.info;
-  }
-
-  private log(level: LogLevel, obj: any, msg?: string, ...args: any[]) {
-    if (logLevels[level] > this.currentLevel) {
-      return;
-    }
-
-    const timestamp = new Date().toISOString();
-    const levelStr = level.toUpperCase().padEnd(7);
-    
-    let message = msg || '';
-    let logData = '';
-    
-    // Handle different argument patterns
-    if (typeof obj === 'string' && !msg) {
-      // log.info("message")
-      message = obj;
-    } else if (obj && typeof obj === 'object' && msg) {
-      // log.info({ data }, "message")
-      message = msg;
-      logData = JSON.stringify(obj);
-    } else if (obj && typeof obj === 'object' && !msg) {
-      // log.info({ message: "text" }) or log.info(errorObject)
-      if (obj.message) {
-        message = obj.message;
-      } else if (obj instanceof Error) {
-        message = obj.message;
-        logData = `Error: ${obj.stack || obj.message}`;
-      } else {
-        logData = JSON.stringify(obj);
-      }
-    }
-
-    // Simple console output
-    if (typeof console !== 'undefined') {
-      const parts = [timestamp, levelStr, message, logData].filter(Boolean);
-      const fullMessage = parts.join(' ');
-      
-      switch (level) {
-        case 'fatal':
-        case 'error':
-          console.error(fullMessage, ...args);
-          break;
-        case 'warn':
-          console.warn(fullMessage, ...args);
-          break;
-        case 'debug':
-        case 'trace':
-          console.debug(fullMessage, ...args);
-          break;
-        default:
-          console.log(fullMessage, ...args);
-      }
-    }
-  }
-
-  silent = ((obj: any, msg?: string, ...args: any[]) => this.log('silent', obj, msg, ...args)) as LogFn;
-  fatal = ((obj: any, msg?: string, ...args: any[]) => this.log('fatal', obj, msg, ...args)) as LogFn;
-  error = ((obj: any, msg?: string, ...args: any[]) => this.log('error', obj, msg, ...args)) as LogFn;
-  warn = ((obj: any, msg?: string, ...args: any[]) => this.log('warn', obj, msg, ...args)) as LogFn;
-  info = ((obj: any, msg?: string, ...args: any[]) => this.log('info', obj, msg, ...args)) as LogFn;
-  verbose = ((obj: any, msg?: string, ...args: any[]) => this.log('verbose', obj, msg, ...args)) as LogFn;
-  debug = ((obj: any, msg?: string, ...args: any[]) => this.log('debug', obj, msg, ...args)) as LogFn;
-  trace = ((obj: any, msg?: string, ...args: any[]) => this.log('trace', obj, msg, ...args)) as LogFn;
-
-  isLevelEnabled(level: LogLevel): boolean {
-    return logLevels[level] <= this.currentLevel;
-  }
+function isLevelEnabled(currentLevel: LogLevel, targetLevel: LogLevel): boolean {
+  return logLevelValues[targetLevel] <= logLevelValues[currentLevel];
 }
 
-export function createLogger(name?: string): Logger {
-  return new SimpleLogger(name);
+function formatErr(msg: string, err?: unknown): string {
+  if (!err) {
+    return msg;
+  }
+  if (err instanceof Error) {
+    return `${msg}: ${err.stack || err.message}`;
+  }
+  return `${msg}: ${err}`;
+}
+
+export function createLogger(module: string, bindings?: LoggerBindings): Logger {
+  module = module.replace(/^aztec:/, '');
+
+  const resolvedBindings = { ...getBindingsFromHandlers(), ...bindings };
+  const actor = resolvedBindings?.actor;
+  const instanceId = resolvedBindings?.instanceId;
+
+  const moduleLevel = getLogLevelFromFilters(logFilters, module) ?? logLevel;
+
+  const prefix = [module, actor && `[${actor}]`, instanceId && `(${instanceId})`]
+    .filter(Boolean)
+    .join(' ');
+
+  const logFn = (level: LogLevel, msg: string, data?: unknown) => {
+    if (!isLevelEnabled(moduleLevel, level)) {
+      return;
+    }
+    const tag = `${level.toUpperCase().padEnd(7)} ${prefix}`;
+    const parts = data ? [tag, msg, data] : [tag, msg];
+    switch (level) {
+      case 'fatal':
+      case 'error':
+        console.error(...parts);
+        break;
+      case 'warn':
+        console.warn(...parts);
+        break;
+      case 'debug':
+      case 'trace':
+        console.debug(...parts);
+        break;
+      default:
+        console.log(...parts);
+    }
+  };
+
+  return {
+    silent: () => {},
+    fatal: (msg: string, err?: unknown, data?: unknown) => logFn('fatal', formatErr(msg, err), data),
+    error: (msg: string, err?: unknown, data?: unknown) => logFn('error', formatErr(msg, err), data),
+    warn: (msg: string, data?: unknown) => logFn('warn', msg, data),
+    info: (msg: string, data?: unknown) => logFn('info', msg, data),
+    verbose: (msg: string, data?: unknown) => logFn('verbose', msg, data),
+    debug: (msg: string, data?: unknown) => logFn('debug', msg, data),
+    trace: (msg: string, data?: unknown) => logFn('trace', msg, data),
+    level: moduleLevel,
+    isLevelEnabled: (level: LogLevel) => isLevelEnabled(moduleLevel, level),
+    module,
+    createChild: (childModule: string) => createLogger(`${module}:${childModule}`, { actor, instanceId }),
+    getBindings: () => ({ actor, instanceId }),
+  };
 }
 
 /**
- * Create a simple console logger that can be called as a function
- * Used by bb-prover which expects a simple (message: string) => void function
+ * Returns a logger for the given module. If loggerOrBindings is already a Logger, returns it directly.
+ * Otherwise, creates a new logger with the given module name and bindings.
  */
-export function createConsoleLogger(name?: string): ((msg: any, ...args: any[]) => void) & Logger {
-  const logger = new SimpleLogger(name);
-  
-  // Create a callable function that also has logger methods
-  const logFunction = function(msg: any, ...args: any[]) {
-    if (typeof msg === 'string') {
-      logger.info(msg, ...args);
-    } else if (msg instanceof Error) {
-      logger.error(msg, ...args);
-    } else {
-      logger.info(msg, ...args);
-    }
-  } as any;
-  
-  // Attach all logger methods to the function
-  logFunction.silent = logger.silent;
-  logFunction.fatal = logger.fatal;
-  logFunction.error = logger.error;
-  logFunction.warn = logger.warn;
-  logFunction.info = logger.info;
-  logFunction.verbose = logger.verbose;
-  logFunction.debug = logger.debug;
-  logFunction.trace = logger.trace;
-  logFunction.level = logger.level;
-  
-  return logFunction;
+export function resolveLogger(module: string, loggerOrBindings?: Logger | LoggerBindings): Logger {
+  if (loggerOrBindings && 'info' in loggerOrBindings) {
+    return loggerOrBindings as Logger;
+  }
+  return createLogger(module, loggerOrBindings);
 }
 
-export const logger = createLogger('foundation');
+type LogDataHandler = (data: LogData) => LogData;
+const logDataHandlers: LogDataHandler[] = [];
 
-// Export compatibility functions
-export function getLogLevelFromFilters(): LogLevel {
-  return 'info';
+export function addLogDataHandler(handler: LogDataHandler): void {
+  logDataHandlers.push(handler);
 }
 
-export const logFilters = {
-  isLevelEnabled: () => true,
+const defaultLogLevel: LogLevel = 'info';
+const envLogLevel = typeof globalThis !== 'undefined' && (globalThis as any).process?.env?.LOG_LEVEL;
+export const [logLevel, logFilters] = parseLogLevelEnvVar(envLogLevel, defaultLogLevel);
+
+/**
+ * Pino-compatible logger singleton stub for mobile.
+ * The upstream libp2p_logger uses logger.child() -- we provide a minimal shim.
+ */
+export const logger = Object.assign(createLogger('foundation'), {
+  child: (opts: Record<string, unknown>, extra?: { level?: LogLevel | string }) => {
+    const module = (opts.module as string) ?? 'child';
+    const bindings: LoggerBindings = {
+      actor: opts.actor as string | undefined,
+      instanceId: opts.instanceId as string | undefined,
+    };
+    return createLogger(module, bindings);
+  },
+});
+
+/** Log function that accepts an exception object */
+type ErrorLogFn = (msg: string, err?: unknown, data?: LogData) => void;
+
+/**
+ * Logger that supports multiple severity levels.
+ */
+export type Logger = { [K in Exclude<LogLevel, 'error'>]: LogFn } & { error: ErrorLogFn } & {
+  level: LogLevel;
+  isLevelEnabled: (level: LogLevel) => boolean;
+  module: string;
+  createChild: (childModule: string) => Logger;
+  getBindings: () => LoggerBindings;
 };
 
-export default logger; 
+export function registerLoggingStream(_stream: any): void {
+  // No-op on mobile (no pino multistream support)
+}
+
+export default logger;

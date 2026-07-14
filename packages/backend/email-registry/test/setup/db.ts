@@ -1,0 +1,103 @@
+import { drizzle } from "drizzle-orm/node-postgres"
+import pg from "pg"
+import { jwkIds } from "../../src/db/schema.js"
+import { sql } from "drizzle-orm"
+
+const { Pool } = pg
+
+// Test database URL - uses the same docker-compose PostgreSQL
+const TEST_DATABASE_URL =
+  process.env.DATABASE_URL || "postgresql://postgres:postgres@localhost:5433/email_registry"
+
+// Create a separate pool for tests
+let testPool: pg.Pool | null = null
+let testDb: ReturnType<typeof drizzle> | null = null
+
+/**
+ * Initialize the test database connection
+ */
+export async function setupTestDatabase() {
+  if (!testPool) {
+    testPool = new Pool({
+      connectionString: TEST_DATABASE_URL,
+      max: 5,
+    })
+    testDb = drizzle(testPool)
+  }
+  return testDb
+}
+
+/**
+ * Get the test database instance
+ */
+export function getTestDb() {
+  if (!testDb) {
+    throw new Error("Test database not initialized. Call setupTestDatabase() first.")
+  }
+  return testDb
+}
+
+/**
+ * Clean all tables - call between tests to ensure isolation
+ */
+export async function cleanDatabase() {
+  if (!testDb) {
+    throw new Error("Test database not initialized. Call setupTestDatabase() first.")
+  }
+
+  // Delete all records from all tables
+  await testDb.delete(jwkIds)
+}
+
+/**
+ * Create tables if they don't exist (for test setup)
+ */
+export async function ensureTablesExist() {
+  if (!testDb) {
+    throw new Error("Test database not initialized. Call setupTestDatabase() first.")
+  }
+
+  // Create tables using raw SQL if they don't exist
+  await testDb.execute(sql`
+    CREATE TABLE IF NOT EXISTS jwk_ids (
+      id SERIAL PRIMARY KEY,
+      network_id VARCHAR(255) NOT NULL,
+      jwk_id VARCHAR(66) NOT NULL,
+      last_updated TIMESTAMP DEFAULT NOW() NOT NULL
+    )
+  `)
+
+  await testDb.execute(sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS jwk_network_id_idx
+    ON jwk_ids(network_id, jwk_id)
+  `)
+}
+
+/**
+ * Close the test database connection
+ */
+export async function teardownTestDatabase() {
+  if (testPool) {
+    await testPool.end()
+    testPool = null
+    testDb = null
+  }
+}
+
+/**
+ * Check if database is available (for skipping tests when DB is not running)
+ */
+export async function isDatabaseAvailable(): Promise<boolean> {
+  try {
+    const pool = new Pool({
+      connectionString: TEST_DATABASE_URL,
+      connectionTimeoutMillis: 3000,
+    })
+    const client = await pool.connect()
+    client.release()
+    await pool.end()
+    return true
+  } catch {
+    return false
+  }
+}

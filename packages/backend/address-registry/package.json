@@ -7,16 +7,23 @@
   "type": "module",
   "scripts": {
     "build": "pnpm clean && tsc -b",
+    "typecheck": "tsc --noEmit",
     "clean": "rm -rf ./dist .tsbuildinfo",
+    "sync": "tsx sync-from-oxide.ts",
+    "pretest": "pnpm --filter @obsidion/core build",
     "test": "vitest run"
   },
   "dependencies": {
+    "@obsidion/core": "workspace:*",
     "@types/node": "^18.7.23",
+    "cors": "^2.8.5",
     "express": "^4.21.2",
     "ts-node": "10.9.1",
     "typescript": "5.7.3"
   },
   "devDependencies": {
-    "@types/express": "^5.0.0"
+    "@types/express": "^5.0.0",
+    "tsx": "^4.19.3",
+    "vitest": "^2.1.9"
   }
 }

@@ -1,6 +1,6 @@
 // bb-rn.js implementation - calls bb-swift via CLI for testing
 import { Buffer } from 'buffer';
-import { Fr } from '../../fields/fields.js';
+import { Fr } from '../../curves/bn254/field.js';
 import { type Fieldable, serializeToFields } from '../../serialize/serialize.js';
 import { BarretenbergNative, Fr as FrBarretenberg } from '@aztec/bb.js';
 
@@ -10,13 +10,14 @@ import { BarretenbergNative, Fr as FrBarretenberg } from '@aztec/bb.js';
  * @returns The poseidon hash.
  */
 export async function poseidon2Hash(input: Fieldable[]): Promise<Fr> {
-  // console.log("poseidon2Hash", input)
   const inputFields = serializeToFields(input);
+  // console.log(`[poseidon2Hash] numFields=${inputFields.length}, first=${inputFields[0]?.toString().slice(0, 20)}`);
   
   const api = await BarretenbergNative.initSingleton();
+  // console.log(`[poseidon2Hash] api ready, calling native...`);
   const result = await api.poseidon2Hash(inputFields.map(field => new FrBarretenberg(field.toBuffer())));
 
-  // console.log("poseidon2Hash result", result.toString())
+  // console.log(`[poseidon2Hash] OK result=${result.toString().slice(0, 20)}`);
   return Fr.fromBuffer(Buffer.from(result.toBuffer()));
 }
 

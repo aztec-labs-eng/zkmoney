@@ -13,7 +13,7 @@ import type {
   PrivateKernelTailCircuitPublicInputs,
 } from '@aztec/stdlib/kernel';
 import type { PrivateKernelProver } from '@aztec/stdlib/interfaces/client';
-import { ClientIvcProofWithPublicInputs } from '@aztec/stdlib/proofs';
+import { ChonkProofWithPublicInputs } from '@aztec/stdlib/proofs';
 import { Encoder } from 'msgpackr';
 import { ungzip } from 'pako';
 
@@ -24,6 +24,7 @@ import {
 } from '@aztec/noir-protocol-circuits-types/client';
 
 // Import from bb-rn.js
+// @ts-ignore
 import { BarretenbergApiNative, Crs, GrumpkinCrs, type ProgressCallback } from '@aztec/bb.js';
 import {
   mapProtocolArtifactNameToCircuitName,
@@ -33,7 +34,6 @@ import {
 
 import type { Abi, WitnessMap } from '@aztec/noir-types';
 import type { NoirCompiledCircuitWithName } from '@aztec/stdlib/noir';
-import type { CircuitSimulationStats } from '@aztec/stdlib/stats';
 
 // Import internalized conversion functions (async, optimized for RN)
 import {
@@ -50,7 +50,45 @@ import {
   convertPrivateKernelTailOutputsFromWitnessMapWithAbi,
   convertPrivateKernelTailToPublicInputsToWitnessMapWithAbi,
 } from './noir-protocol-circuits-types/execution/client.js';
-import { foreignCallHandler, prepareStepsForNative, parseBigEndianU32Array, parseClientIvcProof } from './utils.js';
+import { foreignCallHandler, prepareStepsForNative, parseBigEndianU32Array } from './utils.js';
+import { ProvingStage, provingProgress } from '@obsidion/proving-progress';
+
+/**
+ * Locally-defined `AbortError` factory + `checkAbort()` helper for the
+ * cancel/speed-up plan. Mirrors `makeAbortError()` from
+ * `@obsidion/sdk` (`packages/sdk/src/obsidion/cancel/abort.ts`); duplicated
+ * here because the SDK's cancel barrel is not yet re-exported and the
+ * mobile prover should not depend on `@obsidion/sdk`. The wallet's outer
+ * `sendTx` catch path recognizes this by `(err as Error).name === 'AbortError'`.
+ */
+function makeAbortError(): Error {
+  const e = new Error('AbortError');
+  e.name = 'AbortError';
+  return e;
+}
+
+/**
+ * Cooperative phase-boundary abort check. Reads the wallet's registered
+ * `ProvingOperationContext.abortController.signal` from the proving-progress
+ * singleton and throws `AbortError` if it has fired. Defensive — does not rely
+ * on `AbortSignal.throwIfAborted` (unverified on Hermes / RN 0.81).
+ */
+function checkAbort(): void {
+  const ctx = provingProgress.getCurrentOperationContext();
+  if (ctx?.abortController.signal.aborted === true) {
+    throw makeAbortError();
+  }
+}
+
+/**
+ * Snapshot the current op id from the registered context so stage emits can
+ * correlate to the in-flight tx. Returns `undefined` if no context is
+ * registered (defensive — the wallet always registers before invoking the
+ * prover, but a stray test or hot-reload edge could leave us empty).
+ */
+function currentOpId(): string | undefined {
+  return provingProgress.getCurrentOperationContext()?.operationId;
+}
 
 /**
  * React Native Private Kernel Prover
@@ -77,6 +115,10 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async generateInitOutput(
     inputs: PrivateKernelInitCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
+    const opId = currentOpId();
+    provingProgress.emitStageComplete(ProvingStage.Simulating, opId);
+    provingProgress.emitStageStart(ProvingStage.Witgen, opId);
     return await this.generateCircuitOutput(
       inputs,
       'PrivateKernelInitArtifact',
@@ -88,6 +130,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async simulateInit(
     inputs: PrivateKernelInitCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
     return await this.simulateCircuitOutput(
       inputs,
       'PrivateKernelInitArtifact',
@@ -99,6 +142,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async generateInnerOutput(
     inputs: PrivateKernelInnerCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
     return await this.generateCircuitOutput(
       inputs,
       'PrivateKernelInnerArtifact',
@@ -110,6 +154,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async simulateInner(
     inputs: PrivateKernelInnerCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
     return await this.simulateCircuitOutput(
       inputs,
       'PrivateKernelInnerArtifact',
@@ -121,6 +166,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async generateResetOutput(
     inputs: PrivateKernelResetCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
     const variantInputs = inputs.trimToSizes();
     const artifactName = getPrivateKernelResetArtifactName(inputs.dimensions);
     return await this.generateCircuitOutput(
@@ -134,6 +180,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async simulateReset(
     inputs: PrivateKernelResetCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
     updateResetCircuitSampleInputs(inputs);
     const variantInputs = inputs.trimToSizes();
     const artifactName = getPrivateKernelResetArtifactName(inputs.dimensions);
@@ -148,6 +195,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async generateTailOutput(
     inputs: PrivateKernelTailCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelTailCircuitPublicInputs>> {
+    checkAbort();
     if (!inputs.isForPublic()) {
       return await this.generateCircuitOutput(
         inputs,
@@ -167,6 +215,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async simulateTail(
     inputs: PrivateKernelTailCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelTailCircuitPublicInputs>> {
+    checkAbort();
     if (!inputs.isForPublic()) {
       return await this.simulateCircuitOutput(
         inputs,
@@ -186,6 +235,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async generateHidingToRollupOutput(
     inputs: HidingKernelToRollupPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelTailCircuitPublicInputs>> {
+    checkAbort();
     return await this.generateCircuitOutput(
       inputs,
       'HidingKernelToRollup',
@@ -197,6 +247,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async generateHidingToPublicOutput(
     inputs: HidingKernelToPublicPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelTailCircuitPublicInputs>> {
+    checkAbort();
     return await this.generateCircuitOutput(
       inputs,
       'HidingKernelToPublic',
@@ -241,18 +292,9 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     const abiEncodeMs = t1 - t0;
     const execMs = (outputWitness as any).duration ?? t2 - t1;
     const abiDecodeMs = t3 - t2;
-    this.log.info(
+    this.log.debug(
       `[Perf][Kernel][simulate] ${circuitType}: encode=${abiEncodeMs.toFixed(1)}ms exec=${execMs.toFixed(1)}ms decode=${abiDecodeMs.toFixed(1)}ms`,
     );
-
-    console.log(`Simulated ${circuitType}`, {
-      eventName: 'circuit-simulation',
-      circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
-      duration: outputWitness.duration,
-      inputSize: inputs.toBuffer().length,
-      outputSize: output.toBuffer().length,
-    } satisfies CircuitSimulationStats);
-
     return await this.makeEmptyKernelSimulateOutput<O>(output, circuitType);
   }
 
@@ -286,10 +328,18 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     const verificationKey = await this.artifactProvider.getCircuitVkByName(circuitType);
     const bytecode = Buffer.from(compiledCircuit.bytecode, 'base64');
 
+    const outputWitnessMap = outputWitness.witness;
+    // Phase 1 optimization: stash binary witness on the Map so it flows
+    // through the PXE into PrivateExecutionStep without type changes.
+    // prepareStepsForNative will pick it up and skip witnessMapToBytes.
+    if ((outputWitness as any).witnessBinary) {
+      (outputWitnessMap as any).__witnessBinary = (outputWitness as any).witnessBinary;
+    }
+
     const kernelOutput: PrivateKernelSimulateOutput<O> = {
       publicInputs: output,
       verificationKey,
-      outputWitness: outputWitness.witness,
+      outputWitness: outputWitnessMap,
       bytecode,
     };
     return kernelOutput;
@@ -342,7 +392,12 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   // Client IVC Proof Generation
   // ============================================================================
 
-  public async createClientIvcProof(executionSteps: PrivateExecutionStep[]): Promise<ClientIvcProofWithPublicInputs> {
+  public async createChonkProof(executionSteps: PrivateExecutionStep[]): Promise<ChonkProofWithPublicInputs> {
+    checkAbort();
+    const opId = currentOpId();
+    provingProgress.emitStageComplete(ProvingStage.Witgen, opId);
+    provingProgress.emitStageStart(ProvingStage.Proving, opId);
+
     const t0 = Date.now();
 
     await this.ensureCRSInitialized();
@@ -351,29 +406,38 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     const rawStepsMessagePack = prepareStepsForNative(executionSteps);
     const tPrepare = Date.now();
 
-    const [proofMsgpack] = await this.api.acirProveAztecClient(rawStepsMessagePack);
+    let proofBuf: Uint8Array;
+    try {
+      [proofBuf] = await this.api.acirProveAztecClient(rawStepsMessagePack);
+    } catch (err: any) {
+      const msg: string = err?.message ?? String(err);
+      const isVerification = msg.includes('verification failed');
+      const phase = isVerification ? 'Proof verification' : 'Proof generation';
+      this.log.error(`${phase} failed: ${msg}`);
+      throw new Error(`${phase} failed: ${msg}`);
+    }
     const tProve = Date.now();
 
-    const frFields = parseClientIvcProof(proofMsgpack);
+    // Native returns a flat buffer of 32-byte field chunks
+    const proofBytes = new Uint8Array(proofBuf);
+    const numFields = proofBytes.byteLength / 32;
+    const fields: Uint8Array[] = new Array(numFields);
+    for (let i = 0; i < numFields; i++) {
+      fields[i] = proofBytes.subarray(i * 32, (i + 1) * 32);
+    }
     const tParse = Date.now();
 
-    console.log(
-      `[Perf][Proof] createClientIvcProof: total=${tParse - t0}ms (crs=${tCrs - t0}, prep=${tPrepare - tCrs}, prove=${tProve - tPrepare}, parse=${tParse - tProve})`,
+    this.log.info(
+      `[Perf][Proof] createChonkProof: total=${tParse - t0}ms (crs=${tCrs - t0}, prep=${tPrepare - tCrs}, prove=${tProve - tPrepare}, parse=${tParse - tProve})`,
     );
 
-    // SHOULD OPTIMIZE:
-    // total: 11.2 secs
-    // inner proving in rs_acir_prove_aztec_client: 10.2 secs
-    // diff: 1 secs
-    // breakdown:
-    // - ensure CRS initialized: 0.2 secs
-    // - prepare steps for native: 0.3 secs
-    // - call native prover: bridge / in-rust overhead: 0.5 secs
+    provingProgress.emitStageComplete(ProvingStage.Proving, opId);
 
-    return new ClientIvcProofWithPublicInputs(frFields);
+    return ChonkProofWithPublicInputs.fromBufferArray(fields);
   }
 
-  public async computeGateCountForCircuit(bytecode: Buffer): Promise<number> {
+  public async computeGateCountForCircuit(bytecode: Buffer, _circuitName?: string): Promise<number> {
+    await this.ensureCRSInitialized();
     const packedSteps = new Encoder({ useRecords: false }).pack([
       {
         functionName: 'gates',
@@ -382,8 +446,14 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
         vk: new Uint8Array(),
       },
     ]);
-    const countsBuf = await this.api.acirGatesAztecClient(packedSteps);
-    const counts = parseBigEndianU32Array(countsBuf);
-    return counts[0] ?? 0;
+    try {
+      const countsBuf = await this.api.acirGatesAztecClient(packedSteps);
+      const counts = parseBigEndianU32Array(new Uint8Array(countsBuf));
+      return counts[1] ?? 0;
+    } catch (err: any) {
+      const msg: string = err?.message ?? String(err);
+      this.log.error(`Gate count computation failed: ${msg}`);
+      throw new Error(`Gate count computation failed: ${msg}`);
+    }
   }
 }

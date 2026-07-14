@@ -6,9 +6,12 @@ type SQLiteDB = ReturnType<typeof open>;
 import { hash } from 'ohash';
 import { Encoder } from 'msgpackr';
 
-import type { Key, Range, Value } from './interfaces/common.js';
-import type { AztecAsyncMap } from './interfaces/map.js';
+import type { AztecAsyncMap, Range } from '@aztec/kv-store/interfaces';
 import { ensureBuffers } from './utils.js';
+
+/** The key type for use with the kv-store */
+type Key = string | number | Uint8Array | Array<string | number>;
+type Value = NonNullable<any>;
 
 // Shared encoder instance for all maps to reduce memory overhead
 const SHARED_ENCODER = new Encoder();
@@ -169,7 +172,10 @@ export class OPSqliteAztecMap<K extends Key, V extends Value> implements AztecAs
 
   protected normalizeKey(key: K): string {
     const arr = (Array.isArray(key) ? key : [key]) as any[];
-    return arr.map(el => (typeof el === 'number' ? `n_${el}` : String(el))).join(',');
+    // Zero-pad numbers to 12 digits so SQLite string comparisons preserve numeric ordering.
+    // Without padding, "n_21" < "n_5" lexicographically, which breaks range queries like
+    // deleteBlockHashesBefore() that rely on key < ? comparisons.
+    return arr.map(el => (typeof el === 'number' ? `n_${String(el).padStart(12, '0')}` : String(el))).join(',');
   }
 
   protected denormalizeKey(key: string): K {
@@ -180,4 +186,5 @@ export class OPSqliteAztecMap<K extends Key, V extends Value> implements AztecAs
   protected slot(key: K, index: number = 0): string {
     return `map:${this.name}:slot:${this.normalizeKey(key)}:${index}`;
   }
+
 }

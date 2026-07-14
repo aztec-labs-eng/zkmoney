@@ -1,0 +1,13 @@
+-- Idempotent schema bootstrap for the email-registry Postgres.
+-- Mirrors the DDL in test/setup/db.ts:ensureTablesExist so CI and tests stay
+-- in sync. Apply with: psql "$DATABASE_URL" -f scripts/init-schema.sql
+
+CREATE TABLE IF NOT EXISTS jwk_ids (
+  id SERIAL PRIMARY KEY,
+  network_id VARCHAR(255) NOT NULL,
+  jwk_id VARCHAR(66) NOT NULL,
+  last_updated TIMESTAMP DEFAULT NOW() NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS jwk_network_id_idx
+  ON jwk_ids(network_id, jwk_id);

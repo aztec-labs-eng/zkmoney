@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "Mobile monorepo for Obsidion Wallet - isolated workspace for React Native packages",
+  "packageManager": "pnpm@9.14.4+sha512.c8180b3fbe4e4bca02c94234717896b5529740a6cbadf19fa78254270403ea2f27d4e1d46a08a0f56c89b63dc8ebfd3ee53326da720273794e6200fcf0d184ab",
   "scripts": {
     "clean": "rm -rf ./node_modules */node_modules */*/node_modules pnpm-lock.yaml && pnpm cache delete && pnpm store prune",
     "build:native": "cd aztec/bb-rn.js && pnpm build:native && cd ../../noir/acvm_rn_js && pnpm build:native && cd ../noirc_abi_rn && pnpm build:native",
@@ -15,13 +16,18 @@
   "pnpm": {
     "overrides": {
       "@aztec/foundation": "workspace:*",
-      "@aztec/pxe": "workspace:*",
-      "@aztec/simulator": "workspace:*",
       "@aztec/noir-acvm_js": "workspace:*",
       "@aztec/noir-noirc_abi": "workspace:*",
       "@aztec/bb.js": "workspace:*",
       "@obsidion/front-core": "workspace:../obsidion/front-core-mobile",
-      "@obsidion/sdk": "workspace:../obsidion/aztec-contracts-mobile"
+      "@obsidion/sdk": "workspace:../obsidion/sdk-mobile",
+      "@oxide/l1-contracts": "workspace:../obsidion/l1-contracts-mobile",
+      "zod": "^3.23.8",
+      "valtio": "2.1.8"
+    },
+    "patchedDependencies": {
+      "react-native-passkey@3.4.0": "patches/react-native-passkey@3.4.0.patch",
+      "@aztec/pxe@4.3.0": "../../patches/@aztec__pxe@4.3.0.patch"
     }
   }
 }

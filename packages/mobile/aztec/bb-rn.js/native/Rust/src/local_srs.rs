@@ -1,3 +1,4 @@
+use crate::get_api;
 use serde::{Deserialize, Serialize};
 use std::fs;
 
@@ -45,53 +46,21 @@ impl Srs {
 
 /// Initialize BN254 SRS from a bundled .local file
 pub fn init_srs(path: &str, num_points: u32) -> Result<(), String> {
-    // println!("[local_srs] Loading BN254 SRS from bundle: {}", path);
-    
-    let srs = Srs::from_file(path)?
-        .get(num_points);
-    
-    // println!(
-    //     "[local_srs] Loaded BN254 SRS: {} points ({} MB G1, {} bytes G2)",
-    //     srs.num_points,
-    //     srs.g1_data.len() as f64 / 1024.0 / 1024.0,
-    //     srs.g2_data.len()
-    // );
-    
-    // Initialize bb_rs with the loaded SRS
-    unsafe {
-        bb_rs::barretenberg_api::srs::init_srs(
-            &srs.g1_data,
-            srs.num_points,
-            &srs.g2_data,
-        );
-    }
-    
-    // println!("[local_srs] ✅ BN254 SRS initialized");
+    let srs = Srs::from_file(path)?.get(num_points);
+    let api = get_api();
+    let mut api = api.lock().map_err(|e| format!("Failed to acquire API lock: {}", e))?;
+    api.srs_init_srs(&srs.g1_data, srs.num_points, &srs.g2_data)
+        .map_err(|e| format!("srs_init_srs failed: {:?}", e))?;
     Ok(())
 }
 
 /// Initialize Grumpkin SRS from a bundled .local file
 pub fn init_grumpkin_srs(path: &str, num_points: u32) -> Result<(), String> {
-    // println!("[local_srs] Loading Grumpkin SRS from bundle: {}", path);
-    
-    let srs = Srs::from_file(path)?
-        .get(num_points);
-    
-    // println!(
-    //     "[local_srs] Loaded Grumpkin SRS: {} points ({} MB G1)",
-    //     srs.num_points,
-    //     srs.g1_data.len() as f64 / 1024.0 / 1024.0
-    // );
-    
-    // Initialize bb_rs with the loaded SRS
-    unsafe {
-        bb_rs::barretenberg_api::srs::init_grumpkin_srs(
-            &srs.g1_data,
-            srs.num_points,
-        );
-    }
-    
-    // println!("[local_srs] ✅ Grumpkin SRS initialized");
+    let srs = Srs::from_file(path)?.get(num_points);
+    let api = get_api();
+    let mut api = api.lock().map_err(|e| format!("Failed to acquire API lock: {}", e))?;
+    api.srs_init_grumpkin_srs(&srs.g1_data, srs.num_points)
+        .map_err(|e| format!("srs_init_grumpkin_srs failed: {:?}", e))?;
     Ok(())
 }
 

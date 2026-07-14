@@ -1,26 +1,27 @@
 import { AUTH_TYPE } from "@obsidion/sdk"
-import { Transaction } from "./transactions"
 
 export type WebAuthnData = {
   credentialId: string
   pubkey: string
   secretKey?: string
+  /**
+   * Which authenticator created the credential. Local mirror of the synced map's
+   * field so the restart sign path (`getAuthProvider` → `createSignFn`) can
+   * dispatch `getSecurityKey` vs `getPlatformKey` without a map round-trip.
+   * Absent on accounts created before it existed (treated as `"platform"`).
+   */
+  authenticatorType?: "platform" | "security-key"
 }
 
 export type SignKeyConfig = {
   type: AUTH_TYPE
   webauthnData: WebAuthnData
-  ecdsaKey: string
-  schnorrKey: string
-  devKey: string
 }
 
 export type AccountState = {
   name: string
   completeAddress: string
-  salt: string
   signKeyConfig: SignKeyConfig
-  transactions: Transaction[]
 }
 
 export type Account = {
@@ -31,12 +32,4 @@ export type Account = {
 export enum AccountActions {
   CREATE_ACCOUNT = "create_account",
   IMPORT_ACCOUNT = "import_account",
-}
-
-export interface AddressEntry {
-  name: string
-  address: string
-  email?: string
-  verified?: boolean
-  autoAdded?: boolean
 }

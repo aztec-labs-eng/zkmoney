@@ -68,6 +68,22 @@ bool noirc_abi_decode_jsi(
 );
 
 /**
+ * ABI decode error (SYNCHRONOUS - for error path only)
+ * Decodes an assertion error payload using the ABI error_types.
+ * @param input_json JSON string: {"error_types": {...}, "selector": "123", "data": ["0x...", ...]}
+ * @param input_len JSON string length
+ * @param result_out Output: JSON result (string or object)
+ * @param result_len_out Output: JSON result length
+ * @return true on success, false on error
+ */
+bool noirc_abi_decode_error_jsi(
+    const uint8_t* input_json,
+    size_t input_len,
+    uint8_t** result_out,
+    size_t* result_len_out
+);
+
+/**
  * Free buffer allocated by JSI functions
  * @param ptr Buffer pointer
  * @param len Buffer length

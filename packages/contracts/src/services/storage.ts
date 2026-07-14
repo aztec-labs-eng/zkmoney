@@ -1,0 +1,90 @@
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { Network } from "@obsidion/core/constants"
+import type { ContractName, IContractServiceStorage } from "@obsidion/core/types"
+
+// NodeContractServiceStorage.ts
+export class NodeContractServiceStorage implements IContractServiceStorage {
+  // top‐level maps, keyed by network
+  private artifactHashCache = new Map<ContractName, string>()
+  private contractAddressMap = new Map<Network, Map<ContractName, AztecAddress>>()
+  private artifactCache = new Map<Network, Map<ContractName, Promise<ContractArtifact>>>()
+
+  constructor(private version: string, private network: Network = Network.TESTNET) {}
+
+  async getLocalVersion(): Promise<string> {
+    return this.version
+  }
+
+  async setLocalVersion(version: string): Promise<void> {
+    this.version = version
+  }
+
+  //––– Helpers to lazily initialize per-network maps –––
+  private ensureArtifactCache(): Map<ContractName, Promise<ContractArtifact>> {
+    if (!this.artifactCache.has(this.network)) {
+      this.artifactCache.set(this.network, new Map())
+    }
+    return this.artifactCache.get(this.network)!
+  }
+
+  private ensureAddressMap(): Map<ContractName, AztecAddress> {
+    if (!this.contractAddressMap.has(this.network)) {
+      this.contractAddressMap.set(this.network, new Map())
+    }
+    return this.contractAddressMap.get(this.network)!
+  }
+
+  //--- Artifact Hash Cache –––
+  async getArtifactHashCache(): Promise<Map<ContractName, string>> {
+    return this.artifactHashCache
+  }
+  async setArtifactHashCache(name: ContractName, hash: string): Promise<void> {
+    this.artifactHashCache.set(name, hash)
+  }
+
+  //––– Artifact cache –––
+  getArtifactCache(): Map<ContractName, Promise<ContractArtifact>> {
+    return this.ensureArtifactCache()
+  }
+  setArtifactCache(name: ContractName, artifactPromise: Promise<ContractArtifact>): void {
+    this.ensureArtifactCache().set(name, artifactPromise)
+  }
+
+  //––– Address map –––
+  async getContractAddressMap(): Promise<Map<ContractName, AztecAddress>> {
+    return this.ensureAddressMap()
+  }
+  async getContractAddress(name: ContractName): Promise<AztecAddress | null> {
+    return this.ensureAddressMap().get(name) ?? null
+  }
+  async setContractAddress(name: ContractName, address: AztecAddress): Promise<void> {
+    this.ensureAddressMap().set(name, address)
+  }
+  async clearContractAddressMap(): Promise<void> {
+    this.ensureAddressMap().clear()
+  }
+
+  async removeContract(name: ContractName): Promise<void> {
+    const address = await this.getContractAddress(name)
+    if (!address) return
+    this.artifactHashCache.delete(name)
+    this.ensureArtifactCache().delete(name)
+    this.ensureAddressMap().delete(name)
+  }
+
+  //––– Clear everything for *this* network –––
+  async clear(): Promise<void> {
+    this.version = ""
+    this.artifactHashCache.clear()
+    this.ensureArtifactCache().clear()
+    this.ensureAddressMap().clear()
+  }
+
+  async clearAll(): Promise<void> {
+    // clear everything in memory storage
+    this.artifactHashCache = new Map()
+    this.artifactCache = new Map()
+    this.contractAddressMap = new Map()
+  }
+}

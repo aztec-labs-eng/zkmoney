@@ -1,0 +1,78 @@
+{
+  "category": "pedersen",
+  "version": "v4.3.0",
+  "generatedAt": "2026-05-22T13:00:24.504Z",
+  "tests": [
+    {
+      "name": "pedersenHash_2inputs_idx0",
+      "method": "pedersenHash",
+      "input": {
+        "inputs": [
+          "0000000000000000000000000000000000000000000000000000000000000001",
+          "0000000000000000000000000000000000000000000000000000000000000002"
+        ],
+        "hashIndex": 0
+      },
+      "output": {
+        "hash": "17cb544f4d22abbae88f69c706f21367d7925abb131a13836745714dc896c150"
+      }
+    },
+    {
+      "name": "pedersenHash_3inputs_idx0",
+      "method": "pedersenHash",
+      "input": {
+        "inputs": [
+          "0000000000000000000000000000000000000000000000000000000000000001",
+          "0000000000000000000000000000000000000000000000000000000000000002",
+          "000000000000000000000000000000000000000000000000000000000000002a"
+        ],
+        "hashIndex": 0
+      },
+      "output": {
+        "hash": "28e02d3d16a9dca7f1d3a280f01f6055d9bed65ede76c0400316b1a7f9878a70"
+      }
+    },
+    {
+      "name": "pedersenHash_2inputs_idx5",
+      "method": "pedersenHash",
+      "input": {
+        "inputs": [
+          "0000000000000000000000000000000000000000000000000000000000000064",
+          "00000000000000000000000000000000000000000000000000000000000000c8"
+        ],
+        "hashIndex": 5
+      },
+      "output": {
+        "hash": "2789c43edcc653d9c4b6f9d80ef483def0ca9d45b768bdedb5468a2876af905c"
+      }
+    },
+    {
+      "name": "pedersenCommit_2inputs_idx0",
+      "method": "pedersenCommit",
+      "input": {
+        "inputs": [
+          "0000000000000000000000000000000000000000000000000000000000000001",
+          "0000000000000000000000000000000000000000000000000000000000000002"
+        ],
+        "hashIndex": 0
+      },
+      "output": {
+        "point": {
+          "x": "2edc3d8071220dd3580d776d40412ffcf8201fb1b3eef8543bf0991aff878ea9",
+          "y": "23c0ece2078c471161db21f4f81a3d5e9dc659fa4eb1f1a9eaddf80309dc71d1"
+        }
+      }
+    },
+    {
+      "name": "pedersenHashBuffer_hello",
+      "method": "pedersenHashBuffer",
+      "input": {
+        "data": "68656c6c6f20776f726c642062622d726e2d746573746572",
+        "hashIndex": 0
+      },
+      "output": {
+        "hash": "1d40b015ab1324e9b7ec3e2fec18023bae9ff3a54b00a600fd29d291689c2c44"
+      }
+    }
+  ]
+}

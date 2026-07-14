@@ -1,0 +1,58 @@
+# CloudWatch Logs overlay for the dev tier.
+#
+# Layer on top of docker-compose.yml ONLY when running on the dev host (where
+# the EC2 instance profile grants logs:CreateLogStream + logs:PutLogEvents on
+# /obsidion/dev/*). Local developers running `docker compose up` against the
+# base file alone keep the default json-file driver and `dc logs` keeps working.
+#
+# Usage on the dev host (handled by iac/scripts/deploy-host.sh):
+#   docker compose -f docker-compose.yml -f docker-compose.cloudwatch.yml ... up -d
+#
+# Trade-off vs. swapping the base driver: `docker compose logs` does NOT work
+# with the awslogs driver (Docker's `logs` only reads local drivers). Operators
+# on the box use `aws logs tail /obsidion/dev/<service> --follow` instead —
+# equivalent UX, plus accessible to anyone with the read-only CloudWatch IAM
+# without needing SSM session access.
+#
+# Log groups + retention are declared in iac/envs/dev/main.tf
+# (aws_cloudwatch_log_group.compose). Driver option `awslogs-create-group` is
+# `false` so a typo'd group name fails loudly instead of orphaning a stream.
+
+services:
+  postgres:
+    logging: &awslogs-postgres
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-eu-west-2}
+        awslogs-group: /obsidion/dev/postgres
+        awslogs-create-group: "false"
+
+  # The multi-DB init sidecar is short-lived; folded into postgres's group
+  # to keep its bootstrap logs alongside the DB it set up.
+  postgres-multidb-init:
+    logging:
+      <<: *awslogs-postgres
+
+  email-registry:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-eu-west-2}
+        awslogs-group: /obsidion/dev/email-registry
+        awslogs-create-group: "false"
+
+  email-registry-jwk-cron:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-eu-west-2}
+        awslogs-group: /obsidion/dev/email-registry-jwk-cron
+        awslogs-create-group: "false"
+
+  fees:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-eu-west-2}
+        awslogs-group: /obsidion/dev/fees
+        awslogs-create-group: "false"

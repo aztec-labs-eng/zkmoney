@@ -1,0 +1,44 @@
+{
+  "name": "@obsidion/xmtp-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "xmtp-bot": "./src/cli.ts"
+  },
+  "scripts": {
+    "start": "tsx src/cli.ts",
+    "dev": "tsx watch src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@aztec/accounts": "v4.3.0",
+    "@aztec/aztec.js": "v4.3.0",
+    "@aztec/constants": "v4.3.0",
+    "@aztec/foundation": "v4.3.0",
+    "@aztec/noir-contracts.js": "v4.3.0",
+    "@aztec/pxe": "v4.3.0",
+    "@aztec/stdlib": "v4.3.0",
+    "@noble/hashes": "^1.7.2",
+    "@obsidion/contracts": "workspace:*",
+    "@obsidion/sdk": "workspace:*",
+    "@xmtp/content-type-primitives": "^2.0.2",
+    "@xmtp/node-sdk": "^4.5.0",
+    "cbor-x": "^1.6.4",
+    "commander": "^12.1.0",
+    "dotenv": "^16.4.7",
+    "qrcode": "^1.5.4",
+    "tsx": "^4.19.3",
+    "uuid": "^11.1.0",
+    "viem": "npm:@aztec/viem@2.38.2",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/qrcode": "^1.5.5",
+    "typescript": "5.7.3",
+    "vitest": "^2.1.5"
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "category": "grumpkin",
+  "version": "v4.3.0",
+  "generatedAt": "2026-05-22T13:00:24.509Z",
+  "tests": [
+    {
+      "name": "grumpkinMul_G_times_2",
+      "method": "grumpkinMul",
+      "input": {
+        "point": {
+          "x": "0000000000000000000000000000000000000000000000000000000000000001",
+          "y": "0000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"
+        },
+        "scalar": "0000000000000000000000000000000000000000000000000000000000000002"
+      },
+      "output": {
+        "point": {
+          "x": "06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe",
+          "y": "1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac"
+        }
+      }
+    },
+    {
+      "name": "grumpkinMul_G_times_42",
+      "method": "grumpkinMul",
+      "input": {
+        "point": {
+          "x": "0000000000000000000000000000000000000000000000000000000000000001",
+          "y": "0000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"
+        },
+        "scalar": "000000000000000000000000000000000000000000000000000000000000002a"
+      },
+      "output": {
+        "point": {
+          "x": "1043dd984b697ba6c4861b6e33bd8bad627385a2598c7f669879663d8b521add",
+          "y": "127804e7e5bfe71f1bcee05d237daa28340c90e1bd439dc978fe2b84cc127d8b"
+        }
+      }
+    },
+    {
+      "name": "grumpkinAdd_G1_plus_G2",
+      "method": "grumpkinAdd",
+      "input": {
+        "pointA": {
+          "x": "0000000000000000000000000000000000000000000000000000000000000001",
+          "y": "0000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"
+        },
+        "pointB": {
+          "x": "06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe",
+          "y": "1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac"
+        }
+      },
+      "output": {
+        "point": {
+          "x": "2941b0928df1b9480273773b36397da3e495430a2a7a3857661bc7a446c94f4d",
+          "y": "13ae7e938c892308bef0f45ee7386daa2d3b447349a7d0a11b5aa4cfbe69072c"
+        }
+      }
+    },
+    {
+      "name": "grumpkinReduce512",
+      "method": "grumpkinReduce512",
+      "input": {
+        "data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0101010101010101010101010101010101010101010101010101010101010101"
+      },
+      "output": {
+        "value": "2571a863c77906a0df2c26855dc493b54636ad65beb5fe4bb405a8be4f226eae"
+      }
+    },
+    {
+      "name": "grumpkinBatchMul_2points",
+      "method": "grumpkinBatchMul",
+      "input": {
+        "points": [
+          {
+            "x": "0000000000000000000000000000000000000000000000000000000000000001",
+            "y": "0000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"
+          },
+          {
+            "x": "0000000000000000000000000000000000000000000000000000000000000001",
+            "y": "0000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"
+          }
+        ],
+        "scalar": "0000000000000000000000000000000000000000000000000000000000000003"
+      },
+      "output": {
+        "points": [
+          {
+            "x": "2941b0928df1b9480273773b36397da3e495430a2a7a3857661bc7a446c94f4d",
+            "y": "13ae7e938c892308bef0f45ee7386daa2d3b447349a7d0a11b5aa4cfbe69072c"
+          },
+          {
+            "x": "2941b0928df1b9480273773b36397da3e495430a2a7a3857661bc7a446c94f4d",
+            "y": "13ae7e938c892308bef0f45ee7386daa2d3b447349a7d0a11b5aa4cfbe69072c"
+          }
+        ]
+      }
+    }
+  ]
+}

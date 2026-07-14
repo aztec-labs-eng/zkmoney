@@ -1,0 +1,60 @@
+{
+  "schemaVersion": "2",
+  "shared": {
+    "token": "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
+    "certManager": "0xdc25e0563bf6461ff8de03e8a6d99ec48e10a1ca",
+    "nitroValidator": "0xdff96f42bd7be2c7eb6b2653008f4bc14f8982d1",
+    "sipaFactory": "0xd4e2f82e98580a159125e47e24690cd02e32a357",
+    "depositFeeStore": "0x6c5e28bf57af042295dd2614958da23c870f3b4c",
+    "resolverProofVerifier": "0x9e571441cd0d7d893b9643218c9acae1e19f0c7c",
+    "resolverGatewayUrl": "https://d1f430a0t5jubf.cloudfront.net/{sender}/{data}.json"
+  },
+  "versions": {
+    "v4": {
+      "current": {
+        "version": "v4",
+        "gitSha": "6f6eb28bc612bf116c58d29a07145a6648dd1ba1",
+        "timestamp": "2026-05-25T01:07:44.436Z",
+        "portal": "0xd0f9d0c24acd6374a654c61cb2662e6250cdb4f1",
+        "l2Token": "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517",
+        "frozenNotesRefundVerifier": "0x7c83B2C3422e3F702EB6923cC949957226C05e55",
+        "frozenDepositRefundVerifier": "0x1C5f7e3ec8Db2574c85FdEBF69508Ef54B8BCc78",
+        "pcr0": "f5ff2da5f512e2c739bab293222075bd05667ac3f8c52a48192d37983f218e5447c44f6a23aa9fd2096bef91d099671f",
+        "enclaveUrl": "http://54.235.34.228:8080/rpc",
+        "rollupVersion": "4127419662",
+        "frozenNotesRefundVkSha256": "afe20c745e1d06b41534fa1d7d8c8b00339e877d749c57c1964e171854858988",
+        "frozenDepositRefundVkSha256": "418408ba77d17a4ea786df82bbf882ba46d9b929725a9a655e48fefcca00db65",
+        "pool": "0xE3DA16A0419FCa74BDeC9c7B318E51c61ec55AFb",
+        "subsidyManager": "0x6Ed42113fbC1645823662fe5F86f0608dEEc9294",
+        "l2SipaBroadcaster": "0x29c4d02a2e26828eb5efb19467719a8430b7993ce18f4a6506f79f6ce072f796"
+      },
+      "history": [
+        {
+          "version": "v4",
+          "gitSha": "1bb428b3e9e48b6ab788e5844f746714743b053b",
+          "timestamp": "2026-05-25T00:37:15.293Z",
+          "portal": "0x37b19a128ee7cd86c674a38aa0976d81a765e4c4",
+          "l2Token": "0x04c5e4e21d528b50a82f63fb2c52d1a3ca9947c482c6f8402a6e4fa3ce1682e5",
+          "token": "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
+          "pcr0": "42e2f0c56d287f311fe4f5a35fb7933790271b847de29af5dec3f3e68ce4238a5b5103912398a571176421bb4cb4af2a",
+          "enclaveUrl": "http://52.200.10.204:8080/rpc",
+          "rollupVersion": "4127419662"
+        }
+      ]
+    },
+    "vtest": {
+      "current": {
+        "version": "vtest",
+        "gitSha": "86c66d72c981c4ee524e5d678610a4ef0603cc2e",
+        "timestamp": "2026-05-25T23:43:27.967Z",
+        "portal": "0x0CC9C763F8b8B6EeB292793154dFe85d4Deb968e",
+        "l2Token": "0x135f595fd01bfce732ca21524369439d85068b287737bd16a9165c367280c068",
+        "token": "0x910a5a136c89ecd03f469b0a23e7443da5e3b570",
+        "pcr0": "33bcff9893b8355b7665a6a9fead7863966e37d0ba9425a21f7bf85fb32a8121addb8679940bd38c93862ece234d4588",
+        "enclaveUrl": "http://54.226.137.140:8080/rpc",
+        "rollupVersion": "4127419662"
+      },
+      "history": []
+    }
+  }
+}

@@ -1,0 +1,1265 @@
+/**
+ * XmtpInboxReceiverDriver — foreground-only polling loop that walks all
+ * consented XMTP conversations every 5s and dispatches new
+ * AztecSendTransfer messages to TransferReceiver.
+ *
+ * Why this exists: useXmtpConversation only processes the currently-open
+ * DM. A user who never opens the chat with a contact who paid them never
+ * sees the receive land in TransactionStore at all. This driver runs
+ * independently of any tab / hook so verified incoming transfers are
+ * ingested for every consented conversation, on a single 5s cadence,
+ * while the app is foregrounded.
+ *
+ * Lifecycle is owned by the wiring (app/_layout.tsx):
+ *   - `start()` after PXE + XMTP are both ready (idempotent)
+ *   - `stop()` on AppState "background"
+ *   - `start()` on AppState "active"
+ *   - `inactive` transitions are intentionally ignored
+ *
+ * Streaming: this migration adds a stream fast-path plus a tiered backstop
+ * (Units 4-5). The driver consumes the manager's `subscribeAllMessages` /
+ * `syncAllConversations` primitives; the per-conversation cursor + verifier
+ * budget below stay authoritative — the stream is only a "this conversation
+ * changed" signal, never a trusted content source.
+ *
+ * Correctness invariants:
+ *   - Cursor map is bound to the live xmtpInstallationId. On mismatch
+ *     (backup-restore rotates the installation), all per-conversation
+ *     cursors reset; the in-lock txHash idempotency at the store layer
+ *     defends against duplicate rows on the reprocess.
+ *   - Cursor advances on accepted | rejected | duplicate. On deferred
+ *     (or a per-message throw), the cursor stays unmoved and the
+ *     message is re-presented on the next cycle.
+ *   - Verifier-call budget is global per pollOnce (50); when exhausted,
+ *     the next cycle resumes from `resumeConversationId` so under
+ *     sustained backlog every conversation is eventually visited.
+ *   - All persistence happens in one AsyncStorage write at end of cycle.
+ *     A mid-cycle crash drops the in-memory advances; reprocessed rows
+ *     hit the store-layer idempotency.
+ */
+
+import type { Conversation, DecodedMessage } from "@xmtp/react-native-sdk"
+
+import {
+  type ConnectBackStatus,
+  type IStorageAdapter,
+  type PendingReceiveHintStore,
+  type ReceiveInput,
+  type ReceiveStatus,
+  type RequestReceiveStatus,
+} from "@obsidion/front-core"
+
+/**
+ * Structural surface the driver consumes from `TransferReceiver`. Using a
+ * tiny structural type (rather than the class) keeps tests trivial — a
+ * hand-rolled fake `{ processMessage: async (...) => ... }` satisfies it,
+ * and the real `TransferReceiver` instance also satisfies it because the
+ * method signature matches.
+ */
+export interface TransferReceiverLike {
+  processMessage(input: ReceiveInput): Promise<ReceiveStatus>
+}
+
+/**
+ * Structural surface the driver consumes from `ConnectBackReceiver`. Same
+ * reasoning as `TransferReceiverLike` — a hand-rolled fake satisfies it and
+ * the real receiver does too because the method signature matches.
+ */
+export interface ConnectBackReceiverLike {
+  process(input: {
+    uuid: string
+    senderXmtpAddress: string | null
+    ownXmtpAddress?: string | null
+  }): Promise<ConnectBackStatus>
+}
+
+/**
+ * Structural surface from `XmtpClientManager`. Same reasoning as
+ * `TransferReceiverLike` — keeps tests trivial; the real manager
+ * satisfies it because the methods/accessor exist.
+ */
+export interface XmtpClientManagerLike {
+  isReady(): boolean
+  readonly installationId: string | null
+  listConversations(): Promise<Conversation<any>[]>
+  messagesAfter(
+    conversation: Conversation<any>,
+    sentNs: number,
+    limit?: number,
+  ): Promise<DecodedMessage<any>[]>
+  // ── Streaming-migration surface (consumed in Units 4-5). The real
+  //    XmtpClientManager satisfies these; tests fake them. ──
+  /** Like `messagesAfter` but reads the local DB without a per-conversation sync. */
+  messagesAfterLocal(
+    conversation: Conversation<any>,
+    sentNs: number,
+    limit?: number,
+  ): Promise<DecodedMessage<any>[]>
+  /** Network-sync only allowed+unknown conversations that have unread messages. */
+  syncAllConversations(): Promise<{ numEligible: number; numSynced: number }>
+  /** Resolve a conversation id (the cursor-map key) to a live handle, or undefined. */
+  findConversation(id: string): Promise<Conversation<any> | undefined>
+  /** Subscribe to all incoming messages (allowed+unknown); returns a cancel handle. */
+  subscribeAllMessages(
+    onMessage: (message: DecodedMessage<any>) => void,
+    onClose?: () => void,
+  ): Promise<() => void>
+  /**
+   * Resolve the authenticated DM peer's XMTP (Ethereum-format) address. Async,
+   * may return null when the peer isn't resolvable. Used by the connect-back
+   * dispatch branch to attribute the inbound handshake to a sender.
+   */
+  getDmPeerAddress(conversation: Conversation<any>): Promise<string | null>
+}
+
+/**
+ * Structural surface the driver consumes from `RequestReceiver`. Same reasoning
+ * as `TransferReceiverLike` — a hand-rolled fake satisfies it and the real
+ * receiver does too because the method signature matches.
+ */
+export interface RequestReceiverLike {
+  process(input: { content: AztecPaymentRequestContent }): Promise<RequestReceiveStatus>
+}
+import { type AztecSendTransferContent, type AztecPaymentRequestContent } from "@obsidion/sdk"
+
+const POLL_INTERVAL_MS = 5_000
+const VERIFIER_BUDGET_PER_CYCLE = 50
+// Separate, smaller per-cycle cap for connect-back handshakes so a burst of
+// them can never starve the transfer verifier budget (and vice versa).
+// Connect-backs are cheap (a local lookup + at most one gateway call + one
+// connect delete) and rare, so a small cap is plenty.
+const CONNECT_BACK_BUDGET_PER_CYCLE = 10
+const CURSOR_STORAGE_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
+
+// Stream-driven dirty drain (Unit 3). Coalesce a burst of markDirty() calls into
+// one drain, and cap how many conversations a single drain syncs so an attacker
+// minting many conversations can't drive unbounded sync work — the overflow
+// stays dirty for the next drain.
+const DRAIN_DEBOUNCE_MS = 250
+const MAX_DIRTY_DRAIN_BATCH = 20
+
+// The full network sweep (the unconditional correctness net) runs rarely — the
+// cheap ~5s probe handles the common case. This cadence bounds how long a message
+// the probe's unread-discovery misses can wait, so it is a correctness knob.
+const FULL_SWEEP_INTERVAL_MS = 2 * 60_000
+
+// Stream reconnect (RN has no auto-reconnect). Bounded exponential backoff;
+// correctness is independent of reconnect — the probe + full sweep back it.
+const RECONNECT_BASE_MS = 1_000
+const RECONNECT_MAX_MS = 30_000
+
+// Watchdog: if a consumer's inner work (network RPC / PXE proof) hangs, the
+// single-consumer `running` guard must not stay true forever and silently stop
+// ALL ingestion. The deadline sits well above any legitimate full-drain time, so
+// only a true hang trips it; on trip the guard is released and the next tick runs.
+const CONSUMER_DEADLINE_MS = 5 * 60_000
+
+// Hardcoded to match the string the XMTP RN SDK puts on
+// `DecodedMessage.contentTypeId`. Matches the precedent in
+// useXmtpConversation.ts. Bumping the codec version requires updating
+// this string in both places.
+const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:2.0"
+// Connect-back handshake content type. Mirrors the codec id
+// `ConnectBackContentTypeId` from `@obsidion/sdk`; hardcoded here for the same
+// reason as the transfer type id above (the RN SDK stamps a plain string).
+const CONNECT_BACK_TYPE_ID = "obsidion.xyz/connect-back:1.0"
+// Payment-request content type. Mirrors `AztecPaymentRequestContentTypeId` from
+// `@obsidion/sdk`; hardcoded here for the same reason as the ids above (the RN
+// SDK stamps a plain string). Payment-request messages are cheap (a local
+// storage write, no PXE / verifier), so they share the connect-back per-cycle
+// budget rather than the verifier budget.
+const PAYMENT_REQUEST_TYPE_ID = "obsidion.xyz/payment-request:1.0"
+
+export interface CurrentAccountInfo {
+  tag: string
+  l2Address: string
+  rollupId: string
+}
+
+interface DriverLogger {
+  log: (...args: unknown[]) => void
+  warn: (...args: unknown[]) => void
+}
+
+interface CursorMap {
+  installationId: string | null
+  cursors: Record<string, number> // conversationId -> lastSentNs
+  resumeConversationId?: string
+}
+
+export interface XmtpInboxReceiverDriverOptions {
+  xmtp: XmtpClientManagerLike
+  receiver: TransferReceiverLike
+  /**
+   * Sharer-side connect-back handler. Optional — when omitted, connect-back
+   * messages are treated like any other non-transfer content (cursor advances,
+   * no processing). The mobile mount always supplies it.
+   */
+  connectBackReceiver?: ConnectBackReceiverLike
+  /**
+   * Payment-request handler. Optional — when omitted, payment-request messages
+   * are treated like any other non-transfer content (cursor advances, no
+   * processing). The mobile mount always supplies it.
+   */
+  requestReceiver?: RequestReceiverLike
+  /**
+   * This device's own XMTP (Ethereum-format) address, used to ignore
+   * self-sent connect-backs. Optional; the receiver degrades gracefully when
+   * absent.
+   */
+  ownXmtpAddress?: string | null
+  /**
+   * Resolves the current Aztec account context for receiver.processMessage.
+   * Returns null when no account is available (locked / mid-switch); the
+   * driver defers the cycle in that case.
+   */
+  currentAccount: () => Promise<CurrentAccountInfo | null>
+  asyncStorage: IStorageAdapter
+  hintStore?: Pick<PendingReceiveHintStore, "upsertHint">
+  logger?: DriverLogger
+  /** Override for tests; defaults to POLL_INTERVAL_MS. */
+  pollIntervalMs?: number
+  /** Override for tests; defaults to FULL_SWEEP_INTERVAL_MS (rare full sweep). */
+  fullSweepIntervalMs?: number
+  /** Override for tests; defaults to VERIFIER_BUDGET_PER_CYCLE. */
+  verifierBudgetPerCycle?: number
+  /** Override for tests; defaults to CONNECT_BACK_BUDGET_PER_CYCLE. */
+  connectBackBudgetPerCycle?: number
+  /**
+   * Verbose per-cycle logging for development. When true, the driver
+   * emits a structured trace of every cycle: current account, conversation
+   * counts, consent filter outcomes, per-conversation message counts +
+   * content type IDs, and per-transfer receiver results. Off in production.
+   */
+  debug?: boolean
+}
+
+export class XmtpInboxReceiverDriver {
+  private static instance: XmtpInboxReceiverDriver | null = null
+
+  /**
+   * Process-wide singleton. The wiring constructs exactly once after PXE +
+   * XMTP are ready. Subsequent calls return the existing instance — useful
+   * for hot-reload scenarios where the layout effect may re-run.
+   */
+  static getOrCreate(opts: XmtpInboxReceiverDriverOptions): XmtpInboxReceiverDriver {
+    if (!XmtpInboxReceiverDriver.instance) {
+      XmtpInboxReceiverDriver.instance = new XmtpInboxReceiverDriver(opts)
+    }
+    return XmtpInboxReceiverDriver.instance
+  }
+
+  /** Test-only escape hatch. */
+  static resetInstance(): void {
+    XmtpInboxReceiverDriver.instance?.stop()
+    XmtpInboxReceiverDriver.instance = null
+  }
+
+  private readonly pollIntervalMs: number
+  private readonly fullSweepIntervalMs: number
+  private readonly verifierBudgetPerCycle: number
+  private readonly connectBackBudgetPerCycle: number
+  private readonly debugEnabled: boolean
+  private intervalHandle: ReturnType<typeof setInterval> | null = null
+  private sweepIntervalHandle: ReturnType<typeof setInterval> | null = null
+  // Single consumer guard: pollOnce (full sweep / probe tick) and drainDirty
+  // (stream-driven) both run through `running`, so only one consumer at a time
+  // writes the cursor map + liveBudget. This is the load-bearing concurrency
+  // invariant — a second unguarded entry point would race the cursor.
+  private running = false
+  private currentRun: Promise<void> | null = null
+  private state: CursorMap = { installationId: null, cursors: {} }
+  private loaded = false
+
+  // ── Stream-driven dirty drain (Units 3-5) ──
+  private readonly dirtyIds = new Set<string>()
+  private drainDebounceHandle: ReturnType<typeof setTimeout> | null = null
+  private pendingDrain = false
+  // Verifier budget shared across triggers, refilled at the top of each full
+  // sweep / probe tick (NOT per call) so a stream drain and a sweep can't each
+  // grab a fresh 50 and silently multiply the DoS bound.
+  private liveBudget: number
+  // Connect-back budget, refilled at the same tick points as `liveBudget` and
+  // shared across triggers for the same DoS-bound reason. Kept SEPARATE from
+  // `liveBudget` so a burst of connect-backs can't starve the transfer verifier
+  // (and vice versa).
+  private liveConnectBackBudget: number
+
+  // ── Stream fast-path (Unit 4) ──
+  private streamCancel: (() => void) | null = null
+  private streamWanted = false
+  private reconnectAttempts = 0
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly topicToId = new Map<string, string>()
+  private streamStarting = false
+  // Watchdog generation: each guarded consumer gets a fresh gen so a stale release
+  // (watchdog vs finally, or a hung op resolving late) is a no-op.
+  private consumerGen = 0
+  private guardWatchdog: ReturnType<typeof setTimeout> | null = null
+
+  constructor(private readonly opts: XmtpInboxReceiverDriverOptions) {
+    this.pollIntervalMs = opts.pollIntervalMs ?? POLL_INTERVAL_MS
+    this.fullSweepIntervalMs = opts.fullSweepIntervalMs ?? FULL_SWEEP_INTERVAL_MS
+    this.verifierBudgetPerCycle = opts.verifierBudgetPerCycle ?? VERIFIER_BUDGET_PER_CYCLE
+    this.connectBackBudgetPerCycle =
+      opts.connectBackBudgetPerCycle ?? CONNECT_BACK_BUDGET_PER_CYCLE
+    this.debugEnabled = opts.debug ?? false
+    this.liveBudget = this.verifierBudgetPerCycle
+    this.liveConnectBackBudget = this.connectBackBudgetPerCycle
+  }
+
+  /**
+   * Start the polling loop. Idempotent — calling on an already-started
+   * driver is a no-op. Fires `pollOnce()` immediately so foreground
+   * transitions feel responsive, then re-runs every `pollIntervalMs`.
+   */
+  async start(): Promise<void> {
+    if (this.intervalHandle || this.sweepIntervalHandle) return
+    await this.loadIfNeeded()
+    // Initial full sweep on (re)start — cold start / foreground resume.
+    void this.pollOnce()
+    // ~5s tick: the cheap probe (syncAllConversations + a local-read sweep).
+    this.intervalHandle = setInterval(() => {
+      void this.probeOnce()
+    }, this.pollIntervalMs)
+    // Rare full network sweep — the unconditional correctness net.
+    this.sweepIntervalHandle = setInterval(() => {
+      void this.pollOnce()
+    }, this.fullSweepIntervalMs)
+  }
+
+  /**
+   * Stop the polling loop. An in-flight `pollOnce()` finishes its current
+   * iteration and exits at the next await boundary.
+   */
+  stop(): void {
+    if (this.intervalHandle !== null) {
+      clearInterval(this.intervalHandle)
+      this.intervalHandle = null
+    }
+    if (this.sweepIntervalHandle !== null) {
+      clearInterval(this.sweepIntervalHandle)
+      this.sweepIntervalHandle = null
+    }
+    if (this.drainDebounceHandle !== null) {
+      clearTimeout(this.drainDebounceHandle)
+      this.drainDebounceHandle = null
+    }
+    // Intentionally do NOT clear the consumer watchdog here: it belongs to the
+    // in-flight consumer (begin/releaseConsumer), not the tick lifecycle. An
+    // in-flight poll/drain when stop() lands (e.g. backgrounding mid-cycle)
+    // winds down on its own and releases the guard; if it instead wedges, the
+    // watchdog is the only thing that un-wedges it across a foreground return.
+    this.stopStream()
+    // Intentionally do NOT clear dirtyIds: keeping the marks is idempotent and
+    // avoids dropping a late mark across a background/foreground cycle — the
+    // drain re-reads authoritatively, and catch-up on restart re-marks anyway.
+  }
+
+  /**
+   * Run one cycle. Public for tests; the timer calls it internally too.
+   * Re-entrant calls coalesce into the in-flight cycle — a concurrent caller
+   * gets back the running cycle's promise rather than starting a second one.
+   */
+  async pollOnce(): Promise<void> {
+    if (this.running) return this.currentRun ?? undefined
+    return this.startRun("pollOnce", async () => {
+      this.liveBudget = this.verifierBudgetPerCycle // refill at the tick (shared across triggers)
+      this.liveConnectBackBudget = this.connectBackBudgetPerCycle
+      await this.runCycle()
+    })
+  }
+
+  /**
+   * Force a fresh full cycle on demand — pull-to-refresh / receive catch-up.
+   * Unlike `pollOnce` (which coalesces into an already-running cycle), `pollNow`
+   * first drains whatever cycle is in flight, THEN runs a guaranteed-fresh one:
+   * the in-flight cycle may have snapshotted the conversation list before the
+   * just-arrived message landed, so only a cycle that starts after the trigger
+   * is guaranteed to see it.
+   */
+  async pollNow(): Promise<void> {
+    if (this.currentRun) await this.currentRun.catch(() => {})
+    await this.pollOnce()
+  }
+
+  /**
+   * Cheap stall-defense tick (the ~5s timer). One batched network sync of unread
+   * conversations, then a local-read sweep (no per-conversation network sync) — so
+   * steady-state network cost is O(1), not O(consented conversations). The rare
+   * full `pollOnce` sweep remains the unconditional correctness net (the probe
+   * only covers what `syncAllConversations` deems unread).
+   */
+  async probeOnce(): Promise<void> {
+    if (this.running) return this.currentRun ?? undefined
+    return this.startRun("probeOnce", async () => {
+      this.liveBudget = this.verifierBudgetPerCycle // refill at the tick (shared across triggers)
+      this.liveConnectBackBudget = this.connectBackBudgetPerCycle
+      await this.runProbe()
+    })
+  }
+
+  private async runProbe(): Promise<void> {
+    if (!this.opts.xmtp.isReady()) return
+    try {
+      await this.opts.xmtp.syncAllConversations()
+    } catch (err) {
+      // Proceed to the local sweep anyway — it reads whatever is already local;
+      // the next probe / full sweep retries the network sync.
+      this.warn("syncAllConversations failed", err)
+    }
+    await this.runCycle(true)
+  }
+
+  /**
+   * Mark a conversation as having (possibly) new messages. Called by the stream
+   * fast-path (Unit 4). Coalesces a burst into one debounced drain; the drain
+   * re-reads authoritatively via the cursor and verifies — the mark is only a
+   * "this conversation changed" signal, never trusted content.
+   */
+  markDirty(conversationId: string): void {
+    this.dirtyIds.add(conversationId)
+    if (this.drainDebounceHandle === null) {
+      this.drainDebounceHandle = setTimeout(() => {
+        this.drainDebounceHandle = null
+        this.requestDrain()
+      }, DRAIN_DEBOUNCE_MS)
+    }
+  }
+
+  /**
+   * Acquire the single-consumer guard and arm a watchdog. Each consumer gets a
+   * fresh generation so a stale release (watchdog vs finally, or a hung op
+   * resolving late) is a no-op. Returns the gen to pass to releaseConsumer.
+   */
+  private beginConsumer(label: string): number {
+    this.running = true
+    const gen = ++this.consumerGen
+    this.guardWatchdog = setTimeout(() => {
+      this.warn(`${label} exceeded ${CONSUMER_DEADLINE_MS}ms — releasing guard`, {})
+      this.releaseConsumer(gen)
+    }, CONSUMER_DEADLINE_MS)
+    return gen
+  }
+
+  /**
+   * Release the single-consumer guard for `gen` (no-op if a newer consumer owns it
+   * or it was already released) and, if a dirty drain was requested while a
+   * consumer was running (trailing-edge coalescing), run it now.
+   */
+  private releaseConsumer(gen: number): void {
+    if (this.consumerGen !== gen) return
+    this.consumerGen++ // consume this gen so a second release (watchdog vs finally) no-ops
+    if (this.guardWatchdog !== null) {
+      clearTimeout(this.guardWatchdog)
+      this.guardWatchdog = null
+    }
+    this.running = false
+    if (this.pendingDrain) {
+      this.pendingDrain = false
+      void this.drainDirty()
+    }
+  }
+
+  /**
+   * Acquire the single-consumer guard, run `body`, and publish the in-flight
+   * promise as `currentRun` so `pollNow` can await whatever is running before it
+   * forces a fresh cycle. The guard + watchdog live in begin/releaseConsumer;
+   * this wrapper adds the awaitable handle and uniform error logging. Callers
+   * must check `this.running` first — it assumes the guard is free.
+   */
+  private startRun(label: string, body: () => Promise<void>): Promise<void> {
+    const gen = this.beginConsumer(label)
+    const run = (async () => {
+      try {
+        await body()
+      } catch (err) {
+        this.warn(`${label} threw`, err)
+      } finally {
+        // Clear currentRun BEFORE releasing: releaseConsumer may synchronously
+        // start a trailing drainDirty that publishes its own currentRun, and
+        // clearing after would clobber that handle.
+        this.currentRun = null
+        this.releaseConsumer(gen)
+      }
+    })()
+    this.currentRun = run
+    return run
+  }
+
+  /**
+   * Debounced entry from markDirty. If a consumer (pollOnce or another
+   * drainDirty) is mid-flight, defer via the trailing-edge flag; else run.
+   */
+  private requestDrain(): void {
+    if (this.running) {
+      this.pendingDrain = true
+      return
+    }
+    void this.drainDirty()
+  }
+
+  private async drainDirty(): Promise<void> {
+    if (this.running) {
+      this.pendingDrain = true
+      return
+    }
+    await this.startRun("drainDirty", () => this.runDirtyCycle())
+  }
+
+  // ── Stream fast-path (Unit 4) ────────────────────────────────────────────
+
+  /**
+   * Subscribe to the message stream and route each delivered message to
+   * markDirty. The stream is a signal — only `msg.topic` is read; the drain
+   * re-reads + verifies authoritatively. Idempotent. The driver owns the
+   * subscription so the topic->id map and reconnect state sit with the dirty-set
+   * state they feed; the Mount just calls start/stopStream on AppState.
+   */
+  async startStream(): Promise<void> {
+    this.streamWanted = true
+    // `streamStarting` guards the await window: subscribeAllMessages is async, so
+    // two overlapping starts (e.g. AppState `active` racing the reconnect timer)
+    // could otherwise open two subscriptions and leak the first.
+    if (this.streamCancel || this.streamStarting) return
+    if (!this.opts.xmtp.isReady()) return
+    this.streamStarting = true
+    try {
+      await this.refreshTopicMap()
+      const cancel = await this.opts.xmtp.subscribeAllMessages(
+        (msg) => void this.onStreamMessage(msg),
+        () => this.onStreamClose(),
+      )
+      // stop()/stopStream() may have fired while we awaited; honour the latest
+      // intent rather than installing a subscription nobody wants.
+      if (!this.streamWanted) {
+        try {
+          cancel()
+        } catch (err) {
+          this.warn("stream cancel threw", err)
+        }
+        return
+      }
+      this.streamCancel = cancel
+      this.reconnectAttempts = 0
+    } catch (err) {
+      this.warn("subscribeAllMessages failed", err)
+      this.scheduleReconnect()
+    } finally {
+      this.streamStarting = false
+    }
+  }
+
+  /** Cancel the stream and stop reconnecting (AppState background / teardown). */
+  stopStream(): void {
+    this.streamWanted = false
+    // Reset backoff so the next start() (foreground return) reconnects from the
+    // base delay instead of inheriting a stale exponent from an earlier session.
+    this.reconnectAttempts = 0
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    if (this.streamCancel) {
+      try {
+        this.streamCancel()
+      } catch (err) {
+        this.warn("stream cancel threw", err)
+      }
+      this.streamCancel = null
+    }
+  }
+
+  private async onStreamMessage(msg: DecodedMessage<any>): Promise<void> {
+    const topic = (msg as { topic?: string }).topic
+    if (!topic) return
+    let id = this.topicToId.get(topic)
+    if (!id) {
+      // Brand-new conversation: refresh the map from the list and retry once.
+      await this.refreshTopicMap()
+      id = this.topicToId.get(topic)
+    }
+    // An unresolved topic is dropped — the probe / full sweep picks it up.
+    if (id) this.markDirty(id)
+  }
+
+  private onStreamClose(): void {
+    // RN streams don't auto-reconnect. Re-arm with bounded backoff if still
+    // wanted; correctness is independent (probe + sweep back it).
+    this.streamCancel = null
+    if (this.streamWanted) this.scheduleReconnect()
+  }
+
+  private scheduleReconnect(): void {
+    if (!this.streamWanted || this.reconnectTimer !== null) return
+    const delay = Math.min(RECONNECT_BASE_MS * 2 ** this.reconnectAttempts, RECONNECT_MAX_MS)
+    this.reconnectAttempts += 1
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      void this.startStream()
+    }, delay)
+  }
+
+  /**
+   * Rebuild the topic->id map from the conversation list (each Conversation
+   * carries `.topic` and `.id`). The stream delivers `msg.topic`; the cursor map
+   * is keyed by `conversation.id`.
+   */
+  private async refreshTopicMap(): Promise<void> {
+    let convs: Conversation<any>[]
+    try {
+      convs = await this.opts.xmtp.listConversations()
+    } catch (err) {
+      this.warn("refreshTopicMap listConversations failed", err)
+      return
+    }
+    this.topicToId.clear()
+    for (const c of convs) {
+      const topic = (c as { topic?: string }).topic
+      if (topic) this.topicToId.set(topic, getConvId(c))
+    }
+  }
+
+  // ── Internal ──────────────────────────────────────────────────────────
+
+  private async runCycle(local = false): Promise<void> {
+    await this.loadIfNeeded()
+
+    const currentAccount = await this.opts.currentAccount()
+    if (!currentAccount) {
+      this.debug("cycle skipped — currentAccount returned null")
+      return
+    }
+
+    if (!this.opts.xmtp.isReady()) {
+      this.debug("cycle skipped — xmtp not ready")
+      return
+    }
+
+    // installationId mismatch resets all cursors. Bound to the live
+    // client so a backup-restore (new installationId, same inboxId)
+    // triggers a reset rather than silently skipping unread messages.
+    const liveInstallationId = this.opts.xmtp.installationId
+    if (liveInstallationId && this.state.installationId !== liveInstallationId) {
+      this.debug("installationId mismatch — resetting cursor map", {
+        was: this.state.installationId,
+        now: liveInstallationId,
+      })
+      this.state = {
+        installationId: liveInstallationId,
+        cursors: {},
+      }
+    }
+
+    this.debug("cycle start", {
+      tag: currentAccount.tag,
+      l2Address: shortenId(currentAccount.l2Address),
+      installationId: shortenId(liveInstallationId),
+    })
+
+    // Enumerate consented conversations. listConversations doesn't return
+    // consent state inline — it's a per-conversation async call (see
+    // useXmtpInbox.summarize precedent). Treat throw as "unknown" to keep
+    // the conversation eligible.
+    let allConversations: Conversation<any>[]
+    try {
+      allConversations = await this.opts.xmtp.listConversations()
+    } catch (err) {
+      this.warn("listConversations threw", err)
+      return
+    }
+    this.debug("listConversations", { total: allConversations.length })
+
+    const { consented, deniedCount } = await this.filterConsentedDebug(allConversations)
+    this.debug("filterConsented", {
+      eligible: consented.length,
+      denied: deniedCount,
+    })
+    if (consented.length === 0) {
+      await this.persist()
+      return
+    }
+
+    // Round-robin checkpoint: start from `resumeConversationId` if any,
+    // wrap around. If the saved id no longer matches a consented
+    // conversation, start from the beginning.
+    const startIdx = this.findResumeIndex(consented)
+    const ordered: Conversation<any>[] = [
+      ...consented.slice(startIdx),
+      ...consented.slice(0, startIdx),
+    ]
+
+    // The shared budget was refilled at the consumer tick (pollOnce / probeOnce);
+    // the sweep and any stream drains between ticks consume from the same counter.
+    const { budgetRemaining, exhaustedConvId } = await this.drainConversations(
+      ordered,
+      currentAccount,
+      this.liveBudget,
+      local,
+    )
+    this.liveBudget = budgetRemaining
+
+    this.state.resumeConversationId = exhaustedConvId
+    await this.persist()
+    this.debug("cycle end", {
+      verifierBudgetRemaining: budgetRemaining,
+      resumeConversationId: exhaustedConvId ?? null,
+    })
+  }
+
+  /**
+   * Drain an already-ordered list of conversations under a shared verifier
+   * budget. Extracted from runCycle so the full sweep, the stream-driven dirty
+   * drain, and the probe share one budget-aware, cursor-aware
+   * loop. Does NOT touch `resumeConversationId` — that round-robin checkpoint
+   * belongs to the full sweep and stays in runCycle.
+   *
+   * Returns the remaining budget and, when the budget was exhausted partway
+   * through a conversation, that conversation's id (so the full sweep can set
+   * its round-robin resume point).
+   */
+  private async drainConversations(
+    conversations: Conversation<any>[],
+    currentAccount: CurrentAccountInfo,
+    budget: number,
+    local = false,
+  ): Promise<{ budgetRemaining: number; exhaustedConvId?: string }> {
+    let verifierBudget = budget
+    let exhaustedConvId: string | undefined
+    for (const conv of conversations) {
+      // We don't pre-bail on budget=0. processConversation handles it and only
+      // marks exhaustedMidConversation when it actually had a transfer message
+      // it couldn't process — a conversation with no new transfer messages
+      // costs 0 budget and shouldn't push the checkpoint forward.
+      const result = await this.processConversation(
+        conv,
+        verifierBudget,
+        this.liveConnectBackBudget,
+        currentAccount,
+        local,
+      )
+      verifierBudget = result.budgetRemaining
+      this.liveConnectBackBudget = result.connectBackBudgetRemaining
+      if (result.exhaustedMidConversation) {
+        exhaustedConvId = getConvId(conv)
+        break
+      }
+    }
+    return { budgetRemaining: verifierBudget, exhaustedConvId }
+  }
+
+  /**
+   * Drain the dirty set: resolve ids -> live conversations, re-check consent
+   * (allowed before unknown), cap the batch, and run the shared drain loop under
+   * the shared budget. New marks that arrive mid-drain re-accumulate and are
+   * picked up by the trailing-edge re-run.
+   */
+  private async runDirtyCycle(): Promise<void> {
+    await this.loadIfNeeded()
+    const currentAccount = await this.opts.currentAccount()
+    if (!currentAccount) return
+    if (!this.opts.xmtp.isReady()) return
+
+    // Snapshot + CAP, then clear. Cap the snapshot (not just the drain) so an
+    // unknown-consent conversation flood can't drive O(N) findConversation /
+    // consentState work per drain — overflow ids are re-queued and drained on a
+    // later tick. Marks arriving during the drain re-accumulate and are caught by
+    // the trailing-edge re-run.
+    const allIds = [...this.dirtyIds]
+    this.dirtyIds.clear()
+    if (allIds.length === 0) return
+    const ids = allIds.slice(0, MAX_DIRTY_DRAIN_BATCH)
+    for (const id of allIds.slice(MAX_DIRTY_DRAIN_BATCH)) this.dirtyIds.add(id)
+
+    const resolved: Conversation<any>[] = []
+    for (const id of ids) {
+      let conv: Conversation<any> | undefined
+      try {
+        conv = await this.opts.xmtp.findConversation(id)
+      } catch (err) {
+        this.warn("findConversation failed", { id, err })
+        continue
+      }
+      // An unresolvable id (conversation not in the local DB yet) is dropped;
+      // the probe / full sweep picks it up once listConversations sees it.
+      if (conv) resolved.push(conv)
+    }
+    if (resolved.length === 0) return
+
+    // Already capped at the snapshot — consent-order (allowed before unknown), drain.
+    const batch = await this.consentOrdered(resolved)
+    if (batch.length === 0) return
+
+    const { budgetRemaining, exhaustedConvId } = await this.drainConversations(
+      batch,
+      currentAccount,
+      this.liveBudget,
+    )
+    this.liveBudget = budgetRemaining
+
+    if (exhaustedConvId) {
+      // Budget ran out partway: re-queue the exhausted conversation + the rest of
+      // this batch. Don't trigger an immediate re-drain (it would busy-loop on a
+      // zero budget) — the next sweep / probe tick refreshes the budget.
+      const idx = batch.findIndex((c) => getConvId(c) === exhaustedConvId)
+      if (idx >= 0) for (const conv of batch.slice(idx)) this.dirtyIds.add(getConvId(conv))
+    } else if (this.dirtyIds.size > 0 && this.liveBudget > 0) {
+      // Overflow / new marks remain and budget is left — keep draining.
+      this.pendingDrain = true
+    }
+
+    await this.persist()
+  }
+
+  /**
+   * Re-check consent at drain time and order allowed-consent conversations before
+   * unknown-consent ones, so an unknown-consent flood can't starve allowed
+   * senders for the shared budget. Denied are dropped; a missing/throwing
+   * consentState() is treated as unknown (eligible, low priority).
+   */
+  private async consentOrdered(conversations: Conversation<any>[]): Promise<Conversation<any>[]> {
+    const allowed: Conversation<any>[] = []
+    const unknown: Conversation<any>[] = []
+    for (const c of conversations) {
+      const asAny = c as unknown as { consentState?: () => Promise<string> }
+      if (typeof asAny.consentState !== "function") {
+        unknown.push(c)
+        continue
+      }
+      try {
+        const state = await asAny.consentState()
+        if (state === "denied") continue
+        if (state === "allowed") allowed.push(c)
+        else unknown.push(c)
+      } catch {
+        unknown.push(c)
+      }
+    }
+    return [...allowed, ...unknown]
+  }
+
+  /**
+   * Full-sweep consent filter: drop denied conversations, keep allowed +
+   * unknown, and return a denied count for debug logs. The dirty drain uses
+   * `consentOrdered` instead (same eligibility rule, but it also priority-orders
+   * allowed before unknown for the shared budget).
+   */
+  private async filterConsentedDebug(
+    conversations: Conversation<any>[],
+  ): Promise<{ consented: Conversation<any>[]; deniedCount: number }> {
+    const consented: Conversation<any>[] = []
+    let deniedCount = 0
+    for (const c of conversations) {
+      const asAny = c as unknown as { consentState?: () => Promise<string> }
+      if (typeof asAny.consentState !== "function") {
+        // SDK lacks the call — include defensively (matches useXmtpInbox
+        // fallback for missing updateConsent).
+        consented.push(c)
+        continue
+      }
+      try {
+        const state = await asAny.consentState()
+        if (state === "denied") {
+          deniedCount += 1
+        } else {
+          consented.push(c)
+        }
+      } catch {
+        // Treat throw as unknown — eligible.
+        consented.push(c)
+      }
+    }
+    return { consented, deniedCount }
+  }
+
+  private findResumeIndex(consented: Conversation<any>[]): number {
+    if (!this.state.resumeConversationId) return 0
+    const idx = consented.findIndex((c) => getConvId(c) === this.state.resumeConversationId)
+    return idx >= 0 ? idx : 0
+  }
+
+  /**
+   * Process one conversation's messages newer than its cursor. Advances
+   * the cursor for skipped (non-transfer) messages eagerly so we don't
+   * re-scan text history every cycle. For AztecSendTransfer messages, the
+   * cursor only advances after the receiver returns a terminal status
+   * for that specific message.
+   */
+  private async processConversation(
+    conv: Conversation<any>,
+    budget: number,
+    connectBackBudget: number,
+    currentAccount: CurrentAccountInfo,
+    local = false,
+  ): Promise<{
+    budgetRemaining: number
+    connectBackBudgetRemaining: number
+    exhaustedMidConversation: boolean
+  }> {
+    const convId = getConvId(conv)
+    const cursor = this.state.cursors[convId] ?? 0
+
+    let messages: DecodedMessage<any>[]
+    try {
+      // The probe reads locally (syncAllConversations already pulled the network
+      // state); the full sweep does a per-conversation network sync.
+      messages = local
+        ? await this.opts.xmtp.messagesAfterLocal(conv, cursor)
+        : await this.opts.xmtp.messagesAfter(conv, cursor)
+    } catch (err) {
+      this.warn("messagesAfter failed", { convId, err })
+      return {
+        budgetRemaining: budget,
+        connectBackBudgetRemaining: connectBackBudget,
+        exhaustedMidConversation: false,
+      }
+    }
+
+    // Defensive sort by (sentNs, id) — the SDK should return ascending
+    // order, but we don't rely on it. Ties on sentNs are deduped via the
+    // in-cycle just-seen set keyed by (sentNs, id).
+    messages.sort((a, b) => {
+      if (a.sentNs !== b.sentNs) return a.sentNs - b.sentNs
+      return a.id.localeCompare(b.id)
+    })
+
+    this.debug("conv messages", {
+      convId: shortenId(convId),
+      cursorBefore: cursor,
+      messages: messages.length,
+      contentTypeIds: messages.map((m) => m.contentTypeId),
+    })
+
+    const seen = new Set<string>()
+    let advancedTo = cursor
+    let budgetRemaining = budget
+    let connectBackBudgetRemaining = connectBackBudget
+
+    for (const msg of messages) {
+      const dedupKey = `${msg.sentNs}:${msg.id}`
+      if (seen.has(dedupKey)) continue
+      seen.add(dedupKey)
+
+      // Connect-back handshake (sharer side). Dispatched BEFORE the transfer
+      // type check / non-transfer skip so a connect-back is never silently
+      // skipped. Uses its OWN per-cycle budget — never the verifier budget.
+      if (msg.contentTypeId === CONNECT_BACK_TYPE_ID) {
+        if (!this.opts.connectBackReceiver) {
+          this.info("connect-back received but no receiver is wired", {
+            convId: shortenId(convId),
+            msgId: shortenId(msg.id),
+            sentNs: msg.sentNs,
+          })
+          // No handler wired — treat like any other non-transfer content:
+          // advance the cursor and move on (no re-loop).
+          advancedTo = msg.sentNs
+          continue
+        }
+
+        if (connectBackBudgetRemaining === 0) {
+          // Connect-back budget exhausted; hold the line at the last
+          // successfully-processed message and resume next cycle.
+          this.state.cursors[convId] = advancedTo
+          return {
+            budgetRemaining,
+            connectBackBudgetRemaining: 0,
+            exhaustedMidConversation: true,
+          }
+        }
+
+        let uuid: string
+        try {
+          const content = msg.content() as { uuid?: unknown }
+          if (typeof content?.uuid !== "string" || content.uuid.length === 0) {
+            // Malformed / un-decodable connect-back — skip it (advance).
+            this.warn("malformed connect-back skipped", {
+              convId: shortenId(convId),
+              msgId: shortenId(msg.id),
+              content,
+            })
+            advancedTo = msg.sentNs
+            continue
+          }
+          uuid = content.uuid
+        } catch (err) {
+          this.warn("decoding connect-back failed", { convId, msgId: msg.id, err })
+          advancedTo = msg.sentNs
+          continue
+        }
+
+        // Resolve the authenticated sender. Async, may be null — the receiver
+        // treats a null sender as a terminal no-add.
+        let senderXmtpAddress: string | null
+        try {
+          senderXmtpAddress = await this.opts.xmtp.getDmPeerAddress(conv)
+        } catch (err) {
+          this.warn("getDmPeerAddress threw for connect-back", { convId, msgId: msg.id, err })
+          senderXmtpAddress = null
+        }
+
+        this.info("connect-back received", {
+          convId: shortenId(convId),
+          msgId: shortenId(msg.id),
+          uuid,
+          senderXmtpAddress,
+          ownXmtpAddress: this.opts.ownXmtpAddress ?? null,
+        })
+
+        connectBackBudgetRemaining -= 1
+
+        let cbResult: ConnectBackStatus
+        try {
+          cbResult = await this.opts.connectBackReceiver.process({
+            uuid,
+            senderXmtpAddress,
+            ownXmtpAddress: this.opts.ownXmtpAddress ?? null,
+          })
+        } catch (err) {
+          // The receiver is designed never to throw; a throw here is treated
+          // as deferred — hold the cursor and re-present next cycle.
+          this.warn("connectBackReceiver.process threw", { convId, msgId: msg.id, err })
+          this.state.cursors[convId] = advancedTo
+          return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
+        }
+
+        this.debug("connect-back result", {
+          convId: shortenId(convId),
+          msgId: shortenId(msg.id),
+          status: cbResult.status,
+        })
+        this.info("connect-back processed", {
+          convId: shortenId(convId),
+          msgId: shortenId(msg.id),
+          uuid,
+          senderXmtpAddress,
+          result: cbResult,
+        })
+
+        if (cbResult.status === "deferred") {
+          // Hold the line — re-present this connect-back next cycle.
+          this.state.cursors[convId] = advancedTo
+          return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
+        }
+
+        // accepted (terminal) — advance.
+        advancedTo = msg.sentNs
+        continue
+      }
+
+      // Payment request (announce / fulfilled / declined). Dispatched before the
+      // transfer type check, sharing the cheap-message (connect-back) budget —
+      // processing is a local storage write, never a PXE / verifier call.
+      if (msg.contentTypeId === PAYMENT_REQUEST_TYPE_ID) {
+        if (!this.opts.requestReceiver) {
+          this.info("payment-request received but no receiver is wired", {
+            convId: shortenId(convId),
+            msgId: shortenId(msg.id),
+          })
+          advancedTo = msg.sentNs
+          continue
+        }
+
+        if (connectBackBudgetRemaining === 0) {
+          this.state.cursors[convId] = advancedTo
+          return {
+            budgetRemaining,
+            connectBackBudgetRemaining: 0,
+            exhaustedMidConversation: true,
+          }
+        }
+
+        let requestContent: AztecPaymentRequestContent
+        try {
+          requestContent = msg.content() as AztecPaymentRequestContent
+        } catch (err) {
+          this.warn("decoding payment-request failed", { convId, msgId: msg.id, err })
+          advancedTo = msg.sentNs
+          continue
+        }
+
+        connectBackBudgetRemaining -= 1
+
+        let requestResult: RequestReceiveStatus
+        try {
+          requestResult = await this.opts.requestReceiver.process({ content: requestContent })
+        } catch (err) {
+          // The receiver never throws; a throw is treated as deferred — hold
+          // the cursor and re-present next cycle.
+          this.warn("requestReceiver.process threw", { convId, msgId: msg.id, err })
+          this.state.cursors[convId] = advancedTo
+          return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
+        }
+
+        this.debug("payment-request result", {
+          convId: shortenId(convId),
+          msgId: shortenId(msg.id),
+          status: requestResult.status,
+        })
+
+        if (requestResult.status === "deferred") {
+          this.state.cursors[convId] = advancedTo
+          return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
+        }
+
+        // accepted | duplicate | ignored: terminal for this message; advance.
+        advancedTo = msg.sentNs
+        continue
+      }
+
+      if (msg.contentTypeId !== AZTEC_SEND_TRANSFER_TYPE_ID) {
+        // Non-transfer content (text, reaction, etc.) — advance cursor
+        // and skip. No verifier budget consumed.
+        advancedTo = msg.sentNs
+        continue
+      }
+
+      if (budgetRemaining === 0) {
+        // Budget exhausted; commit advances so far and bail out of this
+        // conversation. The caller signals next-cycle resume here.
+        this.state.cursors[convId] = advancedTo
+        return { budgetRemaining: 0, connectBackBudgetRemaining, exhaustedMidConversation: true }
+      }
+
+      let content: AztecSendTransferContent
+      try {
+        content = msg.content() as AztecSendTransferContent
+      } catch (err) {
+        this.warn("decoding payment metadata failed", { convId, msgId: msg.id, err })
+        advancedTo = msg.sentNs
+        continue
+      }
+
+      budgetRemaining -= 1
+
+      let result: ReceiveStatus
+      try {
+        result = await this.opts.receiver.processMessage({
+          content,
+          peerAddress: "",
+          xmtpMessageId: msg.id,
+          receivedAtMs: Math.floor(msg.sentNs / 1_000_000),
+          currentAccount,
+        })
+      } catch (err) {
+        // Per-message throw is treated as deferred — leave cursor at
+        // the last successful advance and the message will be re-presented
+        // on the next cycle.
+        this.warn("receiver.processMessage threw", { convId, msgId: msg.id, err })
+        this.state.cursors[convId] = advancedTo
+        return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
+      }
+
+      this.debug("receiver result", {
+        convId: shortenId(convId),
+        msgId: shortenId(msg.id),
+        status: result.status,
+        txHash: "txHash" in result ? shortenId(result.txHash) : undefined,
+      })
+
+      if (result.status === "deferred") {
+        if (result.reason === "block-not-yet-available" && result.pendingHint) {
+          if (!this.opts.hintStore) {
+            this.warn("block-not-yet-available returned pendingHint but no hintStore is wired", {
+              convId,
+              msgId: msg.id,
+            })
+            this.state.cursors[convId] = advancedTo
+            return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
+          }
+
+          try {
+            await this.opts.hintStore.upsertHint({
+              ...result.pendingHint,
+              accountAddress: currentAccount.l2Address,
+              networkId: currentAccount.rollupId,
+              receivedAt: Date.now(),
+            })
+          } catch (err) {
+            this.warn("pending hint write failed", { convId, msgId: msg.id, err })
+            this.state.cursors[convId] = advancedTo
+            return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
+          }
+
+          advancedTo = msg.sentNs
+          continue
+        }
+
+        // Hold the line at the last successfully-processed message. The
+        // next cycle will re-feed this one and any after it.
+        this.state.cursors[convId] = advancedTo
+        return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
+      }
+
+      // accepted | rejected | duplicate: terminal for this message; advance.
+      advancedTo = msg.sentNs
+    }
+
+    this.state.cursors[convId] = advancedTo
+    this.debug("conv done", {
+      convId: shortenId(convId),
+      cursorAfter: advancedTo,
+      budgetRemaining,
+      connectBackBudgetRemaining,
+    })
+    return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
+  }
+
+  private async loadIfNeeded(): Promise<void> {
+    if (this.loaded) return
+    this.loaded = true
+    try {
+      const json = await this.opts.asyncStorage.getItem(CURSOR_STORAGE_KEY)
+      if (!json) return
+      const parsed = JSON.parse(json) as CursorMap
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        parsed.cursors &&
+        typeof parsed.cursors === "object"
+      ) {
+        this.state = {
+          installationId: parsed.installationId ?? null,
+          cursors: { ...parsed.cursors },
+          resumeConversationId: parsed.resumeConversationId,
+        }
+      }
+    } catch (err) {
+      this.warn("loading cursor map failed", err)
+    }
+  }
+
+  private async persist(): Promise<void> {
+    try {
+      await this.opts.asyncStorage.setItem(CURSOR_STORAGE_KEY, JSON.stringify(this.state))
+    } catch (err) {
+      this.warn("persisting cursor map failed", err)
+    }
+  }
+
+  private warn(...args: unknown[]): void {
+    if (this.opts.logger) this.opts.logger.warn("[XmtpInboxReceiverDriver]", ...args)
+    else console.warn("[XmtpInboxReceiverDriver]", ...args)
+  }
+
+  private info(...args: unknown[]): void {
+    if (this.opts.logger) this.opts.logger.log("[XmtpInboxReceiverDriver]", ...args)
+    else console.log("[XmtpInboxReceiverDriver]", ...args)
+  }
+
+  /** No-op when `opts.debug` is false. */
+  private debug(...args: unknown[]): void {
+    if (!this.debugEnabled) return
+    if (this.opts.logger) this.opts.logger.log("[XmtpInboxReceiverDriver]", ...args)
+    else console.log("[XmtpInboxReceiverDriver]", ...args)
+  }
+}
+
+function getConvId(c: Conversation<any>): string {
+  return (c as unknown as { id: string }).id
+}
+
+/** First 8 chars of a hex/id-like string + "…" — keeps debug logs compact. */
+function shortenId(id: string | null | undefined): string | null {
+  if (!id) return null
+  return id.length > 8 ? `${id.slice(0, 8)}…` : id
+}

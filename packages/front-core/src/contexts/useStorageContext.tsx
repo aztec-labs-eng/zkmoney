@@ -1,7 +1,7 @@
 import { createContext, useContext, ReactNode } from "react"
 import { useStorage } from "../hooks"
 import { assert } from "ts-essentials"
-import { IStorageAdapter } from "src/backend"
+import type { IStorageAdapter, NetworkStorageConfig } from "src/core"
 
 type StorageContextProps = ReturnType<typeof useStorage>
 
@@ -9,14 +9,14 @@ const StorageContext = createContext<StorageContextProps | undefined>(undefined)
 
 export const StorageProvider = ({
   children,
-  env,
+  networkConfig,
   storageAdapter,
 }: {
   children: ReactNode
-  env: string
+  networkConfig: NetworkStorageConfig
   storageAdapter: IStorageAdapter
 }) => {
-  const storage = useStorage(env, storageAdapter)
+  const storage = useStorage(networkConfig, storageAdapter)
 
   return <StorageContext.Provider value={storage}>{children}</StorageContext.Provider>
 }

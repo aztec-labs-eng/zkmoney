@@ -1,0 +1,414 @@
+# Deploy backend services (staging) — build images on the runner, push to
+# ECR, register a new ECS task definition revision per service, roll the
+# service via ecs:UpdateService, wait for stability.
+#
+# Differs from deploy-backend-dev.yml in shape (no host SSH, no compose)
+# but mirrors its tooling: Aztec/Foundry install, S3-style contract
+# artifact reuse via actions/cache, OIDC-only AWS auth.
+#
+# ECR is IMMUTABLE (iac/modules/ecr-repo/main.tf) so every push uses a
+# unique <service>-<sha> tag; "latest" cannot be re-tagged.
+
+name: Deploy backend (staging)
+
+on:
+  workflow_dispatch:
+    inputs:
+      # No `ref` input: the build checks out the branch the workflow was
+      # dispatched on (gh workflow run --ref X / the UI branch picker).
+      services:
+        description: "Comma-separated services to roll (empty = all)"
+        required: false
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-backend-staging
+  cancel-in-progress: false
+
+# Pin must match pnpm-lock.yaml and iac/scripts/deploy-host.sh. Bumping
+# requires a coordinated change across all three.
+env:
+  AZTEC_VERSION: 4.3.0
+  AWS_REGION: eu-west-2
+  NAME_PREFIX: obsidion-staging
+
+jobs:
+  # ── Stage 1: build service images, push to ECR ──────────────────────────────
+  # Three images, four services: email-registry-jwk-cron shares the
+  # email-registry image (different CMD in its task def); fees + account-service
+  # are one image each. The ens-gateway / bridge-relayer services have been
+  # decommissioned — removed from this tier's Terraform and gone from this branch.
+  build-images:
+    name: Build + push images
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 90
+    outputs:
+      sha: ${{ steps.short.outputs.sha }}
+      registry: ${{ steps.ecr.outputs.registry }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - id: short
+        run: echo "sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+
+      # Map inputs.services → images to build (empty = all). Mirrors the
+      # service→image sharing in plan-roll; fails fast on unknown names.
+      - id: images
+        env:
+          REQUESTED: ${{ inputs.services }}
+        run: |
+          set -euo pipefail
+          declare -A SERVICE_TO_IMAGE=(
+            [fees]=fees
+            [email-registry]=email-registry
+            [email-registry-jwk-cron]=email-registry
+            [account-service]=account-service
+          )
+          declare -A NEED=()
+          if [ -z "${REQUESTED// /}" ]; then
+            NEED=([fees]=1 [email-registry]=1 [account-service]=1)
+          else
+            IFS=',' read -ra SVCS <<< "$REQUESTED"
+            for raw in "${SVCS[@]}"; do
+              s=$(echo "$raw" | xargs)  # trim
+              [ -z "$s" ] && continue
+              img="${SERVICE_TO_IMAGE[$s]:-}"
+              if [ -z "$img" ]; then
+                echo "::error::Unknown service '$s'. Valid: ${!SERVICE_TO_IMAGE[*]}"
+                exit 1
+              fi
+              NEED[$img]=1
+            done
+          fi
+          {
+            echo "fees=${NEED[fees]:-0}"
+            echo "email_registry=${NEED[email-registry]:-0}"
+            echo "account_service=${NEED[account-service]:-0}"
+            echo "built=${!NEED[*]}"
+          } >> "$GITHUB_OUTPUT"
+          echo "::notice::Building images: ${!NEED[*]}"
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Restore Aztec installation
+        id: cache-aztec
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
+          restore-keys: |
+            aztec-installation-${{ env.AZTEC_VERSION }}-
+
+      - name: Install Foundry (pinned nightly)
+        run: |
+          set -euo pipefail
+          FOUNDRY_TAG=nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8
+          curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_TAG}/foundry_nightly_linux_amd64.tar.gz" -o /tmp/foundry.tar.gz
+          sudo mkdir -p /opt/foundry/bin
+          sudo tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin
+          rm /tmp/foundry.tar.gz
+          echo "/opt/foundry/bin" >> "$GITHUB_PATH"
+          /opt/foundry/bin/forge --version
+
+      - name: Install Aztec
+        id: install-aztec
+        run: |
+          if [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::notice::aztec install present from cache restore"
+            echo "did_install=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
+          echo "did_install=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save Aztec installation
+        if: steps.install-aztec.outputs.did_install == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      # Keyed on .nr inputs + Aztec version. Cache hit skips ~10 min of nargo.
+      - name: Cache compiled Noir contracts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
+      # Two-pass install: pass 1 is --ignore-scripts so the workspace
+      # symlinks exist but @obsidion/contracts' tsc -b doesn't run (it
+      # would fail without src/artifacts/*.ts). Noir build + codegen
+      # populate those, then pass 2 (without --ignore-scripts) builds the
+      # workspace tsc chain into dist/.
+      - name: Install deps (no scripts)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build Noir contracts
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: pnpm build-contracts
+
+      - name: Codegen TS artifacts
+        run: pnpm codegen
+
+      - name: Build workspace dists
+        run: pnpm --filter @obsidion/sdk build
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Fail fast if any SSM parameter under /obsidion/staging/* still holds
+      # the `REPLACE` sentinel — without this, deploys against an unseeded
+      # tier crash later at task boot with confusing Fr.fromString errors.
+      - name: Validate staging secrets
+        run: iac/scripts/validate-staging-secrets.sh
+
+      - name: ECR login
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Within-run builds reuse runner-local buildkit; cross-run cache export
+      # disabled (deps stage too large to export). cache-from retained for
+      # future use.
+      - name: Build + push (fees)
+        if: steps.images.outputs.fees == '1'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: iac/backend-compose/Dockerfile.service
+          build-args: |
+            SERVICE_DIR=packages/backend/fees
+            ENTRY=app.ts
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:fees-${{ steps.short.outputs.sha }}
+          push: true
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
+
+      - name: Build + push (email-registry)
+        if: steps.images.outputs.email_registry == '1'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: iac/backend-compose/Dockerfile.service
+          build-args: |
+            SERVICE_DIR=packages/backend/email-registry
+            ENTRY=app.ts
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:email-registry-${{ steps.short.outputs.sha }}
+          push: true
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
+
+      - name: Build + push (account-service)
+        if: steps.images.outputs.account_service == '1'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: iac/backend-compose/Dockerfile.service
+          build-args: |
+            SERVICE_DIR=packages/backend/account-service
+            ENTRY=app.ts
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:account-service-${{ steps.short.outputs.sha }}
+          push: true
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
+
+      - name: Summary
+        run: |
+          {
+            echo "## Built images (sha ${{ steps.short.outputs.sha }})"
+            for s in ${{ steps.images.outputs.built }}; do
+              echo "- \`${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:$s-${{ steps.short.outputs.sha }}\`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ── Stage 2: compute the per-run matrix of services to roll ─────────────────
+  # `inputs.services` empty → roll all three. Filter happens here so
+  # roll-services sees only what it needs to do (cleaner summary, fewer
+  # noisy skipped jobs).
+  plan-roll:
+    name: Plan rollout
+    needs: build-images
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          REQUESTED: ${{ inputs.services }}
+        run: |
+          set -euo pipefail
+          # `kind` controls how the rollout step rolls each entry:
+          #   service   — register new task def + update-service + wait stable
+          #   scheduled — register new task def only; EventBridge Scheduler
+          #               resolves the family to LATEST on each fire, so the
+          #               next tick picks up the new image automatically
+          ALL=$(jq -nc '[
+            {"name":"fees", "image":"fees", "kind":"service"},
+            {"name":"email-registry", "image":"email-registry", "kind":"service"},
+            {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
+            {"name":"account-service", "image":"account-service", "kind":"service"}
+          ]')
+          if [ -z "${REQUESTED:-}" ]; then
+            echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ASKED=$(echo "$REQUESTED" | jq -Rc 'split(",") | map(sub("^\\s+"; "") | sub("\\s+$"; ""))')
+          FILTERED=$(echo "$ALL" | jq -c --argjson asked "$ASKED" '
+            [.[] | select(.name as $n | $asked | index($n))]
+          ')
+          if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
+            echo "::error::No matching services in '$REQUESTED'. Valid: fees, email-registry, email-registry-jwk-cron, account-service"
+            exit 1
+          fi
+          echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
+
+  # ── Stage 3: roll each ECS service ──────────────────────────────────────────
+  # Per service: describe current task def → patch image → register new
+  # revision → update-service → wait stable. The deployment_circuit_breaker
+  # on each ECS service auto-rolls back on failure (set in the modules).
+  roll-services:
+    name: Roll ${{ matrix.service.name }}
+    needs: [build-images, plan-roll]
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.plan-roll.outputs.matrix) }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Register task definition + (optionally) update service
+        env:
+          CLUSTER: ${{ env.NAME_PREFIX }}-cluster
+          SERVICE: ${{ env.NAME_PREFIX }}-${{ matrix.service.name }}
+          KIND: ${{ matrix.service.kind }}
+          NEW_IMAGE: ${{ needs.build-images.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.service.image }}-${{ needs.build-images.outputs.sha }}
+        run: |
+          set -euo pipefail
+
+          # First-bring-up guard. On first staging deploy, the ECR push has
+          # to happen before `terraform apply` creates the services — so we
+          # tolerate "not yet provisioned" with a clear skip. Once the
+          # task def exists, every later run rolls it.
+          if ! aws ecs describe-task-definition \
+                --task-definition "$SERVICE" >/dev/null 2>&1; then
+            echo "::warning::$SERVICE task definition not found — skipping roll. Run 'terraform apply' from iac/envs/staging to create it, then re-run this workflow."
+            exit 0
+          fi
+
+          # For long-lived services we additionally need an ACTIVE ECS
+          # service to update. Scheduled tasks have no service — the
+          # EventBridge Scheduler fires them. Skip that part below.
+          if [ "$KIND" = "service" ]; then
+            STATUS=$(aws ecs describe-services \
+              --cluster "$CLUSTER" --services "$SERVICE" \
+              --query 'services[0].status' --output text 2>/dev/null || echo "MISSING")
+            if [ "$STATUS" != "ACTIVE" ]; then
+              echo "::warning::$SERVICE not ACTIVE (status=$STATUS) — skipping roll. Run 'terraform apply' to create the service."
+              exit 0
+            fi
+          fi
+
+          echo "Rolling $SERVICE ($KIND) → $NEW_IMAGE"
+
+          # Snapshot current revision. Strip server-managed fields that
+          # register-task-definition rejects.
+          OLD=$(aws ecs describe-task-definition --task-definition "$SERVICE" --query taskDefinition)
+          NEW_DEF=$(echo "$OLD" | jq --arg image "$NEW_IMAGE" '
+            .containerDefinitions[0].image = $image
+            | del(
+                .taskDefinitionArn,
+                .revision,
+                .status,
+                .requiresAttributes,
+                .compatibilities,
+                .registeredAt,
+                .registeredBy,
+                .enableFaultInjection
+              )
+          ')
+
+          # A real temp file, NOT file:///dev/stdin — current AWS CLI v2
+          # rejects piped stdin via the file:// URI with "Invalid JSON
+          # received" even for valid JSON (reproduced on v2.34; failed all
+          # six rolls on the first staging deploy).
+          TD_FILE=$(mktemp)
+          echo "$NEW_DEF" | jq -e . > "$TD_FILE"
+          NEW_ARN=$(aws ecs register-task-definition \
+            --cli-input-json "file://$TD_FILE" \
+            --query 'taskDefinition.taskDefinitionArn' \
+            --output text)
+          rm -f "$TD_FILE"
+          echo "Registered: $NEW_ARN"
+
+          if [ "$KIND" = "scheduled" ]; then
+            # The EventBridge Scheduler resolves the task def family to
+            # LATEST on each fire, so registering a new revision is the
+            # entire deploy step. Next tick uses $NEW_ARN automatically.
+            echo "::notice::$SERVICE task def registered ($NEW_ARN). Next scheduled fire picks it up."
+            exit 0
+          fi
+
+          aws ecs update-service \
+            --cluster "$CLUSTER" \
+            --service "$SERVICE" \
+            --task-definition "$NEW_ARN" \
+            --query 'service.serviceName' \
+            --output text
+
+          # Default wait is up to 10 min (40 polls × 15s). For slow-boot
+          # services (PXE init, registry fetch) that's tight but usually
+          # enough; bumping
+          # requires a custom poll loop. If you hit timeouts, check the
+          # CloudWatch log group /ecs/$SERVICE for boot errors.
+          aws ecs wait services-stable \
+            --cluster "$CLUSTER" \
+            --services "$SERVICE"
+
+          echo "::notice::$SERVICE stable on $NEW_ARN"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## ${{ matrix.service.name }}"
+            echo "- image: \`${{ matrix.service.image }}-${{ needs.build-images.outputs.sha }}\`"
+            echo "- service: \`${{ env.NAME_PREFIX }}-${{ matrix.service.name }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

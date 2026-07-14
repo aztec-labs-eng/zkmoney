@@ -1,6 +1,6 @@
-import { Fr } from '@aztec/foundation/fields';
+import { Fr } from '@aztec/foundation/curves/bn254';
 import type { PrivateExecutionStep } from '@aztec/stdlib/kernel';
-import { pack, Decoder } from 'msgpackr';
+import { Encoder } from 'msgpackr';
 
 export type RawExecutionStep = {
   functionName: string;
@@ -39,13 +39,25 @@ export function witnessMapToBytes(witness: Map<number, string | Fr>): Uint8Array
 }
 
 export function prepareStepsForNative(steps: PrivateExecutionStep[]): Uint8Array {
-  const rawSteps: RawExecutionStep[] = steps.map(step => ({
-    functionName: step.functionName,
-    bytecodeGzipped: step.bytecode,
-    witnessMapBinary: witnessMapToBytes(step.witness),
-    vk: step.vk,
-  }));
-  return pack(rawSteps);
+  const rawSteps: RawExecutionStep[] = steps.map((step) => {
+    const hasBinary = !!(step.witness as any).__witnessBinary;
+    return {
+      functionName: step.functionName,
+      bytecodeGzipped: step.bytecode,
+      witnessMapBinary: hasBinary
+        ? (step.witness as any).__witnessBinary as Uint8Array
+        : witnessMapToBytes(step.witness),
+      vk: step.vk,
+    };
+  });
+
+  const packed = new Encoder({ useRecords: false }).pack(rawSteps);
+  // msgpackr reuses a global target buffer — the returned Uint8Array can have
+  // a non-zero byteOffset into a large shared ArrayBuffer.  Copy into a
+  // dedicated buffer so downstream consumers (Nitro/Rust) see offset 0.
+  const result = new Uint8Array(packed.byteLength);
+  result.set(packed);
+  return result;
 }
 
 export function parseBigEndianU32Array(buffer: Uint8Array): number[] {
@@ -68,39 +80,3 @@ export const foreignCallHandler = async (name: string, _inputs: string[][]): Pro
   }
 };
 
-/**
- * Parse Client IVC proof from msgpack-encoded native response.
- * Native RN bindings use snake_case (mega_proof, goblin_proof, etc.)
- * Note: This differs from WASM bb.js which uses camelCase
- */
-export function parseClientIvcProof(proofMsgpack: Uint8Array): Fr[] {
-  const decoder = new Decoder({ useRecords: false });
-  const data = decoder.decode(Buffer.from(proofMsgpack));
-
-  const megaProof = data.mega_proof;
-  const goblinProof = data.goblin_proof;
-
-  if (!megaProof || !goblinProof) {
-    console.error('[parseClientIvcProof] Keys found:', Object.keys(data));
-    throw new Error('Invalid proof structure: missing mega_proof or goblin_proof');
-  }
-
-  const eccvmProof = goblinProof.eccvm_proof;
-
-  // Flatten all proof components
-  const allFields: Uint8Array[] = [
-    ...megaProof,
-    ...goblinProof.merge_proof,
-    ...eccvmProof.pre_ipa_proof,
-    ...eccvmProof.ipa_proof,
-    ...goblinProof.translator_proof,
-  ];
-
-  // Convert Uint8Array fields to Fr (each field is 32 bytes)
-  return allFields.map((field, i) => {
-    if (!(field instanceof Uint8Array) || field.length !== 32) {
-      throw new Error(`Field ${i}: expected 32-byte Uint8Array, got ${typeof field}`);
-    }
-    return Fr.fromBuffer(Buffer.from(field));
-  });
-}

@@ -9,15 +9,19 @@ set -e
 #   ./scripts/codegen.sh                      # Generate artifacts for all contracts
 #   ./scripts/codegen.sh -contract identity   # Generate artifacts only for contracts containing "identity"
 #   ./scripts/codegen.sh -debug               # Enable debug output
+#   ./scripts/codegen.sh -no-transform        # Skip artifact transformation (keep aztec codegen output as-is)
 #
 # It will:
-#   1) Find each directory containing Nargo.toml under aztec-contracts/contracts.
+#   1) Find each directory containing Nargo.toml under sdk/contracts.
 #   2) Find the JSON file in the compiled artifacts target directory
 #   3) Run aztec codegen directly on that JSON file to generate artifacts in .../src/artifacts
+#   4) Transform the generated TypeScript to make artifacts injectable (unless -no-transform is set)
 # -----------------------------------------------
 
 # Debug mode is disabled by default
 DEBUG=0
+# Transform mode is enabled by default
+TRANSFORM=1
 
 # Parse command line arguments - more flexible parsing
 TARGET_CONTRACT=""
@@ -36,6 +40,8 @@ while [ $i -le $# ]; do
     fi
   elif [[ "$arg" == "-debug" || "$arg" == "-d" ]]; then
     DEBUG=1
+  elif [[ "$arg" == "-no-transform" || "$arg" == "-nt" ]]; then
+    TRANSFORM=0
   elif [[ "$arg" == -* && "$arg" != "--" ]]; then
     # Handle case where flag and value are combined (e.g. -identityRegistry)
     TARGET_CONTRACT="${arg#-}"
@@ -50,11 +56,17 @@ else
   echo "Generating artifacts for all contracts"
 fi
 
+if [[ "$TRANSFORM" -eq 1 ]]; then
+  echo "Artifact transformation: ENABLED (use -no-transform to disable)"
+else
+  echo "Artifact transformation: DISABLED"
+fi
+
 # Clean up all codegenCache.json files first
 if [[ "$DEBUG" -eq 1 ]]; then
   echo "Cleaning up all codegenCache.json files..."
 fi
-find packages/aztec-contracts -name "codegenCache.json" -type f -delete
+find packages/contracts -name "codegenCache.json" -type f -delete
 
 # Define directories to skip codegen
 SKIP_DIRS=("authenticators/interface")  # Replace with your specific paths
@@ -95,8 +107,9 @@ get_relative_path() {
 
 # Construct the paths
 REPO_ROOT=$(git rev-parse --show-toplevel)
-AZTEC_CONTRACTS_DIR="$REPO_ROOT/packages/aztec-contracts"
+AZTEC_CONTRACTS_DIR="$REPO_ROOT/packages/contracts"
 ARTIFACTS_DIR="$AZTEC_CONTRACTS_DIR/src/artifacts"
+TRANSFORM_SCRIPT="$REPO_ROOT/scripts/transform-artifact.js"
 
 # Check if aztec command is available
 if ! command -v aztec &> /dev/null; then
@@ -104,8 +117,17 @@ if ! command -v aztec &> /dev/null; then
   exit 1
 fi
 
+# Check if transform script exists (only if transform is enabled)
+if [[ "$TRANSFORM" -eq 1 ]] && [[ ! -f "$TRANSFORM_SCRIPT" ]]; then
+  echo "ERROR: Transform script not found at: $TRANSFORM_SCRIPT"
+  exit 1
+fi
+
 if [[ "$DEBUG" -eq 1 ]]; then
   echo "Debug: Using aztec codegen command"
+  if [[ "$TRANSFORM" -eq 1 ]]; then
+    echo "Debug: Using transform script: $TRANSFORM_SCRIPT"
+  fi
 fi
 
 # Ensure artifacts directory exists
@@ -128,7 +150,7 @@ FAILED_CONTRACTS=0
 SPINNER=('-' '\' '|' '/')
 
 # 1) Find each folder that has Nargo.toml
-for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/.git/*'); do
+for NARGO_FILE in $(find packages/contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
   
   if [[ "$DEBUG" -eq 1 ]]; then
@@ -215,6 +237,22 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
       # Capture output to reduce clutter in non-debug mode
       if [[ "$DEBUG" -eq 1 ]]; then
         if eval $CODEGEN_CMD; then
+          # Extract contract class name from JSON filename (e.g., "obsidion_account-ObsidionAccount.json" -> "ObsidionAccount")
+          JSON_BASENAME=$(basename "$CONTRACT_JSON")
+          CONTRACT_CLASS_NAME="${JSON_BASENAME##*-}"
+          CONTRACT_CLASS_NAME="${CONTRACT_CLASS_NAME%.json}"
+          GENERATED_TS="$ARTIFACTS_DIR/${CONTRACT_CLASS_NAME}.ts"
+          
+          # Run transform if enabled and file exists
+          if [[ "$TRANSFORM" -eq 1 ]] && [[ -f "$GENERATED_TS" ]]; then
+            echo "Transforming artifact: $GENERATED_TS"
+            if node "$TRANSFORM_SCRIPT" "$GENERATED_TS"; then
+              echo "Successfully transformed: ${CONTRACT_CLASS_NAME}.ts"
+            else
+              echo "WARNING: Transform failed for ${CONTRACT_CLASS_NAME}.ts"
+            fi
+          fi
+          
           SUCCESSFUL_CONTRACTS=$((SUCCESSFUL_CONTRACTS + 1))
           echo "Successfully generated artifacts for: $CONTRACT_DIR"
         else
@@ -223,6 +261,24 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
         fi
       else
         if OUTPUT=$(eval $CODEGEN_CMD 2>&1); then
+          # Extract contract class name from JSON filename (e.g., "obsidion_account-ObsidionAccount.json" -> "ObsidionAccount")
+          JSON_BASENAME=$(basename "$CONTRACT_JSON")
+          CONTRACT_CLASS_NAME="${JSON_BASENAME##*-}"
+          CONTRACT_CLASS_NAME="${CONTRACT_CLASS_NAME%.json}"
+          GENERATED_TS="$ARTIFACTS_DIR/${CONTRACT_CLASS_NAME}.ts"
+          
+          # Run transform if enabled and file exists
+          if [[ "$TRANSFORM" -eq 1 ]] && [[ -f "$GENERATED_TS" ]]; then
+            if TRANSFORM_OUTPUT=$(node "$TRANSFORM_SCRIPT" "$GENERATED_TS" 2>&1); then
+              if [[ "$DEBUG" -eq 1 ]]; then
+                echo "$TRANSFORM_OUTPUT"
+              fi
+            else
+              echo -e "\nWARNING: Transform failed for ${CONTRACT_CLASS_NAME}.ts"
+              echo "$TRANSFORM_OUTPUT" | head -3
+            fi
+          fi
+          
           SUCCESSFUL_CONTRACTS=$((SUCCESSFUL_CONTRACTS + 1))
         else
           FAILED_CONTRACTS=$((FAILED_CONTRACTS + 1))

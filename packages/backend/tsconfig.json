@@ -5,9 +5,14 @@
     "moduleResolution": "NodeNext",
     "noImplicitOverride": true,
     "allowArbitraryExtensions": true,
+    // Top-level backend tsconfig is for editor IntelliSense only. Each
+    // sub-service (address-registry/, fees/, email-registry/, …) has its
+    // own tsconfig that governs its build. Keeping noEmit here stops bare
+    // `tsc` invocations in this dir from writing .js/.d.ts adjacent to
+    // sources (which has polluted the tree repeatedly).
+    "noEmit": true,
     "paths": {
-      "@zkpassport/*": ["./node_modules/@zkpassport/*"],
-      "@defi-wonderland/aztec-standards/*": ["./node_modules/@defi-wonderland/aztec-standards/*"]
+      "@zkpassport/*": ["./node_modules/@zkpassport/*"]
     }
   },
   "include": ["**/*.ts", "./index.test.ts", "**/*.json"]

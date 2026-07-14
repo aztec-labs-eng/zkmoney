@@ -58,7 +58,26 @@ esac
 # # Around line 58, after BB_BUILD_TARGET
 # export BB_DISABLE_WORLD_STATE=1  
 
+# Resolve BARRETENBERG_VERSION: env override > Nargo.toml tag > error
+# Reads from alpha_account's Nargo.toml (legacy contracts/account/ was removed in
+# the alpha cleanup; pick any alpha-branch contract that pins the aztec tag).
+if [ -z "$BARRETENBERG_VERSION" ]; then
+  NARGO_TOML="$(cd "$(dirname "$0")/../../../../.." && pwd)/contracts/contracts/alpha/alpha_account/Nargo.toml"
+  if [ -f "$NARGO_TOML" ]; then
+    BARRETENBERG_VERSION=$(grep 'tag = ' "$NARGO_TOML" | head -1 | sed 's/.*tag = "v\{0,1\}\([^"]*\)".*/\1/')
+  fi
+  if [ -z "$BARRETENBERG_VERSION" ]; then
+    echo "❌ Error: BARRETENBERG_VERSION not set and could not be read from Nargo.toml"
+    exit 1
+  fi
+fi
+echo "📌 Barretenberg version: $BARRETENBERG_VERSION"
+
+echo ""
+echo "----------------------------------------------------------------------------------------"
 echo "🚀 Building BBRN (Barretenberg React Native) for $TARGET_NAME with CACHING PRIORITY..."
+echo "----------------------------------------------------------------------------------------"
+echo ""
 
 # Get system info
 CPU_CORES=$(sysctl -n hw.ncpu)
@@ -102,8 +121,10 @@ else
     echo "🔧 Using Xcode clang: $XCODE_CLANG"
 fi
 
-# AGGRESSIVE parallelism - you have plenty of resources
-CONSERVATIVE_JOBS=24  # Higher than CPU cores for I/O bound tasks
+# AGGRESSIVE parallelism - you have plenty of resources locally.
+# Honor an env override so CI on small (3-vCPU) macos-15 runners can dial
+# this down without thrashing — see .github/workflows/ci-bb-rn.yml.
+CONSERVATIVE_JOBS="${CONSERVATIVE_JOBS:-24}"
 
 echo "🔧 Build Configuration:"
 echo "   Compilation Jobs: $CONSERVATIVE_JOBS (VERY aggressive)"
@@ -157,13 +178,13 @@ start_time=$(date +%s)
 
 # Set deployment target and build
 if [ "$BUILD_MODE" = "release" ]; then
-    eval "BUILD_NODEJS_MODULE=OFF AVM=OFF MOBILE=ON BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.85.0 cargo build \
+    eval "BB_BUILD_TARGET=barretenberg BARRETENBERG_VERSION=$BARRETENBERG_VERSION $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.89.0 cargo build \
         --manifest-path Rust/Cargo.toml \
         --target $RUST_TARGET \
         --release \
         --jobs $CONSERVATIVE_JOBS"
 else
-    eval "BUILD_NODEJS_MODULE=OFF AVM=OFF MOBILE=ON BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.85.0 cargo build \
+    eval "BB_BUILD_TARGET=barretenberg BARRETENBERG_VERSION=$BARRETENBERG_VERSION $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.89.0 cargo build \
         --manifest-path Rust/Cargo.toml \
         --target $RUST_TARGET \
         --jobs $CONSERVATIVE_JOBS"

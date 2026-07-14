@@ -69,35 +69,43 @@ end
 
 target 'walletmobile' do
   use_expo_modules!
-  
+
+  if ENV['EXPO_USE_COMMUNITY_AUTOLINKING'] == '1'
+    config_command = ['node', '-e', "process.argv=['', '', 'config'];require('@react-native-community/cli').run()"];
+  else
+    config_command = [
+      'node',
+      '--no-warnings',
+      '--eval',
+      'require(\'expo/bin/autolinking\')',
+      'expo-modules-autolinking',
+      'react-native-config',
+      '--json',
+      '--platform',
+      'ios'
+    ]
+  end
+
+  config = use_native_modules!(config_command)
+
   use_react_native!(
-    :path => '../node_modules/react-native',
+    :path => config[:reactNativePath],
     :hermes_enabled => true,
     :fabric_enabled => true,
     :app_path => "#{Pod::Config.instance.installation_root}/.."
   )
 
-  # Add our custom pods manually
+  # Custom workspace pods — not discoverable by autolinking (pnpm workspace packages)
   pod 'bb-rn', :path => '../../aztec/bb-rn.js'
   pod 'acvm-rn', :path => '../../noir/acvm_rn_js'
   pod 'noirc-abi-rn', :path => '../../noir/noirc_abi_rn'
-  
-  # Explicitly add native modules for pnpm monorepo compatibility
-  pod 'RNCAsyncStorage', :path => '../node_modules/@react-native-async-storage/async-storage'
-  pod 'react-native-netinfo', :path => '../node_modules/@react-native-community/netinfo'
-  pod 'RNReanimated', :path => '../node_modules/react-native-reanimated'
-  pod 'react-native-get-random-values', :path => '../node_modules/react-native-get-random-values'
-  # pod 'react-native-worklets-core', :path => '../node_modules/react-native-worklets-core'
-  pod 'op-sqlite', :path => '../node_modules/@op-engineering/op-sqlite'
-  pod 'RNFS', :path => '../node_modules/react-native-fs'
-  pod 'react-native-quick-crypto', :path => '../node_modules/react-native-quick-crypto'
-  
-  # New modules added for expo-router and new UI
-  pod 'RNGestureHandler', :path => '../node_modules/react-native-gesture-handler'
-  pod 'RNScreens', :path => '../node_modules/react-native-screens'
-  pod 'react-native-safe-area-context', :path => '../node_modules/react-native-safe-area-context'
-  pod 'RNSVG', :path => '../node_modules/react-native-svg'
-  pod 'RNVectorIcons', :path => '../node_modules/react-native-vector-icons'
+  pod 'react-native-keys', :path => '../../obsidion/react-native-keys'
+
+  # Pin OpenSSL-Universal to a version built with iOS 26 SDK. Pulled in
+  # transitively by react-native-quick-crypto and op-sqlite, both of which
+  # declare an unbounded dependency. The default-resolved 3.3.3001 was built
+  # against iOS 18.4 SDK and is rejected by App Store Connect (error 90725).
+  pod 'OpenSSL-Universal', '3.6.2000'
 
   post_install do |installer|
     react_native_post_install(
@@ -243,6 +251,88 @@ target 'walletmobile' do
       end
     end
     
+    # Fix fmt consteval errors with Xcode 26.4+ clang
+    fmt_base = File.join(installer.sandbox.root, 'fmt', 'include', 'fmt', 'base.h')
+    if File.exist?(fmt_base)
+      content = File.read(fmt_base)
+      original = '#if !defined(__cpp_lib_is_constant_evaluated)'
+      patched  = '#if 1  // Patched by Podfile: force FMT_USE_CONSTEVAL=0 (Xcode 26.4 compat)'
+      if content.include?(original)
+        File.write(fmt_base, content.sub(original, patched))
+        puts "✅ Patched fmt FMT_USE_CONSTEVAL=0"
+      end
+    end
+
+    # Strip SQLCipher's user_target_xcconfig pollution from the app-aggregate xcconfig.
+    #
+    # XMTP transitively depends on SQLCipher, whose podspec sets:
+    #   user_target_xcconfig = {
+    #     "GCC_PREPROCESSOR_DEFINITIONS" => "SQLITE_HAS_CODEC=1 _SQLITE3_H_=1 _FTS5_H=1 _SQLITE3RTREE_H_=1",
+    #     "OTHER_CFLAGS" => "-DSQLITE_HAS_CODEC -DSQLITE_TEMP_STORE=2 ... -DSQLCIPHER_CRYPTO_CC ..."
+    #   }
+    # CocoaPods merges every user_target_xcconfig into the aggregate
+    # Pods-walletmobile.{debug,release}.xcconfig, which then feeds $(inherited)
+    # into every compilation — including Apple's system SQLite3 PCM under
+    # Xcode 26 explicit modules.
+    #
+    # The real killers are the *_H_ header include guards (_SQLITE3_H_,
+    # _FTS5_H, _SQLITE3RTREE_H_): SQLCipher defines them as a trick so
+    # consumers never pull in Apple's sqlite3.h content accidentally. But
+    # when Xcode 26 tries to PCM-build Apple's system SQLite3 module, those
+    # guards are pre-defined and Apple's sqlite3.h short-circuits to empty —
+    # leaving sqlite3_context / sqlite3_stmt / sqlite3 undefined in
+    # sqlite3ext.h's struct sqlite3_api_routines, and the PCM build fails
+    # with "unknown type name".
+    #
+    # SQLCipher's own target keeps all these via pod_target_xcconfig (separate
+    # field), so SQLCipher still compiles correctly. This patch only removes
+    # the pollution from the aggregate xcconfig consumed by the app target.
+    installer.aggregate_targets.each do |aggregate_target|
+      next unless aggregate_target.label == 'Pods-walletmobile'
+      aggregate_target.xcconfigs.each do |config_name, _xcconfig|
+        config_path = aggregate_target.xcconfig_path(config_name)
+        next unless config_path && File.exist?(config_path)
+        contents = File.read(config_path)
+        before = contents.dup
+
+        # Defines that SQLCipher's user_target_xcconfig injects into
+        # GCC_PREPROCESSOR_DEFINITIONS (bare-ident form, e.g. "_SQLITE3_H_=1")
+        sqlcipher_gcc_defs = %w[
+          SQLITE_HAS_CODEC=1
+          _SQLITE3_H_=1
+          _FTS5_H=1
+          _SQLITE3RTREE_H_=1
+        ]
+        sqlcipher_gcc_defs.each do |d|
+          contents = contents.gsub(/\s#{Regexp.escape(d)}\b/, '')
+        end
+
+        # Flags that SQLCipher's user_target_xcconfig injects into OTHER_CFLAGS
+        # (-D prefix form). Remove anything starting with -DSQLITE_* or
+        # -DSQLCIPHER_* or -DHAVE_USLEEP that originates from SQLCipher's
+        # OTHER_CFLAGS list. We DO NOT strip our own -DREACT_NATIVE_MINOR_VERSION
+        # or similar; only defines that reference SQLite/SQLCipher internals.
+        sqlcipher_cflag_defs = [
+          /-DSQLITE_HAS_CODEC\b/,
+          /-DSQLITE_TEMP_STORE(?:=\d+)?\b/,
+          /-DSQLITE_SOUNDEX\b/,
+          /-DSQLITE_THREADSAFE\b/,
+          /-DSQLITE_ENABLE_[A-Z0-9_]+\b/,
+          /-DSQLITE_MAX_VARIABLE_NUMBER(?:=\d+)?\b/,
+          /-DSQLCIPHER_CRYPTO_CC\b/,
+          /-DHAVE_USLEEP(?:=\d+)?\b/,
+        ]
+        sqlcipher_cflag_defs.each do |re|
+          contents = contents.gsub(/\s#{re.source}/, '')
+        end
+
+        if contents != before
+          File.write(config_path, contents)
+          puts "✅ Stripped SQLCipher user_target_xcconfig pollution from #{File.basename(config_path)}"
+        end
+      end
+    end
+
     # Set deployment target and Swift version for all pods
     installer.pods_project.targets.each do |target|
       target.build_configurations.each do |config|
@@ -270,10 +360,16 @@ target 'walletmobile' do
 
         # Disable explicit modules to fix sccache issues
         config.build_settings['CLANG_ENABLE_EXPLICIT_MODULES'] = 'NO'
-        
+
         # Clear any compiler launcher settings
         config.build_settings.delete('C_COMPILER_LAUNCHER')
         config.build_settings.delete('CXX_COMPILER_LAUNCHER')
+
+        # Force Apple clang to bypass Xcode 26 auto-sccache wrapping
+        apple_clang = `xcrun -find clang`.strip
+        apple_clangxx = `xcrun -find clang++`.strip
+        config.build_settings['CC'] = apple_clang
+        config.build_settings['CXX'] = apple_clangxx
         
         # Ensure all .mm files are compiled as Objective-C++
         config.build_settings['GCC_INPUT_FILETYPE'] = 'automatic'

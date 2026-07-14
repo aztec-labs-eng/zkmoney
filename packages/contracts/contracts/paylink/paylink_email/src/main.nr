@@ -1,0 +1,162 @@
+use aztec::macros::aztec;
+
+#[aztec]
+pub contract PaylinkEmail {
+    use aztec::{
+        macros::{functions::{external, initializer}, storage::storage},
+        messages::message_delivery::MessageDelivery,
+        oracle::notes::set_sender_for_tags,
+        protocol::{address::AztecAddress, traits::ToField},
+        state_vars::{SinglePrivateImmutable, StateVariable},
+        utils::comparison::Comparator,
+    };
+
+    // Recursive proof constants (matching obsidion_fpc / paylink_zkp_name).
+    // VKEY_SIZE stays 115 after the ULT-79 circuit change (measured: VK length unchanged).
+    global VKEY_SIZE: u32 = 115;
+    global PROOF_SIZE: u32 = 500;
+    global HONK_IDENTIFIER: u32 = 6;
+
+    use std::verify_proof_with_type;
+
+    use oidc_key_registry::OidcKeyRegistry;
+    use paylink_note::{
+        execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
+    };
+    use poseidon::poseidon2::Poseidon2;
+    use public_checks::utils::privately_check_timestamp;
+
+    #[storage]
+    struct Storage<Context> {
+        // MUST stay the first storage field so the note keeps storage slot 1
+        // (PaylinkService.PAYLINK_NOTE_STORAGE_SLOT = 1n, used by isPaylinkClaimed).
+        paylink_email_note: SinglePrivateImmutable<PaylinkNote, Context>,
+    }
+
+    // =============================================
+    // DEPOSIT
+    // =============================================
+
+    #[external("private")]
+    #[initializer]
+    fn deposit(
+        amount: u128,
+        oidc_key_registry: AztecAddress,
+        vkey_hash: Field,
+        emailhash: Field,
+        from_claimable: u64,
+        until_claimable: u64,
+        token_address: AztecAddress,
+    ) {
+        let sender = self.msg_sender();
+        let sender_hash = Poseidon2::hash([sender.to_field()], 1);
+        let data = pack_data(amount, from_claimable, until_claimable);
+
+        let paylink_email_note = PaylinkNote {
+            hash: emailhash,
+            sender_hash,
+            data,
+            oidc_key_registry,
+            vkey_hash,
+            token_address,
+        };
+
+        unsafe {
+            set_sender_for_tags(self.address);
+        }
+
+        self.storage.paylink_email_note.initialize(paylink_email_note).deliver(
+            MessageDelivery.ONCHAIN_CONSTRAINED,
+        );
+
+        transfer(sender, self.address, amount, token_address, self.context);
+    }
+
+    // =============================================
+    // CLAIM (zkJWT proof verification)
+    // =============================================
+
+    /// Claim using a pre-generated UltraHonk proof of the zkJWT circuit.
+    ///
+    /// Public outputs from the proof (ULT-79: 7 fields, h_iss appended at index 6):
+    ///   [caller, email_hash, pre_email_hash, aud_hash, iat_as_field, jwk_id, h_iss]
+    ///
+    /// The vkey hash and registry address are read from the per-paylink binding set at deposit, so
+    /// a claimer cannot substitute a different circuit or a malicious registry.
+    #[external("private")]
+    fn claim(
+        zkjwt_vkey: [Field; VKEY_SIZE],
+        zkjwt_proof: [Field; PROOF_SIZE],
+        caller: Field,
+        email_hash: Field,
+        pre_email_hash: Field,
+        aud_hash: Field,
+        iat: Field,
+        jwk_id: Field,
+        h_iss: Field,
+    ) {
+        let sender = self.msg_sender();
+
+        // Bind proof to caller - prevent proof transfer between addresses
+        assert(caller == sender.to_field(), "caller mismatch: proof bound to different address");
+
+        let (note, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
+            self.context,
+            pre_email_hash,
+            self.storage.paylink_email_note.get_storage_slot(),
+        );
+
+        // Recursively verify the zkJWT proof against the vkey this paylink was bound to at deposit.
+        verify_proof_with_type(
+            zkjwt_vkey,
+            zkjwt_proof,
+            [caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss],
+            note.vkey_hash,
+            HONK_IDENTIFIER,
+        );
+
+        execute_claim(
+            sender,
+            self.address,
+            from_claimable_val,
+            until_claimable_val,
+            note.token_address,
+            amount,
+            self.context,
+        );
+
+        // Verify (issuer, aud, jwk) against the bound OidcKeyRegistry at its current generation.
+        OidcKeyRegistry::at(note.oidc_key_registry)
+            .assert_valid(h_iss, aud_hash, jwk_id)
+            .enqueue_view_incognito(self.context);
+    }
+
+    // =============================================
+    // REFUND
+    // =============================================
+
+    #[external("private")]
+    fn refund_post_claim() {
+        let storage_slot = self.storage.paylink_email_note.get_storage_slot();
+        let (_, until_claimable_val) =
+            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
+
+        privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
+    }
+
+    #[external("private")]
+    fn refund_pre_claim() {
+        let storage_slot = self.storage.paylink_email_note.get_storage_slot();
+        let (from_claimable_val, _) =
+            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
+
+        privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
+    }
+
+    // utility function to get the note
+    #[external("utility")]
+    unconstrained fn sync_note() -> pub PaylinkNote {
+        let note = self.storage.paylink_email_note.view_note();
+        note
+    }
+}

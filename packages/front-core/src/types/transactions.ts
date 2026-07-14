@@ -1,13 +1,13 @@
 import { QueueStatus } from "@obsidion/sdk"
-import {
-  TokenAction,
-  TokenInTxService,
-  EmailPaymentAction,
-  EmailRegistryAction,
-  IdentityRegistryAction,
-} from "./tokens"
+import type { OriginalFlowKind } from "@obsidion/proving-progress"
+import { TokenAction, TokenInTxService, PaylinkAction } from "./tokens"
 
-export type TransactionType = "emailPayment" | "emailRegistry" | "identityRegistry" | "token"
+// TransactionType discriminates the storage shape. This alias is consumed
+// by the optional `TransactionQueueItem.type` field; it is not a persisted
+// row field, so the rename from "emailPayment" → "paylink" needs no read-time
+// projection. Stored row classification flows through `emailPaymentAction`
+// (legacy field name kept for back-compat) and the new `flavor` discriminator.
+export type TransactionType = "paylink" | "token"
 
 // Add a new action type for faucet transactions
 export type FaucetAction = "faucet"
@@ -27,6 +27,11 @@ export type BaseTransaction = {
   txHash: string
   // Real-time tracking fields
   queueId?: string
+  // caller-supplied opId threaded from React → wallet.sendTx so
+  // proving-progress stage events can be correlated to this row before/after submit. Required
+  // for the in-memory queue→storage write-through bridge in TxLifecycleService; absence means
+  // the row pre-dates async-send and the bridge skips it.
+  operationId?: string
   detailedStatus?: QueueStatus
   progress?: number
   error?: string
@@ -34,14 +39,32 @@ export type BaseTransaction = {
   endTime?: number
   estimatedDuration?: number
   description?: string
+  /**
+   * Original-flow kind — the user's source flow (`"send"`, `"withdraw"`,
+   * or `"paylink-create"`). NEVER a replacement-leg kind (`"cancel"` /
+   * `"speedup"`) — race-leg rows aren't persisted as Transaction records.
+   * Default `"send"` on read for back-compat with legacy persisted records
+   * that pre-date the kind field.
+   */
+  kind?: OriginalFlowKind
 }
 
-// Token-related transaction
+// Token-related transaction.
+//
+// For `action: "send"`, `to` holds the recipient and `from` is the local user.
+// For `action: "receive"`, `from` holds the sender (tag or raw L2 address) and
+// `to` is the local user. The receive-only fields below are populated by the
+// XMTP transfer receiver (see packages/front-core/src/xmtp/TransferReceiver.ts).
 export type TokenTransaction = BaseTransaction & {
   action: TokenAction
   token: TokenInTxService
   from?: string
   to?: string
+  // Receive-only display metadata. Populated when ingesting an incoming
+  // transfer over XMTP; unset for outgoing transactions.
+  memo?: string
+  senderL2Address?: string
+  xmtpMessageId?: string
 }
 
 export type ContractCallTransaction = BaseTransaction & {
@@ -57,31 +80,46 @@ export type FaucetTransaction = BaseTransaction & {
   // We could add additional faucet-specific fields here if needed
 }
 
-// Email payment transaction
-export type EmailPaymentTransaction = BaseTransaction & {
-  action: EmailPaymentAction
+// PaylinkTransaction (formerly EmailPaymentTransaction) — represents a paylink
+// row in either flavor (direct or email). The persisted field name
+// `emailPaymentAction` is kept unchanged for back-compat with stored rows; new
+// rows write `flavor` to distinguish direct vs email-validated paylinks (legacy
+// rows are read-time projected by recipient-shape heuristic in TransactionStorage).
+export type PaylinkTransaction = BaseTransaction & {
+  action: PaylinkAction
   token?: TokenInTxService
-  emailPaymentAction: EmailPaymentAction
+  /**
+   * Persisted action discriminator, kept under its legacy field name
+   * `emailPaymentAction` so stored rows from before the EmailPayment→Paylink
+   * rename continue to decode. New rows still write this field; the rename is
+   * type-level only at this layer.
+   */
+  emailPaymentAction: PaylinkAction
+  /**
+   * Discriminates direct paylinks (no recipient validation) from email
+   * paylinks (email-bound). Required on new writes; legacy rows missing this
+   * field get a recipient-shape heuristic projection at read time.
+   */
+  flavor: "direct" | "email" | "zk"
   from?: string
   to?: string
-  escrowSecret?: string
+  payToEmailSecret?: string
   obsidionAccountAddress?: string
   partialAddress?: string
+  // Tagging secret, creator only for refunds and escape door. Not in the link
+  // (link carries only the tagging public key), so it must persist here.
+  taggingSecret?: string
+  /**
+   * Claim-window timestamps (unix seconds). Not encoded in the link, persisted here.
+   */
+  fromClaimable?: number
+  untilClaimable?: number
   tokenAddress?: string
   paylink?: string
   isRefunded?: boolean
   isClaimed?: boolean
 }
 
-// Email registry transaction
-export type EmailRegistryTransaction = BaseTransaction & {
-  emailRegistryAction: EmailRegistryAction
-}
-
-// Identity registry transaction
-export type IdentityRegistryTransaction = BaseTransaction & {
-  identityRegistryAction: IdentityRegistryAction
-}
 export type AccountCreationTransaction = BaseTransaction & {
   action: AccountCreationAction
   accountAddress?: string
@@ -93,8 +131,6 @@ export type AccountCreationTransaction = BaseTransaction & {
 export type Transaction =
   | TokenTransaction
   | FaucetTransaction
-  | EmailPaymentTransaction
-  | EmailRegistryTransaction
-  | IdentityRegistryTransaction
+  | PaylinkTransaction
   | AccountCreationTransaction
   | ContractCallTransaction

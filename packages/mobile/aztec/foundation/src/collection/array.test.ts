@@ -1,16 +1,19 @@
 import { sleep } from '../sleep/index.js';
 import {
   chunk,
+  chunkBy,
   compactArray,
   filterAsync,
   maxBy,
   mean,
   median,
   partition,
+  partitionAsync,
   removeArrayPaddingEnd,
   stdDev,
   times,
   unique,
+  uniqueBy,
   variance,
 } from './array.js';
 
@@ -141,6 +144,24 @@ describe('unique', () => {
   });
 });
 
+describe('uniqueBy', () => {
+  it('keeps the first occurrence per key', () => {
+    const items = [
+      { id: 'a', n: 1 },
+      { id: 'b', n: 2 },
+      { id: 'a', n: 3 },
+    ];
+    expect(uniqueBy(items, x => x.id)).toEqual([
+      { id: 'a', n: 1 },
+      { id: 'b', n: 2 },
+    ]);
+  });
+
+  it('returns an empty array for an empty input', () => {
+    expect(uniqueBy([], x => x)).toEqual([]);
+  });
+});
+
 describe('maxBy', () => {
   it('returns the max value', () => {
     expect(maxBy([1, 2, 3], x => x)).toEqual(3);
@@ -172,6 +193,21 @@ describe('mean', () => {
 });
 
 describe('median', () => {
+  it('calculates the median of an array of bigints', () => {
+    expect(median([1n, 2n, 3n, 4n, 5n])).toBe(3n);
+    expect(median([10n, 20n, 30n, 40n, 50n])).toBe(30n);
+    expect(median([-1n, 0n, 1n])).toBe(0n);
+    expect(
+      median([
+        1000000000000000000n,
+        2000000000000000000n,
+        3000000000000000000n,
+        4000000000000000000n,
+        5000000000000000000n,
+      ]),
+    ).toBe(3000000000000000000n);
+  });
+
   it('calculates the median of an array of numbers', () => {
     expect(median([1, 2, 3, 4, 5])).toBe(3);
     expect(median([10, 20, 30, 40, 50])).toBe(30);
@@ -263,6 +299,71 @@ describe('chunk', () => {
   });
 });
 
+describe('chunkBy', () => {
+  it('groups contiguous items by key', () => {
+    const input = [1, 1, 2, 2, 2, 3, 1, 1];
+    const result = chunkBy(input, x => x);
+    expect(result).toEqual([[1, 1], [2, 2, 2], [3], [1, 1]]);
+  });
+
+  it('returns an empty array when input is empty', () => {
+    const result = chunkBy([], x => x);
+    expect(result).toEqual([]);
+  });
+
+  it('handles a single element', () => {
+    const result = chunkBy([42], x => x);
+    expect(result).toEqual([[42]]);
+  });
+
+  it('returns a single chunk when all items have the same key', () => {
+    const result = chunkBy([1, 2, 3], () => 'same');
+    expect(result).toEqual([[1, 2, 3]]);
+  });
+
+  it('returns separate chunks when all items have different keys', () => {
+    const result = chunkBy([1, 2, 3], x => x);
+    expect(result).toEqual([[1], [2], [3]]);
+  });
+
+  it('handles undefined as a valid key value', () => {
+    const input = [{ type: undefined }, { type: undefined }, { type: 'a' }];
+    const result = chunkBy(input, x => x.type);
+    expect(result).toEqual([[{ type: undefined }, { type: undefined }], [{ type: 'a' }]]);
+  });
+
+  it('handles null as a valid key value', () => {
+    const input = [{ type: null }, { type: null }, { type: 'a' }];
+    const result = chunkBy(input, x => x.type);
+    expect(result).toEqual([[{ type: null }, { type: null }], [{ type: 'a' }]]);
+  });
+
+  it('works with objects and custom key functions', () => {
+    const input = [
+      { category: 'fruit', name: 'apple' },
+      { category: 'fruit', name: 'banana' },
+      { category: 'vegetable', name: 'carrot' },
+      { category: 'fruit', name: 'cherry' },
+    ];
+    const result = chunkBy(input, x => x.category);
+    expect(result).toEqual([
+      [
+        { category: 'fruit', name: 'apple' },
+        { category: 'fruit', name: 'banana' },
+      ],
+      [{ category: 'vegetable', name: 'carrot' }],
+      [{ category: 'fruit', name: 'cherry' }],
+    ]);
+  });
+
+  it('does not modify the original array', () => {
+    const input = [1, 1, 2, 2];
+    const inputCopy = [...input];
+    chunkBy(input, x => x);
+    expect(input).toEqual(inputCopy);
+  });
+});
+
 describe('partition', () => {
   it('partitions an array into pass and fail arrays based on the predicate', () => {
     const input = [1, 2, 3, 4, 5];
@@ -295,6 +396,43 @@ describe('partition', () => {
   it('works with objects and custom predicates', () => {
     const input = [{ a: 1 }, { a: 2 }, { a: 3 }];
     const [even, odd] = partition(input, obj => obj.a % 2 === 0);
+    expect(even).toEqual([{ a: 2 }]);
+    expect(odd).toEqual([{ a: 1 }, { a: 3 }]);
+  });
+});
+
+describe('partitionAsync', () => {
+  it('partitions an array into pass and fail arrays based on the predicate', async () => {
+    const input = [1, 2, 3, 4, 5];
+    const [even, odd] = await partitionAsync(input, x => Promise.resolve(x % 2 === 0));
+    expect(even).toEqual([2, 4]);
+    expect(odd).toEqual([1, 3, 5]);
+  });
+
+  it('returns all items in the first array if all pass the predicate', async () => {
+    const input = [2, 4, 6];
+    const [pass, fail] = await partitionAsync(input, x => Promise.resolve(x % 2 === 0));
+    expect(pass).toEqual([2, 4, 6]);
+    expect(fail).toEqual([]);
+  });
+
+  it('returns all items in the second array if none pass the predicate', async () => {
+    const input = [1, 3, 5];
+    const [pass, fail] = await partitionAsync(input, x => Promise.resolve(x % 2 === 0));
+    expect(pass).toEqual([]);
+    expect(fail).toEqual([1, 3, 5]);
+  });
+
+  it('handles an empty array', async () => {
+    const input: number[] = [];
+    const [pass, fail] = await partitionAsync(input, x => Promise.resolve(x > 0));
+    expect(pass).toEqual([]);
+    expect(fail).toEqual([]);
+  });
+
+  it('works with objects and custom predicates', async () => {
+    const input = [{ a: 1 }, { a: 2 }, { a: 3 }];
+    const [even, odd] = await partitionAsync(input, obj => Promise.resolve(obj.a % 2 === 0));
     expect(even).toEqual([{ a: 2 }]);
     expect(odd).toEqual([{ a: 1 }, { a: 3 }]);
   });

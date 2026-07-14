@@ -1,0 +1,45 @@
+aws_region   = "eu-west-2"
+github_repo  = "aztec-labs-eng/obsidion-wallet"
+
+# Address registry
+address_registry_bucket_name = "obsidion-address-registry-staging"
+
+# core-backend
+azs                   = ["eu-west-2a", "eu-west-2b"]
+service_domain_suffix = "staging.zk.money"
+service_domain_zone   = "staging.zk.money"
+
+# ENS DNS-import anchor — staging deployer address for _ens.staging.zk.money TXT.
+# Derive (never expose the key itself):
+#   cast wallet address "$(aws ssm get-parameter --name /obsidion/staging/deploy/DEPLOYER_PRIVATE_KEY --with-decryption --query Parameter.Value --output text)"
+# After apply, read ens_anchor_zone_ds_record output and set staging_subzone_ds_record in iac/dns tfvars.
+# ens_anchor_owner_address = "0x..."
+
+# ACM certificates are now provisioned in iac/envs/staging/main.tf
+# (aws_acm_certificate.alb in eu-west-2, aws_acm_certificate.edge in
+# us-east-1). The hosted zone for service_domain_zone must exist for
+# DNS validation to succeed.
+
+# Bootstrap-only: with track_deployed_image=true the modules reuse the live
+# task-def image, so these pins are read once per fresh tier (or a tier
+# recreated with the flag false). Set to the 8-char SHA from the first deploy.
+fees_image_tag           = "latest"
+email_registry_image_tag = "latest"
+
+# account-service (a1 gasless onboarding operator). First bring-up: pin the
+# image SHA with track=false, seed the OXIDE_ACCOUNT_* secrets, then flip
+# track=true and re-apply (see iac/docs/staging-deploy-runbook.md).
+account_service_image_tag            = "latest"
+account_service_track_deployed_image = false
+# Full a1 path; set "domain" for a phased first deploy (zero funds at risk).
+account_service_enabled_services = "domain,paymaster,bundler"
+# Real per-op cost (wei) for the funding-monitor thresholds. "0" keeps the
+# monitor inert — set to the actual staging Sepolia per-op cost to arm it.
+account_service_per_op_max_cost_wei = "0"
+
+# Lambda zip paths. CI builds each from packages/backend/<service>/src/lambda/
+# and writes to a known location. For first-bring-up point at the stub:
+paylink_get_lambda_zip_path   = "../../scripts/lambda-stub.zip"
+paylink_store_lambda_zip_path = "../../scripts/lambda-stub.zip"
+
+# oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"

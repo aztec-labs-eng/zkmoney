@@ -1,0 +1,33 @@
+{
+  "category": "aes",
+  "version": "v4.3.0",
+  "generatedAt": "2026-05-22T13:00:24.506Z",
+  "tests": [
+    {
+      "name": "aes_encrypt_16bytes",
+      "method": "aesEncrypt",
+      "input": {
+        "plaintext": "30313233343536373839616263646566",
+        "iv": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "key": "abababababababababababababababab",
+        "length": 16
+      },
+      "output": {
+        "ciphertext": "31b440af267a920efdbb6b5bc9fa28a9"
+      }
+    },
+    {
+      "name": "aes_decrypt_roundtrip",
+      "method": "aesDecrypt",
+      "input": {
+        "ciphertext": "31b440af267a920efdbb6b5bc9fa28a9",
+        "iv": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "key": "abababababababababababababababab",
+        "length": 16
+      },
+      "output": {
+        "plaintext": "30313233343536373839616263646566"
+      }
+    }
+  ]
+}

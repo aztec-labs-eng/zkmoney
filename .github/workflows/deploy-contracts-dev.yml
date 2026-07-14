@@ -1,0 +1,244 @@
+# Deploy Aztec contracts to the dev tier and publish the address registry to
+# S3+CloudFront. See iac/docs/dev-deploy-runbook.md.
+
+name: Deploy contracts (dev)
+
+# Must match the @aztec/* version in pnpm-lock.yaml + cloud-init.yml.
+env:
+  AZTEC_VERSION: 4.3.0
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Contract version (e.g. 0.9.0)"
+        required: true
+        type: string
+      includes:
+        description: "Comma-separated contract names to deploy (empty = all)"
+        required: false
+        type: string
+      dry_run:
+        description: "Dry-run only (no L1/L2 txs, no S3 write)"
+        required: false
+        type: boolean
+        default: false
+      deploy_l1:
+        description: "Also deploy the sandbox-only local L1 stack (OxideTestERC20, OxidePortal, Pool). No-op on testnet+ because L1 contracts are oxide-owned. Default false."
+        required: false
+        type: boolean
+        default: false
+      force:
+        description: "Bypass per-contract idempotency checks (redeploys everything). Use only when you intentionally want to discard prior addresses."
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-contracts-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to dev
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # build_contracts.sh compiles Noir under vendor/oxide/noir-projects/ (e.g.
+      # asserted_token_contract), so the oxide submodule MUST be initialized
+      # before the contracts build — cache hit or miss. Mirrors
+      # deploy-backend-dev.yml: the credential rewrite keeps the PAT out of git
+      # config history, and the default checkout token can't read the private
+      # aztec-labs-eng/oxide repo, hence a dedicated step rather than checkout's
+      # `submodules:` option.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # @obsidion/contracts top-level imports gitignored Noir JSON artifacts;
+      # without them tsc -b fails with TS2307.
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Install Aztec
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        run:
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
+          env.AZTEC_VERSION }})
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      - name: Cache contract artifacts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
+      - name: Build contracts
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: bash scripts/build_contracts.sh
+
+      # The SDK prebuild (build-oxide-tee.mjs) runs `yarn install`
+      # inside vendor/oxide/l1-contracts, whose package.json pins
+      # packageManager: yarn@4.5.2 via Corepack. Without this the runner's global
+      # yarn 1.x aborts the install.
+      - name: Enable Corepack
+        run: corepack enable
+
+      # Workspace dist/ is required by tsx — `pnpm install` doesn't build it.
+      # The sdk script chains: proving-progress → core → contracts → vendor oxide → sdk.
+      - name: Build workspace packages
+        run: pnpm --filter @obsidion/sdk build
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_DEV }}
+          aws-region: eu-west-2
+
+      - name: Fetch deploy parameters
+        run: |
+          set -euo pipefail
+          # 3rd arg: alias the value to a second env-var name (step-level
+          # `env: X: ${{ env.Y }}` drops masked secrets).
+          fetch() {
+            local path="$1"; local key="$2"; local alias="${3:-}"
+            v=$(aws ssm get-parameter \
+              --name "${path}${key}" \
+              --with-decryption \
+              --query Parameter.Value --output text)
+            if [ -z "$v" ]; then
+              echo "::error::Parameter ${path}${key} is empty"; exit 1
+            fi
+            echo "::add-mask::$v"
+            echo "$key=$v" >> "$GITHUB_ENV"
+            if [ -n "$alias" ]; then echo "$alias=$v" >> "$GITHUB_ENV"; fi
+          }
+          fetch /obsidion/dev/common/ ADMIN_SECRET_KEY
+          # PasswordFPC (Step D3) bakes this into the contract immutably and
+          # fail-closes (assertFpcPassword) if it's missing — so the contracts
+          # deploy must load it, not just the backend-services deploy.
+          fetch /obsidion/dev/common/ FPC_PASSWORD
+          fetch /obsidion/dev/common/ L1_RPC_URL L1_RPC_URL_TESTNET
+          fetch /obsidion/dev/deploy/ L1_PRIVATE_KEY
+          fetch /obsidion/dev/deploy/ DEPLOYER_PRIVATE_KEY
+          fetch /obsidion/dev/deploy/ GOOGLE_CLIENT_ID
+          fetch /obsidion/dev/compose/ EMAIL_REGISTRY_URL
+
+      # S3-hosted registry is the idempotency source of truth; the committed
+      # deployed-contracts.json may be stale.
+      - name: Sync deploy checkpoint from S3
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+        run: |
+          set -euo pipefail
+          dst=packages/backend/address-registry/deployed-contracts.json
+
+          err=$(aws s3api head-object \
+                  --bucket "$S3_BUCKET" \
+                  --key "addresses/latest.json" 2>&1 >/dev/null || true)
+          if [ -z "$err" ]; then
+            aws s3 cp "s3://${S3_BUCKET}/addresses/latest.json" /tmp/latest.json
+            version=$(jq -r .version /tmp/latest.json)
+            if [ -z "$version" ] || [ "$version" = "null" ]; then
+              echo "::error::addresses/latest.json present but has no .version field"
+              exit 1
+            fi
+            aws s3 cp "s3://${S3_BUCKET}/addresses/${version}.json" "$dst"
+            echo "Hydrated deploy checkpoint from S3 version ${version}"
+          elif echo "$err" | grep -q "Not Found"; then
+            echo "No latest.json in S3 — fresh tier, starting from empty checkpoint"
+            echo '{}' > "$dst"
+          else
+            echo "::error::Unexpected error checking S3:"
+            echo "$err"
+            exit 1
+          fi
+
+      - name: Deploy
+        working-directory: packages/backend
+        env:
+          NETWORK: testnet
+          USE_HARDCODED_ARTIFACT: "true"
+        run: |
+          set -euo pipefail
+          args=(--network testnet --version "${{ inputs.version }}")
+          # No token deploy flags here, ever: on testnet the token
+          # (assertedToken) is oxide-deployed — its registry slot is kept
+          # fresh by sync-from-oxide, and deploy.ts hard-rejects any token
+          # flag on non-sandbox networks.
+          includes="${{ inputs.includes }}"
+          if [ -n "$includes" ]; then
+            args+=(--includes "$includes")
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            args+=(--dryRun)
+          fi
+          if [ "${{ inputs.deploy_l1 }}" = "true" ]; then
+            args+=(--deployL1)
+          fi
+          if [ "${{ inputs.force }}" = "true" ]; then
+            args+=(--force)
+          fi
+          pnpm exec tsx scripts/deploy.ts "${args[@]}"
+
+      - name: Upload registry to S3
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          version="${{ inputs.version }}"
+          src=packages/backend/address-registry/deployed-contracts.json
+          aws s3 cp "$src" \
+            "s3://${S3_BUCKET}/addresses/${version}.json" \
+            --content-type application/json \
+            --cache-control "public,max-age=31536000,immutable"
+          jq -n --arg v "$version" '{ version: $v }' > /tmp/latest.json
+          aws s3 cp /tmp/latest.json \
+            "s3://${S3_BUCKET}/addresses/latest.json" \
+            --content-type application/json \
+            --cache-control "public,max-age=60"
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+
+      - name: Invalidate /addresses/latest.json
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          aws cloudfront create-invalidation \
+            --distribution-id "${DISTRIBUTION_ID}" \
+            --paths "/addresses/latest.json"
+        env:
+          DISTRIBUTION_ID: ${{ vars.OBSIDION_REGISTRY_DISTRIBUTION_ID }}

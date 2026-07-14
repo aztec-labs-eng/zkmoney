@@ -1,0 +1,3 @@
+# Fixture JSONs are intentionally tracked (consumed by the bb-rn parity CI gate).
+# Regenerate via: cd packages/mobile/bb-rn-tester && pnpm generate-fixtures
+!*.json

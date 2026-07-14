@@ -1,0 +1,73 @@
+name: CI — Mobile Wallet
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: zkmoney (vitest)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          # Authenticated GitHub API rate limit (1000 req/h) instead of the
+          # IP-shared anonymous 60 req/h. Without this, foundryup's "fetch
+          # latest release tag from foundry-rs/foundry" curl hits HTTP 403
+          # whenever the shared runner IP has spent its anonymous quota.
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install root workspace
+        run: pnpm install --frozen-lockfile
+
+      - name: Build vendor @oxide/* (oxide-client, tee — referenced by SDK source)
+        # Mobile vitest aliases @obsidion/sdk to packages/sdk/src/, which imports
+        # `@oxide/oxide-client/capsules.js`. That subpath resolves through the
+        # package's exports map to `vendor/oxide/yarn-project/oxide-client/dest/`,
+        # so we need the vendor packages compiled before vitest runs. Mirrors
+        # the prebuild hook in packages/sdk/package.json.
+        run: node scripts/build-oxide-tee.mjs
+
+      - name: Install mobile nested workspace
+        working-directory: packages/mobile
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @obsidion/core
+        run: pnpm --filter @obsidion/core build
+
+      - name: Run tests
+        working-directory: packages/mobile/wallet-mobile
+        run: pnpm test

@@ -14,15 +14,15 @@
     "isolatedModules": true,
     "noEmit": true,
     "jsx": "react-jsx",
-    "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"],
       "@/assets/*": ["./assets/*"],
       "@/components/*": ["./src/components/*"],
       "@/utils/*": ["./src/utils/*"],
-      "@/constants/*": ["./src/constants/*"]
+      "@/constants/*": ["./src/constants/*"],
+      "@aztec/foundation/*": ["../aztec/foundation/dest/*"]
     }
   },
-  "exclude": ["node_modules"],
+  "exclude": ["node_modules", "../../front-core/dist/assets", "test"],
   "extends": "expo/tsconfig.base"
 }

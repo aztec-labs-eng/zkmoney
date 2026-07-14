@@ -2,11 +2,11 @@
  * Mobile wrapper for @obsidion/front-core
  *
  * This package re-exports everything from @obsidion/front-core but ensures
- * that all Aztec dependencies (@aztec/pxe, @aztec/foundation, etc.) resolve
+ * that all Aztec dependencies (@aztec/foundation, @aztec/bb.js, etc.) resolve
  * to the mobile-specific forks in the mobile workspace.
  *
  * This is necessary because:
- * 1. front-core must remain environment-agnostic (usable by wallet-web)
+ * 1. front-core must remain environment-agnostic
  * 2. wallet-mobile needs to use mobile-specific Aztec forks
  * 3. pnpm.overrides only work within a workspace, not across link: dependencies
  *

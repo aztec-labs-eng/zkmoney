@@ -1,0 +1,98 @@
+/**
+ * Legacy-install reset — deliberately NOT a migration. A pre-cutover install
+ * lands in a working oxide identity state on first launch of the cutover
+ * build: a matching (shadow-)registration is kept, a mismatched Registry
+ * record discards the gateway-era local tag (tag-less → the profile
+ * re-enter/verify affordance), and an unregistered account claims a fresh tag
+ * through the standard a1 flow. Pre-cutover tags are abandoned by design —
+ * no old-nameHash preflight, no squat/conflict handling, and nothing here
+ * ever consults the retired ens-gateway.
+ */
+
+export type LegacyInstallResetOutcome =
+  /** Registered and the record matches the local tag — nothing to do. */
+  | { status: "kept"; tag: string; stale: boolean }
+  /**
+   * Registered under a DIFFERENT nameHash (or with no local tag): the
+   * plaintext behind the Registry record is unrecoverable here, so the
+   * gateway-era local tag is discarded and the identity lands tag-less.
+   * Zero signup attempts — `userSignup` would revert UserAlreadyExists.
+   */
+  | { status: "discarded" }
+  /** Unregistered — a fresh claim landed and was persisted. */
+  | { status: "claimed"; tag: string }
+  /** The fresh claim failed; local state untouched, retried next launch. */
+  | { status: "failed"; error: unknown }
+
+export interface OwnRegistryUser {
+  nameHash: string
+  l2Address: string
+  rollupVersion: bigint
+}
+
+export interface LegacyInstallResetDeps {
+  /** `Registry.getUser(ownOxideAccount)`; null when the account is unregistered. */
+  readOwnUser(): Promise<OwnRegistryUser | null>
+  /** Wire nameHash for a bare tag (`composeWireNameHash` on the manifest domain). */
+  composeNameHash(tag: string): string
+  /** The locally persisted (possibly gateway-era) tag, normalized; null if none. */
+  localTag: string | null
+  /** The wallet's Aztec L2 address + live rollup version (staleness check only). */
+  ownL2Address: string
+  currentRollupVersion: bigint
+  /** Clear the local tag from BOTH stores (profile store + keychain usertag). */
+  discardLocalTag(): Promise<void>
+  /**
+   * Standard a1 claim (claimRandomTag over the oxide registration). The legacy
+   * tag rides along as the preferred candidate purely because the claim flow
+   * takes one — if it happens to be free the name survives; if not, the flow
+   * retries with fresh random tags. Standard claim semantics, not migration.
+   */
+  claimFreshTag(
+    preferredTag: string | null,
+  ): Promise<{ status: "registered"; tag: string } | { status: "exhausted" }>
+  /** Persist a landed claim (profile store + keychain breadcrumbs; overwrites). */
+  persistTag(tag: string): Promise<void>
+}
+
+export async function runLegacyInstallReset(
+  deps: LegacyInstallResetDeps,
+): Promise<LegacyInstallResetOutcome> {
+  let user: OwnRegistryUser | null
+  try {
+    user = await deps.readOwnUser()
+  } catch (error) {
+    // Transport failure — decide nothing on a read we don't have.
+    return { status: "failed", error }
+  }
+
+  if (user) {
+    if (deps.localTag && eqHex(deps.composeNameHash(deps.localTag), user.nameHash)) {
+      // Registered-but-stale (rolled rollupVersion / obsolete l2Address) is
+      // informational only: a gasless self-heal doesn't exist (the op
+      // allowlist sponsors userSignup only) — sponsored profile mutations
+      // are a named follow-up.
+      const stale =
+        user.rollupVersion !== deps.currentRollupVersion ||
+        !eqHex(user.l2Address, deps.ownL2Address)
+      return { status: "kept", tag: deps.localTag, stale }
+    }
+    if (deps.localTag) await deps.discardLocalTag()
+    return { status: "discarded" }
+  }
+
+  try {
+    const result = await deps.claimFreshTag(deps.localTag)
+    if (result.status === "exhausted") {
+      return { status: "failed", error: new Error("fresh-tag claim exhausted") }
+    }
+    await deps.persistTag(result.tag)
+    return { status: "claimed", tag: result.tag }
+  } catch (error) {
+    return { status: "failed", error }
+  }
+}
+
+function eqHex(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase()
+}

@@ -1,61 +1,13 @@
 /* eslint-disable camelcase */
-import { createHash } from 'crypto';
 import { default as hash } from 'hash.js';
 
-import { Fr } from '../../fields/fields.js';
+import { Fr } from '../../curves/bn254/field.js';
 import { truncateAndPad } from '../../serialize/free_funcs.js';
 import { type Bufferable, serializeToBuffer } from '../../serialize/serialize.js';
 import type { Hasher } from '../../trees/hasher.js';
 
-// Performance counters for profiling
-let sha256CallCount = 0;
-let sha256TotalMs = 0;
-let sha256TotalBytes = 0;
-
-/**
- * SHA-256 hash function using Node.js native crypto for better performance.
- * Falls back to hash.js if crypto is not available (e.g., in browser).
- */
 export function sha256(data: Buffer) {
-  const t0 = Date.now();
-  let result: Buffer;
-  
-  try {
-    // Use native Node.js crypto (10-50x faster than pure JS)
-    result = createHash('sha256').update(data).digest();
-  } catch (e) {
-    // Fallback to hash.js for environments without crypto module
-    result = Buffer.from(hash.sha256().update(data).digest());
-  }
-  
-  const t1 = Date.now();
-  sha256CallCount++;
-  sha256TotalMs += (t1 - t0);
-  sha256TotalBytes += data.length;
-  
-  return result;
-}
-
-/**
- * Get SHA-256 performance metrics for profiling
- */
-export function getSha256Metrics() {
-  return {
-    callCount: sha256CallCount,
-    totalMs: sha256TotalMs,
-    totalBytes: sha256TotalBytes,
-    avgMsPerCall: sha256CallCount > 0 ? sha256TotalMs / sha256CallCount : 0,
-    avgBytesPerCall: sha256CallCount > 0 ? sha256TotalBytes / sha256CallCount : 0,
-  };
-}
-
-/**
- * Reset SHA-256 performance metrics
- */
-export function resetSha256Metrics() {
-  sha256CallCount = 0;
-  sha256TotalMs = 0;
-  sha256TotalBytes = 0;
+  return Buffer.from(hash.sha256().update(data).digest());
 }
 
 export function sha256Trunc(data: Buffer) {
