@@ -125,6 +125,8 @@ COPY --from=deps /repo/vendor ./vendor
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
 COPY patches patches
 COPY packages packages
+# scripts/build-oxide-tee.mjs is exec'd by the in-container @obsidion/sdk build.
+COPY scripts scripts
 # vendor/oxide ships @oxide/* workspace packages (TS sources under
 # yarn-project/*) AND foundry sources under l1-contracts/. The SDK build chain
 # pulls @oxide/* via workspace symlinks and runs build-oxide-tee.mjs which
