@@ -4,14 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --port 5173 --strictPort",
     "build": "rm -rf dist && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@obsidion/core": "workspace:*",
+    "jose": "^5.9.6",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "viem": "^2.21.0"
