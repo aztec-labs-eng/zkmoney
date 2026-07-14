@@ -88,10 +88,17 @@ else
 fi
 RESOLVER_ALLOWLIST="${RESOLVER_ALLOWLIST:-0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30}"
 # The relayer's state DB is deployment-scoped: it hard-guards against a portal
-# address mismatch and refuses to reuse one deployment's DB for another. Namespace
-# the sqlite file by manifest so switching between dev.json and staging.json gets a
-# fresh DB instead of tripping "state database deployment mismatch" on a shared one.
-DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json)"
+# address mismatch and refuses to reuse one deployment's DB for another. Key the
+# sqlite filename on the manifest's portal (not just its filename): switching
+# between dev.json and staging.json — or a fresh sandbox deploy that rotates the
+# portal — gets a fresh DB instead of tripping "state database deployment mismatch".
+DEPLOYMENT_PORTAL="$(node -e '
+fetch(process.argv[1]).then(r => r.json()).then(m => {
+  const v = m.versions?.[process.argv[2]]?.current?.portal
+  if (!v) throw new Error("no versions." + process.argv[2] + ".current.portal in the manifest")
+  console.log(v)
+})' "$ENV_REGISTRY_URL" "${OXIDE_VERSION:-v4}")"
+DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).${DEPLOYMENT_PORTAL:0:10}"
 
 REBUILD=0
 BUILD_ONLY=0

@@ -65,7 +65,7 @@ async function main(): Promise<void> {
   const paymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
 
   const l2TokenArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken)
-  const l2Token = AssertedTokenContract.at(AztecAddress.fromString(current.l2Token), l2TokenArtifact, wallet)
+  const l2Token = AssertedTokenContract.at(AztecAddress.fromStringUnsafe(current.l2Token), l2TokenArtifact, wallet)
 
   console.log(`Registering enclave at ${current.enclaveUrl} against portal ${current.portal}...`)
   await registerLiveEnclave({

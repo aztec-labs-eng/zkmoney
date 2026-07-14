@@ -147,8 +147,10 @@ async function main(): Promise<void> {
   const token = tuple.token as Address
   const sipaAddress = sipa as Address
   const depositFeeStore = tuple.depositFeeStore as Address
-  const [decimals, symbol, fee, beforeBalance] = await Promise.all([
-    publicClient.readContract({ address: token, abi: tokenAbi, functionName: "decimals" }),
+  // The wallet treats the asserted token as 6-decimal USDC (TOKEN_METADATA); the sandbox
+  // TestERC20 mock reports 18. Amounts must use the wallet's scale, not the mock's.
+  const decimals = 6
+  const [symbol, fee, beforeBalance] = await Promise.all([
     publicClient.readContract({ address: token, abi: tokenAbi, functionName: "symbol" }),
     publicClient.readContract({
       address: depositFeeStore,

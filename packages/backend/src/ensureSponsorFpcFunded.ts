@@ -52,12 +52,15 @@ export async function ensureSponsorFpcFunded(
     return existing
   }
 
-  // A stock sandbox advertises the FeeAssetHandler faucet; the migration harness
-  // deploys it unadvertised, so aztec.js can't mint — bridge from the deployer's
-  // pre-funded L1 balance instead (top up out of band via FeeAssetHandler.mint).
+  // Mint on L1 whenever a FeeAssetHandler is reachable: a stock sandbox
+  // advertises it via node info; the migration harness deploys it unadvertised,
+  // so FEE_ASSET_HANDLER supplies the address (FeeJuiceBridgeHandler wires it in
+  // from the same env). Without either, minting is impossible and the bridge
+  // falls back to the deployer's pre-funded L1 balance.
   const feeAssetHandler = (await wallet.node.getNodeInfo()).l1ContractAddresses
     .feeAssetHandlerAddress
-  const canMintOnL1 = feeAssetHandler !== undefined && !feeAssetHandler.isZero()
+  const canMintOnL1 =
+    (feeAssetHandler !== undefined && !feeAssetHandler.isZero()) || !!process.env.FEE_ASSET_HANDLER
 
   console.log(
     `   sponsorFPC balance ${existing} below ${MIN_BALANCE_THRESHOLD} — bridging ` +

@@ -28,7 +28,7 @@ function readSponsorFpcAddress(version: string): string {
 async function main(): Promise<void> {
   const l1RpcUrl = env("L1_RPC_URL", DEFAULT_L1_RPC_URL)
   const version = env("OXIDE_SANDBOX_VERSION_OBSIDION", DEFAULT_VERSION)
-  const sponsorFpcAddress = AztecAddress.fromString(readSponsorFpcAddress(version))
+  const sponsorFpcAddress = AztecAddress.fromStringUnsafe(readSponsorFpcAddress(version))
 
   const { wallet, from, paymentMethod } = await createAztecDeploymentWallet(
     env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL),

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
+import { extractSharedAddresses, L1_ADDRESS, type SharedAddresses } from "./sharedAddresses.js"
 import { getSchnorrAccountContractAddress } from "@aztec/accounts/schnorr"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { EthAddress as AztecEthAddress } from "@aztec/aztec.js/addresses"
@@ -45,6 +46,7 @@ import {
   fundPaymaster,
   readResolver,
   resolverSignup,
+  updateResolverDepositPool,
   updateResolverL2Address,
 } from "@oxide/l1-contracts"
 import { deriveSchnorrSigningKey } from "@oxide/oxide-client/account_keys.js"
@@ -60,7 +62,6 @@ import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { SIPABroadcasterContract } from "../../../vendor/oxide/yarn-project/noir-contracts.js/dest/SIPABroadcaster.js"
 
-const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
 const DEFAULT_MANIFEST_PATH = "address-registry/sandbox.json"
@@ -87,9 +88,10 @@ const DEFAULT_RESOLVER_L2_ACCOUNT_SALT =
 const DEFAULT_RESOLVER_PRIVATE_KEY =
   "0xf623912686577ff1637a96581f2954966a96a8b4bc5710bb4ff52ff70af524b7"
 const ZERO_L1 = "0x0000000000000000000000000000000000000000"
-const ONE_ETH = 10n ** 18n
-const CAPS_RATE = ONE_ETH
-const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
+// Portal caps in raw token units at the wallet's 6-decimal USDC scale: 1 token/s, 500k global.
+const ONE_TOKEN = 10n ** 6n
+const CAPS_RATE = ONE_TOKEN
+const CAPS_GLOBAL_LIMIT = 500_000n * ONE_TOKEN
 
 // PCR0 for the sandbox's MockNitroValidator-backed TEE registration path. Sha384's 48-byte output
 // matches the enclave-attestation PCR0 slot exactly; this is the single source of truth the
@@ -286,6 +288,12 @@ async function ensureSandboxResolver(params: {
   pool: Address
   depositFeeStore: Address
   resolverGatewayUrl: string
+  /**
+   * The registry is shared across bands (adopted). The existing resolver record is the v4 band's,
+   * with a per-generation pool + gateway URL. Post-cutover the shared resolver should point at the
+   * canonical (v5) pool, so re-point it in place instead of failing on the mismatch.
+   */
+  adoptingShared?: boolean
 }): Promise<void> {
   const relayerKey = env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY) as Hex
   const publicClient = createPublicClient({
@@ -318,19 +326,37 @@ async function ensureSandboxResolver(params: {
         sameAddress(existing.depositPool, params.pool) &&
         sameAddress(existing.depositFeeStore, params.depositFeeStore)
       if (!staticFieldsMatch) {
-        throw new Error(
-          `Sandbox resolver record for ${account.address} already exists but does not match the manifest ` +
-            `(url=${existing.url}, pool=${existing.depositPool}, feeStore=${existing.depositFeeStore}). ` +
-            "Restart the sandbox or use a fresh L1_PRIVATE_KEY before regenerating sandbox.json.",
-        )
+        if (!params.adoptingShared) {
+          throw new Error(
+            `Sandbox resolver record for ${account.address} already exists but does not match the manifest ` +
+              `(url=${existing.url}, pool=${existing.depositPool}, feeStore=${existing.depositFeeStore}). ` +
+              "Restart the sandbox or use a fresh L1_PRIVATE_KEY before regenerating sandbox.json.",
+          )
+        }
+        // Shared registry (adopt path): re-point the resolver at this band's pool + gateway URL.
+        // The pool is the SIPA-derivation input; the URL must match the manifest or
+        // selectManifestSipaResolver fails closed (pool/feeStore can match and still throw).
+        if (!sameAddress(existing.depositPool, params.pool)) {
+          console.log(`Re-pointing shared resolver depositPool ${existing.depositPool} -> ${params.pool}...`)
+          await updateResolverDepositPool(walletClient as any, publicClient as any, params.registry, params.pool)
+        }
+        if (existing.url !== params.resolverGatewayUrl) {
+          console.log(
+            `Updating shared resolver gateway URL ${existing.url} -> ${params.resolverGatewayUrl}...`,
+          )
+          const hash = await walletClient.writeContract({
+            address: params.registry,
+            abi: RegistryAbi,
+            functionName: "updateResolverURL",
+            args: [params.resolverGatewayUrl],
+          } as any)
+          await publicClient.waitForTransactionReceipt({ hash })
+        }
       }
-      console.log(`Updating sandbox resolver L2 address ${existing.l2Address} -> ${l2Address}...`)
-      await updateResolverL2Address(
-        walletClient as any,
-        publicClient as any,
-        params.registry,
-        l2Address,
-      )
+      if (existing.l2Address.toLowerCase() !== l2Address.toLowerCase()) {
+        console.log(`Updating sandbox resolver L2 address ${existing.l2Address} -> ${l2Address}...`)
+        await updateResolverL2Address(walletClient as any, publicClient as any, params.registry, l2Address)
+      }
     }
     console.log(`Sandbox resolver record already registered for ${account.address}.`)
     return
@@ -421,9 +447,75 @@ export async function ensureSponsoredFpcPublished(params: {
   }
 }
 
+/**
+ * Deploy the band-invariant L1 contracts (the alternative to adopting them from a v4 manifest).
+ * Builds its own clients from the same relayer key the caller uses, so the deployer/owner match
+ * and the viem client types are the proven inferred ones.
+ */
+async function deploySharedContracts(c: {
+  l1RpcUrl: string
+  relayerKey: Hex
+  paymasterSignerKey: Hex
+  bundlerKey: Hex
+  domainOwnerKey: Hex
+}): Promise<SharedAddresses> {
+  console.log("Deploying L1 account/registry stack (shared)...")
+  const publicClient = createPublicClient({ chain: foundry, transport: http(c.l1RpcUrl) })
+  const deployer = privateKeyToAccount(c.relayerKey)
+  const walletClient = createWalletClient({ account: deployer, chain: foundry, transport: http(c.l1RpcUrl) })
+  const extendedClient = createExtendedL1Client([c.l1RpcUrl], c.relayerKey, foundry)
+  const owner = EthAddress.fromString(deployer.address)
+
+  const entryPoint = await deployCanonicalEntryPoint({ walletClient, publicClient })
+  const accountFactory = await deployOxideAccountFactory(walletClient, publicClient)
+  const paymaster = await deployOxidePaymaster(
+    walletClient,
+    publicClient,
+    entryPoint,
+    privateKeyToAccount(c.paymasterSignerKey).address,
+    privateKeyToAccount(c.bundlerKey).address,
+  )
+  await fundPaymaster(walletClient, publicClient, paymaster, parseEther("1"))
+  const { verifier, zkTranscriptLib } = await deployResolverVerifierAndZkTranscriptLib(
+    walletClient,
+    publicClient,
+  )
+  const { registry, sipaFactory } = await deployRegistryAndSIPAFactory(
+    walletClient,
+    publicClient,
+    verifier,
+    privateKeyToAccount(c.domainOwnerKey).address,
+  )
+  const depositFeeStore = await deployDepositFeeStore(extendedClient, owner)
+  const tokenHash = await walletClient.deployContract({
+    account: deployer,
+    chain: foundry,
+    abi: TestERC20Abi,
+    bytecode: TestERC20Bytecode,
+    args: ["USD Coin", "USDC", deployer.address],
+  })
+  const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
+  const token = tokenReceipt.contractAddress
+  if (!token) throw new Error("TestERC20 deployment returned no contract address")
+  const nitroValidator = await deployMockNitroValidator(extendedClient)
+  return {
+    token,
+    registry,
+    accountFactory,
+    paymaster,
+    sipaFactory,
+    depositFeeStore: depositFeeStore.toString(),
+    resolverProofVerifier: verifier,
+    zkTranscriptLib,
+    nitroValidator: nitroValidator.toString(),
+  }
+}
+
 async function deployLocalOxideSandbox(params: {
   l1RpcUrl: string
   aztecNodeUrl: string
+  /** Adopt these shared L1 contracts (from a v4 band manifest) instead of deploying them. */
+  adoptShared?: SharedAddresses
 }): Promise<OxideSandboxOutputs> {
   console.log("No complete OXIDE_SANDBOX_* output set found; deploying local oxide sandbox stack.")
 
@@ -484,41 +576,24 @@ async function deployLocalOxideSandbox(params: {
     )
   }
 
-  console.log("Deploying L1 account/registry stack...")
-  const entryPoint = await deployCanonicalEntryPoint({ walletClient, publicClient })
-  const accountFactory = await deployOxideAccountFactory(walletClient, publicClient)
-  const paymaster = await deployOxidePaymaster(
-    walletClient,
-    publicClient,
-    entryPoint,
-    privateKeyToAccount(paymasterSignerKey).address,
-    privateKeyToAccount(bundlerKey).address,
-  )
-  await fundPaymaster(walletClient, publicClient, paymaster, parseEther("1"))
-  const { verifier, zkTranscriptLib } = await deployResolverVerifierAndZkTranscriptLib(
-    walletClient,
-    publicClient,
-  )
-  const { registry, sipaFactory } = await deployRegistryAndSIPAFactory(
-    walletClient,
-    publicClient,
-    verifier,
-    privateKeyToAccount(domainOwnerKey).address,
-  )
-  const depositFeeStore = await deployDepositFeeStore(extendedClient, owner)
+  // Shared L1 contracts: adopt the v4 band's set (both bands then share one token/registry/
+  // factory set — the migration reclaim needs the exited token to be the v5 portal's underlying),
+  // or deploy fresh when running a standalone band.
+  const shared =
+    params.adoptShared ??
+    (await deploySharedContracts({
+      l1RpcUrl: params.l1RpcUrl,
+      relayerKey,
+      paymasterSignerKey,
+      bundlerKey,
+      domainOwnerKey,
+    }))
+  if (params.adoptShared) {
+    console.log(`Adopting shared L1 contracts (token ${shared.token}, registry ${shared.registry})`)
+  }
+  const token = shared.token
 
-  console.log("Deploying L1 token/portal/pool stack...")
-  const tokenHash = await walletClient.deployContract({
-    account: deployer,
-    chain: foundry,
-    abi: TestERC20Abi,
-    bytecode: TestERC20Bytecode,
-    args: ["USD Coin", "USDC", deployer.address],
-  })
-  const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
-  const token = tokenReceipt.contractAddress
-  if (!token) throw new Error("TestERC20 deployment returned no contract address")
-
+  console.log("Deploying L1 token/portal/pool stack (per-generation)...")
   const pool = await deployPool(
     extendedClient,
     EthAddress.fromString(l1.rollupAddress.toString()),
@@ -531,14 +606,14 @@ async function deployLocalOxideSandbox(params: {
   )
   // MockNitroValidator ignores attestation content entirely and returns pre-configured pointers
   // (set at registration time) rather than parsing a real Nitro attestation — so registerTee never
-  // reaches ICertManager and certManager stays unused/zero.
+  // reaches ICertManager and certManager stays unused/zero. nitroValidator is shared (adopted or
+  // deployed above); the portal binds to it.
   const certManager = EthAddress.fromString(ZERO_L1)
-  const nitroValidator = await deployMockNitroValidator(extendedClient)
   const portalContract = await deployOxidePortal(extendedClient, {
     owner,
     pool,
     certManager,
-    nitroValidator,
+    nitroValidator: EthAddress.fromString(shared.nitroValidator),
     underlying: EthAddress.fromString(token),
     registry: EthAddress.fromString(l1.registryAddress.toString()),
     rollupVersion: BigInt(nodeInfo.rollupVersion),
@@ -591,16 +666,16 @@ async function deployLocalOxideSandbox(params: {
   await wallet.stop()
 
   return {
-    token,
-    registry,
-    accountFactory,
-    paymaster,
-    sipaFactory,
-    depositFeeStore: depositFeeStore.toString(),
-    resolverProofVerifier: verifier,
-    zkTranscriptLib,
+    token: shared.token,
+    registry: shared.registry,
+    accountFactory: shared.accountFactory,
+    paymaster: shared.paymaster,
+    sipaFactory: shared.sipaFactory,
+    depositFeeStore: shared.depositFeeStore,
+    resolverProofVerifier: shared.resolverProofVerifier,
+    zkTranscriptLib: shared.zkTranscriptLib,
     certManager: certManager.toString(),
-    nitroValidator: nitroValidator.toString(),
+    nitroValidator: shared.nitroValidator,
     frozenNotesRefundVerifier: frozenNotesRefundVerifier.toString(),
     frozenDepositRefundVerifier: frozenDepositRefundVerifier.toString(),
     unprocessedDepositRefundVerifier: unprocessedDepositRefundVerifier.toString(),
@@ -611,6 +686,18 @@ async function deployLocalOxideSandbox(params: {
     l2SipaBroadcaster: l2SipaBroadcaster.address.toString(),
     rollupVersion: String(nodeInfo.rollupVersion),
   }
+}
+
+/** Load a manifest JSON from an http(s) URL or a local file path (adopt-shared source). */
+async function loadManifestJson(urlOrPath: string): Promise<unknown> {
+  if (/^https?:\/\//i.test(urlOrPath)) {
+    const res = await fetch(urlOrPath)
+    if (!res.ok) throw new Error(`adopt-shared: manifest fetch failed (${res.status}) at ${urlOrPath}`)
+    return res.json()
+  }
+  const path = resolve(urlOrPath)
+  if (!existsSync(path)) throw new Error(`adopt-shared: manifest file not found at ${path}`)
+  return JSON.parse(readFileSync(path, "utf8"))
 }
 
 function atomicWrite(path: string, content: string): void {
@@ -703,9 +790,16 @@ deployment and only writes config from those supplied addresses.`)
   const chainId = env("OXIDE_SANDBOX_CHAIN_ID", DEFAULT_CHAIN_ID)
   const manifestPath = resolve(String(values.manifestPath))
   const registryPath = resolve(String(values.registryPath))
+  // Partial adoption (U1): point the v5 band at the v4 band's manifest to reuse its shared L1
+  // contracts (token/registry/factories) and deploy only the per-generation set. Both bands then
+  // share one token, so the migration's exited v4 token IS the v5 portal's underlying.
+  const adoptSharedFrom = env("OXIDE_SANDBOX_ADOPT_SHARED_FROM")
+  const adoptShared = adoptSharedFrom
+    ? extractSharedAddresses(await loadManifestJson(adoptSharedFrom))
+    : undefined
   const outputs = allRequiredEnvPresent()
     ? envOutputs()
-    : await deployLocalOxideSandbox({ l1RpcUrl, aztecNodeUrl })
+    : await deployLocalOxideSandbox({ l1RpcUrl, aztecNodeUrl, adoptShared })
   const resolverGatewayUrl = requireHttpUrl(
     "OXIDE_SANDBOX_RESOLVER_GATEWAY_URL",
     `${hostUrl}:${port(5070)}/{sender}/{data}.json`,
@@ -718,6 +812,7 @@ deployment and only writes config from those supplied addresses.`)
     pool: outputs.pool as Address,
     depositFeeStore: outputs.depositFeeStore as Address,
     resolverGatewayUrl,
+    adoptingShared: Boolean(adoptShared),
   })
 
   // Single source of truth for the TEE PCR0: the mock enclave (env, U11) and the registration
