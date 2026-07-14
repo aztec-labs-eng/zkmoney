@@ -68,6 +68,20 @@ describe("paylinkRefundEligibility", () => {
     })
   })
 
+  it("not eligible when migrated", () => {
+    expect(paylinkRefundEligibility(baseRow({ isMigrated: true }), 3000)).toEqual({
+      eligible: false,
+      reason: "migrated",
+    })
+  })
+
+  it("claimed takes priority over migrated", () => {
+    expect(paylinkRefundEligibility(baseRow({ isClaimed: true, isMigrated: true }), 3000)).toEqual({
+      eligible: false,
+      reason: "claimed",
+    })
+  })
+
   it("not eligible for a non-PAY row (CLAIM_BACK)", () => {
     expect(
       paylinkRefundEligibility(

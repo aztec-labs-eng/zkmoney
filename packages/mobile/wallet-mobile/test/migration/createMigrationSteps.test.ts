@@ -8,9 +8,10 @@ import {
 } from "@obsidion/front-core"
 import {
   createMigrationSteps,
+  humanizeEscrowError,
   type CreateMigrationStepsArgs,
 } from "@/migration/createMigrationSteps"
-import type { MobileV4Prover } from "@/migration/v4StackDeps"
+import type { MobileV4Prover, MobileV4UnitOutcome } from "@/migration/v4StackDeps"
 import type { ExitBundleRequest, ExitBundleResult } from "@obsidion/core/types"
 
 const FROZEN_VERSION = 3702081260
@@ -20,6 +21,15 @@ const REQUEST = {
   type: "exit-request",
   l1Recipient: L1_RECIPIENT,
 } as unknown as ExitBundleRequest
+
+const accountOutcome = (over: Partial<MobileV4UnitOutcome> = {}): MobileV4UnitOutcome => ({
+  key: "account",
+  kind: "account",
+  outcome: "exited",
+  amount: "500",
+  landed: false,
+  ...over,
+})
 
 function mockProver(over: Partial<MobileV4Prover> = {}): MobileV4Prover {
   return {
@@ -32,6 +42,7 @@ function mockProver(over: Partial<MobileV4Prover> = {}): MobileV4Prover {
       signature: { toString: () => "0x" + "88".repeat(65) },
     }),
     withdrawalLanded: async () => false,
+    unitOutcomes: async () => [accountOutcome()],
     submitWithdrawal: async () => "0x" + "77".repeat(32),
     isProvingAvailable: () => true,
     ...over,
@@ -70,6 +81,7 @@ describe("createMigrationSteps", () => {
     const s = steps({
       prover: mockProver({
         enumerateFrozenNotes: async () => ({ noteCount: 0, totalAmount: "0" }),
+        unitOutcomes: async () => [accountOutcome({ outcome: "empty", amount: "0" })],
       }),
     })
     expect((await s.buildExit(rec())).amount).toBe("0")
@@ -190,5 +202,230 @@ describe("createMigrationSteps", () => {
       () => 0,
     )
     expect(final.phase).toBe("done")
+  })
+})
+
+describe("createMigrationSteps — escrow exit units", () => {
+  beforeEach(() => clearGenerationStacks())
+
+  /**
+   * A stateful prover fake for the multi-unit shape: submit lands every exited unit,
+   * unitOutcomes reflects live landed state (like the runtime's chain reads).
+   */
+  function unitProver(initial: MobileV4UnitOutcome[], over: Partial<MobileV4Prover> = {}) {
+    const outcomes = initial.map((o) => ({ ...o }))
+    const exited = () => outcomes.filter((o) => o.outcome === "exited")
+    const noteCount = exited().filter((o) => !o.landed).length
+    const submitWithdrawal = vi.fn(async () => {
+      for (const o of exited()) o.landed = true
+      return "0x" + "77".repeat(32)
+    })
+    const prover = mockProver({
+      enumerateFrozenNotes: async () => ({
+        noteCount,
+        totalAmount: exited()
+          .filter((o) => !o.landed)
+          .reduce((s, o) => s + BigInt(o.amount), 0n)
+          .toString(),
+      }),
+      unitOutcomes: async () => outcomes.map((o) => ({ ...o })),
+      withdrawalLanded: async () => exited().length > 0 && exited().every((o) => o.landed),
+      submitWithdrawal,
+      ...over,
+    })
+    return { prover, submitWithdrawal, outcomes }
+  }
+
+  const escrow = (key: string, over: Partial<MobileV4UnitOutcome> = {}): MobileV4UnitOutcome => ({
+    key,
+    kind: "escrow",
+    outcome: "exited",
+    amount: "10",
+    landed: false,
+    ...over,
+  })
+
+  // AE1: account 100 + two escrows of 10 — record amount is the raw aggregate "120".
+  it("aggregates account + escrow amounts into the record total (AE1)", async () => {
+    const { prover } = unitProver([
+      accountOutcome({ amount: "100" }),
+      escrow("0xa"),
+      escrow("0xb"),
+    ])
+    const s = steps({ prover })
+    expect((await s.buildExit(rec())).amount).toBe("120")
+  })
+
+  // AE2/F2: zero account notes + one escrow unit — the run walks to done on the escrow alone.
+  it("escrow-only migration reaches done with the escrow amount (AE2)", async () => {
+    const seedDepositRecord = vi.fn(async () => {})
+    const markMigrated = vi.fn(async () => true)
+    const { prover, submitWithdrawal } = unitProver([
+      accountOutcome({ outcome: "empty", amount: "0" }),
+      escrow("0xa"),
+    ])
+    const s = steps({
+      prover,
+      reclaimDeps: { resolveOwnSipaAddress: async () => "0xSIPA", seedDepositRecord },
+      markMigrated,
+    })
+    const final = await advanceMigration(
+      rec(),
+      s,
+      async () => {},
+      () => 0,
+    )
+    expect(final.phase).toBe("done")
+    expect(final.amount).toBe("10")
+    expect(submitWithdrawal).toHaveBeenCalledTimes(1)
+    expect(seedDepositRecord).toHaveBeenCalledWith("0xSIPA", "10")
+    expect(markMigrated).toHaveBeenCalledWith("0xa")
+  })
+
+  // AE7: nothing exitable anywhere — done with amount 0, no submit, no seed.
+  it("zero-exitable run completes done with amount 0 and no L1 tx (AE7)", async () => {
+    const seedDepositRecord = vi.fn(async () => {})
+    const { prover, submitWithdrawal } = unitProver([
+      accountOutcome({ outcome: "empty", amount: "0" }),
+      escrow("0xa", { outcome: "empty", amount: "0" }),
+    ])
+    const s = steps({
+      prover,
+      reclaimDeps: { resolveOwnSipaAddress: async () => "0xSIPA", seedDepositRecord },
+    })
+    const final = await advanceMigration(
+      rec(),
+      s,
+      async () => {},
+      () => 0,
+    )
+    expect(final.phase).toBe("done")
+    expect(final.amount).toBe("0")
+    expect(submitWithdrawal).not.toHaveBeenCalled()
+    expect(seedDepositRecord).not.toHaveBeenCalled()
+  })
+
+  // AE4/AE6: resume with everything landed — no re-submit, and the landed escrow rows flip.
+  it("landed resume skips submit and re-asserts migrated flips (AE4/AE6)", async () => {
+    const markMigrated = vi.fn(async () => true)
+    const { prover, submitWithdrawal } = unitProver([
+      accountOutcome({ landed: true }),
+      escrow("0xa", { landed: true }),
+      escrow("0xempty", { outcome: "empty", amount: "0" }),
+    ])
+    const s = steps({
+      prover,
+      reclaimDeps: { resolveOwnSipaAddress: async () => "0xSIPA", seedDepositRecord: async () => {} },
+      markMigrated,
+    })
+    const final = await advanceMigration(
+      rec(),
+      s,
+      async () => {},
+      () => 0,
+    )
+    expect(final.phase).toBe("done")
+    expect(submitWithdrawal).not.toHaveBeenCalled()
+    // R15: only the exited-and-landed escrow is ever flipped — never the empty unit, never
+    // the account. The row is flipped on every landed pass (withdrawing + the reclaim
+    // re-assert); markMigrated is monotonic so the repeats are harmless no-ops.
+    const flipped = new Set(markMigrated.mock.calls.map((c) => c[0]))
+    expect([...flipped]).toEqual(["0xa"])
+    // Re-driving withdrawing re-asserts the same flip (monotonicity is the U1 flip's job).
+    markMigrated.mockClear()
+    await s.withdrawalLanded(rec())
+    expect(markMigrated.mock.calls.map((c) => c[0])).toEqual(["0xa"])
+  })
+
+  it("a failing migrated flip is non-fatal (re-asserted next pass)", async () => {
+    const markMigrated = vi.fn(async () => {
+      throw new Error("storage locked")
+    })
+    const { prover } = unitProver([escrow("0xa", { landed: true })])
+    const s = steps({ prover, markMigrated })
+    await expect(s.withdrawalLanded(rec())).resolves.toBe(true)
+  })
+
+  // Flip-liveness (review finding): a landed escrow row flips even when a sibling unit is
+  // still un-landed (aggregate withdrawalLanded false). Prior behavior gated the flip on the
+  // aggregate, so the landed row's isMigrated was starved on every retry while the sibling failed.
+  it("flips a landed row on a partial-landing pass (aggregate not landed)", async () => {
+    const markMigrated = vi.fn(async () => true)
+    const prover = mockProver({
+      unitOutcomes: async () => [
+        accountOutcome({ landed: true }),
+        escrow("0xlanded", { landed: true }),
+        escrow("0xpending", { landed: false }),
+      ],
+      // Aggregate: NOT everything landed (0xpending outstanding).
+      withdrawalLanded: async () => false,
+    })
+    const s = steps({ prover, markMigrated })
+    const landed = await s.withdrawalLanded(rec())
+    expect(landed).toBe(false)
+    // The landed escrow flips; the pending one and the account do not.
+    expect(markMigrated.mock.calls.map((c) => c[0])).toEqual(["0xlanded"])
+  })
+
+  // A post-submit L1-read failure must not fail a record whose refunds already landed or
+  // drop the exitTxRef — the flip re-asserts later instead.
+  it("a post-submit row-flip read failure does not fail submitWithdrawal", async () => {
+    let call = 0
+    const prover = mockProver({
+      unitOutcomes: async () => {
+        // First call (steps.withdrawalLanded gate before submit) succeeds; the post-submit
+        // call throws.
+        if (++call >= 2) throw new Error("L1 read hiccup")
+        return [accountOutcome()]
+      },
+      submitWithdrawal: async () => "0x" + "77".repeat(32),
+    })
+    const s = steps({ prover, markMigrated: vi.fn(async () => true) })
+    const out = await s.submitWithdrawal(rec())
+    expect(out.exitTxRef).toBe("0x" + "77".repeat(32))
+  })
+
+  // KTD7: an escrow failure fails the record with human copy; the tx hash stays for support.
+  it("escrow failure surfaces human-readable copy in the record error", async () => {
+    const failing = mockProver({
+      unitOutcomes: async () => {
+        throw new Error("v4 exit: paylink 0x12345678…: proving failed")
+      },
+    })
+    const s = steps({
+      prover: failing,
+      describePaylink: async (prefix) => (prefix === "0x12345678" ? "to alice ($10)" : null),
+    })
+    const persisted: MigrationRecord[] = []
+    const final = await advanceMigration(
+      rec(),
+      s,
+      async (r) => void persisted.push(r),
+      () => 0,
+    )
+    expect(final.phase).toBe("failed")
+    expect(final.failedFrom).toBe("exiting")
+    expect(final.error).toContain("to alice ($10)")
+    expect(final.error).toContain("0x12345678")
+  })
+})
+
+describe("humanizeEscrowError", () => {
+  it("rewrites a runtime escrow failure with the row's human label", async () => {
+    const out = await humanizeEscrowError(
+      "v4 exit: paylink 0x12345678…: parse failed",
+      async () => "to bob ($25)",
+    )
+    expect(out).toBe("Couldn't migrate the paylink to bob ($25). Tap retry to try again. (0x12345678…)")
+  })
+
+  it("passes non-escrow errors and unknown rows through verbatim", async () => {
+    expect(await humanizeEscrowError("rpc down", async () => "to bob")).toBe("rpc down")
+    expect(
+      await humanizeEscrowError("v4 exit: paylink 0x12345678…: boom", async () => null),
+    ).toBe("v4 exit: paylink 0x12345678…: boom")
+    expect(await humanizeEscrowError("v4 exit: paylink 0x12345678…: boom", undefined)).toBe(
+      "v4 exit: paylink 0x12345678…: boom",
+    )
   })
 })

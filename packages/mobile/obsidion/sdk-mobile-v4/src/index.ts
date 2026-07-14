@@ -30,4 +30,6 @@ export type {
   V4ExitEnumeration,
   V4ExitProofMaterial,
   V4ExitRuntime,
+  V4ExitUnitOutcome,
+  V4PaylinkDescriptor,
 } from "./exitRuntime.js"

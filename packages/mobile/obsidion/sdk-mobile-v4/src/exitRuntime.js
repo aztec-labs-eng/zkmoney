@@ -1,14 +1,17 @@
 /**
  * Frozen-v4 exit runtime — the device-side implementation behind wallet-mobile's
  * MobileV4Prover. Boots the frozen v4 wallet/PXE against the v4 store, re-establishes
- * the account, and drives the refund-era frozen-notes escape end to end:
- * enumerate (getRefundableFrozenNotes) → prove (buildFrozenNotesRefundProof with a
- * RemoteTeeSigner co-signature) → submit (refundFrozenNotes from the stealth EOA).
+ * the account, and drives the refund-era frozen-notes escape end to end as a list of
+ * EXIT UNITS — the account unit plus one per eligible paylink escrow:
+ * enumerate/discover → prove (buildFrozenNotesRefundProof with a RemoteTeeSigner
+ * co-signature) → submit (refundFrozenNotes, per un-landed unit).
  *
  * L1 reads (freeze archive, TEE binding, spent-nullifier checks) use a read-only client;
- * the single L1 write (refundFrozenNotes) uses a wallet client built from the stealth
- * scalar — recipient == signer == stealth EOA, tip 0 (the permissionless self-service
- * refund). The stealth scalar is a spendable secret: it is never logged.
+ * the L1 writes (refundFrozenNotes per unit) use a wallet client built from the stealth
+ * scalar — the signer only; every proof binds the caller-resolved l1Recipient (the user's
+ * own v5 SIPA address), tip 0 (the permissionless self-service refund). The stealth
+ * scalar, the paylink descriptor links, and the tagging secrets are spendable secrets:
+ * none of them is ever logged — log only txHash/row-key identifiers.
  *
  * v4-origin on purpose (JS-with-.d.ts, like prover-mobile-v4): every @aztec/@obsidion/
  * @oxide import below resolves into generations/v4/node_modules via the Metro resolver,
@@ -19,6 +22,8 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { TxHash } from "@aztec/stdlib/tx"
+import { siloNoteHash, computeUniqueNoteHash } from "@aztec/stdlib/hash"
 import { getPXEConfig } from "@aztec/pxe/config"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { OxidePortalContract } from "@oxide/l1-contracts"
@@ -34,7 +39,15 @@ import {
   ObsidionAlphaTestWallet,
   ContractService,
   DEFAULT_CONTRACTS,
+  PaylinkService,
+  derivePaylinkKeys,
+  registerPaylinkContractWithKeys,
 } from "@obsidion/sdk-impl-v4"
+// Deep import: the resolver isn't on the v4 sdk snapshot's exports map (only the paylinkKeys
+// helpers are barrel-re-exported). Resolves via generationV4Resolver's non-exports path-join
+// fallback — the only loader for this v4-origin module — same reason v4-exit.test.ts reaches it
+// by a relative path.
+import { makePaylinkSpendMetadataResolver } from "@obsidion/sdk-impl-v4/dist/services/paylink/paylinkSpendMetadata.js"
 import { NodeContractServiceStorage } from "@obsidion/contracts"
 import { foundry, sepolia } from "viem/chains"
 
@@ -44,6 +57,9 @@ const READ_ONLY_L1_KEY = "0x0000000000000000000000000000000000000000000000000000
 
 const ARCHIVE_RESOLVE_ATTEMPTS = 10
 const ARCHIVE_RESOLVE_DELAY_MS = 3_000
+
+// Mirror of aztec-nr NoteStage::SETTLED — any note read out of the note store lives in the tree.
+const NOTE_STAGE_SETTLED = 3
 
 /**
  * Enumerate the candidate frozen notes for this owner and compute each note's
@@ -87,6 +103,11 @@ async function enumerateCandidateNotes(contract, owner, resolveSpendMetadata) {
   }))
   const notes = collectTokenEffects(contract.address, effects).nullifiedNotes
   console.log(`[v4exit] ${notes.length} nullified-note candidates; computing nullifiers…`)
+  return withNullifiers(notes, contract.address, resolveSpendMetadata)
+}
+
+/** Pair each NullificationEffectData with its siloed nullifier via the owner's resolver. */
+async function withNullifiers(notes, tokenAddress, resolveSpendMetadata) {
   return Promise.all(
     notes.map(async (note, i) => {
       let step = "resolveSpendMetadata"
@@ -95,7 +116,7 @@ async function enumerateCandidateNotes(contract, owner, resolveSpendMetadata) {
         step = "computeNoteNullifier"
         const nullifier = await computeNoteNullifier(
           note.provenNoteHash,
-          contract.address,
+          tokenAddress,
           spendMeta.masterNullifierHidingKey,
         )
         return { note, nullifier }
@@ -108,16 +129,61 @@ async function enumerateCandidateNotes(contract, owner, resolveSpendMetadata) {
 }
 
 /**
+ * Discover an unclaimed paylink's escrowed AssertedToken note(s) straight from the PXE
+ * note store and reconstruct the NullificationEffectData the refund proof consumes —
+ * WITHOUT simulating a spend (a paylink has no account entrypoint to simulate through).
+ * Inlined from packages/sdk/src/services/paylink/paylinkEscrowNotes.ts (the v5-tree
+ * adapter, not present in the v4 snapshot) — keep the two in step. Packed AssertedNote
+ * items: [0] amount [1] randomness [2..5] K1 signature {sLo,sHi,rLo,rHi}. Realm-free
+ * mirror of the field mapping: wallet-mobile v4ProverRuntime.noteDaoToNullificationEffectFields.
+ */
+async function discoverEscrowNotes(pxe, tokenAddress, paylinkAddress, scopes) {
+  if (typeof pxe.syncContractNotes !== "function") {
+    throw new Error(
+      "v4 exit: PXE.syncContractNotes is missing — the v4 snapshot's pxe patch was not applied",
+    )
+  }
+  const daos = await pxe.syncContractNotes(tokenAddress, scopes, { owner: paylinkAddress })
+  const escrow = daos.filter((d) => d.owner.equals(paylinkAddress))
+  const notes = await Promise.all(
+    escrow.map(async (dao) => {
+      const items = dao.note.items
+      if (items.length < 6) {
+        throw new Error(`v4 exit: expected >=6 packed AssertedNote fields, got ${items.length}`)
+      }
+      const siloedNoteHash = await siloNoteHash(tokenAddress, dao.noteHash)
+      const provenNoteHash = await computeUniqueNoteHash(dao.noteNonce, siloedNoteHash)
+      return {
+        amount: items[0],
+        owner: dao.owner,
+        randomness: items[1],
+        storageSlot: dao.storageSlot,
+        provenNoteHash,
+        metadataStage: NOTE_STAGE_SETTLED,
+        metadataMaybeNoteNonce: dao.noteNonce,
+        // Wire order matches Noir Signature { s_lo, s_hi, r_lo, r_hi }.
+        signature: { sLo: items[2], sHi: items[3], rLo: items[4], rHi: items[5] },
+        creationTxHash: dao.txHash,
+      }
+    }),
+  )
+  // A fully-claimed/spent escrow has no active notes; a zero-amount note can't be exited.
+  return notes.filter((n) => n.amount.toBigInt() > 0n)
+}
+
+/**
  * The refundable subset of the candidates: drop notes whose nullifier is already
  * spent on L1, then cap to MAX_FROZEN_NOTES_PER_REFUND per round. These are the
  * notes the proof is built over.
  *
- * This module (candidate-vs-refundable split, cache-or-reprove in ensureProof, the
- * withdrawalLanded candidate-nullifier check, the tip-0 submit) is v4-realm and can't run
- * under vitest; its algorithm is unit-tested via the realm-free MIRROR in
+ * This module (candidate-vs-refundable split, per-unit cache-or-reprove, the
+ * per-unit landed candidate-nullifier check, the landed-skip submit loop, the tip-0
+ * submit, the escrow note-field mapping) is v4-realm and can't run under vitest; its
+ * algorithms are unit-tested via the realm-free MIRRORS in
  * wallet-mobile/src/migration/v4ProverRuntime.ts (selectRefundableNotes / resolveExitProof /
- * landedFromCandidates / buildRefundSubmitArgs). Keep the two in step — if you change the
- * shape here, update that mirror and its test.
+ * landedFromCandidates / buildRefundSubmitArgs / noteDaoToNullificationEffectFields /
+ * unitLanded / allUnitsLanded / selectUnitsToSubmit / aggregateExitTotal / rowsToFlip).
+ * Keep the two in step — if you change the shape here, update that mirror and its test.
  */
 async function refundableFromCandidates(portal, candidates) {
   const spent = await Promise.all(candidates.map((c) => portal.isRefundNullifierSpent(c.nullifier)))
@@ -189,13 +255,17 @@ export async function createV4ExitRuntime(args) {
   console.log("[v4exit] token instance registered in the v4 PXE")
   const token = await Contract.at(tokenAddress, tokenArtifact, wallet)
 
+  // Thin PaylinkService for reconstructPaylinkContract only — that path touches
+  // wallet + contractService, never tokenService/registry.
+  const paylinkService = new PaylinkService(wallet, account, undefined, contractService, undefined, undefined)
+
   const chain = args.l1ChainId === sepolia.id ? sepolia : foundry
   const l1Client = createExtendedL1Client([args.l1RpcUrl], READ_ONLY_L1_KEY, chain)
   const portal = new OxidePortalContract(l1Client, args.portalAddress)
 
-  // Write path (submitRefund only): a wallet client keyed by the stealth scalar.
-  // Recipient == signer == stealth EOA, so the tx delivers funds only to their
-  // owner. The scalar is a spendable secret — build the client, never log the key.
+  // Write path (submitWithdrawal only): a wallet client keyed by the stealth scalar.
+  // The recipient is the caller-resolved SIPA address bound into each proof; the
+  // stealth EOA only pays gas. The scalar is a spendable secret — never log the key.
   const writeClient = createExtendedL1Client([args.l1RpcUrl], args.stealthKey, chain)
   const writePortal = new OxidePortalContract(writeClient, args.portalAddress)
 
@@ -205,32 +275,118 @@ export async function createV4ExitRuntime(args) {
   const teeSigner = await RemoteTeeSigner.connect(args.enclaveUrl, portal)
   console.log("[v4exit] RemoteTeeSigner connected")
 
-  let cachedNotes = []
-  // Pre-spent-filter nullifiers for the current frozen state, memoized. Survives a
-  // landed refund (the refundable set does not), so the landed-check has evidence
-  // to read even on a fresh boot at `withdrawing`.
-  let cachedCandidateNullifiers = null
-  // Last built proof material + its l1Recipient. Warm within a single process
-  // (exiting → withdrawing share the memoized runtime); cold on restart, forcing
-  // a re-prove before submit.
-  let cachedProof = null
+  const descriptors = args.paylinkDescriptors ?? []
 
-  // Enumerate candidates, memoize their nullifiers, and derive the refundable set.
-  async function runEnumeration() {
-    const enumerated = await enumerateCandidateNotes(token, account.getAddress(), resolveSpendMetadata)
-    cachedCandidateNullifiers = enumerated.map((c) => c.nullifier)
-    cachedNotes = await refundableFromCandidates(portal, enumerated)
-    return cachedNotes
+  // Exit units: the account unit plus one per paylink descriptor. Each carries its
+  // own candidates (pre-spent-filter, the landed evidence), refundable notes, and
+  // proof material. Built by runEnumeration; null until then. All v4-realm material
+  // stays inside this closure — only strings/booleans/amount strings cross out.
+  let units = null
+
+  // Reconstruct one paylink in-realm from its descriptor and discover its escrow
+  // notes. Never log the link or tagging secret — identify the unit by txHash only,
+  // and keep both out of the thrown message (a foreign/malformed taggingSecret makes
+  // Fr.fromString embed it in its error) so nothing secret reaches the record.
+  async function buildEscrowUnit(descriptor) {
+    const short = String(descriptor.txHash).slice(0, 10)
+    let step = "parse"
+    try {
+      const parsed = await PaylinkService.parsePaylinkUrl(descriptor.link)
+      step = "deriveKeys"
+      const keyMaterial = await derivePaylinkKeys({
+        secretKey: parsed.secret,
+        taggingSecret: Fr.fromString(descriptor.taggingSecret),
+      })
+      step = "reconstruct"
+      const { instance } = await paylinkService.reconstructPaylinkContract(
+        parsed.paylinkType,
+        parsed.secret,
+        parsed.initHash,
+        keyMaterial.publicKeys,
+      )
+      const artifact = await contractService.getArtifactForContract(parsed.paylinkType)
+      // Re-register with the FULL key material (reconstruct registers without the
+      // tagging key) so the escrow note decrypts under the paylink scope.
+      step = "register"
+      await registerPaylinkContractWithKeys({ wallet, instance, artifact, keyMaterial })
+      step = "discover"
+      const escrowNotes = await discoverEscrowNotes(wallet.pxe, token.address, instance.address, [
+        instance.address,
+        account.getAddress(),
+      ])
+      console.log(`[v4exit] escrow unit ${short}…: ${escrowNotes.length} note(s) discovered`)
+      const resolver = makePaylinkSpendMetadataResolver(
+        instance,
+        TxHash.fromString(parsed.txHash),
+        keyMaterial,
+      )
+      const candidates = await withNullifiers(escrowNotes, token.address, resolver)
+      return { key: descriptor.txHash, kind: "escrow", resolver, candidates, notes: [], proof: null }
+    } catch (err) {
+      // Log the class name + step only — never err.message/stack (it can carry the
+      // descriptor's link or tagging secret) and never the descriptor itself.
+      console.error(`[v4exit] escrow unit ${short}… failed at ${step}: ${err?.name ?? "Error"}`)
+      throw new Error(`v4 exit: paylink ${short}… failed at ${step}`)
+    }
   }
 
-  // Build the escape-door proof over the refundable set and cache it. v4-realm
-  // material never leaves this closure — submitWithdrawal consumes it in-realm.
-  async function buildProofInternal(l1Recipient) {
-    if (cachedNotes.length === 0) {
-      throw new Error("v4 exit: no enumerated notes — call enumerateFrozenNotes first")
+  // Enumerate every unit's candidates and derive its refundable set. A per-descriptor
+  // build failure (unparseable link, reconstruct/discover error, codec divergence, a
+  // v5-era row that passed local eligibility) DROPS that escrow unit with a warning —
+  // it must not abort the account exit or sibling escrows (same skip-not-fail philosophy
+  // as the front-core decode gate). A prove/submit failure later still fails the record.
+  async function runEnumeration() {
+    const accountCandidates = await enumerateCandidateNotes(
+      token,
+      account.getAddress(),
+      resolveSpendMetadata,
+    )
+    const built = [
+      { key: "account", kind: "account", resolver: resolveSpendMetadata, candidates: accountCandidates, notes: [], proof: null },
+    ]
+    for (const descriptor of descriptors) {
+      try {
+        built.push(await buildEscrowUnit(descriptor))
+      } catch (err) {
+        console.warn(`[v4exit] escrow unit skipped (build failed): ${err?.message ?? "unknown"}`)
+      }
+    }
+    for (const unit of built) {
+      unit.notes = unit.candidates.length
+        ? await refundableFromCandidates(portal, unit.candidates)
+        : []
+    }
+    units = built
+    return units
+  }
+
+  async function ensureUnits() {
+    if (units === null) await runEnumeration()
+    return units
+  }
+
+  // Per-unit landed evidence: EVERY candidate nullifier is spent on L1. Candidate
+  // (pre-spent-filter) evidence survives landing. Requiring all — not just the first —
+  // means a unit with more candidates than MAX_FROZEN_NOTES_PER_REFUND (one round only
+  // refunds a capped slice) reads landed exactly when nothing refundable remains, never
+  // after a first partial round (which would strand notes, overstate the amount, and
+  // mis-flip the row). Empty units are never landed. Mirror: v4ProverRuntime.unitLanded.
+  async function unitLanded(unit) {
+    if (unit.candidates.length === 0) return false
+    const spent = await Promise.all(
+      unit.candidates.map((c) => portal.isRefundNullifierSpent(c.nullifier)),
+    )
+    return spent.every(Boolean)
+  }
+
+  // Build the escape-door proof over one unit's refundable set and cache it on the
+  // unit. v4-realm material never leaves this closure — submitWithdrawal consumes it.
+  async function buildUnitProof(unit, l1Recipient) {
+    if (unit.proof && unit.proof.l1Recipient === l1Recipient) return unit.proof.material
+    if (unit.notes.length === 0) {
+      throw new Error(`v4 exit: unit ${unit.key} has no refundable notes to prove`)
     }
     const frozenRoot = await portal.getFreezeArchive()
-    console.log(`[v4exit] freeze archive root: ${frozenRoot.toString()}`)
     if (frozenRoot.equals(Fr.ZERO)) {
       throw new Error(
         "v4 exit: the frozen portal has not been frozen on L1 yet — freeze it " +
@@ -251,34 +407,51 @@ export async function createV4ExitRuntime(args) {
       }
     }
 
-    console.log(`[v4exit] archive resolved; building frozen-notes refund proof for ${cachedNotes.length} notes…`)
+    console.log(`[v4exit] building refund proof for unit ${unit.key} (${unit.notes.length} notes)…`)
     const { proof, finalization } = await frozenNotesApi.buildFrozenNotesRefundProof(portal, {
       node,
       signer: teeSigner,
       l2Token: token.address,
       archive,
       l1Recipient: EthAddress.fromString(l1Recipient),
-      notes: cachedNotes,
+      notes: unit.notes,
       processorTip: 0n,
-      resolveSpendMetadata,
+      resolveSpendMetadata: unit.resolver,
     })
 
-    const amount = cachedNotes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n)
+    const amount = unit.notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n)
     const material = {
       amount,
       proof: new Uint8Array(proof),
       nullifiers: finalization.nullifiers,
       signature: finalization.signature,
     }
-    cachedProof = { l1Recipient, material }
+    unit.proof = { l1Recipient, material }
     return material
   }
 
-  // Proof material for l1Recipient: cache hit, or enumerate-then-prove on a cold boot.
-  async function ensureProof(l1Recipient) {
-    if (cachedProof && cachedProof.l1Recipient === l1Recipient) return cachedProof.material
-    if (cachedNotes.length === 0) await runEnumeration()
-    return buildProofInternal(l1Recipient)
+  // Prove every nonempty, un-landed unit for l1Recipient. Returns the aggregate
+  // amount plus the first proven unit's material for the observability DTO.
+  async function buildAllProofs(l1Recipient) {
+    const all = await ensureUnits()
+    let aggregate = 0n
+    let first = null
+    for (const unit of all) {
+      if (unit.candidates.length === 0) continue
+      // Check-before-reprove: a landed unit never re-proves (or re-submits).
+      if (await unitLanded(unit)) {
+        console.log(`[v4exit] unit ${unit.key} already landed — skipping prove`)
+        continue
+      }
+      const material = await buildUnitProof(unit, l1Recipient)
+      aggregate += material.amount
+      if (!first) first = material
+    }
+    if (!first) {
+      throw new Error("v4 exit: no un-landed notes to prove — nothing to exit this round")
+    }
+    // Observability shape matches the single-proof DTO: aggregate amount, first proof bytes.
+    return { ...first, amount: aggregate }
   }
 
   return {
@@ -290,46 +463,79 @@ export async function createV4ExitRuntime(args) {
     },
 
     async enumerateFrozenNotes() {
-      console.log("[v4exit] getRefundableFrozenNotes (withdraw simulation — may prompt auth)…")
-      await runEnumeration()
-      const totalAmount = cachedNotes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n)
-      return { noteCount: cachedNotes.length, totalAmount: totalAmount.toString() }
-    },
-
-    // Proves the refundable notes for `l1Recipient` (the exit-proof leg / onProof).
-    async buildProof(l1Recipient) {
-      return buildProofInternal(l1Recipient)
-    },
-
-    // True once the refund landed on L1: the first CANDIDATE nullifier is spent.
-    // Candidate (not refundable) evidence survives landing — the refundable set is
-    // empty afterward. Reads via the read-only portal (no write, no key). Enumerates
-    // candidates on a cold boot; returns false when there is nothing to migrate.
-    async withdrawalLanded() {
-      if (cachedCandidateNullifiers === null) {
-        cachedCandidateNullifiers = (
-          await enumerateCandidateNotes(token, account.getAddress(), resolveSpendMetadata)
-        ).map((c) => c.nullifier)
-      }
-      if (cachedCandidateNullifiers.length === 0) return false
-      return portal.isRefundNullifierSpent(cachedCandidateNullifiers[0])
-    },
-
-    // Submit the escape-door proof to the frozen portal from the stealth EOA (tip 0).
-    // Uses the warm cache, or re-proves on a cold boot. Returns the L1 tx hash.
-    async submitWithdrawal(l1Recipient) {
-      const material = await ensureProof(l1Recipient)
-      console.log(`[v4exit] submitting refundFrozenNotes (amount ${material.amount}, tip 0)…`)
-      const { receipt } = await writePortal.refundFrozenNotes(
-        EthAddress.fromString(l1Recipient),
-        material.amount,
+      console.log("[v4exit] enumerating exit units (withdraw simulation — may prompt auth)…")
+      const all = await runEnumeration()
+      const noteCount = all.reduce((sum, u) => sum + u.notes.length, 0)
+      const totalAmount = all.reduce(
+        (sum, u) => sum + u.notes.reduce((s, n) => s + n.amount.toBigInt(), 0n),
         0n,
-        material.nullifiers,
-        Buffer.from(material.proof),
-        material.signature,
-        { waitForReceipt: true },
       )
-      return receipt?.transactionHash ?? receipt?.txHash ?? null
+      console.log(`[v4exit] ${all.length} unit(s), ${noteCount} refundable note(s), total=${totalAmount}`)
+      return { noteCount, totalAmount: totalAmount.toString() }
+    },
+
+    // Proves every un-landed unit for `l1Recipient` (the exit-proof leg / onProof).
+    async buildProof(l1Recipient) {
+      return buildAllProofs(l1Recipient)
+    },
+
+    // True once EVERY nonempty unit's refund landed on L1 (per-unit first-candidate
+    // spentness — candidate evidence survives landing; the refundable set does not).
+    // Enumerates on a cold boot; false when there is nothing to migrate.
+    async withdrawalLanded() {
+      const all = await ensureUnits()
+      const nonempty = all.filter((u) => u.candidates.length > 0)
+      if (nonempty.length === 0) return false
+      for (const unit of nonempty) {
+        if (!(await unitLanded(unit))) return false
+      }
+      return true
+    },
+
+    // Per-unit outcomes for the wiring layer: which escrow rows exited and landed
+    // (drives the migrated row flip), which were empty (skipped, row untouched).
+    // Amounts are candidate sums (survive landing). The account unit reports under
+    // the key "account".
+    async unitOutcomes() {
+      const all = await ensureUnits()
+      return Promise.all(
+        all.map(async (unit) => ({
+          key: unit.key,
+          kind: unit.kind,
+          outcome: unit.candidates.length > 0 ? "exited" : "empty",
+          amount: unit.candidates.reduce((s, c) => s + c.note.amount.toBigInt(), 0n).toString(),
+          landed: await unitLanded(unit),
+        })),
+      )
+    },
+
+    // Submit each un-landed unit's escape-door proof to the frozen portal from the
+    // stealth EOA (tip 0, recipient = the bound SIPA address). Uses each unit's warm
+    // cache, or re-proves on a cold boot — landed checks run first (R11). Returns
+    // the last submitted L1 tx hash, or null when every unit was already landed.
+    async submitWithdrawal(l1Recipient) {
+      const all = await ensureUnits()
+      let lastTxHash = null
+      for (const unit of all) {
+        if (unit.candidates.length === 0) continue
+        if (await unitLanded(unit)) {
+          console.log(`[v4exit] unit ${unit.key} already landed — skipping submit`)
+          continue
+        }
+        const material = await buildUnitProof(unit, l1Recipient)
+        console.log(`[v4exit] submitting refundFrozenNotes for unit ${unit.key} (amount ${material.amount}, tip 0)…`)
+        const { receipt } = await writePortal.refundFrozenNotes(
+          EthAddress.fromString(l1Recipient),
+          material.amount,
+          0n,
+          material.nullifiers,
+          Buffer.from(material.proof),
+          material.signature,
+          { waitForReceipt: true },
+        )
+        lastTxHash = receipt?.transactionHash ?? receipt?.txHash ?? lastTxHash
+      }
+      return lastTxHash
     },
   }
 }

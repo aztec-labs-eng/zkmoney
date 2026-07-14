@@ -19,6 +19,7 @@ vi.mock("../../modules/noir-prover", () => ({ setHonkGeneration: () => {} }))
 
 import {
   makeDeviceV4Prover,
+  ALREADY_LANDED_EXIT_REF,
   type BootedRuntime,
   type DeviceV4ProverDeps,
 } from "@/migration/mobileV4Prover"
@@ -120,5 +121,36 @@ describe("mobileV4Prover (wired runtime)", () => {
       async () => BOOTED,
     )
     expect(noFork.isProvingAvailable()).toBe(false)
+  })
+
+  const bootedWith = (over: Record<string, unknown>): BootedRuntime => ({
+    ...BOOTED,
+    runtime: { ...BOOTED.runtime, ...over } as BootedRuntime["runtime"],
+  })
+
+  it("submitWithdrawal returns the runtime tx hash", async () => {
+    const { prover } = makeDeviceV4Prover(
+      freshDeps(),
+      async () => bootedWith({ submitWithdrawal: async () => "0x" + "77".repeat(32) }),
+    )
+    expect(await prover.submitWithdrawal("0x" + "bb".repeat(20))).toBe("0x" + "77".repeat(32))
+  })
+
+  // Null submit contract (review finding): a null return means every unit already landed
+  // (a benign race between the caller's landed-check and the submit loop), NOT a failure.
+  it("maps a null submit to the already-landed sentinel when everything landed", async () => {
+    const { prover } = makeDeviceV4Prover(
+      freshDeps(),
+      async () => bootedWith({ submitWithdrawal: async () => null, withdrawalLanded: async () => true }),
+    )
+    expect(await prover.submitWithdrawal("0x" + "bb".repeat(20))).toBe(ALREADY_LANDED_EXIT_REF)
+  })
+
+  it("throws on a null submit when nothing has landed (genuine missing receipt)", async () => {
+    const { prover } = makeDeviceV4Prover(
+      freshDeps(),
+      async () => bootedWith({ submitWithdrawal: async () => null, withdrawalLanded: async () => false }),
+    )
+    await expect(prover.submitWithdrawal("0x" + "bb".repeat(20))).rejects.toThrow(/no tx hash/)
   })
 })

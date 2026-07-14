@@ -1,12 +1,20 @@
 import { describe, expect, it, vi } from "vitest"
 import {
+  aggregateExitTotal,
+  allUnitsLanded,
   buildRefundSubmitArgs,
   buildV4ProofMaterial,
   connectFrozenTeeSigner,
   landedFromCandidates,
+  landedFromSpentFlags,
+  noteDaoToNullificationEffectFields,
   resolveExitProof,
+  rowsToFlip,
   selectRefundableNotes,
+  selectUnitsToSubmit,
   selectV4AuthMode,
+  unitLanded,
+  type ExitUnitEvidence,
 } from "@/migration/v4ProverRuntime"
 
 describe("selectV4AuthMode (U3)", () => {
@@ -164,5 +172,123 @@ describe("buildRefundSubmitArgs (U3/KTD1)", () => {
     expect(args.nullifiers).toBe(material.nullifiers)
     expect(args.proof).toBe(material.proof)
     expect(args.signature).toBe(material.signature)
+  })
+})
+
+const field = (v: bigint) => ({ toBigInt: () => v })
+
+describe("noteDaoToNullificationEffectFields (escrow mirror)", () => {
+  it("maps packed AssertedNote items in wire order", () => {
+    const items = [field(10n), field(2n), field(3n), field(4n), field(5n), field(6n)]
+    const mapped = noteDaoToNullificationEffectFields(items)
+    expect(mapped).not.toBeNull()
+    expect(mapped!.amount.toBigInt()).toBe(10n)
+    expect(mapped!.randomness.toBigInt()).toBe(2n)
+    expect(mapped!.signature.sLo.toBigInt()).toBe(3n)
+    expect(mapped!.signature.sHi.toBigInt()).toBe(4n)
+    expect(mapped!.signature.rLo.toBigInt()).toBe(5n)
+    expect(mapped!.signature.rHi.toBigInt()).toBe(6n)
+  })
+
+  it("throws on fewer than 6 packed fields", () => {
+    expect(() => noteDaoToNullificationEffectFields([field(1n), field(2n)])).toThrow(/expected >=6/)
+  })
+
+  it("filters a zero-amount note (spent escrow)", () => {
+    const items = [field(0n), field(2n), field(3n), field(4n), field(5n), field(6n)]
+    expect(noteDaoToNullificationEffectFields(items)).toBeNull()
+  })
+})
+
+const unit = (over: Partial<ExitUnitEvidence> = {}): ExitUnitEvidence => ({
+  key: "0xrow",
+  candidateAmounts: [10n],
+  landed: false,
+  ...over,
+})
+
+describe("exit-unit evidence mirrors (escrow legs)", () => {
+  // AE6: three units, one landed — only the two un-landed are submitted.
+  it("selectUnitsToSubmit returns exactly the un-landed nonempty units", () => {
+    const units = [
+      unit({ key: "account", candidateAmounts: [100n], landed: true }),
+      unit({ key: "0xa", candidateAmounts: [10n] }),
+      unit({ key: "0xb", candidateAmounts: [10n] }),
+    ]
+    expect(selectUnitsToSubmit(units).map((u) => u.key)).toEqual(["0xa", "0xb"])
+    expect(allUnitsLanded(units)).toBe(false)
+    const afterLanding = units.map((u) => ({ ...u, landed: true }))
+    expect(selectUnitsToSubmit(afterLanding)).toEqual([])
+    expect(allUnitsLanded(afterLanding)).toBe(true)
+  })
+
+  // AE7: all units empty — nothing submittable, aggregate 0, never "landed".
+  it("all-empty units aggregate to 0 with nothing to submit", () => {
+    const units = [
+      unit({ key: "account", candidateAmounts: [] }),
+      unit({ key: "0xa", candidateAmounts: [] }),
+    ]
+    expect(aggregateExitTotal(units)).toBe(0n)
+    expect(selectUnitsToSubmit(units)).toEqual([])
+    expect(allUnitsLanded(units)).toBe(false)
+  })
+
+  // AE3: an empty escrow unit beside a nonempty one contributes nothing.
+  it("an empty unit contributes nothing while its sibling stays exitable", () => {
+    const units = [
+      unit({ key: "0xclaimed", candidateAmounts: [] }),
+      unit({ key: "0xlive", candidateAmounts: [10n] }),
+    ]
+    expect(aggregateExitTotal(units)).toBe(10n)
+    expect(selectUnitsToSubmit(units).map((u) => u.key)).toEqual(["0xlive"])
+    expect(unitLanded(units[0])).toBe(false)
+  })
+
+  it("aggregateExitTotal sums candidate amounts across units (AE1 shape)", () => {
+    const units = [
+      unit({ key: "account", candidateAmounts: [60n, 40n] }),
+      unit({ key: "0xa", candidateAmounts: [10n] }),
+      unit({ key: "0xb", candidateAmounts: [10n] }),
+    ]
+    expect(aggregateExitTotal(units)).toBe(120n)
+  })
+
+  it("an empty unit is never landed, even if flagged", () => {
+    expect(unitLanded(unit({ candidateAmounts: [], landed: true }))).toBe(false)
+  })
+})
+
+describe("landedFromSpentFlags (strict all-candidates landed)", () => {
+  it("is landed only when EVERY candidate nullifier is spent", () => {
+    expect(landedFromSpentFlags([true, true, true])).toBe(true)
+    // A partial round (first candidate spent, rest not) is NOT landed — the guard against
+    // reading landed after one capped refund round leaves notes behind.
+    expect(landedFromSpentFlags([true, false])).toBe(false)
+    expect(landedFromSpentFlags([false, true])).toBe(false)
+  })
+
+  it("an empty candidate set is never landed", () => {
+    expect(landedFromSpentFlags([])).toBe(false)
+  })
+
+  it("a single spent candidate is landed", () => {
+    expect(landedFromSpentFlags([true])).toBe(true)
+  })
+})
+
+describe("rowsToFlip (R15 gate)", () => {
+  // AE8: empty units never flip — a zero-note discovery is ambiguous and the flip is monotonic.
+  it("flips only exited-and-landed escrow rows; empty and account units never flip", () => {
+    const units = [
+      unit({ key: "account", candidateAmounts: [100n], landed: true }),
+      unit({ key: "0xlanded", candidateAmounts: [10n], landed: true }),
+      unit({ key: "0xpending", candidateAmounts: [10n], landed: false }),
+      unit({ key: "0xempty", candidateAmounts: [], landed: true }),
+    ]
+    expect(rowsToFlip(units)).toEqual(["0xlanded"])
+  })
+
+  it("returns nothing when no escrow unit landed", () => {
+    expect(rowsToFlip([unit({ key: "0xa" }), unit({ key: "account", candidateAmounts: [1n] })])).toEqual([])
   })
 })

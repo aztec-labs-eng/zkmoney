@@ -30,6 +30,11 @@ export interface MigrationDetectionDeps {
   verifyCanonical?: (version: number) => Promise<boolean>
   /** Re-poll cadence for the mid-session cutover check, ms. Default 60s. */
   repollMs?: number
+  /**
+   * When true, skip probes (keep last detection). Set while a migration holds the
+   * frozen PXE store so a mid-exit re-poll cannot race another sqlite open.
+   */
+  paused?: boolean
 }
 
 export interface MigrationDetectionState {
@@ -42,17 +47,20 @@ export interface MigrationDetectionState {
 }
 
 export function useMigrationDetection(deps: MigrationDetectionDeps): MigrationDetectionState {
-  const { nodeUrl, hasLocalState, verifyCanonical, repollMs = 60_000 } = deps
+  const { nodeUrl, hasLocalState, verifyCanonical, repollMs = 60_000, paused = false } = deps
   const [detection, setDetection] = useState<GenerationDetection | null>(null)
   // Bump to force an out-of-band re-probe.
   const [tick, setTick] = useState(0)
   const mountedRef = useRef(true)
+  const pausedRef = useRef(paused)
+  pausedRef.current = paused
 
   const recheck = useCallback(() => setTick((t) => t + 1), [])
 
   useEffect(() => {
     mountedRef.current = true
     const run = async () => {
+      if (pausedRef.current) return
       try {
         const d = await detectGenerations({
           nodeUrl,

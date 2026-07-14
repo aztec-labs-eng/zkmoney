@@ -19,6 +19,19 @@ import type { V4StackDeps } from "@obsidion/front-core"
 // inlined (not imported) per the codec's dependency-free copy-portability convention.
 const WIRE_PROTOCOL_VERSION = 4
 
+/**
+ * One exit unit's outcome, as reported across the seam (strings/booleans only).
+ * `key` is "account" for the account unit, else the paylink row's create txHash.
+ */
+export interface MobileV4UnitOutcome {
+  key: string
+  kind: "account" | "escrow"
+  outcome: "exited" | "empty"
+  /** Candidate-sum in raw base units (survives landing). */
+  amount: string
+  landed: boolean
+}
+
 /** Raw proof material from the device's v4 prover, pre-DTO. */
 export interface MobileV4ProofMaterial {
   /** Exited amount (sum of note amounts). */
@@ -47,11 +60,13 @@ export interface MobileV4Prover {
   /** Build the escape-door proof + TEE co-signature (real UltraHonk). */
   buildProof(request: ExitBundleRequest): Promise<MobileV4ProofMaterial>
   /**
-   * True once the refund landed on L1 (first candidate nullifier spent). Reconcile-before-
-   * submit guard — reads candidate evidence that survives landing. Boolean out (no v4 object
-   * crosses the seam; the runtime keeps all Fr internal).
+   * True once EVERY nonempty exit unit's refund landed on L1 (per-unit first-candidate
+   * spentness). Reconcile-before-submit guard — reads candidate evidence that survives
+   * landing. Boolean out (no v4 object crosses the seam; the runtime keeps all Fr internal).
    */
   withdrawalLanded(): Promise<boolean>
+  /** Per-unit outcomes with live landed evidence — drives the migrated row flips. */
+  unitOutcomes(): Promise<MobileV4UnitOutcome[]>
   /**
    * Submit the escape-door refund to the frozen portal from the stealth EOA (tip 0). Uses the
    * warm proof cache or re-proves on a cold boot. Returns the L1 tx hash. Non-idempotent — the

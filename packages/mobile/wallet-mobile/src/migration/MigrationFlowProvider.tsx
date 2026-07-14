@@ -29,6 +29,8 @@ import {
 } from "@obsidion/front-core"
 import { MigrationFlowContext, type MigrationFlowValue } from "./useMigrationFlow"
 import { markMigrationCompleted } from "./migrationCompleted"
+import { formatMigrationAmount } from "./formatAmount"
+import { TOKEN_DECIMALS } from "../wallet/config"
 
 const STORAGE_KEY = "@obsidion/migration/active"
 
@@ -44,6 +46,8 @@ export interface MigrationFlowProviderProps {
   frozenVersion: number | null
   /** Fired when a migration settles at `done` — lets detection re-probe so the prompt clears. */
   onCompleted?: () => void
+  /** True while advanceMigration is in flight — pause store probes that share the frozen DB. */
+  onRunningChange?: (running: boolean) => void
 }
 
 async function loadRecord(): Promise<MigrationRecord | null> {
@@ -60,6 +64,7 @@ export function MigrationFlowProvider({
   createSteps,
   frozenVersion,
   onCompleted,
+  onRunningChange,
 }: MigrationFlowProviderProps) {
   const [record, setRecord] = useState<MigrationRecord | null>(null)
   const runningRef = useRef(false)
@@ -77,6 +82,7 @@ export function MigrationFlowProvider({
         return
       }
       runningRef.current = true
+      onRunningChange?.(true)
       console.log(`[MigrationFlow] drive: id=${rec.localId} from phase=${rec.phase}`)
       try {
         const final = await advanceMigration(rec, steps, async (r) => {
@@ -98,9 +104,10 @@ export function MigrationFlowProvider({
         }
       } finally {
         runningRef.current = false
+        onRunningChange?.(false)
       }
     },
-    [createSteps, onCompleted],
+    [createSteps, onCompleted, onRunningChange],
   )
 
   // Resume on mount: a persisted, non-terminal record means a prior migration
@@ -143,7 +150,8 @@ export function MigrationFlowProvider({
 
   const value: MigrationFlowValue = {
     phase: record?.phase ?? "idle",
-    amount: record?.amount ?? "",
+    // R13: the record's amount is raw base units; format once, at this UI boundary.
+    amount: formatMigrationAmount(record?.amount, TOKEN_DECIMALS),
     error: record?.error ?? "",
     startMigration,
     retry,

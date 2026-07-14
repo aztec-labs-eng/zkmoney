@@ -127,3 +127,94 @@ export function buildRefundSubmitArgs<TMaterial extends { amount: bigint; nullif
     signature: material.signature,
   }
 }
+
+/**
+ * Escrow-unit mirrors — the multi-unit exit shape (account + one unit per eligible
+ * paylink escrow). Realm-bound twins live in `sdk-mobile-v4/src/exitRuntime.js`
+ * (`discoverEscrowNotes` / `unitLanded` / `withdrawalLanded` / `submitWithdrawal` /
+ * `unitOutcomes`); these are the tested copies. Keep the two in step.
+ */
+
+/** A unit's landed evidence and value, realm-free (amounts as raw bigint). */
+export interface ExitUnitEvidence {
+  /** "account" for the account unit, else the paylink row's create txHash. */
+  key: string
+  /** Per-note candidate amounts (pre-spent-filter; survives landing). Empty = nothing found. */
+  candidateAmounts: ReadonlyArray<bigint>
+  landed: boolean
+}
+
+/**
+ * Mirror of `exitRuntime.js`'s `unitLanded` spent-evidence rule: a unit is landed only when EVERY
+ * candidate nullifier is spent — never just the first. A unit with more candidates than the
+ * per-round refund cap partially lands after round one; requiring all-spent keeps `landed` false
+ * until nothing refundable remains, so the amount, migrated-flip, and completion never fire early.
+ * Empty units are never landed.
+ */
+export function landedFromSpentFlags(spentFlags: ReadonlyArray<boolean>): boolean {
+  return spentFlags.length > 0 && spentFlags.every(Boolean)
+}
+
+/**
+ * Mirror of `exitRuntime.js`'s `discoverEscrowNotes` field mapping: packed AssertedNote
+ * items [0] amount [1] randomness [2..5] K1 signature {sLo,sHi,rLo,rHi}; zero-amount
+ * notes are filtered (a spent escrow cannot be exited). Throws on fewer than 6 items.
+ */
+export function noteDaoToNullificationEffectFields<TField extends { toBigInt(): bigint }>(
+  items: ReadonlyArray<TField>,
+): { amount: TField; randomness: TField; signature: { sLo: TField; sHi: TField; rLo: TField; rHi: TField } } | null {
+  if (items.length < 6) {
+    throw new Error(`escrow note: expected >=6 packed AssertedNote fields, got ${items.length}`)
+  }
+  if (items[0].toBigInt() === 0n) return null
+  return {
+    amount: items[0],
+    randomness: items[1],
+    signature: { sLo: items[2], sHi: items[3], rLo: items[4], rHi: items[5] },
+  }
+}
+
+/** Mirror of `exitRuntime.js`'s per-unit `unitLanded`: empty units are never landed. */
+export function unitLanded(unit: ExitUnitEvidence): boolean {
+  return unit.candidateAmounts.length > 0 && unit.landed
+}
+
+/**
+ * Mirror of `exitRuntime.js`'s `withdrawalLanded`: true only when EVERY nonempty unit
+ * landed. Zero nonempty units → false (nothing to migrate is not "landed").
+ */
+export function allUnitsLanded(units: ReadonlyArray<ExitUnitEvidence>): boolean {
+  const nonempty = units.filter((u) => u.candidateAmounts.length > 0)
+  return nonempty.length > 0 && nonempty.every((u) => u.landed)
+}
+
+/**
+ * Mirror of `exitRuntime.js`'s `submitWithdrawal` loop (R11): submit only nonempty,
+ * un-landed units — a landed unit is skipped before any re-prove.
+ */
+export function selectUnitsToSubmit(units: ReadonlyArray<ExitUnitEvidence>): ExitUnitEvidence[] {
+  return units.filter((u) => u.candidateAmounts.length > 0 && !u.landed)
+}
+
+/**
+ * Mirror of the record-amount aggregation (R13): the exit total is the sum of every
+ * unit's candidate amounts — raw in-realm results, stable across landings; row-display
+ * amounts never feed it.
+ */
+export function aggregateExitTotal(units: ReadonlyArray<ExitUnitEvidence>): bigint {
+  return units.reduce((sum, u) => sum + u.candidateAmounts.reduce((s, a) => s + a, 0n), 0n)
+}
+
+/**
+ * The R15 gate: only escrow units that EXITED (found notes) and LANDED flip their row
+ * to migrated. Empty units never flip (a bare zero-note discovery is ambiguous — v5-era
+ * paylink, pre-freeze spend, or a false-empty — and the flip is monotonic). The account
+ * unit has no row.
+ */
+export function rowsToFlip(
+  units: ReadonlyArray<Pick<ExitUnitEvidence, "key" | "candidateAmounts" | "landed">>,
+): string[] {
+  return units
+    .filter((u) => u.key !== "account" && u.candidateAmounts.length > 0 && u.landed)
+    .map((u) => u.key)
+}

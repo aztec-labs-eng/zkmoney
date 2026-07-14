@@ -820,7 +820,7 @@ export interface NativeSendFundsLinkSuccessDetail {
    * sheet. Derived from persisted fields + the local clock (independent of any
    * RPC), so it renders correctly offline.
    */
-  paylinkStatus?: "awaitingClaim" | "claimed" | "refunded" | "expired"
+  paylinkStatus?: "awaitingClaim" | "claimed" | "refunded" | "migrated" | "expired"
   /**
    * Creator-side refund eligibility, computed synchronously from cheap row
    * fields. When `true`, the detail sheet shows an enabled "Reclaim funds" CTA.

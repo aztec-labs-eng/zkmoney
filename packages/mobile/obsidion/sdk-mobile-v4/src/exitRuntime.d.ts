@@ -15,25 +15,57 @@ export interface V4ExitProofMaterial {
   signature: { toString(): string }
 }
 
+/**
+ * One exit unit's post-enumeration outcome. `key` is "account" for the account unit,
+ * else the paylink row's create txHash. `amount` is the unit's candidate sum (raw base
+ * units, survives landing). `exited` means escrow/account notes were found on the frozen
+ * chain; `empty` means none (v5-era paylink, pre-freeze spend, or nothing to migrate).
+ */
+export interface V4ExitUnitOutcome {
+  key: string
+  kind: "account" | "escrow"
+  outcome: "exited" | "empty"
+  amount: string
+  landed: boolean
+}
+
+/**
+ * One stored paylink's raw row material — parsed and key-derived entirely in-realm.
+ * `link` and `taggingSecret` are spendable secrets: the runtime never logs them.
+ */
+export interface V4PaylinkDescriptor {
+  link: string
+  taggingSecret: string
+  /** The row's create txHash — the unit key reported back through unitOutcomes. */
+  txHash: string
+}
+
 export interface V4ExitRuntime {
   /** The re-established v4 account address (0x 32-byte hex). */
   accountAddress: string
   /** The frozen registry's AssertedToken L2 address (0x 32-byte hex). */
   l2TokenAddress: string
   getBlockNumber(): Promise<number>
+  /** Enumerates every exit unit (account + escrows); totals are the refundable sets'. */
   enumerateFrozenNotes(): Promise<V4ExitEnumeration>
-  /** Proves the notes from the last enumerateFrozenNotes to `l1Recipient` (0x, 20 bytes). */
+  /**
+   * Proves every un-landed unit for `l1Recipient` (0x, 20 bytes). Returns the aggregate
+   * amount with the first proven unit's material (observability DTO only, not the submit
+   * cache — per-unit proofs stay cached in-realm).
+   */
   buildProof(l1Recipient: string): Promise<V4ExitProofMaterial>
   /**
-   * True once the refund landed on L1. Reads the first CANDIDATE nullifier's spentness
-   * (candidate evidence survives landing; the refundable set is empty afterward). No v4
-   * object crosses the seam — the check lives entirely in-realm. Boolean out only.
+   * True once EVERY nonempty unit's refund landed on L1. Per-unit first-CANDIDATE
+   * nullifier spentness (candidate evidence survives landing; the refundable set is
+   * empty afterward). No v4 object crosses the seam. Boolean out only.
    */
   withdrawalLanded(): Promise<boolean>
+  /** Per-unit outcomes with live landed evidence — drives the migrated row flips. */
+  unitOutcomes(): Promise<V4ExitUnitOutcome[]>
   /**
-   * Submit the escape-door proof from the stealth EOA (recipient == signer, tip 0). Uses
-   * the warm proof cache or re-proves on a cold boot. Returns the L1 tx hash. All proof
-   * material stays in-realm; only the hash string crosses the seam.
+   * Submit each un-landed unit's escape-door proof from the stealth EOA (tip 0,
+   * recipient = the bound SIPA address). Landed units are skipped (checked before any
+   * re-prove). Returns the last submitted L1 tx hash, or null when all were landed.
    */
   submitWithdrawal(l1Recipient: string): Promise<string | null>
 }
@@ -69,6 +101,8 @@ export interface CreateV4ExitRuntimeArgs {
   contractOptions: { addressRegistryURL?: string; artifactRegistryURL?: string; [k: string]: unknown }
   /** The frozen generation's contract-registry slot (e.g. "0.0.2"). */
   contractServiceVersion: string
+  /** Stored paylink rows to exit as escrow units (decode-gated by the wiring layer). */
+  paylinkDescriptors?: V4PaylinkDescriptor[]
 }
 
 export function createV4ExitRuntime(args: CreateV4ExitRuntimeArgs): Promise<V4ExitRuntime>

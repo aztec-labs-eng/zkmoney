@@ -38,6 +38,9 @@ const TEE_REMOTE_SENTINEL = "0x" + "00".repeat(32)
 // production, ECDSA in test). No raw key rides in the DTO (bare hex — no 0x).
 const SIGNING_KEY_PASSKEY_SENTINEL = "00".repeat(32)
 
+// exitTxRef when submitWithdrawal found every unit already landed (no new tx this pass).
+export const ALREADY_LANDED_EXIT_REF = "already-landed"
+
 /** Auth surface the prover needs — both mobile auth services satisfy it. */
 export interface V4ExitAuthService {
   getSecretKey(): Promise<{ toString(): string } | undefined>
@@ -62,6 +65,14 @@ export interface DeviceV4ProverDeps {
    * escape proof binds this recipient, so the refund lands straight in the SIPA pipeline.
    */
   resolveL1Recipient: () => Promise<string>
+  /**
+   * Stored paylink rows to exit as escrow units (decode-gated via eligibleEscrowRows).
+   * Resolved at boot so a retry re-reads the live rows. The descriptor strings carry
+   * spendable secrets — never logged; the runtime identifies units by txHash only.
+   */
+  getPaylinkDescriptors?: () => Promise<
+    Array<{ link: string; taggingSecret: string; txHash: string }>
+  >
 }
 
 export interface BootedRuntime {
@@ -104,11 +115,14 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     throw new Error("v4 exit: auth provider unavailable")
   }
 
-  const [{ simulator, prover }, enclaveUrl] = await Promise.all([
+  const [{ simulator, prover }, enclaveUrl, paylinkDescriptors] = await Promise.all([
     Promise.resolve(getGenerationToolchain(deps.frozen.version)),
     fetchFrozenEnclaveUrl(deps),
+    deps.getPaylinkDescriptors?.() ?? Promise.resolve([]),
   ])
-  console.log(`[v4exit] toolchain bound (AMBIENT now v4); enclaveUrl=${enclaveUrl}`)
+  console.log(
+    `[v4exit] toolchain bound (AMBIENT now v4); enclaveUrl=${enclaveUrl}; ${paylinkDescriptors.length} paylink escrow descriptor(s)`,
+  )
 
   const dataDirectory = generationStorePrefix(deps.frozen.version, deps.networkName)
   const store = await createStore("pxe_data", { dataDirectory }, createLogger("pxe:v4exit:sqlite"))
@@ -140,6 +154,7 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     // The frozen registry slot — the runtime builds its own ISOLATED in-memory
     // storage from it (shared mobile storage caches the canonical addresses).
     contractServiceVersion: deps.frozen.contractServiceVersion ?? "0.0.2",
+    paylinkDescriptors,
   })
 
   console.log(
@@ -197,12 +212,20 @@ export function makeDeviceV4Prover(
     async withdrawalLanded() {
       return (await getBooted()).runtime.withdrawalLanded()
     },
+    async unitOutcomes() {
+      return (await getBooted()).runtime.unitOutcomes()
+    },
     async submitWithdrawal(l1Recipient) {
-      const txHash = await (await getBooted()).runtime.submitWithdrawal(l1Recipient)
-      // A landed refund always yields a receipt; a null hash means the wrapper
-      // returned no receipt — surface it rather than persisting an empty exitTxRef.
-      if (!txHash) throw new Error("v4 exit: refund submission returned no tx hash")
-      return txHash
+      const runtime = (await getBooted()).runtime
+      const txHash = await runtime.submitWithdrawal(l1Recipient)
+      if (txHash) return txHash
+      // Multi-unit submit returns null in two cases: every unit already landed (a
+      // benign race — a refund mined between the caller's landed-check and this loop),
+      // or a genuine missing receipt. Distinguish by re-reading chain state: all-landed
+      // is a no-op, not a failure — return a sentinel exitTxRef so the record terminalizes
+      // cleanly. Only a truly un-landed null is a submission failure.
+      if (await runtime.withdrawalLanded()) return ALREADY_LANDED_EXIT_REF
+      throw new Error("v4 exit: refund submission returned no tx hash")
     },
     isProvingAvailable() {
       return deps.frozen.nativeRuntime === true

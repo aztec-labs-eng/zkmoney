@@ -8,8 +8,9 @@
  *      migration (`phase !== "idle"`) OR by a detected migratable balance (the
  *      pre-start prompt, driven by detection's `has-migratable` CTA).
  *
- * `hasLocalState` probes the frozen generation's PXE store for content. It is a
- * presence heuristic — a precise balance read needs the frozen (v4) GenerationStack.
+ * `hasLocalState` probes the frozen generation's PXE store for content (file
+ * presence — no second sqlite open; op-sqlite allows one connection per DB).
+ * A precise balance read needs the frozen (v4) GenerationStack.
  * `createSteps` wires the REAL frozen-v4 exit runtime (mobileV4Prover →
  * sdk-mobile-v4's createV4ExitRuntime): boot the v4 PXE on the v4 store, enumerate
  * refundable notes, build the escape proof with the remote TEE co-signature, submit it
@@ -19,15 +20,19 @@
  * reclaim is canonical-side. Reclaim collaborators are built once the v5 account + tag
  * are ready — absent (e.g. pre-onboarding) → reclaim stays a stub.
  */
-import React, { useCallback, useMemo } from "react"
+import React, { useCallback, useMemo, useState } from "react"
 import type { GenerationManifestEntry, NetworkType } from "@obsidion/core/types"
 import { GENERATIONS, L1_CHAIN_ID, Network } from "@obsidion/core/constants"
 import {
   SIPADepositStore,
   TestAlphaAuthService,
+  TransactionStorage,
+  eligibleEscrowRows,
+  markPaylinkMigrated,
   useAccountContext,
   useAztecContext,
   type MigrationSteps,
+  type PaylinkTransaction,
 } from "@obsidion/front-core"
 import { ccipRequest, createPublicClient, http } from "viem"
 import {
@@ -83,8 +88,13 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
   )
 
   const hasLocalState = useCallback(makeHasLocalState(networkName), [networkName])
+  const [migrationRunning, setMigrationRunning] = useState(false)
 
-  const { cta, migratable, recheck } = useMigrationDetection({ nodeUrl: NODE_URL, hasLocalState })
+  const { cta, migratable, recheck } = useMigrationDetection({
+    nodeUrl: NODE_URL,
+    hasLocalState,
+    paused: migrationRunning,
+  })
 
   const createSteps = useCallback(
     (frozenVersion: number): MigrationSteps | null => {
@@ -118,6 +128,29 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         store: SIPADepositStore.get(asyncStorageAdapter),
       })
 
+      // Escrow exit units (U4): the decode-gated eligible paylink rows, resolved once per
+      // v4-runtime boot (the boot is memoized per frozen version, so a same-process retry
+      // reuses this list; a fresh process re-reads live rows). Only raw row strings cross
+      // the seam (KTD2) — the runtime parses and derives keys in-realm.
+      const transactionStorage = TransactionStorage.get(asyncStorageAdapter)
+      const getPaylinkDescriptors = async () => {
+        const rows = await eligibleEscrowRows(await transactionStorage.getTransactions())
+        return rows.map((row) => ({
+          link: row.paylink as string,
+          taggingSecret: row.taggingSecret as string,
+          txHash: row.txHash,
+        }))
+      }
+      // Human label for the failure copy: counterparty + display amount off the stored row.
+      const describePaylink = async (txHashPrefix: string): Promise<string | null> => {
+        const rows = (await transactionStorage.getTransactions()) as PaylinkTransaction[]
+        const row = rows.find((r) => r.txHash?.startsWith(txHashPrefix))
+        if (!row) return null
+        const to = row.to ? `to ${row.to}` : "link"
+        const amount = row.token?.amount != null ? ` ($${row.token.amount})` : ""
+        return `${to}${amount}`
+      }
+
       const { prover, getRequestInputs } = makeDeviceV4Prover({
         frozen,
         networkName,
@@ -143,6 +176,7 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         // The refund recipient = the user's own v5 SIPA address (gated on the Registry being on
         // the canonical rollup); bound into the escape proof. The stealth EOA stays the signer.
         resolveL1Recipient: reclaimDeps.resolveOwnSipaAddress,
+        getPaylinkDescriptors,
       })
 
       return createMigrationSteps({
@@ -156,6 +190,8 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         },
         afterExit: restoreCanonicalToolchain,
         reclaimDeps,
+        markMigrated: (rowTxHash) => markPaylinkMigrated(rowTxHash, transactionStorage),
+        describePaylink,
       })
     },
     [networkName, networkType, obsidionAccount, userTag, getSecretKey, publicClient],
@@ -166,6 +202,7 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
       createSteps={createSteps}
       frozenVersion={migratable?.version ?? null}
       onCompleted={recheck}
+      onRunningChange={setMigrationRunning}
     >
       {children}
       <MigrationProgressOverlay balance="" promptVisible={cta === "has-migratable"} />
