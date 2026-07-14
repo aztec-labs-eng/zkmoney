@@ -445,8 +445,10 @@ export const useAsset = (options?: UseAssetOptions) => {
       return
     }
 
-    if (_tokenService && !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress))))
+    if (_tokenService && !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress)))) {
+      setAssetsLoading(false)
       return
+    }
 
     // Get all tokens, not just current account tokens
     const tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
