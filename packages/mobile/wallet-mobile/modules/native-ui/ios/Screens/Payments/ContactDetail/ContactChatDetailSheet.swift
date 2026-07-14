@@ -4,8 +4,8 @@ import SwiftUI
 /// transfer variants (outgoing request, received transfer, sent transfer,
 /// declined request) share one unified layout (frames 7458-4898 / 7458-5954 /
 /// 7458-6276·6488 / 7585-7142 / 7579-5675); the legacy From/To party-card layout
-/// is kept for onchain deposit/withdrawal transfers and the incoming-request
-/// Accept/Decline sheet.
+/// is kept for onchain deposit/withdrawal transfers. Incoming requests never
+/// open this sheet — they route to the RequestPay review sheet.
 struct ContactChatDetailSheet: View {
     enum Variant {
         case transfer(isSent: Bool)
@@ -17,7 +17,6 @@ struct ContactChatDetailSheet: View {
         /// unified detail layout with a "Send to" card.
         case sentTransfer(status: SentStatus)
         case outgoingRequest
-        case incomingRequest
         /// Frame 7579-5675 — a declined outgoing request (strikethrough amount,
         /// red "✕ Declined" status). Shares the request-detail layout.
         case declined
@@ -52,8 +51,6 @@ struct ContactChatDetailSheet: View {
     var onCancelRequest: () -> Void = {}
     /// "Cancel payment" tap on a pending sent-transfer detail (frame 7458-6276).
     var onCancelPayment: () -> Void = {}
-    var onAccept: () -> Void = {}
-    var onDecline: () -> Void = {}
     /// Tap on the hero (avatar + name + handle). Parent dismisses this
     /// sheet and presents `ContactProfileSheet`.
     var onShowProfile: () -> Void = {}
@@ -458,7 +455,6 @@ struct ContactChatDetailSheet: View {
         switch variant {
         case .transfer(let isSent): return isSent ? "Sent" : "Received"
         case .outgoingRequest: return "Your request"
-        case .incomingRequest: return "Incoming request"
         case .receivedTransfer: return "Received"  // unused (own body)
         case .sentTransfer: return "Sent"          // unused (own body)
         case .declined: return "Declined"          // unused (own body)
@@ -469,7 +465,6 @@ struct ContactChatDetailSheet: View {
         switch variant {
         case .transfer(let isSent): return isSent ? "Sent to" : "Received from"
         case .outgoingRequest: return "You requested from"
-        case .incomingRequest: return "Requested by"
         case .receivedTransfer: return "Received from"  // unused (own body)
         case .sentTransfer: return "Sent to"            // unused (own body)
         case .declined: return "You requested from"     // unused (own body)
@@ -552,7 +547,6 @@ struct ContactChatDetailSheet: View {
         switch variant {
         case .transfer(let isSent): return isSent ? currentUserParty : contactParty
         case .outgoingRequest: return contactParty   // contact would pay
-        case .incomingRequest: return currentUserParty // current user would pay
         case .receivedTransfer: return contactParty  // unused (own body)
         case .sentTransfer: return currentUserParty   // unused (own body)
         case .declined: return contactParty          // unused (own body)
@@ -563,7 +557,6 @@ struct ContactChatDetailSheet: View {
         switch variant {
         case .transfer(let isSent): return isSent ? contactParty : currentUserParty
         case .outgoingRequest: return currentUserParty // requester receives
-        case .incomingRequest: return contactParty     // contact receives
         case .receivedTransfer: return currentUserParty  // unused (own body)
         case .sentTransfer: return contactParty          // unused (own body)
         case .declined: return currentUserParty          // unused (own body)
@@ -593,8 +586,6 @@ struct ContactChatDetailSheet: View {
             sign = (isSent && forCurrentUser) || (!isSent && !forCurrentUser) ? "-" : "+"
         case .outgoingRequest:
             sign = forCurrentUser ? "+" : "-"
-        case .incomingRequest:
-            sign = forCurrentUser ? "-" : "+"
         case .receivedTransfer:
             sign = forCurrentUser ? "+" : "-"  // unused (own body)
         case .sentTransfer:
@@ -614,11 +605,6 @@ struct ContactChatDetailSheet: View {
             EmptyView()
         case .outgoingRequest:
             DestructiveActionButton(title: "Cancel request", action: onCancelRequest)
-        case .incomingRequest:
-            HStack(spacing: 12) {
-                PrimaryGradientButton(title: "Decline", style: .dark, action: onDecline)
-                PrimaryGradientButton(title: "Accept", action: onAccept)
-            }
         }
     }
 }
@@ -731,19 +717,5 @@ private let previewChatDetailContact = PaymentContact(
         currentUserHandle: "@honktheg00se",
         onClose: { print("close") },
         onSeeAll: { print("see_all") }
-    )
-}
-
-#Preview("Incoming request") {
-    ContactChatDetailSheet(
-        variant: .incomingRequest,
-        amount: "$75.00",
-        contact: previewChatDetailContact,
-        date: "03 February, 11:15",
-        currentUserName: "Honk",
-        currentUserHandle: "@honktheg00se",
-        onClose: { print("close") },
-        onAccept: { print("accept") },
-        onDecline: { print("decline") }
     )
 }
