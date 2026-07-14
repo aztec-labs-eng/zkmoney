@@ -28,6 +28,7 @@ import {
   type MigrationSteps,
 } from "@obsidion/front-core"
 import { MigrationFlowContext, type MigrationFlowValue } from "./useMigrationFlow"
+import { markMigrationCompleted } from "./migrationCompleted"
 
 const STORAGE_KEY = "@obsidion/migration/active"
 
@@ -41,6 +42,8 @@ export interface MigrationFlowProviderProps {
   createSteps: (frozenVersion: number) => MigrationSteps | null
   /** The frozen generation to migrate (from useMigrationDetection). */
   frozenVersion: number | null
+  /** Fired when a migration settles at `done` — lets detection re-probe so the prompt clears. */
+  onCompleted?: () => void
 }
 
 async function loadRecord(): Promise<MigrationRecord | null> {
@@ -52,7 +55,12 @@ const persist = async (record: MigrationRecord): Promise<void> => {
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(record))
 }
 
-export function MigrationFlowProvider({ children, createSteps, frozenVersion }: MigrationFlowProviderProps) {
+export function MigrationFlowProvider({
+  children,
+  createSteps,
+  frozenVersion,
+  onCompleted,
+}: MigrationFlowProviderProps) {
   const [record, setRecord] = useState<MigrationRecord | null>(null)
   const runningRef = useRef(false)
 
@@ -61,7 +69,11 @@ export function MigrationFlowProvider({ children, createSteps, frozenVersion }: 
       if (runningRef.current) return
       const steps = createSteps(rec.rollupVersion)
       if (!steps) {
-        console.warn("[MigrationFlow] no v4 steps available yet (sdk-mobile-v4 not wired) — skipping")
+        // Deferred: the frozen generation, or the v5 account + profile tag needed to resolve the
+        // SIPA recipient, aren't ready yet. createSteps re-runs when those load and drive re-fires.
+        console.warn(
+          "[MigrationFlow] steps not available yet (v5 account/tag or frozen gen not ready) — deferring",
+        )
         return
       }
       runningRef.current = true
@@ -73,14 +85,22 @@ export function MigrationFlowProvider({ children, createSteps, frozenVersion }: 
           setRecord(r)
         })
         console.log(
-          `[MigrationFlow] settled: phase=${final.phase}${final.error ? ` error=${final.error}` : ""}`,
+          `[MigrationFlow] settled: phase=${final.phase}${
+            final.error ? ` error=${final.error}` : ""
+          }`,
         )
         setRecord(final)
+        if (final.phase === "done") {
+          // Persist completion so detection stops prompting, and re-probe now so the modal
+          // clears immediately instead of flashing back until the next detection poll.
+          await markMigrationCompleted(final.rollupVersion)
+          onCompleted?.()
+        }
       } finally {
         runningRef.current = false
       }
     },
-    [createSteps],
+    [createSteps, onCompleted],
   )
 
   // Resume on mount: a persisted, non-terminal record means a prior migration
@@ -90,6 +110,9 @@ export function MigrationFlowProvider({ children, createSteps, frozenVersion }: 
     void (async () => {
       const existing = await loadRecord()
       if (cancelled || !existing) return
+      // A completed migration is tracked by the completion flag; don't re-surface the "done"
+      // modal on every boot. A `failed` record still shows so the user can retry.
+      if (existing.phase === "done") return
       setRecord(existing)
       if (!MIGRATION_TERMINAL_PHASES.has(existing.phase)) void drive(existing)
     })()

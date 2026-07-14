@@ -39,6 +39,29 @@ describe("PasskeyIdentityMapStore", () => {
     expect(entry).toMatchObject({ usertag: "alice", l2Address: "0xabc" })
   })
 
+  it("rebinds the tagged entry to a migrated account's new L2 address (constant tag)", async () => {
+    const backend = new FakeBackend()
+    const store = new PasskeyIdentityMapStore(backend)
+    // Same passkey, tag bound to the v4 address; the v5 account is a new address.
+    await store.upsert("cred-1", { usertag: "alice", l2Address: "0xV4" })
+    expect(await store.findByL2Address("0xV5")).toBeNull()
+
+    expect(await store.rebindUsertagToAddress("0xV5")).toBe("alice")
+
+    // The new address now resolves, tag unchanged.
+    expect(await store.findByL2Address("0xV5")).toMatchObject({
+      usertag: "alice",
+      l2Address: "0xv5",
+    })
+  })
+
+  it("rebind returns null when no tagged entry exists", async () => {
+    const backend = new FakeBackend()
+    const store = new PasskeyIdentityMapStore(backend)
+    await store.upsert("cred-1", { l2Address: "0xV4", isMskRoot: true }) // slot entry, no usertag
+    expect(await store.rebindUsertagToAddress("0xV5")).toBeNull()
+  })
+
   it("preserves prfSlot/prfAaguid/isMskRoot when a later breadcrumb upsert omits them (R11)", async () => {
     // This is the load-bearing case: the slot is written at account creation,
     // and a later tag-claim breadcrumb (usertag/l2Address/pubkey, NO slot) must

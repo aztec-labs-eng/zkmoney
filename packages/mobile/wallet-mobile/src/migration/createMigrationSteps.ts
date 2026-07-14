@@ -19,7 +19,7 @@ import {
 } from "@obsidion/front-core"
 import type { ExitBundleRequest, ExitBundleResult } from "@obsidion/core/types"
 import { makeMobileV4StackDeps, type MobileV4Prover } from "./v4StackDeps"
-import { isReclaimSent, reclaimViaSipa, type ReclaimViaSipaDeps } from "./reclaimViaSipa"
+import { type ReclaimViaSipaDeps } from "./reclaimDeps"
 
 export interface CreateMigrationStepsArgs {
   /** The frozen generation's on-chain rollup version. */
@@ -81,7 +81,9 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
             `[MigrationExit] request assembled (recipient ${request.l1Recipient}); building escape proof…`,
           )
           const result = await stack.buildExitProof(request)
-          console.log(`[MigrationExit] proof built: amount=${result.amount} in ${result.provingMs}ms`)
+          console.log(
+            `[MigrationExit] proof built: amount=${result.amount} in ${result.provingMs}ms`,
+          )
           onProof?.(result)
           return { amount: enumeration.totalAmount, freezeBlock }
         } catch (err) {
@@ -111,22 +113,26 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       })
     },
 
-    // Reconcile-before-send: the reclaim transfer already fired if the stealth EOA no longer
-    // holds the exited token (chain-derived — a failed transfer leaves the balance, so no
-    // false "done"). No re-send from a now-empty EOA.
+    // With the escape refund delivered straight to the SIPA address, reclaim no longer moves
+    // value — the seed is the only work. No deps → nothing to seed → treat as done; deps present
+    // → false so the single best-effort seed runs once per drive (idempotent upsert on retry).
     async reclaimed(_record: MigrationRecord): Promise<boolean> {
-      if (!reclaimDeps) return false
-      return isReclaimSent(reclaimDeps)
+      return !reclaimDeps
     },
 
-    // Move the exited ERC20 into the v5 account via the user's own SIPA address. Canonical
-    // side — no v4 toolchain. record.amount is the single-round exit total (multi-round is
-    // out of scope). Errors propagate → the record fails retryably at `reclaiming`.
+    // The refund already delivered the exited ERC20 to the user's v5 SIPA address (the exit's
+    // l1Recipient). Seed a best-effort deposit record so the UI shows the pending deposit
+    // immediately; v5 discovery/relayer/claim finishes. Resolve fresh here — do NOT call
+    // buildRequest() (that boots the v4 exit stack just to read l1Recipient). A failed seed is
+    // non-fatal — the funds already moved and discovery would create + claim regardless.
     async reclaim(record: MigrationRecord): Promise<void> {
-      if (!reclaimDeps) {
-        throw new Error("v5 reclaim collaborators not wired (needs the shared-infra harness redeploy)")
+      if (!reclaimDeps) return
+      try {
+        const sipaAddress = await reclaimDeps.resolveOwnSipaAddress()
+        await reclaimDeps.seedDepositRecord(sipaAddress, record.amount ?? "0")
+      } catch (err) {
+        console.warn("[MigrationReclaim] deposit-record seed failed (non-fatal):", err)
       }
-      await reclaimViaSipa(reclaimDeps, record.amount ?? "0")
     },
   }
 }

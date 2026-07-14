@@ -84,7 +84,7 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
 
   const hasLocalState = useCallback(makeHasLocalState(networkName), [networkName])
 
-  const { cta, migratable } = useMigrationDetection({ nodeUrl: NODE_URL, hasLocalState })
+  const { cta, migratable, recheck } = useMigrationDetection({ nodeUrl: NODE_URL, hasLocalState })
 
   const createSteps = useCallback(
     (frozenVersion: number): MigrationSteps | null => {
@@ -97,6 +97,26 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
       const authService = IS_TEST_ACCOUNT
         ? TestAlphaAuthService.get(asyncStorageAdapter, new TestModeAsyncStorageMasterKeyVault())
         : MobileAlphaAuthService.get()
+
+      // Reclaim/resolver collaborators are canonical-side (v5 band); they need the v5 account +
+      // profile tag. Straight-to-SIPA makes the SIPA resolver a hard dependency of the EXIT (it
+      // is the refund's l1Recipient), so if they aren't ready yet, defer the WHOLE migration by
+      // returning null — MigrationFlowProvider.drive skips and re-drives once createSteps rebuilds
+      // (its deps include obsidionAccount/userTag). Never run with an unresolvable recipient.
+      const v5Account = obsidionAccount?.getAddress().toString()
+      if (!v5Account || !userTag) return null
+      const reclaimDeps = makeReclaimViaSipaDeps({
+        userTag,
+        v5Account,
+        getSecretKey,
+        manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
+        manifestVersion: OXIDE_ENV_OVERRIDE.version,
+        publicClient,
+        chain: TARGET_CHAIN,
+        l1RpcUrl: L1_RPC_URL,
+        tokenDecimals: TOKEN_DECIMALS,
+        store: SIPADepositStore.get(asyncStorageAdapter),
+      })
 
       const { prover, getRequestInputs } = makeDeviceV4Prover({
         frozen,
@@ -120,26 +140,10 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
             : undefined,
         },
         toDeviceUrl,
+        // The refund recipient = the user's own v5 SIPA address (gated on the Registry being on
+        // the canonical rollup); bound into the escape proof. The stealth EOA stays the signer.
+        resolveL1Recipient: reclaimDeps.resolveOwnSipaAddress,
       })
-
-      // Reclaim collaborators are canonical-side (v5 band). Built only when the v5 account
-      // + tag are ready; absent → reclaim stays a stub (createMigrationSteps handles it).
-      const v5Account = obsidionAccount?.getAddress().toString()
-      const reclaimDeps =
-        v5Account && userTag
-          ? makeReclaimViaSipaDeps({
-              userTag,
-              v5Account,
-              getSecretKey,
-              manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
-              manifestVersion: OXIDE_ENV_OVERRIDE.version,
-              publicClient,
-              chain: TARGET_CHAIN,
-              l1RpcUrl: L1_RPC_URL,
-              tokenDecimals: TOKEN_DECIMALS,
-              store: SIPADepositStore.get(asyncStorageAdapter),
-            })
-          : undefined
 
       return createMigrationSteps({
         frozenVersion,
@@ -158,7 +162,11 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
   )
 
   return (
-    <MigrationFlowProvider createSteps={createSteps} frozenVersion={migratable?.version ?? null}>
+    <MigrationFlowProvider
+      createSteps={createSteps}
+      frozenVersion={migratable?.version ?? null}
+      onCompleted={recheck}
+    >
       {children}
       <MigrationProgressOverlay balance="" promptVisible={cta === "has-migratable"} />
     </MigrationFlowProvider>

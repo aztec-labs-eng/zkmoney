@@ -6,7 +6,10 @@ import {
   newMigrationRecord,
   type MigrationRecord,
 } from "@obsidion/front-core"
-import { createMigrationSteps, type CreateMigrationStepsArgs } from "@/migration/createMigrationSteps"
+import {
+  createMigrationSteps,
+  type CreateMigrationStepsArgs,
+} from "@/migration/createMigrationSteps"
 import type { MobileV4Prover } from "@/migration/v4StackDeps"
 import type { ExitBundleRequest, ExitBundleResult } from "@obsidion/core/types"
 
@@ -35,7 +38,10 @@ function mockProver(over: Partial<MobileV4Prover> = {}): MobileV4Prover {
   }
 }
 
-function steps(over: Partial<CreateMigrationStepsArgs> = {}, onProof?: (r: ExitBundleResult) => void) {
+function steps(
+  over: Partial<CreateMigrationStepsArgs> = {},
+  onProof?: (r: ExitBundleResult) => void,
+) {
   return createMigrationSteps({
     frozenVersion: FROZEN_VERSION,
     prover: mockProver(),
@@ -62,7 +68,9 @@ describe("createMigrationSteps", () => {
 
   it("returns zero amount when nothing is exitable", async () => {
     const s = steps({
-      prover: mockProver({ enumerateFrozenNotes: async () => ({ noteCount: 0, totalAmount: "0" }) }),
+      prover: mockProver({
+        enumerateFrozenNotes: async () => ({ noteCount: 0, totalAmount: "0" }),
+      }),
     })
     expect((await s.buildExit(rec())).amount).toBe("0")
   })
@@ -78,12 +86,18 @@ describe("createMigrationSteps", () => {
     const submitWithdrawal = vi.fn(async () => "0xshould-not-run")
     const reclaimDeps = {
       resolveOwnSipaAddress: async () => "0xSIPA",
-      reclaimAlreadySent: async () => true, // already reclaimed → flow can reach done
       seedDepositRecord: async () => {},
-      transferFromStealthEoa: vi.fn(async () => "0xr"),
     }
-    const s = steps({ reclaimDeps, prover: mockProver({ withdrawalLanded: async () => true, submitWithdrawal }) })
-    const final = await advanceMigration(rec(), s, async () => {}, () => 0)
+    const s = steps({
+      reclaimDeps,
+      prover: mockProver({ withdrawalLanded: async () => true, submitWithdrawal }),
+    })
+    const final = await advanceMigration(
+      rec(),
+      s,
+      async () => {},
+      () => 0,
+    )
     expect(submitWithdrawal).not.toHaveBeenCalled()
     expect(final.phase).toBe("done")
   })
@@ -123,50 +137,58 @@ describe("createMigrationSteps", () => {
     expect(afterExit).toHaveBeenCalledTimes(1)
   })
 
-  it("reclaim is a stub until its collaborators are wired (U5)", async () => {
+  // Without collaborators, reclaim is a no-op (reclaimed → true) — in production createSteps
+  // returns null before this point, so createMigrationSteps is only ever built with deps.
+  it("reclaim is a no-op when collaborators are absent (reclaimed=true)", async () => {
     const s = steps()
-    expect(await s.reclaimed(rec())).toBe(false)
-    await expect(s.reclaim(rec())).rejects.toThrow(/not wired/)
+    expect(await s.reclaimed(rec())).toBe(true)
+    await expect(s.reclaim(rec())).resolves.toBeUndefined()
   })
 
-  it("without reclaimDeps, advanceMigration halts at the reclaim wall", async () => {
+  it("without reclaimDeps, advanceMigration still reaches done (reclaim skipped)", async () => {
     const s = steps()
     const persisted: MigrationRecord[] = []
-    const final = await advanceMigration(rec(), s, async (r) => void persisted.push(r), () => 0)
-    expect(final.phase).toBe("failed")
-    expect(final.error).toMatch(/not wired/)
+    const final = await advanceMigration(
+      rec(),
+      s,
+      async (r) => void persisted.push(r),
+      () => 0,
+    )
+    expect(final.phase).toBe("done")
     // The exit + submit legs ran: a persisted record captured the exit amount and the exitTxRef.
     expect(persisted.some((r) => r.amount === "500")).toBe(true)
     expect(persisted.some((r) => r.exitTxRef === "0x" + "77".repeat(32))).toBe(true)
-    expect(final.failedFrom).toBe("reclaiming")
   })
 
-  it("with reclaimDeps wired, advanceMigration reaches done (full loop)", async () => {
-    const transferFromStealthEoa = vi.fn(async () => "0xreclaim")
-    const reclaimDeps = {
-      resolveOwnSipaAddress: async () => "0xSIPA",
-      reclaimAlreadySent: async () => false,
-      seedDepositRecord: vi.fn(async () => {}),
-      transferFromStealthEoa,
-    }
+  it("with reclaimDeps wired, reclaim seeds the SIPA deposit record and reaches done", async () => {
+    const seedDepositRecord = vi.fn(async () => {})
+    const reclaimDeps = { resolveOwnSipaAddress: async () => "0xSIPA", seedDepositRecord }
     const s = steps({ reclaimDeps })
-    const final = await advanceMigration(rec(), s, async () => {}, () => 0)
+    const final = await advanceMigration(
+      rec(),
+      s,
+      async () => {},
+      () => 0,
+    )
     expect(final.phase).toBe("done")
-    expect(transferFromStealthEoa).toHaveBeenCalledWith("0xSIPA", "500")
+    // Seeds at the freshly resolved own SIPA address (no v4 buildRequest / exit boot).
+    expect(seedDepositRecord).toHaveBeenCalledWith("0xSIPA", "500")
   })
 
-  it("reclaimed true (EOA already emptied) skips the transfer on a re-drive", async () => {
-    const transferFromStealthEoa = vi.fn(async () => "0xreclaim")
+  it("a failing seed is non-fatal — the flow still reaches done", async () => {
     const reclaimDeps = {
       resolveOwnSipaAddress: async () => "0xSIPA",
-      reclaimAlreadySent: async () => true,
-      seedDepositRecord: vi.fn(async () => {}),
-      transferFromStealthEoa,
+      seedDepositRecord: vi.fn(async () => {
+        throw new Error("store write failed")
+      }),
     }
     const s = steps({ reclaimDeps })
-    expect(await s.reclaimed(rec())).toBe(true)
-    const final = await advanceMigration(rec(), s, async () => {}, () => 0)
+    const final = await advanceMigration(
+      rec(),
+      s,
+      async () => {},
+      () => 0,
+    )
     expect(final.phase).toBe("done")
-    expect(transferFromStealthEoa).not.toHaveBeenCalled()
   })
 })

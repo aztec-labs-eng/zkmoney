@@ -7,6 +7,7 @@ import {
   legacyStoreBaseName,
   prePrefixLineageVersion,
 } from "@obsidion/front-core"
+import { isMigrationCompleted } from "./migrationCompleted"
 
 /** Row count of a store's `data` table; 0 when the DB or table is absent. */
 async function countStoreRows(dbName: string): Promise<number> {
@@ -41,6 +42,9 @@ async function countStoreRows(dbName: string): Promise<number> {
  */
 export function makeHasLocalState(networkName: string) {
   return async (generation: GenerationManifestEntry): Promise<boolean> => {
+    // Already migrated → stop prompting. The row-count probe below can't tell (the store keeps
+    // its spent notes), so the persisted completion flag is the authoritative signal.
+    if (await isMigrationCompleted(generation.version)) return false
     const prefixed = `${generationStorePrefix(generation.version, networkName)}_pxe_data`
     if ((await countStoreRows(prefixed)) > 0) return true
     if (generation.version !== prePrefixLineageVersion()) return false

@@ -1,27 +1,34 @@
 /**
- * Device wiring for the SIPA reclaim leg (plan U5) — assembles the real
- * `ReclaimViaSipaDeps` from the canonical (v5) band's resolver, the deposit store,
- * and a stealth-EOA viem client. Kept out of MigrationMount so the assembly is one
- * self-contained factory; the orchestration + idempotency logic live in
- * `reclaimViaSipa.ts` (unit-tested there).
+ * Device wiring for the SIPA reclaim leg (plan U5) — assembles the `ReclaimViaSipaDeps` from
+ * the canonical (v5) band's resolver and the deposit store. With straight-to-SIPA the reclaim
+ * leg no longer transfers value, so this is two collaborators: a rollup-gated SIPA resolver
+ * (also the exit's `resolveL1Recipient`) and a best-effort deposit-record seed.
  *
- * All canonical-side: `resolveSipaAddress` is a v5-band CCIP read, the ERC20 transfer
- * moves the realm-agnostic shared token, the store is front-core. No v4 realm, no
+ * All canonical-side: `resolveOwnSipaAddress` is a v5-band CCIP read gated on the account's
+ * Registry record being on the canonical rollup; the store is front-core. No v4 realm, no
  * ambient-toolchain flip.
  */
-import { createWalletClient, formatUnits, http, parseAbi, type Address, type Chain, type Hex, type PublicClient } from "viem"
+import { formatUnits, type Address, type Chain, type Hex, type PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { SIPADepositStore } from "@obsidion/front-core"
+import { GENERATIONS } from "@obsidion/core/constants"
+import { RegistryTagResolver, SIPADepositStore } from "@obsidion/front-core"
 import { resolveSipaAddress } from "@obsidion/sdk"
 import { deriveStealthKey } from "../platform/oxide/oxideAccountKeys"
-import { RECLAIM_WALLET_MARKER, type ReclaimViaSipaDeps } from "./reclaimViaSipa"
 
-const ERC20_ABI = parseAbi([
-  "function transfer(address to, uint256 amount) returns (bool)",
-  "function balanceOf(address owner) view returns (uint256)",
-])
+/** Store marker labelling the migration's reclaim deposit (its display name / feed identity). */
+const RECLAIM_WALLET_MARKER = "Migration reclaim"
+
+/**
+ * The two reclaim collaborators after straight-to-SIPA: a rollup-gated SIPA resolver (also the
+ * exit's `resolveL1Recipient` — the refund is delivered here directly) and a best-effort deposit
+ * -record seed. The reclaim leg no longer moves value, so there is no transfer/reconcile pair.
+ */
+export interface ReclaimViaSipaDeps {
+  resolveOwnSipaAddress: () => Promise<string>
+  seedDepositRecord: (sipaAddress: string, amount: string) => Promise<void>
+}
 
 export interface ReclaimDepsPrimitives {
   /** The user's own tag (label of `<tag>.<ensDomain>`). */
@@ -44,6 +51,30 @@ export interface ReclaimDepsPrimitives {
   store: SIPADepositStore
 }
 
+/**
+ * The recipient gate (R3): a refund is only safe to send to the resolved SIPA address when the
+ * account's Registry record is on the canonical rollup — otherwise the v5 relayer never sweeps it.
+ * Pure branch over a `RegistryTagResolver.resolveTag` status so the fund-safety decision is
+ * runnable-checkable without the resolver gateway.
+ */
+export function assertRecipientResolvable(
+  status: "resolved" | "notFound" | "staleRollup",
+  tag: string,
+  canonicalVersion: number,
+): void {
+  if (status === "notFound") {
+    throw new Error(
+      `migration exit: tag "${tag}" is not registered on L1 — cannot resolve a SIPA recipient`,
+    )
+  }
+  if (status === "staleRollup") {
+    throw new Error(
+      `migration exit: Registry record for "${tag}" is not on the canonical rollup (${canonicalVersion}) — ` +
+        `run flip-registry / await the v5 self-heal before migrating`,
+    )
+  }
+}
+
 /** Load + validate the canonical oxide tuple (registry, ensDomain, token). */
 async function loadCanonicalTuple(p: ReclaimDepsPrimitives): Promise<OxideEnvTuple> {
   const manifest = await (await fetch(p.manifestUrl)).json()
@@ -54,38 +85,36 @@ async function loadCanonicalTuple(p: ReclaimDepsPrimitives): Promise<OxideEnvTup
   return tuple
 }
 
-/** The stealth EOA key + address (the reclaim sender), derived from the master secret. */
-async function stealthEoa(p: ReclaimDepsPrimitives): Promise<{ key: Hex; address: Address }> {
+/** The stealth EOA address (the refund's L1 write signer), derived from the master secret. */
+async function stealthEoaAddress(p: ReclaimDepsPrimitives): Promise<Address> {
   const secret = await p.getSecretKey()
   if (!secret) throw new Error("v5 reclaim: master secret unavailable")
   const key = `0x${deriveStealthKey(secret).scalar.toString(16).padStart(64, "0")}` as Hex
-  return { key, address: privateKeyToAccount(key).address }
+  return privateKeyToAccount(key).address
 }
 
 export function makeReclaimViaSipaDeps(p: ReclaimDepsPrimitives): ReclaimViaSipaDeps {
   return {
     async resolveOwnSipaAddress() {
       const tuple = await loadCanonicalTuple(p)
+      const canonical = GENERATIONS.find((g) => g.status === "canonical")
+      if (!canonical) throw new Error("migration exit: no canonical generation in GENERATIONS")
+      // Gate: the account's Registry record must be on the canonical rollup, else a refund sent to
+      // the resolved SIPA address would land on a generation the v5 relayer never sweeps.
+      const resolver = new RegistryTagResolver({
+        client: p.publicClient,
+        registry: tuple.registry as Address,
+        ensDomain: tuple.ensDomain,
+        chainId: p.chain.id,
+      })
+      const res = await resolver.resolveTag(p.userTag, BigInt(canonical.version))
+      assertRecipientResolvable(res.status, p.userTag, canonical.version)
       const name = `${p.userTag}.${tuple.ensDomain}`
       return resolveSipaAddress(p.publicClient as never, tuple.registry as Address, name)
     },
 
-    // Chain-derived reconcile: the reclaim transfer empties the stealth EOA of the exited token,
-    // so "already sent" == the EOA no longer holds it. Can't be poisoned by a failed transfer.
-    async reclaimAlreadySent() {
-      const tuple = await loadCanonicalTuple(p)
-      const { address: sender } = await stealthEoa(p)
-      const balance = await p.publicClient.readContract({
-        address: tuple.token as Address,
-        abi: ERC20_ABI,
-        functionName: "balanceOf",
-        args: [sender],
-      })
-      return balance === 0n
-    },
-
     async seedDepositRecord(sipaAddress, amount) {
-      const { address: sender } = await stealthEoa(p)
+      const sender = await stealthEoaAddress(p)
       const tuple = await loadCanonicalTuple(p)
       await p.store.upsert(
         sipaAddress as Address,
@@ -104,22 +133,6 @@ export function makeReclaimViaSipaDeps(p: ReclaimDepsPrimitives): ReclaimViaSipa
           tokenAddress: tuple.token as Address,
         },
       )
-    },
-
-    async transferFromStealthEoa(to, amount) {
-      const { key } = await stealthEoa(p)
-      const tuple = await loadCanonicalTuple(p)
-      const walletClient = createWalletClient({
-        account: privateKeyToAccount(key),
-        chain: p.chain,
-        transport: http(p.l1RpcUrl),
-      })
-      return walletClient.writeContract({
-        address: tuple.token as Address,
-        abi: ERC20_ABI,
-        functionName: "transfer",
-        args: [to as Address, BigInt(amount)],
-      })
     },
   }
 }

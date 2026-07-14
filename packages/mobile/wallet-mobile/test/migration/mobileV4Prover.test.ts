@@ -43,6 +43,7 @@ const DEPS: DeviceV4ProverDeps = {
   authService: { getSecretKey: async () => undefined, getAuthProvider: async () => undefined },
   contractOptions: {},
   toDeviceUrl: (u) => u,
+  resolveL1Recipient: async () => "0x" + "bb".repeat(20),
 }
 
 const BOOTED: BootedRuntime = {

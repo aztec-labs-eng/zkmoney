@@ -151,6 +151,42 @@ export class PasskeyIdentityMapStore {
     return best
   }
 
+  /**
+   * Migrated/re-derived account recovery: the same passkey now backs a NEW L2 address (a v4→v5
+   * migration mints a fresh Aztec address), so the tag entry — keyed by credentialId — still points
+   * at the OLD address and reverse lookups by the new address miss. Rebind the user's tagged entry
+   * to `l2Address` (preserving its usertag) and return that usertag, so the tag stays constant and
+   * resolves for the new account. Returns null when no tagged entry exists.
+   *
+   * ponytail: picks the newest entry that carries a usertag — one tagged passkey identity per device
+   * (the map's own docs treat collisions as impractical). Key by the active credentialId if
+   * multi-account tagging ever lands.
+   */
+  async rebindUsertagToAddress(l2Address: string): Promise<string | null> {
+    const needle = l2Address.toLowerCase()
+    const doc = await this.read()
+    let best: {
+      credentialId: string
+      usertag: string
+      l2Address: string
+      updatedAt: number
+    } | null = null
+    for (const [credentialId, entry] of Object.entries(doc.entries)) {
+      if (!entry.usertag) continue
+      if (!best || entry.updatedAt >= best.updatedAt) {
+        best = {
+          credentialId,
+          usertag: entry.usertag,
+          l2Address: entry.l2Address,
+          updatedAt: entry.updatedAt,
+        }
+      }
+    }
+    if (!best) return null
+    if (best.l2Address !== needle) await this.upsert(best.credentialId, { l2Address })
+    return best.usertag
+  }
+
   async entries(): Promise<Record<string, PasskeyIdentityEntry>> {
     return (await this.read()).entries
   }
