@@ -122,7 +122,7 @@ module "waf_cloudfront" {
   }
 
   name        = "${local.name_prefix}-cloudfront"
-  description = "CloudFront WAF — covers every public prod service"
+  description = "CloudFront WAF - covers every public prod service"
   scope       = "CLOUDFRONT"
 
   rate_limit_per_5min = 5000
