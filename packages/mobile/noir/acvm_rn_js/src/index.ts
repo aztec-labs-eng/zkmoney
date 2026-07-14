@@ -312,11 +312,13 @@ export async function executeProtocolCircuit(
  */
 export async function executeCircuit(
   program: Uint8Array,
-  initialWitness: Map<number, string>,
+  initialWitness: Map<number, string> | Promise<Map<number, string>>,
   foreignCallHandler: ForeignCallHandler,
   handle?: ACVMRNJSI,
 ): Promise<Map<number, string>> {
-  const witnessPairs = Array.from(initialWitness.entries())
+  // Upstream abiEncode is sync WASM, so noir_js passes its result un-awaited;
+  // our JSI abiEncode is async — accept the promise (no-op for a plain Map).
+  const witnessPairs = Array.from((await initialWitness).entries())
   let res = await beginExecuteUserCircuit(program, witnessPairs, handle)
 
   while (!res.done) {
@@ -340,7 +342,7 @@ export type WitnessStackEntry = { index: number; witness: WitnessMap }
  */
 export async function executeProgram(
   program: Uint8Array,
-  initialWitness: WitnessMap,
+  initialWitness: WitnessMap | Promise<WitnessMap>,
   foreignCallHandler: ForeignCallHandler,
   handle?: ACVMRNJSI,
 ): Promise<WitnessStackEntry[]> {

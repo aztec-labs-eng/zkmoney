@@ -41,7 +41,7 @@
  * pnpm.overrides at install time. Metro just needs to find the actual files.
  */
 const path = require("path")
-const { resolveV4Generation } = require("./generationV4Resolver")
+const { resolveV4Generation, resolveOxideCircuitJson } = require("./generationV4Resolver")
 // Debug flags (opt-in via env)
 const DEBUG = process.env.METRO_RESOLVER_DEBUG === "1"
 // Note: Node.js polyfills are now handled centrally in metro.config.js extraNodeModules
@@ -155,28 +155,11 @@ const createCustomResolver = (defaultResolver) => {
       }
     }
 
-    // Oxide refund/escape-door circuits: refund-proof's compiled
-    // `dest/<c>/artifact.js` does `import ... from
-    // '../../../../noir-projects/<c>/target/<c>.json'`. That relative path walks
-    // out of the watched yarn-project tree into vendor/oxide/noir-projects and
-    // mis-anchors under Metro's symlink resolution (same class as the stub
-    // artifacts above). Anchor it directly to the vendored circuit target.
-    const oxideCircuitMatch = moduleName.match(
-      /(?:^|\/)noir-projects\/([^/]+)\/target\/([^/]+\.json)$/,
-    )
-    if (oxideCircuitMatch) {
-      const fs = require("fs")
-      const candidate = path.resolve(
-        __dirname,
-        "../../../../vendor/oxide/noir-projects",
-        oxideCircuitMatch[1],
-        "target",
-        oxideCircuitMatch[2],
-      )
-      if (fs.existsSync(candidate)) {
-        return { type: "sourceFile", filePath: candidate }
-      }
-    }
+    // Oxide refund-circuit JSON: default vendor/oxide. Only the frozen v4
+    // refund-proof artifact (generations/v4/.../refund-proof/) opts into the
+    // v4 snapshot circuits — see resolveOxideCircuitJson.
+    const oxideCircuitResolution = resolveOxideCircuitJson(context, moduleName)
+    if (oxideCircuitResolution) return oxideCircuitResolution
 
     // @aztec/noir-contracts.js is absent from the mobile workspace, so Metro
     // resolves it from the root pnpm store — which holds a stale 4.3.0 copy
@@ -397,6 +380,36 @@ const createCustomResolver = (defaultResolver) => {
       for (const candidate of candidates) {
         if (fs.existsSync(candidate)) {
           if (DEBUG) console.log(`[resolver:hpke-dhkem-x25519] ${moduleName} -> ${candidate}`)
+          return { type: "sourceFile", filePath: candidate }
+        }
+      }
+    }
+
+    // `@zkpassport/poseidon2` (the email-paylink commitment hash) ships an ESM
+    // (`dist/esm/index.js`) and a CJS esbuild bundle (`dist/cjs/index.cjs`). With
+    // `unstable_enablePackageExports=true` + `conditionNames=["react-native",
+    // "browser","require"]`, Metro picks the CJS bundle, whose `__export`/
+    // `__toCommonJS` wrapper Metro's static graph can't see through — the inner
+    // `bn254/*` modules never bundle and `poseidon2Hash` is `undefined` at runtime
+    // ("undefined is not a function" on email paylink create; direct paylink hashes
+    // to 0n and never hits it). The ESM entry uses top-level `import`/`export from`
+    // Metro resolves statically — route the bare specifier there. Same class as
+    // `@hpke/dhkem-x25519` above.
+    if (moduleName === "@zkpassport/poseidon2") {
+      const fs = require("fs")
+      const candidates = [
+        path.resolve(
+          __dirname,
+          "../../node_modules/.pnpm/@zkpassport+poseidon2@0.6.2/node_modules/@zkpassport/poseidon2/dist/esm/index.js",
+        ),
+        path.resolve(
+          __dirname,
+          "../../../../node_modules/.pnpm/@zkpassport+poseidon2@0.6.2/node_modules/@zkpassport/poseidon2/dist/esm/index.js",
+        ),
+      ]
+      for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) {
+          if (DEBUG) console.log(`[resolver:zkpassport-poseidon2] ${moduleName} -> ${candidate}`)
           return { type: "sourceFile", filePath: candidate }
         }
       }

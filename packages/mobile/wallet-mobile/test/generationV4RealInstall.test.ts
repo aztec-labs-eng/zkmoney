@@ -53,12 +53,25 @@ describe.skipIf(!INSTALLED)("generationV4Resolver against the real v4 install", 
     expect(shared.version.startsWith("5.")).toBe(true)
   })
 
-  it("@aztec/foundation/crypto/poseidon resolves to the v4 mobile async shim", () => {
+  it("@aztec/foundation/crypto/poseidon resolves to the foundation-v4 crypto graft", () => {
     const r = resolveV4Generation(ctx, "@aztec/foundation/crypto/poseidon", { v4Root: V4_ROOT })
     expect(r).not.toBeNull()
-    expect(r!.filePath.endsWith("metroResolvers/v4Shims/aztec-foundation/crypto/poseidon.js")).toBe(
-      true,
-    )
+    expect(r!.filePath.endsWith("aztec/foundation-v4/src/crypto/poseidon/index.ts")).toBe(true)
+    expect(fs.existsSync(r!.filePath)).toBe(true)
+  })
+
+  it("wildcard-exports subpaths (@oxide/*) resolve into the v4 install, never the v5 vendor copy", () => {
+    // The @oxide packages export "./*": "./dest/*" — an exact-key miss must not
+    // fall through to shared resolution (that serves the NIGHTLY oxide-client to
+    // the frozen stack: fromFieldUnsafe instead of v4 fromField).
+    const r = resolveV4Generation(ctx, "@oxide/oxide-client/token_operations_collector.js", {
+      v4Root: V4_ROOT,
+    })
+    expect(r).not.toBeNull()
+    expect(
+      r!.filePath.endsWith("node_modules/@oxide/oxide-client/dest/token_operations_collector.js"),
+    ).toBe(true)
+    expect(r!.filePath.startsWith(path.join(V4_ROOT, "node_modules"))).toBe(true)
     expect(fs.existsSync(r!.filePath)).toBe(true)
   })
 })

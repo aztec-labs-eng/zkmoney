@@ -69,6 +69,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
         return { amount: enumeration.totalAmount, freezeBlock }
       } catch (err) {
         console.error("[MigrationExit] buildExit failed:", err)
+        if (err instanceof Error && err.stack) console.error("[MigrationExit] stack:", err.stack)
         throw err
       } finally {
         await afterExit?.()

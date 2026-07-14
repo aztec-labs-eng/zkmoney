@@ -21,3 +21,13 @@ export * from "@obsidion/sdk-impl-v4"
 // in package.json at typecheck time.
 export { createAztecNodeClient } from "@aztec/aztec.js/node"
 export { getPXEConfig } from "@aztec/pxe/config"
+
+// Frozen-v4 exit runtime (migration escape proofs) — v4-typed JS impl with a
+// loose .d.ts; see exitRuntime.d.ts.
+export { createV4ExitRuntime } from "./exitRuntime.js"
+export type {
+  CreateV4ExitRuntimeArgs,
+  V4ExitEnumeration,
+  V4ExitProofMaterial,
+  V4ExitRuntime,
+} from "./exitRuntime.js"

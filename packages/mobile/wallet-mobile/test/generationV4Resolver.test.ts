@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import path from "path"
 // plain CJS module — the same file metro loads
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { resolveV4Generation, isV4Origin } = require("../metroResolvers/generationV4Resolver")
+const { resolveV4Generation, isV4Origin, resolveOxideCircuitJson } = require("../metroResolvers/generationV4Resolver")
 
 const V4_ROOT = path.resolve(__dirname, "fixtures/generations-v4")
 const MOBILE_FORKS_ROOT = path.resolve(__dirname, "fixtures/mobile-forks")
@@ -103,6 +103,51 @@ describe("generationV4Resolver", () => {
     expect(sub?.filePath).toBe(
       path.join(V4_ROOT, "node_modules/@oxide/oxide-client/spend_metadata.js"),
     )
+  })
+
+  it("expands exports[\"./*\"] → dest/* (real @oxide package layout)", () => {
+    const r = resolveV4Generation(ctx(V4_WRAPPER_ORIGIN), "@oxide/oxide-lib/hash.js", opts)
+    expect(r?.filePath).toBe(path.join(V4_ROOT, "node_modules/@oxide/oxide-lib/dest/hash.js"))
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    expect(require(r!.filePath).OXIDE_LIB).toBe("v4-dest-wildcard")
+  })
+
+  it("v4 refund-proof artifact hits the v4 snapshot circuit; everyone else stays on vendor", () => {
+    const fs = require("fs")
+    const vendorRoot = path.resolve(__dirname, "fixtures/vendor-oxide-noir-projects")
+    const v4Circuit = path.join(V4_ROOT, "oxide/noir-projects/frozen_notes_refund/target/frozen_notes_refund.json")
+    const vendorCircuit = path.join(vendorRoot, "frozen_notes_refund/target/frozen_notes_refund.json")
+    fs.mkdirSync(path.dirname(v4Circuit), { recursive: true })
+    fs.mkdirSync(path.dirname(vendorCircuit), { recursive: true })
+    fs.writeFileSync(v4Circuit, JSON.stringify({ abi: { parameters: [{ name: "notes", shape: "npk_m" }] } }))
+    fs.writeFileSync(vendorCircuit, JSON.stringify({ abi: { parameters: [{ name: "notes", shape: "npk_m_hash" }] } }))
+
+    const circuitImport = "../../../../noir-projects/frozen_notes_refund/target/frozen_notes_refund.json"
+    const optsCircuit = { v4Root: V4_ROOT, vendorOxideNoirProjects: vendorRoot }
+
+    // Explicit: only the frozen refund-proof package.
+    const refundProofOrigin = path.join(
+      V4_ROOT,
+      "oxide/yarn-project/refund-proof/dest/frozen_notes_refund/artifact.js",
+    )
+    const fromRefundProof = resolveOxideCircuitJson(ctx(refundProofOrigin), circuitImport, optsCircuit)
+    expect(fromRefundProof?.filePath).toBe(v4Circuit)
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    expect(require(fromRefundProof!.filePath).abi.parameters[0].shape).toBe("npk_m")
+
+    // Shared stack → vendor.
+    const fromShared = resolveOxideCircuitJson(ctx(SHARED_ORIGIN), circuitImport, optsCircuit)
+    expect(fromShared?.filePath).toBe(vendorCircuit)
+
+    // Other v4-tree modules (sdk-mobile-v4, oxide-client, …) do NOT opt in.
+    const fromSdkMobileV4 = resolveOxideCircuitJson(ctx(V4_WRAPPER_ORIGIN), circuitImport, optsCircuit)
+    expect(fromSdkMobileV4?.filePath).toBe(vendorCircuit)
+    const fromV4OxideClient = resolveOxideCircuitJson(
+      ctx(path.join(V4_ROOT, "oxide/yarn-project/oxide-client/dest/frozen_notes.js")),
+      circuitImport,
+      optsCircuit,
+    )
+    expect(fromV4OxideClient?.filePath).toBe(vendorCircuit)
   })
 
   it("non-v4-origin @obsidion/* is untouched (shared v5 resolution)", () => {

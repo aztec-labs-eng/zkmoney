@@ -103,6 +103,23 @@ function resolveExportEntry(pkgDir, entry) {
 }
 
 /**
+ * Expand exports["./*"] (e.g. "./dest/*") against a subpath like
+ * "./token_operations_collector.js". Real @oxide packages ship only this
+ * wildcard — exact-key lookup misses and used to fall through to shared
+ * vendor/oxide (nightly Fr), breaking v4 exit's collectTokenEffects remint.
+ */
+function resolveWildcardExport(pkgDir, exportsField, subpath) {
+  if (!exportsField || subpath === ".") return null
+  const wildcard = exportsField["./*"]
+  if (!wildcard) return null
+  const pattern =
+    typeof wildcard === "string" ? wildcard : wildcard.default || wildcard.require || wildcard.import
+  if (typeof pattern !== "string" || !pattern.includes("*")) return null
+  const expanded = pattern.replace("*", subpath.slice(2))
+  return resolveExportEntry(pkgDir, expanded)
+}
+
+/**
  * Resolve a versioned-scope import from a v4-origin module into the v4 physical
  * install. Returns a Metro resolution or null (fall through to shared rules).
  */
@@ -152,16 +169,27 @@ function resolveV4Generation(context, moduleName, options = {}) {
   if (pkgJson.exports && pkgJson.exports[subpath]) {
     resolved = resolveExportEntry(pkgDir, pkgJson.exports[subpath])
   }
+  if (!resolved && pkgJson.exports) {
+    resolved = resolveWildcardExport(pkgDir, pkgJson.exports, subpath)
+  }
   if (!resolved && subpath === ".") {
     const main = pkgJson.main || "index.js"
     const mainPath = path.resolve(pkgDir, main)
     if (fs.existsSync(mainPath)) resolved = mainPath
   }
-  if (!resolved) {
-    // subpath without exports entry: try direct file / index
-    const base = path.join(pkgDir, subpath === "." ? "" : subpath.slice(2))
-    for (const candidate of [base + ".js", path.join(base, "index.js")]) {
-      if (fs.existsSync(candidate)) {
+  if (!resolved && subpath !== ".") {
+    // Exact export / wildcard missed: try package root and dest/ (oxide layout).
+    const rest = subpath.slice(2)
+    const candidates = [path.join(pkgDir, rest), path.join(pkgDir, "dest", rest)]
+    if (!rest.endsWith(".js")) {
+      candidates.push(path.join(pkgDir, rest + ".js"), path.join(pkgDir, "dest", rest + ".js"))
+      candidates.push(path.join(pkgDir, rest, "index.js"), path.join(pkgDir, "dest", rest, "index.js"))
+    } else {
+      // rest already ends in .js — also try sibling index if rest named a dir-like path
+      candidates.push(path.join(pkgDir, rest.replace(/\.js$/, ""), "index.js"))
+    }
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
         resolved = candidate
         break
       }
@@ -176,4 +204,40 @@ function resolveV4Generation(context, moduleName, options = {}) {
   return { type: "sourceFile", filePath: resolved }
 }
 
-module.exports = { resolveV4Generation, isV4Origin, DEFAULT_V4_ROOT }
+/**
+ * Anchor oxide refund-circuit JSON imports. `refund-proof/dest/<c>/artifact.js`
+ * imports `../../../../noir-projects/<c>/target/<c>.json` — Metro otherwise
+ * mis-anchors onto vendor/oxide. Prefer the v4 snapshot ONLY when the importer
+ * is the frozen v4 refund-proof package (the dual-ABI PublicKeys shape); every
+ * other origin — including other v4-tree modules — stays on vendor.
+ */
+function resolveOxideCircuitJson(context, moduleName, options = {}) {
+  const match = typeof moduleName === "string"
+    ? moduleName.match(/(?:^|\/)noir-projects\/([^/]+)\/target\/([^/]+\.json)$/)
+    : null
+  if (!match) return null
+
+  const circuitRel = path.join(match[1], "target", match[2])
+  const origin = context && context.originModulePath
+  const v4Root = options.v4Root || DEFAULT_V4_ROOT
+  const candidates = []
+  // Explicit: only the v4 snapshot's refund-proof artifact needs the frozen
+  // circuit ABI (npk_m points). Do not broaden to all isV4Origin importers.
+  if (origin && origin.startsWith(v4Root + path.sep) && origin.includes(`${path.sep}refund-proof${path.sep}`)) {
+    candidates.push(path.join(v4Root, "oxide", "noir-projects", circuitRel))
+  }
+  const vendorRoot =
+    options.vendorOxideNoirProjects ||
+    path.resolve(__dirname, "../../../../vendor/oxide/noir-projects")
+  candidates.push(path.join(vendorRoot, circuitRel))
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      if (DEBUG) console.log(`[resolver:oxide-circuit] ${moduleName} -> ${candidate}`)
+      return { type: "sourceFile", filePath: candidate }
+    }
+  }
+  return null
+}
+
+module.exports = { resolveV4Generation, isV4Origin, resolveOxideCircuitJson, DEFAULT_V4_ROOT }

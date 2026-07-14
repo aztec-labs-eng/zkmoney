@@ -341,7 +341,7 @@ export const EXIT_BUNDLE_PROTOCOL_VERSION = 4
 export const GENERATIONS = [
   {
     version: 3702081260, // sandbox/harness canonical v4 rollup (:8080, pre-upgrade)
-    status: "canonical",
+    status: "frozen",
     stack: "v4", // wallet/PXE built from the frozen sdk snapshot (sdk-mobile-v4), 4.3.0 node_* RPC
     // v4 native fork: the *_v4 dynamic frameworks (BBRN_v4 / ACVMRN_v4 / NoircAbiRN_v4),
     // acvm/noirc crates pinned to noir 1d9727a6 (v4.3.0). nativeHandles bind the
@@ -355,8 +355,8 @@ export const GENERATIONS = [
     // the KTD3 chain-verified fallback for the PoC; the real cutover sources
     // these from the on-chain registry. Re-read from the migration handoff if
     // the deploy sequence changes.
-    portalAddress: "0x8955e22c9824c1842bcabe018c5a4e277bbcc7ac",
-    erc20Address: "0xe4df41fc62ceac583e854e841a8c060e53afe17a",
+    portalAddress: "0x8198f5d8f8cffe8f9c413d98a0a55aeb8ab9fbb7",
+    erc20Address: "0x04c89607413713ec9775e14b954286519d836fef",
     bundleAsset: "exit-v4",
     // Canonical v4 backend runs on base ports (the app's default EXPO_PUBLIC_* set).
     services: {
@@ -369,7 +369,7 @@ export const GENERATIONS = [
   },
   {
     version: 3984303557, // sandbox/harness registered v5 rollup (:8081) — re-pin from harness state/addresses.json .v5.version after each cut
-    status: "frozen", // TODO: maybe next is beter
+    status: "canonical", // TODO: maybe next is beter
     stack: "v5", // wallet/PXE built from the current @obsidion/sdk (nightly aztec_* RPC)
     // v5 native fork: the *_v5 dynamic frameworks (BBRN_v5 / ACVMRN_v5 / NoircAbiRN_v5),
     // rust-v5 crate pinned to noir c57152f9 (aztec 5.0.0-nightly.20260708). Packaged
@@ -378,6 +378,10 @@ export const GENERATIONS = [
     nativeHandles: { bb: "BBRNV5", acvm: "__acvmnativeV5", noirc: "__noircabinativeV5" },
     contractServiceVersion: "0.0.3", // v5 deployed contracts live in the registry's 0.0.3 slot
     nodeUrl: "http://localhost:8081",
+    // v5 oxide deploy (:8182/oxide/sandbox.json — portal + shared.token). Rotates with each
+    // harness cut, like the v4 pins above.
+    portalAddress: "0xf953b3a269d80e3eb0f2947630da976b896a8c5b",
+    erc20Address: "0x46b142dd1e924fab83ecc3c08e4d46e82f005e0e",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
     services: {

@@ -17,8 +17,9 @@ Nothing built is committed — the snapshot is regenerated from the pinned v4 so
 git.
 
 - **Committed (reproduction inputs only):** `package.json` (the `file:`-linked manifest +
-  `syncContractNotes` postinstall), `scripts/apply-pxe-patch.mjs`, this `README.md`, and
-  `.gitignore`.
+  postinstall), `scripts/apply-pxe-patch.mjs` (PXE patch, foundation `IS_BROWSER` fix,
+  `frozen_notes_refund` noir_input public-param rename, and `noir_js` `await` on async
+  `abiEncode`/`abiDecode` for the mobile JSI ABI fork), this `README.md`, and `.gitignore`.
 - **Gitignored (reproduced by the cut):** the vendored dists — `sdk/` (built as
   `@obsidion/sdk-impl-v4`), `contracts/`, `core/`, `proving-progress/`, the `oxide/`
   closure, the four refund-circuit JSONs, the copied PXE `patches/`, `SNAPSHOT.json`,
