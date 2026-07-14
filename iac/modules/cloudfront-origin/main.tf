@@ -100,7 +100,7 @@ resource "aws_cloudfront_distribution" "this" {
       origin_protocol_policy   = var.origin_protocol_policy
       origin_ssl_protocols     = ["TLSv1.2"]
       origin_keepalive_timeout = 60
-      origin_read_timeout      = 30
+      origin_read_timeout      = var.origin_read_timeout
     }
 
     dynamic "custom_header" {

@@ -130,6 +130,10 @@ module "account_service_cloudfront" {
   cache_ttl       = { min = 0, default = 0, max = 0 }
   allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
   cached_methods  = ["GET", "HEAD"]
+
+  # Long onboarding/proving requests exceed the 30s default. 120 = the current
+  # "Response timeout per origin" quota in this account; request an increase (AWS max 180) for more.
+  origin_read_timeout = 120
 }
 
 resource "aws_route53_record" "account_service" {
