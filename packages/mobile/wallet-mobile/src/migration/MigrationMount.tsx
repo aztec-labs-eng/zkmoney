@@ -12,34 +12,44 @@
  * presence heuristic — a precise balance read needs the frozen (v4) GenerationStack.
  * `createSteps` wires the REAL frozen-v4 exit runtime (mobileV4Prover →
  * sdk-mobile-v4's createV4ExitRuntime): boot the v4 PXE on the v4 store, enumerate
- * refundable notes, build the escape proof with the remote TEE co-signature. The
- * exit flips the ambient native toolchain to v4 for its duration (`afterExit`
- * restores canonical — v5 background ops may transiently fail and retry meanwhile).
- * Submit/reclaim stay relayer-delegated (deferred legs in createMigrationSteps).
+ * refundable notes, build the escape proof with the remote TEE co-signature, submit it
+ * from the stealth EOA, then reclaim via the user's own v5 SIPA address. The exit +
+ * submit flip the ambient native toolchain to v4 for their duration (`afterExit`
+ * restores canonical — v5 background ops may transiently fail and retry meanwhile);
+ * reclaim is canonical-side. Reclaim collaborators are built once the v5 account + tag
+ * are ready — absent (e.g. pre-onboarding) → reclaim stays a stub.
  */
-import React, { useCallback } from "react"
+import React, { useCallback, useMemo } from "react"
 import type { GenerationManifestEntry, NetworkType } from "@obsidion/core/types"
 import { GENERATIONS, L1_CHAIN_ID, Network } from "@obsidion/core/constants"
 import {
+  SIPADepositStore,
   TestAlphaAuthService,
+  useAccountContext,
   useAztecContext,
   type MigrationSteps,
 } from "@obsidion/front-core"
+import { ccipRequest, createPublicClient, http } from "viem"
 import {
   IS_TEST_ACCOUNT,
   L1_RPC_URL,
+  NETWORK,
   NODE_URL,
+  OXIDE_ENV_OVERRIDE,
   toDeviceUrl,
   USE_HARDCODED_ARTIFACT,
   USE_LOCAL_ARTIFACT_FOR_TOKEN,
 } from "../config"
+import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
 import { MobileAlphaAuthService } from "../platform/passkey/MobileAlphaAuthService"
 import { TestModeAsyncStorageMasterKeyVault } from "../platform/passkey/TestModeAsyncStorageMasterKeyVault"
 import { asyncStorageAdapter } from "../platform/adapters"
+import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { makeHasLocalState } from "./hasLocalState"
 import { useMigrationDetection } from "./useMigrationDetection"
 import { createMigrationSteps } from "./createMigrationSteps"
 import { buildExitBundleRequest } from "./buildExitRequest"
+import { makeReclaimViaSipaDeps } from "./reclaimDeps"
 import { makeDeviceV4Prover, restoreCanonicalToolchain } from "./mobileV4Prover"
 import { getGenerationToolchain } from "../platform/generationToolchain"
 import { MigrationFlowProvider } from "./MigrationFlowProvider"
@@ -49,6 +59,28 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
   const { currentNetwork } = useAztecContext()
   const networkName = currentNetwork?.name ?? ""
   const networkType = (currentNetwork?.type ?? Network.SANDBOX) as NetworkType
+
+  const { getSecretKey, obsidionAccount } = useAccountContext()
+  const walletIdentity = useCurrentWalletIdentity()
+  const userTag = walletIdentity.tag ?? ""
+
+  // CCIP-capable L1 read client for the reclaim's SIPA resolve — same construction the
+  // receive flow uses (sandbox rewrites the on-chain gateway host to the dev-machine LAN IP).
+  const publicClient = useMemo(
+    () =>
+      createPublicClient({
+        chain: TARGET_CHAIN,
+        transport: http(L1_RPC_URL, { batch: true, timeout: 10_000 }),
+        ...(NETWORK === Network.SANDBOX
+          ? {
+              ccipRead: {
+                request: (params) => ccipRequest({ ...params, urls: params.urls.map(toDeviceUrl) }),
+              },
+            }
+          : {}),
+      }),
+    [],
+  )
 
   const hasLocalState = useCallback(makeHasLocalState(networkName), [networkName])
 
@@ -90,6 +122,25 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         toDeviceUrl,
       })
 
+      // Reclaim collaborators are canonical-side (v5 band). Built only when the v5 account
+      // + tag are ready; absent → reclaim stays a stub (createMigrationSteps handles it).
+      const v5Account = obsidionAccount?.getAddress().toString()
+      const reclaimDeps =
+        v5Account && userTag
+          ? makeReclaimViaSipaDeps({
+              userTag,
+              v5Account,
+              getSecretKey,
+              manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
+              manifestVersion: OXIDE_ENV_OVERRIDE.version,
+              publicClient,
+              chain: TARGET_CHAIN,
+              l1RpcUrl: L1_RPC_URL,
+              tokenDecimals: TOKEN_DECIMALS,
+              store: SIPADepositStore.get(asyncStorageAdapter),
+            })
+          : undefined
+
       return createMigrationSteps({
         frozenVersion,
         prover,
@@ -100,9 +151,10 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
           await getGenerationToolchain(frozen.version)
         },
         afterExit: restoreCanonicalToolchain,
+        reclaimDeps,
       })
     },
-    [networkName, networkType],
+    [networkName, networkType, obsidionAccount, userTag, getSecretKey, publicClient],
   )
 
   return (

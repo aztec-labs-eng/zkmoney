@@ -457,7 +457,10 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             <WalletConnectProvider>
               <RefundFlowProvider>
                 <RequestResultProvider>
-                  <MigrationMount>{children}</MigrationMount>
+                  {/* Above MigrationMount: it reads useCurrentWalletIdentity for reclaim tag. */}
+                  <UserProfileProvider>
+                    <MigrationMount>{children}</MigrationMount>
+                  </UserProfileProvider>
                 </RequestResultProvider>
               </RefundFlowProvider>
               <AppKitModal />
@@ -835,28 +838,26 @@ export default function RootLayout() {
         isTestAccount={IS_TEST_ACCOUNT}
       >
         <PXEInitializer>
-          <UserProfileProvider>
-            <BottomSheetProvider>
-              <PaylinkClaimProvider>
-                <Stack screenOptions={{ headerShown: false }}>
-                  <Stack.Screen name="(tabs)" />
-                  <Stack.Screen name="activity" />
-                  <Stack.Screen name="profile" />
-                  <Stack.Screen name="settings" />
-                  <Stack.Screen name="onboarding" />
-                </Stack>
-                {/* Global paylink-claim sheet + deeplink listener. Lives over
-                    every tab (inside BottomSheetProvider for tab-bar hiding and
-                    ObsidionAppProvider for the claim hooks) so a deeplinked
-                    link surfaces the Accept/Decline sheet over Home, not just
-                    inside the Send tab. */}
-                <PaylinkClaimMount />
-                {/* Inbound payment-request deeplinks route to the Send tab's
-                    fulfill flow (see PaymentRequestClaimMount). */}
-                <PaymentRequestClaimMount />
-              </PaylinkClaimProvider>
-            </BottomSheetProvider>
-          </UserProfileProvider>
+          <BottomSheetProvider>
+            <PaylinkClaimProvider>
+              <Stack screenOptions={{ headerShown: false }}>
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="activity" />
+                <Stack.Screen name="profile" />
+                <Stack.Screen name="settings" />
+                <Stack.Screen name="onboarding" />
+              </Stack>
+              {/* Global paylink-claim sheet + deeplink listener. Lives over
+                  every tab (inside BottomSheetProvider for tab-bar hiding and
+                  ObsidionAppProvider for the claim hooks) so a deeplinked
+                  link surfaces the Accept/Decline sheet over Home, not just
+                  inside the Send tab. */}
+              <PaylinkClaimMount />
+              {/* Inbound payment-request deeplinks route to the Send tab's
+                  fulfill flow (see PaymentRequestClaimMount). */}
+              <PaymentRequestClaimMount />
+            </PaylinkClaimProvider>
+          </BottomSheetProvider>
           <StatusBar style="light" />
         </PXEInitializer>
       </ObsidionCoreProvider>

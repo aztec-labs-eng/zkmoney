@@ -46,6 +46,18 @@ export interface MobileV4Prover {
   enumerateFrozenNotes(): Promise<FrozenNotesEnumeration>
   /** Build the escape-door proof + TEE co-signature (real UltraHonk). */
   buildProof(request: ExitBundleRequest): Promise<MobileV4ProofMaterial>
+  /**
+   * True once the refund landed on L1 (first candidate nullifier spent). Reconcile-before-
+   * submit guard — reads candidate evidence that survives landing. Boolean out (no v4 object
+   * crosses the seam; the runtime keeps all Fr internal).
+   */
+  withdrawalLanded(): Promise<boolean>
+  /**
+   * Submit the escape-door refund to the frozen portal from the stealth EOA (tip 0). Uses the
+   * warm proof cache or re-proves on a cold boot. Returns the L1 tx hash. Non-idempotent — the
+   * caller MUST gate on withdrawalLanded first.
+   */
+  submitWithdrawal(l1Recipient: string): Promise<string>
   /** Is the native v4 proving backend loaded in this build? */
   isProvingAvailable(): boolean
 }

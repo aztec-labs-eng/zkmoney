@@ -24,6 +24,18 @@ export interface V4ExitRuntime {
   enumerateFrozenNotes(): Promise<V4ExitEnumeration>
   /** Proves the notes from the last enumerateFrozenNotes to `l1Recipient` (0x, 20 bytes). */
   buildProof(l1Recipient: string): Promise<V4ExitProofMaterial>
+  /**
+   * True once the refund landed on L1. Reads the first CANDIDATE nullifier's spentness
+   * (candidate evidence survives landing; the refundable set is empty afterward). No v4
+   * object crosses the seam — the check lives entirely in-realm. Boolean out only.
+   */
+  withdrawalLanded(): Promise<boolean>
+  /**
+   * Submit the escape-door proof from the stealth EOA (recipient == signer, tip 0). Uses
+   * the warm proof cache or re-proves on a cold boot. Returns the L1 tx hash. All proof
+   * material stays in-realm; only the hash string crosses the seam.
+   */
+  submitWithdrawal(l1Recipient: string): Promise<string | null>
 }
 
 export interface CreateV4ExitRuntimeArgs {
@@ -35,6 +47,12 @@ export interface CreateV4ExitRuntimeArgs {
   dataDirectory: string
   /** Account secret key, 0x-prefixed Fr hex. */
   secretKey: string
+  /**
+   * The MSK-derived stealth EOA private key (0x, 32-byte hex) — the refund recipient and
+   * the L1 write signer. A spendable secret: the runtime builds a wallet client from it and
+   * never logs it.
+   */
+  stealthKey: string
   /** The account auth provider (passkey in prod, ECDSA in test) — duck-typed across the seam. */
   authProvider: unknown
   /** Oxide manifest enclaveUrl for the frozen deployment. */

@@ -65,3 +65,65 @@ export async function buildV4ProofMaterial<TSigner, TNote extends { amount: bigi
   const amount = args.notes.reduce((sum, n) => sum + n.amount, 0n)
   return { amount, proof, nullifiers, signature }
 }
+
+/**
+ * U3 — the refundable subset of enumerated candidates: drop notes whose nullifier is
+ * already spent on L1, then cap to `max` per round. The realm-bound mirror of this lives
+ * in `sdk-mobile-v4/src/exitRuntime.js` (`refundableFromCandidates`); this is the tested
+ * copy (the shipped one can't cross into vitest's realm — same split as buildV4ProofMaterial).
+ */
+export function selectRefundableNotes<TNote>(
+  candidates: ReadonlyArray<{ note: TNote }>,
+  spentFlags: ReadonlyArray<boolean>,
+  max: number,
+): TNote[] {
+  const refundable = candidates.filter((_, i) => !spentFlags[i]).map((c) => c.note)
+  return refundable.length > max ? refundable.slice(0, max) : refundable
+}
+
+/**
+ * U3/KTD3 — pick the exit proof for `l1Recipient`: reuse a warm cache from the same process
+ * (exiting → withdrawing share the memoized runtime), else re-prove. A cache keyed to a
+ * DIFFERENT recipient is a miss (never submit a proof bound to the wrong recipient). Mirror
+ * of `exitRuntime.js`'s `ensureProof`.
+ */
+export async function resolveExitProof<TMaterial>(args: {
+  cache: { l1Recipient: string; material: TMaterial } | null
+  l1Recipient: string
+  reprove: () => Promise<TMaterial>
+}): Promise<TMaterial> {
+  if (args.cache && args.cache.l1Recipient === args.l1Recipient) return args.cache.material
+  return args.reprove()
+}
+
+/**
+ * U3/KTD3 — the landed signal: the first CANDIDATE nullifier is spent on L1. Candidate
+ * (pre-spent-filter) evidence survives landing; the refundable set does not. Empty evidence
+ * → not landed. Mirror of `exitRuntime.js`'s `withdrawalLanded`.
+ */
+export async function landedFromCandidates<TNullifier>(args: {
+  candidateNullifiers: ReadonlyArray<TNullifier>
+  isSpent: (nullifier: TNullifier) => Promise<boolean>
+}): Promise<boolean> {
+  if (args.candidateNullifiers.length === 0) return false
+  return args.isSpent(args.candidateNullifiers[0])
+}
+
+/**
+ * U3/KTD1 — the positional argument set for the portal's `refundFrozenNotes`, with the
+ * processor tip pinned to 0 (the permissionless direct call; a non-zero tip routes through
+ * the Pool). Mirror of `exitRuntime.js`'s `submitWithdrawal` call shape.
+ */
+export function buildRefundSubmitArgs<TMaterial extends { amount: bigint; nullifiers: unknown; signature: unknown; proof: Uint8Array }>(
+  material: TMaterial,
+  l1Recipient: string,
+): { l1Recipient: string; amount: bigint; processorTip: bigint; nullifiers: unknown; proof: Uint8Array; signature: unknown } {
+  return {
+    l1Recipient,
+    amount: material.amount,
+    processorTip: 0n,
+    nullifiers: material.nullifiers,
+    proof: material.proof,
+    signature: material.signature,
+  }
+}

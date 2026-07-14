@@ -46,9 +46,8 @@ import { useBottomSheet } from "../src/contexts/BottomSheetContext"
 import type { UserProfileSettings } from "../src/profile/types"
 
 // ─── Route ──────────────────────────────────────────────────────────────────
-// `UserProfileProvider` is mounted at `(tabs)/_layout.tsx` so every tab
-// (Payments, SendFundsLinkNative, etc.) can read profile state without each
-// route having to re-wrap.
+// `UserProfileProvider` is mounted in root `_layout.tsx` (above MigrationMount)
+// so tabs and migration reclaim can read profile state without re-wrapping.
 
 export default function ProfileTabRoute() {
   return <ProfileTabContent />

@@ -57,7 +57,12 @@ if [ "$GEN" = "v5" ]; then
   # Pre-upgrade v5 is frozen (non-canonical) → offset band so it coexists with the canonical v4 stack
   # on base ports. Must match GENERATIONS[v5].services (@obsidion/core).
   export PORT_OFFSET="${PORT_OFFSET:-100}"
-  echo "Harness v5 mode: AZTEC_NODE_URL=$AZTEC_NODE_URL PORT_OFFSET=$PORT_OFFSET"
+  # Adopt the v4 band's shared L1 contracts (token/registry/factories) so both bands share one set —
+  # the migration reclaim needs the exited v4 token to be the v5 portal's underlying. The v4 band
+  # serves its manifest at base port 8082; deploySandboxOxide reads shared.* from it and deploys only
+  # the per-generation v5 contracts. Unset it for a standalone v5 band that deploys everything fresh.
+  export OXIDE_SANDBOX_ADOPT_SHARED_FROM="${OXIDE_SANDBOX_ADOPT_SHARED_FROM:-http://localhost:8082/oxide/sandbox.json}"
+  echo "Harness v5 mode: AZTEC_NODE_URL=$AZTEC_NODE_URL PORT_OFFSET=$PORT_OFFSET ADOPT_SHARED_FROM=$OXIDE_SANDBOX_ADOPT_SHARED_FROM"
 fi
 
 prepend_path_dir() {

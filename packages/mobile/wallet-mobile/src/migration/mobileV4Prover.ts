@@ -106,6 +106,12 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
   const dataDirectory = generationStorePrefix(deps.frozen.version, deps.networkName)
   const store = await createStore("pxe_data", { dataDirectory }, createLogger("pxe:v4exit:sqlite"))
 
+  // The MSK-derived stealth EOA is BOTH the refund recipient and the L1 write signer
+  // (recipient == signer, so the refund tx delivers funds only to their owner). Same key
+  // SP-B sweeps SIPAs with; no HTTP resolution. A spendable secret — never logged.
+  const stealthKey = `0x${deriveStealthKey(secretKey).scalar.toString(16).padStart(64, "0")}` as Hex
+  const l1Recipient = privateKeyToAccount(stealthKey).address
+
   const { createV4ExitRuntime } = await import("@obsidion/sdk-mobile-v4")
   const runtime = await createV4ExitRuntime({
     nodeUrl: deps.toDeviceUrl(deps.frozen.nodeUrl ?? ""),
@@ -113,6 +119,7 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     l1ChainId: deps.l1ChainId,
     dataDirectory,
     secretKey: secretKey.toString(),
+    stealthKey,
     authProvider,
     enclaveUrl,
     portalAddress: deps.frozen.portalAddress ?? "",
@@ -126,13 +133,6 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     // storage from it (shared mobile storage caches the canonical addresses).
     contractServiceVersion: deps.frozen.contractServiceVersion ?? "0.0.2",
   })
-
-  // Exit L1 recipient: the MSK-derived stealth EOA — an address only this user
-  // can spend from (same key SP-B sweeps SIPAs with), needing no HTTP resolution.
-  const stealthScalar = deriveStealthKey(secretKey).scalar
-  const l1Recipient = privateKeyToAccount(
-    `0x${stealthScalar.toString(16).padStart(64, "0")}` as Hex,
-  ).address
 
   console.log(
     `[v4exit] runtime ready: account=${runtime.accountAddress} token=${runtime.l2TokenAddress} l1Recipient=${l1Recipient}`,
@@ -185,6 +185,16 @@ export function makeDeviceV4Prover(
     async buildProof(request) {
       const { runtime } = await getBooted()
       return runtime.buildProof(request.l1Recipient)
+    },
+    async withdrawalLanded() {
+      return (await getBooted()).runtime.withdrawalLanded()
+    },
+    async submitWithdrawal(l1Recipient) {
+      const txHash = await (await getBooted()).runtime.submitWithdrawal(l1Recipient)
+      // A landed refund always yields a receipt; a null hash means the wrapper
+      // returned no receipt — surface it rather than persisting an empty exitTxRef.
+      if (!txHash) throw new Error("v4 exit: refund submission returned no tx hash")
+      return txHash
     },
     isProvingAvailable() {
       return deps.frozen.nativeRuntime === true
