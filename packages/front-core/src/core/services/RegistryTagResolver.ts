@@ -26,7 +26,7 @@ export interface RegistryTagResolverConfig {
   /** viem read client for the Registry's chain (passed opaquely to the sdk read). */
   client: PublicClient
   registry: Address
-  /** Wire domain (manifest `tuple.ensDomain`, dev `oxidestaging.eth`) — NOT `zk.money`. */
+  /** Wire domain (`tuple.ensDomain`): `oxidestaging.eth` on testnet, `zk.money` on mainnet. */
   ensDomain: string
   /** L1 chain id the Registry + accounts live on — scopes the XMTP binding signature. */
   chainId: number

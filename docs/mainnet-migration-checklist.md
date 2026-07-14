@@ -23,7 +23,8 @@ then every slot stays blank and testnet/sandbox behavior is byte-for-byte unchan
 
 ## 1. Coordination with oxide
 
-Most questions resolved 2026-07-13; only value-fetches remain, pending oxide's `prod.json` publish.
+Most questions resolved 2026-07-13; oxide's `prod.json` is published, so only value-fetches from it
+and the operator-side deploys remain.
 
 **Resolved — no further oxide ask:**
 
@@ -46,20 +47,21 @@ Most questions resolved 2026-07-13; only value-fetches remain, pending oxide's `
 - **Chain-confirmation / reorg** → deferred (the `TX_CONFIRMATIONS` security item), not actioned
   here.
 
-**Still open — pending oxide's `prod.json` publish:**
+**Still open — operator deploys + value fills:**
 
-- **Mainnet manifest URL** — the actual CloudFront URL. Build against a `prod.json` placeholder
-  until it lands; flip to `production.json` if that's where it publishes.
-- **Full `prod.json` schema, not just token/portal** — the mainnet manifest must carry every field
-  the live app reads: a **numeric `rollupVersion`**, `registry`, `ensDomain`, `accountFactory`,
-  `entryPoint`, `pool`, `depositFeeStore`, `resolverGatewayUrl`, `l2SipaBroadcaster`. These default
-  empty/undefined in the tuple and are read mid-flow by tag resolution, onboarding, SIPA, and
-  withdrawal wiring — a token/portal-only manifest boots then dies mid-flow. `extractOxideEnvTuple`
-  enforces their presence for `Network.MAINNET` (the strict prod schema), so a partial manifest
-  fails at boot, not later. `resolverProofVerifier` is excluded — parsed but no live app-path
-  consumer.
-- **Portal / registry mainnet addresses** — arrive in `prod.json` at publish. (The CREATE2
-  `factory` is retired — dead reader, not a value to fetch.)
+- **Mainnet manifest URL** — published at `https://d9eqr2iob6msp.cloudfront.net/prod.json` and filled
+  into the `.env.mainnet.example` templates (Design B, env-supplied).
+- **`prod.json` field coverage** — the live manifest carries a **numeric `rollupVersion`**,
+  `registry`, `pool`, `depositFeeStore`, `resolverGatewayUrl`, `l2SipaBroadcaster`, and
+  `token`/`portal`/`l2Token`. `accountFactory`/`entryPoint`/`ensDomain` are zero/empty **by design**:
+  the app hardcodes `entryPoint` (the canonical ERC-4337 singleton) + `ensDomain` (`zk.money`) and
+  reads the self-deployed factory from the registry, so the mainnet prod-schema gate does NOT require
+  those three. It DOES require every other field present and **non-zero**, so a broken/partial
+  manifest fails closed at boot rather than mid-flow. `resolverProofVerifier` is parsed but has no
+  live consumer.
+- **OxideAccountFactory (+ OxidePaymaster)** — deployed by the operator runbook (#629), NOT
+  oxide-supplied. Its address is published into the registry `l1Addresses.mainnet.factory`;
+  onboarding reads it from there and reconciles it against the account-service's deployed account.
 - **Mainnet resolver preferred owner (optional)** — the first mainnet build ships with **none** and
   fails closed on more than one resolver candidate (anti-squatter). If oxide designates a canonical
   mainnet resolver owner, provide it and thread it through the mainnet resolver-selection policy.
@@ -143,7 +145,8 @@ portal}`. It does **not** write these mainnet L2 contract slots, all empty today
 | `adminAccount` | mainnet L2 contract deployment (oxide/deploy) |
 
 Without `sponsorFPC` the mobile boot's `initFPC()` throws — "manifest publish + sync" alone is
-insufficient. (`l1Addresses.factory` is retired — not a blocker.)
+insufficient. (`l1Addresses.mainnet.factory` is a separate onboarding blocker — the self-deployed
+OxideAccountFactory must be published there, or onboarding fails closed.)
 
 - **Oxide-hosted mainnet relayer live + funded** — owner: **oxide**. Cutover check only; no
   wallet-side arm.

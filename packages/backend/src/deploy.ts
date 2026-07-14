@@ -392,8 +392,10 @@ function getSavedArtifactHash(contractName: string, options: DeployOptions): str
  * Only sandbox writes here now: the local anvil stack is obsidion-deployed
  * end to end. On testnet+ the L1 contracts (token, portal) are oxide-owned —
  * the runtime reads them from the manifest, and sync-from-oxide owns the
- * registry-file fallback slots; obsidion tooling deploys nothing on L1 there
- * (the CREATE2 stealth factory this used to write is retired).
+ * registry-file fallback slots; deploy.ts writes no L1 contract there. It writes
+ * no account factory either: the mainnet OxideAccountFactory is deployed
+ * out-of-band by the operator runbook and its address is published straight
+ * into the registry `l1Addresses.mainnet.factory`.
  */
 function saveL1Addresses(
   network: string,
@@ -1990,11 +1992,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // Step F0 is SANDBOX-ONLY: deploy the local L1 stack (MockERC20 +
   // OxidePortal + pool) on anvil and mint test tokens — the local environment
   // is obsidion-deployed end to end (mocked enclave signer). On testnet+
-  // there is nothing left to deploy: the L1 token and OxidePortal are
-  // oxide-owned (addresses arrive via oxide's env-registry manifest at
-  // runtime, sync-from-oxide fills the registry-file fallback slots), and
-  // the CREATE2 stealth factory — formerly the single obsidion-owned L1
-  // contract — is retired.
+  // deploy.ts deploys nothing on L1: the token and OxidePortal are oxide-owned
+  // (addresses arrive via oxide's env-registry manifest at runtime,
+  // sync-from-oxide fills the registry-file fallback slots), and the mainnet
+  // OxideAccountFactory is deployed by the operator runbook, not here.
   const isSandbox = network === Network.SANDBOX
   const needsL1Deploy = isSandbox && !l1PortalAddress
   if (options.deployL1 && needsL1Deploy) {

@@ -13,7 +13,7 @@ describe("composeWireNameHash", () => {
     expect(composeWireNameHash("alice.oxidestaging.eth", "oxidestaging.eth")).toBe(ALICE_OXIDESTAGING)
   })
 
-  it("binds to the wire ensDomain, never the zk.money display brand", () => {
+  it("uses the supplied wire domain, so different domains yield different nodes", () => {
     expect(composeWireNameHash("alice", "oxidestaging.eth")).not.toBe(
       composeWireNameHash("alice", "zk.money"),
     )

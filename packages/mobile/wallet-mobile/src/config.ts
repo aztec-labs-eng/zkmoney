@@ -270,11 +270,11 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
   }
   if (NETWORK === Network.MAINNET) {
     // Design B: the mainnet profile is env-supplied via static EXPO_PUBLIC reads
-    // (so Metro inlines them), NOT a baked OXIDE_ENV_PROFILES constant — the prod
-    // manifest URL isn't published yet. Version defaults to the same-sha "v4" cut
-    // (already allowlisted). A mainnet build with no manifest pointer must fail
-    // here rather than boot pointer-less; manifest-incompatible is made fatal
-    // downstream (OxideEnvRegistryClient prod-schema gate).
+    // (so Metro inlines them), NOT a baked OXIDE_ENV_PROFILES constant. Version
+    // defaults to the same-sha "v4" cut (already allowlisted). A mainnet build with
+    // no manifest pointer must fail here rather than boot pointer-less;
+    // manifest-incompatible is made fatal downstream (OxideEnvRegistryClient
+    // prod-schema gate).
     const mainnetManifestUrl = process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET
     if (!mainnetManifestUrl) {
       throw new Error(

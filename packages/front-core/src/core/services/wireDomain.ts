@@ -6,9 +6,10 @@ import type { Hex } from "viem"
  *
  * Tags are stored bare (`"alice"`); the `@alice.zk.money` form is display chrome
  * only. The Registry registration/resolution node is built here from the bare tag
- * plus the manifest wire domain (`tuple.ensDomain`, dev `oxidestaging.eth`) — never
- * from the `zk.money` display brand. Raw `namehash` (no ENS normalize) to stay
- * byte-identical with the oxide `register_name` reference flow.
+ * plus the supplied wire domain (`tuple.ensDomain`): `oxidestaging.eth` on testnet,
+ * `zk.money` on mainnet (app-overlaid there, since prod.json leaves it empty). Raw
+ * `namehash` (no ENS normalize) to stay byte-identical with the oxide
+ * `register_name` reference flow.
  */
 export function composeWireNameHash(bareTag: string, ensDomain: string): Hex {
   const tag = bareTag.trim()

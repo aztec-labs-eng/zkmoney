@@ -48,6 +48,8 @@ export function getL1PortalAddress(): Address {
   if (!_l1Portal) throw new Error("L1 portal address not loaded yet — call setL1Addresses first")
   return _l1Portal
 }
+// `_l1Factory` is the legacy CREATE2 stealth factory on testnet and the
+// self-deployed OxideAccountFactory on mainnet — same registry slot, per-network semantics.
 export function getL1FactoryAddress(): Address {
   if (!_l1Factory) throw new Error("L1 factory address not loaded yet — call setL1Addresses first")
   return _l1Factory
@@ -62,8 +64,8 @@ export const TOKEN_DECIMALS = tokenDecimalsForNetwork(NETWORK as Network)
 
 /**
  * Called once at app startup after ContractService fetches the registry.
- * `factory` is optional: the CREATE2 stealth factory is retired, so mainnet's
- * L1 registry block carries only token/portal.
+ * `factory` is optional: it is the legacy CREATE2 stealth factory on testnet and
+ * the self-deployed OxideAccountFactory on mainnet; absent on sandbox.
  */
 export function setL1Addresses(addresses: { token: string; portal: string; factory?: string }) {
   _l1Token = addresses.token as Address
