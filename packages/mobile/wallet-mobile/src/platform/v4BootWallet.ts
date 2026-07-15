@@ -24,11 +24,10 @@ import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import type { NetworkType } from "@obsidion/core/types"
 import { MobileContractServiceStorage } from "./adapters"
 
-// The v4 sdk snapshot is imported DYNAMICALLY inside createV4BootWallet (below),
-// never at module load. Its whole ESM tree (generations/v4) evaluates only when
-// a stack:"v4" generation is actually canonical — so v5-canonical boots without
-// pulling the frozen v4 stack into evaluation (which Metro's ESM interop can't
-// bundle-evaluate at boot). See MigrationMount for the same discipline.
+// The v4 sdk snapshot is required inside createV4BootWallet (below), never at
+// module load — so v5-canonical boots without evaluating the frozen v4 tree.
+// Sync require (not import()) avoids Expo 55/RN 0.83 Metro async-chunk HMR
+// crashes; evaluation still only happens when this function runs.
 
 export interface V4BootWalletArgs {
   nodeUrl: string
@@ -49,14 +48,16 @@ export interface V4BootWalletArgs {
 
 /** Build the LIVE wallet from the v4-origin sdk create path. */
 export async function createV4BootWallet(args: V4BootWalletArgs): Promise<ObsidionWallet> {
-  // Dynamic import: evaluates the v4 sdk snapshot only now, not at module load.
+  // Sync require (not import()) — Expo 55/RN 0.83 Metro async chunks never get
+  // HMRClient.setup() and crash v4-canonical boot in dev. The require still
+  // evaluates only when this function runs (stack:"v4" boot), not at module load.
   const {
     ObsidionWallet: V4ObsidionWallet,
     ObsidionAlphaTestWallet: V4ObsidionAlphaTestWallet,
     createAztecNodeClient: createV4AztecNodeClient,
     getPXEConfig: getV4PXEConfig,
     ContractService: V4ContractService,
-  } = await import("@obsidion/sdk-mobile-v4")
+  } = require("@obsidion/sdk-mobile-v4") as typeof import("@obsidion/sdk-mobile-v4")
   type V4CreationOptions = Parameters<typeof V4ObsidionWallet.create>[2]
   type V4WalletOpts = Parameters<typeof V4ObsidionWallet.create>[3]
 
@@ -120,7 +121,7 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
   // hashes the v4 artifact to a class id neither chain accepts. Route
   // front-core's paylink hooks (both flavors) onto the v4-origin PaylinkService.
   setPaylinkServiceFactory(async (deps) => {
-    const { PaylinkService: V4PaylinkService } = await import("@obsidion/sdk-mobile-v4")
+    const { PaylinkService: V4PaylinkService } = require("@obsidion/sdk-mobile-v4") as typeof import("@obsidion/sdk-mobile-v4")
     return new (V4PaylinkService as any)(
       deps.wallet,
       deps.sender,

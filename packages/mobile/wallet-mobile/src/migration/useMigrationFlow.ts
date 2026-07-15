@@ -9,9 +9,16 @@
 import { createContext, useContext } from "react"
 import type { MigrationPhase } from "@obsidion/front-core"
 
+/**
+ * The migration phase, plus two provider-local sub-states for the post-`done` registry
+ * address-update that rides the same overlay: `updatingAddress` (in-flight, prompting the passkey)
+ * and `addressUpdatePending` (the update failed/was dismissed — the affordance shows Retry).
+ */
+export type MigrationFlowPhase = MigrationPhase | "idle" | "updatingAddress" | "addressUpdatePending"
+
 export interface MigrationFlowValue {
   /** Current migration phase (`idle` = nothing in flight). */
-  phase: MigrationPhase | "idle"
+  phase: MigrationFlowPhase
   /** Exited amount for the active/last migration (display), or "". */
   amount: string
   /** Failure message when phase === "failed". */
