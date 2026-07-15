@@ -40,7 +40,7 @@ Options:
   --v5Url <url>        v5 band manifest (default: ${DEFAULT_V5_URL})
   --v4Path <path>      Fallback on-disk v4 manifest
   --v5Path <path>      Fallback on-disk v5 manifest
-  --versionKey <key>   Manifest versions.* key (default: sole key, else "v4")
+  --versionKey <key>   Manifest versions.* key override for BOTH bands (default: prefer v4/v5 per band, else sole key)
   --dry-run            Print the pins without writing
   -h, --help           Show this help
 `)
@@ -61,11 +61,13 @@ async function loadManifest(url: string, path: string): Promise<unknown> {
   }
 }
 
-function versionKeyOf(manifest: unknown, override?: string): string {
+function versionKeyOf(manifest: unknown, override?: string, prefer?: string): string {
   if (override) return override
   const versions = (manifest as { versions?: Record<string, unknown> })?.versions
   const keys = versions && typeof versions === "object" ? Object.keys(versions) : []
+  if (prefer && keys.includes(prefer)) return prefer
   if (keys.length === 1) return keys[0]!
+  if (keys.includes("v5")) return "v5"
   if (keys.includes("v4")) return "v4"
   throw new Error(`manifest versions has ${keys.length} keys (${keys.join(", ")}); pass --versionKey`)
 }
@@ -177,8 +179,8 @@ async function main(): Promise<void> {
   console.log("Loading v5 manifest...")
   const v5Manifest = await loadManifest(v5Url, v5Path)
 
-  const v4Key = versionKeyOf(v4Manifest, values.versionKey)
-  const v5Key = versionKeyOf(v5Manifest, values.versionKey)
+  const v4Key = versionKeyOf(v4Manifest, values.versionKey, "v4")
+  const v5Key = versionKeyOf(v5Manifest, values.versionKey, "v5")
   const v4 = pinsFrom(v4Manifest, v4Key)
   const v5 = pinsFrom(v5Manifest, v5Key)
 
