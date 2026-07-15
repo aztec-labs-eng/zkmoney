@@ -18,6 +18,11 @@ verifies.
 the v1 `grumpkin_g1.dat`), regenerate the bundled `grumpkin.local`, and force-refresh any on-device
 CRS cache. BN254 (`g1.dat`) is unaffected.
 
+**Follow-up (dual-generation runtime):** the frozen v4 bb fork has the **v1** ECCVM VK compiled in,
+so the v1 set stays bundled as `grumpkin-v1.local` and `cached_net_crs.ts` picks the file per
+generation from the api's Nitro handle (`BBRNV4` → v1, otherwise v2). See DESIGN.md §3.4 CRS
+notes.
+
 ---
 
 ## TL;DR

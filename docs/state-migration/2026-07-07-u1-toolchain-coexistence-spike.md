@@ -63,7 +63,8 @@ ABI**. Two-level namespacing then isolates everything:
 3. **Podfile:** the per-version pods embed their frameworks; the existing static force-load block
    applies only to whichever generation (if any) stays statically linked — simplest is both dynamic.
 4. **CRS stays shared** (one `bn254.local`/`grumpkin.local`); both toolchains read the same files,
-   as proven above.
+   as proven above. _Superseded 2026-07-14: BN254 only — the Grumpkin CRS is generation-versioned
+   (v4 → `grumpkin-v1.local`, v5 → `grumpkin.local`); see DESIGN.md §3.4 CRS notes._
 5. **Memory bonus:** dylibs page in lazily — the frozen generation's ~22M framework isn't loaded
    until migration actually runs, unlike static linking where both cost baseline footprint. The
    two-toolchain *peak* benchmark (exit→reclaim overlap) remains the pre-cutover gate per the plan.

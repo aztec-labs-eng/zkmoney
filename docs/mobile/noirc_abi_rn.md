@@ -233,8 +233,8 @@ pnpm build:native   # builds ios_sim + ios + creates XCFramework
 
 | Component         | Version                                    | Notes                          |
 | ----------------- | ------------------------------------------ | ------------------------------ |
-| Aztec SDK         | v4.3.0                                     | Tag in aztec-packages          |
-| Noir commit       | `1d9727a6e0a9df75a71bb9c87daacbe30659ba09`  | Submodule at v4.3.0, NOT the tag |
-| Noir label        | 1.0.0-beta.18                              | Informational only             |
-| noirc_abi_rn crate| 4.3.0                                      | Follows SDK version            |
+| Aztec SDK         | v5.0.0-nightly.20260708                    | Tag in aztec-packages          |
+| Noir commit       | `c57152f91260ecdb9faad4efc20abb14b6d2ece7`  | Submodule at v5.0.0-nightly.20260708, NOT the tag |
+| Noir label        | 1.0.0-beta.22                              | Informational only             |
+| noirc_abi_rn crate| 5.0.0                                      | Follows SDK version            |
 

@@ -36,12 +36,15 @@ C++ Barretenberg
 | **Threading**     | Web Workers / Comlink                         | Single-threaded JSI calls                      |
 | **Data Transfer** | Serialization across boundaries               | Zero-copy ArrayBuffer sharing                  |
 
-`BarretenbergSync` is re-exported as a **fail-loud shim** (`src/barretenberg/index.ts`): its only
-mobile-resolved caller is stdlib `ChonkProof.fromCompressedBytes`, a path unreachable on-device (the
-native prover emits uncompressed proofs and nothing here deserializes a compressed one). Its
-`chonkDecompressProof` throws a clear error rather than leaving the import `undefined`. If a
-compressed ChonkProof ever must be decompressed on-device, add a synchronous native
-`chonkDecompressProof` binding (Rust-v5 crate + BBRN nitro spec) and back the shim with it.
+`BarretenbergSync` is re-exported as a **mostly fail-loud shim** (`src/barretenberg/index.ts`).
+Two methods are real: `bn254FrSqrt` / `bn254FqSqrt` are pure-JS Tonelli-Shanks
+(`src/barretenberg/sync_sqrt.ts`, RN-free and Node-testable) because upstream foundation's
+`Fr/Fq.sqrt` drive them synchronously during tagged-log sync (grumpkin point y-recovery — grumpkin's
+base field is BN254 Fr). Everything else throws a clear error rather than leaving the import
+`undefined`; the notable dormant caller is stdlib `ChonkProof.fromCompressedBytes`, a path
+unreachable on-device (the native prover emits uncompressed proofs). If a compressed ChonkProof ever
+must be decompressed on-device, add a synchronous native `chonkDecompressProof` binding (Rust-v5
+crate + BBRN nitro spec) and back the shim with it.
 
 ---
 
@@ -333,9 +336,9 @@ otherwise only surface at runtime during proving or transaction flows.
 
 | Component       | Version                                    | Notes                           |
 | --------------- | ------------------------------------------ | ------------------------------- |
-| Aztec SDK       | v4.3.0                                     | Tag in aztec-packages           |
-| Noir commit     | `1d9727a6e0a9df75a71bb9c87daacbe30659ba09`  | Submodule at v4.3.0, NOT the tag  |
-| Noir label      | 1.0.0-beta.18                              | Informational only              |
-| barretenberg-rs | 4.3.0                                      | Must match SDK version          |
-| bbrn crate      | 4.3.0                                      | Follows SDK version             |
+| Aztec SDK       | v5.0.0-nightly.20260708                    | Tag in aztec-packages           |
+| Noir commit     | `c57152f91260ecdb9faad4efc20abb14b6d2ece7`  | Submodule at v5.0.0-nightly.20260708, NOT the tag  |
+| Noir label      | 1.0.0-beta.22                              | Informational only              |
+| barretenberg-rs | 5.0.0-nightly.20260708                     | Must match SDK version          |
+| bbrn crate      | 5.0.0                                      | Follows SDK version             |
 
