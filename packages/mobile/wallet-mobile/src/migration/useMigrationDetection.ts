@@ -52,15 +52,16 @@ export function useMigrationDetection(deps: MigrationDetectionDeps): MigrationDe
   // Bump to force an out-of-band re-probe.
   const [tick, setTick] = useState(0)
   const mountedRef = useRef(true)
-  const pausedRef = useRef(paused)
-  pausedRef.current = paused
 
   const recheck = useCallback(() => setTick((t) => t + 1), [])
 
+  // `paused` is a dep: pausing tears the probe loop down entirely, and un-pausing
+  // re-probes IMMEDIATELY — a `recheck` fired mid-migration (onCompleted) must not
+  // be swallowed and leave the stale CTA up until the next interval tick.
   useEffect(() => {
+    if (paused) return
     mountedRef.current = true
     const run = async () => {
-      if (pausedRef.current) return
       try {
         const d = await detectGenerations({
           nodeUrl,
@@ -80,7 +81,7 @@ export function useMigrationDetection(deps: MigrationDetectionDeps): MigrationDe
       mountedRef.current = false
       clearInterval(id)
     }
-  }, [nodeUrl, hasLocalState, verifyCanonical, repollMs, tick])
+  }, [nodeUrl, hasLocalState, verifyCanonical, repollMs, tick, paused])
 
   const cta: MigrationCtaState = detection ? migrationCtaState(detection) : "none"
   return { cta, detection, migratable: detection?.migratable[0] ?? null, recheck }

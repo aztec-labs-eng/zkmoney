@@ -13,18 +13,18 @@
  * A precise balance read needs the frozen (v4) GenerationStack.
  * `createSteps` wires the REAL frozen-v4 exit runtime (mobileV4Prover →
  * sdk-mobile-v4's createV4ExitRuntime): boot the v4 PXE on the v4 store, enumerate
- * refundable notes, build the escape proof with the remote TEE co-signature, submit it
- * from the stealth EOA, then reclaim via the user's own v5 SIPA address. The exit +
+ * refundable notes, build the escape proof with the remote TEE co-signature, and submit
+ * it from the stealth EOA straight to the user's own v5 SIPA address — the normal
+ * deposit discovery→sweep→claim pipeline lands it as a regular SIPA deposit. The exit +
  * submit flip the ambient native toolchain to v4 for their duration (`afterExit`
- * restores canonical — v5 background ops may transiently fail and retry meanwhile);
- * reclaim is canonical-side. Reclaim collaborators are built once the v5 account + tag
- * are ready — absent (e.g. pre-onboarding) → reclaim stays a stub.
+ * restores canonical — v5 background ops may transiently fail and retry meanwhile).
+ * The SIPA resolver is built once the v5 account + tag are ready — absent (e.g.
+ * pre-onboarding) → the whole migration defers.
  */
 import React, { useCallback, useMemo, useState } from "react"
 import type { GenerationManifestEntry, NetworkType } from "@obsidion/core/types"
 import { GENERATIONS, L1_CHAIN_ID, Network } from "@obsidion/core/constants"
 import {
-  SIPADepositStore,
   TestAlphaAuthService,
   TransactionStorage,
   eligibleEscrowRows,
@@ -47,7 +47,7 @@ import {
   USE_HARDCODED_ARTIFACT,
   USE_LOCAL_ARTIFACT_FOR_TOKEN,
 } from "../config"
-import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
+import { TARGET_CHAIN } from "../wallet/config"
 import { MobileAlphaAuthService } from "../platform/passkey/MobileAlphaAuthService"
 import { TestModeAsyncStorageMasterKeyVault } from "../platform/passkey/TestModeAsyncStorageMasterKeyVault"
 import { asyncStorageAdapter } from "../platform/adapters"
@@ -111,24 +111,19 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         ? TestAlphaAuthService.get(asyncStorageAdapter, new TestModeAsyncStorageMasterKeyVault())
         : MobileAlphaAuthService.get()
 
-      // Reclaim/resolver collaborators are canonical-side (v5 band); they need the v5 account +
-      // profile tag. Straight-to-SIPA makes the SIPA resolver a hard dependency of the EXIT (it
-      // is the refund's l1Recipient), so if they aren't ready yet, defer the WHOLE migration by
-      // returning null — MigrationFlowProvider.drive skips and re-drives once createSteps rebuilds
+      // The SIPA resolver is canonical-side (v5 band) and needs the v5 account + profile tag.
+      // Straight-to-SIPA makes it a hard dependency of the EXIT (it is the refund's
+      // l1Recipient), so if they aren't ready yet, defer the WHOLE migration by returning
+      // null — MigrationFlowProvider.drive skips and re-drives once createSteps rebuilds
       // (its deps include obsidionAccount/userTag). Never run with an unresolvable recipient.
       const v5Account = obsidionAccount?.getAddress().toString()
       if (!v5Account || !userTag) return null
       const reclaimDeps = makeReclaimViaSipaDeps({
         userTag,
-        v5Account,
-        getSecretKey,
         manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
         manifestVersion: OXIDE_ENV_OVERRIDE.version,
         publicClient,
         chain: TARGET_CHAIN,
-        l1RpcUrl: L1_RPC_URL,
-        tokenDecimals: TOKEN_DECIMALS,
-        store: SIPADepositStore.get(asyncStorageAdapter),
       })
 
       // Escrow exit units (U4): the decode-gated eligible paylink rows, resolved once per
@@ -192,12 +187,11 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
           await getGenerationToolchain(frozen.version)
         },
         afterExit: restoreCanonicalToolchain,
-        reclaimDeps,
         markMigrated: (rowTxHash) => markPaylinkMigrated(rowTxHash, transactionStorage),
         describePaylink,
       })
     },
-    [networkName, networkType, obsidionAccount, userTag, getSecretKey, publicClient],
+    [networkName, networkType, obsidionAccount, userTag, publicClient],
   )
 
   // In-flow post-migration resolver re-point. Passkey-only; the thunk itself no-ops under

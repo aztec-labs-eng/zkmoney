@@ -1,54 +1,34 @@
 /**
- * Device wiring for the SIPA reclaim leg (plan U5) — assembles the `ReclaimViaSipaDeps` from
- * the canonical (v5) band's resolver and the deposit store. With straight-to-SIPA the reclaim
- * leg no longer transfers value, so this is two collaborators: a rollup-gated SIPA resolver
- * (also the exit's `resolveL1Recipient`) and a best-effort deposit-record seed.
+ * Device wiring for the migration's SIPA recipient — the rollup-gated resolver of the
+ * user's OWN v5 SIPA address, used as the exit's `resolveL1Recipient`. With straight-to-SIPA the
+ * refunds deliver the value there directly and the normal deposit discovery→sweep→claim pipeline
+ * lands it — no deposit-record seed, no transfer.
  *
  * All canonical-side: `resolveOwnSipaAddress` is a v5-band CCIP read gated on the account's
- * Registry record being on the canonical rollup; the store is front-core. No v4 realm, no
- * ambient-toolchain flip.
+ * Registry record being on the canonical rollup. No v4 realm, no ambient-toolchain flip.
  */
-import { formatUnits, type Address, type Chain, type Hex, type PublicClient } from "viem"
-import { privateKeyToAccount } from "viem/accounts"
+import type { Address, Chain, PublicClient } from "viem"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { GENERATIONS } from "@obsidion/core/constants"
-import { RegistryTagResolver, SIPADepositStore } from "@obsidion/front-core"
+import { RegistryTagResolver } from "@obsidion/front-core"
 import { resolveSipaAddress } from "@obsidion/sdk"
-import { deriveStealthKey } from "../platform/oxide/oxideAccountKeys"
 
-/** Store marker labelling the migration's reclaim deposit (its display name / feed identity). */
-const RECLAIM_WALLET_MARKER = "Migration reclaim"
-
-/**
- * The two reclaim collaborators after straight-to-SIPA: a rollup-gated SIPA resolver (also the
- * exit's `resolveL1Recipient` — the refund is delivered here directly) and a best-effort deposit
- * -record seed. The reclaim leg no longer moves value, so there is no transfer/reconcile pair.
- */
+/** The exit's L1 recipient resolver — the refund is delivered here directly. */
 export interface ReclaimViaSipaDeps {
   resolveOwnSipaAddress: () => Promise<string>
-  seedDepositRecord: (sipaAddress: string, amount: string) => Promise<void>
 }
 
 export interface ReclaimDepsPrimitives {
   /** The user's own tag (label of `<tag>.<ensDomain>`). */
   userTag: string
-  /** The v5 account address (string) — the deposit recipient and the reconcile marker. */
-  v5Account: string
-  /** The account master secret (Fr), used to derive the stealth EOA. */
-  getSecretKey: () => Promise<{ toString(): string } | undefined>
   /** The canonical oxide manifest URL + version (config's OXIDE_ENV_OVERRIDE). */
   manifestUrl: string
   manifestVersion: string
   /** CCIP-capable L1 read client for the resolve. */
   publicClient: PublicClient
-  /** L1 chain + RPC for the stealth-EOA write client. */
+  /** L1 chain (its id gates the Registry read). */
   chain: Chain
-  l1RpcUrl: string
-  /** Display decimals for the shared token (6, USDC). */
-  tokenDecimals: number
-  /** The deposit store singleton. */
-  store: SIPADepositStore
 }
 
 /**
@@ -75,22 +55,16 @@ export function assertRecipientResolvable(
   }
 }
 
-/** Load + validate the canonical oxide tuple (registry, ensDomain, token). */
-async function loadCanonicalTuple(p: ReclaimDepsPrimitives): Promise<OxideEnvTuple> {
+/** Load + validate the canonical oxide tuple (registry, ensDomain). */
+async function loadCanonicalTuple(
+  p: ReclaimDepsPrimitives,
+): Promise<OxideEnvTuple & { registry: string; ensDomain: string }> {
   const manifest = await (await fetch(p.manifestUrl)).json()
   const { tuple } = extractOxideEnvTuple(manifest, p.manifestVersion)
-  if (!tuple.registry || !tuple.ensDomain || !tuple.token) {
-    throw new Error("v5 reclaim: canonical tuple missing registry/ensDomain/token")
+  if (!tuple.registry || !tuple.ensDomain) {
+    throw new Error("migration exit: canonical tuple missing registry/ensDomain")
   }
-  return tuple
-}
-
-/** The stealth EOA address (the refund's L1 write signer), derived from the master secret. */
-async function stealthEoaAddress(p: ReclaimDepsPrimitives): Promise<Address> {
-  const secret = await p.getSecretKey()
-  if (!secret) throw new Error("v5 reclaim: master secret unavailable")
-  const key = `0x${deriveStealthKey(secret).scalar.toString(16).padStart(64, "0")}` as Hex
-  return privateKeyToAccount(key).address
+  return { ...tuple, registry: tuple.registry, ensDomain: tuple.ensDomain }
 }
 
 export function makeReclaimViaSipaDeps(p: ReclaimDepsPrimitives): ReclaimViaSipaDeps {
@@ -102,7 +76,8 @@ export function makeReclaimViaSipaDeps(p: ReclaimDepsPrimitives): ReclaimViaSipa
       // Gate: the account's Registry record must be on the canonical rollup, else a refund sent to
       // the resolved SIPA address would land on a generation the v5 relayer never sweeps.
       const resolver = new RegistryTagResolver({
-        client: p.publicClient,
+        // App viem vs front-core's @aztec/viem fork — same duck type (see resolveSipaAddress below).
+        client: p.publicClient as never,
         registry: tuple.registry as Address,
         ensDomain: tuple.ensDomain,
         chainId: p.chain.id,
@@ -111,28 +86,6 @@ export function makeReclaimViaSipaDeps(p: ReclaimDepsPrimitives): ReclaimViaSipa
       assertRecipientResolvable(res.status, p.userTag, canonical.version)
       const name = `${p.userTag}.${tuple.ensDomain}`
       return resolveSipaAddress(p.publicClient as never, tuple.registry as Address, name)
-    },
-
-    async seedDepositRecord(sipaAddress, amount) {
-      const sender = await stealthEoaAddress(p)
-      const tuple = await loadCanonicalTuple(p)
-      await p.store.upsert(
-        sipaAddress as Address,
-        { phase: "broadcast", walletName: RECLAIM_WALLET_MARKER, walletAddress: sender },
-        {
-          recipientL2Address: p.v5Account,
-          // The resolver holds the message_secret until broadcast; discovery fills it in.
-          messageSecret: "",
-          recipientHash: "",
-          recoveryAddress: "",
-          l1ChainId: p.chain.id,
-          amount: formatUnits(BigInt(amount), p.tokenDecimals),
-          tokenSymbol: "USDC",
-          startTime: Date.now(),
-          resolvedName: `${p.userTag}.${tuple.ensDomain}`,
-          tokenAddress: tuple.token as Address,
-        },
-      )
     },
   }
 }

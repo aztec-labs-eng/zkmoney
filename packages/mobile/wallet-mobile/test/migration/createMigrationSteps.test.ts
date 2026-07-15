@@ -96,12 +96,7 @@ describe("createMigrationSteps", () => {
   // in migrationFlow, not just the (structurally submit-free) withdrawalLanded step.
   it("withdrawalLanded true → advanceMigration skips submitWithdrawal (AE1)", async () => {
     const submitWithdrawal = vi.fn(async () => "0xshould-not-run")
-    const reclaimDeps = {
-      resolveOwnSipaAddress: async () => "0xSIPA",
-      seedDepositRecord: async () => {},
-    }
     const s = steps({
-      reclaimDeps,
       prover: mockProver({ withdrawalLanded: async () => true, submitWithdrawal }),
     })
     const final = await advanceMigration(
@@ -149,15 +144,16 @@ describe("createMigrationSteps", () => {
     expect(afterExit).toHaveBeenCalledTimes(1)
   })
 
-  // Without collaborators, reclaim is a no-op (reclaimed → true) — in production createSteps
-  // returns null before this point, so createMigrationSteps is only ever built with deps.
-  it("reclaim is a no-op when collaborators are absent (reclaimed=true)", async () => {
+  // Straight-to-SIPA: the reclaim phase moves no value and seeds no deposit record — the
+  // refunds already delivered to the user's SIPA address, where normal discovery lands them.
+  // Without markMigrated there is nothing left to re-assert either (reclaimed → true).
+  it("reclaim is a no-op without markMigrated (reclaimed=true)", async () => {
     const s = steps()
     expect(await s.reclaimed(rec())).toBe(true)
     await expect(s.reclaim(rec())).resolves.toBeUndefined()
   })
 
-  it("without reclaimDeps, advanceMigration still reaches done (reclaim skipped)", async () => {
+  it("advanceMigration reaches done through exit + submit alone", async () => {
     const s = steps()
     const persisted: MigrationRecord[] = []
     const final = await advanceMigration(
@@ -172,29 +168,19 @@ describe("createMigrationSteps", () => {
     expect(persisted.some((r) => r.exitTxRef === "0x" + "77".repeat(32))).toBe(true)
   })
 
-  it("with reclaimDeps wired, reclaim seeds the SIPA deposit record and reaches done", async () => {
-    const seedDepositRecord = vi.fn(async () => {})
-    const reclaimDeps = { resolveOwnSipaAddress: async () => "0xSIPA", seedDepositRecord }
-    const s = steps({ reclaimDeps })
-    const final = await advanceMigration(
-      rec(),
-      s,
-      async () => {},
-      () => 0,
-    )
-    expect(final.phase).toBe("done")
-    // Seeds at the freshly resolved own SIPA address (no v4 buildRequest / exit boot).
-    expect(seedDepositRecord).toHaveBeenCalledWith("0xSIPA", "500")
-  })
-
-  it("a failing seed is non-fatal — the flow still reaches done", async () => {
-    const reclaimDeps = {
-      resolveOwnSipaAddress: async () => "0xSIPA",
-      seedDepositRecord: vi.fn(async () => {
-        throw new Error("store write failed")
+  it("a failing final flip pass in reclaim is non-fatal — the flow still reaches done", async () => {
+    const markMigrated = vi.fn(async () => {
+      throw new Error("storage locked")
+    })
+    const s = steps({
+      prover: mockProver({
+        unitOutcomes: async () => [
+          { key: "0xa", kind: "escrow", outcome: "exited", amount: "500", landed: true },
+        ],
+        withdrawalLanded: async () => true,
       }),
-    }
-    const s = steps({ reclaimDeps })
+      markMigrated,
+    })
     const final = await advanceMigration(
       rec(),
       s,
@@ -258,17 +244,12 @@ describe("createMigrationSteps — escrow exit units", () => {
 
   // AE2/F2: zero account notes + one escrow unit — the run walks to done on the escrow alone.
   it("escrow-only migration reaches done with the escrow amount (AE2)", async () => {
-    const seedDepositRecord = vi.fn(async () => {})
     const markMigrated = vi.fn(async () => true)
     const { prover, submitWithdrawal } = unitProver([
       accountOutcome({ outcome: "empty", amount: "0" }),
       escrow("0xa"),
     ])
-    const s = steps({
-      prover,
-      reclaimDeps: { resolveOwnSipaAddress: async () => "0xSIPA", seedDepositRecord },
-      markMigrated,
-    })
+    const s = steps({ prover, markMigrated })
     const final = await advanceMigration(
       rec(),
       s,
@@ -278,21 +259,16 @@ describe("createMigrationSteps — escrow exit units", () => {
     expect(final.phase).toBe("done")
     expect(final.amount).toBe("10")
     expect(submitWithdrawal).toHaveBeenCalledTimes(1)
-    expect(seedDepositRecord).toHaveBeenCalledWith("0xSIPA", "10")
     expect(markMigrated).toHaveBeenCalledWith("0xa")
   })
 
-  // AE7: nothing exitable anywhere — done with amount 0, no submit, no seed.
+  // AE7: nothing exitable anywhere — done with amount 0, no submit.
   it("zero-exitable run completes done with amount 0 and no L1 tx (AE7)", async () => {
-    const seedDepositRecord = vi.fn(async () => {})
     const { prover, submitWithdrawal } = unitProver([
       accountOutcome({ outcome: "empty", amount: "0" }),
       escrow("0xa", { outcome: "empty", amount: "0" }),
     ])
-    const s = steps({
-      prover,
-      reclaimDeps: { resolveOwnSipaAddress: async () => "0xSIPA", seedDepositRecord },
-    })
+    const s = steps({ prover })
     const final = await advanceMigration(
       rec(),
       s,
@@ -302,7 +278,6 @@ describe("createMigrationSteps — escrow exit units", () => {
     expect(final.phase).toBe("done")
     expect(final.amount).toBe("0")
     expect(submitWithdrawal).not.toHaveBeenCalled()
-    expect(seedDepositRecord).not.toHaveBeenCalled()
   })
 
   // AE4/AE6: resume with everything landed — no re-submit, and the landed escrow rows flip.
@@ -313,11 +288,7 @@ describe("createMigrationSteps — escrow exit units", () => {
       escrow("0xa", { landed: true }),
       escrow("0xempty", { outcome: "empty", amount: "0" }),
     ])
-    const s = steps({
-      prover,
-      reclaimDeps: { resolveOwnSipaAddress: async () => "0xSIPA", seedDepositRecord: async () => {} },
-      markMigrated,
-    })
+    const s = steps({ prover, markMigrated })
     const final = await advanceMigration(
       rec(),
       s,

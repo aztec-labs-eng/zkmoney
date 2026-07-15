@@ -15,7 +15,7 @@
 // HybridObject name, acvm via an injected JSI handle, noirc ambiently (its ABI
 // encode/decode has upstream @aztec/stdlib consumers, so it can't take a
 // constructor arg). While single-runtime, `nativeHandles` is omitted and all
-// three fall back to the shared defaults ('BBRN' / __acvmnative / __noircabinative).
+// three fall back to the shared defaults ('BBRNV5' / __acvmnative / __noircabinative).
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
@@ -70,8 +70,7 @@ function makeNativeToolchain(
 ): GenerationToolchain | Promise<GenerationToolchain> {
   if (handles?.noirc) setNoircGeneration(handles.noirc)
   // Ambient bb handle: upstream consumers (PXE VK hashing, foundation crypto) construct
-  // Barretenberg without a name — point the no-arg default at this generation's image
-  // (the Nitro registry maps plain "BBRN" to the v4 image).
+  // Barretenberg without a name — point the no-arg default at this generation's image.
   if (handles?.bb) setBbGeneration(handles.bb)
   // Ambient acvm handle: noir_js's executeProgram (v4 refund circuits) can't inject one.
   if (handles?.acvm) setAcvmGeneration(handles.acvm)
@@ -81,20 +80,20 @@ function makeNativeToolchain(
     // Kernel-prover JS follows the generation too: the live class bundles the
     // nightly kernel ABIs + witness conversion (143-field VKs), but a v4 tx
     // carries 127-field VKs and 4.3.0 kernel input shapes. Prove with the
-    // vendored v4 impl (generations/v4/prover via prover-mobile-v4). Dynamic
-    // import — the v4 tree evaluates only when a stack:"v4" generation boots
-    // (same discipline as v4BootWallet).
-    return import("../../../obsidion/prover-mobile-v4/src/index.js").then(
-      ({ BBRNPrivateKernelProverV4 }) => ({
+    // vendored v4 impl (generations/v4/prover via prover-mobile-v4). Sync
+    // require (not import()) — Expo 55/RN 0.83 Metro async chunks never get
+    // HMRClient.setup() and crash PXE/migration boot in dev.
+    return Promise.resolve()
+      .then(() => require("../../../obsidion/prover-mobile-v4/src/index.js"))
+      .then(({ BBRNPrivateKernelProverV4 }) => ({
         simulator,
         prover: new BBRNPrivateKernelProverV4(
           simulator,
           handles?.bb,
         ) as unknown as BBRNPrivateKernelProver,
-      }),
-    )
+      }))
   }
-  const prover = new BBRNPrivateKernelProver(simulator, undefined, handles?.bb ?? "BBRN")
+  const prover = new BBRNPrivateKernelProver(simulator, undefined, handles?.bb ?? "BBRNV5")
   return { simulator, prover }
 }
 

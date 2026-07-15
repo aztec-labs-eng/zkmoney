@@ -30,7 +30,8 @@ describe.skipIf(!INSTALLED)("generationV4Resolver against the real v4 install", 
       fs.readFileSync(path.join(V4_ROOT, "node_modules/@aztec/aztec.js/package.json"), "utf8"),
     )
     expect(pkg.version.startsWith("4.")).toBe(true)
-    // bare specifier has no export in v4 — falls through rather than mis-resolving
+    // bare specifier has no export in v4 — misses here; the index-level guard
+    // (createCustomResolver) only accepts a default resolution inside the v4 tree
     expect(resolveV4Generation(ctx, "@aztec/aztec.js", { v4Root: V4_ROOT })).toBeNull()
   })
 

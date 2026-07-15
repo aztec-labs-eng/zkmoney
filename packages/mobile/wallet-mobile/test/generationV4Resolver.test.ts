@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest"
 import path from "path"
 // plain CJS module — the same file metro loads
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { resolveV4Generation, isV4Origin, resolveOxideCircuitJson } = require("../metroResolvers/generationV4Resolver")
+const {
+  resolveV4Generation,
+  isV4Origin,
+  resolveOxideCircuitJson,
+  resolveAccountsStubArtifact,
+} = require("../metroResolvers/generationV4Resolver")
 
 const V4_ROOT = path.resolve(__dirname, "fixtures/generations-v4")
 const MOBILE_FORKS_ROOT = path.resolve(__dirname, "fixtures/mobile-forks")
@@ -154,14 +159,105 @@ describe("generationV4Resolver", () => {
     expect(resolveV4Generation(ctx(SHARED_ORIGIN), "@obsidion/contracts", opts)).toBeNull()
   })
 
-  it("a package missing from the v4 install falls through loudly rather than mis-resolving", () => {
+  it("a package missing from the v4 install misses (null) — the index-level guard decides", () => {
     expect(resolveV4Generation(ctx(V4_WRAPPER_ORIGIN), "@aztec/stdlib", opts)).toBeNull()
     expect(resolveV4Generation(ctx(V4_WRAPPER_ORIGIN), "@obsidion/sdk-impl-v4", opts)).toBeNull()
+  })
+
+  describe("index-level v4 leak guard (createCustomResolver)", () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { createCustomResolver } = require("../metroResolvers")
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { DEFAULT_V4_ROOT } = require("../metroResolvers/generationV4Resolver")
+    const v4Ctx = ctx(V4_WRAPPER_ORIGIN)
+
+    it("accepts a default resolution that stays inside the v4 tree (npm nesting, exotic exports)", () => {
+      const inTree = path.join(DEFAULT_V4_ROOT, "node_modules/@aztec/pxe/node_modules/@aztec/key-store/dest/index.js")
+      const resolver = createCustomResolver(() => ({ type: "sourceFile", filePath: inTree }))
+      expect(resolver(v4Ctx, "@aztec/nonexistent-v4-pkg", "ios")).toEqual({
+        type: "sourceFile",
+        filePath: inTree,
+      })
+    })
+
+    it("fails the bundle when a v4-origin scoped import would land on the live v5 tree", () => {
+      const v5Leak = path.resolve(__dirname, "../../../../packages/contracts/src/index.ts")
+      const resolver = createCustomResolver(() => ({ type: "sourceFile", filePath: v5Leak }))
+      expect(() => resolver(v4Ctx, "@aztec/nonexistent-v4-pkg", "ios")).toThrow(
+        /does not resolve inside the v4 tree/,
+      )
+    })
+
+    it("fails the bundle when a v4-origin scoped import resolves nowhere", () => {
+      const resolver = createCustomResolver(() => {
+        throw new Error("FailedToResolve")
+      })
+      expect(() => resolver(v4Ctx, "@aztec/nonexistent-v4-pkg", "ios")).toThrow(
+        /does not resolve inside the v4 tree/,
+      )
+    })
+  })
+
+  it("resolves string-form package exports (\"./dest/index.js\") for the package root", () => {
+    const fs = require("fs")
+    const pkgDir = path.join(V4_ROOT, "node_modules/@aztec/key-store")
+    const dest = path.join(pkgDir, "dest/index.js")
+    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    fs.writeFileSync(
+      path.join(pkgDir, "package.json"),
+      JSON.stringify({ name: "@aztec/key-store", exports: "./dest/index.js" }),
+    )
+    fs.writeFileSync(dest, "export const KEY_STORE = 'v4'\n")
+
+    const r = resolveV4Generation(ctx(V4_WRAPPER_ORIGIN), "@aztec/key-store", opts)
+    expect(r?.filePath).toBe(dest)
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    expect(require(r!.filePath).KEY_STORE).toBe("v4")
   })
 
   it("isV4Origin recognizes the wrapper marker and anything under the v4 root", () => {
     expect(isV4Origin(V4_WRAPPER_ORIGIN, V4_ROOT)).toBe(true)
     expect(isV4Origin(V4_TRANSITIVE_ORIGIN, V4_ROOT)).toBe(true)
     expect(isV4Origin(SHARED_ORIGIN, V4_ROOT)).toBe(false)
+  })
+
+  it("v4-origin accounts stub JSON pins to the v4 install even when root pnpm has a newer nightly", () => {
+    const fs = require("fs")
+    const v4Stub = path.join(
+      V4_ROOT,
+      "node_modules/@aztec/accounts/artifacts/SimulatedSchnorrAccount.json",
+    )
+    const pnpmRoot = path.resolve(__dirname, "fixtures/pnpm-accounts-store")
+    const v5Stub = path.join(
+      pnpmRoot,
+      "@aztec+accounts@5.0.0-nightly.20999999",
+      "node_modules/@aztec/accounts/artifacts/SimulatedSchnorrAccount.json",
+    )
+    fs.mkdirSync(path.dirname(v4Stub), { recursive: true })
+    fs.mkdirSync(path.dirname(v5Stub), { recursive: true })
+    fs.writeFileSync(v4Stub, JSON.stringify({ name: "SimulatedSchnorrAccount", stack: "v4" }))
+    fs.writeFileSync(v5Stub, JSON.stringify({ name: "SimulatedSchnorrAccount", stack: "v5" }))
+
+    const optsStub = { v4Root: V4_ROOT, pnpmRoot, repoRoot: path.resolve(__dirname, "fixtures") }
+
+    // Bare basename (the mis-anchored Metro request shape after relative import).
+    const fromV4Lazy = resolveAccountsStubArtifact(
+      ctx(path.join(V4_ROOT, "node_modules/@aztec/accounts/dest/stub/schnorr/lazy.js")),
+      "SimulatedSchnorrAccount.json",
+      optsStub,
+    )
+    expect(fromV4Lazy?.filePath).toBe(v4Stub)
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    expect(require(fromV4Lazy!.filePath).stack).toBe("v4")
+
+    // Shared-stack origin must NOT take the v4 pin — falls through to newest pnpm.
+    const fromShared = resolveAccountsStubArtifact(
+      ctx(SHARED_ORIGIN),
+      "SimulatedSchnorrAccount.json",
+      optsStub,
+    )
+    expect(fromShared?.filePath).toBe(v5Stub)
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    expect(require(fromShared!.filePath).stack).toBe("v5")
   })
 })

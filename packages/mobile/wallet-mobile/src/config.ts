@@ -211,14 +211,15 @@ const effectiveAddressRegistryUrl = ADDRESS_REGISTRY_URL || CORE_ADDRESS_REGISTR
 // (OXIDE_ENV_PROFILES[network]) — the same value the default resolution would
 // pick, now materialized eagerly so the exported profile is always concrete.
 //
-// EXPO_PUBLIC_OXIDE_VERSION optionally re-pins the dev stream, but only to a
-// parity-verified one: the vendored oxide artifacts (class IDs / VKs) match
-// exactly one deployed bytecode lineage, so the allowlist is currently {v4}.
-// Any other stream the manifest exposes (v4new / v5 / mitch-* / vtest) would
-// resolve a manifest whose deployed bytecode the app can't match — fail fast at
-// config load rather than silently resolving then falling back to the registry.
-const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4"]
+// EXPO_PUBLIC_OXIDE_VERSION optionally re-pins the stream. Remote profiles
+// (staging/dev) stay on the parity-verified lineage {v4}: other streams the
+// remote manifest exposes (v4new / v5 / mitch-* / vtest) would resolve bytecode
+// the app's class IDs don't match. Local/sandbox dual-band manifests use
+// versions.v4 / versions.v5 keys that match GENERATIONS[].stack, so both are
+// allowed there — defaulting to the canonical entry after cutover.
 const OXIDE_ENV_SELECTOR = process.env.EXPO_PUBLIC_OXIDE_ENV ?? "staging"
+const OXIDE_VERSION_ALLOWLIST: readonly string[] =
+  OXIDE_ENV_SELECTOR === "local" || OXIDE_ENV_SELECTOR === "sandbox" ? ["v4", "v5"] : ["v4"]
 if (
   OXIDE_ENV_SELECTOR !== "dev" &&
   OXIDE_ENV_SELECTOR !== "staging" &&
@@ -251,9 +252,12 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
     }
   }
   if (OXIDE_ENV_SELECTOR === "local" || OXIDE_ENV_SELECTOR === "sandbox") {
+    // Canonical band's stack label is the versions.* key on that band's sandbox.json
+    // (:8082 → v4 pre-cutover, :8182 → v5 post-cutover). Hardcoding "v4" after
+    // cutover fetches :8182 and looks up versions.v4 → "no entry for pinned version".
     return {
       manifestUrl: localOxideManifestUrl,
-      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || "v4",
+      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || GEN_CANONICAL?.stack || "v4",
       expectedGitSha: process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA || undefined,
     }
   }

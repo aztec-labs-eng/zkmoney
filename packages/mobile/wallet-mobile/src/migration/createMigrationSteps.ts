@@ -9,10 +9,11 @@
  * proof cache lives INSIDE the v4 runtime (KTD3), not here — a cold boot at
  * `withdrawing` re-proves through the runtime. Escrow rows whose refund landed flip
  * to migrated via `markMigrated` (monotonic, re-asserted on every pass — a kill
- * between landing and flip self-heals). Reclaim is the aggregate SIPA deposit-record
- * seed (straight-to-SIPA: the refunds already delivered the value). Every leg that
- * touches the v4 runtime runs under the frozen generation's ambient native toolchain
- * (beforeExit/afterExit).
+ * between landing and flip self-heals). Straight-to-SIPA delivers the refunds to the
+ * user's v5 SIPA address, where the normal deposit discovery→sweep→claim pipeline
+ * lands them — reclaim moves no value and seeds no record; it only re-asserts the
+ * migrated row flip. Every leg that touches the v4 runtime runs under the frozen
+ * generation's ambient native toolchain (beforeExit/afterExit).
  */
 import {
   makeV4GenerationStack,
@@ -23,7 +24,6 @@ import {
 } from "@obsidion/front-core"
 import type { ExitBundleRequest, ExitBundleResult } from "@obsidion/core/types"
 import { makeMobileV4StackDeps, type MobileV4Prover, type MobileV4UnitOutcome } from "./v4StackDeps"
-import { type ReclaimViaSipaDeps } from "./reclaimDeps"
 
 export interface CreateMigrationStepsArgs {
   /** The frozen generation's on-chain rollup version. */
@@ -38,12 +38,6 @@ export interface CreateMigrationStepsArgs {
   beforeExit?: () => Promise<void>
   /** Runs when a v4-runtime leg settles (success OR failure) — restores the ambient native toolchain. */
   afterExit?: () => Promise<void>
-  /**
-   * SIPA reclaim collaborators (U5), built at the wiring site from the resolver, the deposit
-   * store, and a stealth-EOA viem client. Canonical-side (v5 band) — no v4 toolchain. Absent →
-   * reclaim stays a stub (proof-only builds, e.g. before the shared-infra harness redeploy).
-   */
-  reclaimDeps?: ReclaimViaSipaDeps
   /**
    * Monotonic migrated flip for an exited-and-landed escrow row (front-core
    * markPaylinkMigrated), keyed by the row's create txHash. Best-effort per row;
@@ -88,7 +82,6 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
     onProof,
     beforeExit,
     afterExit,
-    reclaimDeps,
     markMigrated,
     describePaylink,
   } = args
@@ -226,36 +219,21 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       })
     },
 
-    // With the escape refunds delivered straight to the SIPA address, reclaim no longer
-    // moves value — the seed is the only work. No deps → nothing to seed; amount 0 (a
-    // zero-exitable run) → nothing to seed either (never seed a phantom deposit).
-    async reclaimed(record: MigrationRecord): Promise<boolean> {
-      return !reclaimDeps || (record.amount ?? "0") === "0"
+    // Straight-to-SIPA: the refunds already delivered the exited ERC20 (account + escrows)
+    // to the user's v5 SIPA address (the exits' bound l1Recipient), and the normal deposit
+    // discovery→sweep→claim pipeline lands it as a regular SIPA deposit — nothing to reclaim.
+    async reclaimed(_record: MigrationRecord): Promise<boolean> {
+      return !markMigrated
     },
 
-    // The refunds already delivered the exited ERC20 (account + escrows) to the user's v5
-    // SIPA address (the exits' bound l1Recipient). Seed a best-effort deposit record with
-    // the aggregate so the UI shows the pending deposit immediately; v5 discovery/relayer/
-    // claim finishes. Resolve fresh here — do NOT call buildRequest() (that boots the v4
-    // exit stack just to read l1Recipient). A failed seed is non-fatal — the funds already
-    // moved and discovery would create + claim regardless.
-    async reclaim(record: MigrationRecord): Promise<void> {
-      // Last flip pass: withdrawing is the only phase that flips rows, so re-assert here
-      // (best-effort, canonical-side — no v4 toolchain) to catch a row whose landing raced
-      // the final withdrawing pass. Monotonic + self-filtering, so a redundant call is a no-op.
-      if (markMigrated) {
-        try {
-          await withFrozenToolchain(async () => flipLandedRows(await prover.unitOutcomes()))
-        } catch (err) {
-          console.warn("[MigrationReclaim] final row-flip pass failed (non-fatal):", err)
-        }
-      }
-      if (!reclaimDeps) return
+    // Last flip pass: withdrawing is the only other phase that flips rows, so re-assert here
+    // to catch a row whose landing raced the final withdrawing pass. Monotonic +
+    // self-filtering, so a redundant call is a no-op.
+    async reclaim(_record: MigrationRecord): Promise<void> {
       try {
-        const sipaAddress = await reclaimDeps.resolveOwnSipaAddress()
-        await reclaimDeps.seedDepositRecord(sipaAddress, record.amount ?? "0")
+        await withFrozenToolchain(async () => flipLandedRows(await prover.unitOutcomes()))
       } catch (err) {
-        console.warn("[MigrationReclaim] deposit-record seed failed (non-fatal):", err)
+        console.warn("[MigrationReclaim] final row-flip pass failed (non-fatal):", err)
       }
     },
   }
