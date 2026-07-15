@@ -280,11 +280,23 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
     setDev(true)
     const config = await importConfig()
+    // Version defaults to GENERATIONS canonical stack (v5 post-cutover), not a hardcoded "v4".
     expect(config.OXIDE_ENV_OVERRIDE).toEqual({
       manifestUrl: "http://localhost:8082/oxide/sandbox.json",
-      version: "v4",
+      version: "v5",
       expectedGitSha: undefined,
     })
+  })
+
+  it("sandbox local + EXPO_PUBLIC_OXIDE_VERSION=v4 still allowed (pre-cutover band)", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_NETWORK = "sandbox"
+    process.env.EXPO_PUBLIC_OXIDE_ENV = "local"
+    process.env.EXPO_PUBLIC_OXIDE_VERSION = "v4"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
+    setDev(true)
+    const config = await importConfig()
+    expect(config.OXIDE_ENV_OVERRIDE.version).toBe("v4")
   })
 
   it("sandbox selector rewrites the local manifest URL for physical devices", async () => {

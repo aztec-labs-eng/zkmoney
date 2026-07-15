@@ -166,12 +166,9 @@ config.resolver.blockList = exclusionList([
   ),
 
   // Block node_modules in mobile workspace packages (Metro should only use 'dest' folders)
-  ...[
-    "../aztec/foundation",
-    "../noir/acvm_rn_js",
-    "../noir/noirc_abi_rn",
-    "../aztec/bb-rn.js",
-  ].map((pkg) => createBlockRegex(`${pkg}/node_modules`)),
+  ...["../aztec/foundation", "../noir/acvm_rn_js", "../noir/noirc_abi_rn", "../aztec/bb-rn.js"].map(
+    (pkg) => createBlockRegex(`${pkg}/node_modules`),
+  ),
 
   // Block test files and helpers — these are Vitest-only and must not land in the RN bundle.
   // Added as literal regexes (not via createBlockRegex) because these are content-based

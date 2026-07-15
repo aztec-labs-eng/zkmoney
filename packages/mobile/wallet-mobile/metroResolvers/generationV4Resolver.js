@@ -156,6 +156,10 @@ function resolveV4Generation(context, moduleName, options = {}) {
   const shadowDir = nativeForkShadowDirs[pkg]
   const pkgDir = shadowDir || path.join(v4Root, "node_modules", pkg)
   const pkgJsonPath = path.join(pkgDir, "package.json")
+  // Misses return null: the caller (createCustomResolver) lets Metro's default
+  // walk-up try, accepts only in-v4-tree results (covers npm's nested installs and
+  // exports shapes this mini-resolver doesn't model), and fails the bundle on any
+  // resolution landing outside — the mega_vk_as_fields 4064-vs-4576 cross-wire.
   if (!fs.existsSync(pkgJsonPath)) {
     if (DEBUG)
       console.log(
@@ -166,10 +170,16 @@ function resolveV4Generation(context, moduleName, options = {}) {
 
   const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"))
   let resolved = null
-  if (pkgJson.exports && pkgJson.exports[subpath]) {
+  // Node supports both `"exports": "./dest/index.js"` (string) and
+  // `"exports": { ".": "./dest/index.js" }` (map). key-store / merkle-tree in
+  // the v4 install use the string form — treating exports as a map only made
+  // `exports["."]` miss and fail-loud despite dest/index.js being on disk.
+  if (typeof pkgJson.exports === "string") {
+    if (subpath === ".") resolved = resolveExportEntry(pkgDir, pkgJson.exports)
+  } else if (pkgJson.exports && pkgJson.exports[subpath]) {
     resolved = resolveExportEntry(pkgDir, pkgJson.exports[subpath])
   }
-  if (!resolved && pkgJson.exports) {
+  if (!resolved && pkgJson.exports && typeof pkgJson.exports === "object") {
     resolved = resolveWildcardExport(pkgDir, pkgJson.exports, subpath)
   }
   if (!resolved && subpath === ".") {
@@ -240,4 +250,83 @@ function resolveOxideCircuitJson(context, moduleName, options = {}) {
   return null
 }
 
-module.exports = { resolveV4Generation, isV4Origin, resolveOxideCircuitJson, DEFAULT_V4_ROOT }
+const STUB_ARTIFACT_RE =
+  /(?:^|\/)(SimulatedSchnorrAccount|SimulatedEcdsaAccount|StubSchnorrAccount|StubEcdsaAccount)(?:\.json)?$/
+
+/**
+ * Resolve @aztec/accounts stub JSON for Metro.
+ *
+ * `@aztec/accounts/.../stub/{schnorr,ecdsa}/lazy.js` does a relative dynamic
+ * `import('../../../artifacts/<Name>.json')`. Under package-exports + pnpm
+ * that path often mis-anchors, so Metro can't find the file and we intercept
+ * by basename. A naive fallback to the newest root `.pnpm/@aztec+accounts@*`
+ * picks the nightly (v5, VK 4576) even when the importer is v4-origin — then
+ * BBRNV4 dies with `mega_vk_as_fields: expected 4064, got 4576` on the first
+ * stub registration after ObsidionAccountAlphaSimulated (paylink create).
+ *
+ * v4-origin importers therefore pin to `generations/v4/.../accounts/artifacts`
+ * before any re-anchor / root-pnpm fallback.
+ */
+function resolveAccountsStubArtifact(context, moduleName, options = {}) {
+  const match = typeof moduleName === "string" ? moduleName.match(STUB_ARTIFACT_RE) : null
+  if (!match) return null
+
+  const artifactName = match[1]
+  const fsImpl = options.fs || fs
+  const v4Root = options.v4Root || DEFAULT_V4_ROOT
+  const repoRoot = options.repoRoot || path.resolve(__dirname, "../../../..")
+
+  if (isV4Origin(context && context.originModulePath, v4Root)) {
+    const v4Candidate = path.join(
+      v4Root,
+      "node_modules",
+      "@aztec",
+      "accounts",
+      "artifacts",
+      `${artifactName}.json`,
+    )
+    if (fsImpl.existsSync(v4Candidate)) {
+      if (DEBUG) console.log(`[resolver:accounts-stub] v4 ${moduleName} -> ${v4Candidate}`)
+      return { type: "sourceFile", filePath: v4Candidate }
+    }
+  }
+
+  const reanchoredIdx = moduleName.indexOf("node_modules/")
+  if (reanchoredIdx !== -1) {
+    const reanchored = path.join(repoRoot, moduleName.slice(reanchoredIdx))
+    const withExt = reanchored.endsWith(".json") ? reanchored : `${reanchored}.json`
+    if (fsImpl.existsSync(withExt)) {
+      if (DEBUG) console.log(`[resolver:accounts-stub] reanchor ${moduleName} -> ${withExt}`)
+      return { type: "sourceFile", filePath: withExt }
+    }
+  }
+
+  const pnpmRoot = options.pnpmRoot || path.join(repoRoot, "node_modules", ".pnpm")
+  try {
+    const candidate = fsImpl
+      .readdirSync(pnpmRoot)
+      .filter((e) => e.startsWith("@aztec+accounts@"))
+      .sort()
+      .reverse()
+      .map((dir) =>
+        path.join(pnpmRoot, dir, "node_modules", "@aztec", "accounts", "artifacts", `${artifactName}.json`),
+      )
+      .find((p) => fsImpl.existsSync(p))
+    if (candidate) {
+      if (DEBUG) console.log(`[resolver:accounts-stub] pnpm ${moduleName} -> ${candidate}`)
+      return { type: "sourceFile", filePath: candidate }
+    }
+  } catch {
+    // Fall through
+  }
+  return null
+}
+
+module.exports = {
+  resolveV4Generation,
+  isV4Origin,
+  resolveOxideCircuitJson,
+  resolveAccountsStubArtifact,
+  DEFAULT_V4_ROOT,
+  V4_REWRITE_SCOPES,
+}
