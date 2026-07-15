@@ -99,6 +99,26 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
     paused: migrationRunning,
   })
 
+  // Pre-exit registry self-heal (gasless, r1-signed updateUserL2Address): re-points the record at
+  // this wallet's v5 L2 address + the canonical rollup BEFORE the exit resolves its SIPA recipient
+  // (the record's l2Address is what the SIPA binds to). No-ops under test mode / no passkey — the
+  // recipient gate then fails closed with the flip-registry remedy.
+  const v5Address = obsidionAccount?.getAddress().toString().toLowerCase()
+  const updateRegistryAddress = useMemo(() => {
+    if (!v5Address) return undefined
+    return makeRegistryAddressUpdate({
+      manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
+      manifestVersion: OXIDE_ENV_OVERRIDE.version,
+      accountServiceUrl: ACCOUNT_SERVICE_URL,
+      accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
+      isTestAccount: IS_TEST_ACCOUNT,
+      l1RpcUrl: L1_RPC_URL,
+      chain: TARGET_CHAIN,
+      l2Address: v5Address,
+      getSecretKey,
+    })
+  }, [v5Address, getSecretKey])
+
   const createSteps = useCallback(
     (frozenVersion: number): MigrationSteps | null => {
       const frozen = GENERATIONS.find(
@@ -120,10 +140,12 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
       if (!v5Account || !userTag) return null
       const reclaimDeps = makeReclaimViaSipaDeps({
         userTag,
+        v5Account,
         manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
         manifestVersion: OXIDE_ENV_OVERRIDE.version,
         publicClient,
         chain: TARGET_CHAIN,
+        selfHealRecord: updateRegistryAddress,
       })
 
       // Escrow exit units (U4): the decode-gated eligible paylink rows, resolved once per
@@ -191,26 +213,8 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         describePaylink,
       })
     },
-    [networkName, networkType, obsidionAccount, userTag, publicClient],
+    [networkName, networkType, obsidionAccount, userTag, publicClient, updateRegistryAddress],
   )
-
-  // In-flow post-migration resolver re-point. Passkey-only; the thunk itself no-ops under
-  // test mode / no passkey. Built once the v5 account is known — its L2 address is what's written.
-  const v5Address = obsidionAccount?.getAddress().toString().toLowerCase()
-  const updateRegistryAddress = useMemo(() => {
-    if (!v5Address) return undefined
-    return makeRegistryAddressUpdate({
-      manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
-      manifestVersion: OXIDE_ENV_OVERRIDE.version,
-      accountServiceUrl: ACCOUNT_SERVICE_URL,
-      accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
-      isTestAccount: IS_TEST_ACCOUNT,
-      l1RpcUrl: L1_RPC_URL,
-      chain: TARGET_CHAIN,
-      l2Address: v5Address,
-      getSecretKey,
-    })
-  }, [v5Address, getSecretKey])
 
   return (
     <MigrationFlowProvider
@@ -218,8 +222,6 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
       frozenVersion={migratable?.version ?? null}
       onCompleted={recheck}
       onRunningChange={setMigrationRunning}
-      updateRegistryAddress={updateRegistryAddress}
-      account={v5Address}
     >
       {children}
       <MigrationProgressOverlay balance="" promptVisible={cta === "has-migratable"} />

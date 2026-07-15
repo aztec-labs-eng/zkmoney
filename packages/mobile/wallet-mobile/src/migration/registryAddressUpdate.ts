@@ -1,11 +1,14 @@
 /**
- * In-flow post-migration registry address-update (plan U3). Builds a `updateRegistryAddress()`
- * thunk from the migration wiring site's already-resolved context and lands a gasless, r1-signed
- * `updateUserL2Address` through the account-service so the resolver record names the v5 L2 address.
+ * The migration's pre-exit registry self-heal. Builds a `updateRegistryAddress()` thunk from the
+ * migration wiring site's already-resolved context and lands a gasless, r1-signed
+ * `updateUserL2Address` through the account-service so the resolver record names the v5 L2 address
+ * + canonical rollup. Runs from `resolveOwnSipaAddress` BEFORE the exit resolves its SIPA
+ * recipient — the record's l2Address is what the refund's SIPA binds to.
  *
- * Passkey-only: skipped (logged) under IS_TEST_ACCOUNT or when the account has no passkey. The
- * heavy collaborators (manifest fetch, the update runner, the webauthn read) are injectable so the
- * deps-assembly seam is testable without live HTTP/RPC.
+ * Passkey-only: skipped (logged) under IS_TEST_ACCOUNT or when the account has no passkey (the
+ * recipient gate then fails closed with the flip-registry remedy). The heavy collaborators
+ * (manifest fetch, the update runner, the webauthn read) are injectable so the deps-assembly seam
+ * is testable without live HTTP/RPC.
  */
 import { http, createPublicClient, type Address, type Hex, type PublicClient } from "viem"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
