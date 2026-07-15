@@ -1,17 +1,17 @@
-// The resumable migration state machine (R18). A v4→v5 migration spans minutes
-// of L1 legs across a kill-able app, so the flow is a persisted phase machine
-// that survives backgrounding/kill and resumes where it left off — the durable
+// The resumable migration state machine. A v4→v5 migration spans minutes of L1
+// legs across a kill-able app, so the flow is a persisted phase machine that
+// survives backgrounding/kill and resumes where it left off — the durable
 // pattern is the bridge WithdrawalTrackingService + WithdrawalStorage, which
 // production backs with the same RecordStorage kernel (inject `persist` with a
 // RecordStorage-backed store; tests inject a fake).
 //
-// Two safety rules the driver enforces (both from the doc-review):
-//   1. KTD3 — the persisted record NEVER holds portal / recipient / L1 asset.
-//      Those are re-derived from chain by the injected steps on every run, so a
-//      stale or tampered persisted blob cannot misdirect funds.
-//   2. Idempotent L1 — the only non-idempotent leg (the L1 withdrawal submit)
-//      is guarded by a chain reconcile: on resume, if the withdrawal already
-//      landed, the submit is skipped, so a kill mid-broadcast can't double-spend.
+// Two safety rules the driver enforces:
+//   1. The persisted record NEVER holds portal / recipient / L1 asset. Those are
+//      re-derived from chain by the injected steps on every run, so a stale or
+//      tampered persisted blob cannot misdirect funds.
+//   2. Idempotent L1 — the only non-idempotent leg (the L1 withdrawal submit) is
+//      guarded by a chain reconcile: on resume, if the withdrawal already landed,
+//      the submit is skipped, so a kill mid-broadcast can't double-spend.
 
 export type MigrationPhase =
   | "discovering" // detect the frozen balance; nothing submitted yet
@@ -25,7 +25,7 @@ export const MIGRATION_TERMINAL_PHASES: ReadonlySet<MigrationPhase> = new Set(["
 
 /**
  * Persisted migration progress. Deliberately carries only non-security-critical
- * markers — portal / recipient / L1 asset are absent by design (KTD3).
+ * markers — portal / recipient / L1 asset are absent by design.
  */
 export interface MigrationRecord {
   /** Stable persistence key, minted when the migration starts. */
@@ -51,7 +51,7 @@ export interface MigrationRecord {
 /**
  * The chain-driven step surface. Every fund-routing value (portal, recipient,
  * L1 asset) is sourced inside these steps from chain / host-held state — never
- * passed in via the persisted record (KTD3). The steps wrap MigrationService:
+ * passed in via the persisted record. The steps wrap MigrationService:
  * `buildExit` = enumerate + ensurePortalFrozen + exitFrozenGeneration;
  * `submitWithdrawal` = submitExitToL1; `reclaim` = reclaimDeposit; the
  * `*Landed` reconcilers read chain state for the resume path.

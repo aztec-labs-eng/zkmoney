@@ -1,7 +1,7 @@
 // The frozen (v4) generation's GenerationStack adapter. Unlike the canonical
 // v5 adapter, v4 answers the migration ops for real: sync to the freeze block,
 // enumerate the locked notes, build the escape-door exit proof. It also keeps
-// liveSend for the pre-cutover window when v4 is still canonical (R16).
+// liveSend for the pre-cutover window when v4 is still canonical.
 //
 // Deps are injected as structural contracts so this file stays version-agnostic
 // and free of @aztec/* types — the real deps are built mobile-side from the v4
