@@ -1273,8 +1273,17 @@ export interface NativeTxDetailViewProps extends ViewProps {
 // ─── NativeMigrationPromptView (U10) — STAGED, UNVERIFIED (needs a device build) ──
 export interface NativeMigrationPromptViewProps extends ViewProps {
   visible: boolean
-  /** Mirrors front-core MigrationPhase (+ "idle"). */
-  phase: "idle" | "discovering" | "exiting" | "withdrawing" | "reclaiming" | "done" | "failed"
+  /** Mirrors the MigrationFlowPhase union (+ "idle"), incl. the post-migration address-update. */
+  phase:
+    | "idle"
+    | "discovering"
+    | "exiting"
+    | "withdrawing"
+    | "reclaiming"
+    | "done"
+    | "failed"
+    | "updatingAddress"
+    | "addressUpdatePending"
   /** Migratable / migrated amount, display string. */
   amount: string
   errorMessage?: string

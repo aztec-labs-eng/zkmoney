@@ -36,6 +36,8 @@ import {
 } from "@obsidion/front-core"
 import { ccipRequest, createPublicClient, http } from "viem"
 import {
+  ACCOUNT_SERVICE_TEST_MODE,
+  ACCOUNT_SERVICE_URL,
   IS_TEST_ACCOUNT,
   L1_RPC_URL,
   NETWORK,
@@ -59,6 +61,7 @@ import { makeDeviceV4Prover, restoreCanonicalToolchain } from "./mobileV4Prover"
 import { getGenerationToolchain } from "../platform/generationToolchain"
 import { MigrationFlowProvider } from "./MigrationFlowProvider"
 import { MigrationProgressOverlay } from "./MigrationProgressOverlay"
+import { makeRegistryAddressUpdate } from "./registryAddressUpdate"
 
 export function MigrationMount({ children }: { children: React.ReactNode }) {
   const { currentNetwork } = useAztecContext()
@@ -197,12 +200,32 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
     [networkName, networkType, obsidionAccount, userTag, getSecretKey, publicClient],
   )
 
+  // In-flow post-migration resolver re-point. Passkey-only; the thunk itself no-ops under
+  // test mode / no passkey. Built once the v5 account is known — its L2 address is what's written.
+  const v5Address = obsidionAccount?.getAddress().toString().toLowerCase()
+  const updateRegistryAddress = useMemo(() => {
+    if (!v5Address) return undefined
+    return makeRegistryAddressUpdate({
+      manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
+      manifestVersion: OXIDE_ENV_OVERRIDE.version,
+      accountServiceUrl: ACCOUNT_SERVICE_URL,
+      accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
+      isTestAccount: IS_TEST_ACCOUNT,
+      l1RpcUrl: L1_RPC_URL,
+      chain: TARGET_CHAIN,
+      l2Address: v5Address,
+      getSecretKey,
+    })
+  }, [v5Address, getSecretKey])
+
   return (
     <MigrationFlowProvider
       createSteps={createSteps}
       frozenVersion={migratable?.version ?? null}
       onCompleted={recheck}
       onRunningChange={setMigrationRunning}
+      updateRegistryAddress={updateRegistryAddress}
+      account={v5Address}
     >
       {children}
       <MigrationProgressOverlay balance="" promptVisible={cta === "has-migratable"} />

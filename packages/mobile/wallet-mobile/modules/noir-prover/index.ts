@@ -22,12 +22,12 @@ import { unpack } from "msgpackr"
 // fork the chonk kernel path uses, instead of hardcoding one. bb selects the
 // Nitro HybridObject, acvm the JSI execute handle; noirc stays ambient (abiEncode
 // reads the generation set via setNoircGeneration). Unset = single-runtime
-// defaults ('BBRN' / __acvmnative).
-let honkBBName = "BBRN"
+// defaults ('BBRNV5' / __acvmnative).
+let honkBBName = "BBRNV5"
 let honkAcvm: ACVMRNJSI | undefined
 
 export function setHonkGeneration(handles: { bb?: string; acvm?: string }): void {
-  honkBBName = handles.bb ?? "BBRN"
+  honkBBName = handles.bb ?? "BBRNV5"
   honkAcvm = handles.acvm ? resolveAcvmNative(handles.acvm) : undefined
 }
 

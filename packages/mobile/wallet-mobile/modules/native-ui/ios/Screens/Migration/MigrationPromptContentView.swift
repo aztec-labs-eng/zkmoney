@@ -29,6 +29,13 @@ struct MigrationPromptContentView: View {
                             primary: ("Try again", onRetry),
                             secondary: ("Not now", onDismiss)
                         )
+                    case "addressUpdatePending":
+                        stateCard(
+                            title: "Finish updating your address",
+                            body: "Your funds moved, but your address still points at the old network. Confirm to finish so payments reach you.",
+                            primary: ("Update address", onRetry),
+                            secondary: ("Not now", onDismiss)
+                        )
                     default:
                         if viewModel.isInFlight {
                             progressCard
@@ -95,4 +102,6 @@ private func migrationPreview(_ phase: String, amount: String = "", error: Strin
 
 #Preview("Prompt") { migrationPreview("idle", amount: "500 USDC") }
 #Preview("In flight") { migrationPreview("withdrawing") }
+#Preview("Updating address") { migrationPreview("updatingAddress") }
+#Preview("Address pending") { migrationPreview("addressUpdatePending") }
 #Preview("Failed") { migrationPreview("failed", error: "L1 network was busy") }

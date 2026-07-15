@@ -5,8 +5,9 @@ import SwiftUI
 // ExpoModulesCore import so PreviewApp can compile the screen.
 class MigrationPromptViewModel: ObservableObject {
     @Published var visible: Bool = false
-    /// Mirrors the front-core MigrationPhase union (+ "idle"):
-    /// idle | discovering | exiting | withdrawing | reclaiming | done | failed.
+    /// Mirrors the MigrationFlowPhase union pushed from React (+ "idle"):
+    /// idle | discovering | exiting | withdrawing | reclaiming | done | failed
+    /// | updatingAddress | addressUpdatePending (the post-migration resolver re-point).
     @Published var phase: String = "idle"
     /// Migratable / migrated amount, display string.
     @Published var amount: String = ""
@@ -19,11 +20,12 @@ class MigrationPromptViewModel: ObservableObject {
         case "exiting": return "Proving ownership…"
         case "withdrawing": return "Moving funds off the old network…"
         case "reclaiming": return "Re-establishing on the new network…"
+        case "updatingAddress": return "Updating your address…"
         default: return ""
         }
     }
 
     var isInFlight: Bool {
-        ["discovering", "exiting", "withdrawing", "reclaiming"].contains(phase)
+        ["discovering", "exiting", "withdrawing", "reclaiming", "updatingAddress"].contains(phase)
     }
 }

@@ -29,6 +29,7 @@ import {
 } from "@obsidion/front-core"
 import { MigrationFlowContext, type MigrationFlowValue } from "./useMigrationFlow"
 import { markMigrationCompleted } from "./migrationCompleted"
+import { isAddressUpdatePending, runInFlowAddressUpdate } from "./addressUpdatePending"
 import { formatMigrationAmount } from "./formatAmount"
 import { TOKEN_DECIMALS } from "../wallet/config"
 
@@ -48,6 +49,14 @@ export interface MigrationFlowProviderProps {
   onCompleted?: () => void
   /** True while advanceMigration is in flight — pause store probes that share the frozen DB. */
   onRunningChange?: (running: boolean) => void
+  /**
+   * Re-point the resolver record to the v5 L2 address (gasless, r1-signed). Runs after the fund
+   * machine settles at `done`, prompting the passkey in-context. Absent (deps not ready) → the
+   * address-update is skipped and migration still completes.
+   */
+  updateRegistryAddress?: () => Promise<void>
+  /** The v5 account address — keys the pending-address-update marker. */
+  account?: string
 }
 
 async function loadRecord(): Promise<MigrationRecord | null> {
@@ -65,13 +74,31 @@ export function MigrationFlowProvider({
   frozenVersion,
   onCompleted,
   onRunningChange,
+  updateRegistryAddress,
+  account,
 }: MigrationFlowProviderProps) {
   const [record, setRecord] = useState<MigrationRecord | null>(null)
+  // Post-`done` registry address-update sub-state — overlaid on the record's phase (KTD2/KTD4).
+  const [addressUpdate, setAddressUpdate] = useState<
+    null | "updatingAddress" | "addressUpdatePending"
+  >(null)
   const runningRef = useRef(false)
+
+  // Run the in-flow address-update after the fund machine completes. Non-fatal: a failure sets the
+  // account-keyed pending marker and shows the affordance — it never turns the migration `failed`.
+  const runAddressUpdate = useCallback(async () => {
+    if (!updateRegistryAddress || !account) return
+    await runInFlowAddressUpdate({
+      account,
+      update: updateRegistryAddress,
+      onPhase: setAddressUpdate,
+    })
+  }, [updateRegistryAddress, account])
 
   const drive = useCallback(
     async (rec: MigrationRecord) => {
       if (runningRef.current) return
+      setAddressUpdate(null) // a fresh run supersedes any lingering pending affordance
       const steps = createSteps(rec.rollupVersion)
       if (!steps) {
         // Deferred: the frozen generation, or the v5 account + profile tag needed to resolve the
@@ -101,13 +128,15 @@ export function MigrationFlowProvider({
           // clears immediately instead of flashing back until the next detection poll.
           await markMigrationCompleted(final.rollupVersion)
           onCompleted?.()
+          // Funds are migrated; re-point the resolver record in-context (best-effort).
+          await runAddressUpdate()
         }
       } finally {
         runningRef.current = false
         onRunningChange?.(false)
       }
     },
-    [createSteps, onCompleted, onRunningChange],
+    [createSteps, onCompleted, onRunningChange, runAddressUpdate],
   )
 
   // Resume on mount: a persisted, non-terminal record means a prior migration
@@ -128,6 +157,19 @@ export function MigrationFlowProvider({
     }
   }, [drive])
 
+  // Re-surface the pending affordance on a fresh launch when a prior in-flow update didn't land.
+  // The marker only ever exists post-migration, so its presence alone justifies showing it.
+  useEffect(() => {
+    if (!account) return
+    let cancelled = false
+    void (async () => {
+      if (!cancelled && (await isAddressUpdatePending(account))) setAddressUpdate("addressUpdatePending")
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [account])
+
   const startMigration = useCallback(() => {
     if (frozenVersion == null) return
     if (record && !MIGRATION_TERMINAL_PHASES.has(record.phase)) {
@@ -140,16 +182,24 @@ export function MigrationFlowProvider({
   }, [frozenVersion, record, drive])
 
   const retry = useCallback(() => {
+    // A pending address-update retries the update itself, not the (already-done) fund machine.
+    if (addressUpdate === "addressUpdatePending") {
+      void runAddressUpdate()
+      return
+    }
     // Rewind to the phase that threw — driving a terminal "failed" record is a no-op.
     if (record) void drive(retryMigrationRecord(record))
-  }, [record, drive])
+  }, [addressUpdate, runAddressUpdate, record, drive])
 
   const dismiss = useCallback(() => {
+    // Hides the overlay; the pending marker persists so the self-heal/next launch still retries.
     setRecord(null)
+    setAddressUpdate(null)
   }, [])
 
   const value: MigrationFlowValue = {
-    phase: record?.phase ?? "idle",
+    // The address-update sub-state overlays the record's phase (which is `done` while it runs).
+    phase: addressUpdate ?? record?.phase ?? "idle",
     // R13: the record's amount is raw base units; format once, at this UI boundary.
     amount: formatMigrationAmount(record?.amount, TOKEN_DECIMALS),
     error: record?.error ?? "",
