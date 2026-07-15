@@ -57,11 +57,6 @@ export class SponsorZkService {
   private _currentProgress: EnrollmentProgress | null = null
   private enrollmentPromise: Promise<void> | null = null
 
-  constructor() {
-    // Check if already enrolled on init
-    this.checkEnrollmentState()
-  }
-
   get state(): SponsorZkState {
     return this._state
   }
@@ -72,13 +67,6 @@ export class SponsorZkService {
 
   get isEnrolling(): boolean {
     return this._state === "enrolling"
-  }
-
-  private async checkEnrollmentState() {
-    const enrolled = await this.appAttest.isEnrolled()
-    if (enrolled) {
-      this._state = "enrolled"
-    }
   }
 
   async isSupported(): Promise<boolean> {
