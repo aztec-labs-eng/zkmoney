@@ -1,0 +1,149 @@
+import type { CSSProperties, ReactNode } from "react"
+import { Icon } from "./Icon"
+
+export interface PrimaryGradientButtonProps {
+  title: string
+  /** "gradient" = brand purple→cyan fill; "dark" = #1A1A1A with hairline border. */
+  buttonStyle?: "gradient" | "dark"
+  /** Trailing icon name (e.g. "arrow-right"). */
+  trailingIcon?: string
+  isLoading?: boolean
+  isDisabled?: boolean
+  onClick?: () => void
+  className?: string
+  style?: CSSProperties
+}
+
+/** Full-width 56px capsule primary CTA (onboarding, confirmations, high-emphasis flows). */
+export function PrimaryGradientButton({
+  title,
+  buttonStyle = "gradient",
+  trailingIcon,
+  isLoading = false,
+  isDisabled = false,
+  onClick,
+  className,
+  style,
+}: PrimaryGradientButtonProps) {
+  const disabled = isLoading || isDisabled
+  return (
+    <button
+      type="button"
+      className={[
+        "zkm-btn-reset zkm-pressable zkm-primary-btn",
+        buttonStyle === "dark" ? "zkm-primary-btn--dark" : "zkm-primary-btn--gradient",
+        disabled ? "zkm-primary-btn--disabled" : "",
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      disabled={disabled}
+      onClick={onClick}
+      style={style}
+    >
+      <span className="zkm-primary-btn__label" style={isLoading ? { opacity: 0 } : undefined}>
+        {title}
+        {trailingIcon && <Icon name={trailingIcon} size={18} />}
+      </span>
+      {isLoading && <span className="zkm-spinner" aria-label="Loading" />}
+    </button>
+  )
+}
+
+export interface DestructiveActionButtonProps {
+  title: string
+  /** Trailing icon. Default "trash". */
+  icon?: string
+  onClick?: () => void
+  className?: string
+}
+
+/** Full-width destructive action row — pink label + trailing icon on translucent pink surface. */
+export function DestructiveActionButton({ title, icon = "trash", onClick, className }: DestructiveActionButtonProps) {
+  return (
+    <button
+      type="button"
+      className={["zkm-btn-reset zkm-pressable zkm-destructive-btn", className].filter(Boolean).join(" ")}
+      onClick={onClick}
+    >
+      <span>{title}</span>
+      <Icon name={icon} size={16} />
+    </button>
+  )
+}
+
+export interface GradientToggleProps {
+  isOn: boolean
+  onChange?: (on: boolean) => void
+  className?: string
+}
+
+/** Pill on/off toggle — brand-gradient track when on. 64x28 track, 24px knob. */
+export function GradientToggle({ isOn, onChange, className }: GradientToggleProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={isOn}
+      className={["zkm-btn-reset zkm-toggle", isOn ? "zkm-toggle--on" : "", className].filter(Boolean).join(" ")}
+      onClick={() => onChange?.(!isOn)}
+    >
+      <span className="zkm-toggle__knob" />
+    </button>
+  )
+}
+
+export interface HomeQuickAction {
+  title: string
+  /** Icon name (canonical or SF Symbol alias). */
+  icon: string
+  onClick?: () => void
+}
+
+export interface HomeQuickActionsRowProps {
+  actions: HomeQuickAction[]
+  className?: string
+}
+
+/** Home-screen quick-action tiles: icon tile + caption below, equal widths. */
+export function HomeQuickActionsRow({ actions, className }: HomeQuickActionsRowProps) {
+  return (
+    <div className={["zkm-quick-actions", className].filter(Boolean).join(" ")}>
+      {actions.map((a) => (
+        <button key={a.title} type="button" className="zkm-btn-reset zkm-pressable zkm-quick-action" onClick={a.onClick}>
+          <span className="zkm-quick-action__tile">
+            <Icon name={a.icon} size={26} color="#fff" />
+          </span>
+          <span className="zkm-quick-action__caption">{a.title}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export interface AmountChipRowProps {
+  /** Quick-fill dollar values, e.g. [10, 25, 50, 100]. */
+  values: number[]
+  /** Liquid-glass capsule (default) vs flat fill for non-aurora surfaces. */
+  glass?: boolean
+  onSelect?: (value: number) => void
+  className?: string
+}
+
+/** Row of quick-fill amount chips ("$10" "$25" …) above the numpad. */
+export function AmountChipRow({ values, glass = true, onSelect, className }: AmountChipRowProps) {
+  return (
+    <div className={["zkm-amount-chips", className].filter(Boolean).join(" ")}>
+      {values.map((v) => (
+        <button
+          key={v}
+          type="button"
+          className={`zkm-btn-reset zkm-pressable zkm-amount-chip ${glass ? "zkm-amount-chip--glass" : "zkm-amount-chip--flat"}`}
+          onClick={() => onSelect?.(v)}
+        >
+          ${v}
+        </button>
+      ))}
+    </div>
+  )
+}

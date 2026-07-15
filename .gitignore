@@ -87,3 +87,12 @@ res
 docs/.obsidian/workspace.json
 .vercel
 .env*
+
+# design-sync (claude.ai/design) machine state — durable inputs in .design-sync/ stay committed
+.ds-sync/
+ds-bundle/
+.design-sync/.cache/
+.design-sync/learnings/
+.design-sync/node_modules/
+.design-sync/webds/node_modules/
+.design-sync/webds/dist/
