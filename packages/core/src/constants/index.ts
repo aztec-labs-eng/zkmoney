@@ -420,11 +420,11 @@ export const GENERATIONS = [
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
     services: {
-      addressRegistry: "http://localhost:8182",
+      addressRegistry: "https://addresses.staging.zk.money",
       emailRegistry: "http://localhost:5110",
       fees: "http://localhost:5140",
-      accountService: "http://localhost:5160",
-      resolver: "http://localhost:5170",
+      accountService: "https://account.staging.zk.money",
+      resolver: "https://d27h6gh6pews1y.cloudfront.net/{sender}/{data}.json", // we need to manually point this to the new rollup
     },
   },
 ] as const

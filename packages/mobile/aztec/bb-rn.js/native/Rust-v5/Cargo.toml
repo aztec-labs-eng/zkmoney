@@ -9,7 +9,7 @@ edition = "2021"
 crate-type = ["staticlib"]
 
 [dependencies]
-barretenberg-rs = { version = "=5.0.0-nightly.20260708", default-features = false, features = ["ffi"] }
+barretenberg-rs = { version = "=5.0.0", default-features = false, features = ["ffi"] }
 libdeflate-sys = "1.24.0"  # Provides libdeflate symbols required by libbb-external.a
 
 # For native witness processing optimization

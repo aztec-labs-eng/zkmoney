@@ -27,7 +27,7 @@ brillig = { git = "https://github.com/noir-lang/noir.git", rev = "c57152f91260ec
 brillig_vm = { git = "https://github.com/noir-lang/noir.git", rev = "c57152f91260ecdb9faad4efc20abb14b6d2ece7", package = "brillig_vm" }
 acir_field = { git = "https://github.com/noir-lang/noir.git", rev = "c57152f91260ecdb9faad4efc20abb14b6d2ece7", package = "acir_field" }
 
-# NOTE (v5 bump): pinned to noir c57152f9 (aztec 5.0.0-nightly.20260708). Re-verify keccak / any
+# NOTE (v5 bump): pinned to noir c57152f9 (aztec 5.0.0). Re-verify keccak / any
 # transitive crate-version constraints against this rev at first build — the v4.3.0 crate needed
 # keccak 0.2.0 (stable); the v5 noir rev may want a different pin.
 
