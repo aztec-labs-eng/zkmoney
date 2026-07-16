@@ -1,3 +1,4 @@
+import { Glass } from "@samasante/liquid-glass"
 import { Icon } from "./Icon"
 
 export interface TabConfig {
@@ -14,9 +15,13 @@ export interface TabBarProps {
   className?: string
 }
 
+/** Optics for the sliding active-tab lens: thin frost, gentle bend, strong RGB split. */
+const INDICATOR_OPTICS = { frost: 2, strength: 0.08, dispersion: 0.5 }
+
 /**
  * Bottom pill tab bar with a sliding liquid-glass indicator. 63px capsule
- * chrome; the indicator animates to the active tab.
+ * chrome; both the bar and the indicator are live glass (@samasante/liquid-glass):
+ * Chrome/Edge bend the backdrop, Safari/Firefox get frost + tint + edge light.
  */
 export function TabBar({ tabs, activeTab, onTabChange, className }: TabBarProps) {
   const n = tabs.length
@@ -24,11 +29,18 @@ export function TabBar({ tabs, activeTab, onTabChange, className }: TabBarProps)
     0,
     tabs.findIndex((t) => t.name === activeTab),
   )
+  // Glass pins display:inline-block inline, so the flex layout must come through the style prop.
   return (
-    <div className={["zkm-tab-bar", className].filter(Boolean).join(" ")}>
-      <span
+    <Glass
+      className={["zkm-tab-bar", className].filter(Boolean).join(" ")}
+      style={{ display: "flex" }}
+    >
+      <Glass
         className="zkm-tab-bar__indicator"
+        optics={INDICATOR_OPTICS}
         style={{
+          // Glass only honors position from the style prop (it pins relative inline otherwise).
+          position: "absolute",
           width: `calc((100% - 8px - ${16 * (n - 1)}px) / ${n})`,
           transform: `translateX(calc(${activeIndex} * (100% + 16px)))`,
         }}
@@ -50,7 +62,7 @@ export function TabBar({ tabs, activeTab, onTabChange, className }: TabBarProps)
           </button>
         )
       })}
-    </div>
+    </Glass>
   )
 }
 

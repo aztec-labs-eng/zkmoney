@@ -9,6 +9,7 @@
   "readmeHeader": ".design-sync/conventions.md",
   "extraFonts": ["fonts/fonts.css"],
   "provider": { "component": "ZkMoneyRoot" },
+  "titleMap": { "All Components": null },
   "overrides": {
     "TabBarShell": { "cardMode": "column" },
     "ConfirmationSheetShell": { "cardMode": "column" },

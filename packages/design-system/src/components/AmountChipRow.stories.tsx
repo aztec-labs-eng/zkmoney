@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { AmountChipRow } from "@obsidion/web-ds"
+import { useState } from "react"
+import { AmountChipRow, type AmountChipRowProps } from "@obsidion/web-ds"
 
 const meta = {
   title: "Payments/AmountChipRow",
@@ -10,10 +11,18 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
+/** Uncontrolled host so tapping a chip selects it; args.selectedValue seeds it. */
+const InteractiveChips = (props: AmountChipRowProps) => {
+  const [selected, setSelected] = useState(props.selectedValue)
+  return <AmountChipRow {...props} selectedValue={selected} onSelect={setSelected} />
+}
+
 export const Glass: Story = {
-  args: { values: [10, 25, 50, 100] },
+  args: { values: [10, 25, 50, 100], selectedValue: 25 },
+  render: (args) => <InteractiveChips key={args.selectedValue} {...args} />,
 }
 
 export const Flat: Story = {
   args: { values: [10, 25, 50, 100], glass: false },
+  render: (args) => <InteractiveChips key={args.selectedValue} {...args} />,
 }

@@ -7,6 +7,23 @@ import "../fonts/fonts.css"
 
 const preview: Preview = {
   parameters: {
+    options: {
+      storySort: {
+        order: [
+          "Overview",
+          "Foundations",
+          "Buttons",
+          "Avatars",
+          "Status & Feedback",
+          "Rows & Lists",
+          "Navigation",
+          "Payments",
+          "Sheets & Modals",
+          "Banners",
+          "Backgrounds",
+        ],
+      },
+    },
     backgrounds: {
       options: {
         canvas: { name: "Canvas", value: "#181818" },

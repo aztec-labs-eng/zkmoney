@@ -7,46 +7,62 @@
 
 :root {
   /* ---- Brand ---- */
-  --purple-500: #a000ff;            /* cardGradientStart / purpleAccent */
-  --purple-400: #ad33ff;            /* Figma brand-primary-40 */
-  --blue-500: #0099ff;              /* cardGradientEnd / cyanAccent */
-  --blue-400: #47b3ff;              /* Figma brand-secondary-40 */
+  --purple-500: #a000ff; /* cardGradientStart / purpleAccent */
+  --purple-400: #ad33ff; /* Figma brand-primary-40 */
+  --blue-500: #0099ff; /* cardGradientEnd / cyanAccent */
+  --blue-400: #47b3ff; /* Figma brand-secondary-40 */
 
   /* ---- Surfaces ---- */
-  --surface-canvas: #181818;        /* AppTheme.background */
-  --surface-dark: #070707;          /* AppTheme.surfaceDark — card/modal base, radial stop */
-  --surface-sheet: #212121;         /* AppTheme.sheetSurface — bottom sheets */
-  --surface-card: rgba(255, 255, 255, 0.05);   /* AppTheme.cardSurface — cards, row groups */
-  --surface-faint: rgba(255, 255, 255, 0.03);  /* searchBar / sendFunds button bg */
-  --surface-strong: rgba(255, 255, 255, 0.2);  /* tabBarActive / addFunds button bg */
-  --surface-pink: rgba(230, 101, 126, 0.1);    /* AppTheme.pinkSurface — destructive fills */
-  --surface-track: #0f100f;         /* progressTrackBackground / cardImagePlaceholder */
+  --surface-canvas: #181818; /* AppTheme.background */
+  --surface-dark: #070707; /* AppTheme.surfaceDark — card/modal base, radial stop */
+  --surface-sheet: #212121; /* AppTheme.sheetSurface — bottom sheets */
+  --surface-card: rgba(255, 255, 255, 0.05); /* AppTheme.cardSurface — cards, row groups */
+  --surface-faint: rgba(255, 255, 255, 0.03); /* searchBar / sendFunds button bg */
+  --surface-strong: rgba(255, 255, 255, 0.2); /* tabBarActive / addFunds button bg */
+  --surface-pink: rgba(230, 101, 126, 0.1); /* AppTheme.pinkSurface — destructive fills */
+  --surface-track: #0f100f; /* progressTrackBackground / cardImagePlaceholder */
 
   /* ---- Text ---- */
-  --text-primary: #fdfdfd;          /* AppTheme.primaryText */
-  --text-secondary: #bfc2d7;        /* AppTheme.secondaryText */
-  --text-tab-inactive: #c7cdea;     /* AppTheme.inactiveTabText */
+  --text-primary: #fdfdfd; /* AppTheme.primaryText */
+  --text-secondary: #bfc2d7; /* AppTheme.secondaryText */
+  --text-tab-inactive: #c7cdea; /* AppTheme.inactiveTabText */
 
   /* ---- Semantic accents ---- */
-  --accent-gold: #eed04e;           /* warning / awaiting */
-  --accent-green: #56e79d;          /* success / credit */
-  --accent-pink: #fe708b;           /* destructive / error */
-  --accent-amber: #f5a524;          /* tx-race: mined despite cancel */
-  --accent-bluegrey: #7aa8c7;       /* tx-race: informational */
+  --accent-gold: #eed04e; /* warning / awaiting */
+  --accent-green: #56e79d; /* success / credit */
+  --accent-pink: #fe708b; /* destructive / error */
+  --accent-amber: #f5a524; /* tx-race: mined despite cancel */
+  --accent-bluegrey: #7aa8c7; /* tx-race: informational */
 
   /* ---- Borders ---- */
-  --border-hairline: rgba(255, 255, 255, 0.08);  /* AppTheme.divider */
+  --border-hairline: rgba(255, 255, 255, 0.08); /* AppTheme.divider */
 
   /* ---- Gradients ---- */
-  --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%);      /* purpleCyanGradient */
-  --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #cacaca 69.5%);  /* titleTextGradient */
-  --gradient-icon: linear-gradient(to top, #ffffff 0%, #cacaca 71.2%);     /* iconGradient */
-  --gradient-bg: linear-gradient(to top, #070707 0%, #070707 35%, #0d0b17 55%, #1a1046 75%, #2e1865 90%, #3b1d84 100%); /* backgroundGradient */
-  --gradient-bg-launch: linear-gradient(to bottom, #070707 0%, #070707 35%, #0d0b17 55%, #1a1046 75%, #2e1865 90%, #3b1d84 100%);
+  --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%); /* purpleCyanGradient */
+  --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #cacaca 69.5%); /* titleTextGradient */
+  --gradient-icon: linear-gradient(to top, #ffffff 0%, #cacaca 71.2%); /* iconGradient */
+  --gradient-bg: linear-gradient(
+    to top,
+    #070707 0%,
+    #070707 35%,
+    #0d0b17 55%,
+    #1a1046 75%,
+    #2e1865 90%,
+    #3b1d84 100%
+  ); /* backgroundGradient */
+  --gradient-bg-launch: linear-gradient(
+    to bottom,
+    #070707 0%,
+    #070707 35%,
+    #0d0b17 55%,
+    #1a1046 75%,
+    #2e1865 90%,
+    #3b1d84 100%
+  );
 
   /* ---- Radii ---- */
   --radius-4: 4px;
-  --radius-12: 12px;                /* default card radius (.cardContainer) */
+  --radius-12: 12px; /* default card radius (.cardContainer) */
   --radius-16: 16px;
   --radius-32: 32px;
   --radius-full: 9999px;
@@ -68,21 +84,96 @@
    Typography vocabulary — mirrors Font.appXxx tokens
    ============================================================ */
 
-.zkm-type-hero        { font-family: var(--font-display); font-size: 50px; font-weight: 600; line-height: 1.15; }
-.zkm-type-display     { font-family: var(--font-display); font-size: 32px; font-weight: 600; line-height: 1.15; }
-.zkm-type-title-md    { font-family: var(--font-display); font-size: 24px; font-weight: 600; line-height: 1.2; }
-.zkm-type-title-sm    { font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.2; }
-.zkm-type-section     { font-family: var(--font-display); font-size: 18px; font-weight: 600; line-height: 1.25; }
-.zkm-type-section-med { font-family: var(--font-display); font-size: 18px; font-weight: 500; line-height: 1.25; }
-.zkm-type-card-title  { font-family: var(--font-display); font-size: 16px; font-weight: 600; line-height: 1.25; }
-.zkm-type-card-title-med { font-family: var(--font-display); font-size: 16px; font-weight: 500; line-height: 1.25; }
-.zkm-type-body        { font-family: var(--font-body); font-size: 14px; font-weight: 400; line-height: 1.45; }
-.zkm-type-body-med    { font-family: var(--font-body); font-size: 14px; font-weight: 500; line-height: 1.45; }
-.zkm-type-body-semi   { font-family: var(--font-body); font-size: 14px; font-weight: 600; line-height: 1.45; }
-.zkm-type-body-sm     { font-family: var(--font-body); font-size: 13px; font-weight: 400; line-height: 1.4; }
-.zkm-type-caption     { font-family: var(--font-body); font-size: 12px; font-weight: 400; line-height: 1.35; }
-.zkm-type-caption-med { font-family: var(--font-body); font-size: 12px; font-weight: 500; line-height: 1.35; }
-.zkm-type-micro       { font-family: var(--font-body); font-size: 11px; font-weight: 400; line-height: 1.35; }
+.zkm-type-hero {
+  font-family: var(--font-display);
+  font-size: 50px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+.zkm-type-display {
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+.zkm-type-title-md {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.zkm-type-title-sm {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.zkm-type-section {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.zkm-type-section-med {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.zkm-type-card-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.zkm-type-card-title-med {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.zkm-type-body {
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.zkm-type-body-med {
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.zkm-type-body-semi {
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.zkm-type-body-sm {
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.zkm-type-caption {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+.zkm-type-caption-med {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.zkm-type-micro {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.35;
+}
 
 /* ============================================================
    Base
@@ -132,8 +223,13 @@
   box-shadow: 0 0 8px rgba(0, 0, 0, 0.1);
   flex: none;
 }
-.zkm-glass-circle--faint { background: rgba(255, 255, 255, 0.03); box-shadow: 0 0 5.5px rgba(0, 0, 0, 0.1); }
-.zkm-glass-circle--bright { background: rgba(255, 255, 255, 0.2); }
+.zkm-glass-circle--faint {
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: 0 0 5.5px rgba(0, 0, 0, 0.1);
+}
+.zkm-glass-circle--bright {
+  background: rgba(255, 255, 255, 0.2);
+}
 
 .zkm-glass-pill {
   display: inline-flex;
@@ -156,8 +252,12 @@
   color: transparent;
   font-family: var(--font-display);
 }
-.zkm-gradient-text--brand { background-image: var(--gradient-brand); }
-.zkm-gradient-text--title { background-image: var(--gradient-title); }
+.zkm-gradient-text--brand {
+  background-image: var(--gradient-brand);
+}
+.zkm-gradient-text--title {
+  background-image: var(--gradient-title);
+}
 
 /* Avatars */
 .zkm-avatar {
@@ -203,13 +303,16 @@
   color: #fff;
   overflow: hidden;
 }
-.zkm-primary-btn--gradient { background: var(--gradient-brand); }
+.zkm-primary-btn--gradient {
+  background: var(--gradient-brand);
+}
 .zkm-primary-btn--disabled {
   cursor: default;
 }
 .zkm-primary-btn--gradient.zkm-primary-btn--disabled {
   /* opaque dimmed gradient: brand gradient at 30% composited over #1A1A1A */
-  background: linear-gradient(90deg, rgba(160, 0, 255, 0.3) 0%, rgba(0, 153, 255, 0.3) 100%), #1a1a1a;
+  background: linear-gradient(90deg, rgba(160, 0, 255, 0.3) 0%, rgba(0, 153, 255, 0.3) 100%),
+    #1a1a1a;
   color: rgba(255, 255, 255, 0.5);
 }
 .zkm-primary-btn__label {
@@ -231,7 +334,9 @@
   animation: zkm-spin 0.8s linear infinite;
 }
 @keyframes zkm-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .zkm-destructive-btn {
@@ -258,7 +363,9 @@
   transition: background 0.18s ease-in-out;
   flex: none;
 }
-.zkm-toggle--on { background: var(--gradient-brand); }
+.zkm-toggle--on {
+  background: var(--gradient-brand);
+}
 .zkm-toggle__knob {
   position: absolute;
   top: 2px;
@@ -324,7 +431,13 @@
   -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 0 4px rgba(0, 0, 0, 0.1);
 }
-.zkm-amount-chip--flat { background: rgba(255, 255, 255, 0.06); }
+.zkm-amount-chip--flat {
+  background: rgba(255, 255, 255, 0.06);
+}
+.zkm-amount-chip--selected {
+  background: var(--gradient-brand);
+  color: #fff;
+}
 
 /* ============================================================
    Cards, pills, chips
@@ -372,7 +485,10 @@
    Rows
    ============================================================ */
 
-.zkm-row-spacer { flex: 1 1 0; min-width: 8px; }
+.zkm-row-spacer {
+  flex: 1 1 0;
+  min-width: 8px;
+}
 
 .zkm-activity-row {
   display: flex;
@@ -462,7 +578,9 @@
   background: rgba(255, 255, 255, 0.1);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
-.zkm-activity-action--gradient { background: var(--gradient-brand); }
+.zkm-activity-action--gradient {
+  background: var(--gradient-brand);
+}
 
 .zkm-settings-row {
   display: flex;
@@ -628,7 +746,10 @@
   padding: 10px 12px;
   border-radius: var(--radius-12);
 }
-.zkm-tx-race > svg { flex: none; margin-top: 1px; }
+.zkm-tx-race > svg {
+  flex: none;
+  margin-top: 1px;
+}
 .zkm-tx-race__body {
   display: flex;
   flex-direction: column;
@@ -667,7 +788,9 @@
   padding-top: 7px;
   pointer-events: none;
 }
-.zkm-top-nav__center > * { pointer-events: auto; }
+.zkm-top-nav__center > * {
+  pointer-events: auto;
+}
 .zkm-top-nav__slots {
   display: flex;
   align-items: center;
@@ -719,8 +842,11 @@
   flex-direction: column;
   gap: 2px;
 }
-.zkm-screen-nav > .zkm-top-nav__slots { width: 100%; }
+.zkm-screen-nav > .zkm-top-nav__slots {
+  width: 100%;
+}
 
+/* Bar + indicator are live glass (@samasante/liquid-glass supplies frost/refraction); the tints here sit under it. */
 .zkm-tab-bar {
   position: relative;
   display: flex;
@@ -729,21 +855,16 @@
   height: 63px;
   padding: 4px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 0 8px rgba(0, 0, 0, 0.1);
+  background: rgba(255, 255, 255, 0.07);
 }
 .zkm-tab-bar__indicator {
   position: absolute;
-  top: 4px;
+  top: 0;
   left: 4px;
-  height: 55px;
+  height: 100%;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.1);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   transition: transform 0.35s cubic-bezier(0.3, 1.1, 0.4, 1);
 }
 .zkm-tab-bar__tab {
@@ -758,7 +879,9 @@
   color: var(--text-tab-inactive);
   z-index: 1;
 }
-.zkm-tab-bar__tab--active { color: #fff; }
+.zkm-tab-bar__tab--active {
+  color: #fff;
+}
 .zkm-tab-bar__icon {
   display: flex;
   align-items: center;
@@ -781,46 +904,17 @@
   position: absolute;
   inset: -16px 12px 8px;
   border-radius: 31.5px;
-  background: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.45) 84%, rgba(0, 0, 0, 0.45) 100%);
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.45) 84%,
+    rgba(0, 0, 0, 0.45) 100%
+  );
   filter: blur(12px);
   pointer-events: none;
 }
-.zkm-tab-shell > .zkm-tab-bar { position: relative; }
-
-.zkm-numpad {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  width: 100%;
-}
-.zkm-numpad__key {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  height: 52px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
-  transition: transform 0.2s cubic-bezier(0.34, 1.4, 0.64, 1), opacity 0.15s ease;
-}
-.zkm-numpad__key:active {
-  transform: scale(0.92);
-  opacity: 0.6;
-}
-.zkm-numpad__digit {
-  font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 600;
-  color: #fff;
-  line-height: 1;
-}
-.zkm-numpad__letters {
-  font-family: var(--font-body);
-  font-size: 9px;
-  font-weight: 500;
-  letter-spacing: 1.5px;
-  color: rgba(255, 255, 255, 0.4);
+.zkm-tab-shell > .zkm-tab-bar {
+  position: relative;
 }
 
 /* ============================================================
@@ -937,4 +1031,6 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
-.zkm-method-tile--disabled .zkm-method-tile__label { color: #565656; }
+.zkm-method-tile--disabled .zkm-method-tile__label {
+  color: #565656;
+}

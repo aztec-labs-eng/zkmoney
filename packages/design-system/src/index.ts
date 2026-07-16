@@ -1,10 +1,21 @@
 export { ZkMoneyRoot, type ZkMoneyRootProps } from "./components/ZkMoneyRoot"
 export { Icon, resolveIconName, type IconName, type IconProps } from "./components/Icon"
 export { GradientText, TitleGradientText, type GradientTextProps } from "./components/GradientText"
-export { GlassCircleButton, IconCircle, RowChevron, type GlassCircleButtonProps, type IconCircleProps } from "./components/GlassCircle"
+export {
+  GlassCircleButton,
+  IconCircle,
+  RowChevron,
+  type GlassCircleButtonProps,
+  type IconCircleProps,
+} from "./components/GlassCircle"
 export { LiquidGlassPill, type LiquidGlassPillProps } from "./components/LiquidGlassPill"
 export { avatarColors, AVATAR_PAIRS } from "./avatarPalette"
-export { GradientInitialAvatar, StoryRingAvatar, type GradientInitialAvatarProps, type StoryRingAvatarProps } from "./components/Avatars"
+export {
+  GradientInitialAvatar,
+  StoryRingAvatar,
+  type GradientInitialAvatarProps,
+  type StoryRingAvatarProps,
+} from "./components/Avatars"
 export {
   PrimaryGradientButton,
   DestructiveActionButton,
@@ -19,9 +30,23 @@ export {
   type AmountChipRowProps,
 } from "./components/Buttons"
 export { Card, type CardProps } from "./components/Card"
-export { StatusPill, StatusBadge, type StatusPillProps, type StatusBadgeProps, type StatusBadgeStyle } from "./components/StatusPill"
-export { TransactionKindChip, type TransactionKind, type TransactionKindChipProps } from "./components/TransactionKindChip"
-export { ActivityListRow, type ActivityListRowProps, type TransactionRowAction } from "./components/ActivityListRow"
+export {
+  StatusPill,
+  StatusBadge,
+  type StatusPillProps,
+  type StatusBadgeProps,
+  type StatusBadgeStyle,
+} from "./components/StatusPill"
+export {
+  TransactionKindChip,
+  type TransactionKind,
+  type TransactionKindChipProps,
+} from "./components/TransactionKindChip"
+export {
+  ActivityListRow,
+  type ActivityListRowProps,
+  type TransactionRowAction,
+} from "./components/ActivityListRow"
 export {
   SettingsRow,
   ContactRow,
@@ -33,8 +58,18 @@ export {
   type SearchResultRowProps,
   type ListRowProps,
 } from "./components/Rows"
-export { TwoPartyAmountCard, type TwoPartyAmountCardProps, type TwoPartyPerson, type TwoPartyRole } from "./components/TwoPartyAmountCard"
-export { TxRaceTerminalPill, type TxRaceTerminalPillProps, type TxRaceVariant, type TxRaceFlow } from "./components/TxRaceTerminalPill"
+export {
+  TwoPartyAmountCard,
+  type TwoPartyAmountCardProps,
+  type TwoPartyPerson,
+  type TwoPartyRole,
+} from "./components/TwoPartyAmountCard"
+export {
+  TxRaceTerminalPill,
+  type TxRaceTerminalPillProps,
+  type TxRaceVariant,
+  type TxRaceFlow,
+} from "./components/TxRaceTerminalPill"
 export {
   TopNavBar,
   TopNavBarStackedTitle,
@@ -44,7 +79,6 @@ export {
   type ScreenNavBarProps,
 } from "./components/NavBars"
 export { TabBar, TabBarShell, type TabBarProps, type TabConfig } from "./components/TabBar"
-export { Numpad, formatDisplayAmount, type NumpadProps } from "./components/Numpad"
 export { AmountSourceCard, TransferAmountCard } from "./components/AmountSourceCard"
 export { OnchainPrivacyBanner } from "./components/OnchainPrivacyBanner"
 export {
@@ -64,7 +98,17 @@ export {
   ProfileBackground,
   ModalBackground,
 } from "./components/Backgrounds"
-export { Shimmer, DoubleCheckIcon, Spinner, GlassRowCard, TitledGlassRowCard } from "./components/Effects"
+export {
+  Shimmer,
+  DoubleCheckIcon,
+  Spinner,
+  GlassRowCard,
+  TitledGlassRowCard,
+} from "./components/Effects"
 export { Toast, type ToastProps, type ToastKind } from "./components/Toast"
 export { PromoBanner, type PromoBannerProps } from "./components/PromoBanner"
-export { PaymentMethodGrid, type PaymentMethodGridProps, type PaymentMethod } from "./components/PaymentMethodGrid"
+export {
+  PaymentMethodGrid,
+  type PaymentMethodGridProps,
+  type PaymentMethod,
+} from "./components/PaymentMethodGrid"

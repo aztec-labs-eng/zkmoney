@@ -52,10 +52,15 @@ export function PrimaryGradientButton({
         role="button"
         tabIndex={disabled ? -1 : 0}
         aria-disabled={disabled || undefined}
-        className={["zkm-btn-reset zkm-pressable zkm-primary-btn", disabled ? "zkm-primary-btn--disabled" : "", className]
+        className={[
+          "zkm-btn-reset zkm-pressable zkm-primary-btn",
+          disabled ? "zkm-primary-btn--disabled" : "",
+          className,
+        ]
           .filter(Boolean)
           .join(" ")}
-        style={{ background: "rgba(16, 16, 20, 0.35)", ...style }}
+        // Glass pins display:inline-block inline; restore the class's flex centering via the style prop.
+        style={{ display: "flex", background: "rgba(16, 16, 20, 0.35)", ...style }}
         optics={DARK_GLASS_OPTICS}
         onClick={disabled ? undefined : onClick}
         onKeyDown={(e) => {
@@ -99,11 +104,18 @@ export interface DestructiveActionButtonProps {
 }
 
 /** Full-width destructive action row — pink label + trailing icon on translucent pink surface. */
-export function DestructiveActionButton({ title, icon = "trash", onClick, className }: DestructiveActionButtonProps) {
+export function DestructiveActionButton({
+  title,
+  icon = "trash",
+  onClick,
+  className,
+}: DestructiveActionButtonProps) {
   return (
     <button
       type="button"
-      className={["zkm-btn-reset zkm-pressable zkm-destructive-btn", className].filter(Boolean).join(" ")}
+      className={["zkm-btn-reset zkm-pressable zkm-destructive-btn", className]
+        .filter(Boolean)
+        .join(" ")}
       onClick={onClick}
     >
       <span>{title}</span>
@@ -125,7 +137,9 @@ export function GradientToggle({ isOn, onChange, className }: GradientToggleProp
       type="button"
       role="switch"
       aria-checked={isOn}
-      className={["zkm-btn-reset zkm-toggle", isOn ? "zkm-toggle--on" : "", className].filter(Boolean).join(" ")}
+      className={["zkm-btn-reset zkm-toggle", isOn ? "zkm-toggle--on" : "", className]
+        .filter(Boolean)
+        .join(" ")}
       onClick={() => onChange?.(!isOn)}
     >
       <span className="zkm-toggle__knob" />
@@ -150,7 +164,12 @@ export function HomeQuickActionsRow({ actions, className }: HomeQuickActionsRowP
   return (
     <div className={["zkm-quick-actions", className].filter(Boolean).join(" ")}>
       {actions.map((a) => (
-        <button key={a.title} type="button" className="zkm-btn-reset zkm-pressable zkm-quick-action" onClick={a.onClick}>
+        <button
+          key={a.title}
+          type="button"
+          className="zkm-btn-reset zkm-pressable zkm-quick-action"
+          onClick={a.onClick}
+        >
           <span className="zkm-quick-action__tile">
             <Icon name={a.icon} size={26} color="#fff" />
           </span>
@@ -166,19 +185,34 @@ export interface AmountChipRowProps {
   values: number[]
   /** Liquid-glass capsule (default) vs flat fill for non-aurora surfaces. */
   glass?: boolean
+  /** Highlighted chip (controlled; brand-gradient fill). */
+  selectedValue?: number
   onSelect?: (value: number) => void
   className?: string
 }
 
-/** Row of quick-fill amount chips ("$10" "$25" …) above the numpad. */
-export function AmountChipRow({ values, glass = true, onSelect, className }: AmountChipRowProps) {
+/** Row of quick-fill amount chips ("$10" "$25" …) on the send-amount screen. */
+export function AmountChipRow({
+  values,
+  glass = true,
+  selectedValue,
+  onSelect,
+  className,
+}: AmountChipRowProps) {
   return (
     <div className={["zkm-amount-chips", className].filter(Boolean).join(" ")}>
       {values.map((v) => (
         <button
           key={v}
           type="button"
-          className={`zkm-btn-reset zkm-pressable zkm-amount-chip ${glass ? "zkm-amount-chip--glass" : "zkm-amount-chip--flat"}`}
+          className={[
+            "zkm-btn-reset zkm-pressable zkm-amount-chip",
+            glass ? "zkm-amount-chip--glass" : "zkm-amount-chip--flat",
+            v === selectedValue ? "zkm-amount-chip--selected" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          aria-pressed={v === selectedValue || undefined}
           onClick={() => onSelect?.(v)}
         >
           ${v}
