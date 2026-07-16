@@ -8,6 +8,7 @@ import {
   TransactionStorage,
   WithdrawalStorage,
   type WithdrawalRecord,
+  getTokenServiceFactory,
   globalEventEmitter,
 } from "src/core"
 import {
@@ -78,15 +79,25 @@ export const useAsset = (options?: UseAssetOptions) => {
         // TokenService is single-asset (the consolidated assertedToken) —
         // no token name to pass. The relayer-sender registration side effect
         // is preserved via the `relayerUrl` positional arg.
+        // Generation seam: a v4-canonical device constructs the v4-origin
+        // TokenService (see setTokenServiceFactory).
         // TODO: pass real AttestedLedger once available in front-core
-        const newTokenService = await TokenService.create(
-          obsidionWallet,
-          obsidionAccount,
-          undefined,
-          undefined,
-          options?.relayerUrl,
-          options?.relayerHeaders,
-        )
+        const factory = getTokenServiceFactory()
+        const newTokenService = factory
+          ? await factory({
+              wallet: obsidionWallet,
+              account: obsidionAccount,
+              relayerUrl: options?.relayerUrl,
+              relayerHeaders: options?.relayerHeaders,
+            })
+          : await TokenService.create(
+              obsidionWallet,
+              obsidionAccount,
+              undefined,
+              undefined,
+              options?.relayerUrl,
+              options?.relayerHeaders,
+            )
         setTokenService(newTokenService)
 
         let initialTokens: Token[] | undefined

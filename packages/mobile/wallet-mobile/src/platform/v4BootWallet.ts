@@ -18,7 +18,7 @@ import { createLogger } from "@aztec/foundation/log"
 // Distinct class + singleton from the v4 snapshot's ContractService below; we
 // point its singleton at the v4 instance so front-core serves v4 artifacts.
 import { ContractService as FrontCoreContractService } from "@obsidion/sdk"
-import { setPaylinkServiceFactory } from "@obsidion/front-core"
+import { setPaylinkServiceFactory, setTokenServiceFactory } from "@obsidion/front-core"
 import type { IPendingTxStore, MasterKeyProvider, ObsidionWallet } from "@obsidion/sdk"
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import type { NetworkType } from "@obsidion/core/types"
@@ -43,7 +43,11 @@ export interface V4BootWalletArgs {
   /** L2 network the v4 stack runs against — keys the v4 ContractService. */
   network: NetworkType
   /** Contract-service options (fetch fn, registry URLs) for the v4 ContractService. */
-  contractOptions: { addressRegistryURL?: string; artifactRegistryURL?: string; [k: string]: unknown }
+  contractOptions: {
+    addressRegistryURL?: string
+    artifactRegistryURL?: string
+    [k: string]: unknown
+  }
 }
 
 /** Build the LIVE wallet from the v4-origin sdk create path. */
@@ -121,7 +125,8 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
   // hashes the v4 artifact to a class id neither chain accepts. Route
   // front-core's paylink hooks (both flavors) onto the v4-origin PaylinkService.
   setPaylinkServiceFactory(async (deps) => {
-    const { PaylinkService: V4PaylinkService } = require("@obsidion/sdk-mobile-v4") as typeof import("@obsidion/sdk-mobile-v4")
+    const { PaylinkService: V4PaylinkService } =
+      require("@obsidion/sdk-mobile-v4") as typeof import("@obsidion/sdk-mobile-v4")
     return new (V4PaylinkService as any)(
       deps.wallet,
       deps.sender,
@@ -129,6 +134,24 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
       deps.contractService,
       deps.registryAddress,
     ) as never
+  })
+
+  // The send/withdraw TEE dispatch pipeline is protocol-versioned end-to-end
+  // (offchain-effect layout, ancestry-hint node APIs, attestation format) —
+  // the nightly TokenService calls node APIs a 4.3.0 node doesn't serve and
+  // builds attestations the v4 enclave won't sign. Route front-core's asset
+  // hook onto the v4-origin TokenService.
+  setTokenServiceFactory(async (deps) => {
+    const { TokenService: V4TokenService } =
+      require("@obsidion/sdk-mobile-v4") as typeof import("@obsidion/sdk-mobile-v4")
+    return (await (V4TokenService as any).create(
+      deps.wallet,
+      deps.account,
+      undefined,
+      undefined,
+      deps.relayerUrl,
+      deps.relayerHeaders,
+    )) as never
   })
 
   return wallet as unknown as ObsidionWallet
