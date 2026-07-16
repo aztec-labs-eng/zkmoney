@@ -4,7 +4,7 @@
 - `buildCmd` is `cd .design-sync/webds && npm i && npm run build` (plain tsc + CSS concat; `src/styles/styles.css` + `src/styles/cards-modals.css` become `dist/styles.css`).
 - **Render check browser**: no playwright browser cache on this machine; validate/capture run against system Chrome via `DS_CHROMIUM_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`.
 - **Dark canvas**: preview card bodies are white; `cfg.provider = ZkMoneyRoot` wraps every preview in the dark `#181818` canvas. Without it everything renders white-on-white.
-- Icons: `Icon.tsx` uses the exact SVG path data extracted from `IconShapes.swift` for custom glyphs; SF Symbol names are aliased to canonical names. Fonts are the repo's own `Sen`/`Inter` variable TTFs copied into `webds/fonts/`.
+- Icons: `Icon.tsx` uses the exact SVG path data extracted from `IconShapes.swift` for custom glyphs; SF Symbol names are aliased to canonical names. The font is the repo's own `Sen` variable TTF copied into `webds/fonts/`; Sen is used for all text (display and body tokens).
 - Component grouping comes from `webds/docs/<Name>.md` frontmatter `category:`; the doc body becomes the design-agent prompt (props table auto-appended).
 - The older claude.ai/design project "zk.money Design System" (`f0e7decd-2074-4346-be5f-9cc2f55db1d3`) is a separate hand-built predecessor, used only as a token cross-reference. Do not sync into it.
 - Figma refs: file `zs3tOmdrtUhPbpkREm4Mky` ("zk.money waitlist-user"), component sheet node `106:7546`; icons file `93HL8ArQuRkl17qKreGrWi` node `125:30`. Snapshots cached (gitignored) under `.design-sync/.cache/figma/`.

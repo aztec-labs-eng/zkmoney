@@ -8,7 +8,7 @@ export interface GradientTextProps {
   size?: number
   /** Font weight. Defaults: brand 400, title 600. */
   weight?: number
-  /** Font family override; titles default to Sen, brand labels to Inter. */
+  /** Font family override; defaults to the display token. Both tokens are Sen. */
   family?: "display" | "body"
   className?: string
   style?: CSSProperties

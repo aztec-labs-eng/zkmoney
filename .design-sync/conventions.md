@@ -1,6 +1,6 @@
 # zk.money design system: how to build with it
 
-**Dark-only.** Every surface sits on the dark canvas. Wrap each screen you build in `<ZkMoneyRoot>` (use `flush` to remove its 16px padding). It applies the `#181818` background, `--text-primary` color, and the Inter body font; components are illegible on white without it. Phone-width layouts are the native shape: constrain screens to 360 to 400px.
+**Dark-only.** Every surface sits on the dark canvas. Wrap each screen you build in `<ZkMoneyRoot>` (use `flush` to remove its 16px padding). It applies the `#181818` background, `--text-primary` color, and the Sen body font; components are illegible on white without it. Phone-width layouts are the native shape: constrain screens to 360 to 400px.
 
 **Styling idiom: CSS custom properties + component props.** Components carry their own styling; you style layout glue with the tokens below (inline `style` or small style blocks). There is no utility-class system; the only classes you may reuse are the type helpers listed here. Never hardcode hex values that a token covers.
 
@@ -9,7 +9,7 @@
 - Accents: `--accent-green` (success/credit), `--accent-gold` (awaiting/request), `--accent-pink` (destructive/error), `--accent-amber`, `--accent-bluegrey`
 - Brand: `--purple-500` (#A000FF), `--blue-500` (#0099FF), `--gradient-brand` (purple to cyan), `--gradient-title` (white to gray, for hero/title text), `--gradient-bg` (purple glow canvas)
 - Shape and rhythm: `--radius-4/-12/-16/-32/-full`; `--space-4/-8/-12/-16/-24/-32`; hairline borders use `--border-hairline`
-- Fonts: `--font-display` (Sen: titles, buttons, amounts), `--font-body` (Inter: body, captions, data)
+- Fonts: Sen for all text. `--font-display` (titles, buttons, amounts) and `--font-body` (body, captions, data) share the Sen family and differ only in role
 - Type helper classes: `zkm-type-hero` (50px amounts), `zkm-type-display` (32), `zkm-type-title-md` (24), `zkm-type-title-sm` (20), `zkm-type-section` (18), `zkm-type-card-title` (16), `zkm-type-body` (14), `zkm-type-body-sm` (13), `zkm-type-caption` (12), `zkm-type-micro` (11)
 
 **Money and identity conventions.** Amounts are strings; a leading `+` renders green in rows. Handles are `@name` (subtitle "zk.money"); L1 wallets show a truncated `0x…` address. Avatars derive their gradient deterministically from the handle: pass the same `name` everywhere and colors stay consistent. Icons: use `<Icon name="…"/>` with canonical names (`send`, `receive`, `clock`, `history-clock`, `payments-arrows`, `home`, `person`, `scan`, `bank`, `link`, `qr-code`, `share`, `tray-deposit`, `tray-withdraw`, `check-circle`, `alert-circle`, `x`); SF Symbol names from iOS specs (e.g. `clock.fill`) also resolve.

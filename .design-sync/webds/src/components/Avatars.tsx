@@ -12,7 +12,10 @@ export interface GradientInitialAvatarProps {
   style?: CSSProperties
 }
 
-/** Gradient circle avatar with centered uppercase initial; optional white ring. */
+/** Gradient circle avatar with centered uppercase initial; optional white ring.
+ *  One element: the gradient is clipped to the content box (padding = the ring
+ *  inset) and the ring is an inset box-shadow on the same box, so they can
+ *  never drift apart. */
 export function GradientInitialAvatar({
   name,
   colors,
@@ -24,31 +27,24 @@ export function GradientInitialAvatar({
   const [from, to] = colors ?? avatarColors(name)
   const ringWidth = size * 0.039
   const ringInset = ringed ? Math.max(2, size * 0.05) : 0
-  const inner = size - ringInset * 2
-  const fontSize = inner * 0.42
+  const fontSize = (size - ringInset * 2) * 0.42
   const initial = (name.trim().replace(/^@/, "")[0] ?? "?").toUpperCase()
   return (
     <div
-      className={["zkm-avatar", className].filter(Boolean).join(" ")}
+      className={["zkm-avatar", "zkm-avatar__disc", className].filter(Boolean).join(" ")}
       style={{
         width: size,
         height: size,
+        boxSizing: "border-box",
+        padding: ringInset,
+        background: `linear-gradient(135deg, ${from} 0%, ${to} 100%)`,
+        backgroundClip: "content-box",
         boxShadow: ringed ? `inset 0 0 0 ${ringWidth}px #fff` : undefined,
+        fontSize,
         ...style,
       }}
     >
-      <div
-        className="zkm-avatar__disc"
-        style={{
-          width: inner,
-          height: inner,
-          margin: ringInset,
-          background: `linear-gradient(135deg, ${from} 0%, ${to} 100%)`,
-          fontSize,
-        }}
-      >
-        {initial}
-      </div>
+      {initial}
     </div>
   )
 }
@@ -68,7 +64,9 @@ export interface StoryRingAvatarProps {
   className?: string
 }
 
-/** Circular initial avatar with an outer story ring and optional top-right notification dot. */
+/** Circular initial avatar with an outer story ring and optional top-right notification dot.
+ *  Ring and disc share one element (gradient clipped to the content box, ring as
+ *  an inset box-shadow); only the dot is a separate positioned child. */
 export function StoryRingAvatar({
   name,
   size = 48,
@@ -84,23 +82,20 @@ export function StoryRingAvatar({
   const dot = Math.max(6, size * 0.18)
   const initial = (name.trim().replace(/^@/, "")[0] ?? "?").toUpperCase()
   return (
-    <div className={["zkm-story-avatar", className].filter(Boolean).join(" ")} style={{ width: outer, height: outer }}>
-      <div
-        className="zkm-story-avatar__ring"
-        style={{ boxShadow: `inset 0 0 0 ${ringWidth}px ${hasUnviewedStory ? unviewedRingColor : "#fff"}` }}
-      />
-      <div
-        className="zkm-avatar__disc"
-        style={{
-          width: size,
-          height: size,
-          margin: ringWidth + ringGap,
-          background: "linear-gradient(135deg, #9907FF 0%, #2E6DFE 100%)",
-          fontSize: size * 0.42,
-        }}
-      >
-        {initial}
-      </div>
+    <div
+      className={["zkm-story-avatar", "zkm-avatar__disc", className].filter(Boolean).join(" ")}
+      style={{
+        width: outer,
+        height: outer,
+        boxSizing: "border-box",
+        padding: ringWidth + ringGap,
+        background: "linear-gradient(135deg, #9907FF 0%, #2E6DFE 100%)",
+        backgroundClip: "content-box",
+        boxShadow: `inset 0 0 0 ${ringWidth}px ${hasUnviewedStory ? unviewedRingColor : "#fff"}`,
+        fontSize: size * 0.42,
+      }}
+    >
+      {initial}
       {showNotificationDot && (
         <span
           className="zkm-story-avatar__dot"

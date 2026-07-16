@@ -1,9 +1,10 @@
 import type { CSSProperties, ReactNode } from "react"
+import { Glass } from "@samasante/liquid-glass"
 import { Icon } from "./Icon"
 
 export interface PrimaryGradientButtonProps {
   title: string
-  /** "gradient" = brand purple→cyan fill; "dark" = #1A1A1A with hairline border. */
+  /** "gradient" = brand purple→cyan primary; "dark" = liquid-glass secondary. */
   buttonStyle?: "gradient" | "dark"
   /** Trailing icon name (e.g. "arrow-right"). */
   trailingIcon?: string
@@ -14,7 +15,20 @@ export interface PrimaryGradientButtonProps {
   style?: CSSProperties
 }
 
-/** Full-width 56px capsule primary CTA (onboarding, confirmations, high-emphasis flows). */
+/** Optics for the "dark" secondary capsule. Chrome/Edge bend the live backdrop
+ *  (backdrop-filter: url); Safari/Firefox get frost + tint + edge light from the
+ *  same component. */
+const DARK_GLASS_OPTICS = {
+  strength: 0.05,
+  bend: 0.45,
+  curvature: 0.3,
+  dispersion: 0.32,
+  frost: 6,
+  sheen: 0.32,
+  brightness: 0,
+}
+
+/** Full-width 56px capsule CTA. "gradient" = high-emphasis primary; "dark" = liquid-glass secondary. */
 export function PrimaryGradientButton({
   title,
   buttonStyle = "gradient",
@@ -26,12 +40,41 @@ export function PrimaryGradientButton({
   style,
 }: PrimaryGradientButtonProps) {
   const disabled = isLoading || isDisabled
+  const label = (
+    <span className="zkm-primary-btn__label" style={isLoading ? { opacity: 0 } : undefined}>
+      {title}
+      {trailingIcon && <Icon name={trailingIcon} size={18} />}
+    </span>
+  )
+  if (buttonStyle === "dark") {
+    return (
+      <Glass
+        role="button"
+        tabIndex={disabled ? -1 : 0}
+        aria-disabled={disabled || undefined}
+        className={["zkm-btn-reset zkm-pressable zkm-primary-btn", disabled ? "zkm-primary-btn--disabled" : "", className]
+          .filter(Boolean)
+          .join(" ")}
+        style={{ background: "rgba(16, 16, 20, 0.35)", ...style }}
+        optics={DARK_GLASS_OPTICS}
+        onClick={disabled ? undefined : onClick}
+        onKeyDown={(e) => {
+          if (disabled || (e.key !== "Enter" && e.key !== " ")) return
+          e.preventDefault()
+          onClick?.()
+        }}
+      >
+        {label}
+        {isLoading && <span className="zkm-spinner" aria-label="Loading" />}
+      </Glass>
+    )
+  }
   return (
     <button
       type="button"
       className={[
         "zkm-btn-reset zkm-pressable zkm-primary-btn",
-        buttonStyle === "dark" ? "zkm-primary-btn--dark" : "zkm-primary-btn--gradient",
+        "zkm-primary-btn--gradient",
         disabled ? "zkm-primary-btn--disabled" : "",
         className,
       ]
@@ -41,10 +84,7 @@ export function PrimaryGradientButton({
       onClick={onClick}
       style={style}
     >
-      <span className="zkm-primary-btn__label" style={isLoading ? { opacity: 0 } : undefined}>
-        {title}
-        {trailingIcon && <Icon name={trailingIcon} size={18} />}
-      </span>
+      {label}
       {isLoading && <span className="zkm-spinner" aria-label="Loading" />}
     </button>
   )

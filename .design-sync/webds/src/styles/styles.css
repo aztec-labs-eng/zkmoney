@@ -2,7 +2,7 @@
    zk.money / Obsidion — Web design system
    Re-created from the SwiftUI mobile app (modules/native-ui).
    Source of truth: Theme/AppTheme.swift + Theme/Typography.swift.
-   Dark-only. Sen = display/titles/buttons, Inter = body/data.
+   Dark-only. Sen = all text (display and body tokens).
    ============================================================ */
 
 :root {
@@ -61,7 +61,7 @@
 
   /* ---- Type ---- */
   --font-display: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-body: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 /* ============================================================
@@ -178,11 +178,6 @@
 .zkm-story-avatar {
   position: relative;
   flex: none;
-}
-.zkm-story-avatar__ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
   transition: box-shadow 0.25s ease-in-out;
 }
 .zkm-story-avatar__dot {
@@ -209,10 +204,6 @@
   overflow: hidden;
 }
 .zkm-primary-btn--gradient { background: var(--gradient-brand); }
-.zkm-primary-btn--dark {
-  background: #1a1a1a;
-  box-shadow: inset 0 0 0 1px #2a2a2a;
-}
 .zkm-primary-btn--disabled {
   cursor: default;
 }
