@@ -1,9 +1,9 @@
 /**
- * Local-anvil e2e (plan §5). Stands up the registration set on an external anvil
- * and drives the running service end-to-end against it.
+ * Local-anvil e2e. Stands up the registration set on an external anvil and drives
+ * the running service end-to-end against it.
  *
- * Phase 1 (U1): proves the already-built a2 domain-signer — domain.sign → the user
- * self-submits `userSignup` → the name is claimed on-chain. No a1 service code.
+ * Proves the domain-signer path: domain.sign → the user self-submits `userSignup`
+ * → the name is claimed on-chain.
  *
  * Requires an external anvil at ANVIL_RPC_URL (default 127.0.0.1:8545) and the
  * throwaway Postgres from globalSetup. Excluded from the default `test:ts` run.
@@ -32,6 +32,7 @@ import {
   encodeExecuteBatch,
   encodeR1UserOpSignature,
   encodeSetData,
+  encodeUpdateUserL2Address,
   encodeUserSignup,
   getAccountData,
   getAccountNonce,
@@ -253,7 +254,11 @@ async function onboardA1(
     gas?: Parameters<typeof buildUserOp>[0]["gas"]
   } = {},
 ): Promise<OnboardResult> {
-  const account = await predictAccountAddress(clients.publicClient, set.factory, device.bootstrap.address)
+  const account = await predictAccountAddress(
+    clients.publicClient,
+    set.factory,
+    device.bootstrap.address,
+  )
   const deploy = await postJson(app.baseUrl, "/bundler/deploy", {
     keyId: device.keyId,
     bootstrap: device.bootstrap.address,
@@ -311,6 +316,43 @@ async function startA1App(): Promise<RunningApp> {
   })
 }
 
+/**
+ * U6 — the post-migration self-heal: a sponsored, k1-signed `updateUserL2Address`
+ * op (the `opAllowlist` update shape, U1; mirrors the wallet's
+ * `runOxideL2AddressUpdate`, U2) sent from an already-onboarded account. Sponsor →
+ * adopt the server's paymasterAndData → bootstrap-k1-sign → bundle.
+ */
+async function submitUpdateL2Address(
+  app: RunningApp,
+  device: A1Device,
+  account: Address,
+  l2Address: Hex,
+  rollupVersion: bigint,
+): Promise<{ status: number; json: any }> {
+  const callData = encodeExecuteBatch([
+    { target: set.registry, value: 0n, data: encodeUpdateUserL2Address(l2Address, rollupVersion) },
+  ])
+  const nonce = await getAccountNonce(clients.publicClient, ENTRYPOINT, account)
+  const op = buildUserOp({ sender: account, nonce, callData })
+  const sponsor = await postJson(app.baseUrl, "/paymaster/sponsor", {
+    keyId: device.keyId,
+    userOp: serializeUserOp(op),
+  })
+  if (sponsor.status !== 200) return sponsor
+  const sponsoredOp: PackedUserOperation = toPackedUserOp(sponsor.json.userOp)
+  // Post-onboarding the account has handed control to its r1 (passkey) key and no
+  // longer validates the bootstrap k1 sig (AA24), so the update op is r1-signed —
+  // exactly as a production wallet must sign it.
+  const signedOp: PackedUserOperation = {
+    ...sponsoredOp,
+    signature: encodeR1UserOpSignature(0n, webAuthnSign(device.r1Scalar, sponsor.json.userOpHash)),
+  }
+  return postJson(app.baseUrl, "/bundler/bundle", {
+    keyId: device.keyId,
+    userOp: serializeUserOp(signedOp),
+  })
+}
+
 describe("a1 gasless onboarding tracer (local anvil)", () => {
   let running: RunningApp
 
@@ -320,6 +362,30 @@ describe("a1 gasless onboarding tracer (local anvil)", () => {
 
   afterAll(async () => {
     await running?.shutdown()
+  })
+
+  it("sponsors updateUserL2Address post-onboarding — the resolver record flips rollup version + L2 address (U6)", async () => {
+    const device = makeDevice("device-update", "updater")
+    const nameHash = keccak256(toBytes("namehash(updater.oxide.eth)"))
+    const out = await onboardA1(running, device, nameHash)
+    expect(out.bundle.json.success).toBe(true)
+
+    // The onboarded record starts at rollupVersion 1n / zero l2Address (userRecord).
+    const before = await getUser(clients.publicClient, set.registry, out.account)
+    expect(before.rollupVersion).toBe(1n)
+
+    // The sponsored, k1-signed self-heal: opAllowlist accepts the update shape (U1),
+    // and it lands end to end through sponsor → bundle without user L1 gas.
+    const newL2 = `0x${"77".repeat(32)}` as Hex
+    const newVersion = 3823881088n
+    const res = await submitUpdateL2Address(running, device, out.account, newL2, newVersion)
+    expect(res.status).toBe(200)
+    expect(res.json.success).toBe(true)
+
+    // The record now names the new rollup version + L2 address.
+    const after = await getUser(clients.publicClient, set.registry, out.account)
+    expect(after.rollupVersion).toBe(newVersion)
+    expect(after.l2Address.toLowerCase()).toBe(newL2.toLowerCase())
   })
 
   it("sponsors a batched signup+addAuthKey onboarding — name claimed, r1 key installed, no L1 gas", async () => {
@@ -350,7 +416,9 @@ describe("a1 gasless onboarding tracer (local anvil)", () => {
     const binding = `0x${"cd".repeat(86)}` as Hex
 
     const out = await onboardA1(running, device, nameHash, device.bootstrap, {
-      extraCalls: (account) => [{ target: account, value: 0n, data: encodeSetData(XMTP_KV_KEY, binding) }],
+      extraCalls: (account) => [
+        { target: account, value: 0n, data: encodeSetData(XMTP_KV_KEY, binding) },
+      ],
       gas: { callGasLimit: 500_000n },
     })
     expect(out.bundle.status).toBe(200)
@@ -362,7 +430,9 @@ describe("a1 gasless onboarding tracer (local anvil)", () => {
     const stored = await getUser(clients.publicClient, set.registry, out.account)
     expect(stored.nameHash.toLowerCase()).toBe(nameHash.toLowerCase())
     expect((await getAuthKeys(clients.publicClient, out.account)).length).toBe(1)
-    expect((await getAccountData(clients.publicClient, out.account, XMTP_KV_KEY)).toLowerCase()).toBe(binding)
+    expect(
+      (await getAccountData(clients.publicClient, out.account, XMTP_KV_KEY)).toLowerCase(),
+    ).toBe(binding)
   })
 
   it("post-handover, an r1/WebAuthn-signed UserOp validates (the account accepts the installed key)", async () => {
@@ -381,7 +451,9 @@ describe("a1 gasless onboarding tracer (local anvil)", () => {
     })
     const kvKey = keccak256(toBytes("handover-marker")) as Hex
     const kvValue = "0xabcd" as Hex
-    const callData = encodeExecuteBatch([{ target: out.account, value: 0n, data: encodeSetData(kvKey, kvValue) }])
+    const callData = encodeExecuteBatch([
+      { target: out.account, value: 0n, data: encodeSetData(kvKey, kvValue) },
+    ])
     const nonce = await getAccountNonce(clients.publicClient, ENTRYPOINT, out.account)
     const op = buildUserOp({ sender: out.account, nonce, callData })
     const userOpHash = await getUserOpHash(clients.publicClient, ENTRYPOINT, op)
@@ -404,7 +476,9 @@ describe("a1 gasless onboarding tracer (local anvil)", () => {
       { waitForReceipt: true },
     )
     expect(receipt?.status).toBe("success")
-    expect((await getAccountData(clients.publicClient, out.account, kvKey)).toLowerCase()).toBe(kvValue)
+    expect((await getAccountData(clients.publicClient, out.account, kvKey)).toLowerCase()).toBe(
+      kvValue,
+    )
   })
 
   it("a deliberately-wrong bootstrap sig reverts the handleOps tx (no false success)", async () => {
@@ -470,12 +544,20 @@ async function prepareSignupOp(
   device: A1Device,
   nameHash: Hex,
 ): Promise<{ account: Address; op: PackedUserOperation }> {
-  const account = await predictAccountAddress(clients.publicClient, set.factory, device.bootstrap.address)
+  const account = await predictAccountAddress(
+    clients.publicClient,
+    set.factory,
+    device.bootstrap.address,
+  )
   await postJson(app.baseUrl, "/bundler/deploy", {
     keyId: device.keyId,
     bootstrap: device.bootstrap.address,
   })
-  const sign = await postJson(app.baseUrl, "/domain/sign", { keyId: device.keyId, nameHash, userAddress: account })
+  const sign = await postJson(app.baseUrl, "/domain/sign", {
+    keyId: device.keyId,
+    nameHash,
+    userAddress: account,
+  })
   const callData = encodeExecuteBatch([
     {
       target: set.registry,
@@ -575,7 +657,11 @@ describe("a1 Tier-A negatives + ledger one-shot (local anvil)", () => {
   it("rejects a smuggled second inner call at sponsor", async () => {
     const nameHash = keccak256(toBytes("namehash(smuggle.oxide.eth)"))
     const call = signupCall(nameHash)
-    const op = buildUserOp({ sender: DUMMY_SENDER, nonce: 0n, callData: encodeExecuteBatch([call, call]) })
+    const op = buildUserOp({
+      sender: DUMMY_SENDER,
+      nonce: 0n,
+      callData: encodeExecuteBatch([call, call]),
+    })
     expect((await sponsorRaw(running, "device-smuggle", op)).status).toBe(400)
   })
 
@@ -653,12 +739,19 @@ describe("a1 bundler allowlist (local anvil)", () => {
   it("a non-allowlisting paymaster reverts the relay at paymaster validation", async () => {
     // skipBundlerAllowlistPreflight lets the app boot against wrongPaymaster (prod fails closed
     // at startup); this exercises the on-chain revert a runtime de-allowlist would otherwise cause.
-    const app = await startApp({ ...a1Config(wrongPaymaster, true), skipBundlerAllowlistPreflight: true })
+    const app = await startApp({
+      ...a1Config(wrongPaymaster, true),
+      skipBundlerAllowlistPreflight: true,
+    })
     try {
       // Pin the cause: the relay's tx.origin (the harness bundler) is NOT allowlisted on
       // wrongPaymaster, so the only paymaster validation that can fail is the bundler check.
       expect(
-        await isBundlerAllowlisted(clients.publicClient, wrongPaymaster, clients.accounts.bundler.address),
+        await isBundlerAllowlisted(
+          clients.publicClient,
+          wrongPaymaster,
+          clients.accounts.bundler.address,
+        ),
       ).toBe(false)
       const device = makeDevice("device-wrongbundler", "wrongbundler")
       const nameHash = keccak256(toBytes("namehash(wrongbundler.oxide.eth)"))
