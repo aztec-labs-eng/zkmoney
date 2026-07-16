@@ -73,9 +73,6 @@ export class DepositContract extends ContractBase {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** complete_shield(commitment: field, amount: integer, asset: struct) */
-    complete_shield: ((commitment: FieldLike, amount: (bigint | number), asset: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
     /** deposit_private(from: struct, amount: integer, nonce: field, asset: struct) */
     deposit_private: ((from: AztecAddressLike, amount: (bigint | number), nonce: FieldLike, asset: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
