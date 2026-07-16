@@ -8,10 +8,11 @@
   "scripts": {
     "prepare": "if [ -z \"$CI\" ] && git rev-parse --git-dir > /dev/null 2>&1; then git submodule update --init --recursive; fi",
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
-    "update-versions": "scripts/update_versions.sh --oldVersion v5.0.0-nightly.20260701 --newVersion v5.0.0-nightly.20260708",
+    "update-versions": "scripts/update_versions.sh --oldVersion v5.0.0-nightly.20260708 --newVersion v5.0.0",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
     "preview:backend": "pnpm --filter ./packages/backend preview",
+    "transfer:anvil": "pnpm --dir packages/backend transfer:anvil",
     "build:backend": "pnpm --filter ./packages/backend build",
     "build": "pnpm build:backend",
     "clean-build": "./scripts/nuke-and-rebuild.sh",
