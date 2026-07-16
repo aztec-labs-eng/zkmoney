@@ -96,3 +96,4 @@ ds-bundle/
 .design-sync/node_modules/
 .design-sync/webds/node_modules/
 .design-sync/webds/dist/
+.design-sync/sb-reference/
