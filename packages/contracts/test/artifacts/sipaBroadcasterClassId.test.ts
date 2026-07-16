@@ -2,11 +2,12 @@
  * SIPABroadcaster class-id drift sentinel.
  *
  * Pinned to the LOCAL-build class id of `vendor/oxide`'s
- * sipa_broadcaster_contract at the pinned commit (`c92f24e`, oxide `v4`, the
- * mainnet prod cut), compiled with the same `--inliner-aggressiveness 0` flag
- * oxide's deploy pipeline uses. It matches the on-chain instance at
- * `TESTNET_SIPA_BROADCASTER_ADDRESS` (oxide's `v4.current.l2SipaBroadcaster`,
- * deployed from ancestor `3e22bc8` with identical contract sources), so
+ * sipa_broadcaster_contract at the pinned commit (`a129466`, oxide `v4` tip;
+ * contract sources identical to the `c92f24e` mainnet prod cut), compiled with
+ * the same `--inliner-aggressiveness 0` flag oxide's deploy pipeline uses. It
+ * matches the on-chain instance at `TESTNET_SIPA_BROADCASTER_ADDRESS` (oxide's
+ * `v4.current.l2SipaBroadcaster`, deployed from ancestor `3e22bc8` with
+ * identical contract sources), so
  * `VERIFY_ONCHAIN_CLASS_ID=1` passes: the artifact the wallet bundles registers
  * against the live class id and the PXE can decode the resolver's broadcast
  * SIPA notes.

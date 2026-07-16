@@ -4,8 +4,9 @@
  * Pinned to
  *   `0x200153d4817676678917efa6e833eba2092f5e3a659693811aa421fae25c2889`
  * — the LOCAL-build class id of `vendor/oxide`'s oxide_token_contract at the
- * pinned commit (`c92f24e`, oxide `v4`, the mainnet prod cut), compiled with the
- * same `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. It matches
+ * pinned commit (`a129466`, oxide `v4` tip; contract sources identical to the
+ * `c92f24e` mainnet prod cut), compiled with the same
+ * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. It matches
  * the on-chain instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` (the STAGING
  * `v4.current` l2Token, deployed from ancestor `3e22bc8` with identical contract
  * sources), so `VERIFY_ONCHAIN_CLASS_ID=1` passes: the artifact the wallet
