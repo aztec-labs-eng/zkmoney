@@ -1,0 +1,29 @@
+{
+  "name": "@obsidion/config-registry",
+  "version": "1.0.0",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./schema": {
+      "types": "./dist/schema/index.d.ts",
+      "import": "./dist/schema/index.js",
+      "require": "./dist/schema/index.js"
+    },
+    "./client": {
+      "types": "./dist/client/index.d.ts",
+      "import": "./dist/client/index.js",
+      "require": "./dist/client/index.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -b",
+    "clean": "rm -rf ./dist .tsbuildinfo",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.83",
+    "typescript": "5.7.3",
+    "vitest": "^2.1.9"
+  }
+}

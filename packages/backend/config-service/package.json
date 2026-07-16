@@ -1,0 +1,25 @@
+{
+  "name": "config-service",
+  "version": "1.0.0",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "publish:entry": "tsx publish.ts",
+    "serve": "tsx serve.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@obsidion/config-registry": "workspace:*",
+    "cors": "^2.8.5",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/node": "^18.19.83",
+    "tsx": "^4.19.3",
+    "typescript": "5.7.3",
+    "vitest": "^2.1.9"
+  }
+}
