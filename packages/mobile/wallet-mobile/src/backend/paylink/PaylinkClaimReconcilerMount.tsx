@@ -19,6 +19,7 @@ import { AppState, type AppStateStatus } from "react-native"
 
 import {
   PaylinkClaimReconciler,
+  getPaylinkServiceFactory,
   refundParamsFromRow,
   useAccountContext,
   useAssetContext,
@@ -52,57 +53,79 @@ export function PaylinkClaimReconcilerMount(): null {
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount || !tokenService) return
 
-    const paylinkService = new PaylinkService(
-      obsidionWallet,
-      obsidionAccount,
-      tokenService,
-      ContractService.getInstance(),
-    )
+    let disposed = false
+    let cleanup: (() => void) | undefined
 
-    // Resolve spentness per candidate row. `isPaylinkClaimed` issues one node
-    // read per call (sequential here to avoid overlapping node RPC); a batched
-    // single-read SDK helper is a deferred optimization. Per-row failures map to
-    // `false` so one bad row can't poison the sweep.
-    const checkSpent: CheckSpent = async (rows: PaylinkTransaction[]) => {
-      const result = new Map<string, boolean>()
-      for (const row of rows) {
-        try {
-          // The creator's own stored link carries the tagging public key the
-          // escrow address (and thus the nullifier) was derived from — decode it
-          // rather than re-deriving from the tagging secret.
-          const params = await refundParamsFromRow(row)
-          if (!params || !params.taggingPublicKey) continue
-          const spent = await paylinkService.isPaylinkClaimed(
-            params.paylinkType as ContractName,
-            params.initHash,
-            params.secret,
-            params.taggingPublicKey,
+    void (async () => {
+      // Generation seam: a v4-canonical device must use the v4-origin
+      // PaylinkService (address derivation is version-sensitive) — same
+      // switch as usePaylink.
+      const factory = getPaylinkServiceFactory()
+      const paylinkService = factory
+        ? await factory({
+            wallet: obsidionWallet,
+            sender: obsidionAccount,
+            tokenService,
+            contractService: ContractService.getInstance(),
+          })
+        : new PaylinkService(
+            obsidionWallet,
+            obsidionAccount,
+            tokenService,
+            ContractService.getInstance(),
           )
-          result.set(row.txHash, spent)
-        } catch (err) {
-          console.warn("[PaylinkClaimReconcilerMount] checkSpent row failed:", row.txHash, err)
+      if (disposed) return
+
+      // Resolve spentness per candidate row. `isPaylinkClaimed` issues one node
+      // read per call (sequential here to avoid overlapping node RPC); a batched
+      // single-read SDK helper is a deferred optimization. Per-row failures map to
+      // `false` so one bad row can't poison the sweep.
+      const checkSpent: CheckSpent = async (rows: PaylinkTransaction[]) => {
+        const result = new Map<string, boolean>()
+        for (const row of rows) {
+          try {
+            // The creator's own stored link carries the tagging public key the
+            // escrow address (and thus the nullifier) was derived from — decode it
+            // rather than re-deriving from the tagging secret.
+            const params = await refundParamsFromRow(row)
+            if (!params || !params.taggingPublicKey) continue
+            const spent = await paylinkService.isPaylinkClaimed(
+              params.paylinkType as ContractName,
+              params.initHash,
+              params.secret,
+              params.taggingPublicKey,
+            )
+            result.set(row.txHash, spent)
+          } catch (err) {
+            console.warn("[PaylinkClaimReconcilerMount] checkSpent row failed:", row.txHash, err)
+          }
         }
+        return result
       }
-      return result
-    }
 
-    const reconciler = new PaylinkClaimReconciler({
-      checkSpent,
-      getActiveAccount: () => accountRef.current?.getAddress()?.toString(),
-    })
-    activeReconciler = reconciler
+      const reconciler = new PaylinkClaimReconciler({
+        checkSpent,
+        getActiveAccount: () => accountRef.current?.getAddress()?.toString(),
+      })
+      activeReconciler = reconciler
 
-    const run = () => reconciler.reconcile()
-    void run()
-    const unregisterCatchUp = registerReceiveCatchUp(run, 2)
-    const appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {
-      if (status === "active") void run()
-    })
+      const run = () => reconciler.reconcile()
+      void run()
+      const unregisterCatchUp = registerReceiveCatchUp(run, 2)
+      const appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {
+        if (status === "active") void run()
+      })
+
+      cleanup = () => {
+        unregisterCatchUp()
+        appStateSub.remove()
+        if (activeReconciler === reconciler) activeReconciler = null
+      }
+    })()
 
     return () => {
-      unregisterCatchUp()
-      appStateSub.remove()
-      if (activeReconciler === reconciler) activeReconciler = null
+      disposed = true
+      cleanup?.()
     }
   }, [obsidionWallet, obsidionAccount, tokenService])
 

@@ -23,6 +23,7 @@ import type { IPendingTxStore, MasterKeyProvider, ObsidionWallet } from "@obsidi
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import type { NetworkType } from "@obsidion/core/types"
 import { MobileContractServiceStorage } from "./adapters"
+import { wrapWithV4PointRehome } from "./wrapWithV4PointRehome"
 
 // The v4 sdk snapshot is required inside createV4BootWallet (below), never at
 // module load — so v5-canonical boots without evaluating the frozen v4 tree.
@@ -124,16 +125,21 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
   // (class id / address / init hash) is version-sensitive — the nightly stdlib
   // hashes the v4 artifact to a class id neither chain accepts. Route
   // front-core's paylink hooks (both flavors) onto the v4-origin PaylinkService.
+  // wrapWithV4PointRehome converts v5-decoded Points before they hit the v4 PXE.
   setPaylinkServiceFactory(async (deps) => {
-    const { PaylinkService: V4PaylinkService } =
-      require("@obsidion/sdk-mobile-v4") as typeof import("@obsidion/sdk-mobile-v4")
-    return new (V4PaylinkService as any)(
+    const {
+      PaylinkService: V4PaylinkService,
+      V4Fr,
+      V4Point,
+    } = require("@obsidion/sdk-mobile-v4") as typeof import("@obsidion/sdk-mobile-v4")
+    const service = new (V4PaylinkService as any)(
       deps.wallet,
       deps.sender,
       deps.tokenService,
       deps.contractService,
       deps.registryAddress,
-    ) as never
+    )
+    return wrapWithV4PointRehome(service, V4Fr, V4Point) as never
   })
 
   // The send/withdraw TEE dispatch pipeline is protocol-versioned end-to-end

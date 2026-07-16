@@ -280,6 +280,11 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           const canonical = GENERATIONS.find(
             (g: GenerationManifestEntry) => g.version === manifestCanonicalVersion(),
           )
+          console.log("[_layout.tsx] boot generation", {
+            canonicalVersion: manifestCanonicalVersion(),
+            stack: canonical?.stack ?? "v5",
+            bootPath: canonical?.stack === "v4" ? "v4BootWallet" : "v5",
+          })
           if (canonical?.stack === "v4") {
             const wallet = await createV4BootWallet({
               nodeUrl: currentNetwork.nodeUrl,

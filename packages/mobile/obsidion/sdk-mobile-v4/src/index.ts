@@ -22,6 +22,10 @@ export * from "@obsidion/sdk-impl-v4"
 export { createAztecNodeClient } from "@aztec/aztec.js/node"
 export { getPXEConfig } from "@aztec/pxe/config"
 
+// v4-realm field/point classes for the platform layer's cross-realm re-homing
+// (v4BootWallet's paylink factory converts v5-decoded link params into these).
+export { Fr as V4Fr, Point as V4Point } from "@aztec/aztec.js/fields"
+
 // Frozen-v4 exit runtime (migration escape proofs) — v4-typed JS impl with a
 // loose .d.ts; see exitRuntime.d.ts.
 export { createV4ExitRuntime } from "./exitRuntime.js"
