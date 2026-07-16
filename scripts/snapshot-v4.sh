@@ -59,6 +59,20 @@ AZTEC_BIN="$HOME/.aztec/versions/$V4_VER/bin"
 [[ -d "$AZTEC_BIN" ]] || die "v4 toolchain missing — run: aztec-up install $V4_VER"
 log "v4 tree pins Aztec $V4_VER"
 
+# Sandbox-e2e harness fixes the alpha tree lacks (prover policy from the node's realProofs,
+# FEE_ASSET_HANDLER portal-manager override, portal-keyed relayer DB tag, poseidon2 Metro
+# resolver, account-service DB bootstrap). Vendored so a fresh worktree reproduces the
+# dual-rollup e2e setup on any machine.
+V4_E2E_PATCH="$REPO_ROOT/scripts/v4-sandbox-e2e.patch"
+if git -C "$V4_TREE" apply --reverse --check "$V4_E2E_PATCH" 2>/dev/null; then
+  log "v4 sandbox-e2e patch already applied"
+elif git -C "$V4_TREE" apply --3way "$V4_E2E_PATCH" 2>/dev/null; then
+  git -C "$V4_TREE" reset -q
+  log "applied v4 sandbox-e2e patch"
+else
+  die "scripts/v4-sandbox-e2e.patch does not apply to the v4 tree — rebase it onto $V4_REF"
+fi
+
 if [[ ! -f "$V4_TREE/vendor/oxide/bootstrap.sh" && -f "$V4_TREE/.gitmodules" ]]; then
   log "initializing vendor/oxide submodule in v4 tree (from local clone)"
   git -C "$V4_TREE" -c protocol.file.allow=always \
