@@ -147,7 +147,7 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 
 - **todo** — Phased first launch (recommended): `account_service_enabled_services = "domain"` first
   — proves App-Attest with zero funds at risk — then flip to `"domain,paymaster,bundler"`.
-- **todo** — Reset the stale `main` to `alpha`, promote, and tag `v-X.Y.Z` on `main`.
+- **todo** — Tag `v-X.Y.Z` on `main`.
 - **todo** — The `v*` tag triggers `deploy-backend-prod.yml`; it **pauses for reviewer approval**
   (the `production` environment) before building + rolling — the first actual service roll.
 - **todo** — Verify healthy on the `*.cloudfront.net` domains first (the ECS ones need a

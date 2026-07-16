@@ -24,21 +24,19 @@ real rehearsal.
 
 ## Branches
 
-- **`alpha`** — the integration trunk and the repo's default branch. Every
-  feature branch opens a PR into `alpha`.
-- **`main`** — the production mirror: `alpha` is promoted here at release time,
-  so `main` reflects what is (or is about to be) live in prod. (It had gone
-  stale — reset to `alpha` when adopting this model.)
-- **feature branches** — `<initials>/<topic>`, PR → `alpha`.
+- **`main`** — the integration trunk, the repo's default branch, and the
+  production mirror. Every feature branch opens a PR into `main`, and `main`
+  reflects what is (or is about to be) live in prod.
+- **feature branches** — `<initials>/<topic>`, PR → `main`.
 
 ## Release tags
 
 Releases are cut as tags, and the tag prefix picks the tier:
 
-- **`rc<semver>`** (e.g. `rc-1.2.3`) → **staging** deploy. Cut from `alpha`;
+- **`rc<semver>`** (e.g. `rc-1.2.3`) → **staging** deploy. Cut from `main`;
   validated on staging.
 - **`v<semver>`** (e.g. `v1.2.3`) → **prod** deploy, **reviewer-gated**. Cut
-  from `main` after promotion.
+  from `main` once the matching `rc` is validated.
 
 The prefixes are deliberately **disjoint**: the prod OIDC trust and the prod
 workflow trigger both match `v*` only, so an `rc*` tag can never fire a prod
@@ -49,10 +47,13 @@ can't trigger a deploy.
 ## The flow
 
 ```
-PR --> alpha (merge)
-alpha --> tag rc-X.Y.Z --> staging deploy (auto) --> validate
-alpha --> main (promote) --> tag v-X.Y.Z --> prod deploy (reviewer approval) --> build + roll
+PR --> main (merge)
+main --> tag rc-X.Y.Z --> staging deploy (auto) --> validate
+main --> tag v-X.Y.Z --> prod deploy (reviewer approval) --> build + roll
 ```
+
+Both tags are cut from the same branch, so what staging validates and what prod
+ships differ only by the commits merged between the two tags.
 
 ## Workflows (`.github/workflows/`)
 

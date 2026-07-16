@@ -6,7 +6,7 @@ small fleet of Express services and oxide-provided L1 contracts.
 - **Aztec SDK:** `v4.3.0-nightly.20260513`
 - **Default network:** testnet (`v4.testnet.rpc.aztec-labs.com`)
 - **Repo layout:** strict layered monorepo, six on-tree layers (`core → contracts → sdk → front-core → wallet-mobile`) plus backend services. The former `l1-bridge` package is retired; deployed L1 contracts come from oxide manifests.
-- **This doc reflects branch `alpha`.** Cross-impl parity vectors and the selector-parity gates referenced in some commits live on `mitch/match-oxide-interface` and are not yet on `alpha`.
+- **This doc reflects branch `main`.** Cross-impl parity vectors and the selector-parity gates referenced in some commits live on `mitch/match-oxide-interface` and are not yet on `main`.
 
 ---
 

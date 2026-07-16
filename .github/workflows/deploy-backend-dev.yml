@@ -10,7 +10,7 @@ on:
         description: "Branch/tag/SHA to deploy"
         required: false
         type: string
-        default: alpha
+        default: main
       services:
         description: "Comma-separated services to recreate (empty = all). Useful for hotfixes."
         required: false
@@ -247,7 +247,7 @@ jobs:
             sudo -u ubuntu git checkout "$DEPLOY_REF"
             # reset --hard rather than pull --ff-only: the dev host has no local
             # commits to protect, and force-pushes to feature branches are normal
-            # (a rebase against alpha rewrites SHAs and breaks fast-forward).
+            # (a rebase against main rewrites SHAs and breaks fast-forward).
             if sudo -u ubuntu git symbolic-ref -q HEAD >/dev/null; then
               sudo -u ubuntu git reset --hard "origin/$DEPLOY_REF"
             fi
