@@ -47,7 +47,7 @@ public class NativeWithdrawFundsModule: Module {
             }
 
             Prop("tokenSymbol") { (view, value: String?) in
-                DispatchQueue.main.async { view.viewModel.tokenSymbol = value ?? "USDC" }
+                DispatchQueue.main.async { view.viewModel.tokenSymbol = value ?? "BOLD" }
             }
 
             Prop("etaText") { (view, value: String?) in

@@ -140,7 +140,16 @@ export async function runOxideRegistration(deps: OxideRegistrationDeps): Promise
   if (existing !== zeroAddress) return { status: "taken" }
 
   // Phase 1 — deploy the account (idempotent; the service waits + verifies server-side).
-  await accountService.deploy({ keyId, bootstrap: bootstrap.address as Hex })
+  const deploy = await accountService.deploy({ keyId, bootstrap: bootstrap.address as Hex })
+  // The service returns the account it actually CREATE2-deployed. If it disagrees with the account
+  // we predicted, the factory we predicted from (mainnet: the published registry's) is stale or wrong
+  // — fail closed before signing rather than sign for an account the service never created.
+  if (!eqAddr(deploy.account, oxideAccount)) {
+    throw new Error(
+      `account-service deployed ${deploy.account} but onboarding predicted ${oxideAccount} — ` +
+        "the account factory is stale or wrong; refusing to sign",
+    )
+  }
 
   // Phase 2 — name claim → build the k1-signed batch → sponsor → adopt paymasterAndData → bundle.
   const claim = await accountService.signDomain({ keyId, nameHash, userAddress: oxideAccount })

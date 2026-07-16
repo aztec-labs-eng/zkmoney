@@ -184,7 +184,7 @@ async function seedPending(
     xmtpMessageId: "msg-1",
     memo: "thx",
     tokenAddress: "0xcontract",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     tokenDecimals: 6,
     receivedAt: overrides.receivedAt ?? 1_000,
   })

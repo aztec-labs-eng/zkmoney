@@ -79,6 +79,9 @@ export { TransferReceiver } from "../../../../front-core/src/xmtp/TransferReceiv
 
 export { normalizeTag, validateTag } from "../../../../front-core/src/utils/normalizeTag"
 
+// Pure escrow-amount parse (comma-normalize → parseUnits); no runtime deps.
+export { parseEscrowAmount } from "../../../../front-core/src/utils/escrowAmount"
+
 // Self-contained copy of front-core's `isZeroAddress` (validate.ts), inlined
 // here rather than re-exported so the shim doesn't pull validate.ts's
 // `@aztec/stdlib` AztecAddress import into the mobile test env. Keep in sync
@@ -129,6 +132,9 @@ export type {
   SIPADepositPhase,
   SIPADepositRecord,
 } from "../../../../front-core/src/core/services/deposits/SIPADepositStore"
+
+export { depositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
+export type { DepositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 
 export {
   RegistryTagResolver,
@@ -242,7 +248,12 @@ export class TxLifecycleService {
   }
 }
 
-export const ASSET_CONSTANTS = {}
+export function resolveAssetConstants() {
+  return {
+    BOLD: { name: "BOLD", symbol: "BOLD", decimals: 18 },
+    ANY: { name: "Unknown", symbol: "??", decimals: 18 },
+  }
+}
 
 export function getEstTime(): never {
   return unsupportedFrontCoreExport("getEstTime")

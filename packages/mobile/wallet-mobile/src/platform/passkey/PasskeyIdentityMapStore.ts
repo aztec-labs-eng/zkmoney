@@ -1,5 +1,13 @@
 import { SecurePasskeyIdentityMap } from "@obsidion/react-native-keys"
 import type { PrfSlot } from "./mskPrf"
+import { PASSKEY_RP_ID } from "./rp"
+
+/**
+ * Document schema version. Bumped 1 -> 2 for the obsidion.xyz -> auth.zk.money
+ * RP cutover: a v1 document predates the `rpId` tag below, so every entry in it
+ * is an obsidion.xyz-era credential and the whole document is dropped on read.
+ */
+export const IDENTITY_MAP_VERSION = 2
 
 export interface PasskeyIdentityEntry {
   usertag: string
@@ -32,11 +40,18 @@ export interface PasskeyIdentityEntry {
    * credentials written before it existed (treated as `"platform"`).
    */
   authenticatorType?: "platform" | "security-key"
+  /**
+   * RP domain the credential was registered under, stamped on every upsert.
+   * An entry tagged with a different RP than the current `PASSKEY_RP_ID` is
+   * dropped on read, forcing re-registration under the live RP. Absent only on
+   * pre-v2 documents, which are dropped wholesale (see IDENTITY_MAP_VERSION).
+   */
+  rpId?: string
   updatedAt: number
 }
 
 interface PasskeyIdentityMapDocument {
-  version: 1
+  version: typeof IDENTITY_MAP_VERSION
   entries: Record<string, PasskeyIdentityEntry>
 }
 
@@ -49,7 +64,7 @@ export interface IPasskeyIdentityMapBackend {
   loadPasskeyIdentityMap(): Promise<string | null>
 }
 
-const EMPTY_DOCUMENT: PasskeyIdentityMapDocument = { version: 1, entries: {} }
+const EMPTY_DOCUMENT: PasskeyIdentityMapDocument = { version: IDENTITY_MAP_VERSION, entries: {} }
 
 /** Lowercase, no 0x prefix; undefined for absent/empty values. */
 function normalizePubkeyHex(pubkey: string | undefined): string | undefined {
@@ -121,6 +136,7 @@ export class PasskeyIdentityMapStore {
         ...(prfAaguid ? { prfAaguid } : {}),
         ...(isMskRoot !== undefined ? { isMskRoot } : {}),
         ...(authenticatorType ? { authenticatorType } : {}),
+        rpId: PASSKEY_RP_ID,
         updatedAt: Date.now(),
       }
       await this.backend.storePasskeyIdentityMap(JSON.stringify(doc))
@@ -191,16 +207,32 @@ export class PasskeyIdentityMapStore {
     return (await this.read()).entries
   }
 
-  /** Tolerant read: missing item, corrupt JSON, or wrong shape all yield an empty document. */
+  /**
+   * Tolerant read: missing item, corrupt JSON, or wrong shape all yield an
+   * empty document. A pre-cutover (`version !== IDENTITY_MAP_VERSION`) document
+   * is dropped wholesale, and any surviving entry tagged with a different RP
+   * than `PASSKEY_RP_ID` is filtered out — so obsidion.xyz-era credentials
+   * never resolve and the user is forced to re-register under the live RP. The
+   * dropped state is not rewritten here; the next `upsert` overwrites it,
+   * mirroring the corrupt-JSON recovery path.
+   */
   private async read(): Promise<PasskeyIdentityMapDocument> {
     try {
       const raw = await this.backend.loadPasskeyIdentityMap()
       if (!raw) return structuredClone(EMPTY_DOCUMENT)
       const parsed = JSON.parse(raw) as PasskeyIdentityMapDocument
-      if (parsed?.version !== 1 || typeof parsed.entries !== "object" || !parsed.entries) {
+      if (
+        parsed?.version !== IDENTITY_MAP_VERSION ||
+        typeof parsed.entries !== "object" ||
+        !parsed.entries
+      ) {
         return structuredClone(EMPTY_DOCUMENT)
       }
-      return parsed
+      const entries: Record<string, PasskeyIdentityEntry> = {}
+      for (const [credentialId, entry] of Object.entries(parsed.entries)) {
+        if (entry?.rpId === PASSKEY_RP_ID) entries[credentialId] = entry
+      }
+      return { version: IDENTITY_MAP_VERSION, entries }
     } catch {
       return structuredClone(EMPTY_DOCUMENT)
     }

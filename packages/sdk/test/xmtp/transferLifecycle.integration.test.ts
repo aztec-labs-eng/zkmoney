@@ -86,11 +86,10 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
 
   beforeAll(async () => {
     // `sendToken` / `verifyTransferClaims` take the human amount string
-    // ("25"), parsed against the token's 6 decimals; the XMTP wire content
+    // ("25"), parsed against the token's decimals; the XMTP wire content
     // carries its own self-described amount. The relayer (accounts[0] ==
     // alice) receives the initial L1→L2 funded balance (100 > 25).
     const sandbox = await setupAssertedTokenSandbox({
-      tokenDecimals: 6,
       initialFundHuman: "100",
     })
     wallet = sandbox.wallet

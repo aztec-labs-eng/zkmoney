@@ -31,7 +31,7 @@ When you select a network, URLs and chain IDs are automatically configured:
 | ------- | ---------------------------------- | ---------------------------------------- | ----------- |
 | sandbox | http://localhost:8080              | http://localhost:8545                    | 31337       |
 | testnet | https://v4.testnet.rpc.aztec-labs.com | https://eth-sepolia.g.alchemy.com/v2/... | 11155111    |
-| mainnet | TBD                                | TBD                                      | 1           |
+| mainnet | requires `--nodeUrl` (no default)  | requires `L1_RPC_URL_MAINNET` / `--l1RpcUrl` (no default) | 1           |
 
 You can override any of these with CLI options (e.g., `--nodeUrl`, `--l1RpcUrl`, `--l1ChainId`).
 
@@ -39,7 +39,7 @@ You can override any of these with CLI options (e.g., `--nodeUrl`, `--l1RpcUrl`,
 
 For real zkmoney-on-sandbox parity, oxide-owned contracts are deployed/configured by `pnpm oxide:sandbox:deploy`, which writes `address-registry/sandbox.json`, generated `.env.sandbox` files, registry fallback slots for older readers, and the local Oxide `Registry` resolver record that mobile uses before account-service registration. If all `OXIDE_SANDBOX_*` output env vars are already supplied, the command skips deployment and only writes config from those addresses. The normal `run:deploy` command is only for Obsidion-owned contracts/classes/paylinks and no longer deploys local L1/token infrastructure; on sandbox it uses Aztec's canonical SponsoredFPC only as the temporary deploy payer, while the `sponsorFPC` registry slot is still Obsidion's custom FPC artifact/deployment.
 
-For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the local `OxideTestERC20` to the sandbox token-owner EOA, transfers it to the provided SIPA address, and verifies the amount is above the manifest's `depositFeeStore.depositFee(token)` floor. It uses the generated sandbox manifest to find the token/deposit-fee addresses, so no MetaMask custom network setup is required.
+For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the local `TestERC20` to the sandbox token-owner EOA, transfers it to the provided SIPA address, and verifies the amount is above the manifest's `depositFeeStore.depositFee(token)` floor. It uses the generated sandbox manifest to find the token/deposit-fee addresses, so no MetaMask custom network setup is required.
 
 The script runs these steps in order. Each step is skipped if its contracts are excluded or already
 deployed.
@@ -101,13 +101,19 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | ------------------------------ | -------------------------------------------------- | -------------------------------------------- |
 | `ADMIN_SECRET_KEY`             | Secret key for admin account                       | On testnet (or generates new)                |
 | `L1_PRIVATE_KEY`               | L1 private key for fee bridging                    | For testnet/mainnet                          |
+| `FPC_PASSWORD`                 | PasswordFPC secret (≤31 printable ASCII; baked immutably) | For testnet/mainnet (fresh PasswordFPC deploy) |
+| `NODE_URL_MAINNET`             | Aztec node URL (mainnet)                           | For mainnet (or `--nodeUrl`; no default)     |
+| `L1_RPC_URL_MAINNET`           | L1 RPC URL (mainnet)                               | For mainnet (or `--l1RpcUrl`; no default)    |
+| `L1_RPC_URL_TESTNET`           | L1 RPC URL (testnet)                               | Optional (falls back to public Sepolia)      |
 | `GOOGLE_CLIENT_ID`             | Google OAuth client ID                             | For oidcKeyRegistry                          |
 | `GOOGLE_CLIENT_ID_SANDBOX`     | Google OAuth client ID (sandbox override)          | Optional                                     |
 | `GOOGLE_CLIENT_ID_TESTNET`     | Google OAuth client ID (testnet override)          | Optional                                     |
+| `GOOGLE_CLIENT_ID_MAINNET`     | Google OAuth client ID (mainnet override)          | Optional                                     |
 | `APPLE_AUD`                    | Apple Sign-In audience                             | Default: xyz.obsidion.mobile                 |
 | `EMAIL_REGISTRY_URL`           | Email-registry URL (embedded in deployed contracts) | Default: https://registry.obsidion.xyz/email |
-| `USE_HARDCODED_ARTIFACT`       | Use hardcoded artifacts in ContractService         | Optional                                     |
-| `USE_LOCAL_ARTIFACT_FOR_TOKEN` | Use local artifact for token contracts             | Optional                                     |
+| `EMAIL_REGISTRY_URL_MAINNET`   | Email-registry URL (mainnet override)              | Optional                                     |
+| `USE_HARDCODED_ARTIFACT`       | Use hardcoded artifacts in ContractService         | Default: true on mainnet, else false         |
+| `USE_LOCAL_ARTIFACT_FOR_TOKEN` | Use local artifact for token contracts             | Default: true on mainnet, else false         |
 
 ## Examples
 

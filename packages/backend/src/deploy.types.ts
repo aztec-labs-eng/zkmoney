@@ -113,7 +113,7 @@ export interface DeployOptions {
   // ─────────────────────────────────────────────────────────────
   // Sandbox L1 deployment
   // ─────────────────────────────────────────────────────────────
-  /** L1 address to receive minted test USDC + ETH for gas on sandbox.
+  /** L1 address to receive minted test BOLD + ETH for gas on sandbox.
    *  Can be an Anvil test account or an external wallet (e.g., Rabby). */
   depositorAddress?: string
 

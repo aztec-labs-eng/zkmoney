@@ -36,6 +36,9 @@ vi.mock("../../../src/platform/oxide/sipaBroadcasterArtifact", () => ({
 vi.mock("@obsidion/front-core", () => ({
   canonicalGenerationStack: () => "v4",
 }))
+// oxideRegistrationDeps reads NETWORK from the app config, which boots the expo
+// runtime under vitest — mock it out like the sibling oxide tests do.
+vi.mock("../../../src/config", () => ({ NETWORK: "testnet" }))
 
 import { setupSipaDiscovery } from "../../../src/platform/oxide/sipaDiscovery"
 
@@ -87,6 +90,7 @@ describe("setupSipaDiscovery", () => {
       depositFeeStore: TUPLE.depositFeeStore,
       resolverGatewayUrl: TUPLE.resolverGatewayUrl,
       preferredOwner: "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30",
+      failOnAmbiguousMatch: false,
     })
 
     expect(pxe.registerSender).toHaveBeenCalledTimes(1)
@@ -98,7 +102,10 @@ describe("setupSipaDiscovery", () => {
     // canonical stack is v4 here → the combined 4.3.0 registration shape; the v5
     // split (registerContractClass + registerContract(instance)) is the other branch.
     expect(pxe.registerContractClass).not.toHaveBeenCalled()
-    expect(pxe.registerContract).toHaveBeenCalledWith({ instance: INSTANCE, artifact: FAKE_ARTIFACT })
+    expect(pxe.registerContract).toHaveBeenCalledWith({
+      instance: INSTANCE,
+      artifact: FAKE_ARTIFACT,
+    })
 
     expect(result.resolver).toBe(RESOLVER_RECORD)
     expect(result.broadcaster.toString()).toBe(TUPLE.l2SipaBroadcaster)

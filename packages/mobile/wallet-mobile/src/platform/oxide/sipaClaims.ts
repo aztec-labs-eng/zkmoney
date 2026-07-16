@@ -245,12 +245,19 @@ async function syncOneNote(
       token: deps.token.address as never,
       depositFeeStore: tuple.depositFeeStore as never,
     })
+    // Capture the gross funding + fee here — the third-party flow has no hook
+    // to stamp them, and this is the only point both are in hand before a
+    // sweep overwrites `amount` with the net.
+    const funded = {
+      amount: formatUnits(funding.balance, deps.token.decimals),
+      fee: funding.fee.toString(),
+    }
     if (funding.balance > 0n && !funding.sweepable) {
       // Can never be swept — Pool.tippedDeposit requires balance > fee.
-      await deps.store.upsert(sipaAddress, { phase: "recoverable" }, fallback)
+      await deps.store.upsert(sipaAddress, { phase: "recoverable", ...funded }, fallback)
       result.recoverable += 1
     } else if (funding.balance > 0n) {
-      await deps.store.upsert(sipaAddress, { phase: "sweeping" }, fallback)
+      await deps.store.upsert(sipaAddress, { phase: "sweeping", ...funded }, fallback)
     }
     return
   }

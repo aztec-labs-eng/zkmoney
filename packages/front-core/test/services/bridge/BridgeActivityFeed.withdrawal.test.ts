@@ -41,7 +41,7 @@ function sipaFallback(startTime: number): Omit<SIPADepositRecord, "sipaAddress" 
     recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
     l1ChainId: 11155111,
     amount: "12.5",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     startTime,
   }
 }
@@ -51,7 +51,7 @@ function withdrawalRecord(overrides: Partial<WithdrawalRecord> & { localId: stri
     recipient: L1_RECIPIENT,
     recipientProvenance: "saved-recipient",
     amount: "5.0",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     phase: "l2_mined",
     startTime: 100,
     ...overrides,

@@ -36,8 +36,8 @@ function paylinkRow(overrides: Partial<PaylinkTransaction> = {}): PaylinkTransac
     emailPaymentAction: "Pay To Email",
     flavor: "email",
     token: {
-      name: "Obsidion USDC",
-      symbol: "USDC",
+      name: "Obsidion BOLD",
+      symbol: "BOLD",
       decimals: 6,
       logo: "x",
       price: 1,
@@ -86,7 +86,7 @@ describe("PaylinkClaimedNotificationProducer", () => {
     const list = store.list()
     expect(list).toHaveLength(1)
     expect(list[0].title).toBe("Paylink claimed")
-    expect(list[0].description).toBe("Your 5 USDC paylink to alice@x.com was claimed")
+    expect(list[0].description).toBe("Your 5 BOLD paylink to alice@x.com was claimed")
     expect(list[0].target).toEqual({ type: "paylink.claimed", txHash: "0xpay-1" })
   })
 
@@ -99,7 +99,7 @@ describe("PaylinkClaimedNotificationProducer", () => {
     globalEventEmitter.emitPaylinkClaimed({ txHash: "0xpay-1" })
     await producer.flush()
     producer.stop()
-    expect(store.list()[0].description).toBe("Your 5 USDC paylink was claimed")
+    expect(store.list()[0].description).toBe("Your 5 BOLD paylink was claimed")
   })
 
   it("dedups repeated events for the same paylink (fire-once)", async () => {

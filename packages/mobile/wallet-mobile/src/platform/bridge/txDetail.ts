@@ -1,5 +1,5 @@
 import type { NativeTxDetailDTO, NativeTxDetailStepDTO } from "../../../modules/native-ui"
-import { isWithdrawalDelayed } from "@obsidion/front-core"
+import { depositAmounts, isWithdrawalDelayed } from "@obsidion/front-core"
 import type { SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 import { l1ExplorerTxUrl, l2ExplorerTxEffectsBase } from "../../utils/explorer"
 
@@ -182,6 +182,7 @@ function sipaDepositStatusDetailLabel(record: SIPADepositRecord): string {
 function buildSipaDepositDetail(record: SIPADepositRecord): NativeTxDetailDTO {
   const isPending =
     record.phase !== "claimed" && record.phase !== "failed" && record.phase !== "recovered"
+  const amounts = depositAmounts(record)
   const timeRemaining = "3 minutes remaining..."
   const txHash = record.claimTxHash || record.sweepTxHash || record.recoveryTxHash
   const explorerUrl = record.sweepTxHash
@@ -194,13 +195,22 @@ function buildSipaDepositDetail(record: SIPADepositRecord): NativeTxDetailDTO {
     id: record.sipaAddress,
     kind: "deposit",
     counterparty: providerLabel(record.walletProvider, record.walletName),
-    amountFormatted: formatCurrency(record.amount, "+"),
+    amountFormatted: formatCurrency(amounts.netDisplay, "+"),
     createdOn: formatDateTime(record.startTime),
     transactionId: terminalOrPendingId(isPending, txHash),
     state: isPending
       ? { kind: "pending", progress: sipaDepositActiveIndex(record.phase) / 5, timeRemaining }
       : { kind: "completed" },
     infoRows: [
+      // Gross sent vs the net that credits the L2 balance — reconciles the net
+      // header against the on-chain transfer. Omitted for legacy records with
+      // no persisted fee.
+      ...(amounts.feeKnown
+        ? [
+            { label: "Deposit amount", value: formatCurrency(amounts.grossDisplay, "") },
+            { label: "Deposit fee", value: formatCurrency(amounts.feeDisplay, "-") },
+          ]
+        : []),
       { label: "Status", value: sipaDepositStatusDetailLabel(record) },
       { label: "Account", value: record.walletName ?? "External Wallet" },
       {

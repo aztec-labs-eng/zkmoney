@@ -195,7 +195,7 @@ export interface ParkedWithdrawInputs {
 /**
  * Paylink-create parked inputs. Recipient-less for direct flavor; email
  * flavor carries the recipient email in `validationValue`. Token defaults to
- * USDC today; `assetAddress` is omitted to keep the fingerprint stable when
+ * BOLD today; `assetAddress` is omitted to keep the fingerprint stable when
  * multi-asset paylinks land later (extending this interface remains
  * back-compat as long as the new field is part of `computeInputFingerprint`).
  */
@@ -1050,6 +1050,15 @@ export class ObsidionWallet extends BaseWallet {
        * on that path (the gate block is skipped).
        */
       confirmGate?: Promise<unknown>
+      /**
+       * Cancel predicate — threaded the same way as `confirmGate` (service
+       * `sendAndWait` bag → `ServiceBase.mergedSendOptions` → here). Read one
+       * last time immediately before the passkey sign inside the entrypoint
+       * (`ObsidionAccountEntrypoint.createTxExecutionRequest`) so an off-chain
+       * cancel landing in the confirm→sign window aborts BEFORE the OS sheet
+       * appears. Undefined for callers that don't wire cancellation.
+       */
+      isCancelled?: () => boolean
     },
   ): Promise<SendReturn<W>> {
     // Dedicated time-perf benchmark flag (docs/plans/2026-06-03-001). Read
@@ -1406,6 +1415,7 @@ export class ObsidionWallet extends BaseWallet {
         opts.from,
         feeOptions,
         txNonce,
+        opts.isCancelled,
       )
       const pre_prove_ms = Date.now() - t_pre_prove_start
 
@@ -2448,6 +2458,7 @@ export class ObsidionWallet extends BaseWallet {
     opts: SendOptions<W> & {
       operationId?: string
       kind?: OriginalFlowKind
+      isCancelled?: () => boolean
     },
   ): Promise<SendReturn<W> | undefined> {
     if (this.parkedProve === undefined) return undefined
@@ -2462,12 +2473,32 @@ export class ObsidionWallet extends BaseWallet {
 
     // Compute the candidate canonical key using the parked txNonce so a
     // match implies all other inputs also match.
-    const { canonicalKey: currentKey } = await this.buildSendRequest(
-      executionPayload,
-      opts.from,
-      feeOptions,
-      this.parkedProve.txNonce,
-    )
+    const slotUnderCheck = this.parkedProve
+    let parkedKeyCheck: { txRequest: TxExecutionRequest; canonicalKey: string }
+    try {
+      parkedKeyCheck = await this.buildSendRequest(
+        executionPayload,
+        opts.from,
+        feeOptions,
+        slotUnderCheck.txNonce,
+        opts.isCancelled,
+      )
+    } catch (err) {
+      // The key-check signs a passkey and runs BEFORE the reuse try/finally
+      // below, so ANY throw here — the new cancel guard, a transient node error,
+      // or a dismissed retap sheet — strands the parked slot AND its
+      // still-registered *suspended* proving context. `registerOperationContext`
+      // rejects any existing context, so that leak hard-throws
+      // `LocalProvingInFlight` on the next cancel/speed-up with no self-heal.
+      // Discarding clears both; the cost is at most one lost parked prove (a
+      // fresh sign/prove — mild and self-healing). Identity-guarded so a slot
+      // swapped in during the await is left alone.
+      if (this.parkedProve === slotUnderCheck) {
+        this.discardParkedProve()
+      }
+      throw err
+    }
+    const currentKey = parkedKeyCheck.canonicalKey
 
     if (currentKey !== this.parkedProve.key) {
       // Mismatch → discard parked, fall through to normal path.
@@ -2607,6 +2638,7 @@ export class ObsidionWallet extends BaseWallet {
     from: AztecAddress | typeof NO_FROM,
     feeOptions: FeeOptions,
     txNonce: Fr,
+    isCancelled?: () => boolean,
   ): Promise<{ txRequest: TxExecutionRequest; canonicalKey: string }> {
     const feeExecutionPayload = await feeOptions.walletFeePaymentMethod?.getExecutionPayload()
     const finalExecutionPayload = feeExecutionPayload
@@ -2624,11 +2656,18 @@ export class ObsidionWallet extends BaseWallet {
       throw new Error("ObsidionWallet.sendTx does not support NO_FROM")
     }
     const fromAccount = await this.getAccountFromAddress(from)
-    const executionOptions: DefaultAccountEntrypointOptions = {
+    // `isCancelled` rides `executionOptions` as a runtime field (base
+    // `Account.createTxExecutionRequest` is typed `DefaultAccountEntrypointOptions`,
+    // which doesn't declare it); the concrete `ObsidionAccountEntrypoint` reads it
+    // via the extended `AlphaEntrypointOptions` for the pre-sign guard. It is NOT
+    // part of the canonical key (that envelope excludes `executionOptions`), so the
+    // parked-key match stays stable.
+    const executionOptions: DefaultAccountEntrypointOptions & { isCancelled?: () => boolean } = {
       txNonce,
       cancellable: this.cancellableTransactions,
       feePaymentMethodOptions:
         feeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
+      isCancelled,
     }
     const txRequest = await fromAccount.createTxExecutionRequest(
       finalExecutionPayload,

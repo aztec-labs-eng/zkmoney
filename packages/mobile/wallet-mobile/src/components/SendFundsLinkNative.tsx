@@ -191,13 +191,13 @@ export function SendFundsLinkNative({
     teardownRow: () => {},
   })
 
-  // USDC balance for the From card (best-effort; defaults to 0 while assets load).
+  // BOLD balance for the From card (best-effort; defaults to 0 while assets load).
   const balance = useMemo(() => {
-    const usdc = assets?.find((a) => a.symbol === "USDC")
-    if (!usdc) return 0
+    const bold = assets?.find((a) => a.symbol === "BOLD")
+    if (!bold) return 0
     const raw =
-      (usdc as unknown as { balance?: number | string; formattedBalance?: string }).balance ??
-      (usdc as unknown as { formattedBalance?: string }).formattedBalance ??
+      (bold as unknown as { balance?: number | string; formattedBalance?: string }).balance ??
+      (bold as unknown as { formattedBalance?: string }).formattedBalance ??
       0
     const parsed = typeof raw === "number" ? raw : Number(raw)
     return Number.isFinite(parsed) ? parsed : 0
@@ -644,10 +644,10 @@ export function SendFundsLinkNative({
       const isTestExpiry = (__DEV__ || FORCE_TEST_EXPIRY_OPTION) && expirationDays === 0
       const expirySecondsOverride = isTestExpiry ? PAYLINK_TEST_EXPIRY_SECONDS : undefined
 
-      const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-      if (!usdcAsset) {
-        console.log("[SendFundsLink] ERROR: USDC not found in assets")
-        setErrorMessage("USDC token not found")
+      const boldAsset = assets?.find((a) => a.symbol === "BOLD")
+      if (!boldAsset) {
+        console.log("[SendFundsLink] ERROR: BOLD not found in assets")
+        setErrorMessage("BOLD token not found")
         setLinkStep("amount")
         confirmInFlightRef.current = false
         return
@@ -740,7 +740,7 @@ export function SendFundsLinkNative({
           amount,
           expirationDays,
           validationValue,
-          usdcAsset,
+          boldAsset,
           lazyOpts,
           expirySecondsOverride,
         )
@@ -749,7 +749,7 @@ export function SendFundsLinkNative({
           { queueId, operationId },
           amount,
           expirationDays,
-          usdcAsset,
+          boldAsset,
           lazyOpts,
           expirySecondsOverride,
         )

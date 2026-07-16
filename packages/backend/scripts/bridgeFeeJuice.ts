@@ -14,7 +14,7 @@
  *
  * Optional:
  *   --amount <number>              Amount in whole fee juice units (default: 1000)
- *   --network <network>            sandbox or testnet (default: testnet)
+ *   --network <network>            sandbox, testnet, or mainnet (default: testnet)
  *   --adminSecretKey <key>         Admin secret key (or ADMIN_SECRET_KEY env)
  *   --l1PrivateKey <key>           L1 private key (or L1_PRIVATE_KEY env)
  *   --l1RpcUrl <url>               L1 RPC URL (default: Sepolia public RPC)
@@ -68,7 +68,7 @@ Required:
 
 Options:
   --amount <number>              Amount in whole fee juice units (default: 1000)
-  -n, --network <network>        sandbox or testnet (default: testnet)
+  -n, --network <network>        sandbox, testnet, or mainnet (default: testnet)
   --adminSecretKey <key>         Admin secret key (or ADMIN_SECRET_KEY env)
   --l1PrivateKey <key>           L1 private key (or L1_PRIVATE_KEY env)
   --l1Mnemonic <mnemonic>        L1 mnemonic (or L1_MNEMONIC env, fallback)
@@ -113,17 +113,30 @@ async function main() {
     process.exit(1)
   }
 
-  const network = values.network as Network.SANDBOX | Network.TESTNET
+  const network = values.network as Network.SANDBOX | Network.TESTNET | Network.MAINNET
   const isSandbox = network === Network.SANDBOX
   const recipient = AztecAddress.fromStringUnsafe(values.recipient)
   const amount = BigInt(values.amount!) * 10n ** 18n
   const timeout = parseInt(values.timeout!)
   const sponsoredFpcAddress = values.sponsoredFpcAddress
 
-  const nodeUrl = isSandbox ? AZTEC_NODE_URL : TESTNET_NODE_URL
+  const isMainnet = network === Network.MAINNET
+  // Mainnet has no bundled Aztec node URL — it must come from env for this dev/ops script.
+  const nodeUrl = isSandbox ? AZTEC_NODE_URL : isMainnet ? process.env.NODE_URL_MAINNET || "" : TESTNET_NODE_URL
   const l1RpcUrl =
-    values.l1RpcUrl || process.env.L1_RPC_URL || (isSandbox ? L1_RPC_URL.LOCAL : L1_RPC_URL.SEPOLIA)
-  const l1ChainId = isSandbox ? L1_CHAIN_ID.LOCAL : L1_CHAIN_ID.SEPOLIA
+    values.l1RpcUrl ||
+    process.env.L1_RPC_URL ||
+    (isSandbox ? L1_RPC_URL.LOCAL : isMainnet ? L1_RPC_URL.MAINNET : L1_RPC_URL.SEPOLIA)
+  const l1ChainId = isSandbox
+    ? L1_CHAIN_ID.LOCAL
+    : isMainnet
+      ? L1_CHAIN_ID.MAINNET
+      : L1_CHAIN_ID.SEPOLIA
+
+  if (isMainnet && !nodeUrl) {
+    console.error("❌ --network mainnet requires NODE_URL_MAINNET (no default node URL for mainnet)")
+    process.exit(1)
+  }
 
   console.log("\n🌉 Fee Juice Bridge Script")
   console.log("─".repeat(50))

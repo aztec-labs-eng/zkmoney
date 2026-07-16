@@ -31,7 +31,7 @@ function sampleContent(overrides: Record<string, unknown> = {}) {
   return {
     senderTag: "alice",
     token: TOKEN_ADDR,
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     amount: "1000000",
     decimals: 6,
     memo: "thanks",
@@ -257,8 +257,8 @@ describe("TransferReceiver", () => {
         action: "receive",
         token: {
           address: TOKEN_ADDR,
-          name: "USDC",
-          symbol: "USDC",
+          name: "BOLD",
+          symbol: "BOLD",
           decimals: 6,
           logo: "",
           amount: 1,
@@ -594,7 +594,7 @@ describe("TransferReceiver", () => {
       expect(result.pendingHint?.txHash).toBe(TX_HASH)
       expect(result.pendingHint?.senderTag).toBe("alice")
       expect(result.pendingHint?.tokenAddress).toBe(TOKEN_ADDR)
-      expect(result.pendingHint?.tokenSymbol).toBe("USDC")
+      expect(result.pendingHint?.tokenSymbol).toBe("BOLD")
       expect(result.pendingHint?.tokenDecimals).toBe(6)
       expect(result.pendingHint?.memo).toBe("thanks")
       expect(result.pendingHint?.xmtpMessageId).toBe("xmtp-msg-1")

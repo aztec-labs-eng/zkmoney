@@ -159,7 +159,10 @@ export const AztecProvider = ({
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
-    const isProd = network.type === Network.TESTNET
+    // Prod = not the local sandbox (testnet AND mainnet enable the native prover
+    // and the production tx timeout). The one per-network value is `l1ChainId`,
+    // selected by `network.type` below rather than off this flag.
+    const isProd = network.type !== Network.SANDBOX
     console.log("isProd", isProd)
     try {
       // Adoption path: the caller already built the wallet through a
@@ -201,7 +204,12 @@ export const AztecProvider = ({
           // PXE store. Boot uses the manifest's canonical version; detection
           // drives re-init on a cutover flip (generationRegistry).
           dataDirectory: generationStorePrefix(manifestCanonicalVersion(), network.name),
-          l1ChainId: isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL,
+          l1ChainId:
+            network.type === Network.MAINNET
+              ? L1_CHAIN_ID.MAINNET
+              : network.type === Network.TESTNET
+              ? L1_CHAIN_ID.SEPOLIA
+              : L1_CHAIN_ID.LOCAL,
         })
 
         // Enable loggers to see detailed timing information

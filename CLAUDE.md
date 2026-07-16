@@ -112,7 +112,7 @@ Always use `pnpm` (not `npm`) for all package operations in this project.
 cd packages/backend/address-registry && pnpm start  # Address registry (localhost:8082)
 cd packages/backend/email-registry && pnpm start    # Email registry (localhost:5010)
 cd packages/backend/fees && pnpm start              # Fee payment service (localhost:5040)
-cd packages/backend/oxide-relayer && pnpm start     # oxide relayer, deposits,withdrawals mode (upstream at the vendor pin; L1_PRIVATE_KEY required; `pnpm start:dry` never signs). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool; the latter rides --allow-unprofitable (the relayer EOA absorbs the finalization gas; the manifest SubsidyManager is passed but unfunded). NOT a pnpm workspace member — see its run.sh.
+cd packages/backend/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool under --allow-unprofitable (relayer EOA absorbs the gas; the manifest SubsidyManager is passed as --deposit-subsidy-manager, plus --withdrawal-subsidy-manager in withdrawals mode, unfunded). Reads OXIDE_ENV_REGISTRY_URL from .env.sandbox (no default; fails loudly without it); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
 ```
 
 For local testnet wiring of all services together, see
@@ -148,7 +148,7 @@ packages/
     email-registry/  — Email verification (Mailgun)
     address-registry/ — Contract deployer registry
     account-service/ — L1 ERC-4337 onboarding operator (gasless tag claim)
-    oxide-relayer/   — SIPA deposit sweeper + L2->L1 withdrawal finalizer (out-of-tree; run.sh; not a pnpm workspace member)
+    oxide-relayer/   — sandbox-only SIPA deposit sweeper + L2->L1 withdrawal finalizer (production is oxide-hosted; out-of-tree; run.sh; not a pnpm workspace member)
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   l1-bridge/         — Solidity L1 bridge + TS utils (Forge)
   mobile/            — React Native app (NESTED monorepo, see below)

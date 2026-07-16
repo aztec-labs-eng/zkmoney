@@ -1,7 +1,7 @@
 import { sepolia, mainnet, foundry } from "viem/chains"
 import type { Address } from "viem"
 import { NETWORK } from "../config"
-import { Network } from "@obsidion/sdk"
+import { Network, tokenDecimalsForNetwork } from "@obsidion/sdk"
 
 export const WALLETCONNECT_PROJECT_ID = process.env.EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID ?? ""
 
@@ -48,6 +48,8 @@ export function getL1PortalAddress(): Address {
   if (!_l1Portal) throw new Error("L1 portal address not loaded yet — call setL1Addresses first")
   return _l1Portal
 }
+// `_l1Factory` is the legacy CREATE2 stealth factory on testnet and the
+// self-deployed OxideAccountFactory on mainnet — same registry slot, per-network semantics.
 export function getL1FactoryAddress(): Address {
   if (!_l1Factory) throw new Error("L1 factory address not loaded yet — call setL1Addresses first")
   return _l1Factory
@@ -56,15 +58,23 @@ export function isL1AddressesLoaded(): boolean {
   return _l1Token !== null
 }
 
-export const TOKEN_DECIMALS = 6 // MockERC20 uses 6 decimals (USDC-like)
-export const MAINNET_USDC_ADDRESS = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
+// Token decimals are 18 on every network. Mobile runs one network per process,
+// so this bakes the active NETWORK's value once at module load.
+export const TOKEN_DECIMALS = tokenDecimalsForNetwork(NETWORK as Network)
 
-/** Called once at app startup after ContractService fetches the registry. */
-export function setL1Addresses(addresses: { token: string; portal: string; factory: string }) {
+/**
+ * Called once at app startup after ContractService fetches the registry.
+ * `factory` is optional: it is the legacy CREATE2 stealth factory on testnet and
+ * the self-deployed OxideAccountFactory on mainnet; absent on sandbox.
+ */
+export function setL1Addresses(addresses: { token: string; portal: string; factory?: string }) {
   _l1Token = addresses.token as Address
   _l1Portal = addresses.portal as Address
-  _l1Factory = addresses.factory as Address
-  console.log(`[L1 Addresses] token=${_l1Token}, portal=${_l1Portal}, factory=${_l1Factory}`)
+  _l1Factory = addresses.factory ? (addresses.factory as Address) : null
+  console.log(
+    `[L1 Addresses] token=${_l1Token}, portal=${_l1Portal}` +
+      (_l1Factory ? `, factory=${_l1Factory}` : ""),
+  )
 }
 
 export const APP_METADATA = {

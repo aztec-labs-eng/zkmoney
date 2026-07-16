@@ -100,7 +100,6 @@ vi.mock("src/utils", async () => {
       equals: (other: any) => other?.toString?.() === "0xcomplete",
       toString: () => "0xcomplete",
     })),
-    ASSET_CONSTANTS: actual.ASSET_CONSTANTS,
   }
 })
 
@@ -156,7 +155,7 @@ describe("useAsset background-connect", () => {
 
   it("does not connect when no teeSignerSource is injected", async () => {
     const { source } = makeFakeSource()
-    const { result, unmount } = renderHook({ initialTokensToLoad: ["USDC"] })
+    const { result, unmount } = renderHook({ initialTokensToLoad: ["BOLD"] })
 
     await waitFor(() => expect(result.current.tokenService).toBeTruthy())
     await act(async () => {
@@ -171,7 +170,7 @@ describe("useAsset background-connect", () => {
 
   it("loads the signer from the source and fans it into TokenService", async () => {
     const { source } = makeFakeSource()
-    const { result, unmount } = renderHook({ initialTokensToLoad: ["USDC"], teeSignerSource: source })
+    const { result, unmount } = renderHook({ initialTokensToLoad: ["BOLD"], teeSignerSource: source })
 
     await waitFor(() => expect(result.current.tokenService).toBeTruthy())
     await waitFor(() => expect(result.current.teeSigner).toBe(FAKE_SIGNER))

@@ -122,7 +122,7 @@ vi.mock("@obsidion/front-core", () => ({
     },
   }),
   useAssetContext: () => ({
-    assets: [{ symbol: "USDC", decimals: 6, address: "0xUSDC", price: 1 }],
+    assets: [{ symbol: "BOLD", decimals: 6, address: "0xBOLD", price: 1 }],
   }),
   useAztecContext: () => ({
     obsidionWallet: { requestLocalCancel: mocks.requestLocalCancel },
@@ -157,6 +157,11 @@ vi.mock("@aztec/aztec.js/fields", () => ({
 }))
 
 vi.mock("@/config", () => ({ GOOGLE_IOS_CLIENT_ID: "test-client-id" }))
+
+// `@/wallet/config` eagerly evaluates TARGET_CHAIN = pickTargetChain() at module
+// load, which reads NETWORK from the mocked `@/config`. The component only needs
+// TOKEN_DECIMALS, so mock the module directly rather than the whole chain.
+vi.mock("@/wallet/config", () => ({ TOKEN_DECIMALS: 18 }))
 
 vi.mock("@/platform", () => ({
   createZkJwtService: () => ({

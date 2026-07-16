@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Run oxide's upstream relayer in deposits+withdrawals mode against the live
-# staging deployment (override via ENV_REGISTRY_URL), from source at the
-# vendor/oxide pin. This sweeps SIPA deposits AND finalizes zero-tip L2->L1
-# withdrawals via the Atlatl Pool — configuration only, no fork. Withdrawals
-# ride --allow-unprofitable: the relayer EOA absorbs the finalization gas, so
-# the SubsidyManager (passed from the manifest) needs no reward funding.
+# Runs oxide's upstream relayer against the local SANDBOX only. It sweeps SIPA
+# deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool, from
+# source at the vendor/oxide pin (configuration only, no fork). Production and
+# staging withdrawal finalization is run by OXIDE's own hosted relayer; this
+# script is sandbox tooling and has no production path.
+#
+# Withdrawals ride --allow-unprofitable: the relayer EOA (a local anvil key)
+# absorbs the finalization gas, so the SubsidyManager (passed from the manifest
+# as both the deposit and withdrawal subsidy-manager) needs no reward funding.
 #
 # The relayer is built and run from a SELF-CONTAINED COPY of
 # vendor/oxide/yarn-project under ./runtime (gitignored). Building it
@@ -16,48 +19,35 @@
 # directory is deliberately NOT a pnpm workspace member for the same reason.
 #
 # Usage:
-#   ./run.sh [--rebuild] [extra relayer args…]
-#   Config comes from a gitignored .env (copy .env.example and fill it in);
-#   inline env vars still override it, e.g. `L1_PRIVATE_KEY=0x… ./run.sh`,
-#   `pnpm start` (real sweeps), or `pnpm start:dry` (boot/idle, never signs).
+#   ./run.sh [--rebuild | --build-only] [extra relayer args…]
+#   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts);
+#   inline env vars still override it. Modes default to deposits-only — withdrawals
+#   need a registered enclave (RemoteTeeSigner.connect fails without one), so set
+#   OXIDE_RELAYER_MODES=deposits,withdrawals once the enclave is registered
+#   (start-servers-sandbox.sh --with-enclave does this).
 #
-#   NETWORK=sandbox switches to the local sandbox: config comes from .env.sandbox (written by
-#   deploySandboxOxide.ts) instead of .env, the manifest is the local address-registry, and modes
-#   default to deposits-only (no enclave to back withdrawals until it's registered — set
-#   OXIDE_RELAYER_MODES=deposits,withdrawals once it is).
+# Env (any of these can live in .env.sandbox instead of the command line):
+#   L1_PRIVATE_KEY         required — the relayer EOA key (a local anvil key;
+#                          any key boots with --disable-submission true)
+#   OXIDE_ENV_REGISTRY_URL required — the local sandbox manifest URL/path
+#                          (address-registry's /oxide/sandbox.json); no default,
+#                          so a missing sandbox manifest fails loudly here
+#   L1_RPC_URL             optional L1 RPC (default: http://localhost:8545)
+#   AZTEC_NODE_URL         optional Aztec node RPC (default: http://localhost:8080)
+#   RELAYER_WORKDIR        optional override for the runtime copy location
 #
-# Env (any of these can live in .env instead of the command line):
-#   L1_PRIVATE_KEY    required — the relayer EOA key (funded with Sepolia ETH
-#                     for real sweeps; any key boots with --disable-submission)
-#   SEPOLIA_RPC_URL   optional L1 RPC. Default is publicnode, which rate-limits
-#                     and rejects archive log queries — point this at your own
-#                     Alchemy/Infura endpoint for reliable sweeps.
-#   AZTEC_NODE_URL    optional v4 node RPC (default: v4.testnet.rpc.aztec-labs.com)
-#   RELAYER_WORKDIR   optional override for the runtime copy location
-#   ENV_REGISTRY_URL  optional manifest override (default: staging.json — the
-#                     operative channel; dev.json is a DIFFERENT deployment)
-#   RESOLVER_ALLOWLIST optional resolver-owner override. The default is the
-#                     staging operator EOA; like every per-deployment address
-#                     it rotates on oxide rolls — refresh from the live
-#                     registry's getResolvers() alongside the vendor pin, or
-#                     discovery scopes to a ghost and sweeps nothing.
-#
-# `--subsidy-manager` is read from the live manifest at every start — it rolls
-# with each deployment and a stale value points at a retired contract.
+# --deposit-subsidy-manager (and --withdrawal-subsidy-manager in withdrawals
+# mode) are read from the live sandbox manifest at every start — the manager
+# rolls with each deployment and a stale value points at a retired contract.
 set -euo pipefail
 
 SERVICE_DIR="$(cd "$(dirname "$0")" && pwd)"
-NETWORK="${NETWORK:-staging}"
 
-# Local secrets/overrides: auto-load a gitignored .env (KEY=value per line) so
-# L1_PRIVATE_KEY, SEPOLIA_RPC_URL, etc. stay out of the command line and shell
-# history. Values already set in the environment win, so `L1_PRIVATE_KEY=… ./run.sh`
-# still overrides the file.
-if [[ "$NETWORK" == "sandbox" ]]; then
-  ENV_FILE="${ENV_FILE:-$SERVICE_DIR/.env.sandbox}"
-else
-  ENV_FILE="${ENV_FILE:-$SERVICE_DIR/.env}"
-fi
+# Local secrets/overrides: auto-load the gitignored .env.sandbox (KEY=value per
+# line) so L1_PRIVATE_KEY etc. stay out of the command line and shell history.
+# Values already set in the environment win, so `L1_PRIVATE_KEY=… ./run.sh` still
+# overrides the file.
+ENV_FILE="${ENV_FILE:-$SERVICE_DIR/.env.sandbox}"
 if [[ -f "$ENV_FILE" ]]; then
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line#"${line%%[![:space:]]*}"}"                 # trim leading whitespace
@@ -81,24 +71,6 @@ RESOLVER_PINNED_JSON="$VENDOR/noir-projects/resolver_circuit/pinned/resolver_cir
 RESOLVER_PINNED_VK="$VENDOR/noir-projects/resolver_circuit/pinned/vk"
 RUNTIME_RESOLVER_PINNED_JSON="$WORKDIR/noir-projects/resolver_circuit/pinned/resolver_circuit.json"
 RUNTIME_RESOLVER_PINNED_VK="$WORKDIR/noir-projects/resolver_circuit/pinned/vk"
-if [[ "$NETWORK" == "sandbox" ]]; then
-  ENV_REGISTRY_URL="${OXIDE_ENV_REGISTRY_URL:?set OXIDE_ENV_REGISTRY_URL, written to .env.sandbox by deploySandboxOxide.ts}"
-else
-  ENV_REGISTRY_URL="${ENV_REGISTRY_URL:-https://d1g9k2awa2mp7i.cloudfront.net/staging.json}"
-fi
-RESOLVER_ALLOWLIST="${RESOLVER_ALLOWLIST:-0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30}"
-# The relayer's state DB is deployment-scoped: it hard-guards against a portal
-# address mismatch and refuses to reuse one deployment's DB for another. Key the
-# sqlite filename on the manifest's portal (not just its filename): switching
-# between dev.json and staging.json — or a fresh sandbox deploy that rotates the
-# portal — gets a fresh DB instead of tripping "state database deployment mismatch".
-DEPLOYMENT_PORTAL="$(node -e '
-fetch(process.argv[1]).then(r => r.json()).then(m => {
-  const v = m.versions?.[process.argv[2]]?.current?.portal
-  if (!v) throw new Error("no versions." + process.argv[2] + ".current.portal in the manifest")
-  console.log(v)
-})' "$ENV_REGISTRY_URL" "${OXIDE_VERSION:-v4}")"
-DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).${DEPLOYMENT_PORTAL:0:10}"
 
 REBUILD=0
 BUILD_ONLY=0
@@ -141,6 +113,21 @@ if [[ "$BUILD_ONLY" == "1" ]]; then
   exit 0
 fi
 
+# Required to run (not to --build-only); a missing manifest fails loudly here, not mid-run.
+ENV_REGISTRY_URL="${OXIDE_ENV_REGISTRY_URL:?set OXIDE_ENV_REGISTRY_URL, written to .env.sandbox by deploySandboxOxide.ts}"
+# The relayer's state DB is deployment-scoped: it hard-guards against a portal
+# address mismatch and refuses to reuse one deployment's DB for another. Key the
+# sqlite filename on the manifest's portal (not just its filename): a fresh
+# sandbox deploy rotates the portal, so it gets a fresh DB instead of tripping
+# "state database deployment mismatch" on a shared one.
+DEPLOYMENT_PORTAL="$(node -e '
+fetch(process.argv[1]).then(r => r.json()).then(m => {
+  const v = m.versions?.[process.argv[2]]?.current?.portal
+  if (!v) throw new Error("no versions." + process.argv[2] + ".current.portal in the manifest")
+  console.log(v)
+})' "$ENV_REGISTRY_URL" "${OXIDE_VERSION:-v4}")"
+DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).${DEPLOYMENT_PORTAL:0:10}"
+
 SUBSIDY_MANAGER="$(node -e '
 fetch(process.argv[1]).then(r => r.json()).then(m => {
   const v = m.versions?.v4?.current?.subsidyManager
@@ -150,36 +137,27 @@ fetch(process.argv[1]).then(r => r.json()).then(m => {
 echo "== manifest: $ENV_REGISTRY_URL =="
 echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="
 
-# --subsidy-manager doubles as the withdrawal SubsidyManager: the relayer's
-# --withdrawal-subsidy-manager falls back to it when unset, so withdrawals mode
-# needs no extra flag. The manager is passed for its address but left unfunded —
-# --allow-unprofitable now covers withdrawals too, so the relayer finalizes
-# zero-tip exits by absorbing the gas itself instead of drawing a subsidy reward.
-if [[ "$NETWORK" == "sandbox" ]]; then
-  # B1 baseline is deposits-only: withdrawals need a registered enclave (RemoteTeeSigner.connect
-  # would fail without one). --resolver-scope all is the relayer's own CLI default, stated
-  # explicitly. Override modes once the enclave is registered: OXIDE_RELAYER_MODES=deposits,withdrawals.
-  exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" run \
-    --env-registry "$ENV_REGISTRY_URL" --version "${OXIDE_VERSION:-v4}" \
-    --l1-rpc "${L1_RPC_URL:-http://localhost:8545}" \
-    --aztec-node "${AZTEC_NODE_URL:-http://localhost:8080}" \
-    --modes "${OXIDE_RELAYER_MODES:-deposits}" \
-    --signer env --private-key-env L1_PRIVATE_KEY \
-    --subsidy-manager "$SUBSIDY_MANAGER" \
-    --resolver-scope all \
-    --allow-unprofitable "${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}" \
-    --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.sqlite3" \
-    "$@"
-else
-  exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" run \
-    --env-registry "$ENV_REGISTRY_URL" --version v4 \
-    --l1-rpc "${SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}" \
-    --aztec-node "${AZTEC_NODE_URL:-https://v4.testnet.rpc.aztec-labs.com}" \
-    --modes deposits,withdrawals \
-    --signer env --private-key-env L1_PRIVATE_KEY \
-    --subsidy-manager "$SUBSIDY_MANAGER" \
-    --resolver-scope allowlist --resolver-allowlist "$RESOLVER_ALLOWLIST" \
-    --allow-unprofitable true \
-    --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.sqlite3" \
-    "$@"
+# The relayer CLI splits the subsidy manager into --deposit-subsidy-manager and
+# --withdrawal-subsidy-manager with no cross-fallback, so withdrawals mode
+# hard-throws without the withdrawal flag. Pass the single manifest SubsidyManager
+# as both. It is passed for its address but left unfunded — --allow-unprofitable
+# covers withdrawals too, so the relayer finalizes zero-tip exits by absorbing the
+# gas itself instead of drawing a subsidy reward. deposits-only is the baseline;
+# withdrawals additionally need a registered enclave. --resolver-scope all is the
+# relayer's own CLI default, stated explicitly.
+MODES="${OXIDE_RELAYER_MODES:-deposits}"
+ARGS=(run
+  --env-registry "$ENV_REGISTRY_URL" --version "${OXIDE_VERSION:-v4}"
+  --l1-rpc "${L1_RPC_URL:-http://localhost:8545}"
+  --aztec-node "${AZTEC_NODE_URL:-http://localhost:8080}"
+  --modes "$MODES"
+  --signer env --private-key-env L1_PRIVATE_KEY
+  --deposit-subsidy-manager "$SUBSIDY_MANAGER"
+  --resolver-scope all
+  --allow-unprofitable "${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}"
+  --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.sqlite3")
+if [[ "$MODES" == *withdrawals* ]]; then
+  ARGS+=(--withdrawal-subsidy-manager "$SUBSIDY_MANAGER")
 fi
+
+exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" "${ARGS[@]}" "$@"

@@ -264,7 +264,9 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
   async clearAll(): Promise<void> {
     await this.ensureInitialized()
 
-    this.network = Network.TESTNET
+    // Keep the constructed active network — the removes below wipe the whole
+    // keys, so resetting to a hardcoded network here would only mis-namespace
+    // subsequent reads on a non-testnet instance.
     this.artifactCache = new Map()
 
     if (this.useMemoryFallback) {

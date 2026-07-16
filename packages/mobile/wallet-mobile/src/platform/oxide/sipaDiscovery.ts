@@ -32,7 +32,7 @@ import {
 import { getGenerationSipaBroadcasterArtifact } from "./sipaBroadcasterArtifact"
 import { canonicalGenerationStack } from "@obsidion/front-core"
 
-import { PREFERRED_RESOLVER_OWNER } from "./oxideRegistrationDeps"
+import { RESOLVER_SELECTION_POLICY } from "./oxideRegistrationDeps"
 
 /** The narrow PXE surface the setup drives. Registration shape is per-generation:
  * the 4.3.0 PXE takes the combined `{ instance, artifact }`, the v5 PXE splits
@@ -90,14 +90,15 @@ export async function setupSipaDiscovery(deps: {
     publicClient as unknown as Parameters<typeof fetchSipaResolverRecords>[0],
     registry as Parameters<typeof fetchSipaResolverRecords>[1],
   )
-  // resolverSignup is permissionless, so match the gateway URL too and prefer
-  // the known Labs operator EOA — a squatter can copy every record field
-  // except the owner key.
+  // resolverSignup is permissionless, so match the gateway URL too and apply the
+  // shared per-network anti-squatter policy — a squatter can copy every record
+  // field except the owner key (testnet prefers the known operator; mainnet
+  // fails closed on ambiguity).
   const resolver = selectManifestSipaResolver(records, {
     pool,
     depositFeeStore,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
-    preferredOwner: PREFERRED_RESOLVER_OWNER,
+    ...RESOLVER_SELECTION_POLICY,
   })
   // Duck-typed like registerContractInPXE: the nightly PXE registers senders via
   // registerTaggingSecretSource; the 4.3.0 PXE via registerSender.

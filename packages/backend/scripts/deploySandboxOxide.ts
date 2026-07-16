@@ -268,6 +268,18 @@ async function deployMockNitroValidator(client: ExtendedViemWalletClient): Promi
   return address
 }
 
+// Chainlink-shaped ETH/USD feed stub: 8 decimals, $3,000 fixed answer. SubsidyManager prices via
+// PRICE_FEED.decimals() + latestRoundData(), so these set deterministic sandbox subsidy economics.
+async function deployMockPriceFeed(client: ExtendedViemWalletClient): Promise<EthAddress> {
+  const { address } = await deployL1Contract(
+    client,
+    MockV3AggregatorAbi,
+    MockV3AggregatorBytecode,
+    [8, 3000_00000000n],
+  )
+  return address
+}
+
 async function deployCanonicalEntryPoint(params: {
   walletClient: ReturnType<typeof createWalletClient>
   publicClient: ReturnType<typeof createPublicClient>
@@ -337,8 +349,15 @@ async function ensureSandboxResolver(params: {
         // The pool is the SIPA-derivation input; the URL must match the manifest or
         // selectManifestSipaResolver fails closed (pool/feeStore can match and still throw).
         if (!sameAddress(existing.depositPool, params.pool)) {
-          console.log(`Re-pointing shared resolver depositPool ${existing.depositPool} -> ${params.pool}...`)
-          await updateResolverDepositPool(walletClient as any, publicClient as any, params.registry, params.pool)
+          console.log(
+            `Re-pointing shared resolver depositPool ${existing.depositPool} -> ${params.pool}...`,
+          )
+          await updateResolverDepositPool(
+            walletClient as any,
+            publicClient as any,
+            params.registry,
+            params.pool,
+          )
         }
         if (existing.url !== params.resolverGatewayUrl) {
           console.log(
@@ -355,7 +374,12 @@ async function ensureSandboxResolver(params: {
       }
       if (existing.l2Address.toLowerCase() !== l2Address.toLowerCase()) {
         console.log(`Updating sandbox resolver L2 address ${existing.l2Address} -> ${l2Address}...`)
-        await updateResolverL2Address(walletClient as any, publicClient as any, params.registry, l2Address)
+        await updateResolverL2Address(
+          walletClient as any,
+          publicClient as any,
+          params.registry,
+          l2Address,
+        )
       }
     }
     console.log(`Sandbox resolver record already registered for ${account.address}.`)
@@ -462,7 +486,11 @@ async function deploySharedContracts(c: {
   console.log("Deploying L1 account/registry stack (shared)...")
   const publicClient = createPublicClient({ chain: foundry, transport: http(c.l1RpcUrl) })
   const deployer = privateKeyToAccount(c.relayerKey)
-  const walletClient = createWalletClient({ account: deployer, chain: foundry, transport: http(c.l1RpcUrl) })
+  const walletClient = createWalletClient({
+    account: deployer,
+    chain: foundry,
+    transport: http(c.l1RpcUrl),
+  })
   const extendedClient = createExtendedL1Client([c.l1RpcUrl], c.relayerKey, foundry)
   const owner = EthAddress.fromString(deployer.address)
 
@@ -492,7 +520,7 @@ async function deploySharedContracts(c: {
     chain: foundry,
     abi: TestERC20Abi,
     bytecode: TestERC20Bytecode,
-    args: ["USD Coin", "USDC", deployer.address],
+    args: ["BOLD", "BOLD", deployer.address],
   })
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
   const token = tokenReceipt.contractAddress
@@ -628,12 +656,7 @@ async function deployLocalOxideSandbox(params: {
   await new PoolContract(extendedClient, pool).registerPortal(portalContract.address, {
     waitForReceipt: true,
   })
-  const { address: priceFeed } = await deployL1Contract(
-    extendedClient,
-    MockV3AggregatorAbi,
-    MockV3AggregatorBytecode,
-    [8, 2500n * 10n ** 8n],
-  )
+  const priceFeed = await deployMockPriceFeed(extendedClient)
   const subsidyManager = await deploySubsidyManager(
     extendedClient,
     owner,
@@ -650,13 +673,21 @@ async function deployLocalOxideSandbox(params: {
   } = await createAztecDeploymentWallet(params.aztecNodeUrl)
   await ensureSponsoredFpcPublished({ node: deployNode, wallet, from, paymentMethod })
   const assertedTokenArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken)
+  // Mirror the L1 token's decimals (TestERC20 is 18-dp) so L1/L2 units stay aligned.
+  const l1TokenDecimals = Number(
+    await publicClient.readContract({
+      address: token,
+      abi: TestERC20Abi,
+      functionName: "decimals",
+    }),
+  )
   const { contract: l2Token } = await AssertedTokenContract.deploy(
     wallet,
     assertedTokenArtifact,
     AztecEthAddress.fromString(portalContract.address.toString()),
-    "USD Coin",
-    "USDC",
-    6,
+    "BOLD",
+    "BOLD",
+    l1TokenDecimals,
   ).send({ from: from.getAddress(), fee: { paymentMethod } })
   await portalContract.initialize(l2Token.address.toField(), { waitForReceipt: true })
   const { contract: l2SipaBroadcaster } = await SIPABroadcasterContract.deploy(wallet).send({
@@ -692,7 +723,8 @@ async function deployLocalOxideSandbox(params: {
 async function loadManifestJson(urlOrPath: string): Promise<unknown> {
   if (/^https?:\/\//i.test(urlOrPath)) {
     const res = await fetch(urlOrPath)
-    if (!res.ok) throw new Error(`adopt-shared: manifest fetch failed (${res.status}) at ${urlOrPath}`)
+    if (!res.ok)
+      throw new Error(`adopt-shared: manifest fetch failed (${res.status}) at ${urlOrPath}`)
     return res.json()
   }
   const path = resolve(urlOrPath)
@@ -915,9 +947,9 @@ deployment and only writes config from those supplied addresses.`)
         L1_RPC_URL: l1RpcUrl,
         OXIDE_ENV_REGISTRY_URL: `${hostUrl}:${port(8082)}/oxide/sandbox.json`,
         OXIDE_VERSION: version,
-        // B1 baseline is deposits-only (no enclave yet); run.sh's sandbox branch passes --modes
-        // explicitly and fetches --subsidy-manager live from this same manifest, matching the
-        // staging branch's pattern — this value documents the default, it isn't the sole source.
+        // Sandbox baseline is deposits-only (no enclave yet); run.sh passes --modes explicitly and
+        // reads the subsidy-manager live from this same manifest (as --deposit-subsidy-manager, plus
+        // --withdrawal-subsidy-manager in withdrawals mode) — this value just documents the default.
         OXIDE_RELAYER_MODES: "deposits",
         OXIDE_RELAYER_ALLOW_UNPROFITABLE: "true",
         L1_PRIVATE_KEY: env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY),

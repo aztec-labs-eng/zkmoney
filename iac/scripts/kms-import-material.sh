@@ -118,6 +118,11 @@ case "$state" in
     echo "::error::unexpected key state: $state" >&2; exit 1 ;;
 esac
 
+# GetParametersForImport and ImportKeyMaterial reject aliases (unlike
+# describe-key / get-public-key). Resolve to a concrete key ID.
+KEY_ID=$(aws kms describe-key --region "$REGION" --key-id "$KEY_ID" \
+          --query 'KeyMetadata.KeyId' --output text)
+
 # 3. Get the wrapping public key + import token. Tokens expire after
 # 24h; do the wrap+import in one shot (this script does both).
 echo "Requesting wrapping parameters..."

@@ -17,6 +17,7 @@ import { nextOperationId, PaylinkActionEnum, PaylinkService, QueueStatus } from 
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GOOGLE_IOS_CLIENT_ID } from "@/config"
+import { TOKEN_DECIMALS } from "@/wallet/config"
 import { createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/platform"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 
@@ -431,8 +432,8 @@ export function ClaimPaylinkNative({
 
   const formatAmount = useCallback(
     (amount: bigint): string => {
-      const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-      const decimals = usdcAsset?.decimals ?? 6
+      const boldAsset = assets?.find((a) => a.symbol === "BOLD")
+      const decimals = boldAsset?.decimals ?? TOKEN_DECIMALS
       const divisor = BigInt(10 ** decimals)
       const whole = amount / divisor
       const frac = amount % divisor

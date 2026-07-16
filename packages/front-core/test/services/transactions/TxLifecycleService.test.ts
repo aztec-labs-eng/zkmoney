@@ -5,30 +5,7 @@ vi.mock("src/core", async () => {
   const actual = await vi.importActual("src/core")
   return {
     ...actual,
-    ASSET_CONSTANTS: {
-      USDC: {
-        name: "USDC",
-        symbol: "USDC",
-        color: "cyan",
-        logo: "https://example.com/usdc.png",
-        price: 1.0,
-        change: 0,
-        changeAmount: 0,
-        decimals: 6,
-      },
-      ANY: {
-        name: "Unknown",
-        symbol: "??",
-        color: "gray",
-        logo: "https://example.com/unknown.png",
-        price: 1.0,
-        change: 0,
-        changeAmount: 0,
-        decimals: 18,
-      },
-    },
     DEFAULT_DECIMALS: 18,
-    USDC_DECIMALS: 6,
   }
 })
 

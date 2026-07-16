@@ -1,4 +1,5 @@
 import type { Transaction } from "@obsidion/front-core"
+import { depositAmounts } from "@obsidion/front-core"
 import { QueueStatus } from "@obsidion/core/constants"
 import type { NativeContactChatMessageDTO, NativeContactPayload } from "../../modules/native-ui"
 import type { SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
@@ -84,7 +85,7 @@ export function buildChatMessages(
         id: deposit.sipaAddress,
         dateLabel: formatDateLabel(deposit.startTime),
         timeLabel: sipaTimeLabel(deposit, status),
-        amount: `+$${formatAmount(deposit.amount)}`,
+        amount: `+$${formatAmount(depositAmounts(deposit).netDisplay)}`,
         role: transferRole("received", status),
         _ts: deposit.startTime,
       })

@@ -412,6 +412,9 @@ export class PaylinkService extends ServiceBase {
       profile: options?.profile,
       operationId: options?.operationId,
       kind: options?.kind,
+      // Forward the cancel predicate so a confirm→sign-window cancel on refund
+      // aborts before the passkey sheet (mirrors createPaylinkContract / send).
+      isCancelled: options?.isCancelled,
     })
   }
 
@@ -496,11 +499,11 @@ export class PaylinkService extends ServiceBase {
     // in every other TEE dispatch path. Gate #1 fires inside
     // `prepareDepositSubmit` before the staged batch is assembled.
     //
-    // RESIDUAL RACE (acknowledged, not mitigated): a cancel that arrives
-    // between this gate and `sendAndWait`'s internal proving / submit work
-    // will not be honored. Every other dispatch path tolerates the same
-    // race — papering over it would require pushing the gate into
-    // `wallet.sendTx` itself, which is out of scope here.
+    // A cancel arriving AFTER this gate is still honored up to the passkey sign:
+    // `isCancelled` is forwarded through `sendAndWait` into `wallet.sendTx`, where
+    // the pre-sign guard (before `createAuthWit`) aborts before the OS sheet. Two
+    // narrow residuals remain, both inherent and pre-existing: a tiny post-sign,
+    // pre-proving-scope window, and the un-abortable OS sheet once it is up.
     assertNotCancelled(options)
 
     // Route the staged deposit (sim-shape batch + `sendOpts.finalize`, which
@@ -542,6 +545,9 @@ export class PaylinkService extends ServiceBase {
         // sign/prove/submit until the UI resolves it. Already on
         // `BaseServiceMethodOptions`; behavior-neutral when absent.
         confirmGate: options?.confirmGate,
+        // Forward the cancel predicate to `wallet.sendTx`'s pre-sign guard so a
+        // confirm→sign-window cancel aborts before the passkey sheet.
+        isCancelled: options?.isCancelled,
       },
     )
 

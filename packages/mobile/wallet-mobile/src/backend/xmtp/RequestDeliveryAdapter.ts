@@ -23,7 +23,7 @@ export interface RequestDeliveryDeps {
   resolveXmtpAddress: (tag: string) => Promise<string | null>
   /** Live current-account getter — supplies requester tag + network id. */
   currentAccount: () => Promise<{ tag: string; rollupId: string } | null>
-  /** Live token metadata getter (the requested asset — currently USDC). */
+  /** Live token metadata getter (the requested asset — currently BOLD). */
   getToken: () => Promise<{ address: string; symbol?: string; decimals: number } | null>
   logger?: Pick<Console, "log" | "warn">
 }

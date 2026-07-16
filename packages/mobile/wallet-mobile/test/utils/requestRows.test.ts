@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { formatUnits } from "viem"
 import { decodeRequestInline } from "@obsidion/front-core"
 
 import {
@@ -15,7 +16,7 @@ function req(overrides: Partial<PaymentRequest>): PaymentRequest {
     id: "req-a",
     contactTag: "cyphergirl",
     amount: 50.25,
-    asset: "USDC",
+    asset: "BOLD",
     direction: "incoming",
     status: "pending",
     createdAt: NOW - 60_000,
@@ -126,10 +127,62 @@ describe("buildRequestShareUrl", () => {
     expect(packet.amountAtomic).toBe(12500000n)
     expect(packet.note).toBe("Pizza dinner")
     expect(packet.networkId).toBe("0xrollup")
+    // Legacy row (no stored decimals) → omitted, decoder treats as 6.
+    expect(packet.tokenDecimals).toBeUndefined()
+  })
+
+  it("carries the stored tokenDecimals so a re-shared link stays self-describing", () => {
+    const stored = req({
+      id: "req-link-18",
+      direction: "outgoing",
+      kind: "link",
+      contactTag: "",
+      amount: 5,
+      amountAtomic: "5000000000000000000",
+      tokenDecimals: 18,
+      networkId: "0xrollup",
+    })
+    const url = buildRequestShareUrl(stored, "honktheg00se")
+    const packet = decodeRequestInline(url!.split("#")[1])
+    expect(packet.tokenDecimals).toBe(18)
+    expect(packet.amountAtomic).toBe(5_000_000_000_000_000_000n)
   })
 
   it("returns null when networkId is missing", () => {
     expect(buildRequestShareUrl(req({ kind: "link", networkId: undefined }), "x")).toBeNull()
+  })
+})
+
+// The decode side of the link contract: PaymentLandingScreen scales a decoded
+// packet by `formatUnits(amountAtomic, tokenDecimals ?? 6)`. Exercise that exact
+// expression against real decoded packets — a modern 18-dp link at its stamped
+// decimals, and a legacy link at 6 via the `?? 6` fallback. Both must recover $5.
+describe("request-link decode → human amount", () => {
+  function decodeLink(overrides: Partial<PaymentRequest>) {
+    const stored = req({ kind: "link", contactTag: "", networkId: "0xrollup", ...overrides })
+    return decodeRequestInline(buildRequestShareUrl(stored, "honktheg00se")!.split("#")[1])
+  }
+
+  it("decodes a modern 18-dp link at its stamped decimals", () => {
+    const packet = decodeLink({
+      id: "req-modern",
+      amount: 5,
+      amountAtomic: "5000000000000000000",
+      tokenDecimals: 18,
+    })
+    expect(packet.tokenDecimals).toBe(18)
+    expect(formatUnits(packet.amountAtomic, packet.tokenDecimals ?? 6)).toBe("5")
+  })
+
+  it("decodes a legacy link (no tokenDecimals) at 6-dp via the fallback", () => {
+    const packet = decodeLink({
+      id: "req-legacy",
+      amount: 5,
+      amountAtomic: "5000000",
+      tokenDecimals: undefined,
+    })
+    expect(packet.tokenDecimals).toBeUndefined()
+    expect(formatUnits(packet.amountAtomic, packet.tokenDecimals ?? 6)).toBe("5")
   })
 })
 

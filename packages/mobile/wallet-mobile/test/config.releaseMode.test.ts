@@ -31,8 +31,8 @@ vi.mock("expo-constants", () => ({
 vi.mock("@obsidion/sdk", () => ({
   ADDRESS_REGISTRY_URL: "https://registry.example/addresses",
   AZTEC_NODE_URL: "http://localhost:8080",
-  L1_RPC_URL: { LOCAL: "http://localhost:8545" },
-  Network: { SANDBOX: "sandbox", TESTNET: "testnet" },
+  L1_RPC_URL: { LOCAL: "http://localhost:8545", MAINNET: "https://eth-mainnet.example" },
+  Network: { SANDBOX: "sandbox", TESTNET: "testnet", MAINNET: "mainnet" },
   SERVICE_PORTS: { addressRegistry: 8082 },
   TESTNET_NODE_URL: "https://testnet.example",
   // Honor the `override` arg: config.ts always passes its (now-required)
@@ -87,6 +87,11 @@ describe("config.ts release-mode assertion", () => {
     delete process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL
     delete process.env.EXPO_PUBLIC_OXIDE_VERSION
     delete process.env.EXPO_PUBLIC_DEV_MACHINE_IP
+    delete process.env.EXPO_PUBLIC_NODE_URL_MAINNET
+    delete process.env.EXPO_PUBLIC_L1_RPC_URL_MAINNET
+    delete process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET
+    delete process.env.EXPO_PUBLIC_OXIDE_VERSION_MAINNET
+    delete process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET
     if (ORIGINAL_NETWORK === undefined) {
       delete process.env.EXPO_PUBLIC_NETWORK
     } else {
@@ -206,7 +211,7 @@ describe("config.ts release-mode assertion", () => {
     )
     expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v4")
     expect(config.OXIDE_ENV_OVERRIDE?.expectedGitSha).toBe(
-      "efa76cc5bf15070ce4f0d642ae6b333f5dd99100",
+      "3e22bc848458039c94b406de93075581e00177e5",
     )
   })
 
@@ -224,7 +229,7 @@ describe("config.ts release-mode assertion", () => {
     // The shipped staging profile now carries the pinned deploy sha for the
     // boot-time drift WARN (staging is the channel that actually ships).
     expect(config.OXIDE_ENV_OVERRIDE.expectedGitSha).toBe(
-      "efa76cc5bf15070ce4f0d642ae6b333f5dd99100",
+      "3e22bc848458039c94b406de93075581e00177e5",
     )
   })
 
@@ -336,5 +341,63 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE = "true"
     setDev(false)
     await expect(importConfig()).resolves.toBeDefined()
+  })
+
+  // ─── EXPO_PUBLIC_NETWORK=mainnet (Design B: env-supplied oxide profile) ─────
+  // The mainnet profile is not a shipped OXIDE_ENV_PROFILES constant; it is
+  // supplied via EXPO_PUBLIC_OXIDE_*_MAINNET and the mainnet pointers are
+  // asserted non-empty in release so a misconfigured binary fails at config load.
+  const MAINNET_SHA = "3e22bc848458039c94b406de93075581e00177e5"
+
+  it("does NOT throw: release mainnet build with all pointers filled → resolves mainnet values", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_NETWORK = "mainnet"
+    process.env.EXPO_PUBLIC_NODE_URL_MAINNET = "https://mainnet-node.example"
+    process.env.EXPO_PUBLIC_L1_RPC_URL_MAINNET = "https://mainnet-l1.example"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "https://account.example"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/prod.json"
+    process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET = MAINNET_SHA
+    setDev(false)
+    const config = await importConfig()
+    expect(config.NETWORK).toBe("mainnet")
+    expect(config.NODE_URL).toBe("https://mainnet-node.example")
+    expect(config.L1_RPC_URL).toBe("https://mainnet-l1.example")
+    expect(config.OXIDE_ENV_OVERRIDE.manifestUrl).toBe("https://oxide.example/prod.json")
+    expect(config.OXIDE_ENV_OVERRIDE.version).toBe("v4")
+    expect(config.OXIDE_ENV_OVERRIDE.expectedGitSha).toBe(MAINNET_SHA)
+  })
+
+  it("THROWS: mainnet build with no oxide manifest pointer (Design B fail-closed)", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_NETWORK = "mainnet"
+    process.env.EXPO_PUBLIC_NODE_URL_MAINNET = "https://mainnet-node.example"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "https://account.example"
+    // fires at the profile resolver regardless of release mode
+    setDev(true)
+    await expect(importConfig()).rejects.toThrow(/requires EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET/)
+  })
+
+  it("THROWS: mainnet build with a manifest pointer but no same-sha gitSha", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_NETWORK = "mainnet"
+    process.env.EXPO_PUBLIC_NODE_URL_MAINNET = "https://mainnet-node.example"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "https://account.example"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/prod.json"
+    // EXPECTED_GIT_SHA_MAINNET intentionally unset → the manifest gate would
+    // otherwise degrade to schema-only. Fires at the profile resolver in dev too.
+    setDev(true)
+    await expect(importConfig()).rejects.toThrow(/requires EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET/)
+  })
+
+  it("THROWS: release mainnet build with an empty NODE_URL pointer", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_NETWORK = "mainnet"
+    // NODE_URL_MAINNET intentionally unset → NODE_URL === ""
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "https://account.example"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/prod.json"
+    // gitSha set so the profile resolver passes and the empty NODE_URL is what trips.
+    process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET = MAINNET_SHA
+    setDev(false)
+    await expect(importConfig()).rejects.toThrow(/Mainnet release build is missing required pointer/)
   })
 })

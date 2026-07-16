@@ -43,6 +43,13 @@ export class ObsidionWalletBackend extends ObsidionWallet {
   /** Our own Sponsored FPC address (set after deployment) */
   private ownSponsorFPCAddress: AztecAddress | null = null
 
+  /**
+   * When true, a deploy with no SponsorFPC pays from the sender's own fee juice
+   * instead of throwing. Enabled only for the mainnet minimal deploy, which
+   * skips the drainable SponsorFPC; testnet/sandbox keep the fail-loud guard.
+   */
+  private allowDirectFeeJuice = false
+
   constructor(pxe: PXE, node: AztecNode, walletOpts?: ObsidionWalletOptions) {
     super(pxe, node, walletOpts)
   }
@@ -53,6 +60,11 @@ export class ObsidionWalletBackend extends ObsidionWallet {
    */
   setOwnSponsorFPCAddress(address: AztecAddress): void {
     this.ownSponsorFPCAddress = address
+  }
+
+  /** Allow SponsorFPC-less deploys to pay from the sender's own fee juice (mainnet). */
+  setAllowDirectFeeJuice(allow: boolean): void {
+    this.allowDirectFeeJuice = allow
   }
 
   /**
@@ -84,26 +96,29 @@ export class ObsidionWalletBackend extends ObsidionWallet {
   }
 
   /**
-   * Override getDefaultSendOptions to use our own Sponsored FPC as default fee payer.
-   *
-   * This allows all transactions to automatically use our Sponsored FPC for fees
-   * once it has been deployed and set via setOwnSponsorFPCAddress().
-   *
-   * During bootstrap (before our FPC is deployed), callers must explicitly pass
-   * a fee payment method (e.g., Aztec's SponsoredFeePaymentMethod).
+   * Default fee payer for backend deploys: our own SponsorFPC once
+   * setOwnSponsorFPCAddress has been called. With no SponsorFPC it throws unless
+   * setAllowDirectFeeJuice(true) was called (the mainnet minimal deploy, which
+   * skips the drainable SponsorFPC), in which case the sender pays from its own
+   * bridged fee juice.
    *
    * @param from - The address to send from
-   * @returns The default send options with our Sponsored FPC as fee payer
-   * @throws Error if our FPC address is not set (bootstrap phase)
    */
   override async getDefaultSendOptions(from: AztecAddress): Promise<SendInteractionOptions> {
     if (!this.ownSponsorFPCAddress) {
-      // Bootstrap phase - our FPC not deployed yet
-      // Caller must explicitly pass fee payment method (Aztec's SponsoredFPC)
-      throw new Error(
-        "Own Sponsor FPC address not set. During bootstrap, pass fee payment method explicitly " +
-          "using Aztec's SponsoredFeePaymentMethod.",
-      )
+      if (!this.allowDirectFeeJuice) {
+        // testnet/sandbox always deploy a SponsorFPC; a null address here means
+        // it is missing, which bricks app boot (initFPC requires it off-mainnet).
+        // Fail loud rather than deploy into a broken registry.
+        throw new Error(
+          "Own Sponsor FPC address not set. Deploy the SponsorFPC first, or enable direct " +
+            "fee-juice payment (mainnet minimal deploy) via setAllowDirectFeeJuice.",
+        )
+      }
+      // Mainnet skips the drainable SponsorFPC: `{ from }` with no fee payer
+      // makes the base wallet select PREEXISTING_FEE_JUICE, so the sender (admin)
+      // pays from its own bridged balance.
+      return { from }
     }
 
     return {

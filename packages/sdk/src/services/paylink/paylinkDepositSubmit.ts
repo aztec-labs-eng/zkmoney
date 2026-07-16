@@ -63,10 +63,11 @@ export interface PreparedDepositSubmit {
  *     `refundPaylink`). Closes the post-prep / pre-dispatch window — the last
  *     seam before sim + TEE sign + prove start inside `wallet.sendTx`.
  *
- * Residual race: a cancel that arrives between gate #2 and `wallet.sendTx`'s
- * internal dispatch (sim / finalize / proving / node submit) won't be honored
- * — this is the same race every other TEE dispatch path tolerates, and is
- * acknowledged here rather than papered over.
+ * A cancel arriving after gate #2 is still honored up to the passkey sign:
+ * `isCancelled` threads through `sendAndWait` into `wallet.sendTx`, whose
+ * pre-sign guard (before `createAuthWit`) aborts before the OS sheet. Two narrow
+ * residuals remain, both inherent and pre-existing: a tiny post-sign,
+ * pre-proving-scope window, and the un-abortable OS sheet once it is up.
  *
  * The nullified note belongs to the SENDER (deposit transfers
  * `sender -> paylink`), so the spend-metadata resolver is the caller-

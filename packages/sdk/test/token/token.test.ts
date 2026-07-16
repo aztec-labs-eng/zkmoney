@@ -177,11 +177,11 @@ describe("TokenService (AssertedToken)", () => {
   })
 
   describe("Additional coverage tests", () => {
-    it("should expose USDC token info via TokenService.create", async () => {
+    it("should expose BOLD token info via TokenService.create", async () => {
       const tempService = await TokenService.create(wallet, userAccount)
       const tokenInfo = await tempService.fetchTokenInformation()
       expect(tokenInfo).toBeDefined()
-      expect(tokenInfo.name).toBe("USD Coin")
+      expect(tokenInfo.name).toBe("BOLD")
       // contractService is wired through TokenService.create — sanity check it's the shared instance.
       expect(contractService).toBeDefined()
       expect(sponsoredFeePaymentMethod).toBeDefined()

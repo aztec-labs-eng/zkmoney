@@ -31,7 +31,7 @@ export function makePendingHintInput(overrides: Partial<UpsertHintInput> = {}): 
     memo: "thx",
     receivedAt: 1_000,
     tokenAddress: "0xcontract",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     tokenDecimals: 6,
     ...overrides,
   }

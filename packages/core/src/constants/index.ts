@@ -22,7 +22,7 @@ export const CONTRACT_SERVICE_VERSION = "0.0.3"
 
 export const DEFAULT_CONTRACTS = {
   // The oxide-owned consolidated token+bridge contract. This is the ONLY
-  // token contract identity — "USDC" survives strictly as a display symbol
+  // token contract identity — "BOLD" survives strictly as a display symbol
   // (TOKEN_METADATA in TokenService, UI strings), never as a ContractName.
   assertedToken: "assertedToken",
   oidcKeyRegistry: "oidcKeyRegistry",
@@ -174,8 +174,26 @@ export enum Visibility {
 export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 2
 export const DEFAULT_DECIMALS = 18
-export const USDC_DECIMALS = 6
 export const FEE_JUICE_DECIMALS = 0
+
+// Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, BOLD on
+// mainnet). The resolver + fail-loud guard are retained so a future token with
+// different decimals is a single-entry change. Nothing here reads env or ambient
+// network, so this stays outside the eager-evaluation ordering contract for the
+// URL block below.
+export const TOKEN_DECIMALS_BY_NETWORK: Record<Network, number> = {
+  [Network.SANDBOX]: 18,
+  [Network.TESTNET]: 18,
+  [Network.MAINNET]: 18,
+}
+
+export function tokenDecimalsForNetwork(network: Network): number {
+  const decimals = TOKEN_DECIMALS_BY_NETWORK[network]
+  // Guard the `NETWORK as Network` casts at the call sites: an unrecognized env value would
+  // otherwise return undefined and mis-scale every amount as NaN deep in the math. Fail loud instead.
+  if (decimals === undefined) throw new Error(`tokenDecimalsForNetwork: unknown network ${network}`)
+  return decimals
+}
 
 // ── Chain ────────────────────────────────────────────────────────────
 
@@ -207,8 +225,11 @@ const _env = (name: string): string | undefined =>
 
 export const WALLET_URL = "https://app.obsidion.xyz"
 
+// export const EMAIL_REGISTRY_URL =
+//   _env("EMAIL_REGISTRY_URL") || "https://registry.obsidion.xyz/email"
+
 export const EMAIL_REGISTRY_URL =
-  _env("EMAIL_REGISTRY_URL") || "https://registry.obsidion.xyz/email"
+  _env("EMAIL_REGISTRY_URL") || "https://email-registry.zk.money/email"
 
 export const GOOGLE_CLIENT_ID =
   _env("GOOGLE_CLIENT_ID") ||
@@ -221,7 +242,7 @@ export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 // ── Registry URLs ────────────────────────────────────────────────────
 
 export const ADDRESS_REGISTRY_URL =
-  _env("ADDRESS_REGISTRY_URL") || "https://registry.obsidion.xyz/addresses"
+  _env("ADDRESS_REGISTRY_URL") || "https://addresses.zk.money/addresses/latest.json"
 export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
 
 // ── Oxide env-registry ───────────────────────────────────────────────
@@ -243,26 +264,40 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
   [Network.TESTNET]: {
     manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
     version: "v4",
-    expectedGitSha: "efa76cc5bf15070ce4f0d642ae6b333f5dd99100",
+    expectedGitSha: "3e22bc848458039c94b406de93075581e00177e5",
   },
-  // sandbox / mainnet: no manifest — the oxide code path never runs there.
+  // Only testnet has a baked default. Sandbox uses the local-smoke override;
+  // mainnet's profile is env-supplied (EXPO_PUBLIC_OXIDE_*_MAINNET, Design B),
+  // so neither is baked here.
 }
+
+// Mainnet a1 values the app supplies itself — prod.json leaves them zero/empty by
+// design. entryPoint is the canonical ERC-4337 v0.8 singleton (same address on
+// every chain); ensDomain is the naming domain the wallet composes tags under.
+// Deployment-invariant, so safe to pin here; the tradeoff is one-way — a change
+// only ships via an app release, not a manifest rotation.
+export const MAINNET_ENTRY_POINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
+export const MAINNET_ENS_DOMAIN = "zk.money"
 
 // The `dev` env profile — oxide's live v4 deployment on Sepolia. It is NOT in
 // OXIDE_ENV_PROFILES (that map holds the shipped per-network default, staging);
 // it is selected only when EXPO_PUBLIC_OXIDE_ENV=dev (wallet-mobile config.ts),
 // and the release guard blocks it from a shipped binary unless the local-smoke
 // escape hatch (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE) is set.
-// `expectedGitSha` is the FULL 40-char deploy sha of the pinned cut; the
+// `expectedGitSha` is the FULL 40-char deploy sha of the deployed STAGING cut; the
 // boot-time drift WARN (OxideEnvRegistryClient) compares the live tuple.gitSha
 // against it full-to-full. Both the shipped staging profile and this dev
-// override carry it, and the pin follows STAGING rolls — dev.json and
-// staging.json currently deploy the same cut. Re-pin both alongside
-// vendor/oxide (§5.5) per staging roll.
+// override carry that staging cut, and it moves only when staging redeploys.
+// The `vendor/oxide` pin is separate: it may sit on a NEWER deploy cut than
+// this sha when that cut is interface-identical (same contract sources → same
+// class-ids/VKs), which serves multiple live deployments from one pin (§5.5).
+// So do NOT sync these shas to the vendor pin — bump each only when its own
+// deployment rolls. dev.json may deploy a different cut, in which case a dev
+// boot fires the drift WARN by design.
 export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
   manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
   version: "v4",
-  expectedGitSha: "efa76cc5bf15070ce4f0d642ae6b333f5dd99100",
+  expectedGitSha: "3e22bc848458039c94b406de93075581e00177e5",
 }
 
 // ── Service ports ────────────────────────────────────────────────────

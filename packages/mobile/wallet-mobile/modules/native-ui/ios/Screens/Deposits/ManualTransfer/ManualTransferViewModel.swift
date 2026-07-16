@@ -3,7 +3,7 @@ import SwiftUI
 class ManualTransferViewModel: ObservableObject {
     @Published var visible: Bool = false
     @Published var depositAddress: String = ""
-    @Published var tokenSymbol: String = "USDC"
+    @Published var tokenSymbol: String = "BOLD"
     @Published var networkName: String = "Ethereum (ERC20)"
     @Published var tokenLogoUrl: String?
     @Published var isGenerating: Bool = false

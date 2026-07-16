@@ -21,7 +21,7 @@ function makeInput(overrides: Partial<BroadcastInput> = {}): BroadcastInput {
   return {
     recipientXmtpAddress: "0xrecipientxmtp",
     senderTag: "alice",
-    token: { address: "0xtoken", symbol: "USDC", decimals: 6 },
+    token: { address: "0xtoken", symbol: "BOLD", decimals: 6 },
     amountAtomic: "1000",
     networkId: NET_TEST,
     memo: "thx",

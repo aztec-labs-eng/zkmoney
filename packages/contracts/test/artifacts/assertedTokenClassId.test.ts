@@ -4,19 +4,22 @@
  * Pinned to
  *   `0x26d2d2ff2584e7ade707266aa6ac16f033c2cf54411273eb3462520b6e08455d`
  * — the LOCAL-build class id of `vendor/oxide`'s oxide_token_contract at the
- * pinned commit (`efa76cc`, oxide `main`), compiled with the same
- * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. It matches the
- * on-chain instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` (the STAGING
- * `v4.current` l2Token, same gitSha), so `VERIFY_ONCHAIN_CLASS_ID=1` passes: the
- * artifact the wallet bundles registers against the live class id.
+ * pinned commit (`a129466`, oxide `v4` tip; contract sources identical to the
+ * `c92f24e` mainnet prod cut), compiled with the same
+ * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. It matches
+ * the on-chain instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` (the STAGING
+ * `v4.current` l2Token, deployed from ancestor `3e22bc8` with identical contract
+ * sources), so `VERIFY_ONCHAIN_CLASS_ID=1` passes: the artifact the wallet
+ * bundles registers against the live class id.
  *
  * Re-pin per oxide deployment roll:
  * 1. Bump `vendor/oxide` to the new deploy commit.
  * 2. Run `pnpm build-contracts -c oxide_token_contract`.
  * 3. Run with `VERIFY_ONCHAIN_CLASS_ID=1` to confirm local-build == on-chain.
- * 4. Update `EXPECTED_CLASS_ID` + `TESTNET_ASSERTED_TOKEN_ADDRESS` to the new
- *    deploy. If they diverge with no pending redeploy, investigate (toolchain
- *    drift or a genuine source-level change).
+ * 4. Update `EXPECTED_CLASS_ID` + `TESTNET_ASSERTED_TOKEN_ADDRESS` only if the
+ *    live deployment actually moved — an interface-identical pin advance leaves
+ *    both as-is. If they diverge with no pending redeploy, investigate
+ *    (toolchain drift or a genuine source-level change).
  */
 
 import { describe, expect, it } from "vitest"
@@ -30,7 +33,7 @@ const EXPECTED_CLASS_ID =
 
 const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =
-  "0x0c3e4fc8b1b671d987fc536a7209d19b7b12b09e98933d6ccd47251b01669444"
+  "0x0f0db43c8b9fa995006f843e1c10f525f37e1193dd229ade58d08913b7bf168d"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

@@ -16,12 +16,16 @@ import {
   type OxidePortalContract,
 } from "@oxide/l1-contracts"
 import type { P256PublicKey } from "@oxide/oxide-lib/encryption.js"
-import { getContract, type Address, type Chain, type Hex, type PublicClient, type WalletClient } from "viem"
-
 import {
-  generateTestAttestation,
-  type TestAttestationFixture,
-} from "./gen_test_attestation.js"
+  getContract,
+  type Address,
+  type Chain,
+  type Hex,
+  type PublicClient,
+  type WalletClient,
+} from "viem"
+
+import { generateTestAttestation, type TestAttestationFixture } from "./gen_test_attestation.js"
 import { deployTestCertManager } from "./deploy_test_cert_manager.js"
 
 const ONE_ETH = 10n ** 18n
@@ -116,7 +120,7 @@ export async function deploySandboxOxidePortalStack(
       chain: walletClient.chain!,
       abi: TestERC20Abi,
       bytecode: TestERC20Bytecode,
-      args: ["USD Coin", "USDC", account.address],
+      args: ["BOLD", "BOLD", account.address],
     })
     const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
     testToken = tokenReceipt.contractAddress!

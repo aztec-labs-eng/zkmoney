@@ -31,7 +31,7 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { extractOxideEnvTuple } from "@obsidion/contracts"
-import { OXIDE_DEV_ENV_PROFILE } from "@obsidion/core/constants"
+import { OXIDE_DEV_ENV_PROFILE, Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { createPublicClient, createWalletClient, getContract, http, parseUnits } from "viem"
 import type { Address, Hex } from "viem"
@@ -80,7 +80,11 @@ async function main(): Promise<void> {
   const l2NodeUrl = requireEnv("L2_NODE_URL")
   const phoneAddr = requireEnv("PHONE_L2_ADDRESS")
   const amountStr = requireEnv("AMOUNT")
-  const decimals = Number(process.env.TOKEN_DECIMALS ?? "6")
+  // Targets the live dev/testnet oxide; default decimals from the per-network
+  // source (testnet), env override still wins.
+  const decimals = process.env.TOKEN_DECIMALS
+    ? Number(process.env.TOKEN_DECIMALS)
+    : tokenDecimalsForNetwork(Network.TESTNET)
   const manifestUrl = process.env.OXIDE_MANIFEST_URL ?? OXIDE_DEV_ENV_PROFILE.manifestUrl
   const version = process.env.OXIDE_VERSION ?? OXIDE_DEV_ENV_PROFILE.version
 

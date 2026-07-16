@@ -5,7 +5,7 @@ class OnchainWithdrawViewModel: ObservableObject {
     @Published var recentWallets: [OnchainWithdrawRecentWallet] = []
     @Published var balanceDisplay: String = ""
     @Published var balanceRaw: Double = 0
-    @Published var tokenSymbol: String = "USDC"
+    @Published var tokenSymbol: String = "BOLD"
     @Published var etaText: String = "~15 minutes"
 
     /// Landing mode when the screen becomes visible: "recent" (the picker,

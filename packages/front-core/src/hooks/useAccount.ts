@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react"
-import { AccountStorage, NetworkStorage, selectRecoveredMsk, canonicalGenerationStack } from "src/core"
+import {
+  AccountStorage,
+  NetworkStorage,
+  selectRecoveredMsk,
+  canonicalGenerationStack,
+} from "src/core"
 import {
   TESTNET_TIMEOUT,
   ObsidionAccount,
@@ -7,12 +12,14 @@ import {
   AUTH_TYPE,
   AlphaAuthService,
   AlphaAuthProvider,
-  buildRecoveryTxRequest,
-  ContractService,
-  DEFAULT_CONTRACTS,
-  proveTxWithProgress,
+  // Used only by the temporarily-disabled recoverSigningKey (see below):
+  // buildRecoveryTxRequest,
+  // ContractService,
+  // DEFAULT_CONTRACTS,
+  // proveTxWithProgress,
 } from "@obsidion/sdk"
-import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+// Used only by the temporarily-disabled recoverSigningKey (see below):
+// import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { useAztecContext } from "src/contexts"
 import { completeAddressWireFormat, isDefined } from "src/utils"
 import { assert } from "ts-essentials"
@@ -149,7 +156,9 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
             completeAddress: derived,
           })
           console.log(
-            `[Account restore] rewrote stored completeAddress to v5 wire form (${completeAddressWireFormat(derived)})`,
+            `[Account restore] rewrote stored completeAddress to v5 wire form (${completeAddressWireFormat(
+              derived,
+            )})`,
           )
         }
       }
@@ -255,10 +264,17 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         // The MSK comes out of credential creation, never in: mobile derives
         // it from the passkey's PRF output (regenerable at login from the
         // credential itself); the test-mode service mints its own.
-        const { authProvider, credentialId, pubkey, secretKey, prfSlot, prfAaguid, authenticatorType } =
-          await authService.createPasskey(accountName, updateStatus, {
-            mode: opts?.mode,
-          })
+        const {
+          authProvider,
+          credentialId,
+          pubkey,
+          secretKey,
+          prfSlot,
+          prfAaguid,
+          authenticatorType,
+        } = await authService.createPasskey(accountName, updateStatus, {
+          mode: opts?.mode,
+        })
 
         // No-backup acknowledgement gate (R4): a security-key wallet has no iCloud
         // backup. Fire AFTER the class is detected and BEFORE the on-chain deploy,
@@ -335,6 +351,14 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
    * The recovery entrypoint proves MSK knowledge and enables the new key on-chain.
    */
   const recoverSigningKey = async (updateStatus?: (status: string) => void): Promise<boolean> => {
+    // Temporarily disabled for the mainnet launch: recovery pays its fee through
+    // the SponsorFPC (fee_entrypoint_private), which is not deployed on mainnet.
+    // Re-enable by uncommenting the body below once SponsorFPC is available, or
+    // repoint the fee call to ObsidionFPC.
+    updateStatus?.("Recovery is temporarily unavailable.")
+    return false
+
+    /* Temporarily disabled — see note above.
     assert(obsidionWallet, "wallet not found")
     assert(authService, "authService not found")
     assert(obsidionAccount, "account not found")
@@ -459,6 +483,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       updateStatus?.(`Recovery failed: ${error instanceof Error ? error.message : "Unknown error"}`)
       return false
     }
+    */
   }
 
   return {
