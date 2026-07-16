@@ -15,8 +15,9 @@ export type CreateErrorOutcome = { kind: "message"; text: string } | { kind: "si
  * `messageFor`; everything else KEEPS its existing meaning — a cancelled sheet
  * is silent, and user-actionable plain errors (the iOS-floor "iOS 18+/26.4+
  * required" messages, account-deploy failures, the "Could not find an available
- * tag" claim error) pass through verbatim rather than being genericized. Only a
- * non-`Error` throw falls back to the caller's `fallback` string.
+ * tag" claim error) pass through verbatim rather than being genericized. A
+ * non-`Error` throw is surfaced via `describeThrown`; the caller's `fallback`
+ * string is used only when no message can be extracted.
  *
  * This is deliberately NOT a blanket "any error → generic copy" mapper:
  * comprehensive typing at the throw sites (every passkey-internal failure is a

@@ -156,12 +156,16 @@ vi.mock("@obsidion/front-core", () => ({
   usePaylink: () => ({
     createDirectPaylink: mocks.createDirectPaylink,
     refundPaylink: mocks.refundDirectPaylink,
+    paylinkService: mocks.paylinkServiceStub,
   }),
   useAssetContext: () => ({
     assets: [{ symbol: "USDC", decimals: 6, address: "0xUSDC", price: 1 }],
   }),
   useAztecContext: () => ({
     obsidionWallet: { requestLocalCancel: mocks.requestLocalCancel },
+  }),
+  useOidcKeyRegistryContext: () => ({
+    oidcKeyRegistryAddress: "0xOidcKeyRegistry",
   }),
 }))
 
