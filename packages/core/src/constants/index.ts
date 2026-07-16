@@ -323,14 +323,14 @@ export const SERVICE_PORTS = {
 // paylink Noir source changes).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x291719746f5d99d665ee82a90f40e9e09136f594f4ad2ac826dce93dde4bd795",
-  paylinkEmail: "0x0257864ac62ee38f3ec871dc6b7c9ec3349a957e5d99a40f79776612c0b2f561",
-  paylinkTwitter: "0x16732912b7e5356fa194d2b4d489aaaeab1d0735b6acee17967ad95d251bd215",
-  paylinkZKPName: "0x139f744fcde19a658b09ae12ce47dfba83a136ee4227271c674b08903b3e1c21",
+  paylinkDirect: "0x0eca3855ada81ad89329009e26bf03214d35464352231247a57286db20cd2c9c",
+  paylinkEmail: "0x1209bf33e31e35307c4d3379eb6376d054c70f61bcc9b419b115922759039a0c",
+  paylinkTwitter: "0x30566d4dab065ba99c5f9b1a4bd9f7851d2dd4184d92682e0df32e36b8d1c749",
+  paylinkZKPName: "0x049466d1aead7ea9f1e4104b3c92d05be77a8c2071f62772a47e9a931bbd7e0f",
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x26d2d2ff2584e7ade707266aa6ac16f033c2cf54411273eb3462520b6e08455d"
+  "0x0ef776f54466313877bca28ecb03824df7dccd9aa1ad5517df9b4466003df933"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
@@ -339,7 +339,7 @@ export const EXPECTED_TOKEN_CLASS_ID =
 // .deposit binds it per paylink (ULT-79); the SDK reads it to supply the deposit
 // `vkey_hash` arg. Kept in lockstep with circuits/zkJWT/target/vk/vk by Check D in
 // packages/backend/scripts/check-paylink-freshness.ts. Do NOT edit by hand.
-export const ZKJWT_VKEY_HASH = "0x136f98d8f74b85a7d2978f20a0b596f2de7ba53d419d494c4818f34d96b89c86"
+export const ZKJWT_VKEY_HASH = "0x0827c41bc7006430ab30a131eb26b559d17c4a988c78ea21f1d6539b877def2c"
 // ── END AUTO-GEN: zkjwt vkey hash ──
 
 /** UltraHonk vk field count for the zkJWT circuit (`bb write_vk` output). */
@@ -375,8 +375,8 @@ export const EXIT_BUNDLE_PROTOCOL_VERSION = 4
 // changes. Real testnet values replace these when a cutover is scheduled.
 export const GENERATIONS = [
   {
-    version: 3702081260, // sandbox/harness canonical v4 rollup (:8080, pre-upgrade)
-    status: "frozen",
+    version: 4127419662, // v4 testnet canonical v4 rollup (:8080, pre-upgrade)
+    status: "canonical",
     stack: "v4", // wallet/PXE built from the frozen sdk snapshot (sdk-mobile-v4), 4.3.0 node_* RPC
     // v4 native fork: the *_v4 dynamic frameworks (BBRN_v4 / ACVMRN_v4 / NoircAbiRN_v4),
     // acvm/noirc crates pinned to noir 1d9727a6 (v4.3.0). nativeHandles bind the
@@ -384,27 +384,27 @@ export const GENERATIONS = [
     nativeRuntime: true,
     nativeHandles: { bb: "BBRNV4", acvm: "__acvmnativeV4", noirc: "__noircabinativeV4" },
     contractServiceVersion: "0.0.2", // v4 deployed contracts live in the registry's 0.0.2 slot
-    nodeUrl: "http://localhost:8080",
+    nodeUrl: "https://v4.testnet.rpc.aztec-labs.com",
     // Sandbox/harness deploy addresses (deterministic CREATE from the scripted
     // deploy — vendor/oxide/l1-contracts/script/DeployPortal.s.sol). Pinned as
     // the KTD3 chain-verified fallback for the PoC; the real cutover sources
     // these from the on-chain registry. Re-read from the migration handoff if
     // the deploy sequence changes.
-    portalAddress: "0x8198f5d8f8cffe8f9c413d98a0a55aeb8ab9fbb7",
-    erc20Address: "0x04c89607413713ec9775e14b954286519d836fef",
+    portalAddress: "0x285DAfDa5E07f09F9716cc100175F2836ABB02eE",
+    erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     bundleAsset: "exit-v4",
-    // Canonical v4 backend runs on base ports (the app's default EXPO_PUBLIC_* set).
+    // Canonical v4 backend pins the staging tier (*.staging.zk.money). Sandbox/local
+    // overrides still win via EXPO_PUBLIC_* in wallet-mobile config.ts.
     services: {
-      addressRegistry: "http://localhost:8082",
-      emailRegistry: "http://localhost:5010",
-      fees: "http://localhost:5040",
-      accountService: "http://localhost:5060",
-      resolver: "http://localhost:5070",
+      addressRegistry: "https://addresses.staging.zk.money",
+      emailRegistry: "https://email-registry.staging.zk.money",
+      accountService: "https://account.staging.zk.money",
+      resolver: "https://d27h6gh6pews1y.cloudfront.net/{sender}/{data}.json",
     },
   },
   {
     version: 3984303557, // sandbox/harness registered v5 rollup (:8081) — re-pin from harness state/addresses.json .v5.version after each cut
-    status: "canonical", // TODO: maybe next is beter
+    status: "frozen", // TODO: maybe next is beter
     stack: "v5", // wallet/PXE built from the current @obsidion/sdk (nightly aztec_* RPC)
     // v5 native fork: the *_v5 dynamic frameworks (BBRN_v5 / ACVMRN_v5 / NoircAbiRN_v5),
     // rust-v5 crate pinned to noir c57152f9 (aztec 5.0.0-nightly.20260708). Packaged
@@ -415,8 +415,8 @@ export const GENERATIONS = [
     nodeUrl: "http://localhost:8081",
     // v5 oxide deploy (:8182/oxide/sandbox.json — portal + shared.token). Rotates with each
     // harness cut, like the v4 pins above.
-    portalAddress: "0xf953b3a269d80e3eb0f2947630da976b896a8c5b",
-    erc20Address: "0x46b142dd1e924fab83ecc3c08e4d46e82f005e0e",
+    portalAddress: "0x5DD3FF86421efB63589300EdDb7900C63AF6e95e",
+    erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
     services: {
