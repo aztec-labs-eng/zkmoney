@@ -1,8 +1,8 @@
 /**
- * Assemble the `ExitBundleRequest` (U2) from device state: the frozen manifest
- * entry (portal + version), the account + TEE keys, the L2 token, and the SIPA
- * stealth L1 recipient. Pure function of injected values (KTD4) — the request is
- * held in memory for one run and never persisted.
+ * Assemble the `ExitBundleRequest` from device state: the frozen manifest entry
+ * (portal + version), the account + TEE keys, the L2 token, and the SIPA stealth
+ * L1 recipient. Pure function of injected values — the request is held in memory
+ * for one run and never persisted.
  */
 import type { ExitBundleRequest, GenerationManifestEntry } from "@obsidion/core/types"
 
