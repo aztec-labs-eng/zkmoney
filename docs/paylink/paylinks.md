@@ -22,19 +22,16 @@ contract on L2.
 There are **four**. All share the same shape and lifecycle; they differ only in how the recipient
 proves they are allowed to claim.
 
-| Flavour          | Contract         | Identity bound     | Claim proof                        | Registry                         |
-| ---------------- | ---------------- | ------------------ | ---------------------------------- | -------------------------------- |
-| `paylinkDirect`  | `PaylinkDirect`  | none (bearer)      | none — anyone with the link claims | no                               |
-| `paylinkEmail`   | `PaylinkEmail`   | email address      | zkJWT (Google / Apple sign-in)     | yes — `OidcKeyRegistry`          |
-| `paylinkZKPName` | `PaylinkZKPName` | legal name         | zkPassport proof bundle            | yes — `ZKPassportRegistry` (TBD) |
-| `paylinkTwitter` | `PaylinkTwitter` | X / Twitter handle | zkTLS attestation                  | no                               |
+| Flavour         | Contract        | Identity bound | Claim proof                        | Registry                |
+| --------------- | --------------- | -------------- | ---------------------------------- | ----------------------- |
+| `paylinkDirect` | `PaylinkDirect` | none (bearer)  | none — anyone with the link claims | no                      |
+| `paylinkEmail`  | `PaylinkEmail`  | email address  | zkJWT (Google / Apple sign-in)     | yes — `OidcKeyRegistry` |
 
-Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email,ZKPName,Twitter}`).
+Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email}`).
 `PaylinkProcessorFactory` maps each to its processor (`DirectPaylinkProcessor`,
-`EmailPaylinkProcessor`, `NamePaylinkProcessor`, `TwitterPaylinkProcessor`).
+`EmailPaylinkProcessor`).
 
-> **Currently in the app:** only the **email** and **direct** flavours are wired into the [zk.money](http://zk.money)
-> app. The email flavour relies on a zkJWT proof that can be
+> The email flavour relies on a zkJWT proof that can be
 > [cached and reused](zkjwt-proof-caching.md), reducing repeat-verification cost.
 
 ## 2. Lifecycle
@@ -104,16 +101,12 @@ contract:
 - **`paylinkDirect`** — no proof; bearer claim.
 - **`paylinkEmail`** — zkJWT derived from a Google/Apple sign-in; verified against the committed
   packed email hash and issuer-scoped `OidcKeyRegistry`.
-- **`paylinkZKPName`** — zkPassport outer-circuit proof bundle; verified against the committed name
-  disclosure commitment.
-- **`paylinkTwitter`** — zkTLS attestation over the handle; verified against the committed
-  `SHA-256("handle")`.
 
 Claim status is derived from the paylink note's nullifier: read the deposit tx's first note hash,
 derive the app nullifier, silo it, and query the nullifier tree — present ⇒ claimed.
 
 Per-flavour claim orchestration lives in
-`paylink/claimServices/Paylink{Direct,Email,Twitter,ZKPName}ClaimService.ts`, with shared submit
+`paylink/claimServices/Paylink{Direct,Email}ClaimService.ts`, with shared submit
 helpers in `paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts`.
 
 ## 7. Known gaps & caveats
@@ -132,4 +125,4 @@ helpers in `paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts`.
 | Processors           | `packages/sdk/src/services/paylink/processors/*PaylinkProcessor.ts`            |
 | Claim services       | `packages/sdk/src/services/paylink/claimServices/Paylink*ClaimService.ts`      |
 | Deposit/claim submit | `packages/sdk/src/services/paylink/paylink{Deposit,Claim}Submit.ts`            |
-| Noir contracts       | `packages/contracts/contracts/paylink/paylink_{direct,email,zkp_name,twitter}` |
+| Noir contracts       | `packages/contracts/contracts/paylink/paylink_{direct,email}`                  |

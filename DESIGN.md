@@ -21,8 +21,8 @@ A privacy-preserving wallet that lets a user:
    recipient; oxide's relayer sweeps and the wallet lazy-claims on L2 (§2.4, §3.4.4). The user needs
    neither L1 gas nor L1 secrets.
 3. **Withdraw to L1** through the same portal.
-4. **Send to humans, not addresses** — via human-readable tags (`alice.zk.money`), email, X/Twitter
-   handle, or zkPassport-attested name. Recipients claim via JWT, zkTLS, or zkPassport proofs.
+4. **Send to humans, not addresses** — via human-readable tags (`alice.zk.money`) or email.
+   Recipients claim via a zkJWT proof, or directly from the link itself.
 5. **Pay L2 fees without holding L2 gas** — via either a simple sponsor FPC or the Obsidion FPC,
    which sponsors transactions in exchange for an App Attest-verified device approval (signed by the
    backend) or a zkPassport-cert-chain recursive proof.
@@ -45,7 +45,7 @@ rotation) or expensive (CCIP-Read stealth address generation, fee-payer rate lim
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `@obsidion/core`                 | Leaf types + constants (`Network`, contract names, service ports, AUTO-GEN'd App Attest VK base64).                                                          |
 | `@obsidion/contracts`            | Noir contract sources + codegen output + `ContractService` artifact loader.                                                                                  |
-| `@obsidion/sdk`                  | Direct contract callers plus oxide L1 read/ABI helpers used by wallet tests and withdrawal finalization: `ObsidionAccountEntrypoint`, `TokenService`, `PaylinkService`, `IdentityRegistryService`, `ClientFeeService`. |
+| `@obsidion/sdk`                  | Direct contract callers plus oxide L1 read/ABI helpers used by wallet tests and withdrawal finalization: `ObsidionAccountEntrypoint`, `TokenService`, `PaylinkService`, `ClientFeeService`. |
 | `@obsidion/front-core`           | Storage adapters, HTTP service clients, in-memory aggregators, React hooks. No contract calls of its own.                                                    |
 | `@obsidion/proving-progress`     | Standalone `EventEmitter` consumed by SDK + mobile UI to drive proving-stage UI.                                                                             |
 | `packages/backend/*`             | Four Express services (address-registry, email-registry, fees, account-service) plus deployment scripts and, for local sandbox parity, the vendored `oxide-relayer` + `resolver-service` (the SIPA-deposit sweep + L2→L1 withdrawal finalization runner — production is oxide-hosted — and the CCIP deposit-address gateway; run from source, not workspace members — §3.5) and a sandbox-only mock TEE/enclave (`mock-oxide-tee`, §3.5). The ens-gateway, bridge-relayer, and l1-bridge packages are retired; dev/staging service and CI wiring for them is removed. |
@@ -236,12 +236,10 @@ test host is `paylink.test.zk.money`, the API is `paylink.staging.zk.money`, and
 exist yet), but when prod lands, `paylink.zk.money` must serve **both** the static AASA/fallback
 here and the API's hash paths via one host's path routing.
 
-| Flavor                      | Identity → commitment                                                                            | Claim proof                                                      | Registry contract?       |
-| --------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ------------------------ |
-| **Email** (`sendToEmail`)   | `poseidon2(31-byte little-endian packed email bytes)`, fixed 3-field domain for `EMAIL_LEN = 64` | Google/Apple zkJWT; packed `iss`/`sub`/`email`/`aud` commitments | Yes (`OidcKeyRegistry`)  |
-| **zkpName** (`zkpEscrow`)   | `getDiscloseParameterCommitment(mask, "LASTNAME<<FIRSTNAME")` (zkPassport MRZ)                   | zkPassport outer-circuit proof bundle                            | Yes (`identityRegistry`) |
-| **Twitter** (`twitter_tls`) | `sha256("\"username\"")`                                                                         | zkTLS attestation over a signed Twitter API response             | No                       |
-| Direct                      | 0                                                                                                | N/A                                                              | No                       |
+| Flavor                    | Identity → commitment                                                                           | Claim proof                                                      | Registry contract?      |
+| ------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------- |
+| **Email** (`sendToEmail`) | `poseidon2(31-byte little-endian packed email bytes)`, fixed 3-field domain for `EMAIL_LEN = 64` | Google/Apple zkJWT; packed `iss`/`sub`/`email`/`aud` commitments | Yes (`OidcKeyRegistry`) |
+| Direct                    | 0                                                                                               | N/A                                                              | No                      |
 
 **Direct paylink note sync:** `PaylinkService.sync_notes` wraps PaylinkDirect's `sync_note()`
 `#[utility]` read — reconstructs the escrow contract in the PXE and runs `view_note` without
@@ -337,11 +335,6 @@ under a monotonic status guard; later payers still transfer on-chain but aren't 
 request. "Any amount" links store amount 0 and fulfil on the first payment. No backend and no new
 contract — the `paylinkStorage` API host stays untouched. (Out of scope for now: L1 fulfilment, a
 no-app web landing page, and multi/donation links.)
-
-**Pending follow-ups** documented in `docs/paylink/`:
-
-- `PaylinkService.getClaimService()` currently routes only `twitter`.
-- `CONTRACT_CLASS_IDS` has placeholders for non-twitter flavors.
 
 ### 2.4 L1↔L2 token bridge
 
@@ -603,8 +596,7 @@ artifacts. It has zero workspace deps and pulls `@aztec/*` through `peerDependen
 | `ObsidionAccountEntrypoint` (`obsidion/alpha/account/`) | Builds `TxExecutionRequest`, signs via `authProvider.getSignature()`, drives `entrypoint_contract.methods.execute`. Supports `isSetup`, `cancellable`, intent variants.   |
 | `ProvenTx`, `proveTxWithProgress`                       | Wraps proving with `proving-progress` event emission.                                                                                                                     |
 | `TokenService`                                          | `transfer`, mint, event extraction; L2 bridge side (`exitToL1Private`/withdraw, `deployBridge`).                                                                          |
-| `PaylinkService`                                        | Per-flavor `EmailPaylinkProcessor`, `ZkpNamePaylinkProcessor`, `TwitterPaylinkProcessor`; `sync_notes` (direct) wraps PaylinkDirect `sync_note()` for PXE note discovery. |
-| `IdentityRegistryService`                               | zkPassport identity registration.                                                                                                                                         |
+| `PaylinkService`                                        | Per-flavor `EmailPaylinkProcessor`, `DirectPaylinkProcessor`; `sync_notes` (direct) wraps PaylinkDirect `sync_note()` for PXE note discovery.                             |
 | `ClientFeeService`                                      | Quotes + wires `AppAttestFeePaymentMethod` / `ZKAppAttestFeePaymentMethod`.                                                                                               |
 | `OidcKeyRegistryService`                                | `OidcKeyRegistry` JWKS/aud checks — issuer-scoped `is_valid_jwk(h_iss, jwk_id)`, `is_aud_allowed` (pre-validate cached zkJWT proofs before reuse).                        |
 
@@ -2018,7 +2010,7 @@ self-contained URL (no server).
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `core`                 | —                                                                                                                            | Library has no runtime; checked transitively + via core-isolation guard.           |
 | `contracts`            | `ContractService` unit tests (Vitest); `oidc_key_registry/src/test.nr` TXE suite (`aztec test`)                              | Vitest requires `@obsidion/core` built; TXE tests run in-process, no sandbox.      |
-| `sdk`                  | `packages/sdk/test/{alpha_account,paylink,token,email,identity,obsidion-wallet,pending,testnet,token,utils,xmtp,zkPassport}` | Sandbox + Postgres required.                                                       |
+| `sdk`                  | `packages/sdk/test/{alpha_account,paylink,token,email,obsidion-wallet,pending,testnet,token,utils,xmtp}` | Sandbox + Postgres required.                                                       |
 | `front-core`           | per-class unit tests                                                                                                         | Builds sdk first transitively.                                                     |
 | `backend/*`            | per-service `vitest.config.ts`                                                                                               | `fees`, `email-registry`, `account-service`.                                       |
 | `proving-progress`     | minimal unit tests                                                                                                           | EventEmitter only.                                                                 |

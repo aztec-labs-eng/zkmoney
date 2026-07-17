@@ -164,7 +164,7 @@ scripts/
 docs/
   bridge/            — L1->L2 token bridge architecture (CEX-style, EIP-7702)
   mobile/            — Mobile build/setup guides + forked-package internals (hub: docs/mobile/README.md)
-  paylink/           — Payment link specs (email/zkPassport/twitter flavors)
+  paylink/           — Payment link specs (direct/email flavors)
   state-migration/   — State migration proposals + Obsidion Portal design
 ```
 

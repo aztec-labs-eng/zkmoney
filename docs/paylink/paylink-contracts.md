@@ -18,7 +18,7 @@ reused on-device, see `[zkjwt-proof-caching.md](zkjwt-proof-caching.md)`.
 
 - Every paylink is its own escrow contract, holding exactly **one**
   `SinglePrivateImmutable<PaylinkNote>`.
-- All four flavours — `direct`, `email`, `zkpName`, `twitter` — share the same note shape, the same
+- Both flavours — `direct` and `email` — share the same note shape, the same
   deposit/claim/refund lifecycle, and the same `paylink_note` library. **They differ only in how
   `claim` proves the caller is the intended recipient.**
 - The note is delivered **off-chain** (`MessageDelivery.OFFCHAIN`) — there is no DA cost for the
@@ -28,12 +28,10 @@ reused on-device, see `[zkjwt-proof-caching.md](zkjwt-proof-caching.md)`.
 - Funds are escrowed at deposit and released to the claimer (or refunded to the sender) by a single
   private token transfer.
 
-| Flavour   | Contract         | Commitment in `note.hash`           | Claim proof             |
-| --------- | ---------------- | ----------------------------------- | ----------------------- |
-| `direct`  | `PaylinkDirect`  | `0` (bearer — anyone with the link) | none                    |
-| `email`   | `PaylinkEmail`   | `pre_email_hash`                    | zkJWT (Google / Apple)  |
-| `zkpName` | `PaylinkZKPName` | `param_commitments[0]` (legal name) | zkPassport proof bundle |
-| `twitter` | `PaylinkTwitter` | `data_hash` of the attested handle  | zkTLS attestation       |
+| Flavour  | Contract        | Commitment in `note.hash`           | Claim proof            |
+| -------- | --------------- | ----------------------------------- | ---------------------- |
+| `direct` | `PaylinkDirect` | `0` (bearer — anyone with the link) | none                   |
+| `email`  | `PaylinkEmail`  | `pre_email_hash`                    | zkJWT (Google / Apple) |
 
 ## 2. The escrow note
 
@@ -165,31 +163,6 @@ fn claim(
 - Open TODOs and open design questions. enforce an `iat` freshness window (today the JWT's `iat` is
   verified but not bounded) this is a UX decision.
 
-### `PaylinkZKPName` — zkPassport
-
-```noir
-fn claim(circuitInputs: OuterProofInputs) {
-    verify_subproofs(circuitInputs);
-    execute_claim(self.msg_sender(), self.address, slot, circuitInputs.param_commitments[0], ctx);
-}
-```
-
-Verifies the zkPassport outer-circuit subproof bundle, then matches the disclosed **name parameter
-commitment** (`param_commitments[0]`) against `note.hash`.
-
-### `PaylinkTwitter` — zkTLS
-
-```noir
-fn claim(/* zkTLS attestation: pubkey, signature, request_url, json content, ... */) {
-    let (allowed_url_match, data_hash_field) = verify_attestation_hashing(...);
-    assert(allowed_url_match == TWITTER_URL, "Incorrect URL to Claim Payment");
-    execute_claim(self.msg_sender(), self.address, slot, data_hash_field, ctx);
-}
-```
-
-Verifies a zkTLS attestation over the X/Twitter API response, asserts it came from the expected
-`TWITTER_URL`, then matches the attested handle's `data_hash` against `note.hash`.
-
 ## 6. Refund
 
 Two refund paths, both sender-gated by `execute_refund` and both consuming the same note nullifier
@@ -222,7 +195,6 @@ These values are compile-time constants or per-paylink immutable bindings:
 | `TOKEN_ADDRESS`          | `paylink_note/src/lib.nr`     | The bound token, shared across all flavours. |
 | `oidc_key_registry`      | `PaylinkEmail` deposit arg    | Registry queried by `assert_valid`.          |
 | `vkey_hash`              | `PaylinkEmail` deposit arg    | Expected zkJWT circuit verifying-key hash.   |
-| `TWITTER_URL`            | `paylink_twitter/src/main.nr` | Expected attested API URL.                   |
 
 ## 9. Key files
 
@@ -231,6 +203,4 @@ These values are compile-time constants or per-paylink immutable bindings:
 | Shared note + logic | `packages/contracts/contracts/libs/paylink_note/src/lib.nr`         |
 | Direct              | `packages/contracts/contracts/paylink/paylink_direct/src/main.nr`   |
 | Email (zkJWT)       | `packages/contracts/contracts/paylink/paylink_email/src/main.nr`    |
-| zkpName             | `packages/contracts/contracts/paylink/paylink_zkp_name/src/main.nr` |
-| Twitter             | `packages/contracts/contracts/paylink/paylink_twitter/src/main.nr`  |
 | SDK service layer   | `packages/sdk/src/services/PaylinkService.ts` + `paylink/`          |
