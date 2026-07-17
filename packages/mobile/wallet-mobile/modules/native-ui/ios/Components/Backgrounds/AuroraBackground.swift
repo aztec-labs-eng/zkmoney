@@ -37,6 +37,6 @@ struct AuroraBackground: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Default") {
     AuroraBackground()
 }

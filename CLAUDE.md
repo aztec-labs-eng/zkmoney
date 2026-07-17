@@ -376,6 +376,12 @@ packages/mobile/
                                    # Folder-references modules/native-ui/ios/{Screens,
                                    #  Components,Theme,Shapes,Models}; zero RN/Expo/JSI
                                    #  deps. See PreviewApp/README.md.
+    Package.swift (native-ui)     # NativeUIKit: SPM overlay over the SAME ios/ sources
+                                   #  (minus Bridge/); resources via Bundle.module.
+                                   #  See modules/native-ui/README.md.
+    StorybookApp/                 # StorybookKit catalogue app (iOS 17+, swift-storybook
+                                   #  2.9.1, -all_load); auto-collects the 230 named
+                                   #  previews from NativeUIKit. ruby generate.rb.
     src/                          # Hooks, backend adapters, config, polyfills
     ios/                          # Xcode project + CRS files
 

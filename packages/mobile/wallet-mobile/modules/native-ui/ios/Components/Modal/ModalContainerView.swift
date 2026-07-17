@@ -74,7 +74,7 @@ struct ModalContainerView<Content: View>: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Visible") {
     ModalContainerView(isVisible: .constant(true)) { animateOut in
         VStack(spacing: 20) {
             Text("Modal contents")
