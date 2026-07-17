@@ -193,7 +193,10 @@ const createCustomResolver = (defaultResolver) => {
       const fs = require("fs")
       const pnpmRoot = path.resolve(__dirname, "../../../../node_modules/.pnpm")
       try {
-        const v5Dir = fs.readdirSync(pnpmRoot).find((e) => e.startsWith("@aztec+noir-contracts.js@5.0.0-nightly"))
+        // Matches both the stable pin (@5.0.0_peer-suffix) and nightly dirs; prefer
+        // stable when a stale nightly dir survives in the store.
+        const v5Dirs = fs.readdirSync(pnpmRoot).filter((e) => e.startsWith("@aztec+noir-contracts.js@5.0.0"))
+        const v5Dir = v5Dirs.find((e) => !e.includes("-nightly")) || v5Dirs[0]
         if (v5Dir) {
           const destDir = path.join(pnpmRoot, v5Dir, "node_modules/@aztec/noir-contracts.js/dest")
           const sub =
