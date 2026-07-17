@@ -36,7 +36,6 @@ AZTEC_VERSION=2.0.3 ./run-tests.sh --exclude-contract-service --exclude-zk-passp
 ### Available Options
 
 - `--exclude-contract-service`: Skip contract service tests (also skips testnet PXE)
-- `--exclude-zk-passport`: Skip zkPassport tests
 - `--use-local-artifacts`: Use local contract artifacts instead of remote ones
 - `--use-remote-artifacts`: Use remote contract artifacts (default)
 
