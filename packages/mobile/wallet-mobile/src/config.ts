@@ -239,15 +239,12 @@ const effectiveAddressRegistryUrl = ADDRESS_REGISTRY_URL || CORE_ADDRESS_REGISTR
 // (OXIDE_ENV_PROFILES[network]) — the same value the default resolution would
 // pick, now materialized eagerly so the exported profile is always concrete.
 //
-// EXPO_PUBLIC_OXIDE_VERSION optionally re-pins the stream. Remote profiles
-// (staging/dev) stay on the parity-verified lineage {v4}: other streams the
-// remote manifest exposes (v4new / v5 / mitch-* / vtest) would resolve bytecode
-// the app's class IDs don't match. Local/sandbox dual-band manifests use
-// versions.v4 / versions.v5 keys that match GENERATIONS[].stack, so both are
-// allowed there — defaulting to the canonical entry after cutover.
+// EXPO_PUBLIC_OXIDE_VERSION optionally re-pins the stream. Only the two
+// parity-verified lineages are allowed — v5 (canonical band) and v4 (frozen
+// band / dev.json): other streams the remote manifest exposes (v4new / mitch-*
+// / vtest) would resolve bytecode the app's class IDs don't match.
 const OXIDE_ENV_SELECTOR = process.env.EXPO_PUBLIC_OXIDE_ENV ?? "staging"
-const OXIDE_VERSION_ALLOWLIST: readonly string[] =
-  OXIDE_ENV_SELECTOR === "local" || OXIDE_ENV_SELECTOR === "sandbox" ? ["v4", "v5"] : ["v4"]
+const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4", "v5"]
 if (
   OXIDE_ENV_SELECTOR !== "dev" &&
   OXIDE_ENV_SELECTOR !== "staging" &&

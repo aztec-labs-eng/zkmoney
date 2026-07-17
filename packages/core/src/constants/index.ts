@@ -251,10 +251,10 @@ export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-art
 // runtime and are fetched as one atomic tuple by OxideEnvRegistryClient in
 // @obsidion/contracts.
 //
-// "v4" is oxide's designated long-lived stable stream — the one the
-// currently deployed addresses/enclave already match. The manifest's other
-// keys (vtest, mitch, alvaro) are personal dev streams: never pin those,
-// and never follow "latest".
+// "v5" is the canonical post-cutover stream (its tuple's rollupVersion matches
+// the canonical GENERATIONS entry); "v4" is the frozen band's stream, still
+// read by the migration exit. The manifest's other keys (vtest, mitch, alvaro)
+// are personal dev streams: never pin those, and never follow "latest".
 //
 // dev.json must NEVER ship in a released binary — wallet-mobile's release
 // guard throws on it in non-dev builds. staging.json is the shipped manifest;
@@ -263,8 +263,8 @@ export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-art
 export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
   [Network.TESTNET]: {
     manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
-    version: "v4",
-    expectedGitSha: "3e22bc848458039c94b406de93075581e00177e5",
+    version: "v5",
+    expectedGitSha: "77e06a28e5e48fd901ef2919ffc0531d48ddf1e6",
   },
   // Only testnet has a baked default. Sandbox uses the local-smoke override;
   // mainnet's profile is env-supplied (EXPO_PUBLIC_OXIDE_*_MAINNET, Design B),
@@ -286,8 +286,9 @@ export const MAINNET_ENS_DOMAIN = "zk.money"
 // escape hatch (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE) is set.
 // `expectedGitSha` is the FULL 40-char deploy sha of the deployed STAGING cut; the
 // boot-time drift WARN (OxideEnvRegistryClient) compares the live tuple.gitSha
-// against it full-to-full. Both the shipped staging profile and this dev
-// override carry that staging cut, and it moves only when staging redeploys.
+// against it full-to-full. This dev override carries the v4 staging cut (the
+// shipped testnet profile pins the v5 stream's own cut); each moves only when
+// its deployment rolls.
 // The `vendor/oxide` pin is separate: it may sit on a NEWER deploy cut than
 // this sha when that cut is interface-identical (same contract sources → same
 // class-ids/VKs), which serves multiple live deployments from one pin (§5.5).
