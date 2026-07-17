@@ -40,7 +40,6 @@ import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   PaylinkDirectClaimService,
   PaylinkEmailClaimService,
-  PaylinkTwitterClaimService,
   PaylinkZKPNameClaimService,
 } from "./index.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
@@ -142,9 +141,9 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * Compute commitment hash for a paylink based on its type
-   * Delegates to the appropriate processor (email, name, twitter)
-   * @param paylinkType - The type of paylink ("email", "zkp_name", "twitter")
-   * @param input - Type-specific input (email string, {firstName, lastName}, username string)
+   * Delegates to the appropriate processor (email, name)
+   * @param paylinkType - The type of paylink ("email", "zkp_name")
+   * @param input - Type-specific input (email string, {firstName, lastName})
    * @returns Promise resolving to the commitment hash as Fr
    *
    * @example
@@ -153,9 +152,6 @@ export class PaylinkService extends ServiceBase {
    *
    * // Name
    * const nameHash = await service.computeCommitmentHash("zkp_name", { firstName: "Alice", lastName: "Smith" })
-   *
-   * // Twitter
-   * const twitterHash = await service.computeCommitmentHash("twitter", "username")
    */
   public async computeCommitmentHash(
     paylinkType: ContractName,
@@ -234,10 +230,6 @@ export class PaylinkService extends ServiceBase {
         service = new PaylinkZKPNameClaimService(this.wallet, this.sender)
         break
 
-      case DEFAULT_CONTRACTS.paylinkTwitter:
-        service = new PaylinkTwitterClaimService(this.wallet, this.sender)
-        break
-
       case DEFAULT_CONTRACTS.paylinkDirect:
         service = new PaylinkDirectClaimService(this.wallet, this.sender)
         break
@@ -252,9 +244,9 @@ export class PaylinkService extends ServiceBase {
   /**
    * Claim a paylink by routing to the appropriate service based on type
    * Orchestrates the claim process by delegating to child services
-   * @param paylinkType - The type of paylink ("email", "zkp_name", "twitter")
+   * @param paylinkType - The type of paylink ("email", "zkp_name")
    * @param claimParams - Common claim parameters (secret, addresses, recipient)
-   * @param proof - Type-specific proof data (JWT for email, zkPassport for name, zkTLS for twitter)
+   * @param proof - Type-specific proof data (JWT for email, zkPassport for name)
    * @returns Promise resolving to transaction result
    *
    * @example

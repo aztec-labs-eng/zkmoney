@@ -9,7 +9,6 @@ export type { PaylinkConstructorArgs } from "./processors/BasePaylinkProcessor.j
 export { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
 export { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
 export { NamePaylinkProcessor } from "./processors/NamePaylinkProcessor.js"
-export { TwitterPaylinkProcessor } from "./processors/TwitterPaylinkProcessor.js"
 export { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
 export {
   buildPaylinkNoteView,
@@ -33,13 +32,11 @@ export type {
   DirectClaimInput,
   EmailCommitmentInput,
   NameCommitmentInput,
-  TwitterCommitmentInput,
   ClaimInput,
   EmailClaimInput,
   GoogleEmailClaimInput,
   AppleEmailClaimInput,
   NameClaimInput,
-  TwitterClaimInput,
   BaseClaimInput,
   ZkProofClaimInput,
   isZkProofClaimInput,

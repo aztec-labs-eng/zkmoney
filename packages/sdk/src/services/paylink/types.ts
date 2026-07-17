@@ -1,12 +1,9 @@
-// Pure-data paylink types whose import chains stay clean now live in
-// @obsidion/core/types. Proof-bearing types that depend on twitter
-// att_verifier_parsing or @zkpassport/utils stay here in SDK.
-//
-// Re-export the moved set so existing imports from this path keep working.
+// Paylink types that depend on SDK-local runtime references (wallet, contract, and TEE
+// types) live here. The pure-data set lives in @obsidion/core/types and is re-exported
+// below so existing imports from this path keep working.
 export {
   type EmailCommitmentInput,
   type NameCommitmentInput,
-  type TwitterCommitmentInput,
   type CommitmentInput,
   type PayLinkAsset,
   type BaseClaimInput,
@@ -24,7 +21,6 @@ import { TxReceipt, TxHash } from "@aztec/aztec.js/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
-import { AttestationFile } from "../../twitter/att_verifier_parsing/src/index.js"
 import { ProofResult } from "@zkpassport/utils/dist/esm/index.js"
 import type { MethodOptions } from "../ServiceBase.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
@@ -131,20 +127,9 @@ export interface NameClaimInput extends BaseClaimInput {
 }
 
 /**
- * Twitter claim input — raw AttestationFile direct from the zkTLS provider.
- * Parsing into ParsedHashingData happens inside TwitterPaylinkProcessor.
- */
-export type TwitterClaimInput = AttestationFile
-
-/**
  * Union type for all claim inputs
  */
-export type ClaimInput =
-  | EmailClaimInput
-  | NameClaimInput
-  | TwitterClaimInput
-  | DirectClaimInput
-  | ZkProofClaimInput
+export type ClaimInput = EmailClaimInput | NameClaimInput | DirectClaimInput | ZkProofClaimInput
 
 export function isZkProofClaimInput(proof: ClaimInput): proof is ZkProofClaimInput {
   if (typeof proof !== "object" || proof === null || !("zkProof" in proof)) return false

@@ -7,7 +7,6 @@ import { EMAIL_LEN, poseidon2HashPackedString } from "../../src/email/utils.js"
 import { DEFAULT_CONTRACTS, hashAndTruncate, ZKPassportHelper } from "../../src/index.js"
 import { ZKJWT_VKEY_HASH } from "../../../core/src/constants/index.js"
 import { getDiscloseParameterCommitment } from "@zkpassport/utils"
-import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 describe("PaylinkService Encryption and URL Tests", () => {
@@ -268,95 +267,6 @@ describe("PaylinkService Encryption and URL Tests", () => {
       ).rejects.toThrow("Name input must be an object")
     })
 
-    // same for this, need to think of some failure cases here
-    it("deals with twitter commitment", async () => {
-      const input = { username: "niallinio" }
-      const commitment = await service.computeCommitmentHash(
-        DEFAULT_CONTRACTS.paylinkTwitter,
-        input,
-      )
-      expect(commitment).toBeDefined()
-
-      // Processor normalizes to quoted format to match Twitter API JSON response
-      const quotedUsername = `"${input.username}"`
-      const usernameBytes = Buffer.from(quotedUsername, "utf8")
-      const usernameHash = sha256(usernameBytes)
-      const usernameFr = Fr.fromBufferReduce(Buffer.from(usernameHash))
-      expect(usernameFr.toString()).toBe(commitment.toString())
-    })
-
-    it("deals with twitter commitment with quotes", async () => {
-      // Quotes are stripped before hashing — all these should produce sha256("niallinio")
-      const input = { username: '"niallinio"' }
-      const commitment = await service.computeCommitmentHash(
-        DEFAULT_CONTRACTS.paylinkTwitter,
-        input,
-      )
-      expect(commitment).toBeDefined()
-
-      // The processor strips then re-adds double quotes to match Twitter API format
-      const usernameBytes = Buffer.from('"niallinio"', "utf8")
-      const usernameHash = sha256(usernameBytes)
-      const usernameFr = Fr.fromBufferReduce(Buffer.from(usernameHash))
-      expect(usernameFr.toString()).toBe(commitment.toString())
-
-      // deals with input as a string (no quotes)
-      const input2 = "niallinio"
-      const commitment2 = await service.computeCommitmentHash(
-        DEFAULT_CONTRACTS.paylinkTwitter,
-        input2,
-      )
-      expect(commitment2.toString()).toBe(commitment.toString())
-
-      // trailing quote is stripped
-      const input3 = { username: "niallinio'" }
-      const commitment3 = await service.computeCommitmentHash(
-        DEFAULT_CONTRACTS.paylinkTwitter,
-        input3,
-      )
-      expect(commitment3.toString()).toBe(commitment.toString())
-    })
-
-    it("inserts non string input", async () => {
-      const input = { username: 123 }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, input as any),
-      ).rejects.toThrow("Username must be a string")
-
-      const input2 = { username: [1, 2, 3] }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, input2 as any),
-      ).rejects.toThrow("Username must be a string")
-
-      const input3 = { username: { name: "John" } }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, input3 as any),
-      ).rejects.toThrow("Username must be a string")
-
-      const input4 = { username: 19281938n }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, input4 as any),
-      ).rejects.toThrow("Username must be a string")
-    })
-
-    it("inserts empty string input", async () => {
-      const input = { username: "" }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, input as any),
-      ).rejects.toThrow("Username must not be empty")
-
-      const input2 = { username: null }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, input2 as any),
-      ).rejects.toThrow("Username must be a string")
-
-      const input3 = { username: undefined }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, input3 as any),
-      ).rejects.toThrow("Username must be a string")
-    })
-
-    // TODO: some cases for the twitter name hash and some failure cases
   })
 
   describe("Getting contract name for type", () => {
@@ -372,9 +282,6 @@ describe("PaylinkService Encryption and URL Tests", () => {
 
       const name2 = service.getContractNameForType(DEFAULT_CONTRACTS.paylinkZKPName)
       expect(name2).toBe(DEFAULT_CONTRACTS.paylinkZKPName)
-
-      const name3 = service.getContractNameForType(DEFAULT_CONTRACTS.paylinkTwitter)
-      expect(name3).toBe(DEFAULT_CONTRACTS.paylinkTwitter)
     })
 
     it("should throw error for unsupported paylink type", () => {
@@ -524,25 +431,6 @@ describe("PaylinkService Encryption and URL Tests", () => {
       expect(() =>
         service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
       ).toThrow("until_claimable must be greater than from_claimable")
-    })
-
-    it("should get correct constructor arguments for twitter paylink", async () => {
-      const twitterInput = {
-        amount: 1000000n,
-        hash: Fr.random(),
-        token: await AztecAddress.random(),
-        from_claimable: 0n,
-        until_claimable: 1000n,
-      }
-      const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkTwitter, twitterInput)
-      expect(args).toHaveLength(5)
-      expect(args).toEqual([
-        twitterInput.amount,
-        twitterInput.hash,
-        twitterInput.from_claimable,
-        twitterInput.until_claimable,
-        twitterInput.token,
-      ])
     })
   })
 })
