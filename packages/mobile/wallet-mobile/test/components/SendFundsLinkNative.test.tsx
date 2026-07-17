@@ -141,6 +141,9 @@ vi.mock("@obsidion/proving-progress", () => ({
 }))
 
 vi.mock("@obsidion/front-core", () => ({
+  TransactionStorage: {
+    get: () => ({ getTransactions: () => Promise.resolve([]) }),
+  },
   TxLifecycleService: {
     getInstance: () => ({
       startTrackingTx: mocks.startTrackingTxImpl,
