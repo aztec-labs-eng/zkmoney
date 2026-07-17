@@ -856,20 +856,25 @@ pill renders natively on iOS 26+). Its glass material follows the trait collecti
 `blurEffect` prop, so the app is pinned dark app-wide (`UIUserInterfaceStyle=Dark` / Expo
 `userInterfaceStyle: "dark"`) — that keeps the bar, and every other system surface (keyboards,
 alerts, share sheets), dark under a light-mode device; the app's own colours are all hard-coded dark
-regardless. It shows three tabs that each navigate to a real screen: **Home**
-(`index`), **Send** (`payments`, the existing "New payment" landing), and **Receive** (`receive`,
-the new "Receive money" page). This replaced an earlier custom SwiftUI glass-pill overlay
+regardless. It shows four tabs that each navigate to a real screen: **Home**
+(`index`), **Send** (`payments`, the existing "New payment" landing), **Receive** (`receive`,
+the new "Receive money" page), and **Activity** (`activity`, a real tab since the 2026-07-16 UI
+review surfaced it from behind the Home header's history icon, which remains as a shortcut).
+This replaced an earlier custom SwiftUI glass-pill overlay
 (`NativeTabBarView` → `TabBarContentView`/`TabBarShell`, mounted over a JS `Tabs` navigator with
 `tabBar={() => null}`) once Send and Receive became real pages instead of modal launchers — the
 custom bar existed only to backport the iOS-26 look and to support modal-launching tabs, both now
 moot. `NativeTabs` cannot host a hidden-but-navigable tab (a `hidden` trigger throws on navigation),
-so **Activity, Profile, and Settings are promoted out of the `(tabs)` group into the root
+so **Profile and Settings are promoted out of the `(tabs)` group into the root
 `app/_layout.tsx` Stack** — they're pushed _over_ the tabs (reached from the Home header: avatar →
-Profile, history → Activity, bell → Notifications), and `UserProfileProvider` /
+Profile, bell → Notifications), and `UserProfileProvider` /
 `BottomSheetProvider` were lifted to the root layout so those screens can still read them. Profile
 gained a nav-bar back chevron (a new native `onBack` event → `router.back()`) now that it no longer
-relies on the overlay bar to exit; Activity's back was rewired from a tab-relative
-`navigation.navigate("index")` to `router.back()`. The unfunded Home leads with a "Get your first
+relies on the overlay bar to exit. Activity lives at `app/(tabs)/activity.tsx` (its ViewModel now
+split into `Screens/Activity/ActivityViewModel.swift` per the ExpoView convention), hides its nav
+back chevron as a tab (`showBack: false`), and gained pull-to-refresh with a visible native
+spinner: the shared `PullToRefreshAnchor` + `isRefreshing`/`onRefresh` bridge props, following
+Home's pattern. The unfunded Home leads with a "Get your first
 funds in / Receive funds" card that navigates to the Receive page; the funded Home shows
 the transactions list. The Send and Receive pages are one shared React screen,
 **`PaymentLandingScreen`** (`src/components/`), parameterised by a `variant: "send" | "receive"`
@@ -902,9 +907,12 @@ run independent `useInlineAddContact` instances since both native views are moun
 single glass card — a pill over a signless amount ("$0" muted → typed value white) under the stacked
 contact header: `FlowMode='request'` shows a mirrored "Request" pill, and
 `'send'` shows a non-mirrored "Send ↗" pill with a `Balance: $X` /
-`MAX` row above the card and a pink amount + "You don't have enough balance." helper when the amount
-exceeds the balance (the CTA stays an active gradient per Figma but tapping it no-ops while
-overspent). The CTAs read "Request money" / "Send money". On both screens the bottom action tray
+`MAX` row above the card. Overspend gating rides a `balanceLoaded` bridge prop (assets-fetch
+completion from `useBalance`, so a genuine $0 account still gates rather than hiding behind a
+never-loading asset): while the balance is unknown the CTA stays active and a tap rides the
+send-readiness wait below, and once loaded any amount above the balance paints the amount pink,
+shows a "You don't have enough balance." helper leading-aligned beneath the balance row, and
+disables the CTA. The CTAs read "Request money" / "Send money". On both screens the bottom action tray
 (the CTA + quick-fill chips) rides a rounded-top solid panel (`AppTheme.background`, top corners
 only) that is shown only while the amount field is focused — it rises from the keyboard; when the
 field is unfocused the panel fades out and the CTA floats on the screen with no surface behind it.
@@ -956,6 +964,21 @@ legacy From/To layout via `.transfer`): "Received" pill + the signless amount + 
 gradient-bordered "Request from" card + a Date / Fees / Transaction ID / Status (Completed, green
 dot) card + a "See all N transactions" footer that navigates to Activity (the `onSeeAllTransactions`
 bridge event).
+
+**Send readiness (ULT-391 screen 21).** `startSend` never surfaces a bare service-unavailable
+alert. Its one fast-fail invariant is `!flowContact` (reset to the amount step); missing
+account/token services are treated as still-initializing: `startSend` mints its attempt token
+first, then polls a latest-value ref of `{obsidionAccount, tokenService, sendToken}` (250ms, up to
+15s), bailing silently if the user cancels the attempt, and on timeout routes into the confirm
+sheet's existing `failed` state with retryable copy ("Your wallet is still getting ready. Please
+try again in a moment."). The pipeline also has no dependency on a loaded `boldAsset`: token
+identity comes from `resolveAssetConstants(NETWORK).BOLD` plus `tokenService.tokenAddress`, and the
+lazy-start speculative-prepare arm gate drops its balance dependency (the prepare fingerprint's
+asset component is the constant `"BOLD"`), so speculation is not blocked by a slow balance fetch.
+Upstream, front-core `useAsset` retries a failed init with exponential backoff (4s doubling to a
+60s cap) and re-drives the first asset load on retry, so one rejected init cannot leave
+`tokenService` or the balance empty for the rest of the session; a failed asset refresh keeps the
+last known assets instead of fabricating an empty list.
 
 The **transaction list** — the Home recent-activity card (`HomeTransactionsCard`) and the
 full-screen `ActivityView`, both rendering one shared `ActivityListRow` — was redesigned to the
@@ -1029,8 +1052,11 @@ intact, so the two eth-deposit UXs coexist until a later unification. The first 
 **`NativeReceiveEthAddress`** (frame 7406-7052), inverts the old ordering so the one-time-address
 screen is the entry and the wallet picker becomes a card on it (not the entry): a purple→cyan
 "Privacy by default" gradient card (a bundled shield-eye illustration + "this address can't be
-linked to your @tag"), a card showing the fresh single-use SIPA address (truncated `0x…(…)…`) with
-Token (BOLD) + Network (Ethereum (ERC20)) rows, a glass **Share** + gradient **Copy** pair, an "or"
+linked to your @tag"), a card showing the fresh single-use SIPA address (truncated first 8 +
+`...` + last 6) beside an inline copy button (a real button riding the same first-tap warning gate
+as the big Copy) and a regenerate button (`onRefreshTap`, re-resolving a fresh single-use address
+via the existing CCIP path; the abandoned record stays watched by the deposit sync loop), with
+Token (BOLD) + Network (Ethereum) rows, a glass **Share** + gradient **Copy** pair, an "or"
 divider, a "Connect your mobile wallet" card (→ the wallet picker), and an "Additional information"
 section. The three one-time-address warnings (Risk of loss / changes every time / keep single use)
 live in one reusable `OneTimeAddressInfoCard` shared between this section and the first-tap warning
@@ -1118,7 +1144,8 @@ mark.
 
 The Receive page's "Via payment link" card opens a dedicated **Receive-money-via-link flow** (frames
 7406-7050 form / 7406-7051 result) — the requester-side payment-link surface: a shareable link that
-lets _anyone_ pay the user's `@tag`, with an OPTIONAL amount + note and a 7/15/30/60-day expiry.
+lets _anyone_ pay the user's `@tag`, with an OPTIONAL amount + note and an expiry picked from
+7/30-day presets, a dev-only "~5 min (test)" row, or a "Custom…" sheet taking 1 to 365 days.
 This is the **inverse** of the send-side escrow paylink (§2.3, `SendFundsLinkNative` → `usePaylink`
 / `PaylinkService`, where the _sender_ locks funds for a recipient to _claim_); a receive link locks
 no funds and deploys no contract. Per a scope decision (2026-06-18) this milestone is
@@ -1129,7 +1156,8 @@ paylink-backend write and no on-chain escrow** — what happens when someone _op
 routing via a resolver) is deferred, matching the deferred-delivery scope used across the
 receive/request flow. The flow is one native view, **`NativeReceiveMoneyLink`**, with an internal
 `form` / `result` step (a single screen whose content swaps, not a multi-screen stack — the
-`ScreenNavBar` ("Receive money via link") + privacy banner persist across the step), wrapped in
+`ScreenNavBar` ("Request money by paylink", the app's first user-facing "paylink", paired with the
+send side's "Send money by paylink") + privacy banner persist across the step), wrapped in
 `ModalContainerView` and driven by the `useReceiveMoneyLink` step machine + a
 `ReceiveMoneyLinkNative` wrapper mounted on `PaymentLandingScreen` as an absoluteFill sibling (a
 `useOverlayVisibility` slot added to both tab-bar aggregate lists, mirroring
@@ -1138,15 +1166,17 @@ purple→cyan gradient card reusing the `privacy-shield-eye` illustration + "Pri
 "This is a one-time unique address. It can't be linked to your zk.money @tag."), a "New payment
 link" card (Your address `<tag>.zk.money` / Token BOLD / Network Ethereum (ERC20)), an optional
 amount
-($10/$25/$50 quick chips + a custom `$`field), an optional note, and a "Link expiration" dropdown that reuses the shared`PaymentLinkExpiration`7/15/30/60-day enum — over a Back / gradient "Create link" pair. The form's amount/note/expiry are entered natively and emitted via the`onCreateLink`bridge event; the hook formats them (amount → "$N" or "Any amount", expiry → "N days") and flips to the result. The **result** (7406-7051) shows the same banner, a "Share link to get paid" header with the truncated underlined link (the`ChainLinkIconShape`glyph), the gradient-masked QR (the shared`QRCodeCard`, given a new `showLabel:
-false`option so the link sits above the code per Figma instead of in the card footer), a details card (Amount / Note / Expiry duration), a glass **Share** + gradient **Copy link** pair, and an "Additional information" section (Link expiry — the "About the resolver" info point was dropped); Copy and Share run in React via`expo-clipboard`and React Native`Share`. Nav-back pops result → form (edit & regenerate) then form → close. New bundled assets follow the exact-Figma rule: template SVG glyphs `icon-{shield-user,calendar-close,arrow-down-s}-line`(the banner shield reuses the existing`privacy-shield-eye`
+($10/$25/$50 quick chips + a custom `$`field), an optional note, and a "Link expiration" selector (plain `Int` days, no longer the shared `PaymentLinkExpiration` enum: 7/30-day preset rows, a "~5 min (test)" row gated by a `showTestExpiryOption` bridge prop exactly like the send side since the 0-day sentinel only maps to a real 5-min window in dev builds, and a "Custom…" row opening a small docked sheet with a numberPad "Number of days" field clamped to 1...365) — over a Back / gradient "Create link" pair. The form's amount/note/expiry are entered natively and emitted via the`onCreateLink`bridge event; the hook formats them (amount → "$N" or "Any amount"; expiry → the coarsest fitting unit with correct plurals: "N day(s)" at a day or more, "N hour(s)" below a day, "N min(s)" below an hour) and flips to the result. The **result** (7406-7051) shows the same banner, a "Share link to get paid" header with the truncated underlined link (the`ChainLinkIconShape`glyph), the gradient-masked QR (the shared`QRCodeCard`, given a new `showLabel:
+false`option so the link sits above the code per Figma instead of in the card footer), a details card (Amount / Note / Expiry duration), a glass **Share** + gradient **Copy link** pair, and no separate info section (the result fits one viewport per ULT-391 screen 14; the expiry explainer moved into the details card as an `icon-question-line` disclosure on the Expiry row that expands inline); Copy and Share run in React via`expo-clipboard`and React Native`Share`. Nav-back pops result → form (edit & regenerate) then form → close. Switching tabs away closes the flow (a `useFocusEffect` blur cleanup in `PaymentLandingScreen` resets the receive-link overlay), so returning always lands on a fresh form. New bundled assets follow the exact-Figma rule: template SVG glyphs `icon-{shield-user,calendar-close,arrow-down-s}-line`(the banner shield reuses the existing`privacy-shield-eye`
 raster).
 
 The Send page's "Via payment link" card opens the redesigned **Send-money-via-link flow** (frames
 7585-10551/10671 create form / 7585-11728 result) — the send-side escrow paylink (§2.3,
 `SendFundsLinkNative` → `usePaylink` / `usePaylinkEmail` / `PaylinkService`, which locks the
 _sender's_ BOLD for a recipient to _claim_, email-protectable and refundable) re-skinned onto the
-same "money via link" visual language as the receive-money-link flow above. Confirmed product
+same "money via link" visual language as the receive-money-link flow above. Its rendered
+`ScreenNavBar` title is "Send money by paylink" on both the form and success steps, the terminology
+pair of the receive side's "Request money by paylink". Confirmed product
 decision (2026-06-19, AskUserQuestion): this drives the **real escrow paylink**, not a request link
 — so the entire escrow logic, the cancel/refund orchestration (`useInFlowCancel` ×2 + the
 symbol-guarded pre-mint windows), and the proving handoff in `SendFundsLinkNative.tsx` are
@@ -1159,16 +1189,14 @@ create flow directly too (both formerly routed through that intro sheet). The fl
 (`PaymentLinkAmountView`) shows the shared `OnchainPrivacyBanner`, a "Create your payment link" card
 (Your address `<tag>.zk.money` / Token BOLD / Network Ethereum (ERC20)), a **required** amount
 ($10/$25/$50 chips + a custom `$`field — the Figma "(optional)" label is dropped since an escrow can't lock $0, so the CTA gates on amount > 0), an optional note, the shared`PaymentLinkExpiration`7/15/30/60-day dropdown, and a **Protect payment → Require email to claim** toggle + email field (email-only; the X-handle binding stays hidden) — over a Back / gradient "Create link" pair that fires `onSendTap(amount, note, expirationDays, protectionEnabled, "email", email)` straight into `createDirectPaylink`/`createEmailPaylink`. With no confirm dwell to overlap, nothing arms a lazy-start speculative prepare in this flow: the shared `useLazyPrepare` hook's **eager path** (`resolveConfirm()` with nothing armed) hands the runner an already-resolved SDK confirm gate, so the create starts on the tap while keeping the hook's single-flight drain guard. The result (`PaymentLinkSuccessStep`, rewritten from the old `ActivityTransactionDetailSheet`wrapper) shows the banner, a "Share link to send payment" header with the link +`ChainLinkIconShape` + copy glyph, the gradient-masked QR (`QRCodeCard`, `showLabel:
-false`), a details card (Amount face value / Note / Expiry duration / Validation = the bound email when protected), a glass **Share** + gradient **Copy link** pair, an "Additional information" section (*Link expiry* — the send-adapted *About the link* info point was dropped). It carries **no reclaim/refund affordance**: a paylink is reclaimable only after its expiry (the escrow gates `refund_pre_claim`/`refund_post_claim` on the claim window, and the create flow sets `from_claimable = creation`), and this result always shows a just-created — hence still-active, non-expired — link, so reclaiming lives on the transaction detail sheet instead. The note is **display-only** (round-trips via the`onSendTap` `note`field into`successDetail`; not written on-chain). A new bridge `userAddress`prop (from`PaymentLandingScreen`'s `currentUserTag`) feeds the "Your address" row, and `successDetail`gained`note`+`expiryDuration`fields. Tab-bar hiding is already covered by`PaymentLandingScreen`'s `useOverlayVisibility` (`sendLinkVisible`is in the aggregate). **Proving + success animations (2026-06-26, frames 8208-6529 create-loading / 8208-6746 link-ready):** the create flow's`sending`/`success` states are no longer a full-screen circular spinner — they render as two bottom-sheet overlays floating over the *dimmed* create form (`SendFundsLinkContentView`, all native — the `step`plumbing and the entire TS abort/refund orchestration are unchanged; the old per-second`provingElapsed` counter is no longer shown, the Cancel pill being a self-contained native countdown now). While proving, a **"Creating link…"** sheet plays a looping zk-proof Lottie (`generating-zk-proof`) above a gradient **"Cancel (Ns)"** pill with a single leading spinner — the exact Figma loading glyph (Remix `loader-4-line`, a 270° open ring, bundled as `icon-loader-4-line`and continuously rotated, replacing the system`ProgressView`); the same tap still fires `onBack`→ the abort path. The "(Ns)" is a **fixed 40s countdown** (a rough proving estimate, owned natively by`PaylinkProvingSheet`via a`@State` `Timer.publish`so it survives parent re-renders), clamping to a plain "Cancel" at 0. It **pauses while the native passkey/WebAuthn signing modal is up** — a user-paced manual step that shouldn't burn the estimate:`MobileAlphaAuthService.createSignFn`brackets the passkey assertion with new`provingProgress.emitSigningStart()`/`emitSigningEnd()` events (`signing-start`/`signing-end`, fired in a `try/finally`), which `SendFundsLinkNative`relays into a`signing`bridge prop the sheet reads as`paused`. (Test-account ECDSA signing never routes through that passkey path, so the countdown simply runs.) On success a one-shot **"Link ready"** checkmark Lottie (`transaction-sent`) plays once and auto-advances to the `PaymentLinkSuccessStep`result via Lottie's completion callback (a 3.5s timer is a fallback for a missed completion), gated on a genuine`sending
+false`), a details card (Amount face value / Note / Expiry duration / Validation = the bound email when protected), a glass **Share** + gradient **Copy link** pair, an "Additional information" section (*Link expiry* — the send-adapted *About the link* info point was dropped). It carries **no reclaim/refund affordance**: a paylink is reclaimable only after its expiry (the escrow gates `refund_pre_claim`/`refund_post_claim` on the claim window, and the create flow sets `from_claimable = creation`), and this result always shows a just-created — hence still-active, non-expired — link, so reclaiming lives on the transaction detail sheet instead. The note is **display-only** (round-trips via the`onSendTap` `note`field into`successDetail`; not written on-chain). A new bridge `userAddress`prop (from`PaymentLandingScreen`'s `currentUserTag`) feeds the "Your address" row, and `successDetail`gained`note`+`expiryDuration`fields. Tab-bar hiding is already covered by`PaymentLandingScreen`'s `useOverlayVisibility` (`sendLinkVisible`is in the aggregate). **Proving + success animations (2026-06-26, frames 8208-6529 create-loading / 8208-6746 link-ready):** the create flow's`sending`/`success` states are no longer a full-screen circular spinner — they render as two bottom-sheet overlays floating over the *dimmed* create form (`SendFundsLinkContentView`, all native — the `step`plumbing and the entire TS abort/refund orchestration are unchanged; the old per-second`provingElapsed` counter is no longer shown, the Cancel pill being a self-contained native countdown now). While proving, a **"Creating link…"** sheet shows a plain white spinner (a scaled `ProgressView`; the looping zk-proof Lottie was disliked in the 2026-07-16 UI review and its asset removed) above a gradient **"Cancel (Ns)"** pill with a single leading spinner — the exact Figma loading glyph (Remix `loader-4-line`, a 270° open ring, bundled as `icon-loader-4-line`and continuously rotated, replacing the system`ProgressView`); the same tap still fires `onBack`→ the abort path. The "(Ns)" is a **fixed 40s countdown** (a rough proving estimate, owned natively by`PaylinkProvingSheet`via a`@State` `Timer.publish`so it survives parent re-renders), clamping to a plain "Cancel" at 0. It **pauses while the native passkey/WebAuthn signing modal is up** — a user-paced manual step that shouldn't burn the estimate:`MobileAlphaAuthService.createSignFn`brackets the passkey assertion with new`provingProgress.emitSigningStart()`/`emitSigningEnd()` events (`signing-start`/`signing-end`, fired in a `try/finally`), which `SendFundsLinkNative`relays into a`signing`bridge prop the sheet reads as`paused`. (Test-account ECDSA signing never routes through that passkey path, so the countdown simply runs.) On success a one-shot **"Link ready"** checkmark Lottie (`transaction-sent`) plays once and auto-advances to the `PaymentLinkSuccessStep`result via Lottie's completion callback (a 3.5s timer is a fallback for a missed completion), gated on a genuine`sending
 →
-success`transition so the refund flow's return to`success`never replays it. Both animations are bundled into`NativeUI.bundle` (`Animations/\*.json`in`NativeUI.podspec`) and drawn through a `lottie-ios` (`s.dependency
+success`transition so the refund flow's return to`success`never replays it. The success animation is bundled into`NativeUI.bundle` (`Animations/\*.json`in`NativeUI.podspec`) and drawn through a `lottie-ios` (`s.dependency
 'lottie-ios'`) wrapper gated behind `#if
-canImport(Lottie)`, so the standalone PreviewApp — which links no Lottie — still compiles each sheet with a static gradient placeholder (no `generate.rb`rerun, no new`.swift` files). The **refund** proving (`refunding`step, now reached only from the transaction detail sheet's reclaim flow via `RefundFlowProvider` — the create result no longer surfaces a reclaim CTA) reuses the same`PaylinkProvingSheet`chrome over the dimmed screen — a "Cancelling link…" title above the same looping zk-proof Lottie + "Cancel (Ns)" pill (the legacy full-screen circular spinner`refundingView`was removed) —`PaylinkProvingSheet`takes a`title`+ cancel-accessibility-id so create and refund share one component. **Proving-animation fill (2026-06-29):** the`generating-zk-proof`Lottie bakes its own rounded`white@10%` card inside an oversized transparent canvas, so the bundled asset was canvas-trimmed to that card (`354×380
+canImport(Lottie)`, so the standalone PreviewApp — which links no Lottie — still compiles each sheet with a static gradient placeholder (no `generate.rb`rerun, no new`.swift` files). The **refund** proving (`refunding`step, now reached only from the transaction detail sheet's reclaim flow via `RefundFlowProvider` — the create result no longer surfaces a reclaim CTA) reuses the same`PaylinkProvingSheet`chrome over the dimmed screen — a "Cancelling link…" title above the same plain spinner + "Cancel (Ns)" pill (the legacy full-screen circular spinner`refundingView`was removed) —`PaylinkProvingSheet`takes a`title`+ cancel-accessibility-id so create and refund share one component. **Animation slot:** `PaylinkAnimationSheet`'s `animationName` is optional; every proving sheet passes nil and renders the plain spinner, while a set name renders the bundled Lottie in the 160×164 card slot (a `contentFillsFrame` flag drops the sheet's own card + inset for assets that bake their own). **Success-animation fill:** the`transaction-sent`Lottie bakes its own rounded`white@10%` card (no opaque full-canvas backdrop), so its bundled copy is canvas-trimmed to that card (`354×380
 →
-201×207`, re-centred via the single root null) and `PaylinkAnimationSheet`gained a`contentFillsFrame`flag (passed by`PaylinkProvingSheet`) that drops the now-redundant SwiftUI card + 10pt inset, letting the proving animation fill its `160×164`slot instead of floating small inside a double card. **Success-animation fill (2026-06-30):** the success`transaction-sent`Lottie was redesigned to match — the new asset bakes the same rounded`white@10%` card and drops the old opaque sharp-cornered full-canvas black backdrop, so its bundled copy is now canvas-trimmed the identical way (`354×380
-→
-201×207`, re-centred via the single root null reusing the proving asset's exact crop offset) and `PaylinkLinkReadySheet`passes`contentFillsFrame:
-true`too. The "Link ready" / "Money received" checkmark now fills its`160×164`slot exactly like the proving animation instead of floating small inside a double card. (The designer's untrimmed`354×380`drop is the source of truth; the trim is applied to the bundled`NativeUI.bundle`
+201×207`, re-centred via the single root null) and `PaylinkLinkReadySheet`passes`contentFillsFrame:
+true`. The "Link ready" / "Money received" checkmark fills its`160×164`slot instead of floating small inside a double card. (The designer's untrimmed`354×380`drop is the source of truth; the trim is applied to the bundled`NativeUI.bundle`
 copy only, mirroring the proving asset.)
 
 A paylink the recipient opens — via deeplink or the manual **"Claim a link"** entry — surfaces the
@@ -1231,8 +1259,8 @@ for testing deeplinks without a verified AASA), but nothing emits it anymore.
 
 **Inline claim (2026-06-29).** The claim no longer leaves the modal for a full-screen Aurora
 takeover: tapping **Accept** swaps the confirm sheet for a dedicated **loading view that mirrors the
-link-creation proving sheet** — the send flow's `PaylinkProvingSheet` (the looping
-`generating-zk-proof` Lottie + a gradient **Cancel** button carrying the shared `PaylinkSpinner` and
+link-creation proving sheet** — the send flow's `PaylinkProvingSheet` (a plain white
+spinner + a gradient **Cancel** button carrying the shared `PaylinkSpinner` and
 a `Cancel (Ns)` countdown that **pauses while the passkey/WebAuthn modal is up**), titled
 "Claiming…". The countdown + spinner live entirely in that shared sheet; the confirm step's **Close
 / Accept** buttons are unchanged (no disabled/spinner state). The countdown-pause is wired like the
@@ -1649,7 +1677,10 @@ Liquid-Glass platter behind every `.sheet` that `presentationBackground(.clear)`
 background composites in front of the glass, not instead of it — a `.red` background fills solid,
 `.clear` shows the glass through). **Custom-overlay sheets via `SheetSurface`** (the onboarding
 sheets, Receive, AddContact, OnchainTransfer, the QR-share sheet) wrap their content in the
-`SheetSurface` base (slim handle + `sheetSurface` card + 24pt corners + drop shadow) and add side
+`SheetSurface` base (`sheetSurface` card + 24pt corners + drop shadow; the slim handle is opt-in
+via `showsHandle`, defaulted on but passed `false` by every sheet with no real drag gesture, per
+the ULT-391 review rule that a visible grab bar must actually drag: the OnboardingV3 Welcome
+sheets, the RequestPay review sheet, and the paylink-claim confirm sheet) and add side
 (12pt) + bottom (`safeAreaInset + 12pt`) margins in their scrim/slide-up host so the card floats.
 Its `corners` parameter is `.all` (the floating default) or `.top` (square bottom, for a
 flush-docked card) — `.top` is no longer used by any product sheet now that all sheets float.
@@ -1724,6 +1755,22 @@ and `ReceiveDetailSheet` (already a back arrow) had its stale "Close" label corr
 Full-screen pages where "back" is semantically wrong (onboarding/story welcome + verify screens, the
 QR scanner) keep their exit/close (×) affordance, and the `ActivityTxDetailHeader` (now removed)
 needed no change. New bottom sheets should use `floatingSheet`.
+
+**Unified error modal (ULT-391 screens 27/29/35).** User-facing errors surface through one
+app-wide surface instead of per-screen `Alert.alert`s and raw red overlay text: a **`NativeErrorModal`**
+Expo view (`Screens/Shared/ErrorModal/` + `Bridge/Shared/NativeErrorModal*`) mounted once by
+`ErrorModalHost` in the root `app/_layout.tsx` (the `PaylinkClaimMount` precedent). Any TS catch
+block calls `showErrorModal({title, message, detail, context})` from `src/errors/errorModal.ts`, a
+module-level emitter, so call sites need no context/provider; the card shows **OK** plus a
+**Report** button that pre-fills a diagnostic payload (title/message/context/timestamp/app
+version/network) into the system share sheet via `src/errors/shareErrorReport.ts`, the same path
+now wired to the Home balance-error banner's Report button. Adopted so far by the
+Receive-from-Ethereum and SIPA deposit flows (their error `Alert.alert` sites) and by paylink-create
+generic failures in `SendFundsLinkNative`; the paylink form's inline red slot stays reserved for
+pre-dispatch validation messages. Confirmation-style alerts with button callbacks (reset-app etc.)
+must NOT migrate: the modal deliberately has no confirm/cancel semantics. Errors raised before the
+host mounts are buffered and flushed on mount, and concurrent errors queue behind the visible card
+(Alert.alert semantics) instead of replacing it; boot keeps its own `NativeBootLoadingView` UI.
 
 **Unclaimed-paylink detail + cancel-from-history (2026-06-26).** Tapping an outgoing "Sent via link"
 row in the transaction list opens `ActivityTransactionDetailSheet` in its paylink form (Figma
@@ -1807,7 +1854,7 @@ confirm-tap handler, and `sending`/`success` reuse `PaylinkProvingSheet`/`Paylin
 instead of resubmitting — the confirm gate stays re-armable on a pre-hand-off failure, but a
 post-hand-off failure must never trigger a second send for a transfer the network may still land.
 
-**Immediate decline + result sheet + reactivity.** Decline has no confirmation step: `useDeclineRequest` flips the stored row then fire-and-forgets `RequestBroadcaster.signalDeclined`, and both the Home card and row actions funnel into it. The resulting "Request declined!" tile is `NativeRequestResultSheet`, whose `"sent"` variant (a generic success Lottie) also backs the Remind row action's "Reminder sent!" confirmation — the accept path's own "Money sent!" instead renders inside the RequestPay sheet's success step, above. It is driven by a root `RequestResultProvider` that follows the `RefundFlowProvider` precedent: state (title, variant, a monotonic `nonce`) lives in one root context, but the native sheet renders per-tab (Home and Activity each host their own `NativeRequestResultSheetView`) rather than as a single root-mounted modal, keeping z-index/overlay stacking local to the screen that triggered it. Each `show()` bumps `nonce`, and both hosts key the view on it (`key={nonce}`) so React remounts the sheet on every call — back-to-back results each get a fresh one-shot auto-dismiss instead of reusing a stale native view. `RequestStorage` gained a module-level change emitter (`subscribeToRequestChanges`/`notifyChanged`, firing after every write); `usePaymentRequests` subscribes so the Home card and both row feeds appear on an XMTP arrival and vanish on decline/fulfill/cancel without polling.
+**Immediate decline + result sheet + reactivity.** Decline has no confirmation step: `useDeclineRequest` flips the stored row then fire-and-forgets `RequestBroadcaster.signalDeclined`, and both the Home card and row actions funnel into it. The resulting "Request declined" tile is `NativeRequestResultSheet` (a neutral glass-circle X that fades in rather than sliding up, auto-dismissing after 1.8s or on any tap, over the same `#030303@0.75` scrim as the RequestPay steps so the swap does not jump backdrop luminance), whose `"sent"` variant (a generic success Lottie) also backs the Remind row action's "Reminder sent!" confirmation — the accept path's own "Money sent!" instead renders inside the RequestPay sheet's success step, above. It is driven by a root `RequestResultProvider` that follows the `RefundFlowProvider` precedent: state (title, variant, a monotonic `nonce`) lives in one root context, but the native sheet renders per-tab (Home and Activity each host their own `NativeRequestResultSheetView`) rather than as a single root-mounted modal, keeping z-index/overlay stacking local to the screen that triggered it. Each `show()` bumps `nonce`, and both hosts key the view on it (`key={nonce}`) so React remounts the sheet on every call — back-to-back results each get a fresh one-shot auto-dismiss instead of reusing a stale native view. `RequestStorage` gained a module-level change emitter (`subscribeToRequestChanges`/`notifyChanged`, firing after every write); `usePaymentRequests` subscribes so the Home card and both row feeds appear on an XMTP arrival and vanish on decline/fulfill/cancel without polling.
 
 #### 3.4.3 a1 gasless onboarding (client)
 
