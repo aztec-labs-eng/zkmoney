@@ -198,6 +198,10 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         // manifest; sandbox keeps the frozen registry's /oxide/sandbox.json fallback.
         frozenManifestUrl:
           NETWORK === Network.SANDBOX ? undefined : OXIDE_ENV_OVERRIDE.manifestUrl,
+        // Anchor-state witnesses are cached the first time they're fetched — the node
+        // prunes the freeze block's world state within hours, and the cache lets a
+        // later proving run still succeed.
+        witnessCache: asyncStorageAdapter,
         toDeviceUrl,
         // The refund recipient = the user's own v5 SIPA address (gated on the Registry being on
         // the canonical rollup); bound into the escape proof. The stealth EOA stays the signer.

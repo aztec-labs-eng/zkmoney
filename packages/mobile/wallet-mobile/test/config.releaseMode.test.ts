@@ -210,28 +210,28 @@ describe("config.ts release-mode assertion", () => {
       "https://d1162cdsa8f9md.cloudfront.net/dev.json",
     )
     expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v4")
-    expect(config.OXIDE_ENV_OVERRIDE?.expectedGitSha).toBe(
-      "3e22bc848458039c94b406de93075581e00177e5",
-    )
+    const { OXIDE_DEV_ENV_PROFILE } = await vi.importActual<
+      typeof import("@obsidion/core/constants")
+    >("@obsidion/core/constants")
+    expect(config.OXIDE_ENV_OVERRIDE?.expectedGitSha).toBe(OXIDE_DEV_ENV_PROFILE.expectedGitSha)
   })
 
   it("staging (unset) → the shipped per-network profile is materialized (no undefined)", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     setDev(true)
     const config = await importConfig()
-    const { OXIDE_ENV_PROFILES } = await vi.importActual<typeof import("@obsidion/core/constants")>(
-      "@obsidion/core/constants",
-    )
-    expect(config.OXIDE_ENV_OVERRIDE).toEqual(
-      OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES],
+    const { OXIDE_ENV_PROFILES, GENERATIONS } = await vi.importActual<
+      typeof import("@obsidion/core/constants")
+    >("@obsidion/core/constants")
+    expect(config.OXIDE_ENV_OVERRIDE.manifestUrl).toBe(
+      OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES]?.manifestUrl,
     )
     expect(config.OXIDE_ENV_OVERRIDE.manifestUrl).toContain("staging.json")
-    // The shipped staging profile pins the canonical v5 stream + its deploy sha
-    // for the boot-time drift WARN (staging is the channel that actually ships).
-    expect(config.OXIDE_ENV_OVERRIDE.version).toBe("v5")
-    expect(config.OXIDE_ENV_OVERRIDE.expectedGitSha).toBe(
-      "77e06a28e5e48fd901ef2919ffc0531d48ddf1e6",
-    )
+    // Band + drift-WARN sha derive from the canonical GENERATIONS entry (same rule boot uses),
+    // so the manifest tuple always matches the booted rollup across cutover.
+    const canonical = GENERATIONS.find((g) => g.status === "canonical")!
+    expect(config.OXIDE_ENV_OVERRIDE.version).toBe(canonical.stack)
+    expect(config.OXIDE_ENV_OVERRIDE.expectedGitSha).toBe(canonical.expectedGitSha)
   })
 
   it("staging (explicit) → the same shipped per-network profile", async () => {
@@ -242,8 +242,8 @@ describe("config.ts release-mode assertion", () => {
     const { OXIDE_ENV_PROFILES } = await vi.importActual<typeof import("@obsidion/core/constants")>(
       "@obsidion/core/constants",
     )
-    expect(config.OXIDE_ENV_OVERRIDE).toEqual(
-      OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES],
+    expect(config.OXIDE_ENV_OVERRIDE.manifestUrl).toBe(
+      OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES]?.manifestUrl,
     )
   })
 
@@ -287,10 +287,13 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
     setDev(true)
     const config = await importConfig()
-    // Version defaults to GENERATIONS canonical stack (v5 post-cutover), not a hardcoded "v4".
+    const { GENERATIONS } = await vi.importActual<typeof import("@obsidion/core/constants")>(
+      "@obsidion/core/constants",
+    )
+    // Version defaults to the GENERATIONS canonical stack, not a hardcoded band.
     expect(config.OXIDE_ENV_OVERRIDE).toEqual({
       manifestUrl: "http://localhost:8082/oxide/sandbox.json",
-      version: "v5",
+      version: GENERATIONS.find((g) => g.status === "canonical")?.stack,
       expectedGitSha: undefined,
     })
   })

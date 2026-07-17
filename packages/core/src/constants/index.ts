@@ -261,10 +261,12 @@ export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-art
 // dev.json is reachable only via the local-smoke escape hatch in
 // wallet-mobile's config.ts (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE).
 export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
+  // `version` and `expectedGitSha` here are FALLBACKS: wallet-mobile derives both from the
+  // canonical GENERATIONS entry (same rule boot uses), so the manifest band always matches the
+  // booted rollup and cutover needs no edit here. Per-band shas live on the GENERATIONS entries.
   [Network.TESTNET]: {
     manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
     version: "v5",
-    expectedGitSha: "77e06a28e5e48fd901ef2919ffc0531d48ddf1e6",
   },
   // Only testnet has a baked default. Sandbox uses the local-smoke override;
   // mainnet's profile is env-supplied (EXPO_PUBLIC_OXIDE_*_MAINNET, Design B),
@@ -298,7 +300,7 @@ export const MAINNET_ENS_DOMAIN = "zk.money"
 export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
   manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
   version: "v4",
-  expectedGitSha: "3e22bc848458039c94b406de93075581e00177e5",
+  expectedGitSha: "3dd39afd8d8a5ad62f35f5520b2145c4d506897d",
 }
 
 // ── Service ports ────────────────────────────────────────────────────
@@ -391,8 +393,10 @@ export const GENERATIONS = [
     // the KTD3 chain-verified fallback for the PoC; the real cutover sources
     // these from the on-chain registry. Re-read from the migration handoff if
     // the deploy sequence changes.
-    portalAddress: "0x285DAfDa5E07f09F9716cc100175F2836ABB02eE",
+    portalAddress: "0x390C2e7B91A5A687aA4FecC2feaC4F1cB59dc120",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
+    // Deploy sha of the staging v4 oxide cut; the exit WARNs if the live manifest drifts.
+    expectedGitSha: "3dd39afd8d8a5ad62f35f5520b2145c4d506897d",
     bundleAsset: "exit-v4",
     // Canonical v4 backend pins the staging tier (*.staging.zk.money). Sandbox/local
     // overrides still win via EXPO_PUBLIC_* in wallet-mobile config.ts.
@@ -416,6 +420,8 @@ export const GENERATIONS = [
     nodeUrl: "https://v5.testnet.rpc.aztec-labs.com",
     portalAddress: "0x5DD3FF86421efB63589300EdDb7900C63AF6e95e",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
+    // Deploy sha of the staging v5 oxide cut (drift-WARN comparator when v5 is the active band).
+    expectedGitSha: "77e06a28e5e48fd901ef2919ffc0531d48ddf1e6",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
     services: {

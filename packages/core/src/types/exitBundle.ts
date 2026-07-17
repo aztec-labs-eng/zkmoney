@@ -143,6 +143,13 @@ export interface GenerationManifestEntry {
   erc20Address?: string
   /** Exit-bundle asset name (frozen entries), e.g. "exit-v4". */
   bundleAsset?: string
+  /**
+   * Full 40-char deploy sha of this band's oxide cut. Two WARN-only consumers compare it against
+   * the live manifest's `versions.<stack>.current.gitSha`: the boot-time env-profile drift WARN
+   * (the shipped testnet profile sources its sha from the canonical entry) and the v4 exit's
+   * manifest fetch. Never fatal — an exit must not brick on a redeploy.
+   */
+  expectedGitSha?: string
   /** Per-generation backend service URLs (frozen entries); routed to by the active generation. */
   services?: GenerationServices
   /**

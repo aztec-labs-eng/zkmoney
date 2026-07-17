@@ -63,6 +63,11 @@ export interface DeviceV4ProverDeps {
    * the frozen band's local registry route (/oxide/sandbox.json).
    */
   frozenManifestUrl?: string
+  /** Persistent KV caching anchor-state witnesses before the node prunes them. */
+  witnessCache?: {
+    getItem(key: string): Promise<string | null>
+    setItem(key: string, value: string): Promise<void>
+  }
   /** localhost → dev-machine rewrite for physical devices. */
   toDeviceUrl: (url: string) => string
   /**
@@ -102,9 +107,16 @@ async function fetchFrozenEnclaveUrl(deps: DeviceV4ProverDeps): Promise<string> 
   if (!res.ok)
     throw new Error(`v4 exit: frozen oxide manifest fetch failed (${res.status}) at ${url}`)
   const manifest = (await res.json()) as {
-    versions?: Record<string, { current?: { enclaveUrl?: string } }>
+    versions?: Record<string, { current?: { enclaveUrl?: string; gitSha?: string } }>
   }
-  const enclaveUrl = manifest.versions?.v4?.current?.enclaveUrl
+  const current = manifest.versions?.v4?.current
+  const pinned = deps.frozen.expectedGitSha
+  if (pinned && current?.gitSha && current.gitSha !== pinned) {
+    console.warn(
+      `[v4exit] frozen manifest gitSha ${current.gitSha} != pinned ${pinned} — oxide redeployed the v4 band since this build's pins were cut`,
+    )
+  }
+  const enclaveUrl = current?.enclaveUrl
   if (!enclaveUrl)
     throw new Error("v4 exit: frozen oxide manifest has no versions.v4.current.enclaveUrl")
   return deps.toDeviceUrl(enclaveUrl)
@@ -161,6 +173,7 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     simulator,
     network: deps.network,
     contractOptions: deps.contractOptions,
+    witnessCache: deps.witnessCache,
     // The frozen registry slot — the runtime builds its own ISOLATED in-memory
     // storage from it (shared mobile storage caches the canonical addresses).
     contractServiceVersion: deps.frozen.contractServiceVersion ?? "0.0.2",

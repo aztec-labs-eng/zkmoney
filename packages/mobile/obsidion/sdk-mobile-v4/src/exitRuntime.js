@@ -18,6 +18,7 @@
  * so proof material and the portal wrapper stay in one realm through submission.
  */
 import { createLogger } from "@aztec/foundation/log"
+import { makeFetch } from "@aztec/foundation/json-rpc/client"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Contract } from "@aztec/aztec.js/contracts"
@@ -57,6 +58,63 @@ const READ_ONLY_L1_KEY = "0x0000000000000000000000000000000000000000000000000000
 
 const ARCHIVE_RESOLVE_ATTEMPTS = 10
 const ARCHIVE_RESOLVE_DELAY_MS = 3_000
+
+// Anchor-state witnesses decay: the node serves historical world state only for a rolling
+// window (~80 blocks) behind its tip, while the freeze anchor is fixed forever. Persist each
+// witness response the first time it is fetched so a later run — after the node has pruned
+// the anchor state — can still build the proof. Only these three methods are cached; every
+// other read comes from the block store, which never prunes.
+const ANCHOR_WITNESS_METHODS = new Set([
+  "node_getBlockHashMembershipWitness",
+  "node_getLowNullifierMembershipWitness",
+  "node_getNoteHashMembershipWitness",
+])
+
+/**
+ * JSON-RPC fetch with a persistent read-through cache over the anchor-witness methods.
+ * Keys include the full params (anchor hash / reference block), so entries are naturally
+ * scoped to one freeze; a re-freeze produces new keys. Empty and error responses are
+ * never cached — a witness miss must stay retryable.
+ */
+function makeWitnessCachingFetch(cache) {
+  const realFetch = makeFetch([1, 2, 3], false)
+  const keyFor = (req) => `v4exit_witness:${req.method}:${JSON.stringify(req.params)}`
+  return async (host, body, extraHeaders = {}, noRetry) => {
+    const requests = Array.isArray(body) ? body : [body]
+    const hits = new Map()
+    for (const req of requests) {
+      if (!ANCHOR_WITNESS_METHODS.has(req.method)) continue
+      const stored = await cache.getItem(keyFor(req))
+      if (stored !== null) hits.set(req.id, JSON.parse(stored))
+    }
+    const missResponses = new Map()
+    let headers
+    const misses = requests.filter((r) => !hits.has(r.id))
+    if (misses.length > 0) {
+      const real = await realFetch(host, misses, extraHeaders, noRetry)
+      headers = real.headers
+      const arr = Array.isArray(real.response) ? real.response : [real.response]
+      for (const resp of arr) missResponses.set(resp.id, resp)
+      for (const req of misses) {
+        const resp = missResponses.get(req.id)
+        if (
+          ANCHOR_WITNESS_METHODS.has(req.method) &&
+          resp &&
+          resp.error === undefined &&
+          resp.result != null
+        ) {
+          await cache.setItem(keyFor(req), JSON.stringify(resp.result))
+        }
+      }
+    }
+    const response = requests.map((req) =>
+      hits.has(req.id)
+        ? { id: req.id, jsonrpc: "2.0", result: hits.get(req.id) }
+        : missResponses.get(req.id),
+    )
+    return { response, headers: headers ?? new Headers() }
+  }
+}
 
 // Mirror of aztec-nr NoteStage::SETTLED — any note read out of the note store lives in the tree.
 const NOTE_STAGE_SETTLED = 3
@@ -198,7 +256,9 @@ async function refundableFromCandidates(portal, candidates) {
 }
 
 export async function createV4ExitRuntime(args) {
-  const node = createAztecNodeClient(args.nodeUrl)
+  const node = args.witnessCache
+    ? createAztecNodeClient(args.nodeUrl, {}, makeWitnessCachingFetch(args.witnessCache))
+    : createAztecNodeClient(args.nodeUrl)
   const pxeConfig = Object.assign(getPXEConfig(), {
     proverEnabled: true,
     dataDirectory: args.dataDirectory,
@@ -351,13 +411,48 @@ export async function createV4ExitRuntime(args) {
         console.warn(`[v4exit] escrow unit skipped (build failed): ${err?.message ?? "unknown"}`)
       }
     }
+    const anchorBlockNumber = await freezeAnchorBlockNumber()
     for (const unit of built) {
+      if (anchorBlockNumber != null && unit.candidates.length) {
+        unit.candidates = await dropPostAnchorCandidates(unit.candidates, anchorBlockNumber, unit.key)
+      }
       unit.notes = unit.candidates.length
         ? await refundableFromCandidates(portal, unit.candidates)
         : []
     }
     units = built
     return units
+  }
+
+  /** The freeze anchor's block number, or null while the portal isn't frozen yet. */
+  async function freezeAnchorBlockNumber() {
+    const frozenRoot = await portal.getFreezeArchive()
+    if (frozenRoot.equals(Fr.ZERO)) return null
+    const block = await node.getBlockByArchive(frozenRoot)
+    return block ? Number(block.number) : null
+  }
+
+  // The portal freezes at the PROVEN checkpoint boundary, which trails the pending chain —
+  // notes created after that anchor block are outside the escape door: the freeze archive
+  // cannot contain them, so they can never prove nor be refunded. Drop them from candidates
+  // so they neither poison the unit's proof (ancestry hint failure) nor hold its landed
+  // flip hostage on a nullifier that will never be spent.
+  async function dropPostAnchorCandidates(candidates, anchorBlockNumber, unitKey) {
+    const kept = []
+    for (const c of candidates) {
+      const eff = await node.getTxEffect(c.note.creationTxHash)
+      const blockNum = eff ? Number(eff.l2BlockNumber) : null
+      if (blockNum != null && blockNum <= anchorBlockNumber) {
+        kept.push(c)
+      } else {
+        console.warn(
+          `[v4exit] unit ${unitKey}: dropping note of ${c.note.amount.toBigInt()} created at ` +
+            `block ${blockNum ?? "?"} — after the freeze anchor (${anchorBlockNumber}); ` +
+            `not exitable via the escape door`,
+        )
+      }
+    }
+    return kept
   }
 
   async function ensureUnits() {

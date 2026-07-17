@@ -103,6 +103,15 @@ export interface CreateV4ExitRuntimeArgs {
   contractServiceVersion: string
   /** Stored paylink rows to exit as escrow units (decode-gated by the wiring layer). */
   paylinkDescriptors?: V4PaylinkDescriptor[]
+  /**
+   * Persistent KV for anchor-state witness responses. The node prunes the freeze anchor's
+   * world state within hours of the freeze; witnesses fetched while it is still servable
+   * are cached here so later proving runs survive the pruning.
+   */
+  witnessCache?: {
+    getItem(key: string): Promise<string | null>
+    setItem(key: string, value: string): Promise<void>
+  }
 }
 
 export function createV4ExitRuntime(args: CreateV4ExitRuntimeArgs): Promise<V4ExitRuntime>

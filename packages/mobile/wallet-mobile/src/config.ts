@@ -329,7 +329,15 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
         `network with a shipped profile (testnet) or set EXPO_PUBLIC_OXIDE_ENV=dev/local.`,
     )
   }
-  return shipped
+  // Band follows the same canonical-generation rule boot uses, so the manifest tuple (pool,
+  // resolver, l2Token) can never disagree with the booted rollup. Per-band drift-WARN shas live
+  // on the GENERATIONS entries; the shipped profile's own values are the last-resort fallback.
+  const version =
+    process.env.EXPO_PUBLIC_OXIDE_VERSION ||
+    GENERATIONS.find((g) => g.status === "canonical")?.stack ||
+    shipped.version
+  const band = GENERATIONS.find((g) => g.stack === version)
+  return { ...shipped, version, expectedGitSha: band?.expectedGitSha ?? shipped.expectedGitSha }
 }
 export const OXIDE_ENV_OVERRIDE: OxideEnvProfile = resolveRequiredOxideEnvProfile()
 if (!OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
