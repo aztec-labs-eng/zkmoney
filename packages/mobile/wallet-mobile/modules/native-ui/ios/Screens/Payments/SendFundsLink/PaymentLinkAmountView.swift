@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// "Send money via link" — create-form step for the redesigned escrow paylink
+/// "Send money by paylink" — create-form step for the redesigned escrow paylink
 /// flow (Figma nodes 7585:10551 / 10671). Visually mirrors the requester-side
 /// `ReceiveMoneyLinkContentView` form (privacy banner → "Your address / Token /
 /// Network" card → Amount chips + Note + Link expiration) and adds a **Protect
@@ -84,7 +84,7 @@ struct PaymentLinkAmountView: View {
 
     private var topBar: some View {
         ScreenNavBar(
-            title: "Send money via link",
+            title: "Send money by paylink",
             onLeading: {
                 dismissKeyboard()
                 onBack()

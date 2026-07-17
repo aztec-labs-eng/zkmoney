@@ -58,7 +58,7 @@ struct PaymentLinkSuccessStep: View {
 
     private var topBar: some View {
         ScreenNavBar(
-            title: "Send money via link",
+            title: "Send money by paylink",
             onLeading: { onDone() }
         ) {
             GlassCircleButton(action: onHelp, accessibilityLabel: "Help") {
