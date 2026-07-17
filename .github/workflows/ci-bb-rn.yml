@@ -161,10 +161,14 @@ jobs:
         # already pins channel + simulator/device/macOS targets; `rustup show`
         # installs them. The defensive `target add` ensures a clear error if
         # the toml ever drops the sim target.
+        # build-generations.sh builds the v5 crate for BOTH device + simulator
+        # (its build-dynamic-framework wrap is per-slice), so the device target
+        # must be present even though the tester only links the sim slice.
         working-directory: packages/mobile/aztec/bb-rn.js/native/Rust
         run: |
           rustup show
           rustup target add aarch64-apple-ios-sim
+          rustup target add aarch64-apple-ios
 
       - name: Resolve BARRETENBERG_VERSION (matches build.sh:65-67 in spirit)
         id: bbver
@@ -217,14 +221,23 @@ jobs:
         working-directory: packages/mobile
         run: pnpm --filter @aztec/bb.js build
 
-      - name: Build BBRN.xcframework (iOS simulator slice only)
+      - name: Build BBRN + per-generation (v4/v5) xcframeworks
         working-directory: packages/mobile/aztec/bb-rn.js/native
         # macos-15 default runners are 3-vCPU Apple Silicon. build.sh
         # defaults CONSERVATIVE_JOBS=24 (great on a 10-core dev machine,
         # thrashy here) — override down to 4 to avoid scheduler/IO churn.
+        #
+        # build.sh ios_sim produces the base BBRN.xcframework (sim slice);
+        # build-generations.sh then wraps it as BBRN_v4.xcframework and builds
+        # BBRN_v5.xcframework from native/Rust-v5. bb-rn.podspec vendors the two
+        # per-generation frameworks and compiles HybridBBRNV4/V5, which reference
+        # the bb_*_v4 / bb_*_v5 aliases those frameworks export — without this the
+        # tester link fails ("_bb_srs_init_srs_v4/v5" symbols not found).
         env:
           CONSERVATIVE_JOBS: 4
-        run: ./Scripts/build.sh ios_sim
+        run: |
+          ./Scripts/build.sh ios_sim
+          ./Scripts/build-generations.sh
 
       - name: Cache CocoaPods
         uses: actions/cache@v4
