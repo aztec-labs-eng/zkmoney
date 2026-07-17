@@ -21,9 +21,11 @@ vi.mock("@aztec/noir-noirc_abi", () => ({ setNoircGeneration: () => {} }))
 // noir-prover pulls @aztec/bb.js (Nitro) at import — stub the honk seam setter.
 vi.mock("../../modules/noir-prover", () => ({ setHonkGeneration: () => {} }))
 
+import { GENERATIONS } from "@obsidion/core/constants"
 import {
   registerToolchains,
   getGenerationToolchain,
+  isCanonicalToolchainActive,
   type GenerationToolchain,
 } from "../src/platform/generationToolchain"
 
@@ -42,5 +44,22 @@ describe("generationToolchain registry", () => {
 
   it("throws for a version that was never registered", () => {
     expect(() => getGenerationToolchain(999)).toThrow(/No native toolchain registered/)
+  })
+
+  it("isCanonicalToolchainActive tracks the last bound generation", () => {
+    const canonical = GENERATIONS.find((g) => g.status === "canonical")!
+    registerToolchains(
+      [
+        { version: canonical.version, nativeRuntime: true },
+        { version: 111, nativeRuntime: true },
+      ],
+      () => fakeToolchain,
+    )
+    getGenerationToolchain(canonical.version)
+    expect(isCanonicalToolchainActive()).toBe(true)
+    getGenerationToolchain(111)
+    expect(isCanonicalToolchainActive()).toBe(false)
+    getGenerationToolchain(canonical.version)
+    expect(isCanonicalToolchainActive()).toBe(true)
   })
 })

@@ -43,6 +43,20 @@ type ToolchainFactory = () => GenerationToolchain | Promise<GenerationToolchain>
 
 const factories = new Map<number, ToolchainFactory>()
 
+// The generation the ambient native selectors (bb/acvm/noirc) are currently bound to.
+// Flipped by every getGenerationToolchain call — the ONE place binding happens.
+let activeVersion: number | null = null
+
+/**
+ * False while a frozen generation's toolchain is ambient (a v4 exit in flight).
+ * Background canonical-stack work that hashes VKs (e.g. paylink claim reconciliation)
+ * must skip its pass — the wrong native fork rejects the VK ("wrong size").
+ */
+export function isCanonicalToolchainActive(): boolean {
+  if (activeVersion === null) return true
+  return GENERATIONS.find((g) => g.status === "canonical")?.version === activeVersion
+}
+
 export function registerGenerationToolchain(version: number, factory: ToolchainFactory): void {
   factories.set(version, factory)
 }
@@ -53,7 +67,9 @@ export function getGenerationToolchain(
 ): GenerationToolchain | Promise<GenerationToolchain> {
   const factory = factories.get(version)
   if (!factory) throw new Error(`No native toolchain registered for rollup version ${version}`)
-  return factory()
+  const result = factory()
+  activeVersion = version
+  return result
 }
 
 /**
