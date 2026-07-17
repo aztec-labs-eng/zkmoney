@@ -1,7 +1,7 @@
 {
   "category": "schnorr",
-  "version": "v4.3.0",
-  "generatedAt": "2026-05-22T13:00:24.511Z",
+  "version": "v5.0.0",
+  "generatedAt": "2026-07-17T10:30:23.981Z",
   "tests": [
     {
       "name": "schnorrComputePublicKey_key1",
@@ -20,13 +20,13 @@
       "name": "schnorrVerifySignature_wasm_signed",
       "method": "schnorrVerifySignature",
       "input": {
-        "message": "62622d726e2d746573746572207363686e6f72722074657374",
+        "message": "0000000000000000000000000000000000000000000000000123456789abcdef",
         "publicKey": {
           "x": "0000000000000000000000000000000000000000000000000000000000000001",
           "y": "0000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"
         },
-        "s": "175bef7e836bb9e8b7cb8aa5c78ded2e96bd8d74c5b555e9551249ebd093f9da",
-        "e": "b56a6d3aa32525c4cb811ef448b2d73c43ac62cf8323624eeb5eb2850472d07d"
+        "s": "1ae3e81c5476e52ae43e45255737712f06dc5029efb9872a1ac145bbbc2ea23d",
+        "e": "2575e27c948eac1d6192b83fd2ba85ec465f26c603a1437d794ce9a0c217e35f"
       },
       "output": {
         "verified": true

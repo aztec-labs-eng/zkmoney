@@ -1,7 +1,7 @@
 {
   "category": "ecdsa-k1",
-  "version": "v4.3.0",
-  "generatedAt": "2026-05-22T13:00:24.512Z",
+  "version": "v5.0.0",
+  "generatedAt": "2026-07-17T10:30:23.983Z",
   "tests": [
     {
       "name": "ecdsaK1ComputePublicKey_key1",
@@ -25,8 +25,8 @@
           "x": "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
           "y": "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"
         },
-        "r": "4d7f49189d6435cac8697fb9bd7acb19b2e0cdca9f8fa17b8f181f1378e36868",
-        "s": "6d619f5efc5565e0e66d3bb332b63df52d378fb73989be26e4ef80a602eac117",
+        "r": "f4463a2898c2f151ced423e930c1e33e59f500a7a6a78a63520ba090adf81d14",
+        "s": "1eefac1c902eca1463a6a83103fef39b4b8ca457be5ea96a93972dae7bf774c0",
         "v": 27
       },
       "output": {
@@ -38,8 +38,8 @@
       "method": "ecdsaSecp256k1RecoverPublicKey",
       "input": {
         "message": "62622d726e2d746573746572206563647361206b312074657374",
-        "r": "4d7f49189d6435cac8697fb9bd7acb19b2e0cdca9f8fa17b8f181f1378e36868",
-        "s": "6d619f5efc5565e0e66d3bb332b63df52d378fb73989be26e4ef80a602eac117",
+        "r": "f4463a2898c2f151ced423e930c1e33e59f500a7a6a78a63520ba090adf81d14",
+        "s": "1eefac1c902eca1463a6a83103fef39b4b8ca457be5ea96a93972dae7bf774c0",
         "v": 27
       },
       "output": {

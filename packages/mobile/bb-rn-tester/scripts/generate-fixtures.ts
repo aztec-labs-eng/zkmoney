@@ -484,16 +484,19 @@ async function generateSchnorr(bb: Barretenberg): Promise<void> {
   }
 
   // schnorrConstructSignature + verify (cross-verification)
+  // v5 signs a single 32-byte field (`messageField`), not an arbitrary byte
+  // message. Stored under `message` in the fixture — the on-device harness reads
+  // `input.message` and passes it positionally to schnorrVerifySignature.
   {
-    const message = new Uint8Array(Buffer.from("bb-rn-tester schnorr test"))
+    const messageField = fr(0x123456789abcdefn)
     const pubResp = await bb.schnorrComputePublicKey({ privateKey: privKey })
     const sigResp = await bb.schnorrConstructSignature({
-      message,
+      messageField,
       privateKey: privKey,
     })
     // Verify the WASM-produced signature (should be true)
     const verifyResp = await bb.schnorrVerifySignature({
-      message,
+      messageField,
       publicKey: pubResp.publicKey,
       s: sigResp.s,
       e: sigResp.e,
@@ -503,7 +506,7 @@ async function generateSchnorr(bb: Barretenberg): Promise<void> {
       name: "schnorrVerifySignature_wasm_signed",
       method: "schnorrVerifySignature",
       input: {
-        message: toHex(message),
+        message: toHex(messageField),
         publicKey: { x: toHex(pubResp.publicKey.x), y: toHex(pubResp.publicKey.y) },
         s: toHex(sigResp.s),
         e: toHex(sigResp.e),

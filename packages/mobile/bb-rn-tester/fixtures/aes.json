@@ -1,7 +1,7 @@
 {
   "category": "aes",
-  "version": "v4.3.0",
-  "generatedAt": "2026-05-22T13:00:24.506Z",
+  "version": "v5.0.0",
+  "generatedAt": "2026-07-17T10:30:23.977Z",
   "tests": [
     {
       "name": "aes_encrypt_16bytes",
