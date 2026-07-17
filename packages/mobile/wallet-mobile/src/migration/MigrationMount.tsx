@@ -23,7 +23,7 @@
  */
 import React, { useCallback, useMemo, useState } from "react"
 import type { GenerationManifestEntry, NetworkType } from "@obsidion/core/types"
-import { GENERATIONS, L1_CHAIN_ID, Network } from "@obsidion/core/constants"
+import { GENERATIONS, Network } from "@obsidion/core/constants"
 import {
   TestAlphaAuthService,
   TransactionStorage,
@@ -177,9 +177,7 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         network: networkType,
         isTestAccount: IS_TEST_ACCOUNT,
         l1RpcUrl: L1_RPC_URL,
-        // ponytail: L1 chain is the harness/sandbox LOCAL anvil; switch by
-        // network when a real testnet cutover is scheduled.
-        l1ChainId: L1_CHAIN_ID.LOCAL,
+        l1ChainId: TARGET_CHAIN.id,
         authService,
         // The frozen band's own registry — the app's base URLs now point at the
         // canonical (v5) band. Artifact flags mirror the boot contractServiceOptions:
@@ -192,6 +190,10 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
             ? toDeviceUrl(`${frozen.services.addressRegistry}/addresses`)
             : undefined,
         },
+        // Remote networks read the frozen v4 tuple from the shipped dual-band oxide
+        // manifest; sandbox keeps the frozen registry's /oxide/sandbox.json fallback.
+        frozenManifestUrl:
+          NETWORK === Network.SANDBOX ? undefined : OXIDE_ENV_OVERRIDE.manifestUrl,
         toDeviceUrl,
         // The refund recipient = the user's own v5 SIPA address (gated on the Registry being on
         // the canonical rollup); bound into the escape proof. The stealth EOA stays the signer.

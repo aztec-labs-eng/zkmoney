@@ -57,6 +57,12 @@ export interface DeviceV4ProverDeps {
   authService: V4ExitAuthService
   /** Contract-service options routed at the FROZEN band's registries. */
   contractOptions: { addressRegistryURL?: string; [k: string]: unknown }
+  /**
+   * Oxide manifest carrying the frozen band's versions.v4 tuple. Set on remote networks
+   * (the shipped staging manifest is dual-band); unset on sandbox, which falls back to
+   * the frozen band's local registry route (/oxide/sandbox.json).
+   */
+  frozenManifestUrl?: string
   /** localhost → dev-machine rewrite for physical devices. */
   toDeviceUrl: (url: string) => string
   /**
@@ -83,11 +89,15 @@ export interface BootedRuntime {
 
 /** Resolve the frozen deployment's enclave URL from its band's oxide manifest. */
 async function fetchFrozenEnclaveUrl(deps: DeviceV4ProverDeps): Promise<string> {
-  const registry = deps.frozen.services?.addressRegistry
-  if (!registry) {
-    throw new Error("v4 exit: frozen GENERATIONS entry has no services.addressRegistry")
+  let manifestUrl = deps.frozenManifestUrl
+  if (!manifestUrl) {
+    const registry = deps.frozen.services?.addressRegistry
+    if (!registry) {
+      throw new Error("v4 exit: frozen GENERATIONS entry has no services.addressRegistry")
+    }
+    manifestUrl = `${registry}/oxide/sandbox.json`
   }
-  const url = deps.toDeviceUrl(`${registry}/oxide/sandbox.json`)
+  const url = deps.toDeviceUrl(manifestUrl)
   const res = await fetch(url)
   if (!res.ok)
     throw new Error(`v4 exit: frozen oxide manifest fetch failed (${res.status}) at ${url}`)

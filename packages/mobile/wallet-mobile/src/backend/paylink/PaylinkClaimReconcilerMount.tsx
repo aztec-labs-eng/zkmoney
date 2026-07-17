@@ -30,6 +30,7 @@ import {
 import { PaylinkService, ContractService, type ContractName } from "@obsidion/sdk"
 
 import { registerReceiveCatchUp } from "../receiveCatchUp"
+import { isCanonicalToolchainActive } from "../../platform/generationToolchain"
 
 // Module-level handle so the activity detail-open tap can fire a single-row
 // recheck without prop-drilling. Set while the mount is active.
@@ -37,6 +38,7 @@ let activeReconciler: PaylinkClaimReconciler | null = null
 
 /** Single-row claim recheck for the tapped paylink (detail-open path). No-op until mounted. */
 export function recheckPaylinkClaim(txHash: string): void {
+  if (!isCanonicalToolchainActive()) return
   void activeReconciler?.reconcileTxHash(txHash)
 }
 
@@ -109,7 +111,12 @@ export function PaylinkClaimReconcilerMount(): null {
       })
       activeReconciler = reconciler
 
-      const run = () => reconciler.reconcile()
+      // Skip the pass while a v4 exit holds the ambient native toolchain — VK
+      // hashing with the frozen fork fails ("wrong size"). Next trigger re-runs.
+      const run = async () => {
+        if (!isCanonicalToolchainActive()) return
+        await reconciler.reconcile()
+      }
       void run()
       const unregisterCatchUp = registerReceiveCatchUp(run, 2)
       const appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {

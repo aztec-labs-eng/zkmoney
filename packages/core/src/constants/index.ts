@@ -376,7 +376,7 @@ export const EXIT_BUNDLE_PROTOCOL_VERSION = 4
 export const GENERATIONS = [
   {
     version: 4127419662, // v4 testnet canonical v4 rollup (:8080, pre-upgrade)
-    status: "canonical",
+    status: "frozen",
     stack: "v4", // wallet/PXE built from the frozen sdk snapshot (sdk-mobile-v4), 4.3.0 node_* RPC
     // v4 native fork: the *_v4 dynamic frameworks (BBRN_v4 / ACVMRN_v4 / NoircAbiRN_v4),
     // acvm/noirc crates pinned to noir 1d9727a6 (v4.3.0). nativeHandles bind the
@@ -404,7 +404,7 @@ export const GENERATIONS = [
   },
   {
     version: 1821665230, // v5 testnet rollup (v5.testnet.rpc.aztec-labs.com node_getNodeInfo → rollupVersion)
-    status: "frozen", // TODO: maybe next is beter
+    status: "canonical", // TODO: maybe next is beter
     stack: "v5", // wallet/PXE built from the current @obsidion/sdk (nightly aztec_* RPC)
     // v5 native fork: the *_v5 dynamic frameworks (BBRN_v5 / ACVMRN_v5 / NoircAbiRN_v5),
     // rust-v5 crate pinned to noir c57152f9 (aztec 5.0.0-nightly.20260708). Packaged
