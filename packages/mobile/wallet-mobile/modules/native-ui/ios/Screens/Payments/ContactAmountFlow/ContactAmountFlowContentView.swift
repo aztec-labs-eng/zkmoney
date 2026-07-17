@@ -301,19 +301,19 @@ struct ContactAmountFlowContentView: View {
 
     // MARK: - Send amount section (frames 7458-5577/5629/5701)
 
-    /// Send mirror of the request layout: a Balance/MAX row, a single glass
-    /// "Send ↗" card, and (when the amount exceeds the balance) a pink
-    /// "not enough balance" helper (frame 7458-5701).
+    /// Send mirror of the request layout: a Balance/MAX row, a pink
+    /// "not enough balance" helper beneath it when the amount exceeds the
+    /// balance (frame 7458-5701), and a single glass "Send ↗" card.
     private var sendAmountSection: some View {
         VStack(spacing: 12) {
             balanceMaxRow
-            sendAmountCard
             if isOverspent {
                 Text("You don't have enough balance.")
                     .font(.appBodySmall)
                     .foregroundColor(AppTheme.accentPink)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            sendAmountCard
         }
     }
 
@@ -358,14 +358,18 @@ struct ContactAmountFlowContentView: View {
         isAmountFocused = true
     }
 
-    /// True when the typed amount exceeds the spendable balance (frame 7458-5701).
-    /// Gated on a positive balance: a still-loading balance defaults to 0, and
-    /// gating on that would falsely flag every amount with a pink "not enough
-    /// balance" message + a dead CTA. A genuinely-zero balance is left ungated
-    /// too — matching the pre-redesign send, which let the tx attempt and fail
-    /// downstream rather than blocking here.
+    /// Amount exceeds the spendable balance (frame 7458-5701). Gated on
+    /// `balanceLoaded`: a still-loading balance reports 0 and would falsely
+    /// flag every amount. Once loaded, a genuine $0 balance blocks too.
     private var isOverspent: Bool {
-        viewModel.balance > 0 && amountValue > viewModel.balance
+        viewModel.balanceLoaded && amountValue > viewModel.balance
+    }
+
+    /// Send is blocked only on a KNOWN shortfall. While the balance is
+    /// unknown the CTA stays active: the wallet pipeline waits for readiness
+    /// and surfaces failures in the confirm sheet's failed state.
+    private var sendBlocked: Bool {
+        mode == .send && isOverspent
     }
 
     /// Single glass card: a "Send" pill (un-mirrored up-right share arrow) over a
@@ -518,6 +522,7 @@ struct ContactAmountFlowContentView: View {
                 PrimaryGradientButton(title: parkedState.label, isDisabled: parkedState.disabled) {
                     guard !parkedState.disabled else { return }
                     guard canSubmit else { return }
+                    guard !sendBlocked else { return }
                     isAmountFocused = false
                     onAmountEntered(amountValue)
                 }
@@ -526,21 +531,18 @@ struct ContactAmountFlowContentView: View {
                         RotatingSpinnerIcon(size: 18, color: .white)
                     }
                 }
-                .disabled(!canSubmit)
+                .disabled(!canSubmit || sendBlocked)
             } else {
                 PrimaryGradientButton(
                     title: ctaTitle,
-                    isDisabled: !(canSubmit || viewModel.step == "failed")
+                    isDisabled: !((canSubmit && !sendBlocked) || viewModel.step == "failed")
                 ) {
                     if viewModel.step == "failed" {
                         onRetry()
                         return
                     }
                     guard canSubmit else { return }
-                    // Overspend (frame 7458-5701): the CTA stays an active
-                    // gradient per Figma, but tapping doesn't proceed — the
-                    // "You don't have enough balance." helper explains why.
-                    guard !(mode == .send && isOverspent) else { return }
+                    guard !sendBlocked else { return }
                     isAmountFocused = false
                     onAmountEntered(amountValue)
                 }
@@ -657,6 +659,9 @@ class ContactAmountFlowViewModel: ObservableObject {
     @Published var currentUserHandle: String = ""
     @Published var currentUserAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
     @Published var balance: Double = 0
+    /// True once the BOLD asset has loaded — distinguishes a genuine $0
+    /// balance from a still-loading one (which also reports 0).
+    @Published var balanceLoaded: Bool = false
     @Published var errorMessage: String = ""
     @Published var provingStage: String = ""
     @Published var provingElapsed: Int = 0
@@ -698,6 +703,7 @@ private func makePreviewContactAmountVM(
     vm.currentUserName = "Honk"
     vm.currentUserHandle = "@honktheg00se.zk.money"
     vm.balance = 1234.56
+    vm.balanceLoaded = true
     return vm
 }
 
