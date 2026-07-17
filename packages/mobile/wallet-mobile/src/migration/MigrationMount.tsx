@@ -180,14 +180,18 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         l1ChainId: TARGET_CHAIN.id,
         authService,
         // The frozen band's own registry — the app's base URLs now point at the
-        // canonical (v5) band. Artifact flags mirror the boot contractServiceOptions:
-        // without useHardcodedArtifact the v4 service tries a remote artifact
-        // download that sandbox doesn't serve ("Cannot fetch artifact ...").
+        // canonical (v5) band. Pin the frozen slot's object directly: the hosted
+        // registry (CloudFront) only serves /addresses/<version>.json, and the local
+        // Express registry serves the same route. Artifact flags mirror the boot
+        // contractServiceOptions: without useHardcodedArtifact the v4 service tries
+        // a remote artifact download that sandbox doesn't serve ("Cannot fetch artifact ...").
         contractOptions: {
           useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
           useLocalArtifactForToken: USE_LOCAL_ARTIFACT_FOR_TOKEN,
           addressRegistryURL: frozen.services?.addressRegistry
-            ? toDeviceUrl(`${frozen.services.addressRegistry}/addresses`)
+            ? toDeviceUrl(
+                `${frozen.services.addressRegistry}/addresses/${frozen.contractServiceVersion ?? "0.0.2"}.json`,
+              )
             : undefined,
         },
         // Remote networks read the frozen v4 tuple from the shipped dual-band oxide

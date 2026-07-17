@@ -226,10 +226,11 @@ describe("config.ts release-mode assertion", () => {
       OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES],
     )
     expect(config.OXIDE_ENV_OVERRIDE.manifestUrl).toContain("staging.json")
-    // The shipped staging profile now carries the pinned deploy sha for the
-    // boot-time drift WARN (staging is the channel that actually ships).
+    // The shipped staging profile pins the canonical v5 stream + its deploy sha
+    // for the boot-time drift WARN (staging is the channel that actually ships).
+    expect(config.OXIDE_ENV_OVERRIDE.version).toBe("v5")
     expect(config.OXIDE_ENV_OVERRIDE.expectedGitSha).toBe(
-      "3e22bc848458039c94b406de93075581e00177e5",
+      "77e06a28e5e48fd901ef2919ffc0531d48ddf1e6",
     )
   })
 
@@ -255,12 +256,13 @@ describe("config.ts release-mode assertion", () => {
     expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v4")
   })
 
-  it("THROWS: dev + a non-allowlisted version (v5) fails fast at config load", async () => {
+  it("dev + EXPO_PUBLIC_OXIDE_VERSION=v5 (allowlisted) is accepted", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_OXIDE_ENV = "dev"
     process.env.EXPO_PUBLIC_OXIDE_VERSION = "v5"
     setDev(true)
-    await expect(importConfig()).rejects.toThrow(/not a parity-verified oxide stream/)
+    const config = await importConfig()
+    expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v5")
   })
 
   it("THROWS: dev + a personal stream (vtest) fails fast", async () => {
