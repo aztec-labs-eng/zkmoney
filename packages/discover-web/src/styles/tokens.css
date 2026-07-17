@@ -1,0 +1,84 @@
+/* zk.money design tokens, vendored from the web design system (@obsidion/web-ds
+   styles.css :root + gradient-text classes) so this package deploys standalone.
+   Source of truth for values: modules/native-ui AppTheme.swift / Typography.swift.
+   Sen is the same variable TTF the iOS app bundles. */
+
+@font-face {
+  font-family: "Sen";
+  src: url("../fonts/Sen-VariableFont.ttf") format("truetype-variations");
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* ---- Brand ---- */
+  --purple-500: #a000ff;
+  --purple-400: #ad33ff;
+  --blue-500: #0099ff;
+  --blue-400: #47b3ff;
+
+  /* ---- Surfaces ---- */
+  --surface-canvas: #181818;
+  --surface-dark: #070707;
+  --surface-sheet: #212121;
+  --surface-card: rgba(255, 255, 255, 0.05);
+  --surface-faint: rgba(255, 255, 255, 0.03);
+  --surface-strong: rgba(255, 255, 255, 0.2);
+  --surface-pink: rgba(230, 101, 126, 0.1);
+  --surface-track: #0f100f;
+
+  /* ---- Text ---- */
+  --text-primary: #fdfdfd;
+  --text-secondary: #bfc2d7;
+  --text-tab-inactive: #c7cdea;
+
+  /* ---- Semantic accents ---- */
+  --accent-gold: #eed04e;
+  --accent-green: #56e79d;
+  --accent-pink: #fe708b;
+  --accent-amber: #f5a524;
+  --accent-bluegrey: #7aa8c7;
+
+  /* ---- Borders ---- */
+  --border-hairline: rgba(255, 255, 255, 0.08);
+
+  /* ---- Gradients ---- */
+  --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%);
+  --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #cacaca 69.5%);
+  --gradient-icon: linear-gradient(to top, #ffffff 0%, #cacaca 71.2%);
+
+  /* ---- Radii ---- */
+  --radius-4: 4px;
+  --radius-12: 12px;
+  --radius-16: 16px;
+  --radius-32: 32px;
+  --radius-full: 9999px;
+
+  /* ---- Spacing scale ---- */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+
+  /* ---- Type ---- */
+  --font-display: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-body: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Gradient-masked text (kickers) */
+.zkm-gradient-text {
+  display: inline-block;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  font-family: var(--font-display);
+}
+.zkm-gradient-text--brand {
+  background-image: var(--gradient-brand);
+}
+.zkm-gradient-text--title {
+  background-image: var(--gradient-title);
+}

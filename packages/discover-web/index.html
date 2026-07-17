@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#070707" />
+    <title>Discover zk.money — private money that feels normal</title>
+    <meta
+      name="description"
+      content="A scroll-driven journey through zk.money: private, self-custodied, person-to-person payments on Aztec — money you can move without putting it on display."
+    />
+    <link rel="canonical" href="https://discover.zk.money/" />
+    <link rel="icon" href="/favicon.png" type="image/png" />
+    <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="zk.money" />
+    <meta property="og:title" content="Discover zk.money — private money that feels normal" />
+    <meta
+      property="og:description"
+      content="Private, self-custodied, person-to-person payments on Aztec. Move money without putting it on display."
+    />
+    <meta property="og:url" content="https://discover.zk.money/" />
+    <meta property="og:image" content="https://discover.zk.money/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@obsidionlabs" />
+    <meta name="twitter:title" content="Discover zk.money — private money that feels normal" />
+    <meta
+      name="twitter:description"
+      content="Private, self-custodied, person-to-person payments on Aztec. Move money without putting it on display."
+    />
+    <meta name="twitter:image" content="https://discover.zk.money/og.png" />
+    <style>
+      /* Meaningful first paint before any script: dark canvas + centered mark. */
+      html {
+        background: #070707;
+      }
+      #boot {
+        min-height: 100svh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #fdfdfd;
+        font-family: "Sen", -apple-system, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <noscript>
+      <div style="max-width: 640px; margin: 15vh auto; padding: 0 22px; color: #fdfdfd; font-family: sans-serif; line-height: 1.6">
+        <h1 style="font-size: 28px">zk.money — money is personal.</h1>
+        <p style="color: #bfc2d7">
+          zk.money is a private, self-custodied payments app on Aztec: send to a person's tag, share
+          payment links, move funds in and out of Ethereum — with amounts and counterparties kept
+          between the people involved, and keys that never leave your device.
+        </p>
+        <p style="color: #bfc2d7">This interactive journey needs JavaScript. The product does not need you to be watched.</p>
+        <p><a style="color: #47b3ff" href="https://twitter.com/obsidionlabs">@obsidionlabs</a></p>
+      </div>
+    </noscript>
+    <div id="root"><div id="boot" aria-hidden="true">zk.money</div></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
