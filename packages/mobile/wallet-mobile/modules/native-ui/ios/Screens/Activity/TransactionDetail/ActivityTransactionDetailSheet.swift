@@ -972,8 +972,8 @@ struct ActivityTransactionDetailSheet: View {
             paylink: ActivityTxPaylinkInfo(
                 claimURL: "paylink.zk.money/claim#TqJhPA29zWKU5",
                 claimURLSuffix: "(...)",
-                claimMethod: "X handle",
-                claimableBy: "@michaelliot",
+                claimMethod: "Email address",
+                claimableBy: "alice@example.com",
                 createdAt: "25-02-2026 20:54:26",
                 expirationStatus: "Claimed",
                 refundEligible: false,
