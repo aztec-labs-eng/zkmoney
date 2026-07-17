@@ -3,7 +3,6 @@
 // below so existing imports from this path keep working.
 export {
   type EmailCommitmentInput,
-  type NameCommitmentInput,
   type CommitmentInput,
   type PayLinkAsset,
   type BaseClaimInput,
@@ -21,18 +20,12 @@ import { TxReceipt, TxHash } from "@aztec/aztec.js/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
-import { ProofResult } from "@zkpassport/utils/dist/esm/index.js"
 import type { MethodOptions } from "../ServiceBase.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import type { TokenService } from "../TokenService.js"
 import type { PaylinkKeyMaterial } from "./paylinkKeys.js"
-import type {
-  BaseClaimInput,
-  EmailClaimInput,
-  DirectClaimInput,
-  ZkProofClaimInput,
-} from "@obsidion/core/types"
+import type { EmailClaimInput, DirectClaimInput, ZkProofClaimInput } from "@obsidion/core/types"
 
 /**
  * Per-claim TEE context required by `ClaimService.claimPayment` when it
@@ -82,7 +75,7 @@ export interface ClaimSubmitContext {
 }
 
 /**
- * Shared interface for all paylink claim services (email, zkPassport, twitter).
+ * Shared interface for all paylink claim services (email, direct).
  * Enables PaylinkService to route claims without `as any` casts.
  *
  * `submitContext` carries the TEE references the leaf threads through
@@ -116,20 +109,9 @@ export interface PaylinkClaimParams {
 }
 
 /**
- * Raw zkPassport proof bundle as returned by bundleNameProofFromFixture.
- * Parsing into OuterCircuitInputs happens inside NamePaylinkProcessor.
- */
-export interface NameClaimInput extends BaseClaimInput {
-  proof_a: ProofResult
-  proof_b: ProofResult
-  proof_c: ProofResult
-  proof_d: ProofResult
-}
-
-/**
  * Union type for all claim inputs
  */
-export type ClaimInput = EmailClaimInput | NameClaimInput | DirectClaimInput | ZkProofClaimInput
+export type ClaimInput = EmailClaimInput | DirectClaimInput | ZkProofClaimInput
 
 export function isZkProofClaimInput(proof: ClaimInput): proof is ZkProofClaimInput {
   if (typeof proof !== "object" || proof === null || !("zkProof" in proof)) return false

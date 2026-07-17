@@ -4,9 +4,8 @@ import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
 import { EMAIL_LEN, poseidon2HashPackedString } from "../../src/email/utils.js"
-import { DEFAULT_CONTRACTS, hashAndTruncate, ZKPassportHelper } from "../../src/index.js"
+import { DEFAULT_CONTRACTS, hashAndTruncate } from "../../src/index.js"
 import { ZKJWT_VKEY_HASH } from "../../../core/src/constants/index.js"
-import { getDiscloseParameterCommitment } from "@zkpassport/utils"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 describe("PaylinkService Encryption and URL Tests", () => {
@@ -148,125 +147,6 @@ describe("PaylinkService Encryption and URL Tests", () => {
       ).rejects.toThrow("exceeds 64 byte limit")
     })
 
-    it("deals with name commitment", async () => {
-      const input = { firstName: "John", lastName: "Smith" }
-      const commitment = await service.computeCommitmentHash(
-        DEFAULT_CONTRACTS.paylinkZKPName,
-        input,
-      )
-      expect(commitment).toBeDefined()
-
-      // reconstruct the commitment by hand, see if they match
-      const discloseMask = [
-        0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-      ]
-      const disclosedBytes = [
-        0, 0, 0, 0, 0, 83, 77, 73, 84, 72, 60, 60, 74, 79, 72, 78, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0,
-      ]
-      const firstName = "John"
-      const lastName = "Smith"
-      const name = ZKPassportHelper.formatName(firstName, lastName)
-
-      expect(name.formattedName).toBe("SMITH<<JOHN")
-      expect(name.discloseMask).toEqual(discloseMask)
-      expect(name.disclosedBytes).toEqual(disclosedBytes)
-
-      // calculate the param commitment, this is the namehash for the contract
-      const paramCommitment = await getDiscloseParameterCommitment(
-        name.discloseMask,
-        name.disclosedBytes,
-      )
-      expect(paramCommitment).toBe(commitment)
-    })
-
-    it("should reject non-string firstName input", async () => {
-      const input1 = { firstName: 123, lastName: "Smith" }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input1 as any),
-      ).rejects.toThrow("firstName must be a string")
-
-      const input2 = { firstName: null, lastName: "Smith" }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input2 as any),
-      ).rejects.toThrow("firstName must be a string")
-
-      const input3 = { firstName: undefined, lastName: "Smith" }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input3 as any),
-      ).rejects.toThrow("firstName must be a string")
-
-      const input4 = { firstName: ["John"], lastName: "Smith" }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input4 as any),
-      ).rejects.toThrow("firstName must be a string")
-    })
-
-    it("should reject non-string lastName input", async () => {
-      const input1 = { firstName: "John", lastName: 456 }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input1 as any),
-      ).rejects.toThrow("lastName must be a string")
-
-      const input2 = { firstName: "John", lastName: null }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input2 as any),
-      ).rejects.toThrow("lastName must be a string")
-
-      const input3 = { firstName: "John", lastName: {} }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input3 as any),
-      ).rejects.toThrow("lastName must be a string")
-    })
-
-    it("should reject empty name inputs", async () => {
-      const input1 = { firstName: "", lastName: "Smith" }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input1),
-      ).rejects.toThrow("firstName must not be empty")
-
-      const input2 = { firstName: "   ", lastName: "Smith" }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input2),
-      ).rejects.toThrow("firstName must not be empty")
-
-      const input3 = { firstName: "John", lastName: "" }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input3),
-      ).rejects.toThrow("lastName must not be empty")
-
-      const input4 = { firstName: "John", lastName: "   " }
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input4),
-      ).rejects.toThrow("lastName must not be empty")
-    })
-
-    it("should reject invalid name input types", async () => {
-      const input1 = "John Smith"
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input1 as any),
-      ).rejects.toThrow("Name input must be an object")
-
-      const input2 = 123
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input2 as any),
-      ).rejects.toThrow("Name input must be an object")
-
-      const input3 = ["John", "Smith"]
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input3 as any),
-      ).rejects.toThrow("Name input must be an object")
-
-      const input4 = null
-      await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input4 as any),
-      ).rejects.toThrow("Name input must be an object")
-    })
-
   })
 
   describe("Getting contract name for type", () => {
@@ -280,8 +160,8 @@ describe("PaylinkService Encryption and URL Tests", () => {
       const name = service.getContractNameForType(DEFAULT_CONTRACTS.paylinkEmail)
       expect(name).toBe(DEFAULT_CONTRACTS.paylinkEmail)
 
-      const name2 = service.getContractNameForType(DEFAULT_CONTRACTS.paylinkZKPName)
-      expect(name2).toBe(DEFAULT_CONTRACTS.paylinkZKPName)
+      const name2 = service.getContractNameForType(DEFAULT_CONTRACTS.paylinkDirect)
+      expect(name2).toBe(DEFAULT_CONTRACTS.paylinkDirect)
     })
 
     it("should throw error for unsupported paylink type", () => {

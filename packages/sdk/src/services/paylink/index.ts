@@ -8,7 +8,6 @@ export { BasePaylinkProcessor } from "./processors/BasePaylinkProcessor.js"
 export type { PaylinkConstructorArgs } from "./processors/BasePaylinkProcessor.js"
 export { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
 export { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
-export { NamePaylinkProcessor } from "./processors/NamePaylinkProcessor.js"
 export { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
 export {
   buildPaylinkNoteView,
@@ -31,12 +30,10 @@ export type {
   CommitmentInput,
   DirectClaimInput,
   EmailCommitmentInput,
-  NameCommitmentInput,
   ClaimInput,
   EmailClaimInput,
   GoogleEmailClaimInput,
   AppleEmailClaimInput,
-  NameClaimInput,
   BaseClaimInput,
   ZkProofClaimInput,
   isZkProofClaimInput,

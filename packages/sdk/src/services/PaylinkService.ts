@@ -37,11 +37,7 @@ import {
 import { preparePaylinkClaimSubmit } from "./paylink/paylinkClaimSubmit.js"
 import { encodePaylinkInline, decodePaylinkInline } from "./paylink/paylinkInlineCodec.js"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
-import {
-  PaylinkDirectClaimService,
-  PaylinkEmailClaimService,
-  PaylinkZKPNameClaimService,
-} from "./index.js"
+import { PaylinkDirectClaimService, PaylinkEmailClaimService } from "./index.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
@@ -141,17 +137,13 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * Compute commitment hash for a paylink based on its type
-   * Delegates to the appropriate processor (email, name)
-   * @param paylinkType - The type of paylink ("email", "zkp_name")
-   * @param input - Type-specific input (email string, {firstName, lastName})
+   * Delegates to the appropriate processor
+   * @param paylinkType - The type of paylink ("email")
+   * @param input - Type-specific input (email string)
    * @returns Promise resolving to the commitment hash as Fr
    *
    * @example
-   * // Email
    * const emailHash = await service.computeCommitmentHash("email", "user@example.com")
-   *
-   * // Name
-   * const nameHash = await service.computeCommitmentHash("zkp_name", { firstName: "Alice", lastName: "Smith" })
    */
   public async computeCommitmentHash(
     paylinkType: ContractName,
@@ -226,10 +218,6 @@ export class PaylinkService extends ServiceBase {
         service = new PaylinkEmailClaimService(this.wallet, this.sender)
         break
 
-      case DEFAULT_CONTRACTS.paylinkZKPName:
-        service = new PaylinkZKPNameClaimService(this.wallet, this.sender)
-        break
-
       case DEFAULT_CONTRACTS.paylinkDirect:
         service = new PaylinkDirectClaimService(this.wallet, this.sender)
         break
@@ -244,9 +232,9 @@ export class PaylinkService extends ServiceBase {
   /**
    * Claim a paylink by routing to the appropriate service based on type
    * Orchestrates the claim process by delegating to child services
-   * @param paylinkType - The type of paylink ("email", "zkp_name")
+   * @param paylinkType - The type of paylink ("email", "direct")
    * @param claimParams - Common claim parameters (secret, addresses, recipient)
-   * @param proof - Type-specific proof data (JWT for email, zkPassport for name)
+   * @param proof - Type-specific proof data (JWT for email)
    * @returns Promise resolving to transaction result
    *
    * @example

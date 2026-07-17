@@ -36,7 +36,6 @@ import {
   DEFAULT_CONTRACTS,
   TESTNET_TIMEOUT,
   PublicKeyRegistry,
-  IdentityRegistryService,
   TokenService,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
@@ -1888,17 +1887,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       errors.push({ contractName, error: errorMsg })
     }
   }
-
-  // // Identity Registry
-  // await deployIfNeeded(
-  //   DEFAULT_CONTRACTS.identityRegistry,
-  //   async () => {
-  //     const service = new IdentityRegistryService(wallet, adminAccount)
-  //     const contract = await service.deployIdentityRegistry()
-  //     return { address: contract.address }
-  //   },
-  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.identityRegistry),
-  // )
 
   // OIDC key registry
   let oidcKeyRegistryAddress: AztecAddress | null = null
