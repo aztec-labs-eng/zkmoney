@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// View model for the "Receive from an Ethereum address" screen (Figma node
+/// View model for the "Receive from Ethereum" screen (Figma node
 /// 7406:7052). All fields are pushed from React; the view is a dumb renderer.
 ///
 /// Colocated with `ReceiveEthAddressContentView` (and free of any
@@ -11,6 +11,6 @@ class ReceiveEthAddressViewModel: ObservableObject {
     /// Full 0x CREATE2 stealth deposit address. Empty while generating.
     @Published var depositAddress: String = ""
     @Published var tokenSymbol: String = "BOLD"
-    @Published var networkName: String = "Ethereum (ERC20)"
+    @Published var networkName: String = "Ethereum"
     @Published var isGenerating: Bool = false
 }

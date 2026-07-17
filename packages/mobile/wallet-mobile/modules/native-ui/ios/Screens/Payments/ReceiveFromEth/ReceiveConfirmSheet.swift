@@ -168,10 +168,10 @@ struct ReceiveConfirmSheet: View {
         VStack {
             Spacer()
             ReceiveConfirmSheet(
-                fromAddress: "0x4a88F2(...)0E3d6A9f",
+                fromAddress: "0x4a88F2...0E3d6A9f",
                 amountText: "$100",
                 currency: "BOLD",
-                networkName: "Ethereum (ERC20)"
+                networkName: "Ethereum"
             )
             .background(AppTheme.sheetSurface)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))

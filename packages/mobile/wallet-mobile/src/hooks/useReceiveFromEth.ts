@@ -1,5 +1,5 @@
 /**
- * useReceiveFromEth — owns the "Receive from an Ethereum address" flow, an
+ * useReceiveFromEth — owns the "Receive from Ethereum" flow, an
  * ADDITIVE sibling of `useSIPADepositFlow`. It drives the NEW native screens in
  * an address-first order:
  *
@@ -20,7 +20,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Alert, Linking, Share } from "react-native"
+import { Linking, Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { createPublicClient, formatUnits, http, type Address, type Hex } from "viem"
 
@@ -46,6 +46,7 @@ import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
 import { depositFeeProps } from "./depositFeeProps"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { L1_RPC_URL, NETWORK } from "../config"
+import { showErrorModal } from "../errors/errorModal"
 import { asyncStorageAdapter } from "../platform"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -68,7 +69,7 @@ interface UseReceiveFromEthArgs {
 /** Hard deadline on the CCIP resolve (the resolver proves per resolution). */
 const RESOLVE_TIMEOUT_MS = 60_000
 
-const networkName = NETWORK === Network.SANDBOX ? "Anvil (Local)" : "Ethereum (ERC20)"
+const networkName = NETWORK === Network.SANDBOX ? "Anvil (Local)" : "Ethereum"
 
 /** Trust Wallet — excluded from this picker (Figma lists a generic Wallet Connect row instead). */
 const TRUST_WALLET_ID = "4622a2b2d6af1c9844944291e5e7351a6aa24cd7b23099efac1b2fd875da31a0"
@@ -129,6 +130,9 @@ export function useReceiveFromEth({
    */
   const [sipaAddress, setSipaAddress] = useState<Address | null>(null)
   const sipaAddressRef = useRef<Address | null>(null)
+  // Bumped by the regenerate button so the pre-warm effect re-fires even when
+  // the address is already null (initial resolve failed).
+  const [resolveRetryTick, setResolveRetryTick] = useState(0)
   // Bumped on each open and when a send commits its target. A resolve captures
   // the epoch at start and skips its state side effects if it changed while in
   // flight (CCIP resolves take tens of seconds), so a slow/late/timed-out resolve
@@ -329,10 +333,12 @@ export function useReceiveFromEth({
       .catch((err) => {
         console.error("[ReceiveEth] Failed to resolve deposit address:", err)
         if (!cancelled) {
-          Alert.alert(
-            "Error",
-            "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
-          )
+          showErrorModal({
+            title: "Couldn't get deposit address",
+            message:
+              "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
+            context: "receive-from-eth:resolve",
+          })
         }
       })
       .finally(() => {
@@ -341,7 +347,7 @@ export function useReceiveFromEth({
     return () => {
       cancelled = true
     }
-  }, [visible, tuple, sipaAddress, ensureResolvedAddress])
+  }, [visible, tuple, sipaAddress, resolveRetryTick, ensureResolvedAddress])
 
   // ── Auto-navigate picker → amount once the WC handshake completes. ─────────
   const prevConnectionStatus = useRef(walletConnect.connectionStatus)
@@ -428,6 +434,16 @@ export function useReceiveFromEth({
     setStep("picker")
   }, [])
 
+  // Clearing the address re-fires the pre-warm effect, which resolves a fresh
+  // one; the tick covers the failed-initial-resolve case where the address is
+  // already null and the effect deps would otherwise be unchanged.
+  const handleRefresh = useCallback(() => {
+    if (resolveInFlightRef.current) return
+    setSipaAddress(null)
+    sipaAddressRef.current = null
+    setResolveRetryTick((t) => t + 1)
+  }, [])
+
   // ── Screen B (picker) — Rainbow / MetaMask / Coinbase + a generic "Wallet
   // Connect" row (Trust Wallet dropped). The WC row opens the generic modal. ──
   const walletsForUI: WalletItemData[] = useMemo(() => {
@@ -509,10 +525,11 @@ export function useReceiveFromEth({
         const raw = BigInt(Math.round(Number(amount) * 10 ** TOKEN_DECIMALS))
         if (raw > depositFeeFloor) return true
         const floorHuman = formatUnits(depositFeeFloor, TOKEN_DECIMALS)
-        Alert.alert(
-          "Amount too small",
-          `Deposits must exceed the protocol fee of ${floorHuman} BOLD — smaller amounts can never be swept and would need manual recovery.`,
-        )
+        showErrorModal({
+          title: "Amount too small",
+          message: `Deposits must exceed the protocol fee of ${floorHuman} BOLD — smaller amounts can never be swept and would need manual recovery.`,
+          context: "receive-from-eth:fee-floor",
+        })
         return false
       } catch {
         return true
@@ -534,7 +551,11 @@ export function useReceiveFromEth({
         try {
           target = await ensureResolvedAddress()
         } catch {
-          Alert.alert("Error", "No deposit address yet. Please reopen and try again.")
+          showErrorModal({
+            title: "No deposit address yet",
+            message: "Please reopen and try again.",
+            context: "receive-from-eth:send",
+          })
           return
         }
       }
@@ -605,7 +626,7 @@ export function useReceiveFromEth({
       } catch (err: any) {
         const message = err?.shortMessage ?? err?.message ?? "Transaction failed"
         walletConnect.markTxFailed(message)
-        Alert.alert("Transaction Error", message)
+        showErrorModal({ title: "Transaction error", message, context: "receive-from-eth:send" })
       }
     },
     [
@@ -633,6 +654,7 @@ export function useReceiveFromEth({
     networkName,
     isGenerating,
     onCopyTap: handleCopy,
+    onRefreshTap: handleRefresh,
     onShareTap: handleShare,
     onConnectWalletTap: handleConnectWallet,
     onBack: () => onClose(),
