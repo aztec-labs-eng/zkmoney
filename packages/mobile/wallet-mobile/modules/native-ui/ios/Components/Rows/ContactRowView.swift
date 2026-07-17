@@ -51,7 +51,7 @@ struct ContactRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 TitleGradientText(
                     text: titleText,
-                    font: .system(size: 16, weight: .medium)
+                    font: .appCardTitleMedium
                 )
 
                 Text(subtitleText)

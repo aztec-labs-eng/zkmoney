@@ -461,7 +461,7 @@ private struct AddContactSheetContentView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             TitleGradientText(
                                 text: "Add @\(query) as a new contact",
-                                font: .system(size: 16, weight: .medium)
+                                font: .appCardTitleMedium
                             )
                             if !viewModel.errorMessage.isEmpty {
                                 Text(viewModel.errorMessage)
