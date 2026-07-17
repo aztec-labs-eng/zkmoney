@@ -403,7 +403,7 @@ export const GENERATIONS = [
     },
   },
   {
-    version: 3984303557, // sandbox/harness registered v5 rollup (:8081) — re-pin from harness state/addresses.json .v5.version after each cut
+    version: 1821665230, // v5 testnet rollup (v5.testnet.rpc.aztec-labs.com node_getNodeInfo → rollupVersion)
     status: "frozen", // TODO: maybe next is beter
     stack: "v5", // wallet/PXE built from the current @obsidion/sdk (nightly aztec_* RPC)
     // v5 native fork: the *_v5 dynamic frameworks (BBRN_v5 / ACVMRN_v5 / NoircAbiRN_v5),
@@ -412,9 +412,7 @@ export const GENERATIONS = [
     nativeRuntime: true,
     nativeHandles: { bb: "BBRNV5", acvm: "__acvmnativeV5", noirc: "__noircabinativeV5" },
     contractServiceVersion: "0.0.3", // v5 deployed contracts live in the registry's 0.0.3 slot
-    nodeUrl: "http://localhost:8081",
-    // v5 oxide deploy (:8182/oxide/sandbox.json — portal + shared.token). Rotates with each
-    // harness cut, like the v4 pins above.
+    nodeUrl: "https://v5.testnet.rpc.aztec-labs.com",
     portalAddress: "0x5DD3FF86421efB63589300EdDb7900C63AF6e95e",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
