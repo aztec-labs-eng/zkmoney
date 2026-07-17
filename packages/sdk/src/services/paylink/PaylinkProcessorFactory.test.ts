@@ -1,15 +1,15 @@
 import { describe, it, expect } from "vitest"
 import { PaylinkProcessorFactory } from "./PaylinkProcessorFactory.js"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
 
 // pnpm test src/services/paylink/PaylinkProcessorFactory.test.ts
 
 describe("PaylinkProcessorFactory", () => {
   it("supports exactly the direct and email flavors", () => {
-    expect(PaylinkProcessorFactory.getSupportedTypes().sort()).toEqual(
-      [DEFAULT_CONTRACTS.paylinkEmail, DEFAULT_CONTRACTS.paylinkDirect].sort(),
-    )
+    expect(PaylinkProcessorFactory.getSupportedTypes().sort()).toEqual([
+      "paylinkDirect",
+      "paylinkEmail",
+    ])
   })
 
   it("throws for a paylink type it does not route", () => {

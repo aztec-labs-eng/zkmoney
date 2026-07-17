@@ -19,13 +19,13 @@ export interface PaylinkConstructorArgs {
 
 /**
  * Abstract base class for paylink type processors
- * Each paylink type (email, name) extends this to provide type-specific logic
+ * Each paylink type (email, direct) extends this to provide type-specific logic
  */
 export abstract class BasePaylinkProcessor {
   /**
    * Compute the commitment hash from input data
    * Each processor implements its own hashing logic based on the commitment type
-   * @param input - The input data specific to this paylink type (email, name, username)
+   * @param input - The input data specific to this paylink type (the email address)
    * @returns Promise resolving to the commitment hash as Fr
    */
   abstract computeCommitmentHash(input?: CommitmentInput): Promise<FieldLike>

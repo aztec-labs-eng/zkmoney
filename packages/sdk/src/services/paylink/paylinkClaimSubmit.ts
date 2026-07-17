@@ -80,7 +80,7 @@ export interface PreparedPaylinkClaimSubmit {
  * resolver is derived from `submitContext.paylinkKeys` +
  * `submitContext.paylinkInstance` + `submitContext.depositTxHash`.
  *
- * Each leaf service (email / direct / zkpName) builds its own
+ * Each leaf service (email / direct) builds its own
  * `interaction` with the verifier-specific args, then defers to this
  * helper for the TEE-aware preparation. Refund builds its own
  * `refund_pre_claim()` / `refund_post_claim()` interaction.

@@ -267,7 +267,7 @@ never the reverse.
 
 - `ObsidionAccountEntrypoint` — drives `entrypoint_contract.methods.execute` for tx submission.
   Direct contract interaction.
-- `PaylinkService` / `TokenService` / `IdentityRegistryService` — call contract methods on their
+- `PaylinkService` / `TokenService` / `OidcKeyRegistryService` — call contract methods on their
   respective deployed contracts. (`ContractService` itself lives in `@obsidion/contracts` because it
   loads artifacts; sdk only re-exports it.)
 - `TokenBridgeService` — drives the L1↔L2 bridge contract methods.

@@ -19,7 +19,7 @@ contract on L2.
 
 ## 1. Flavours
 
-There are **four**. All share the same shape and lifecycle; they differ only in how the recipient
+There are **two**. Both share the same shape and lifecycle; they differ only in how the recipient
 proves they are allowed to claim.
 
 | Flavour         | Contract        | Identity bound | Claim proof                        | Registry                |
@@ -63,7 +63,7 @@ struct PaylinkNote {
 `PaylinkService.createPaylinkContract(args, flavor)` computes the identity commitment, instantiates
 the escrow, authorizes the funding transfer, and submits the deposit.
 
-- All four contracts are initialized through an `#[initializer] fn deposit(...)` method (**not** a
+- Both contracts are initialized through an `#[initializer] fn deposit(...)` method (**not** a
   constructor).
 - The funding transfer (`sender → escrow`) rides on an **auth witness** built for the bound token;
   `deposit` performs the private-to-private transfer internally

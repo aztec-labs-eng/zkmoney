@@ -577,9 +577,7 @@ export function SendFundsLinkNative({
   // token mismatch — no row to cancel yet); set the context + ids; forward
   // `isCancelled` + `onRowPersisted` + `onPreDispatchAbortTerminalized` into
   // the create; then DISPATCH BY RESULT SHAPE. Reads the latest draft from
-  // `pendingCreateDraftRef` (it is invoked with only the gate). X/Twitter
-  // never reaches here — it is routed outside `resolveConfirm` in
-  // `handleSendTap`.
+  // `pendingCreateDraftRef` (it is invoked with only the gate).
   const runPaylinkCreate = useCallback(
     async (gate: Deferred<void>) => {
       // Synchronous double-tap guard — FIRST statement, before any await.
@@ -796,10 +794,7 @@ export function SendFundsLinkNative({
 
   // ─── "Create link" tap (fired directly from the create form) ─────────────
   //
-  // X/Twitter is routed OUTSIDE the lazy path: preserve today's exact
-  // behavior — mint the queueId, write the CANCELLED row (user-visible
-  // Activity state), surface "not yet supported". Direct + email eager-start
-  // the runner via `resolveConfirm()`.
+  // Stashes the draft, then eager-starts the runner via `resolveConfirm()`.
   const handleSendTap = useCallback(
     (event: {
       nativeEvent: {

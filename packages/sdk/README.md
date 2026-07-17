@@ -30,7 +30,7 @@ AZTEC_VERSION=2.0.3 ./run-tests.sh
 if exclude certain tests
 
 ```shell
-AZTEC_VERSION=2.0.3 ./run-tests.sh --exclude-contract-service --exclude-zk-passport --use-local-artifacts
+AZTEC_VERSION=2.0.3 ./run-tests.sh --exclude-contract-service --use-local-artifacts
 ```
 
 ### Available Options

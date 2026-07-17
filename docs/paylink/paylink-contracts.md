@@ -5,7 +5,7 @@ title: Paylink Contracts
 
 The on-chain half of a paylink: a freshly-deployed **escrow contract on Aztec L2** that holds funds
 in a single private note until a recipient proves they satisfy the link's claim condition. This doc
-covers the four flavour contracts and the shared library they are all built on.
+covers both flavour contracts and the shared library they are built on.
 
 For the end-to-end product view (link format, client-side storage, refund UX) see
 `[paylinks.md](paylinks.md)`. For how the email flavour's zkJWT proof is generated, cached, and
@@ -59,7 +59,7 @@ bytes 24..32  until_claimable (u64, unix seconds)
 
 ## 3. Shared lifecycle primitives
 
-All four contracts delegate the heavy lifting to `paylink_note`:
+Both contracts delegate the heavy lifting to `paylink_note`:
 
 | Function         | What it does                                                                                    |
 | ---------------- | ----------------------------------------------------------------------------------------------- |
@@ -99,7 +99,7 @@ fn deposit(amount: u128, /* identity hash + */ from_claimable: u64, until_claima
 }
 ```
 
-- The identity commitment (`emailhash` / `name_hash` / `user_hash`, or the fixed `DIRECT_HASH = 0`)
+- The identity commitment (`emailhash`, or the fixed `DIRECT_HASH = 0`)
   is computed off-chain by the SDK processor and passed in as `hash`.
 - The funding transfer `sender → escrow` rides on an **auth witness** the SDK builds for the bound
   token; the contract just invokes `transfer_private_to_private` with nonce `0`.

@@ -62,7 +62,7 @@ describe("checkArtifactClassIds (Check C)", () => {
     expect(drifts.some((d) => d.message.includes("paylink_email") && d.check === "C")).toBe(true)
   })
 
-  it("reports every absent artifact — all four flavors enumerated, none silently skipped", async () => {
+  it("reports every absent artifact — every flavor enumerated, none silently skipped", async () => {
     const artifactJsonByKey: Record<string, unknown> = {}
     for (const { key } of PAYLINK_ARTIFACTS) {
       artifactJsonByKey[key] = undefined
