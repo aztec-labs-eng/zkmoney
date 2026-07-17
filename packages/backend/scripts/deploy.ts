@@ -100,7 +100,7 @@ Options:
   -h, --help                  Show this help message
 
 Available Contracts:
-  sponsorFPC, obsidionFPC, webauthnModule, devModule, oidcKeyRegistry, identityRegistry,
+  sponsorFPC, obsidionFPC, webauthnModule, devModule, oidcKeyRegistry,
   obsidionAccount, assertedToken, paylinkEmail, paylinkDirect
 
 Environment Variables:

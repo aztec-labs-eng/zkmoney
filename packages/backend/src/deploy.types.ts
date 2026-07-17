@@ -62,7 +62,7 @@ export interface DeployOptions {
   // ─────────────────────────────────────────────────────────────
   /**
    * Deploy only these contracts (default: deploy all)
-   * Supports comma-separated values: ["oidcKeyRegistry", "identityRegistry"]
+   * Supports comma-separated values: ["oidcKeyRegistry", "sponsorFPC"]
    */
   includes?: DeployableContract[]
   /**
@@ -129,7 +129,7 @@ export interface DeployOptions {
   /**
    * Recompile paylink contracts and regenerate the auto-gen class id snapshot in
    * @obsidion/core/constants. Runs the full chain: refreshZkJwtVkeyHash →
-   * compilePaylinks(allFour) → refreshPaylinkClassIdSnapshot. No wallet, PXE, or
+   * compilePaylinks(allPaylinks) → refreshPaylinkClassIdSnapshot. No wallet, PXE, or
    * on-chain transactions needed. Class ids are a pure function of the Noir source,
    * so this is only needed when the paylink contract source changes.
    */
