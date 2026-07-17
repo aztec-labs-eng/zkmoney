@@ -38,6 +38,7 @@ import { depositFeeProps } from "./depositFeeProps"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { clearReceiveEthReturnPending } from "../wallet/pendingReceiveEthReturn"
 import { L1_RPC_URL, NETWORK, toDeviceUrl } from "../config"
+import { showErrorModal } from "../errors/errorModal"
 import { asyncStorageAdapter } from "../platform"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -414,10 +415,12 @@ export function useSIPADepositFlow({
     setDepositStep("detail")
     void ensureResolvedAddress().catch((err) => {
       console.error("[SIPADepositFlow] resolve failed:", err)
-      Alert.alert(
-        "Error",
-        "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
-      )
+      showErrorModal({
+        title: "Couldn't get deposit address",
+        message:
+          "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
+        context: "deposit:resolve",
+      })
       // Only unwind if the user is still on this attempt's amount screen.
       setDepositStep((step) => (step === "detail" ? "connect" : step))
     })
@@ -430,10 +433,12 @@ export function useSIPADepositFlow({
       setDepositStep("manual")
     } catch (err) {
       console.error("[SIPADepositFlow] manual resolve failed:", err)
-      Alert.alert(
-        "Error",
-        "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
-      )
+      showErrorModal({
+        title: "Couldn't get deposit address",
+        message:
+          "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
+        context: "deposit:manual-resolve",
+      })
     } finally {
       setManualIsGenerating(false)
     }
@@ -492,10 +497,11 @@ export function useSIPADepositFlow({
         const raw = BigInt(Math.round(Number(amount) * 10 ** TOKEN_DECIMALS))
         if (raw > depositFeeFloor) return true
         const floorHuman = formatUnits(depositFeeFloor, TOKEN_DECIMALS)
-        Alert.alert(
-          "Amount too small",
-          `Deposits must exceed the protocol fee of ${floorHuman} BOLD — smaller amounts can never be swept and would need manual recovery.`,
-        )
+        showErrorModal({
+          title: "Amount too small",
+          message: `Deposits must exceed the protocol fee of ${floorHuman} BOLD — smaller amounts can never be swept and would need manual recovery.`,
+          context: "deposit:fee-floor",
+        })
         return false
       } catch {
         return true
@@ -595,7 +601,7 @@ export function useSIPADepositFlow({
           (err as { message?: string })?.message ??
           "Transaction failed"
         walletConnect.markTxFailed(message)
-        Alert.alert("Transaction Error", message)
+        showErrorModal({ title: "Transaction error", message, context: "deposit:send" })
       }
     },
     [
@@ -719,7 +725,7 @@ export function useSIPADepositFlow({
         Alert.alert("Recovered", `Funds sent to your wallet.\n${hash.slice(0, 18)}…`)
       } catch (err) {
         const message = (err as { message?: string })?.message ?? "Recovery failed"
-        Alert.alert("Recovery failed", message)
+        showErrorModal({ title: "Recovery failed", message, context: "deposit:recovery" })
       }
     },
     [walletConnect, tuple, getStealthKey, publicClient],

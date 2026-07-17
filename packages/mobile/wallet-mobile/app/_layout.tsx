@@ -89,6 +89,7 @@ import { BottomSheetProvider } from "../src/contexts/BottomSheetContext"
 import { PaylinkClaimProvider } from "../src/contexts/PaylinkClaimContext"
 import { PaylinkClaimMount } from "../src/components/PaylinkClaimMount"
 import { PaymentRequestClaimMount } from "../src/components/PaymentRequestClaimMount"
+import { ErrorModalHost } from "../src/components/ErrorModalHost"
 import { UserProfileProvider } from "../src/profile/useUserProfile"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
@@ -798,7 +799,6 @@ export default function RootLayout() {
               <PaylinkClaimProvider>
                 <Stack screenOptions={{ headerShown: false }}>
                   <Stack.Screen name="(tabs)" />
-                  <Stack.Screen name="activity" />
                   <Stack.Screen name="profile" />
                   <Stack.Screen name="settings" />
                   <Stack.Screen name="onboarding" />
@@ -812,6 +812,8 @@ export default function RootLayout() {
                 {/* Inbound payment-request deeplinks route to the Send tab's
                     fulfill flow (see PaymentRequestClaimMount). */}
                 <PaymentRequestClaimMount />
+                {/* Global error/info modal: see src/errors/errorModal.ts. */}
+                <ErrorModalHost />
               </PaylinkClaimProvider>
             </BottomSheetProvider>
           </UserProfileProvider>

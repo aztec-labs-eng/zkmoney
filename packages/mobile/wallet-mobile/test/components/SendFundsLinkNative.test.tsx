@@ -122,6 +122,7 @@ const mocks = vi.hoisted(() => {
     createEmailPaylink,
     paylinkServiceStub,
     requestLocalCancel,
+    showErrorModal: vi.fn(),
     lastViewProps,
     provingListeners,
     on,
@@ -197,6 +198,10 @@ vi.mock("../../src/profile/useUserProfile", () => ({
 // factory is hoisted above any top-level const, so the value is inlined.
 vi.mock("../../src/config", () => ({ PAYLINK_TEST_EXPIRY_SECONDS: 300 }))
 const PAYLINK_TEST_EXPIRY_SECONDS = 300
+
+vi.mock("../../src/errors/errorModal", () => ({
+  showErrorModal: mocks.showErrorModal,
+}))
 
 vi.mock("../../modules/native-ui", () => ({
   NativeSendFundsLinkView: (props: Record<string, unknown>) => {
@@ -377,6 +382,7 @@ async function driveToSuccess(expirationDays = 7): Promise<void> {
 
 beforeEach(() => {
   mocks.cancelPreSubmitByQueueId.mockReset().mockImplementation(() => Promise.resolve())
+  mocks.showErrorModal.mockReset()
   mocks.emitTerminalState.mockReset()
   mocks.getCurrentOperationContext.mockReset().mockReturnValue(undefined)
   mocks.completeTransaction.mockReset().mockImplementation(() => Promise.resolve())
@@ -1292,7 +1298,7 @@ describe("SendFundsLinkNative — unified create runner (eager create/cancel)", 
     )
   })
 
-  it("generic failure on a live run writes the error UI and returns to 'amount'", async () => {
+  it("generic failure on a live run surfaces the unified error modal and returns to 'amount'", async () => {
     mocks.createDirectPaylink.mockImplementation(async () => ({
       success: false,
       error: "commitment failed",
@@ -1304,7 +1310,13 @@ describe("SendFundsLinkNative — unified create runner (eager create/cancel)", 
     })
     await flushAll()
     expect(getProps().step).toBe("amount")
-    expect(getProps().errorMessage).toBe("commitment failed")
+    // Create failures route to the unified error modal; the inline slot stays
+    // reserved for pre-dispatch validation messages.
+    expect(getProps().errorMessage).toBe("")
+    expect(mocks.showErrorModal).toHaveBeenCalledTimes(1)
+    expect(mocks.showErrorModal).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: "commitment failed", context: "paylink:create" }),
+    )
   })
 
   it("stale generic failure does not clobber a fresh attempt's success UI (token-gated error write)", async () => {
@@ -1352,6 +1364,7 @@ describe("SendFundsLinkNative — unified create runner (eager create/cancel)", 
     await flushAll()
     expect(getProps().step).toBe("amount")
     expect(getProps().errorMessage).toBe("")
+    expect(mocks.showErrorModal).not.toHaveBeenCalled()
 
     // Fresh attempt B settles to success.
     await act(async () => {
