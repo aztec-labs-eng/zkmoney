@@ -8,7 +8,7 @@ import UIKit
 
 // MARK: - Send Funds Link Content View
 
-/// Routing shell for the redesigned "Send money via link" escrow paylink flow.
+/// Routing shell for the redesigned "Send money by paylink" escrow flow.
 /// Switches between the create form (`PaymentLinkAmountView`), the proving
 /// states (`sending` / `refunding`), and the result (`PaymentLinkSuccessStep`)
 /// over a shared `AuroraBackground`. There is no confirm step: "Create link"
@@ -252,8 +252,6 @@ struct SendFundsLinkContentView: View {
 
 /// Asset names for the bundled Lottie files (NativeUI.bundle, see NativeUI.podspec).
 private enum PaylinkAnimation {
-    /// Looping zk-proof generation animation shown while creating the link.
-    static let proving = "generating-zk-proof"
     /// One-shot checkmark celebration shown once the link is ready.
     static let success = "transaction-sent"
 }
@@ -347,21 +345,21 @@ struct PaylinkSpinner: View {
     }
 }
 
-/// Shared chrome for the two paylink proving sheets: a 75%-dim backdrop and a
-/// floating bottom sheet with a gradient title, the Lottie card, and an optional
-/// footer (the Cancel button for the proving sheet). Matches Figma 8208-6529 /
-/// 8208-6746.
+/// Shared chrome for the paylink animation sheets: a 75%-dim backdrop and a
+/// floating bottom sheet with a gradient title, an animation slot (a bundled
+/// Lottie when `animationName` is set, a plain spinner otherwise), and an
+/// optional footer (the Cancel button for the proving sheet). Matches Figma
+/// 8208-6529 / 8208-6746.
 struct PaylinkAnimationSheet<Footer: View>: View {
     let title: String
-    let animationName: String
+    var animationName: String? = nil
     var loopMode: PaylinkLottieLoop = .loop
     var onFinished: (() -> Void)? = nil
     /// When the Lottie already bakes in its own rounded `white@10%` card and is
-    /// canvas-trimmed to it (both the proving and the success animations now do),
-    /// it fills the frame on its own — so we drop our redundant card + inset to
-    /// avoid a double card and the large transparent margin. Off by default for
-    /// any future animation that doesn't fill its own canvas and still needs our
-    /// card behind it.
+    /// canvas-trimmed to it (the success animation does), it fills the frame on
+    /// its own — so we drop our redundant card + inset to avoid a double card
+    /// and the large transparent margin. Off by default for any animation that
+    /// doesn't fill its own canvas and still needs our card behind it.
     var contentFillsFrame: Bool = false
     @ViewBuilder var footer: Footer
 
@@ -378,29 +376,32 @@ struct PaylinkAnimationSheet<Footer: View>: View {
                 )
                 .frame(height: 40)
 
-                ZStack {
-                    if !contentFillsFrame {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color.white.opacity(0.1))
+                if let animationName {
+                    ZStack {
+                        if !contentFillsFrame {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(Color.white.opacity(0.1))
+                        }
+                        PaymentLinkLottieView(
+                            name: animationName,
+                            loopMode: loopMode,
+                            onFinished: onFinished
+                        )
+                        .padding(contentFillsFrame ? 0 : 10)
                     }
-                    PaymentLinkLottieView(
-                        name: animationName,
-                        loopMode: loopMode,
-                        onFinished: onFinished
-                    )
-                    .padding(contentFillsFrame ? 0 : 10)
+                    .frame(width: 160, height: 164)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                } else {
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                        .scaleEffect(1.8)
+                        .frame(height: 96)
                 }
-                .frame(width: 160, height: 164)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 footer
             }
             .padding(24)
             .frame(maxWidth: .infinity)
-            .overlay(alignment: .top) {
-                SheetDragHandle(opacity: 0.3)
-                    .padding(.top, 8)
-            }
             .background(
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .fill(AppTheme.sheetSurface)
@@ -414,8 +415,8 @@ struct PaylinkAnimationSheet<Footer: View>: View {
 }
 
 /// Proving sheet shared by link **creation** ("Creating link…") and **refund**
-/// ("Cancelling link…"): the looping zk-proof animation + a gradient Cancel
-/// button showing the elapsed proving time (count-up). Cancel fires `onCancel`
+/// ("Cancelling link…"): a plain spinner + a gradient Cancel button showing
+/// the elapsed proving time (count-up). Cancel fires `onCancel`
 /// — for create that's the React `handleBack` abort; for refund the second
 /// `useInFlowCancel` mount (`kind: "paylink-refund"`).
 struct PaylinkProvingSheet: View {
@@ -437,12 +438,7 @@ struct PaylinkProvingSheet: View {
     @State private var timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        PaylinkAnimationSheet(
-            title: title,
-            animationName: PaylinkAnimation.proving,
-            loopMode: .loop,
-            contentFillsFrame: true
-        ) {
+        PaylinkAnimationSheet(title: title) {
             Button(action: onCancel) {
                 ZStack {
                     Text(remaining > 0 ? "Cancel (\(remaining)s)" : "Cancel")

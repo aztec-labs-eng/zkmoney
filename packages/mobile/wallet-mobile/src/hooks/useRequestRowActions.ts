@@ -34,7 +34,7 @@ export function useRequestRowActions({ userTag, findRow, startRefund }: UseReque
           router.navigate({ pathname: "/(tabs)/payments", params: { openRequestId: id } })
           return
         case "decline":
-          if (await declineRequest(id)) requestResult.show("Request declined!", "declined")
+          if (await declineRequest(id)) requestResult.show("Request declined", "declined")
           return
         case "cancel":
           await RequestStorage.setStatus(id, "cancelled")

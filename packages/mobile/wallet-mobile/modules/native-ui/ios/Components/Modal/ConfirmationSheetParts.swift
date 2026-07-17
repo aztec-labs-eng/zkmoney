@@ -272,14 +272,17 @@ struct ConfirmationSheetDetailRow: View {
 
 // MARK: - Sheet surface (shared chrome for every sheet)
 
-/// The single, homogeneous bottom-sheet surface used across the app — matching
-/// the Receive-funds and onboarding sheets: a slim drag handle floating 8pt from
-/// the top, a `#212121` card with 24pt rounded corners, and a soft drop shadow.
+/// The single, homogeneous bottom-sheet surface used across the app: a
+/// `#212121` card with 24pt rounded corners, a soft drop shadow, and — for
+/// draggable sheets — a slim drag handle floating 8pt from the top.
 ///
 /// Wrap a custom-overlay sheet's content in this so every sheet shares one
 /// surface. The content supplies its own internal padding; the top padding must
 /// be ≥ ~20pt so the title clears the floating handle (24pt is the standard).
 /// The handle is an overlay, so it never pushes the content down.
+///
+/// `showsHandle`: the handle is a drag affordance, not decoration — pass
+/// `false` on sheets with no drag-to-dismiss.
 ///
 /// `corners` chooses how the card is clipped, matching the sheet's positioning:
 /// - `.all` (default) — all four corners rounded, for sheets that *float* above
@@ -296,16 +299,19 @@ struct SheetSurface<Content: View>: View {
     enum Corners { case all, top }
 
     var corners: Corners = .all
+    var showsHandle: Bool = true
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         let card = content()
             .frame(maxWidth: .infinity)
             .overlay(alignment: .top) {
-                Capsule()
-                    .fill(Color.white.opacity(0.3))
-                    .frame(width: 64, height: 4)
-                    .padding(.top, 8)
+                if showsHandle {
+                    Capsule()
+                        .fill(Color.white.opacity(0.3))
+                        .frame(width: 64, height: 4)
+                        .padding(.top, 8)
+                }
             }
             .background(AppTheme.sheetSurface)
 
