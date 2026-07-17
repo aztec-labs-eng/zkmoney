@@ -4,9 +4,15 @@ struct ActivityView: View {
     var transactions: [HomeTransaction] = []
     var recovery: ActivityRecoveryItem? = nil
     @Binding var activeFilter: ActivityFilter?
+    var showBack: Bool = true
     var onBack: () -> Void = {}
     var onFilterTap: () -> Void = {}
     var onTransactionTap: (String) -> Void = { _ in }
+    var isRefreshing: Bool = false
+    /// Closure provider for the live `isRefreshing` flag — the anchor's
+    /// re-fire guard must read the latest value, not a frozen capture.
+    var isRefreshingProvider: (() -> Bool)? = nil
+    var onRefresh: (() -> Void)? = nil
 
     @State private var searchText: String = ""
 
@@ -73,6 +79,15 @@ struct ActivityView: View {
             AuroraBackground()
 
             ScrollView(.vertical, showsIndicators: false) {
+                if onRefresh != nil || isRefreshingProvider != nil {
+                    PullToRefreshAnchor(
+                        threshold: 80,
+                        coordinateSpace: "activityScroll",
+                        isRefreshing: isRefreshingProvider?() ?? false,
+                        onRefresh: onRefresh
+                    )
+                }
+
                 VStack(spacing: 0) {
                     if hasResults {
                         LazyVStack(alignment: .leading, spacing: 24) {
@@ -105,13 +120,24 @@ struct ActivityView: View {
                 .padding(.top, ActivityPinnedHeader.height)
             }
             .scrollDismissesKeyboardCompat(.immediately)
+            .coordinateSpace(name: "activityScroll")
 
             ActivityPinnedHeader(
                 searchText: $searchText,
                 activeFilter: $activeFilter,
+                showBack: showBack,
                 onBack: onBack,
                 onFilter: onFilterTap
             )
+
+            // Spinner sits below the pinned header — an edge-anchored
+            // UIRefreshControl would be covered by it.
+            if isRefreshing {
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                    .padding(.top, ActivityPinnedHeader.height + 8)
+                    .transition(.opacity)
+            }
         }
         .colorScheme(.dark)
         // Tap outside any interactive element (search field, row buttons,

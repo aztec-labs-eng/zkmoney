@@ -1,26 +1,28 @@
 import ExpoModulesCore
 import SwiftUI
 
-final class ActivityViewModel: ObservableObject {
-    @Published var transactions: [HomeTransaction] = []
-    @Published var activeFilter: ActivityFilter? = nil
-}
-
 struct NativeActivityContentView: View {
     @ObservedObject var viewModel: ActivityViewModel
     var onBack: () -> Void
     var onFilterTap: () -> Void
     var onTransactionTap: (String) -> Void
     var onFilterChange: (String?) -> Void
+    var onRefresh: () -> Void
 
     var body: some View {
         ActivityView(
             transactions: viewModel.transactions,
             recovery: nil,
             activeFilter: $viewModel.activeFilter,
+            showBack: viewModel.showsBackButton,
             onBack: onBack,
             onFilterTap: onFilterTap,
-            onTransactionTap: onTransactionTap
+            onTransactionTap: onTransactionTap,
+            isRefreshing: viewModel.isRefreshing,
+            // Closure provider so the anchor's re-fire guard reads the live
+            // value — capturing the Bool would freeze it at creation time.
+            isRefreshingProvider: { [viewModel] in viewModel.isRefreshing },
+            onRefresh: onRefresh
         )
         .onChange(of: viewModel.activeFilter) { newValue in
             onFilterChange(newValue?.rawValue)
@@ -37,6 +39,7 @@ public final class NativeActivityExpoView: ExpoView {
     let onTransactionTap = EventDispatcher()
     let onTransactionAction = EventDispatcher()
     let onRecoveryTap = EventDispatcher()
+    let onRefresh = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -48,7 +51,8 @@ public final class NativeActivityExpoView: ExpoView {
                 onTransactionTap: { [weak self] id in self?.onTransactionTap(["id": id]) },
                 onFilterChange: { [weak self] filter in
                     self?.onFilterChange(["filter": filter ?? NSNull()])
-                }
+                },
+                onRefresh: { [weak self] in self?.onRefresh() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

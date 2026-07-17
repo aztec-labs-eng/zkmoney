@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { View, StyleSheet, Share, Linking } from "react-native"
 import { useFocusEffect, useRouter } from "expo-router"
-import { setSecureClipboardString } from "../modules/secure-clipboard"
+import { setSecureClipboardString } from "../../modules/secure-clipboard"
 import {
   useAccountContext,
   useTransactions,
@@ -30,7 +30,7 @@ import {
   normalizeTag,
   depositAmounts,
 } from "@obsidion/front-core"
-import { useActivityRowRemediation } from "../src/hooks/useActivityRowRemediation"
+import { useActivityRowRemediation } from "../../src/hooks/useActivityRowRemediation"
 import {
   NativeActivityView,
   NativeTxDetailView,
@@ -40,17 +40,18 @@ import {
   type NativeHomeTransactionAvatar,
   type NativeHomeTransactionDTO,
   type NativeTxDetailDTO,
-} from "../modules/native-ui"
+} from "../../modules/native-ui"
 import { truncateMiddle } from "@/utils/helpers"
-import { avatarColorsForTag } from "../src/utils/avatarColors"
+import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import { buildPaylinkHistoryDetail } from "@/utils/paylinkHistoryDetail"
 import { recheckPaylinkClaim } from "@/backend/paylink/PaylinkClaimReconcilerMount"
-import { asyncStorageAdapter } from "../src/platform"
+import { asyncStorageAdapter } from "../../src/platform"
+import { runReceiveCatchUp } from "../../src/backend/receiveCatchUp"
 import {
   buildBridgeTxDetailDTO,
   enrichTxDetailWithContact,
   resolveContactByCounterparty,
-} from "../src/platform/bridge"
+} from "../../src/platform/bridge"
 import {
   ActivityFeed,
   type ActivityItem,
@@ -60,17 +61,17 @@ import {
   type WithdrawalRecord,
   PendingTxStore,
 } from "@obsidion/front-core"
-import { useBottomSheet } from "../src/contexts/BottomSheetContext"
-import { USE_SPONSOR_FPC } from "../src/config"
-import { useContactsDirectory } from "../src/hooks/useContactsDirectory"
-import { useUserProfile } from "../src/profile/useUserProfile"
-import { useRefundFlow } from "../src/refund/useRefundFlow"
-import { RefundProgressOverlay } from "../src/refund/RefundProgressOverlay"
-import { useRequestResult } from "../src/requests/RequestResultProvider"
-import { usePaymentRequests } from "../src/hooks/usePaymentRequests"
-import { useRequestRowActions } from "../src/hooks/useRequestRowActions"
-import { useMinuteTick } from "../src/hooks/useMinuteTick"
-import { transformPaymentRequests } from "../src/utils/requestRows"
+import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
+import { USE_SPONSOR_FPC } from "../../src/config"
+import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
+import { useUserProfile } from "../../src/profile/useUserProfile"
+import { useRefundFlow } from "../../src/refund/useRefundFlow"
+import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
+import { useRequestResult } from "../../src/requests/RequestResultProvider"
+import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
+import { useRequestRowActions } from "../../src/hooks/useRequestRowActions"
+import { useMinuteTick } from "../../src/hooks/useMinuteTick"
+import { transformPaymentRequests } from "../../src/utils/requestRows"
 
 /**
  * Resolve a counterparty field to a display string for the activity feed.
@@ -1161,7 +1162,7 @@ function mapTerminalForNative(
 
 export default function ActivityTab() {
   const { obsidionAccount } = useAccountContext()
-  const { transactions } = useTransactions(obsidionAccount)
+  const { transactions, refresh } = useTransactions(obsidionAccount)
   const { obsidionWallet } = useAztecContext()
   const router = useRouter()
   const { setTabBarHidden } = useBottomSheet()
@@ -1197,6 +1198,7 @@ export default function ActivityTab() {
   const [feedItems, setFeedItems] = useState<ActivityItem[]>(() => activityFeed.list())
   const [activeFilter, setActiveFilter] = useState<ActivityFilter | null>(null)
   const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
+  const [pullInFlight, setPullInFlight] = useState(false)
 
   // subscribe to the wallet's persistent pending-tx store so the
   // `canShowCancel` flag hides the moment a record is TTL-evicted or
@@ -1380,6 +1382,21 @@ export default function ActivityTab() {
   const handleBack = useCallback(() => {
     router.back()
   }, [router])
+
+  const handleRefresh = useCallback(async () => {
+    if (pullInFlight) return
+    setPullInFlight(true)
+    try {
+      // Advance the XMTP receive pipeline first so a just-received
+      // transfer produces a row before storage is re-read.
+      await runReceiveCatchUp()
+      await refresh()
+    } catch (err) {
+      console.warn("[Activity] pull-to-refresh failed:", err)
+    } finally {
+      setPullInFlight(false)
+    }
+  }, [pullInFlight, refresh])
 
   const handleTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
@@ -1588,10 +1605,13 @@ export default function ActivityTab() {
         style={StyleSheet.absoluteFill}
         transactions={nativeTransactions}
         activeFilter={activeFilter}
+        showsBackButton={false}
+        isRefreshing={pullInFlight}
         onBack={handleBack}
         onFilterChange={handleFilterChange}
         onTransactionTap={handleTransactionTap}
         onTransactionAction={onTransactionAction}
+        onRefresh={handleRefresh}
       />
 
       {/* C3: when we have an active token transfer + wallet, mount the

@@ -3,6 +3,7 @@ import SwiftUI
 struct ActivityPinnedHeader: View {
     @Binding var searchText: String
     @Binding var activeFilter: ActivityFilter?
+    var showBack: Bool = true
     var onBack: () -> Void = {}
     var onFilter: () -> Void = {}
 
@@ -11,6 +12,7 @@ struct ActivityPinnedHeader: View {
     var body: some View {
         VStack(spacing: 16) {
             ActivityTopNav(
+                showBack: showBack,
                 onBack: onBack,
                 onFilter: onFilter
             )

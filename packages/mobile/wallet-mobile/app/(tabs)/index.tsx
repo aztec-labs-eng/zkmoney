@@ -48,6 +48,7 @@ import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { deriveRecentWithdrawWallets } from "../../src/wallet/recentWithdrawWallets"
 import { TOKEN_DECIMALS } from "../../src/wallet/config"
+import { shareErrorReport } from "../../src/errors/shareErrorReport"
 
 import { useSIPADepositFlow } from "../../src/hooks/useSIPADepositFlow"
 import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
@@ -57,7 +58,7 @@ import {
   transformTransactions,
   transformWithdrawals,
   useBridgeTerminalFlashTick,
-} from "../activity"
+} from "./activity"
 import { asyncStorageAdapter } from "../../src/platform"
 import { runReceiveCatchUp } from "../../src/backend/receiveCatchUp"
 import { registerBridgeNotificationTargets } from "../../src/platform/notifications/bridgeNotificationTarget"
@@ -880,7 +881,13 @@ function HomeWithAccount() {
         onReceiveTap={handleReceiveTap}
         onInviteTap={() => handleStubbedTap("invite")}
         onBalanceErrorClose={() => handleStubbedTap("balance-error close")}
-        onBalanceErrorReport={() => handleStubbedTap("balance-error report")}
+        onBalanceErrorReport={() =>
+          void shareErrorReport({
+            title: "Balance load failed",
+            message: "HomeBalanceErrorTab report",
+            context: "home:balance",
+          })
+        }
         onTransactionTap={handleHomeTransactionTap}
         onTransactionAction={onTransactionAction}
         onSeeAllTap={handleSeeAllTap}
@@ -1164,10 +1171,12 @@ const styles = StyleSheet.create({
   },
   qrPlaceholderBackText: {
     color: "rgba(255,255,255,0.7)",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
   },
   qrPlaceholderError: {
     color: "rgba(255,255,255,0.85)",
+    fontFamily: "Inter-Regular",
     fontSize: 15,
     textAlign: "center",
     marginBottom: 20,
@@ -1180,6 +1189,7 @@ const styles = StyleSheet.create({
   },
   qrRetryText: {
     color: "#FFFFFF",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
     fontWeight: "600",
   },

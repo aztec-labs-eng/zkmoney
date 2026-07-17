@@ -73,7 +73,7 @@ vi.mock("@obsidion/front-core", async () => {
     // past-threshold test assertion. Pin to a small positive value so
     // threshold-crossing scenarios are actually exercised.
     CANCEL_VISIBLE_THRESHOLD_MS: 5_000,
-    // Hooks / classes that `app/activity.tsx` imports at module load
+    // Hooks / classes that `app/(tabs)/activity.tsx` imports at module load
     // time. None of them are invoked by the pure transform functions
     // under test; the stubs just prevent ReferenceError at module
     // evaluation.
@@ -180,7 +180,7 @@ import {
   transformSipaDeposits,
   transformTransactions,
   transformWithdrawals,
-} from "../../app/activity"
+} from "../../app/(tabs)/activity"
 import type { Transaction, WithdrawalRecord, SIPADepositRecord } from "@obsidion/front-core"
 
 const NOW = 1_700_000_010_000
