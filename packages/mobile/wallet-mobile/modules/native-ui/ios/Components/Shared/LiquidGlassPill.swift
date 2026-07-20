@@ -66,7 +66,7 @@ struct LiquidGlassPill: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Variants") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         VStack(spacing: 16) {
