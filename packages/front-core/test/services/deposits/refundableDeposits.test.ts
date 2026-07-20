@@ -75,6 +75,29 @@ describe("enumerateRefundableDeposits", () => {
     expect(l1.readSweepEvents).toHaveBeenCalledTimes(2)
   })
 
+  it("migration mode surfaces a locally-claimed sweep index (local claim state can lie at freeze)", async () => {
+    const sipa = "0x1111111111111111111111111111111111111111"
+    const records = [
+      makeRecord({ sipaAddress: sipa, phase: "claimed", claimedInboxIndexes: ["4"] }),
+    ]
+    const l1 = makeL1Reads({ [sipa]: [{ index: 4n, amount: 100n, txHash: "0xc" }] })
+
+    const withoutMode = await enumerateRefundableDeposits({
+      records,
+      l1Reads: l1,
+      recipientL2Address: RECIPIENT,
+    })
+    const withMode = await enumerateRefundableDeposits({
+      records,
+      l1Reads: l1,
+      recipientL2Address: RECIPIENT,
+      includeLocallyClaimed: true,
+    })
+
+    expect(withoutMode).toEqual([])
+    expect(withMode.map((d) => d.messageLeafIndex)).toEqual([4n])
+  })
+
   it("surfaces an unclaimed top-up sweep on a claimed-phase record", async () => {
     const sipa = "0x1111111111111111111111111111111111111111"
     const records = [

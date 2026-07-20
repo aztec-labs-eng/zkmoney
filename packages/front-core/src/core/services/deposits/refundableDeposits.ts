@@ -57,6 +57,13 @@ export async function enumerateRefundableDeposits<TFr>(args: {
   records: readonly SIPADepositRecord[]
   l1Reads: RefundDepositL1Reads<TFr>
   recipientL2Address: string
+  /**
+   * Migration mode: treat locally-claimed sweep indexes as candidates too. At portal freeze the
+   * local claim state can lie — a claim consumed only in unproven history is erased on-chain —
+   * so migration-time callers classify by ATTEMPTING the refund, not by trusting records.
+   * Default (false) keeps the dedup for normal claim-sync callers.
+   */
+  includeLocallyClaimed?: boolean
 }): Promise<RefundableDeposit<TFr>[]> {
   const recipient = args.recipientL2Address.toLowerCase()
   const out: RefundableDeposit<TFr>[] = []
@@ -71,7 +78,7 @@ export async function enumerateRefundableDeposits<TFr>(args: {
     } catch {
       continue
     }
-    const claimed = new Set(record.claimedInboxIndexes ?? [])
+    const claimed = new Set(args.includeLocallyClaimed ? [] : (record.claimedInboxIndexes ?? []))
     for (const sweep of sweeps) {
       if (claimed.has(sweep.index.toString())) continue
       let messageKey: TFr | null

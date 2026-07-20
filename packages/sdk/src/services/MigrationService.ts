@@ -320,6 +320,40 @@ export class MigrationService {
   }
 
   /**
+   * Attempt-based deposit exit: try the frozen-deposit refund, falling back to the unprocessed
+   * flavor ONLY when the build fails its message-membership witness (the message is absent from
+   * frozen history). Any other failure — claimed nullifier, anchor mismatch, leaf mismatch —
+   * propagates: those are not classification signals. Mirrors oxide's epoch-proof race fallback;
+   * at migration time local records are candidates, never truth.
+   */
+  async exitDepositWithFallback(args: {
+    l1Recipient: EthAddress
+    amount: bigint
+    processorTip?: bigint
+    messageSecret: Fr
+    l2Recipient: AztecAddress
+    l2RecipientAddressPreimage: CompleteAddress
+    l2RecipientMasterTaggingSecretKey: GrumpkinScalar
+    messageKey: Fr
+    messageLeafIndex: bigint
+    inboxSiblingPath: Fr[]
+    advanceChain?: () => Promise<void>
+  }): Promise<{ amount: bigint; flavor: "frozenDeposit" | "unprocessedDeposit" }> {
+    try {
+      const result = await this.exitFrozenDeposit(args)
+      return { ...result, flavor: "frozenDeposit" }
+    } catch (err) {
+      const message = String((err as Error)?.message ?? err)
+      if (!/No L1->L2 membership witness/.test(message)) throw err
+      // The frozen guard already established the message is NOT proven-absorbed; skip the
+      // unprocessed flavor's messageKey guard (it would repeat the same node query).
+      const { messageKey: _unused, ...rest } = args
+      const result = await this.exitUnprocessedDeposit(rest)
+      return { ...result, flavor: "unprocessedDeposit" }
+    }
+  }
+
+  /**
    * Exit a deposit whose message was never absorbed into PROVEN history (see DESIGN.md §3.4).
    * The circuit proves the leaf slot lies beyond the frozen tree's absorption boundary, so unlike
    * {@link exitFrozenDeposit} there is no `messageKey` inclusion witness — but the L1 submit needs
