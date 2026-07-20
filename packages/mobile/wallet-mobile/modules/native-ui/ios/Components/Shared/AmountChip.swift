@@ -53,7 +53,7 @@ struct AmountChipRow: View {
     }
 }
 
-#Preview {
+#Preview("Chip row") {
     ZStack {
         AppTheme.background.ignoresSafeArea()
         AmountChipRow(values: [10, 25, 50, 250], onSelect: { _ in })

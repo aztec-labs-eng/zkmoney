@@ -348,7 +348,7 @@ class TabBarViewModel: ObservableObject {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Home active") {
     let vm = TabBarViewModel()
     vm.activeTab = "index"
     vm.tabs = [

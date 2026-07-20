@@ -98,7 +98,7 @@ struct HomeTopBar: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Unread indicators") {
     ZStack(alignment: .top) {
         AuroraBackground()
 

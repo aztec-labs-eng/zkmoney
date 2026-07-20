@@ -50,6 +50,6 @@ private struct ActivityPinnedHeaderPreviewHost: View {
     }
 }
 
-#Preview {
+#Preview("Interactive") {
     ActivityPinnedHeaderPreviewHost()
 }

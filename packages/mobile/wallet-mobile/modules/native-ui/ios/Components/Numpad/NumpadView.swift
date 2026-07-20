@@ -140,6 +140,6 @@ private struct NumpadPreviewHost: View {
     }
 }
 
-#Preview {
+#Preview("Interactive") {
     NumpadPreviewHost()
 }
