@@ -5,6 +5,16 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    // pnpm.overrides map @aztec/bb.js and friends to the RN JSI forks, whose
+    // entries import bare `react-native` (Flow source — unparseable by Node).
+    // Externalized modules load natively and skip the resolve.alias shims
+    // below, so force every @aztec package (and the forks they pull) through
+    // the transform pipeline where the aliases apply.
+    server: {
+      deps: {
+        inline: [/@aztec\//, /noirc_abi_rn/, /acvm_rn_js/, /bb-rn\.js/],
+      },
+    },
     environmentMatchGlobs: [
       ["test/bridge/**", "jsdom"],
       ["test/contexts/**", "jsdom"],
