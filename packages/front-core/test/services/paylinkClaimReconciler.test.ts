@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import {
   PaylinkClaimReconciler,
+  demotePaylinkClaim,
   markPaylinkMigrated,
   type ReconcilerStorage,
 } from "../../src/core/services/paylink/PaylinkClaimReconciler"
@@ -201,5 +202,42 @@ describe("markPaylinkMigrated", () => {
     expect(await markPaylinkMigrated("0xb", storage)).toBe(false)
     expect((storage.rows[0] as PaylinkTransaction).isMigrated).toBeUndefined()
     expect((storage.rows[1] as PaylinkTransaction).isMigrated).toBeUndefined()
+  })
+})
+
+describe("demotePaylinkClaim (reorg)", () => {
+  it("flips isClaimed back to false and bumps the row's reorgEpoch", async () => {
+    const storage = makeStorage([row({ isClaimed: true })])
+    expect(await demotePaylinkClaim("0xrow", storage)).toBe(true)
+    const demoted = storage.rows[0] as PaylinkTransaction
+    expect(demoted.isClaimed).toBe(false)
+    expect(demoted.reorgEpoch).toBe(1)
+  })
+
+  it("is a no-op on an unclaimed row", async () => {
+    const storage = makeStorage([row()])
+    expect(await demotePaylinkClaim("0xrow", storage)).toBe(false)
+    expect((storage.rows[0] as PaylinkTransaction).reorgEpoch).toBeUndefined()
+  })
+
+  it("a stale sweep (rows read pre-demote) cannot re-flip a demoted claim", async () => {
+    const storage = makeStorage([row()])
+    const checkSpent = vi.fn(async (rows: PaylinkTransaction[]) => {
+      // Reorg demote lands between the candidate read and the write loop.
+      ;(storage.rows[0] as PaylinkTransaction).isClaimed = true
+      await demotePaylinkClaim("0xrow", storage)
+      return new Map(rows.map((r) => [r.txHash, true]))
+    })
+    await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile()
+    expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBe(false)
+    expect(claimed).toEqual([])
+  })
+
+  it("a fresh reconcile after demote re-flips when the note is still spent on-chain", async () => {
+    const storage = makeStorage([row({ isClaimed: true })])
+    await demotePaylinkClaim("0xrow", storage)
+    await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xrow"]), storage }).reconcile()
+    expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBe(true)
+    expect(claimed).toEqual(["0xrow"])
   })
 })

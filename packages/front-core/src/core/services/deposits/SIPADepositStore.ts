@@ -58,6 +58,8 @@ export interface SIPADepositRecord {
   startTime: number
   /** ms epoch when the record reached a terminal phase. */
   endTime?: number
+  /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
+  reorgEpoch?: number
   /** The resolved name (self-initiated flow), e.g. "alice.oxidestaging.eth". */
   resolvedName?: string
   /** L1 token address of the funding transfer. */
@@ -158,6 +160,10 @@ export class SIPADepositStore {
 
     let next: SIPADepositRecord
     if (existing) {
+      // Reorg-epoch guard: a demoted record (epoch > 0) ignores forward writes
+      // that don't carry the matching epoch.
+      const epoch = existing.reorgEpoch ?? 0
+      if (epoch > 0 && (patch.reorgEpoch ?? 0) !== epoch) return existing
       next = { ...existing, ...patch, sipaAddress }
     } else {
       if (!fallback) {
@@ -173,6 +179,29 @@ export class SIPADepositStore {
       next.endTime = Date.now()
     }
 
+    return this.store.setRecord(key, next)
+  }
+
+  /**
+   * Reorg demote. Only `claimed` is demotable — it is the sole phase advanced
+   * by an L2 tx (the store_unclaimed_deposit claim); every other phase is
+   * L1-derived (funding/funded/sweeping/pendingClaim/recoverable/recovered) or
+   * has no upstream (broadcast) and refuses (returned unchanged, R15). Clears
+   * `endTime`, bumps `reorgEpoch`, keeps `claimTxHash` as the re-check anchor.
+   * Returns null when no record exists.
+   */
+  async demote(sipaAddress: Address, toPhase: SIPADepositPhase): Promise<SIPADepositRecord | null> {
+    await this.store.load()
+    const key = sipaAddress.toLowerCase()
+    const existing = this.store.getByKey(key)
+    if (!existing) return null
+    if (existing.phase !== "claimed" || TERMINAL_ENDTIME_PHASES.has(toPhase)) return existing
+    const next: SIPADepositRecord = {
+      ...existing,
+      phase: toPhase,
+      endTime: undefined,
+      reorgEpoch: (existing.reorgEpoch ?? 0) + 1,
+    }
     return this.store.setRecord(key, next)
   }
 

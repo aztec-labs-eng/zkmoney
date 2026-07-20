@@ -17,7 +17,8 @@ import { logger } from "src/utils/logger"
  *
  * `isClaimed` is written monotonically and the `paylinkClaimed` event fires only
  * on the genuine unclaimed -> claimed transition (the serialized update returns
- * `true` exactly once).
+ * `true` exactly once). The one reverse path is `demotePaylinkClaim` (reorg),
+ * which bumps the row's `reorgEpoch` so an in-flight sweep cannot re-flip it.
  */
 
 /** Maps a candidate row's `txHash` to whether its note is spent on-chain. */
@@ -87,6 +88,27 @@ export async function markPaylinkMigrated(
   )
 }
 
+/**
+ * Reorg demote for a claimed paylink — the ONLY writer allowed to flip
+ * `isClaimed` back to `false`. Bumps the row's `reorgEpoch` so a sweep that
+ * read the row pre-demote cannot re-flip it; a fresh reconcile re-checks chain
+ * and re-claims if the claim survived the reorg. Returns `true` on the genuine
+ * claimed -> unclaimed transition.
+ */
+export async function demotePaylinkClaim(
+  txHash: string,
+  storage: ReconcilerStorage = TransactionStorage.get(),
+): Promise<boolean> {
+  return storage.updateTransaction(
+    (tx) => isPaylinkRow(tx) && tx.txHash === txHash && tx.isClaimed === true,
+    (tx) => {
+      const row = tx as PaylinkTransaction
+      row.isClaimed = false
+      row.reorgEpoch = (row.reorgEpoch ?? 0) + 1
+    },
+  )
+}
+
 export class PaylinkClaimReconciler {
   private readonly checkSpent: CheckSpent
   private readonly storage: ReconcilerStorage
@@ -125,6 +147,9 @@ export class PaylinkClaimReconciler {
   private async reconcileCandidates(candidates: PaylinkTransaction[]): Promise<void> {
     if (candidates.length === 0) return
     const accountAtStart = this.getActiveAccount?.()
+    // Epoch snapshot BEFORE the async spent check: a reorg demote landing
+    // mid-sweep makes this sweep's observation stale for that row.
+    const epochAtRead = new Map(candidates.map((r) => [r.txHash, r.reorgEpoch ?? 0]))
 
     let spent: Map<string, boolean>
     try {
@@ -151,6 +176,7 @@ export class PaylinkClaimReconciler {
             !tx.isClaimed &&
             !tx.isRefunded &&
             !tx.isMigrated &&
+            (tx.reorgEpoch ?? 0) === epochAtRead.get(row.txHash) &&
             !isRefundInFlight(tx.payToEmailSecret ?? ""),
           (tx) => {
             ;(tx as PaylinkTransaction).isClaimed = true
