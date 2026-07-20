@@ -223,7 +223,7 @@ export class MigrationService {
    * non-canonical GenerationStack. Syncs the frozen PXE to its freeze point, enumerates, and
    * builds the exit proof, all through DTOs; the adapter never sees this tree's Aztec types.
    * Returns null result when nothing is exitable. Submission stays host-side ({@link
-   * submitExitToL1}, or the cross-era raw ABI fragment) with recipient/portal taken from host
+   * emitExitL1Operation}) with recipient/portal taken from host
    * state, never from adapter output.
    */
   async exitFrozenGeneration(
@@ -243,7 +243,8 @@ export class MigrationService {
 
   /**
    * Build the exit proof for the account's own notes WITHOUT touching L1 state. L1 access is
-   * read-only (freeze archive, witnesses); submission is {@link submitExitToL1}'s job — in the
+   * read-only (freeze archive, witnesses); encoding for a relayer is {@link emitExitL1Operation}'s
+   * job — in the
    * exit-bundle flow this runs inside the frozen-generation bundle and the HOST submits from
    * the returned calldata material. Portal must already be frozen ({@link ensurePortalFrozen}).
    */
