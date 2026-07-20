@@ -4153,8 +4153,8 @@ EXTERNAL SOURCES:
     :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/yoga"
 
 SPEC CHECKSUMS:
-  acvm-rn-v4: cb00fa1c72fd7f58d2387eca922263e23cc743a0
-  acvm-rn-v5: 645c66e44d7e40a5ac01ee3efea4af66ce561ccf
+  acvm-rn-v4: 796b4ce46b2ce0d657bd1cb1561c0a4c85bb997a
+  acvm-rn-v5: 29509789da11ff6577cd84a44efbaf47d4b5aae8
   AppAuth: 1c1a8afa7e12f2ec3a294d9882dfa5ab7d3cb063
   bb-rn: aa28ba3b43a172f60ef2119450b381bfdabf113f
   boost: 7e761d76ca2ce687f7cc98e698152abd03a18f90
@@ -4209,8 +4209,8 @@ SPEC CHECKSUMS:
   NativeUI: 33421f1caa0613b6c26ce262d8147fe8b0438c82
   NitroMmkv: c68bb2c29c154913707bc6e66791b2b30dd723c1
   NitroModules: 1ef0796714251dbdaea49af187e291d8b6a7c5ea
-  noirc-abi-rn-v4: bbb68ef1ab3d02302c1caa51ec5ae2e0011f38fb
-  noirc-abi-rn-v5: fa7a5de596daac5fce8a751a4d6645857cd4b811
+  noirc-abi-rn-v4: a499a0be9c765914dd146656628807fa8f42e313
+  noirc-abi-rn-v5: 0c54029be4ee01cd32ba954871a25dbf8824bb24
   op-sqlite: 7c40c4ca62dff02575ead4a0284dfee0e6838be8
   OpenSSL-Universal: ecee7b138fa75a74ecf00d7ffd248fb584739b9e
   RCT-Folly: b29feb752b08042c62badaef7d453f3bb5e6ae23

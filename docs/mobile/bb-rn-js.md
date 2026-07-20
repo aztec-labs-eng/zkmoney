@@ -336,9 +336,9 @@ otherwise only surface at runtime during proving or transaction flows.
 
 | Component       | Version                                    | Notes                           |
 | --------------- | ------------------------------------------ | ------------------------------- |
-| Aztec SDK       | v5.0.0-nightly.20260708                    | Tag in aztec-packages           |
-| Noir commit     | `c57152f91260ecdb9faad4efc20abb14b6d2ece7`  | Submodule at v5.0.0-nightly.20260708, NOT the tag  |
+| Aztec SDK       | v5.0.1                    | Tag in aztec-packages           |
+| Noir commit     | `c57152f91260ecdb9faad4efc20abb14b6d2ece7`  | Submodule at v5.0.1, NOT the tag  |
 | Noir label      | 1.0.0-beta.22                              | Informational only              |
-| barretenberg-rs | 5.0.0-nightly.20260708                     | Must match SDK version          |
-| bbrn crate      | 5.0.0                                      | Follows SDK version             |
+| barretenberg-rs | 5.0.1                     | Must match SDK version          |
+| bbrn crate      | 5.0.1                                      | Follows SDK version             |
 
