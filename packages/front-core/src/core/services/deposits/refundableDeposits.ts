@@ -5,10 +5,8 @@
  * which may sit in unproven blocks at freeze time. Pure: records and pre-bound L1 readers are
  * injected.
  *
- * v1 limitation: eligibility assumes every enumerated sweep was absorbed into the proven message
- * tree by freeze. A near-freeze sweep may instead be `unprocessedDeposit`-refundable — that
- * classification needs the freeze archive and lands with the follow-up flavor — so this output
- * is a superset; callers must tolerate a proof build failing its membership witness.
+ * v1 cannot distinguish frozen-deposit from unprocessed-deposit eligibility (needs the freeze
+ * archive), so the output is a superset: a near-freeze sweep may fail its proof build.
  */
 import type { SIPADepositPhase, SIPADepositRecord } from "./SIPADepositStore"
 
@@ -39,10 +37,14 @@ export interface RefundableDeposit<TFr> {
   amount: bigint
 }
 
-/** A frozen-deposit refund exists only behind a confirmed sweep. */
+/**
+ * A frozen-deposit refund exists only behind a confirmed sweep. `claimed` stays scanned: a
+ * topped-up SIPA is re-swept without a new broadcast, so a terminal record can still hold
+ * unclaimed sweep indexes — the `claimedInboxIndexes` dedup filters the spent ones.
+ */
 function isSwept(record: SIPADepositRecord): boolean {
   const phase: SIPADepositPhase = record.phase
-  if (phase === "pendingClaim") return true
+  if (phase === "pendingClaim" || phase === "claimed") return true
   return phase === "sweeping" && !!record.sweepTxHash
 }
 
@@ -63,24 +65,30 @@ export async function enumerateRefundableDeposits<TFr>(args: {
     if (record.recipientL2Address.toLowerCase() !== recipient) continue
     if (!isSwept(record) || !record.messageSecret) continue
 
+    let sweeps: Awaited<ReturnType<RefundDepositL1Reads<TFr>["readSweepEvents"]>>
     try {
-      const claimed = new Set(record.claimedInboxIndexes ?? [])
-      const sweeps = await args.l1Reads.readSweepEvents(record.sipaAddress)
-      for (const sweep of sweeps) {
-        if (claimed.has(sweep.index.toString())) continue
-        const messageKey = await args.l1Reads.readDepositMessageKey(sweep.txHash, sweep.index)
-        if (messageKey === null) continue
-        out.push({
-          sipaAddress: record.sipaAddress,
-          l2Recipient: record.recipientL2Address,
-          messageSecret: record.messageSecret,
-          messageKey,
-          messageLeafIndex: sweep.index,
-          amount: sweep.amount,
-        })
-      }
+      sweeps = await args.l1Reads.readSweepEvents(record.sipaAddress)
     } catch {
       continue
+    }
+    const claimed = new Set(record.claimedInboxIndexes ?? [])
+    for (const sweep of sweeps) {
+      if (claimed.has(sweep.index.toString())) continue
+      let messageKey: TFr | null
+      try {
+        messageKey = await args.l1Reads.readDepositMessageKey(sweep.txHash, sweep.index)
+      } catch {
+        continue
+      }
+      if (messageKey === null) continue
+      out.push({
+        sipaAddress: record.sipaAddress,
+        l2Recipient: record.recipientL2Address,
+        messageSecret: record.messageSecret,
+        messageKey,
+        messageLeafIndex: sweep.index,
+        amount: sweep.amount,
+      })
     }
   }
   return out

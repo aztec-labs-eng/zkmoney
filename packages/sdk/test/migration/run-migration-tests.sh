@@ -119,6 +119,8 @@ done
 cp "$V4_TREE/packages/sdk/test/utils/tee/ITEESigner.ts" "$V/utils/tee/"
 cp "$V4_TREE/packages/sdk/test/utils/tee/registerTeeSigner.ts" "$V/utils/tee/"
 cp "$V4_TREE/packages/sdk/test/utils/tee/oxidePortalHarness.ts" "$V/utils/tee/"
+cp "$V4_TREE/packages/sdk/test/utils/tee/gen_test_attestation.ts" "$V/utils/tee/"
+cp "$V4_TREE/packages/sdk/test/utils/tee/deploy_test_cert_manager.ts" "$V/utils/tee/"
 # computeStealthRecipientHash lives under src/ but is NOT exported from the sdk root the generic
 # src-rewrite collapses to; vendor the leaf and point the import at the copy.
 cp "$V4_TREE/packages/sdk/src/oxide/contentHash.ts" "$V/utils/" 2>/dev/null || true
@@ -142,7 +144,10 @@ ASSERTED_HANDOFF="$STATE_DIR/asserted-handoff.json"
 PXE_DIR="$SNAP/pxe-migration-asserted"
 mkdir -p "$STATE_DIR"
 
-if [[ -f "$ASSERTED_HANDOFF" && "${FORCE_SEED:-0}" != "1" ]]; then
+# A handoff without unclaimedDeposit predates the frozen-deposit coverage — reseed so the
+# exit leg can't be silently skipped by stale state.
+if [[ -f "$ASSERTED_HANDOFF" && "${FORCE_SEED:-0}" != "1" ]] &&
+  jq -e '.unclaimedDeposit' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
   log "asserted handoff exists, skipping phase-2 seed"
 else
   log "phase-2 seed: portal-backed AssertedToken balance on v4 (snapshot @ :8080)"

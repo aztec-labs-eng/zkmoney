@@ -281,7 +281,11 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       // PXE note, so it's invisible to both note enumerators; the refund proof takes the seeded
       // message inputs plus the account's address preimage and master tagging secret key —
       // sourced the same way the spend-metadata resolver sources them.
-      if (handoff.unclaimedDeposit) {
+      // The fields are mandatory — a handoff without them predates this coverage, and skipping
+      // silently would leave the suite green with the frozen-deposit path unexercised.
+      expect(handoff.unclaimedDeposit).toBeDefined()
+      expect(handoff.fundingDeposit).toBeDefined()
+      {
         const dep = handoff.unclaimedDeposit
         const completeAddress = account.getCompleteAddress()
         const { masterTaggingSecretKey } = await deriveKeys(Fr.fromString(handoff.secretKey))
@@ -328,7 +332,10 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
             messageLeafIndex: BigInt(funded.leafIndex),
             advanceChain,
           }),
-        ).rejects.toThrow()
+          // Pin the failure to the claim-nullifier non-inclusion witness (stable text at both
+          // oxide pins) — any other throw (bad leaf index, membership miss, archive error)
+          // would be a wrong-reason green.
+        ).rejects.toThrow(/low-nullifier witness/)
         const afterNegative = await erc20BalanceOf(
           publicClient,
           handoff.testToken as Address,

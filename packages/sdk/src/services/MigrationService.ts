@@ -229,12 +229,11 @@ export class MigrationService {
   }
 
   /**
-   * Exit a swept-but-never-claimed deposit off the frozen portal to L1. The deposit never became
-   * a PXE note, so it's invisible to {@link getExitableNotes}; the refund proof instead shows the
-   * deposit's L1→L2 message in the freeze archive's message tree AND its claim nullifier absent
-   * (never claimed), second-factor-signed under the recipient's `tsk_m` with the TEE co-signature.
-   * Per-deposit inputs are INJECTED — enumeration from persisted deposit records + L1 logs lives
-   * in front-core. Both oxide pins ship the same refund-era deposit API; no feature detection.
+   * Exit a swept-but-never-claimed deposit off the frozen portal to L1 (see DESIGN.md §3.4 for
+   * the full flavor description). No PXE note exists for it, so it's invisible to
+   * {@link getExitableNotes}; per-deposit inputs are injected — enumeration lives in front-core.
+   * Returns the gross escrowed amount; a non-zero `processorTip` is deducted on L1, so the
+   * recipient receives `amount − processorTip`.
    */
   async exitFrozenDeposit(args: {
     l1Recipient: EthAddress

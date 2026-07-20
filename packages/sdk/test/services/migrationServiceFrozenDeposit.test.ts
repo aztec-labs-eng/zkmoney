@@ -155,6 +155,15 @@ describe("MigrationService.exitFrozenDeposit", () => {
     expect(buildFrozenDepositRefundProof).not.toHaveBeenCalled()
   })
 
+  it("refuses to submit through a portal wrapper without refundFrozenDeposit", async () => {
+    const { service, portal } = makeService()
+    delete (portal as any).refundFrozenDeposit
+
+    await expect(service.exitFrozenDeposit(depositArgs())).rejects.toThrow(
+      "cannot submit frozen-deposit refunds",
+    )
+  })
+
   it("retries archive resolution via advanceChain", async () => {
     const { service } = makeService()
     const advanceChain = vi.fn(async () => {})
