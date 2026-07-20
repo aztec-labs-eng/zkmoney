@@ -326,14 +326,14 @@ export const SERVICE_PORTS = {
 // paylink Noir source changes).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x0eca3855ada81ad89329009e26bf03214d35464352231247a57286db20cd2c9c",
-  paylinkEmail: "0x1209bf33e31e35307c4d3379eb6376d054c70f61bcc9b419b115922759039a0c",
-  paylinkTwitter: "0x30566d4dab065ba99c5f9b1a4bd9f7851d2dd4184d92682e0df32e36b8d1c749",
-  paylinkZKPName: "0x049466d1aead7ea9f1e4104b3c92d05be77a8c2071f62772a47e9a931bbd7e0f",
+  paylinkDirect: "0x0979f5cd7c1c466ba37eac72183c9b01f9284d019a185faa4138ee0f672e3a3f",
+  paylinkEmail: "0x0cbee8843837c6a920c20548c34892c408c336b96ad5e94a65038f9b605f05c6",
+  paylinkTwitter: "0x24097bcfbfa5d1e3dc95917affcbf73506c0b5b4826c10b692fa0fb06fadaa0a",
+  paylinkZKPName: "0x102b63a239f5a561b20600d9a0a4dea2e741b5ae108a8768a84e87525107802f",
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x0ef776f54466313877bca28ecb03824df7dccd9aa1ad5517df9b4466003df933"
+  "0x043b596d471a13fe8d9884dc8deb93a3ee2e6498c4b9c2bb5a84e933854c9b09"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
