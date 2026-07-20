@@ -34,6 +34,12 @@ const REGISTRY_PATH = resolve(
   "../../../backend/address-registry/deployed-contracts.json",
 )
 const registryJson = JSON.parse(readFileSync(REGISTRY_PATH, "utf-8"))
+// The overlay invariants need a non-empty raw assertedToken; the live registry may not have
+// deployed one for the current version yet, so inject a deterministic value into the in-memory copy.
+if (!registryJson[CONTRACT_SERVICE_VERSION].assertedToken.address.testnet) {
+  registryJson[CONTRACT_SERVICE_VERSION].assertedToken.address.testnet =
+    "0x0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
 
 const MANIFEST_PATH = resolve(__dirname, "../oxide/fixtures/manifest.json")
 const manifestFixture = JSON.parse(readFileSync(MANIFEST_PATH, "utf-8"))

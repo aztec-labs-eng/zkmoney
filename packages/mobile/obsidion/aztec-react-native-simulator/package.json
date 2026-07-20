@@ -15,8 +15,8 @@
     "@aztec/foundation": "workspace:*",
     "@aztec/noir-acvm_js": "workspace:*",
     "@aztec/noir-noirc_abi": "workspace:*",
-    "@aztec/simulator": "v5.0.0",
-    "@aztec/stdlib": "v5.0.0",
+    "@aztec/simulator": "v5.0.1",
+    "@aztec/stdlib": "v5.0.1",
     "@obsidion/proving-progress": "link:../../../proving-progress",
     "tslib": "^2.4.0"
   },

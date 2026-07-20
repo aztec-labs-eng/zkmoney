@@ -1,7 +1,7 @@
 {
   "category": "secp256k1",
-  "version": "v5.0.0",
-  "generatedAt": "2026-07-17T10:30:23.979Z",
+  "version": "v5.0.1",
+  "generatedAt": "2026-07-20T11:02:42.694Z",
   "tests": [
     {
       "name": "secp256k1Mul_G_times_7",

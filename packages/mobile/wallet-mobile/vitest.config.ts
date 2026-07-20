@@ -5,6 +5,16 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    // pnpm.overrides map @aztec/bb.js and friends to the RN JSI forks, whose
+    // entries import bare `react-native` (Flow source — unparseable by Node).
+    // Externalized modules load natively and skip the resolve.alias shims
+    // below, so force every @aztec package (and the forks they pull) through
+    // the transform pipeline where the aliases apply.
+    server: {
+      deps: {
+        inline: [/@aztec\//, /noirc_abi_rn/, /acvm_rn_js/, /bb-rn\.js/],
+      },
+    },
     environmentMatchGlobs: [
       ["test/bridge/**", "jsdom"],
       ["test/contexts/**", "jsdom"],
@@ -38,6 +48,20 @@ export default defineConfig({
       "@obsidion/proving-progress": path.resolve(
         __dirname,
         "../../proving-progress/src/index.ts",
+      ),
+      // Same missing-dist story: these ship only ./dest entries, which the
+      // mobile CI runner never builds. Resolve to source TS.
+      "@obsidion/aztec-react-native-prover": path.resolve(
+        __dirname,
+        "../obsidion/aztec-react-native-prover/src/index.ts",
+      ),
+      "@obsidion/aztec-sqlite-store": path.resolve(
+        __dirname,
+        "../obsidion/aztec-sqlite-store/src/index.ts",
+      ),
+      "@obsidion/aztec-react-native-simulator": path.resolve(
+        __dirname,
+        "../obsidion/aztec-react-native-simulator/src/index.ts",
       ),
       "@obsidion/front-core": path.resolve(__dirname, "./test/shims/frontCore.ts"),
       "@obsidion/front-core-impl": path.resolve(__dirname, "./test/shims/frontCore.ts"),
