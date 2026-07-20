@@ -853,7 +853,19 @@ the live exit seam: `createMigrationSteps` registers the frozen v4 stack (`makeV
 the mobile-built `v4StackDeps`) and drives `buildExit` = sync-to-freeze → enumerate → `buildExitProof`,
 producing the escape proof on-device as an `ExitBundleResult`; the `submitWithdrawal`/`reclaim` legs are
 relayer/SubsidyManager-delegated (the frozen-notes refund rides the Atlatl-Pool withdrawal rails) and
-deferred. The mapped result is stamped with the exit-bundle codec's **wire** `protocolVersion` (4, per the
+deferred. The frozen band's L1 addresses are pinned on its `GENERATIONS` entry rather than read from the
+oxide manifest: `portalAddress`, and `exitSubsidyManager` — the exit-flow SubsidyManager the Atlatl Pool
+requires as a `processWithdrawals` argument, since a migration exit tips zero and the executor is paid
+from the subsidy instead. The env-registry schema publishes only the **deposit**-flow manager (surfaced
+as `subsidyManager` on the manifest tuple), so the exit-flow value is SSM-only and stays pinned until it
+appears there; the two are distinct contracts, and naming the deposit one in an exit payload quotes zero
+payout, so the operation is simply never executed. Both are unbound calldata rather than proof-bound
+public inputs, so a wrong value cannot misdirect funds — it makes the operation permanently
+unexecutable, which is indistinguishable from a relayer that never picked it up. Sepolia also carries a
+second v4 portal at the same `ROLLUP_VERSION` over the same underlying but a different Pool, so the
+portal and manager must be sourced together and checked against each other (`PORTAL()` on the manager
+must equal the pinned portal) rather than taken individually on trust. The mapped result is stamped with
+the exit-bundle codec's **wire** `protocolVersion` (4, per the
 golden vector and `EXIT_BUNDLE_PROTOCOL_VERSION`; the codec inlines the literal rather than importing, to
 stay dependency-free). The v4 proving runtime is the `mobileV4Prover` device-gated seam, and the
 `ExitBundleRequest` DTO is harness-shaped (raw keys for the SDK exit-runner's ECDSA test accounts) so

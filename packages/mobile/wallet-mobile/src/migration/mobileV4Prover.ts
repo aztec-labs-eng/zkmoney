@@ -128,6 +128,13 @@ async function fetchFrozenEnclaveUrl(deps: DeviceV4ProverDeps): Promise<string> 
  */
 async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
   console.log(`[v4exit] boot: gen=${deps.frozen.version} node=${deps.frozen.nodeUrl}`)
+  // Checked before the auth prompt and any proving: the exit payload cannot be built without it,
+  // and failing here names the missing pin instead of surfacing as a relayer that never executes.
+  if (!deps.frozen.exitSubsidyManager) {
+    throw new Error(
+      `v4 exit: frozen GENERATIONS entry (version ${deps.frozen.version}) has no exitSubsidyManager`,
+    )
+  }
   const secretKey = await deps.authService.getSecretKey()
   if (!secretKey) {
     throw new Error("v4 exit: master secret unavailable (authentication cancelled?)")

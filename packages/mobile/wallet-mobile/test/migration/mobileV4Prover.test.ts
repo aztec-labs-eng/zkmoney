@@ -24,6 +24,7 @@ import {
   type DeviceV4ProverDeps,
 } from "@/migration/mobileV4Prover"
 import type { GenerationManifestEntry, NetworkType } from "@obsidion/core/types"
+import { GENERATIONS } from "@obsidion/core/constants"
 
 const FROZEN: GenerationManifestEntry = {
   version: 3702081260,
@@ -152,5 +153,38 @@ describe("mobileV4Prover (wired runtime)", () => {
       async () => bootedWith({ submitWithdrawal: async () => null, withdrawalLanded: async () => false }),
     )
     await expect(prover.submitWithdrawal("0x" + "bb".repeat(20))).rejects.toThrow(/no tx hash/)
+  })
+
+  // No injected boot — exercises the real bootRuntime, whose exitSubsidyManager guard runs
+  // before the auth prompt and any toolchain bind.
+  it("refuses to boot without an exitSubsidyManager, naming it", async () => {
+    const deps = freshDeps()
+    expect(deps.frozen.exitSubsidyManager).toBeUndefined()
+    const { prover } = makeDeviceV4Prover(deps)
+    await expect(prover.getBlockNumber()).rejects.toThrow(/exitSubsidyManager/)
+  })
+})
+
+// The exit payload names this manager in unbound calldata, so a wrong value is not rejected by
+// the proof — it quotes zero payout and the operation is silently never executed. These pin the
+// two addresses that have actually been confused for it.
+describe("frozen v4 generation entry (pinned addresses)", () => {
+  const V4 = GENERATIONS.find((g) => g.status === "frozen")
+
+  it("binds the exit-flow manager for the v4 portal, not the deposit-flow one", () => {
+    expect(V4?.exitSubsidyManager).toBe("0x26D43d09Cef6cD628C92fAA3fC36afeEFd582FfD")
+    // Sits beside the right portal in oxide's deploy state — the realistic mix-up.
+    expect(V4?.exitSubsidyManager).not.toBe("0x3a9Bf9dDAEE9BAfcb86A68841C0836063E7136Aa")
+  })
+
+  it("never names a v5-band manager", () => {
+    // The address first supplied for this slot; its PORTAL() is the v5 portal.
+    expect(V4?.exitSubsidyManager).not.toBe("0xdF0812f279032D977928824445C72a9C8AFe26Ae")
+  })
+
+  it("pins staging's v4 portal, not the same-version decoy", () => {
+    expect(V4?.portalAddress).toBe("0x469cA74C8C1dF87bD9d7c706F9470d0bEb99985e")
+    // Same ROLLUP_VERSION and underlying, different POOL — a well-formed payload aimed wrong.
+    expect(V4?.portalAddress).not.toBe("0x390C2e7B91A5A687aA4FecC2feaC4F1cB59dc120")
   })
 })

@@ -141,6 +141,13 @@ export interface GenerationManifestEntry {
   portalAddress?: string
   /** L1 ERC20 underlying the portal (frozen entries). */
   erc20Address?: string
+  /**
+   * Exit-flow SubsidyManager bound to this band's portal (frozen entries) — a required
+   * `Pool.processWithdrawals` argument that pays the executor, since the exit itself tips zero.
+   * Distinct from the deposit-flow `subsidyManager` on the oxide manifest tuple; the two are
+   * different contracts and swapping them quotes zero payout, so the operation never executes.
+   */
+  exitSubsidyManager?: string
   /** Exit-bundle asset name (frozen entries), e.g. "exit-v4". */
   bundleAsset?: string
   /**
