@@ -22,9 +22,22 @@ function fakeSteps(over: Partial<MigrationSteps> = {}) {
       calls.push("withdrawalLanded")
       return false
     },
-    async submitWithdrawal() {
+    async submitWithdrawal(record) {
       calls.push("submitWithdrawal")
-      return { exitTxRef: "0xwithdrawtx" }
+      // One operation per invocation; a broadcast unit is gated out of the next selection, so
+      // the second call reports exhaustion and the machine moves on.
+      if (record.operations?.account?.[0]) return { kind: "none-remaining" as const }
+      return {
+        kind: "broadcast-one" as const,
+        unitKey: "account",
+        batch: 0,
+        entry: {
+          operationId: "0xoperation",
+          broadcastAtL2Block: 99,
+          nullifiers: ["0xnullifier"],
+          state: "broadcast" as const,
+        },
+      }
     },
     async reclaimed() {
       calls.push("reclaimed")
@@ -55,17 +68,27 @@ describe("advanceMigration", () => {
     expect(out.phase).toBe("done")
     expect(out.amount).toBe("800000")
     expect(out.freezeBlock).toBe(42)
-    expect(out.exitTxRef).toBe("0xwithdrawtx")
+    expect(out.operations?.account?.[0]?.operationId).toBe("0xoperation")
     expect(out.endTime).toBeGreaterThan(0)
     expect(calls).toEqual([
       "buildExit",
       "withdrawalLanded",
       "submitWithdrawal",
+      "withdrawalLanded",
+      "submitWithdrawal",
       "reclaimed",
       "reclaim",
     ])
-    // Each transition persisted.
-    expect(saved.map((r) => r.phase)).toEqual(["exiting", "withdrawing", "reclaiming", "done"])
+    // Each transition persisted, plus one in-place save per broadcast: an entry must be durable
+    // before the next operation goes out, or a later throw would discard a live operation's
+    // record and the retry would rebroadcast it.
+    expect(saved.map((r) => r.phase)).toEqual([
+      "exiting",
+      "withdrawing",
+      "withdrawing",
+      "reclaiming",
+      "done",
+    ])
   })
 
   it("resume after a kill at reclaiming: does NOT re-exit or re-withdraw", async () => {

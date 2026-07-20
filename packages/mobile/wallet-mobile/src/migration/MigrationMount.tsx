@@ -21,8 +21,8 @@
  * The SIPA resolver is built once the v5 account + tag are ready — absent (e.g.
  * pre-onboarding) → the whole migration defers.
  */
-import React, { useCallback, useMemo, useState } from "react"
-import type { GenerationManifestEntry, NetworkType } from "@obsidion/core/types"
+import React, { useCallback, useEffect, useMemo, useState } from "react"
+import type { GenerationManifestEntry, NetworkType, OxideEnvTuple } from "@obsidion/core/types"
 import { GENERATIONS, Network } from "@obsidion/core/constants"
 import {
   TestAlphaAuthService,
@@ -53,6 +53,8 @@ import { TestModeAsyncStorageMasterKeyVault } from "../platform/passkey/TestMode
 import { asyncStorageAdapter } from "../platform/adapters"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { makeHasLocalState } from "./hasLocalState"
+import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
+import { broadcastExitOperation } from "./broadcastExitOperation"
 import { useMigrationDetection } from "./useMigrationDetection"
 import { createMigrationSteps } from "./createMigrationSteps"
 import { buildExitBundleRequest } from "./buildExitRequest"
@@ -64,7 +66,21 @@ import { MigrationProgressOverlay } from "./MigrationProgressOverlay"
 import { makeRegistryAddressUpdate } from "./registryAddressUpdate"
 
 export function MigrationMount({ children }: { children: React.ReactNode }) {
-  const { currentNetwork } = useAztecContext()
+  const { currentNetwork, obsidionWallet } = useAztecContext()
+  // The canonical broadcaster address. Resolved here rather than inside createSteps so a
+  // migration never starts against a half-resolved manifest — createSteps gates on it.
+  const [oxideTuple, setOxideTuple] = useState<OxideEnvTuple | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    void loadOxideManifestTuple()
+      .then((t) => {
+        if (!cancelled) setOxideTuple(t)
+      })
+      .catch((err) => console.warn("[MigrationMount] oxide tuple resolution failed:", err))
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const networkName = currentNetwork?.name ?? ""
   const networkType = (currentNetwork?.type ?? Network.SANDBOX) as NetworkType
 
@@ -138,6 +154,10 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
       // (its deps include obsidionAccount/userTag). Never run with an unresolvable recipient.
       const v5Account = obsidionAccount?.getAddress().toString()
       if (!v5Account || !userTag) return null
+      // The broadcast is a v5 transaction from the user's own account, so the canonical wallet
+      // and the broadcaster address are hard dependencies of the exit — same deferral rule.
+      const broadcasterAddress = oxideTuple?.l2SipaBroadcaster
+      if (!obsidionWallet || !broadcasterAddress) return null
       const reclaimDeps = makeReclaimViaSipaDeps({
         userTag,
         v5Account,
@@ -213,6 +233,15 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         frozenVersion,
         prover,
         buildRequest: async () => buildExitBundleRequest(await getRequestInputs()),
+        broadcastOperation: (payload) =>
+          broadcastExitOperation(
+            {
+              wallet: obsidionWallet,
+              node: obsidionWallet.node,
+              broadcasterAddress,
+            },
+            payload,
+          ),
         // Re-assert the frozen generation's ambient native selectors — a prior
         // exit's afterExit restored the canonical ones (side-effect-only; cheap).
         // Unlocked: the step already holds the frozen lease around this hook.
@@ -224,7 +253,18 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         describePaylink,
       })
     },
-    [networkName, networkType, obsidionAccount, userTag, publicClient, updateRegistryAddress],
+    [
+      networkName,
+      networkType,
+      obsidionAccount,
+      userTag,
+      publicClient,
+      updateRegistryAddress,
+      // Both gate createSteps to null until they resolve; without them here the provider
+      // would keep the deferred (null) steps and never re-drive once they arrive.
+      obsidionWallet,
+      oxideTuple,
+    ],
   )
 
   return (

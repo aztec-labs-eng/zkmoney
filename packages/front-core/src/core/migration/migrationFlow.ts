@@ -24,6 +24,58 @@ export type MigrationPhase =
 export const MIGRATION_TERMINAL_PHASES: ReadonlySet<MigrationPhase> = new Set(["done", "failed"])
 
 /**
+ * `broadcast` — published, awaiting an executor. `executed` — this batch's nullifiers read spent.
+ * `stale` — the broadcast transaction finalized with them still unspent, so no NEW executor can
+ * discover the payload. `stale` permits a rebuild; it does not assert the original is dead, and
+ * repeating `stale → broadcast` is allowed. Capping the repeats would strand a record on the
+ * second missed payload, which is the failure the state exists to prevent.
+ */
+export type ExitOperationState = "broadcast" | "executed" | "stale"
+
+export interface ExitOperationEntry {
+  /** Content hash of (target, payoutToken, calldata) — stable across a rebroadcast of the same bytes. */
+  operationId: string
+  /** L2 block the broadcast landed in; finality is read against this. */
+  broadcastAtL2Block: number
+  /**
+   * This batch's nullifiers. Load-bearing rather than incidental: a unit-level landed check is
+   * true only when EVERY candidate is spent, so it cannot tell whether a particular batch landed.
+   */
+  nullifiers: string[]
+  state: ExitOperationState
+}
+
+/** Operations by unit key, then by batch index within that unit. */
+export type ExitOperations = Record<string, Record<number, ExitOperationEntry>>
+
+/**
+ * One step invocation's outcome. The step broadcasts at most one operation and returns, so a
+ * throw partway through a multi-unit exit cannot discard entries for operations already live.
+ */
+export type SubmitWithdrawalResult =
+  | { kind: "broadcast-one"; unitKey: string; batch: number; entry: ExitOperationEntry }
+  | { kind: "none-remaining" }
+
+/** Record the entry a step just broadcast, leaving the rest of the collection untouched. */
+export function withExitOperation(
+  record: MigrationRecord,
+  unitKey: string,
+  batch: number,
+  entry: ExitOperationEntry,
+): MigrationRecord {
+  const operations = { ...(record.operations ?? {}) }
+  operations[unitKey] = { ...(operations[unitKey] ?? {}), [batch]: entry }
+  return { ...record, operations }
+}
+
+/** Units with an operation still awaiting an executor — they yield nothing this pass. */
+export function unitsAwaitingExecution(record: MigrationRecord): string[] {
+  return Object.entries(record.operations ?? {})
+    .filter(([, batches]) => Object.values(batches).some((e) => e.state === "broadcast"))
+    .map(([unitKey]) => unitKey)
+}
+
+/**
  * Persisted migration progress. Deliberately carries only non-security-critical
  * markers — portal / recipient / L1 asset are absent by design.
  */
@@ -37,8 +89,12 @@ export interface MigrationRecord {
   amount?: string
   /** The frozen chain's freeze block (set once exiting completes). */
   freezeBlock?: number
-  /** L1 broadcast reference for the withdrawal — the idempotency marker. */
-  exitTxRef?: string
+  /**
+   * Broadcast L1 operations, keyed by unit then by the note-slice batch within it. A single
+   * reference cannot represent this: a unit above the per-refund note cap spans several batches,
+   * and each is its own operation. The rebroadcast gate reads this, not a landed check.
+   */
+  operations?: ExitOperations
   /** Failure message when phase === "failed". */
   error?: string
   /** The phase that threw (set alongside phase === "failed") — where retry resumes. */
@@ -61,8 +117,11 @@ export interface MigrationSteps {
   buildExit(record: MigrationRecord): Promise<{ amount: string; freezeBlock: number }>
   /** Chain check: has the L1 withdrawal for this record already landed? */
   withdrawalLanded(record: MigrationRecord): Promise<boolean>
-  /** Broadcast the exit to L1; returns the tx reference. Non-idempotent. */
-  submitWithdrawal(record: MigrationRecord): Promise<{ exitTxRef: string }>
+  /**
+   * Broadcast the next not-yet-broadcast payload and return its entry, or report that none
+   * remain. One per invocation so each is independently resumable after a kill.
+   */
+  submitWithdrawal(record: MigrationRecord): Promise<SubmitWithdrawalResult>
   /** Chain check: has the reclaim (canonical deposit + claim) already landed? */
   reclaimed(record: MigrationRecord): Promise<boolean>
   /** Deposit the released ERC20 into the canonical portal and claim it. */
@@ -113,6 +172,9 @@ export async function advanceMigration(
   clock: () => number = Date.now,
 ): Promise<MigrationRecord> {
   let r = record
+  // Slices broadcast during THIS pass. Not a cap on rebroadcasts — a later pass legitimately
+  // re-offers a stale slice; this only catches a step that fails to gate within one pass.
+  const broadcastThisPass = new Set<string>()
   try {
     while (!MIGRATION_TERMINAL_PHASES.has(r.phase)) {
       switch (r.phase) {
@@ -126,11 +188,30 @@ export async function advanceMigration(
           break
         }
         case "withdrawing": {
-          // Reconcile before the only non-idempotent leg: if a prior broadcast
-          // already landed (kill mid-submit), never submit again.
-          if (!(await steps.withdrawalLanded(r))) {
-            const { exitTxRef } = await steps.submitWithdrawal(r)
-            r = { ...r, exitTxRef }
+          // Reconcile first: if everything already landed (a kill mid-broadcast), publish nothing.
+          if (await steps.withdrawalLanded(r)) {
+            r = await enter(r, "reclaiming", persist, clock())
+            break
+          }
+          const result = await steps.submitWithdrawal(r)
+          if (result.kind === "broadcast-one") {
+            // The loop terminates because a broadcast unit is gated out of the next selection.
+            // If a step ignores that gate it would re-offer the same slice forever, so treat a
+            // repeat within one pass as the contract violation it is rather than spinning.
+            const slice = `${result.unitKey}#${result.batch}`
+            if (broadcastThisPass.has(slice)) {
+              throw new Error(
+                `migration: step re-offered ${slice} in the same pass — a broadcast unit must be ` +
+                  `gated out of the next selection`,
+              )
+            }
+            broadcastThisPass.add(slice)
+            // Persist this entry before broadcasting the next. Accumulating and returning at the
+            // end would let a later throw discard entries for operations already live, and the
+            // retry would rebroadcast them. Stay in `withdrawing` — payloads may remain.
+            r = withExitOperation(r, result.unitKey, result.batch, result.entry)
+            await persist(r)
+            break
           }
           r = await enter(r, "reclaiming", persist, clock())
           break

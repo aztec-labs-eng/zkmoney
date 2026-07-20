@@ -19,11 +19,19 @@ import {
   makeV4GenerationStack,
   registerGenerationStack,
   getGenerationStack,
+  unitsAwaitingExecution,
   type MigrationRecord,
   type MigrationSteps,
+  type SubmitWithdrawalResult,
 } from "@obsidion/front-core"
 import type { ExitBundleRequest, ExitBundleResult } from "@obsidion/core/types"
-import { makeMobileV4StackDeps, type MobileV4Prover, type MobileV4UnitOutcome } from "./v4StackDeps"
+import {
+  makeMobileV4StackDeps,
+  type MobileV4ExitPayload,
+  type MobileV4Prover,
+  type MobileV4UnitOutcome,
+} from "./v4StackDeps"
+import type { BroadcastedOperation } from "./broadcastExitOperation"
 
 export interface CreateMigrationStepsArgs {
   /** The frozen generation's on-chain rollup version. */
@@ -34,6 +42,11 @@ export interface CreateMigrationStepsArgs {
   buildRequest: () => ExitBundleRequest | Promise<ExitBundleRequest>
   /** Observability sink for the built proof DTO (progress UI/logging). Not the submit cache. */
   onProof?: (result: ExitBundleResult) => void
+  /**
+   * Publish one payload as a v5 L2 transaction. Injected so this module stays free of the
+   * canonical wallet/PXE surface, which the wiring site owns.
+   */
+  broadcastOperation: (payload: MobileV4ExitPayload) => Promise<BroadcastedOperation>
   /** Runs before a v4-runtime leg starts — re-asserts the frozen generation's ambient native toolchain. */
   beforeExit?: () => Promise<void>
   /** Runs when a v4-runtime leg settles (success OR failure) — restores the ambient native toolchain. */
@@ -80,6 +93,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
     prover,
     buildRequest,
     onProof,
+    broadcastOperation,
     beforeExit,
     afterExit,
     markMigrated,
@@ -193,30 +207,55 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       })
     },
 
-    // Per-unit L1 submits (gated by withdrawalLanded; the runtime skips landed units
-    // before any re-prove). Submits from the stealth EOA signer to the bound SIPA
-    // recipient (tip 0); returns the last tx hash as exitTxRef.
-    async submitWithdrawal(_record: MigrationRecord): Promise<{ exitTxRef: string }> {
-      return withFrozenToolchain(async () => {
-        let exitTxRef: string
-        try {
-          const request = await buildRequest()
-          console.log(`[MigrationExit] submitting refunds to ${request.l1Recipient}…`)
-          exitTxRef = await prover.submitWithdrawal(request.l1Recipient)
-          console.log(`[MigrationExit] refunds landed: exitTxRef=${exitTxRef}`)
-        } catch (err) {
-          return rethrowHumanized(err)
-        }
-        // Flip AFTER a successful submit, in its own guard: a post-submit L1-read hiccup
-        // must not fail a record whose refunds already landed or drop the exitTxRef. A
-        // missed flip re-asserts on the next withdrawing pass and in reclaim.
-        try {
-          await flipLandedRows(await prover.unitOutcomes())
-        } catch (err) {
-          console.warn("[MigrationExit] post-submit row flip failed (re-asserted later):", err)
-        }
-        return { exitTxRef }
-      })
+    /**
+     * Build one payload and broadcast it. `withdrawing` spans BOTH toolchain windows: the
+     * payload is built with the v4 fork bound, the lease is released, and the broadcast is an
+     * ordinary v5 transaction. A reader who sees this step only half-wrapped in
+     * `withFrozenToolchain` is looking at the design, not a bug — re-wrapping the whole thing
+     * would prove the v5 broadcast on the v4 fork.
+     */
+    async submitWithdrawal(record: MigrationRecord): Promise<SubmitWithdrawalResult> {
+      let payload
+      try {
+        payload = await withFrozenToolchain(() =>
+          // Units with a live operation yield nothing: their notes are still unspent, so a
+          // fresh selection would re-pick the batch already in flight.
+          prover.nextExitPayload({ skipUnitKeys: unitsAwaitingExecution(record) }),
+        )
+      } catch (err) {
+        return rethrowHumanized(err)
+      }
+      if (!payload) return { kind: "none-remaining" }
+
+      let broadcast
+      try {
+        console.log(`[MigrationExit] broadcasting ${payload.unitKey} batch ${payload.batch}…`)
+        broadcast = await broadcastOperation(payload)
+        console.log(`[MigrationExit] broadcast operationId=${broadcast.operationId}`)
+      } catch (err) {
+        return rethrowHumanized(err)
+      }
+
+      // Flip AFTER a successful broadcast, in its own guard: a post-broadcast L1-read hiccup
+      // must not fail a record whose operation is already live. A missed flip re-asserts on the
+      // next withdrawing pass and in reclaim.
+      try {
+        await withFrozenToolchain(async () => flipLandedRows(await prover.unitOutcomes()))
+      } catch (err) {
+        console.warn("[MigrationExit] post-broadcast row flip failed (re-asserted later):", err)
+      }
+
+      return {
+        kind: "broadcast-one",
+        unitKey: payload.unitKey,
+        batch: payload.batch,
+        entry: {
+          operationId: broadcast.operationId,
+          broadcastAtL2Block: broadcast.broadcastAtL2Block,
+          nullifiers: broadcast.nullifiers,
+          state: "broadcast",
+        },
+      }
     },
 
     // Straight-to-SIPA: the refunds already delivered the exited ERC20 (account + escrows)
