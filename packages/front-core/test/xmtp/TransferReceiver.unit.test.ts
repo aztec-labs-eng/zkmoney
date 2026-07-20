@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { ConfirmationTracker } from "../../src/core/services/transactions/ConfirmationTracker"
 
 import { TransferReceiver } from "../../src/xmtp/TransferReceiver"
 import { NoAccountError } from "../../src/core/storages/TransactionStorage"
@@ -209,6 +210,45 @@ describe("TransferReceiver", () => {
       expect(result.transaction.xmtpMessageId).toBe("xmtp-msg-1")
       expect(result.transaction.token.amount).toBe(1) // 1_000_000 / 10^6
       expect(store.addCalls).toHaveLength(1)
+    })
+
+    it("registers an accepted transfer with the confirmation tracker", async () => {
+      ConfirmationTracker.reset()
+      const tracker = ConfirmationTracker.get({ node: { getTxReceipt: async () => ({ status: "proposed" }) } })
+      const tracked: string[] = []
+      const originalTrack = tracker.track.bind(tracker)
+      tracker.track = (txHash: string, anchor?: { blockNumber?: number; blockHash?: string }) => {
+        tracked.push(txHash)
+        return originalTrack(txHash, anchor)
+      }
+      try {
+        const { receiver } = buildReceiver({})
+        const result = await receiver.processMessage(sampleInput())
+        expect(result.status).toBe("accepted")
+        expect(tracked).toEqual([TX_HASH])
+      } finally {
+        ConfirmationTracker.reset()
+      }
+    })
+
+    it("does not track a duplicate transfer", async () => {
+      ConfirmationTracker.reset()
+      const tracker = ConfirmationTracker.get({ node: { getTxReceipt: async () => ({ status: "proposed" }) } })
+      const tracked: string[] = []
+      tracker.track = (txHash: string) => {
+        tracked.push(txHash)
+      }
+      try {
+        const { receiver, store } = buildReceiver({})
+        await receiver.processMessage(sampleInput())
+        tracked.length = 0
+        const dup = await receiver.processMessage(sampleInput())
+        expect(dup.status).toBe("duplicate")
+        expect(tracked).toEqual([])
+        expect(store.addCalls).toHaveLength(1)
+      } finally {
+        ConfirmationTracker.reset()
+      }
     })
 
     it("falls back to the raw L2 address when no contact is known and auto-add is disabled", async () => {
