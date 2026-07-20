@@ -1,7 +1,7 @@
 {
   "category": "pedersen",
-  "version": "v5.0.0",
-  "generatedAt": "2026-07-17T10:30:23.974Z",
+  "version": "v5.0.1",
+  "generatedAt": "2026-07-20T11:02:42.690Z",
   "tests": [
     {
       "name": "pedersenHash_2inputs_idx0",

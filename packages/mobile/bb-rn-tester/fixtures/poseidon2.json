@@ -1,7 +1,7 @@
 {
   "category": "poseidon2",
-  "version": "v5.0.0",
-  "generatedAt": "2026-07-17T10:30:23.976Z",
+  "version": "v5.0.1",
+  "generatedAt": "2026-07-20T11:02:42.691Z",
   "tests": [
     {
       "name": "poseidon2Hash_2inputs",
