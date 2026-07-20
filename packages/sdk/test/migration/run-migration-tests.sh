@@ -161,13 +161,45 @@ if jq -e '.exitedAmount' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
   log "exit already recorded, skipping frozen-notes escape"
 else
   log "phase-2 exit: freeze v4 portal + frozen-notes escape to L1 (snapshot @ :8080)"
+  # The Pool rejects a zero subsidy manager and checks its portal binding, so the emit needs one
+  # even though --allow-unprofitable makes the payout itself moot locally. The harness manifest
+  # publishes only the deposit-flow manager; override when a dedicated exit one is deployed.
+  EXIT_SUBSIDY_MANAGER="${MIGRATION_EXIT_SUBSIDY_MANAGER:-$(jq -r '
+    .exitSubsidyManager // .subsidyManager // empty
+  ' "$HARNESS_DIR/state/addresses.json" 2>/dev/null)}"
+  [[ -n "$EXIT_SUBSIDY_MANAGER" ]] ||
+    die "no exit SubsidyManager in $HARNESS_DIR/state/addresses.json — set MIGRATION_EXIT_SUBSIDY_MANAGER"
   (cd "$V4_TESTS" &&
     AZTEC_NODE_URL="http://localhost:8080" \
     MIGRATION_EXIT=1 \
+    MIGRATION_EXIT_SUBSIDY_MANAGER="$EXIT_SUBSIDY_MANAGER" \
     MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
     npx vitest run v4-exit.test.ts)
 fi
 jq -e '.exitedAmount' "$ASSERTED_HANDOFF" >/dev/null || die "exit did not record exitedAmount"
+jq -e '.exitL1Operations | length > 0' "$ASSERTED_HANDOFF" >/dev/null ||
+  die "exit recorded no L1 operations — the v4 phase must emit, not submit"
+
+# ------------------------------------------------- 6b. phase 2b: broadcast + relayer execution
+# The v4 phase only proves and encodes; nothing has moved on L1 yet. Broadcast the operations on
+# the canonical rollup and let the relayer execute them, which is the channel this suite exists to
+# prove. `l1-operations` is off by default, so it is requested explicitly here.
+#
+# Set MIGRATION_SKIP_BROADCAST=1 for the negative case: the broadcast still succeeds, nothing
+# executes, and a record would rest in awaitingExecution rather than reporting done. Keeping that
+# visible is the point — a harness that always ran a relayer could not tell the two apart.
+if [[ "${MIGRATION_SKIP_BROADCAST:-}" == "1" ]]; then
+  log "phase-2b: SKIPPING broadcast (negative case — nothing should execute)"
+else
+  log "phase-2b: broadcast the exit operations on v5 (:8081) + relayer executes on L1"
+  OXIDE_RELAYER_MODES="deposits,l1-operations"     "$REPO_ROOT/packages/backend/oxide-relayer/run.sh" &
+  RELAYER_PID=$!
+  trap 'kill "$RELAYER_PID" 2>/dev/null || true' EXIT
+  (cd "$SDK_DIR" &&
+    AZTEC_NODE_URL="http://localhost:8081"     MIGRATION_BROADCAST=1     MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF"     MIGRATION_HARNESS_DIR="$HARNESS_DIR"     npx vitest run test/migration/broadcastExit.test.ts)
+  kill "$RELAYER_PID" 2>/dev/null || true
+  trap - EXIT
+fi
 
 # ---------------------------------------------------------------- 7. v5 suite + reclaim
 log "running v5 migration suite + reclaim (:8081)"
