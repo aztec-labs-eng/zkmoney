@@ -864,7 +864,21 @@ public inputs, so a wrong value cannot misdirect funds — it makes the operatio
 unexecutable, which is indistinguishable from a relayer that never picked it up. Sepolia also carries a
 second v4 portal at the same `ROLLUP_VERSION` over the same underlying but a different Pool, so the
 portal and manager must be sourced together and checked against each other (`PORTAL()` on the manager
-must equal the pinned portal) rather than taken individually on trust. The mapped result is stamped with
+must equal the pinned portal) rather than taken individually on trust. Alongside the proof leg the v4
+runtime emits an **L1-operation payload** — `nextExitPayload` returns one
+`{unitKey, batch, target, payoutToken, calldata, nullifiers, amount}` per call, where `calldata` is an
+ABI-encoded `Pool.processWithdrawals` naming the frozen portal, the exit SubsidyManager, a single
+request, and zeroed reward floors. Routing through the Pool is mandatory rather than a choice: the
+portal's `processWithdrawal` requires `msg.sender == POOL`, and a direct portal call is forced to tip
+zero, which leaves an executor's payout at zero and so can never be picked up. One payload per call is
+deliberate — the caller broadcasts one operation per invocation, so proving every batch up front would
+spend v4 TEE work and single-use SIPA resolutions on payloads that are then discarded. `batch` indexes
+the note-slice being refunded, derived from on-chain nullifier spentness over
+`MAX_FROZEN_NOTES_PER_REFUND` rather than counted client-side, so retrying an unexecuted batch reuses
+its index while an executed one advances it, with no bookkeeping to survive a restart. Batch sequencing
+belongs to the caller: broadcast state is v5-side record data the frozen realm cannot see, and an
+in-flight batch's notes are still unspent, so the runtime is told which units are gated and rebuilds
+from an explicit persisted nullifier set rather than re-slicing. The mapped result is stamped with
 the exit-bundle codec's **wire** `protocolVersion` (4, per the
 golden vector and `EXIT_BUNDLE_PROTOCOL_VERSION`; the codec inlines the literal rather than importing, to
 stay dependency-free). The v4 proving runtime is the `mobileV4Prover` device-gated seam, and the

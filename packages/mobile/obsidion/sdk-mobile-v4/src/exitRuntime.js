@@ -27,9 +27,11 @@ import { TxHash } from "@aztec/stdlib/tx"
 import { siloNoteHash, computeUniqueNoteHash } from "@aztec/stdlib/hash"
 import { getPXEConfig } from "@aztec/pxe/config"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { OxidePortalContract } from "@oxide/l1-contracts"
+import { OxidePortalContract, PoolAbi } from "@oxide/l1-contracts"
+import { toRewardContextArgs } from "@oxide/l1-contracts/pool.js"
 import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
 import { resolveArchive } from "@oxide/oxide-client/archive_ref.js"
+import { buildProcessRefundFrozenNotesRequest } from "@oxide/oxide-client/atlatl/process_refund_requests.js"
 import * as frozenNotesApi from "@oxide/oxide-client/frozen_notes.js"
 import { buildSeedCapsule } from "@oxide/oxide-client/capsules.js"
 import { collectTokenEffects } from "@oxide/oxide-client/token_operations_collector.js"
@@ -51,6 +53,7 @@ import {
 import { makePaylinkSpendMetadataResolver } from "@obsidion/sdk-impl-v4/dist/services/paylink/paylinkSpendMetadata.js"
 import { NodeContractServiceStorage } from "@obsidion/contracts"
 import { foundry, sepolia } from "viem/chains"
+import { encodeFunctionData } from "viem"
 
 // The L1 client key is never used to sign here (reads only: freeze archive,
 // TEE binding, refund witnesses) but createExtendedL1Client requires one.
@@ -328,6 +331,8 @@ async function resolveFreezeAnchor(node, portal) {
 }
 
 export async function createV4ExitRuntime(args) {
+  // Exit-flow SubsidyManager bound to this portal — pays the executor, since the exit tips zero.
+  const exitSubsidyManager = args.exitSubsidyManager
   const rawNode = args.witnessCache
     ? createAztecNodeClient(args.nodeUrl, {}, makeWitnessCachingFetch(args.witnessCache))
     : createAztecNodeClient(args.nodeUrl)
@@ -610,6 +615,107 @@ export async function createV4ExitRuntime(args) {
     return material
   }
 
+  // The next unspent slice of a unit, with the batch index it belongs to. Batch identity is
+  // derived from on-chain spentness rather than counted client-side, so a retry of an
+  // unexecuted batch reuses its index and an executed one advances it — nothing to lose
+  // across a reboot. One spentness pass feeds both the slice and the index.
+  async function selectFreshBatch(unit) {
+    const spent = await Promise.all(
+      unit.candidates.map((c) => portal.isRefundNullifierSpent(c.nullifier)),
+    )
+    const unspent = unit.candidates.filter((_, i) => !spent[i])
+    const slice = unspent.slice(0, MAX_FROZEN_NOTES_PER_REFUND)
+    if (unspent.length > MAX_FROZEN_NOTES_PER_REFUND) {
+      console.log(
+        `[v4exit] unit ${unit.key}: ${unspent.length} refundable notes — this batch takes ${MAX_FROZEN_NOTES_PER_REFUND}`,
+      )
+    }
+    return {
+      batch: Math.floor(spent.filter(Boolean).length / MAX_FROZEN_NOTES_PER_REFUND),
+      notes: slice.map((c) => c.note),
+      nullifiers: slice.map((c) => c.nullifier.toString()),
+    }
+  }
+
+  // Re-select an exact persisted nullifier set. A partial match would prove a different slice
+  // under the original batch's key, so it fails rather than silently rebuilding something else.
+  function selectPersistedBatch(unit, nullifiers) {
+    const wanted = new Set(nullifiers)
+    const picked = unit.candidates.filter((c) => wanted.has(c.nullifier.toString()))
+    if (picked.length !== wanted.size) {
+      throw new Error(
+        `v4 exit: unit ${unit.key} rebuild names ${wanted.size} nullifier(s) but ${picked.length} matched its candidates`,
+      )
+    }
+    return { notes: picked.map((c) => c.note), nullifiers: picked.map((c) => c.nullifier.toString()) }
+  }
+
+  // Encode one batch as a Pool.processWithdrawals call. The Pool is mandatory: a direct portal
+  // call is forced to tip 0, leaving the executor's payout at zero, so it could never be picked
+  // up. Reward floors are zeroed — the executor guards profitability with its own minPayout.
+  async function buildBatchPayload(unit, batch, l1Recipient, notes, nullifiers) {
+    const frozenRoot = await portal.getFreezeArchive()
+    if (frozenRoot.equals(Fr.ZERO)) {
+      throw new Error(
+        "v4 exit: the frozen portal has not been frozen on L1 yet — freeze it " +
+          "(relayer/harness owner path) before building the escape proof",
+      )
+    }
+
+    console.log(
+      `[v4exit] building L1-operation payload for unit ${unit.key} batch ${batch} (${notes.length} notes)…`,
+    )
+    // The builder resolves the freeze archive itself, once and without retry, but a demoted
+    // chain lags — and a demoted chain is the migration condition. Retrying the whole call is
+    // cheap: archive resolution precedes proving, so a retry never re-proves.
+    let request
+    for (let i = 0; ; i++) {
+      try {
+        request = await buildProcessRefundFrozenNotesRequest(
+          { portal, node, signer: teeSigner, l2Token: token.address },
+          {
+            l1Recipient: EthAddress.fromString(l1Recipient),
+            notesToRefund: notes,
+            processorTip: 0n,
+            resolveSpendMetadata: unit.resolver,
+          },
+        )
+        break
+      } catch (err) {
+        if (i >= ARCHIVE_RESOLVE_ATTEMPTS - 1) throw err
+        await new Promise((r) => setTimeout(r, ARCHIVE_RESOLVE_DELAY_MS))
+      }
+    }
+
+    const [pool, payoutToken] = await Promise.all([portal.getPool(), portal.getUnderlying()])
+    const calldata = encodeFunctionData({
+      abi: PoolAbi,
+      functionName: "processWithdrawals",
+      args: [
+        portal.address.toString(),
+        exitSubsidyManager,
+        [
+          {
+            processData: request.processData,
+            subsidyContext: toRewardContextArgs(request.subsidyContext),
+          },
+        ],
+        { perOp: 0n, batch: 0n },
+      ],
+    })
+
+    const amount = notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n)
+    return {
+      unitKey: unit.key,
+      batch,
+      target: pool.toString(),
+      payoutToken: payoutToken.toString(),
+      calldata,
+      nullifiers,
+      amount: amount.toString(),
+    }
+  }
+
   // Prove every nonempty, un-landed unit for l1Recipient. Returns the aggregate
   // amount plus the first proven unit's material for the observability DTO.
   async function buildAllProofs(l1Recipient) {
@@ -657,6 +763,41 @@ export async function createV4ExitRuntime(args) {
     // Proves every un-landed unit for `l1Recipient` (the exit-proof leg / onProof).
     async buildProof(l1Recipient) {
       return buildAllProofs(l1Recipient)
+    },
+
+    // The next L1-operation payload for a not-yet-landed batch, or null when none remain.
+    //
+    // One payload per call, because the caller broadcasts one operation per invocation —
+    // eagerly proving every batch would burn v4 TEE work and single-use SIPA resolutions on
+    // payloads that are then discarded.
+    //
+    // Batch sequencing is the CALLER's job, not this seam's: broadcast state is v5-side record
+    // data this realm cannot see, and an in-flight batch's notes are still unspent, so a naive
+    // "next unspent slice" would re-select the batch already in flight. `skipUnitKeys` names
+    // units with a live operation; `rebuild` re-proves an exact persisted nullifier set rather
+    // than re-slicing, so batch identity never depends on note-enumeration order being stable
+    // across reboots.
+    async nextExitPayload({ l1Recipient, skipUnitKeys = [], rebuild = null }) {
+      if (!exitSubsidyManager) {
+        throw new Error("v4 exit: no exitSubsidyManager configured — cannot build an L1 operation")
+      }
+      const all = await ensureUnits()
+
+      if (rebuild) {
+        const unit = all.find((u) => u.key === rebuild.unitKey)
+        if (!unit) throw new Error(`v4 exit: rebuild names unknown unit ${rebuild.unitKey}`)
+        const { notes, nullifiers } = selectPersistedBatch(unit, rebuild.nullifiers)
+        return buildBatchPayload(unit, rebuild.batch, l1Recipient, notes, nullifiers)
+      }
+
+      const skip = new Set(skipUnitKeys)
+      for (const unit of all) {
+        if (unit.candidates.length === 0 || skip.has(unit.key)) continue
+        const { batch, notes, nullifiers } = await selectFreshBatch(unit)
+        if (notes.length === 0) continue // every candidate spent — this unit is done
+        return buildBatchPayload(unit, batch, l1Recipient, notes, nullifiers)
+      }
+      return null
     },
 
     // True once EVERY nonempty unit's refund landed on L1 (per-unit first-candidate

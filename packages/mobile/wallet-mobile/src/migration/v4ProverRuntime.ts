@@ -206,6 +206,52 @@ export function aggregateExitTotal(units: ReadonlyArray<ExitUnitEvidence>): bigi
 }
 
 /**
+ * Mirror of `exitRuntime.js`'s batch index: the count of already-spent candidates over the
+ * per-round refund cap. Derived from chain rather than counted client-side, so a retry of an
+ * unexecuted batch reuses its index (nothing new is spent) while an executed one advances it,
+ * with no bookkeeping to lose across a reboot. `batch` names a note-slice, never a retry.
+ */
+export function batchIndexFromSpent(spentFlags: ReadonlyArray<boolean>, maxPerRefund: number): number {
+  if (maxPerRefund <= 0) throw new Error("batchIndexFromSpent: maxPerRefund must be positive")
+  return Math.floor(spentFlags.filter(Boolean).length / maxPerRefund)
+}
+
+/**
+ * Mirror of `exitRuntime.js`'s `selectBatchNotes` rebuild arm: re-select an exact persisted
+ * nullifier set rather than re-slicing, so a batch's identity never depends on note-enumeration
+ * order being stable across reboots. A set that no longer matches the candidates is an error,
+ * not a silent partial rebuild — that would prove a different slice under the original's key.
+ */
+export function selectNotesByNullifier<TNote>(
+  candidates: ReadonlyArray<{ note: TNote; nullifier: string }>,
+  nullifiers: ReadonlyArray<string>,
+): TNote[] {
+  const wanted = new Set(nullifiers)
+  const picked = candidates.filter((c) => wanted.has(c.nullifier))
+  if (picked.length !== wanted.size) {
+    throw new Error(
+      `exit rebuild names ${wanted.size} nullifier(s) but ${picked.length} matched the unit's candidates`,
+    )
+  }
+  return picked.map((c) => c.note)
+}
+
+/**
+ * Mirror of `exitRuntime.js`'s `nextExitPayload` unit selection: the first unit that has
+ * candidates and is not gated. Gating is the CALLER's — broadcast state is v5-side record data
+ * the v4 realm cannot see, and an in-flight batch's notes are still unspent, so without the gate
+ * a fresh selection would re-pick the slice already in flight. The gate is per unit: one unit
+ * waiting on an operation does not stop the others.
+ */
+export function selectNextPayloadUnit<TUnit extends { key: string; candidateAmounts: ReadonlyArray<bigint> }>(
+  units: ReadonlyArray<TUnit>,
+  skipUnitKeys: ReadonlyArray<string>,
+): TUnit | null {
+  const skip = new Set(skipUnitKeys)
+  return units.find((u) => u.candidateAmounts.length > 0 && !skip.has(u.key)) ?? null
+}
+
+/**
  * The R15 gate: only escrow units that EXITED (found notes) and LANDED flip their row
  * to migrated. Empty units never flip (a bare zero-note discovery is ambiguous — v5-era
  * paylink, pre-freeze spend, or a false-empty — and the flip is monotonic). The account

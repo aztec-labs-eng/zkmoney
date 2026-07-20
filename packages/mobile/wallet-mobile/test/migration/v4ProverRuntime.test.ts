@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   aggregateExitTotal,
   allUnitsLanded,
+  batchIndexFromSpent,
   buildRefundSubmitArgs,
   buildV4ProofMaterial,
   connectFrozenTeeSigner,
@@ -10,6 +11,8 @@ import {
   noteDaoToNullificationEffectFields,
   resolveExitProof,
   rowsToFlip,
+  selectNextPayloadUnit,
+  selectNotesByNullifier,
   selectRefundableNotes,
   selectUnitsToSubmit,
   selectV4AuthMode,
@@ -290,5 +293,60 @@ describe("rowsToFlip (R15 gate)", () => {
 
   it("returns nothing when no escrow unit landed", () => {
     expect(rowsToFlip([unit({ key: "0xa" }), unit({ key: "account", candidateAmounts: [1n] })])).toEqual([])
+  })
+})
+
+describe("batchIndexFromSpent (L1-operation batch identity)", () => {
+  const MAX = 10
+
+  it("stays on batch 0 while nothing has executed, so a retry reuses its key", () => {
+    expect(batchIndexFromSpent(Array(25).fill(false), MAX)).toBe(0)
+  })
+
+  it("advances only once a full slice has executed", () => {
+    expect(batchIndexFromSpent([...Array(9).fill(true), ...Array(16).fill(false)], MAX)).toBe(0)
+    expect(batchIndexFromSpent([...Array(10).fill(true), ...Array(15).fill(false)], MAX)).toBe(1)
+    expect(batchIndexFromSpent([...Array(20).fill(true), ...Array(5).fill(false)], MAX)).toBe(2)
+  })
+
+  it("rejects a nonsensical cap rather than dividing by zero", () => {
+    expect(() => batchIndexFromSpent([true], 0)).toThrow(/positive/)
+  })
+})
+
+describe("selectNotesByNullifier (rebuild selects an exact persisted set)", () => {
+  const candidates = [
+    { note: "n0", nullifier: "0xa" },
+    { note: "n1", nullifier: "0xb" },
+    { note: "n2", nullifier: "0xc" },
+  ]
+
+  it("re-selects exactly the persisted set, independent of enumeration order", () => {
+    expect(selectNotesByNullifier(candidates, ["0xc", "0xa"])).toEqual(["n0", "n2"])
+  })
+
+  it("throws when a persisted nullifier no longer matches a candidate", () => {
+    // Proving a smaller slice under the original batch's key would silently rebuild a
+    // different operation, so a partial match must fail rather than degrade.
+    expect(() => selectNotesByNullifier(candidates, ["0xa", "0xmissing"])).toThrow(/matched/)
+  })
+})
+
+describe("selectNextPayloadUnit (caller-owned batch gating)", () => {
+  const u = (key: string, amounts: bigint[] = [1n]) => ({ key, candidateAmounts: amounts })
+
+  it("skips units with an operation in flight and takes the next one", () => {
+    const units = [u("account"), u("0xa"), u("0xb")]
+    expect(selectNextPayloadUnit(units, ["account"])?.key).toBe("0xa")
+    expect(selectNextPayloadUnit(units, ["account", "0xa"])?.key).toBe("0xb")
+  })
+
+  it("gates per unit, so one waiting unit does not stall the rest", () => {
+    expect(selectNextPayloadUnit([u("account"), u("0xa")], ["account"])?.key).toBe("0xa")
+  })
+
+  it("skips empty units and reports exhaustion as null", () => {
+    expect(selectNextPayloadUnit([u("0xempty", [])], [])).toBeNull()
+    expect(selectNextPayloadUnit([u("account")], ["account"])).toBeNull()
   })
 })

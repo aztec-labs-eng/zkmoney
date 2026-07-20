@@ -68,6 +68,38 @@ export interface V4ExitRuntime {
    * re-prove). Returns the last submitted L1 tx hash, or null when all were landed.
    */
   submitWithdrawal(l1Recipient: string): Promise<string | null>
+  /**
+   * The next L1-operation payload for a not-yet-landed batch, or null when none remain.
+   * One per call: the caller broadcasts one operation per invocation, so proving every batch
+   * up front would waste v4 TEE work and single-use SIPA resolutions on discarded payloads.
+   *
+   * Batch sequencing belongs to the caller — broadcast state is v5-side record data this realm
+   * cannot see, and an in-flight batch's notes are still unspent. `skipUnitKeys` names units
+   * with a live operation; `rebuild` re-proves an exact persisted nullifier set instead of
+   * re-slicing. Hex/structural data only; no v4 object crosses the seam.
+   */
+  nextExitPayload(args: {
+    l1Recipient: string
+    skipUnitKeys?: string[]
+    rebuild?: { unitKey: string; batch: number; nullifiers: string[] } | null
+  }): Promise<V4ExitPayload | null>
+}
+
+/** One `Pool.processWithdrawals` call for a single `(unitKey, batch)`, ready to broadcast. */
+export interface V4ExitPayload {
+  unitKey: string
+  /** Index of the note-slice being refunded, derived from on-chain spentness — not a retry counter. */
+  batch: number
+  /** The Atlatl Pool (the portal's `POOL` immutable) — the only authorised `processWithdrawal` caller. */
+  target: string
+  /** The portal's underlying ERC20, from which the executor is paid. */
+  payoutToken: string
+  /** ABI-encoded `Pool.processWithdrawals(...)`, 0x hex. */
+  calldata: string
+  /** This batch's nullifiers, 0x hex — the evidence a later pass reads spentness against. */
+  nullifiers: string[]
+  /** Refunded amount for this batch, decimal string. */
+  amount: string
 }
 
 export interface CreateV4ExitRuntimeArgs {
@@ -80,11 +112,18 @@ export interface CreateV4ExitRuntimeArgs {
   /** Account secret key, 0x-prefixed Fr hex. */
   secretKey: string
   /**
-   * The MSK-derived stealth EOA private key (0x, 32-byte hex) — the refund recipient and
-   * the L1 write signer. A spendable secret: the runtime builds a wallet client from it and
-   * never logs it.
+   * The MSK-derived stealth EOA private key (0x, 32-byte hex), consumed by `submitWithdrawal`
+   * as its L1 gas-paying signer. A spendable secret: the runtime builds a wallet client from it
+   * and never logs it. It is neither the refund recipient (that is the caller-resolved SIPA
+   * address bound into each proof) nor used by the L1-operation payload path.
    */
   stealthKey: string
+  /**
+   * Exit-flow SubsidyManager bound to this portal — a required `Pool.processWithdrawals`
+   * argument that pays the executor, since a migration exit tips zero. Required by
+   * `nextExitPayload`; distinct from the deposit-flow manager on the oxide manifest tuple.
+   */
+  exitSubsidyManager?: string
   /** The account auth provider (passkey in prod, ECDSA in test) — duck-typed across the seam. */
   authProvider: unknown
   /** Oxide manifest enclaveUrl for the frozen deployment. */
