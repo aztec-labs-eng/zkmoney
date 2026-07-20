@@ -255,10 +255,95 @@ async function refundableFromCandidates(portal, candidates) {
   return refundable
 }
 
+/**
+ * Clamp the node's chain view at the freeze anchor block. The refund proof reads the
+ * world as of the anchor (the proven boundary the portal froze at), but an uncapped PXE
+ * syncs to the tip and processes post-anchor blocks — marking anchor-state-unspent notes
+ * as spent and surfacing post-anchor notes that can never prove. Capping the tips and
+ * block ranges makes the PXE, enumeration, and escrow discovery all see anchor state.
+ * Witness/proof methods pass through untouched (their params already pin the anchor).
+ */
+function clampNodeView(node, anchor) {
+  const anchorBlockId = { number: anchor.number, hash: anchor.hash }
+  const anchorTip = {
+    block: anchorBlockId,
+    checkpoint: { number: anchor.checkpointNumber, hash: anchor.checkpointHash },
+  }
+  const clampBlockId = (id) => (id.number > anchor.number ? anchorBlockId : id)
+  const clampTip = (tip) => (tip.block.number > anchor.number ? anchorTip : tip)
+  const overrides = {
+    getBlockNumber: async () => Math.min(await node.getBlockNumber(), anchor.number),
+    getProvenBlockNumber: async () => Math.min(await node.getProvenBlockNumber(), anchor.number),
+    getL2Tips: async () => {
+      const tips = await node.getL2Tips()
+      return {
+        proposed: clampBlockId(tips.proposed),
+        checkpointed: clampTip(tips.checkpointed),
+        proven: clampTip(tips.proven),
+        finalized: clampTip(tips.finalized),
+      }
+    },
+    getBlocks: async (from, limit, ...rest) => {
+      if (from > anchor.number) return []
+      return node.getBlocks(from, Math.min(limit, anchor.number - from + 1), ...rest)
+    },
+    getCheckpointedBlocks: async (from, limit, ...rest) => {
+      if (from > anchor.number) return []
+      const blocks = await node.getCheckpointedBlocks(from, limit, ...rest)
+      return blocks.filter((b) => b.block.number <= anchor.number)
+    },
+    getCheckpoints: async (from, limit, ...rest) => {
+      if (from > anchor.checkpointNumber) return []
+      const cps = await node.getCheckpoints(from, limit, ...rest)
+      return cps.filter((c) => c.checkpoint.number <= anchor.checkpointNumber)
+    },
+    getBlock: async (n, ...rest) => {
+      if (n === "latest") return node.getBlock(anchor.number, ...rest)
+      return typeof n === "number" && n > anchor.number ? undefined : node.getBlock(n, ...rest)
+    },
+    getBlockHeader: async (n, ...rest) => {
+      if (n === "latest") return node.getBlockHeader(anchor.number, ...rest)
+      return typeof n === "number" && n > anchor.number ? undefined : node.getBlockHeader(n, ...rest)
+    },
+  }
+  return new Proxy(node, { get: (target, prop) => overrides[prop] ?? target[prop] })
+}
+
+/** Resolve the freeze anchor {number, hash, checkpointNumber, checkpointHash}, or null pre-freeze. */
+async function resolveFreezeAnchor(node, portal) {
+  const frozenRoot = await portal.getFreezeArchive()
+  if (frozenRoot.equals(Fr.ZERO)) return null
+  const block = await node.getBlockByArchive(frozenRoot)
+  if (!block) throw new Error(`v4 exit: no block found for freeze archive ${frozenRoot}`)
+  const hash = (await block.hash()).toString()
+  let checkpointHash = hash
+  try {
+    const cps = await node.getCheckpoints(block.checkpointNumber, 1)
+    const cpHash = await cps?.[0]?.checkpoint?.hash?.()
+    if (cpHash) checkpointHash = cpHash.toString()
+  } catch {
+    // fall back to the anchor block hash — only surfaced in tip events, never verified
+  }
+  return { number: Number(block.number), hash, checkpointNumber: block.checkpointNumber, checkpointHash }
+}
+
 export async function createV4ExitRuntime(args) {
-  const node = args.witnessCache
+  const rawNode = args.witnessCache
     ? createAztecNodeClient(args.nodeUrl, {}, makeWitnessCachingFetch(args.witnessCache))
     : createAztecNodeClient(args.nodeUrl)
+
+  // Anchor-clamp the node BEFORE the PXE boots: everything downstream must see the
+  // chain as of the freeze anchor, not the live tip.
+  const earlyChain = args.l1ChainId === sepolia.id ? sepolia : foundry
+  const earlyL1 = createExtendedL1Client([args.l1RpcUrl], READ_ONLY_L1_KEY, earlyChain)
+  const earlyPortal = new OxidePortalContract(earlyL1, args.portalAddress)
+  const anchor = await resolveFreezeAnchor(rawNode, earlyPortal)
+  if (anchor) {
+    console.log(`[v4exit] freeze anchor: block ${anchor.number} (checkpoint ${anchor.checkpointNumber}) — clamping node view`)
+  } else {
+    console.log("[v4exit] portal not frozen yet — node view unclamped")
+  }
+  const node = anchor ? clampNodeView(rawNode, anchor) : rawNode
   const pxeConfig = Object.assign(getPXEConfig(), {
     proverEnabled: true,
     dataDirectory: args.dataDirectory,

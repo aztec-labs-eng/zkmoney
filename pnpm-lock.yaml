@@ -44,6 +44,9 @@ importers:
       '@aztec/pxe':
         specifier: v5.0.0
         version: 5.0.0(encoding@0.1.13)(typescript@5.7.3)(zod@4.4.3)
+      '@aztec/standard-contracts':
+        specifier: 5.0.0
+        version: 5.0.0(encoding@0.1.13)(typescript@5.7.3)
       '@aztec/stdlib':
         specifier: v5.0.0
         version: 5.0.0(encoding@0.1.13)(typescript@5.7.3)
