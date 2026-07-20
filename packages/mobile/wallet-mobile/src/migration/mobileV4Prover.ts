@@ -275,6 +275,9 @@ export function makeDeviceV4Prover(
         rebuild: request?.rebuild ?? null,
       })
     },
+    async nullifiersSpent(nullifiers) {
+      return (await getBooted()).runtime.nullifiersSpent(nullifiers)
+    },
     isProvingAvailable() {
       return deps.frozen.nativeRuntime === true
     },

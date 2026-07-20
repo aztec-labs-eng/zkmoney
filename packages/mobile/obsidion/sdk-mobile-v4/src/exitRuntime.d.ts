@@ -78,6 +78,8 @@ export interface V4ExitRuntime {
    * with a live operation; `rebuild` re-proves an exact persisted nullifier set instead of
    * re-slicing. Hex/structural data only; no v4 object crosses the seam.
    */
+  /** Are ALL of these nullifiers (0x hex) spent on L1? Batch-level landed evidence. */
+  nullifiersSpent(nullifiers: string[]): Promise<boolean>
   nextExitPayload(args: {
     l1Recipient: string
     skipUnitKeys?: string[]

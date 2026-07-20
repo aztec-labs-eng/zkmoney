@@ -111,6 +111,11 @@ export interface MobileV4Prover {
    * address is single-use; each operation therefore binds its own freshly-gated address.
    */
   nextExitPayload(request?: MobileV4PayloadRequest): Promise<MobileV4ExitPayload | null>
+  /**
+   * Are ALL of these nullifiers spent on L1? Batch-level evidence: the unit-level landed check
+   * is true only when every candidate is spent, so it cannot say whether one batch executed.
+   */
+  nullifiersSpent(nullifiers: string[]): Promise<boolean>
   /** Is the native v4 proving backend loaded in this build? */
   isProvingAvailable(): boolean
 }

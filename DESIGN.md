@@ -882,7 +882,33 @@ from an explicit persisted nullifier set rather than re-slicing. The payload cro
 (`MobileV4Prover.nextExitPayload`) as hex and primitives only, like every other value on that
 boundary. The recipient is resolved there per payload rather than reused from the runtime's boot:
 a resolved SIPA address is single-use, so each operation binds its own, re-passing the resolver's
-canonical-rollup / is-self / self-heal gates. The mapped result is stamped with
+canonical-rollup / is-self / self-heal gates.
+
+The phase machine models the gap between publishing and execution. `withdrawing` publishes one
+operation per invocation and stays there while payloads remain; once none do, the record enters
+**`awaitingExecution`** — persisted, non-terminal, and non-self-advancing, because completion is a
+third party's L1 transaction. `advanceMigration` yields there rather than looping, and
+`MigrationFlowProvider` re-drives on mount and on `AppState` → active, the same triggers the paylink
+reconciler uses; there is deliberately no timer, since a resting migration must not keep the app
+awake waiting on someone else. Operations carry a lifecycle of `broadcast → executed | stale`:
+`executed` once that batch's own nullifiers read spent, `stale` once the broadcast L2 transaction
+finalized with them still unspent, meaning the node no longer serves the payload and no new relayer
+can discover it. `stale` permits a rebuild and does not assert the original is dead — a deferred
+relayer may still execute it — and repeating `stale → broadcast` is allowed, since capping it would
+strand a record on the second missed payload. Finality is read from the node's finalized block
+against the broadcast's own; there is no wall-clock fallback, because firing early would publish an
+extra live operation for no benefit. A batch that lands while its unit has further slices re-enters
+`withdrawing` rather than advancing.
+
+The record pins the canonical L2 account at exit start and re-checks it on every resume. Every
+operation binds a freshly-resolved SIPA address gated against the *current* account, so without the
+pin a rebuild after the active account legitimately changed would pass those gates for a different
+one — the first operation could execute and pay account A while discovery, now running for B, never
+finds the note. The pinned value is an L2 identity, not an L1 recipient, so the rule that the record
+never holds portal / recipient / L1 asset still holds. Because the wait is unbounded, the migration
+overlay stops blocking during `awaitingExecution`: the user keeps balance, send, and receive while
+their exit is in flight, and the native prompt renders a waiting state rather than falling through
+to the start prompt. The mapped result is stamped with
 the exit-bundle codec's **wire** `protocolVersion` (4, per the
 golden vector and `EXIT_BUNDLE_PROTOCOL_VERSION`; the codec inlines the literal rather than importing, to
 stay dependency-free). The v4 proving runtime is the `mobileV4Prover` device-gated seam, and the

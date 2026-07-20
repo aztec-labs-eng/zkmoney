@@ -62,10 +62,17 @@ struct MigrationPromptContentView: View {
                 .font(.headline)
                 .foregroundColor(.white)
                 .multilineTextAlignment(.center)
-            Text("This can take a few minutes. You can leave the app — it resumes automatically.")
-                .font(.footnote)
-                .foregroundColor(.white.opacity(0.6))
-                .multilineTextAlignment(.center)
+            // Only the phases the app drives can be given a duration. Once the transfer is
+            // published, completion is another party's transaction, so the copy promises that it
+            // is safe to leave rather than that it will be quick.
+            Text(
+                viewModel.isWaitingOnThirdParty
+                    ? "Your funds are on their way. You can keep using your wallet — this finishes on its own."
+                    : "This can take a few minutes. You can leave the app — it resumes automatically."
+            )
+            .font(.footnote)
+            .foregroundColor(.white.opacity(0.6))
+            .multilineTextAlignment(.center)
         }
     }
 

@@ -18,6 +18,7 @@
  * provider renders `idle` and startMigration is a no-op with a warning.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react"
+import { AppState, type AppStateStatus } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import {
   advanceMigration,
@@ -138,6 +139,28 @@ export function MigrationFlowProvider({
     },
     [createSteps, onCompleted, onRunningChange, runAddressUpdate],
   )
+
+  // `awaitingExecution` rests: everything publishable is published and the next move belongs to
+  // a relayer, so advanceMigration yields instead of spinning. Nothing else would ever re-enter
+  // the machine, so re-drive on the same triggers the paylink reconciler uses. No timer — a
+  // resting migration must not keep the app awake waiting on someone else's transaction.
+  const recordRef = useRef(record)
+  useEffect(() => {
+    recordRef.current = record
+  }, [record])
+
+  useEffect(() => {
+    const redrive = () => {
+      const current = recordRef.current
+      if (!current || current.phase !== "awaitingExecution") return
+      void drive(current)
+    }
+    const sub = AppState.addEventListener("change", (status: AppStateStatus) => {
+      if (status === "active") redrive()
+    })
+    redrive()
+    return () => sub.remove()
+  }, [drive])
 
   // Resume on mount: a persisted, non-terminal record means a prior migration
   // was interrupted — pick it up where it left off.

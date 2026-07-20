@@ -32,6 +32,9 @@ const accountOutcome = (over: Partial<MobileV4UnitOutcome> = {}): MobileV4UnitOu
 })
 
 function mockProver(over: Partial<MobileV4Prover> = {}): MobileV4Prover {
+  // The real seam selects from UNSPENT candidates, so a batch that executed is never re-offered.
+  // Model that: one batch, offered once.
+  let offered = false
   return {
     getBlockNumber: async () => 99,
     enumerateFrozenNotes: async () => ({ noteCount: 2, totalAmount: "500" }),
@@ -41,11 +44,15 @@ function mockProver(over: Partial<MobileV4Prover> = {}): MobileV4Prover {
       nullifiers: [{ toString: () => "0x" + "66".repeat(32) }],
       signature: { toString: () => "0x" + "88".repeat(65) },
     }),
-    withdrawalLanded: async () => false,
+    withdrawalLanded: async () => offered,
     unitOutcomes: async () => [accountOutcome()],
     submitWithdrawal: async () => "0x" + "77".repeat(32),
-    nextExitPayload: async (req?: { skipUnitKeys?: string[] }) =>
-      req?.skipUnitKeys?.includes(PAYLOAD.unitKey) ? null : PAYLOAD,
+    nextExitPayload: async (req?: { skipUnitKeys?: string[] }) => {
+      if (offered || req?.skipUnitKeys?.includes(PAYLOAD.unitKey)) return null
+      offered = true
+      return PAYLOAD
+    },
+    nullifiersSpent: async () => true,
     isProvingAvailable: () => true,
     ...over,
   }
@@ -80,6 +87,8 @@ function steps(
     prover: mockProver(),
     buildRequest: () => REQUEST,
     broadcastOperation: defaultBroadcast,
+    canonicalAccount: async () => "0xaccount",
+    finalizedL2Block: async () => 0,
     onProof,
     ...over,
   })

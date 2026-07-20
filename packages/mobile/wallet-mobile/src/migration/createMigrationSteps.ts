@@ -21,6 +21,7 @@ import {
   getGenerationStack,
   unitsAwaitingExecution,
   type MigrationRecord,
+  type ExitOperations,
   type MigrationSteps,
   type SubmitWithdrawalResult,
 } from "@obsidion/front-core"
@@ -47,6 +48,14 @@ export interface CreateMigrationStepsArgs {
    * canonical wallet/PXE surface, which the wiring site owns.
    */
   broadcastOperation: (payload: MobileV4ExitPayload) => Promise<BroadcastedOperation>
+  /** The canonical L2 account this run is pinned to. */
+  canonicalAccount: () => Promise<string>
+  /**
+   * The canonical node's finalized L2 block. Once a broadcast's own block is finalized the node
+   * stops serving its payload, so no new relayer can pick it up. Deliberately no wall-clock
+   * fallback: firing early would publish an extra live operation for no benefit.
+   */
+  finalizedL2Block: () => Promise<number>
   /** Runs before a v4-runtime leg starts — re-asserts the frozen generation's ambient native toolchain. */
   beforeExit?: () => Promise<void>
   /** Runs when a v4-runtime leg settles (success OR failure) — restores the ambient native toolchain. */
@@ -94,6 +103,8 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
     buildRequest,
     onProof,
     broadcastOperation,
+    canonicalAccount,
+    finalizedL2Block,
     beforeExit,
     afterExit,
     markMigrated,
@@ -256,6 +267,44 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
           state: "broadcast",
         },
       }
+    },
+
+    async canonicalAccount(): Promise<string> {
+      return canonicalAccount()
+    },
+
+    /**
+     * Re-read every published operation. `executed` once this batch's own nullifiers read spent —
+     * the unit-level landed check cannot answer that, since it is true only when EVERY candidate
+     * is spent. `stale` once the broadcast transaction finalized with them still unspent: the node
+     * no longer serves the payload, so no NEW relayer can discover it. `stale` does not assert the
+     * original is dead — a deferred relayer may still execute it — it only stops the record waiting
+     * on something undiscoverable. The cost of being wrong is one wasted broadcast fee.
+     */
+    async reconcileOperations(record: MigrationRecord): Promise<ExitOperations> {
+      const operations = record.operations ?? {}
+      const finalized = await finalizedL2Block()
+      const next: ExitOperations = {}
+      for (const [unitKey, batches] of Object.entries(operations)) {
+        next[unitKey] = {}
+        for (const [batch, entry] of Object.entries(batches)) {
+          next[unitKey][Number(batch)] =
+            entry.state !== "broadcast"
+              ? entry
+              : await withFrozenToolchain(async () => {
+                  const spent = await prover.nullifiersSpent(entry.nullifiers)
+                  if (spent) return { ...entry, state: "executed" as const }
+                  if (finalized >= entry.broadcastAtL2Block) {
+                    console.log(
+                      `[MigrationExit] ${unitKey} batch ${batch} went stale (payload no longer served) — rebuildable`,
+                    )
+                    return { ...entry, state: "stale" as const }
+                  }
+                  return entry
+                })
+        }
+      }
+      return next
     },
 
     // Straight-to-SIPA: the refunds already delivered the exited ERC20 (account + escrows)

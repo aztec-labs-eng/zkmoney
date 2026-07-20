@@ -765,6 +765,17 @@ export async function createV4ExitRuntime(args) {
       return buildAllProofs(l1Recipient)
     },
 
+    // Batch-level landed evidence: ALL of this slice's nullifiers spent on L1. The per-unit
+    // check cannot answer this — it is true only when every candidate is spent, which a
+    // multi-batch unit only reaches after its last slice.
+    async nullifiersSpent(nullifiers) {
+      if (nullifiers.length === 0) return false
+      const spent = await Promise.all(
+        nullifiers.map((n) => portal.isRefundNullifierSpent(Fr.fromString(n))),
+      )
+      return spent.every(Boolean)
+    },
+
     // The next L1-operation payload for a not-yet-landed batch, or null when none remain.
     //
     // One payload per call, because the caller broadcasts one operation per invocation —

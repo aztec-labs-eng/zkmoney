@@ -233,6 +233,10 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         frozenVersion,
         prover,
         buildRequest: async () => buildExitBundleRequest(await getRequestInputs()),
+        canonicalAccount: async () => v5Account,
+        // "finalized" is the node's own view; no wall-clock fallback, since firing early would
+        // publish an extra live operation for no benefit.
+        finalizedL2Block: async () => Number(await obsidionWallet.node.getBlockNumber("finalized")),
         broadcastOperation: (payload) =>
           broadcastExitOperation(
             {
