@@ -855,7 +855,9 @@ producing the escape proof on-device as an `ExitBundleResult`. **The app holds n
 point in this flow.** The frozen exit runtime's only L1 client is read-only — freeze archive, TEE
 binding, spent-nullifier checks — and the refund reaches L1 as an operation a third party executes.
 `deriveStealthKey` remains load-bearing for SIPA claims, recovery, and Registry registration; it is
-simply never an L1 gas payer. The frozen band's L1 addresses are pinned on its `GENERATIONS` entry rather than read from the
+simply never an L1 gas payer.
+
+The frozen band's L1 addresses are pinned on its `GENERATIONS` entry rather than read from the
 oxide manifest: `portalAddress`, and `exitSubsidyManager` — the exit-flow SubsidyManager the Atlatl Pool
 requires as a `processWithdrawals` argument, since a migration exit tips zero and the executor is paid
 from the subsidy instead. The env-registry schema publishes only the **deposit**-flow manager (surfaced
@@ -910,7 +912,34 @@ finds the note. The pinned value is an L2 identity, not an L1 recipient, so the 
 never holds portal / recipient / L1 asset still holds. Because the wait is unbounded, the migration
 overlay stops blocking during `awaitingExecution`: the user keeps balance, send, and receive while
 their exit is in flight, and the native prompt renders a waiting state rather than falling through
-to the start prompt. The mapped result is stamped with
+to the start prompt.
+
+**Two toolchain windows.** One exit invocation spans both native forks. The payload is built with the
+frozen generation bound — `setHonkGeneration` and its siblings mutate module-level globals, so the
+bound fork is ambient process state, and a mismatch there yields a wrong proof silently rather than an
+error. The canonical fork is restored before the broadcast, which is an ordinary v5 transaction proved
+on the v5 stack. `withdrawing` therefore straddles both, and re-wrapping the whole step in the frozen
+guard would prove the v5 broadcast on the v4 fork. The lease in `generationToolchain` is what makes the
+exclusion total: canonical jobs share it, a frozen window excludes them for its whole duration, and
+code already inside a lease binds through an unlocked path so re-entering cannot deadlock it.
+
+**The liveness dependency, stated plainly.** Execution requires a third party running an `l1-operations`
+relayer, and there is no fallback by design. The app publishes an operation and cannot compel anyone to
+execute it; a relayer that never polls, an exit SubsidyManager that runs dry, and one that under-quotes
+the executor's break-even are indistinguishable from the client's side — all three park the record in
+`awaitingExecution` with no signal. Nothing is lost in that state (the funds remain refundable and the
+payload rebuildable), but nothing completes either. `processorTip` is zero because a forced migration
+should not cost the user, and every part of this dependency descends from that one choice: a nonzero
+tip would make exits self-funding and delete it, at the cost of charging the user. It is a
+configuration change plus a re-prove, not a redesign, since the proof shape is identical either way.
+
+**Generation retention.** Deprecating a generation means deleting its `GENERATIONS` entry, so an app
+update can remove a user's ability to exit a band they never migrated. Keeping a frozen band exitable
+costs a bundled native fork, a frozen SDK snapshot, a funded exit SubsidyManager, and a v4 enclave and
+node alive enough to co-sign and serve reads for a rebuild. It does *not* cost a per-generation relayer:
+the broadcast channel is opaque, so a v6 relayer executes a v4 refund without knowing what it is. A
+straggler who migrates two generations late is therefore bounded by whichever of those retention legs
+lapses first, and that window is a product decision rather than a technical one. The mapped result is stamped with
 the exit-bundle codec's **wire** `protocolVersion` (4, per the
 golden vector and `EXIT_BUNDLE_PROTOCOL_VERSION`; the codec inlines the literal rather than importing, to
 stay dependency-free). The v4 proving runtime is the `mobileV4Prover` device-gated seam, and the
@@ -941,7 +970,7 @@ await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvide
 
 The native `{simulator, prover}` come from `generationToolchain.ts`'s registry, which binds the real JSI classes to each generation marked `GENERATIONS[].nativeRuntime` — reading that entry's `nativeHandles` to pick the right per-generation native image — and registers a **fail-loud stub** for any generation without a packaged fork. Both v4 and v5 are now `nativeRuntime` (their forks ship side by side — see the native packaging below), so each `getGenerationToolchain(version)` binds its own image; a future generation added without a fork would throw a clear "not packaged" error at the toolchain lookup rather than handing back the wrong version's classes and dying later at PXE init with a cryptic node RPC mismatch (`aztec_getL1ContractAddresses` on a 4.3.0 `node_*` node). The v4 PXE is built by driving the v4-origin `sdk-mobile-v4` create path (whose `@aztec/pxe` resolves to 4.3.0 via `generationV4Resolver`) — front-core's `@aztec/pxe` import is type-only.
 
-**Dual-runtime native packaging.** Each of the three native tools ships as two distinct dynamic frameworks — `BBRN_v4/v5`, `ACVMRN_v4/v5`, `NoircAbiRN_v4/v5` — built by each package's `Scripts/build-generations.sh`. They have distinct install names (`@rpath/ACVMRN_v4.framework/…` vs `…_v5…`) and **v-suffixed C symbols** (`bb_circuit_prove_v4` / `_v5`, all 50 bb exports), so both generations link into one binary with no symbol collision. The Podfile links them as six pods: acvm/noirc are one TurboModule pod per generation (`acvm-rn-v4`, `acvm-rn-v5`, `noirc-abi-rn-v4`, `noirc-abi-rn-v5`), each installing a JSI global (`__acvmnativeV4/V5`, `__noircabinativeV4/V5`); bb is a single Nitro module (`bb-rn`) hosting the two proving HybridObjects (`BBRNV4`, `BBRNV5`) plus a default `BBRN` box aliased to the **canonical** generation's class (`HybridBBRNV4` today). The default exists because upstream `@aztec/pxe` / `@aztec/stdlib` and the foundation fork call bb through `BarretenbergNative.initSingleton()` (the unnamed default `'BBRN'`) with no generation context — poseidon2/pedersen/schnorr/etc. are generation-agnostic, but `vkAsFieldsMegaHonk` (the MegaHonk VK-to-fields step in kernel proving) is **not**: its VK size differs per bb version, so on a v4 VK it must run on v4 bb. Hence `BBRN` tracks the canonical generation, not an arbitrary one — a cutover to v5-canonical moves this alias to `HybridBBRNV5` (and needs a rebuild anyway). It vendors both frameworks. No unsuffixed single-runtime pods remain — the old static-lib `-force_load` `post_install` hack is gone since dynamic `vendored_frameworks` link+embed automatically. The bb variants are generated from one `HybridBBRN.{hpp,mm}` template by `native/Scripts/gen-generation-hybrids.sh` (run in `codegen` before nitrogen): each variant's alias header (`bbrn_alias_v{4,5}.h`) redirects the unsuffixed `bb_*` calls to that generation's suffixed exports, so the shared implementation compiles twice, once per framework. Each `GENERATIONS` entry's `nativeHandles` (`{ bb: "BBRNV4", acvm: "__acvmnativeV4", noirc: "__noircabinativeV4" }`, and the v5 analogue) is what the toolchain + `setHonkGeneration` read to bind both proving paths to that generation's fork.
+**Dual-runtime native packaging.** Each of the three native tools ships as two distinct dynamic frameworks — `BBRN_v4/v5`, `ACVMRN_v4/v5`, `NoircAbiRN_v4/v5` — built by each package's `Scripts/build-generations.sh`. They have distinct install names (`@rpath/ACVMRN_v4.framework/…` vs `…_v5…`) and **v-suffixed C symbols** (`bb_circuit_prove_v4` / `_v5`, all 50 bb exports), so both generations link into one binary with no symbol collision. The Podfile links them as six pods: acvm/noirc are one TurboModule pod per generation (`acvm-rn-v4`, `acvm-rn-v5`, `noirc-abi-rn-v4`, `noirc-abi-rn-v5`), each installing a JSI global (`__acvmnativeV4/V5`, `__noircabinativeV4/V5`); bb is a single Nitro module (`bb-rn`) hosting exactly two proving HybridObjects, `BBRNV4` and `BBRNV5` — `nitro.json` registers no unsuffixed box. The generation-agnostic default lives in JS instead: `bb-rn.js` holds an ambient handle name (`BBRNV5` at rest) that `setBbGeneration` flips, and any consumer constructing `Barretenberg` without an explicit name binds to whichever generation is currently active. That indirection exists because upstream `@aztec/pxe` / `@aztec/stdlib` and the foundation fork reach bb through `BarretenbergNative.initSingleton()` with no generation context — poseidon2/pedersen/schnorr are generation-agnostic, but `vkAsFieldsMegaHonk` (the MegaHonk VK-to-fields step in kernel proving) is **not**: its VK size differs per bb version, so a v4 VK must be hashed on v4 bb. The toolchain lease is what keeps that binding stable for the duration of a job rather than only at its start. The pod vendors both frameworks. No unsuffixed single-runtime pods remain — the old static-lib `-force_load` `post_install` hack is gone since dynamic `vendored_frameworks` link+embed automatically. The bb variants are generated from one `HybridBBRN.{hpp,mm}` template by `native/Scripts/gen-generation-hybrids.sh` (run in `codegen` before nitrogen): each variant's alias header (`bbrn_alias_v{4,5}.h`) redirects the unsuffixed `bb_*` calls to that generation's suffixed exports, so the shared implementation compiles twice, once per framework. Each `GENERATIONS` entry's `nativeHandles` (`{ bb: "BBRNV4", acvm: "__acvmnativeV4", noirc: "__noircabinativeV4" }`, and the v5 analogue) is what the toolchain + `setHonkGeneration` read to bind both proving paths to that generation's fork.
 
 The kernel/IVC ("chonk") path is one of **two** native proving paths that must track the same generation. The other is the standalone-circuit ("honk") UltraHonk path in `modules/noir-prover` (App Attest cert-chain proof, the frozen-notes exit proof, zkJWT/sponsor circuits). It previously hardcoded the single-runtime handles (`BarretenbergApiNative` default `'BBRN'`, `executeProtocolCircuit`'s default `__acvmnative`), so once dual native forks are packaged it would still prove on the wrong generation. `makeNativeToolchain` now also calls `noir-prover`'s `setHonkGeneration({ bb, acvm })` from the same `nativeHandles`, binding the honk path's bb HybridObject + acvm JSI handle to the toolchain's generation (noirc stays ambient via `setNoircGeneration`, which `abiEncode` reads). So both proving paths follow one generation's fork — the same `nativeHandles` that select the chonk image select the honk one.
 
