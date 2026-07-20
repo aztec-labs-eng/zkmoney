@@ -1,17 +1,16 @@
 /**
  * Frozen-v4 exit runtime — the device-side implementation behind wallet-mobile's
  * MobileV4Prover. Boots the frozen v4 wallet/PXE against the v4 store, re-establishes
- * the account, and drives the refund-era frozen-notes escape end to end as a list of
- * EXIT UNITS — the account unit plus one per eligible paylink escrow:
- * enumerate/discover → prove (buildFrozenNotesRefundProof with a RemoteTeeSigner
- * co-signature) → submit (refundFrozenNotes, per un-landed unit).
+ * the account, and drives the refund-era frozen-notes escape as a list of EXIT UNITS —
+ * the account unit plus one per eligible paylink escrow: enumerate/discover → prove
+ * (buildFrozenNotesRefundProof with a RemoteTeeSigner co-signature) → emit an L1-operation
+ * payload per (unitKey, batch).
  *
- * L1 reads (freeze archive, TEE binding, spent-nullifier checks) use a read-only client;
- * the L1 writes (refundFrozenNotes per unit) use a wallet client built from the stealth
- * scalar — the signer only; every proof binds the caller-resolved l1Recipient (the user's
- * own v5 SIPA address), tip 0 (the permissionless self-service refund). The stealth
- * scalar, the paylink descriptor links, and the tagging secrets are spendable secrets:
- * none of them is ever logged — log only txHash/row-key identifiers.
+ * This runtime holds no L1 signer. Its only L1 client is read-only (freeze archive, TEE
+ * binding, spent-nullifier checks); the payload it emits is executed by a third party, and
+ * every proof binds the caller-resolved l1Recipient — the user's own v5 SIPA address — at
+ * tip 0. The paylink descriptor links and tagging secrets are spendable secrets: neither is
+ * ever logged, only row-key identifiers.
  *
  * v4-origin on purpose (JS-with-.d.ts, like prover-mobile-v4): every @aztec/@obsidion/
  * @oxide import below resolves into generations/v4/node_modules via the Metro resolver,
@@ -412,12 +411,6 @@ export async function createV4ExitRuntime(args) {
   const chain = args.l1ChainId === sepolia.id ? sepolia : foundry
   const l1Client = createExtendedL1Client([args.l1RpcUrl], READ_ONLY_L1_KEY, chain)
   const portal = new OxidePortalContract(l1Client, args.portalAddress)
-
-  // Write path (submitWithdrawal only): a wallet client keyed by the stealth scalar.
-  // The recipient is the caller-resolved SIPA address bound into each proof; the
-  // stealth EOA only pays gas. The scalar is a spendable secret — never log the key.
-  const writeClient = createExtendedL1Client([args.l1RpcUrl], args.stealthKey, chain)
-  const writePortal = new OxidePortalContract(writeClient, args.portalAddress)
 
   // KTD2: the enclave co-signs for the portal it is registered against — bind
   // the manifest enclaveUrl to the FROZEN portal, cross-checked on-chain.
@@ -841,33 +834,5 @@ export async function createV4ExitRuntime(args) {
       )
     },
 
-    // Submit each un-landed unit's escape-door proof to the frozen portal from the
-    // stealth EOA (tip 0, recipient = the bound SIPA address). Uses each unit's warm
-    // cache, or re-proves on a cold boot — landed checks run first (R11). Returns
-    // the last submitted L1 tx hash, or null when every unit was already landed.
-    async submitWithdrawal(l1Recipient) {
-      const all = await ensureUnits()
-      let lastTxHash = null
-      for (const unit of all) {
-        if (unit.candidates.length === 0) continue
-        if (await unitLanded(unit)) {
-          console.log(`[v4exit] unit ${unit.key} already landed — skipping submit`)
-          continue
-        }
-        const material = await buildUnitProof(unit, l1Recipient)
-        console.log(`[v4exit] submitting refundFrozenNotes for unit ${unit.key} (amount ${material.amount}, tip 0)…`)
-        const { receipt } = await writePortal.refundFrozenNotes(
-          EthAddress.fromString(l1Recipient),
-          material.amount,
-          0n,
-          material.nullifiers,
-          Buffer.from(material.proof),
-          material.signature,
-          { waitForReceipt: true },
-        )
-        lastTxHash = receipt?.transactionHash ?? receipt?.txHash ?? lastTxHash
-      }
-      return lastTxHash
-    },
   }
 }

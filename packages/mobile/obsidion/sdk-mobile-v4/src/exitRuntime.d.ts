@@ -63,12 +63,6 @@ export interface V4ExitRuntime {
   /** Per-unit outcomes with live landed evidence — drives the migrated row flips. */
   unitOutcomes(): Promise<V4ExitUnitOutcome[]>
   /**
-   * Submit each un-landed unit's escape-door proof from the stealth EOA (tip 0,
-   * recipient = the bound SIPA address). Landed units are skipped (checked before any
-   * re-prove). Returns the last submitted L1 tx hash, or null when all were landed.
-   */
-  submitWithdrawal(l1Recipient: string): Promise<string | null>
-  /**
    * The next L1-operation payload for a not-yet-landed batch, or null when none remain.
    * One per call: the caller broadcasts one operation per invocation, so proving every batch
    * up front would waste v4 TEE work and single-use SIPA resolutions on discarded payloads.
@@ -78,13 +72,13 @@ export interface V4ExitRuntime {
    * with a live operation; `rebuild` re-proves an exact persisted nullifier set instead of
    * re-slicing. Hex/structural data only; no v4 object crosses the seam.
    */
-  /** Are ALL of these nullifiers (0x hex) spent on L1? Batch-level landed evidence. */
-  nullifiersSpent(nullifiers: string[]): Promise<boolean>
   nextExitPayload(args: {
     l1Recipient: string
     skipUnitKeys?: string[]
     rebuild?: { unitKey: string; batch: number; nullifiers: string[] } | null
   }): Promise<V4ExitPayload | null>
+  /** Are ALL of these nullifiers (0x hex) spent on L1? Batch-level landed evidence. */
+  nullifiersSpent(nullifiers: string[]): Promise<boolean>
 }
 
 /** One `Pool.processWithdrawals` call for a single `(unitKey, batch)`, ready to broadcast. */
@@ -113,13 +107,6 @@ export interface CreateV4ExitRuntimeArgs {
   dataDirectory: string
   /** Account secret key, 0x-prefixed Fr hex. */
   secretKey: string
-  /**
-   * The MSK-derived stealth EOA private key (0x, 32-byte hex), consumed by `submitWithdrawal`
-   * as its L1 gas-paying signer. A spendable secret: the runtime builds a wallet client from it
-   * and never logs it. It is neither the refund recipient (that is the caller-resolved SIPA
-   * address bound into each proof) nor used by the L1-operation payload path.
-   */
-  stealthKey: string
   /**
    * Exit-flow SubsidyManager bound to this portal — a required `Pool.processWithdrawals`
    * argument that pays the executor, since a migration exit tips zero. Required by

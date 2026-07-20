@@ -3,7 +3,6 @@ import {
   aggregateExitTotal,
   allUnitsLanded,
   batchIndexFromSpent,
-  buildRefundSubmitArgs,
   buildV4ProofMaterial,
   connectFrozenTeeSigner,
   landedFromCandidates,
@@ -14,7 +13,6 @@ import {
   selectNextPayloadUnit,
   selectNotesByNullifier,
   selectRefundableNotes,
-  selectUnitsToSubmit,
   selectV4AuthMode,
   unitLanded,
   type ExitUnitEvidence,
@@ -160,24 +158,6 @@ describe("landedFromCandidates (U3/KTD3)", () => {
   })
 })
 
-describe("buildRefundSubmitArgs (U3/KTD1)", () => {
-  it("pins the processor tip to 0 and forwards the material verbatim", () => {
-    const material = {
-      amount: 350n,
-      nullifiers: [{ toString: () => "0xn" }],
-      proof: new Uint8Array([0xab]),
-      signature: { toString: () => "0xsig" },
-    }
-    const args = buildRefundSubmitArgs(material, "0xrecipient")
-    expect(args.processorTip).toBe(0n)
-    expect(args.l1Recipient).toBe("0xrecipient")
-    expect(args.amount).toBe(350n)
-    expect(args.nullifiers).toBe(material.nullifiers)
-    expect(args.proof).toBe(material.proof)
-    expect(args.signature).toBe(material.signature)
-  })
-})
-
 const field = (v: bigint) => ({ toBigInt: () => v })
 
 describe("noteDaoToNullificationEffectFields (escrow mirror)", () => {
@@ -211,18 +191,15 @@ const unit = (over: Partial<ExitUnitEvidence> = {}): ExitUnitEvidence => ({
 })
 
 describe("exit-unit evidence mirrors (escrow legs)", () => {
-  // AE6: three units, one landed — only the two un-landed are submitted.
-  it("selectUnitsToSubmit returns exactly the un-landed nonempty units", () => {
+  // AE6: three units, one landed — the aggregate is not landed until all of them are.
+  it("reports not-landed while any nonempty unit is outstanding", () => {
     const units = [
       unit({ key: "account", candidateAmounts: [100n], landed: true }),
       unit({ key: "0xa", candidateAmounts: [10n] }),
       unit({ key: "0xb", candidateAmounts: [10n] }),
     ]
-    expect(selectUnitsToSubmit(units).map((u) => u.key)).toEqual(["0xa", "0xb"])
     expect(allUnitsLanded(units)).toBe(false)
-    const afterLanding = units.map((u) => ({ ...u, landed: true }))
-    expect(selectUnitsToSubmit(afterLanding)).toEqual([])
-    expect(allUnitsLanded(afterLanding)).toBe(true)
+    expect(allUnitsLanded(units.map((u) => ({ ...u, landed: true })))).toBe(true)
   })
 
   // AE7: all units empty — nothing submittable, aggregate 0, never "landed".
@@ -232,7 +209,8 @@ describe("exit-unit evidence mirrors (escrow legs)", () => {
       unit({ key: "0xa", candidateAmounts: [] }),
     ]
     expect(aggregateExitTotal(units)).toBe(0n)
-    expect(selectUnitsToSubmit(units)).toEqual([])
+    // Empty units yield no payload, so nothing is ever published for them.
+    expect(selectNextPayloadUnit(units, [])).toBeNull()
     expect(allUnitsLanded(units)).toBe(false)
   })
 
@@ -243,7 +221,7 @@ describe("exit-unit evidence mirrors (escrow legs)", () => {
       unit({ key: "0xlive", candidateAmounts: [10n] }),
     ]
     expect(aggregateExitTotal(units)).toBe(10n)
-    expect(selectUnitsToSubmit(units).map((u) => u.key)).toEqual(["0xlive"])
+    expect(selectNextPayloadUnit(units, [])?.key).toBe("0xlive")
     expect(unitLanded(units[0])).toBe(false)
   })
 

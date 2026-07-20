@@ -851,9 +851,11 @@ dual-rollup harness (`run-migration-tests.sh`), which drives the real v4 UltraHo
 wraps `advanceMigration`/`detectGenerations` and mounts alongside `RefundFlowProvider`. It now supplies
 the live exit seam: `createMigrationSteps` registers the frozen v4 stack (`makeV4GenerationStack` over
 the mobile-built `v4StackDeps`) and drives `buildExit` = sync-to-freeze → enumerate → `buildExitProof`,
-producing the escape proof on-device as an `ExitBundleResult`; the `submitWithdrawal`/`reclaim` legs are
-relayer/SubsidyManager-delegated (the frozen-notes refund rides the Atlatl-Pool withdrawal rails) and
-deferred. The frozen band's L1 addresses are pinned on its `GENERATIONS` entry rather than read from the
+producing the escape proof on-device as an `ExitBundleResult`. **The app holds no L1 signer at any
+point in this flow.** The frozen exit runtime's only L1 client is read-only — freeze archive, TEE
+binding, spent-nullifier checks — and the refund reaches L1 as an operation a third party executes.
+`deriveStealthKey` remains load-bearing for SIPA claims, recovery, and Registry registration; it is
+simply never an L1 gas payer. The frozen band's L1 addresses are pinned on its `GENERATIONS` entry rather than read from the
 oxide manifest: `portalAddress`, and `exitSubsidyManager` — the exit-flow SubsidyManager the Atlatl Pool
 requires as a `processWithdrawals` argument, since a migration exit tips zero and the executor is paid
 from the subsidy instead. The env-registry schema publishes only the **deposit**-flow manager (surfaced

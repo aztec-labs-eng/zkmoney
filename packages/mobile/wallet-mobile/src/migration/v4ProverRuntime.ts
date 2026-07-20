@@ -110,28 +110,9 @@ export async function landedFromCandidates<TNullifier>(args: {
 }
 
 /**
- * U3/KTD1 — the positional argument set for the portal's `refundFrozenNotes`, with the
- * processor tip pinned to 0 (the permissionless direct call; a non-zero tip routes through
- * the Pool). Mirror of `exitRuntime.js`'s `submitWithdrawal` call shape.
- */
-export function buildRefundSubmitArgs<TMaterial extends { amount: bigint; nullifiers: unknown; signature: unknown; proof: Uint8Array }>(
-  material: TMaterial,
-  l1Recipient: string,
-): { l1Recipient: string; amount: bigint; processorTip: bigint; nullifiers: unknown; proof: Uint8Array; signature: unknown } {
-  return {
-    l1Recipient,
-    amount: material.amount,
-    processorTip: 0n,
-    nullifiers: material.nullifiers,
-    proof: material.proof,
-    signature: material.signature,
-  }
-}
-
-/**
  * Escrow-unit mirrors — the multi-unit exit shape (account + one unit per eligible
  * paylink escrow). Realm-bound twins live in `sdk-mobile-v4/src/exitRuntime.js`
- * (`discoverEscrowNotes` / `unitLanded` / `withdrawalLanded` / `submitWithdrawal` /
+ * (`discoverEscrowNotes` / `unitLanded` / `withdrawalLanded` /
  * `unitOutcomes`); these are the tested copies. Keep the two in step.
  */
 
@@ -186,14 +167,6 @@ export function unitLanded(unit: ExitUnitEvidence): boolean {
 export function allUnitsLanded(units: ReadonlyArray<ExitUnitEvidence>): boolean {
   const nonempty = units.filter((u) => u.candidateAmounts.length > 0)
   return nonempty.length > 0 && nonempty.every((u) => u.landed)
-}
-
-/**
- * Mirror of `exitRuntime.js`'s `submitWithdrawal` loop (R11): submit only nonempty,
- * un-landed units — a landed unit is skipped before any re-prove.
- */
-export function selectUnitsToSubmit(units: ReadonlyArray<ExitUnitEvidence>): ExitUnitEvidence[] {
-  return units.filter((u) => u.candidateAmounts.length > 0 && !u.landed)
 }
 
 /**

@@ -96,12 +96,6 @@ export interface MobileV4Prover {
   /** Per-unit outcomes with live landed evidence — drives the migrated row flips. */
   unitOutcomes(): Promise<MobileV4UnitOutcome[]>
   /**
-   * Submit the escape-door refund to the frozen portal from the stealth EOA (tip 0). Uses the
-   * warm proof cache or re-proves on a cold boot. Returns the L1 tx hash. Non-idempotent — the
-   * caller MUST gate on withdrawalLanded first.
-   */
-  submitWithdrawal(l1Recipient: string): Promise<string>
-  /**
    * The next L1-operation payload for a not-yet-landed batch, or null when none remain — the
    * caller's signal that everything for this round has been broadcast.
    *

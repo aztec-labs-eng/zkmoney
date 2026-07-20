@@ -23,11 +23,9 @@ import { GENERATIONS } from "@obsidion/core/constants"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { generationStorePrefix } from "@obsidion/front-core"
-import type { Hex } from "viem"
 import type { ExitRequestInputs } from "./buildExitRequest"
 import type { MobileV4Prover } from "./v4StackDeps"
 import { bindGenerationToolchainUnlocked } from "../platform/generationToolchain"
-import { deriveStealthKey } from "../platform/oxide/oxideAccountKeys"
 
 // The TEE co-signature is remote (enclave), never a device secret. The runtime
 // builds a RemoteTeeSigner from the manifest enclaveUrl and the request field is
@@ -38,8 +36,6 @@ const TEE_REMOTE_SENTINEL = "0x" + "00".repeat(32)
 // production, ECDSA in test). No raw key rides in the DTO (bare hex — no 0x).
 const SIGNING_KEY_PASSKEY_SENTINEL = "00".repeat(32)
 
-// exitTxRef when submitWithdrawal found every unit already landed (no new tx this pass).
-export const ALREADY_LANDED_EXIT_REF = "already-landed"
 
 /** Auth surface the prover needs — both mobile auth services satisfy it. */
 export interface V4ExitAuthService {
@@ -162,7 +158,6 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
   // the key SP-B sweeps SIPAs with); a spendable secret, never logged. The refund RECIPIENT is the
   // user's own v5 SIPA deposit address, resolved here and bound into the escape proof — funds land
   // straight in the SIPA discovery pipeline, no intermediate stealth-EOA hop.
-  const stealthKey = `0x${deriveStealthKey(secretKey).scalar.toString(16).padStart(64, "0")}` as Hex
   const l1Recipient = await deps.resolveL1Recipient()
 
   const { createV4ExitRuntime } = await import("@obsidion/sdk-mobile-v4")
@@ -172,7 +167,6 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     l1ChainId: deps.l1ChainId,
     dataDirectory,
     secretKey: secretKey.toString(),
-    stealthKey,
     authProvider,
     enclaveUrl,
     portalAddress: deps.frozen.portalAddress ?? "",
@@ -250,18 +244,6 @@ export function makeDeviceV4Prover(
     },
     async unitOutcomes() {
       return (await getBooted()).runtime.unitOutcomes()
-    },
-    async submitWithdrawal(l1Recipient) {
-      const runtime = (await getBooted()).runtime
-      const txHash = await runtime.submitWithdrawal(l1Recipient)
-      if (txHash) return txHash
-      // Multi-unit submit returns null in two cases: every unit already landed (a
-      // benign race — a refund mined between the caller's landed-check and this loop),
-      // or a genuine missing receipt. Distinguish by re-reading chain state: all-landed
-      // is a no-op, not a failure — return a sentinel exitTxRef so the record terminalizes
-      // cleanly. Only a truly un-landed null is a submission failure.
-      if (await runtime.withdrawalLanded()) return ALREADY_LANDED_EXIT_REF
-      throw new Error("v4 exit: refund submission returned no tx hash")
     },
     async nextExitPayload(request) {
       const { runtime } = await getBooted()
