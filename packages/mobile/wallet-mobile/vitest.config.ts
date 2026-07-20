@@ -49,6 +49,16 @@ export default defineConfig({
         __dirname,
         "../../proving-progress/src/index.ts",
       ),
+      // Same missing-dist story: these ship only ./dest entries, which the
+      // mobile CI runner never builds. Resolve to source TS.
+      "@obsidion/aztec-react-native-prover": path.resolve(
+        __dirname,
+        "../obsidion/aztec-react-native-prover/src/index.ts",
+      ),
+      "@obsidion/aztec-sqlite-store": path.resolve(
+        __dirname,
+        "../obsidion/aztec-sqlite-store/src/index.ts",
+      ),
       "@obsidion/front-core": path.resolve(__dirname, "./test/shims/frontCore.ts"),
       "@obsidion/front-core-impl": path.resolve(__dirname, "./test/shims/frontCore.ts"),
       "@obsidion/contracts": path.resolve(__dirname, "./test/shims/contracts.ts"),
