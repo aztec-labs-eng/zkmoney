@@ -1,7 +1,7 @@
 {
   "category": "schnorr",
-  "version": "v5.0.0",
-  "generatedAt": "2026-07-17T10:30:23.981Z",
+  "version": "v5.0.1",
+  "generatedAt": "2026-07-20T11:02:42.698Z",
   "tests": [
     {
       "name": "schnorrComputePublicKey_key1",
@@ -25,8 +25,8 @@
           "x": "0000000000000000000000000000000000000000000000000000000000000001",
           "y": "0000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"
         },
-        "s": "1ae3e81c5476e52ae43e45255737712f06dc5029efb9872a1ac145bbbc2ea23d",
-        "e": "2575e27c948eac1d6192b83fd2ba85ec465f26c603a1437d794ce9a0c217e35f"
+        "s": "0d1f66453e3d4629845d4bc3653335801c5fe7461ccd8018d5db05ff19ccf492",
+        "e": "27fc7d904afca42925df03c22fb083c5cfce7064f72fcc40f5a1db85c2e75e79"
       },
       "output": {
         "verified": true

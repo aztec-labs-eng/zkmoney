@@ -1,7 +1,7 @@
 {
   "category": "bn254",
-  "version": "v5.0.0",
-  "generatedAt": "2026-07-17T10:30:23.980Z",
+  "version": "v5.0.1",
+  "generatedAt": "2026-07-20T11:02:42.697Z",
   "tests": [
     {
       "name": "bn254FrSqrt_of_4",

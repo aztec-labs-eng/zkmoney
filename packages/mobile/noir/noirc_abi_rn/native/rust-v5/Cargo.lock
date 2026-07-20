@@ -803,7 +803,7 @@ dependencies = [
 
 [[package]]
 name = "noirc_abi_rn"
-version = "5.0.0"
+version = "5.0.1"
 dependencies = [
  "acir",
  "acir_field",

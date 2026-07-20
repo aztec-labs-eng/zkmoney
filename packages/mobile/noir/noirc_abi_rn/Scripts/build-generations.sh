@@ -7,7 +7,7 @@
 #
 #   NoircAbiRN_v4.xcframework — wraps the current static build (noir 1d9727a6, v4.3.0).
 #   NoircAbiRN_v5.xcframework — builds native/rust-v5 (noir c57152f9,
-#     aztec 5.0.0) for device + simulator, then wraps it.
+#     aztec 5.0.1) for device + simulator, then wraps it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
