@@ -831,6 +831,19 @@ deps so no `@aztec/*` types cross the boundary (the v4 deps are constructed mobi
 `sdk-mobile-v4`). `MigrationService` also treats the portal wrapper structurally: the v4 exit path
 receives the frozen portal from the caller instead of importing the current v5 wrapper at module load,
 and reclaim-side portal construction resolves the constructor from whichever oxide package is active.
+`MigrationService` carries three exit flavors: the account's own notes (`exitFrozenNotesToL1`), unclaimed
+paylink escrows (`exitPaylinkEscrow`, injected owner/resolver/notes), and swept-but-never-claimed
+deposits (`exitFrozenDeposit` — a deposit that never became a PXE note is invisible to both note
+enumerators; its refund proof shows the L1→L2 message in the freeze archive's message tree AND its claim
+nullifier absent, second-factor-signed under the recipient's `tsk_m` with the TEE co-signature; both
+oxide pins ship the same refund-era deposit API, so unlike frozen notes there is no escape-door feature
+detection). Refundable-deposit enumeration lives in front-core (`refundableDeposits.ts`): it derives
+per-deposit inputs from persisted `SIPADepositRecord`s (`messageSecret`) plus durable L1 `Sweep`/`Deposit`
+log reads at (record × unclaimed sweep index) granularity, deduped against `claimedInboxIndexes` — never
+from L2 broadcaster notes, which may sit in unproven blocks exactly when the portal freezes. v1 cannot
+distinguish frozen-deposit from unprocessed-deposit eligibility (that classification needs the freeze
+archive and lands with the follow-up flavor), so its output is a superset a caller must tolerate failing
+proof-build for near-freeze sweeps.
 `getGenerationStack(version)` is the sole version branch and wraps every adapter's
 `buildExitProof` output through the fail-closed exit-bundle codec — the frozen adapter is old, pinned
 code and its output is untrusted. `MigrationService` is the only consumer that instantiates a

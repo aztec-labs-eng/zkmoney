@@ -137,7 +137,8 @@ describe.skipIf(!ENABLED)("migration phase-2 reclaim: exited v4 balance lands on
       })
 
       // Full circle: the entire pre-migration v4 value — account remainder PLUS the unclaimed
-      // paylink escrow(s) — is spendable on v5 under the same keys.
+      // paylink escrow(s) PLUS the swept-but-unclaimed deposit refund — is spendable on v5
+      // under the same keys.
       const balance = await tokenService.getBalance(account)
       expect(balance).toBe(exitedAmount)
       expect(balance).toBe(BigInt(handoff.migratedTotal))
