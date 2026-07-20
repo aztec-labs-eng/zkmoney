@@ -22,6 +22,7 @@ import {
   type WithdrawalRecord,
 } from "./types"
 import { RecordStorage } from "./RecordStorage"
+import { getActiveNetworkId } from "../../activeNetworkId"
 
 const CANCEL_REASON_ERROR_MESSAGES: Record<WithdrawalCancelReason, string> = {
   "before-signing": "Cancelled before signing",
@@ -133,7 +134,10 @@ export class WithdrawalStorage {
    */
   async create(record: WithdrawalRecord): Promise<WithdrawalRecord> {
     await this.load()
-    const stamped = this.stampTerminal(record)
+    const stamped = this.stampTerminal({
+      ...record,
+      networkId: record.networkId ?? getActiveNetworkId(),
+    })
     const stored = await this.store.setRecord(keyForRecord(stamped), stamped)
     this.indexAddIfPresent(stored)
     return stored

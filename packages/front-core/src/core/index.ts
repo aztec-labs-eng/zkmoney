@@ -1,4 +1,6 @@
 export * from "./activeGenerationNode"
+export * from "./activeNetworkId"
+export * from "./services/chain/receiptTypes"
 export * from "./paylinkServiceFactory"
 export * from "./tokenServiceFactory"
 export * from "./generationArtifactRegistry"

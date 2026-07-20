@@ -30,6 +30,7 @@ import {
   normalizeTxHash,
 } from "../services/transactions"
 import { globalEventEmitter } from "../services"
+import { getActiveNetworkId } from "../activeNetworkId"
 import { AccountStorage } from "./AccountStorage"
 import { NetworkStorage } from "./NetworkStorage"
 import type { IStorageAdapter } from "./adapter"
@@ -604,6 +605,7 @@ export class TransactionStorage {
           senderL2Address: input.senderL2Address,
           memo: input.memo,
           xmtpMessageId: input.xmtpMessageId,
+          networkId: getActiveNetworkId(),
         }
         transactions.push(transaction)
         return { tx: transaction, inserted: true }
@@ -1170,6 +1172,8 @@ export class TransactionStorage {
       params.status = params.status
         ? params.status
         : (TRANSACTION_STATUS.PENDING as TransactionStatus)
+      // Fan-in networkId stamp: every add path routes through here.
+      params.networkId ??= getActiveNetworkId()
       const transaction = createTransactionObject(params)
       if (!transaction) return
 

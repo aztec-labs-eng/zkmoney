@@ -14,6 +14,7 @@
 import type { IStorageAdapter } from "../../storages/adapter"
 import type { Address, Hash } from "viem"
 import { RecordStorage } from "../bridge/RecordStorage"
+import { getActiveNetworkId } from "../../activeNetworkId"
 
 export type SIPADepositPhase =
   | "resolved" // self-initiated flow only: the name was resolved to a SIPA address
@@ -45,6 +46,8 @@ export interface SIPADepositRecord {
   recoveryAddress: string
   /** L1 chain the SIPA lives on. */
   l1ChainId: number
+  /** L2 network the record was created on (rollup L1 address). Unset only pre-boot. */
+  networkId?: string
   /** Decimal display amount (gross before the sweep, net once known). */
   amount: string
   /** Token ticker for display ("BOLD"). */
@@ -163,6 +166,7 @@ export class SIPADepositStore {
         )
       }
       next = { ...fallback, ...patch, sipaAddress }
+      next.networkId ??= getActiveNetworkId()
     }
 
     if (TERMINAL_ENDTIME_PHASES.has(next.phase) && !next.endTime) {
