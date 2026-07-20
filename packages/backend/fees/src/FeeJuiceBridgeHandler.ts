@@ -272,9 +272,9 @@ export class FeeJuiceBridgeHandler {
     // Local tx-driven sequencers (sandbox, migration harness) mine a block only when a tx arrives,
     // and a message is stamped `inbox lag + 1` checkpoints ahead of the tip. Drive empty blocks via
     // the node admin RPC (minTxsPerBlock:0) until the message ripens — no account signing, no client
-    // proving; falls back to proven empty txs if the admin API is unreachable. Gated on the
-    // block-advancer account (present for any local node), not on minting. Wall-clock sequencers
-    // (testnet/mainnet) advance on their own.
+    // proving; falls back to proven empty txs if the admin API is unreachable.
+    // Callers must pass `account` only for local sequencers. Wall-clock sequencers (testnet/mainnet)
+    // advance on their own — pass undefined so we poll readiness instead of sendEmptyTx.
     if (account) {
       await waitForSandboxL1ToL2Message(this.wallet as unknown as ObsidionWallet, account, messageHash, {
         timeoutSeconds,

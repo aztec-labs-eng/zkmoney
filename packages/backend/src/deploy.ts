@@ -1587,6 +1587,29 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const errorMsg = error instanceof Error ? error.message : String(error)
         console.error(`   ❌ Failed to deploy Sponsored FPC: ${errorMsg}`)
         errors.push({ contractName: "sponsorFPC", error: errorMsg })
+        // Deploy can succeed while bridge/claim fails — persist the on-chain address
+        // so the next run hydrates it and fund-if-empty can finish funding.
+        if (fpcManager) {
+          try {
+            const partialAddr = fpcManager.getSponsoredFPCAddress()
+            const sponsorFPCArtifact = await contractService.getArtifactForContract(
+              DEFAULT_CONTRACTS.sponsorFPC,
+            )
+            const artifactHash = (await computeArtifactHash(sponsorFPCArtifact)).toString()
+            saveDeploymentProgress(
+              DEFAULT_CONTRACTS.sponsorFPC,
+              partialAddr.toString(),
+              artifactHash,
+              options,
+            )
+            wallet.setOwnSponsorFPCAddress(partialAddr)
+            console.log(
+              `   📝 Saved sponsorFPC at ${partialAddr.toString()} (funding incomplete; will retry on next run)`,
+            )
+          } catch {
+            // Deploy itself failed — nothing to persist
+          }
+        }
       }
     } else {
       // existingFPCInRegistry && fpcExistsOnChain && !forceRedeploy
@@ -1606,26 +1629,82 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
   }
 
-  // Sandbox check-and-fund: the sandbox FPC deploy never bridges fee juice in
-  // (testnet/mainnet fund at deploy), and the already-deployed skip path funds
-  // nothing either — so every run verifies the balance and bridges when empty,
-  // or app txs fail with "Insufficient fee payer balance".
-  if (network === Network.SANDBOX) {
+  // Check-and-fund: sandbox never bridges at deploy, and the already-deployed skip
+  // path funds nothing either. Testnet can also land here after a deploy-succeeded /
+  // fund-failed partial run. Without a balance, app txs fail with "Insufficient fee
+  // payer balance".
+  {
     const fpcToFund = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
-    if (fpcToFund) {
+    if (fpcToFund && network !== Network.MAINNET) {
       try {
-        const { ensureSponsorFpcFunded } = await import("./ensureSponsorFpcFunded.js")
-        await ensureSponsorFpcFunded({
-          wallet,
-          from: adminAccount,
-          paymentMethod: sandboxBootstrapPaymentMethod,
-          sponsorFpcAddress: fpcToFund,
-          l1RpcUrl,
-        })
+        if (network === Network.SANDBOX) {
+          if (!sandboxBootstrapPaymentMethod) {
+            throw new Error("sandboxBootstrapPaymentMethod required to fund sponsorFPC on sandbox")
+          }
+          const { ensureSponsorFpcFunded } = await import("./ensureSponsorFpcFunded.js")
+          await ensureSponsorFpcFunded({
+            wallet,
+            from: adminAccount,
+            paymentMethod: sandboxBootstrapPaymentMethod,
+            sponsorFpcAddress: fpcToFund,
+            l1RpcUrl,
+          })
+        } else {
+          // Testnet: wall-clock wait (no block-advancer). Claim must pay from admin FJ —
+          // clear ownSponsor + allow direct FJ so the empty FPC isn't used as fee payer.
+          const feeJuiceAmount = process.env.FPC_FEE_JUICE_AMOUNT
+            ? BigInt(process.env.FPC_FEE_JUICE_AMOUNT)
+            : 1000n * 10n ** 18n
+          const minBalance = process.env.FPC_MIN_BALANCE
+            ? BigInt(process.env.FPC_MIN_BALANCE)
+            : 100n * 10n ** 18n
+          const existing = await bridgeHandler.getL2Balance(fpcToFund, adminAddress)
+          if (existing >= minBalance) {
+            console.log(`   sponsorFPC fee-juice balance ${existing} — no funding needed`)
+          } else {
+            console.log(
+              `   sponsorFPC balance ${existing} below ${minBalance} — bridging ${feeJuiceAmount} fee juice...`,
+            )
+            wallet.setOwnSponsorFPCAddress(null)
+            wallet.setAllowDirectFeeJuice(true)
+            try {
+              await bridgeHandler.bridgeAndClaim(
+                feeJuiceAmount,
+                fpcToFund,
+                adminAddress,
+                false,
+                600,
+                undefined,
+                undefined,
+              )
+            } finally {
+              wallet.setAllowDirectFeeJuice(false)
+              wallet.setOwnSponsorFPCAddress(fpcToFund)
+            }
+          }
+        }
       } catch (error) {
         const errorMsg = error instanceof Error ? error.message : String(error)
         console.error(`   ❌ sponsorFPC funding check failed: ${errorMsg}`)
         errors.push({ contractName: "sponsorFPC:funding", error: errorMsg })
+      }
+    }
+  }
+
+  // PublicChecks is required for paylink claim (and other public-kernel paths). Sandbox
+  // tests publish it via ensurePublicChecksPublished; do the same on every deploy once a
+  // fee payer is available. Idempotent.
+  {
+    const sponsorReady = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
+    if (sponsorReady || network === Network.MAINNET) {
+      try {
+        console.log("\n📦 Step D.5: Ensuring PublicChecks is published...")
+        const { ensurePublicChecksPublished } = await import("./ensurePublicChecks.js")
+        await ensurePublicChecksPublished(wallet, adminAddress)
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error)
+        console.error(`   ❌ PublicChecks publish failed: ${errorMsg}`)
+        errors.push({ contractName: "publicChecks", error: errorMsg })
       }
     }
   }
