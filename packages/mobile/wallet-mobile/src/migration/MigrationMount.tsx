@@ -58,7 +58,7 @@ import { createMigrationSteps } from "./createMigrationSteps"
 import { buildExitBundleRequest } from "./buildExitRequest"
 import { makeReclaimViaSipaDeps } from "./reclaimDeps"
 import { makeDeviceV4Prover, restoreCanonicalToolchain } from "./mobileV4Prover"
-import { getGenerationToolchain } from "../platform/generationToolchain"
+import { bindGenerationToolchainUnlocked } from "../platform/generationToolchain"
 import { MigrationFlowProvider } from "./MigrationFlowProvider"
 import { MigrationProgressOverlay } from "./MigrationProgressOverlay"
 import { makeRegistryAddressUpdate } from "./registryAddressUpdate"
@@ -215,8 +215,9 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         buildRequest: async () => buildExitBundleRequest(await getRequestInputs()),
         // Re-assert the frozen generation's ambient native selectors — a prior
         // exit's afterExit restored the canonical ones (side-effect-only; cheap).
+        // Unlocked: the step already holds the frozen lease around this hook.
         beforeExit: async () => {
-          await getGenerationToolchain(frozen.version)
+          await bindGenerationToolchainUnlocked(frozen.version)
         },
         afterExit: restoreCanonicalToolchain,
         markMigrated: (rowTxHash) => markPaylinkMigrated(rowTxHash, transactionStorage),

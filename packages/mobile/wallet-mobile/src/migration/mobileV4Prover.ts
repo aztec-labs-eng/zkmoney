@@ -26,7 +26,7 @@ import { generationStorePrefix } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import type { ExitRequestInputs } from "./buildExitRequest"
 import type { MobileV4Prover } from "./v4StackDeps"
-import { getGenerationToolchain } from "../platform/generationToolchain"
+import { bindGenerationToolchainUnlocked } from "../platform/generationToolchain"
 import { deriveStealthKey } from "../platform/oxide/oxideAccountKeys"
 
 // The TEE co-signature is remote (enclave), never a device secret. The runtime
@@ -145,7 +145,9 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
   }
 
   const [{ simulator, prover }, enclaveUrl, paylinkDescriptors] = await Promise.all([
-    Promise.resolve(getGenerationToolchain(deps.frozen.version)),
+    // Unlocked: boot runs inside the caller's frozen lease, and re-acquiring would hang on the
+    // first migration of a session, before any proof is built.
+    Promise.resolve(bindGenerationToolchainUnlocked(deps.frozen.version)),
     fetchFrozenEnclaveUrl(deps),
     deps.getPaylinkDescriptors?.() ?? Promise.resolve([]),
   ])
@@ -194,10 +196,13 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
   return { runtime, secretKeyHex: secretKey.toString(), l1Recipient }
 }
 
-/** Flip the ambient native generation back to the canonical stack. */
+/**
+ * Flip the ambient native generation back to the canonical stack. Unlocked: this is the frozen
+ * window's `finally` path, so the lease is still held — acquiring here would deadlock on exit.
+ */
 export async function restoreCanonicalToolchain(): Promise<void> {
   const canonical = GENERATIONS.find((g) => g.status === "canonical")
-  if (canonical) await getGenerationToolchain(canonical.version)
+  if (canonical) await bindGenerationToolchainUnlocked(canonical.version)
 }
 
 /**

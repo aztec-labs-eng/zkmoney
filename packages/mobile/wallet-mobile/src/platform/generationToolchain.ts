@@ -61,8 +61,11 @@ export function registerGenerationToolchain(version: number, factory: ToolchainF
   factories.set(version, factory)
 }
 
-/** The PXE-init seam's single version branch for native proving. */
-export function getGenerationToolchain(
+/**
+ * Bind without taking the lease. For code already INSIDE a lease — taking it again would wait
+ * on a lock the caller holds and hang. Everything else goes through `getGenerationToolchain`.
+ */
+export function bindGenerationToolchainUnlocked(
   version: number,
 ): GenerationToolchain | Promise<GenerationToolchain> {
   const factory = factories.get(version)
@@ -70,6 +73,119 @@ export function getGenerationToolchain(
   const result = factory()
   activeVersion = version
   return result
+}
+
+// ── Toolchain lease ──────────────────────────────────────────────────
+// `setHonkGeneration` and friends mutate module-level globals, so the bound generation is
+// ambient process state. A point-in-time `isCanonicalToolchainActive()` read is not enough:
+// a background canonical pass can clear that check and then have the toolchain flipped to v4
+// underneath it mid-flight, which yields a wrong-fork proof silently rather than throwing.
+//
+// Canonical jobs share the lease (they all want the same binding); a frozen window excludes
+// them for its whole duration. Waiters are FIFO, so a pending frozen window is not starved by
+// a steady stream of canonical passes.
+
+const LEASE_WAIT_TIMEOUT_MS = 120_000
+
+let frozenActive = false
+let canonicalHolders = 0
+type Waiter = { frozen: boolean; wake: () => void; expired: boolean }
+const waiting: Waiter[] = []
+
+function pumpWaiters(): void {
+  while (waiting.length > 0) {
+    const next = waiting[0]
+    if (next.frozen) {
+      if (frozenActive || canonicalHolders > 0) return
+      waiting.shift()
+      frozenActive = true
+      next.wake()
+    } else {
+      if (frozenActive) return
+      waiting.shift()
+      canonicalHolders++
+      next.wake()
+    }
+  }
+}
+
+function acquire(frozen: boolean): Promise<void> {
+  const free = frozen ? !frozenActive && canonicalHolders === 0 : !frozenActive
+  if (free && waiting.length === 0) {
+    if (frozen) frozenActive = true
+    else canonicalHolders++
+    return Promise.resolve()
+  }
+  return new Promise((resolve, reject) => {
+    const waiter: Waiter = { frozen, wake: () => resolve(), expired: false }
+    // A hung holder must not block a migration forever. Surfacing beats waiting silently:
+    // the caller reports a stuck toolchain rather than presenting an exit that never starts.
+    const timer = setTimeout(() => {
+      waiter.expired = true
+      const i = waiting.indexOf(waiter)
+      if (i >= 0) waiting.splice(i, 1)
+      reject(
+        new Error(
+          `toolchain lease: waited ${LEASE_WAIT_TIMEOUT_MS}ms for the ${
+            frozen ? "frozen" : "canonical"
+          } toolchain — another generation's work is not releasing`,
+        ),
+      )
+    }, LEASE_WAIT_TIMEOUT_MS)
+    waiter.wake = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    waiting.push(waiter)
+  })
+}
+
+function release(frozen: boolean): void {
+  if (frozen) frozenActive = false
+  else canonicalHolders = Math.max(0, canonicalHolders - 1)
+  pumpWaiters()
+}
+
+/**
+ * Hold the frozen generation's toolchain for the whole of `fn`. Waits for in-flight canonical
+ * work to drain and bars new canonical acquisitions until release. Code inside must bind via
+ * `bindGenerationToolchainUnlocked`.
+ */
+export async function withFrozenToolchainLease<T>(version: number, fn: () => Promise<T>): Promise<T> {
+  await acquire(true)
+  try {
+    await bindGenerationToolchainUnlocked(version)
+    return await fn()
+  } finally {
+    release(true)
+  }
+}
+
+/**
+ * Hold the canonical toolchain for the whole of a background pass, so a migration cannot flip
+ * the binding mid-flight. Shared with other canonical jobs.
+ */
+export async function withCanonicalToolchainLease<T>(fn: () => Promise<T>): Promise<T> {
+  await acquire(false)
+  try {
+    return await fn()
+  } finally {
+    release(false)
+  }
+}
+
+/**
+ * The PXE-init seam's single version branch for native proving. Takes the lease around the
+ * bind, so a caller outside any leased section cannot rebind under one that is running.
+ */
+export async function getGenerationToolchain(version: number): Promise<GenerationToolchain> {
+  const canonical = GENERATIONS.find((g) => g.status === "canonical")?.version === version
+  await acquire(!canonical)
+  try {
+    return await bindGenerationToolchainUnlocked(version)
+  } finally {
+    release(!canonical)
+  }
 }
 
 /**
