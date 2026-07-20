@@ -360,11 +360,20 @@
   height: 28px;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.1);
-  transition: background 0.18s ease-in-out;
   flex: none;
 }
-.zkm-toggle--on {
+/* Gradients can't transition via `background`; fade the brand track on an overlay instead. */
+.zkm-toggle::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   background: var(--gradient-brand);
+  opacity: 0;
+  transition: opacity 0.18s ease-in-out;
+}
+.zkm-toggle--on::before {
+  opacity: 1;
 }
 .zkm-toggle__knob {
   position: absolute;
