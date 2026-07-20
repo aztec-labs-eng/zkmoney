@@ -39,8 +39,6 @@ interface ClaimPaylinkNativeProps {
 
 const PAYLINK_TYPE_LABELS: Record<string, string> = {
   paylinkEmail: "Email",
-  paylinkTwitter: "Twitter",
-  paylinkZKPName: "Name",
   paylinkDirect: "Direct",
 }
 

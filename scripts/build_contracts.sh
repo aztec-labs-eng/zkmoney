@@ -76,7 +76,7 @@ while [ $i -le $# ]; do
       i=$((i+1))
     done
   elif [[ "$arg" == -* && "$arg" != "--" ]]; then
-    # Handle case where flag and value are combined (e.g. -identityRegistry)
+    # Handle case where flag and value are combined (e.g. -paylink_email)
     TARGET_CONTRACT="${arg#-}"
   fi
 

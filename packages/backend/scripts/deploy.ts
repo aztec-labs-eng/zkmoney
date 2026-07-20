@@ -100,7 +100,7 @@ Options:
   -h, --help                  Show this help message
 
 Available Contracts:
-  sponsorFPC, obsidionFPC, webauthnModule, devModule, oidcKeyRegistry, identityRegistry,
+  sponsorFPC, obsidionFPC, webauthnModule, devModule, oidcKeyRegistry,
   obsidionAccount, assertedToken, paylinkEmail, paylinkDirect
 
 Environment Variables:
@@ -116,7 +116,7 @@ Examples:
   # Deploy only OIDC key registry on testnet
   pnpm run:deploy -n testnet --version 0.0.2 --includes oidcKeyRegistry
 
-  # Skip paylink compile + class registration (useful when zkPassport deps drift)
+  # Skip paylink compile + class registration (useful when the paylink contracts are unchanged)
   pnpm run:deploy -n sandbox --version 0.0.2 --excludes oidcKeyRegistry,paylinkEmail,paylinkDirect
 `)
   process.exit(0)

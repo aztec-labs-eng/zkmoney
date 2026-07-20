@@ -527,7 +527,6 @@ export function SendFundsLinkNative({
   const claimMethodLabel = (protectionEnabled: boolean, validationType: string): string => {
     if (!protectionEnabled) return "Open link"
     if (validationType === "email") return "Email address"
-    if (validationType === "x") return "X handle"
     return validationType
   }
 
@@ -578,9 +577,7 @@ export function SendFundsLinkNative({
   // token mismatch — no row to cancel yet); set the context + ids; forward
   // `isCancelled` + `onRowPersisted` + `onPreDispatchAbortTerminalized` into
   // the create; then DISPATCH BY RESULT SHAPE. Reads the latest draft from
-  // `pendingCreateDraftRef` (it is invoked with only the gate). X/Twitter
-  // never reaches here — it is routed outside `resolveConfirm` in
-  // `handleSendTap`.
+  // `pendingCreateDraftRef` (it is invoked with only the gate).
   const runPaylinkCreate = useCallback(
     async (gate: Deferred<void>) => {
       // Synchronous double-tap guard — FIRST statement, before any await.
@@ -797,10 +794,7 @@ export function SendFundsLinkNative({
 
   // ─── "Create link" tap (fired directly from the create form) ─────────────
   //
-  // X/Twitter is routed OUTSIDE the lazy path: preserve today's exact
-  // behavior — mint the queueId, write the CANCELLED row (user-visible
-  // Activity state), surface "not yet supported". Direct + email eager-start
-  // the runner via `resolveConfirm()`.
+  // Stashes the draft, then eager-starts the runner via `resolveConfirm()`.
   const handleSendTap = useCallback(
     (event: {
       nativeEvent: {
@@ -816,45 +810,6 @@ export function SendFundsLinkNative({
         event.nativeEvent
       setLinkAmount(amount)
       setErrorMessage("")
-
-      if (protectionEnabled && validationType !== "email") {
-        // X/Twitter protection — not yet supported. Mint the queueId + write
-        // the CANCELLED row + surface the message (Activity parity).
-        setLinkStep("sending")
-        void (async () => {
-          if (!paylinkService) {
-            setErrorMessage("Payment service not initialized")
-            setLinkStep("amount")
-            return
-          }
-          const txLifecycleService = TxLifecycleService.getInstance()
-          let queueId: string
-          try {
-            queueId = await txLifecycleService.startTrackingTx(
-              PaylinkActionEnum.PAY,
-              240000,
-              paylinkService,
-            )
-          } catch (mintErr) {
-            console.log("[SendFundsLink] startTrackingTx failed:", mintErr)
-            setErrorMessage(mintErr instanceof Error ? mintErr.message : "Failed to start paylink")
-            setLinkStep("amount")
-            return
-          }
-          console.log("[SendFundsLink] ERROR: unsupported validationType:", validationType)
-          setErrorMessage(`${validationType} protection not yet supported`)
-          setLinkStep("amount")
-          // The just-minted queueId never reached the wallet; writing CANCELLED
-          // keeps the synth row consistent with what actually happened.
-          txLifecycleService.completeTransaction(
-            queueId,
-            QueueStatus.CANCELLED,
-            undefined,
-            "Cancelled — unsupported protection type",
-          )
-        })()
-        return
-      }
 
       // Direct + email: stash the draft for the runner, then eager-start it
       // (resolveConfirm's eager path — no speculative prepare exists).

@@ -6,7 +6,6 @@ coverage
 tsconfig.tsbuildinfo
 codegenCache.json
 pxe-*
-twitterTLSFixture.ts
 .bak
 circuits/app_attest_chain/target
 test-results/

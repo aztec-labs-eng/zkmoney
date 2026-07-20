@@ -60,7 +60,7 @@ Skips the entire pipeline above. Instead:
 1. Reads the assertedToken address from the registry for the target network
 2. Refreshes `ZKJWT_VKEY_HASH` in `@obsidion/core/constants` from the current zkJWT circuit
 3. Patches `TOKEN_ADDRESS` in `paylink_note/src/lib.nr` (affects all paylink flavors)
-4. Compiles all 4 paylink contracts (email, direct, twitter, zkp_name)
+4. Compiles the paylink contracts (email, direct)
 5. Regenerates the auto-gen section in `packages/core/src/constants/index.ts`
    (`EXPECTED_PAYLINK_CLASS_IDS` + `EXPECTED_TOKEN_CLASS_ID`); consumers in SDK
    and email-registry import from there

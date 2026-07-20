@@ -165,7 +165,7 @@ scripts/
 docs/
   bridge/            — L1->L2 token bridge architecture (CEX-style, EIP-7702)
   mobile/            — Mobile build/setup guides + forked-package internals (hub: docs/mobile/README.md)
-  paylink/           — Payment link specs (email/zkPassport/twitter flavors)
+  paylink/           — Payment link specs (direct/email flavors)
   state-migration/   — State migration proposals + Obsidion Portal design
 ```
 
@@ -268,7 +268,7 @@ never the reverse.
 
 - `ObsidionAccountEntrypoint` — drives `entrypoint_contract.methods.execute` for tx submission.
   Direct contract interaction.
-- `PaylinkService` / `TokenService` / `IdentityRegistryService` — call contract methods on their
+- `PaylinkService` / `TokenService` / `OidcKeyRegistryService` — call contract methods on their
   respective deployed contracts. (`ContractService` itself lives in `@obsidion/contracts` because it
   loads artifacts; sdk only re-exports it.)
 - `TokenBridgeService` — drives the L1↔L2 bridge contract methods.

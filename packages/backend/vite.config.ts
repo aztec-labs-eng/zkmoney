@@ -12,7 +12,7 @@ export default defineConfig({
     hookTimeout: 9999999,
     testTimeout: 9999999,
     deps: {
-      inline: [/@zkpassport\/utils/, /@obsidion\/sdk/],
+      inline: [/@obsidion\/sdk/],
     },
     server: {
       deps: {
