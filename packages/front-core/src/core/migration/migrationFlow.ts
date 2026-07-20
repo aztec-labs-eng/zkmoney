@@ -9,9 +9,13 @@
 //   1. The persisted record NEVER holds portal / recipient / L1 asset. Those are
 //      re-derived from chain by the injected steps on every run, so a stale or
 //      tampered persisted blob cannot misdirect funds.
-//   2. Idempotent L1 — the only non-idempotent leg (the L1 withdrawal submit) is
-//      guarded by a chain reconcile: on resume, if the withdrawal already landed,
-//      the submit is skipped, so a kill mid-broadcast can't double-spend.
+//   2. The app never submits an L1 transaction. It publishes an operation and a
+//      third party executes it, so the bound on double-execution is the on-chain
+//      nullifier guard, not client bookkeeping: two live operations for the same
+//      batch can coexist, and the second simply reverts in the executor's own
+//      profitability call. A chain reconcile still runs before publishing so a
+//      resume does not rebroadcast what already landed — that saves a fee, it is
+//      not what makes the flow safe.
 
 export type MigrationPhase =
   | "discovering" // detect the frozen balance; nothing submitted yet
@@ -161,7 +165,7 @@ export interface MigrationRecord {
  * L1 asset) is sourced inside these steps from chain / host-held state — never
  * passed in via the persisted record. The steps wrap MigrationService:
  * `buildExit` = enumerate + ensurePortalFrozen + exitFrozenGeneration;
- * `submitWithdrawal` = submitExitToL1; `reclaim` = reclaimDeposit; the
+ * `submitWithdrawal` = build + broadcast one L1 operation; `reclaim` = reclaimDeposit; the
  * `*Landed` reconcilers read chain state for the resume path.
  */
 export interface MigrationSteps {
