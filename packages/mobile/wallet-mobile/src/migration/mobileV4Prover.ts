@@ -174,6 +174,7 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     authProvider,
     enclaveUrl,
     portalAddress: deps.frozen.portalAddress ?? "",
+    exitSubsidyManager: deps.frozen.exitSubsidyManager,
     isTestAccount: deps.isTestAccount,
     prover,
     store,
@@ -256,6 +257,18 @@ export function makeDeviceV4Prover(
       // cleanly. Only a truly un-landed null is a submission failure.
       if (await runtime.withdrawalLanded()) return ALREADY_LANDED_EXIT_REF
       throw new Error("v4 exit: refund submission returned no tx hash")
+    },
+    async nextExitPayload(request) {
+      const { runtime } = await getBooted()
+      // Resolved per payload, not reused from boot: resolveSipaAddress documents its result as
+      // single-use, so every operation must bind its own freshly-gated address. The resolver's
+      // canonical-rollup / is-self / self-heal gates run again with it.
+      const l1Recipient = await deps.resolveL1Recipient()
+      return runtime.nextExitPayload({
+        l1Recipient,
+        skipUnitKeys: request?.skipUnitKeys ?? [],
+        rebuild: request?.rebuild ?? null,
+      })
     },
     isProvingAvailable() {
       return deps.frozen.nativeRuntime === true

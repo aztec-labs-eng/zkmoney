@@ -878,7 +878,11 @@ the note-slice being refunded, derived from on-chain nullifier spentness over
 its index while an executed one advances it, with no bookkeeping to survive a restart. Batch sequencing
 belongs to the caller: broadcast state is v5-side record data the frozen realm cannot see, and an
 in-flight batch's notes are still unspent, so the runtime is told which units are gated and rebuilds
-from an explicit persisted nullifier set rather than re-slicing. The mapped result is stamped with
+from an explicit persisted nullifier set rather than re-slicing. The payload crosses the device seam
+(`MobileV4Prover.nextExitPayload`) as hex and primitives only, like every other value on that
+boundary. The recipient is resolved there per payload rather than reused from the runtime's boot:
+a resolved SIPA address is single-use, so each operation binds its own, re-passing the resolver's
+canonical-rollup / is-self / self-heal gates. The mapped result is stamped with
 the exit-bundle codec's **wire** `protocolVersion` (4, per the
 golden vector and `EXIT_BUNDLE_PROTOCOL_VERSION`; the codec inlines the literal rather than importing, to
 stay dependency-free). The v4 proving runtime is the `mobileV4Prover` device-gated seam, and the

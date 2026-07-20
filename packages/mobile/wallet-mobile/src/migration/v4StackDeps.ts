@@ -45,6 +45,34 @@ export interface MobileV4ProofMaterial {
 }
 
 /**
+ * One L1 operation, ready to broadcast: a `Pool.processWithdrawals` call for a single
+ * `(unitKey, batch)`. Hex and structural data only — no v4 object crosses the seam.
+ */
+export interface MobileV4ExitPayload {
+  unitKey: string
+  /** Index of the note-slice, from on-chain spentness — not a retry counter. */
+  batch: number
+  /** The Atlatl Pool: the only caller the frozen portal accepts a withdrawal from. */
+  target: string
+  /** The portal's underlying ERC20, from which the executor is paid. */
+  payoutToken: string
+  /** ABI-encoded `Pool.processWithdrawals(...)`, 0x hex. */
+  calldata: string
+  /** This batch's nullifiers, 0x hex — the evidence a later pass reads spentness against. */
+  nullifiers: string[]
+  /** Refunded amount for this batch, raw base units as a decimal string. */
+  amount: string
+}
+
+/** What the caller already has in flight, so the seam does not re-select it. */
+export interface MobileV4PayloadRequest {
+  /** Units with an operation in `broadcast` state; they yield nothing this pass. */
+  skipUnitKeys?: string[]
+  /** Re-prove an exact persisted batch instead of selecting a fresh slice. */
+  rebuild?: { unitKey: string; batch: number; nullifiers: string[] } | null
+}
+
+/**
  * The device-side v4 proving surface. Built at the MigrationMount wiring from
  * sdk-mobile-v4 (v4 node + MigrationService + @oxide/refund-proof) and injected,
  * so this module and its consumers never import the v4 snapshot directly.
@@ -73,6 +101,16 @@ export interface MobileV4Prover {
    * caller MUST gate on withdrawalLanded first.
    */
   submitWithdrawal(l1Recipient: string): Promise<string>
+  /**
+   * The next L1-operation payload for a not-yet-landed batch, or null when none remain — the
+   * caller's signal that everything for this round has been broadcast.
+   *
+   * One per call: the caller broadcasts one operation per invocation, so proving every batch
+   * would waste v4 TEE work and single-use SIPA resolutions on payloads it then discards. The
+   * recipient is resolved fresh per payload rather than reused from boot, since a resolved SIPA
+   * address is single-use; each operation therefore binds its own freshly-gated address.
+   */
+  nextExitPayload(request?: MobileV4PayloadRequest): Promise<MobileV4ExitPayload | null>
   /** Is the native v4 proving backend loaded in this build? */
   isProvingAvailable(): boolean
 }

@@ -155,6 +155,59 @@ describe("mobileV4Prover (wired runtime)", () => {
     await expect(prover.submitWithdrawal("0x" + "bb".repeat(20))).rejects.toThrow(/no tx hash/)
   })
 
+  const payload = (unitKey: string, batch: number) => ({
+    unitKey,
+    batch,
+    target: "0x" + "44".repeat(20),
+    payoutToken: "0x" + "55".repeat(20),
+    calldata: "0xdeadbeef",
+    nullifiers: ["0x" + "66".repeat(32)],
+    amount: "300",
+  })
+
+  it("yields one payload per invocation, not the whole exit at once", async () => {
+    const queue = [payload("account", 0), payload("0xa", 0)]
+    const nextExitPayload = vi.fn(async () => queue.shift() ?? null)
+    const { prover } = makeDeviceV4Prover(freshDeps(), async () => bootedWith({ nextExitPayload }))
+
+    expect((await prover.nextExitPayload())?.unitKey).toBe("account")
+    expect((await prover.nextExitPayload())?.unitKey).toBe("0xa")
+    // Exhaustion is a null result, not a throw — the caller reads it as "nothing left to send".
+    expect(await prover.nextExitPayload()).toBeNull()
+    expect(nextExitPayload).toHaveBeenCalledTimes(3)
+  })
+
+  it("resolves a fresh recipient for every payload", async () => {
+    // resolveSipaAddress is single-use, so reusing the boot-time address would bind an
+    // operation to one the resolver has already retired.
+    let n = 0
+    const deps = { ...freshDeps(), resolveL1Recipient: async () => `0xrecipient${n++}` }
+    const nextExitPayload = vi.fn(async () => payload("account", 0))
+    const { prover } = makeDeviceV4Prover(deps, async () => bootedWith({ nextExitPayload }))
+
+    await prover.nextExitPayload()
+    await prover.nextExitPayload()
+    expect(nextExitPayload.mock.calls[0][0].l1Recipient).toBe("0xrecipient0")
+    expect(nextExitPayload.mock.calls[1][0].l1Recipient).toBe("0xrecipient1")
+  })
+
+  it("forwards the caller's gating and rebuild instructions verbatim", async () => {
+    const nextExitPayload = vi.fn(async () => null)
+    const { prover } = makeDeviceV4Prover(freshDeps(), async () => bootedWith({ nextExitPayload }))
+    const rebuild = { unitKey: "0xa", batch: 1, nullifiers: ["0x" + "77".repeat(32)] }
+
+    await prover.nextExitPayload({ skipUnitKeys: ["account"], rebuild })
+    expect(nextExitPayload.mock.calls[0][0]).toMatchObject({ skipUnitKeys: ["account"], rebuild })
+  })
+
+  it("defaults to no gating and no rebuild when called bare", async () => {
+    const nextExitPayload = vi.fn(async () => null)
+    const { prover } = makeDeviceV4Prover(freshDeps(), async () => bootedWith({ nextExitPayload }))
+
+    await prover.nextExitPayload()
+    expect(nextExitPayload.mock.calls[0][0]).toMatchObject({ skipUnitKeys: [], rebuild: null })
+  })
+
   // No injected boot — exercises the real bootRuntime, whose exitSubsidyManager guard runs
   // before the auth prompt and any toolchain bind.
   it("refuses to boot without an exitSubsidyManager, naming it", async () => {
