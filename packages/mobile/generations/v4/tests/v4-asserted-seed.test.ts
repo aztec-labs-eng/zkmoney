@@ -13,9 +13,11 @@
  * Gated on MIGRATION_ASSERTED_SEED=1.
  */
 import { describe, it, expect } from "vitest"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { randomBytes } from "node:crypto"
 import { dirname } from "node:path"
+import { EthCheatCodes, RollupCheatCodes } from "@aztec/ethereum/test"
+import { computeClaimMessageHash, computeClaimMessageNullifier } from "@oxide/oxide-lib/hash.js"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { getSponsoredFeePaymentMethod } from "@obsidion/sdk-impl-v4"
@@ -58,6 +60,16 @@ const DIRECT_ESCROW = 300_000n
 // Swept-but-never-claimed deposit carried across the migration (frozen-deposit refund substrate).
 // Never enters the L2 balance — it stays an unconsumed L1→L2 message behind the portal.
 const UNCLAIMED_DEPOSIT = 200_000n
+// Claim-erased ("dave"): deposited + PROVEN, then claimed only in the unproven window behind the
+// prove-ceiling, so at freeze the claim exists solely in erased history. Separate identity — his
+// claim must not touch the alpha account's note set.
+const DAVE_DEPOSIT = 150_000n
+const DAVE_TRANSFER_HUMAN = "0.05"
+// Unprocessed absorption ("erin"): deposited under the ceiling; inbox subtree closed via cheat,
+// absorption never proven. Recipient is the alpha account (she never claims — no extra identity).
+const ERIN_DEPOSIT = 120_000n
+// Inbox subtree size (oxide SUBTREE_SIZE): a deposit's checkpoint is leafIndex/1024 + 1.
+const INBOX_SUBTREE_SIZE = 1024n
 
 const erc20ApproveAbi = [
   {
@@ -294,6 +306,147 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
       expect(fundingLogs.length).toBe(1)
       const fundingArgs = (fundingLogs[0] as any).args as { key: `0x${string}`; index: bigint }
 
+      // ── Ceiling-staged categories: dave (claim-erased) and erin (unprocessed absorption).
+      // Both need the harness state dir to reach the driver's prove-ceiling file.
+      const harnessDir = process.env.MIGRATION_HARNESS_DIR
+      expect(harnessDir, "MIGRATION_HARNESS_DIR must point at the dual-rollup harness").toBeTruthy()
+      const v4Rollup: string = JSON.parse(
+        readFileSync(`${harnessDir}/state/addresses.json`, "utf8"),
+      ).v4.rollup
+      const rollupCheats = new RollupCheatCodes(new EthCheatCodes(["http://localhost:8545"]), {
+        rollupAddress: TeeEthAddress.fromString(v4Rollup),
+      } as any)
+
+      // dave's deposit must be PROVEN-absorbed first — the frozen-deposit refund needs message
+      // inclusion at the freeze anchor; only his CLAIM goes into the unproven window.
+      const daveSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+      const daveSecretKey = Fr.random()
+      const dave = await wallet.createObsidionAccount(
+        daveSecretKey,
+        new EcdsaK256AlphaAuthProvider(daveSigningKey),
+      )
+      const daveMessageSecret = Fr.random()
+      await mintTestTokens(
+        oxideStack.relayerWallet,
+        oxideStack.publicClient,
+        oxideStack.l1Deployment.testToken as Address,
+        relayerAddr,
+        DAVE_DEPOSIT,
+      )
+      const daveApprove = await erc20.write.approve(
+        [oxideStack.l1Deployment.tokenPortal as Address, DAVE_DEPOSIT],
+        { account: oxideStack.relayerWallet.account!, chain: oxideStack.relayerWallet.chain },
+      )
+      await oxideStack.publicClient.waitForTransactionReceipt({ hash: daveApprove })
+      const { event: daveEvent } = await oxideStack.l1Deployment.portal.deposit(
+        computeRecipientHash(daveMessageSecret, dave.getAddress()),
+        DAVE_DEPOSIT,
+        { waitForReceipt: true },
+      )
+      expect(daveEvent).toBeDefined()
+      let daveWitness: unknown
+      for (let i = 0; !daveWitness && i < 90; i++) {
+        await sendEmptyTxs(wallet, account, 2, sponsoredFeePaymentMethod)
+        const proven = await node.getProvenBlockNumber()
+        if (proven > 0) {
+          daveWitness = await node
+            .getL1ToL2MessageMembershipWitness(proven, daveEvent!.messageKey)
+            .catch(() => undefined)
+        }
+      }
+      expect(daveWitness).toBeDefined()
+
+      // ── Engage the prove-ceiling: pin v4's proven tip at the current checkpoint. From here
+      // until the exit's freeze() the driver caps markAsProven; there is deliberately NO release
+      // on failure paths (see harness/README.md — recovery is FORCE_SEED=1).
+      const { proven: provenCheckpoint } = await rollupCheats.getTips()
+      writeFileSync(
+        `${harnessDir}/state/prove-ceiling-${v4Rollup.toLowerCase()}`,
+        provenCheckpoint.toString(),
+      )
+      const provenBlockAtCeiling = Number(await node.getProvenBlockNumber())
+
+      // dave claims and spends UNDER the ceiling — the claim nullifier lands in pending-only
+      // history. His local state now says "claimed"; frozen history will disagree.
+      await tokenContract
+        .withWallet(wallet)
+        .methods.store_unclaimed_deposit(
+          new Fr(daveEvent!.leafIndex),
+          DAVE_DEPOSIT,
+          dave.getAddress(),
+          { message_secret: daveMessageSecret },
+        )
+        .simulate({ from: dave.getAddress() })
+      const daveTokenService = await TokenService.create(wallet, dave, undefined, teeSigner)
+      const daveResolve = await dave.makeSpendMetadataResolver()
+      const daveTransfer = await daveTokenService.sendToken(
+        recipient.getAddress(),
+        DAVE_TRANSFER_HUMAN,
+        { userAccount: dave, resolveSpendMetadata: daveResolve },
+      )
+      await daveTransfer.txPromise
+
+      // Invariant: dave's claim nullifier is present at latest but absent at the pinned proven
+      // tip (the low-nullifier witness query FAILS when the nullifier is in the tree).
+      const daveMessageHash = computeClaimMessageHash(
+        {
+          l1Portal: TeeEthAddress.fromString(oxideStack.l1Deployment.tokenPortal),
+          l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+          l2Portal: tokenContract.address,
+          rollupVersion,
+        },
+        {
+          messageSecret: daveMessageSecret,
+          recipient: dave.getAddress(),
+          amount: DAVE_DEPOSIT,
+          messageLeafIndex: new Fr(daveEvent!.leafIndex),
+        },
+      )
+      const daveNullifier = await computeClaimMessageNullifier(tokenContract.address, daveMessageHash)
+      const daveAbsentAtProven = await node
+        .getLowNullifierMembershipWitness(provenBlockAtCeiling, daveNullifier)
+        .catch(() => undefined)
+      expect(daveAbsentAtProven).toBeDefined()
+      const davePresentAtLatest = await node
+        .getLowNullifierMembershipWitness("latest", daveNullifier)
+        .catch(() => undefined)
+      expect(davePresentAtLatest).toBeUndefined()
+
+      // erin: deposited under the ceiling, recipient = the alpha account. Close her inbox
+      // subtree via the cheat (the L1 sibling path needs a fixed subtree) — absorption can then
+      // only exist in unproven history.
+      const erinSecret = Fr.random()
+      await mintTestTokens(
+        oxideStack.relayerWallet,
+        oxideStack.publicClient,
+        oxideStack.l1Deployment.testToken as Address,
+        relayerAddr,
+        ERIN_DEPOSIT,
+      )
+      const erinApprove = await erc20.write.approve(
+        [oxideStack.l1Deployment.tokenPortal as Address, ERIN_DEPOSIT],
+        { account: oxideStack.relayerWallet.account!, chain: oxideStack.relayerWallet.chain },
+      )
+      await oxideStack.publicClient.waitForTransactionReceipt({ hash: erinApprove })
+      const { event: erinEvent } = await oxideStack.l1Deployment.portal.deposit(
+        computeRecipientHash(erinSecret, account.getAddress()),
+        ERIN_DEPOSIT,
+        { waitForReceipt: true },
+      )
+      expect(erinEvent).toBeDefined()
+      const erinCheckpoint = erinEvent!.leafIndex / INBOX_SUBTREE_SIZE + 1n
+      let inboxInProgress = await rollupCheats.advanceInboxInProgress(1n)
+      for (let i = 0; inboxInProgress <= erinCheckpoint && i < 8; i++) {
+        inboxInProgress = await rollupCheats.advanceInboxInProgress(1n)
+      }
+      expect(inboxInProgress > erinCheckpoint).toBe(true)
+      // A couple of pending blocks so the (unproven) L2 side absorbs the closed subtree.
+      await sendEmptyTxs(wallet, account, 2, sponsoredFeePaymentMethod)
+      const erinAtProven = await node
+        .getL1ToL2MessageMembershipWitness(provenBlockAtCeiling, erinEvent!.messageKey)
+        .catch(() => undefined)
+      expect(erinAtProven).toBeUndefined()
+
       const migratedTotal = accountRemainder + DIRECT_ESCROW + UNCLAIMED_DEPOSIT
 
       const l2BlockHeight = await node.getBlockNumber()
@@ -329,6 +482,26 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
               messageKey: fundingArgs.key,
               leafIndex: fundingArgs.index.toString(),
               amount: FUND_AMOUNT.toString(),
+            },
+            // Claim-erased: locally claimed, but the claim exists only in erased history at
+            // freeze — refundable via the frozen-deposit flavor with dave's own identity.
+            daveDeposit: {
+              secretKey: daveSecretKey.toString(),
+              signingKey: daveSigningKey.toString("hex"),
+              address: dave.getAddress().toString(),
+              messageSecret: daveMessageSecret.toString(),
+              messageKey: daveEvent!.messageKey.toString(),
+              leafIndex: daveEvent!.leafIndex.toString(),
+              amount: DAVE_DEPOSIT.toString(),
+            },
+            // Unprocessed absorption: subtree closed, absorption unproven; recipient is the
+            // alpha account, so the exit reuses its derived key material.
+            erinDeposit: {
+              messageSecret: erinSecret.toString(),
+              messageKey: erinEvent!.messageKey.toString(),
+              leafIndex: erinEvent!.leafIndex.toString(),
+              amount: ERIN_DEPOSIT.toString(),
+              checkpoint: erinCheckpoint.toString(),
             },
             migratedTotal: migratedTotal.toString(),
             txHashes,
