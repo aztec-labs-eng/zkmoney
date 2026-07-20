@@ -133,3 +133,14 @@ state/                generated addresses.json, wallet DBs, logs   (gitignored)
   sponsored-FPC account deploys.
 - Addresses are deterministic on a fresh anvil but are parsed from deploy output into
   `state/addresses.json` regardless.
+
+## Prove-ceiling (migration-test knob)
+
+`state/prove-ceiling-<rollupAddr>` (lowercased address, file content = a checkpoint number `N`)
+caps the driver's `markAsProven` for that rollup at `N`; the other rollup proves normally. The
+migration seed writes it to pin v4's proven tip while staging the claim-erased and
+unprocessed-deposit categories in the unproven window; the exit deletes it only after `freeze()`
+has captured the archive. There is deliberately NO automatic release on failure — proving can
+never pass the ceiling while the file exists, so a crashed exit cannot destroy the staged window
+(recovery from a genuinely wedged state is `FORCE_SEED=1`). The file is re-read every tick, so it
+survives the cutover's driver restart. Remove it manually to let proving catch up.

@@ -8,8 +8,13 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # --- anvil ---
+# Deploy needs anvil automining. A prior harness left the driver as sole miner (automine off);
+# reusing that anvil makes forge broadcast time out then fail with "transaction already imported".
 if cast chain-id --rpc-url "$L1_RPC" >/dev/null 2>&1; then
   log "anvil already running on $L1_RPC"
+  "$ROOT/scripts/driver.sh" stop >/dev/null 2>&1 || true
+  cast rpc anvil_setAutomine true --rpc-url "$L1_RPC" >/dev/null
+  cast rpc anvil_setIntervalMining 0 --rpc-url "$L1_RPC" >/dev/null 2>&1 || true
 else
   log "starting anvil on :$ANVIL_PORT"
   nohup anvil --host 0.0.0.0 --port "$ANVIL_PORT" --chain-id "$L1_CHAIN_ID" \

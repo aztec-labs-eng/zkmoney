@@ -2,7 +2,7 @@
 
 Tests that an Obsidion alpha account created on Aztec **v4** (4.3.0, the `alpha` branch pin) — one that has **sent a few transactions** — migrates to **v5** (this tree's nightly pin): after the governance cutover the same secret + signing key re-establish a working account on the v5 rollup, and the demoted v4 chain still serves the account's history.
 
-Built on the dual-rollup harness documented in [`docs/oxide-migration-harness-report.md`](../../../../docs/oxide-migration-harness-report.md) (`vendor/oxide/migration/harness`): one anvil L1, one registry, v4 rollup canonical on `:8080`, v5 rollup registered on `:8081`, one chain driver proving both.
+Built on the dual-rollup harness at [`harness/`](./harness) (v4 = 4.3.0, v5 = this tree's Aztec pin, currently 5.0.1): one anvil L1, one registry, v4 rollup canonical on `:8080`, v5 rollup registered on `:8081`, one chain driver proving both. Override with `HARNESS_DIR` if needed.
 
 ## Run
 

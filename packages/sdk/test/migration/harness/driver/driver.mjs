@@ -29,12 +29,28 @@
 // anvil's block production: the time-warp is shared, and the per-rollup cheats are applied in turn.
 // The v4 (4.3.0) and v5 (20260528) rollups share an identical cheat-code storage layout
 // (RollupContract.stfStorageSlot; 1-arg outbox epoch-root slot), so one toolchain drives both.
+import { readFileSync } from 'node:fs';
+
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { EthCheatCodes, RollupCheatCodes } from '@aztec/ethereum/test';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { computeEpochOutHash } from '@aztec/stdlib/messaging';
 
 const rpc = process.env.L1_RPC_URL ?? 'http://localhost:8545';
+
+// Prove-ceiling: `state/prove-ceiling-<rollupAddr>` (lowercased address) holding a checkpoint
+// number caps markAsProven for that rollup at that checkpoint. Deliberately with NO release step
+// on failure paths: while the file exists proving can never pass the ceiling, so a crashed
+// migration exit cannot un-stage the unproven window the claim-erased/unprocessed-deposit
+// migration tests depend on. Re-read every tick, so it survives the cutover's driver restart.
+const stateDir = new URL('../state/', import.meta.url);
+function proveCeiling(addr) {
+  try {
+    return BigInt(readFileSync(new URL(`prove-ceiling-${addr.toLowerCase()}`, stateDir), 'utf8').trim());
+  } catch {
+    return undefined;
+  }
+}
 
 // ROLLUP_ADDRESSES is a comma-separated list of rollup addresses. NODE_URLS is an optional parallel
 // list of node RPC URLs (one per rollup); a rollup without a node URL is proven but its Outbox is not
@@ -60,6 +76,7 @@ const rollups = addrs.map((a, i) => ({
   node: nodeUrls[i] ? createAztecNodeClient(nodeUrls[i]) : undefined,
   nodeUrl: nodeUrls[i] || undefined,
   lastProven: -1n,
+  lastCeilingLogged: undefined, // last ceiling logged while holding, so the cap logs once
   lastSettledEpoch: -1n, // highest finalized epoch whose Outbox we have populated
   loggedRoots: new Map(), // epoch -> last root logged, so re-settling the current epoch logs only on change
 }));
@@ -114,10 +131,17 @@ for (;;) {
       try {
         const { pending, proven } = await r.cheats.getTips();
         if (pending > proven) {
-          await r.cheats.markAsProven();
-          if (pending !== r.lastProven) {
-            console.log(`[driver] ${r.addr} proven -> ${pending}`);
-            r.lastProven = pending;
+          const ceiling = proveCeiling(r.addr);
+          const target = ceiling !== undefined && ceiling < pending ? ceiling : pending;
+          if (target > proven) {
+            await r.cheats.markAsProven(target);
+            if (target !== r.lastProven) {
+              console.log(`[driver] ${r.addr} proven -> ${target}${ceiling !== undefined ? ` (ceiling ${ceiling})` : ''}`);
+              r.lastProven = target;
+            }
+          } else if (ceiling !== undefined && r.lastCeilingLogged !== ceiling) {
+            console.log(`[driver] ${r.addr} prove-ceiling ${ceiling} holding (pending ${pending})`);
+            r.lastCeilingLogged = ceiling;
           }
         }
         await settleOutbox(r);

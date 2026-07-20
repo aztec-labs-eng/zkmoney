@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # v4 → v5 alpha-account migration e2e, end to end:
 #
-#   1. bring up the dual-rollup harness (vendor/oxide/migration/harness): one anvil L1,
+#   1. bring up the dual-rollup harness (test/migration/harness): one anvil L1,
 #      v4 rollup canonical on :8080, v5 rollup registered on :8081
 #   2. ensure the v4 snapshot exists (scripts/snapshot-v4.sh cuts it if absent) and
 #      npm-install it under packages/mobile/generations/v4 — the v4 phases run against
@@ -25,13 +25,13 @@
 # Env overrides:
 #   V4_TREE       path to the v4 worktree   (default: <repo>/../obsidion-wallet-migration-v4)
 #   V4_REF        git ref for the v4 tree   (default: alpha)
-#   HARNESS_DIR   harness location          (default: <repo>/vendor/oxide/migration/harness)
+#   HARNESS_DIR   harness location          (default: packages/sdk/test/migration/harness)
 #   FORCE_SEED=1  re-seed even if a handoff exists (new random account, fresh handoff)
 set -euo pipefail
 
 SDK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPO_ROOT="$(cd "$SDK_DIR/../.." && pwd)"
-HARNESS_DIR="${HARNESS_DIR:-$REPO_ROOT/vendor/oxide/migration/harness}"
+HARNESS_DIR="${HARNESS_DIR:-$SDK_DIR/test/migration/harness}"
 V4_REF="${V4_REF:-alpha}"
 V4_TREE="${V4_TREE:-$REPO_ROOT/../obsidion-wallet-migration-v4}"
 STATE_DIR="$SDK_DIR/test/migration/state"
@@ -52,10 +52,11 @@ V5_VER="$(aztec_ver "$SDK_DIR/package.json")"
 [[ -n "$V5_VER" ]] || die "could not read @aztec/aztec.js version from $SDK_DIR/package.json"
 
 # ---------------------------------------------------------------- 1. harness up
-# Pin the harness's v5 side to the SDK's Aztec pin (lib.sh defaults to an older
-# nightly). NOTE: a $HARNESS_DIR/.env would override these exports.
+# Pin the harness's v5 side to the SDK's Aztec pin (lib.sh defaults match, but a
+# $HARNESS_DIR/.env would otherwise win — export so the runner always wins).
 export AZTEC_VERSION_V5="$V5_VER"
 export AZTEC_IMAGE_V5="aztecprotocol/aztec:$V5_VER"
+export DRIVER_VERSION="$V5_VER"
 
 # `make up` is idempotent only from a CLEAN state — on a live harness it re-deploys
 # a second rollup set and wipes addresses.json. Skip it when the current state is
@@ -144,10 +145,10 @@ ASSERTED_HANDOFF="$STATE_DIR/asserted-handoff.json"
 PXE_DIR="$SNAP/pxe-migration-asserted"
 mkdir -p "$STATE_DIR"
 
-# A handoff without unclaimedDeposit predates the frozen-deposit coverage — reseed so the
-# exit leg can't be silently skipped by stale state.
+# A handoff without unclaimedDeposit/daveDeposit predates the deposit-refund coverage — reseed
+# so the new exit legs can't be silently skipped by stale state.
 if [[ -f "$ASSERTED_HANDOFF" && "${FORCE_SEED:-0}" != "1" ]] &&
-  jq -e '.unclaimedDeposit' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
+  jq -e '.unclaimedDeposit and .daveDeposit' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
   log "asserted handoff exists, skipping phase-2 seed"
 else
   log "phase-2 seed: portal-backed AssertedToken balance on v4 (snapshot @ :8080)"
@@ -156,6 +157,7 @@ else
     MIGRATION_ASSERTED_SEED=1 \
     MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
     MIGRATION_PXE_DIR="$PXE_DIR" \
+    MIGRATION_HARNESS_DIR="$HARNESS_DIR" \
     npx vitest run v4-asserted-seed.test.ts)
 fi
 [[ -f "$ASSERTED_HANDOFF" ]] || die "phase-2 seed did not produce $ASSERTED_HANDOFF"
@@ -175,6 +177,7 @@ else
     AZTEC_NODE_URL="http://localhost:8080" \
     MIGRATION_EXIT=1 \
     MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
+    MIGRATION_HARNESS_DIR="$HARNESS_DIR" \
     npx vitest run v4-exit.test.ts)
 fi
 jq -e '.exitedAmount' "$ASSERTED_HANDOFF" >/dev/null || die "exit did not record exitedAmount"
