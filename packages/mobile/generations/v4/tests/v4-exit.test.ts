@@ -9,6 +9,10 @@
  * The user-perspective steps live in `src/services/MigrationService.ts` (copied into this
  * tree by the runner); this spec wires the harness accounts/keys into them.
  *
+ * Also exits the seed's swept-but-never-claimed deposit via the frozen-deposit refund (no PXE
+ * note exists for it), and proves the claimed funding deposit CANNOT be refunded (nullifier
+ * non-inclusion fails).
+ *
  * Reuses the seed's PXE data directory, so the notes are already in the store.
  * Gated on MIGRATION_EXIT=1.
  */
@@ -27,8 +31,10 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { foundry } from "viem/chains"
 import type { Address } from "viem"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
-import { TEEPortalContract } from "@oxide/l1-contracts"
+// The snapshot's oxide ships the renamed OxidePortalContract; older cuts had TEEPortalContract.
+import * as l1Contracts from "@oxide/l1-contracts"
 import { TxHash } from "@aztec/stdlib/tx"
+import { deriveKeys } from "@aztec/stdlib/keys"
 import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
 import { getSponsoredFeePaymentMethod, DEFAULT_CONTRACTS, TokenService } from "@obsidion/sdk-impl-v4"
 import { MigrationService } from "./_vendored/services/MigrationService.js"
@@ -83,7 +89,9 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       })
 
       const l1Client = createExtendedL1Client([L1_RPC_URL.LOCAL], MIGRATION_RELAYER_KEY, foundry)
-      const portal = new TEEPortalContract(l1Client as any, handoff.tokenPortal)
+      const PortalCtor: any =
+        (l1Contracts as any).OxidePortalContract ?? (l1Contracts as any).TEEPortalContract
+      const portal = new PortalCtor(l1Client as any, handoff.tokenPortal)
 
       const tokenArtifact = await contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.assertedToken,
@@ -267,6 +275,66 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
           expect(escrowExit.amount).toBe(BigInt(p.amount))
           totalExited += escrowExit.amount
         }
+      }
+
+      // --- Exit the swept-but-never-claimed deposit (frozen-deposit refund). It never became a
+      // PXE note, so it's invisible to both note enumerators; the refund proof takes the seeded
+      // message inputs plus the account's address preimage and master tagging secret key —
+      // sourced the same way the spend-metadata resolver sources them.
+      if (handoff.unclaimedDeposit) {
+        const dep = handoff.unclaimedDeposit
+        const completeAddress = account.getCompleteAddress()
+        const { masterTaggingSecretKey } = await deriveKeys(Fr.fromString(handoff.secretKey))
+
+        const beforeDeposit = await erc20BalanceOf(
+          publicClient,
+          handoff.testToken as Address,
+          EXIT_RECIPIENT_ADDRESS,
+        )
+        const depositExit = await migration.exitFrozenDeposit({
+          l1Recipient,
+          amount: BigInt(dep.amount),
+          messageSecret: Fr.fromString(dep.messageSecret),
+          l2Recipient: account.getAddress(),
+          l2RecipientAddressPreimage: completeAddress,
+          l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+          messageKey: Fr.fromString(dep.messageKey),
+          messageLeafIndex: BigInt(dep.leafIndex),
+          advanceChain,
+        })
+        expect(depositExit.amount).toBe(BigInt(dep.amount))
+        const afterDeposit = await erc20BalanceOf(
+          publicClient,
+          handoff.testToken as Address,
+          EXIT_RECIPIENT_ADDRESS,
+        )
+        // processorTip is 0, so the full net amount lands.
+        expect(afterDeposit - beforeDeposit).toBe(BigInt(dep.amount))
+        totalExited += depositExit.amount
+
+        // Negative: the funding deposit WAS claimed on v4 — its claim nullifier is in the tree
+        // at the freeze archive, so the refund build fails its non-inclusion witness before any
+        // L1 call, and the recipient balance is untouched.
+        const funded = handoff.fundingDeposit
+        await expect(
+          migration.exitFrozenDeposit({
+            l1Recipient,
+            amount: BigInt(funded.amount),
+            messageSecret: Fr.fromString(funded.messageSecret),
+            l2Recipient: account.getAddress(),
+            l2RecipientAddressPreimage: completeAddress,
+            l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+            messageKey: Fr.fromString(funded.messageKey),
+            messageLeafIndex: BigInt(funded.leafIndex),
+            advanceChain,
+          }),
+        ).rejects.toThrow()
+        const afterNegative = await erc20BalanceOf(
+          publicClient,
+          handoff.testToken as Address,
+          EXIT_RECIPIENT_ADDRESS,
+        )
+        expect(afterNegative).toBe(afterDeposit)
       }
 
       // Everything the migration promised to preserve now sits on L1 at the exit recipient.
