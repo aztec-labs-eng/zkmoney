@@ -26,11 +26,16 @@ import { EcdsaK256AlphaAuthProvider } from "@obsidion/sdk-impl-v4"
 import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import { Buffer32 } from "@aztec/foundation/buffer"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import { computeRecipientHash } from "@oxide/oxide-lib/content_hash.js"
+import { OxidePortalEventsAbi } from "@oxide/l1-contracts"
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
+import { getContract } from "viem"
+import type { Address } from "viem"
 import {
   initializePortalAndRegisterTeeForAssertedToken,
   l1DepositAndClaimPrivateBalance,
 } from "./_vendored/utils/assertedTokenOxideSandbox.js"
+import { mintTestTokens } from "./_vendored/utils/tee/oxidePortalHarness.js"
 import {
   MIGRATION_RELAYER_KEY,
   deployHarnessTeePortalStack,
@@ -50,6 +55,22 @@ const DECIMALS = 6
 // Unclaimed direct paylink escrow carried across the migration. Chosen so the account
 // remainder (FUND − transfers − DIRECT = 500000) and the escrow are both non-zero.
 const DIRECT_ESCROW = 300_000n
+// Swept-but-never-claimed deposit carried across the migration (frozen-deposit refund substrate).
+// Never enters the L2 balance — it stays an unconsumed L1→L2 message behind the portal.
+const UNCLAIMED_DEPOSIT = 200_000n
+
+const erc20ApproveAbi = [
+  {
+    type: "function",
+    name: "approve",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "spender", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [{ type: "bool" }],
+  },
+] as const
 
 describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () => {
   it(
@@ -209,7 +230,71 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
           amount: DIRECT_ESCROW.toString(),
         },
       ]
-      const migratedTotal = accountRemainder + DIRECT_ESCROW
+
+      // --- One deposit left swept-but-UNCLAIMED across cutover. A direct portal.deposit
+      // produces the same L1→L2 message shape a relayer sweep does; no claim ever runs, so
+      // after freeze only `refundFrozenDeposit` can move it. All L1 txs from the relayer EOA
+      // (acct0 belongs to the sequencers).
+      const relayerAddr = oxideStack.relayerWallet.account!.address
+      await mintTestTokens(
+        oxideStack.relayerWallet,
+        oxideStack.publicClient,
+        oxideStack.l1Deployment.testToken as Address,
+        relayerAddr,
+        UNCLAIMED_DEPOSIT,
+      )
+      const erc20 = getContract({
+        address: oxideStack.l1Deployment.testToken as Address,
+        abi: erc20ApproveAbi,
+        client: { public: oxideStack.publicClient, wallet: oxideStack.relayerWallet },
+      })
+      const approveHash = await erc20.write.approve(
+        [oxideStack.l1Deployment.tokenPortal as Address, UNCLAIMED_DEPOSIT],
+        { account: oxideStack.relayerWallet.account!, chain: oxideStack.relayerWallet.chain },
+      )
+      await oxideStack.publicClient.waitForTransactionReceipt({ hash: approveHash })
+
+      const unclaimedSecret = Fr.random()
+      const unclaimedHash = computeRecipientHash(unclaimedSecret, account.getAddress())
+      const { event: unclaimedEvent } = await oxideStack.l1Deployment.portal.deposit(
+        unclaimedHash,
+        UNCLAIMED_DEPOSIT,
+        { waitForReceipt: true },
+      )
+      expect(unclaimedEvent).toBeDefined()
+
+      // The refund proof verifies at the freeze archive — a PROVEN checkpoint — so "message
+      // ready" (consumability) is not enough. Wait for a membership witness at the proven tip;
+      // without it the deposit is unprocessed-deposit territory and the exit leg fails.
+      let provenWitness: unknown
+      for (let i = 0; !provenWitness && i < 90; i++) {
+        await sendEmptyTxs(wallet, account, 2, sponsoredFeePaymentMethod)
+        const proven = await node.getProvenBlockNumber()
+        if (proven > 0) {
+          provenWitness = await node
+            .getL1ToL2MessageMembershipWitness(proven, unclaimedEvent!.messageKey)
+            .catch(() => undefined)
+        }
+      }
+      expect(provenWitness).toBeDefined()
+
+      // Negative-test inputs: the funding deposit WAS claimed, so a refund build for it must
+      // fail. Its Deposit event is read off L1 here — the vendored funding helper discards it
+      // and its source is frozen upstream.
+      const fundingHash = computeRecipientHash(bridgeSharedSecret, account.getAddress())
+      const depositEventAbi = OxidePortalEventsAbi.find(
+        (e) => e.type === "event" && e.name === "Deposit",
+      )
+      const fundingLogs = await oxideStack.publicClient.getLogs({
+        address: oxideStack.l1Deployment.tokenPortal as Address,
+        event: depositEventAbi as any,
+        args: { recipientHash: fundingHash.toString() as `0x${string}` },
+        fromBlock: "earliest",
+      })
+      expect(fundingLogs.length).toBe(1)
+      const fundingArgs = (fundingLogs[0] as any).args as { key: `0x${string}`; index: bigint }
+
+      const migratedTotal = accountRemainder + DIRECT_ESCROW + UNCLAIMED_DEPOSIT
 
       const l2BlockHeight = await node.getBlockNumber()
 
@@ -229,9 +314,22 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
             tokenL2: tokenContract.address.toString(),
             pxeDataDirectory: PXE_DIR,
             decimals: DECIMALS,
-            // Account-held remainder after the two escrows; migratedTotal adds the escrows back.
+            // Account-held remainder after the escrows; migratedTotal adds back the escrow AND
+            // the unclaimed deposit (which never entered the L2 balance).
             remainingBalance: postEscrow.toString(),
             paylinks,
+            unclaimedDeposit: {
+              messageSecret: unclaimedSecret.toString(),
+              messageKey: unclaimedEvent!.messageKey.toString(),
+              leafIndex: unclaimedEvent!.leafIndex.toString(),
+              amount: UNCLAIMED_DEPOSIT.toString(),
+            },
+            fundingDeposit: {
+              messageSecret: bridgeSharedSecret.toString(),
+              messageKey: fundingArgs.key,
+              leafIndex: fundingArgs.index.toString(),
+              amount: FUND_AMOUNT.toString(),
+            },
             migratedTotal: migratedTotal.toString(),
             txHashes,
             l2BlockHeight,

@@ -118,12 +118,17 @@ for f in test/utils/assertedTokenOxideSandbox.ts test/utils/helper.ts test/utils
 done
 cp "$V4_TREE/packages/sdk/test/utils/tee/ITEESigner.ts" "$V/utils/tee/"
 cp "$V4_TREE/packages/sdk/test/utils/tee/registerTeeSigner.ts" "$V/utils/tee/"
+cp "$V4_TREE/packages/sdk/test/utils/tee/oxidePortalHarness.ts" "$V/utils/tee/"
+# computeStealthRecipientHash lives under src/ but is NOT exported from the sdk root the generic
+# src-rewrite collapses to; vendor the leaf and point the import at the copy.
+cp "$V4_TREE/packages/sdk/src/oxide/contentHash.ts" "$V/utils/" 2>/dev/null || true
 python3 - "$V" <<'PY'
 import re, os, sys
 for root, _, files in os.walk(sys.argv[1]):
     for f in files:
         if not f.endswith(".ts"): continue
         p = os.path.join(root, f); s = open(p).read()
+        s = re.sub(r'from "(\.\./)+src/oxide/contentHash\.js"', 'from "./contentHash.js"', s)
         s = re.sub(r'from "(\.\./)+src/utils/helper\.js"', 'from "@obsidion/sdk-impl-v4/utils/helper.js"', s)
         s = re.sub(r'from "(\.\./)+src/obsidion/ObsidionWalletTest\.js"', 'from "@obsidion/sdk-impl-v4/test"', s)
         s = re.sub(r'from "(\.\./)+src/obsidion/ObsidionWalletBackend\.js"', 'from "@obsidion/sdk-impl-v4/backend"', s)
