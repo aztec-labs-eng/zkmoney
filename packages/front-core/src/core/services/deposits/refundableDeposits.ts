@@ -1,0 +1,87 @@
+/**
+ * Refundable-deposit enumeration for the v4→v5 migration: swept-but-never-claimed SIPA deposits
+ * eligible for the frozen-deposit refund (`MigrationService.exitFrozenDeposit`). Sources are the
+ * persisted records (`messageSecret`) and durable L1 log reads — never L2 broadcaster notes,
+ * which may sit in unproven blocks at freeze time. Pure: records and pre-bound L1 readers are
+ * injected.
+ *
+ * v1 limitation: eligibility assumes every enumerated sweep was absorbed into the proven message
+ * tree by freeze. A near-freeze sweep may instead be `unprocessedDeposit`-refundable — that
+ * classification needs the freeze archive and lands with the follow-up flavor — so this output
+ * is a superset; callers must tolerate a proof build failing its membership witness.
+ */
+import type { SIPADepositPhase, SIPADepositRecord } from "./SIPADepositStore"
+
+/**
+ * L1 log readers, pre-bound to their client/portal by the caller (the sdk's `readSweepEvents` /
+ * `readDepositMessageKey` shapes).
+ */
+export interface RefundDepositL1Reads<TFr> {
+  readSweepEvents(
+    sipaAddress: string,
+  ): Promise<ReadonlyArray<{ index: bigint; amount: bigint; txHash: string }>>
+  readDepositMessageKey(sweepTxHash: string, inboxIndex: bigint): Promise<TFr | null>
+}
+
+/**
+ * One swept-but-unclaimed deposit's per-deposit proof inputs. Caller policy (l1Recipient,
+ * processorTip, token, recipient key material) stays out of this shape.
+ */
+export interface RefundableDeposit<TFr> {
+  sipaAddress: string
+  l2Recipient: string
+  /** Fr hex, as persisted on the record. */
+  messageSecret: string
+  messageKey: TFr
+  /** The sweep's inbox leaf index — the `Deposit` event's leaf index. */
+  messageLeafIndex: bigint
+  /** Net amount the sweep escrowed in the portal (gross − fee) — what the refund proof must claim. */
+  amount: bigint
+}
+
+/** A frozen-deposit refund exists only behind a confirmed sweep. */
+function isSwept(record: SIPADepositRecord): boolean {
+  const phase: SIPADepositPhase = record.phase
+  if (phase === "pendingClaim") return true
+  return phase === "sweeping" && !!record.sweepTxHash
+}
+
+/**
+ * Enumerate refund-input sets at (record × unclaimed `Sweep` index) granularity for `records`
+ * bound to `recipientL2Address`, deduped against each record's `claimedInboxIndexes`. Per-record
+ * and per-sweep failures are isolated — one bad SIPA must not hide the rest.
+ */
+export async function enumerateRefundableDeposits<TFr>(args: {
+  records: readonly SIPADepositRecord[]
+  l1Reads: RefundDepositL1Reads<TFr>
+  recipientL2Address: string
+}): Promise<RefundableDeposit<TFr>[]> {
+  const recipient = args.recipientL2Address.toLowerCase()
+  const out: RefundableDeposit<TFr>[] = []
+
+  for (const record of args.records) {
+    if (record.recipientL2Address.toLowerCase() !== recipient) continue
+    if (!isSwept(record) || !record.messageSecret) continue
+
+    try {
+      const claimed = new Set(record.claimedInboxIndexes ?? [])
+      const sweeps = await args.l1Reads.readSweepEvents(record.sipaAddress)
+      for (const sweep of sweeps) {
+        if (claimed.has(sweep.index.toString())) continue
+        const messageKey = await args.l1Reads.readDepositMessageKey(sweep.txHash, sweep.index)
+        if (messageKey === null) continue
+        out.push({
+          sipaAddress: record.sipaAddress,
+          l2Recipient: record.recipientL2Address,
+          messageSecret: record.messageSecret,
+          messageKey,
+          messageLeafIndex: sweep.index,
+          amount: sweep.amount,
+        })
+      }
+    } catch {
+      continue
+    }
+  }
+  return out
+}
