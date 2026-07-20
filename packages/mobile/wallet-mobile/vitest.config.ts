@@ -59,6 +59,10 @@ export default defineConfig({
         __dirname,
         "../obsidion/aztec-sqlite-store/src/index.ts",
       ),
+      "@obsidion/aztec-react-native-simulator": path.resolve(
+        __dirname,
+        "../obsidion/aztec-react-native-simulator/src/index.ts",
+      ),
       "@obsidion/front-core": path.resolve(__dirname, "./test/shims/frontCore.ts"),
       "@obsidion/front-core-impl": path.resolve(__dirname, "./test/shims/frontCore.ts"),
       "@obsidion/contracts": path.resolve(__dirname, "./test/shims/contracts.ts"),
