@@ -81,6 +81,12 @@ export default defineConfig({
         __dirname,
         "../../../vendor/oxide/yarn-project/l1-contracts/dest/index.js",
       ),
+      // Same exact-ID rule as above: the broadcast-tier encoder is a subpath of @oxide/oxide-lib,
+      // which Metro maps declaratively but Vitest will not without its own entry.
+      "@oxide/oxide-lib/l1_operation_calldata.js": path.resolve(
+        __dirname,
+        "../../../vendor/oxide/yarn-project/oxide-lib/dest/l1_operation_calldata.js",
+      ),
       "@obsidion/sdk": path.resolve(__dirname, "../../sdk/src/index.ts"),
       "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
       // CI runs wallet-mobile tests without building the mobile foundation fork.
