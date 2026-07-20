@@ -154,10 +154,9 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
   const dataDirectory = generationStorePrefix(deps.frozen.version, deps.networkName)
   const store = await createStore("pxe_data", { dataDirectory }, createLogger("pxe:v4exit:sqlite"))
 
-  // The MSK-derived stealth EOA is the gas-paying L1 write signer for the refund submission (and
-  // the key SP-B sweeps SIPAs with); a spendable secret, never logged. The refund RECIPIENT is the
-  // user's own v5 SIPA deposit address, resolved here and bound into the escape proof — funds land
-  // straight in the SIPA discovery pipeline, no intermediate stealth-EOA hop.
+  // The refund recipient is the user's own v5 SIPA deposit address, resolved here and bound into
+  // the escape proof — funds land straight in the SIPA discovery pipeline. This runtime holds no
+  // L1 signer; the operation it emits is executed by a relayer.
   const l1Recipient = await deps.resolveL1Recipient()
 
   const { createV4ExitRuntime } = await import("@obsidion/sdk-mobile-v4")

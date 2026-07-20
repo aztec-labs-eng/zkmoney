@@ -44,7 +44,8 @@ type ToolchainFactory = () => GenerationToolchain | Promise<GenerationToolchain>
 const factories = new Map<number, ToolchainFactory>()
 
 // The generation the ambient native selectors (bb/acvm/noirc) are currently bound to.
-// Flipped by every getGenerationToolchain call — the ONE place binding happens.
+// Flipped by every bind, locked or unlocked — `bindGenerationToolchainUnlocked` is the one
+// place it happens, and the public entry plus the lease wrappers route through it.
 let activeVersion: number | null = null
 
 /**

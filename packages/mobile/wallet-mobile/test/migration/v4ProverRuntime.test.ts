@@ -140,15 +140,16 @@ describe("resolveExitProof (U3/KTD3)", () => {
 })
 
 describe("landedFromCandidates (U3/KTD3)", () => {
-  it("reads the first candidate nullifier's spentness", async () => {
-    const isSpent = vi.fn(async (n: string) => n === "nA")
+  it("is landed only when every candidate is spent", async () => {
+    const isSpent = vi.fn(async () => true)
     expect(await landedFromCandidates({ candidateNullifiers: ["nA", "nB"], isSpent })).toBe(true)
-    expect(isSpent).toHaveBeenCalledWith("nA")
   })
 
-  it("is not landed when the first candidate is unspent", async () => {
-    const isSpent = vi.fn(async () => false)
-    expect(await landedFromCandidates({ candidateNullifiers: ["nA"], isSpent })).toBe(false)
+  // A unit above the per-round refund cap partially lands after round one; reading the first
+  // candidate alone would call that landed and strand the rest.
+  it("is not landed when a later candidate is still unspent", async () => {
+    const isSpent = vi.fn(async (n: string) => n === "nA")
+    expect(await landedFromCandidates({ candidateNullifiers: ["nA", "nB"], isSpent })).toBe(false)
   })
 
   it("returns false on empty evidence without touching the chain", async () => {

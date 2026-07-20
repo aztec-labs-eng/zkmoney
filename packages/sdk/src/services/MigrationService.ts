@@ -176,9 +176,10 @@ export class MigrationService {
   }
 
   /**
-   * Exit `notes` from the frozen portal to `l1Recipient` on L1: resolve the freeze archive,
-   * build the frozen-notes refund proof (real UltraHonk) with the TEE co-signature, and submit
-   * the L1 withdrawal. The portal must already be frozen (see {@link ensurePortalFrozen}).
+   * Prove the refund of `notes` out of the frozen portal to `l1Recipient`: resolve the freeze
+   * archive and build the frozen-notes refund proof (real UltraHonk) with the TEE co-signature.
+   * Nothing reaches L1 — encode the result with {@link emitExitL1Operation} and hand it to a
+   * relayer. The portal must already be frozen (see {@link ensurePortalFrozen}).
    *
    * `advanceChain` (optional) produces L2 blocks — the archive resolves only once the node has
    * the freeze-checkpoint block AND its successor, which a quiet chain may not have produced yet.

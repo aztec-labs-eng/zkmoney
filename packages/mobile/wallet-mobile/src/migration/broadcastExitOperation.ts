@@ -9,6 +9,7 @@
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { encodePacked, keccak256, type Hex } from "viem"
+import { NO_WAIT } from "@aztec/aztec.js/contracts"
 import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { SIPABroadcasterContract } from "@obsidion/sdk"
 
@@ -24,10 +25,39 @@ const EXPECTED_TIER_METHOD = "broadcast_l1_operation_16k"
 
 export interface BroadcastExitOperationDeps {
   /** The user's canonical v5 wallet — the broadcast is sent from their own account. */
-  wallet: unknown
-  node: { getContract(address: AztecAddress): Promise<unknown> }
+  wallet: {
+    registerContract(instance: unknown, artifact: unknown): Promise<void>
+    /** Resolves the sponsor-zk fee path; raises FeeUnavailableError when none applies. */
+    getDefaultSendOptions(from: AztecAddress): Promise<Record<string, unknown>>
+  }
+  node: {
+    getContract(address: AztecAddress): Promise<unknown>
+    getTxReceipt(txHash: unknown): Promise<{ blockNumber?: number | bigint } | undefined>
+  }
+  /** The account the broadcast is sent from. */
+  sender: AztecAddress
   /** `l2SipaBroadcaster` from the canonical oxide manifest tuple. */
   broadcasterAddress: string
+}
+
+const INCLUSION_POLL_MS = 1_000
+const INCLUSION_TIMEOUT_MS = 180_000
+
+/** Poll until the node reports the broadcast mined, and return the block it landed in. */
+async function waitForInclusionBlock(
+  node: BroadcastExitOperationDeps["node"],
+  txHash: string,
+): Promise<number> {
+  const deadline = Date.now() + INCLUSION_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    const receipt = await node.getTxReceipt(txHash as never).catch(() => undefined)
+    if (receipt?.blockNumber != null) return Number(receipt.blockNumber)
+    await new Promise((r) => setTimeout(r, INCLUSION_POLL_MS))
+  }
+  throw new Error(
+    `v4 exit: broadcast ${txHash} was not mined within ${INCLUSION_TIMEOUT_MS}ms — it may still be ` +
+      `live, so a retry reconciles rather than assuming it is gone`,
+  )
 }
 
 export interface BroadcastedOperation {
@@ -67,9 +97,8 @@ async function registerBroadcaster(
   if (!instance) {
     throw new Error(`v4 exit: SIPABroadcaster not found on the canonical node at ${address.toString()}`)
   }
-  const wallet = deps.wallet as { registerContract(i: unknown, a: unknown): Promise<void> }
   const artifact = getGenerationSipaBroadcasterArtifact()
-  await wallet.registerContract(instance, artifact)
+  await deps.wallet.registerContract(instance, artifact)
   return SIPABroadcasterContract.at(address, artifact as never, deps.wallet as never)
 }
 
@@ -113,11 +142,16 @@ export async function broadcastExitOperation(
       EthAddress.fromString(payload.payoutToken),
       bytesLen,
       fields,
-    ) as { send(): { wait(): Promise<{ blockNumber?: number | bigint }> } }
+    ) as { send(opts: Record<string, unknown>): Promise<{ txHash: { toString(): string } }> }
 
-    let receipt
+    let txHash
     try {
-      receipt = await interaction.send().wait()
+      // The wallet's default options are what resolve the sponsor-zk fee path; sending without
+      // them falls through to pre-existing fee juice, which a normal account does not hold.
+      // NO_WAIT is required for `send` to resolve to the tx handle — without it the call waits
+      // for checkpointing and returns a receipt instead.
+      const sendOptions = await deps.wallet.getDefaultSendOptions(deps.sender)
+      txHash = (await interaction.send({ ...sendOptions, wait: NO_WAIT })).txHash
     } catch (err) {
       // First `.send()` ever issued against this contract — only `.simulate()` runs today, so the
       // sponsor-zk fee path is unexercised here and its failure is worth naming.
@@ -131,11 +165,16 @@ export async function broadcastExitOperation(
       throw err
     }
 
+    // Finality is measured against the block the broadcast landed in, so wait for the node to
+    // report it mined rather than recording the tip at send time. A tip snapshot would read as
+    // already-finalized on a fast chain and mark the operation stale before anyone could see it.
+    const broadcastAtL2Block = await waitForInclusionBlock(deps.node, txHash.toString())
+
     return {
       unitKey: payload.unitKey,
       batch: payload.batch,
       operationId: computeOperationId(payload),
-      broadcastAtL2Block: Number(receipt.blockNumber ?? 0),
+      broadcastAtL2Block,
       nullifiers: payload.nullifiers,
     }
   })

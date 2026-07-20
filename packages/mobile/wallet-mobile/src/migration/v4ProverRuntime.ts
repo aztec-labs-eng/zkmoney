@@ -97,16 +97,19 @@ export async function resolveExitProof<TMaterial>(args: {
 }
 
 /**
- * U3/KTD3 — the landed signal: the first CANDIDATE nullifier is spent on L1. Candidate
- * (pre-spent-filter) evidence survives landing; the refundable set does not. Empty evidence
- * → not landed. Mirror of `exitRuntime.js`'s `withdrawalLanded`.
+ * The landed signal: EVERY candidate nullifier is spent on L1. Candidate (pre-spent-filter)
+ * evidence survives landing; the refundable set does not. Requiring all — not just the first —
+ * is what keeps a unit above the per-round refund cap from reading landed after its first
+ * partial round, which would strand the remaining notes and overstate the exited amount. Empty
+ * evidence → not landed. Mirror of `exitRuntime.js`'s `unitLanded`.
  */
 export async function landedFromCandidates<TNullifier>(args: {
   candidateNullifiers: ReadonlyArray<TNullifier>
   isSpent: (nullifier: TNullifier) => Promise<boolean>
 }): Promise<boolean> {
   if (args.candidateNullifiers.length === 0) return false
-  return args.isSpent(args.candidateNullifiers[0])
+  const spent = await Promise.all(args.candidateNullifiers.map(args.isSpent))
+  return spent.every(Boolean)
 }
 
 /**

@@ -841,9 +841,12 @@ and reports the migratable frozen set; `migrationCtaState` maps that to the prom
 probe failure a distinct re-checkable `unknown` rather than folding it into "nothing to migrate". The
 migration itself is a resumable phase machine (`migrationFlow.ts` — `advanceMigration`) that survives
 a kill across the minutes-long L1 legs: it persists only progress markers (phase, freeze block,
-amount, the withdrawal tx ref) — never portal/recipient/L1-asset (KTD3, re-derived from chain on
-resume) — and reconciles the L1 withdrawal against chain before re-submitting, so a kill mid-broadcast
-cannot double-spend. Production backs `persist` with the same `RecordStorage` kernel as the bridge
+amount, and a per-`(unitKey, batch)` operation entry — id, broadcast block, nullifiers, state) —
+never portal/recipient/L1-asset (KTD3, re-derived from chain on resume). Double-execution is bounded
+by the on-chain nullifier guard, not by client bookkeeping: two live operations for one batch can
+coexist, and the second reverts in the relayer's own profitability call. A chain reconcile still runs
+before publishing so a resume does not rebroadcast what already landed — that saves a fee, it is not
+what makes the flow safe. Production backs `persist` with the same `RecordStorage` kernel as the bridge
 `WithdrawalStorage`. The `sdk-mobile-v4`-backed v4 exit is proven end-to-end through this seam by the
 dual-rollup harness (`run-migration-tests.sh`), which drives the real v4 UltraHonk exit through
 `makeV4GenerationStack`. The mobile surface (`wallet-mobile/src/migration/` — `MigrationFlowProvider`
@@ -910,9 +913,11 @@ pin a rebuild after the active account legitimately changed would pass those gat
 one — the first operation could execute and pay account A while discovery, now running for B, never
 finds the note. The pinned value is an L2 identity, not an L1 recipient, so the rule that the record
 never holds portal / recipient / L1 asset still holds. Because the wait is unbounded, the migration
-overlay stops blocking during `awaitingExecution`: the user keeps balance, send, and receive while
-their exit is in flight, and the native prompt renders a waiting state rather than falling through
-to the start prompt.
+overlay renders nothing during `awaitingExecution` — the phase suppresses it even while detection
+still reports a migratable balance, since the v4 notes stay unspent until L1 execution. The exit
+continues in the background and the flow completes on its own; the user keeps balance, send, and
+receive throughout. Surfacing that an exit is still settling belongs on a non-blocking element (a
+banner or an activity row), not on this full-screen modal.
 
 **Two toolchain windows.** One exit invocation spans both native forks. The payload is built with the
 frozen generation bound — `setHonkGeneration` and its siblings mutate module-level globals, so the

@@ -259,25 +259,31 @@ describe("awaitingExecution", () => {
         for (const [unitKey, batches] of Object.entries(record.operations ?? {})) {
           next[unitKey] = {}
           for (const [batch, entry] of Object.entries(batches)) {
-            // First look: the broadcast finalized unexecuted, so no new relayer can find it.
+            // Reconcile 1 lands in the publishing pass and is ignored by design. Reconcile 2 is
+            // the first that can take effect: the broadcast finalized unexecuted, so no new
+            // relayer can find it. The rebuild then executes.
             next[unitKey][Number(batch)] =
-              reconciles === 1 ? { ...entry, state: "stale" } : { ...entry, state: "executed" }
+              reconciles <= 2 ? { ...entry, state: "stale" } : { ...entry, state: "executed" }
           }
         }
         return next
       },
     })
     const saved: MigrationRecord[] = []
-    const out = await advanceMigration(
+    // Pass 1 publishes and rests. The freshly-broadcast entry is deliberately NOT judged here —
+    // a relayer has had no chance to act on it yet.
+    const resting = await advanceMigration(
       newMigrationRecord("m8", 4, clock()),
       steps,
       persistTo(saved),
       clock,
     )
-    // A stale entry is publishable again, so the machine goes BACK to withdrawing rather than
-    // waiting forever on a payload nobody can newly discover.
+    expect(resting.operations?.account?.[0]?.state).toBe("broadcast")
+
+    // Pass 2 finds it stale — the node no longer serves the payload — so the machine goes BACK
+    // to withdrawing and rebuilds rather than waiting forever on something undiscoverable.
+    const out = await advanceMigration(resting, steps, persistTo(saved), clock)
     const phases = saved.map((r) => r.phase)
-    expect(phases.indexOf("withdrawing")).toBeLessThan(phases.indexOf("awaitingExecution"))
     expect(phases.lastIndexOf("withdrawing")).toBeGreaterThan(phases.indexOf("awaitingExecution"))
     expect(reconciles).toBeGreaterThan(1)
     expect(out.phase).toBe("done")
@@ -302,5 +308,35 @@ describe("awaitingExecution", () => {
     const { steps } = fakeSteps()
     const out = await advanceMigration(newMigrationRecord("m10", 4, clock()), steps, persistTo([]), clock)
     expect(out.canonicalAccount).toBe("0xaccount")
+  })
+})
+
+describe("fresh broadcasts are not judged in the same pass", () => {
+  it("does not mark an operation stale in the pass that published it", async () => {
+    // A reconciler that calls everything stale — the shape a fast chain produces when the
+    // broadcast's own block already reads finalized.
+    const { steps } = fakeSteps({
+      async reconcileOperations(record) {
+        const next: typeof record.operations = {}
+        for (const [unitKey, batches] of Object.entries(record.operations ?? {})) {
+          next[unitKey] = {}
+          for (const [batch, entry] of Object.entries(batches)) {
+            next[unitKey][Number(batch)] = { ...entry, state: "stale" }
+          }
+        }
+        return next
+      },
+    })
+    const out = await advanceMigration(
+      newMigrationRecord("m11", 4, clock()),
+      steps,
+      persistTo([]),
+      clock,
+    )
+    // Rebroadcasting here would put a second operation on the wire for a slice that is still
+    // perfectly live, and the re-offer guard would then fail the record.
+    expect(out.phase).toBe("awaitingExecution")
+    expect(out.operations?.account?.[0]?.state).toBe("broadcast")
+    expect(out.error).toBeUndefined()
   })
 })

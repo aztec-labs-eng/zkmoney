@@ -7,6 +7,7 @@
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import type { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { NO_WAIT } from "@aztec/aztec.js/contracts"
 import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
 
 import { setupHarnessWallet } from "./oxideStackHarness"
@@ -53,15 +54,14 @@ export async function broadcastOperations(operations: EmittedL1Operation[]): Pro
   for (const op of operations) {
     const { tier, bytesLen, fields } = encodeL1OperationCalldata(op.calldata)
     const methods = (broadcaster as unknown as { methods: Record<string, Function> }).methods
-    const receipt = await methods[tier.method](
-      op.target,
-      op.payoutToken,
-      bytesLen,
-      fields,
-    )
-      .send()
-      .wait()
-    txHashes.push(String(receipt.txHash))
+    // NO_WAIT so `send` resolves to the tx handle rather than waiting for checkpointing — the
+    // relayer poll downstream is what establishes execution. Same shape the app uses.
+    const sendOptions = await wallet.getDefaultSendOptions(wallet.getAddress())
+    const { txHash } = await methods[tier.method](op.target, op.payoutToken, bytesLen, fields).send({
+      ...sendOptions,
+      wait: NO_WAIT,
+    })
+    txHashes.push(String(txHash))
   }
   return txHashes
 }

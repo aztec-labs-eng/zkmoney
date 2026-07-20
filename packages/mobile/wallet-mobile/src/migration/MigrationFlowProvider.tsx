@@ -152,7 +152,11 @@ export function MigrationFlowProvider({
   useEffect(() => {
     const redrive = () => {
       const current = recordRef.current
-      if (!current || current.phase !== "awaitingExecution") return
+      // Any non-terminal record, not just a resting one: `createSteps` returns null until the
+      // wallet, tag, and manifest tuple all resolve, and a start tapped before then leaves a
+      // record parked at its opening phase with nothing scheduled to pick it up. `drive` is
+      // re-created when those deps land, so this effect re-runs and resumes it.
+      if (!current || MIGRATION_TERMINAL_PHASES.has(current.phase)) return
       void drive(current)
     }
     const sub = AppState.addEventListener("change", (status: AppStateStatus) => {

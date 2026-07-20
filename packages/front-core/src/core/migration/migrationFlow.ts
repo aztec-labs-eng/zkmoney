@@ -103,6 +103,27 @@ export function hasPublishableWork(record: MigrationRecord): boolean {
   return entries.every((e) => e.state === "executed")
 }
 
+/**
+ * Carry forward the pre-reconcile entry for any slice published during this pass. A relayer has
+ * not had a chance to act on it yet, so the only verdict it could receive is a wrong one.
+ */
+function keepFresh(
+  reconciled: ExitOperations,
+  previous: ExitOperations,
+  broadcastThisPass: ReadonlySet<string>,
+): ExitOperations {
+  if (broadcastThisPass.size === 0) return reconciled
+  const out: ExitOperations = {}
+  for (const [unitKey, batches] of Object.entries(reconciled)) {
+    out[unitKey] = {}
+    for (const [batch, entry] of Object.entries(batches)) {
+      const fresh = broadcastThisPass.has(`${unitKey}#${batch}`)
+      out[unitKey][Number(batch)] = fresh ? (previous[unitKey]?.[Number(batch)] ?? entry) : entry
+    }
+  }
+  return out
+}
+
 /** Nullifiers the record is still waiting to see spent. */
 export function pendingNullifiers(record: MigrationRecord): string[] {
   return entriesOf(record)
@@ -310,7 +331,15 @@ export async function advanceMigration(
         }
         case "awaitingExecution": {
           const before = JSON.stringify(r.operations ?? {})
-          const operations = await steps.reconcileOperations(r)
+          // An operation published moments ago must not be judged in the same pass. On a fast
+          // chain its own block can already read finalized, which would mark it `stale`, send the
+          // machine back to `withdrawing`, and rebroadcast a slice that is still perfectly live —
+          // caught only by the re-offer guard, after a second operation is already out there.
+          const operations = keepFresh(
+            await steps.reconcileOperations(r),
+            r.operations ?? {},
+            broadcastThisPass,
+          )
           r = { ...r, operations }
           await persist(r)
           // A reconcile that moved an entry (executed, or stale and rebuildable) is progress, so

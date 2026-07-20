@@ -1,4 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+
+// The frozen window binds the generation's toolchain as it takes the lease, so the test version
+// needs a registered factory. Native JSI can't load under node — a stub satisfies the registry.
+vi.mock("@obsidion/aztec-react-native-prover", () => ({ BBRNPrivateKernelProver: class {} }))
+vi.mock("@obsidion/aztec-react-native-simulator", () => ({ ACVMRNSimulator: class {} }))
+vi.mock("@aztec/bb.js", () => ({ setBbGeneration: () => {} }))
+vi.mock("@aztec/noir-acvm_js", () => ({
+  resolveAcvmNative: () => undefined,
+  setAcvmGeneration: () => {},
+}))
+vi.mock("@aztec/noir-noirc_abi", () => ({ setNoircGeneration: () => {} }))
+vi.mock("../../modules/noir-prover", () => ({ setHonkGeneration: () => {} }))
 import {
   advanceMigration,
   clearGenerationStacks,
@@ -13,6 +25,10 @@ import {
 } from "@/migration/createMigrationSteps"
 import type { MobileV4Prover, MobileV4UnitOutcome } from "@/migration/v4StackDeps"
 import type { ExitBundleRequest, ExitBundleResult } from "@obsidion/core/types"
+import {
+  registerGenerationToolchain,
+  withCanonicalToolchainLease,
+} from "@/platform/generationToolchain"
 
 const FROZEN_VERSION = 3702081260
 const L1_RECIPIENT = "0x" + "bb".repeat(20)
@@ -96,6 +112,8 @@ function steps(
 
 const rec = () => newMigrationRecord("m1", FROZEN_VERSION, 0)
 
+registerGenerationToolchain(FROZEN_VERSION, () => ({ simulator: {}, prover: {} }) as never)
+
 describe("createMigrationSteps", () => {
   beforeEach(() => clearGenerationStacks())
 
@@ -157,6 +175,23 @@ describe("createMigrationSteps", () => {
         state: "broadcast",
       },
     })
+  })
+
+  // The lease was built and then not taken, which left the whole exclusion mechanism dead for
+  // the exit path: a canonical pass already in flight would keep running while the exit flipped
+  // the native fork underneath it, and a wrong-fork proof is silent.
+  it("holds the frozen toolchain lease for each v4-runtime leg", async () => {
+    const s = steps()
+    let canonicalRan = false
+    const canonical = withCanonicalToolchainLease(async () => {
+      canonicalRan = true
+    })
+    const landed = s.withdrawalLanded(rec())
+    // The canonical pass must be able to finish; the frozen leg queues behind it rather than
+    // rebinding under it.
+    await canonical
+    expect(canonicalRan).toBe(true)
+    await landed
   })
 
   it("wraps each v4-runtime leg in the frozen-toolchain guard (before/after)", async () => {

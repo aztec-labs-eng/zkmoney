@@ -192,11 +192,20 @@ if [[ "${MIGRATION_SKIP_BROADCAST:-}" == "1" ]]; then
   log "phase-2b: SKIPPING broadcast (negative case — nothing should execute)"
 else
   log "phase-2b: broadcast the exit operations on v5 (:8081) + relayer executes on L1"
-  OXIDE_RELAYER_MODES="deposits,l1-operations"     "$REPO_ROOT/packages/backend/oxide-relayer/run.sh" &
+  SIPA_BROADCASTER="${MIGRATION_SIPA_BROADCASTER:-$(jq -r '.l2SipaBroadcaster // .sipaBroadcaster // empty' "$HARNESS_DIR/state/addresses.json" 2>/dev/null)}"
+  [[ -n "$SIPA_BROADCASTER" ]] ||
+    die "no SIPABroadcaster in $HARNESS_DIR/state/addresses.json — set MIGRATION_SIPA_BROADCASTER"
+  OXIDE_RELAYER_MODES="deposits,l1-operations" \
+    "$REPO_ROOT/packages/backend/oxide-relayer/run.sh" &
   RELAYER_PID=$!
   trap 'kill "$RELAYER_PID" 2>/dev/null || true' EXIT
   (cd "$SDK_DIR" &&
-    AZTEC_NODE_URL="http://localhost:8081"     MIGRATION_BROADCAST=1     MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF"     MIGRATION_HARNESS_DIR="$HARNESS_DIR"     npx vitest run test/migration/broadcastExit.test.ts)
+    AZTEC_NODE_URL="http://localhost:8081" \
+    MIGRATION_BROADCAST=1 \
+    MIGRATION_SIPA_BROADCASTER="$SIPA_BROADCASTER" \
+    MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
+    MIGRATION_HARNESS_DIR="$HARNESS_DIR" \
+    npx vitest run test/migration/broadcastExit.test.ts)
   kill "$RELAYER_PID" 2>/dev/null || true
   trap - EXIT
 fi

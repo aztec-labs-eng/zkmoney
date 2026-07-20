@@ -13,11 +13,11 @@
  * A precise balance read needs the frozen (v4) GenerationStack.
  * `createSteps` wires the REAL frozen-v4 exit runtime (mobileV4Prover →
  * sdk-mobile-v4's createV4ExitRuntime): boot the v4 PXE on the v4 store, enumerate
- * refundable notes, build the escape proof with the remote TEE co-signature, and submit
- * it from the stealth EOA straight to the user's own v5 SIPA address — the normal
- * deposit discovery→sweep→claim pipeline lands it as a regular SIPA deposit. The exit +
- * submit flip the ambient native toolchain to v4 for their duration (`afterExit`
- * restores canonical — v5 background ops may transiently fail and retry meanwhile).
+ * refundable notes, build the escape proof with the remote TEE co-signature, and encode it
+ * as an L1 operation broadcast on the canonical rollup for a relayer to execute. Funds land
+ * at the user's own v5 SIPA address, where the normal deposit discovery→sweep→claim pipeline
+ * picks them up as a regular SIPA deposit. The proving legs hold the frozen generation's
+ * toolchain lease; the broadcast runs after it releases, on the canonical fork.
  * The SIPA resolver is built once the v5 account + tag are ready — absent (e.g.
  * pre-onboarding) → the whole migration defers.
  */
@@ -35,6 +35,7 @@ import {
   type PaylinkTransaction,
 } from "@obsidion/front-core"
 import { ccipRequest, createPublicClient, http } from "viem"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import {
   ACCOUNT_SERVICE_TEST_MODE,
   ACCOUNT_SERVICE_URL,
@@ -224,7 +225,7 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         witnessCache: asyncStorageAdapter,
         toDeviceUrl,
         // The refund recipient = the user's own v5 SIPA address (gated on the Registry being on
-        // the canonical rollup); bound into the escape proof. The stealth EOA stays the signer.
+        // the canonical rollup); bound into the escape proof. No L1 signer — a relayer executes it.
         resolveL1Recipient: reclaimDeps.resolveOwnSipaAddress,
         getPaylinkDescriptors,
       })
@@ -242,6 +243,7 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
             {
               wallet: obsidionWallet,
               node: obsidionWallet.node,
+              sender: AztecAddress.fromStringUnsafe(v5Account),
               broadcasterAddress,
             },
             payload,
