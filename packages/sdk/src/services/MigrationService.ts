@@ -8,12 +8,13 @@
  * older escape-door API is reached by runtime feature detection, so the exit methods work
  * unchanged when executed in the v4 subprocess.
  */
-import type { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import type { AztecAddress, CompleteAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { Fr, type GrumpkinScalar } from "@aztec/aztec.js/fields"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { type ArchiveRef, resolveArchive } from "@oxide/oxide-client/archive_ref.js"
+import * as frozenDepositApi from "@oxide/oxide-client/frozen_deposit.js"
 import * as frozenNotesApi from "@oxide/oxide-client/frozen_notes.js"
 import { deposit as l1Deposit } from "@oxide/oxide-client/l1_operations.js"
 import type {
@@ -64,6 +65,15 @@ type FrozenNotesPortal = {
     recipient: EthAddress,
     amount: bigint,
     nullifiers: Fr[],
+    proof: Buffer,
+    teeSignature: { toString(): string },
+    options?: PortalWriteOptions,
+  ): Promise<unknown>
+  refundFrozenDeposit?(
+    recipient: EthAddress,
+    amount: bigint,
+    processorTip: bigint,
+    siloedNullifier: Fr,
     proof: Buffer,
     teeSignature: { toString(): string },
     options?: PortalWriteOptions,
@@ -219,6 +229,133 @@ export class MigrationService {
   }
 
   /**
+   * Exit a swept-but-never-claimed deposit off the frozen portal to L1. The deposit never became
+   * a PXE note, so it's invisible to {@link getExitableNotes}; the refund proof instead shows the
+   * deposit's L1→L2 message in the freeze archive's message tree AND its claim nullifier absent
+   * (never claimed), second-factor-signed under the recipient's `tsk_m` with the TEE co-signature.
+   * Per-deposit inputs are INJECTED — enumeration from persisted deposit records + L1 logs lives
+   * in front-core. Both oxide pins ship the same refund-era deposit API; no feature detection.
+   */
+  async exitFrozenDeposit(args: {
+    l1Recipient: EthAddress
+    /** The deposit's escrowed amount — the sweep's NET amount, not the gross funding amount. */
+    amount: bigint
+    processorTip?: bigint
+    messageSecret: Fr
+    l2Recipient: AztecAddress
+    l2RecipientAddressPreimage: CompleteAddress
+    l2RecipientMasterTaggingSecretKey: GrumpkinScalar
+    messageKey: Fr
+    messageLeafIndex: bigint
+    advanceChain?: () => Promise<void>
+  }): Promise<{ amount: bigint }> {
+    const { proof, finalization } = await this.buildDepositRefundProof(args)
+    await this.submitDepositRefundToL1({
+      l1Recipient: args.l1Recipient,
+      amount: args.amount,
+      processorTip: args.processorTip ?? 0n,
+      siloedNullifier: finalization.siloedNullifier,
+      proof,
+      signature: finalization.signature,
+    })
+    return { amount: args.amount }
+  }
+
+  /**
+   * Build tail for the deposit refund: read-only (freeze archive + witnesses), no L1 writes.
+   * Throws before any L1 call when the deposit was already claimed (its claim nullifier is in
+   * the tree, so the non-inclusion witness fails).
+   */
+  private async buildDepositRefundProof(args: {
+    l1Recipient: EthAddress
+    amount: bigint
+    processorTip?: bigint
+    messageSecret: Fr
+    l2Recipient: AztecAddress
+    l2RecipientAddressPreimage: CompleteAddress
+    l2RecipientMasterTaggingSecretKey: GrumpkinScalar
+    messageKey: Fr
+    messageLeafIndex: bigint
+    advanceChain?: () => Promise<void>
+  }): Promise<{
+    proof: Buffer
+    finalization: { siloedNullifier: Fr; signature: { toString(): string } }
+  }> {
+    const { portal, teeSigner } = this.exit
+    const { node, token } = this.params
+
+    const archive = await this.resolveFrozenArchive(portal, args.advanceChain)
+
+    const { proof, finalization } = await frozenDepositApi.buildFrozenDepositRefundProof(
+      portal as any,
+      {
+        node,
+        signer: teeSigner,
+        l2Token: token.address,
+        archive,
+        l1Recipient: args.l1Recipient,
+        amount: args.amount,
+        processorTip: args.processorTip ?? 0n,
+        messageSecret: args.messageSecret,
+        l2Recipient: args.l2Recipient,
+        l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
+        l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+        messageKey: args.messageKey,
+        messageLeafIndex: args.messageLeafIndex,
+      },
+    )
+    return { proof, finalization }
+  }
+
+  /** Submit a built deposit refund. Recipient and portal come from args/service state, never from proof output. */
+  private async submitDepositRefundToL1(args: {
+    l1Recipient: EthAddress
+    amount: bigint
+    processorTip: bigint
+    siloedNullifier: Fr
+    proof: Buffer
+    signature: { toString(): string }
+  }): Promise<void> {
+    const p = this.exit.portal
+    if (typeof p.refundFrozenDeposit !== "function") {
+      throw new Error("MigrationService: portal wrapper cannot submit frozen-deposit refunds")
+    }
+    await p.refundFrozenDeposit(
+      args.l1Recipient,
+      args.amount,
+      args.processorTip,
+      args.siloedNullifier,
+      args.proof,
+      args.signature,
+      { waitForReceipt: true },
+    )
+  }
+
+  /**
+   * Resolve the freeze archive, producing L2 blocks via `advanceChain` when the node doesn't yet
+   * hold the checkpoint block and its successor. Throws when the portal isn't frozen.
+   */
+  private async resolveFrozenArchive(
+    portal: FrozenNotesPortal,
+    advanceChain?: () => Promise<void>,
+  ): Promise<ArchiveRef> {
+    const frozenRoot = await portal.getFreezeArchive()
+    if (frozenRoot.equals(Fr.ZERO)) {
+      throw new Error("MigrationService: portal is not frozen — call ensurePortalFrozen first")
+    }
+    let archive: ArchiveRef | undefined
+    for (let i = 0; !archive; i++) {
+      try {
+        archive = await resolveArchive(this.params.node, frozenRoot)
+      } catch (err) {
+        if (!advanceChain || i >= 9) throw err
+        await advanceChain()
+      }
+    }
+    return archive
+  }
+
+  /**
    * Drive a frozen generation's stack through the version-agnostic seam — the only consumer of a
    * non-canonical GenerationStack. Syncs the frozen PXE to its freeze point, enumerates, and
    * builds the exit proof, all through DTOs; the adapter never sees this tree's Aztec types.
@@ -312,20 +449,7 @@ export class MigrationService {
     const { node, token } = this.params
     const { notes } = args
 
-    const frozenRoot = await portal.getFreezeArchive()
-    if (frozenRoot.equals(Fr.ZERO)) {
-      throw new Error("buildProofForNotes: portal is not frozen — call ensurePortalFrozen first")
-    }
-
-    let archive: ArchiveRef | undefined
-    for (let i = 0; !archive; i++) {
-      try {
-        archive = await resolveArchive(node, frozenRoot)
-      } catch (err) {
-        if (!args.advanceChain || i >= 9) throw err
-        await args.advanceChain()
-      }
-    }
+    const archive = await this.resolveFrozenArchive(portal, args.advanceChain)
 
     const amount = notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n)
 
