@@ -15,6 +15,7 @@ import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import { createXmtpSenderAdapter } from "../backend/xmtp/XmtpSenderAdapter"
 import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
 import { RequestStorage, type PaymentRequest } from "../utils/requestStorage"
+import { logger } from "@obsidion/front-core"
 
 export function useDeclineRequest() {
   const { rollupAddress } = useAztecContext()
@@ -30,7 +31,7 @@ export function useDeclineRequest() {
         target = await RequestStorage.findById(id)
         await RequestStorage.setStatus(id, "declined")
       } catch (err) {
-        console.warn("[requests] decline local flip failed", err)
+        logger.warn("[requests] decline local flip failed", err)
         return false
       }
       if (!target?.contactTag) return true
@@ -43,7 +44,7 @@ export function useDeclineRequest() {
           networkId: rollupAddress ?? "",
         })
       } catch (err) {
-        console.warn("[requests] request-declined signal failed", err)
+        logger.warn("[requests] request-declined signal failed", err)
       }
       return true
     },

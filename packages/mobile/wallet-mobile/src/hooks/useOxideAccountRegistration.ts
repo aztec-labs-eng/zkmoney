@@ -37,6 +37,7 @@ import {
   runOxideRegistration,
   type OxideRegistrationResult,
 } from "../platform/oxide/oxideRegistration"
+import { logger } from "@obsidion/front-core"
 
 // The bootstrap route deploys the OxideAccount and upgrades it to R1 (waiting on
 // both receipts server-side) and the paymaster sponsorship window is 180s, so a
@@ -56,7 +57,7 @@ export function useOxideAccountRegistration() {
       tag: string,
       accountOverride?: RegistrationAccount,
     ): Promise<OxideRegistrationResult> => {
-      console.log("[OxideRegistration] start", {
+      logger.log("[OxideRegistration] start", {
         tag,
         accountServiceUrl: ACCOUNT_SERVICE_URL,
         accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,

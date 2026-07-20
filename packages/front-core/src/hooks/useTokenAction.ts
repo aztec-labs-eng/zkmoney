@@ -5,6 +5,7 @@ import { useAccountContext } from "src/contexts"
 import { TokenStorage } from "src/core"
 import type { Token } from "src/types"
 import { validateAddress, validateAmount } from "src/utils"
+import { logger } from "src/utils/logger"
 
 export const useTokenAction = (tokenService: TokenService | null) => {
   const { obsidionAccount } = useAccountContext()
@@ -13,16 +14,16 @@ export const useTokenAction = (tokenService: TokenService | null) => {
   const [error, setError] = useState<string | undefined>()
 
   const addToken = async (address: string) => {
-    console.log("Adding token...", address)
+    logger.log("Adding token...", address)
     if (!tokenService) {
-      console.error("Token Service not found")
+      logger.error("Token Service not found")
       throw new Error("Token Service not available")
     }
 
     try {
       const tokenInfo = await tokenService.fetchTokenInformation()
       if (!tokenInfo) {
-        console.error("Token information not found")
+        logger.error("Token information not found")
         throw new Error("Token information not found")
       }
 
@@ -34,7 +35,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
         decimals: tokenInfo.decimals,
       })
     } catch (error) {
-      console.error("Error adding token:", error)
+      logger.error("Error adding token:", error)
       throw error
     }
   }

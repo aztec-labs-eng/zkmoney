@@ -1,6 +1,7 @@
 import { OxideManifestValidationError } from "@obsidion/core/oxide"
 
 import { AccountServiceError } from "../platform/accountService/AccountServiceClient"
+import { logger } from "@obsidion/front-core"
 
 /**
  * Map an oxide-registration failure to actionable onboarding copy. The sibling
@@ -28,7 +29,7 @@ import { AccountServiceError } from "../platform/accountService/AccountServiceCl
  * unclassified likewise falls back to that steer — never a raw diagnostic string.
  */
 export function resolveOxideRegistrationError(err: unknown): string {
-  console.warn("[Onboarding] oxide registration failed:", summarizeError(err))
+  logger.warn("[Onboarding] oxide registration failed:", summarizeError(err))
 
   if (err instanceof AccountServiceError) {
     if (err.status === 409) return AMBIGUOUS

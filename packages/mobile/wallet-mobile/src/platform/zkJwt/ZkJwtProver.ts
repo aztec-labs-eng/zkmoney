@@ -18,6 +18,7 @@ import {
 import { getZkJwtCircuitManifest } from "./zkJwtCircuit"
 import type { JwtInput } from "@obsidion/sdk"
 import type { ZkJwtProofResult } from "@obsidion/front-core"
+import { logger } from "@obsidion/front-core"
 
 export type { ZkJwtProofResult }
 
@@ -64,18 +65,18 @@ export async function proveFromJwt(jwtInput: JwtInput, caller: string): Promise<
   }
   const inputs = { jwt: serializedJwt, caller }
 
-  console.log("[ZkJwtProver] proveFromJwt — setupCircuit")
+  logger.log("[ZkJwtProver] proveFromJwt — setupCircuit")
   const circuitId = await setupCircuit(manifest)
 
   try {
-    console.log("[ZkJwtProver] generateProof")
+    logger.log("[ZkJwtProver] generateProof")
     const result: ProofResult = await generateProof(inputs, circuitId, "")
 
     const proof = result.proof.map(frToHex)
     const vkey = vkBytesToFields(result.vkBytes).map(frToHex)
     const publicInputs = result.publicInputs.map(frToHex)
 
-    console.log(
+    logger.log(
       `[ZkJwtProver] proof=${proof.length} vkey=${vkey.length} pubInputs=${publicInputs.length}`,
     )
     return { proof, vkey, publicInputs }

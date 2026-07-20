@@ -1,5 +1,6 @@
 import { AccountStorage } from "@obsidion/front-core"
 import { PasskeyIdentityMapStore } from "./PasskeyIdentityMapStore"
+import { logger } from "@obsidion/front-core"
 
 /**
  * Best-effort: bind the current account's passkey credentialId to its usertag
@@ -21,6 +22,6 @@ export async function recordPasskeyIdentityMapping(patch: {
       pubkey: webauthnData.pubkey,
     })
   } catch (err) {
-    console.warn("[PasskeyIdentityMap] failed to record mapping:", err)
+    logger.warn("[PasskeyIdentityMap] failed to record mapping:", err)
   }
 }

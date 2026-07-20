@@ -17,6 +17,7 @@ import type { OxideEnvProfile } from "@obsidion/core/types"
 import * as Device from "expo-device"
 import Constants from "expo-constants"
 import type { OpenExternalUrlKind, SecurityLevel } from "./profile/types"
+import { logger } from "@obsidion/front-core"
 
 export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"
 
@@ -55,7 +56,7 @@ const IS_BENCHMARK_BUILD =
   Constants.expoConfig?.extra?.BENCHMARK_BUILD === "true" ||
   process.env.EXPO_PUBLIC_OBSIDION_BENCHMARK_BUILD === "true"
 if (!__DEV__ && readTimingBenchFlag() && !IS_BENCHMARK_BUILD) {
-  console.warn(
+  logger.warn(
     "[TxTimingBenchmark] EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH=true is active in a Release build " +
       "that is not marked a benchmark build. The benchmark will run (per-tx overhead + report " +
       "files). This must NOT be a production/store build — unset the flag before shipping. " +

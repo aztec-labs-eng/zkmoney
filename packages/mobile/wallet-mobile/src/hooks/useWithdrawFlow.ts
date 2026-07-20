@@ -66,6 +66,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { useInFlowCancel } from "./useInFlowCancel"
+import { logger } from "@obsidion/front-core"
 
 /**
  * stage → QueueStatus mapping for the withdraw row's `detailedStatus`
@@ -324,7 +325,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         if (d) {
           const store = WithdrawalStorage.get(asyncStorageAdapter)
           void store.remove(d.localId).catch((err) => {
-            console.warn("[useWithdrawFlow] teardownPrepare remove failed:", err)
+            logger.warn("[useWithdrawFlow] teardownPrepare remove failed:", err)
           })
           TxLifecycleService.getInstance().unregisterRowSource(d.localId)
         }
@@ -384,7 +385,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       // gesture (re-tap Confirm) clears the message via setErrorMessage("")
       // at the top of submit(). The hook's auto-drain subscription
       // independently fires onAbortDrained when BB drains to clean refs.
-      console.warn(
+      logger.warn(
         "[useWithdrawFlow] cancelPreSubmitByQueueId failed; surfacing inline error:",
         err,
       )
@@ -552,7 +553,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       try {
         await lifecycle.recordPreSubmitWithdrawRow(seedRecord)
       } catch (err) {
-        console.warn("[useWithdrawFlow] failed to seed WithdrawalStorage:", err)
+        logger.warn("[useWithdrawFlow] failed to seed WithdrawalStorage:", err)
         setErrorMessage("Couldn't open a withdrawal slot — try again.")
         setStep("failed")
         pendingDraftRef.current = null
@@ -571,7 +572,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         try {
           await store.remove(draft.localId)
         } catch (removeErr) {
-          console.warn(
+          logger.warn(
             "[useWithdrawFlow] failed to remove seed record after pre-context cancel:",
             removeErr,
           )
@@ -624,7 +625,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           // Patching at Mining is fine — the row is still phase: "submitting"
           // until markMined runs.
           void store.patch(draft.localId, patch).catch((err) => {
-            console.warn("[useWithdrawFlow] detailedStatus patch failed:", err)
+            logger.warn("[useWithdrawFlow] detailedStatus patch failed:", err)
           })
         }
         provingProgress.on("stage-start", handler)
@@ -716,7 +717,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
                 ? Number(settled.blockNumber)
                 : NaN
             if (!settled?.txHash || Number.isNaN(blockNumber) || settled?.amount === undefined) {
-              console.warn("[useWithdrawFlow] detached: SDK returned incomplete settled payload", {
+              logger.warn("[useWithdrawFlow] detached: SDK returned incomplete settled payload", {
                 settled,
               })
               detachedDetailedStatusOff()
@@ -740,10 +741,10 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
                 try {
                   await tracker.watch(minedRecord)
                 } catch (trackerErr) {
-                  console.warn("[useWithdrawFlow] detached: tracker.watch failed:", trackerErr)
+                  logger.warn("[useWithdrawFlow] detached: tracker.watch failed:", trackerErr)
                   setTimeout(() => {
                     void tracker.watch(minedRecord).catch((retryErr) => {
-                      console.warn(
+                      logger.warn(
                         "[useWithdrawFlow] detached: in-session tracker retry failed:",
                         retryErr,
                       )
@@ -752,14 +753,14 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
                 }
               }
             } catch (markErr) {
-              console.warn("[useWithdrawFlow] detached: markMined failed:", markErr)
+              logger.warn("[useWithdrawFlow] detached: markMined failed:", markErr)
             }
           } catch (txPromiseErr) {
             // Mining-wait error (waitForTx timeout, node 5xx). The seed
             // record stays at phase: "submitting"; resumeAll picks up
             // on next app launch. Don't surface to UI — modal already
             // dismissed.
-            console.warn("[useWithdrawFlow] detached: mining wait failed:", txPromiseErr)
+            logger.warn("[useWithdrawFlow] detached: mining wait failed:", txPromiseErr)
           } finally {
             detachedDetailedStatusOff()
             lifecycle.unregisterRowSource(detachedDraft.localId)
@@ -777,7 +778,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           try {
             await store.remove(draft.localId)
           } catch (removeErr) {
-            console.warn(
+            logger.warn(
               "[useWithdrawFlow] failed to remove seed record after pre-dispatch abort:",
               removeErr,
             )
@@ -812,7 +813,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         // it. Mirrors the `SubmittedPendingRecordPersistError` handling
         // in usePaymentFlow.handleConfirmSend.
         if (err instanceof SubmittedPendingRecordPersistError) {
-          console.error(
+          logger.error(
             "[useWithdrawFlow] L2 burn submitted but pending-record persist failed:",
             err.message,
           )
@@ -833,7 +834,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
                 l2TxHash: observedTxHash,
               })
             } catch (patchErr) {
-              console.warn(
+              logger.warn(
                 "[useWithdrawFlow] failed to persist l2TxHash after persist error:",
                 patchErr,
               )
@@ -864,7 +865,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         //   the authoritative writer for cancel-related failure metadata
         //   (cancelReason). Letting both writers run would clobber the
         //   subscriber's `cancelReason` with a generic error message.
-        console.warn("[useWithdrawFlow] exitToL1Private failed:", err)
+        logger.warn("[useWithdrawFlow] exitToL1Private failed:", err)
         const message = err instanceof Error ? err.message : "Withdrawal failed to sign."
         const liveTxHash = pendingDraftRef.current?.l2TxHash
         const raceClaimed = liveTxHash !== undefined && lifecycle.isRaceInPrep(liveTxHash)
@@ -882,7 +883,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           try {
             await store.remove(draft.localId)
           } catch (removeErr) {
-            console.warn("[useWithdrawFlow] failed to remove orphaned seed record:", removeErr)
+            logger.warn("[useWithdrawFlow] failed to remove orphaned seed record:", removeErr)
           }
           // Pre-sign error never landed an L2 burn → this row terminates
           // immediately and the cross-store cancel router has nothing to
@@ -906,7 +907,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
               ...(observedTxHash ? { l2TxHash: observedTxHash } : {}),
             })
           } catch (patchErr) {
-            console.warn("[useWithdrawFlow] failed to mark failed seed record:", patchErr)
+            logger.warn("[useWithdrawFlow] failed to mark failed seed record:", patchErr)
           }
         }
         setErrorMessage(message)
@@ -1013,7 +1014,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         setStep("sending")
         setErrorMessage("")
       } catch (err) {
-        console.warn("[useWithdrawFlow] check-again failed:", err)
+        logger.warn("[useWithdrawFlow] check-again failed:", err)
         setErrorMessage(
           err instanceof Error ? err.message : "Couldn't re-check the withdrawal.",
         )

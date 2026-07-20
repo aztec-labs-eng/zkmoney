@@ -56,6 +56,7 @@ import { TokenServiceVerifierAdapter } from "./TokenServiceVerifierAdapter"
 import { XmtpClientManager } from "./XmtpClientManager"
 import { XmtpIdentityService } from "./XmtpIdentityService"
 import { XmtpInboxReceiverDriver, type CurrentAccountInfo } from "./XmtpInboxReceiverDriver"
+import { logger } from "@obsidion/front-core"
 
 interface Props {
   asyncStorage: IStorageAdapter
@@ -122,7 +123,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         if (!secret || cancelled) return
         const result = await new XmtpIdentityService().prepareXmtpIdentity(secret)
       } catch (err) {
-        console.warn("[XmtpInboxReceiverDriverMount] warm-start XMTP bootstrap failed:", err)
+        logger.warn("[XmtpInboxReceiverDriverMount] warm-start XMTP bootstrap failed:", err)
       }
     })()
     return () => {
@@ -208,8 +209,8 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       // and there's no breadcrumb explaining why.
       const receiverLogger = {
         warn: (message: string, context?: Record<string, unknown>) => {
-          if (context) console.warn(message, context)
-          else console.warn(message)
+          if (context) logger.warn(message, context)
+          else logger.warn(message)
         },
       }
 
@@ -342,7 +343,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
 
         await driver.start()
         void driver.startStream()
-        console.log("[XmtpDriverMount] driver started")
+        logger.log("[XmtpDriverMount] driver started")
 
         // Drain the connect-back retry outbox now that XMTP is ready — an
         // offline scan may have queued a connect-back whose send failed — and
@@ -352,8 +353,8 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
           void flushPendingConnectBacks(
             PendingConnectBackStorage.get(asyncStorage),
             { sendConnectBack: (peer, content) => manager.sendConnectBack(peer, content) },
-            { log: (m, ...a) => console.warn(m, ...a) },
-          ).catch((err) => console.warn("[XmtpDriverMount] connect-back flush failed", err))
+            { log: (m, ...a) => logger.warn(m, ...a) },
+          ).catch((err) => logger.warn("[XmtpDriverMount] connect-back flush failed", err))
         }
         flushOutbox()
 
@@ -385,7 +386,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       } catch (err) {
         // Reset so the next subscribe-fire (or remount) retries cleanly.
         driverStarted = false
-        console.warn("[XmtpDriverMount] ensureDriver threw", err)
+        logger.warn("[XmtpDriverMount] ensureDriver threw", err)
       }
     }
 
@@ -428,7 +429,7 @@ async function loadSecretWithRetry<T>(
       const value = await ref.current()
       if (value) return value
     } catch (err) {
-      console.warn("[XmtpDriverMount] getSecretKey threw on attempt", attempt, err)
+      logger.warn("[XmtpDriverMount] getSecretKey threw on attempt", attempt, err)
     }
     if (attempt === delaysMs.length) break
     await new Promise<void>((resolve) => setTimeout(resolve, delaysMs[attempt]))

@@ -10,6 +10,7 @@ import {
   type AppNotificationEntry,
   type ResolvedNotificationTarget,
 } from "../platform/notifications"
+import { logger } from "@obsidion/front-core"
 
 function isResolvedTxDetail(
   target: ResolvedNotificationTarget,
@@ -78,20 +79,20 @@ export function useHomeAppNotifications({
         const marked = await notificationStore.markRead(id)
         const entry = notification ?? marked
         if (!entry) {
-          console.warn("[Home] Notification tap missing entry:", id)
+          logger.warn("[Home] Notification tap missing entry:", id)
           return
         }
 
         const resolved = resolveNotificationTarget(entry, { transactions })
         if (!resolved) {
-          console.warn("[Home] Notification target could not be resolved:", {
+          logger.warn("[Home] Notification target could not be resolved:", {
             id,
             target: entry.target,
           })
           return
         }
         if (!isResolvedTxDetail(resolved)) {
-          console.warn("[Home] Notification target resolved to unsupported action:", {
+          logger.warn("[Home] Notification target resolved to unsupported action:", {
             id,
             target: entry.target,
             resolved,
@@ -101,7 +102,7 @@ export function useHomeAppNotifications({
 
         openTxDetail(resolved.detail)
       })().catch((err) => {
-        console.warn("[Home] Notification tap failed:", err)
+        logger.warn("[Home] Notification tap failed:", err)
       })
     },
     [appNotifications, notificationStore, openTxDetail, transactions],
@@ -109,7 +110,7 @@ export function useHomeAppNotifications({
 
   const handleMarkAsRead = useCallback(() => {
     void notificationStore.markAllRead().catch((err) => {
-      console.warn("[Home] Mark as read failed:", err)
+      logger.warn("[Home] Mark as read failed:", err)
     })
   }, [notificationStore])
 

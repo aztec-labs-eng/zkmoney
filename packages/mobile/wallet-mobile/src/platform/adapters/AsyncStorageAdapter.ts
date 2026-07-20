@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import type { IStorageAdapter } from "@obsidion/front-core"
+import { logger } from "@obsidion/front-core"
 
 export class AsyncStorageAdapter implements IStorageAdapter {
   private memoryFallback = new Map<string, string>()
@@ -31,7 +32,7 @@ export class AsyncStorageAdapter implements IStorageAdapter {
     try {
       return await AsyncStorage.getItem(key)
     } catch (error) {
-      console.error("AsyncStorage getItem error:", error)
+      logger.error("AsyncStorage getItem error:", error)
       // Fall back to memory
       this.useMemoryFallback = true
       return this.memoryFallback.get(key) ?? null
@@ -49,7 +50,7 @@ export class AsyncStorageAdapter implements IStorageAdapter {
     try {
       await AsyncStorage.setItem(key, value)
     } catch (error) {
-      console.error("AsyncStorage setItem error, falling back to memory:", error)
+      logger.error("AsyncStorage setItem error, falling back to memory:", error)
       // Fall back to memory
       this.useMemoryFallback = true
       this.memoryFallback.set(key, value)
@@ -67,7 +68,7 @@ export class AsyncStorageAdapter implements IStorageAdapter {
     try {
       await AsyncStorage.removeItem(key)
     } catch (error) {
-      console.error("AsyncStorage removeItem error, falling back to memory:", error)
+      logger.error("AsyncStorage removeItem error, falling back to memory:", error)
       this.useMemoryFallback = true
       this.memoryFallback.delete(key)
     }
@@ -85,7 +86,7 @@ export class AsyncStorageAdapter implements IStorageAdapter {
       await AsyncStorage.clear()
       this.memoryFallback.clear()
     } catch (error) {
-      console.error("AsyncStorage clear error, falling back to memory:", error)
+      logger.error("AsyncStorage clear error, falling back to memory:", error)
       this.useMemoryFallback = true
       this.memoryFallback.clear()
     }

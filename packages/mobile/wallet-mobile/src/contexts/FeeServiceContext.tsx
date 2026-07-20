@@ -17,6 +17,7 @@ import { ClientFeeService, ContractService, DEFAULT_CONTRACTS } from "@obsidion/
 import { SponsorZkFeeProvider, SimulatorFeeProvider } from "../platform"
 import { useEnrollment } from "./EnrollmentContext"
 import { USE_SPONSOR_FPC } from "../config"
+import { logger } from "@obsidion/front-core"
 
 export function FeeServiceProvider({ children }: { children: React.ReactNode }) {
   const { obsidionWallet } = useAztecContext()
@@ -37,7 +38,7 @@ export function FeeServiceProvider({ children }: { children: React.ReactNode }) 
         )
         if (fpcAddress) {
           feeService.setSponsorZkProvider(new SimulatorFeeProvider(fpcAddress))
-          console.log(
+          logger.log(
             "[FeeService] USE_SPONSOR_FPC mode — using sponsorFPC at",
             fpcAddress.toString(),
           )

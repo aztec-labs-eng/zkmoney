@@ -121,6 +121,7 @@ export interface RequestReceiverLike {
   process(input: { content: AztecPaymentRequestContent }): Promise<RequestReceiveStatus>
 }
 import { type AztecSendTransferContent, type AztecPaymentRequestContent } from "@obsidion/sdk"
+import { logger } from "@obsidion/front-core"
 
 const POLL_INTERVAL_MS = 5_000
 const VERIFIER_BUDGET_PER_CYCLE = 50
@@ -1238,19 +1239,19 @@ export class XmtpInboxReceiverDriver {
 
   private warn(...args: unknown[]): void {
     if (this.opts.logger) this.opts.logger.warn("[XmtpInboxReceiverDriver]", ...args)
-    else console.warn("[XmtpInboxReceiverDriver]", ...args)
+    else logger.warn("[XmtpInboxReceiverDriver]", ...args)
   }
 
   private info(...args: unknown[]): void {
     if (this.opts.logger) this.opts.logger.log("[XmtpInboxReceiverDriver]", ...args)
-    else console.log("[XmtpInboxReceiverDriver]", ...args)
+    else logger.log("[XmtpInboxReceiverDriver]", ...args)
   }
 
   /** No-op when `opts.debug` is false. */
   private debug(...args: unknown[]): void {
     if (!this.debugEnabled) return
     if (this.opts.logger) this.opts.logger.log("[XmtpInboxReceiverDriver]", ...args)
-    else console.log("[XmtpInboxReceiverDriver]", ...args)
+    else logger.log("[XmtpInboxReceiverDriver]", ...args)
   }
 }
 

@@ -13,6 +13,7 @@
  */
 
 import type { RequestBroadcaster } from "@obsidion/front-core"
+import { logger as defaultLogger } from "@obsidion/front-core"
 
 import type { PaymentRequest } from "../../utils/requestStorage"
 
@@ -36,7 +37,7 @@ export interface RequestDeliveryDeps {
 export function createRequestAnnounce(
   deps: RequestDeliveryDeps,
 ): (request: PaymentRequest) => Promise<void> {
-  const logger = deps.logger ?? console
+  const logger = deps.logger ?? defaultLogger
   return async (request: PaymentRequest): Promise<void> => {
     // Link requests have no contact to announce to — they are fulfilled by the
     // link opener, and the outgoing row is persisted directly by the link flow.

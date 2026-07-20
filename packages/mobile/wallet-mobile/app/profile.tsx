@@ -44,6 +44,7 @@ import { maskedEmail } from "../src/profile/maskedEmail"
 import { PROFILE_EXTERNAL_URLS } from "../src/config"
 import { useBottomSheet } from "../src/contexts/BottomSheetContext"
 import type { UserProfileSettings } from "../src/profile/types"
+import { logger } from "@obsidion/front-core"
 
 // ─── Route ──────────────────────────────────────────────────────────────────
 // `UserProfileProvider` is mounted at `(tabs)/_layout.tsx` so every tab
@@ -144,7 +145,7 @@ function ProfileTabContent() {
     try {
       await Share.share({ message: handshakeQr.payload })
     } catch (error) {
-      console.warn("[Profile] qr-share failed", error)
+      logger.warn("[Profile] qr-share failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -164,7 +165,7 @@ function ProfileTabContent() {
     try {
       await Clipboard.setStringAsync(handshakeQr.payload)
     } catch (error) {
-      console.warn("[Profile] qr-copy failed", error)
+      logger.warn("[Profile] qr-copy failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -172,7 +173,7 @@ function ProfileTabContent() {
     (payload: string) => {
       setQrVisible(false)
       void qrHandshake.scan(payload).catch((err) => {
-        console.warn("[Profile] qr-scan failed", err)
+        logger.warn("[Profile] qr-scan failed", err)
       })
     },
     [qrHandshake],

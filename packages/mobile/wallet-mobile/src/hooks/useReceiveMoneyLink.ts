@@ -21,6 +21,7 @@ import { encodeRequestInline, parseEscrowAmount, useAztecContext } from "@obsidi
 
 import { RequestStorage } from "../utils/requestStorage"
 import { TOKEN_DECIMALS } from "../wallet/config"
+import { logger } from "@obsidion/front-core"
 
 export type ReceiveLinkStep = "form" | "result"
 
@@ -80,7 +81,7 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
             amountAtomic = escrow.atomic.toString()
           }
         } catch {
-          console.warn("[ReceiveMoneyLink] invalid amount — cannot mint link:", amount)
+          logger.warn("[ReceiveMoneyLink] invalid amount — cannot mint link:", amount)
           return
         }
       }
@@ -92,7 +93,7 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
       // The fragment must carry a network id; bail rather than mint a link that
       // can't be decoded (the account/node context is normally hydrated here).
       if (!rollupAddress) {
-        console.warn("[ReceiveMoneyLink] no rollup id yet — cannot mint request link")
+        logger.warn("[ReceiveMoneyLink] no rollup id yet — cannot mint request link")
         return
       }
 
@@ -125,7 +126,7 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
         note,
         expiresAt,
         networkId: rollupAddress,
-      }).catch((err) => console.warn("[ReceiveMoneyLink] persist link request failed:", err))
+      }).catch((err) => logger.warn("[ReceiveMoneyLink] persist link request failed:", err))
 
       setLinkUrl(`https://paylink.zk.money/request#${fragment}`)
       setLinkDisplay("paylink.zk.money/request")
@@ -151,7 +152,7 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
     try {
       await Clipboard.setStringAsync(linkUrl)
     } catch (err) {
-      console.warn("[ReceiveMoneyLink] Clipboard copy failed:", err)
+      logger.warn("[ReceiveMoneyLink] Clipboard copy failed:", err)
     }
   }, [linkUrl])
 
@@ -160,7 +161,7 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
     try {
       await Share.share({ message: linkUrl })
     } catch (err) {
-      console.warn("[ReceiveMoneyLink] Share failed:", err)
+      logger.warn("[ReceiveMoneyLink] Share failed:", err)
     }
   }, [linkUrl])
 

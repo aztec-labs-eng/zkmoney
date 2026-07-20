@@ -3,6 +3,7 @@
 // orchestration all consume these through the shared `useLazyPrepare` hook.
 // See DESIGN.md §3.7.
 import { readTimingBenchFlag } from "@obsidion/sdk"
+import { logger } from "@obsidion/front-core"
 
 /**
  * Max time a speculative prepare holds the anchor pin while the confirm surface
@@ -41,5 +42,5 @@ export function fingerprint(...parts: string[]): string {
 
 /** Bench-gated `[LazySim]` log; no-op unless EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH. */
 export function lazyLog(msg: string): void {
-  if (LAZY_TIMING_BENCH) console.log("[LazySim] " + msg)
+  if (LAZY_TIMING_BENCH) logger.log("[LazySim] " + msg)
 }

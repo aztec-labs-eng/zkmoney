@@ -29,6 +29,7 @@ import {
   type SipaK1Point,
 } from "@obsidion/front-core"
 import { encodeRecoverErc20Call } from "@obsidion/sdk"
+import { logger } from "@obsidion/front-core"
 
 export interface SipaRecoveryDeps {
   record: Pick<
@@ -86,16 +87,16 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
     nonce: `0x${nonce.toString("hex")}` as Hex,
   })
 
-  console.log(
+  logger.log(
     `[sipaRecovery] recovering ${record.sipaAddress.slice(0, 10)}… → ${deps.target.slice(0, 10)}… (awaiting wallet signature)`,
   )
   const hash = await deps.sendTransaction(call.to, call.data)
-  console.log(`[sipaRecovery] recovery tx ${hash} sent — awaiting receipt`)
+  logger.log(`[sipaRecovery] recovery tx ${hash} sent — awaiting receipt`)
   const confirmed = await deps.waitForReceipt(hash)
   if (!confirmed) {
     throw new Error(`recovery transaction ${hash} reverted`)
   }
   await deps.store.upsert(record.sipaAddress, { phase: "recovered", recoveryTxHash: hash })
-  console.log(`[sipaRecovery] recovered ${record.sipaAddress.slice(0, 10)}… in tx ${hash}`)
+  logger.log(`[sipaRecovery] recovered ${record.sipaAddress.slice(0, 10)}… in tx ${hash}`)
   return hash
 }

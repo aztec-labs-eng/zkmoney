@@ -17,6 +17,7 @@ import {
   type QRHandshakeScanResult,
   type ReentrancyGuard,
 } from "./useQRHandshakeScan.core"
+import { logger } from "@obsidion/front-core"
 
 export {
   runQRHandshakeScan,
@@ -136,7 +137,7 @@ export function useQRHandshakeScan({
                 throw e // transport (RPC / network) → core fails open (proceeds unverified)
               }
             },
-            log: (msg, ...args) => console.log(msg, ...args),
+            log: (msg, ...args) => logger.log(msg, ...args),
           })
         } finally {
           setBusy(false)
@@ -182,7 +183,7 @@ export function useQRHandshakeScan({
           // circuited is a silent no-op — never surface it to the user.
           if (result.message === ERR_SCAN_IN_FLIGHT) break
           if (onError) onError(result.message)
-          else console.warn("[useQRHandshakeScan]", result.message)
+          else logger.warn("[useQRHandshakeScan]", result.message)
           break
       }
 

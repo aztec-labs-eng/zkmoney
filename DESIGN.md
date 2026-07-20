@@ -744,6 +744,7 @@ Consumers of the canonical parser:
   `provider:address` thread.
 - **React hooks:** thin wrappers over the storage and services, used identically from any React
   surface.
+- **Logging:** front-core and wallet-mobile code logs through the shared `logger` (`front-core/src/utils/logger.ts`, exported from the package root) — never `console` directly, because on iOS console output reaches the globally-readable system log (os_log, sysdiagnose, debug-cable capture), a surface that must never see key material. `logger.log/info/debug/warn` are gated by a runtime flag defaulting to `__DEV__` (silent in RN release bundles, on under web/node/vitest; `setLoggingEnabled` overrides); `logger.error` always emits so real failures reach release crash logs. Defense in depth: release Metro bundles strip remaining `console.*` calls — ours or a dependency's — via `babel-plugin-transform-remove-console` (`error` excluded) in `wallet-mobile/babel.config.js`, so a future stray `console.log` cannot ship. `wallet-mobile/src/polyfills.ts` is the one deliberate exception (it patches `console` itself before anything loads).
 - **Paylink create-result contract:** `usePaylink.createDirectPaylink` /
   `usePaylinkEmail.createEmailPaylink` carry submit evidence on the generic-failure path. A
   _post-submit_ create failure (the deploy tx is already on-chain because `createPaylinkContract`

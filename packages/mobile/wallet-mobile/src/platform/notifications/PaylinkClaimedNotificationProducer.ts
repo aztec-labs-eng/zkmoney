@@ -29,6 +29,7 @@ import {
   type NotificationTargetRegistry,
   type ResolvedNotificationTarget,
 } from "./notificationTargetRegistry"
+import { logger } from "@obsidion/front-core"
 
 const PRODUCER_ID = "paylinkClaimed"
 const RECONCILIATION_WINDOW_MS = 24 * 60 * 60 * 1000
@@ -140,7 +141,7 @@ export class PaylinkClaimedNotificationProducer implements NotificationProducer 
     try {
       transactions = await this.opts.accountTransactions()
     } catch (err) {
-      console.warn("[PaylinkClaimedNotificationProducer] account read failed:", err)
+      logger.warn("[PaylinkClaimedNotificationProducer] account read failed:", err)
       return null
     }
     if (!transactions) return null
@@ -161,7 +162,7 @@ export class PaylinkClaimedNotificationProducer implements NotificationProducer 
         notificationInputForPaylinkClaim(tx, this.now()),
       )
     } catch (err) {
-      console.warn("[PaylinkClaimedNotificationProducer] createIfAbsent failed:", err)
+      logger.warn("[PaylinkClaimedNotificationProducer] createIfAbsent failed:", err)
     }
   }
 
@@ -170,7 +171,7 @@ export class PaylinkClaimedNotificationProducer implements NotificationProducer 
     try {
       transactions = await this.opts.accountTransactions()
     } catch (err) {
-      console.warn("[PaylinkClaimedNotificationProducer] reconciliation read failed:", err)
+      logger.warn("[PaylinkClaimedNotificationProducer] reconciliation read failed:", err)
       return
     }
     if (!transactions || transactions.length === 0) return

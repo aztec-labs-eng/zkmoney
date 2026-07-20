@@ -34,6 +34,7 @@ import type {
   TransferEventClaimsEnvelope,
   VerifiedTransferEvent,
 } from "@obsidion/front-core"
+import { logger } from "@obsidion/front-core"
 
 export class TokenServiceVerifierAdapter implements ITokenTransferVerifier {
   constructor(private readonly tokenService: TokenService, private wallet: ObsidionWallet) {}
@@ -71,7 +72,7 @@ export class TokenServiceVerifierAdapter implements ITokenTransferVerifier {
       try {
         await this.wallet.pxe.registerSender(sdkClaims.sender)
       } catch (err) {
-        console.warn(
+        logger.warn(
           "[TokenServiceVerifierAdapter] registerSender failed; verify will still run but the event may not surface in this PXE scope",
           err,
         )

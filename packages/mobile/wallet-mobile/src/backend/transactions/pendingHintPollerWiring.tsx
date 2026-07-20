@@ -38,6 +38,7 @@ import { XmtpClientManager } from "../xmtp/XmtpClientManager"
 import { createXmtpSenderAdapter } from "../xmtp/XmtpSenderAdapter"
 import { getOrCreateHintStore } from "./sharedHintStore"
 import { getOrCreateBroadcastQueue } from "./sharedBroadcastQueue"
+import { logger } from "@obsidion/front-core"
 
 interface Props {
   asyncStorage: IStorageAdapter
@@ -123,7 +124,7 @@ export function PendingHintPollerMount({ asyncStorage }: Props): null {
               },
             })
             .catch((err) => {
-              console.warn("[PendingHintPollerMount] notification create failed:", err)
+              logger.warn("[PendingHintPollerMount] notification create failed:", err)
             })
         }
 
@@ -169,7 +170,7 @@ export function PendingHintPollerMount({ asyncStorage }: Props): null {
 
         // Drain on startup — covers crashes mid-broadcast.
         await queue.drain(accountAddress, networkId).catch((err) => {
-          console.warn("[PendingHintPollerMount] initial drain failed:", err)
+          logger.warn("[PendingHintPollerMount] initial drain failed:", err)
         })
 
         // The effect may have torn down while we awaited startup; bail before
@@ -199,13 +200,13 @@ export function PendingHintPollerMount({ asyncStorage }: Props): null {
                 await poller.tickNow()
                 await queue.drain(accountAddress, networkId)
               } catch (err) {
-                console.warn("[PendingHintPollerMount] resume failed:", err)
+                logger.warn("[PendingHintPollerMount] resume failed:", err)
               }
             })()
           }
         })
       } catch (err) {
-        console.warn("[PendingHintPollerMount] start failed:", err)
+        logger.warn("[PendingHintPollerMount] start failed:", err)
       }
     })()
 

@@ -4,6 +4,7 @@ import type {
   OutgoingBroadcastQueue,
   TransferBroadcaster,
 } from "@obsidion/front-core"
+import { logger as defaultLogger } from "@obsidion/front-core"
 
 /**
  * Resolved payload from `tokenService.sendToken(...).txPromise`. The public
@@ -63,7 +64,7 @@ export function broadcastSendResult(args: BroadcastSendResultArgs): void {
     memo,
     queue,
     accountAddress,
-    logger = console,
+    logger = defaultLogger,
   } = args
 
   const txHash = sendResolved.txHash

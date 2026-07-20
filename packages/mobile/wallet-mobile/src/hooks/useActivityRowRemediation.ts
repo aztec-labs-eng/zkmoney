@@ -49,6 +49,7 @@ import {
   type TxRaceTerminalState,
   type TxRaceTransitionalSignal,
 } from "@obsidion/proving-progress"
+import { logger } from "@obsidion/front-core"
 
 // pre-submit Cancel is no longer surfaced through the
 // activity-row sheet — the in-flow modal owns it. The `PRE_SUBMIT_STATUSES`
@@ -263,7 +264,7 @@ export function useActivityRowRemediation(
     if (localInFlight !== null) {
       // Mutual-exclusion / mid-flight defensive guard. UI should already
       // disable the button, but a race could still slip through.
-      console.warn("[Cancel] BAIL: localInFlight is set", { localInFlight })
+      logger.warn("[Cancel] BAIL: localInFlight is set", { localInFlight })
       return
     }
 
@@ -277,7 +278,7 @@ export function useActivityRowRemediation(
     // `liveTxHash` should be set as soon as the user can see MINING.
     const liveTxHash = row.synthRow?.txHash ?? originalTxHash
     if (!liveTxHash || liveTxHash === row.synthRow?.queueId) {
-      console.error("[Cancel] BAIL: liveTxHash is empty or equals queueId", {
+      logger.error("[Cancel] BAIL: liveTxHash is empty or equals queueId", {
         liveTxHash,
         queueId: row.synthRow?.queueId,
       })
@@ -359,7 +360,7 @@ export function useActivityRowRemediation(
       )
     })
     if (recordExists === undefined) {
-      console.error("[Cancel] BAIL: pending record not landed within 5s", { liveTxHash })
+      logger.error("[Cancel] BAIL: pending record not landed within 5s", { liveTxHash })
       setError({
         reason: "no-pending-record",
         message: "tx submit not yet confirmed — try again in a moment",
@@ -377,7 +378,7 @@ export function useActivityRowRemediation(
         | { skipped: "already-mined" }
         | { provenCancelTx: unknown; cancelTxHash: string }
     } catch (err) {
-      console.error("[Cancel] proveCancel THREW", {
+      logger.error("[Cancel] proveCancel THREW", {
         message: err instanceof Error ? err.message : String(err),
         name: err instanceof Error ? err.name : undefined,
       })
@@ -419,7 +420,7 @@ export function useActivityRowRemediation(
         )
       }
     } catch (err) {
-      console.error("[Cancel] startRace THREW", {
+      logger.error("[Cancel] startRace THREW", {
         message: err instanceof Error ? err.message : String(err),
       })
       setError({

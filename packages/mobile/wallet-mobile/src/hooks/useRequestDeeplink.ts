@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react"
 import { Linking } from "react-native"
 import { canonicalRequestUrl, isPaylinkUrl } from "../utils/paylinkUrl"
+import { logger } from "@obsidion/front-core"
 
 /**
  * Listens for inbound payment-**request** deeplinks — both shapes:
@@ -31,7 +32,7 @@ export function useRequestDeeplink(onRequest: (url: string) => void): void {
 
     void Linking.getInitialURL()
       .then(handle)
-      .catch((err) => console.warn("[useRequestDeeplink] getInitialURL failed:", err))
+      .catch((err) => logger.warn("[useRequestDeeplink] getInitialURL failed:", err))
 
     const sub = Linking.addEventListener("url", ({ url }) => handle(url))
 
