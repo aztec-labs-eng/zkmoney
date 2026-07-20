@@ -168,13 +168,14 @@ if (!tsc) {
 // the submodule tree (untracked); cleaner than editing the vendored tsconfig.
 //
 // EXTRA_EXCLUDES drops files that pull in an @oxide package we deliberately
-// don't build. oxide-client's sipa.ts wraps the SIPABroadcaster L2 contract
-// from @oxide/noir-contracts.js — a generated package we don't vendor, and the
-// SIPA deposit path is frozen here — and the barrel index.ts re-exports
-// sipa.js, so both drop out. Consumers import oxide-client via subpaths
-// (remote_signer.js, token_operations_collector.js, …), never the barrel.
+// don't build. oxide-client's broadcaster.ts wraps the SIPABroadcaster L2
+// contract from @oxide/noir-contracts.js — a generated package we don't
+// vendor (the wallet types that contract itself via @obsidion/contracts) —
+// and the barrel index.ts re-exports it, so both drop out. Consumers import
+// oxide-client via subpaths (remote_signer.js,
+// token_operations_collector.js, …), never the barrel.
 const EXTRA_EXCLUDES = {
-  "oxide-client": ["src/sipa.ts", "src/index.ts"],
+  "oxide-client": ["src/broadcaster.ts", "src/index.ts"],
 }
 
 function writeBuildConfig(pkgDir, pkg) {
