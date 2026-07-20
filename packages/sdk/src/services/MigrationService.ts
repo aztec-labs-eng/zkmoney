@@ -16,6 +16,7 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { type ArchiveRef, resolveArchive } from "@oxide/oxide-client/archive_ref.js"
 import * as frozenDepositApi from "@oxide/oxide-client/frozen_deposit.js"
 import * as frozenNotesApi from "@oxide/oxide-client/frozen_notes.js"
+import * as unprocessedDepositApi from "@oxide/oxide-client/unprocessed_deposit.js"
 import { deposit as l1Deposit } from "@oxide/oxide-client/l1_operations.js"
 import type {
   NullificationEffectData,
@@ -74,6 +75,18 @@ type FrozenNotesPortal = {
     amount: bigint,
     processorTip: bigint,
     siloedNullifier: Fr,
+    proof: Buffer,
+    teeSignature: { toString(): string },
+    options?: PortalWriteOptions,
+  ): Promise<unknown>
+  refundUnprocessedDeposit?(
+    recipient: EthAddress,
+    amount: bigint,
+    processorTip: bigint,
+    siloedNullifier: Fr,
+    messageHash: Fr,
+    messageLeafIndex: bigint,
+    inboxSiblingPath: Fr[],
     proof: Buffer,
     teeSignature: { toString(): string },
     options?: PortalWriteOptions,
@@ -300,6 +313,102 @@ export class MigrationService {
         l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
         l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
         messageKey: args.messageKey,
+        messageLeafIndex: args.messageLeafIndex,
+      },
+    )
+    return { proof, finalization }
+  }
+
+  /**
+   * Exit a deposit whose message was never absorbed into PROVEN history (see DESIGN.md §3.4).
+   * The circuit proves the leaf slot lies beyond the frozen tree's absorption boundary, so unlike
+   * {@link exitFrozenDeposit} there is no `messageKey` inclusion witness — but the L1 submit needs
+   * `inboxSiblingPath` (an L1 inbox membership proof), which is INJECTED like every other input.
+   * When `messageKey` is provided, a cheap pre-proof guard rejects a proven-absorbed message
+   * before proving begins (that case belongs to the frozen-deposit flavor).
+   */
+  async exitUnprocessedDeposit(args: {
+    l1Recipient: EthAddress
+    amount: bigint
+    processorTip?: bigint
+    messageSecret: Fr
+    l2Recipient: AztecAddress
+    l2RecipientAddressPreimage: CompleteAddress
+    l2RecipientMasterTaggingSecretKey: GrumpkinScalar
+    messageLeafIndex: bigint
+    inboxSiblingPath: Fr[]
+    messageKey?: Fr
+    advanceChain?: () => Promise<void>
+  }): Promise<{ amount: bigint }> {
+    const { proof, finalization } = await this.buildUnprocessedRefundProof(args)
+    const p = this.exit.portal
+    if (typeof p.refundUnprocessedDeposit !== "function") {
+      throw new Error("MigrationService: portal wrapper cannot submit unprocessed-deposit refunds")
+    }
+    await p.refundUnprocessedDeposit(
+      args.l1Recipient,
+      args.amount,
+      args.processorTip ?? 0n,
+      finalization.siloedNullifier,
+      finalization.messageHash,
+      args.messageLeafIndex,
+      args.inboxSiblingPath,
+      proof,
+      finalization.signature,
+      { waitForReceipt: true },
+    )
+    return { amount: args.amount }
+  }
+
+  /**
+   * Build tail for the unprocessed-deposit refund: read-only. The guard runs before the (real,
+   * minutes-long) proof: a message with a membership witness at the freeze anchor is
+   * proven-absorbed and must go through the frozen-deposit flavor instead.
+   */
+  private async buildUnprocessedRefundProof(args: {
+    l1Recipient: EthAddress
+    amount: bigint
+    processorTip?: bigint
+    messageSecret: Fr
+    l2Recipient: AztecAddress
+    l2RecipientAddressPreimage: CompleteAddress
+    l2RecipientMasterTaggingSecretKey: GrumpkinScalar
+    messageLeafIndex: bigint
+    messageKey?: Fr
+    advanceChain?: () => Promise<void>
+  }): Promise<{
+    proof: Buffer
+    finalization: { siloedNullifier: Fr; messageHash: Fr; signature: { toString(): string } }
+  }> {
+    const { portal, teeSigner } = this.exit
+    const { node } = this.params
+
+    const archive = await this.resolveFrozenArchive(portal, args.advanceChain)
+
+    if (args.messageKey) {
+      const anchorBlockHash = await (archive as any).checkpointEndBlock.hash()
+      const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, args.messageKey)
+      if (witness) {
+        throw new Error(
+          `exitUnprocessedDeposit: message ${args.messageKey.toString()} is proven-absorbed at the freeze anchor — use the frozen-deposit refund`,
+        )
+      }
+    }
+
+    const { proof, finalization } = await unprocessedDepositApi.buildUnprocessedDepositRefundProof(
+      portal as any,
+      {
+        node,
+        signer: teeSigner,
+        l2Token: this.params.token.address,
+        frozenArchive: archive,
+        l1Recipient: args.l1Recipient,
+        amount: args.amount,
+        processorTip: args.processorTip ?? 0n,
+        messageSecret: args.messageSecret,
+        l2Recipient: args.l2Recipient,
+        l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
+        l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
         messageLeafIndex: args.messageLeafIndex,
       },
     )
