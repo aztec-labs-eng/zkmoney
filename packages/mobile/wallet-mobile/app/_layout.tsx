@@ -16,6 +16,8 @@ import {
   useStorageContext,
   AccountStorage,
   ActivityFeed,
+  ChainTipWatcher,
+  ConfirmationTracker,
   SIPADepositStore,
   WithdrawalStorage,
   WithdrawalTrackingService,
@@ -25,10 +27,12 @@ import {
   PendingTxStore,
   ZkJwtStorage,
   TestAlphaAuthService,
+  connectReconcileToWatcher,
   createOxideTeeSignerSource,
   generationStorePrefix,
   manifestCanonicalVersion,
   prePrefixLineageVersion,
+  runReorgReconcilePass,
   type TeeSignerSource,
 } from "@obsidion/front-core"
 
@@ -39,7 +43,7 @@ import { GENERATIONS } from "@obsidion/core/constants"
 import type { GenerationManifestEntry } from "@obsidion/core/types"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
-import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsidion/sdk"
+import { ContractService, Network, L1WithdrawalFinalizationReader, syncPXE } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { createPublicClient, http } from "viem"
 import { resolveWithdrawalWiring } from "../src/wallet/withdrawalWiring"
@@ -465,6 +469,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         <FeeServiceProvider>
           <TxLifecycleBoot />
           <WithdrawalTrackingBoot />
+          <ReorgBoot />
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
               <RefundFlowProvider>
@@ -819,6 +824,161 @@ function WithdrawalTrackingBoot() {
       trackerRef.current?.resumeAll().catch((err) => {
         logger.warn("[_layout.tsx] WithdrawalTrackingService.resumeAll failed:", err)
       })
+    })
+    return () => {
+      subscription.remove()
+    }
+  }, [])
+
+  return null
+}
+
+/**
+ * Boot-wires the reorg layer: ChainTipWatcher + ConfirmationTracker singletons over
+ * structural node adapters, the reconcile pass on boot / foreground / deep-reorg, the
+ * PXE-anchor regression producer (R6), and the generation-freeze stand-down (R20 —
+ * rollupVersion vs the manifest-canonical generation, the same source detectGenerations
+ * reads; checked once per reconcile run). Paylink-claim and SIPA-sweep L1 re-checks are
+ * NOT wired here — their own mounts already re-run on boot and foreground.
+ */
+function ReorgBoot() {
+  const { obsidionWallet } = useAztecContext()
+  const watcherRef = useRef<ChainTipWatcher | null>(null)
+  const trackerRef = useRef<ConfirmationTracker | null>(null)
+  const runReconcileRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    if (!obsidionWallet) return
+    let cancelled = false
+    const unsubs: Array<() => void> = []
+
+    // Structural adapters: front-core is @aztec-free, so branded node types are
+    // converted to plain numbers/strings here. Receipt hash conversion mirrors
+    // TxLifecycleBoot's TxHash.fromString probe.
+    const tipNode = {
+      getBlockNumber: async () => Number(await obsidionWallet.node.getBlockNumber()),
+      getBlockHeader: async (n: number) => {
+        const block = await obsidionWallet.node.getBlock(
+          n as Parameters<typeof obsidionWallet.node.getBlock>[0],
+        )
+        if (!block) return undefined
+        return {
+          number: Number(block.number),
+          hash: block.hash?.toString?.() ?? String(block.hash),
+        }
+      },
+    }
+    const receiptNode = {
+      getTxReceipt: async (txHash: string) => {
+        const { TxHash } = await import("@aztec/stdlib/tx")
+        const receipt = await obsidionWallet.node.getTxReceipt(TxHash.fromString(txHash))
+        return {
+          status: receipt.status?.toString?.() ?? String(receipt.status),
+          blockNumber: receipt.blockNumber !== undefined ? Number(receipt.blockNumber) : undefined,
+          blockHash: receipt.blockHash?.toString?.(),
+        }
+      },
+    }
+
+    const watcher = ChainTipWatcher.get({ node: tipNode })
+    const tracker = ConfirmationTracker.get({
+      node: receiptNode,
+      transactionStorage: TransactionStorage.get(asyncStorageAdapter),
+    })
+    watcherRef.current = watcher
+    trackerRef.current = tracker
+    unsubs.push(tracker.connectWatcher(watcher))
+    // The bare get() returns the singleton TxLifecycleBoot attaches; subscribe works
+    // regardless of attach order.
+    unsubs.push(tracker.registerLifecycleHandoff(TxLifecycleService.get()))
+
+    // R20 freeze probe: a rollupVersion that no longer matches this build's canonical
+    // generation means the active generation froze — stand down and skip the pass.
+    const isFrozen = async (): Promise<boolean> => {
+      try {
+        const info = await obsidionWallet.node.getNodeInfo()
+        if (Number(info.rollupVersion) !== manifestCanonicalVersion()) {
+          watcher.setFrozen(true)
+          tracker.setFrozen(true)
+          return true
+        }
+      } catch {
+        // node unreachable — keep current freeze state
+      }
+      return false
+    }
+
+    // R6 anchor-regression producer: the PXE's synced block going backwards across a
+    // sync is a reorg signal. Divergence starts one past the regressed anchor.
+    let lastPxeAnchor: number | undefined
+    const reportAnchor = async () => {
+      try {
+        const pxe = obsidionWallet.pxe as {
+          getSyncedBlockHeader?: () => Promise<{ getBlockNumber(): number }>
+        }
+        const header = await pxe.getSyncedBlockHeader?.()
+        if (!header) return
+        const anchor = Number(header.getBlockNumber())
+        const prev = lastPxeAnchor
+        lastPxeAnchor = anchor
+        if (prev !== undefined && anchor < prev) watcher.reportAnchorRegression(anchor + 1)
+      } catch {
+        // anchor read unavailable — skip
+      }
+    }
+
+    const runPass = async () => {
+      if (cancelled || (await isFrozen())) return
+      await runReorgReconcilePass({
+        node: receiptNode,
+        tracker,
+        transactionStorage: TransactionStorage.get(asyncStorageAdapter),
+        withdrawalStorage: WithdrawalStorage.get(asyncStorageAdapter),
+        sipaDepositStore: SIPADepositStore.get(asyncStorageAdapter),
+        raceStorage: TxRaceStorage.get(),
+        l1Checks: {
+          // Withdrawal finalization re-check (R15): re-arm the phase watcher; it
+          // re-reads the burn receipt and $isWithdrawalSpent. Un-bootstrapped
+          // (sandbox / cold manifest) throws into the pass's guarded catch.
+          rerunWithdrawalFinalization: () => WithdrawalTrackingService.get().resumeAll(),
+        },
+        kickPxeSync: () => syncPXE(obsidionWallet.pxe),
+      })
+      await reportAnchor()
+    }
+    runReconcileRef.current = () => {
+      void runPass().catch((err) => {
+        console.warn("[_layout.tsx] reorg reconcile failed:", err)
+      })
+    }
+
+    unsubs.push(connectReconcileToWatcher(watcher, runPass))
+    watcher.start()
+    tracker.start()
+    runReconcileRef.current()
+
+    return () => {
+      cancelled = true
+      runReconcileRef.current = null
+      watcherRef.current = null
+      trackerRef.current = null
+      for (const unsub of unsubs) unsub()
+      watcher.stop()
+      tracker.stop()
+    }
+  }, [obsidionWallet])
+
+  // Foreground: restart the watch loops and reconcile; background: stop polling.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next: AppStateStatus) => {
+      if (next === "active") {
+        watcherRef.current?.start()
+        trackerRef.current?.start()
+        runReconcileRef.current?.()
+      } else {
+        watcherRef.current?.stop()
+        trackerRef.current?.stop()
+      }
     })
     return () => {
       subscription.remove()
