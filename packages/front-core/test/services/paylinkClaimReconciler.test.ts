@@ -47,14 +47,19 @@ const spentCheck = (spent: string[]) =>
   vi.fn(async (rows: PaylinkTransaction[]) => new Map(rows.map((r) => [r.txHash, spent.includes(r.txHash)])))
 
 let claimed: string[]
+let demoted: string[]
 const capture = (d: { txHash: string }) => claimed.push(d.txHash)
+const captureDemoted = (d: { txHash: string }) => demoted.push(d.txHash)
 
 beforeEach(() => {
   claimed = []
+  demoted = []
   globalEventEmitter.onPaylinkClaimed(capture)
+  globalEventEmitter.onPaylinkClaimDemoted(captureDemoted)
 })
 afterEach(() => {
   globalEventEmitter.offPaylinkClaimed(capture)
+  globalEventEmitter.offPaylinkClaimDemoted(captureDemoted)
   clearRefundInFlight("0xsecret")
 })
 
@@ -206,18 +211,20 @@ describe("markPaylinkMigrated", () => {
 })
 
 describe("demotePaylinkClaim (reorg)", () => {
-  it("flips isClaimed back to false and bumps the row's reorgEpoch", async () => {
+  it("flips isClaimed back to false, bumps the row's reorgEpoch, and emits paylinkClaimDemoted", async () => {
     const storage = makeStorage([row({ isClaimed: true })])
     expect(await demotePaylinkClaim("0xrow", storage)).toBe(true)
-    const demoted = storage.rows[0] as PaylinkTransaction
-    expect(demoted.isClaimed).toBe(false)
-    expect(demoted.reorgEpoch).toBe(1)
+    const demotedRow = storage.rows[0] as PaylinkTransaction
+    expect(demotedRow.isClaimed).toBe(false)
+    expect(demotedRow.reorgEpoch).toBe(1)
+    expect(demoted).toEqual(["0xrow"])
   })
 
-  it("is a no-op on an unclaimed row", async () => {
+  it("is a no-op on an unclaimed row and emits nothing", async () => {
     const storage = makeStorage([row()])
     expect(await demotePaylinkClaim("0xrow", storage)).toBe(false)
     expect((storage.rows[0] as PaylinkTransaction).reorgEpoch).toBeUndefined()
+    expect(demoted).toEqual([])
   })
 
   it("a stale sweep (rows read pre-demote) cannot re-flip a demoted claim", async () => {

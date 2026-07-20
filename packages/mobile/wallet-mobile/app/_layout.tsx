@@ -63,6 +63,8 @@ import {
   registerTransferNotificationTargets,
   PaylinkClaimedNotificationProducer,
   registerPaylinkClaimedNotificationTargets,
+  ReorgNotificationProducer,
+  registerReorgNotificationTargets,
   resolveGenerationArtifact,
 } from "../src/platform"
 import { TransactionStorage } from "@obsidion/front-core"
@@ -381,6 +383,17 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
                     return null
                   }
                 },
+              }),
+            )
+
+            // Reorg alert producer + target resolver. Live outcomes come from the
+            // ConfirmationTracker subscription; cold-start reconcile outcomes are
+            // fed through the same handler by <ReorgBoot />'s onOutcome.
+            registerReorgNotificationTargets()
+            notificationProducers.register(
+              ReorgNotificationProducer.getOrCreate({
+                notificationStore,
+                subscribeToOutcomes: (listener) => ConfirmationTracker.get().subscribe(listener),
               }),
             )
 
@@ -943,6 +956,12 @@ function ReorgBoot() {
           rerunWithdrawalFinalization: () => WithdrawalTrackingService.get().resumeAll(),
         },
         kickPxeSync: () => syncPXE(obsidionWallet.pxe),
+        // Reconcile outcomes ride the same alert path as tracker events (R10).
+        onOutcome: (outcome) =>
+          ReorgNotificationProducer.getOrCreate({
+            notificationStore: AppNotificationStore.get(asyncStorageAdapter),
+            subscribeToOutcomes: (listener) => ConfirmationTracker.get().subscribe(listener),
+          }).handleOutcome(outcome),
       })
       await reportAnchor()
     }

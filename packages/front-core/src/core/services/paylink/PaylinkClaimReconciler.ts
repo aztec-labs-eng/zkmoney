@@ -93,13 +93,14 @@ export async function markPaylinkMigrated(
  * `isClaimed` back to `false`. Bumps the row's `reorgEpoch` so a sweep that
  * read the row pre-demote cannot re-flip it; a fresh reconcile re-checks chain
  * and re-claims if the claim survived the reorg. Returns `true` on the genuine
- * claimed -> unclaimed transition.
+ * claimed -> unclaimed transition, which also emits `paylinkClaimDemoted` so the
+ * notification layer can issue a corrective notice.
  */
 export async function demotePaylinkClaim(
   txHash: string,
   storage: ReconcilerStorage = TransactionStorage.get(),
 ): Promise<boolean> {
-  return storage.updateTransaction(
+  const demoted = await storage.updateTransaction(
     (tx) => isPaylinkRow(tx) && tx.txHash === txHash && tx.isClaimed === true,
     (tx) => {
       const row = tx as PaylinkTransaction
@@ -107,6 +108,8 @@ export async function demotePaylinkClaim(
       row.reorgEpoch = (row.reorgEpoch ?? 0) + 1
     },
   )
+  if (demoted) globalEventEmitter.emitPaylinkClaimDemoted({ txHash })
+  return demoted
 }
 
 export class PaylinkClaimReconciler {
