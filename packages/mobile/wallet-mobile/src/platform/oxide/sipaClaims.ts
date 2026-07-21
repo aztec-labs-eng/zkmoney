@@ -226,6 +226,17 @@ async function syncOneNote(
   const existing = deps.store.get(sipaAddress)
   if (!existing) {
     await deps.store.upsert(sipaAddress, { phase: "broadcast" }, fallback)
+  } else {
+    // Self-initiated records are created pre-discovery with empty derived
+    // fields — backfill them so the deposit is enumerable. Monotonic: never
+    // overwrite a non-empty value.
+    const backfill: Partial<SIPADepositRecord> = {}
+    if (!existing.messageSecret) backfill.messageSecret = fallback.messageSecret
+    if (!existing.recipientHash) backfill.recipientHash = fallback.recipientHash
+    if (!existing.recoveryAddress) backfill.recoveryAddress = fallback.recoveryAddress
+    if (Object.keys(backfill).length > 0) {
+      await deps.store.upsert(sipaAddress, { phase: existing.phase, ...backfill })
+    }
   }
 
   const sweeps = await readSweepEvents(deps.publicClient as never, sipaAddress as never)
