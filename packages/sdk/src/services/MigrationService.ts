@@ -32,6 +32,7 @@ import type {
 import { createPublicClient, createWalletClient, getContract, http } from "viem"
 import type { Address, Chain, Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
+import { DepositExitError } from "./DepositExitError.js"
 
 const RECLAIM_MESSAGE_WAIT_MS = 300_000
 
@@ -120,6 +121,21 @@ export interface ExitProofOutput {
   amount: bigint
   proof: Buffer
   finalization: { nullifiers: Fr[]; signature: { toString(): string } }
+}
+
+/** Per-deposit inputs for the frozen→unprocessed fallback (superset of both flavors' builds). */
+export interface DepositExitFallbackArgs {
+  l1Recipient: EthAddress
+  amount: bigint
+  processorTip?: bigint
+  messageSecret: Fr
+  l2Recipient: AztecAddress
+  l2RecipientAddressPreimage: CompleteAddress
+  l2RecipientMasterTaggingSecretKey: GrumpkinScalar
+  messageKey: Fr
+  messageLeafIndex: bigint
+  inboxSiblingPath: Fr[]
+  advanceChain?: () => Promise<void>
 }
 
 /** v4-side context — everything the exit leg needs beyond node + token. */
@@ -261,7 +277,13 @@ export class MigrationService {
     messageLeafIndex: bigint
     advanceChain?: () => Promise<void>
   }): Promise<{ amount: bigint }> {
-    const { proof, finalization } = await this.buildDepositRefundProof(args)
+    let proof: Buffer
+    let finalization: { siloedNullifier: Fr; signature: { toString(): string } }
+    try {
+      ;({ proof, finalization } = await this.buildDepositRefundProof(args))
+    } catch (err) {
+      throw DepositExitError.classify(err)
+    }
     await this.submitDepositRefundToL1({
       l1Recipient: args.l1Recipient,
       amount: args.amount,
@@ -275,10 +297,11 @@ export class MigrationService {
 
   /**
    * Build tail for the deposit refund: read-only (freeze archive + witnesses), no L1 writes.
-   * Throws before any L1 call when the deposit was already claimed (its claim nullifier is in
-   * the tree, so the non-inclusion witness fails).
+   * Throws RAW oxide errors before any L1 call when the deposit was already claimed (its claim
+   * nullifier is in the tree, so the non-inclusion witness fails); the exit avenues classify
+   * them into {@link DepositExitError}.
    */
-  private async buildDepositRefundProof(args: {
+  async buildDepositRefundProof(args: {
     l1Recipient: EthAddress
     amount: bigint
     processorTip?: bigint
@@ -326,30 +349,62 @@ export class MigrationService {
    * propagates: those are not classification signals. Mirrors oxide's epoch-proof race fallback;
    * at migration time local records are candidates, never truth.
    */
-  async exitDepositWithFallback(args: {
-    l1Recipient: EthAddress
-    amount: bigint
-    processorTip?: bigint
-    messageSecret: Fr
-    l2Recipient: AztecAddress
-    l2RecipientAddressPreimage: CompleteAddress
-    l2RecipientMasterTaggingSecretKey: GrumpkinScalar
-    messageKey: Fr
-    messageLeafIndex: bigint
-    inboxSiblingPath: Fr[]
-    advanceChain?: () => Promise<void>
-  }): Promise<{ amount: bigint; flavor: "frozenDeposit" | "unprocessedDeposit" }> {
+  async exitDepositWithFallback(
+    args: DepositExitFallbackArgs,
+  ): Promise<{ amount: bigint; flavor: "frozenDeposit" | "unprocessedDeposit" }> {
+    const built = await this.buildDepositExitWithFallback(args)
+    const processorTip = args.processorTip ?? 0n
+    if (built.flavor === "frozenDeposit") {
+      await this.submitDepositRefundToL1({
+        l1Recipient: args.l1Recipient,
+        amount: args.amount,
+        processorTip,
+        siloedNullifier: built.finalization.siloedNullifier,
+        proof: built.proof,
+        signature: built.finalization.signature,
+      })
+    } else {
+      await this.submitUnprocessedRefundToL1({
+        l1Recipient: args.l1Recipient,
+        amount: args.amount,
+        processorTip,
+        messageLeafIndex: args.messageLeafIndex,
+        inboxSiblingPath: args.inboxSiblingPath,
+        proof: built.proof,
+        finalization: built.finalization,
+      })
+    }
+    return { amount: args.amount, flavor: built.flavor }
+  }
+
+  /** Build-only fallback: same frozen→unprocessed attempt order as {@link exitDepositWithFallback}, no L1 writes. */
+  async buildDepositExitWithFallback(args: DepositExitFallbackArgs): Promise<
+    | {
+        flavor: "frozenDeposit"
+        proof: Buffer
+        finalization: { siloedNullifier: Fr; signature: { toString(): string } }
+      }
+    | {
+        flavor: "unprocessedDeposit"
+        proof: Buffer
+        finalization: { siloedNullifier: Fr; messageHash: Fr; signature: { toString(): string } }
+      }
+  > {
     try {
-      const result = await this.exitFrozenDeposit(args)
-      return { ...result, flavor: "frozenDeposit" }
+      const { proof, finalization } = await this.buildDepositRefundProof(args)
+      return { flavor: "frozenDeposit", proof, finalization }
     } catch (err) {
       const message = String((err as Error)?.message ?? err)
-      if (!/No L1->L2 membership witness/.test(message)) throw err
+      if (!/No L1->L2 membership witness/.test(message)) throw DepositExitError.classify(err)
       // The frozen guard already established the message is NOT proven-absorbed; skip the
       // unprocessed flavor's messageKey guard (it would repeat the same node query).
       const { messageKey: _unused, ...rest } = args
-      const result = await this.exitUnprocessedDeposit(rest)
-      return { ...result, flavor: "unprocessedDeposit" }
+      try {
+        const { proof, finalization } = await this.buildUnprocessedRefundProof(rest)
+        return { flavor: "unprocessedDeposit", proof, finalization }
+      } catch (err2) {
+        throw DepositExitError.classify(err2)
+      }
     }
   }
 
@@ -374,32 +429,32 @@ export class MigrationService {
     messageKey?: Fr
     advanceChain?: () => Promise<void>
   }): Promise<{ amount: bigint }> {
-    const { proof, finalization } = await this.buildUnprocessedRefundProof(args)
-    const p = this.exit.portal
-    if (typeof p.refundUnprocessedDeposit !== "function") {
-      throw new Error("MigrationService: portal wrapper cannot submit unprocessed-deposit refunds")
+    let proof: Buffer
+    let finalization: { siloedNullifier: Fr; messageHash: Fr; signature: { toString(): string } }
+    try {
+      ;({ proof, finalization } = await this.buildUnprocessedRefundProof(args))
+    } catch (err) {
+      throw DepositExitError.classify(err)
     }
-    await p.refundUnprocessedDeposit(
-      args.l1Recipient,
-      args.amount,
-      args.processorTip ?? 0n,
-      finalization.siloedNullifier,
-      finalization.messageHash,
-      args.messageLeafIndex,
-      args.inboxSiblingPath,
+    await this.submitUnprocessedRefundToL1({
+      l1Recipient: args.l1Recipient,
+      amount: args.amount,
+      processorTip: args.processorTip ?? 0n,
+      messageLeafIndex: args.messageLeafIndex,
+      inboxSiblingPath: args.inboxSiblingPath,
       proof,
-      finalization.signature,
-      { waitForReceipt: true },
-    )
+      finalization,
+    })
     return { amount: args.amount }
   }
 
   /**
-   * Build tail for the unprocessed-deposit refund: read-only. The guard runs before the (real,
+   * Build tail for the unprocessed-deposit refund: read-only, throws RAW oxide errors (the exit
+   * avenues classify them into {@link DepositExitError}). The guard runs before the (real,
    * minutes-long) proof: a message with a membership witness at the freeze anchor is
    * proven-absorbed and must go through the frozen-deposit flavor instead.
    */
-  private async buildUnprocessedRefundProof(args: {
+  async buildUnprocessedRefundProof(args: {
     l1Recipient: EthAddress
     amount: bigint
     processorTip?: bigint
@@ -469,6 +524,34 @@ export class MigrationService {
       args.siloedNullifier,
       args.proof,
       args.signature,
+      { waitForReceipt: true },
+    )
+  }
+
+  /** Submit a built unprocessed-deposit refund. Recipient and portal come from args/service state, never from proof output. */
+  private async submitUnprocessedRefundToL1(args: {
+    l1Recipient: EthAddress
+    amount: bigint
+    processorTip: bigint
+    messageLeafIndex: bigint
+    inboxSiblingPath: Fr[]
+    proof: Buffer
+    finalization: { siloedNullifier: Fr; messageHash: Fr; signature: { toString(): string } }
+  }): Promise<void> {
+    const p = this.exit.portal
+    if (typeof p.refundUnprocessedDeposit !== "function") {
+      throw new Error("MigrationService: portal wrapper cannot submit unprocessed-deposit refunds")
+    }
+    await p.refundUnprocessedDeposit(
+      args.l1Recipient,
+      args.amount,
+      args.processorTip,
+      args.finalization.siloedNullifier,
+      args.finalization.messageHash,
+      args.messageLeafIndex,
+      args.inboxSiblingPath,
+      args.proof,
+      args.finalization.signature,
       { waitForReceipt: true },
     )
   }

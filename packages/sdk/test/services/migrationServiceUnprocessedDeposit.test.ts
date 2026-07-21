@@ -17,6 +17,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { buildUnprocessedDepositRefundProof } from "@oxide/oxide-client/unprocessed_deposit.js"
 import { resolveArchive } from "@oxide/oxide-client/archive_ref.js"
 import { MigrationService } from "../../src/services/MigrationService.js"
+import { DepositExitError } from "../../src/services/DepositExitError.js"
 
 const FAKE_ARCHIVE = {
   root: new Fr(42n),
@@ -102,8 +103,17 @@ describe("MigrationService.exitUnprocessedDeposit", () => {
         messageLeafIndex: 9n,
       }),
     )
-    const [recipient, amount, tip, siloedNullifier, messageHash, leafIndex, siblingPath, proof, signature] =
-      portal.refundUnprocessedDeposit.mock.calls[0]
+    const [
+      recipient,
+      amount,
+      tip,
+      siloedNullifier,
+      messageHash,
+      leafIndex,
+      siblingPath,
+      proof,
+      signature,
+    ] = portal.refundUnprocessedDeposit.mock.calls[0]
     expect(recipient).toBe(args.l1Recipient)
     expect(recipient.toString()).not.toBe("0xdecoy")
     expect(amount).toBe(500n)
@@ -133,10 +143,16 @@ describe("MigrationService.exitUnprocessedDeposit", () => {
       getL1ToL2MessageMembershipWitness: vi.fn(async () => [1n, { fake: "path" }]),
     })
 
-    await expect(
-      service.exitUnprocessedDeposit(depositArgs({ messageKey: new Fr(2n) })),
-    ).rejects.toThrow("proven-absorbed")
-    expect(node.getL1ToL2MessageMembershipWitness).toHaveBeenCalledWith("0xanchor", expect.anything())
+    const err = await service
+      .exitUnprocessedDeposit(depositArgs({ messageKey: new Fr(2n) }))
+      .catch((e) => e)
+    expect(err).toBeInstanceOf(DepositExitError)
+    expect(err.reason).toBe("transient")
+    expect(String((err.cause as Error).message)).toContain("proven-absorbed")
+    expect(node.getL1ToL2MessageMembershipWitness).toHaveBeenCalledWith(
+      "0xanchor",
+      expect.anything(),
+    )
     expect(buildUnprocessedDepositRefundProof).not.toHaveBeenCalled()
     expect(portal.refundUnprocessedDeposit).not.toHaveBeenCalled()
   })
@@ -150,11 +166,25 @@ describe("MigrationService.exitUnprocessedDeposit", () => {
     expect(buildUnprocessedDepositRefundProof).toHaveBeenCalledOnce()
   })
 
-  it("propagates a build failure without any L1 call", async () => {
+  it("build failure → DepositExitError transient with cause, no L1 call", async () => {
     const { service, portal } = makeService()
-    vi.mocked(buildUnprocessedDepositRefundProof).mockRejectedValue(new Error("witness solve failed"))
+    const raw = new Error("witness solve failed")
+    vi.mocked(buildUnprocessedDepositRefundProof).mockRejectedValue(raw)
 
-    await expect(service.exitUnprocessedDeposit(depositArgs())).rejects.toThrow("witness solve failed")
+    const err = await service.exitUnprocessedDeposit(depositArgs()).catch((e) => e)
+    expect(err).toBeInstanceOf(DepositExitError)
+    expect(err.reason).toBe("transient")
+    expect(err.cause).toBe(raw)
+    expect(portal.refundUnprocessedDeposit).not.toHaveBeenCalled()
+  })
+
+  it("buildUnprocessedRefundProof is public and performs no L1 write", async () => {
+    const { service, portal } = makeService()
+
+    const { proof, finalization } = await service.buildUnprocessedRefundProof(depositArgs())
+
+    expect(proof).toBe(FAKE_PROOF)
+    expect(finalization.messageHash.toBigInt()).toBe(654n)
     expect(portal.refundUnprocessedDeposit).not.toHaveBeenCalled()
   })
 
@@ -162,7 +192,10 @@ describe("MigrationService.exitUnprocessedDeposit", () => {
     const { service, portal } = makeService()
     portal.getFreezeArchive.mockResolvedValue(Fr.ZERO)
 
-    await expect(service.exitUnprocessedDeposit(depositArgs())).rejects.toThrow("not frozen")
+    const err = await service.exitUnprocessedDeposit(depositArgs()).catch((e) => e)
+    expect(err).toBeInstanceOf(DepositExitError)
+    expect(err.reason).toBe("transient")
+    expect(String((err.cause as Error).message)).toContain("not frozen")
     expect(buildUnprocessedDepositRefundProof).not.toHaveBeenCalled()
   })
 

@@ -16,6 +16,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { buildFrozenDepositRefundProof } from "@oxide/oxide-client/frozen_deposit.js"
 import { resolveArchive } from "@oxide/oxide-client/archive_ref.js"
 import { MigrationService } from "../../src/services/MigrationService.js"
+import { DepositExitError } from "../../src/services/DepositExitError.js"
 
 const FAKE_ARCHIVE = { root: new Fr(42n) } as any
 const FAKE_PROOF = Buffer.from("proof")
@@ -137,13 +138,42 @@ describe("MigrationService.exitFrozenDeposit", () => {
     expect(signature.toString()).toBe("0xsig")
   })
 
-  it("propagates a build failure without any L1 call", async () => {
+  it.each([
+    "Could not compute low-nullifier witness for claim nullifier 0x03 - already claimed on L2.",
+    "Failed to prove claim nullifier non-inclusion at the freeze anchor",
+  ])("claimed deposit → DepositExitError already-claimed, no L1 call (%s)", async (pinMessage) => {
     const { service, portal } = makeService()
-    vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(
-      new Error("No non-inclusion witness: nullifier already in tree"),
-    )
+    const raw = new Error(pinMessage)
+    vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(raw)
 
-    await expect(service.exitFrozenDeposit(depositArgs())).rejects.toThrow("non-inclusion")
+    const err = await service.exitFrozenDeposit(depositArgs()).catch((e) => e)
+    expect(err).toBeInstanceOf(DepositExitError)
+    expect(err.reason).toBe("already-claimed")
+    expect(err.cause).toBe(raw)
+    // Sanitized message: raw oxide text lives only on cause.
+    expect(err.message).not.toContain(pinMessage)
+    expect(portal.refundFrozenDeposit).not.toHaveBeenCalled()
+  })
+
+  it("RPC failure mid-build → DepositExitError transient with cause, no L1 call", async () => {
+    const { service, portal } = makeService()
+    const raw = new Error("fetch failed: ECONNREFUSED 127.0.0.1:8545")
+    vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(raw)
+
+    const err = await service.exitFrozenDeposit(depositArgs()).catch((e) => e)
+    expect(err).toBeInstanceOf(DepositExitError)
+    expect(err.reason).toBe("transient")
+    expect(err.cause).toBe(raw)
+    expect(portal.refundFrozenDeposit).not.toHaveBeenCalled()
+  })
+
+  it("buildDepositRefundProof is public and performs no L1 write", async () => {
+    const { service, portal } = makeService()
+
+    const { proof, finalization } = await service.buildDepositRefundProof(depositArgs())
+
+    expect(proof).toBe(FAKE_PROOF)
+    expect(finalization.siloedNullifier.toBigInt()).toBe(123n)
     expect(portal.refundFrozenDeposit).not.toHaveBeenCalled()
   })
 
@@ -151,7 +181,10 @@ describe("MigrationService.exitFrozenDeposit", () => {
     const { service, portal } = makeService()
     portal.getFreezeArchive.mockResolvedValue(Fr.ZERO)
 
-    await expect(service.exitFrozenDeposit(depositArgs())).rejects.toThrow("not frozen")
+    const err = await service.exitFrozenDeposit(depositArgs()).catch((e) => e)
+    expect(err).toBeInstanceOf(DepositExitError)
+    expect(err.reason).toBe("transient")
+    expect(String((err.cause as Error).message)).toContain("not frozen")
     expect(buildFrozenDepositRefundProof).not.toHaveBeenCalled()
   })
 

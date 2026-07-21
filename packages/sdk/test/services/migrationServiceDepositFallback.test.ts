@@ -20,6 +20,7 @@ import { buildFrozenDepositRefundProof } from "@oxide/oxide-client/frozen_deposi
 import { buildUnprocessedDepositRefundProof } from "@oxide/oxide-client/unprocessed_deposit.js"
 import { resolveArchive } from "@oxide/oxide-client/archive_ref.js"
 import { MigrationService } from "../../src/services/MigrationService.js"
+import { DepositExitError } from "../../src/services/DepositExitError.js"
 
 const FAKE_ARCHIVE = {
   root: new Fr(42n),
@@ -113,27 +114,107 @@ describe("MigrationService.exitDepositWithFallback", () => {
     )
   })
 
-  it("claimed-nullifier failure propagates — no fallback, no L1 call", async () => {
+  it("claimed-nullifier failure → DepositExitError already-claimed — no fallback, no L1 call", async () => {
     const { service, portal } = makeService()
-    vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(
-      new Error("Could not compute low-nullifier witness for claim nullifier 0x03 - the deposit may have already been claimed on L2."),
+    const raw = new Error(
+      "Could not compute low-nullifier witness for claim nullifier 0x03 - the deposit may have already been claimed on L2.",
     )
+    vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(raw)
 
-    await expect(service.exitDepositWithFallback(fallbackArgs())).rejects.toThrow(
-      "low-nullifier witness",
-    )
+    const err = await service.exitDepositWithFallback(fallbackArgs()).catch((e) => e)
+    expect(err).toBeInstanceOf(DepositExitError)
+    expect(err.reason).toBe("already-claimed")
+    expect(err.cause).toBe(raw)
     expect(buildUnprocessedDepositRefundProof).not.toHaveBeenCalled()
     expect(portal.refundFrozenDeposit).not.toHaveBeenCalled()
     expect(portal.refundUnprocessedDeposit).not.toHaveBeenCalled()
   })
 
-  it("anchor-mismatch failure propagates — no fallback", async () => {
+  it("anchor-mismatch failure → DepositExitError transient — no fallback", async () => {
     const { service } = makeService()
+    const raw = new Error("Anchor block 0xdead is not in archive 0x42")
+    vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(raw)
+
+    const err = await service.exitDepositWithFallback(fallbackArgs()).catch((e) => e)
+    expect(err).toBeInstanceOf(DepositExitError)
+    expect(err.reason).toBe("transient")
+    expect(err.cause).toBe(raw)
+    expect(buildUnprocessedDepositRefundProof).not.toHaveBeenCalled()
+  })
+})
+
+describe("MigrationService.buildDepositExitWithFallback", () => {
+  beforeEach(() => {
+    vi.mocked(buildFrozenDepositRefundProof).mockReset()
+    vi.mocked(buildUnprocessedDepositRefundProof).mockReset()
+    vi.mocked(resolveArchive).mockReset()
+    vi.mocked(resolveArchive).mockResolvedValue(FAKE_ARCHIVE)
+    const finalization = {
+      siloedNullifier: new Fr(1n),
+      messageHash: new Fr(2n),
+      signature: { toString: () => "0xsig" },
+    }
+    vi.mocked(buildFrozenDepositRefundProof).mockResolvedValue({
+      proof: Buffer.from("frozen-proof"),
+      finalization,
+      publicInputs: [],
+    } as any)
+    vi.mocked(buildUnprocessedDepositRefundProof).mockResolvedValue({
+      proof: Buffer.from("unprocessed-proof"),
+      finalization,
+      publicInputs: [],
+    } as any)
+  })
+
+  it("returns frozen-flavor proof material without any L1 write", async () => {
+    const { service, portal } = makeService()
+
+    const built = await service.buildDepositExitWithFallback(fallbackArgs())
+
+    expect(built.flavor).toBe("frozenDeposit")
+    expect(built.proof.toString()).toBe("frozen-proof")
+    expect(built.finalization.siloedNullifier.toBigInt()).toBe(1n)
+    expect(portal.refundFrozenDeposit).not.toHaveBeenCalled()
+    expect(portal.refundUnprocessedDeposit).not.toHaveBeenCalled()
+  })
+
+  it("membership-witness miss escalates to the unprocessed flavor, still no L1 write", async () => {
+    const { service, portal } = makeService()
     vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(
-      new Error("Anchor block 0xdead is not in archive 0x42"),
+      new Error("No L1->L2 membership witness for deposit message 0x02 at 0xanchor"),
     )
 
-    await expect(service.exitDepositWithFallback(fallbackArgs())).rejects.toThrow("not in archive")
+    const built = await service.buildDepositExitWithFallback(fallbackArgs())
+
+    expect(built.flavor).toBe("unprocessedDeposit")
+    expect(built.proof.toString()).toBe("unprocessed-proof")
+    expect(portal.refundFrozenDeposit).not.toHaveBeenCalled()
+    expect(portal.refundUnprocessedDeposit).not.toHaveBeenCalled()
+  })
+
+  it("claimed-nullifier failure → DepositExitError already-claimed, no fallback", async () => {
+    const { service } = makeService()
+    const raw = new Error("Failed to prove claim nullifier non-inclusion at the freeze anchor")
+    vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(raw)
+
+    const err = await service.buildDepositExitWithFallback(fallbackArgs()).catch((e) => e)
+    expect(err).toBeInstanceOf(DepositExitError)
+    expect(err.reason).toBe("already-claimed")
+    expect(err.cause).toBe(raw)
     expect(buildUnprocessedDepositRefundProof).not.toHaveBeenCalled()
+  })
+
+  it("unprocessed-leg failure → DepositExitError transient with cause", async () => {
+    const { service } = makeService()
+    const raw = new Error("enclave unreachable")
+    vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(
+      new Error("No L1->L2 membership witness for deposit message 0x02 at 0xanchor"),
+    )
+    vi.mocked(buildUnprocessedDepositRefundProof).mockRejectedValue(raw)
+
+    const err = await service.buildDepositExitWithFallback(fallbackArgs()).catch((e) => e)
+    expect(err).toBeInstanceOf(DepositExitError)
+    expect(err.reason).toBe("transient")
+    expect(err.cause).toBe(raw)
   })
 })
