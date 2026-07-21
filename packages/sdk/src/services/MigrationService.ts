@@ -139,6 +139,17 @@ export interface DepositRefundInputs {
   advanceChain?: () => Promise<void>
 }
 
+/**
+ * Inputs shared by every frozen-NOTE exit flavor. `advanceChain` (optional) produces L2 blocks —
+ * the freeze archive resolves only once the node has the checkpoint block AND its successor, which
+ * a quiet chain may not have produced yet.
+ */
+export interface NotesExitInputs {
+  l1Recipient: EthAddress
+  notes: NullificationEffectData[]
+  advanceChain?: () => Promise<void>
+}
+
 /** v4-side context — everything the exit leg needs beyond node + token. */
 interface ExitContext {
   portal: FrozenNotesPortal
@@ -220,16 +231,9 @@ export class MigrationService {
    * archive and build the frozen-notes refund proof (real UltraHonk) with the TEE co-signature.
    * Nothing reaches L1 — encode the result with {@link emitExitL1Operation} and hand it to a
    * relayer. The portal must already be frozen (see {@link ensurePortalFrozen}).
-   *
-   * `advanceChain` (optional) produces L2 blocks — the archive resolves only once the node has
-   * the freeze-checkpoint block AND its successor, which a quiet chain may not have produced yet.
    */
-  async exitFrozenNotesToL1(args: {
-    l1Recipient: EthAddress
-    notes: NullificationEffectData[]
-    advanceChain?: () => Promise<void>
-  }): Promise<{ amount: bigint }> {
-    return this.proveAndWithdrawNotes(this.exit, args)
+  async exitFrozenNotesToL1(args: NotesExitInputs): Promise<{ amount: bigint }> {
+    return this.buildProofForNotes(this.exit, args)
   }
 
   /**
@@ -238,22 +242,18 @@ export class MigrationService {
    * {@link exitFrozenNotesToL1}. owner/resolver/notes are INJECTED, not derived here: note
    * enumeration simulates `token.withdraw(owner)` (a PRIVATE fn) which needs an account entrypoint
    * a paylink lacks, and both the note discovery and the resolver need the tree-specific paylink
-   * API. The caller supplies them; the proof + L1 withdrawal are the account-free account path
-   * (see {@link proveAndWithdrawNotes}) with the paylink's exit context swapped in.
+   * API. The caller supplies them; the proof is the account-free path
+   * (see {@link buildProofForNotes}) with the paylink's exit context swapped in.
    *
    * @param owner              the paylink contract address (its escrow note's owner)
    * @param resolveSpendMetadata resolver built from the paylink's key material (secret + tagging)
    * @param notes              the escrow note(s), discovered via the paylink refund simulation
    */
-  async exitPaylinkEscrow(args: {
-    owner: AztecAddress
-    resolveSpendMetadata: SpendMetadataResolver
-    notes: NullificationEffectData[]
-    l1Recipient: EthAddress
-    advanceChain?: () => Promise<void>
-  }): Promise<{ amount: bigint }> {
+  async exitPaylinkEscrow(
+    args: NotesExitInputs & { owner: AztecAddress; resolveSpendMetadata: SpendMetadataResolver },
+  ): Promise<{ amount: bigint }> {
     const { portal, teeSigner } = this.exit
-    return this.proveAndWithdrawNotes(
+    return this.buildProofForNotes(
       { portal, teeSigner, owner: args.owner, resolveSpendMetadata: args.resolveSpendMetadata },
       { l1Recipient: args.l1Recipient, notes: args.notes, advanceChain: args.advanceChain },
     )
@@ -496,11 +496,7 @@ export class MigrationService {
    * exit-bundle flow this runs inside the frozen-generation bundle and the HOST submits from
    * the returned calldata material. Portal must already be frozen ({@link ensurePortalFrozen}).
    */
-  async buildExitProof(args: {
-    l1Recipient: EthAddress
-    notes: NullificationEffectData[]
-    advanceChain?: () => Promise<void>
-  }): Promise<ExitProofOutput> {
+  async buildExitProof(args: NotesExitInputs): Promise<ExitProofOutput> {
     return this.buildProofForNotes(this.exit, args)
   }
 
@@ -575,14 +571,7 @@ export class MigrationService {
    * works identically for an account owner or a paylink-contract owner. Read-only L1 access.
    * Portal must already be frozen (see {@link ensurePortalFrozen}).
    */
-  private async buildProofForNotes(
-    ctx: ExitContext,
-    args: {
-      l1Recipient: EthAddress
-      notes: NullificationEffectData[]
-      advanceChain?: () => Promise<void>
-    },
-  ): Promise<ExitProofOutput> {
+  private async buildProofForNotes(ctx: ExitContext, args: NotesExitInputs): Promise<ExitProofOutput> {
     const { portal, teeSigner, owner, resolveSpendMetadata } = ctx
     const { node, token } = this.params
     const { notes } = args
@@ -609,22 +598,6 @@ export class MigrationService {
     })
 
     return { amount, proof, finalization }
-  }
-
-  /**
-   * Prove-only tail shared by the same-era exit paths. Nothing here reaches L1: the caller
-   * encodes the result with {@link emitExitL1Operation} and hands it to a relayer, mirroring what
-   * the app does. A harness that direct-submitted would prove the retired path.
-   */
-  private async proveAndWithdrawNotes(
-    ctx: ExitContext,
-    args: {
-      l1Recipient: EthAddress
-      notes: NullificationEffectData[]
-      advanceChain?: () => Promise<void>
-    },
-  ): Promise<ExitProofOutput> {
-    return this.buildProofForNotes(ctx, args)
   }
 
   /**
