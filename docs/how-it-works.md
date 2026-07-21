@@ -39,12 +39,12 @@ This is an overview of the flow where Alice deposits funds for Bob, and Bob with
       Note over A,Az: Deposit (SIPA Resolver + ENS-CCIP)
       A->>A: Type bob.zk.money in L1 wallet
       A->>Res: ENS CCIP resolve (on-chain registry reverts to offchain gateway)
-      Res->>A: SIPA + recipientHash / recoveryAddress + resolution proof
+      Res->>A: SIPA + recipientCommitment / recoveryAddress + resolution proof
       A->>P: Send USDC to SIPA (counterfactual create2)
       Res->>Az: On funded deposit, publish resolution — reminder note for Bob + public log
       B->>Az: Sync and find reminder note (else brute-force self-discovery by day/nonce)
       Re->>P: Deploy create2 + sweep() — relayer keeps tip, deposits remainder to Portal
-      P->>Az: L1→L2 message (recipientHash, amount)
+      P->>Az: L1→L2 message (recipientCommitment, amount)
       B->>En: Claim deposit — prove L1→L2 message membership (folded into next spend)
       En->>B: Note signature — deposit nullifier added to requiredNullifiers
       B->>Az: Submit → deposit credited as a spendable private note
@@ -74,9 +74,8 @@ All roles are permissionless and non-custodial; anyone may fulfill any of them. 
 ## **Main Oxide Contracts**
 
 - **Portal (L1):** deposits, exit payouts, enclave registry.
-- **SIPA Contract (L1):** Receives ERC20 tokens on deposit; hands its balance to the Deposit Pool when swept.
-- **Deposit Pool (L1):** routes swept deposits into the Portal; swaps input stablecoins to BOLD; holds the per-token deposit fee / minimum tip configuration and pays relayer tips.
-- **Reward Pool (L1):** reward accounting and batching for tipped withdrawals; the only caller allowed to submit tipped withdrawals and to drain accrued processor/prover tips from the Portal's escrow. Never holds user funds.
+- **SIPA Contract (L1):** Receives ERC20 tokens on deposit; hands its balance to the Pool when swept.
+- **Pool (L1):** routes swept deposits into the Portal, swaps input stablecoins to BOLD, holds the per-token deposit fee / minimum tip configuration, pays relayer tips, and is the only caller allowed to submit tipped withdrawals and drain accrued processor/prover tips from the Portal's escrow. Never holds user funds.
 - **Subsidy Manager (L1):** reward policy plus a subsidy reserve; tops up relayer and prover rewards beyond user-funded tips/fees, for both deposits and withdrawals. Anyone can deploy one.
 - **Asserted Token Contract (L2):** rollup state; private notes with Enclave signatures; emits events for L2→L1 messaging and exit relay pickup.
 
@@ -173,9 +172,9 @@ Suppose Alice is sending funds on L1 to bob.zk.money. She receives a SIPA for Bo
 2. Sweep the funds into the Oxide Portal
 3. Collect a tip
 
-When funds are swept into the Portal, it sends an L1→L2 message to Aztec whose content encodes the recipientHash (hiding the recipient via the secret shared with the Resolver) and the public amount. No party can redirect or freeze funds at any point, and no intermediary takes custody: funds move from the sender to the SIPA contract to the Deposit Pool to the Portal entirely within L1 contracts.
+When funds are swept into the Portal, it sends an L1→L2 message to Aztec whose content encodes the recipientCommitment (hiding the recipient via the secret shared with the Resolver) and the public amount. No party can redirect or freeze funds at any point, and no intermediary takes custody: funds move from the sender to the SIPA contract to the Pool to the Portal entirely within L1 contracts.
 
-Sweeps route through a Deposit Pool contract, which swaps USDC/USDT to BOLD when needed and sets two independent per-token amounts:
+Sweeps route through a Pool contract, which swaps USDC/USDT to BOLD when needed and sets two independent per-token amounts:
 
 - a **deposit fee** (fixed, [$0.20]): deducted from the deposited amount; the sender's flat cost.
 - a **minimum tip:** what the pool pays the Relayer on L1, in the swept token, for submitting the sweep.
@@ -193,13 +192,13 @@ A user submits an L2 withdrawal transaction specifying the destination address, 
 
 The transaction emits an event any Relayer can observe. This is a public broadcast: the user does not pick a specific relayer.
 
-Relayers watch for these events and act when the processor reward covers their costs. A relayer gets the enclave's L1 co-signature over the withdrawal's public inputs and waits for the L2→L1 message to finalize. Once finalized, the Relayer submits an L1 transaction through the Reward Pool: the Portal releases amount − tips to the user's chosen address and pays the tips out of its escrow — the processor tip to the finalizing Relayer, the prover tip to the prover whose proof made the withdrawal consumable.
+Relayers watch for these events and act when the processor reward covers their costs. A relayer gets the enclave's L1 co-signature over the withdrawal's public inputs and waits for the L2→L1 message to finalize. Once finalized, the Relayer submits an L1 transaction through the Pool: the Portal releases amount − tips to the user's chosen address and pays the tips out of its escrow — the processor tip to the finalizing Relayer, the prover tip to the prover whose proof made the withdrawal consumable.
 
 As with deposits, tips can be subsidized: a Subsidy Manager can top up processor and prover rewards above the user-funded tips, keeping relaying profitable while the user's cost stays low or zero.
 
 Relayers are non-custodial: the destination and tips are bound into the user's signed withdrawal, so a relayer cannot change or control where funds go.
 
-Anyone can run a relayer. If no relayers process the withdrawal, the user can finalize it themselves (e.g. via Recovery Paths, detailed below), paying only ETH gas — directly against the Portal when the processor tip is zero, or through the Reward Pool (collecting their own tip back) otherwise.
+Anyone can run a relayer. If no relayers process the withdrawal, the user can finalize it themselves (e.g. via Recovery Paths, detailed below), paying only ETH gas — directly against the Portal when the processor tip is zero, or through the Pool (collecting their own tip back) otherwise.
 
 # zk.money
 
@@ -236,7 +235,7 @@ Downloading the app registers the user's tag with the Oxide Registry on L1. This
 
 ## Payment Links
 
-The sender creates a payment link that any recipient can claim, even without the app. The link can be bound to an X handle, an email address, a passport, or a name.
+The sender creates a payment link that any recipient can claim, even without the app. Today the link can be bound to an email address or claimed by anyone holding the link (bearer). X handle and passport binding are designed but not currently live in the app.
 
 The app makes an L2 transaction (an Oxide transfer), sending funds to an escrow-like contract on L2. The claimant can take the funds only by proving ownership of whatever the link is tied to.
 
@@ -297,7 +296,7 @@ Obsidion Labs Limited, an entity incorporated in the BVI entity, will launch and
 - **Default Oxide role operators:**
   - a SIPA Resolver
   - an Oxide Enclave, running on AWS Nitro
-  - a Relayer, which will incorporate address screening by [TRM / Chainalysis]
+  - a Relayer, which will incorporate address screening by Predicate
 - **Contract deployment:** the Oxide contracts deploy from an Obsidion Labs Ethereum wallet, including the portal's one-time PCR0 initialization. After that step, no party — Obsidion Labs included — holds admin, pause, or upgrade rights over any contract.
 - **Clients and distribution:** the iOS app (built in CI and submitted to the App Store), the web frontend (deployed to Vercel), the SDK and other npm packages, and the local exit container.
 - **Supporting infrastructure:** metering for the sponsored Fee Payment Contract, and the zk.money website, which is marketing-only — no transactions start from it.
@@ -314,7 +313,7 @@ At launch, there should be at least 1 other entity running a Relayer with whom O
 - **Apple App Store:** mobile app distribution, relevant at install and on every update. Obsidion Labs pays for the Apple Developer Program. Apple can reject, delay, or pull the iOS app; the recovery paths outside iOS (see Recovery Paths) and the planned Android app mitigate this.
 - **GitHub and GitHub Actions:** source of truth for code, plus CI/CD for building the app and packaging and deploying all binaries and infrastructure. Obsidion Labs pays the vendor subscriptions. Whoever controls these surfaces controls what code reaches end users.
 - **Domain registrar and DNS (AWS):** web access to the zk.money website. Obsidion Labs pays the registrar fee. A DNS takedown of zk.money is possible but low-impact, since no transactions occur from the website.
-- **[TRM / Chainalysis] address screening:** sanctions screening of Ethereum addresses on deposit and withdrawal, enforced by the Obsidion relayer declining to act for high-risk addresses. Obsidion Labs pays the API subscription for its relayer; anyone running their own relayer pays their own costs and chooses what screening, if any, to apply.
+- **Predicate address screening:** sanctions screening of Ethereum addresses on deposit and withdrawal, enforced by the Obsidion relayer declining to act for high-risk addresses. Obsidion Labs pays the API subscription for its relayer; anyone running their own relayer pays their own costs and chooses what screening, if any, to apply.
 
 ## Software Supply Chain
 
@@ -333,7 +332,7 @@ Before its components are fully disintermediated, zk.money charges no fees beyon
 As promotional expenses, Obsidion Labs intends to:
 
 - cover the processor tip for deposits and withdrawals above the minimum;
-- cover the first N months of L2 transaction fees via a funded Fee Payment Contract (FPC), metered at 20 free transactions per day and linked to an app attest proof;
+- cover the first N months of L2 transaction fees via a funded Fee Payment Contract (FPC), metered at 1000 free transactions per day per device and linked to an app attest proof;
 - offer initial balances and a referral program.
 
 After the promotion period, users will sign up for an annual subscription to keep their handle. The subscription includes fee coverage, and the promotional subsidies fold into it.
