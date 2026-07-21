@@ -5,7 +5,12 @@
 // semantics and needs concurrency, so it uses the house semaphore pattern instead.
 
 import { QueueStatus } from "@obsidion/sdk"
-import type { L2TxTier, ReorgNodeLike, ReorgTxReceiptLike } from "../chain/receiptTypes"
+import {
+  INCLUDED_TIERS,
+  type L2TxTier,
+  type ReorgNodeLike,
+  type ReorgTxReceiptLike,
+} from "../chain/receiptTypes"
 import { getActiveNetworkId } from "../../activeNetworkId"
 // type-only store imports: value imports here would close an import cycle through the
 // services barrel (TransactionStorage → services index → coordination → this file)
@@ -26,7 +31,11 @@ export type ReconcileRaceStore = Pick<TxRaceStorage, "load" | "list" | "reopen">
 
 /** Watch-set surface the pass re-arms; satisfied by ConfirmationTracker. */
 export interface ReconcileTrackerLike {
-  track(txHash: string, anchor?: { blockNumber?: number; blockHash?: string }): void
+  track(
+    txHash: string,
+    anchor?: { blockNumber?: number; blockHash?: string },
+    state?: { demoted?: boolean; reorgEpoch?: number },
+  ): void
 }
 
 export interface ReorgReconcileDeps {
@@ -60,7 +69,6 @@ export interface ReorgReconcileSummary {
   tracked: number
 }
 
-const INCLUDED_TIERS: ReadonlySet<string> = new Set(["proposed", "checkpointed", "proven"])
 const DEFAULT_CONCURRENCY = 8
 
 /** Same shape as TxLifecycleService's receipt limiter. */
@@ -81,8 +89,16 @@ function makeLimiter(maxConcurrent: number) {
   }
 }
 
-export async function runReorgReconcilePass(deps: ReorgReconcileDeps): Promise<ReorgReconcileSummary> {
-  const summary: ReorgReconcileSummary = { checked: 0, demoted: 0, failed: 0, reConfirmed: 0, tracked: 0 }
+export async function runReorgReconcilePass(
+  deps: ReorgReconcileDeps,
+): Promise<ReorgReconcileSummary> {
+  const summary: ReorgReconcileSummary = {
+    checked: 0,
+    demoted: 0,
+    failed: 0,
+    reConfirmed: 0,
+    tracked: 0,
+  }
   const networkId = deps.networkId ?? getActiveNetworkId()
   const isActiveNetwork = (recordNetworkId: string | undefined) =>
     recordNetworkId === undefined || networkId === undefined || recordNetworkId === networkId
@@ -106,9 +122,13 @@ export async function runReorgReconcilePass(deps: ReorgReconcileDeps): Promise<R
     }
   }
 
-  const track = (txHash: string, anchor?: { blockNumber?: number; blockHash?: string }) => {
+  const track = (
+    txHash: string,
+    anchor?: { blockNumber?: number; blockHash?: string },
+    state?: { demoted?: boolean; reorgEpoch?: number },
+  ) => {
     if (!deps.tracker) return
-    deps.tracker.track(txHash, anchor)
+    deps.tracker.track(txHash, anchor, state)
     summary.tracked++
   }
 
@@ -165,18 +185,41 @@ export async function runReorgReconcilePass(deps: ReorgReconcileDeps): Promise<R
 
     if (status === "dropped") {
       if (row.status !== "failed") {
-        await store.demoteByTxHash(txHash, { terminal: "failed" })
+        const demoted = await store.demoteByTxHash(txHash, { terminal: "failed" })
         summary.failed++
-        emit({ type: "failed", txHash })
+        emit({ type: "failed", txHash, reorgEpoch: demoted.reorgEpoch })
       }
       return
     }
 
+    // included-but-reverted is terminal-failed regardless of tier
+    if (
+      receipt.executionResult === "reverted" &&
+      (status === "finalized" || INCLUDED_TIERS.has(status))
+    ) {
+      if (row.status !== "failed") {
+        const demoted = await store.demoteByTxHash(txHash, { terminal: "failed" })
+        summary.failed++
+        emit({ type: "failed", txHash, reorgEpoch: demoted.reorgEpoch })
+      }
+      return
+    }
+
+    // R11 corrective needs a vouched success: an adapter without executionResult
+    // can never flip a failed row back to SUCCESS.
+    const canCorrectFailed = receipt.executionResult === "success"
+
     if (status === "finalized") {
       if (row.status !== "success") {
+        if (row.status === "failed" && !canCorrectFailed) return
         await store.updateByTxHash(txHash, QueueStatus.SUCCESS, Date.now(), epoch)
         summary.reConfirmed++
-        emit({ type: "re-confirmed", txHash, hadAlerted: row.status === "failed" })
+        emit({
+          type: "re-confirmed",
+          txHash,
+          hadAlerted: row.status === "failed",
+          reorgEpoch: epoch,
+        })
       }
       await writeAnchor("finalized")
       emit({ type: "finalized", txHash })
@@ -193,10 +236,10 @@ export async function runReorgReconcilePass(deps: ReorgReconcileDeps): Promise<R
           receipt.blockNumber !== row.blockNumber
         ) {
           // moved blocks while closed: demote; the tracker re-confirms at the new anchor
-          await store.demoteByTxHash(txHash)
+          const demoted = await store.demoteByTxHash(txHash)
           summary.demoted++
           emit({ type: "demoted", txHash })
-          track(txHash)
+          track(txHash, undefined, { demoted: true, reorgEpoch: demoted.reorgEpoch })
           return
         }
         await writeAnchor(tier)
@@ -204,10 +247,11 @@ export async function runReorgReconcilePass(deps: ReorgReconcileDeps): Promise<R
         return
       }
       // failed → re-included (R11 corrective) or pending → confirmed while closed
+      if (row.status === "failed" && !canCorrectFailed) return
       await writeAnchor(tier)
       await store.updateByTxHash(txHash, QueueStatus.SUCCESS, Date.now(), epoch)
       summary.reConfirmed++
-      emit({ type: "re-confirmed", txHash, hadAlerted: row.status === "failed" })
+      emit({ type: "re-confirmed", txHash, hadAlerted: row.status === "failed", reorgEpoch: epoch })
       track(txHash, receiptAnchor)
       return
     }
@@ -218,10 +262,14 @@ export async function runReorgReconcilePass(deps: ReorgReconcileDeps): Promise<R
       // SUCCESS write must not be fenced by a needless demote); failed rows wait for
       // inclusion (R11 corrects only on re-inclusion).
       if (row.status === "success") {
-        await store.demoteByTxHash(txHash)
+        const demoted = await store.demoteByTxHash(txHash)
         summary.demoted++
         emit({ type: "demoted", txHash })
-        track(txHash, { blockNumber: row.blockNumber, blockHash: row.blockHash })
+        track(
+          txHash,
+          { blockNumber: row.blockNumber, blockHash: row.blockHash },
+          { demoted: true, reorgEpoch: demoted.reorgEpoch },
+        )
       }
       return
     }
@@ -248,9 +296,9 @@ export async function runReorgReconcilePass(deps: ReorgReconcileDeps): Promise<R
         const receipt = await fetchReceipt(row.l2TxHash as string)
         if (!receipt) return
         if (receipt.status === "dropped") {
-          await withdrawalStore.demote(row.localId, { droppedBurn: true })
+          const demoted = await withdrawalStore.demote(row.localId, { droppedBurn: true })
           summary.failed++
-          emit({ type: "failed", txHash: row.l2TxHash as string })
+          emit({ type: "failed", txHash: row.l2TxHash as string, reorgEpoch: demoted.reorgEpoch })
         } else if (receipt.status === "pending") {
           await withdrawalStore.demote(row.localId)
           summary.demoted++
@@ -331,6 +379,86 @@ export async function runReorgReconcilePass(deps: ReorgReconcileDeps): Promise<R
   }
 
   return summary
+}
+
+export interface FreezeSweepDeps {
+  transactionStorage?: Pick<TransactionStorage, "getTransactions" | "demoteByTxHash">
+  withdrawalStorage?: Pick<WithdrawalStorage, "load" | "list" | "patch">
+  networkId?: string
+  onOutcome?: (outcome: ConfirmationOutcome) => void
+}
+
+export const GENERATION_FROZEN_ERROR = "Generation frozen — withdraw via exit flow"
+
+/**
+ * R20 cold-launch freeze sweep: terminal-fail every persisted non-terminal txHash row on the
+ * frozen network and emit exit-required per row. No receipt fetches — the generation is dead;
+ * funds leave via the exit flow, not a retry.
+ */
+export async function runFreezeSweep(deps: FreezeSweepDeps): Promise<{ swept: number }> {
+  const networkId = deps.networkId ?? getActiveNetworkId()
+  const isActiveNetwork = (recordNetworkId: string | undefined) =>
+    recordNetworkId === undefined || networkId === undefined || recordNetworkId === networkId
+  let swept = 0
+  const emit = (txHash: string) => {
+    try {
+      deps.onOutcome?.({ type: "exit-required", txHash })
+    } catch (err) {
+      console.warn("[runFreezeSweep] onOutcome threw:", err)
+    }
+  }
+
+  const txStore = deps.transactionStorage
+  if (txStore) {
+    const rows = (await txStore.getTransactions()).filter(
+      (tx) =>
+        !!tx.txHash &&
+        tx.tier !== "finalized" &&
+        tx.status !== "failed" &&
+        tx.detailedStatus !== QueueStatus.CANCELLED &&
+        tx.detailedStatus !== QueueStatus.REPLACED &&
+        isActiveNetwork(tx.networkId),
+    )
+    for (const row of rows) {
+      try {
+        await txStore.demoteByTxHash(row.txHash, { terminal: "failed" })
+        swept++
+        emit(row.txHash)
+      } catch (err) {
+        console.warn("[runFreezeSweep] tx freeze demote failed:", err)
+      }
+    }
+  }
+
+  const withdrawalStore = deps.withdrawalStorage
+  if (withdrawalStore) {
+    await withdrawalStore.load()
+    const rows = withdrawalStore
+      .list()
+      .filter(
+        (r) =>
+          !!r.l2TxHash &&
+          r.phase !== "done" &&
+          r.phase !== "failed" &&
+          isActiveNetwork(r.networkId),
+      )
+    for (const row of rows) {
+      try {
+        // not a dropped burn: fail via patch, carrying the epoch past the stale-write fence
+        await withdrawalStore.patch(row.localId, {
+          phase: "failed",
+          error: GENERATION_FROZEN_ERROR,
+          reorgEpoch: row.reorgEpoch,
+        })
+        swept++
+        emit(row.l2TxHash as string)
+      } catch (err) {
+        console.warn("[runFreezeSweep] withdrawal freeze failed:", err)
+      }
+    }
+  }
+
+  return { swept }
 }
 
 /**

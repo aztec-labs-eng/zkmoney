@@ -228,10 +228,12 @@ export class WithdrawalStorage {
     if (existing.phase === "failed" && existing.cancelReason !== undefined) {
       return existing
     }
+    // Thread the current epoch so a cancel on a demoted record isn't fenced as stale.
     return this.patch(localId, {
       phase: "failed",
       cancelReason,
       error: CANCEL_REASON_ERROR_MESSAGES[cancelReason],
+      reorgEpoch: existing.reorgEpoch,
     })
   }
 

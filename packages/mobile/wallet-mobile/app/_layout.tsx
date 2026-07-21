@@ -32,7 +32,9 @@ import {
   generationStorePrefix,
   manifestCanonicalVersion,
   prePrefixLineageVersion,
+  runFreezeSweep,
   runReorgReconcilePass,
+  type ConfirmationOutcome,
   type TeeSignerSource,
 } from "@obsidion/front-core"
 
@@ -859,6 +861,7 @@ function ReorgBoot() {
   const watcherRef = useRef<ChainTipWatcher | null>(null)
   const trackerRef = useRef<ConfirmationTracker | null>(null)
   const runReconcileRef = useRef<(() => void) | null>(null)
+  const freezeSweepRanRef = useRef(false)
 
   useEffect(() => {
     if (!obsidionWallet) return
@@ -885,10 +888,13 @@ function ReorgBoot() {
       getTxReceipt: async (txHash: string) => {
         const { TxHash } = await import("@aztec/stdlib/tx")
         const receipt = await obsidionWallet.node.getTxReceipt(TxHash.fromString(txHash))
+        // executionResult is only set on mined receipts ("success" | "reverted").
+        const exec = (receipt as { executionResult?: string }).executionResult
         return {
           status: receipt.status?.toString?.() ?? String(receipt.status),
           blockNumber: receipt.blockNumber !== undefined ? Number(receipt.blockNumber) : undefined,
           blockHash: receipt.blockHash?.toString?.(),
+          executionResult: exec === "success" || exec === "reverted" ? exec : undefined,
         }
       },
     }
@@ -905,20 +911,51 @@ function ReorgBoot() {
     // regardless of attach order.
     unsubs.push(tracker.registerLifecycleHandoff(TxLifecycleService.get()))
 
-    // R20 freeze probe: a rollupVersion that no longer matches this build's canonical
-    // generation means the active generation froze — stand down and skip the pass.
+    // Reconcile, freeze-sweep, and tracker outcomes all ride the same alert path (R10).
+    const handleOutcome = (outcome: ConfirmationOutcome) =>
+      ReorgNotificationProducer.getOrCreate({
+        notificationStore: AppNotificationStore.get(asyncStorageAdapter),
+        subscribeToOutcomes: (listener) => ConfirmationTracker.get().subscribe(listener),
+      }).handleOutcome(outcome)
+
+    // R20 freeze probe: rollupVersion drifting from this build's canonical generation
+    // means the active generation froze. One mismatch only arms a pending signal (a lone
+    // bad read must not terminal-fail every watched payment); a second consecutive
+    // mismatch confirms — latched, no unfreeze — and runs the once-per-launch freeze
+    // sweep so persisted rows get terminal demotes + exit-required notices even on a
+    // cold launch into a frozen generation. A matching probe disarms; a probe error
+    // keeps the latched state.
+    let frozen = false
+    let pendingFreezeSignal = false
     const isFrozen = async (): Promise<boolean> => {
+      if (frozen) return true
       try {
         const info = await obsidionWallet.node.getNodeInfo()
-        if (Number(info.rollupVersion) !== manifestCanonicalVersion()) {
-          watcher.setFrozen(true)
-          tracker.setFrozen(true)
-          return true
+        if (Number(info.rollupVersion) === manifestCanonicalVersion()) {
+          pendingFreezeSignal = false
+          return false
+        }
+        if (!pendingFreezeSignal) {
+          pendingFreezeSignal = true
+          return true // unconfirmed: skip the pass, don't freeze yet
+        }
+        frozen = true
+        watcher.setFrozen(true)
+        tracker.setFrozen(true)
+        if (!freezeSweepRanRef.current) {
+          freezeSweepRanRef.current = true
+          await runFreezeSweep({
+            transactionStorage: TransactionStorage.get(asyncStorageAdapter),
+            withdrawalStorage: WithdrawalStorage.get(asyncStorageAdapter),
+            onOutcome: handleOutcome,
+          }).catch((err: unknown) => {
+            console.warn("[_layout.tsx] freeze sweep failed:", err)
+          })
         }
       } catch {
-        // node unreachable — keep current freeze state
+        // probe failed — keep the latched state
       }
-      return false
+      return frozen
     }
 
     // R6 anchor-regression producer: the PXE's synced block going backwards across a
@@ -956,22 +993,36 @@ function ReorgBoot() {
           rerunWithdrawalFinalization: () => WithdrawalTrackingService.get().resumeAll(),
         },
         kickPxeSync: () => syncPXE(obsidionWallet.pxe),
-        // Reconcile outcomes ride the same alert path as tracker events (R10).
-        onOutcome: (outcome) =>
-          ReorgNotificationProducer.getOrCreate({
-            notificationStore: AppNotificationStore.get(asyncStorageAdapter),
-            subscribeToOutcomes: (listener) => ConfirmationTracker.get().subscribe(listener),
-          }).handleOutcome(outcome),
+        onOutcome: handleOutcome,
       })
       await reportAnchor()
     }
-    runReconcileRef.current = () => {
-      void runPass().catch((err) => {
-        console.warn("[_layout.tsx] reorg reconcile failed:", err)
-      })
-    }
 
-    unsubs.push(connectReconcileToWatcher(watcher, runPass))
+    // One trailing-edge serialized runner shared by boot, foreground, and the watcher's
+    // deep-reorg gate — overlapping triggers queue exactly one re-run instead of
+    // interleaving receipt walks.
+    let passRunning = false
+    let passQueued = false
+    const runPassSerialized = async () => {
+      if (passRunning) {
+        passQueued = true
+        return
+      }
+      passRunning = true
+      try {
+        do {
+          passQueued = false
+          await runPass().catch((err) => {
+            console.warn("[_layout.tsx] reorg reconcile failed:", err)
+          })
+        } while (passQueued)
+      } finally {
+        passRunning = false
+      }
+    }
+    runReconcileRef.current = () => void runPassSerialized()
+
+    unsubs.push(connectReconcileToWatcher(watcher, runPassSerialized))
     watcher.start()
     tracker.start()
     runReconcileRef.current()

@@ -179,6 +179,27 @@ describe("ChainTipWatcher", () => {
     expect(sched.setCalls()).toBe(1)
   })
 
+  it("long-background gap backfills at most one window of headers", async () => {
+    const { chain, sched, events } = setup() // windowDepth 8
+    let headerCalls = 0
+    const orig = chain.node.getBlockHeader
+    chain.node.getBlockHeader = async (n: number) => {
+      headerCalls++
+      return orig(n)
+    }
+    await warmTo(chain, sched) // window 10..14
+    const before = headerCalls
+    chain.setRange(15, 1000)
+    await sched.tick()
+    expect(events).toEqual([])
+    // walk-back match at 14 (1) + clamped backfill 993..1000 (8), not 986 headers
+    expect(headerCalls - before).toBeLessThan(20)
+    // window rebuilt at the tip: next linear tick is quiet
+    chain.setRange(1001, 1002)
+    await sched.tick()
+    expect(events).toEqual([])
+  })
+
   it("a throwing listener does not break other listeners", async () => {
     const { chain, sched, watcher } = setup()
     await warmTo(chain, sched)

@@ -180,7 +180,9 @@ export class ChainTipWatcher {
   /** Fetch and store headers from the top of the window up to tip, then prune to depth. */
   private async extend(node: ChainTipNodeLike, tip: number): Promise<void> {
     const from = this.window.size === 0 ? tip : Math.max(...this.window.keys()) + 1
-    for (let h = from; h <= tip; h++) {
+    // clamp: a long-background gap backfills at most one window, never every intermediate block
+    const start = Math.max(from, tip - this.windowDepth + 1)
+    for (let h = start; h <= tip; h++) {
       const header = await node.getBlockHeader(h)
       if (!header) break
       this.window.set(h, header.hash)

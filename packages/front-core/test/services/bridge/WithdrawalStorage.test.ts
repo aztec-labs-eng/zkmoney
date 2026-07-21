@@ -359,5 +359,17 @@ describe("WithdrawalStorage", () => {
       expect(advanced.phase).toBe("finalizing_l1")
       expect(advanced.reorgEpoch).toBe(1)
     })
+
+    it("cancelByLocalId still cancels after a demote (threads the current epoch)", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "awaiting_proven", l2TxHash: VALID_TX }))
+      await store.demote("local-1") // → l2_mined, epoch 1
+
+      const cancelled = await store.cancelByLocalId("local-1", "via-on-chain-race")
+
+      expect(cancelled.phase).toBe("failed")
+      expect(cancelled.cancelReason).toBe("via-on-chain-race")
+      expect(cancelled.reorgEpoch).toBe(1)
+    })
   })
 })

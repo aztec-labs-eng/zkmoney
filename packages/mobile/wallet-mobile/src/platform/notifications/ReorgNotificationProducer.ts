@@ -3,8 +3,9 @@
  *
  * Consumes `ConfirmationOutcome`s from two sources through the same handler:
  * a ConfirmationTracker subscription (live watching) and the reconcile pass's
- * `onOutcome` hook (cold-start). Ids are keyed (txHash, outcome-kind) so
- * `createIfAbsent` gives fire-once across restarts and replays.
+ * `onOutcome` hook (cold-start). Ids are keyed (txHash, outcome-kind,
+ * reorgEpoch) so `createIfAbsent` gives fire-once per episode across restarts
+ * and replays — a later reorg episode (higher epoch) mints a fresh alert.
  *
  * Alert semantics: `failed` / `grace-expired` → payment-failed alert;
  * `re-confirmed {hadAlerted:true}` → corrective notice; `exit-required` →
@@ -44,7 +45,7 @@ export function reorgNotificationInput(
     case "grace-expired":
       return {
         ...base,
-        id: `reorg:failed:${hash}`,
+        id: `reorg:failed:${hash}:${outcome.reorgEpoch ?? 0}`,
         title: "Payment failed",
         description: "Your transaction was reversed by the network and did not complete",
         systemIcon: "exclamationmark.triangle",
@@ -54,7 +55,7 @@ export function reorgNotificationInput(
       if (!outcome.hadAlerted) return null
       return {
         ...base,
-        id: `reorg:reconfirmed:${hash}`,
+        id: `reorg:reconfirmed:${hash}:${outcome.reorgEpoch ?? 0}`,
         title: "Payment confirmed",
         description: "A payment we reported as failed was confirmed after all — no action needed",
         systemIcon: "checkmark.circle",

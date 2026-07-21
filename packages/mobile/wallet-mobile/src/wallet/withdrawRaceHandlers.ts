@@ -104,9 +104,11 @@ export async function handleWithdrawRaceTerminal(
 
     case "both-failed":
       try {
+        // Thread the record's epoch so a post-reorg-demote patch isn't fenced as stale.
         await deps.storage.patch(withdrawal.localId, {
           phase: "failed",
           error: "Cancellation failed and original tx did not mine",
+          reorgEpoch: withdrawal.reorgEpoch,
         })
       } catch (err) {
         logger.warn(

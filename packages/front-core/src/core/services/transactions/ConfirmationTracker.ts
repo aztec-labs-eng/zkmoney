@@ -4,14 +4,15 @@
 // No @aztec imports — platform layers adapt a real node to ReorgNodeLike.
 
 import { QueueStatus } from "@obsidion/sdk"
-import type { L2TxTier, ReorgNodeLike } from "../chain/receiptTypes"
+import { INCLUDED_TIERS, type L2TxTier, type ReorgNodeLike } from "../chain/receiptTypes"
 import { TransactionStorage } from "../../storages/TransactionStorage"
 
+// `reorgEpoch` identifies the reorg episode the outcome belongs to (notification identity).
 export type ConfirmationOutcome = { txHash: string } & (
   | { type: "demoted" }
-  | { type: "re-confirmed"; hadAlerted: boolean }
-  | { type: "failed" }
-  | { type: "grace-expired" }
+  | { type: "re-confirmed"; hadAlerted: boolean; reorgEpoch?: number }
+  | { type: "failed"; reorgEpoch?: number }
+  | { type: "grace-expired"; reorgEpoch?: number }
   | { type: "finalized" }
   | { type: "exit-required" }
 )
@@ -21,7 +22,7 @@ export type ConfirmationListener = (outcome: ConfirmationOutcome) => void
 /** Store surface the tracker writes through; satisfied by TransactionStorage. */
 export type ConfirmationTrackerStore = Pick<
   TransactionStorage,
-  "demoteByTxHash" | "updateByTxHash" | "updateTransaction"
+  "demoteByTxHash" | "updateByTxHash" | "updateTransaction" | "getTransactions"
 >
 
 export interface ConfirmationTrackerOptions {
@@ -43,8 +44,6 @@ export interface ConfirmationTrackerOptions {
 const DEFAULT_RECHECK_INTERVAL_MS = 30_000
 const DEFAULT_POST_PROVEN_RECHECK_INTERVAL_MS = 5 * 60_000
 const DEFAULT_GRACE_WINDOW_MS = 90_000
-
-const INCLUDED_TIERS: ReadonlySet<string> = new Set(["proposed", "checkpointed", "proven"])
 
 interface WatchEntry {
   txHash: string
@@ -96,7 +95,8 @@ export class ConfirmationTracker {
     if (options && !inst.node) {
       inst.node = options.node
       if (options.transactionStorage) inst.store = options.transactionStorage
-      if (options.recheckIntervalMs !== undefined) inst.recheckIntervalMs = options.recheckIntervalMs
+      if (options.recheckIntervalMs !== undefined)
+        inst.recheckIntervalMs = options.recheckIntervalMs
       if (options.postProvenRecheckIntervalMs !== undefined)
         inst.postProvenRecheckIntervalMs = options.postProvenRecheckIntervalMs
       if (options.graceWindowMs !== undefined) inst.graceWindowMs = options.graceWindowMs
@@ -138,16 +138,34 @@ export class ConfirmationTracker {
     this.intervalHandle = null
   }
 
-  /** Idempotent add; the first re-check fills a missing anchor from the receipt. */
-  track(txHash: string, anchor?: { blockNumber?: number; blockHash?: string }): void {
+  /**
+   * Idempotent add; the first re-check fills a missing anchor from the receipt. `state` seeds
+   * a reorg-layer demote done outside the tracker (the reconcile pass) so re-confirm fires;
+   * on an already-tracked hash it merges into the entry instead of no-op'ing.
+   */
+  track(
+    txHash: string,
+    anchor?: { blockNumber?: number; blockHash?: string },
+    state?: { demoted?: boolean; reorgEpoch?: number },
+  ): void {
     const key = txHash.toLowerCase()
-    if (this.entries.has(key)) return
+    const existing = this.entries.get(key)
+    if (existing) {
+      if (state?.reorgEpoch !== undefined)
+        existing.reorgEpoch = Math.max(existing.reorgEpoch, state.reorgEpoch)
+      if (state?.demoted) {
+        existing.demoted = true
+        existing.graceDeadline ??= this.now() + this.graceWindowMs
+      }
+      return
+    }
     this.entries.set(key, {
       txHash,
       blockNumber: anchor?.blockNumber,
       blockHash: anchor?.blockHash,
-      reorgEpoch: 0,
-      demoted: false,
+      reorgEpoch: state?.reorgEpoch ?? 0,
+      demoted: state?.demoted ?? false,
+      graceDeadline: state?.demoted ? this.now() + this.graceWindowMs : undefined,
       alerted: false,
     })
   }
@@ -165,9 +183,7 @@ export class ConfirmationTracker {
     const unsub = watcher.subscribe((event) => {
       if (this.frozen) return
       if (event.type === "reorg") {
-        void this.recheck(
-          (e) => e.blockNumber === undefined || e.blockNumber >= event.divergence,
-        )
+        void this.recheck((e) => e.blockNumber === undefined || e.blockNumber >= event.divergence)
       } else {
         void this.recheck(() => true)
       }
@@ -181,7 +197,9 @@ export class ConfirmationTracker {
    * watch set (anchor filled by the first re-check — the lifecycle receipt carries no block).
    */
   registerLifecycleHandoff(lifecycle: {
-    subscribe(listener: (event: { type: string; txHash?: string; outcome?: string }) => void): () => void
+    subscribe(
+      listener: (event: { type: string; txHash?: string; outcome?: string }) => void,
+    ): () => void
   }): () => void {
     const unsub = lifecycle.subscribe((event) => {
       if (event.type === "pending-resolved" && event.outcome === "success" && event.txHash) {
@@ -268,6 +286,15 @@ export class ConfirmationTracker {
       return
     }
 
+    // an included-but-reverted tx is terminal-failed regardless of tier
+    if (
+      receipt.executionResult === "reverted" &&
+      (status === "finalized" || INCLUDED_TIERS.has(status))
+    ) {
+      await this.resolveFailed(entry)
+      return
+    }
+
     if (status === "finalized") {
       if (entry.demoted) await this.reconfirm(entry, receipt.blockNumber, receipt.blockHash)
       this.emit({ type: "finalized", txHash: entry.txHash })
@@ -315,12 +342,21 @@ export class ConfirmationTracker {
     this.emit({ type: "demoted", txHash: entry.txHash })
   }
 
+  /** Re-read the row's epoch before an epoch-carrying write — a deep reorg may have re-demoted it. */
+  private async refreshEpoch(entry: WatchEntry): Promise<void> {
+    const target = entry.txHash.toLowerCase()
+    const rows = await this.getStore().getTransactions()
+    const row = rows.find((tx) => (tx.txHash ?? "").toLowerCase() === target)
+    if (row?.reorgEpoch !== undefined) entry.reorgEpoch = row.reorgEpoch
+  }
+
   private async reconfirm(
     entry: WatchEntry,
     blockNumber?: number,
     blockHash?: string,
   ): Promise<void> {
     await this.writeAnchor(entry, blockNumber, blockHash, undefined)
+    await this.refreshEpoch(entry)
     await this.getStore().updateByTxHash(
       entry.txHash,
       QueueStatus.SUCCESS,
@@ -331,11 +367,17 @@ export class ConfirmationTracker {
     entry.demoted = false
     entry.alerted = false
     entry.graceDeadline = undefined
-    this.emit({ type: "re-confirmed", txHash: entry.txHash, hadAlerted })
+    this.emit({
+      type: "re-confirmed",
+      txHash: entry.txHash,
+      hadAlerted,
+      reorgEpoch: entry.reorgEpoch,
+    })
   }
 
   private async resolveFailed(entry: WatchEntry): Promise<void> {
     if (entry.demoted) {
+      await this.refreshEpoch(entry)
       await this.getStore().updateByTxHash(
         entry.txHash,
         QueueStatus.FAILED,
@@ -343,10 +385,11 @@ export class ConfirmationTracker {
         entry.reorgEpoch,
       )
     } else {
-      await this.getStore().demoteByTxHash(entry.txHash, { terminal: "failed" })
+      const result = await this.getStore().demoteByTxHash(entry.txHash, { terminal: "failed" })
+      if (result.reorgEpoch !== undefined) entry.reorgEpoch = result.reorgEpoch
     }
     entry.alerted = true
-    this.emit({ type: "failed", txHash: entry.txHash })
+    this.emit({ type: "failed", txHash: entry.txHash, reorgEpoch: entry.reorgEpoch })
     // R11: dropped records are not live-polled between reconciles
     this.untrack(entry.txHash)
   }
@@ -360,7 +403,12 @@ export class ConfirmationTracker {
     const anchorMissing = entry.blockNumber === undefined && blockNumber !== undefined
     const tierChanged = entry.tier !== tier
     if (anchorMissing || tierChanged) {
-      await this.writeAnchor(entry, blockNumber ?? entry.blockNumber, blockHash ?? entry.blockHash, tier)
+      await this.writeAnchor(
+        entry,
+        blockNumber ?? entry.blockNumber,
+        blockHash ?? entry.blockHash,
+        tier,
+      )
     }
   }
 
@@ -391,7 +439,7 @@ export class ConfirmationTracker {
     if (this.now() < entry.graceDeadline) return
     entry.graceDeadline = undefined
     entry.alerted = true
-    this.emit({ type: "grace-expired", txHash: entry.txHash })
+    this.emit({ type: "grace-expired", txHash: entry.txHash, reorgEpoch: entry.reorgEpoch })
   }
 
   private emit(outcome: ConfirmationOutcome): void {

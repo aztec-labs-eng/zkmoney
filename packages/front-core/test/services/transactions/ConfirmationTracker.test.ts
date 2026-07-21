@@ -56,7 +56,8 @@ function makeNode() {
         calls.push(txHash.toLowerCase())
         const queue = scripts.get(txHash.toLowerCase())
         if (!queue || queue.length === 0) throw new Error("no script for " + txHash)
-        const entry = queue.length === 1 ? queue[0] : (queue.shift() as ReorgTxReceiptLike | "throw")
+        const entry =
+          queue.length === 1 ? queue[0] : (queue.shift() as ReorgTxReceiptLike | "throw")
         if (entry === "throw") throw new Error("rpc down")
         return entry
       },
@@ -83,7 +84,9 @@ function makeSched() {
 }
 
 function makeWatcher() {
-  const listeners: Array<(e: { type: "reorg"; divergence: number } | { type: "deep-reorg" }) => void> = []
+  const listeners: Array<
+    (e: { type: "reorg"; divergence: number } | { type: "deep-reorg" }) => void
+  > = []
   return {
     watcher: {
       subscribe(l: (e: { type: "reorg"; divergence: number } | { type: "deep-reorg" }) => void) {
@@ -101,7 +104,14 @@ const flush = () => new Promise((r) => setTimeout(r, 0))
 
 async function seedConfirmed(txHash = TX, blockNumber = 42, blockHash = "0xblock42") {
   const transactions = TransactionStorage.get()
-  await transactions.addTokenTransaction("send", sampleToken(), "pending", txHash, "0xr", "q-" + txHash.slice(-4))
+  await transactions.addTokenTransaction(
+    "send",
+    sampleToken(),
+    "pending",
+    txHash,
+    "0xr",
+    "q-" + txHash.slice(-4),
+  )
   await transactions.updateTransaction(
     (tx) => tx.txHash === txHash,
     (tx) => {
@@ -158,7 +168,11 @@ describe("ConfirmationTracker", () => {
     await seedConfirmed()
     tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
 
-    chain.script(TX, { status: "pending" }, { status: "proposed", blockNumber: 50, blockHash: "0xblock50" })
+    chain.script(
+      TX,
+      { status: "pending" },
+      { status: "proposed", blockNumber: 50, blockHash: "0xblock50" },
+    )
 
     await sched.tick()
     await flush()
@@ -171,7 +185,7 @@ describe("ConfirmationTracker", () => {
     await flush()
     expect(outcomes).toEqual([
       { type: "demoted", txHash: TX },
-      { type: "re-confirmed", txHash: TX, hadAlerted: false },
+      { type: "re-confirmed", txHash: TX, hadAlerted: false, reorgEpoch: 1 },
     ])
     row = await rowByHash(TX)
     expect(row.status).toBe("success")
@@ -188,7 +202,7 @@ describe("ConfirmationTracker", () => {
 
     await sched.tick()
     await flush()
-    expect(outcomes).toEqual([{ type: "failed", txHash: TX }])
+    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
     const row = await rowByHash(TX)
     expect(row.status).toBe("failed")
 
@@ -251,7 +265,11 @@ describe("ConfirmationTracker", () => {
     const { tracker, chain, sched, outcomes, advance } = setup({ graceWindowMs: 90_000 })
     await seedConfirmed()
     tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
-    chain.script(TX, { status: "pending" }, { status: "proposed", blockNumber: 55, blockHash: "0xblock55" })
+    chain.script(
+      TX,
+      { status: "pending" },
+      { status: "proposed", blockNumber: 55, blockHash: "0xblock55" },
+    )
 
     await sched.tick()
     await flush()
@@ -262,7 +280,7 @@ describe("ConfirmationTracker", () => {
     await flush()
     expect(outcomes).toEqual([
       { type: "demoted", txHash: TX },
-      { type: "re-confirmed", txHash: TX, hadAlerted: false },
+      { type: "re-confirmed", txHash: TX, hadAlerted: false, reorgEpoch: 1 },
     ])
   })
 
@@ -285,7 +303,7 @@ describe("ConfirmationTracker", () => {
     await flush()
     expect(outcomes).toEqual([
       { type: "demoted", txHash: TX },
-      { type: "grace-expired", txHash: TX },
+      { type: "grace-expired", txHash: TX, reorgEpoch: 1 },
     ])
 
     // fires once
@@ -295,7 +313,12 @@ describe("ConfirmationTracker", () => {
 
     await sched.tick()
     await flush()
-    expect(outcomes.at(-1)).toEqual({ type: "re-confirmed", txHash: TX, hadAlerted: true })
+    expect(outcomes.at(-1)).toEqual({
+      type: "re-confirmed",
+      txHash: TX,
+      hadAlerted: true,
+      reorgEpoch: 1,
+    })
     const row = await rowByHash(TX)
     expect(row.status).toBe("success")
     expect(row.blockNumber).toBe(60)
@@ -322,7 +345,11 @@ describe("ConfirmationTracker", () => {
     const { tracker, chain, sched } = setup()
     await seedConfirmed()
     tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
-    chain.script(TX, { status: "pending" }, { status: "proposed", blockNumber: 50, blockHash: "0xblock50" })
+    chain.script(
+      TX,
+      { status: "pending" },
+      { status: "proposed", blockNumber: 50, blockHash: "0xblock50" },
+    )
 
     await sched.tick()
     await flush()
@@ -384,6 +411,96 @@ describe("ConfirmationTracker", () => {
     await flush()
     expect(chain.calls).toContain(TX.toLowerCase())
     expect(chain.calls).not.toContain(TX2.toLowerCase())
+  })
+
+  it("reverted receipt at an included tier after demote → failed, never SUCCESS", async () => {
+    const { tracker, chain, sched, outcomes } = setup()
+    await seedConfirmed()
+    tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
+    chain.script(
+      TX,
+      { status: "pending" },
+      { status: "proposed", blockNumber: 50, blockHash: "0xblock50", executionResult: "reverted" },
+    )
+
+    await sched.tick()
+    await flush()
+    await sched.tick()
+    await flush()
+    expect(outcomes.at(-1)).toEqual({ type: "failed", txHash: TX, reorgEpoch: 1 })
+    const row = await rowByHash(TX)
+    expect(row.status).toBe("failed")
+    expect(row.reorgEpoch).toBe(1)
+  })
+
+  it("reverted finalized receipt → failed, not finalized", async () => {
+    const { tracker, chain, sched, outcomes } = setup()
+    await seedConfirmed()
+    tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
+    chain.script(TX, { status: "finalized", blockNumber: 42, executionResult: "reverted" })
+
+    await sched.tick()
+    await flush()
+    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
+    expect((await rowByHash(TX)).status).toBe("failed")
+
+    // untracked: no further receipt fetches
+    const before = chain.calls.length
+    await sched.tick()
+    await flush()
+    expect(chain.calls.length).toBe(before)
+  })
+
+  it("undefined executionResult on an included receipt never flips a failed row to success", async () => {
+    const { tracker, chain, sched, outcomes } = setup()
+    await seedConfirmed()
+    await TransactionStorage.get().updateByTxHash(TX, QueueStatus.FAILED, 2222)
+    tracker.track(TX)
+    chain.script(TX, { status: "proposed", blockNumber: 50, blockHash: "0xblock50" })
+
+    await sched.tick()
+    await flush()
+    expect((await rowByHash(TX)).status).toBe("failed")
+    expect(outcomes.some((o) => o.type === "re-confirmed")).toBe(false)
+  })
+
+  it("track with demoted state (pass handoff) → re-confirm fires with the seeded epoch", async () => {
+    const { tracker, chain, sched, outcomes } = setup()
+    await seedConfirmed()
+    await TransactionStorage.get().demoteByTxHash(TX) // pass-side demote, epoch 1
+    tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" }, { demoted: true, reorgEpoch: 1 })
+    chain.script(TX, { status: "proposed", blockNumber: 50, blockHash: "0xblock50" })
+
+    await sched.tick()
+    await flush()
+    expect(outcomes).toEqual([
+      { type: "re-confirmed", txHash: TX, hadAlerted: false, reorgEpoch: 1 },
+    ])
+    const row = await rowByHash(TX)
+    expect(row.status).toBe("success")
+    expect(row.blockNumber).toBe(50)
+    expect(row.reorgEpoch).toBe(1)
+  })
+
+  it("re-confirm re-reads the row epoch: external second demote does not strand the row", async () => {
+    const { tracker, chain, sched, outcomes } = setup()
+    await seedConfirmed()
+    await TransactionStorage.get().demoteByTxHash(TX) // epoch 1
+    tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" }, { demoted: true, reorgEpoch: 1 })
+    await TransactionStorage.get().demoteByTxHash(TX) // deep reorg re-demotes: epoch 2
+    chain.script(TX, { status: "proposed", blockNumber: 50, blockHash: "0xblock50" })
+
+    await sched.tick()
+    await flush()
+    const row = await rowByHash(TX)
+    expect(row.status).toBe("success")
+    expect(row.reorgEpoch).toBe(2)
+    expect(outcomes.at(-1)).toEqual({
+      type: "re-confirmed",
+      txHash: TX,
+      hadAlerted: false,
+      reorgEpoch: 2,
+    })
   })
 
   it("proven tier slows the re-check cadence", async () => {

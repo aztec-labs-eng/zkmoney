@@ -57,13 +57,25 @@ afterEach(() => {
 })
 
 describe("reorgNotificationInput", () => {
-  it("maps failed and grace-expired to the same payment-failed id (one alert per record)", () => {
+  it("maps failed and grace-expired to the same payment-failed id (one alert per episode)", () => {
     const failed = reorgNotificationInput({ type: "failed", txHash: TX }, NOW)
     const expired = reorgNotificationInput({ type: "grace-expired", txHash: TX }, NOW)
-    expect(failed?.id).toBe("reorg:failed:0xabc1")
-    expect(expired?.id).toBe("reorg:failed:0xabc1")
+    expect(failed?.id).toBe("reorg:failed:0xabc1:0")
+    expect(expired?.id).toBe("reorg:failed:0xabc1:0")
     expect(failed?.severity).toBe("error")
     expect(failed?.target).toEqual({ type: "reorg.txDetail", txHash: TX })
+  })
+
+  it("keys failure and corrective ids by reorgEpoch", () => {
+    expect(reorgNotificationInput({ type: "failed", txHash: TX, reorgEpoch: 2 }, NOW)?.id).toBe(
+      "reorg:failed:0xabc1:2",
+    )
+    expect(
+      reorgNotificationInput(
+        { type: "re-confirmed", txHash: TX, hadAlerted: true, reorgEpoch: 2 },
+        NOW,
+      )?.id,
+    ).toBe("reorg:reconfirmed:0xabc1:2")
   })
 
   it("maps re-confirmed to a corrective notice only when an alert had fired", () => {
@@ -74,7 +86,7 @@ describe("reorgNotificationInput", () => {
       { type: "re-confirmed", txHash: TX, hadAlerted: true },
       NOW,
     )
-    expect(corrective?.id).toBe("reorg:reconfirmed:0xabc1")
+    expect(corrective?.id).toBe("reorg:reconfirmed:0xabc1:0")
     expect(corrective?.severity).toBe("success")
   })
 
@@ -113,6 +125,25 @@ describe("ReorgNotificationProducer", () => {
     expect(restarted.list()).toHaveLength(1)
   })
 
+  it("a second episode (higher reorgEpoch) mints a fresh alert; same-episode replays still dedupe", async () => {
+    const store = new AppNotificationStore(new InMemoryStorage())
+    const producer = new ReorgNotificationProducer({ notificationStore: store, now: () => NOW })
+    producer.handleOutcome({ type: "failed", txHash: TX })
+    producer.handleOutcome({ type: "grace-expired", txHash: TX }) // same episode: deduped
+    producer.handleOutcome({ type: "failed", txHash: TX, reorgEpoch: 1 })
+    producer.handleOutcome({ type: "re-confirmed", txHash: TX, hadAlerted: true, reorgEpoch: 1 })
+    await producer.flush()
+    const ids = store.list().map((n) => n.id)
+    expect(ids).toHaveLength(3)
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "reorg:failed:0xabc1:0",
+        "reorg:failed:0xabc1:1",
+        "reorg:reconfirmed:0xabc1:1",
+      ]),
+    )
+  })
+
   it("failed then re-confirmed yields alert plus corrective notice", async () => {
     const store = new AppNotificationStore(new InMemoryStorage())
     const producer = new ReorgNotificationProducer({ notificationStore: store, now: () => NOW })
@@ -120,8 +151,8 @@ describe("ReorgNotificationProducer", () => {
     producer.handleOutcome({ type: "re-confirmed", txHash: TX, hadAlerted: true })
     await producer.flush()
     const ids = store.list().map((n) => n.id)
-    expect(ids).toContain("reorg:failed:0xabc1")
-    expect(ids).toContain("reorg:reconfirmed:0xabc1")
+    expect(ids).toContain("reorg:failed:0xabc1:0")
+    expect(ids).toContain("reorg:reconfirmed:0xabc1:0")
   })
 
   it("demote then quiet re-confirm within grace mints nothing", async () => {

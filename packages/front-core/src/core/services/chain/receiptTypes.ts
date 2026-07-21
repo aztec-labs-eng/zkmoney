@@ -9,7 +9,15 @@ export interface ReorgTxReceiptLike {
   status: L2TxTier | string
   blockNumber?: number
   blockHash?: string
+  /**
+   * Execution outcome of an included/finalized tx. "reverted" is terminal-failed regardless of
+   * tier; undefined (adapter lacks the field) can never vouch a failed row back to SUCCESS.
+   */
+  executionResult?: "success" | "reverted"
 }
+
+/** Tiers where the tx is in a block (reorg-able until finalized). */
+export const INCLUDED_TIERS: ReadonlySet<string> = new Set(["proposed", "checkpointed", "proven"])
 
 /** Minimal node surface for receipt lookups. */
 export interface ReorgNodeLike {
