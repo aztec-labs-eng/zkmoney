@@ -2,8 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 // Boundary test, mirroring migrationServiceFrozenDeposit.test.ts: the oxide helper does the real
 // work; our flavor's responsibility is archive resolution, the cheap proven-absorbed guard,
-// verbatim input pass-through (incl. inboxSiblingPath), tip threading, and submitting from
-// service state.
+// verbatim input pass-through (incl. inboxSiblingPath), and submitting from service state.
 
 vi.mock("@oxide/oxide-client/unprocessed_deposit.js", () => ({
   buildUnprocessedDepositRefundProof: vi.fn(),
@@ -114,18 +113,6 @@ describe("MigrationService.exitUnprocessedDeposit", () => {
     expect(siblingPath).toBe(args.inboxSiblingPath)
     expect(proof).toBe(FAKE_PROOF)
     expect(signature.toString()).toBe("0xsig")
-  })
-
-  it("threads processorTip to both the build and the L1 submit", async () => {
-    const { service, portal } = makeService()
-
-    await service.exitUnprocessedDeposit(depositArgs({ processorTip: 5n }))
-
-    expect(buildUnprocessedDepositRefundProof).toHaveBeenCalledWith(
-      portal,
-      expect.objectContaining({ processorTip: 5n }),
-    )
-    expect(portal.refundUnprocessedDeposit.mock.calls[0][2]).toBe(5n)
   })
 
   it("guard: rejects a proven-absorbed message before proving when messageKey is provided", async () => {

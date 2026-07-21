@@ -35,7 +35,7 @@ done
 # v5 slot. Override CONTRACT_VERSION for one-off plain current-stack sandboxes.
 CONTRACT_VERSION=${CONTRACT_VERSION:-$([ "$GEN" = "v5" ] && echo "0.0.3" || echo "0.0.2")}
 
-# Dual-rollup harness modes (vendor/oxide/migration/harness). This tree's Aztec pin can't speak to
+# Dual-rollup harness modes (packages/sdk/test/migration/harness). This tree's Aztec pin can't speak to
 # the 4.3.0 node-v4, so --v4 delegates to the alpha worktree's launcher against :8080; --v5 targets
 # harness node-v5 on :8081. Run them sequentially — both stacks use the same backend ports.
 if [ "$GEN" = "v4" ]; then
@@ -111,7 +111,7 @@ resolve_node
 resolve_pnpm
 
 if [ "$GEN" = "v5" ] && [ -z "${FEE_ASSET_HANDLER:-}" ]; then
-  HARNESS_ADDRS="$REPO_ROOT/vendor/oxide/migration/harness/state/addresses.json"
+  HARNESS_ADDRS="$REPO_ROOT/packages/sdk/test/migration/harness/state/addresses.json"
   if [ -f "$HARNESS_ADDRS" ]; then
     FEE_ASSET_HANDLER="$(node -e "const fs=require('fs'); const v=JSON.parse(fs.readFileSync(process.argv[1], 'utf8')).feeAssetHandler; if (v) process.stdout.write(v)" "$HARNESS_ADDRS")"
     if [ -n "$FEE_ASSET_HANDLER" ]; then

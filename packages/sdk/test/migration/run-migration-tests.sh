@@ -149,10 +149,11 @@ ASSERTED_HANDOFF="$STATE_DIR/asserted-handoff.json"
 PXE_DIR="$SNAP/pxe-migration-asserted"
 mkdir -p "$STATE_DIR"
 
-# A handoff without unclaimedDeposit/daveDeposit predates the deposit-refund coverage — reseed
-# so the new exit legs can't be silently skipped by stale state.
+# A handoff missing any seeded deposit type predates that leg's coverage — reseed so the exit legs
+# can't be silently skipped by stale state. Keep this list in sync with the deposit types the seed
+# writes (unclaimed/funding/dave/erin) and the exit markers gated below.
 if [[ -f "$ASSERTED_HANDOFF" && "${FORCE_SEED:-0}" != "1" ]] &&
-  jq -e '.unclaimedDeposit and .daveDeposit' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
+  jq -e '.unclaimedDeposit and .fundingDeposit and .daveDeposit and .erinDeposit' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
   log "asserted handoff exists, skipping phase-2 seed"
 else
   # A fresh seed must not reuse PXE state from an older chain instance — a stale store anchors
@@ -179,8 +180,11 @@ make -C "$HARNESS_DIR" upgrade
 # ---------------------------------------------------------------- 6. phase 2: exit from demoted v4
 # The exit runs against the v4 snapshot (its own npm install — two Aztec versions
 # can't share one node_modules, so the v4 side stays isolated under generations/v4).
-if jq -e '.exitedAmount' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
-  log "exit already recorded, skipping frozen-notes escape"
+# Skip only when EVERY leg's marker is present — the grand total alone can't tell an all-legs run
+# from an older one that predates dave/erin, so gate on the per-leg markers v4-exit.test.ts writes.
+# A new leg adds its own marker here and auto-invalidates handoffs that lack it.
+if jq -e '.exitedAmount and .daveExitedAmount and .erinExitedAmount' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
+  log "exit already recorded (all legs), skipping frozen-notes escape"
 else
   log "phase-2 exit: freeze v4 portal + frozen-notes escape to L1 (snapshot @ :8080)"
   (cd "$V4_TESTS" &&
@@ -190,7 +194,8 @@ else
     MIGRATION_HARNESS_DIR="$HARNESS_DIR" \
     npx vitest run v4-exit.test.ts)
 fi
-jq -e '.exitedAmount' "$ASSERTED_HANDOFF" >/dev/null || die "exit did not record exitedAmount"
+jq -e '.exitedAmount and .daveExitedAmount and .erinExitedAmount' "$ASSERTED_HANDOFF" >/dev/null ||
+  die "exit did not record all per-leg markers (exitedAmount/daveExitedAmount/erinExitedAmount)"
 
 # ---------------------------------------------------------------- 7. v5 suite + reclaim
 log "running v5 migration suite + reclaim (:8081)"

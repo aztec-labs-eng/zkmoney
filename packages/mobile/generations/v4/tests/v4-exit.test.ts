@@ -316,7 +316,7 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
           handoff.testToken as Address,
           EXIT_RECIPIENT_ADDRESS,
         )
-        // processorTip is 0, so the full net amount lands.
+        // The full escrowed amount lands on L1 — the refund releases it whole.
         expect(afterDeposit - beforeDeposit).toBe(BigInt(dep.amount))
         totalExited += depositExit.amount
 
@@ -525,10 +525,20 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
         alphaExited + BigInt(handoff.daveDeposit.amount) + BigInt(handoff.erinDeposit.amount),
       )
 
+      // Per-leg exit markers: the runner re-runs the whole exit unless every marker is present, so
+      // a handoff written before a leg existed can't silently skip that leg's coverage. Sourced
+      // from the handoff deposits — safe because the reconciliation assertion just above proves
+      // both legs ran and produced exactly these amounts.
       writeFileSync(
         HANDOFF!,
         JSON.stringify(
-          { ...handoff, exitedAmount: totalExited.toString(), alphaExited: alphaExited.toString() },
+          {
+            ...handoff,
+            exitedAmount: totalExited.toString(),
+            alphaExited: alphaExited.toString(),
+            daveExitedAmount: handoff.daveDeposit.amount,
+            erinExitedAmount: handoff.erinDeposit.amount,
+          },
           null,
           2,
         ),

@@ -850,7 +850,7 @@ output is a superset — classification is ATTEMPT-BASED (`exitDepositWithFallba
 unprocessed only on the exact message-membership-witness failure, mirroring oxide's own epoch-proof race fallback.
 Migration-time callers additionally opt into the enumerator's `includeLocallyClaimed` mode, which demotes the
 `claimedInboxIndexes` dedup to advisory: at freeze local claim state can lie — a claim consumed only in unproven
-history is erased on-chain, leaving the deposit refundable while the record says claimed. The dual-rollup e2e stages
+history is erased on-chain, leaving the deposit refundable while the record says claimed. Migration mode likewise drops the local phase gate — a sweep-in-flight or un-advanced record is refundable when the L1 `Sweep` log shows it, so the log read (not the record's phase) is the authority. The dual-rollup e2e stages
 every residual category oxide's testnet orchestrator enumerates (unspent notes, unclaimed escrow, swept-unclaimed,
 claim-erased, unprocessed) using a prove-ceiling knob in the vendored harness driver
 (`packages/sdk/test/migration/harness/` — oxide deleted its local dual-rollup harness upstream in favor of a
