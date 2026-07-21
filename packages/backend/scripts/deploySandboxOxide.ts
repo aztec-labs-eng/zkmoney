@@ -826,6 +826,13 @@ deployment and only writes config from those supplied addresses.`)
           "OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY",
           DEFAULT_BUNDLER_KEY,
         ),
+        // Test mode shares one App-Attest keyId across every onboarding and the claims
+        // ledger lives in Postgres, which outlives chain resets — the production
+        // per-device default of 3 locks sandbox onboarding out after three signups.
+        OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE: env(
+          "OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE",
+          "1000",
+        ),
       }),
     )
     atomicWrite(
