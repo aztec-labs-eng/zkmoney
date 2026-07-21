@@ -214,17 +214,15 @@ The passkey creates a credential that holds two non-extractable secrets:
 Key derivation from the hmac-secret and PRF works as follows:
 
 ```bash
-slot       = pickPrfSlot(passkey_provider_aaguid)  # fails closed on unrecognized providers
-S          = PRF(hmac-secret, slot)
-aztec_seed = HKDF-SHA256(salt="zk.money", S, info="aztec/v1", L=64)
-msk        = Fr.fromBufferReduce(aztec_seed)
+slot = pickPrfSlot(passkey_provider_aaguid)  # fails closed on unrecognized providers
+msk  = Fr.fromBufferReduce( PRF(hmac-secret, slot) )
 nsk_m,ivsk_m,ovsk_m,tsk_m = deriveKeys(msk)
 
 xmtp_identity_scalar = SHA256("OBSIDION_XMTP_SIGNING:" || msk) mod n
-xmtp_db_key = Poseidon2WithSeparator([msk], "xmtp-db")
+xmtp_db_key = Poseidon2WithSeparator([msk], "xmtp-store")
 ```
 
-`HKDF-SHA256` is described in RFC-5869. `deriveKeys` and `Fr.fromBufferReduce` are defined in https://github.com/AztecProtocol/aztec-packages. Different passkey providers apply the WebAuthn PRF contextualization step differently, so the wallet requests two salt slots in one ceremony and binds to whichever slot matches. An unrecognized provider fails closed rather than risk a wallet the browser could never reproduce.
+`deriveKeys` and `Fr.fromBufferReduce` are defined in https://github.com/AztecProtocol/aztec-packages. Different passkey providers apply the WebAuthn PRF contextualization step differently, so the wallet requests two salt slots in one ceremony and binds to whichever slot matches. An unrecognized provider fails closed rather than risk a wallet the browser could never reproduce.
 
 Any authenticator that supports PRF works. Recommended providers are Apple's native implementation or 1Password, which sync across devices for easier account recovery. Security-conscious users can also choose YubiKey 5 keys.
 
@@ -268,7 +266,7 @@ flowchart TD
 
 ## Pay to Handle (L2)
 
-For Alice to pay bob.zk.money with funds she holds on Aztec, she must first send Bob a contact request via XMTP.
+For Alice to pay bob.zk.money with funds she holds on Aztec, she must first send Bob a contact request via XMTP. This is a real handshake, not a placeholder.
 
 The app looks up the handle's XMTP public key in a public registry on L1 (part of the Oxide UX/Resolver layer) through an L1 RPC node, then sends an XMTP message.
 
