@@ -15,7 +15,8 @@
     "build:backend": "pnpm --filter ./packages/backend build",
     "build": "pnpm build:backend",
     "clean-build": "./scripts/nuke-and-rebuild.sh",
-    "launch:ios": "./packages/mobile/wallet-mobile/scripts/dev-up.sh",
+    "launch:ios": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --target device",
+    "launch:ios-simulator": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --target simulator",
     "preview:ios": "open packages/mobile/wallet-mobile/modules/native-ui/PreviewApp/PreviewApp.xcodeproj"
   },
   "engines": {
