@@ -153,6 +153,23 @@ wait_for_anvil() {
   return 1
 }
 
+metro_is_up() {
+  curl -s -m 2 http://localhost:8081/status 2>/dev/null | grep -q "packager-status:running"
+}
+
+wait_for_metro() {
+  local timeout_secs="${1:-300}"
+  local deadline=$(( $(date +%s) + timeout_secs ))
+  while (( $(date +%s) < deadline )); do
+    if metro_is_up; then
+      return 0
+    fi
+    printf '.'
+    sleep 3
+  done
+  return 1
+}
+
 # Sandbox backend readiness: the oxide manifest is served AND the Obsidion
 # sponsorFPC sandbox slot is filled — i.e. the launcher finished any first-run
 # deploys and the services are answering.
@@ -380,8 +397,17 @@ else
   # bundling Metro serves them as split bundles, whose dev-mode registration dies with
   # "Expected HMRClient.setup() call at startup". Folding them into the main bundle avoids it.
   spawn_terminal "[obsidion] metro" "$WALLET_MOBILE_DIR" "EXPO_NO_METRO_LAZY=1 pnpm start --reset-cache"
-  log "Giving Metro a moment to bind 8081..."
-  sleep 3
+  # `pnpm start` typechecks (tsc --noEmit) before expo binds 8081 — a minute or more.
+  # Without a real wait, step 5's `expo run:ios` finds no dev server, starts a SECOND
+  # Metro in this terminal, and the window's Metro then dies on EADDRINUSE.
+  log "Waiting for Metro to serve on 8081 (pnpm start typechecks first; up to 300s)..."
+  if wait_for_metro 300; then
+    printf '\n'
+    log "Metro is up."
+  else
+    printf '\n'
+    fail "Metro did not become ready within 300s. Check the metro window for errors."
+  fi
 fi
 
 # ── 5. iOS build (this terminal) ─────────────────────────────────────────────
