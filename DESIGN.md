@@ -831,7 +831,7 @@ deps so no `@aztec/*` types cross the boundary (the v4 deps are constructed mobi
 `sdk-mobile-v4`). `MigrationService` also treats the portal wrapper structurally: the v4 exit path
 receives the frozen portal from the caller instead of importing the current v5 wrapper at module load,
 and reclaim-side portal construction resolves the constructor from whichever oxide package is active.
-`MigrationService` carries four exit flavors: the account's own notes (`exitFrozenNotesToL1`), unclaimed
+`MigrationService` carries four exit flavors: the account's own notes (`buildExitProof`), unclaimed
 paylink escrows (`exitPaylinkEscrow`, injected owner/resolver/notes), swept-but-never-claimed
 deposits (`exitFrozenDeposit` — a deposit that never became a PXE note is invisible to both note
 enumerators; its refund proof shows the L1→L2 message in the freeze archive's message tree AND its claim

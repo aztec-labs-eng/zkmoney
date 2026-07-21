@@ -6,9 +6,8 @@
  * or incomplete subtree retries from genesis, then throws — upstream classifies that as transient,
  * never benign.
  *
- * NOTE: test/migration/inboxSiblingPath.ts is a self-contained copy vendored into the v4 exit
- * subprocess (its import rewrite cannot reach this module). Keep the two in sync; equivalence is
- * asserted by test/services/inboxSiblingPath.test.ts.
+ * Imports only `@aztec/*`, so the v4 exit subprocess vendors this module verbatim (see
+ * run-migration-tests.sh) — no separate copy to keep in sync.
  */
 import { L1_TO_L2_MSG_SUBTREE_HEIGHT } from "@aztec/constants"
 import { Fr } from "@aztec/aztec.js/fields"

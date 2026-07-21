@@ -23,6 +23,7 @@ import { GENERATIONS } from "@obsidion/core/constants"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { generationStorePrefix } from "@obsidion/front-core"
+import type { V4DepositCandidateDescriptor, V4PaylinkDescriptor } from "@obsidion/sdk-mobile-v4"
 import type { ExitRequestInputs } from "./buildExitRequest"
 import type { MobileV4Prover } from "./v4StackDeps"
 import { bindGenerationToolchainUnlocked } from "../platform/generationToolchain"
@@ -74,28 +75,14 @@ export interface DeviceV4ProverDeps {
   resolveL1Recipient: () => Promise<string>
   /**
    * Stored paylink rows to exit as escrow units (decode-gated via eligibleEscrowRows).
-   * Resolved at boot so a retry re-reads the live rows. The descriptor strings carry
-   * spendable secrets — never logged; the runtime identifies units by txHash only.
+   * Resolved at boot so a retry re-reads the live rows.
    */
-  getPaylinkDescriptors?: () => Promise<
-    Array<{ link: string; taggingSecret: string; txHash: string }>
-  >
+  getPaylinkDescriptors?: () => Promise<V4PaylinkDescriptor[]>
   /**
    * Swept-deposit exit candidates (front-core's enumerateDepositExitCandidates over the
-   * frozen portal). Resolved at boot so a retry re-reads live records. messageSecret /
-   * messageKey are spendable secrets — never logged; the runtime identifies units by
-   * sipaAddress:leafIndex only.
+   * frozen portal). Resolved at boot so a retry re-reads live records.
    */
-  getDepositCandidates?: () => Promise<
-    Array<{
-      sipaAddress: string
-      messageSecret: string
-      messageKey: string
-      messageLeafIndex: string
-      amount: string
-      inboxSiblingPath: string[]
-    }>
-  >
+  getDepositCandidates?: () => Promise<V4DepositCandidateDescriptor[]>
 }
 
 export interface BootedRuntime {

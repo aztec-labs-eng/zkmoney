@@ -75,29 +75,30 @@ function fallbackArgs() {
   }
 }
 
-describe("MigrationService.exitDepositWithFallback", () => {
-  beforeEach(() => {
-    vi.mocked(buildFrozenDepositRefundProof).mockReset()
-    vi.mocked(buildUnprocessedDepositRefundProof).mockReset()
-    vi.mocked(resolveArchive).mockReset()
-    vi.mocked(resolveArchive).mockResolvedValue(FAKE_ARCHIVE)
-    const finalization = {
-      siloedNullifier: new Fr(1n),
-      messageHash: new Fr(2n),
-      signature: { toString: () => "0xsig" },
-    }
-    vi.mocked(buildFrozenDepositRefundProof).mockResolvedValue({
-      proof: Buffer.from("p"),
-      finalization,
-      publicInputs: [],
-    } as any)
-    vi.mocked(buildUnprocessedDepositRefundProof).mockResolvedValue({
-      proof: Buffer.from("p"),
-      finalization,
-      publicInputs: [],
-    } as any)
-  })
+beforeEach(() => {
+  vi.mocked(buildFrozenDepositRefundProof).mockReset()
+  vi.mocked(buildUnprocessedDepositRefundProof).mockReset()
+  vi.mocked(resolveArchive).mockReset()
+  vi.mocked(resolveArchive).mockResolvedValue(FAKE_ARCHIVE)
+  const finalization = {
+    siloedNullifier: new Fr(1n),
+    messageHash: new Fr(2n),
+    signature: { toString: () => "0xsig" },
+  }
+  // Distinct proof bytes per flavor: the build tests assert which one is returned.
+  vi.mocked(buildFrozenDepositRefundProof).mockResolvedValue({
+    proof: Buffer.from("frozen-proof"),
+    finalization,
+    publicInputs: [],
+  } as any)
+  vi.mocked(buildUnprocessedDepositRefundProof).mockResolvedValue({
+    proof: Buffer.from("unprocessed-proof"),
+    finalization,
+    publicInputs: [],
+  } as any)
+})
 
+describe("MigrationService.exitDepositWithFallback", () => {
   it("frozen succeeds: unprocessed never called", async () => {
     const { service, portal } = makeService()
 
@@ -158,28 +159,6 @@ describe("MigrationService.exitDepositWithFallback", () => {
 })
 
 describe("MigrationService.buildDepositExitWithFallback", () => {
-  beforeEach(() => {
-    vi.mocked(buildFrozenDepositRefundProof).mockReset()
-    vi.mocked(buildUnprocessedDepositRefundProof).mockReset()
-    vi.mocked(resolveArchive).mockReset()
-    vi.mocked(resolveArchive).mockResolvedValue(FAKE_ARCHIVE)
-    const finalization = {
-      siloedNullifier: new Fr(1n),
-      messageHash: new Fr(2n),
-      signature: { toString: () => "0xsig" },
-    }
-    vi.mocked(buildFrozenDepositRefundProof).mockResolvedValue({
-      proof: Buffer.from("frozen-proof"),
-      finalization,
-      publicInputs: [],
-    } as any)
-    vi.mocked(buildUnprocessedDepositRefundProof).mockResolvedValue({
-      proof: Buffer.from("unprocessed-proof"),
-      finalization,
-      publicInputs: [],
-    } as any)
-  })
-
   it("returns frozen-flavor proof material without any L1 write", async () => {
     const { service, portal } = makeService()
 

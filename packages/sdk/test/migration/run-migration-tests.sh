@@ -105,7 +105,9 @@ log "vendoring v4 test helpers into $V4_TESTS/_vendored"
 V="$V4_TESTS/_vendored"
 rm -rf "$V"; mkdir -p "$V/migration" "$V/utils/tee" "$V/services/paylink"
 cp "$SDK_DIR/test/migration/oxideStackHarness.ts" "$V/migration/"
-cp "$SDK_DIR/test/migration/inboxSiblingPath.ts" "$V/migration/"
+# The production inbox sibling-path builder imports only @aztec/* (resolves in the snapshot), so
+# the vendor rewrite is a no-op — the exit spec drives the real builder, not a hand-synced copy.
+cp "$SDK_DIR/src/services/inboxSiblingPath.ts" "$V/migration/"
 # The enumerator is dependency-free by design (type-only import, erased at transform), so the
 # exit spec can drive the REAL front-core enumerator in the v4 subprocess.
 cp "$REPO_ROOT/packages/front-core/src/core/services/deposits/refundableDeposits.ts" "$V/migration/"

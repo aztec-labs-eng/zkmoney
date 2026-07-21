@@ -58,14 +58,6 @@ export class MigrationStepError extends Error {
 }
 
 /**
- * `awaitingExecution` is non-terminal but not self-advancing: the app has published everything it
- * can and the next move belongs to a relayer. `advanceMigration` yields here rather than looping,
- * and the caller re-drives on its own triggers. A driver that spun would burn battery waiting on
- * someone else's transaction.
- */
-export const MIGRATION_RESTING_PHASES: ReadonlySet<MigrationPhase> = new Set(["awaitingExecution"])
-
-/**
  * `broadcast` — published, awaiting an executor. `executed` — this batch's nullifiers read spent.
  * `stale` — the broadcast transaction finalized with them still unspent, so no NEW executor can
  * discover the payload. `stale` permits a rebuild; it does not assert the original is dead, and
@@ -151,26 +143,6 @@ function keepFresh(
     }
   }
   return out
-}
-
-/** Nullifiers the record is still waiting to see spent. */
-export function pendingNullifiers(record: MigrationRecord): string[] {
-  return entriesOf(record)
-    .filter((e) => e.state !== "executed")
-    .flatMap((e) => e.nullifiers)
-}
-
-/**
- * Presentation-only staleness, derived rather than stored — the same shape the withdrawal
- * tracker uses. A wait that exceeds the threshold is shown as delayed, never failed: the
- * operation is still live and a relayer may execute it at any time.
- */
-export function isMigrationDelayed(
-  record: MigrationRecord,
-  thresholdMs: number,
-  now: number,
-): boolean {
-  return record.phase === "awaitingExecution" && now - record.phaseEnteredAt > thresholdMs
 }
 
 /**

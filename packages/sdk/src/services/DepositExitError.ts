@@ -38,16 +38,6 @@ export class DepositExitError extends Error {
   }
 
   /**
-   * Classify a raw proof-build failure, preserving it as `cause`. Idempotent on an already-typed
-   * error. Without a node to confirm against there is no evidence for a benign write-off, so every
-   * untyped failure is "transient" — use {@link classifyConfirmed} where a node is reachable.
-   */
-  static classify(err: unknown): DepositExitError {
-    if (err instanceof DepositExitError) return err
-    return new DepositExitError("transient", { cause: err })
-  }
-
-  /**
    * Classify with positive evidence: a benign write-off needs BOTH the frozen avenue's
    * claim-nullifier failure shape and `confirm()` finding that nullifier in the frozen tree. A
    * confirmer that resolves false or throws yields "transient" — a retry beats a silent loss.

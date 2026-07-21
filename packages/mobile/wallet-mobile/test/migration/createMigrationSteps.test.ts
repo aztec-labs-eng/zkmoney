@@ -114,6 +114,54 @@ function steps(
 
 const rec = () => newMigrationRecord("m1", FROZEN_VERSION, 0)
 
+/**
+ * Stateful prover fake for the multi-unit shape: a unit lands once its operation is broadcast,
+ * `unitOutcomes` reflects live landed state (like the runtime's chain reads), and `nextExitPayload`
+ * honours the caller's skip gate — a unit with an operation in flight yields nothing.
+ */
+function unitProver(initial: MobileV4UnitOutcome[], over: Partial<MobileV4Prover> = {}) {
+  const outcomes = initial.map((o) => ({ ...o }))
+  const exited = () => outcomes.filter((o) => o.outcome === "exited")
+  const noteCount = exited().filter((o) => !o.landed).length
+  const nextExitPayload = vi.fn(async (req?: { skipUnitKeys?: string[] }) => {
+    const skip = new Set(req?.skipUnitKeys ?? [])
+    const unit = exited().find((o) => !o.landed && !skip.has(o.key))
+    return unit ? { ...PAYLOAD, unitKey: unit.key, amount: unit.amount } : null
+  })
+  const broadcastOperation = vi.fn(async (payload: typeof PAYLOAD) => {
+    const unit = outcomes.find((o) => o.key === payload.unitKey)
+    if (unit) unit.landed = true
+    return {
+      unitKey: payload.unitKey,
+      batch: payload.batch,
+      operationId: OPERATION_ID,
+      broadcastAtL2Block: 1234,
+      nullifiers: payload.nullifiers,
+    }
+  })
+  const buildProof = vi.fn(async () => ({
+    amount: 70n,
+    proof: new Uint8Array([0xab]),
+    nullifiers: [{ toString: () => "0x" + "66".repeat(32) }],
+    signature: { toString: () => "0x" + "88".repeat(65) },
+  }))
+  const prover = mockProver({
+    enumerateFrozenNotes: async () => ({
+      noteCount,
+      totalAmount: exited()
+        .filter((o) => !o.landed)
+        .reduce((s, o) => s + BigInt(o.amount), 0n)
+        .toString(),
+    }),
+    unitOutcomes: async () => outcomes.map((o) => ({ ...o })),
+    withdrawalLanded: async () => exited().length > 0 && exited().every((o) => o.landed),
+    nextExitPayload,
+    buildProof,
+    ...over,
+  })
+  return { prover, broadcastOperation, nextExitPayload, buildProof, outcomes }
+}
+
 registerGenerationToolchain(FROZEN_VERSION, () => ({ simulator: {}, prover: {} }) as never)
 
 describe("createMigrationSteps", () => {
@@ -370,49 +418,6 @@ describe("createMigrationSteps", () => {
 describe("createMigrationSteps — escrow exit units", () => {
   beforeEach(() => clearGenerationStacks())
 
-  /**
-   * A stateful prover fake for the multi-unit shape: submit lands every exited unit,
-   * unitOutcomes reflects live landed state (like the runtime's chain reads).
-   */
-  function unitProver(initial: MobileV4UnitOutcome[], over: Partial<MobileV4Prover> = {}) {
-    const outcomes = initial.map((o) => ({ ...o }))
-    const exited = () => outcomes.filter((o) => o.outcome === "exited")
-    const noteCount = exited().filter((o) => !o.landed).length
-    // One payload per exited, un-landed unit, honouring the caller's gate exactly as the real
-    // seam does — a unit with an operation in flight yields nothing.
-    const nextExitPayload = vi.fn(async (req?: { skipUnitKeys?: string[] }) => {
-      const skip = new Set(req?.skipUnitKeys ?? [])
-      const unit = exited().find((o) => !o.landed && !skip.has(o.key))
-      return unit ? { ...PAYLOAD, unitKey: unit.key, amount: unit.amount } : null
-    })
-    // Stands in for the executor: the batch lands once its operation is published.
-    const broadcastOperation = vi.fn(async (payload: typeof PAYLOAD) => {
-      const unit = outcomes.find((o) => o.key === payload.unitKey)
-      if (unit) unit.landed = true
-      return {
-        unitKey: payload.unitKey,
-        batch: payload.batch,
-        operationId: OPERATION_ID,
-        broadcastAtL2Block: 1234,
-        nullifiers: payload.nullifiers,
-      }
-    })
-    const prover = mockProver({
-      enumerateFrozenNotes: async () => ({
-        noteCount,
-        totalAmount: exited()
-          .filter((o) => !o.landed)
-          .reduce((s, o) => s + BigInt(o.amount), 0n)
-          .toString(),
-      }),
-      unitOutcomes: async () => outcomes.map((o) => ({ ...o })),
-      withdrawalLanded: async () => exited().length > 0 && exited().every((o) => o.landed),
-      nextExitPayload,
-      ...over,
-    })
-    return { prover, broadcastOperation, nextExitPayload, outcomes }
-  }
-
   const escrow = (key: string, over: Partial<MobileV4UnitOutcome> = {}): MobileV4UnitOutcome => ({
     key,
     kind: "escrow",
@@ -570,46 +575,6 @@ describe("createMigrationSteps — escrow exit units", () => {
 
 describe("createMigrationSteps — deposit exit units", () => {
   beforeEach(() => clearGenerationStacks())
-
-  /** Stateful multi-unit fake (same shape as the escrow suite's unitProver). */
-  function unitProver(initial: MobileV4UnitOutcome[], over: Partial<MobileV4Prover> = {}) {
-    const outcomes = initial.map((o) => ({ ...o }))
-    const exited = () => outcomes.filter((o) => o.outcome === "exited")
-    const noteCount = exited().filter((o) => !o.landed).length
-    // The publish path is `nextExitPayload` + the injected `broadcastOperation` — a unit lands
-    // when its operation goes out, honouring the caller's skip gate exactly as the real seam does.
-    const nextExitPayload = vi.fn(async (req?: { skipUnitKeys?: string[] }) => {
-      const skip = new Set(req?.skipUnitKeys ?? [])
-      const unit = exited().find((o) => !o.landed && !skip.has(o.key))
-      return unit ? { ...PAYLOAD, unitKey: unit.key, amount: unit.amount } : null
-    })
-    const broadcastOperation = vi.fn(async (payload: typeof PAYLOAD) => {
-      const unit = outcomes.find((o) => o.key === payload.unitKey)
-      if (unit) unit.landed = true
-      return {
-        unitKey: payload.unitKey,
-        batch: payload.batch,
-        operationId: OPERATION_ID,
-        broadcastAtL2Block: 1234,
-        nullifiers: payload.nullifiers,
-      }
-    })
-    const buildProof = vi.fn(async () => ({
-      amount: 70n,
-      proof: new Uint8Array([0xab]),
-      nullifiers: [{ toString: () => "0x" + "66".repeat(32) }],
-      signature: { toString: () => "0x" + "88".repeat(65) },
-    }))
-    const prover = mockProver({
-      enumerateFrozenNotes: async () => ({ noteCount, totalAmount: "0" }),
-      unitOutcomes: async () => outcomes.map((o) => ({ ...o })),
-      withdrawalLanded: async () => exited().length > 0 && exited().every((o) => o.landed),
-      nextExitPayload,
-      buildProof,
-      ...over,
-    })
-    return { prover, broadcastOperation, nextExitPayload, buildProof }
-  }
 
   const deposit = (key: string, over: Partial<MobileV4UnitOutcome> = {}): MobileV4UnitOutcome => ({
     key,

@@ -54,23 +54,6 @@ type PortalWriteOptions = { waitForReceipt?: boolean }
 type FrozenNotesPortal = {
   getFreezeArchive(): Promise<Fr>
   freeze(options?: PortalWriteOptions): Promise<unknown>
-  refundFrozenNotes?(
-    recipient: EthAddress,
-    amount: bigint,
-    processorTip: bigint,
-    nullifiers: Fr[],
-    proof: Buffer,
-    teeSignature: { toString(): string },
-    options?: PortalWriteOptions,
-  ): Promise<unknown>
-  withdrawFrozenNotes?(
-    recipient: EthAddress,
-    amount: bigint,
-    nullifiers: Fr[],
-    proof: Buffer,
-    teeSignature: { toString(): string },
-    options?: PortalWriteOptions,
-  ): Promise<unknown>
   refundFrozenDeposit?(
     recipient: EthAddress,
     amount: bigint,
@@ -123,21 +106,25 @@ export interface ExitProofOutput {
   finalization: { nullifiers: Fr[]; signature: { toString(): string } }
 }
 
-/** Per-deposit inputs for the frozen→unprocessed fallback (superset of both flavors' builds). */
-export interface DepositExitFallbackArgs {
+/**
+ * Per-deposit proof inputs shared by every deposit-refund flavor. Caller policy (recipient, token,
+ * key material) is injected here; the frozen and unprocessed variants extend it with their extra
+ * witness (`messageKey` and/or `inboxSiblingPath`).
+ */
+export interface DepositRefundInputs {
   l1Recipient: EthAddress
   /** The deposit's escrowed amount — the sweep's NET amount, not the gross funding amount. */
   amount: bigint
-  processorTip?: bigint
   messageSecret: Fr
   l2Recipient: AztecAddress
   l2RecipientAddressPreimage: CompleteAddress
   l2RecipientMasterTaggingSecretKey: GrumpkinScalar
-  messageKey: Fr
   messageLeafIndex: bigint
-  inboxSiblingPath: Fr[]
   advanceChain?: () => Promise<void>
 }
+
+/** Per-deposit inputs for the frozen→unprocessed fallback (superset of both flavors' builds). */
+export type DepositExitFallbackArgs = DepositRefundInputs & { messageKey: Fr; inboxSiblingPath: Fr[] }
 
 /**
  * Inputs shared by every frozen-NOTE exit flavor. `advanceChain` (optional) produces L2 blocks —
@@ -227,19 +214,9 @@ export class MigrationService {
   }
 
   /**
-   * Prove the refund of `notes` out of the frozen portal to `l1Recipient`: resolve the freeze
-   * archive and build the frozen-notes refund proof (real UltraHonk) with the TEE co-signature.
-   * Nothing reaches L1 — encode the result with {@link emitExitL1Operation} and hand it to a
-   * relayer. The portal must already be frozen (see {@link ensurePortalFrozen}).
-   */
-  async exitFrozenNotesToL1(args: NotesExitInputs): Promise<{ amount: bigint }> {
-    return this.buildProofForNotes(this.exit, args)
-  }
-
-  /**
    * Exit an UNCLAIMED paylink's escrowed note off the frozen portal to L1. The escrow is owned by
    * the paylink CONTRACT, not the account, so it's invisible to {@link getExitableNotes} /
-   * {@link exitFrozenNotesToL1}. owner/resolver/notes are INJECTED, not derived here: note
+   * {@link buildExitProof}. owner/resolver/notes are INJECTED, not derived here: note
    * enumeration simulates `token.withdraw(owner)` (a PRIVATE fn) which needs an account entrypoint
    * a paylink lacks, and both the note discovery and the resolver need the tree-specific paylink
    * API. The caller supplies them; the proof is the account-free path
@@ -265,19 +242,7 @@ export class MigrationService {
    * {@link getExitableNotes}; per-deposit inputs are injected — enumeration lives in front-core.
    * Returns the escrowed amount, released in full to the recipient.
    */
-  async exitFrozenDeposit(args: {
-    l1Recipient: EthAddress
-    /** The deposit's escrowed amount — the sweep's NET amount, not the gross funding amount. */
-    amount: bigint
-    processorTip?: bigint
-    messageSecret: Fr
-    l2Recipient: AztecAddress
-    l2RecipientAddressPreimage: CompleteAddress
-    l2RecipientMasterTaggingSecretKey: GrumpkinScalar
-    messageKey: Fr
-    messageLeafIndex: bigint
-    advanceChain?: () => Promise<void>
-  }): Promise<{ amount: bigint }> {
+  async exitFrozenDeposit(args: DepositRefundInputs & { messageKey: Fr }): Promise<{ amount: bigint }> {
     let proof: Buffer
     let finalization: { siloedNullifier: Fr; signature: { toString(): string } }
     try {
@@ -290,7 +255,6 @@ export class MigrationService {
     await this.submitDepositRefundToL1({
       l1Recipient: args.l1Recipient,
       amount: args.amount,
-      processorTip: args.processorTip ?? 0n,
       siloedNullifier: finalization.siloedNullifier,
       proof,
       signature: finalization.signature,
@@ -304,18 +268,7 @@ export class MigrationService {
    * nullifier is in the tree, so the non-inclusion witness fails); the exit avenues classify
    * them into {@link DepositExitError}.
    */
-  async buildDepositRefundProof(args: {
-    l1Recipient: EthAddress
-    amount: bigint
-    processorTip?: bigint
-    messageSecret: Fr
-    l2Recipient: AztecAddress
-    l2RecipientAddressPreimage: CompleteAddress
-    l2RecipientMasterTaggingSecretKey: GrumpkinScalar
-    messageKey: Fr
-    messageLeafIndex: bigint
-    advanceChain?: () => Promise<void>
-  }): Promise<{
+  async buildDepositRefundProof(args: DepositRefundInputs & { messageKey: Fr }): Promise<{
     proof: Buffer
     finalization: { siloedNullifier: Fr; signature: { toString(): string } }
   }> {
@@ -395,12 +348,10 @@ export class MigrationService {
     args: DepositExitFallbackArgs,
   ): Promise<{ amount: bigint; flavor: "frozenDeposit" | "unprocessedDeposit" }> {
     const built = await this.buildDepositExitWithFallback(args)
-    const processorTip = args.processorTip ?? 0n
     if (built.flavor === "frozenDeposit") {
       await this.submitDepositRefundToL1({
         l1Recipient: args.l1Recipient,
         amount: args.amount,
-        processorTip,
         siloedNullifier: built.finalization.siloedNullifier,
         proof: built.proof,
         signature: built.finalization.signature,
@@ -409,7 +360,6 @@ export class MigrationService {
       await this.submitUnprocessedRefundToL1({
         l1Recipient: args.l1Recipient,
         amount: args.amount,
-        processorTip,
         messageLeafIndex: args.messageLeafIndex,
         inboxSiblingPath: args.inboxSiblingPath,
         proof: built.proof,
@@ -465,19 +415,9 @@ export class MigrationService {
    * When `messageKey` is provided, a cheap pre-proof guard rejects a proven-absorbed message
    * before proving begins (that case belongs to the frozen-deposit flavor).
    */
-  async exitUnprocessedDeposit(args: {
-    l1Recipient: EthAddress
-    amount: bigint
-    processorTip?: bigint
-    messageSecret: Fr
-    l2Recipient: AztecAddress
-    l2RecipientAddressPreimage: CompleteAddress
-    l2RecipientMasterTaggingSecretKey: GrumpkinScalar
-    messageLeafIndex: bigint
-    inboxSiblingPath: Fr[]
-    messageKey?: Fr
-    advanceChain?: () => Promise<void>
-  }): Promise<{ amount: bigint }> {
+  async exitUnprocessedDeposit(
+    args: DepositRefundInputs & { inboxSiblingPath: Fr[]; messageKey?: Fr },
+  ): Promise<{ amount: bigint }> {
     let proof: Buffer
     let finalization: { siloedNullifier: Fr; messageHash: Fr; signature: { toString(): string } }
     try {
@@ -491,7 +431,6 @@ export class MigrationService {
     await this.submitUnprocessedRefundToL1({
       l1Recipient: args.l1Recipient,
       amount: args.amount,
-      processorTip: args.processorTip ?? 0n,
       messageLeafIndex: args.messageLeafIndex,
       inboxSiblingPath: args.inboxSiblingPath,
       proof,
@@ -506,18 +445,7 @@ export class MigrationService {
    * minutes-long) proof: a message with a membership witness at the freeze anchor is
    * proven-absorbed and must go through the frozen-deposit flavor instead.
    */
-  async buildUnprocessedRefundProof(args: {
-    l1Recipient: EthAddress
-    amount: bigint
-    processorTip?: bigint
-    messageSecret: Fr
-    l2Recipient: AztecAddress
-    l2RecipientAddressPreimage: CompleteAddress
-    l2RecipientMasterTaggingSecretKey: GrumpkinScalar
-    messageLeafIndex: bigint
-    messageKey?: Fr
-    advanceChain?: () => Promise<void>
-  }): Promise<{
+  async buildUnprocessedRefundProof(args: DepositRefundInputs & { messageKey?: Fr }): Promise<{
     proof: Buffer
     finalization: { siloedNullifier: Fr; messageHash: Fr; signature: { toString(): string } }
   }> {
@@ -561,7 +489,6 @@ export class MigrationService {
   private async submitDepositRefundToL1(args: {
     l1Recipient: EthAddress
     amount: bigint
-    processorTip: bigint
     siloedNullifier: Fr
     proof: Buffer
     signature: { toString(): string }
@@ -573,7 +500,8 @@ export class MigrationService {
     await p.refundFrozenDeposit(
       args.l1Recipient,
       args.amount,
-      args.processorTip,
+      // Zero tip: the direct portal entrypoint rejects a non-zero one.
+      0n,
       args.siloedNullifier,
       args.proof,
       args.signature,
@@ -585,7 +513,6 @@ export class MigrationService {
   private async submitUnprocessedRefundToL1(args: {
     l1Recipient: EthAddress
     amount: bigint
-    processorTip: bigint
     messageLeafIndex: bigint
     inboxSiblingPath: Fr[]
     proof: Buffer
@@ -598,7 +525,8 @@ export class MigrationService {
     await p.refundUnprocessedDeposit(
       args.l1Recipient,
       args.amount,
-      args.processorTip,
+      // Zero tip: the direct portal entrypoint rejects a non-zero one.
+      0n,
       args.finalization.siloedNullifier,
       args.finalization.messageHash,
       args.messageLeafIndex,

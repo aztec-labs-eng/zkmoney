@@ -10,8 +10,6 @@ import {
   buildInboxSiblingPath,
   buildInboxSiblingPathHex,
 } from "../../src/services/inboxSiblingPath.js"
-// Vendored copy (self-contained for the v4 exit subprocess) must stay behaviorally identical.
-import { buildInboxSiblingPath as vendoredBuildInboxSiblingPath } from "../migration/inboxSiblingPath.js"
 
 const SUBTREE_SIZE = 1n << BigInt(L1_TO_L2_MSG_SUBTREE_HEIGHT)
 
@@ -132,15 +130,5 @@ describe("buildInboxSiblingPath", () => {
     const fromLeaf = await buildInboxSiblingPath(fakeInbox(leafEvents, 200n), BASE + 2n)
     const fromHash = await buildInboxSiblingPath(fakeInbox(hashEvents, 200n), BASE + 2n)
     expect(fromHash.map((f) => f.toString())).toEqual(fromLeaf.map((f) => f.toString()))
-  })
-
-  it("vendored v4 helper stays behaviorally identical to the production module", async () => {
-    const events = makeEvents(CHECKPOINT, 4, 100n)
-    const prod = await buildInboxSiblingPath(fakeInbox(events, 200n), BASE + 2n)
-    const vendored = await vendoredBuildInboxSiblingPath(
-      fakeInbox(events, 200n) as never,
-      BASE + 2n,
-    )
-    expect(vendored.map((f: Fr) => f.toString())).toEqual(prod.map((f) => f.toString()))
   })
 })
