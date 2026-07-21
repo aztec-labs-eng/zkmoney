@@ -2,28 +2,40 @@
  * createMigrationSteps (U3/U4) — the real `MigrationSteps` for the frozen v4
  * generation. `buildExit` drives syncToFreeze → enumerate (account + escrow exit
  * units) → buildExitProof and hands the `ExitBundleResult` DTO to an `onProof`
- * observability sink. `withdrawalLanded`/`submitWithdrawal` are the live L1 legs:
- * the landed-check reconciles per-unit from candidate-nullifier spentness (survives
- * landing), and the submit hands each un-landed unit's escape proof to the stealth
- * EOA signer (recipient = the run's SIPA address, bound in the proofs). The warm
+ * observability sink. `withdrawalLanded`/`submitWithdrawal` are the live legs: the
+ * landed-check reconciles per-unit from candidate-nullifier spentness (survives
+ * landing), and the submit encodes one batch as an L1 operation and broadcasts it on
+ * the canonical rollup for a relayer to execute (recipient = the run's SIPA address,
+ * bound in the proofs). The warm
  * proof cache lives INSIDE the v4 runtime (KTD3), not here — a cold boot at
  * `withdrawing` re-proves through the runtime. Escrow rows whose refund landed flip
  * to migrated via `markMigrated` (monotonic, re-asserted on every pass — a kill
  * between landing and flip self-heals). Straight-to-SIPA delivers the refunds to the
  * user's v5 SIPA address, where the normal deposit discovery→sweep→claim pipeline
  * lands them — reclaim moves no value and seeds no record; it only re-asserts the
- * migrated row flip. Every leg that touches the v4 runtime runs under the frozen
- * generation's ambient native toolchain (beforeExit/afterExit).
+ * migrated row flip. Every leg that touches the v4 runtime holds the frozen generation's
+ * toolchain lease for its duration; the broadcast runs after that lease releases, on the
+ * canonical fork.
  */
 import {
   makeV4GenerationStack,
   registerGenerationStack,
   getGenerationStack,
+  unitsAwaitingExecution,
   type MigrationRecord,
+  type ExitOperations,
   type MigrationSteps,
+  type SubmitWithdrawalResult,
 } from "@obsidion/front-core"
 import type { ExitBundleRequest, ExitBundleResult } from "@obsidion/core/types"
-import { makeMobileV4StackDeps, type MobileV4Prover, type MobileV4UnitOutcome } from "./v4StackDeps"
+import {
+  makeMobileV4StackDeps,
+  type MobileV4ExitPayload,
+  type MobileV4Prover,
+  type MobileV4UnitOutcome,
+} from "./v4StackDeps"
+import type { BroadcastedOperation } from "./broadcastExitOperation"
+import { withFrozenToolchainLease } from "../platform/generationToolchain"
 
 export interface CreateMigrationStepsArgs {
   /** The frozen generation's on-chain rollup version. */
@@ -34,6 +46,19 @@ export interface CreateMigrationStepsArgs {
   buildRequest: () => ExitBundleRequest | Promise<ExitBundleRequest>
   /** Observability sink for the built proof DTO (progress UI/logging). Not the submit cache. */
   onProof?: (result: ExitBundleResult) => void
+  /**
+   * Publish one payload as a v5 L2 transaction. Injected so this module stays free of the
+   * canonical wallet/PXE surface, which the wiring site owns.
+   */
+  broadcastOperation: (payload: MobileV4ExitPayload) => Promise<BroadcastedOperation>
+  /** The canonical L2 account this run is pinned to. */
+  canonicalAccount: () => Promise<string>
+  /**
+   * The canonical node's finalized L2 block. Once a broadcast's own block is finalized the node
+   * stops serving its payload, so no new relayer can pick it up. Deliberately no wall-clock
+   * fallback: firing early would publish an extra live operation for no benefit.
+   */
+  finalizedL2Block: () => Promise<number>
   /** Runs before a v4-runtime leg starts — re-asserts the frozen generation's ambient native toolchain. */
   beforeExit?: () => Promise<void>
   /** Runs when a v4-runtime leg settles (success OR failure) — restores the ambient native toolchain. */
@@ -49,6 +74,20 @@ export interface CreateMigrationStepsArgs {
    * feeds the user-facing failure copy. The raw tx hash stays in the logged error.
    */
   describePaylink?: (txHashPrefix: string) => Promise<string | null>
+}
+
+/** The first operation whose payload the node no longer serves, so it must be re-proved. */
+function firstStaleEntry(
+  record: MigrationRecord,
+): { unitKey: string; batch: number; nullifiers: string[] } | null {
+  for (const [unitKey, batches] of Object.entries(record.operations ?? {})) {
+    for (const [batch, entry] of Object.entries(batches)) {
+      if (entry.state === "stale") {
+        return { unitKey, batch: Number(batch), nullifiers: entry.nullifiers }
+      }
+    }
+  }
+  return null
 }
 
 // The runtime names a failing escrow unit by its row-txHash short-form (never the link).
@@ -80,6 +119,9 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
     prover,
     buildRequest,
     onProof,
+    broadcastOperation,
+    canonicalAccount,
+    finalizedL2Block,
     beforeExit,
     afterExit,
     markMigrated,
@@ -91,15 +133,20 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
     makeV4GenerationStack(makeMobileV4StackDeps(prover, { rollupVersion: frozenVersion })),
   )
 
-  // Every v4-runtime leg (enumerate/prove/submit) needs the frozen generation's ambient
-  // native selectors; restore the canonical stack when it settles so v5 background ops recover.
+  // Every v4-runtime leg needs the frozen generation's ambient native selectors. The lease is
+  // what makes that exclusive: binding is process-ambient module state, so without it a canonical
+  // background pass already in flight keeps running while this flips the fork underneath it — and
+  // a wrong-fork proof is silent, not an error. `beforeExit`/`afterExit` bind through the unlocked
+  // path because they run inside the lease this already holds.
   async function withFrozenToolchain<T>(fn: () => Promise<T>): Promise<T> {
-    try {
-      await beforeExit?.()
-      return await fn()
-    } finally {
-      await afterExit?.()
-    }
+    return withFrozenToolchainLease(frozenVersion, async () => {
+      try {
+        await beforeExit?.()
+        return await fn()
+      } finally {
+        await afterExit?.()
+      }
+    })
   }
 
   // Escrow errors reach the record's user-visible `error` — humanize them once here.
@@ -193,30 +240,100 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       })
     },
 
-    // Per-unit L1 submits (gated by withdrawalLanded; the runtime skips landed units
-    // before any re-prove). Submits from the stealth EOA signer to the bound SIPA
-    // recipient (tip 0); returns the last tx hash as exitTxRef.
-    async submitWithdrawal(_record: MigrationRecord): Promise<{ exitTxRef: string }> {
-      return withFrozenToolchain(async () => {
-        let exitTxRef: string
-        try {
-          const request = await buildRequest()
-          console.log(`[MigrationExit] submitting refunds to ${request.l1Recipient}…`)
-          exitTxRef = await prover.submitWithdrawal(request.l1Recipient)
-          console.log(`[MigrationExit] refunds landed: exitTxRef=${exitTxRef}`)
-        } catch (err) {
-          return rethrowHumanized(err)
+    /**
+     * Build one payload and broadcast it. `withdrawing` spans BOTH toolchain windows: the
+     * payload is built with the v4 fork bound, the lease is released, and the broadcast is an
+     * ordinary v5 transaction. A reader who sees this step only half-wrapped in
+     * `withFrozenToolchain` is looking at the design, not a bug — re-wrapping the whole thing
+     * would prove the v5 broadcast on the v4 fork.
+     */
+    async submitWithdrawal(record: MigrationRecord): Promise<SubmitWithdrawalResult> {
+      // A stale entry is rebuilt from its PERSISTED nullifier set, never re-selected. Fresh
+      // selection takes the next unspent slice, and after a restart candidate ordering can differ
+      // — so it could hand back a different slice under the original batch's key, leaving the
+      // record tracking one operation while two are live. Stale is drained before fresh work.
+      const stale = firstStaleEntry(record)
+      let payload
+      try {
+        payload = await withFrozenToolchain(() =>
+          stale
+            ? prover.nextExitPayload({ rebuild: stale })
+            : // Units with a live operation yield nothing: their notes are still unspent, so a
+              // fresh selection would re-pick the batch already in flight.
+              prover.nextExitPayload({ skipUnitKeys: unitsAwaitingExecution(record) }),
+        )
+      } catch (err) {
+        return rethrowHumanized(err)
+      }
+      if (!payload) return { kind: "none-remaining" }
+
+      let broadcast
+      try {
+        console.log(`[MigrationExit] broadcasting ${payload.unitKey} batch ${payload.batch}…`)
+        broadcast = await broadcastOperation(payload)
+        console.log(`[MigrationExit] broadcast operationId=${broadcast.operationId}`)
+      } catch (err) {
+        return rethrowHumanized(err)
+      }
+
+      // Flip AFTER a successful broadcast, in its own guard: a post-broadcast L1-read hiccup
+      // must not fail a record whose operation is already live. A missed flip re-asserts on the
+      // next withdrawing pass and in reclaim.
+      try {
+        await withFrozenToolchain(async () => flipLandedRows(await prover.unitOutcomes()))
+      } catch (err) {
+        console.warn("[MigrationExit] post-broadcast row flip failed (re-asserted later):", err)
+      }
+
+      return {
+        kind: "broadcast-one",
+        unitKey: payload.unitKey,
+        batch: payload.batch,
+        entry: {
+          operationId: broadcast.operationId,
+          broadcastAtL2Block: broadcast.broadcastAtL2Block,
+          nullifiers: broadcast.nullifiers,
+          state: "broadcast",
+        },
+      }
+    },
+
+    async canonicalAccount(): Promise<string> {
+      return canonicalAccount()
+    },
+
+    /**
+     * Re-read every published operation. `executed` once this batch's own nullifiers read spent —
+     * the unit-level landed check cannot answer that, since it is true only when EVERY candidate
+     * is spent. `stale` once the broadcast transaction finalized with them still unspent: the node
+     * no longer serves the payload, so no NEW relayer can discover it. `stale` does not assert the
+     * original is dead — a deferred relayer may still execute it — it only stops the record waiting
+     * on something undiscoverable. The cost of being wrong is one wasted broadcast fee.
+     */
+    async reconcileOperations(record: MigrationRecord): Promise<ExitOperations> {
+      const operations = record.operations ?? {}
+      const finalized = await finalizedL2Block()
+      const next: ExitOperations = {}
+      for (const [unitKey, batches] of Object.entries(operations)) {
+        next[unitKey] = {}
+        for (const [batch, entry] of Object.entries(batches)) {
+          next[unitKey][Number(batch)] =
+            entry.state !== "broadcast"
+              ? entry
+              : await withFrozenToolchain(async () => {
+                  const spent = await prover.nullifiersSpent(entry.nullifiers)
+                  if (spent) return { ...entry, state: "executed" as const }
+                  if (finalized >= entry.broadcastAtL2Block) {
+                    console.log(
+                      `[MigrationExit] ${unitKey} batch ${batch} went stale (payload no longer served) — rebuildable`,
+                    )
+                    return { ...entry, state: "stale" as const }
+                  }
+                  return entry
+                })
         }
-        // Flip AFTER a successful submit, in its own guard: a post-submit L1-read hiccup
-        // must not fail a record whose refunds already landed or drop the exitTxRef. A
-        // missed flip re-asserts on the next withdrawing pass and in reclaim.
-        try {
-          await flipLandedRows(await prover.unitOutcomes())
-        } catch (err) {
-          console.warn("[MigrationExit] post-submit row flip failed (re-asserted later):", err)
-        }
-        return { exitTxRef }
-      })
+      }
+      return next
     },
 
     // Straight-to-SIPA: the refunds already delivered the exited ERC20 (account + escrows)

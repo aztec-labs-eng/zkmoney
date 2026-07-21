@@ -9,19 +9,140 @@
 //   1. The persisted record NEVER holds portal / recipient / L1 asset. Those are
 //      re-derived from chain by the injected steps on every run, so a stale or
 //      tampered persisted blob cannot misdirect funds.
-//   2. Idempotent L1 — the only non-idempotent leg (the L1 withdrawal submit) is
-//      guarded by a chain reconcile: on resume, if the withdrawal already landed,
-//      the submit is skipped, so a kill mid-broadcast can't double-spend.
+//   2. The app never submits an L1 transaction. It publishes an operation and a
+//      third party executes it, so the bound on double-execution is the on-chain
+//      nullifier guard, not client bookkeeping: two live operations for the same
+//      batch can coexist, and the second simply reverts in the executor's own
+//      profitability call. A chain reconcile still runs before publishing so a
+//      resume does not rebroadcast what already landed — that saves a fee, it is
+//      not what makes the flow safe.
 
 export type MigrationPhase =
   | "discovering" // detect the frozen balance; nothing submitted yet
   | "exiting" // build the escape-door proof (read-only until submit — safe to re-run)
-  | "withdrawing" // submit the exit to L1 (non-idempotent — reconcile-guarded)
+  | "withdrawing" // build + broadcast this round's operations, one per invocation
+  | "awaitingExecution" // published; a third party executes them on L1 — see below
   | "reclaiming" // deposit the released ERC20 into the canonical portal + claim
   | "done" // terminal — funds live on the canonical generation
   | "failed" // terminal — a step threw; safe to retry from the persisted phase
 
 export const MIGRATION_TERMINAL_PHASES: ReadonlySet<MigrationPhase> = new Set(["done", "failed"])
+
+/**
+ * `awaitingExecution` is non-terminal but not self-advancing: the app has published everything it
+ * can and the next move belongs to a relayer. `advanceMigration` yields here rather than looping,
+ * and the caller re-drives on its own triggers. A driver that spun would burn battery waiting on
+ * someone else's transaction.
+ */
+export const MIGRATION_RESTING_PHASES: ReadonlySet<MigrationPhase> = new Set(["awaitingExecution"])
+
+/**
+ * `broadcast` — published, awaiting an executor. `executed` — this batch's nullifiers read spent.
+ * `stale` — the broadcast transaction finalized with them still unspent, so no NEW executor can
+ * discover the payload. `stale` permits a rebuild; it does not assert the original is dead, and
+ * repeating `stale → broadcast` is allowed. Capping the repeats would strand a record on the
+ * second missed payload, which is the failure the state exists to prevent.
+ */
+export type ExitOperationState = "broadcast" | "executed" | "stale"
+
+export interface ExitOperationEntry {
+  /** Content hash of (target, payoutToken, calldata) — stable across a rebroadcast of the same bytes. */
+  operationId: string
+  /** L2 block the broadcast landed in; finality is read against this. */
+  broadcastAtL2Block: number
+  /**
+   * This batch's nullifiers. Load-bearing rather than incidental: a unit-level landed check is
+   * true only when EVERY candidate is spent, so it cannot tell whether a particular batch landed.
+   */
+  nullifiers: string[]
+  state: ExitOperationState
+}
+
+/** Operations by unit key, then by batch index within that unit. */
+export type ExitOperations = Record<string, Record<number, ExitOperationEntry>>
+
+/**
+ * One step invocation's outcome. The step broadcasts at most one operation and returns, so a
+ * throw partway through a multi-unit exit cannot discard entries for operations already live.
+ */
+export type SubmitWithdrawalResult =
+  | { kind: "broadcast-one"; unitKey: string; batch: number; entry: ExitOperationEntry }
+  | { kind: "none-remaining" }
+
+/** Record the entry a step just broadcast, leaving the rest of the collection untouched. */
+export function withExitOperation(
+  record: MigrationRecord,
+  unitKey: string,
+  batch: number,
+  entry: ExitOperationEntry,
+): MigrationRecord {
+  const operations = { ...(record.operations ?? {}) }
+  operations[unitKey] = { ...(operations[unitKey] ?? {}), [batch]: entry }
+  return { ...record, operations }
+}
+
+/** Units with an operation still awaiting an executor — they yield nothing this pass. */
+export function unitsAwaitingExecution(record: MigrationRecord): string[] {
+  return Object.entries(record.operations ?? {})
+    .filter(([, batches]) => Object.values(batches).some((e) => e.state === "broadcast"))
+    .map(([unitKey]) => unitKey)
+}
+
+const entriesOf = (record: MigrationRecord): ExitOperationEntry[] =>
+  Object.values(record.operations ?? {}).flatMap((batches) => Object.values(batches))
+
+/**
+ * Is there anything to publish again? A `stale` entry can be rebuilt, and a unit whose every
+ * entry executed may still have later slices to refund. Nothing else — a `broadcast` entry is
+ * someone else's turn.
+ */
+export function hasPublishableWork(record: MigrationRecord): boolean {
+  const entries = entriesOf(record)
+  if (entries.length === 0) return false
+  if (entries.some((e) => e.state === "stale")) return true
+  return entries.every((e) => e.state === "executed")
+}
+
+/**
+ * Carry forward the pre-reconcile entry for any slice published during this pass. A relayer has
+ * not had a chance to act on it yet, so the only verdict it could receive is a wrong one.
+ */
+function keepFresh(
+  reconciled: ExitOperations,
+  previous: ExitOperations,
+  broadcastThisPass: ReadonlySet<string>,
+): ExitOperations {
+  if (broadcastThisPass.size === 0) return reconciled
+  const out: ExitOperations = {}
+  for (const [unitKey, batches] of Object.entries(reconciled)) {
+    out[unitKey] = {}
+    for (const [batch, entry] of Object.entries(batches)) {
+      const fresh = broadcastThisPass.has(`${unitKey}#${batch}`)
+      out[unitKey][Number(batch)] = fresh ? (previous[unitKey]?.[Number(batch)] ?? entry) : entry
+    }
+  }
+  return out
+}
+
+/** Nullifiers the record is still waiting to see spent. */
+export function pendingNullifiers(record: MigrationRecord): string[] {
+  return entriesOf(record)
+    .filter((e) => e.state !== "executed")
+    .flatMap((e) => e.nullifiers)
+}
+
+/**
+ * Presentation-only staleness, derived rather than stored — the same shape the withdrawal
+ * tracker uses. A wait that exceeds the threshold is shown as delayed, never failed: the
+ * operation is still live and a relayer may execute it at any time.
+ */
+export function isMigrationDelayed(
+  record: MigrationRecord,
+  thresholdMs: number,
+  now: number,
+): boolean {
+  return record.phase === "awaitingExecution" && now - record.phaseEnteredAt > thresholdMs
+}
 
 /**
  * Persisted migration progress. Deliberately carries only non-security-critical
@@ -37,8 +158,20 @@ export interface MigrationRecord {
   amount?: string
   /** The frozen chain's freeze block (set once exiting completes). */
   freezeBlock?: number
-  /** L1 broadcast reference for the withdrawal — the idempotency marker. */
-  exitTxRef?: string
+  /**
+   * Broadcast L1 operations, keyed by unit then by the note-slice batch within it. A single
+   * reference cannot represent this: a unit above the per-refund note cap spans several batches,
+   * and each is its own operation. The rebroadcast gate reads this, not a landed check.
+   */
+  operations?: ExitOperations
+  /**
+   * The canonical L2 account this exit was built for, pinned when it starts. Every operation binds
+   * a freshly-resolved SIPA address gated against the CURRENT account, so without this a rebuild
+   * after the active account legitimately changes would pass the gates for a different one: the
+   * first operation could execute and pay account A while discovery, now running for B, never finds
+   * the note. An L2 identity, not an L1 recipient — safety rule 1 still holds.
+   */
+  canonicalAccount?: string
   /** Failure message when phase === "failed". */
   error?: string
   /** The phase that threw (set alongside phase === "failed") — where retry resumes. */
@@ -53,7 +186,7 @@ export interface MigrationRecord {
  * L1 asset) is sourced inside these steps from chain / host-held state — never
  * passed in via the persisted record. The steps wrap MigrationService:
  * `buildExit` = enumerate + ensurePortalFrozen + exitFrozenGeneration;
- * `submitWithdrawal` = submitExitToL1; `reclaim` = reclaimDeposit; the
+ * `submitWithdrawal` = build + broadcast one L1 operation; `reclaim` = reclaimDeposit; the
  * `*Landed` reconcilers read chain state for the resume path.
  */
 export interface MigrationSteps {
@@ -61,8 +194,23 @@ export interface MigrationSteps {
   buildExit(record: MigrationRecord): Promise<{ amount: string; freezeBlock: number }>
   /** Chain check: has the L1 withdrawal for this record already landed? */
   withdrawalLanded(record: MigrationRecord): Promise<boolean>
-  /** Broadcast the exit to L1; returns the tx reference. Non-idempotent. */
-  submitWithdrawal(record: MigrationRecord): Promise<{ exitTxRef: string }>
+  /**
+   * Broadcast the next not-yet-broadcast payload and return its entry, or report that none
+   * remain. One per invocation so each is independently resumable after a kill.
+   */
+  submitWithdrawal(record: MigrationRecord): Promise<SubmitWithdrawalResult>
+  /**
+   * Re-read every `broadcast` entry against chain and return the updated collection: `executed`
+   * once this batch's nullifiers read spent, `stale` once the broadcast transaction finalized with
+   * them still unspent. Chain-driven, like every other reconciler here.
+   */
+  reconcileOperations(record: MigrationRecord): Promise<ExitOperations>
+  /**
+   * The canonical L2 account for this run. Pinned on the record at start and re-checked on every
+   * resume — a mismatch stops the migration rather than silently re-resolving against a different
+   * account.
+   */
+  canonicalAccount(): Promise<string>
   /** Chain check: has the reclaim (canonical deposit + claim) already landed? */
   reclaimed(record: MigrationRecord): Promise<boolean>
   /** Deposit the released ERC20 into the canonical portal and claim it. */
@@ -113,8 +261,31 @@ export async function advanceMigration(
   clock: () => number = Date.now,
 ): Promise<MigrationRecord> {
   let r = record
+  // Slices broadcast during THIS pass. Not a cap on rebroadcasts — a later pass legitimately
+  // re-offers a stale slice; this only catches a step that fails to gate within one pass.
+  const broadcastThisPass = new Set<string>()
+  // Set once `withdrawing` reports nothing left to publish. Without it a pass could ping-pong
+  // between the two phases forever when the reconcile says work exists but the seam yields none.
+  // A later re-drive starts fresh, so this bounds one pass, not the migration.
+  let publishExhausted = false
   try {
-    while (!MIGRATION_TERMINAL_PHASES.has(r.phase)) {
+    // Pin the account on the first pass; re-check it on every resume. A rebuild for a different
+    // account would pass the recipient gates and pay an address this run's discovery never
+    // searches, so a mismatch stops rather than silently re-resolving.
+    const account = await steps.canonicalAccount()
+    if (r.canonicalAccount == null) r = { ...r, canonicalAccount: account }
+    else if (r.canonicalAccount !== account) {
+      throw new Error(
+        `migration: record was built for account ${r.canonicalAccount} but the active account is ` +
+          `${account} — switch back to finish this migration`,
+      )
+    }
+
+    // Set when a resting phase has been processed and has nothing more to do this pass. It is
+    // not a loop-entry guard: a record RESUMED at a resting phase must still get one pass, or a
+    // re-drive would return it untouched and the migration could never finish.
+    let resting = false
+    while (!MIGRATION_TERMINAL_PHASES.has(r.phase) && !resting) {
       switch (r.phase) {
         case "discovering":
           r = await enter(r, "exiting", persist, clock())
@@ -126,13 +297,66 @@ export async function advanceMigration(
           break
         }
         case "withdrawing": {
-          // Reconcile before the only non-idempotent leg: if a prior broadcast
-          // already landed (kill mid-submit), never submit again.
-          if (!(await steps.withdrawalLanded(r))) {
-            const { exitTxRef } = await steps.submitWithdrawal(r)
-            r = { ...r, exitTxRef }
+          // Reconcile first: if everything already landed (a kill mid-broadcast), publish nothing.
+          if (await steps.withdrawalLanded(r)) {
+            r = await enter(r, "reclaiming", persist, clock())
+            break
           }
-          r = await enter(r, "reclaiming", persist, clock())
+          const result = await steps.submitWithdrawal(r)
+          if (result.kind === "broadcast-one") {
+            // The loop terminates because a broadcast unit is gated out of the next selection.
+            // If a step ignores that gate it would re-offer the same slice forever, so treat a
+            // repeat within one pass as the contract violation it is rather than spinning.
+            const slice = `${result.unitKey}#${result.batch}`
+            if (broadcastThisPass.has(slice)) {
+              throw new Error(
+                `migration: step re-offered ${slice} in the same pass — a broadcast unit must be ` +
+                  `gated out of the next selection`,
+              )
+            }
+            broadcastThisPass.add(slice)
+            // Persist this entry before broadcasting the next. Accumulating and returning at the
+            // end would let a later throw discard entries for operations already live, and the
+            // retry would rebroadcast them. Stay in `withdrawing` — payloads may remain.
+            r = withExitOperation(r, result.unitKey, result.batch, result.entry)
+            await persist(r)
+            publishExhausted = false
+            break
+          }
+          // Everything publishable is published. Rest until a relayer executes it — entering on
+          // the FIRST broadcast would park a multi-batch exit with payloads still pending.
+          publishExhausted = true
+          r = await enter(r, "awaitingExecution", persist, clock())
+          break
+        }
+        case "awaitingExecution": {
+          const before = JSON.stringify(r.operations ?? {})
+          // An operation published moments ago must not be judged in the same pass. On a fast
+          // chain its own block can already read finalized, which would mark it `stale`, send the
+          // machine back to `withdrawing`, and rebroadcast a slice that is still perfectly live —
+          // caught only by the re-offer guard, after a second operation is already out there.
+          const operations = keepFresh(
+            await steps.reconcileOperations(r),
+            r.operations ?? {},
+            broadcastThisPass,
+          )
+          r = { ...r, operations }
+          await persist(r)
+          // A reconcile that moved an entry (executed, or stale and rebuildable) is progress, so
+          // the pass may publish again. The guard only bars a SECOND fruitless publish attempt.
+          if (JSON.stringify(operations) !== before) publishExhausted = false
+          if (await steps.withdrawalLanded(r)) {
+            r = await enter(r, "reclaiming", persist, clock())
+            break
+          }
+          // A batch landed but its unit has more slices, or an operation went stale and can be
+          // rebuilt: either way there is publishable work again. Anything else rests.
+          if (hasPublishableWork(r) && !publishExhausted) {
+            r = await enter(r, "withdrawing", persist, clock())
+            break
+          }
+          // Nothing left for the app to do — yield and let the caller re-drive on its triggers.
+          resting = true
           break
         }
         case "reclaiming": {

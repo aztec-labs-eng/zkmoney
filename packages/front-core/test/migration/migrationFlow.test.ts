@@ -13,18 +13,50 @@ const clock = () => (t += 1)
 /** Recording fake steps; each returns landed=false unless overridden. */
 function fakeSteps(over: Partial<MigrationSteps> = {}) {
   const calls: string[] = []
+  // Flip to model the relayer executing; until then published operations stay `broadcast`.
+  const executor = { ran: false }
   const steps: MigrationSteps = {
     async buildExit() {
       calls.push("buildExit")
       return { amount: "800000", freezeBlock: 42 }
     },
-    async withdrawalLanded() {
+    async withdrawalLanded(record) {
       calls.push("withdrawalLanded")
-      return false
+      // Landed once every published operation executed — the shape the chain reconciler reads.
+      const entries = Object.values(record.operations ?? {}).flatMap((b) => Object.values(b))
+      return entries.length > 0 && entries.every((e) => e.state === "executed")
     },
-    async submitWithdrawal() {
+    async submitWithdrawal(record) {
       calls.push("submitWithdrawal")
-      return { exitTxRef: "0xwithdrawtx" }
+      // One operation per invocation; a broadcast unit is gated out of the next selection, so
+      // the second call reports exhaustion and the machine moves on.
+      if (record.operations?.account?.[0]) return { kind: "none-remaining" as const }
+      return {
+        kind: "broadcast-one" as const,
+        unitKey: "account",
+        batch: 0,
+        entry: {
+          operationId: "0xoperation",
+          broadcastAtL2Block: 99,
+          nullifiers: ["0xnullifier"],
+          state: "broadcast" as const,
+        },
+      }
+    },
+    async reconcileOperations(record) {
+      calls.push("reconcileOperations")
+      // Stands in for the executor: everything published reads executed on the next look.
+      const next: typeof record.operations = {}
+      for (const [unitKey, batches] of Object.entries(record.operations ?? {})) {
+        next[unitKey] = {}
+        for (const [batch, entry] of Object.entries(batches)) {
+          next[unitKey][Number(batch)] = executor.ran ? { ...entry, state: "executed" } : entry
+        }
+      }
+      return next
+    },
+    async canonicalAccount() {
+      return "0xaccount"
     },
     async reclaimed() {
       calls.push("reclaimed")
@@ -35,7 +67,7 @@ function fakeSteps(over: Partial<MigrationSteps> = {}) {
     },
     ...over,
   }
-  return { steps, calls }
+  return { steps, calls, executor }
 }
 
 const persistTo = (sink: MigrationRecord[]): ((r: MigrationRecord) => Promise<void>) => async (r) => {
@@ -43,29 +75,60 @@ const persistTo = (sink: MigrationRecord[]): ((r: MigrationRecord) => Promise<vo
 }
 
 describe("advanceMigration", () => {
-  it("happy path: discovering → exiting → withdrawing → reclaiming → done", async () => {
-    const { steps, calls } = fakeSteps()
+  it("rests at awaitingExecution, then reaches done once the operation executes", async () => {
+    const { steps, calls, executor } = fakeSteps()
     const saved: MigrationRecord[] = []
-    const out = await advanceMigration(
+    // Pass 1: everything publishable is published, and the machine yields — completion is a
+    // relayer's transaction, so a driver that looped would burn battery waiting on it.
+    const resting = await advanceMigration(
       newMigrationRecord("m1", 4, clock()),
       steps,
       persistTo(saved),
       clock,
     )
+    expect(resting.phase).toBe("awaitingExecution")
+    expect(resting.amount).toBe("800000")
+    expect(resting.freezeBlock).toBe(42)
+    expect(resting.operations?.account?.[0]).toMatchObject({
+      operationId: "0xoperation",
+      state: "broadcast",
+    })
+    expect(resting.endTime).toBeUndefined()
+
+    // Pass 2: the re-drive the provider schedules, after a relayer executed the operation.
+    executor.ran = true
+    const out = await advanceMigration(resting, steps, persistTo(saved), clock)
     expect(out.phase).toBe("done")
-    expect(out.amount).toBe("800000")
-    expect(out.freezeBlock).toBe(42)
-    expect(out.exitTxRef).toBe("0xwithdrawtx")
+    expect(out.operations?.account?.[0]?.state).toBe("executed")
     expect(out.endTime).toBeGreaterThan(0)
     expect(calls).toEqual([
       "buildExit",
       "withdrawalLanded",
       "submitWithdrawal",
+      "withdrawalLanded",
+      "submitWithdrawal",
+      // Pass 1 ends here: reconciled, still unexecuted, so it rests.
+      "reconcileOperations",
+      "withdrawalLanded",
+      // Pass 2.
+      "reconcileOperations",
+      "withdrawalLanded",
       "reclaimed",
       "reclaim",
     ])
-    // Each transition persisted.
-    expect(saved.map((r) => r.phase)).toEqual(["exiting", "withdrawing", "reclaiming", "done"])
+    // Each transition persisted, plus one in-place save per broadcast: an entry must be durable
+    // before the next operation goes out, or a later throw would discard a live operation's
+    // record and the retry would rebroadcast it.
+    expect(saved.map((r) => r.phase)).toEqual([
+      "exiting",
+      "withdrawing",
+      "withdrawing",
+      "awaitingExecution",
+      "awaitingExecution",
+      "awaitingExecution",
+      "reclaiming",
+      "done",
+    ])
   })
 
   it("resume after a kill at reclaiming: does NOT re-exit or re-withdraw", async () => {
@@ -76,7 +139,6 @@ describe("advanceMigration", () => {
       phase: "reclaiming",
       amount: "800000",
       freezeBlock: 42,
-      exitTxRef: "0xwithdrawtx",
       startTime: 1,
       phaseEnteredAt: 2,
     }
@@ -95,7 +157,6 @@ describe("advanceMigration", () => {
       phase: "withdrawing",
       amount: "800000",
       freezeBlock: 42,
-      exitTxRef: "0xbroadcast",
       startTime: 1,
       phaseEnteredAt: 2,
     }
@@ -111,16 +172,23 @@ describe("advanceMigration", () => {
   })
 
   it("reclaim already done on chain is not re-run", async () => {
-    const { steps, calls } = fakeSteps({ async reclaimed() {
+    const { steps, calls, executor } = fakeSteps({ async reclaimed() {
       return true
     } })
-    const out = await advanceMigration(newMigrationRecord("m4", 4, clock()), steps, persistTo([]), clock)
+    const resting = await advanceMigration(
+      newMigrationRecord("m4", 4, clock()),
+      steps,
+      persistTo([]),
+      clock,
+    )
+    executor.ran = true
+    const out = await advanceMigration(resting, steps, persistTo([]), clock)
     expect(out.phase).toBe("done")
     expect(calls).not.toContain("reclaim")
   })
 
   it("a throwing step terminalizes to failed with the message; no later steps run", async () => {
-    const { steps, calls } = fakeSteps({ async submitWithdrawal(): Promise<{ exitTxRef: string }> {
+    const { steps, calls } = fakeSteps({ async submitWithdrawal(): Promise<never> {
       throw new Error("L1 revert")
     } })
     const saved: MigrationRecord[] = []
@@ -144,5 +212,131 @@ describe("advanceMigration", () => {
       expect(keys).not.toContain("l1Recipient")
       expect(keys).not.toContain("erc20Address")
     }
+  })
+})
+
+describe("awaitingExecution", () => {
+  it("enters only once every payload is broadcast, not after the first", async () => {
+    // Two units: the record must keep publishing rather than parking on the first operation.
+    const published: string[] = []
+    const { steps } = fakeSteps({
+      async submitWithdrawal(record) {
+        const done = new Set(Object.keys(record.operations ?? {}))
+        const next = ["account", "0xa"].find((u) => !done.has(u))
+        if (!next) return { kind: "none-remaining" as const }
+        published.push(next)
+        return {
+          kind: "broadcast-one" as const,
+          unitKey: next,
+          batch: 0,
+          entry: {
+            operationId: `0xop:${next}`,
+            broadcastAtL2Block: 99,
+            nullifiers: [`0xn:${next}`],
+            state: "broadcast" as const,
+          },
+        }
+      },
+    })
+    const saved: MigrationRecord[] = []
+    const out = await advanceMigration(newMigrationRecord("m7", 4, clock()), steps, persistTo(saved), clock)
+
+    expect(published).toEqual(["account", "0xa"])
+    expect(out.phase).toBe("awaitingExecution")
+    // Both operations are live; parking after the first would strand the second.
+    expect(Object.keys(out.operations ?? {})).toEqual(["account", "0xa"])
+    // The FIRST time it rests, both operations are already live — never one.
+    const firstRest = saved.find((r) => r.phase === "awaitingExecution")
+    expect(Object.keys(firstRest?.operations ?? {})).toEqual(["account", "0xa"])
+  })
+
+  it("re-enters withdrawing when an operation goes stale, and rebroadcasts it", async () => {
+    let reconciles = 0
+    const { steps } = fakeSteps({
+      async reconcileOperations(record) {
+        reconciles++
+        const next: typeof record.operations = {}
+        for (const [unitKey, batches] of Object.entries(record.operations ?? {})) {
+          next[unitKey] = {}
+          for (const [batch, entry] of Object.entries(batches)) {
+            // Reconcile 1 lands in the publishing pass and is ignored by design. Reconcile 2 is
+            // the first that can take effect: the broadcast finalized unexecuted, so no new
+            // relayer can find it. The rebuild then executes.
+            next[unitKey][Number(batch)] =
+              reconciles <= 2 ? { ...entry, state: "stale" } : { ...entry, state: "executed" }
+          }
+        }
+        return next
+      },
+    })
+    const saved: MigrationRecord[] = []
+    // Pass 1 publishes and rests. The freshly-broadcast entry is deliberately NOT judged here —
+    // a relayer has had no chance to act on it yet.
+    const resting = await advanceMigration(
+      newMigrationRecord("m8", 4, clock()),
+      steps,
+      persistTo(saved),
+      clock,
+    )
+    expect(resting.operations?.account?.[0]?.state).toBe("broadcast")
+
+    // Pass 2 finds it stale — the node no longer serves the payload — so the machine goes BACK
+    // to withdrawing and rebuilds rather than waiting forever on something undiscoverable.
+    const out = await advanceMigration(resting, steps, persistTo(saved), clock)
+    const phases = saved.map((r) => r.phase)
+    expect(phases.lastIndexOf("withdrawing")).toBeGreaterThan(phases.indexOf("awaitingExecution"))
+    expect(reconciles).toBeGreaterThan(1)
+    expect(out.phase).toBe("done")
+  })
+
+  it("stops when the active account no longer matches the pinned one", async () => {
+    const { steps } = fakeSteps({ async canonicalAccount() {
+      return "0xdifferent"
+    } })
+    const pinned: MigrationRecord = {
+      ...newMigrationRecord("m9", 4, clock()),
+      phase: "awaitingExecution",
+      canonicalAccount: "0xaccount",
+    }
+    const out = await advanceMigration(pinned, steps, persistTo([]), clock)
+    // Rebuilding for another account would pay an address this run's discovery never searches.
+    expect(out.phase).toBe("failed")
+    expect(out.error).toMatch(/0xaccount/)
+  })
+
+  it("pins the canonical account on the first pass", async () => {
+    const { steps } = fakeSteps()
+    const out = await advanceMigration(newMigrationRecord("m10", 4, clock()), steps, persistTo([]), clock)
+    expect(out.canonicalAccount).toBe("0xaccount")
+  })
+})
+
+describe("fresh broadcasts are not judged in the same pass", () => {
+  it("does not mark an operation stale in the pass that published it", async () => {
+    // A reconciler that calls everything stale — the shape a fast chain produces when the
+    // broadcast's own block already reads finalized.
+    const { steps } = fakeSteps({
+      async reconcileOperations(record) {
+        const next: typeof record.operations = {}
+        for (const [unitKey, batches] of Object.entries(record.operations ?? {})) {
+          next[unitKey] = {}
+          for (const [batch, entry] of Object.entries(batches)) {
+            next[unitKey][Number(batch)] = { ...entry, state: "stale" }
+          }
+        }
+        return next
+      },
+    })
+    const out = await advanceMigration(
+      newMigrationRecord("m11", 4, clock()),
+      steps,
+      persistTo([]),
+      clock,
+    )
+    // Rebroadcasting here would put a second operation on the wire for a slice that is still
+    // perfectly live, and the re-offer guard would then fail the record.
+    expect(out.phase).toBe("awaitingExecution")
+    expect(out.operations?.account?.[0]?.state).toBe("broadcast")
+    expect(out.error).toBeUndefined()
   })
 })

@@ -27,7 +27,7 @@ import type {
   FrozenNotesEnumeration,
   GenerationStack,
 } from "@obsidion/core/types"
-import { createPublicClient, createWalletClient, getContract, http } from "viem"
+import { createPublicClient, createWalletClient, encodeFunctionData, getContract, http } from "viem"
 import type { Address, Chain, Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 
@@ -176,9 +176,10 @@ export class MigrationService {
   }
 
   /**
-   * Exit `notes` from the frozen portal to `l1Recipient` on L1: resolve the freeze archive,
-   * build the frozen-notes refund proof (real UltraHonk) with the TEE co-signature, and submit
-   * the L1 withdrawal. The portal must already be frozen (see {@link ensurePortalFrozen}).
+   * Prove the refund of `notes` out of the frozen portal to `l1Recipient`: resolve the freeze
+   * archive and build the frozen-notes refund proof (real UltraHonk) with the TEE co-signature.
+   * Nothing reaches L1 — encode the result with {@link emitExitL1Operation} and hand it to a
+   * relayer. The portal must already be frozen (see {@link ensurePortalFrozen}).
    *
    * `advanceChain` (optional) produces L2 blocks — the archive resolves only once the node has
    * the freeze-checkpoint block AND its successor, which a quiet chain may not have produced yet.
@@ -223,7 +224,7 @@ export class MigrationService {
    * non-canonical GenerationStack. Syncs the frozen PXE to its freeze point, enumerates, and
    * builds the exit proof, all through DTOs; the adapter never sees this tree's Aztec types.
    * Returns null result when nothing is exitable. Submission stays host-side ({@link
-   * submitExitToL1}, or the cross-era raw ABI fragment) with recipient/portal taken from host
+   * emitExitL1Operation}) with recipient/portal taken from host
    * state, never from adapter output.
    */
   async exitFrozenGeneration(
@@ -243,7 +244,8 @@ export class MigrationService {
 
   /**
    * Build the exit proof for the account's own notes WITHOUT touching L1 state. L1 access is
-   * read-only (freeze archive, witnesses); submission is {@link submitExitToL1}'s job — in the
+   * read-only (freeze archive, witnesses); encoding for a relayer is {@link emitExitL1Operation}'s
+   * job — in the
    * exit-bundle flow this runs inside the frozen-generation bundle and the HOST submits from
    * the returned calldata material. Portal must already be frozen ({@link ensurePortalFrozen}).
    */
@@ -256,40 +258,66 @@ export class MigrationService {
   }
 
   /**
-   * Submit a built exit through THIS tree's portal wrapper (refund-era or escape-door-era by
-   * feature detection). Same-era only: the wrapper's ABI must match the DEPLOYED portal. A
-   * cross-era host (v5 host draining a v4 portal) submits with a raw viem ABI fragment instead
-   * — see the exit-bundle harness helper in test/migration/.
+   * Encode a built exit as an L1 operation for a relayer to execute — the app never submits one
+   * itself, so neither does the harness. Returns the `Pool.processWithdrawals` call: `target` is
+   * the portal's Pool, `payoutToken` its underlying, and `calldata` the ABI-encoded request.
+   *
+   * Routing through the Pool is mandatory. The portal's `processWithdrawal` requires
+   * `msg.sender == POOL`, and a direct portal call is forced to tip zero, leaving an executor's
+   * payout at zero so it could never be picked up.
    */
-  async submitExitToL1(args: {
+  async emitExitL1Operation(args: {
     l1Recipient: EthAddress
-    amount: bigint
-    nullifiers: Fr[]
-    proof: Buffer
-    signature: { toString(): string }
-  }): Promise<void> {
-    const p = this.exit.portal
-    if (typeof p.refundFrozenNotes === "function") {
-      await p.refundFrozenNotes(
-        args.l1Recipient,
-        args.amount,
-        0n,
-        args.nullifiers,
-        args.proof,
-        args.signature,
-        { waitForReceipt: true },
-      )
-    } else if (typeof p.withdrawFrozenNotes === "function") {
-      await p.withdrawFrozenNotes(
-        args.l1Recipient,
-        args.amount,
-        args.nullifiers,
-        args.proof,
-        args.signature,
-        { waitForReceipt: true },
-      )
-    } else {
-      throw new Error("MigrationService: portal wrapper cannot submit frozen-note exits")
+    notes: NullificationEffectData[]
+    exitSubsidyManager: Address
+    resolveSpendMetadata?: SpendMetadataResolver
+  }): Promise<{ target: Address; payoutToken: Address; calldata: Hex }> {
+    const { PoolAbi } = await import("@oxide/l1-contracts")
+    const { toRewardContextArgs } = await import("@oxide/l1-contracts/pool.js")
+    const { buildProcessRefundFrozenNotesRequest } = await import(
+      "@oxide/oxide-client/atlatl/process_refund_requests.js"
+    )
+    // The builder is typed against the full portal wrapper; this tree's exit context holds the
+    // narrow frozen-notes surface, which carries the same methods at runtime.
+    const portal = this.exit.portal as unknown as {
+      address: { toString(): string }
+      getPool(): Promise<{ toString(): string }>
+      getUnderlying(): Promise<{ toString(): string }>
+    }
+    const request = await buildProcessRefundFrozenNotesRequest(
+      {
+        portal: this.exit.portal as never,
+        node: this.params.node,
+        signer: this.exit.teeSigner,
+        l2Token: this.params.token.address,
+      },
+      {
+        l1Recipient: args.l1Recipient,
+        notesToRefund: args.notes,
+        processorTip: 0n,
+        resolveSpendMetadata: args.resolveSpendMetadata ?? this.exit.resolveSpendMetadata,
+      },
+    )
+    const [pool, payoutToken] = await Promise.all([portal.getPool(), portal.getUnderlying()])
+    const calldata = encodeFunctionData({
+      abi: PoolAbi,
+      functionName: "processWithdrawals",
+      args: [
+        portal.address.toString() as Address,
+        args.exitSubsidyManager,
+        [
+          {
+            processData: request.processData,
+            subsidyContext: toRewardContextArgs(request.subsidyContext),
+          },
+        ],
+        { perOp: 0n, batch: 0n },
+      ],
+    })
+    return {
+      target: pool.toString() as Address,
+      payoutToken: payoutToken.toString() as Address,
+      calldata,
     }
   }
 
@@ -350,7 +378,9 @@ export class MigrationService {
   }
 
   /**
-   * Build-and-submit tail shared by the same-era exit paths.
+   * Prove-only tail shared by the same-era exit paths. Nothing here reaches L1: the caller
+   * encodes the result with {@link emitExitL1Operation} and hands it to a relayer, mirroring what
+   * the app does. A harness that direct-submitted would prove the retired path.
    */
   private async proveAndWithdrawNotes(
     ctx: ExitContext,
@@ -359,16 +389,8 @@ export class MigrationService {
       notes: NullificationEffectData[]
       advanceChain?: () => Promise<void>
     },
-  ): Promise<{ amount: bigint }> {
-    const { amount, proof, finalization } = await this.buildProofForNotes(ctx, args)
-    await this.submitExitToL1({
-      l1Recipient: args.l1Recipient,
-      amount,
-      nullifiers: finalization.nullifiers,
-      proof,
-      signature: finalization.signature,
-    })
-    return { amount }
+  ): Promise<ExitProofOutput> {
+    return this.buildProofForNotes(ctx, args)
   }
 
   /**

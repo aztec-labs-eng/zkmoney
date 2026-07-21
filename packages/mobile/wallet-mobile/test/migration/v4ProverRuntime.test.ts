@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   aggregateExitTotal,
   allUnitsLanded,
-  buildRefundSubmitArgs,
+  batchIndexFromSpent,
   buildV4ProofMaterial,
   connectFrozenTeeSigner,
   landedFromCandidates,
@@ -10,8 +10,9 @@ import {
   noteDaoToNullificationEffectFields,
   resolveExitProof,
   rowsToFlip,
+  selectNextPayloadUnit,
+  selectNotesByNullifier,
   selectRefundableNotes,
-  selectUnitsToSubmit,
   selectV4AuthMode,
   unitLanded,
   type ExitUnitEvidence,
@@ -139,39 +140,22 @@ describe("resolveExitProof (U3/KTD3)", () => {
 })
 
 describe("landedFromCandidates (U3/KTD3)", () => {
-  it("reads the first candidate nullifier's spentness", async () => {
-    const isSpent = vi.fn(async (n: string) => n === "nA")
+  it("is landed only when every candidate is spent", async () => {
+    const isSpent = vi.fn(async () => true)
     expect(await landedFromCandidates({ candidateNullifiers: ["nA", "nB"], isSpent })).toBe(true)
-    expect(isSpent).toHaveBeenCalledWith("nA")
   })
 
-  it("is not landed when the first candidate is unspent", async () => {
-    const isSpent = vi.fn(async () => false)
-    expect(await landedFromCandidates({ candidateNullifiers: ["nA"], isSpent })).toBe(false)
+  // A unit above the per-round refund cap partially lands after round one; reading the first
+  // candidate alone would call that landed and strand the rest.
+  it("is not landed when a later candidate is still unspent", async () => {
+    const isSpent = vi.fn(async (n: string) => n === "nA")
+    expect(await landedFromCandidates({ candidateNullifiers: ["nA", "nB"], isSpent })).toBe(false)
   })
 
   it("returns false on empty evidence without touching the chain", async () => {
     const isSpent = vi.fn(async () => true)
     expect(await landedFromCandidates({ candidateNullifiers: [], isSpent })).toBe(false)
     expect(isSpent).not.toHaveBeenCalled()
-  })
-})
-
-describe("buildRefundSubmitArgs (U3/KTD1)", () => {
-  it("pins the processor tip to 0 and forwards the material verbatim", () => {
-    const material = {
-      amount: 350n,
-      nullifiers: [{ toString: () => "0xn" }],
-      proof: new Uint8Array([0xab]),
-      signature: { toString: () => "0xsig" },
-    }
-    const args = buildRefundSubmitArgs(material, "0xrecipient")
-    expect(args.processorTip).toBe(0n)
-    expect(args.l1Recipient).toBe("0xrecipient")
-    expect(args.amount).toBe(350n)
-    expect(args.nullifiers).toBe(material.nullifiers)
-    expect(args.proof).toBe(material.proof)
-    expect(args.signature).toBe(material.signature)
   })
 })
 
@@ -208,18 +192,15 @@ const unit = (over: Partial<ExitUnitEvidence> = {}): ExitUnitEvidence => ({
 })
 
 describe("exit-unit evidence mirrors (escrow legs)", () => {
-  // AE6: three units, one landed — only the two un-landed are submitted.
-  it("selectUnitsToSubmit returns exactly the un-landed nonempty units", () => {
+  // AE6: three units, one landed — the aggregate is not landed until all of them are.
+  it("reports not-landed while any nonempty unit is outstanding", () => {
     const units = [
       unit({ key: "account", candidateAmounts: [100n], landed: true }),
       unit({ key: "0xa", candidateAmounts: [10n] }),
       unit({ key: "0xb", candidateAmounts: [10n] }),
     ]
-    expect(selectUnitsToSubmit(units).map((u) => u.key)).toEqual(["0xa", "0xb"])
     expect(allUnitsLanded(units)).toBe(false)
-    const afterLanding = units.map((u) => ({ ...u, landed: true }))
-    expect(selectUnitsToSubmit(afterLanding)).toEqual([])
-    expect(allUnitsLanded(afterLanding)).toBe(true)
+    expect(allUnitsLanded(units.map((u) => ({ ...u, landed: true })))).toBe(true)
   })
 
   // AE7: all units empty — nothing submittable, aggregate 0, never "landed".
@@ -229,7 +210,8 @@ describe("exit-unit evidence mirrors (escrow legs)", () => {
       unit({ key: "0xa", candidateAmounts: [] }),
     ]
     expect(aggregateExitTotal(units)).toBe(0n)
-    expect(selectUnitsToSubmit(units)).toEqual([])
+    // Empty units yield no payload, so nothing is ever published for them.
+    expect(selectNextPayloadUnit(units, [])).toBeNull()
     expect(allUnitsLanded(units)).toBe(false)
   })
 
@@ -240,7 +222,7 @@ describe("exit-unit evidence mirrors (escrow legs)", () => {
       unit({ key: "0xlive", candidateAmounts: [10n] }),
     ]
     expect(aggregateExitTotal(units)).toBe(10n)
-    expect(selectUnitsToSubmit(units).map((u) => u.key)).toEqual(["0xlive"])
+    expect(selectNextPayloadUnit(units, [])?.key).toBe("0xlive")
     expect(unitLanded(units[0])).toBe(false)
   })
 
@@ -290,5 +272,60 @@ describe("rowsToFlip (R15 gate)", () => {
 
   it("returns nothing when no escrow unit landed", () => {
     expect(rowsToFlip([unit({ key: "0xa" }), unit({ key: "account", candidateAmounts: [1n] })])).toEqual([])
+  })
+})
+
+describe("batchIndexFromSpent (L1-operation batch identity)", () => {
+  const MAX = 10
+
+  it("stays on batch 0 while nothing has executed, so a retry reuses its key", () => {
+    expect(batchIndexFromSpent(Array(25).fill(false), MAX)).toBe(0)
+  })
+
+  it("advances only once a full slice has executed", () => {
+    expect(batchIndexFromSpent([...Array(9).fill(true), ...Array(16).fill(false)], MAX)).toBe(0)
+    expect(batchIndexFromSpent([...Array(10).fill(true), ...Array(15).fill(false)], MAX)).toBe(1)
+    expect(batchIndexFromSpent([...Array(20).fill(true), ...Array(5).fill(false)], MAX)).toBe(2)
+  })
+
+  it("rejects a nonsensical cap rather than dividing by zero", () => {
+    expect(() => batchIndexFromSpent([true], 0)).toThrow(/positive/)
+  })
+})
+
+describe("selectNotesByNullifier (rebuild selects an exact persisted set)", () => {
+  const candidates = [
+    { note: "n0", nullifier: "0xa" },
+    { note: "n1", nullifier: "0xb" },
+    { note: "n2", nullifier: "0xc" },
+  ]
+
+  it("re-selects exactly the persisted set, independent of enumeration order", () => {
+    expect(selectNotesByNullifier(candidates, ["0xc", "0xa"])).toEqual(["n0", "n2"])
+  })
+
+  it("throws when a persisted nullifier no longer matches a candidate", () => {
+    // Proving a smaller slice under the original batch's key would silently rebuild a
+    // different operation, so a partial match must fail rather than degrade.
+    expect(() => selectNotesByNullifier(candidates, ["0xa", "0xmissing"])).toThrow(/matched/)
+  })
+})
+
+describe("selectNextPayloadUnit (caller-owned batch gating)", () => {
+  const u = (key: string, amounts: bigint[] = [1n]) => ({ key, candidateAmounts: amounts })
+
+  it("skips units with an operation in flight and takes the next one", () => {
+    const units = [u("account"), u("0xa"), u("0xb")]
+    expect(selectNextPayloadUnit(units, ["account"])?.key).toBe("0xa")
+    expect(selectNextPayloadUnit(units, ["account", "0xa"])?.key).toBe("0xb")
+  })
+
+  it("gates per unit, so one waiting unit does not stall the rest", () => {
+    expect(selectNextPayloadUnit([u("account"), u("0xa")], ["account"])?.key).toBe("0xa")
+  })
+
+  it("skips empty units and reports exhaustion as null", () => {
+    expect(selectNextPayloadUnit([u("0xempty", [])], [])).toBeNull()
+    expect(selectNextPayloadUnit([u("account")], ["account"])).toBeNull()
   })
 })

@@ -30,7 +30,10 @@ import {
 import { PaylinkService, ContractService, type ContractName } from "@obsidion/sdk"
 
 import { registerReceiveCatchUp } from "../receiveCatchUp"
-import { isCanonicalToolchainActive } from "../../platform/generationToolchain"
+import {
+  isCanonicalToolchainActive,
+  withCanonicalToolchainLease,
+} from "../../platform/generationToolchain"
 
 // Module-level handle so the activity detail-open tap can fire a single-row
 // recheck without prop-drilling. Set while the mount is active.
@@ -39,7 +42,9 @@ let activeReconciler: PaylinkClaimReconciler | null = null
 /** Single-row claim recheck for the tapped paylink (detail-open path). No-op until mounted. */
 export function recheckPaylinkClaim(txHash: string): void {
   if (!isCanonicalToolchainActive()) return
-  void activeReconciler?.reconcileTxHash(txHash)
+  const reconciler = activeReconciler
+  if (!reconciler) return
+  void withCanonicalToolchainLease(() => reconciler.reconcileTxHash(txHash))
 }
 
 export function PaylinkClaimReconcilerMount(): null {
@@ -111,11 +116,13 @@ export function PaylinkClaimReconcilerMount(): null {
       })
       activeReconciler = reconciler
 
-      // Skip the pass while a v4 exit holds the ambient native toolchain — VK
-      // hashing with the frozen fork fails ("wrong size"). Next trigger re-runs.
+      // Hold the canonical toolchain for the whole pass. Checking a flag at the start would
+      // let a v4 exit flip the binding mid-reconcile, and VK hashing on the frozen fork fails
+      // ("wrong size"). A lease that cannot be acquired means an exit is running; skip and let
+      // the next trigger re-run rather than queueing behind it.
       const run = async () => {
         if (!isCanonicalToolchainActive()) return
-        await reconciler.reconcile()
+        await withCanonicalToolchainLease(() => reconciler.reconcile())
       }
       void run()
       const unregisterCatchUp = registerReceiveCatchUp(run, 2)

@@ -27,7 +27,7 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { foundry } from "viem/chains"
 import type { Address } from "viem"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
-import { TEEPortalContract } from "@oxide/l1-contracts"
+import { OxidePortalContract } from "@oxide/l1-contracts"
 import { TxHash } from "@aztec/stdlib/tx"
 import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
 import { getSponsoredFeePaymentMethod, DEFAULT_CONTRACTS, TokenService } from "@obsidion/sdk-impl-v4"
@@ -43,6 +43,12 @@ import {
   setupHarnessWallet,
 } from "./_vendored/migration/oxideStackHarness.js"
 import { createPublicClient, http } from "viem"
+
+// The exit-flow SubsidyManager the Pool requires as a processWithdrawals argument. The harness
+// manifest publishes only the deposit-flow one, so allow an override; locally the relayer runs
+// --allow-unprofitable, which pins minPayout to zero, but the Pool still checks the portal binding.
+const EXIT_SUBSIDY_MANAGER = (process.env.MIGRATION_EXIT_SUBSIDY_MANAGER ??
+  process.env.OXIDE_SUBSIDY_MANAGER) as Address
 
 const HANDOFF = process.env.MIGRATION_ASSERTED_HANDOFF
 const ENABLED = process.env.MIGRATION_EXIT === "1" && !!HANDOFF && existsSync(HANDOFF)
@@ -83,7 +89,7 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       })
 
       const l1Client = createExtendedL1Client([L1_RPC_URL.LOCAL], MIGRATION_RELAYER_KEY, foundry)
-      const portal = new TEEPortalContract(l1Client as any, handoff.tokenPortal)
+      const portal = new OxidePortalContract(l1Client as any, handoff.tokenPortal)
 
       const tokenArtifact = await contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.assertedToken,
@@ -179,21 +185,18 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       const amount = BigInt(seam.result!.amount)
       expect(amount).toBe(BigInt(handoff.remainingBalance))
 
-      // Host-side submission from DTO calldata material only.
-      await migration.submitExitToL1({
-        l1Recipient: EthAddress.fromString(EXIT_RECIPIENT_ADDRESS),
-        amount,
-        nullifiers: seam.result!.nullifiers.map((n) => Fr.fromString(n)),
-        proof: Buffer.from(seam.result!.proof.slice(2), "hex"),
-        signature: { toString: () => seam.result!.teeSignature },
-      })
-
-      const balanceAfter = await erc20BalanceOf(
-        publicClient,
-        handoff.testToken as Address,
-        EXIT_RECIPIENT_ADDRESS,
+      // Emit, do not submit. The app has no L1 signer, so proving the direct-portal call here
+      // would exercise a path that no longer ships. The payload crosses to the v5 tree through
+      // the handoff file and is broadcast there, exactly as oxide's own migration runner does it.
+      const accountNotes = await migration.getExitableNotes()
+      const operations: Array<{ target: string; payoutToken: string; calldata: string }> = []
+      operations.push(
+        await migration.emitExitL1Operation({
+          l1Recipient: EthAddress.fromString(EXIT_RECIPIENT_ADDRESS),
+          notes: accountNotes.notes,
+          exitSubsidyManager: EXIT_SUBSIDY_MANAGER,
+        }),
       )
-      expect(balanceAfter - balanceBefore).toBe(amount)
 
       // --- Exit each unclaimed paylink escrow note the SAME way as an account note.
       // The escrow is owned by the paylink CONTRACT, so it's invisible to `getExitableNotes` (no
@@ -266,23 +269,44 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
           })
           expect(escrowExit.amount).toBe(BigInt(p.amount))
           totalExited += escrowExit.amount
+          operations.push(
+            await migration.emitExitL1Operation({
+              l1Recipient,
+              notes: escrowNotes,
+              exitSubsidyManager: EXIT_SUBSIDY_MANAGER,
+              resolveSpendMetadata,
+            }),
+          )
         }
       }
 
-      // Everything the migration promised to preserve now sits on L1 at the exit recipient.
-      const balanceFinal = await erc20BalanceOf(
+      // Nothing has moved on L1 yet, and that is the point: the value arrives only once a
+      // relayer executes these operations. The v5 phase broadcasts them and asserts the balance.
+      const balanceStill = await erc20BalanceOf(
         publicClient,
         handoff.testToken as Address,
         EXIT_RECIPIENT_ADDRESS,
       )
-      expect(balanceFinal - balanceBefore).toBe(totalExited)
-      if (handoff.migratedTotal) {
-        expect(totalExited).toBe(BigInt(handoff.migratedTotal))
-      }
+      expect(balanceStill).toBe(balanceBefore)
+      // Frozen-notes exit recovers the account remainder plus every paylink escrow. The
+      // frozen-deposit refund is a separate migration leg; seeded deposits stay on the demoted
+      // v4 portal and are not part of this total.
+      const expectedNotesTotal =
+        BigInt(handoff.remainingBalance) + paylinks.reduce((sum: bigint, p) => sum + BigInt(p.amount), 0n)
+      expect(totalExited).toBe(expectedNotesTotal)
 
       writeFileSync(
         HANDOFF!,
-        JSON.stringify({ ...handoff, exitedAmount: totalExited.toString() }, null, 2),
+        JSON.stringify(
+          {
+            ...handoff,
+            exitedAmount: totalExited.toString(),
+            exitBalanceBefore: balanceBefore.toString(),
+            exitL1Operations: operations,
+          },
+          null,
+          2,
+        ),
       )
     },
     EXIT_TIMEOUT,

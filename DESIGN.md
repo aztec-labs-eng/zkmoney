@@ -841,9 +841,12 @@ and reports the migratable frozen set; `migrationCtaState` maps that to the prom
 probe failure a distinct re-checkable `unknown` rather than folding it into "nothing to migrate". The
 migration itself is a resumable phase machine (`migrationFlow.ts` — `advanceMigration`) that survives
 a kill across the minutes-long L1 legs: it persists only progress markers (phase, freeze block,
-amount, the withdrawal tx ref) — never portal/recipient/L1-asset (KTD3, re-derived from chain on
-resume) — and reconciles the L1 withdrawal against chain before re-submitting, so a kill mid-broadcast
-cannot double-spend. Production backs `persist` with the same `RecordStorage` kernel as the bridge
+amount, and a per-`(unitKey, batch)` operation entry — id, broadcast block, nullifiers, state) —
+never portal/recipient/L1-asset (KTD3, re-derived from chain on resume). Double-execution is bounded
+by the on-chain nullifier guard, not by client bookkeeping: two live operations for one batch can
+coexist, and the second reverts in the relayer's own profitability call. A chain reconcile still runs
+before publishing so a resume does not rebroadcast what already landed — that saves a fee, it is not
+what makes the flow safe. Production backs `persist` with the same `RecordStorage` kernel as the bridge
 `WithdrawalStorage`. The `sdk-mobile-v4`-backed v4 exit is proven end-to-end through this seam by the
 dual-rollup harness (`run-migration-tests.sh`), which drives the real v4 UltraHonk exit through
 `makeV4GenerationStack`. The mobile surface (`wallet-mobile/src/migration/` — `MigrationFlowProvider`
@@ -851,9 +854,98 @@ dual-rollup harness (`run-migration-tests.sh`), which drives the real v4 UltraHo
 wraps `advanceMigration`/`detectGenerations` and mounts alongside `RefundFlowProvider`. It now supplies
 the live exit seam: `createMigrationSteps` registers the frozen v4 stack (`makeV4GenerationStack` over
 the mobile-built `v4StackDeps`) and drives `buildExit` = sync-to-freeze → enumerate → `buildExitProof`,
-producing the escape proof on-device as an `ExitBundleResult`; the `submitWithdrawal`/`reclaim` legs are
-relayer/SubsidyManager-delegated (the frozen-notes refund rides the Atlatl-Pool withdrawal rails) and
-deferred. The mapped result is stamped with the exit-bundle codec's **wire** `protocolVersion` (4, per the
+producing the escape proof on-device as an `ExitBundleResult`. **The app holds no L1 signer at any
+point in this flow.** The frozen exit runtime's only L1 client is read-only — freeze archive, TEE
+binding, spent-nullifier checks — and the refund reaches L1 as an operation a third party executes.
+`deriveStealthKey` remains load-bearing for SIPA claims, recovery, and Registry registration; it is
+simply never an L1 gas payer.
+
+The frozen band's L1 addresses are pinned on its `GENERATIONS` entry rather than read from the
+oxide manifest: `portalAddress`, and `exitSubsidyManager` — the exit-flow SubsidyManager the Atlatl Pool
+requires as a `processWithdrawals` argument, since a migration exit tips zero and the executor is paid
+from the subsidy instead. The env-registry schema publishes only the **deposit**-flow manager (surfaced
+as `subsidyManager` on the manifest tuple), so the exit-flow value is SSM-only and stays pinned until it
+appears there; the two are distinct contracts, and naming the deposit one in an exit payload quotes zero
+payout, so the operation is simply never executed. Both are unbound calldata rather than proof-bound
+public inputs, so a wrong value cannot misdirect funds — it makes the operation permanently
+unexecutable, which is indistinguishable from a relayer that never picked it up. Sepolia also carries a
+second v4 portal at the same `ROLLUP_VERSION` over the same underlying but a different Pool, so the
+portal and manager must be sourced together and checked against each other (`PORTAL()` on the manager
+must equal the pinned portal) rather than taken individually on trust. Alongside the proof leg the v4
+runtime emits an **L1-operation payload** — `nextExitPayload` returns one
+`{unitKey, batch, target, payoutToken, calldata, nullifiers, amount}` per call, where `calldata` is an
+ABI-encoded `Pool.processWithdrawals` naming the frozen portal, the exit SubsidyManager, a single
+request, and zeroed reward floors. Routing through the Pool is mandatory rather than a choice: the
+portal's `processWithdrawal` requires `msg.sender == POOL`, and a direct portal call is forced to tip
+zero, which leaves an executor's payout at zero and so can never be picked up. One payload per call is
+deliberate — the caller broadcasts one operation per invocation, so proving every batch up front would
+spend v4 TEE work and single-use SIPA resolutions on payloads that are then discarded. `batch` indexes
+the note-slice being refunded, derived from on-chain nullifier spentness over
+`MAX_FROZEN_NOTES_PER_REFUND` rather than counted client-side, so retrying an unexecuted batch reuses
+its index while an executed one advances it, with no bookkeeping to survive a restart. Batch sequencing
+belongs to the caller: broadcast state is v5-side record data the frozen realm cannot see, and an
+in-flight batch's notes are still unspent, so the runtime is told which units are gated and rebuilds
+from an explicit persisted nullifier set rather than re-slicing. The payload crosses the device seam
+(`MobileV4Prover.nextExitPayload`) as hex and primitives only, like every other value on that
+boundary. The recipient is resolved there per payload rather than reused from the runtime's boot:
+a resolved SIPA address is single-use, so each operation binds its own, re-passing the resolver's
+canonical-rollup / is-self / self-heal gates.
+
+The phase machine models the gap between publishing and execution. `withdrawing` publishes one
+operation per invocation and stays there while payloads remain; once none do, the record enters
+**`awaitingExecution`** — persisted, non-terminal, and non-self-advancing, because completion is a
+third party's L1 transaction. `advanceMigration` yields there rather than looping, and
+`MigrationFlowProvider` re-drives on mount and on `AppState` → active, the same triggers the paylink
+reconciler uses; there is deliberately no timer, since a resting migration must not keep the app
+awake waiting on someone else. Operations carry a lifecycle of `broadcast → executed | stale`:
+`executed` once that batch's own nullifiers read spent, `stale` once the broadcast L2 transaction
+finalized with them still unspent, meaning the node no longer serves the payload and no new relayer
+can discover it. `stale` permits a rebuild and does not assert the original is dead — a deferred
+relayer may still execute it — and repeating `stale → broadcast` is allowed, since capping it would
+strand a record on the second missed payload. Finality is read from the node's finalized block
+against the broadcast's own; there is no wall-clock fallback, because firing early would publish an
+extra live operation for no benefit. A batch that lands while its unit has further slices re-enters
+`withdrawing` rather than advancing.
+
+The record pins the canonical L2 account at exit start and re-checks it on every resume. Every
+operation binds a freshly-resolved SIPA address gated against the *current* account, so without the
+pin a rebuild after the active account legitimately changed would pass those gates for a different
+one — the first operation could execute and pay account A while discovery, now running for B, never
+finds the note. The pinned value is an L2 identity, not an L1 recipient, so the rule that the record
+never holds portal / recipient / L1 asset still holds. Because the wait is unbounded, the migration
+overlay renders nothing during `awaitingExecution` — the phase suppresses it even while detection
+still reports a migratable balance, since the v4 notes stay unspent until L1 execution. The exit
+continues in the background and the flow completes on its own; the user keeps balance, send, and
+receive throughout. Surfacing that an exit is still settling belongs on a non-blocking element (a
+banner or an activity row), not on this full-screen modal.
+
+**Two toolchain windows.** One exit invocation spans both native forks. The payload is built with the
+frozen generation bound — `setHonkGeneration` and its siblings mutate module-level globals, so the
+bound fork is ambient process state, and a mismatch there yields a wrong proof silently rather than an
+error. The canonical fork is restored before the broadcast, which is an ordinary v5 transaction proved
+on the v5 stack. `withdrawing` therefore straddles both, and re-wrapping the whole step in the frozen
+guard would prove the v5 broadcast on the v4 fork. The lease in `generationToolchain` is what makes the
+exclusion total: canonical jobs share it, a frozen window excludes them for its whole duration, and
+code already inside a lease binds through an unlocked path so re-entering cannot deadlock it.
+
+**The liveness dependency, stated plainly.** Execution requires a third party running an `l1-operations`
+relayer, and there is no fallback by design. The app publishes an operation and cannot compel anyone to
+execute it; a relayer that never polls, an exit SubsidyManager that runs dry, and one that under-quotes
+the executor's break-even are indistinguishable from the client's side — all three park the record in
+`awaitingExecution` with no signal. Nothing is lost in that state (the funds remain refundable and the
+payload rebuildable), but nothing completes either. `processorTip` is zero because a forced migration
+should not cost the user, and every part of this dependency descends from that one choice: a nonzero
+tip would make exits self-funding and delete it, at the cost of charging the user. It is a
+configuration change plus a re-prove, not a redesign, since the proof shape is identical either way.
+
+**Generation retention.** Deprecating a generation means deleting its `GENERATIONS` entry, so an app
+update can remove a user's ability to exit a band they never migrated. Keeping a frozen band exitable
+costs a bundled native fork, a frozen SDK snapshot, a funded exit SubsidyManager, and a v4 enclave and
+node alive enough to co-sign and serve reads for a rebuild. It does *not* cost a per-generation relayer:
+the broadcast channel is opaque, so a v6 relayer executes a v4 refund without knowing what it is. A
+straggler who migrates two generations late is therefore bounded by whichever of those retention legs
+lapses first, and that window is a product decision rather than a technical one. The mapped result is stamped with
+the exit-bundle codec's **wire** `protocolVersion` (4, per the
 golden vector and `EXIT_BUNDLE_PROTOCOL_VERSION`; the codec inlines the literal rather than importing, to
 stay dependency-free). The v4 proving runtime is the `mobileV4Prover` device-gated seam, and the
 `ExitBundleRequest` DTO is harness-shaped (raw keys for the SDK exit-runner's ECDSA test accounts) so
@@ -883,7 +975,7 @@ await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvide
 
 The native `{simulator, prover}` come from `generationToolchain.ts`'s registry, which binds the real JSI classes to each generation marked `GENERATIONS[].nativeRuntime` — reading that entry's `nativeHandles` to pick the right per-generation native image — and registers a **fail-loud stub** for any generation without a packaged fork. Both v4 and v5 are now `nativeRuntime` (their forks ship side by side — see the native packaging below), so each `getGenerationToolchain(version)` binds its own image; a future generation added without a fork would throw a clear "not packaged" error at the toolchain lookup rather than handing back the wrong version's classes and dying later at PXE init with a cryptic node RPC mismatch (`aztec_getL1ContractAddresses` on a 4.3.0 `node_*` node). The v4 PXE is built by driving the v4-origin `sdk-mobile-v4` create path (whose `@aztec/pxe` resolves to 4.3.0 via `generationV4Resolver`) — front-core's `@aztec/pxe` import is type-only.
 
-**Dual-runtime native packaging.** Each of the three native tools ships as two distinct dynamic frameworks — `BBRN_v4/v5`, `ACVMRN_v4/v5`, `NoircAbiRN_v4/v5` — built by each package's `Scripts/build-generations.sh`. They have distinct install names (`@rpath/ACVMRN_v4.framework/…` vs `…_v5…`) and **v-suffixed C symbols** (`bb_circuit_prove_v4` / `_v5`, all 50 bb exports), so both generations link into one binary with no symbol collision. The Podfile links them as six pods: acvm/noirc are one TurboModule pod per generation (`acvm-rn-v4`, `acvm-rn-v5`, `noirc-abi-rn-v4`, `noirc-abi-rn-v5`), each installing a JSI global (`__acvmnativeV4/V5`, `__noircabinativeV4/V5`); bb is a single Nitro module (`bb-rn`) hosting the two proving HybridObjects (`BBRNV4`, `BBRNV5`) plus a default `BBRN` box aliased to the **canonical** generation's class (`HybridBBRNV4` today). The default exists because upstream `@aztec/pxe` / `@aztec/stdlib` and the foundation fork call bb through `BarretenbergNative.initSingleton()` (the unnamed default `'BBRN'`) with no generation context — poseidon2/pedersen/schnorr/etc. are generation-agnostic, but `vkAsFieldsMegaHonk` (the MegaHonk VK-to-fields step in kernel proving) is **not**: its VK size differs per bb version, so on a v4 VK it must run on v4 bb. Hence `BBRN` tracks the canonical generation, not an arbitrary one — a cutover to v5-canonical moves this alias to `HybridBBRNV5` (and needs a rebuild anyway). It vendors both frameworks. No unsuffixed single-runtime pods remain — the old static-lib `-force_load` `post_install` hack is gone since dynamic `vendored_frameworks` link+embed automatically. The bb variants are generated from one `HybridBBRN.{hpp,mm}` template by `native/Scripts/gen-generation-hybrids.sh` (run in `codegen` before nitrogen): each variant's alias header (`bbrn_alias_v{4,5}.h`) redirects the unsuffixed `bb_*` calls to that generation's suffixed exports, so the shared implementation compiles twice, once per framework. Each `GENERATIONS` entry's `nativeHandles` (`{ bb: "BBRNV4", acvm: "__acvmnativeV4", noirc: "__noircabinativeV4" }`, and the v5 analogue) is what the toolchain + `setHonkGeneration` read to bind both proving paths to that generation's fork.
+**Dual-runtime native packaging.** Each of the three native tools ships as two distinct dynamic frameworks — `BBRN_v4/v5`, `ACVMRN_v4/v5`, `NoircAbiRN_v4/v5` — built by each package's `Scripts/build-generations.sh`. They have distinct install names (`@rpath/ACVMRN_v4.framework/…` vs `…_v5…`) and **v-suffixed C symbols** (`bb_circuit_prove_v4` / `_v5`, all 50 bb exports), so both generations link into one binary with no symbol collision. The Podfile links them as six pods: acvm/noirc are one TurboModule pod per generation (`acvm-rn-v4`, `acvm-rn-v5`, `noirc-abi-rn-v4`, `noirc-abi-rn-v5`), each installing a JSI global (`__acvmnativeV4/V5`, `__noircabinativeV4/V5`); bb is a single Nitro module (`bb-rn`) hosting exactly two proving HybridObjects, `BBRNV4` and `BBRNV5` — `nitro.json` registers no unsuffixed box. The generation-agnostic default lives in JS instead: `bb-rn.js` holds an ambient handle name (`BBRNV5` at rest) that `setBbGeneration` flips, and any consumer constructing `Barretenberg` without an explicit name binds to whichever generation is currently active. That indirection exists because upstream `@aztec/pxe` / `@aztec/stdlib` and the foundation fork reach bb through `BarretenbergNative.initSingleton()` with no generation context — poseidon2/pedersen/schnorr are generation-agnostic, but `vkAsFieldsMegaHonk` (the MegaHonk VK-to-fields step in kernel proving) is **not**: its VK size differs per bb version, so a v4 VK must be hashed on v4 bb. The toolchain lease is what keeps that binding stable for the duration of a job rather than only at its start. The pod vendors both frameworks. No unsuffixed single-runtime pods remain — the old static-lib `-force_load` `post_install` hack is gone since dynamic `vendored_frameworks` link+embed automatically. The bb variants are generated from one `HybridBBRN.{hpp,mm}` template by `native/Scripts/gen-generation-hybrids.sh` (run in `codegen` before nitrogen): each variant's alias header (`bbrn_alias_v{4,5}.h`) redirects the unsuffixed `bb_*` calls to that generation's suffixed exports, so the shared implementation compiles twice, once per framework. Each `GENERATIONS` entry's `nativeHandles` (`{ bb: "BBRNV4", acvm: "__acvmnativeV4", noirc: "__noircabinativeV4" }`, and the v5 analogue) is what the toolchain + `setHonkGeneration` read to bind both proving paths to that generation's fork.
 
 The kernel/IVC ("chonk") path is one of **two** native proving paths that must track the same generation. The other is the standalone-circuit ("honk") UltraHonk path in `modules/noir-prover` (App Attest cert-chain proof, the frozen-notes exit proof, zkJWT/sponsor circuits). It previously hardcoded the single-runtime handles (`BarretenbergApiNative` default `'BBRN'`, `executeProtocolCircuit`'s default `__acvmnative`), so once dual native forks are packaged it would still prove on the wrong generation. `makeNativeToolchain` now also calls `noir-prover`'s `setHonkGeneration({ bb, acvm })` from the same `nativeHandles`, binding the honk path's bb HybridObject + acvm JSI handle to the toolchain's generation (noirc stays ambient via `setNoircGeneration`, which `abiEncode` reads). So both proving paths follow one generation's fork — the same `nativeHandles` that select the chonk image select the honk one.
 
