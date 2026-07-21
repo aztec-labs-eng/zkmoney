@@ -1273,12 +1273,17 @@ export interface NativeTxDetailViewProps extends ViewProps {
 // ─── NativeMigrationPromptView (U10) — STAGED, UNVERIFIED (needs a device build) ──
 export interface NativeMigrationPromptViewProps extends ViewProps {
   visible: boolean
-  /** Mirrors the MigrationFlowPhase union (+ "idle"), incl. the post-migration address-update. */
+  /**
+   * Mirrors the MigrationFlowPhase union (+ "idle"), incl. the post-migration address-update.
+   * The Swift view model switches on these strings; a phase missing there falls through to the
+   * START prompt, so add new ones to both.
+   */
   phase:
     | "idle"
     | "discovering"
     | "exiting"
     | "withdrawing"
+    | "awaitingExecution"
     | "reclaiming"
     | "done"
     | "failed"

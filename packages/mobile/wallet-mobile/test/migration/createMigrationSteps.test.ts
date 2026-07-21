@@ -1,4 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+
+// The frozen window binds the generation's toolchain as it takes the lease, so the test version
+// needs a registered factory. Native JSI can't load under node — a stub satisfies the registry.
+vi.mock("@obsidion/aztec-react-native-prover", () => ({ BBRNPrivateKernelProver: class {} }))
+vi.mock("@obsidion/aztec-react-native-simulator", () => ({ ACVMRNSimulator: class {} }))
+vi.mock("@aztec/bb.js", () => ({ setBbGeneration: () => {} }))
+vi.mock("@aztec/noir-acvm_js", () => ({
+  resolveAcvmNative: () => undefined,
+  setAcvmGeneration: () => {},
+}))
+vi.mock("@aztec/noir-noirc_abi", () => ({ setNoircGeneration: () => {} }))
+vi.mock("../../modules/noir-prover", () => ({ setHonkGeneration: () => {} }))
 import {
   advanceMigration,
   clearGenerationStacks,
@@ -13,6 +25,10 @@ import {
 } from "@/migration/createMigrationSteps"
 import type { MobileV4Prover, MobileV4UnitOutcome } from "@/migration/v4StackDeps"
 import type { ExitBundleRequest, ExitBundleResult } from "@obsidion/core/types"
+import {
+  registerGenerationToolchain,
+  withCanonicalToolchainLease,
+} from "@/platform/generationToolchain"
 
 const FROZEN_VERSION = 3702081260
 const L1_RECIPIENT = "0x" + "bb".repeat(20)
@@ -32,6 +48,9 @@ const accountOutcome = (over: Partial<MobileV4UnitOutcome> = {}): MobileV4UnitOu
 })
 
 function mockProver(over: Partial<MobileV4Prover> = {}): MobileV4Prover {
+  // The real seam selects from UNSPENT candidates, so a batch that executed is never re-offered.
+  // Model that: one batch, offered once.
+  let offered = false
   return {
     getBlockNumber: async () => 99,
     enumerateFrozenNotes: async () => ({ noteCount: 2, totalAmount: "500" }),
@@ -41,13 +60,39 @@ function mockProver(over: Partial<MobileV4Prover> = {}): MobileV4Prover {
       nullifiers: [{ toString: () => "0x" + "66".repeat(32) }],
       signature: { toString: () => "0x" + "88".repeat(65) },
     }),
-    withdrawalLanded: async () => false,
+    withdrawalLanded: async () => offered,
     unitOutcomes: async () => [accountOutcome()],
     submitWithdrawal: async () => "0x" + "77".repeat(32),
+    nextExitPayload: async (req?: { skipUnitKeys?: string[] }) => {
+      if (offered || req?.skipUnitKeys?.includes(PAYLOAD.unitKey)) return null
+      offered = true
+      return PAYLOAD
+    },
+    nullifiersSpent: async () => true,
     isProvingAvailable: () => true,
     ...over,
   }
 }
+
+const PAYLOAD = {
+  unitKey: "account",
+  batch: 0,
+  target: "0x" + "44".repeat(20),
+  payoutToken: "0x" + "55".repeat(20),
+  calldata: "0xdeadbeef",
+  nullifiers: ["0x" + "66".repeat(32)],
+  amount: "500",
+}
+
+const OPERATION_ID = "0x" + "99".repeat(32)
+
+const defaultBroadcast = async (p: typeof PAYLOAD) => ({
+  unitKey: p.unitKey,
+  batch: p.batch,
+  operationId: OPERATION_ID,
+  broadcastAtL2Block: 1234,
+  nullifiers: p.nullifiers,
+})
 
 function steps(
   over: Partial<CreateMigrationStepsArgs> = {},
@@ -57,12 +102,17 @@ function steps(
     frozenVersion: FROZEN_VERSION,
     prover: mockProver(),
     buildRequest: () => REQUEST,
+    broadcastOperation: defaultBroadcast,
+    canonicalAccount: async () => "0xaccount",
+    finalizedL2Block: async () => 0,
     onProof,
     ...over,
   })
 }
 
 const rec = () => newMigrationRecord("m1", FROZEN_VERSION, 0)
+
+registerGenerationToolchain(FROZEN_VERSION, () => ({ simulator: {}, prover: {} }) as never)
 
 describe("createMigrationSteps", () => {
   beforeEach(() => clearGenerationStacks())
@@ -94,10 +144,10 @@ describe("createMigrationSteps", () => {
   // AE1: a landed refund short-circuits the non-idempotent submit even though the refundable set
   // is empty. Driven through the REAL flow (advanceMigration) so it exercises the landed→skip gate
   // in migrationFlow, not just the (structurally submit-free) withdrawalLanded step.
-  it("withdrawalLanded true → advanceMigration skips submitWithdrawal (AE1)", async () => {
-    const submitWithdrawal = vi.fn(async () => "0xshould-not-run")
+  it("withdrawalLanded true → advanceMigration builds no payload (AE1)", async () => {
+    const nextExitPayload = vi.fn(async () => null)
     const s = steps({
-      prover: mockProver({ withdrawalLanded: async () => true, submitWithdrawal }),
+      prover: mockProver({ withdrawalLanded: async () => true, nextExitPayload }),
     })
     const final = await advanceMigration(
       rec(),
@@ -105,16 +155,43 @@ describe("createMigrationSteps", () => {
       async () => {},
       () => 0,
     )
-    expect(submitWithdrawal).not.toHaveBeenCalled()
+    expect(nextExitPayload).not.toHaveBeenCalled()
     expect(final.phase).toBe("done")
   })
 
-  it("submitWithdrawal returns the tx hash as exitTxRef", async () => {
-    const submitWithdrawal = vi.fn(async (r: string) => "0xhash:" + r)
-    const s = steps({ prover: mockProver({ submitWithdrawal }) })
+  it("broadcasts one payload and returns its operation entry", async () => {
+    const broadcastOperation = vi.fn(defaultBroadcast)
+    const s = steps({ broadcastOperation })
     const out = await s.submitWithdrawal(rec())
-    expect(submitWithdrawal).toHaveBeenCalledWith(L1_RECIPIENT)
-    expect(out.exitTxRef).toBe("0xhash:" + L1_RECIPIENT)
+    expect(broadcastOperation).toHaveBeenCalledWith(PAYLOAD)
+    expect(out).toEqual({
+      kind: "broadcast-one",
+      unitKey: "account",
+      batch: 0,
+      entry: {
+        operationId: OPERATION_ID,
+        broadcastAtL2Block: 1234,
+        nullifiers: PAYLOAD.nullifiers,
+        state: "broadcast",
+      },
+    })
+  })
+
+  // The lease was built and then not taken, which left the whole exclusion mechanism dead for
+  // the exit path: a canonical pass already in flight would keep running while the exit flipped
+  // the native fork underneath it, and a wrong-fork proof is silent.
+  it("holds the frozen toolchain lease for each v4-runtime leg", async () => {
+    const s = steps()
+    let canonicalRan = false
+    const canonical = withCanonicalToolchainLease(async () => {
+      canonicalRan = true
+    })
+    const landed = s.withdrawalLanded(rec())
+    // The canonical pass must be able to finish; the frozen leg queues behind it rather than
+    // rebinding under it.
+    await canonical
+    expect(canonicalRan).toBe(true)
+    await landed
   })
 
   it("wraps each v4-runtime leg in the frozen-toolchain guard (before/after)", async () => {
@@ -125,7 +202,10 @@ describe("createMigrationSteps", () => {
     })
     await s.withdrawalLanded(rec())
     await s.submitWithdrawal(rec())
-    expect(order).toEqual(["before", "after", "before", "after"])
+    // The broadcast step opens the frozen window twice — once to build the payload, once for
+    // the post-broadcast row flip — and the broadcast itself runs BETWEEN them, on the
+    // canonical binding. `withdrawing` deliberately spans both toolchains.
+    expect(order).toEqual(["before", "after", "before", "after", "before", "after"])
   })
 
   // Broadcast-to-mine window: a re-fire after the tx already broadcast reverts. afterExit
@@ -135,7 +215,7 @@ describe("createMigrationSteps", () => {
     const s = steps({
       afterExit,
       prover: mockProver({
-        submitWithdrawal: async () => {
+        nextExitPayload: async () => {
           throw new Error("execution reverted: nullifier already spent")
         },
       }),
@@ -163,9 +243,11 @@ describe("createMigrationSteps", () => {
       () => 0,
     )
     expect(final.phase).toBe("done")
-    // The exit + submit legs ran: a persisted record captured the exit amount and the exitTxRef.
+    // The exit + broadcast legs ran: a persisted record captured the amount and the operation.
     expect(persisted.some((r) => r.amount === "500")).toBe(true)
-    expect(persisted.some((r) => r.exitTxRef === "0x" + "77".repeat(32))).toBe(true)
+    expect(persisted.some((r) => r.operations?.account?.[0]?.operationId === OPERATION_ID)).toBe(
+      true,
+    )
   })
 
   it("a failing final flip pass in reclaim is non-fatal — the flow still reaches done", async () => {
@@ -202,9 +284,24 @@ describe("createMigrationSteps — escrow exit units", () => {
     const outcomes = initial.map((o) => ({ ...o }))
     const exited = () => outcomes.filter((o) => o.outcome === "exited")
     const noteCount = exited().filter((o) => !o.landed).length
-    const submitWithdrawal = vi.fn(async () => {
-      for (const o of exited()) o.landed = true
-      return "0x" + "77".repeat(32)
+    // One payload per exited, un-landed unit, honouring the caller's gate exactly as the real
+    // seam does — a unit with an operation in flight yields nothing.
+    const nextExitPayload = vi.fn(async (req?: { skipUnitKeys?: string[] }) => {
+      const skip = new Set(req?.skipUnitKeys ?? [])
+      const unit = exited().find((o) => !o.landed && !skip.has(o.key))
+      return unit ? { ...PAYLOAD, unitKey: unit.key, amount: unit.amount } : null
+    })
+    // Stands in for the executor: the batch lands once its operation is published.
+    const broadcastOperation = vi.fn(async (payload: typeof PAYLOAD) => {
+      const unit = outcomes.find((o) => o.key === payload.unitKey)
+      if (unit) unit.landed = true
+      return {
+        unitKey: payload.unitKey,
+        batch: payload.batch,
+        operationId: OPERATION_ID,
+        broadcastAtL2Block: 1234,
+        nullifiers: payload.nullifiers,
+      }
     })
     const prover = mockProver({
       enumerateFrozenNotes: async () => ({
@@ -216,10 +313,10 @@ describe("createMigrationSteps — escrow exit units", () => {
       }),
       unitOutcomes: async () => outcomes.map((o) => ({ ...o })),
       withdrawalLanded: async () => exited().length > 0 && exited().every((o) => o.landed),
-      submitWithdrawal,
+      nextExitPayload,
       ...over,
     })
-    return { prover, submitWithdrawal, outcomes }
+    return { prover, broadcastOperation, nextExitPayload, outcomes }
   }
 
   const escrow = (key: string, over: Partial<MobileV4UnitOutcome> = {}): MobileV4UnitOutcome => ({
@@ -245,11 +342,11 @@ describe("createMigrationSteps — escrow exit units", () => {
   // AE2/F2: zero account notes + one escrow unit — the run walks to done on the escrow alone.
   it("escrow-only migration reaches done with the escrow amount (AE2)", async () => {
     const markMigrated = vi.fn(async () => true)
-    const { prover, submitWithdrawal } = unitProver([
+    const { prover, broadcastOperation } = unitProver([
       accountOutcome({ outcome: "empty", amount: "0" }),
       escrow("0xa"),
     ])
-    const s = steps({ prover, markMigrated })
+    const s = steps({ prover, broadcastOperation, markMigrated })
     const final = await advanceMigration(
       rec(),
       s,
@@ -258,17 +355,17 @@ describe("createMigrationSteps — escrow exit units", () => {
     )
     expect(final.phase).toBe("done")
     expect(final.amount).toBe("10")
-    expect(submitWithdrawal).toHaveBeenCalledTimes(1)
+    expect(broadcastOperation).toHaveBeenCalledTimes(1)
     expect(markMigrated).toHaveBeenCalledWith("0xa")
   })
 
   // AE7: nothing exitable anywhere — done with amount 0, no submit.
   it("zero-exitable run completes done with amount 0 and no L1 tx (AE7)", async () => {
-    const { prover, submitWithdrawal } = unitProver([
+    const { prover, broadcastOperation } = unitProver([
       accountOutcome({ outcome: "empty", amount: "0" }),
       escrow("0xa", { outcome: "empty", amount: "0" }),
     ])
-    const s = steps({ prover })
+    const s = steps({ prover, broadcastOperation })
     const final = await advanceMigration(
       rec(),
       s,
@@ -277,18 +374,18 @@ describe("createMigrationSteps — escrow exit units", () => {
     )
     expect(final.phase).toBe("done")
     expect(final.amount).toBe("0")
-    expect(submitWithdrawal).not.toHaveBeenCalled()
+    expect(broadcastOperation).not.toHaveBeenCalled()
   })
 
   // AE4/AE6: resume with everything landed — no re-submit, and the landed escrow rows flip.
   it("landed resume skips submit and re-asserts migrated flips (AE4/AE6)", async () => {
     const markMigrated = vi.fn(async () => true)
-    const { prover, submitWithdrawal } = unitProver([
+    const { prover, broadcastOperation } = unitProver([
       accountOutcome({ landed: true }),
       escrow("0xa", { landed: true }),
       escrow("0xempty", { outcome: "empty", amount: "0" }),
     ])
-    const s = steps({ prover, markMigrated })
+    const s = steps({ prover, broadcastOperation, markMigrated })
     const final = await advanceMigration(
       rec(),
       s,
@@ -296,7 +393,7 @@ describe("createMigrationSteps — escrow exit units", () => {
       () => 0,
     )
     expect(final.phase).toBe("done")
-    expect(submitWithdrawal).not.toHaveBeenCalled()
+    expect(broadcastOperation).not.toHaveBeenCalled()
     // R15: only the exited-and-landed escrow is ever flipped — never the empty unit, never
     // the account. The row is flipped on every landed pass (withdrawing + the reclaim
     // re-assert); markMigrated is monotonic so the repeats are harmless no-ops.
@@ -349,11 +446,11 @@ describe("createMigrationSteps — escrow exit units", () => {
         if (++call >= 2) throw new Error("L1 read hiccup")
         return [accountOutcome()]
       },
-      submitWithdrawal: async () => "0x" + "77".repeat(32),
+      nextExitPayload: async () => PAYLOAD,
     })
     const s = steps({ prover, markMigrated: vi.fn(async () => true) })
     const out = await s.submitWithdrawal(rec())
-    expect(out.exitTxRef).toBe("0x" + "77".repeat(32))
+    expect(out).toMatchObject({ kind: "broadcast-one", unitKey: "account" })
   })
 
   // KTD7: an escrow failure fails the record with human copy; the tx hash stays for support.
