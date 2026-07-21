@@ -5,6 +5,7 @@ import { fileURLToPath } from "url"
 import { parseArgs } from "util"
 import { getSchnorrAccountContractAddress } from "@aztec/accounts/schnorr"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress as AztecEthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
@@ -218,6 +219,40 @@ async function resolverL2Address(): Promise<Hex> {
   return (
     await getSchnorrAccountContractAddress(Fr.fromString(secret), Fr.fromString(salt))
   ).toString() as Hex
+}
+
+/**
+ * The resolver-service's SIPA broadcaster sends its L2 broadcasts from the Schnorr account derived
+ * from OXIDE_RESOLVER_L2_ACCOUNT_{SECRET,SALT} and hard-fails while that account is undeployed.
+ * Upstream that deploy belongs to oxide's resolver-cutover step, which sandbox parity has no
+ * equivalent of, so deploy it here, paid via the canonical SponsoredFPC. Idempotent: skips when
+ * the node already has the instance.
+ */
+export async function ensureResolverL2AccountDeployed(aztecNodeUrl: string): Promise<void> {
+  const secret = env("OXIDE_RESOLVER_L2_ACCOUNT_SECRET", DEFAULT_RESOLVER_L2_ACCOUNT_SECRET)
+  const salt = env("OXIDE_RESOLVER_L2_ACCOUNT_SALT", DEFAULT_RESOLVER_L2_ACCOUNT_SALT)
+  const expected = await resolverL2Address()
+  const { node, wallet, paymentMethod } = await createAztecDeploymentWallet(aztecNodeUrl)
+  const manager = await wallet.createSchnorrAccount(Fr.fromString(secret), Fr.fromString(salt))
+  const address = (await manager.getCompleteAddress()).address
+  if (address.toString().toLowerCase() !== expected.toLowerCase()) {
+    throw new Error(
+      `resolver L2 account mismatch: derived ${address.toString()}, resolver record has ${expected}`,
+    )
+  }
+  if (await node.getContract(address)) {
+    console.log(`Resolver L2 account already deployed at ${expected}`)
+    return
+  }
+  console.log(`Deploying resolver L2 account at ${expected}...`)
+  const deployMethod = await manager.getDeployMethod()
+  await deployMethod.send({
+    from: NO_FROM,
+    universalDeploy: true,
+    contractAddressSalt: Fr.fromString(salt),
+    fee: { paymentMethod },
+  })
+  console.log("Resolver L2 account deployed.")
 }
 
 function envOutputs(): OxideSandboxOutputs {
@@ -699,6 +734,7 @@ deployment and only writes config from those supplied addresses.`)
     depositFeeStore: outputs.depositFeeStore as Address,
     resolverGatewayUrl,
   })
+  await ensureResolverL2AccountDeployed(aztecNodeUrl)
 
   // Single source of truth for the TEE PCR0: the mock enclave (env, U11) and the registration
   // script (manifest, read at registration time) must agree on the exact same hex value.

@@ -105,18 +105,20 @@ fi
 ENV_REGISTRY_URL="${OXIDE_ENV_REGISTRY_URL:?set OXIDE_ENV_REGISTRY_URL, written to .env.sandbox by deploySandboxOxide.ts}"
 # The relayer's state DB is deployment-scoped: it hard-guards against a portal
 # address mismatch and refuses to reuse one deployment's DB for another. Namespace
-# the sqlite file by manifest so a fresh sandbox deploy gets a fresh DB instead of
-# tripping "state database deployment mismatch" on a shared one.
-DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json)"
-
-SUBSIDY_MANAGER="$(node -e '
+# the sqlite file by manifest name AND portal fingerprint — the name alone is stable
+# across redeploys at the same URL (always "sandbox" locally), which trips
+# "state database deployment mismatch" after every fresh sandbox deploy.
+read -r SUBSIDY_MANAGER PORTAL <<<"$(node -e '
 fetch(process.argv[1]).then(r => r.json()).then(m => {
-  const v = m.versions?.v4?.current?.subsidyManager
-  if (!v) throw new Error("no versions.v4.current.subsidyManager in the manifest")
-  console.log(v)
+  const c = m.versions?.v4?.current
+  if (!c?.subsidyManager) throw new Error("no versions.v4.current.subsidyManager in the manifest")
+  if (!c.portal) throw new Error("no versions.v4.current.portal in the manifest")
+  console.log(c.subsidyManager, c.portal)
 })' "$ENV_REGISTRY_URL")"
+DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).$(echo "$PORTAL" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
 echo "== manifest: $ENV_REGISTRY_URL =="
 echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="
+echo "== state db tag: $DEPLOYMENT_TAG =="
 
 # The relayer CLI splits the subsidy manager into --deposit-subsidy-manager and
 # --withdrawal-subsidy-manager with no cross-fallback, so withdrawals mode
