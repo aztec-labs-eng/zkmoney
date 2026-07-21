@@ -20,6 +20,7 @@ import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
 import { CompleteAddress } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/foundation/curves/bn254"
+import { logger } from "src/utils/logger"
 // Used only by the temporarily-disabled recoverSigningKey (see below):
 // import { GasSettings } from "@aztec/stdlib/gas"
 // import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
@@ -71,7 +72,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     setCallingGetAccountContract(true)
 
     if (callingGetAccountContract) {
-      console.log("callingGetAccountContract is true, returning")
+      logger.log("callingGetAccountContract is true, returning")
       return
     }
 
@@ -80,7 +81,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     // cleared.
     setUnlockError(undefined)
 
-    console.log("getAccountContract...")
+    logger.log("getAccountContract...")
     const currentAccount = await AccountStorage.get().getAccount()
 
     service = service || authService
@@ -98,7 +99,6 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       if (!isDefined(authProvider, "authProvider not found")) return
 
       const secretKey = await service.getSecretKey()
-      console.log("secretKey in getAccountContract: ", secretKey?.toString())
       if (!isDefined(secretKey, "secretKey")) {
         // Mobile auth service returns `undefined` (not throws) when Face ID
         // is cancelled or fails — surface a retryable error so the UI can
@@ -119,14 +119,14 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           register: true,
         },
       )
-      console.log(
+      logger.log(
         "obsidionAccount in getAccountContract: ",
         obsidionAccount?.getAddress().toString(),
       )
 
       return obsidionAccount
     } catch (error) {
-      console.error("Failed to get obsidion account: ", error)
+      logger.error("Failed to get obsidion account: ", error)
       setUnlockError(error instanceof Error ? error.message : "Failed to unlock account.")
       return
     } finally {
@@ -168,7 +168,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
   ): Promise<ObsidionAccount> => {
     updateStatus(`${isImport ? "Recovering" : "Creating"} passkey...`)
 
-    console.log("createAccount...")
+    logger.log("createAccount...")
     if (!accountName) accountName = "Account 1"
 
     assert(obsidionWallet, "wallet not found")
@@ -250,7 +250,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         })
 
         const l2Address = obsidionAccount.getAddress().toString()
-        console.log("Account created at:", l2Address)
+        logger.log("Account created at:", l2Address)
 
         // REQUIRED before committing the MSK: persist the recovery record so a
         // fresh-device recover has an address to verify against. A failure
@@ -272,7 +272,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         setObsidionAccount(obsidionAccount)
         return obsidionAccount
       } catch (error) {
-        console.error("Failed to create obsidion account:", error)
+        logger.error("Failed to create obsidion account:", error)
         throw error
       }
     }
@@ -285,7 +285,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     pubkey: string,
     authenticatorType?: "platform" | "security-key",
   ) => {
-    console.log("addWebauthnAccount...")
+    logger.log("addWebauthnAccount...")
     await AccountStorage.get().addWebauthnAccount(
       accountName,
       obsidionAccount.getCompleteAddress().toString(),
@@ -419,7 +419,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           isMskRoot: false,
         })
       } catch (err) {
-        console.warn("[recoverSigningKey] failed to record rotated credential metadata:", err)
+        logger.warn("[recoverSigningKey] failed to record rotated credential metadata:", err)
       }
       if (currentAccount) {
         currentAccount.signKeyConfig.webauthnData = { credentialId, pubkey }
@@ -430,7 +430,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       return true
     } catch (error) {
       provingProgress.emitReset()
-      console.error("recoverSigningKey failed:", error)
+      logger.error("recoverSigningKey failed:", error)
       updateStatus?.(`Recovery failed: ${error instanceof Error ? error.message : "Unknown error"}`)
       return false
     }

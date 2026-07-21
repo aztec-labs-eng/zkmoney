@@ -10,6 +10,7 @@ import {
   type ZkJwtCacheMetadata,
   type ProofBundle,
 } from "./ZkJwtStorage"
+import { logger } from "src/utils/logger"
 
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 1 week
 const ZKJWT_PUBLIC_INPUT_COUNT = 7
@@ -90,7 +91,7 @@ export class ZkJwtService {
     callbacks?: ZkJwtCallbacks,
   ): void {
     if (this._state === "proving") {
-      console.log("[ZkJwtService] Already proving, skipping")
+      logger.log("[ZkJwtService] Already proving, skipping")
       return
     }
 
@@ -166,7 +167,7 @@ export class ZkJwtService {
 
       const err = error instanceof Error ? error : new Error(String(error))
       callbacks?.onError?.(err)
-      console.error("[ZkJwtService] Proving failed:", err.message)
+      logger.error("[ZkJwtService] Proving failed:", err.message)
     } finally {
       this.provingPromise = null
     }
@@ -214,28 +215,28 @@ export class ZkJwtService {
    */
   private async classifyBundle(bundle: ProofBundle): Promise<boolean | "error"> {
     if (bundle.metadata.hashVersion !== ZKJWT_EMAIL_HASH_VERSION) {
-      console.log("[ZkJwtService] Cache invalid: stale email/JWT hash version")
+      logger.log("[ZkJwtService] Cache invalid: stale email/JWT hash version")
       return false
     }
     if (bundle.publicInputs.length !== ZKJWT_PUBLIC_INPUT_COUNT) {
-      console.log("[ZkJwtService] Cache invalid: stale public input layout")
+      logger.log("[ZkJwtService] Cache invalid: stale public input layout")
       return false
     }
     if (!bundle.metadata.issHash) {
-      console.log("[ZkJwtService] Cache invalid: legacy entry missing issuer hash")
+      logger.log("[ZkJwtService] Cache invalid: legacy entry missing issuer hash")
       return false
     }
     if (!bundle.metadata.audHash) {
-      console.log("[ZkJwtService] Cache invalid: legacy entry missing audHash")
+      logger.log("[ZkJwtService] Cache invalid: legacy entry missing audHash")
       return false
     }
     const now = Date.now()
     if (now - bundle.metadata.iat * 1000 > CACHE_TTL_MS) {
-      console.log("[ZkJwtService] Cache invalid: IAT expired")
+      logger.log("[ZkJwtService] Cache invalid: IAT expired")
       return false
     }
     if (now - bundle.metadata.cachedAt > CACHE_TTL_MS) {
-      console.log("[ZkJwtService] Cache invalid: cache TTL exceeded")
+      logger.log("[ZkJwtService] Cache invalid: cache TTL exceeded")
       return false
     }
 
@@ -250,11 +251,11 @@ export class ZkJwtService {
       ])
 
       if (jwkResult.status === "fulfilled" && !jwkResult.value) {
-        console.log("[ZkJwtService] Cache invalid: jwk_id no longer allowlisted")
+        logger.log("[ZkJwtService] Cache invalid: jwk_id no longer allowlisted")
         return false
       }
       if (audResult.status === "fulfilled" && !audResult.value) {
-        console.log("[ZkJwtService] Cache invalid: aud_hash no longer allowlisted")
+        logger.log("[ZkJwtService] Cache invalid: aud_hash no longer allowlisted")
         return false
       }
       if (jwkResult.status === "rejected" || audResult.status === "rejected") {
@@ -262,7 +263,7 @@ export class ZkJwtService {
           jwkResult.status === "rejected"
             ? jwkResult.reason
             : (audResult as PromiseRejectedResult).reason
-        console.warn("[ZkJwtService] Registry pre-check failed (transient); retaining cache:", err)
+        logger.warn("[ZkJwtService] Registry pre-check failed (transient); retaining cache:", err)
         return "error"
       }
     }
@@ -300,38 +301,38 @@ export class ZkJwtService {
    */
   isCacheValid(metadata: ZkJwtCacheMetadata, callerAddress: string, commitment?: string): boolean {
     if (metadata.callerAddress !== callerAddress) {
-      console.log("[ZkJwtService] Cache invalid: caller address changed")
+      logger.log("[ZkJwtService] Cache invalid: caller address changed")
       return false
     }
 
     if (commitment && metadata.commitment !== commitment) {
-      console.log("[ZkJwtService] Cache invalid: commitment mismatch")
+      logger.log("[ZkJwtService] Cache invalid: commitment mismatch")
       return false
     }
 
     if (metadata.hashVersion !== ZKJWT_EMAIL_HASH_VERSION) {
-      console.log("[ZkJwtService] Cache invalid: stale email/JWT hash version")
+      logger.log("[ZkJwtService] Cache invalid: stale email/JWT hash version")
       return false
     }
 
     if (!metadata.issHash) {
-      console.log("[ZkJwtService] Cache invalid: legacy entry missing issuer hash")
+      logger.log("[ZkJwtService] Cache invalid: legacy entry missing issuer hash")
       return false
     }
 
     if (!metadata.audHash) {
-      console.log("[ZkJwtService] Cache invalid: legacy entry missing audHash")
+      logger.log("[ZkJwtService] Cache invalid: legacy entry missing audHash")
       return false
     }
 
     const iatMs = metadata.iat * 1000
     if (Date.now() - iatMs > CACHE_TTL_MS) {
-      console.log("[ZkJwtService] Cache invalid: IAT expired")
+      logger.log("[ZkJwtService] Cache invalid: IAT expired")
       return false
     }
 
     if (Date.now() - metadata.cachedAt > CACHE_TTL_MS) {
-      console.log("[ZkJwtService] Cache invalid: cache TTL exceeded")
+      logger.log("[ZkJwtService] Cache invalid: cache TTL exceeded")
       return false
     }
 
@@ -344,7 +345,7 @@ export class ZkJwtService {
   async checkAndRecoverProving(): Promise<boolean> {
     const state = await this.storage.getState()
     if (state === "proving") {
-      console.warn("[ZkJwtService] Detected interrupted proving, clearing state")
+      logger.warn("[ZkJwtService] Detected interrupted proving, clearing state")
       await this.storage.setState("idle")
       this._state = "idle"
       return true

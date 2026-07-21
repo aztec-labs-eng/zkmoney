@@ -53,6 +53,7 @@ import { useCallback, useEffect, useRef } from "react"
 import { TxLifecycleService } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { provingProgress, type OriginalFlowKind } from "@obsidion/proving-progress"
+import { logger } from "@/utils/logger"
 
 export interface InFlightCancelIds {
   queueId: string
@@ -256,7 +257,7 @@ export function useInFlowCancel({
     try {
       onAbortDrainedRef.current?.(pending.ids)
     } catch (err) {
-      console.error(
+      logger.error(
         "[useInFlowCancel] onAbortDrained threw — refs already cleared, suppressing",
         err,
       )
@@ -313,7 +314,7 @@ export function useInFlowCancel({
       try {
         onCleaningUp(ids)
       } catch (err) {
-        console.error(
+        logger.error(
           "[useInFlowCancel] onCleaningUp threw — proceeding with emit + writeback",
           err,
         )
@@ -382,7 +383,7 @@ export function useInFlowCancel({
           // queueId so the synth row can be inspected if it surfaces in
           // the activity feed as stuck pre-submit.
           if (cancelAttemptRef.current !== attemptToken) {
-            console.warn(
+            logger.warn(
               "[useInFlowCancel] cancelPreSubmitByQueueId rejected after stale-owner gate; suppression intentional, row may be stranded:",
               { queueId: ids.queueId, operationId: ids.operationId, err },
             )

@@ -21,6 +21,7 @@ import { Network, fetchSipaResolverRecords, selectManifestSipaResolver } from "@
 import { NETWORK } from "../../config"
 import type { OxideL1Reader, OxideRegistrationEnv } from "./oxideRegistration"
 import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
+import { logger } from "@/utils/logger"
 
 /**
  * The known Labs resolver-operator EOA on the CURRENT staging deployment, used ONLY
@@ -62,7 +63,7 @@ export async function fetchSignupResolver(
   tuple: OxideEnvTuple,
 ): Promise<Address> {
   const { registry, pool, depositFeeStore } = tuple
-  console.log("[OxideRegistration] fetchSignupResolver", {
+  logger.log("[OxideRegistration] fetchSignupResolver", {
     registry,
     pool,
     depositFeeStore,
@@ -80,7 +81,7 @@ export async function fetchSignupResolver(
     publicClient as unknown as Parameters<typeof fetchSipaResolverRecords>[0],
     registry as Parameters<typeof fetchSipaResolverRecords>[1],
   )
-  console.log("[OxideRegistration] resolver records", {
+  logger.log("[OxideRegistration] resolver records", {
     count: records.length,
     records: records.map((record) => ({
       owner: record.owner,
@@ -96,7 +97,7 @@ export async function fetchSignupResolver(
     resolverGatewayUrl: tuple.resolverGatewayUrl,
     ...RESOLVER_SELECTION_POLICY,
   })
-  console.log("[OxideRegistration] selected resolver", {
+  logger.log("[OxideRegistration] selected resolver", {
     owner: record.owner,
     l2Address: record.l2Address,
     url: record.url,

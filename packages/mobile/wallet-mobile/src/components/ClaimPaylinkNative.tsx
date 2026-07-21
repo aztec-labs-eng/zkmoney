@@ -20,6 +20,7 @@ import { GOOGLE_IOS_CLIENT_ID } from "@/config"
 import { TOKEN_DECIMALS } from "@/wallet/config"
 import { createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/platform"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
+import { logger } from "@/utils/logger"
 
 type ClaimStep = "input" | "confirm" | "claiming" | "cleaning-up" | "success" | "error"
 
@@ -345,7 +346,7 @@ export function ClaimPaylinkNative({
       // aborted prove. Stay in cleaning-up; surface the failure inline as
       // an "error" step with a `"Cancel failed:"` prefix so `handleRetry`
       // can route into `retryWriteback` instead of the normal reset path.
-      console.warn("[ClaimPaylink] cancelPreSubmitByQueueId failed; showing retry surface:", err)
+      logger.warn("[ClaimPaylink] cancelPreSubmitByQueueId failed; showing retry surface:", err)
       setErrorMessage(`Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`)
       setStep("error")
     }, []),
@@ -469,7 +470,7 @@ export function ClaimPaylinkNative({
           if (cached) {
             cachedZkProofRef.current = cached
             setCachedEmail(cached.email || "")
-            console.log(
+            logger.log(
               "[ClaimPaylink] Found valid cached zkJWT proof for target email:",
               cached.email,
             )
@@ -478,7 +479,7 @@ export function ClaimPaylinkNative({
 
         setStep("confirm")
       } catch (error) {
-        console.error("[ClaimPaylink] Failed to parse URL:", error)
+        logger.error("[ClaimPaylink] Failed to parse URL:", error)
         setErrorMessage(error instanceof Error ? error.message : "Invalid payment link")
         parsedParamsRef.current = null
         if (deeplink) setStep("confirm")
@@ -538,7 +539,7 @@ export function ClaimPaylinkNative({
           paylinkService,
         )
       } catch (mintErr) {
-        console.log("[ClaimPaylink] startTrackingTx failed:", mintErr)
+        logger.log("[ClaimPaylink] startTrackingTx failed:", mintErr)
         setErrorMessage(mintErr instanceof Error ? mintErr.message : "Failed to start claim")
         setStep("input")
         inFlightAttemptRef.current = null
@@ -634,7 +635,7 @@ export function ClaimPaylinkNative({
         const isAbort =
           error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort) return
-        console.error("[ClaimPaylink] Claim failed:", error)
+        logger.error("[ClaimPaylink] Claim failed:", error)
         claimIdsRef.current = null
         inFlightAttemptRef.current = null
         cancelRequestedRef.current = false
@@ -674,7 +675,7 @@ export function ClaimPaylinkNative({
 
       try {
         const callerAddress = obsidionAccount.getAddress().toString()
-        console.log(
+        logger.log(
           "[ClaimPaylink] executeZkClaim — provider:",
           provider,
           "jwt length:",
@@ -685,19 +686,19 @@ export function ClaimPaylinkNative({
           if (!nonce) {
             throw new Error("Nonce not computed — OAuth required for fresh proof")
           }
-          console.log("[ClaimPaylink] No cached proof, generating fresh zkJWT proof...")
+          logger.log("[ClaimPaylink] No cached proof, generating fresh zkJWT proof...")
           // Generate proof on-device and cache it
           await new Promise<void>((resolve, reject) => {
             zkJwtService.proveInBackground(jwt, provider, nonce.preimage, callerAddress, {
               onProgress: (p: ZkJwtProgress) => {
-                console.log(`[ClaimPaylink] zkJWT ${p.stage}`)
+                logger.log(`[ClaimPaylink] zkJWT ${p.stage}`)
               },
               onComplete: () => {
-                console.log("[ClaimPaylink] zkJWT proof generation complete")
+                logger.log("[ClaimPaylink] zkJWT proof generation complete")
                 resolve()
               },
               onError: (err: Error) => {
-                console.error("[ClaimPaylink] zkJWT proof generation failed:", err.message)
+                logger.error("[ClaimPaylink] zkJWT proof generation failed:", err.message)
                 reject(err)
               },
             })
@@ -708,7 +709,7 @@ export function ClaimPaylinkNative({
           // cached proof + dispatching the SDK.
           if (inFlightAttemptRef.current !== capturedSymbol) return
 
-          console.log("[ClaimPaylink] Loading cached proof after generation...")
+          logger.log("[ClaimPaylink] Loading cached proof after generation...")
           const commitmentHex = params.commitment?.toString()
           if (!commitmentHex) {
             throw new Error("paylinkEmail link is missing commitmentHash")
@@ -717,15 +718,15 @@ export function ClaimPaylinkNative({
           if (!zkProof) {
             throw new Error("Failed to generate zkJWT proof")
           }
-          console.log("[ClaimPaylink] Proof cached, proceeding to claim")
+          logger.log("[ClaimPaylink] Proof cached, proceeding to claim")
         } else {
-          console.log("[ClaimPaylink] Using cached proof")
+          logger.log("[ClaimPaylink] Using cached proof")
         }
 
         // Final pre-dispatch Symbol check before the SDK call.
         if (inFlightAttemptRef.current !== capturedSymbol) return
 
-        console.log("[ClaimPaylink] Calling claimZkPayment...")
+        logger.log("[ClaimPaylink] Calling claimZkPayment...")
         const result = await claimZkPayment(claimIds, params, zkProof, {
           isCancelled,
           onPreDispatchAbortTerminalized,
@@ -752,7 +753,7 @@ export function ClaimPaylinkNative({
         const isAbort =
           error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort) return
-        console.error("[ClaimPaylink] ZK claim failed:", error)
+        logger.error("[ClaimPaylink] ZK claim failed:", error)
         claimIdsRef.current = null
         inFlightAttemptRef.current = null
         cancelRequestedRef.current = false
@@ -821,7 +822,7 @@ export function ClaimPaylinkNative({
       const isAbort =
         error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
       if (isAbort) return
-      console.error("[ClaimPaylink] Direct claim failed:", error)
+      logger.error("[ClaimPaylink] Direct claim failed:", error)
       claimIdsRef.current = null
       inFlightAttemptRef.current = null
       cancelRequestedRef.current = false
@@ -923,7 +924,7 @@ export function ClaimPaylinkNative({
         setStep("input")
         return
       }
-      console.error("[ClaimPaylink] Apple Sign-In failed:", error)
+      logger.error("[ClaimPaylink] Apple Sign-In failed:", error)
       inFlightAttemptRef.current = null
       setErrorMessage(error instanceof Error ? error.message : "Apple Sign-In failed")
       setStep("error")
@@ -973,7 +974,7 @@ export function ClaimPaylinkNative({
     // real defense is the plist entry itself (see Info.plist).
     if (__DEV__) {
       const expectedScheme = `com.googleusercontent.apps.${GOOGLE_IOS_CLIENT_ID.split(".")[0]}`
-      console.log(
+      logger.log(
         `[ClaimPaylink] Google OAuth expects Info.plist CFBundleURLScheme "${expectedScheme}"`,
       )
     }
@@ -1026,7 +1027,7 @@ export function ClaimPaylinkNative({
         setStep("input")
         return
       }
-      console.error("[ClaimPaylink] Google Sign-In failed:", error)
+      logger.error("[ClaimPaylink] Google Sign-In failed:", error)
       inFlightAttemptRef.current = null
       setErrorMessage(message)
       setStep("error")

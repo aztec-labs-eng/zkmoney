@@ -45,6 +45,7 @@ import {
   type SIPABroadcasterContract,
   type TokenService,
 } from "@obsidion/sdk"
+import { logger } from "@/utils/logger"
 
 export interface SipaDepositSyncDeps {
   publicClient: PublicClient
@@ -163,7 +164,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       await syncOneNote(deps, secret, sipaImplementation, result)
     } catch (err) {
       result.failed += 1
-      console.warn("[sipaClaims] note sync failed (will retry next sync):", err)
+      logger.warn("[sipaClaims] note sync failed (will retry next sync):", err)
     }
   }
   return result
@@ -212,7 +213,7 @@ async function syncOneNote(
     // A note means the resolver broadcast, so a sweep should follow within
     // moments — a persistent zero here is the derivation-mismatch signature
     // (derived address ≠ the funded SIPA) or a stuck relayer.
-    console.log(
+    logger.log(
       `[sipaClaims] note → ${sipaAddress.slice(
         0,
         10,
@@ -275,7 +276,7 @@ async function syncOneNote(
       }
 
       if (!(await isL1ToL2MessageReady(deps.node, messageKey as never))) {
-        console.log(
+        logger.log(
           `[sipaClaims] sweep ${indexKey}: message ${String(messageKey).slice(
             0,
             10,
@@ -291,7 +292,7 @@ async function syncOneNote(
         continue
       }
 
-      console.log(`[sipaClaims] sweep ${indexKey}: settled — claiming into PXE…`)
+      logger.log(`[sipaClaims] sweep ${indexKey}: settled — claiming into PXE…`)
       await deps.tokenService.claimSweptDeposit({
         inboxIndex: sweep.index,
         amount: sweep.amount,
@@ -300,7 +301,7 @@ async function syncOneNote(
       })
       await markClaimed()
       result.claimed += 1
-      console.log(
+      logger.log(
         `[sipaClaims] sweep ${indexKey}: CLAIMED ${formatUnits(
           sweep.amount,
           deps.token.decimals,
@@ -313,7 +314,7 @@ async function syncOneNote(
         continue
       }
       result.failed += 1
-      console.warn(`[sipaClaims] sweep ${indexKey} failed (will retry next sync):`, err)
+      logger.warn(`[sipaClaims] sweep ${indexKey} failed (will retry next sync):`, err)
     }
   }
 }

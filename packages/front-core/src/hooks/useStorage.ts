@@ -10,6 +10,7 @@ import {
   type IStorageAdapter,
   type NetworkStorageConfig,
 } from "src/core"
+import { logger } from "src/utils/logger"
 
 export const useStorage = (
   networkConfig: NetworkStorageConfig,
@@ -18,8 +19,8 @@ export const useStorage = (
   const [storageAdapter, setStorageAdapter] = useState<IStorageAdapter | null>(null)
   useEffect(() => {
     const initStorage = async () => {
-      console.log("initStorage...")
-      console.log("activeNetwork", networkConfig.activeNetwork)
+      logger.log("initStorage...")
+      logger.log("activeNetwork", networkConfig.activeNetwork)
       if (storageAdapter || !networkConfig.activeNetwork) return
 
       NetworkStorage.get(_storageAdapter, networkConfig)

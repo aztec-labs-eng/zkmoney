@@ -18,6 +18,7 @@
  */
 
 import type { IStorageAdapter } from "../../storages/adapter"
+import { logger } from "src/utils/logger"
 
 export interface RecordStorageOptions<TRecord> {
   storage: IStorageAdapter
@@ -82,7 +83,7 @@ export class RecordStorage<TRecord> {
           }
         }
       } catch (err) {
-        console.warn(`[${this.label}] Failed to load from storage:`, err)
+        logger.warn(`[${this.label}] Failed to load from storage:`, err)
       } finally {
         this.loaded = true
       }
@@ -114,7 +115,7 @@ export class RecordStorage<TRecord> {
     try {
       await this.storage.setItem(this.storageKey, JSON.stringify(obj))
     } catch (err) {
-      console.warn(`[${this.label}] Failed to persist:`, err)
+      logger.warn(`[${this.label}] Failed to persist:`, err)
     }
   }
 
@@ -254,7 +255,7 @@ export class RecordStorage<TRecord> {
       try {
         listener(record)
       } catch (err) {
-        console.warn(`[${this.label}] updated listener error:`, err)
+        logger.warn(`[${this.label}] updated listener error:`, err)
       }
     }
   }
@@ -265,7 +266,7 @@ export class RecordStorage<TRecord> {
       try {
         listener(snapshot)
       } catch (err) {
-        console.warn(`[${this.label}] listChanged listener error:`, err)
+        logger.warn(`[${this.label}] listChanged listener error:`, err)
       }
     }
   }

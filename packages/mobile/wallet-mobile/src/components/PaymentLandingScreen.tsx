@@ -77,6 +77,7 @@ import {
   type WithdrawalRecord,
   type Contact,
 } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 const paymentsSipaStore = SIPADepositStore.get(asyncStorageAdapter)
 const paymentsWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
@@ -171,7 +172,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         const response = await addContact(bareTag, result.l2Address, undefined, undefined, bareTag)
         if (response.success) await contactsDirectory.refresh()
       } catch (err) {
-        console.warn("[payments] link auto-add contact failed", err)
+        logger.warn("[payments] link auto-add contact failed", err)
       }
     },
     [contactsDirectory, addContact],
@@ -249,7 +250,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     try {
       await Share.share({ message: handshakeQr.payload })
     } catch (error) {
-      console.warn("[payments] qr-share failed", error)
+      logger.warn("[payments] qr-share failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -258,7 +259,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     try {
       await Clipboard.setStringAsync(handshakeQr.payload)
     } catch (error) {
-      console.warn("[payments] qr-copy failed", error)
+      logger.warn("[payments] qr-copy failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -272,7 +273,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     (payload: string) => {
       setQrVisible(false)
       void qrHandshake.scan(payload).catch((err) => {
-        console.warn("[payments] qr-scan failed", err)
+        logger.warn("[payments] qr-scan failed", err)
       })
     },
     [qrHandshake],
@@ -492,7 +493,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         // scanner close with no chat opened.
         const result = await resolveTagViaRegistry(bareTag)
         if (result.status !== "resolved") {
-          console.warn("[payments] qr-scan: tag not found", bareTag)
+          logger.warn("[payments] qr-scan: tag not found", bareTag)
           return
         }
         const address = result.l2Address
@@ -505,7 +506,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         if (response.success) {
           await contactsDirectory.refresh()
         } else {
-          console.warn("[payments] qr-scan: addContact failed", response.errors)
+          logger.warn("[payments] qr-scan: addContact failed", response.errors)
         }
 
         setSelectedContact({
@@ -517,7 +518,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         })
         setContactDetailVisible(true)
       } catch (err) {
-        console.warn("[payments] qr-scan handoff failed", err)
+        logger.warn("[payments] qr-scan handoff failed", err)
       } finally {
         router.setParams({ openTag: undefined })
       }
@@ -675,7 +676,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     (requestId: string, txHash: string) => {
       void RequestStorage.setStatusWithTxHash(requestId, "fulfilled", txHash)
         .then(() => paymentRequests.refresh())
-        .catch((err) => console.warn("[payments] local request-fulfilled flip failed", err))
+        .catch((err) => logger.warn("[payments] local request-fulfilled flip failed", err))
     },
     [paymentRequests],
   )
@@ -787,7 +788,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
             networkId: rollupAddress ?? "",
           })
         } catch (err) {
-          console.warn("[payments] link request-declined signal failed", err)
+          logger.warn("[payments] link request-declined signal failed", err)
         }
       })()
     }
@@ -814,7 +815,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     // housekeeping rejects before that firing, exit anyway.
     requestPayFinishingRef.current = true
     void paymentFlow.amountFlowProps.onDone().catch((err) => {
-      console.warn("[payments] request-pay finish housekeeping failed", err)
+      logger.warn("[payments] request-pay finish housekeeping failed", err)
       requestPayFinishingRef.current = false
       exitRequestPayRef.current()
     })
@@ -1167,7 +1168,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     const row = contactsDirectory.lookup(selectedContact.id)
     const address = selectedContact.address ?? row?.address
     if (!address) {
-      console.warn("[payments] delete contact: missing address for", selectedContact.id)
+      logger.warn("[payments] delete contact: missing address for", selectedContact.id)
       return
     }
     try {
@@ -1178,7 +1179,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       })
       await contactsDirectory.refresh()
     } catch (err) {
-      console.warn("[payments] delete contact failed", err)
+      logger.warn("[payments] delete contact failed", err)
     } finally {
       setContactDetailVisible(false)
       setSelectedContact(null)
@@ -1218,7 +1219,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {
     void Linking.openURL(event.nativeEvent.url).catch((err) => {
-      console.warn("[Payments] open explorer failed:", err)
+      logger.warn("[Payments] open explorer failed:", err)
     })
   }, [])
 
