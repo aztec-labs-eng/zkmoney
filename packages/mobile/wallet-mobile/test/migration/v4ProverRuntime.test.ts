@@ -369,30 +369,40 @@ describe("classifyDepositBuildFailure (KTD2)", () => {
     ).toBe("fallback-unprocessed")
   })
 
-  it("classifies already-claimed on the claim-nullifier miss ONLY once confirmed (both pin variants)", () => {
+  it("classifies known builder failures as already-claimed once nullifier evidence is confirmed", () => {
     expect(
-      classifyDepositBuildFailure("Could not compute low-nullifier witness for claim nullifier 0x…", true),
+      classifyDepositBuildFailure(
+        "Could not compute low-nullifier witness for claim nullifier 0x…",
+        true,
+      ),
     ).toBe("already-claimed")
-    expect(classifyDepositBuildFailure("Cannot prove nullifier non-inclusion", true)).toBe("already-claimed")
+    expect(classifyDepositBuildFailure("Cannot prove nullifier non-inclusion", true)).toBe(
+      "already-claimed",
+    )
   })
 
   it("an unconfirmed claim-nullifier miss is transient — a pruned node is not evidence", () => {
     expect(
-      classifyDepositBuildFailure("Could not compute low-nullifier witness for claim nullifier 0x…"),
+      classifyDepositBuildFailure(
+        "Could not compute low-nullifier witness for claim nullifier 0x…",
+      ),
     ).toBe("transient")
-    expect(classifyDepositBuildFailure("Cannot prove nullifier non-inclusion", false)).toBe("transient")
+    expect(classifyDepositBuildFailure("Cannot prove nullifier non-inclusion", false)).toBe(
+      "transient",
+    )
   })
 
-  it("everything else is transient, confirmation or not", () => {
+  it("positive claim-nullifier evidence is authoritative regardless of upstream wording", () => {
     expect(classifyDepositBuildFailure("Anchor block 0x… is not in archive 0x…")).toBe("transient")
     expect(classifyDepositBuildFailure("fetch failed")).toBe("transient")
-    expect(classifyDepositBuildFailure("some reworded oxide failure", true)).toBe("transient")
+    expect(classifyDepositBuildFailure("some reworded oxide failure", true)).toBe("already-claimed")
   })
 
   it("membership-witness escalation wins over the benign patterns (precedence pin)", () => {
     expect(
       classifyDepositBuildFailure(
         "No L1->L2 membership witness: could not compute low-nullifier witness for 0x…",
+        true,
       ),
     ).toBe("fallback-unprocessed")
   })

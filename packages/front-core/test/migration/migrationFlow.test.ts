@@ -108,10 +108,10 @@ describe("advanceMigration", () => {
     expect(out.endTime).toBeGreaterThan(0)
     expect(calls).toEqual([
       "buildExit",
-      "withdrawalLanded",
       "submitWithdrawal",
       "withdrawalLanded",
       "submitWithdrawal",
+      "withdrawalLanded",
       // Pass 1 ends here: reconciled, still unexecuted, so it rests.
       "reconcileOperations",
       "withdrawalLanded",
@@ -155,7 +155,7 @@ describe("advanceMigration", () => {
     expect(calls).toEqual(["reclaimed", "reclaim"])
   })
 
-  it("reconcile guard: a withdrawal already landed on chain is never re-submitted", async () => {
+  it("a landed withdrawal produces no new operation before the aggregate reconcile", async () => {
     const atWithdraw: MigrationRecord = {
       localId: "m3",
       rollupVersion: 4,
@@ -166,14 +166,18 @@ describe("advanceMigration", () => {
       phaseEnteredAt: 2,
     }
     const { steps, calls } = fakeSteps({
+      async submitWithdrawal() {
+        calls.push("submitWithdrawal")
+        return { kind: "none-remaining" }
+      },
       async withdrawalLanded() {
         return true // already on chain
       },
     })
     const out = await advanceMigration(atWithdraw, steps, persistTo([]), clock)
     expect(out.phase).toBe("done")
-    // submit skipped because the reconcile said it already landed
-    expect(calls).not.toContain("submitWithdrawal")
+    expect(calls).toContain("submitWithdrawal")
+    expect(out.operations).toBeUndefined()
   })
 
   it("reclaim already done on chain is not re-run", async () => {

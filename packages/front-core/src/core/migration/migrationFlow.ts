@@ -13,9 +13,9 @@
 //      third party executes it, so the bound on double-execution is the on-chain
 //      nullifier guard, not client bookkeeping: two live operations for the same
 //      batch can coexist, and the second simply reverts in the executor's own
-//      profitability call. A chain reconcile still runs before publishing so a
-//      resume does not rebroadcast what already landed — that saves a fee, it is
-//      not what makes the flow safe.
+//      profitability call. The submit seam checks chain spentness before it
+//      returns a payload, and the driver reconciles after every submit attempt.
+//      Those checks save a fee; they are not what makes the flow safe.
 
 import type { DepositExitResidual } from "../services/deposits/depositExitCandidates"
 
@@ -243,14 +243,16 @@ export interface MigrationSteps {
   /** Chain check: has the L1 withdrawal for this record already landed? */
   withdrawalLanded(record: MigrationRecord): Promise<boolean | MigrationLandedResult>
   /**
-   * Broadcast the next not-yet-broadcast payload and return its entry, or report that none
-   * remain. One per invocation so each is independently resumable after a kill.
+   * Check per-unit spentness, then broadcast the next not-yet-broadcast payload and return its
+   * entry, or report that none remain. One per invocation so each is independently resumable
+   * after a kill.
    */
   submitWithdrawal(record: MigrationRecord): Promise<SubmitWithdrawalResult>
   /**
-   * Re-read every `broadcast` entry against chain and return the updated collection: `executed`
+   * Re-read every non-executed entry against chain and return the updated collection: `executed`
    * once this batch's nullifiers read spent, `stale` once the broadcast transaction finalized with
-   * them still unspent. Chain-driven, like every other reconciler here.
+   * them still unspent. Stale entries remain observable for deferred execution. Chain-driven, like
+   * every other reconciler here.
    */
   reconcileOperations(record: MigrationRecord): Promise<ExitOperations>
   /**
@@ -374,15 +376,9 @@ export async function advanceMigration(
           break
         }
         case "withdrawing": {
-          // Reconcile first: if everything already landed (a kill mid-broadcast), publish nothing.
-          {
-            const landed = await readLanded(r, steps, persist)
-            r = landed.record
-            if (landed.landed) {
-              r = await enter(r, "reclaiming", persist, clock())
-              break
-            }
-          }
+          // Submit before the aggregate reconcile. The submit seam skips chain-landed units, and
+          // this ordering lets a retry clear a per-attempt transient mask and make one real build
+          // attempt before withdrawalLanded may terminalize the newly-observed failure.
           const result = await steps.submitWithdrawal(r)
           if (result.kind === "broadcast-one") {
             // The loop terminates because a broadcast unit is gated out of the next selection.
@@ -402,8 +398,22 @@ export async function advanceMigration(
             r = withExitOperation(r, result.unitKey, result.batch, result.entry)
             await persist(r)
             publishExhausted = false
-            break
           }
+
+          // Reconcile after every attempt, including a successful sibling broadcast: this is the
+          // transient terminalization point, and the operation entry is already durable if one
+          // went live. A fully-landed resume reaches reclaim without publishing because the submit
+          // seam returns none after its per-unit spentness checks.
+          {
+            const landed = await readLanded(r, steps, persist)
+            r = landed.record
+            if (landed.landed) {
+              r = await enter(r, "reclaiming", persist, clock())
+              break
+            }
+          }
+          if (result.kind === "broadcast-one") break
+
           // Everything publishable is published. Rest until a relayer executes it — entering on
           // the FIRST broadcast would park a multi-batch exit with payloads still pending.
           publishExhausted = true

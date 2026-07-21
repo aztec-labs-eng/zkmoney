@@ -160,18 +160,19 @@ const transientError = (
     { depositAttempts: attempts, residuals },
   )
 
-/** The first operation whose payload the node no longer serves, so it must be re-proved. */
-function firstStaleEntry(
+/** Operations whose payloads the node no longer serves, in persisted traversal order. */
+function staleEntries(
   record: MigrationRecord,
-): { unitKey: string; batch: number; nullifiers: string[] } | null {
+): Array<{ unitKey: string; batch: number; nullifiers: string[] }> {
+  const stale = []
   for (const [unitKey, batches] of Object.entries(record.operations ?? {})) {
     for (const [batch, entry] of Object.entries(batches)) {
       if (entry.state === "stale") {
-        return { unitKey, batch: Number(batch), nullifiers: entry.nullifiers }
+        stale.push({ unitKey, batch: Number(batch), nullifiers: entry.nullifiers })
       }
     }
   }
-  return null
+  return stale
 }
 
 // The runtime names a failing escrow unit by its row-txHash short-form (never the link).
@@ -338,7 +339,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       })
     },
 
-    // Reconcile-before-submit (R9/R11/KTD3): true once EVERY nonempty unit's refund landed
+    // Aggregate post-submit reconcile (R9/R11/KTD3): true once EVERY nonempty unit's refund landed
     // on L1 (per-unit candidate-nullifier spentness — survives landing). All-empty units
     // (nothing to exit) also read true so a zero-exitable resume walks straight through.
     // Flip landed rows on EVERY withdrawing pass, unconditionally — flipLandedRows self-
@@ -378,17 +379,24 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       // A stale entry is rebuilt from its PERSISTED nullifier set, never re-selected. Fresh
       // selection takes the next unspent slice, and after a restart candidate ordering can differ
       // — so it could hand back a different slice under the original batch's key, leaving the
-      // record tracking one operation while two are live. Stale is drained before fresh work.
-      const stale = firstStaleEntry(record)
+      // record tracking one operation while two are live. An unspent stale is drained first; a
+      // late-executed stale falls through to fresh work.
+      const stale = staleEntries(record)
       let payload
       try {
-        payload = await withFrozenToolchain(() =>
-          stale
-            ? prover.nextExitPayload({ rebuild: stale })
-            : // Units with a live operation yield nothing: their notes are still unspent, so a
-              // fresh selection would re-pick the batch already in flight.
-              prover.nextExitPayload({ skipUnitKeys: unitsAwaitingExecution(record) }),
-        )
+        payload = await withFrozenToolchain(async () => {
+          for (const entry of stale) {
+            // A deferred relayer can execute after the entry was marked stale. Recheck the exact
+            // persisted batch before rebuilding. If it landed, continue fresh selection so a
+            // sibling transient still gets its real retry attempt before aggregate reconciliation.
+            if (!(await prover.nullifiersSpent(entry.nullifiers))) {
+              return prover.nextExitPayload({ rebuild: entry })
+            }
+          }
+          // Units with a live operation yield nothing: their notes are still unspent, so a fresh
+          // selection would re-pick the batch already in flight.
+          return prover.nextExitPayload({ skipUnitKeys: unitsAwaitingExecution(record) })
+        })
       } catch (err) {
         return rethrowHumanized(err)
       }
@@ -430,12 +438,12 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
     },
 
     /**
-     * Re-read every published operation. `executed` once this batch's own nullifiers read spent —
+     * Re-read every non-executed operation. `executed` once this batch's own nullifiers read spent —
      * the unit-level landed check cannot answer that, since it is true only when EVERY candidate
      * is spent. `stale` once the broadcast transaction finalized with them still unspent: the node
      * no longer serves the payload, so no NEW relayer can discover it. `stale` does not assert the
      * original is dead — a deferred relayer may still execute it — it only stops the record waiting
-     * on something undiscoverable. The cost of being wrong is one wasted broadcast fee.
+     * on something undiscoverable. The submit seam rechecks its persisted nullifiers before rebuild.
      */
     async reconcileOperations(record: MigrationRecord): Promise<ExitOperations> {
       const operations = record.operations ?? {}
@@ -445,11 +453,12 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
         next[unitKey] = {}
         for (const [batch, entry] of Object.entries(batches)) {
           next[unitKey][Number(batch)] =
-            entry.state !== "broadcast"
+            entry.state === "executed"
               ? entry
               : await withFrozenToolchain(async () => {
                   const spent = await prover.nullifiersSpent(entry.nullifiers)
                   if (spent) return { ...entry, state: "executed" as const }
+                  if (entry.state === "stale") return entry
                   if (finalized >= entry.broadcastAtL2Block) {
                     console.log(
                       `[MigrationExit] ${unitKey} batch ${batch} went stale (payload no longer served) — rebuildable`,

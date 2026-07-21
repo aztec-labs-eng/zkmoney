@@ -163,10 +163,10 @@ export function depositOutcomeReason(
 /**
  * Mirror of `exitRuntime.js`'s deposit build-failure routing (KTD2): a missing L1->L2
  * membership witness at the freeze anchor falls back to the unprocessed flavor; the
- * claim-nullifier non-inclusion miss (either pin's wording) is the ONLY benign class, and only
- * once `claimNullifierConfirmed` says the nullifier really is in the frozen tree; everything else
- * is transient (masked empty; the host counts an attempt and terminalizes for retry). Checked in
- * this order — a message matching both patterns falls back.
+ * positive claim-nullifier evidence is authoritative regardless of the builder's wording; without
+ * that evidence the failure is transient (masked empty; the host counts an attempt and
+ * terminalizes for retry). Checked in this order so the frozen-history membership miss still
+ * selects the unprocessed avenue before the already-claimed classification.
  *
  * Same rule as the sdk's `DepositExitError.classifyConfirmed`: an unconfirmed miss is a pruned or
  * unreachable node as often as a real claim, and a benign write-off is permanent and invisible.
@@ -178,9 +178,7 @@ export function classifyDepositBuildFailure(
   claimNullifierConfirmed = false,
 ): DepositBuildFailureClass {
   if (/No L1->L2 membership witness/.test(rawMessage)) return "fallback-unprocessed"
-  if (claimNullifierConfirmed && /low-nullifier witness|nullifier non-inclusion/.test(rawMessage)) {
-    return "already-claimed"
-  }
+  if (claimNullifierConfirmed) return "already-claimed"
   return "transient"
 }
 

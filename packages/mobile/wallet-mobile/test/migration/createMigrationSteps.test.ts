@@ -143,12 +143,14 @@ describe("createMigrationSteps", () => {
     expect(() => getGenerationStack(424242)).toThrow(/No GenerationStack registered/)
   })
 
-  // AE1: a landed refund short-circuits the non-idempotent submit even though the refundable set
-  // is empty. Driven through the REAL flow (advanceMigration) so it exercises the landed→skip gate
-  // in migrationFlow, not just the (structurally submit-free) withdrawalLanded step.
-  it("withdrawalLanded true → advanceMigration builds no payload (AE1)", async () => {
-    const nextExitPayload = vi.fn(async () => null)
+  // AE1: the submit seam checks chain spentness and returns no payload for a landed refund, then
+  // the aggregate reconcile advances the flow. No operation reaches the broadcaster.
+  it("landed refund → submit seam yields no payload before aggregate reconcile (AE1)", async () => {
+    const unitLanded = vi.fn(async () => true)
+    const nextExitPayload = vi.fn(async () => ((await unitLanded()) ? null : PAYLOAD))
+    const broadcastOperation = vi.fn(defaultBroadcast)
     const s = steps({
+      broadcastOperation,
       prover: mockProver({ withdrawalLanded: async () => true, nextExitPayload }),
     })
     const final = await advanceMigration(
@@ -157,7 +159,9 @@ describe("createMigrationSteps", () => {
       async () => {},
       () => 0,
     )
-    expect(nextExitPayload).not.toHaveBeenCalled()
+    expect(nextExitPayload).toHaveBeenCalledTimes(1)
+    expect(unitLanded).toHaveBeenCalledTimes(1)
+    expect(broadcastOperation).not.toHaveBeenCalled()
     expect(final.phase).toBe("done")
   })
 
@@ -176,6 +180,94 @@ describe("createMigrationSteps", () => {
         nullifiers: PAYLOAD.nullifiers,
         state: "broadcast",
       },
+    })
+  })
+
+  it("late execution skips the stale rebuild and permits the next slice", async () => {
+    const staleNullifiers = ["0x" + "11".repeat(32)]
+    let landed = false
+    const nullifiersSpent = vi.fn(async (nullifiers: string[]) => nullifiers === staleNullifiers)
+    const nextExitPayload = vi.fn(
+      async (request?: { rebuild?: unknown; skipUnitKeys?: string[] }) => {
+        if (request?.rebuild) throw new Error("spent stale batch must not rebuild")
+        return { ...PAYLOAD, batch: 1 }
+      },
+    )
+    const broadcastOperation = vi.fn(async (payload: typeof PAYLOAD) => {
+      landed = true
+      return defaultBroadcast(payload)
+    })
+    const s = steps({
+      broadcastOperation,
+      prover: mockProver({
+        nullifiersSpent,
+        nextExitPayload,
+        unitOutcomes: async () => [accountOutcome({ landed })],
+        withdrawalLanded: async () => landed,
+      }),
+    })
+    const stale: MigrationRecord = {
+      ...rec(),
+      phase: "withdrawing",
+      amount: "500",
+      freezeBlock: 99,
+      operations: {
+        account: {
+          0: {
+            operationId: OPERATION_ID,
+            broadcastAtL2Block: 1234,
+            nullifiers: staleNullifiers,
+            state: "stale",
+          },
+        },
+      },
+    }
+
+    await expect(s.reconcileOperations(stale)).resolves.toMatchObject({
+      account: { 0: { state: "executed" } },
+    })
+    const final = await advanceMigration(stale, s, async () => {}, () => 0)
+
+    expect(final.phase).toBe("done")
+    expect(nullifiersSpent).toHaveBeenCalledWith(staleNullifiers)
+    expect(nextExitPayload).toHaveBeenCalledTimes(1)
+    expect(nextExitPayload.mock.calls[0]?.[0]?.rebuild).toBeUndefined()
+    expect(broadcastOperation).toHaveBeenCalledTimes(1)
+    expect(final.operations?.account?.[1]?.state).toBe("broadcast")
+  })
+
+  it("rebuilds the first unspent stale batch after skipping a spent stale batch", async () => {
+    const spentNullifiers = ["0x" + "11".repeat(32)]
+    const unspentNullifiers = ["0x" + "22".repeat(32)]
+    const nullifiersSpent = vi.fn(async (nullifiers: string[]) => nullifiers === spentNullifiers)
+    const nextExitPayload = vi.fn(async () => null)
+    const s = steps({ prover: mockProver({ nullifiersSpent, nextExitPayload }) })
+    const record: MigrationRecord = {
+      ...rec(),
+      operations: {
+        account: {
+          0: {
+            operationId: OPERATION_ID,
+            broadcastAtL2Block: 1234,
+            nullifiers: spentNullifiers,
+            state: "stale",
+          },
+        },
+        escrow: {
+          0: {
+            operationId: "0x" + "88".repeat(32),
+            broadcastAtL2Block: 1235,
+            nullifiers: unspentNullifiers,
+            state: "stale",
+          },
+        },
+      },
+    }
+
+    await expect(s.submitWithdrawal(record)).resolves.toEqual({ kind: "none-remaining" })
+    expect(nextExitPayload).toHaveBeenCalledTimes(1)
+    expect(nextExitPayload).toHaveBeenCalledWith({
+      rebuild: { unitKey: "escrow", batch: 0, nullifiers: unspentNullifiers },
     })
   })
 
@@ -747,6 +839,60 @@ describe("createMigrationSteps — deposit exit units", () => {
       residuals: [{ sipaAddress: "0xdead", reason: "max-attempts" }],
       depositAttempts: { "0xdead:1": MAX_DEPOSIT_ATTEMPTS },
     })
+  })
+
+  it("retry attempts a transient deposit before terminalizing the new failure", async () => {
+    const staleNullifiers = ["0x" + "22".repeat(32)]
+    const events: string[] = []
+    let transient = true
+    const nextExitPayload = vi.fn(async () => {
+      events.push("clear-old-mask")
+      transient = false
+      events.push("build-attempt")
+      transient = true
+      return null
+    })
+    const broadcastOperation = vi.fn(defaultBroadcast)
+    const prover = mockProver({
+      unitOutcomes: async () => {
+        events.push("reconcile")
+        return [
+          deposit("0xdead:1", {
+            outcome: transient ? "empty" : "exited",
+            reason: transient ? "transient" : undefined,
+          }),
+        ]
+      },
+      withdrawalLanded: async () => false,
+      nullifiersSpent: async (nullifiers) => nullifiers === staleNullifiers,
+      nextExitPayload,
+    })
+    const resumed: MigrationRecord = {
+      ...rec(),
+      phase: "withdrawing",
+      amount: "70",
+      freezeBlock: 99,
+      depositAttempts: { "0xdead:1": 1 },
+      operations: {
+        account: {
+          0: {
+            operationId: OPERATION_ID,
+            broadcastAtL2Block: 1234,
+            nullifiers: staleNullifiers,
+            state: "stale",
+          },
+        },
+      },
+    }
+
+    const final = await drive(steps({ prover, broadcastOperation }), resumed)
+
+    expect(nextExitPayload).toHaveBeenCalledTimes(1)
+    expect(events).toEqual(["clear-old-mask", "build-attempt", "reconcile"])
+    expect(broadcastOperation).not.toHaveBeenCalled()
+    expect(final.phase).toBe("failed")
+    expect(final.failedFrom).toBe("withdrawing")
+    expect(final.depositAttempts).toEqual({ "0xdead:1": 2 })
   })
 
   // Resume at withdrawing with the deposit already landed: no re-submit, no flip, walks to done.
