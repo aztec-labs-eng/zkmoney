@@ -4,7 +4,7 @@
 # tags), then tags vX.Y.Z — which fires deploy-backend-prod.yml. `force` +
 # re-typing the version performs the baseline reset instead of a fast-forward.
 
-name: Cut Release Tag
+name: Release Prod
 
 on:
   workflow_dispatch:

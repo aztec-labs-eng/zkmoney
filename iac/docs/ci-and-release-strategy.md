@@ -30,7 +30,7 @@ real rehearsal.
   fast-forwards up `alpha`'s history to the last commit cleared for prod. Nothing
   is authored on it; it reflects what is (or is about to be) live in prod. A
   ruleset restricts pushes to the deployer GitHub App — humans never move `main`;
-  `cut-release-tag.yml` does.
+  `release-prod.yml` does.
 - **feature branches** — `<initials>/<topic>`, PR → `alpha`.
 
 ## Release tags
@@ -48,8 +48,8 @@ deploy. Never name a release candidate `v…-rc.N` — it starts with `v` and wo
 trip the prod path. Globs are pinned to `v[0-9]*` / `rc[-0-9]*` so a stray tag
 can't trigger a deploy.
 
-Both tags are cut by dispatch workflows (`cut-rc-tag.yml` and
-`cut-release-tag.yml` — see Workflows below), which push with the deployer
+Both tags are cut by dispatch workflows (`release-staging.yml` and
+`release-prod.yml` — see Workflows below), which push with the deployer
 GitHub App's token. A tag ruleset blocks `rc[-0-9]*` / `v[0-9]*` creation for
 everyone except the App, so the workflows are the only path to a release tag.
 Tags of both kinds are **immutable** — a tag name maps to exactly one commit,
@@ -104,10 +104,10 @@ not assumed — prod mirrors staging's shape, so staging is the real rehearsal.
 
 The whole release is two workflow dispatches; nothing is pushed by hand:
 
-1. **Cut the rc** — dispatch `cut-rc-tag.yml` with a bare version (`1.2.0`). It
+1. **Cut the rc** — dispatch `release-staging.yml` with a bare version (`1.2.0`). It
    tags the tip of `alpha` as `rc-1.2.0`, which fires the staging deploy.
    Validate on staging.
-2. **Promote** — dispatch `cut-release-tag.yml` with the same version, approved
+2. **Promote** — dispatch `release-prod.yml` with the same version, approved
    by the `production` environment's required reviewers. The workflow verifies
    `rc-1.2.0` exists **and** its staging deploy run concluded green, fast-forwards
    `main` to that exact commit, then tags it `v1.2.0` — which fires the prod
@@ -156,7 +156,7 @@ Deploying it: optionally rehearse first with a `deploy-backend-staging.yml`
 dispatch on the release branch, then **dispatch `deploy-backend-prod.yml` on the
 release branch** — it still runs under `environment: production`, so the same
 required reviewers gate the hotfix as gate a normal release. Deliberately, no
-workflow can tag this commit: `cut-release-tag.yml` requires an rc and an FF from
+workflow can tag this commit: `release-prod.yml` requires an rc and an FF from
 `main`, and the tag ruleset blocks a manual `v1.0.1` push. Afterward, have an org
 admin (ruleset bypass) tag the deployed commit `v1.0.1` for the record —
 rollback-by-tag depends on every deployed commit having its `v*` tag.
@@ -187,7 +187,7 @@ never moves during one, so the next promotion is a plain FF.) A reset (not a mer
 makes `main` an ancestor of `alpha`, which is what unlocks FF-forever afterward.
 A merge would leave a `main`-only merge commit and trap you in merge-forever.
 
-The reset is the **`force=true` path of `cut-release-tag.yml`**: dispatch with
+The reset is the **`force=true` path of `release-prod.yml`**: dispatch with
 the version, `force=true`, and the version re-typed as `confirm_reset` (the
 typed confirmation is the second factor — environment approval happens before
 the job runs, so the reviewer never sees the divergence). Instead of
@@ -229,10 +229,10 @@ stay deployable.
 
 ## Workflows (`.github/workflows/`)
 
-- **`cut-rc-tag.yml`** — `workflow_dispatch`, `environment: staging`. Takes a
+- **`release-staging.yml`** — `workflow_dispatch`, `environment: staging`. Takes a
   bare version (`1.2.0`), tags the tip of `alpha` as `rc-1.2.0` with the
   deployer App token. The pushed tag fires the staging deploy.
-- **`cut-release-tag.yml`** — `workflow_dispatch`, `environment: production`
+- **`release-prod.yml`** — `workflow_dispatch`, `environment: production`
   (required reviewers approve the promotion). Takes the bare version; verifies
   `rc-X.Y.Z` exists with a green staging deploy run, FFs `main` to it, tags
   `vX.Y.Z` — firing the prod deploy. `force=true` + `confirm_reset` is the

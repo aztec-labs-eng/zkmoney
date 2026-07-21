@@ -2,9 +2,9 @@
 # GitHub App token, so the push bypasses the tag ruleset while humans stay
 # blocked. `environment: staging` gates the dispatch. The pushed tag fires
 # deploy-backend-staging.yml; a green run there is the precondition
-# cut-release-tag.yml checks before promoting main.
+# release-prod.yml checks before promoting main.
 
-name: Cut RC Tag
+name: Release Staging
 
 on:
   workflow_dispatch:
