@@ -43,7 +43,7 @@ struct SearchResultRow: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("ENS + Aztec address") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         VStack(spacing: 12) {

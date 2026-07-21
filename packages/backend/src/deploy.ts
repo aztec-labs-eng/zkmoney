@@ -36,7 +36,6 @@ import {
   DEFAULT_CONTRACTS,
   TESTNET_TIMEOUT,
   PublicKeyRegistry,
-  IdentityRegistryService,
   TokenService,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
@@ -869,13 +868,11 @@ async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCompileRe
 
   // Compile contracts and collect class IDs.
   // Map contract dir → the camelCase key used in EXPECTED_PAYLINK_CLASS_IDS.
-  // Enumerated explicitly: naive `replace(/_([a-z])/g, c => c.toUpperCase())`
-  // mangles `paylink_zkp_name` to `paylinkZkpName`, but the key is `paylinkZKPName`.
+  // Enumerated rather than derived so an unmapped dir throws below instead of
+  // silently producing a key that matches nothing.
   const CONTRACT_DIR_TO_NAME: Record<string, string> = {
     paylink_email: "paylinkEmail",
     paylink_direct: "paylinkDirect",
-    paylink_twitter: "paylinkTwitter",
-    paylink_zkp_name: "paylinkZKPName",
   }
   const classIds: Record<string, string> = {}
 
@@ -992,8 +989,6 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
   const PAYLINK_DIRS: Array<{ dir: string; pascal: string; key: ContractName }> = [
     { dir: "paylink_direct", pascal: "PaylinkDirect", key: "paylinkDirect" as ContractName },
     { dir: "paylink_email", pascal: "PaylinkEmail", key: "paylinkEmail" as ContractName },
-    { dir: "paylink_twitter", pascal: "PaylinkTwitter", key: "paylinkTwitter" as ContractName },
-    { dir: "paylink_zkp_name", pascal: "PaylinkZKPName", key: "paylinkZKPName" as ContractName },
   ]
   const TOKEN_ARTIFACT = resolve(
     repoRoot,
@@ -1061,7 +1056,7 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
   // Generate new section. Sort paylink keys alphabetically (matching the
   // initial layout) so reordering doesn't churn the diff.
   const sortedKeys: ContractName[] = (
-    ["paylinkDirect", "paylinkEmail", "paylinkTwitter", "paylinkZKPName"] as ContractName[]
+    ["paylinkDirect", "paylinkEmail"] as ContractName[]
   ).filter((k) => paylinks[k] !== undefined)
   const paylinkLines = sortedKeys.map((k) => `  ${k}: "${paylinks[k]}",`).join("\n")
   const newSection =
@@ -1116,12 +1111,12 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
   //   1. refreshZkJwtVkeyHash() — regenerate the ZKJWT_VKEY_HASH constant +
   //      committed vk. Not baked into bytecode, but the email deposit sources
   //      its vkey_hash from the constant, so it must stay fresh (Check D).
-  //   2. compilePaylinks(allFour) — compile and read back class ids.
+  //   2. compilePaylinks(allPaylinks) — compile and read back class ids.
   //   3. refreshPaylinkClassIdSnapshot() — write the auto-gen section in core.
   // Skipping step 3 means consumers (mobile, email-registry) keep asserting
   // against the prior class-id snapshot.
   await refreshZkJwtVkeyHash()
-  const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
+  const allPaylinks = ["paylink_email", "paylink_direct"]
   const { classIds } = await compilePaylinks(allPaylinks)
   await refreshPaylinkClassIdSnapshot()
 
@@ -1888,17 +1883,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       errors.push({ contractName, error: errorMsg })
     }
   }
-
-  // // Identity Registry
-  // await deployIfNeeded(
-  //   DEFAULT_CONTRACTS.identityRegistry,
-  //   async () => {
-  //     const service = new IdentityRegistryService(wallet, adminAccount)
-  //     const contract = await service.deployIdentityRegistry()
-  //     return { address: contract.address }
-  //   },
-  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.identityRegistry),
-  // )
 
   // OIDC key registry
   let oidcKeyRegistryAddress: AztecAddress | null = null

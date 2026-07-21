@@ -72,7 +72,7 @@ struct ContactRowView: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Tag variants") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         VStack(spacing: 12) {

@@ -67,7 +67,7 @@ struct HomeBalanceErrorTab: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Default") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         HomeBalanceErrorTab(

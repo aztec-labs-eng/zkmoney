@@ -247,11 +247,6 @@ export type EmailRegistryResult = BaseTransactionResult & {
 }
 
 /**
- * Identity Registry transaction result
- */
-export type IdentityRegistryResult = BaseTransactionResult
-
-/**
  * Pay-to-Email transaction results
  */
 export type PayToEmailSendResult = BaseTransactionResult & {
@@ -280,11 +275,6 @@ export type EmailTransactionResult = {
 
 export type EmailRemoveTransactionResult = {
   txPromise: Promise<BaseTransactionResult>
-  txHash: Promise<string>
-}
-
-export type IdentityTransactionResult = {
-  txPromise: Promise<IdentityRegistryResult>
   txHash: Promise<string>
 }
 
@@ -332,60 +322,10 @@ export type AccountTransactionResult = {
   txHash: Promise<string>
 }
 
-/**
- * ZKP Escrow transaction results
- */
-export type PaylinkZKPNameCreateResult = BaseTransactionResult & {
-  paylinkSecret: string
-  senderAddress: string
-  partialAddress: string
-  firstName: string
-  lastName: string
-  tokenAddress: string
-  nameHash: string
-}
-
-export type PaylinkZKPNameClaimResult = BaseTransactionResult & {
-  receipt: TxReceipt
-}
-export type PaylinkZKPNameRefundResult = BaseTransactionResult
-
-export type PaylinkZKPNameCreateTransactionResult = {
-  txPromise: Promise<PaylinkZKPNameCreateResult>
-  txHash: Promise<string>
-  paylinkSecret: string
-  senderAddress: string
-  partialAddress: string
-  firstName: string
-  lastName: string
-  tokenAddress: string
-  nameHash: string
-}
-
-export type PaylinkZKPNameClaimTransactionResult = {
-  txPromise: Promise<PaylinkZKPNameClaimResult>
-  txHash: Promise<string>
-}
-
-export type PaylinkZKPNameRefundTransactionResult = {
-  txPromise: Promise<PaylinkZKPNameRefundResult>
-  txHash: Promise<string>
-}
-
-/**
- * Paylink Twitter transaction results
- */
-export type PaylinkTwitterRefundResult = BaseTransactionResult
-
-export type PaylinkTwitterRefundTransactionResult = {
-  txPromise: Promise<PaylinkTwitterRefundResult>
-  txHash: Promise<string>
-}
-
 // ── Pure-data paylink commitment / claim types ─
-// Types whose import chains stay clean (only @aztec/* in type position) move
-// here. Proof-bearing types that depend on twitter att_verifier_parsing or
-// @zkpassport/utils stay in @obsidion/sdk's services/paylink/types.ts.
+// Types whose import chains stay clean (only @aztec/* in type position) live
+// here. Types carrying SDK-local runtime references stay in @obsidion/sdk's
+// services/paylink/types.ts.
 
 /**
  * Email paylink commitment input - just the email
@@ -395,28 +335,9 @@ export interface EmailCommitmentInput {
 }
 
 /**
- * Name paylink commitment input - just first and last name
- */
-export interface NameCommitmentInput {
-  firstName: string
-  lastName: string
-}
-
-/**
- * Twitter paylink commitment input - just the username
- */
-export interface TwitterCommitmentInput {
-  username: string
-}
-
-/**
  * Union type for commitment inputs
  */
-export type CommitmentInput =
-  | string
-  | EmailCommitmentInput
-  | NameCommitmentInput
-  | TwitterCommitmentInput
+export type CommitmentInput = string | EmailCommitmentInput
 
 export type PayLinkAsset = {
   name: string

@@ -13,6 +13,7 @@ import {
   encodeExecuteBatch,
   encodeOxidePaymasterData,
   encodeSetData,
+  encodeUpdateUserL2Address,
   encodeUserSignup,
   packPaymasterAndData,
   type Call,
@@ -251,5 +252,61 @@ describe("opAllowlist", () => {
 
   it("rejects a missing paymasterAndData", () => {
     expect(opAllowlist(opOf([userSignupCall()], { paymasterAndData: "0x" }), CONFIG).ok).toBe(false)
+  })
+
+  // ── updateUserL2Address (post-migration L2 address refresh) ──────────────
+  const updateL2Call = (target: Address = REGISTRY, value = 0n): Call => ({
+    target,
+    value,
+    data: encodeUpdateUserL2Address(`0x${"77".repeat(32)}` as Hex, 1_095_927_382n),
+  })
+
+  it("accepts a single updateUserL2Address op and ledgers no name_hash", () => {
+    const res = opAllowlist(opOf([updateL2Call()]), CONFIG)
+    expect(res.ok).toBe(true)
+    if (res.ok) expect(res.nameHash).toBeNull()
+  })
+
+  it("rejects an updateUserL2Address whose target is not the Registry", () => {
+    expect(opAllowlist(opOf([updateL2Call(SENDER)]), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects a non-zero-value updateUserL2Address", () => {
+    expect(opAllowlist(opOf([updateL2Call(REGISTRY, parseEther("1"))]), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects [updateUserL2Address, <trailing>] — the update shape is single-call only", () => {
+    expect(opAllowlist(opOf([updateL2Call(), addAuthKeyCall()]), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects [userSignup, updateUserL2Address] — not a sanctioned mixed shape", () => {
+    expect(opAllowlist(opOf([userSignupCall(), updateL2Call()]), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects an updateUserL2Address op with over-cap packed gas", () => {
+    const op = buildUserOp({
+      sender: SENDER,
+      nonce: 0n,
+      callData: encodeExecuteBatch([updateL2Call()]),
+      gas: { callGasLimit: 2_000_000n },
+    })
+    expect(opAllowlist({ ...op, paymasterAndData: VALID_PM }, CONFIG).ok).toBe(false)
+  })
+
+  it("rejects an updateUserL2Address op naming a different paymaster", () => {
+    const op = opOf([updateL2Call()], {
+      paymasterAndData: packPaymasterAndData(OTHER_PAYMASTER, 100_000n, 50_000n, encodeOxidePaymasterData(0n, 0n)),
+    })
+    expect(opAllowlist(op, CONFIG).ok).toBe(false)
+  })
+
+  it("rejects a first call whose selector is neither userSignup nor updateUserL2Address", () => {
+    expect(opAllowlist(opOf([addAuthKeyCall()]), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects an updateUserL2Address selector with undecodable calldata", () => {
+    const selector = updateL2Call().data.slice(0, 10) as Hex
+    const bad: Call = { target: REGISTRY, value: 0n, data: `${selector}00` as Hex }
+    expect(opAllowlist(opOf([bad]), CONFIG).ok).toBe(false)
   })
 })

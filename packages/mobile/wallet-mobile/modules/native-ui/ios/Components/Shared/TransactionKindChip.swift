@@ -146,7 +146,7 @@ struct TransactionKindChip: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("All kinds") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         VStack(alignment: .leading, spacing: 12) {

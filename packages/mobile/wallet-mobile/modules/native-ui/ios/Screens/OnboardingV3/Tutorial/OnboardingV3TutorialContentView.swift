@@ -200,7 +200,7 @@ private struct IndicatorPill: View {
 
 // MARK: - Previews
 
-#Preview {
+#Preview("Default") {
     let vm = OnboardingV3TutorialViewModel()
     vm.usertag = "honktheg00se"
     return OnboardingV3TutorialContentView(

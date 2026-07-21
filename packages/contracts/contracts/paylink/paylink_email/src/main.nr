@@ -11,7 +11,7 @@ pub contract PaylinkEmail {
         utils::comparison::Comparator,
     };
 
-    // Recursive proof constants (matching obsidion_fpc / paylink_zkp_name).
+    // Recursive proof constants (matching obsidion_fpc).
     // VKEY_SIZE stays 115 after the ULT-79 circuit change (measured: VK length unchanged).
     global VKEY_SIZE: u32 = 115;
     global PROOF_SIZE: u32 = 500;

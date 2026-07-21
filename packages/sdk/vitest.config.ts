@@ -42,7 +42,7 @@ export default defineConfig({
     fileParallelism: false,
     server: {
       deps: {
-        inline: [/@zkpassport\/utils/, /@aztec\/accounts/],
+        inline: [/@aztec\/accounts/],
       },
     },
     onConsoleLog() {

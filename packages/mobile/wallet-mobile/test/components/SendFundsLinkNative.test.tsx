@@ -1374,34 +1374,4 @@ describe("SendFundsLinkNative — unified create runner (eager create/cancel)", 
     expect(getProps().step).toBe("success")
     expect(getProps().paylinkUrl).toBe("claim.zk.money/direct")
   })
-
-  it("X/Twitter create stays unsupported: mints a queueId, writes the CANCELLED row, surfaces 'not yet supported', never dispatches a create", async () => {
-    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
-    await flushAll()
-    const xDraft = draftEvent({
-      protectionEnabled: true,
-      validationType: "x",
-      validationValue: "@handle",
-    })
-
-    // The unsupported branch mints + cancels + surfaces the message.
-    await act(async () => {
-      ;(getProps().onSendTap as DraftHandler)(xDraft)
-    })
-    await flushAll()
-    expect(mocks.createDirectPaylink).not.toHaveBeenCalled()
-    expect(mocks.startTrackingTxImpl).toHaveBeenCalledWith(
-      "Pay",
-      expect.any(Number),
-      expect.any(Object),
-    )
-    expect(mocks.completeTransaction).toHaveBeenCalledWith(
-      "queue-create-1",
-      "cancelled",
-      undefined,
-      "Cancelled — unsupported protection type",
-    )
-    expect(getProps().step).toBe("amount")
-    expect(getProps().errorMessage).toBe("x protection not yet supported")
-  })
 })

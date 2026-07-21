@@ -288,7 +288,7 @@ private struct DotIndicator: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Three pages") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         HomeInviteCard(

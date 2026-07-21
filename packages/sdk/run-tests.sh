@@ -13,7 +13,6 @@ NC='\033[0m' # No Color
 
 # Default options
 EXCLUDE_CONTRACT_SERVICE=false
-EXCLUDE_ZK_PASSPORT=false
 USE_LOCAL_ARTIFACT=${USE_LOCAL_ARTIFACT:-"false"}
 ENABLE_PROFILING=true  # Profiling enabled by default
 
@@ -22,15 +21,6 @@ while [[ $# -gt 0 ]]; do
     case $1 in
         --exclude-contract-service)
             EXCLUDE_CONTRACT_SERVICE=true
-            shift
-            ;;
-        --exclude-zk-passport)
-            EXCLUDE_ZK_PASSPORT=true
-            shift
-            ;;
-        --exclude-contract-service,zk-passport|--exclude-zk-passport,contract-service)
-            EXCLUDE_CONTRACT_SERVICE=true
-            EXCLUDE_ZK_PASSPORT=true
             shift
             ;;
         --use-local-artifacts)
@@ -53,7 +43,6 @@ while [[ $# -gt 0 ]]; do
             echo "Usage: $0 [OPTIONS]"
             echo "Options:"
             echo "  --exclude-contract-service    Skip contract service tests (also skips testnet PXE)"
-            echo "  --exclude-zk-passport         Skip zkPassport tests"
             echo "  --use-local-artifacts         Use local contract artifacts instead of remote ones"
             echo "  --use-remote-artifacts        Use remote contract artifacts (default)"
             echo "  --profile                     Enable profiling for tests (default: enabled)"
@@ -89,9 +78,6 @@ print_error() {
 # Print configuration status
 if [ "$EXCLUDE_CONTRACT_SERVICE" = true ]; then
     print_warning "Contract service tests will be excluded"
-fi
-if [ "$EXCLUDE_ZK_PASSPORT" = true ]; then
-    print_warning "zkPassport tests will be excluded"
 fi
 if [ "$USE_LOCAL_ARTIFACT" = "true" ]; then
     print_warning "Using local contract artifacts"
@@ -398,17 +384,6 @@ run_test "Email Registry Tests" "email/emailRegistry.test.ts"
 
 print_status "Running email registry obsidion account tests..."
 run_test "Email Registry Obsidion Account Tests" "email/emailRegistryObsidionAccount.test.ts"
-
-# Run zkPassport tests only if not excluded
-if [ "$EXCLUDE_ZK_PASSPORT" = false ]; then
-    print_status "Running identity registry tests..."
-    run_test "Identity Registry Tests" "zkPassport/identityRegistry.test.ts"
-    
-    print_status "Running zkPassport helper tests..."
-    run_test "ZkPassport Helper Tests" "zkPassport/zkPassportHelper.test.ts"
-else
-    print_status "Skipping zkPassport tests (excluded)"
-fi
 
 # Run account tests
 print_status "Running account tests..."

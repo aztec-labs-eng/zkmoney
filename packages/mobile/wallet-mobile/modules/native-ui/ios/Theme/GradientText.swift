@@ -28,7 +28,7 @@ struct TitleGradientText: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Variants") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         VStack(alignment: .leading, spacing: 20) {

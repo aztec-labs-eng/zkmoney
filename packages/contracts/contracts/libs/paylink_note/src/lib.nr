@@ -14,7 +14,7 @@ use poseidon::poseidon2::Poseidon2;
 use public_checks::utils::privately_check_timestamp;
 
 /// Note for a Paylink
-/// - hash: the committed data (email hash, zkpassport hash, twitter handle, etc.)
+/// - hash: the committed data (the email hash); direct paylinks use a fixed DIRECT_HASH
 /// - sender_hash: so the initiator can reclaim in the appropriate time range
 /// - data: packed amount and claimable timestamps
 /// - oidc_key_registry/vkey_hash: optional email-zk binding fields; non-email

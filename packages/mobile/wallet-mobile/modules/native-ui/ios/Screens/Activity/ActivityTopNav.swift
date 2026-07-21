@@ -25,7 +25,7 @@ struct ActivityTopNav: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Default") {
     ZStack(alignment: .top) {
         AppTheme.backgroundGradient.ignoresSafeArea()
         ActivityTopNav(

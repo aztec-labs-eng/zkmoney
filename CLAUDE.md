@@ -143,6 +143,7 @@ packages/
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
+  design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Express API server
     fees/            — Fee payment contract service
     email-registry/  — Email verification (Mailgun)
@@ -164,7 +165,7 @@ scripts/
 docs/
   bridge/            — L1->L2 token bridge architecture (CEX-style, EIP-7702)
   mobile/            — Mobile build/setup guides + forked-package internals (hub: docs/mobile/README.md)
-  paylink/           — Payment link specs (email/zkPassport/twitter flavors)
+  paylink/           — Payment link specs (direct/email flavors)
   state-migration/   — State migration proposals + Obsidion Portal design
 ```
 
@@ -267,7 +268,7 @@ never the reverse.
 
 - `ObsidionAccountEntrypoint` — drives `entrypoint_contract.methods.execute` for tx submission.
   Direct contract interaction.
-- `PaylinkService` / `TokenService` / `IdentityRegistryService` — call contract methods on their
+- `PaylinkService` / `TokenService` / `OidcKeyRegistryService` — call contract methods on their
   respective deployed contracts. (`ContractService` itself lives in `@obsidion/contracts` because it
   loads artifacts; sdk only re-exports it.)
 - `TokenBridgeService` — drives the L1↔L2 bridge contract methods.
@@ -375,6 +376,12 @@ packages/mobile/
                                    # Folder-references modules/native-ui/ios/{Screens,
                                    #  Components,Theme,Shapes,Models}; zero RN/Expo/JSI
                                    #  deps. See PreviewApp/README.md.
+    Package.swift (native-ui)     # NativeUIKit: SPM overlay over the SAME ios/ sources
+                                   #  (minus Bridge/); resources via Bundle.module.
+                                   #  See modules/native-ui/README.md.
+    StorybookApp/                 # StorybookKit catalogue app (iOS 17+, swift-storybook
+                                   #  2.9.1, -all_load); auto-collects the 230 named
+                                   #  previews from NativeUIKit. ruby generate.rb.
     src/                          # Hooks, backend adapters, config, polyfills
     ios/                          # Xcode project + CRS files
 

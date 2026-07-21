@@ -299,7 +299,7 @@ struct ProfileTabContentView: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Security issues") {
     let vm = ProfileTabViewModel()
     vm.visible = true
     vm.tag = "honktheg00se"

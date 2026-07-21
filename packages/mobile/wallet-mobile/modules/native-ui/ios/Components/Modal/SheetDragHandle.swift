@@ -20,7 +20,7 @@ struct SheetDragHandle: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Opacity variants") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         VStack(spacing: 24) {
