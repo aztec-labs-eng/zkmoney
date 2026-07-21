@@ -1,0 +1,83 @@
+# Cuts a staging release-candidate tag (rc-<semver>) on alpha via a GitHub App
+# token, so the push bypasses the tag-protection ruleset while humans stay
+# blocked. `environment: staging` gates the dispatch. Mirrors
+# cut-release-tag.yml (v<semver> on main).
+
+name: Cut RC Tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "RC tag to create (e.g. rc-1.2.0)"
+        required: true
+        type: string
+      target_branch:
+        description: "Branch to tag (must be alpha)"
+        required: true
+        default: "alpha"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  create-tag:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.DEPLOYER_APP_ID }}
+          private-key: ${{ secrets.DEPLOYER_APP_PRIVATE_KEY }}
+
+      - name: Validate target branch is alpha
+        run: |
+          if [ "${{ inputs.target_branch }}" != "alpha" ]; then
+            echo "ERROR: RC tags can only be cut from the 'alpha' branch."
+            exit 1
+          fi
+
+      - name: Validate tag format
+        run: |
+          if [[ ! "${{ inputs.version }}" =~ ^rc-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: Tag must be semver with an 'rc-' prefix (e.g. rc-1.0.0)"
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ inputs.target_branch }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Validate commit ancestry
+        run: |
+          git fetch origin alpha
+          if git merge-base --is-ancestor HEAD origin/alpha; then
+            echo "HEAD is on alpha history."
+          else
+            echo "ERROR: The commit being tagged is not on the alpha branch."
+            exit 1
+          fi
+
+      - name: Create and push tag
+        run: |
+          TAG_NAME="${{ inputs.version }}"
+
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG_NAME" >/dev/null; then
+            echo "ERROR: Tag $TAG_NAME already exists."
+            exit 1
+          fi
+
+          git config user.name "release-bot[bot]"
+          git config user.email "release-bot[bot]@users.noreply.github.com"
+
+          echo "Creating tag $TAG_NAME..."
+          git tag -a "$TAG_NAME" -m "Release candidate $TAG_NAME"
+
+          # App-token push bypasses the tag-protection ruleset
+          git push origin "$TAG_NAME"
