@@ -4,7 +4,7 @@ title: CI, branch & release strategy
 
 # CI, branch & release strategy
 
-How code gets from a PR to production, and how the prod tier is secured. The step-by-step prod
+How code gets from a PR to production. The step-by-step prod
 bring-up lives in [prod-deploy-runbook.md](./prod-deploy-runbook.md); staging's in
 [staging-deploy-runbook.md](./staging-deploy-runbook.md).
 
@@ -83,8 +83,8 @@ feature branch --PR--> alpha (trunk)
                          +-- tag vX.Y.Z --> prod deploy (reviewer-gated) --> mainnet
 ```
 
-`main` is never a place you *work* — it is a pointer you slide up `alpha` to the
-last commit that passed staging.
+`main` is only a pointer you slide up `alpha` to commits that passed staging.
+Dev work should never target `main`.
 
 ## The core invariant: `main` ⊆ `alpha`
 
@@ -104,10 +104,11 @@ not assumed — prod mirrors staging's shape, so staging is the real rehearsal.
 
 The whole release is two workflow dispatches; nothing is pushed by hand:
 
-1. **Cut the rc** — dispatch `release-staging.yml` with a bare version (`1.2.0`). It
-   tags the tip of `alpha` as `rc-1.2.0`, which fires the staging deploy.
-   Validate on staging.
-2. **Promote** — dispatch `release-prod.yml` with the same version, approved
+1. **Cut the rc** — dispatch **Release Staging** (`release-staging.yml`) with a
+   bare version (`1.2.0`). It tags the tip of `alpha` as `rc-1.2.0`, which fires
+   the staging deploy. Validate on staging.
+2. **Promote** — dispatch **Release Prod** (`release-prod.yml`) with the same
+   version, approved
    by the `production` environment's required reviewers. The workflow verifies
    `rc-1.2.0` exists **and** its staging deploy run concluded green, fast-forwards
    `main` to that exact commit, then tags it `v1.2.0` — which fires the prod
@@ -187,15 +188,19 @@ never moves during one, so the next promotion is a plain FF.) A reset (not a mer
 makes `main` an ancestor of `alpha`, which is what unlocks FF-forever afterward.
 A merge would leave a `main`-only merge commit and trap you in merge-forever.
 
-The reset is the **`force=true` path of `release-prod.yml`**: dispatch with
-the version, `force=true`, and the version re-typed as `confirm_reset` (the
-typed confirmation is the second factor — environment approval happens before
-the job runs, so the reviewer never sees the divergence). Instead of
-fast-forwarding, the workflow resets `main` to the rc commit and force-pushes,
-printing the discarded `main`-only commits into the run log as the audit
-record.
+A diverged `main` deliberately has no workflow path: `release-prod.yml` is
+FF-only and fails the run so the divergence is looked at, never auto-discarded.
+The reset is **manual**, by someone on the `main` ruleset's bypass list (org
+admin):
 
-This is the one sanctioned force-push of `main`. Before dispatching it, audit
+```bash
+git fetch origin
+git switch main
+git reset --hard <staging-proven-alpha-sha>       # `origin/alpha` for the tip
+git push --force-with-lease origin main
+```
+
+This is the one sanctioned force-push of `main`. Before running it, audit
 what `main` carries that `alpha` doesn't and confirm none of it is unique,
 unshipped work:
 
@@ -210,34 +215,19 @@ first, never to discard blindly. A reset moves the branch pointer only — it do
 delete commits or touch tags: existing `v*` tags keep pointing at their commits and
 stay deployable.
 
-## Config, migrations, rollback, mobile
-
-- **Prod config & IaC ride the same train.** `deployed-contracts.json`, the prod
-  `*.tf` vars, registry labels — all flow `alpha` → staging → FF like code. Never
-  hand-edit them on `main`; an out-of-band edit is how `main` ends up serving state
-  `alpha` never had.
-- **Migrations are expand-contract.** Every schema/state/contract migration must be
-  forward-compatible, so a promoted commit never assumes a migration the previously
-  live version hadn't already run — a promotion must stay safe to roll back.
-- **Rollback is orthogonal and free.** Prod deploys from immutable `v*` tags and
-  immutable ECR images (`<service>-<sha>`), so rollback is redeploying the previous
-  tag. The FF-cursor model never complicates this — tags are independent refs.
-- **Mobile is a parallel track.** This train governs the backend, IaC, and contracts
-  (what `deploy-backend-prod` ships). The app releases on its own cadence via
-  TestFlight / App Store, versioned separately but built from a known trunk commit —
-  don't fold native app releases into the `v*` server-deploy tags.
 
 ## Workflows (`.github/workflows/`)
 
-- **`release-staging.yml`** — `workflow_dispatch`, `environment: staging`. Takes a
-  bare version (`1.2.0`), tags the tip of `alpha` as `rc-1.2.0` with the
-  deployer App token. The pushed tag fires the staging deploy.
-- **`release-prod.yml`** — `workflow_dispatch`, `environment: production`
+- **`release-staging.yml`** ("Release Staging") — `workflow_dispatch`,
+  `environment: staging`. Takes a bare version (`1.2.0`), tags the tip of
+  `alpha` as `rc-1.2.0` with the deployer App token. The pushed tag fires the
+  staging deploy.
+- **`release-prod.yml`** ("Release Prod") — `workflow_dispatch`, `environment: production`
   (required reviewers approve the promotion). Takes the bare version; verifies
   `rc-X.Y.Z` exists with a green staging deploy run, FFs `main` to it, tags
-  `vX.Y.Z` — firing the prod deploy. `force=true` + `confirm_reset` is the
-  baseline-reset path (above). All pushes use the deployer App token, the only
-  identity the `main` and tag rulesets let through.
+  `vX.Y.Z` — firing the prod deploy. FF-only: a diverged `main` fails the run,
+  healed by a manual admin reset (above). All pushes use the deployer App token,
+  the only identity the `main` and tag rulesets let through.
 - **`deploy-backend-staging.yml`** — `rc[-0-9]*` tag push + `workflow_dispatch`.
   Builds the service images, pushes to the `obsidion-staging` ECR, registers a
   task-def revision, rolls each ECS service. `environment: staging`. Note a
@@ -254,40 +244,3 @@ stay deployable.
   staging + prod to thin callers that differ only in inputs (tier, environment,
   name-prefix, role, cache) — so the pipeline is maintained in one place.
 
-## Securing the prod environment
-
-- **Account isolation.** Prod runs in its own AWS account with its own tfstate
-  bucket (`obsidion-tfstate-prod`), so a dev/staging mistake can't reach prod.
-- **No static credentials — GitHub OIDC.** CI assumes the
-  `github-actions-admin-prod` role (`iac/iam/prod`) via OIDC. Its trust policy
-  admits exactly two subjects: `repo:<org>/<repo>:environment:production` and
-  `repo:<org>/<repo>:ref:refs/tags/v*`. The role carries a permissions boundary
-  and (for now) `AdministratorAccess` — the boundary plus the environment gate
-  are the live controls; scoping the policy down is a follow-up.
-- **Human approval gate.** The `production` GitHub Environment has required
-  reviewers. Every prod deploy pauses for approval before any AWS-touching job
-  runs — and running in that environment is also what emits the
-  `environment:production` OIDC subject the role trusts.
-- **Signing keys in KMS.** account-service's two signing-only operator roles are
-  KMS keys: **domainOwner** (BYOK, offline-backed — a non-rotatable root key; a
-  leak can mint arbitrary names, so `FREEZE` is the only fast stop) and
-  **paymaster-signer** (AWS-generated, non-extractable, rotatable via
-  `setSigner`). The task role gets a scoped `kms:Sign` grant. The **bundler** is
-  kept a raw hot key in SSM (it broadcasts + manages a nonce; rotatable).
-- **Secrets never in the repo or state.** SSM SecureString (KMS-encrypted),
-  seeded out-of-band; the `service-secret` module writes `REPLACE` shells with
-  `ignore_changes = [value]`, and `validate-secrets.sh` fails a deploy if any
-  `REPLACE` sentinel remains.
-- **Network.** The ALB only accepts CloudFront-origin-prefix ingress (direct ALB
-  hits are refused); a CloudFront-scoped WAF fronts every public service (rate
-  limit on; anonymous-IP blocklist deliberately **off** — this is a privacy
-  wallet). DNS is in-account (`zk.money` lives in the prod account).
-- **Immutable, cache-free images.** ECR is immutable (`<service>-<sha>`); prod
-  builds use no cache, so an image is a deterministic function of the tagged
-  commit + pinned toolchain — no stale/poisoned layer can enter a mainnet
-  artifact.
-- **Data.** RDS is multi-AZ, deletion-protected, and takes a final snapshot on
-  destroy.
-- **account-service specifics.** Singleton (in-process bundler nonce), App-Attest
-  gate (fail-closed), funding monitor, and three fail-closed startup preflights
-  (P-256 precompile, bundler allowlisted, paymaster signer matches).
