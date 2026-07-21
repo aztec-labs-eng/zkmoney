@@ -165,7 +165,7 @@ struct ReceiveMoneyLinkContentView: View {
                         .scaledToFit()
                         .frame(width: 16, height: 16)
                         .clipShape(Circle())
-                    Text("Ethereum (ERC20)")
+                    Text("Ethereum")
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)
                 }

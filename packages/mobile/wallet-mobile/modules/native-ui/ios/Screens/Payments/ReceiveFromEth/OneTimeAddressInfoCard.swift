@@ -13,7 +13,7 @@ struct OneTimeAddressInfoCard: View {
             point(
                 icon: "icon-coins-line",
                 title: "Risk of loss",
-                body: "Only send BOLD on Ethereum (ERC20). Sending wrong requires manual recovery."
+                body: "Only send BOLD on Ethereum. Sending wrong requires manual recovery."
             )
             point(
                 icon: "icon-reset-left-line",

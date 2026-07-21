@@ -6,6 +6,6 @@ final class ErrorModalViewModel: ObservableObject {
     @Published var message: String = ""
     /// Raw technical payload (e.g. a simulator error), rendered smaller under the message.
     @Published var detail: String = ""
-    /// "error" shows the Report button; "info" hides it.
-    @Published var kind: String = "error"
+    /// Show the Report button. Off by default.
+    @Published var showReport: Bool = false
 }

@@ -42,7 +42,7 @@ export function ErrorModalHost() {
       title={payload?.title ?? ""}
       message={payload?.message ?? ""}
       detail={payload?.detail ?? ""}
-      kind={payload?.kind ?? "error"}
+      showReport={payload?.showReport ?? false}
       onDismiss={() => setPayload(queueRef.current.shift() ?? null)}
       onReport={() => {
         if (payload) void shareErrorReport(payload)

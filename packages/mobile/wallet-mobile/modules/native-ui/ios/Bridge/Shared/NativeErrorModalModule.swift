@@ -34,9 +34,9 @@ public class NativeErrorModalModule: Module {
                 }
             }
 
-            Prop("kind") { (view, kind: String?) in
+            Prop("showReport") { (view, showReport: Bool?) in
                 DispatchQueue.main.async {
-                    view.viewModel.kind = kind ?? "error"
+                    view.viewModel.showReport = showReport ?? false
                 }
             }
         }

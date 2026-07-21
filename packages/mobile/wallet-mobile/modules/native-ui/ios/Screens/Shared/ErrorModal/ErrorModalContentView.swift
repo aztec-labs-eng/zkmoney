@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Unified error/info modal card, shown over every screen via the global
-/// React-side host. OK dismisses; Report (error kind only) opens the share
-/// sheet with a pre-filled diagnostic report.
+/// React-side host. OK dismisses; Report (shown only when `showReport`) opens
+/// the share sheet with a pre-filled diagnostic report.
 struct ErrorModalContentView: View {
     @ObservedObject var viewModel: ErrorModalViewModel
     var onDismiss: () -> Void
@@ -60,7 +60,7 @@ struct ErrorModalContentView: View {
                 .buttonStyle(ScaleButtonStyle())
                 .accessibilityIdentifier("error-modal-ok")
 
-                if viewModel.kind != "info" {
+                if viewModel.showReport {
                     Button(action: onReport) {
                         Text("Report")
                             .font(.appBodySemibold)
@@ -88,9 +88,10 @@ struct ErrorModalContentView: View {
 
 // MARK: - Preview
 
-#Preview("Error") {
+#Preview("With Report") {
     let vm = ErrorModalViewModel()
     vm.visible = true
+    vm.showReport = true
     vm.title = "Transaction error"
     vm.message = "Could not find an Account to execute with this Action."
     vm.detail = "Oracle aztec_prv_callPrivateFunction failed in entrypoint_setup_with_intent: Assertion failed: Balance too low"
@@ -100,10 +101,9 @@ struct ErrorModalContentView: View {
     }
 }
 
-#Preview("Info") {
+#Preview("Without Report") {
     let vm = ErrorModalViewModel()
     vm.visible = true
-    vm.kind = "info"
     vm.title = "Recovered"
     vm.message = "Funds sent to your wallet."
     return ZStack {

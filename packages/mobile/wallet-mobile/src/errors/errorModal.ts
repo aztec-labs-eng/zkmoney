@@ -8,8 +8,12 @@ export type ErrorModalPayload = {
   message: string
   /** Raw technical payload, rendered smaller under the message. */
   detail?: string
-  /** "info" hides the Report button. */
-  kind?: "error" | "info"
+  /**
+   * Show the Report button. Off by default — known error templates own their
+   * copy and don't need it. Opt in per template, or for unknown/unexpected
+   * errors caught without a specific template.
+   */
+  showReport?: boolean
   /** Flow tag included in shared error reports, e.g. "deposit:send". */
   context?: string
 }

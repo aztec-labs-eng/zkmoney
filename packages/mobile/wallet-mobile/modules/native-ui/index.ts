@@ -1332,7 +1332,7 @@ export interface NativeManualTransferViewProps extends ViewProps {
   depositAddress: string
   /** Display ticker for the supported token, e.g. "BOLD". */
   tokenSymbol: string
-  /** Display name for the supported chain, e.g. "Ethereum (ERC20)". */
+  /** Display name for the supported chain, e.g. "Ethereum". */
   networkName: string
   /** Optional remote URL for the token logo. Falls back to a rendered "$" icon. */
   tokenLogoUrl?: string
@@ -1503,8 +1503,8 @@ export interface NativeErrorModalViewProps extends ViewProps {
   message: string
   /** Raw technical payload, rendered smaller under the message. */
   detail?: string
-  /** "info" hides the Report button. */
-  kind?: "error" | "info"
+  /** Show the Report button. Off by default. */
+  showReport?: boolean
   onDismiss?: () => void
   onReport?: () => void
 }

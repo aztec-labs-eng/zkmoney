@@ -900,7 +900,7 @@ export function useSIPADepositFlow({
   const manualTransferProps = {
     depositAddress: sipaAddress ?? "",
     tokenSymbol: "BOLD",
-    networkName: NETWORK === Network.SANDBOX ? "Anvil (Local)" : "Ethereum (ERC20)",
+    networkName: NETWORK === Network.SANDBOX ? "Anvil (Local)" : "Ethereum",
     qrPayload: manualTransferQrPayload,
     isGenerating: manualIsGenerating,
     validityNote:

@@ -1761,10 +1761,12 @@ app-wide surface instead of per-screen `Alert.alert`s and raw red overlay text: 
 Expo view (`Screens/Shared/ErrorModal/` + `Bridge/Shared/NativeErrorModal*`) mounted once by
 `ErrorModalHost` in the root `app/_layout.tsx` (the `PaylinkClaimMount` precedent). Any TS catch
 block calls `showErrorModal({title, message, detail, context})` from `src/errors/errorModal.ts`, a
-module-level emitter, so call sites need no context/provider; the card shows **OK** plus a
-**Report** button that pre-fills a diagnostic payload (title/message/context/timestamp/app
-version/network) into the system share sheet via `src/errors/shareErrorReport.ts`, the same path
-now wired to the Home balance-error banner's Report button. Adopted so far by the
+module-level emitter, so call sites need no context/provider; the card always shows **OK** and shows
+a **Report** button only when the payload opts in with `showReport: true` (off by default, so the
+known templates stay report-free, reserved for templates that want it or for unknown/unexpected
+errors). Report pre-fills a diagnostic payload (title/message/context/timestamp/app version/network)
+into the system share sheet via `src/errors/shareErrorReport.ts`, the same path now wired to the
+Home balance-error banner's Report button. Adopted so far by the
 Receive-from-Ethereum and SIPA deposit flows (their error `Alert.alert` sites) and by paylink-create
 generic failures in `SendFundsLinkNative`; the paylink form's inline red slot stays reserved for
 pre-dispatch validation messages. Confirmation-style alerts with button callbacks (reset-app etc.)
