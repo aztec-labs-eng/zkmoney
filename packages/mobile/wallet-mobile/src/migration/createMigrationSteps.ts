@@ -109,10 +109,37 @@ function validateOutcomes(outcomes: MobileV4UnitOutcome[]): MobileV4UnitOutcome[
   return outcomes
 }
 
-/** Escaped = a transient deposit whose attempt count reached the bound (rides as a residual). */
-function isEscaped(o: MobileV4UnitOutcome, attempts: Record<string, number> | undefined): boolean {
-  return o.reason === "transient" && (attempts?.[o.key] ?? 0) >= MAX_DEPOSIT_ATTEMPTS
+/**
+ * Bounded-attempts bookkeeping for transient deposits — the single counter site. A transient
+ * below the bound counts an attempt and lands in `retryKeys` (the caller terminalizes with the
+ * patched counts); at the bound it converts to a named residual and the run proceeds without it.
+ * Counts are never reset, so the conversion is idempotent across re-runs.
+ */
+function tallyTransients(
+  outcomes: MobileV4UnitOutcome[],
+  record: MigrationRecord,
+): { attempts: Record<string, number>; residuals: MigrationResidual[]; retryKeys: string[] } {
+  const attempts = { ...(record.depositAttempts ?? {}) }
+  const residuals: MigrationResidual[] = []
+  const retryKeys: string[] = []
+  for (const o of outcomes) {
+    if (o.reason !== "transient") continue
+    const n = attempts[o.key] ?? 0
+    if (n >= MAX_DEPOSIT_ATTEMPTS) {
+      residuals.push({ sipaAddress: o.key.split(":")[0], reason: "max-attempts" })
+    } else {
+      attempts[o.key] = n + 1
+      retryKeys.push(o.key)
+    }
+  }
+  return { attempts, residuals, retryKeys }
 }
+
+const transientError = (retryKeys: string[], attempts: Record<string, number>) =>
+  new MigrationStepError(
+    `v4 exit: deposit unit(s) ${retryKeys.join(", ")} failed transiently — tap retry`,
+    { depositAttempts: attempts },
+  )
 
 /** The first operation whose payload the node no longer serves, so it must be re-proved. */
 function firstStaleEntry(
@@ -261,27 +288,10 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
           const residuals: MigrationResidual[] = getDepositCandidates
             ? [...(await getDepositCandidates()).residuals]
             : []
-          // Bounded attempts: a transient deposit counts an attempt and terminalizes (retry);
-          // at the bound it converts to a named residual and the run proceeds without it.
-          // Counts are never reset, so the conversion is idempotent across re-runs.
-          const attempts = { ...(record.depositAttempts ?? {}) }
-          const retryKeys: string[] = []
-          for (const o of outcomes) {
-            if (o.reason !== "transient") continue
-            const n = attempts[o.key] ?? 0
-            if (n >= MAX_DEPOSIT_ATTEMPTS) {
-              residuals.push({ sipaAddress: o.key.split(":")[0], reason: "max-attempts" })
-            } else {
-              attempts[o.key] = n + 1
-              retryKeys.push(o.key)
-            }
-          }
-          if (retryKeys.length > 0) {
-            throw new MigrationStepError(
-              `v4 exit: deposit unit(s) ${retryKeys.join(", ")} failed transiently — tap retry`,
-              { depositAttempts: attempts },
-            )
-          }
+          const tally = tallyTransients(outcomes, record)
+          const attempts = tally.attempts
+          residuals.push(...tally.residuals)
+          if (tally.retryKeys.length > 0) throw transientError(tally.retryKeys, attempts)
           // Always carry residuals/attempts (even empty) so a prior run's stale entries clear.
           const extras = { residuals, depositAttempts: attempts }
           // R12: nothing exitable anywhere — complete with amount 0, no proofs, no L1 txs.
@@ -321,16 +331,10 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
         try {
           const outcomes = validateOutcomes(await prover.unitOutcomes())
           // An un-escaped transient must never read as empty here either (fail-safe = retry).
-          const stuck = outcomes.filter(
-            (o) => o.reason === "transient" && !isEscaped(o, record.depositAttempts),
-          )
-          if (stuck.length > 0) {
-            throw new Error(
-              `v4 exit: deposit unit(s) ${stuck
-                .map((o) => o.key)
-                .join(", ")} failed transiently — tap retry`,
-            )
-          }
+          // It counts its attempt through the same tally as buildExit, so the bound stays
+          // reachable for a transient first seen after the record left `exiting`.
+          const { attempts, retryKeys } = tallyTransients(outcomes, record)
+          if (retryKeys.length > 0) throw transientError(retryKeys, attempts)
           if (outcomes.every((o) => o.outcome === "empty")) return true
           await flipLandedRows(outcomes)
           return prover.withdrawalLanded()

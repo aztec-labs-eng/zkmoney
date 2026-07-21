@@ -696,6 +696,36 @@ describe("createMigrationSteps — deposit exit units", () => {
     expect(final.residuals).toEqual([{ sipaAddress: "0xres", reason: "missing-message-secret" }])
   })
 
+  // The bounded-attempts escape must be reachable from every phase that reads unit outcomes.
+  // A transient first seen at `withdrawing` used to throw without patching the record, so its
+  // count never moved and the record retried forever.
+  it("transient deposit at withdrawing counts the attempt and escapes at the bound", async () => {
+    const { prover } = unitProver([
+      accountOutcome({ landed: true }),
+      deposit("0xdead:1", { outcome: "empty", reason: "transient" }),
+    ])
+    const s = steps({ prover })
+    const resumed: MigrationRecord = {
+      ...rec(),
+      phase: "withdrawing",
+      amount: "500",
+      freezeBlock: 99,
+    }
+    let r = await drive(s, resumed)
+    expect(r.phase).toBe("failed")
+    expect(r.failedFrom).toBe("withdrawing")
+    expect(r.depositAttempts).toEqual({ "0xdead:1": 1 })
+
+    for (let n = 2; n <= MAX_DEPOSIT_ATTEMPTS; n++) {
+      r = await drive(s, retryMigrationRecord(r))
+      expect(r.phase).toBe("failed")
+      expect(r.depositAttempts).toEqual({ "0xdead:1": n })
+    }
+    // At the bound the transient is escaped, so the landed account walks the record to done.
+    const escaped = await drive(s, retryMigrationRecord(r))
+    expect(escaped.phase).toBe("done")
+  })
+
   // Resume at withdrawing with the deposit already landed: no re-submit, no flip, walks to done.
   it("landed deposit resume walks through withdrawing without re-submitting", async () => {
     const markMigrated = vi.fn(async () => true)
