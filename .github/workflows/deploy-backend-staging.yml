@@ -12,10 +12,13 @@
 name: Deploy backend (staging)
 
 on:
+  push:
+    tags: ["rc[-0-9]*"]
   workflow_dispatch:
     inputs:
-      # No `ref` input: the build checks out the branch the workflow was
-      # dispatched on (gh workflow run --ref X / the UI branch picker).
+      # No `ref` input: the build checks out the ref the workflow was
+      # triggered on (the rc-* tag, or gh workflow run --ref X / the UI
+      # branch picker).
       services:
         description: "Comma-separated services to roll (empty = all)"
         required: false
