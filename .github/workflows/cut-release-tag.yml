@@ -1,7 +1,8 @@
-# Cuts a prod release tag (v<semver>) on main via a GitHub App token, so the push
-# bypasses the tag-protection ruleset while humans stay blocked. `environment:
-# production` gates the dispatch on required reviewers. The resulting tag fires
-# deploy-backend-prod.yml.
+# Promotes alpha to prod in one gated operation: given X.Y.Z, verifies rc-X.Y.Z
+# exists and its staging deploy succeeded, fast-forwards main to that commit with
+# a GitHub App token (the only identity allowed to move main or push protected
+# tags), then tags vX.Y.Z — which fires deploy-backend-prod.yml. `force` +
+# re-typing the version performs the baseline reset instead of a fast-forward.
 
 name: Cut Release Tag
 
@@ -9,23 +10,43 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version tag to create (e.g. v1.2.0)"
+        description: "Release version, no prefix (e.g. 1.2.0). rc-<version> must exist with a green staging deploy."
         required: true
         type: string
-      target_branch:
-        description: "Branch to tag (must be main)"
-        required: true
-        default: "main"
+      force:
+        description: "Reset main to rc-<version> instead of fast-forwarding (discards main-only commits)"
+        required: false
+        default: false
+        type: boolean
+      confirm_reset:
+        description: "Required when force=true: re-type the version to confirm the reset"
+        required: false
         type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  create-tag:
+  promote-and-tag:
     runs-on: ubuntu-latest
     environment: production
     steps:
+      - name: Validate inputs
+        env:
+          VERSION: ${{ inputs.version }}
+          CONFIRM: ${{ inputs.confirm_reset }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: version must be bare semver with no prefix (e.g. 1.2.0)"
+            exit 1
+          fi
+          if [ "$FORCE" = "true" ] && [ "$CONFIRM" != "$VERSION" ]; then
+            echo "ERROR: force reset requires confirm_reset to re-type the version exactly."
+            exit 1
+          fi
+
       - name: Generate GitHub App token
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
@@ -33,51 +54,77 @@ jobs:
           app-id: ${{ secrets.DEPLOYER_APP_ID }}
           private-key: ${{ secrets.DEPLOYER_APP_PRIVATE_KEY }}
 
-      - name: Validate target branch is main
-        run: |
-          if [ "${{ inputs.target_branch }}" != "main" ]; then
-            echo "ERROR: Tags can only be cut from the 'main' branch."
-            exit 1
-          fi
-
-      - name: Validate tag format
-        run: |
-          if [[ ! "${{ inputs.version }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "ERROR: Tag must be semver with a 'v' prefix (e.g. v1.0.0)"
-            exit 1
-          fi
-
-      - name: Checkout repository
+      - name: Checkout main
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          ref: ${{ inputs.target_branch }}
+          ref: main
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
 
-      - name: Validate commit ancestry
+      - name: Resolve rc tag, check release tag is free
+        id: resolve
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          git fetch origin main
-          if git merge-base --is-ancestor HEAD origin/main; then
-            echo "HEAD is on main history."
-          else
-            echo "ERROR: The commit being tagged is not on the main branch."
+          RC_TAG="rc-$VERSION"
+          V_TAG="v$VERSION"
+
+          if ! git fetch origin "refs/tags/$RC_TAG:refs/tags/$RC_TAG"; then
+            echo "ERROR: $RC_TAG does not exist — cut it and validate on staging first."
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$V_TAG" >/dev/null; then
+            echo "ERROR: $V_TAG already exists — tags are immutable; cut the next patch version."
             exit 1
           fi
 
-      - name: Create and push tag
-        run: |
-          TAG_NAME="${{ inputs.version }}"
+          echo "rc_tag=$RC_TAG" >> "$GITHUB_OUTPUT"
+          echo "v_tag=$V_TAG" >> "$GITHUB_OUTPUT"
+          echo "rc_commit=$(git rev-parse "$RC_TAG^{commit}")" >> "$GITHUB_OUTPUT"
 
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG_NAME" >/dev/null; then
-            echo "ERROR: Tag $TAG_NAME already exists."
+      - name: Require green staging deploy for the rc tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RC_TAG: ${{ steps.resolve.outputs.rc_tag }}
+        run: |
+          CONCLUSION=$(gh api \
+            "repos/${{ github.repository }}/actions/workflows/deploy-backend-staging.yml/runs?event=push&per_page=100" \
+            --jq "[.workflow_runs[] | select(.head_branch == \"$RC_TAG\")][0].conclusion // \"none\"")
+          if [ "$CONCLUSION" != "success" ]; then
+            echo "ERROR: no successful staging deploy for $RC_TAG (latest run: $CONCLUSION)."
             exit 1
           fi
+          echo "Staging deploy for $RC_TAG succeeded."
 
+      - name: Promote main
+        env:
+          FORCE: ${{ inputs.force }}
+          RC_COMMIT: ${{ steps.resolve.outputs.rc_commit }}
+        run: |
           git config user.name "release-bot[bot]"
           git config user.email "release-bot[bot]@users.noreply.github.com"
 
-          echo "Creating tag $TAG_NAME..."
-          git tag -a "$TAG_NAME" -m "Release $TAG_NAME"
+          if [ "$FORCE" = "true" ]; then
+            echo "Resetting main to $RC_COMMIT. Commits discarded from main:"
+            git log --oneline "$RC_COMMIT..origin/main" || true
+            git reset --hard "$RC_COMMIT"
+            git push --force-with-lease origin main
+          else
+            if ! git merge --ff-only "$RC_COMMIT"; then
+              echo "ERROR: main cannot fast-forward to $RC_COMMIT. Commits on main not behind it:"
+              git log --oneline "$RC_COMMIT..origin/main" || true
+              echo "If these should be discarded, re-run with force=true and confirm_reset."
+              exit 1
+            fi
+            git push origin main
+          fi
 
-          # App-token push bypasses the tag-protection ruleset
-          git push origin "$TAG_NAME"
+      - name: Tag release
+        env:
+          V_TAG: ${{ steps.resolve.outputs.v_tag }}
+        run: |
+          echo "Creating tag $V_TAG..."
+          git tag -a "$V_TAG" -m "Release $V_TAG"
+
+          # App-token push bypasses the tag ruleset; the pushed tag fires the prod deploy
+          git push origin "$V_TAG"
