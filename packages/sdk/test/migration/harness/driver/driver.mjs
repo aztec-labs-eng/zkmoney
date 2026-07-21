@@ -27,8 +27,10 @@
 //
 // A single driver serves multiple rollups (v4 + v5) because two "sole miner" drivers would fight over
 // anvil's block production: the time-warp is shared, and the per-rollup cheats are applied in turn.
-// The v4 (4.3.0) and v5 (20260528) rollups share an identical cheat-code storage layout
-// (RollupContract.stfStorageSlot; 1-arg outbox epoch-root slot), so one toolchain drives both.
+// The v4 (4.3.0) and v5 (5.0.x) rollups share the markAsProven storage layout
+// (RollupContract.stfStorageSlot), so one toolchain proves both. Outbox settlement is 5.x-only:
+// pre-5.x nodes lack the getL2ToL1Messages RPC and use a different epoch-root slot, so such a
+// rollup is auto-demoted to markAsProven-only on first contact (see settleOutbox).
 import { readFileSync } from 'node:fs';
 
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
@@ -92,15 +94,28 @@ await cc.setIntervalMining(0, { silent: true });
 // node's getL2ToL1Messages(epoch) returns the message set for any epoch with produced blocks.
 // Idempotent: insertOutbox writes a fixed per-epoch slot, so re-settling the same messages is a no-op.
 async function settleOutbox(r) {
-  if (!r.node) {
+  if (!r.node || r.outboxOff) {
     return;
   }
   const currentEpoch = BigInt(await r.cheats.getEpoch());
   for (let epoch = r.lastSettledEpoch + 1n; epoch <= currentEpoch; epoch++) {
-    const messages = await r.node.getL2ToL1Messages(Number(epoch));
+    let messages;
+    try {
+      messages = await r.node.getL2ToL1Messages(Number(epoch));
+    } catch (e) {
+      if (/Method not found/i.test(e?.message ?? '')) {
+        // Pre-5.x node: no getL2ToL1Messages RPC, and its Outbox uses the old 1-arg epoch-root slot
+        // this toolchain's OutboxContract cannot address. Nothing in the migration suite consumes
+        // that rollup's Outbox (v4 exits refund via the portal verifiers), so prove-only from here.
+        console.log(`[driver] ${r.addr} outbox OFF (node lacks getL2ToL1Messages; markAsProven only)`);
+        r.outboxOff = true;
+        return;
+      }
+      throw e;
+    }
     const outHash = computeEpochOutHash(messages);
     if (!outHash.isZero()) {
-      await r.cheats.insertOutbox(Number(epoch), outHash.toBigInt());
+      await r.cheats.insertOutbox(Number(epoch), messages.length, outHash.toBigInt());
       const root = outHash.toString();
       if (r.loggedRoots.get(Number(epoch)) !== root) {
         console.log(`[driver] ${r.addr} outbox <- epoch ${epoch} (root ${root})`);

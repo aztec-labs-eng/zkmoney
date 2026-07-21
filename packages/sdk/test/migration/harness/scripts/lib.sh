@@ -199,11 +199,14 @@ start_node() {
   [[ -n "$reg" ]] || die "registry unknown — deploy first"
   [[ -n "$ver" ]] || die "$label rollup version unknown — deploy first"
   docker rm -f "$name" >/dev/null 2>&1 || true
+  # 5.0.1+ refuses to boot a sequencer without a persistent DATA_DIRECTORY for
+  # double-signing protection; harness nodes are ephemeral so opt out explicitly.
   docker run -d --name "$name" --add-host host.docker.internal:host-gateway -p "$port:$port" \
     -e ETHEREUM_HOSTS="$L1_RPC_IN_CONTAINER" -e L1_CHAIN_ID="$L1_CHAIN_ID" \
     -e REGISTRY_CONTRACT_ADDRESS="$reg" -e VALIDATOR_PRIVATE_KEYS="$DEPLOYER_KEY" \
     -e ROLLUP_VERSION="$ver" \
     -e TEST_ACCOUNTS=true -e SPONSORED_FPC=true -e P2P_ENABLED=false \
+    -e VALIDATOR_ALLOW_EPHEMERAL_SIGNING_PROTECTION=true \
     -e AZTEC_PORT="$port" -e LOG_LEVEL=info \
     "$image" start --node --sequencer >/dev/null
 }

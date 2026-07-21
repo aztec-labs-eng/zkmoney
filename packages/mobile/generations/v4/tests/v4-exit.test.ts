@@ -336,10 +336,11 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
             messageLeafIndex: BigInt(funded.leafIndex),
             advanceChain,
           }),
-          // Pin the failure to the claim-nullifier non-inclusion witness (stable text at both
-          // oxide pins) — any other throw (bad leaf index, membership miss, archive error)
-          // would be a wrong-reason green.
-        ).rejects.toThrow(/low-nullifier witness/)
+          // Pin the failure to the claim-nullifier non-inclusion witness — any other throw
+          // (bad leaf index, membership miss, archive error) would be a wrong-reason green.
+          // Older oxide pins word it "low-nullifier witness"; a129466+ reports the nullifier
+          // already in the tree via "Cannot prove nullifier non-inclusion".
+        ).rejects.toThrow(/low-nullifier witness|nullifier non-inclusion/)
         const afterNegative = await erc20BalanceOf(
           publicClient,
           handoff.testToken as Address,

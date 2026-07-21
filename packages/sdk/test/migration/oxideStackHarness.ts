@@ -71,7 +71,17 @@ export async function setupHarnessWallet(opts: {
   )
 
   await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
-  await wallet.pxe.registerContract(await getSponsoredFPCInstance())
+  // 5.x registerContract takes a bare instance; the v4 snapshot's takes { artifact, instance }.
+  const sponsoredFpc = await getSponsoredFPCInstance()
+  try {
+    await wallet.pxe.registerContract(sponsoredFpc)
+  } catch (e) {
+    if (!(e instanceof TypeError)) throw e
+    await (wallet.pxe as any).registerContract({
+      artifact: SponsoredFPCContractArtifact,
+      instance: sponsoredFpc,
+    })
+  }
 
   return { node, wallet, contractService }
 }
@@ -89,7 +99,15 @@ export async function deployHarnessTeePortalStack(
 ): Promise<SandboxTeePortalStack> {
   const httpUrl = L1_RPC_URL.LOCAL
   const nodeInfo = await node.getNodeInfo()
-  const l1Wiring = aztecL1WiringFromNodeInfo(nodeInfo)
+  // The v4 helper tree predates aztecL1WiringFromNodeInfo; derive its (smaller) wiring inline.
+  const l1Wiring =
+    typeof aztecL1WiringFromNodeInfo === "function"
+      ? aztecL1WiringFromNodeInfo(nodeInfo)
+      : ({
+          registry: nodeInfo.l1ContractAddresses.registryAddress!.toString(),
+          rollup: nodeInfo.l1ContractAddresses.rollupAddress!.toString(),
+          rollupVersion: BigInt(nodeInfo.rollupVersion),
+        } as any)
 
   const publicClient = createPublicClient({ chain: foundry, transport: http(httpUrl) })
   const relayerWallet = createWalletClient({

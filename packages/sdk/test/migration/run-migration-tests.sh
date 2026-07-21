@@ -155,6 +155,12 @@ if [[ -f "$ASSERTED_HANDOFF" && "${FORCE_SEED:-0}" != "1" ]] &&
   jq -e '.unclaimedDeposit and .daveDeposit' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
   log "asserted handoff exists, skipping phase-2 seed"
 else
+  # A fresh seed must not reuse PXE state from an older chain instance — a stale store anchors
+  # simulations on pruned block hashes ("Block ... not found ... reorg has occurred"). A leftover
+  # prove-ceiling from a previous staged run (released only by a completed exit) would cap v4
+  # proving and deadlock this seed's proven-absorption waits — the fresh seed stages its own.
+  rm -rf "$PXE_DIR"
+  rm -f "$HARNESS_DIR"/state/prove-ceiling-*
   log "phase-2 seed: portal-backed AssertedToken balance on v4 (snapshot @ :8080)"
   (cd "$V4_TESTS" &&
     AZTEC_NODE_URL="http://localhost:8080" \

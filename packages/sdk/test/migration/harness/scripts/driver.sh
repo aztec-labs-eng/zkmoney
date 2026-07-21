@@ -13,7 +13,13 @@ set -euo pipefail
 
 PIDF="$STATE/driver.pid"
 DRIVER_HOME="$HOME/.aztec/versions/$DRIVER_VERSION"
-stop_driver() { [[ -f "$PIDF" ]] && kill "$(cat "$PIDF")" 2>/dev/null || true; rm -f "$PIDF"; }
+# Kill by pid file AND by pattern: a stale pid file after an unclean restart can orphan a live
+# driver, and two "sole miners" racing corrupts block production.
+stop_driver() {
+  [[ -f "$PIDF" ]] && kill "$(cat "$PIDF")" 2>/dev/null || true
+  rm -f "$PIDF"
+  pkill -f "harness/driver/driver.mjs" 2>/dev/null || true
+}
 
 case "${1:-}" in
   start)

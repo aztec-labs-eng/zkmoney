@@ -50,24 +50,27 @@ const ENABLED = process.env.MIGRATION_ASSERTED_SEED === "1" && !!HANDOFF && !!PX
 
 const SEED_TIMEOUT = 3_600_000
 
-const FUND_AMOUNT = 1_000_000n // 1 USDC at 6 decimals
+// Amounts are at 18 decimals: TokenService fixes decimals via tokenDecimalsForNetwork (18 on
+// every network) and never reads the on-chain view, so human amounts parse at 1e18.
+const DECIMALS = 18
+const FUND_AMOUNT = 1_000_000_000_000_000_000n // 1.0 token
 const TRANSFER_HUMAN = "0.1"
+const TRANSFER_AMOUNT = 100_000_000_000_000_000n // TRANSFER_HUMAN at DECIMALS
 const NUM_TRANSFERS = 2
-const DECIMALS = 6
 // Unclaimed direct paylink escrow carried across the migration. Chosen so the account
-// remainder (FUND − transfers − DIRECT = 500000) and the escrow are both non-zero.
-const DIRECT_ESCROW = 300_000n
+// remainder (FUND − transfers − DIRECT = 0.5) and the escrow are both non-zero.
+const DIRECT_ESCROW = 300_000_000_000_000_000n
 // Swept-but-never-claimed deposit carried across the migration (frozen-deposit refund substrate).
 // Never enters the L2 balance — it stays an unconsumed L1→L2 message behind the portal.
-const UNCLAIMED_DEPOSIT = 200_000n
+const UNCLAIMED_DEPOSIT = 200_000_000_000_000_000n
 // Claim-erased ("dave"): deposited + PROVEN, then claimed only in the unproven window behind the
 // prove-ceiling, so at freeze the claim exists solely in erased history. Separate identity — his
 // claim must not touch the alpha account's note set.
-const DAVE_DEPOSIT = 150_000n
+const DAVE_DEPOSIT = 150_000_000_000_000_000n
 const DAVE_TRANSFER_HUMAN = "0.05"
 // Unprocessed absorption ("erin"): deposited under the ceiling; inbox subtree closed via cheat,
 // absorption never proven. Recipient is the alpha account (she never claims — no extra identity).
-const ERIN_DEPOSIT = 120_000n
+const ERIN_DEPOSIT = 120_000_000_000_000_000n
 // Inbox subtree size (oxide SUBTREE_SIZE): a deposit's checkpoint is leafIndex/1024 + 1.
 const INBOX_SUBTREE_SIZE = 1024n
 
@@ -191,7 +194,7 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
       expect(txHashes.length).toBe(NUM_TRANSFERS)
 
       const balance = await tokenService.getBalance(account)
-      const transferredOut = BigInt(NUM_TRANSFERS) * BigInt(Number(TRANSFER_HUMAN) * 10 ** DECIMALS)
+      const transferredOut = BigInt(NUM_TRANSFERS) * TRANSFER_AMOUNT
       expect(balance).toBe(FUND_AMOUNT - transferredOut)
 
       // --- One direct paylink left UNCLAIMED across cutover. `createPaylinkContract`
