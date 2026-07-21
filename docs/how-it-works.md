@@ -214,18 +214,17 @@ The passkey creates a credential that holds two non-extractable secrets:
 Key derivation from the hmac-secret and PRF works as follows:
 
 ```bash
-S          = PRF(hmac-secret, "zk.money")
+slot       = pickPrfSlot(passkey_provider_aaguid)  # fails closed on unrecognized providers
+S          = PRF(hmac-secret, slot)
 aztec_seed = HKDF-SHA256(salt="zk.money", S, info="aztec/v1", L=64)
-nsk_m,ivsk_m,ovsk_m,tsk_m = deriveKeys( Fr.fromBufferReduce(aztec_seed) )
+msk        = Fr.fromBufferReduce(aztec_seed)
+nsk_m,ivsk_m,ovsk_m,tsk_m = deriveKeys(msk)
 
-xmtp_id_seed = HKDF-SHA256(salt="zk.money", S, info="xmtp/identity/v1", L=48)
-xmtp_id_sk = hashToPrivateScalar(xmtp_id_seed)
-
-xmtp_db_seed = HKDF-SHA256(salt="zk.money", S, info="xmtp/db/v1", L=48)
-xmtp_db_sk = hashToPrivateScalar(xmtp_db_seed)
+xmtp_identity_scalar = SHA256("OBSIDION_XMTP_SIGNING:" || msk) mod n
+xmtp_db_key = Poseidon2WithSeparator([msk], "xmtp-db")
 ```
 
-`HKDF-SHA256` and `hashToPrivateScalar` are described in RFC-5869 and RFC-9380, respectively. `deriveKeys` and `Fr.fromBufferReduce` are defined in https://github.com/AztecProtocol/aztec-packages.
+`HKDF-SHA256` is described in RFC-5869. `deriveKeys` and `Fr.fromBufferReduce` are defined in https://github.com/AztecProtocol/aztec-packages. Different passkey providers apply the WebAuthn PRF contextualization step differently, so the wallet requests two salt slots in one ceremony and binds to whichever slot matches. An unrecognized provider fails closed rather than risk a wallet the browser could never reproduce.
 
 Any authenticator that supports PRF works. Recommended providers are Apple's native implementation or 1Password, which sync across devices for easier account recovery. Security-conscious users can also choose YubiKey 5 keys.
 
