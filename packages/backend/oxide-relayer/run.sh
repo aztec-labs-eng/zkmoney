@@ -103,19 +103,20 @@ fi
 
 # Required to run (not to --build-only); a missing manifest fails loudly here, not mid-run.
 ENV_REGISTRY_URL="${OXIDE_ENV_REGISTRY_URL:?set OXIDE_ENV_REGISTRY_URL, written to .env.sandbox by deploySandboxOxide.ts}"
-# The relayer's state DB is deployment-scoped: it hard-guards against a portal
-# address mismatch and refuses to reuse one deployment's DB for another. Namespace
-# the sqlite file by manifest name AND portal fingerprint — the name alone is stable
-# across redeploys at the same URL (always "sandbox" locally), which trips
-# "state database deployment mismatch" after every fresh sandbox deploy.
-read -r SUBSIDY_MANAGER PORTAL <<<"$(node -e '
+# The relayer's state DB is deployment-scoped: it refuses to reuse one deployment's
+# DB for another. Namespace the sqlite file by manifest name AND l2Token fingerprint —
+# the name alone is stable across redeploys at the same URL (always "sandbox" locally),
+# and the portal is no better (CREATE-deterministic on a fresh anvil: same deployer key
+# and nonces reproduce the same address). l2Token is the key the relayer's own
+# "state database deployment mismatch" guard compares, and it varies per deployment.
+read -r SUBSIDY_MANAGER L2_TOKEN <<<"$(node -e '
 fetch(process.argv[1]).then(r => r.json()).then(m => {
   const c = m.versions?.v4?.current
   if (!c?.subsidyManager) throw new Error("no versions.v4.current.subsidyManager in the manifest")
-  if (!c.portal) throw new Error("no versions.v4.current.portal in the manifest")
-  console.log(c.subsidyManager, c.portal)
+  if (!c.l2Token) throw new Error("no versions.v4.current.l2Token in the manifest")
+  console.log(c.subsidyManager, c.l2Token)
 })' "$ENV_REGISTRY_URL")"
-DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).$(echo "$PORTAL" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
+DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
 echo "== manifest: $ENV_REGISTRY_URL =="
 echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="
 echo "== state db tag: $DEPLOYMENT_TAG =="
