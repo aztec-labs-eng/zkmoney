@@ -15,6 +15,11 @@ vi.mock("@oxide/oxide-client/archive_ref.js", () => ({
   resolveArchive: vi.fn(),
 }))
 
+vi.mock("@oxide/oxide-lib/hash.js", () => ({
+  computeClaimMessageHash: vi.fn(() => ({ toString: () => "0xmsghash" })),
+  computeClaimMessageNullifier: vi.fn(async () => ({ toString: () => "0xclaimnull" })),
+}))
+
 import { Fr } from "@aztec/aztec.js/fields"
 import { buildFrozenDepositRefundProof } from "@oxide/oxide-client/frozen_deposit.js"
 import { buildUnprocessedDepositRefundProof } from "@oxide/oxide-client/unprocessed_deposit.js"
@@ -29,13 +34,22 @@ const FAKE_ARCHIVE = {
 
 function makeService() {
   const portal = {
+    address: { toString: () => "0xportal" },
     getFreezeArchive: vi.fn(async () => new Fr(42n)),
     freeze: vi.fn(),
     refundFrozenDeposit: vi.fn(async () => ({})),
     refundUnprocessedDeposit: vi.fn(async () => ({})),
+    getL2Portal: vi.fn(async () => ({ toString: () => "0xl2portal" })),
+    getRollupVersion: vi.fn(async () => 1n),
+    getChainId: vi.fn(() => 31337),
+  }
+  const node = {
+    getL1ToL2MessageMembershipWitness: vi.fn(async () => undefined),
+    // Present witness = the claim nullifier really is in the frozen tree.
+    getNullifierMembershipWitness: vi.fn(async () => ({ index: 1n })),
   }
   const service = new MigrationService({
-    node: { getL1ToL2MessageMembershipWitness: vi.fn(async () => undefined) } as any,
+    node: node as any,
     token: { address: { toString: () => "0xtoken" } as any, methods: {} },
     exit: {
       portal: portal as any,
@@ -44,7 +58,7 @@ function makeService() {
       resolveSpendMetadata: vi.fn() as any,
     },
   })
-  return { service, portal }
+  return { service, portal, node }
 }
 
 function fallbackArgs() {
@@ -114,7 +128,7 @@ describe("MigrationService.exitDepositWithFallback", () => {
     )
   })
 
-  it("claimed-nullifier failure → DepositExitError already-claimed — no fallback, no L1 call", async () => {
+  it("claimed-nullifier failure CONFIRMED → already-claimed — no fallback, no L1 call", async () => {
     const { service, portal } = makeService()
     const raw = new Error(
       "Could not compute low-nullifier witness for claim nullifier 0x03 - the deposit may have already been claimed on L2.",
@@ -192,7 +206,7 @@ describe("MigrationService.buildDepositExitWithFallback", () => {
     expect(portal.refundUnprocessedDeposit).not.toHaveBeenCalled()
   })
 
-  it("claimed-nullifier failure → DepositExitError already-claimed, no fallback", async () => {
+  it("claimed-nullifier failure CONFIRMED → already-claimed, no fallback", async () => {
     const { service } = makeService()
     const raw = new Error("Failed to prove claim nullifier non-inclusion at the freeze anchor")
     vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(raw)
@@ -200,6 +214,18 @@ describe("MigrationService.buildDepositExitWithFallback", () => {
     const err = await service.buildDepositExitWithFallback(fallbackArgs()).catch((e) => e)
     expect(err).toBeInstanceOf(DepositExitError)
     expect(err.reason).toBe("already-claimed")
+    expect(err.cause).toBe(raw)
+    expect(buildUnprocessedDepositRefundProof).not.toHaveBeenCalled()
+  })
+
+  it("claimed-nullifier failure with an unconfirmable node → transient, not written off", async () => {
+    const { service, node } = makeService()
+    const raw = new Error("Failed to prove claim nullifier non-inclusion at the freeze anchor")
+    vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(raw)
+    node.getNullifierMembershipWitness.mockRejectedValue(new Error("node unavailable") as never)
+
+    const err = await service.buildDepositExitWithFallback(fallbackArgs()).catch((e) => e)
+    expect(err.reason).toBe("transient")
     expect(err.cause).toBe(raw)
     expect(buildUnprocessedDepositRefundProof).not.toHaveBeenCalled()
   })

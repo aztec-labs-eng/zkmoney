@@ -283,7 +283,7 @@ export class MigrationService {
     try {
       ;({ proof, finalization } = await this.buildDepositRefundProof(args))
     } catch (err) {
-      throw DepositExitError.classify(err)
+      throw await DepositExitError.classifyConfirmed(err, () => this.claimNullifierIsInFrozenTree(args))
     }
     await this.submitDepositRefundToL1({
       l1Recipient: args.l1Recipient,
@@ -345,6 +345,37 @@ export class MigrationService {
   }
 
   /**
+   * The positive evidence a benign deposit write-off requires: recompute the deposit's claim
+   * nullifier and look for it in the frozen tree at the freeze anchor. Present means the deposit
+   * really was claimed on L2. Anything else — absent, a pruned or unreachable node, a portal
+   * wrapper without the context getters — is false, so the caller retries instead of writing off.
+   */
+  private async claimNullifierIsInFrozenTree(args: {
+    amount: bigint
+    messageSecret: Fr
+    l2Recipient: AztecAddress
+    messageLeafIndex: bigint
+    advanceChain?: () => Promise<void>
+  }): Promise<boolean> {
+    const portal = this.exit.portal as any
+    const archive = await this.resolveFrozenArchive(portal, args.advanceChain)
+    const anchorBlockHash = await (archive as any).checkpointEndBlock.hash()
+    const { computeClaimMessageHash, computeClaimMessageNullifier } = await import("@oxide/oxide-lib/hash.js")
+    const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Portal(), portal.getRollupVersion()])
+    const messageHash = computeClaimMessageHash(
+      { l1Portal: portal.address, l1ChainId: portal.getChainId(), l2Portal, rollupVersion },
+      {
+        messageSecret: args.messageSecret,
+        recipient: args.l2Recipient,
+        amount: args.amount,
+        messageLeafIndex: new Fr(args.messageLeafIndex),
+      },
+    )
+    const claimNullifier = await computeClaimMessageNullifier(l2Portal, messageHash)
+    return Boolean(await this.params.node.getNullifierMembershipWitness(anchorBlockHash, claimNullifier))
+  }
+
+  /**
    * Attempt-based deposit exit: try the frozen-deposit refund, falling back to the unprocessed
    * flavor ONLY when the build fails its message-membership witness (the message is absent from
    * frozen history). Any other failure — claimed nullifier, anchor mismatch, leaf mismatch —
@@ -397,7 +428,9 @@ export class MigrationService {
       return { flavor: "frozenDeposit", proof, finalization }
     } catch (err) {
       const message = String((err as Error)?.message ?? err)
-      if (!/No L1->L2 membership witness/.test(message)) throw DepositExitError.classify(err)
+      if (!/No L1->L2 membership witness/.test(message)) {
+        throw await DepositExitError.classifyConfirmed(err, () => this.claimNullifierIsInFrozenTree(args))
+      }
       // The frozen guard already established the message is NOT proven-absorbed; skip the
       // unprocessed flavor's messageKey guard (it would repeat the same node query).
       const { messageKey: _unused, ...rest } = args

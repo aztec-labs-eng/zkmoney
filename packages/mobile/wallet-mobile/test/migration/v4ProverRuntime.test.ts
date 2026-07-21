@@ -368,16 +368,24 @@ describe("classifyDepositBuildFailure (KTD2)", () => {
     ).toBe("fallback-unprocessed")
   })
 
-  it("classifies already-claimed ONLY on the claim-nullifier non-inclusion miss (both pin variants)", () => {
+  it("classifies already-claimed on the claim-nullifier miss ONLY once confirmed (both pin variants)", () => {
     expect(
-      classifyDepositBuildFailure("Could not compute low-nullifier witness for claim nullifier 0x…"),
+      classifyDepositBuildFailure("Could not compute low-nullifier witness for claim nullifier 0x…", true),
     ).toBe("already-claimed")
-    expect(classifyDepositBuildFailure("Cannot prove nullifier non-inclusion")).toBe("already-claimed")
+    expect(classifyDepositBuildFailure("Cannot prove nullifier non-inclusion", true)).toBe("already-claimed")
   })
 
-  it("everything else is transient", () => {
+  it("an unconfirmed claim-nullifier miss is transient — a pruned node is not evidence", () => {
+    expect(
+      classifyDepositBuildFailure("Could not compute low-nullifier witness for claim nullifier 0x…"),
+    ).toBe("transient")
+    expect(classifyDepositBuildFailure("Cannot prove nullifier non-inclusion", false)).toBe("transient")
+  })
+
+  it("everything else is transient, confirmation or not", () => {
     expect(classifyDepositBuildFailure("Anchor block 0x… is not in archive 0x…")).toBe("transient")
     expect(classifyDepositBuildFailure("fetch failed")).toBe("transient")
+    expect(classifyDepositBuildFailure("some reworded oxide failure", true)).toBe("transient")
   })
 
   it("membership-witness escalation wins over the benign patterns (precedence pin)", () => {
