@@ -12,7 +12,7 @@
  * broadcast receipt would prove only that we published something.
  */
 import { describe, it, expect, beforeAll } from "vitest"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { createPublicClient, http, type Address } from "viem"
 import { foundry } from "viem/chains"
 import { EthAddress } from "@aztec/foundation/eth-address"
@@ -78,6 +78,13 @@ describe.runIf(BROADCAST && !!HANDOFF)("v4 exit — broadcast + relayer executio
         landed - before,
         "no relayer executed the broadcast operations — is the relayer running with l1-operations?",
       ).toBe(expected)
+
+      // Durable skip marker for the runner. The recipient's balance can't serve as one: the later
+      // reclaim phase deposits it into the v5 portal and drains the recipient back to zero.
+      writeFileSync(
+        HANDOFF!,
+        JSON.stringify({ ...handoff, broadcastExecutedAt: new Date().toISOString() }, null, 2),
+      )
     },
     EXECUTION_TIMEOUT_MS + 60_000,
   )

@@ -2,7 +2,6 @@
 # v4 → v5 alpha-account migration e2e, end to end:
 #
 #   1. bring up the dual-rollup harness (test/migration/harness): one anvil L1,
-#   1. bring up the dual-rollup harness (test/migration/harness): one anvil L1,
 #      v4 rollup canonical on :8080, v5 rollup registered on :8081
 #   2. ensure the v4 snapshot exists (scripts/snapshot-v4.sh cuts it if absent) and
 #      npm-install it under packages/mobile/generations/v4 — the v4 phases run against
@@ -165,23 +164,31 @@ PY
 # once the deploy burst clears) and only walks down as blocks are produced — a quiet chain stays
 # expensive indefinitely. The seed caps its fees at 1.5x the FLOOR, so seeding into the descent dies
 # with "maxFeesPerGas.feePerL2Gas must be greater than or equal to gasFees.feePerL2Gas". Each smoke
-# run mines one block; loop until the price is back under that cap. The descent plateaus for several
-# blocks at a time, so waiting for it to "stop falling" would stop early on a plateau — wait for the
-# target instead. Default = 1.5x this harness's floor (10_200_000), the multiplier GasSettings
-# applies; override for a harness that prices L2 gas differently.
+# run mines one block; loop until the price is back under that cap. Two traps: the descent plateaus
+# for several blocks at a time (so "stopped falling" is not "reached the floor"), and near genesis a
+# single at-floor reading can still bounce back up as the price converges — which strands the seed's
+# cap, built from the low read, against a rebounded price. So require the floor to HOLD across
+# consecutive blocks. Default target = 1.5x this harness's floor (10_200_000), the multiplier
+# GasSettings applies; override for a harness that prices L2 gas differently.
 V4_GAS_PRICE_TARGET="${V4_GAS_PRICE_TARGET:-15300000}"
+V4_GAS_PRICE_HOLD="${V4_GAS_PRICE_HOLD:-3}"
 v4_gas_price() {
   curl -s -m 5 -X POST http://localhost:8080 -H "Content-Type: application/json" \
     -d '{"jsonrpc":"2.0","method":"node_getCurrentMinFees","params":[],"id":1}' | jq -r '.result.feePerL2Gas'
 }
 settle_v4_gas_price() {
-  local cur n=0
+  local cur n=0 hold=0
   while :; do
     cur="$(v4_gas_price)"
     [[ -n "$cur" && "$cur" != "null" ]] || die "could not read the v4 gas price"
-    (( cur <= V4_GAS_PRICE_TARGET )) && { log "v4 gas price settled at $cur"; return 0; }
-    (( n++ < 15 )) || die "v4 gas price stuck at $cur (want <= $V4_GAS_PRICE_TARGET) after $((n - 1)) blocks"
-    log "v4 gas price $cur > $V4_GAS_PRICE_TARGET — mining a block ($n)"
+    if (( cur <= V4_GAS_PRICE_TARGET )); then
+      (( ++hold >= V4_GAS_PRICE_HOLD )) && { log "v4 gas price settled at $cur (held $hold blocks)"; return 0; }
+    else
+      (( hold > 0 )) && log "v4 gas price bounced back to $cur — restarting the hold"
+      hold=0
+    fi
+    (( n++ < 20 )) || die "v4 gas price never held at/below $V4_GAS_PRICE_TARGET (last $cur) after $((n - 1)) blocks"
+    log "v4 gas price $cur (hold $hold/$V4_GAS_PRICE_HOLD) — mining a block ($n)"
     "$HARNESS_DIR/scripts/smoke.sh" v4 >/dev/null 2>&1 || die "smoke failed while settling the gas price"
   done
 }
@@ -269,17 +276,12 @@ jq -e '.exitL1Operations | length > 0' "$ASSERTED_HANDOFF" >/dev/null ||
 # Synthesize the relayer manifest from the deployed stack, start the relayer in l1-operations mode,
 # then broadcast the emitted operations on v5 and assert the ERC20 lands via the relayer.
 #
-# Skip once the recipient already holds the grand total: the operations carry spent nullifiers, so a
+# Skip once the phase's own handoff marker is present: the operations carry spent nullifiers, so a
 # second broadcast executes nothing and the spec's "nothing has moved yet" opener would fail against
-# the funds the first run landed. The evidence lives on L1, not in the handoff — this phase records
-# no marker of its own.
-EXIT_RECIPIENT="$(sed -nE 's/.*EXIT_RECIPIENT_ADDRESS = "(0x[0-9a-fA-F]+)".*/\1/p' \
-  "$SDK_DIR/test/migration/oxideStackHarness.ts")"
-[[ -n "$EXIT_RECIPIENT" ]] || die "could not read EXIT_RECIPIENT_ADDRESS from oxideStackHarness.ts"
-RECIPIENT_BAL="$(cast call "$(jq -r '.testToken' "$ASSERTED_HANDOFF")" "balanceOf(address)(uint256)" \
-  "$EXIT_RECIPIENT" --rpc-url http://localhost:8545 | awk '{print $1}')"
-if [[ "$RECIPIENT_BAL" == "$(jq -r '.exitedAmount' "$ASSERTED_HANDOFF")" ]]; then
-  log "broadcast already executed (recipient holds the grand total), skipping phase-2b"
+# the funds the first run landed. The recipient's balance is not usable evidence — the reclaim phase
+# deposits it into the v5 portal and drains the recipient back to zero.
+if jq -e '.broadcastExecutedAt' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
+  log "broadcast already executed, skipping phase-2b"
 else
 REGISTRY="$(jq -r '.registry // empty' "$BROADCAST_STACK")"
 [[ -n "$REGISTRY" && "$REGISTRY" != "null" ]] || REGISTRY="$(jq -r '.registry' "$HARNESS_DIR/state/addresses.json")"
