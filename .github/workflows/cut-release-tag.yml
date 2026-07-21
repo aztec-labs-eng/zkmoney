@@ -1,0 +1,83 @@
+# Cuts a prod release tag (v<semver>) on main via a GitHub App token, so the push
+# bypasses the tag-protection ruleset while humans stay blocked. `environment:
+# production` gates the dispatch on required reviewers. The resulting tag fires
+# deploy-backend-prod.yml.
+
+name: Cut Release Tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version tag to create (e.g. v1.2.0)"
+        required: true
+        type: string
+      target_branch:
+        description: "Branch to tag (must be main)"
+        required: true
+        default: "main"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  create-tag:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Validate target branch is main
+        run: |
+          if [ "${{ inputs.target_branch }}" != "main" ]; then
+            echo "ERROR: Tags can only be cut from the 'main' branch."
+            exit 1
+          fi
+
+      - name: Validate tag format
+        run: |
+          if [[ ! "${{ inputs.version }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: Tag must be semver with a 'v' prefix (e.g. v1.0.0)"
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ inputs.target_branch }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Validate commit ancestry
+        run: |
+          git fetch origin main
+          if git merge-base --is-ancestor HEAD origin/main; then
+            echo "HEAD is on main history."
+          else
+            echo "ERROR: The commit being tagged is not on the main branch."
+            exit 1
+          fi
+
+      - name: Create and push tag
+        run: |
+          TAG_NAME="${{ inputs.version }}"
+
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG_NAME" >/dev/null; then
+            echo "ERROR: Tag $TAG_NAME already exists."
+            exit 1
+          fi
+
+          git config user.name "release-bot[bot]"
+          git config user.email "release-bot[bot]@users.noreply.github.com"
+
+          echo "Creating tag $TAG_NAME..."
+          git tag -a "$TAG_NAME" -m "Release $TAG_NAME"
+
+          # App-token push bypasses the tag-protection ruleset
+          git push origin "$TAG_NAME"
