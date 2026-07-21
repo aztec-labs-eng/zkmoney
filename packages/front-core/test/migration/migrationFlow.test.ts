@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
 import {
   advanceMigration,
+  MAX_DEPOSIT_ATTEMPTS,
+  MigrationStepError,
   newMigrationRecord,
+  retryMigrationRecord,
   type MigrationRecord,
   type MigrationSteps,
 } from "../../src/index.js"
@@ -38,9 +41,11 @@ function fakeSteps(over: Partial<MigrationSteps> = {}) {
   return { steps, calls }
 }
 
-const persistTo = (sink: MigrationRecord[]): ((r: MigrationRecord) => Promise<void>) => async (r) => {
-  sink.push(structuredClone(r))
-}
+const persistTo =
+  (sink: MigrationRecord[]): ((r: MigrationRecord) => Promise<void>) =>
+  async (r) => {
+    sink.push(structuredClone(r))
+  }
 
 describe("advanceMigration", () => {
   it("happy path: discovering → exiting → withdrawing → reclaiming → done", async () => {
@@ -111,26 +116,97 @@ describe("advanceMigration", () => {
   })
 
   it("reclaim already done on chain is not re-run", async () => {
-    const { steps, calls } = fakeSteps({ async reclaimed() {
-      return true
-    } })
-    const out = await advanceMigration(newMigrationRecord("m4", 4, clock()), steps, persistTo([]), clock)
+    const { steps, calls } = fakeSteps({
+      async reclaimed() {
+        return true
+      },
+    })
+    const out = await advanceMigration(
+      newMigrationRecord("m4", 4, clock()),
+      steps,
+      persistTo([]),
+      clock,
+    )
     expect(out.phase).toBe("done")
     expect(calls).not.toContain("reclaim")
   })
 
   it("a throwing step terminalizes to failed with the message; no later steps run", async () => {
-    const { steps, calls } = fakeSteps({ async submitWithdrawal(): Promise<{ exitTxRef: string }> {
-      throw new Error("L1 revert")
-    } })
+    const { steps, calls } = fakeSteps({
+      async submitWithdrawal(): Promise<{ exitTxRef: string }> {
+        throw new Error("L1 revert")
+      },
+    })
     const saved: MigrationRecord[] = []
-    const out = await advanceMigration(newMigrationRecord("m5", 4, clock()), steps, persistTo(saved), clock)
+    const out = await advanceMigration(
+      newMigrationRecord("m5", 4, clock()),
+      steps,
+      persistTo(saved),
+      clock,
+    )
     expect(out.phase).toBe("failed")
     expect(out.error).toBe("L1 revert")
     expect(calls).not.toContain("reclaim")
     // failed is persisted with an endTime stamp
     expect(saved.at(-1)?.phase).toBe("failed")
     expect(saved.at(-1)?.endTime).toBeGreaterThan(0)
+  })
+
+  it("buildExit residuals + depositAttempts merge onto the record and survive to done (R12)", async () => {
+    const residuals = [{ sipaAddress: "0xsipa1", reason: "missing-message-secret" }]
+    const depositAttempts = { "0xsipa2:7": MAX_DEPOSIT_ATTEMPTS }
+    const { steps } = fakeSteps({
+      async buildExit() {
+        return { amount: "100", freezeBlock: 42, residuals, depositAttempts }
+      },
+    })
+    const saved: MigrationRecord[] = []
+    const out = await advanceMigration(
+      newMigrationRecord("m7", 4, clock()),
+      steps,
+      persistTo(saved),
+      clock,
+    )
+    expect(out.phase).toBe("done")
+    expect(out.residuals).toEqual(residuals)
+    expect(out.depositAttempts).toEqual(depositAttempts)
+    // done-with-residual: the terminal persisted record names the residual, never log-only.
+    expect(saved.at(-1)?.residuals).toEqual(residuals)
+  })
+
+  it("a MigrationStepError recordPatch lands on the failed record; retry preserves it (R7)", async () => {
+    const { steps } = fakeSteps({
+      async buildExit(): Promise<{ amount: string; freezeBlock: number }> {
+        throw new MigrationStepError("deposit 0xsipa:3 transient", {
+          depositAttempts: { "0xsipa:3": 1 },
+        })
+      },
+    })
+    const out = await advanceMigration(
+      newMigrationRecord("m8", 4, clock()),
+      steps,
+      persistTo([]),
+      clock,
+    )
+    expect(out.phase).toBe("failed")
+    expect(out.error).toBe("deposit 0xsipa:3 transient")
+    expect(out.depositAttempts).toEqual({ "0xsipa:3": 1 })
+    // Rewind for retry keeps the attempt count — the bound accumulates across runs.
+    const retried = retryMigrationRecord(out)
+    expect(retried.phase).toBe("exiting")
+    expect(retried.depositAttempts).toEqual({ "0xsipa:3": 1 })
+  })
+
+  it("a plain (non-step) error terminalizes without touching attempt state", async () => {
+    const { steps } = fakeSteps({
+      async buildExit(): Promise<{ amount: string; freezeBlock: number }> {
+        throw new Error("rpc down")
+      },
+    })
+    const start = { ...newMigrationRecord("m9", 4, clock()), depositAttempts: { "0xsipa:3": 2 } }
+    const out = await advanceMigration(start, steps, persistTo([]), clock)
+    expect(out.phase).toBe("failed")
+    expect(out.depositAttempts).toEqual({ "0xsipa:3": 2 })
   })
 
   it("KTD3: the persisted record never carries portal / recipient / L1 asset", async () => {

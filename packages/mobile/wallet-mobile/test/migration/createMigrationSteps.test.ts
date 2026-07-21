@@ -3,7 +3,9 @@ import {
   advanceMigration,
   clearGenerationStacks,
   getGenerationStack,
+  MAX_DEPOSIT_ATTEMPTS,
   newMigrationRecord,
+  retryMigrationRecord,
   type MigrationRecord,
 } from "@obsidion/front-core"
 import {
@@ -233,11 +235,7 @@ describe("createMigrationSteps — escrow exit units", () => {
 
   // AE1: account 100 + two escrows of 10 — record amount is the raw aggregate "120".
   it("aggregates account + escrow amounts into the record total (AE1)", async () => {
-    const { prover } = unitProver([
-      accountOutcome({ amount: "100" }),
-      escrow("0xa"),
-      escrow("0xb"),
-    ])
+    const { prover } = unitProver([accountOutcome({ amount: "100" }), escrow("0xa"), escrow("0xb")])
     const s = steps({ prover })
     expect((await s.buildExit(rec())).amount).toBe("120")
   })
@@ -381,20 +379,212 @@ describe("createMigrationSteps — escrow exit units", () => {
   })
 })
 
+describe("createMigrationSteps — deposit exit units", () => {
+  beforeEach(() => clearGenerationStacks())
+
+  /** Stateful multi-unit fake (same shape as the escrow suite's unitProver). */
+  function unitProver(initial: MobileV4UnitOutcome[], over: Partial<MobileV4Prover> = {}) {
+    const outcomes = initial.map((o) => ({ ...o }))
+    const exited = () => outcomes.filter((o) => o.outcome === "exited")
+    const noteCount = exited().filter((o) => !o.landed).length
+    const submitWithdrawal = vi.fn(async () => {
+      for (const o of exited()) o.landed = true
+      return "0x" + "77".repeat(32)
+    })
+    const buildProof = vi.fn(async () => ({
+      amount: 70n,
+      proof: new Uint8Array([0xab]),
+      nullifiers: [{ toString: () => "0x" + "66".repeat(32) }],
+      signature: { toString: () => "0x" + "88".repeat(65) },
+    }))
+    const prover = mockProver({
+      enumerateFrozenNotes: async () => ({ noteCount, totalAmount: "0" }),
+      unitOutcomes: async () => outcomes.map((o) => ({ ...o })),
+      withdrawalLanded: async () => exited().length > 0 && exited().every((o) => o.landed),
+      submitWithdrawal,
+      buildProof,
+      ...over,
+    })
+    return { prover, submitWithdrawal, buildProof }
+  }
+
+  const deposit = (key: string, over: Partial<MobileV4UnitOutcome> = {}): MobileV4UnitOutcome => ({
+    key,
+    kind: "deposit",
+    outcome: "exited",
+    amount: "70",
+    landed: false,
+    ...over,
+  })
+
+  const drive = (s: ReturnType<typeof steps>, record = rec()) =>
+    advanceMigration(
+      record,
+      s,
+      async () => {},
+      () => 0,
+    )
+
+  // an already-claimed deposit is a benign drop — excluded from the amount, run completes.
+  it("already-claimed deposit → done with the deposit excluded from the amount", async () => {
+    const { prover } = unitProver([
+      accountOutcome({ amount: "500" }),
+      deposit("0xsipa:5", { outcome: "empty", reason: "already-claimed" }),
+    ])
+    const final = await drive(steps({ prover }))
+    expect(final.phase).toBe("done")
+    expect(final.amount).toBe("500")
+  })
+
+  it("an all-benign run still completes at amount 0 (no false full-recovery)", async () => {
+    const { prover, submitWithdrawal } = unitProver([
+      deposit("0xsipa:5", { outcome: "empty", reason: "already-claimed" }),
+    ])
+    const final = await drive(steps({ prover }))
+    expect(final.phase).toBe("done")
+    expect(final.amount).toBe("0")
+    expect(submitWithdrawal).not.toHaveBeenCalled()
+  })
+
+  // a transient deposit terminalizes (retry path) and counts the attempt on the record.
+  it("transient deposit → failed with the attempt counted; retry re-attempts", async () => {
+    const { prover } = unitProver([
+      accountOutcome(),
+      deposit("0xdead:1", { outcome: "empty", reason: "transient" }),
+    ])
+    const s = steps({ prover })
+    const failed = await drive(s)
+    expect(failed.phase).toBe("failed")
+    expect(failed.failedFrom).toBe("exiting")
+    expect(failed.depositAttempts).toEqual({ "0xdead:1": 1 })
+    const retried = await drive(s, retryMigrationRecord(failed))
+    expect(retried.phase).toBe("failed")
+    expect(retried.depositAttempts).toEqual({ "0xdead:1": 2 })
+  })
+
+  // FAIL-CLOSED: anything outside the closed outcome shape terminalizes — never drop, never done.
+  it.each([
+    [{ key: "account", kind: "account", outcome: "partially-exited", amount: "5", landed: false }],
+    [
+      {
+        key: "0xs:1",
+        kind: "deposit",
+        outcome: "empty",
+        reason: "shrug",
+        amount: "5",
+        landed: false,
+      },
+    ],
+    [{ key: "0xs:1", kind: "vault", outcome: "exited", amount: "5", landed: false }],
+    [
+      {
+        key: "0xs:1",
+        kind: "deposit",
+        outcome: "exited",
+        reason: "already-claimed",
+        amount: "5",
+        landed: false,
+      },
+    ],
+    [
+      {
+        key: "account",
+        kind: "account",
+        outcome: "exited",
+        reason: "already-claimed",
+        amount: "5",
+        landed: false,
+      },
+    ],
+  ])("unrecognized outcome shape %j → terminalizes", async (bad) => {
+    const { prover } = unitProver([accountOutcome(), bad as unknown as MobileV4UnitOutcome])
+    const final = await drive(steps({ prover }))
+    expect(final.phase).toBe("failed")
+  })
+
+  // A transient misreported as the only (empty) unit must not complete at amount 0.
+  it("transient-only run terminalizes instead of completing at amount 0", async () => {
+    const { prover } = unitProver([deposit("0xdead:1", { outcome: "empty", reason: "transient" })])
+    const final = await drive(steps({ prover }))
+    expect(final.phase).toBe("failed")
+  })
+
+  // R7 escape: at the bound the deposit converts to a named record residual and the run proceeds.
+  it("deposit at MAX attempts → converts to residual, run completes done-with-residual", async () => {
+    const { prover } = unitProver([
+      accountOutcome({ amount: "100" }),
+      deposit("0xdead:1", { outcome: "empty", reason: "transient" }),
+    ])
+    const start = { ...rec(), depositAttempts: { "0xdead:1": MAX_DEPOSIT_ATTEMPTS } }
+    const final = await drive(steps({ prover }), start)
+    expect(final.phase).toBe("done")
+    expect(final.amount).toBe("100")
+    expect(final.residuals).toEqual([{ sipaAddress: "0xdead", reason: "max-attempts" }])
+  })
+
+  // Deposit-only run proves during exiting (deposits fold into noteCount realm-side).
+  it("deposit-only run proves and completes with the deposit amount", async () => {
+    const markMigrated = vi.fn(async () => true)
+    const { prover, buildProof, submitWithdrawal } = unitProver([
+      accountOutcome({ outcome: "empty", amount: "0" }),
+      deposit("0xsipa:5"),
+    ])
+    const final = await drive(steps({ prover, markMigrated }))
+    expect(final.phase).toBe("done")
+    expect(final.amount).toBe("70")
+    expect(buildProof).toHaveBeenCalled()
+    expect(submitWithdrawal).toHaveBeenCalledTimes(1)
+    // R15 regression: deposit units have no row — only escrow units ever flip.
+    expect(markMigrated).not.toHaveBeenCalled()
+  })
+
+  // Enumeration residuals (e.g. missing-message-secret) land on the record, visibly.
+  it("enumeration residuals surface on the done record", async () => {
+    const { prover } = unitProver([accountOutcome()])
+    const s = steps({
+      prover,
+      getDepositCandidates: async () => ({
+        residuals: [{ sipaAddress: "0xres", reason: "missing-message-secret" }],
+      }),
+    })
+    const final = await drive(s)
+    expect(final.phase).toBe("done")
+    expect(final.residuals).toEqual([{ sipaAddress: "0xres", reason: "missing-message-secret" }])
+  })
+
+  // Resume at withdrawing with the deposit already landed: no re-submit, no flip, walks to done.
+  it("landed deposit resume walks through withdrawing without re-submitting", async () => {
+    const markMigrated = vi.fn(async () => true)
+    const { prover, submitWithdrawal } = unitProver([deposit("0xsipa:5", { landed: true })])
+    const resumed: MigrationRecord = {
+      ...rec(),
+      phase: "withdrawing",
+      amount: "70",
+      freezeBlock: 99,
+    }
+    const final = await drive(steps({ prover, markMigrated }), resumed)
+    expect(final.phase).toBe("done")
+    expect(submitWithdrawal).not.toHaveBeenCalled()
+    expect(markMigrated).not.toHaveBeenCalled()
+  })
+})
+
 describe("humanizeEscrowError", () => {
   it("rewrites a runtime escrow failure with the row's human label", async () => {
     const out = await humanizeEscrowError(
       "v4 exit: paylink 0x12345678…: parse failed",
       async () => "to bob ($25)",
     )
-    expect(out).toBe("Couldn't migrate the paylink to bob ($25). Tap retry to try again. (0x12345678…)")
+    expect(out).toBe(
+      "Couldn't migrate the paylink to bob ($25). Tap retry to try again. (0x12345678…)",
+    )
   })
 
   it("passes non-escrow errors and unknown rows through verbatim", async () => {
     expect(await humanizeEscrowError("rpc down", async () => "to bob")).toBe("rpc down")
-    expect(
-      await humanizeEscrowError("v4 exit: paylink 0x12345678…: boom", async () => null),
-    ).toBe("v4 exit: paylink 0x12345678…: boom")
+    expect(await humanizeEscrowError("v4 exit: paylink 0x12345678…: boom", async () => null)).toBe(
+      "v4 exit: paylink 0x12345678…: boom",
+    )
     expect(await humanizeEscrowError("v4 exit: paylink 0x12345678…: boom", undefined)).toBe(
       "v4 exit: paylink 0x12345678…: boom",
     )

@@ -23,6 +23,32 @@ export type MigrationPhase =
 
 export const MIGRATION_TERMINAL_PHASES: ReadonlySet<MigrationPhase> = new Set(["done", "failed"])
 
+/** Non-benign deposit failures tolerated per deposit key before it converts to a residual. */
+export const MAX_DEPOSIT_ATTEMPTS = 3
+
+/** A deposit that could not be exited, named on the record (done-with-residual, never log-only). */
+export interface MigrationResidual {
+  sipaAddress: string
+  reason: string
+}
+
+/**
+ * A step failure that must also patch the persisted record (e.g. incremented deposit
+ * attempt counts) — `advanceMigration` merges `recordPatch` into the failed record.
+ */
+export class MigrationStepError extends Error {
+  readonly recordPatch?: Pick<MigrationRecord, "depositAttempts" | "residuals">
+
+  constructor(
+    message: string,
+    recordPatch?: Pick<MigrationRecord, "depositAttempts" | "residuals">,
+  ) {
+    super(message)
+    this.name = "MigrationStepError"
+    this.recordPatch = recordPatch
+  }
+}
+
 /**
  * Persisted migration progress. Deliberately carries only non-security-critical
  * markers — portal / recipient / L1 asset are absent by design.
@@ -43,6 +69,10 @@ export interface MigrationRecord {
   error?: string
   /** The phase that threw (set alongside phase === "failed") — where retry resumes. */
   failedFrom?: MigrationPhase
+  /** Named unrecoverable deposit residuals — visible on a done record. */
+  residuals?: MigrationResidual[]
+  /** Per-deposit-key non-benign failure counts — the bounded-attempts escape. */
+  depositAttempts?: Record<string, number>
   startTime: number
   phaseEnteredAt: number
   endTime?: number
@@ -57,8 +87,13 @@ export interface MigrationRecord {
  * `*Landed` reconcilers read chain state for the resume path.
  */
 export interface MigrationSteps {
-  /** Build the escape-door proof; returns the aggregate. Read-only vs L1. */
-  buildExit(record: MigrationRecord): Promise<{ amount: string; freezeBlock: number }>
+  /** Build the escape-door proof; returns the aggregate plus any residual/attempt state. Read-only vs L1. */
+  buildExit(record: MigrationRecord): Promise<{
+    amount: string
+    freezeBlock: number
+    residuals?: MigrationResidual[]
+    depositAttempts?: Record<string, number>
+  }>
   /** Chain check: has the L1 withdrawal for this record already landed? */
   withdrawalLanded(record: MigrationRecord): Promise<boolean>
   /** Broadcast the exit to L1; returns the tx reference. Non-idempotent. */
@@ -73,7 +108,11 @@ export interface MigrationSteps {
 export type PersistMigration = (record: MigrationRecord) => Promise<void>
 
 /** Fresh record at the start of a migration. `now` is injected for determinism. */
-export function newMigrationRecord(localId: string, rollupVersion: number, now: number): MigrationRecord {
+export function newMigrationRecord(
+  localId: string,
+  rollupVersion: number,
+  now: number,
+): MigrationRecord {
   return { localId, rollupVersion, phase: "discovering", startTime: now, phaseEnteredAt: now }
 }
 
@@ -121,8 +160,19 @@ export async function advanceMigration(
           break
         case "exiting": {
           // Read-only vs L1 until submit — re-running after a kill here is safe.
-          const { amount, freezeBlock } = await steps.buildExit(r)
-          r = await enter({ ...r, amount, freezeBlock }, "withdrawing", persist, clock())
+          const { amount, freezeBlock, residuals, depositAttempts } = await steps.buildExit(r)
+          r = await enter(
+            {
+              ...r,
+              amount,
+              freezeBlock,
+              ...(residuals ? { residuals } : {}),
+              ...(depositAttempts ? { depositAttempts } : {}),
+            },
+            "withdrawing",
+            persist,
+            clock(),
+          )
           break
         }
         case "withdrawing": {
@@ -144,7 +194,13 @@ export async function advanceMigration(
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    r = await enter({ ...r, error: message, failedFrom: r.phase }, "failed", persist, clock())
+    const patch = err instanceof MigrationStepError ? err.recordPatch : undefined
+    r = await enter(
+      { ...r, ...patch, error: message, failedFrom: r.phase },
+      "failed",
+      persist,
+      clock(),
+    )
   }
   return r
 }

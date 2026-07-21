@@ -19,7 +19,10 @@ import {
   makeV4GenerationStack,
   registerGenerationStack,
   getGenerationStack,
+  MAX_DEPOSIT_ATTEMPTS,
+  MigrationStepError,
   type MigrationRecord,
+  type MigrationResidual,
   type MigrationSteps,
 } from "@obsidion/front-core"
 import type { ExitBundleRequest, ExitBundleResult } from "@obsidion/core/types"
@@ -49,6 +52,38 @@ export interface CreateMigrationStepsArgs {
    * feeds the user-facing failure copy. The raw tx hash stays in the logged error.
    */
   describePaylink?: (txHashPrefix: string) => Promise<string | null>
+  /**
+   * Deposit-exit enumeration (front-core enumerateDepositExitCandidates bound at the
+   * wiring site; the same source feeds the prover's candidates). Its residuals land on
+   * the record — visible done-with-residual, never log-only.
+   */
+  getDepositCandidates?: () => Promise<{ residuals: MigrationResidual[] }>
+}
+
+// FAIL-CLOSED (the frozen realm is integrity-untrusted): only exact matches to the closed
+// outcome enum are consumed. A reason is only valid on an empty deposit unit. Anything
+// unrecognized terminalizes — the fail-safe direction is retry, never drop, never done.
+const UNIT_KINDS = new Set(["account", "escrow", "deposit"])
+const UNIT_OUTCOMES = new Set(["exited", "empty"])
+const UNIT_REASONS = new Set(["already-claimed", "transient"])
+
+function validateOutcomes(outcomes: MobileV4UnitOutcome[]): MobileV4UnitOutcome[] {
+  for (const o of outcomes) {
+    const reasonOk =
+      o.reason === undefined ||
+      (UNIT_REASONS.has(o.reason) && o.kind === "deposit" && o.outcome === "empty")
+    if (!UNIT_KINDS.has(o.kind) || !UNIT_OUTCOMES.has(o.outcome) || !reasonOk) {
+      throw new Error(
+        `v4 exit: unrecognized unit outcome (key=${o.key} kind=${o.kind} outcome=${o.outcome} reason=${o.reason}) — refusing to proceed`,
+      )
+    }
+  }
+  return outcomes
+}
+
+/** Escaped = a transient deposit whose attempt count reached the bound (rides as a residual). */
+function isEscaped(o: MobileV4UnitOutcome, attempts: Record<string, number> | undefined): boolean {
+  return o.reason === "transient" && (attempts?.[o.key] ?? 0) >= MAX_DEPOSIT_ATTEMPTS
 }
 
 // The runtime names a failing escrow unit by its row-txHash short-form (never the link).
@@ -84,6 +119,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
     afterExit,
     markMigrated,
     describePaylink,
+    getDepositCandidates,
   } = args
 
   // Register the frozen stack lazily; getGenerationStack wraps it fail-closed.
@@ -103,7 +139,9 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
   }
 
   // Escrow errors reach the record's user-visible `error` — humanize them once here.
+  // A MigrationStepError passes through intact: its recordPatch must reach advanceMigration.
   async function rethrowHumanized(err: unknown): Promise<never> {
+    if (err instanceof MigrationStepError) throw err
     const message = err instanceof Error ? err.message : String(err)
     throw new Error(await humanizeEscrowError(message, describePaylink))
   }
@@ -118,13 +156,21 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       try {
         await markMigrated(o.key)
       } catch (err) {
-        console.warn(`[MigrationExit] migrated flip failed for row ${o.key} (re-asserted next pass):`, err)
+        console.warn(
+          `[MigrationExit] migrated flip failed for row ${o.key} (re-asserted next pass):`,
+          err,
+        )
       }
     }
   }
 
   return {
-    async buildExit(_record: MigrationRecord): Promise<{ amount: string; freezeBlock: number }> {
+    async buildExit(record: MigrationRecord): Promise<{
+      amount: string
+      freezeBlock: number
+      residuals?: MigrationResidual[]
+      depositAttempts?: Record<string, number>
+    }> {
       return withFrozenToolchain(async () => {
         try {
           const stack = getGenerationStack(frozenVersion)
@@ -133,15 +179,50 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
           const freezeBlock = await stack.syncToFreeze()
           console.log(`[MigrationExit] freezeBlock=${freezeBlock}; enumerating exit units…`)
           const enumeration = await stack.enumerateFrozenNotes()
-          const outcomes = await prover.unitOutcomes()
+          const outcomes = validateOutcomes(await prover.unitOutcomes())
           console.log(
             `[MigrationExit] ${outcomes.length} unit(s): ` +
-              outcomes.map((o) => `${o.key.slice(0, 10)}=${o.outcome}${o.landed ? "/landed" : ""}`).join(" "),
+              outcomes
+                .map((o) => `${o.key.slice(0, 10)}=${o.outcome}${o.landed ? "/landed" : ""}`)
+                .join(" "),
           )
+          // Enumeration residuals (e.g. missing-message-secret) ride the record, not just logs.
+          const residuals: MigrationResidual[] = getDepositCandidates
+            ? [...(await getDepositCandidates()).residuals]
+            : []
+          // Bounded attempts: a transient deposit counts an attempt and terminalizes (retry);
+          // at the bound it converts to a named residual and the run proceeds without it.
+          // Counts are never reset, so the conversion is idempotent across re-runs.
+          const attempts = { ...(record.depositAttempts ?? {}) }
+          const retryKeys: string[] = []
+          for (const o of outcomes) {
+            if (o.reason !== "transient") continue
+            const n = attempts[o.key] ?? 0
+            if (n >= MAX_DEPOSIT_ATTEMPTS) {
+              residuals.push({ sipaAddress: o.key.split(":")[0], reason: "max-attempts" })
+            } else {
+              attempts[o.key] = n + 1
+              retryKeys.push(o.key)
+            }
+          }
+          if (retryKeys.length > 0) {
+            throw new MigrationStepError(
+              `v4 exit: deposit unit(s) ${retryKeys.join(", ")} failed transiently — tap retry`,
+              { depositAttempts: attempts },
+            )
+          }
+          const extras = {
+            ...(residuals.length > 0 ? { residuals } : {}),
+            ...(Object.keys(attempts).length > 0 ? { depositAttempts: attempts } : {}),
+          }
           // R12: nothing exitable anywhere — complete with amount 0, no proofs, no L1 txs.
+          // Benign (already-claimed) and escaped deposits are empty and complete the same way;
+          // their value is never claimed by the amount.
           if (outcomes.every((o) => o.outcome === "empty")) {
-            console.log("[MigrationExit] nothing to exit (all units empty) — completing with amount 0")
-            return { amount: "0", freezeBlock }
+            console.log(
+              "[MigrationExit] nothing to exit (all units empty) — completing with amount 0",
+            )
+            return { amount: "0", freezeBlock, ...extras }
           }
           // R13: the record total is the raw in-realm candidate-sum across exited units —
           // stable across landings, so a resume never zeroes an already-set amount.
@@ -164,7 +245,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
           } else {
             console.log("[MigrationExit] every exited unit already landed — nothing to prove")
           }
-          return { amount, freezeBlock }
+          return { amount, freezeBlock, ...extras }
         } catch (err) {
           console.error("[MigrationExit] buildExit failed:", err)
           if (err instanceof Error && err.stack) console.error("[MigrationExit] stack:", err.stack)
@@ -180,10 +261,21 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
     // filters to exited-and-landed units off a live per-unit read, so a partial-landing
     // resume (some units landed, a sibling still failing → aggregate false) still flips the
     // landed rows. This is the only flip pass the machine runs before it leaves withdrawing.
-    async withdrawalLanded(_record: MigrationRecord): Promise<boolean> {
+    async withdrawalLanded(record: MigrationRecord): Promise<boolean> {
       return withFrozenToolchain(async () => {
         try {
-          const outcomes = await prover.unitOutcomes()
+          const outcomes = validateOutcomes(await prover.unitOutcomes())
+          // An un-escaped transient must never read as empty here either (fail-safe = retry).
+          const stuck = outcomes.filter(
+            (o) => o.reason === "transient" && !isEscaped(o, record.depositAttempts),
+          )
+          if (stuck.length > 0) {
+            throw new Error(
+              `v4 exit: deposit unit(s) ${stuck
+                .map((o) => o.key)
+                .join(", ")} failed transiently — tap retry`,
+            )
+          }
           if (outcomes.every((o) => o.outcome === "empty")) return true
           await flipLandedRows(outcomes)
           return prover.withdrawalLanded()

@@ -31,9 +31,7 @@ export {
   RequestDecodeError,
   RequestEncodeError,
 } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
-export type {
-  RequestInlinePacket,
-} from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
+export type { RequestInlinePacket } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
 
 // Serverless connect-back retry outbox (pure storage + flusher).
 export {
@@ -118,10 +116,13 @@ export {
   newMigrationRecord,
   retryMigrationRecord,
   MIGRATION_TERMINAL_PHASES,
+  MAX_DEPOSIT_ATTEMPTS,
+  MigrationStepError,
 } from "../../../../front-core/src/core/migration/migrationFlow"
 export type {
   MigrationPhase,
   MigrationRecord,
+  MigrationResidual,
   MigrationSteps,
   PersistMigration,
 } from "../../../../front-core/src/core/migration/migrationFlow"

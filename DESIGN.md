@@ -867,10 +867,21 @@ and reports the migratable frozen set; `migrationCtaState` maps that to the prom
 probe failure a distinct re-checkable `unknown` rather than folding it into "nothing to migrate". The
 migration itself is a resumable phase machine (`migrationFlow.ts` — `advanceMigration`) that survives
 a kill across the minutes-long L1 legs: it persists only progress markers (phase, freeze block,
-amount, the withdrawal tx ref) — never portal/recipient/L1-asset (KTD3, re-derived from chain on
+amount, the withdrawal tx ref, plus named deposit residuals and per-deposit-key attempt counts) —
+never portal/recipient/L1-asset (KTD3, re-derived from chain on
 resume) — and reconciles the L1 withdrawal against chain before re-submitting, so a kill mid-broadcast
 cannot double-spend. Production backs `persist` with the same `RecordStorage` kernel as the bridge
-`WithdrawalStorage`. The `sdk-mobile-v4`-backed v4 exit is proven end-to-end through this seam by the
+`WithdrawalStorage`. Frozen swept-deposit units ride the same machine: the host step layer consumes the
+realm's per-unit outcomes FAIL-CLOSED (the frozen realm is integrity-untrusted, so only an exact match to
+the closed kind/outcome/reason enum is consumed — an `empty`/`already-claimed` deposit is the sole benign
+drop, excluded from the amount; anything unrecognized terminalizes for retry, never drop, never done). A
+`transient` deposit failure counts an attempt on the record and terminalizes; at `MAX_DEPOSIT_ATTEMPTS`
+the next run converts that deposit to a named record residual (`{sipaAddress, reason}`) and proceeds —
+done-with-residual is visible on the persisted record, never log-only, and enumeration residuals
+(missing-message-secret) land there the same way. The wiring (`depositExitDeps.ts`) binds front-core's
+`enumerateDepositExitCandidates` over the frozen band's portal + a viem Inbox `MessageSent` reader (inbox
+address from the frozen node's info), and one bound source feeds both seams: candidates → the v4 prover
+boot, the full enumeration → `createMigrationSteps`. The `sdk-mobile-v4`-backed v4 exit is proven end-to-end through this seam by the
 dual-rollup harness (`run-migration-tests.sh`), which drives the real v4 UltraHonk exit through
 `makeV4GenerationStack`. The mobile surface (`wallet-mobile/src/migration/` — `MigrationFlowProvider`
 + `useMigrationDetection` + `MigrationProgressOverlay`, and the SwiftUI `NativeMigrationPrompt` screen)
