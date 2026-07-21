@@ -409,7 +409,7 @@ describe("createMigrationSteps — escrow exit units", () => {
     })
     const { prover } = unitProver([escrow("0xa", { landed: true })])
     const s = steps({ prover, markMigrated })
-    await expect(s.withdrawalLanded(rec())).resolves.toBe(true)
+    await expect(s.withdrawalLanded(rec())).resolves.toMatchObject({ landed: true })
   })
 
   // Flip-liveness (review finding): a landed escrow row flips even when a sibling unit is
@@ -428,7 +428,7 @@ describe("createMigrationSteps — escrow exit units", () => {
     })
     const s = steps({ prover, markMigrated })
     const landed = await s.withdrawalLanded(rec())
-    expect(landed).toBe(false)
+    expect(landed).toMatchObject({ landed: false })
     // The landed escrow flips; the pending one and the account do not.
     expect(markMigrated.mock.calls.map((c) => c[0])).toEqual(["0xlanded"])
   })
@@ -484,9 +484,23 @@ describe("createMigrationSteps — deposit exit units", () => {
     const outcomes = initial.map((o) => ({ ...o }))
     const exited = () => outcomes.filter((o) => o.outcome === "exited")
     const noteCount = exited().filter((o) => !o.landed).length
-    const submitWithdrawal = vi.fn(async () => {
-      for (const o of exited()) o.landed = true
-      return "0x" + "77".repeat(32)
+    // The publish path is `nextExitPayload` + the injected `broadcastOperation` — a unit lands
+    // when its operation goes out, honouring the caller's skip gate exactly as the real seam does.
+    const nextExitPayload = vi.fn(async (req?: { skipUnitKeys?: string[] }) => {
+      const skip = new Set(req?.skipUnitKeys ?? [])
+      const unit = exited().find((o) => !o.landed && !skip.has(o.key))
+      return unit ? { ...PAYLOAD, unitKey: unit.key, amount: unit.amount } : null
+    })
+    const broadcastOperation = vi.fn(async (payload: typeof PAYLOAD) => {
+      const unit = outcomes.find((o) => o.key === payload.unitKey)
+      if (unit) unit.landed = true
+      return {
+        unitKey: payload.unitKey,
+        batch: payload.batch,
+        operationId: OPERATION_ID,
+        broadcastAtL2Block: 1234,
+        nullifiers: payload.nullifiers,
+      }
     })
     const buildProof = vi.fn(async () => ({
       amount: 70n,
@@ -498,11 +512,11 @@ describe("createMigrationSteps — deposit exit units", () => {
       enumerateFrozenNotes: async () => ({ noteCount, totalAmount: "0" }),
       unitOutcomes: async () => outcomes.map((o) => ({ ...o })),
       withdrawalLanded: async () => exited().length > 0 && exited().every((o) => o.landed),
-      submitWithdrawal,
+      nextExitPayload,
       buildProof,
       ...over,
     })
-    return { prover, submitWithdrawal, buildProof }
+    return { prover, broadcastOperation, nextExitPayload, buildProof }
   }
 
   const deposit = (key: string, over: Partial<MobileV4UnitOutcome> = {}): MobileV4UnitOutcome => ({
@@ -524,23 +538,23 @@ describe("createMigrationSteps — deposit exit units", () => {
 
   // an already-claimed deposit is a benign drop — excluded from the amount, run completes.
   it("already-claimed deposit → done with the deposit excluded from the amount", async () => {
-    const { prover } = unitProver([
+    const { prover, broadcastOperation } = unitProver([
       accountOutcome({ amount: "500" }),
       deposit("0xsipa:5", { outcome: "empty", reason: "already-claimed" }),
     ])
-    const final = await drive(steps({ prover }))
+    const final = await drive(steps({ prover, broadcastOperation }))
     expect(final.phase).toBe("done")
     expect(final.amount).toBe("500")
   })
 
   it("an all-benign run still completes at amount 0 (no false full-recovery)", async () => {
-    const { prover, submitWithdrawal } = unitProver([
+    const { prover, broadcastOperation } = unitProver([
       deposit("0xsipa:5", { outcome: "empty", reason: "already-claimed" }),
     ])
-    const final = await drive(steps({ prover }))
+    const final = await drive(steps({ prover, broadcastOperation }))
     expect(final.phase).toBe("done")
     expect(final.amount).toBe("0")
-    expect(submitWithdrawal).not.toHaveBeenCalled()
+    expect(broadcastOperation).not.toHaveBeenCalled()
   })
 
   // a transient deposit terminalizes (retry path) and counts the attempt on the record.
@@ -608,21 +622,20 @@ describe("createMigrationSteps — deposit exit units", () => {
 
   // R7 escape: at the bound the deposit converts to a named record residual and the run proceeds.
   it("deposit at MAX attempts → converts to residual, run completes done-with-residual", async () => {
-    const { prover } = unitProver([
+    const { prover, broadcastOperation } = unitProver([
       accountOutcome({ amount: "100" }),
       deposit("0xdead:1", { outcome: "empty", reason: "transient" }),
     ])
     const start = { ...rec(), depositAttempts: { "0xdead:1": MAX_DEPOSIT_ATTEMPTS } }
-    const final = await drive(steps({ prover }), start)
+    const final = await drive(steps({ prover, broadcastOperation }), start)
     expect(final.phase).toBe("done")
     expect(final.amount).toBe("100")
     expect(final.residuals).toEqual([{ sipaAddress: "0xdead", reason: "max-attempts" }])
   })
 
   // Real timing: at enumeration a deposit is unclassified (noteCount counts it), classification
-  // happens during the prove, and an all-masked round throws the realm's sentinel. The host must
-  // swallow it and read the reason from the POST-proof outcomes — the path the earlier fakes,
-  // which pre-masked noteCount, never exercised (and which hid the dead bounded-attempts seam).
+  // happens during the prove, and an all-masked round throws the realm's sentinel. The host
+  // swallows it and reads the reason from the POST-proof outcomes.
   const SENTINEL = "v4 exit: no un-landed notes to prove — nothing to exit this round"
 
   it("prove-first: sentinel throw + post-proof transient increments the attempt", async () => {
@@ -669,24 +682,25 @@ describe("createMigrationSteps — deposit exit units", () => {
   // Deposit-only run proves during exiting (deposits fold into noteCount realm-side).
   it("deposit-only run proves and completes with the deposit amount", async () => {
     const markMigrated = vi.fn(async () => true)
-    const { prover, buildProof, submitWithdrawal } = unitProver([
+    const { prover, buildProof, broadcastOperation } = unitProver([
       accountOutcome({ outcome: "empty", amount: "0" }),
       deposit("0xsipa:5"),
     ])
-    const final = await drive(steps({ prover, markMigrated }))
+    const final = await drive(steps({ prover, broadcastOperation, markMigrated }))
     expect(final.phase).toBe("done")
     expect(final.amount).toBe("70")
     expect(buildProof).toHaveBeenCalled()
-    expect(submitWithdrawal).toHaveBeenCalledTimes(1)
+    expect(broadcastOperation).toHaveBeenCalledTimes(1)
     // R15 regression: deposit units have no row — only escrow units ever flip.
     expect(markMigrated).not.toHaveBeenCalled()
   })
 
   // Enumeration residuals (e.g. missing-message-secret) land on the record, visibly.
   it("enumeration residuals surface on the done record", async () => {
-    const { prover } = unitProver([accountOutcome()])
+    const { prover, broadcastOperation } = unitProver([accountOutcome()])
     const s = steps({
       prover,
+      broadcastOperation,
       getDepositCandidates: async () => ({
         residuals: [{ sipaAddress: "0xres", reason: "missing-message-secret" }],
       }),
@@ -696,9 +710,8 @@ describe("createMigrationSteps — deposit exit units", () => {
     expect(final.residuals).toEqual([{ sipaAddress: "0xres", reason: "missing-message-secret" }])
   })
 
-  // The bounded-attempts escape must be reachable from every phase that reads unit outcomes.
-  // A transient first seen at `withdrawing` used to throw without patching the record, so its
-  // count never moved and the record retried forever.
+  // The bounded-attempts escape must be reachable from every phase that reads unit outcomes,
+  // including `withdrawing`: a transient there patches the record so its attempt count moves.
   it("transient deposit at withdrawing counts the attempt and escapes at the bound", async () => {
     const { prover } = unitProver([
       accountOutcome({ landed: true }),
@@ -721,24 +734,34 @@ describe("createMigrationSteps — deposit exit units", () => {
       expect(r.phase).toBe("failed")
       expect(r.depositAttempts).toEqual({ "0xdead:1": n })
     }
-    // At the bound the transient is escaped, so the landed account walks the record to done.
+    // At the bound the transient is escaped, so the landed account walks the record to done —
+    // carrying a residual that names the written-off deposit. `buildExit` is the only other site
+    // that writes residuals and it never runs again on this path, so without the reconcile
+    // carrying it the record would reach done silently claiming full recovery.
     const escaped = await drive(s, retryMigrationRecord(r))
     expect(escaped.phase).toBe("done")
+    expect(escaped.residuals).toEqual([{ sipaAddress: "0xdead", reason: "max-attempts" }])
+    // Idempotent: the reconcile runs on every withdrawing pass, and attempt counts never reset.
+    const again = await s.withdrawalLanded(escaped)
+    expect(again).toMatchObject({
+      residuals: [{ sipaAddress: "0xdead", reason: "max-attempts" }],
+      depositAttempts: { "0xdead:1": MAX_DEPOSIT_ATTEMPTS },
+    })
   })
 
   // Resume at withdrawing with the deposit already landed: no re-submit, no flip, walks to done.
   it("landed deposit resume walks through withdrawing without re-submitting", async () => {
     const markMigrated = vi.fn(async () => true)
-    const { prover, submitWithdrawal } = unitProver([deposit("0xsipa:5", { landed: true })])
+    const { prover, broadcastOperation } = unitProver([deposit("0xsipa:5", { landed: true })])
     const resumed: MigrationRecord = {
       ...rec(),
       phase: "withdrawing",
       amount: "70",
       freezeBlock: 99,
     }
-    const final = await drive(steps({ prover, markMigrated }), resumed)
+    const final = await drive(steps({ prover, broadcastOperation, markMigrated }), resumed)
     expect(final.phase).toBe("done")
-    expect(submitWithdrawal).not.toHaveBeenCalled()
+    expect(broadcastOperation).not.toHaveBeenCalled()
     expect(markMigrated).not.toHaveBeenCalled()
   })
 })

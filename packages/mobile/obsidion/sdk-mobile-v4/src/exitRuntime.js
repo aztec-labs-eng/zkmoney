@@ -74,12 +74,13 @@ const ARCHIVE_RESOLVE_DELAY_MS = 3_000
 // Anchor-state witnesses decay: the node serves historical world state only for a rolling
 // window (~80 blocks) behind its tip, while the freeze anchor is fixed forever. Persist each
 // witness response the first time it is fetched so a later run — after the node has pruned
-// the anchor state — can still build the proof. Only these three methods are cached; every
+// the anchor state — can still build the proof. Only these methods are cached; every
 // other read comes from the block store, which never prunes.
 const ANCHOR_WITNESS_METHODS = new Set([
   "node_getBlockHashMembershipWitness",
   "node_getLowNullifierMembershipWitness",
   "node_getNoteHashMembershipWitness",
+  "node_getNullifierMembershipWitness",
 ])
 
 /**
@@ -1008,6 +1009,18 @@ export async function createV4ExitRuntime(args) {
         }
         const { notes, nullifiers } = selectPersistedBatch(unit, rebuild.nullifiers)
         return buildBatchPayload(unit, rebuild.batch, l1Recipient, notes, nullifiers)
+      }
+
+      // A transient mask is per-ATTEMPT, and this runtime is a process-wide memo: left in place
+      // it would read empty for the rest of the process, so every retry would skip the deposit
+      // while still reporting "transient" — burning the attempt bound without ever rebuilding.
+      // Clearing it here makes a fresh round a genuine attempt. `benign` is positive on-chain
+      // evidence (claimed before the freeze) and is never retried.
+      for (const unit of all) {
+        if (unit.kind === "deposit" && unit.transient) {
+          unit.transient = false
+          unit.request = null
+        }
       }
 
       const skip = new Set(skipUnitKeys)

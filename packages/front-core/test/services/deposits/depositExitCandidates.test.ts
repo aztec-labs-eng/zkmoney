@@ -23,7 +23,10 @@ function makeRecord(patch: Partial<SIPADepositRecord>): SIPADepositRecord {
 }
 
 function makeL1Reads(
-  sweeps: Record<string, Array<{ index: bigint; amount: bigint; txHash: string; blockNumber?: bigint }>>,
+  sweeps: Record<
+    string,
+    Array<{ index: bigint; amount: bigint; txHash: string; blockNumber?: bigint }>
+  >,
   messageKeys: Record<string, string | null> = {},
 ): RefundDepositL1Reads<string> {
   return {
@@ -44,7 +47,9 @@ describe("enumerateDepositExitCandidates", () => {
     const out = await enumerateDepositExitCandidates({
       records: [makeRecord({ sipaAddress: sipa })],
       recipientL2Address: RECIPIENT,
-      l1Reads: makeL1Reads({ [sipa]: [{ index: 7n, amount: 690n, txHash: "0xt", blockNumber: 123n }] }),
+      l1Reads: makeL1Reads({
+        [sipa]: [{ index: 7n, amount: 690n, txHash: "0xt", blockNumber: 123n }],
+      }),
       buildSiblingPath,
     })
 

@@ -283,7 +283,9 @@ export class MigrationService {
     try {
       ;({ proof, finalization } = await this.buildDepositRefundProof(args))
     } catch (err) {
-      throw await DepositExitError.classifyConfirmed(err, () => this.claimNullifierIsInFrozenTree(args))
+      throw await DepositExitError.classifyConfirmed(err, () =>
+        this.claimNullifierIsInFrozenTree(args),
+      )
     }
     await this.submitDepositRefundToL1({
       l1Recipient: args.l1Recipient,
@@ -360,8 +362,13 @@ export class MigrationService {
     const portal = this.exit.portal as any
     const archive = await this.resolveFrozenArchive(portal, args.advanceChain)
     const anchorBlockHash = await (archive as any).checkpointEndBlock.hash()
-    const { computeClaimMessageHash, computeClaimMessageNullifier } = await import("@oxide/oxide-lib/hash.js")
-    const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Portal(), portal.getRollupVersion()])
+    const { computeClaimMessageHash, computeClaimMessageNullifier } = await import(
+      "@oxide/oxide-lib/hash.js"
+    )
+    const [l2Portal, rollupVersion] = await Promise.all([
+      portal.getL2Portal(),
+      portal.getRollupVersion(),
+    ])
     const messageHash = computeClaimMessageHash(
       { l1Portal: portal.address, l1ChainId: portal.getChainId(), l2Portal, rollupVersion },
       {
@@ -372,7 +379,9 @@ export class MigrationService {
       },
     )
     const claimNullifier = await computeClaimMessageNullifier(l2Portal, messageHash)
-    return Boolean(await this.params.node.getNullifierMembershipWitness(anchorBlockHash, claimNullifier))
+    return Boolean(
+      await this.params.node.getNullifierMembershipWitness(anchorBlockHash, claimNullifier),
+    )
   }
 
   /**
@@ -429,7 +438,9 @@ export class MigrationService {
     } catch (err) {
       const message = String((err as Error)?.message ?? err)
       if (!/No L1->L2 membership witness/.test(message)) {
-        throw await DepositExitError.classifyConfirmed(err, () => this.claimNullifierIsInFrozenTree(args))
+        throw await DepositExitError.classifyConfirmed(err, () =>
+          this.claimNullifierIsInFrozenTree(args),
+        )
       }
       // The frozen guard already established the message is NOT proven-absorbed; skip the
       // unprocessed flavor's messageKey guard (it would repeat the same node query).
@@ -439,7 +450,9 @@ export class MigrationService {
         return { flavor: "unprocessedDeposit", proof, finalization }
       } catch (err2) {
         // Unprocessed circuit has no claim-nullifier step: never classify as already-claimed.
-        throw err2 instanceof DepositExitError ? err2 : new DepositExitError("transient", { cause: err2 })
+        throw err2 instanceof DepositExitError
+          ? err2
+          : new DepositExitError("transient", { cause: err2 })
       }
     }
   }
@@ -471,7 +484,9 @@ export class MigrationService {
       ;({ proof, finalization } = await this.buildUnprocessedRefundProof(args))
     } catch (err) {
       // Unprocessed circuit has no claim-nullifier step: never classify as already-claimed.
-      throw err instanceof DepositExitError ? err : new DepositExitError("transient", { cause: err })
+      throw err instanceof DepositExitError
+        ? err
+        : new DepositExitError("transient", { cause: err })
     }
     await this.submitUnprocessedRefundToL1({
       l1Recipient: args.l1Recipient,
@@ -723,7 +738,10 @@ export class MigrationService {
    * works identically for an account owner or a paylink-contract owner. Read-only L1 access.
    * Portal must already be frozen (see {@link ensurePortalFrozen}).
    */
-  private async buildProofForNotes(ctx: ExitContext, args: NotesExitInputs): Promise<ExitProofOutput> {
+  private async buildProofForNotes(
+    ctx: ExitContext,
+    args: NotesExitInputs,
+  ): Promise<ExitProofOutput> {
     const { portal, teeSigner, owner, resolveSpendMetadata } = ctx
     const { node, token } = this.params
     const { notes } = args

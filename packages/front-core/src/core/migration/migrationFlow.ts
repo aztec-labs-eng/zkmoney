@@ -215,6 +215,16 @@ export interface MigrationRecord {
 }
 
 /**
+ * The landed verdict plus any record state the reconcile discovered. `buildExit` is not the only
+ * place a deposit can be written off: a transient first seen after the record left `exiting` runs
+ * its attempt bound here, and this is the channel that names the resulting residual on the record.
+ */
+export interface MigrationLandedResult
+  extends Pick<MigrationRecord, "residuals" | "depositAttempts"> {
+  landed: boolean
+}
+
+/**
  * The chain-driven step surface. Every fund-routing value (portal, recipient,
  * L1 asset) is sourced inside these steps from chain / host-held state — never
  * passed in via the persisted record. The steps wrap MigrationService:
@@ -231,7 +241,7 @@ export interface MigrationSteps {
     depositAttempts?: Record<string, number>
   }>
   /** Chain check: has the L1 withdrawal for this record already landed? */
-  withdrawalLanded(record: MigrationRecord): Promise<boolean>
+  withdrawalLanded(record: MigrationRecord): Promise<boolean | MigrationLandedResult>
   /**
    * Broadcast the next not-yet-broadcast payload and return its entry, or report that none
    * remain. One per invocation so each is independently resumable after a kill.
@@ -265,6 +275,20 @@ export function newMigrationRecord(
   now: number,
 ): MigrationRecord {
   return { localId, rollupVersion, phase: "discovering", startTime: now, phaseEnteredAt: now }
+}
+
+/** Read the landed verdict, folding any record state the reconcile handed back and persisting it. */
+async function readLanded(
+  record: MigrationRecord,
+  steps: MigrationSteps,
+  persist: PersistMigration,
+): Promise<{ landed: boolean; record: MigrationRecord }> {
+  const out = await steps.withdrawalLanded(record)
+  if (typeof out === "boolean") return { landed: out, record }
+  const { landed, ...patch } = out
+  const next = { ...record, ...patch }
+  await persist(next)
+  return { landed, record: next }
 }
 
 async function enter(
@@ -351,9 +375,13 @@ export async function advanceMigration(
         }
         case "withdrawing": {
           // Reconcile first: if everything already landed (a kill mid-broadcast), publish nothing.
-          if (await steps.withdrawalLanded(r)) {
-            r = await enter(r, "reclaiming", persist, clock())
-            break
+          {
+            const landed = await readLanded(r, steps, persist)
+            r = landed.record
+            if (landed.landed) {
+              r = await enter(r, "reclaiming", persist, clock())
+              break
+            }
           }
           const result = await steps.submitWithdrawal(r)
           if (result.kind === "broadcast-one") {
@@ -398,9 +426,13 @@ export async function advanceMigration(
           // A reconcile that moved an entry (executed, or stale and rebuildable) is progress, so
           // the pass may publish again. The guard only bars a SECOND fruitless publish attempt.
           if (JSON.stringify(operations) !== before) publishExhausted = false
-          if (await steps.withdrawalLanded(r)) {
-            r = await enter(r, "reclaiming", persist, clock())
-            break
+          {
+            const landed = await readLanded(r, steps, persist)
+            r = landed.record
+            if (landed.landed) {
+              r = await enter(r, "reclaiming", persist, clock())
+              break
+            }
           }
           // A batch landed but its unit has more slices, or an operation went stale and can be
           // rebuilt: either way there is publishable work again. Anything else rests.

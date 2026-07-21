@@ -23,7 +23,10 @@ import { resolveArchive } from "@oxide/oxide-client/archive_ref.js"
 import { MigrationService } from "../../src/services/MigrationService.js"
 import { DepositExitError } from "../../src/services/DepositExitError.js"
 
-const FAKE_ARCHIVE = { root: new Fr(42n), checkpointEndBlock: { hash: async () => "0xanchor" } } as any
+const FAKE_ARCHIVE = {
+  root: new Fr(42n),
+  checkpointEndBlock: { hash: async () => "0xanchor" },
+} as any
 const FAKE_PROOF = Buffer.from("proof")
 
 function makeFinalization() {
@@ -174,7 +177,9 @@ describe("MigrationService.exitFrozenDeposit", () => {
 
   it("an unrecognized oxide message never reaches the confirmation, let alone already-claimed", async () => {
     const { service, node } = makeService()
-    vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(new Error("some reworded oxide failure"))
+    vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(
+      new Error("some reworded oxide failure"),
+    )
 
     const err = await service.exitFrozenDeposit(depositArgs()).catch((e) => e)
     expect(err.reason).toBe("transient")

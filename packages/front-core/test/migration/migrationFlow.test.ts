@@ -214,18 +214,24 @@ describe("advanceMigration", () => {
   it("buildExit residuals + depositAttempts merge onto the record and survive to done (R12)", async () => {
     const residuals = [{ sipaAddress: "0xsipa1", reason: "missing-message-secret" }]
     const depositAttempts = { "0xsipa2:7": MAX_DEPOSIT_ATTEMPTS }
-    const { steps } = fakeSteps({
+    const { steps, executor } = fakeSteps({
       async buildExit() {
         return { amount: "100", freezeBlock: 42, residuals, depositAttempts }
       },
     })
     const saved: MigrationRecord[] = []
-    const out = await advanceMigration(
+    // Pass 1 publishes and rests — completion waits on a relayer, so `done` is never one pass away.
+    const resting = await advanceMigration(
       newMigrationRecord("m7", 4, clock()),
       steps,
       persistTo(saved),
       clock,
     )
+    expect(resting.phase).toBe("awaitingExecution")
+    expect(resting.residuals).toEqual(residuals)
+
+    executor.ran = true
+    const out = await advanceMigration(resting, steps, persistTo(saved), clock)
     expect(out.phase).toBe("done")
     expect(out.residuals).toEqual(residuals)
     expect(out.depositAttempts).toEqual(depositAttempts)
@@ -254,6 +260,28 @@ describe("advanceMigration", () => {
     const retried = retryMigrationRecord(out)
     expect(retried.phase).toBe("exiting")
     expect(retried.depositAttempts).toEqual({ "0xsipa:3": 1 })
+  })
+
+  // A residual can be discovered after the record left `exiting` (a deposit that exhausts its
+  // attempts at `withdrawing`), so the landed reconcile carries record state, not just a verdict.
+  it("withdrawalLanded may hand back residual state, which is merged and persisted", async () => {
+    const residuals = [{ sipaAddress: "0xlate", reason: "max-attempts" as const }]
+    const { steps } = fakeSteps({
+      async withdrawalLanded(record) {
+        const entries = Object.values(record.operations ?? {}).flatMap((b) => Object.values(b))
+        return { landed: entries.length > 0 && entries.every((e) => e.state === "executed"), residuals }
+      },
+    })
+    const saved: MigrationRecord[] = []
+    const out = await advanceMigration(
+      newMigrationRecord("m12", 4, clock()),
+      steps,
+      persistTo(saved),
+      clock,
+    )
+    expect(out.residuals).toEqual(residuals)
+    // Persisted at the resting phase too — a record that never advances must still name it.
+    expect(saved.at(-1)?.residuals).toEqual(residuals)
   })
 
   it("a plain (non-step) error terminalizes without touching attempt state", async () => {

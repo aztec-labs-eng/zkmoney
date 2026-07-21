@@ -24,7 +24,11 @@ function makeEvents(checkpoint: bigint, count: number, startBlock: bigint): Fake
   const base = (checkpoint - 1n) * SUBTREE_SIZE
   return Array.from({ length: count }, (_, i) => ({
     blockNumber: startBlock + BigInt(i),
-    args: { index: base + BigInt(i), checkpointNumber: checkpoint, leaf: new Fr(1000n + BigInt(i)) },
+    args: {
+      index: base + BigInt(i),
+      checkpointNumber: checkpoint,
+      leaf: new Fr(1000n + BigInt(i)),
+    },
   }))
 }
 
@@ -41,8 +45,10 @@ function fakeInbox(events: FakeEvent[], tip: bigint) {
 }
 
 async function expectedPath(leaves: Fr[], subtreeIndex: number): Promise<Fr[]> {
-  const calculator = await MerkleTreeCalculator.create(L1_TO_L2_MSG_SUBTREE_HEIGHT, undefined, (l, r) =>
-    Promise.resolve(shaMerkleHash(l, r)),
+  const calculator = await MerkleTreeCalculator.create(
+    L1_TO_L2_MSG_SUBTREE_HEIGHT,
+    undefined,
+    (l, r) => Promise.resolve(shaMerkleHash(l, r)),
   )
   const tree = await calculator.computeTree(leaves.map((f) => f.toBuffer()))
   return tree.getSiblingPath(subtreeIndex).map((buf: Buffer) => Fr.fromBuffer(buf))
@@ -72,7 +78,10 @@ describe("buildInboxSiblingPath", () => {
     const events = makeEvents(CHECKPOINT, 4, 100n) // blocks 100..103
     const inbox = fakeInbox(events, 200n)
     // Anchor at the last leaf's block (the sweep's block); widening must reach back to block 100.
-    const path = await buildInboxSiblingPath(inbox, BASE + 3n, { anchorBlock: 103n, widenBlocks: 50n })
+    const path = await buildInboxSiblingPath(inbox, BASE + 3n, {
+      anchorBlock: 103n,
+      widenBlocks: 50n,
+    })
     expect(inbox.calls).toEqual([[53n, 200n]])
     const expected = await expectedPath(
       events.map((e) => e.args.leaf as Fr),
@@ -84,7 +93,10 @@ describe("buildInboxSiblingPath", () => {
   it("retries from genesis when the bounded window misses the subtree front", async () => {
     const events = makeEvents(CHECKPOINT, 4, 10n) // blocks 10..13, far below the window
     const inbox = fakeInbox(events, 500n)
-    const path = await buildInboxSiblingPath(inbox, BASE + 1n, { anchorBlock: 490n, widenBlocks: 50n })
+    const path = await buildInboxSiblingPath(inbox, BASE + 1n, {
+      anchorBlock: 490n,
+      widenBlocks: 50n,
+    })
     expect(inbox.calls.map(([from]) => from)).toEqual([440n, 0n])
     const expected = await expectedPath(
       events.map((e) => e.args.leaf as Fr),
@@ -96,7 +108,9 @@ describe("buildInboxSiblingPath", () => {
   it("throws a clear error when the leaf is missing", async () => {
     const inbox = fakeInbox(makeEvents(CHECKPOINT, 4, 100n), 200n)
     // Leaf index in a different (empty) checkpoint.
-    await expect(buildInboxSiblingPath(inbox, 9n * SUBTREE_SIZE)).rejects.toThrow(/not found|incomplete/)
+    await expect(buildInboxSiblingPath(inbox, 9n * SUBTREE_SIZE)).rejects.toThrow(
+      /not found|incomplete/,
+    )
   })
 
   it("throws when the subtree front is missing even at genesis (misaligned positions)", async () => {
@@ -123,7 +137,10 @@ describe("buildInboxSiblingPath", () => {
   it("vendored v4 helper stays behaviorally identical to the production module", async () => {
     const events = makeEvents(CHECKPOINT, 4, 100n)
     const prod = await buildInboxSiblingPath(fakeInbox(events, 200n), BASE + 2n)
-    const vendored = await vendoredBuildInboxSiblingPath(fakeInbox(events, 200n) as never, BASE + 2n)
+    const vendored = await vendoredBuildInboxSiblingPath(
+      fakeInbox(events, 200n) as never,
+      BASE + 2n,
+    )
     expect(vendored.map((f: Fr) => f.toString())).toEqual(prod.map((f) => f.toString()))
   })
 })

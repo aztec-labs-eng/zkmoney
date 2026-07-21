@@ -56,15 +56,18 @@ export async function buildInboxSiblingPath(
       .sort((a, b) => Number(a.args.index - b.args.index))
     const indices = logs.map((log) => log.args.index)
     const complete =
-      indices.includes(messageLeafIndex) && indices.every((idx, i) => idx === checkpointBase + BigInt(i))
+      indices.includes(messageLeafIndex) &&
+      indices.every((idx, i) => idx === checkpointBase + BigInt(i))
     if (!complete) continue
 
     const leaves = logs.map((log) => {
       const leaf = log.args.leaf ?? log.args.hash
       return (typeof leaf === "string" ? Fr.fromString(leaf) : (leaf as Fr)).toBuffer()
     })
-    const calculator = await MerkleTreeCalculator.create(L1_TO_L2_MSG_SUBTREE_HEIGHT, undefined, (l, r) =>
-      Promise.resolve(shaMerkleHash(l, r)),
+    const calculator = await MerkleTreeCalculator.create(
+      L1_TO_L2_MSG_SUBTREE_HEIGHT,
+      undefined,
+      (l, r) => Promise.resolve(shaMerkleHash(l, r)),
     )
     const tree = await calculator.computeTree(leaves)
     return tree.getSiblingPath(subtreeIndex).map((buf: Buffer) => Fr.fromBuffer(buf))

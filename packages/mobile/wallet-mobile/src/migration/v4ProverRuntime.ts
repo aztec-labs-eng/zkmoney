@@ -286,12 +286,16 @@ export function selectNotesByNullifier<TNote>(
  * a fresh selection would re-pick the slice already in flight. The gate is per unit: one unit
  * waiting on an operation does not stop the others.
  */
-export function selectNextPayloadUnit<TUnit extends { key: string; candidateAmounts: ReadonlyArray<bigint> }>(
-  units: ReadonlyArray<TUnit>,
-  skipUnitKeys: ReadonlyArray<string>,
-): TUnit | null {
+export function selectNextPayloadUnit<
+  TUnit extends {
+    key: string
+    candidateAmounts: ReadonlyArray<bigint>
+    benign?: boolean
+    transient?: boolean
+  },
+>(units: ReadonlyArray<TUnit>, skipUnitKeys: ReadonlyArray<string>): TUnit | null {
   const skip = new Set(skipUnitKeys)
-  return units.find((u) => u.candidateAmounts.length > 0 && !skip.has(u.key)) ?? null
+  return units.find((u) => !unitIsEmpty(u) && !skip.has(u.key)) ?? null
 }
 
 /**

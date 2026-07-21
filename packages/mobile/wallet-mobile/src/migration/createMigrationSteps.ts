@@ -24,6 +24,7 @@ import {
   MAX_DEPOSIT_ATTEMPTS,
   MigrationStepError,
   unitsAwaitingExecution,
+  type MigrationLandedResult,
   type MigrationRecord,
   type MigrationResidual,
   type ExitOperations,
@@ -135,10 +136,28 @@ function tallyTransients(
   return { attempts, residuals, retryKeys }
 }
 
-const transientError = (retryKeys: string[], attempts: Record<string, number>) =>
+/** Union by (address, reason) so re-running a pass never duplicates an already-named residual. */
+function mergeResiduals(
+  existing: MigrationResidual[] | undefined,
+  added: MigrationResidual[],
+): MigrationResidual[] {
+  const out = [...(existing ?? [])]
+  for (const r of added) {
+    if (!out.some((e) => e.sipaAddress === r.sipaAddress && e.reason === r.reason)) out.push(r)
+  }
+  return out
+}
+
+// The patch is the only channel a failing step has onto the record, so it must carry the residuals
+// too — a max-attempts write-off discovered in the same pass as a sibling retry is otherwise lost.
+const transientError = (
+  retryKeys: string[],
+  attempts: Record<string, number>,
+  residuals: MigrationResidual[],
+) =>
   new MigrationStepError(
     `v4 exit: deposit unit(s) ${retryKeys.join(", ")} failed transiently — tap retry`,
-    { depositAttempts: attempts },
+    { depositAttempts: attempts, residuals },
   )
 
 /** The first operation whose payload the node no longer serves, so it must be re-proved. */
@@ -291,7 +310,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
           const tally = tallyTransients(outcomes, record)
           const attempts = tally.attempts
           residuals.push(...tally.residuals)
-          if (tally.retryKeys.length > 0) throw transientError(tally.retryKeys, attempts)
+          if (tally.retryKeys.length > 0) throw transientError(tally.retryKeys, attempts, residuals)
           // Always carry residuals/attempts (even empty) so a prior run's stale entries clear.
           const extras = { residuals, depositAttempts: attempts }
           // R12: nothing exitable anywhere — complete with amount 0, no proofs, no L1 txs.
@@ -326,18 +345,22 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
     // filters to exited-and-landed units off a live per-unit read, so a partial-landing
     // resume (some units landed, a sibling still failing → aggregate false) still flips the
     // landed rows. This is the only flip pass the machine runs before it leaves withdrawing.
-    async withdrawalLanded(record: MigrationRecord): Promise<boolean> {
+    async withdrawalLanded(record: MigrationRecord): Promise<MigrationLandedResult> {
       return withFrozenToolchain(async () => {
         try {
           const outcomes = validateOutcomes(await prover.unitOutcomes())
           // An un-escaped transient must never read as empty here either (fail-safe = retry).
           // It counts its attempt through the same tally as buildExit, so the bound stays
-          // reachable for a transient first seen after the record left `exiting`.
-          const { attempts, retryKeys } = tallyTransients(outcomes, record)
-          if (retryKeys.length > 0) throw transientError(retryKeys, attempts)
-          if (outcomes.every((o) => o.outcome === "empty")) return true
+          // reachable for a transient first seen after the record left `exiting`. Merged rather
+          // than replaced: `buildExit`'s enumeration residuals are already on the record and this
+          // pass has no way to re-derive them.
+          const { attempts, residuals, retryKeys } = tallyTransients(outcomes, record)
+          const merged = mergeResiduals(record.residuals, residuals)
+          if (retryKeys.length > 0) throw transientError(retryKeys, attempts, merged)
+          const extras = { residuals: merged, depositAttempts: attempts }
+          if (outcomes.every((o) => o.outcome === "empty")) return { landed: true, ...extras }
           await flipLandedRows(outcomes)
-          return prover.withdrawalLanded()
+          return { landed: await prover.withdrawalLanded(), ...extras }
         } catch (err) {
           return rethrowHumanized(err)
         }

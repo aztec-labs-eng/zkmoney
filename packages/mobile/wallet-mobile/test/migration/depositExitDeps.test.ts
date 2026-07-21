@@ -68,7 +68,7 @@ describe("makeDepositExitEnumeration — inbox address memo", () => {
 
 describe("memoizeDepositExitEnumeration", () => {
   const result = (): DepositExitEnumeration =>
-    ({ candidates: [], residuals: [] }) as DepositExitEnumeration
+    ({ candidates: [], residuals: [] } as DepositExitEnumeration)
 
   it("two consumers within an attempt share one underlying enumeration", async () => {
     const fn = vi.fn(async () => result())

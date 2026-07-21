@@ -15,6 +15,7 @@ import {
   selectNextPayloadUnit,
   selectNotesByNullifier,
   selectRefundableNotes,
+  selectUnitsToSubmit,
   selectV4AuthMode,
   unitIsEmpty,
   unitLanded,
@@ -295,7 +296,7 @@ const depositUnit = (over: Partial<ExitUnitEvidence> = {}): ExitUnitEvidence => 
   ...over,
 })
 
-describe("deposit units (U4)", () => {
+describe("deposit units", () => {
   it("a deposit unit is landed when its claim nullifier is spent", () => {
     expect(unitLanded(depositUnit({ landed: true }))).toBe(true)
     expect(unitLanded(depositUnit())).toBe(false)
@@ -449,5 +450,16 @@ describe("selectNextPayloadUnit (caller-owned batch gating)", () => {
   it("skips empty units and reports exhaustion as null", () => {
     expect(selectNextPayloadUnit([u("0xempty", [])], [])).toBeNull()
     expect(selectNextPayloadUnit([u("account")], ["account"])).toBeNull()
+  })
+
+  // Agrees with selectUnitsToSubmit: benign/transient deposits mask empty here too.
+  it("skips benign and transient deposit units", () => {
+    const units = [
+      { ...u("0xsipa:1"), benign: true },
+      { ...u("0xsipa:2"), transient: true },
+      u("0xsipa:3"),
+    ]
+    expect(selectNextPayloadUnit(units, [])?.key).toBe("0xsipa:3")
+    expect(selectNextPayloadUnit(units.slice(0, 2), [])).toBeNull()
   })
 })

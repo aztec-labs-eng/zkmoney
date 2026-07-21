@@ -15,6 +15,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+// Unmocked on purpose: the expected claim nullifier is recomputed with the REAL oxide hash, so a
+// runtime that derives it from the wrong preimage fails here instead of passing a length check.
+import { computeClaimMessageHash, computeClaimMessageNullifier } from "@oxide/oxide-lib/hash.js"
 
 const PORTAL_ADDRESS = "0x" + "11".repeat(20)
 const POOL_ADDRESS = "0x" + "22".repeat(20)
@@ -28,7 +31,6 @@ const accountAddress = AztecAddress.fromBigInt(0x9999n)
 
 // Spent-nullifier set the fake portal answers from; the test drives it.
 let spentNullifiers: Set<string>
-let allSpent = false
 
 const fakePortal = {
   address: EthAddress.fromString(PORTAL_ADDRESS),
@@ -39,9 +41,12 @@ const fakePortal = {
   getFreezeArchive: async () => new Fr(0xabcdefn),
   getPool: async () => EthAddress.fromString(POOL_ADDRESS),
   getUnderlying: async () => EthAddress.fromString(UNDERLYING_ADDRESS),
-  isRefundNullifierSpent: async (n: { toString(): string }) =>
-    allSpent || spentNullifiers.has(n.toString()),
+  isRefundNullifierSpent: async (n: { toString(): string }) => spentNullifiers.has(n.toString()),
 }
+
+// Answer of the frozen-tree claim-nullifier lookup: a witness means the deposit was claimed on
+// L2 before the freeze (benign), undefined means it never was.
+let claimWitness: unknown = undefined
 
 const fakeNode = {
   getBlockNumber: async () => 42,
@@ -53,8 +58,7 @@ const fakeNode = {
   }),
   getCheckpoints: async () => [],
   getContract: async () => ({ address: tokenAddress }),
-  // No witness => the deposit was never claimed on L2 before the freeze.
-  getNullifierMembershipWitness: async () => undefined,
+  getNullifierMembershipWitness: async () => claimWitness,
 }
 
 // The oxide refund-request builder's output, wrapped verbatim by the runtime's
@@ -125,7 +129,10 @@ vi.mock("@oxide/l1-contracts", async (importOriginal) => ({
 vi.mock("@oxide/oxide-client/remote_signer.js", () => ({
   RemoteTeeSigner: { connect: async () => ({}) },
 }))
-vi.mock("@oxide/oxide-client/atlatl/process_refund_requests.js", () => ({
+// Spread the original: a renamed/dropped upstream builder must break this guard, not silently
+// leave the runtime importing undefined.
+vi.mock("@oxide/oxide-client/atlatl/process_refund_requests.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   buildProcessRefundFrozenNotesRequest: async () => REFUND_REQUEST,
   buildProcessRefundFrozenDepositRequest: buildFrozenDeposit,
   buildProcessRefundUnprocessedDepositRequest: buildUnprocessedDeposit,
@@ -144,6 +151,30 @@ const candidate = (i: number, amount: string) => ({
 })
 
 const DEPOSITS = [candidate(1, "1500"), candidate(2, "2500")]
+
+type Candidate = ReturnType<typeof candidate>
+
+/** The claim nullifier the runtime must derive for `d` — recomputed independently, real hash. */
+const expectedNullifier = async (d: Candidate) =>
+  (
+    await computeClaimMessageNullifier(
+      l2PortalAddress,
+      computeClaimMessageHash(
+        {
+          l1Portal: EthAddress.fromString(PORTAL_ADDRESS),
+          l1ChainId: 31337,
+          l2Portal: l2PortalAddress,
+          rollupVersion: 4,
+        },
+        {
+          messageSecret: Fr.fromString(d.messageSecret),
+          recipient: accountAddress,
+          amount: BigInt(d.amount),
+          messageLeafIndex: new Fr(BigInt(d.messageLeafIndex)),
+        },
+      ),
+    )
+  ).toString()
 
 const boot = (depositCandidates: unknown[]) =>
   createV4ExitRuntime({
@@ -169,7 +200,7 @@ const boot = (depositCandidates: unknown[]) =>
 describe("v4 exit runtime — deposit units", () => {
   beforeEach(() => {
     spentNullifiers = new Set()
-    allSpent = false
+    claimWitness = undefined
     buildFrozenDeposit.mockClear()
     buildUnprocessedDeposit.mockClear()
   })
@@ -200,9 +231,21 @@ describe("v4 exit runtime — deposit units", () => {
     expect(payload.unitKey).toBe(`${DEPOSITS[0].sipaAddress}:1`)
     expect(payload.target.toLowerCase()).toBe(POOL_ADDRESS)
     expect(payload.amount).toBe("1500")
-    expect(payload.nullifiers).toHaveLength(1)
+    expect(payload.nullifiers).toEqual([await expectedNullifier(DEPOSITS[0])])
     expect(payload.calldata).toMatch(/^0x[0-9a-f]{100,}$/)
     expect(buildFrozenDeposit).toHaveBeenCalledTimes(1)
+    // The descriptor must reach the builder unshuffled — a mis-mapped field proves a deposit
+    // nobody made.
+    expect(buildFrozenDeposit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        amount: 1500n,
+        messageLeafIndex: 1n,
+        messageSecret: Fr.fromString(DEPOSITS[0].messageSecret),
+        messageKey: Fr.fromString(DEPOSITS[0].messageKey),
+        l1Recipient: EthAddress.fromString(L1_RECIPIENT),
+      }),
+    )
     expect(buildUnprocessedDeposit).not.toHaveBeenCalled()
 
     // Skipping the first unit advances to the second — one deposit is one operation.
@@ -215,7 +258,9 @@ describe("v4 exit runtime — deposit units", () => {
 
   it("reports a deposit whose claim nullifier is spent as landed", async () => {
     const runtime = await boot(DEPOSITS)
-    allSpent = true
+    // Only the EXACT expected nullifiers are spent — a runtime deriving any other value reads
+    // un-landed here.
+    for (const d of DEPOSITS) spentNullifiers.add(await expectedNullifier(d))
 
     const outcomes = await runtime.unitOutcomes()
     const deposits = outcomes.filter((o: { kind: string }) => o.kind === "deposit")
@@ -231,5 +276,40 @@ describe("v4 exit runtime — deposit units", () => {
     const payload = await runtime.nextExitPayload({ l1Recipient: L1_RECIPIENT })
     expect(payload.unitKey).toBe(`${DEPOSITS[0].sipaAddress}:1`)
     expect(buildUnprocessedDeposit).toHaveBeenCalledTimes(1)
+  })
+
+  // The runtime is a process-wide memo: a transient mask that outlives its round makes every
+  // later retry skip the deposit while still reporting "transient" — attempts burn, nothing is
+  // rebuilt.
+  it("re-attempts a transiently masked deposit on the next round", async () => {
+    buildFrozenDeposit.mockRejectedValueOnce(new Error("enclave unreachable"))
+    const runtime = await boot([DEPOSITS[0]])
+
+    expect(await runtime.nextExitPayload({ l1Recipient: L1_RECIPIENT })).toBeNull()
+    const masked = (await runtime.unitOutcomes()).find((o: { kind: string }) => o.kind === "deposit")
+    expect(masked).toMatchObject({ outcome: "empty", reason: "transient" })
+
+    const payload = await runtime.nextExitPayload({ l1Recipient: L1_RECIPIENT })
+    expect(payload.unitKey).toBe(`${DEPOSITS[0].sipaAddress}:1`)
+    expect(buildFrozenDeposit).toHaveBeenCalledTimes(2)
+    const retried = (await runtime.unitOutcomes()).find(
+      (o: { kind: string }) => o.kind === "deposit",
+    )
+    expect(retried).toMatchObject({ outcome: "exited", reason: undefined })
+  })
+
+  // Positive on-chain evidence (claim nullifier already in the frozen tree) — settled, never
+  // retried, and the write-off is named rather than silent.
+  it("masks a deposit claimed before the freeze as benign and never re-attempts it", async () => {
+    claimWitness = { index: 0n }
+    buildFrozenDeposit.mockRejectedValueOnce(new Error("enclave unreachable"))
+    const runtime = await boot([DEPOSITS[0]])
+
+    expect(await runtime.nextExitPayload({ l1Recipient: L1_RECIPIENT })).toBeNull()
+    const outcome = (await runtime.unitOutcomes()).find((o: { kind: string }) => o.kind === "deposit")
+    expect(outcome).toMatchObject({ outcome: "empty", reason: "already-claimed" })
+
+    expect(await runtime.nextExitPayload({ l1Recipient: L1_RECIPIENT })).toBeNull()
+    expect(buildFrozenDeposit).toHaveBeenCalledTimes(1)
   })
 })
