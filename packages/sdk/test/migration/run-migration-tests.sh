@@ -245,6 +245,13 @@ fi
 jq -e '.exitSubsidyManager' "$BROADCAST_STACK" >/dev/null || die "broadcast stack deploy incomplete"
 EXIT_SUBSIDY_MANAGER="$(jq -r '.exitSubsidyManager' "$BROADCAST_STACK")"
 
+# ------------------------------------------------- 4b. realm seam guard (chain-free, always runs)
+# Boots the REAL frozen-realm runtime against fake boundaries and asserts host-enumerated deposit
+# candidates become deposit units. The chain legs below drive MigrationService directly, so they
+# cannot see the realm ignoring its candidates — the shape that once shipped a silent value loss.
+log "realm seam guard: deposit candidates become deposit units"
+(cd "$V4_TESTS" && npx vitest run v4-exit-deposit-units.test.ts)
+
 # ---------------------------------------------------------------- 5. cutover
 log "governance cutover (make upgrade; idempotent)"
 make -C "$HARNESS_DIR" upgrade

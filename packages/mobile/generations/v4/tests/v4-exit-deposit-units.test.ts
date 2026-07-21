@@ -1,0 +1,235 @@
+/**
+ * Regression guard for the deposit leg of the REAL v4 exit runtime.
+ *
+ * Every other deposit test drives MigrationService or fakes the realm seam, which is how a
+ * runtime that never read `args.depositCandidates` shipped — the field is optional, so the
+ * drop was silent and the record still reached `done`. This boots the actual
+ * `sdk-mobile-v4/src/exitRuntime.js` and asserts a deposit candidate becomes an exit unit
+ * with real `Pool.processWithdrawals` calldata.
+ *
+ * Fast and unconditional (no harness, no chain): the wallet/PXE/node/portal/TEE/oxide-builder
+ * boundaries are faked, the runtime itself is not. It lives here rather than in wallet-mobile
+ * because exitRuntime's @aztec/@oxide/@obsidion imports must resolve into this snapshot's
+ * install — see the resolver alias in vitest.config.ts.
+ */
+import { describe, it, expect, vi, beforeEach } from "vitest"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+
+const PORTAL_ADDRESS = "0x" + "11".repeat(20)
+const POOL_ADDRESS = "0x" + "22".repeat(20)
+const UNDERLYING_ADDRESS = "0x" + "33".repeat(20)
+const SUBSIDY_MANAGER = "0x" + "44".repeat(20)
+const L1_RECIPIENT = "0x" + "55".repeat(20)
+
+const tokenAddress = AztecAddress.fromBigInt(0x7777n)
+const l2PortalAddress = AztecAddress.fromBigInt(0x8888n)
+const accountAddress = AztecAddress.fromBigInt(0x9999n)
+
+// Spent-nullifier set the fake portal answers from; the test drives it.
+let spentNullifiers: Set<string>
+let allSpent = false
+
+const fakePortal = {
+  address: EthAddress.fromString(PORTAL_ADDRESS),
+  getChainId: () => 31337,
+  getL2Portal: async () => l2PortalAddress,
+  getRollupVersion: async () => 4,
+  // Non-zero: the portal IS frozen, so the runtime resolves an anchor and clamps the node.
+  getFreezeArchive: async () => new Fr(0xabcdefn),
+  getPool: async () => EthAddress.fromString(POOL_ADDRESS),
+  getUnderlying: async () => EthAddress.fromString(UNDERLYING_ADDRESS),
+  isRefundNullifierSpent: async (n: { toString(): string }) =>
+    allSpent || spentNullifiers.has(n.toString()),
+}
+
+const fakeNode = {
+  getBlockNumber: async () => 42,
+  getProvenBlockNumber: async () => 42,
+  getBlockByArchive: async () => ({
+    number: 42,
+    checkpointNumber: 7,
+    hash: async () => new Fr(0x1234n),
+  }),
+  getCheckpoints: async () => [],
+  getContract: async () => ({ address: tokenAddress }),
+  // No witness => the deposit was never claimed on L2 before the freeze.
+  getNullifierMembershipWitness: async () => undefined,
+}
+
+// The oxide refund-request builder's output, wrapped verbatim by the runtime's
+// Pool.processWithdrawals encoding.
+const REFUND_REQUEST = {
+  processData: "0xdeadbeef",
+  subsidyContext: {
+    operationSelector: "0x12345678",
+    epochNumber: 1n,
+    checkpointNumber: 7n,
+    messageLeafIndex: 0n,
+    pathLength: 0n,
+    tip: 0n,
+    policyData: "0x",
+  },
+}
+const buildFrozenDeposit = vi.fn(async () => REFUND_REQUEST)
+const buildUnprocessedDeposit = vi.fn(async () => REFUND_REQUEST)
+
+vi.mock("@aztec/pxe/config", () => ({ getPXEConfig: () => ({}) }))
+vi.mock("@aztec/ethereum/client", () => ({ createExtendedL1Client: () => ({}) }))
+vi.mock("@aztec/aztec.js/node", () => ({ createAztecNodeClient: () => fakeNode }))
+vi.mock("@aztec/aztec.js/contracts", () => ({
+  Contract: {
+    at: async () => ({
+      address: tokenAddress,
+      // Zero balance: the account unit enumerates empty, leaving deposits the only units.
+      methods: { balance_of_private: () => ({ simulate: async () => ({ result: 0n }) }) },
+    }),
+  },
+}))
+vi.mock("@obsidion/contracts", () => ({ NodeContractServiceStorage: class {} }))
+vi.mock("@obsidion/sdk-impl-v4", () => {
+  const wallet = {
+    pxe: { registerContract: async () => {} },
+    createObsidionAccount: async () => ({
+      getAddress: () => accountAddress,
+      getCompleteAddress: () => ({}),
+      makeSpendMetadataResolver: async () => async () => ({}),
+    }),
+  }
+  return {
+    ObsidionWallet: { create: async () => wallet },
+    ObsidionAlphaTestWallet: { create: async () => wallet },
+    ContractService: {
+      getInstance: () => ({
+        getContractAddress: async () => tokenAddress,
+        getArtifactForContract: async () => ({ name: "AssertedToken" }),
+      }),
+    },
+    DEFAULT_CONTRACTS: { assertedToken: "assertedToken" },
+    PaylinkService: class {},
+    derivePaylinkKeys: async () => ({}),
+    registerPaylinkContractWithKeys: async () => {},
+  }
+})
+vi.mock("@obsidion/sdk-impl-v4/dist/services/paylink/paylinkSpendMetadata.js", () => ({
+  makePaylinkSpendMetadataResolver: () => async () => ({}),
+}))
+vi.mock("@oxide/l1-contracts", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  OxidePortalContract: class {
+    constructor() {
+      return fakePortal
+    }
+  },
+}))
+vi.mock("@oxide/oxide-client/remote_signer.js", () => ({
+  RemoteTeeSigner: { connect: async () => ({}) },
+}))
+vi.mock("@oxide/oxide-client/atlatl/process_refund_requests.js", () => ({
+  buildProcessRefundFrozenNotesRequest: async () => REFUND_REQUEST,
+  buildProcessRefundFrozenDepositRequest: buildFrozenDeposit,
+  buildProcessRefundUnprocessedDepositRequest: buildUnprocessedDeposit,
+}))
+
+// @ts-expect-error — v4-realm JS module reached by relative path (see file header).
+const { createV4ExitRuntime } = await import("../../../obsidion/sdk-mobile-v4/src/exitRuntime.js")
+
+const candidate = (i: number, amount: string) => ({
+  sipaAddress: "0x" + String(i).repeat(40),
+  messageSecret: new Fr(100n + BigInt(i)).toString(),
+  messageKey: new Fr(200n + BigInt(i)).toString(),
+  messageLeafIndex: String(i),
+  amount,
+  inboxSiblingPath: [new Fr(300n + BigInt(i)).toString()],
+})
+
+const DEPOSITS = [candidate(1, "1500"), candidate(2, "2500")]
+
+const boot = (depositCandidates: unknown[]) =>
+  createV4ExitRuntime({
+    nodeUrl: "http://node.invalid",
+    l1RpcUrl: "http://l1.invalid",
+    l1ChainId: 31337,
+    dataDirectory: "/tmp/v4exit-test",
+    secretKey: new Fr(0x424242n).toString(),
+    exitSubsidyManager: SUBSIDY_MANAGER,
+    authProvider: {},
+    enclaveUrl: "http://enclave.invalid",
+    portalAddress: PORTAL_ADDRESS,
+    isTestAccount: true,
+    prover: {},
+    store: {},
+    simulator: {},
+    network: "sandbox",
+    contractOptions: {},
+    contractServiceVersion: "0.0.2",
+    depositCandidates,
+  })
+
+describe("v4 exit runtime — deposit units", () => {
+  beforeEach(() => {
+    spentNullifiers = new Set()
+    allSpent = false
+    buildFrozenDeposit.mockClear()
+    buildUnprocessedDeposit.mockClear()
+  })
+
+  it("materializes one exit unit per deposit candidate", async () => {
+    const runtime = await boot(DEPOSITS)
+
+    const enumeration = await runtime.enumerateFrozenNotes()
+    expect(enumeration.noteCount).toBe(DEPOSITS.length)
+    expect(enumeration.totalAmount).toBe("4000")
+
+    const outcomes = await runtime.unitOutcomes()
+    const deposits = outcomes.filter((o: { kind: string }) => o.kind === "deposit")
+    expect(deposits).toHaveLength(DEPOSITS.length)
+    expect(deposits.map((o: { key: string }) => o.key)).toEqual([
+      `${DEPOSITS[0].sipaAddress}:1`,
+      `${DEPOSITS[1].sipaAddress}:2`,
+    ])
+    expect(deposits.every((o: { outcome: string }) => o.outcome === "exited")).toBe(true)
+    expect(deposits.map((o: { amount: string }) => o.amount)).toEqual(["1500", "2500"])
+    expect(deposits.every((o: { landed: boolean }) => o.landed)).toBe(false)
+  })
+
+  it("emits Pool calldata for a deposit unit", async () => {
+    const runtime = await boot(DEPOSITS)
+    const payload = await runtime.nextExitPayload({ l1Recipient: L1_RECIPIENT })
+
+    expect(payload.unitKey).toBe(`${DEPOSITS[0].sipaAddress}:1`)
+    expect(payload.target.toLowerCase()).toBe(POOL_ADDRESS)
+    expect(payload.amount).toBe("1500")
+    expect(payload.nullifiers).toHaveLength(1)
+    expect(payload.calldata).toMatch(/^0x[0-9a-f]{100,}$/)
+    expect(buildFrozenDeposit).toHaveBeenCalledTimes(1)
+    expect(buildUnprocessedDeposit).not.toHaveBeenCalled()
+
+    // Skipping the first unit advances to the second — one deposit is one operation.
+    const next = await runtime.nextExitPayload({
+      l1Recipient: L1_RECIPIENT,
+      skipUnitKeys: [payload.unitKey],
+    })
+    expect(next.unitKey).toBe(`${DEPOSITS[1].sipaAddress}:2`)
+  })
+
+  it("reports a deposit whose claim nullifier is spent as landed", async () => {
+    const runtime = await boot(DEPOSITS)
+    allSpent = true
+
+    const outcomes = await runtime.unitOutcomes()
+    const deposits = outcomes.filter((o: { kind: string }) => o.kind === "deposit")
+    expect(deposits.every((o: { landed: boolean }) => o.landed)).toBe(true)
+    expect(await runtime.withdrawalLanded()).toBe(true)
+    expect(await runtime.nextExitPayload({ l1Recipient: L1_RECIPIENT })).toBeNull()
+  })
+
+  it("falls back to the unprocessed flavor when the message has no membership witness", async () => {
+    buildFrozenDeposit.mockRejectedValueOnce(new Error("No L1->L2 membership witness for message"))
+    const runtime = await boot([DEPOSITS[0]])
+
+    const payload = await runtime.nextExitPayload({ l1Recipient: L1_RECIPIENT })
+    expect(payload.unitKey).toBe(`${DEPOSITS[0].sipaAddress}:1`)
+    expect(buildUnprocessedDeposit).toHaveBeenCalledTimes(1)
+  })
+})
