@@ -289,19 +289,26 @@ if [[ "$NETWORK" == "sandbox" ]]; then
     step "2b Aztec sandbox already running on localhost:8080 — skipping spawn"
   else
     # Reap bb workers orphaned by a crashed prior sandbox — they hold shared bb
-    # resources (CRS locks) that wedge a fresh node at world-state init. Safe
-    # here: reaching this branch means no healthy sandbox is on 8080.
+    # resources that can interfere with a fresh node. Safe here: reaching this
+    # branch means no healthy sandbox is on 8080.
     pkill -f "bb msgpack run" 2>/dev/null || true
-    step "2b Starting Aztec sandbox (attached to localhost:8545) in a new Terminal window"
-    spawn_terminal "[obsidion] aztec sandbox" "$REPO_ROOT" "aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545"
+    # The node must NOT be hosted by a Terminal window: macOS App Nap/QoS
+    # throttles window-hosted processes and the node reliably wedges at
+    # world-state init (never binds 8080; a detached boot takes ~30s). Run it
+    # detached with logs to a file; the window only tails the log.
+    AZTEC_LOG="${TMPDIR:-/tmp}/obsidion-aztec-sandbox.log"
+    : > "$AZTEC_LOG"
+    step "2b Starting Aztec sandbox detached (attached to localhost:8545; logs tailed in a new Terminal window)"
+    nohup aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 >> "$AZTEC_LOG" 2>&1 &
+    spawn_terminal "[obsidion] aztec sandbox (logs)" "$REPO_ROOT" "tail -f '$AZTEC_LOG'"
 
-    log "Waiting for sandbox to respond on localhost:8080 (cold boot can take a few minutes; up to 300s)..."
+    log "Waiting for sandbox to respond on localhost:8080 (up to 300s; a detached boot typically takes ~30s)..."
     if wait_for_sandbox 300; then
       printf '\n'
       log "Sandbox is up."
     else
       printf '\n'
-      fail "Sandbox did not become ready within 300s. Check the aztec window for errors."
+      fail "Sandbox did not become ready within 300s. Check the aztec log window ($AZTEC_LOG)."
     fi
   fi
 
