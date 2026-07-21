@@ -20,7 +20,8 @@
       "@/components/*": ["./src/components/*"],
       "@/utils/*": ["./src/utils/*"],
       "@/constants/*": ["./src/constants/*"],
-      "@aztec/foundation/*": ["../aztec/foundation/dest/*"]
+      "@aztec/foundation/*": ["../aztec/foundation/dest/*"],
+      "@oxide/oxide-lib/*": ["../../../vendor/oxide/yarn-project/oxide-lib/dest/*"]
     }
   },
   "exclude": ["node_modules", "../../front-core/dist/assets", "test"],

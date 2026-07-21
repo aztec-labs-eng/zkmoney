@@ -23,6 +23,15 @@ const prover: MobileV4Prover = {
     nullifiers: [{ toString: () => "0x" + "66".repeat(32) }],
     signature: { toString: () => "0x" + "88".repeat(65) },
   }),
+  nextExitPayload: async () => ({
+    unitKey: "account",
+    batch: 0,
+    target: "0x" + "44".repeat(20),
+    payoutToken: "0x" + "55".repeat(20),
+    calldata: "0xdeadbeef",
+    nullifiers: ["0x" + "66".repeat(32)],
+    amount: "123000000",
+  }),
   isProvingAvailable: () => true,
 }
 
@@ -51,6 +60,21 @@ describe("escape-proof seam (register → get → buildExitProof)", () => {
   it("resolves a stack pinned to the frozen version, not canonical (R2)", () => {
     register()
     expect(getGenerationStack(FROZEN_VERSION).rollupVersion).toBe(FROZEN_VERSION)
+  })
+
+  // The v4 realm's Fr/EthAddress types cannot cross into this tree, so a payload that
+  // leaked one would fail to serialize or compare on the v5 side. Structural check rather
+  // than a type assertion, since the seam is duck-typed by construction.
+  it("carries only hex and structural data across the seam (R1)", async () => {
+    const p = await prover.nextExitPayload!()
+    expect(p).not.toBeNull()
+    for (const key of ["unitKey", "target", "payoutToken", "calldata", "amount"] as const) {
+      expect(typeof p![key]).toBe("string")
+    }
+    expect(typeof p!.batch).toBe("number")
+    expect(p!.nullifiers.every((n) => typeof n === "string")).toBe(true)
+    // JSON round-trip is the sharp end: an Fr or EthAddress would not survive it intact.
+    expect(JSON.parse(JSON.stringify(p))).toEqual(p)
   })
 
   // Device-gated: real on-device UltraHonk proving needs the packaged v4 native

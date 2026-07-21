@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 // The oxide helper does the real work (witnesses + Noir proof + TEE co-sig) and oxide's own e2e
 // covers it. Our flavor's responsibility is the boundary: resolve the freeze archive, pass the
-// injected inputs through verbatim, thread the tip, and submit from service state.
+// injected inputs through verbatim, and submit from service state.
 
 vi.mock("@oxide/oxide-client/frozen_deposit.js", () => ({
   buildFrozenDepositRefundProof: vi.fn(),
@@ -98,26 +98,6 @@ describe("MigrationService.exitFrozenDeposit", () => {
         messageKey: args.messageKey,
         messageLeafIndex: 5n,
       }),
-    )
-  })
-
-  it("threads processorTip to both the build and the L1 submit", async () => {
-    const { service, portal } = makeService()
-
-    await service.exitFrozenDeposit(depositArgs({ processorTip: 7n }))
-
-    expect(buildFrozenDepositRefundProof).toHaveBeenCalledWith(
-      portal,
-      expect.objectContaining({ processorTip: 7n }),
-    )
-    expect(portal.refundFrozenDeposit).toHaveBeenCalledWith(
-      expect.anything(),
-      700n,
-      7n,
-      expect.anything(),
-      FAKE_PROOF,
-      expect.anything(),
-      { waitForReceipt: true },
     )
   })
 

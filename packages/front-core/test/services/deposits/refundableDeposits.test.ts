@@ -98,6 +98,29 @@ describe("enumerateRefundableDeposits", () => {
     expect(withMode.map((d) => d.messageLeafIndex)).toEqual([4n])
   })
 
+  it("migration mode ignores the local phase gate — an un-advanced record is refundable if L1 shows a Sweep", async () => {
+    const sipa = "0x1111111111111111111111111111111111111111"
+    // Sweep landed on L1 but the local record never advanced past `broadcast` (no sweepTxHash),
+    // so the phase gate would strand it — migration mode lets the L1 Sweep read decide instead.
+    const records = [makeRecord({ sipaAddress: sipa, phase: "broadcast", sweepTxHash: undefined })]
+    const l1 = makeL1Reads({ [sipa]: [{ index: 6n, amount: 60n, txHash: "0xf" }] })
+
+    const withoutMode = await enumerateRefundableDeposits({
+      records,
+      l1Reads: l1,
+      recipientL2Address: RECIPIENT,
+    })
+    const withMode = await enumerateRefundableDeposits({
+      records,
+      l1Reads: l1,
+      recipientL2Address: RECIPIENT,
+      includeLocallyClaimed: true,
+    })
+
+    expect(withoutMode).toEqual([])
+    expect(withMode.map((d) => d.messageLeafIndex)).toEqual([6n])
+  })
+
   it("surfaces an unclaimed top-up sweep on a claimed-phase record", async () => {
     const sipa = "0x1111111111111111111111111111111111111111"
     const records = [

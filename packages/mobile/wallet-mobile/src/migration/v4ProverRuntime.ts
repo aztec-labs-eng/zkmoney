@@ -97,41 +97,25 @@ export async function resolveExitProof<TMaterial>(args: {
 }
 
 /**
- * U3/KTD3 — the landed signal: the first CANDIDATE nullifier is spent on L1. Candidate
- * (pre-spent-filter) evidence survives landing; the refundable set does not. Empty evidence
- * → not landed. Mirror of `exitRuntime.js`'s `withdrawalLanded`.
+ * The landed signal: EVERY candidate nullifier is spent on L1. Candidate (pre-spent-filter)
+ * evidence survives landing; the refundable set does not. Requiring all — not just the first —
+ * is what keeps a unit above the per-round refund cap from reading landed after its first
+ * partial round, which would strand the remaining notes and overstate the exited amount. Empty
+ * evidence → not landed. Mirror of `exitRuntime.js`'s `unitLanded`.
  */
 export async function landedFromCandidates<TNullifier>(args: {
   candidateNullifiers: ReadonlyArray<TNullifier>
   isSpent: (nullifier: TNullifier) => Promise<boolean>
 }): Promise<boolean> {
   if (args.candidateNullifiers.length === 0) return false
-  return args.isSpent(args.candidateNullifiers[0])
-}
-
-/**
- * U3/KTD1 — the positional argument set for the portal's `refundFrozenNotes`, with the
- * processor tip pinned to 0 (the permissionless direct call; a non-zero tip routes through
- * the Pool). Mirror of `exitRuntime.js`'s `submitWithdrawal` call shape.
- */
-export function buildRefundSubmitArgs<TMaterial extends { amount: bigint; nullifiers: unknown; signature: unknown; proof: Uint8Array }>(
-  material: TMaterial,
-  l1Recipient: string,
-): { l1Recipient: string; amount: bigint; processorTip: bigint; nullifiers: unknown; proof: Uint8Array; signature: unknown } {
-  return {
-    l1Recipient,
-    amount: material.amount,
-    processorTip: 0n,
-    nullifiers: material.nullifiers,
-    proof: material.proof,
-    signature: material.signature,
-  }
+  const spent = await Promise.all(args.candidateNullifiers.map(args.isSpent))
+  return spent.every(Boolean)
 }
 
 /**
  * Escrow-unit mirrors — the multi-unit exit shape (account + one unit per eligible
  * paylink escrow). Realm-bound twins live in `sdk-mobile-v4/src/exitRuntime.js`
- * (`discoverEscrowNotes` / `unitLanded` / `withdrawalLanded` / `submitWithdrawal` /
+ * (`discoverEscrowNotes` / `unitLanded` / `withdrawalLanded` /
  * `unitOutcomes`); these are the tested copies. Keep the two in step.
  */
 
@@ -256,7 +240,53 @@ export function aggregateExitTotal(units: ReadonlyArray<ExitUnitEvidence>): bigi
 }
 
 /**
- * The R15 gate: only ESCROW units that EXITED (found notes) and LANDED flip their row
+ * Mirror of `exitRuntime.js`'s batch index: the count of already-spent candidates over the
+ * per-round refund cap. Derived from chain rather than counted client-side, so a retry of an
+ * unexecuted batch reuses its index (nothing new is spent) while an executed one advances it,
+ * with no bookkeeping to lose across a reboot. `batch` names a note-slice, never a retry.
+ */
+export function batchIndexFromSpent(spentFlags: ReadonlyArray<boolean>, maxPerRefund: number): number {
+  if (maxPerRefund <= 0) throw new Error("batchIndexFromSpent: maxPerRefund must be positive")
+  return Math.floor(spentFlags.filter(Boolean).length / maxPerRefund)
+}
+
+/**
+ * Mirror of `exitRuntime.js`'s `selectBatchNotes` rebuild arm: re-select an exact persisted
+ * nullifier set rather than re-slicing, so a batch's identity never depends on note-enumeration
+ * order being stable across reboots. A set that no longer matches the candidates is an error,
+ * not a silent partial rebuild — that would prove a different slice under the original's key.
+ */
+export function selectNotesByNullifier<TNote>(
+  candidates: ReadonlyArray<{ note: TNote; nullifier: string }>,
+  nullifiers: ReadonlyArray<string>,
+): TNote[] {
+  const wanted = new Set(nullifiers)
+  const picked = candidates.filter((c) => wanted.has(c.nullifier))
+  if (picked.length !== wanted.size) {
+    throw new Error(
+      `exit rebuild names ${wanted.size} nullifier(s) but ${picked.length} matched the unit's candidates`,
+    )
+  }
+  return picked.map((c) => c.note)
+}
+
+/**
+ * Mirror of `exitRuntime.js`'s `nextExitPayload` unit selection: the first unit that has
+ * candidates and is not gated. Gating is the CALLER's — broadcast state is v5-side record data
+ * the v4 realm cannot see, and an in-flight batch's notes are still unspent, so without the gate
+ * a fresh selection would re-pick the slice already in flight. The gate is per unit: one unit
+ * waiting on an operation does not stop the others.
+ */
+export function selectNextPayloadUnit<TUnit extends { key: string; candidateAmounts: ReadonlyArray<bigint> }>(
+  units: ReadonlyArray<TUnit>,
+  skipUnitKeys: ReadonlyArray<string>,
+): TUnit | null {
+  const skip = new Set(skipUnitKeys)
+  return units.find((u) => u.candidateAmounts.length > 0 && !skip.has(u.key)) ?? null
+}
+
+/**
+ * The R15 gate: only escrow units that EXITED (found notes) and LANDED flip their row
  * to migrated. Empty units never flip (a bare zero-note discovery is ambiguous — v5-era
  * paylink, pre-freeze spend, or a false-empty — and the flip is monotonic). Account and
  * deposit units have no row.

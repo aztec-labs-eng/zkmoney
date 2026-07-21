@@ -48,7 +48,11 @@ import * as l1Contracts from "@oxide/l1-contracts"
 import { TxHash } from "@aztec/stdlib/tx"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
-import { getSponsoredFeePaymentMethod, DEFAULT_CONTRACTS, TokenService } from "@obsidion/sdk-impl-v4"
+import {
+  getSponsoredFeePaymentMethod,
+  DEFAULT_CONTRACTS,
+  TokenService,
+} from "@obsidion/sdk-impl-v4"
 import { MigrationService } from "./_vendored/services/MigrationService.js"
 import { PaylinkService } from "@obsidion/sdk-impl-v4"
 import { discoverPaylinkEscrowNotes } from "./_vendored/services/paylink/paylinkEscrowNotes.js"
@@ -62,6 +66,12 @@ import {
   setupHarnessWallet,
 } from "./_vendored/migration/oxideStackHarness.js"
 import { createPublicClient, http } from "viem"
+
+// The exit-flow SubsidyManager the Pool requires as a processWithdrawals argument. The harness
+// manifest publishes only the deposit-flow one, so allow an override; locally the relayer runs
+// --allow-unprofitable, which pins minPayout to zero, but the Pool still checks the portal binding.
+const EXIT_SUBSIDY_MANAGER = (process.env.MIGRATION_EXIT_SUBSIDY_MANAGER ??
+  process.env.OXIDE_SUBSIDY_MANAGER) as Address
 
 const HANDOFF = process.env.MIGRATION_ASSERTED_HANDOFF
 const ENABLED = process.env.MIGRATION_EXIT === "1" && !!HANDOFF && existsSync(HANDOFF)
@@ -200,21 +210,18 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       const amount = BigInt(seam.result!.amount)
       expect(amount).toBe(BigInt(handoff.remainingBalance))
 
-      // Host-side submission from DTO calldata material only.
-      await migration.submitExitToL1({
-        l1Recipient: EthAddress.fromString(EXIT_RECIPIENT_ADDRESS),
-        amount,
-        nullifiers: seam.result!.nullifiers.map((n) => Fr.fromString(n)),
-        proof: Buffer.from(seam.result!.proof.slice(2), "hex"),
-        signature: { toString: () => seam.result!.teeSignature },
-      })
-
-      const balanceAfter = await erc20BalanceOf(
-        publicClient,
-        handoff.testToken as Address,
-        EXIT_RECIPIENT_ADDRESS,
+      // Emit, do not submit. The app has no L1 signer, so proving the direct-portal call here
+      // would exercise a path that no longer ships. The payload crosses to the v5 tree through
+      // the handoff file and is broadcast there, exactly as oxide's own migration runner does it.
+      const accountNotes = await migration.getExitableNotes()
+      const operations: Array<{ target: string; payoutToken: string; calldata: string }> = []
+      operations.push(
+        await migration.emitExitL1Operation({
+          l1Recipient: EthAddress.fromString(EXIT_RECIPIENT_ADDRESS),
+          notes: accountNotes.notes,
+          exitSubsidyManager: EXIT_SUBSIDY_MANAGER,
+        }),
       )
-      expect(balanceAfter - balanceBefore).toBe(amount)
 
       // --- Exit each unclaimed paylink escrow note the SAME way as an account note.
       // The escrow is owned by the paylink CONTRACT, so it's invisible to `getExitableNotes` (no
@@ -287,8 +294,27 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
           })
           expect(escrowExit.amount).toBe(BigInt(p.amount))
           totalExited += escrowExit.amount
+          operations.push(
+            await migration.emitExitL1Operation({
+              l1Recipient,
+              notes: escrowNotes,
+              exitSubsidyManager: EXIT_SUBSIDY_MANAGER,
+              resolveSpendMetadata,
+            }),
+          )
         }
       }
+
+      // The note legs are emitted, not submitted: nothing has moved on L1 and that is the point —
+      // the value arrives only once a relayer executes the operations in the v5 broadcast phase.
+      const notesExited = totalExited
+      expect(
+        await erc20BalanceOf(publicClient, handoff.testToken as Address, EXIT_RECIPIENT_ADDRESS),
+      ).toBe(balanceBefore)
+      expect(notesExited).toBe(
+        BigInt(handoff.remainingBalance) +
+          paylinks.reduce((sum: bigint, p: any) => sum + BigInt(p.amount), 0n),
+      )
 
       // --- Exit the swept-but-never-claimed deposit (frozen-deposit refund). It never became a
       // PXE note, so it's invisible to both note enumerators; the refund proof takes the seeded
@@ -325,7 +351,7 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
           handoff.testToken as Address,
           EXIT_RECIPIENT_ADDRESS,
         )
-        // processorTip is 0, so the full net amount lands.
+        // The full escrowed amount lands on L1 — the refund releases it whole.
         expect(afterDeposit - beforeDeposit).toBe(BigInt(dep.amount))
         totalExited += depositExit.amount
 
@@ -600,23 +626,37 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
         totalExited += erinExit.amount
       }
 
-      // Everything the migration promised to preserve now sits on L1 at the exit recipient:
-      // the alpha account's total (pinned above against migratedTotal) plus dave's and erin's
-      // per-identity refunds.
+      // Only the deposit refunds reach L1 in this phase — that flavor calls the portal directly.
+      // The note legs sit in `operations` until the v5 phase broadcasts them.
       const balanceFinal = await erc20BalanceOf(
         publicClient,
         handoff.testToken as Address,
         EXIT_RECIPIENT_ADDRESS,
       )
-      expect(balanceFinal - balanceBefore).toBe(totalExited)
+      expect(balanceFinal - balanceBefore).toBe(totalExited - notesExited)
       expect(totalExited).toBe(
         alphaExited + BigInt(handoff.daveDeposit.amount) + BigInt(handoff.erinDeposit.amount),
       )
 
+      // Per-leg exit markers: the runner re-runs the whole exit unless every marker is present, so
+      // a handoff written before a leg existed can't silently skip that leg's coverage. Sourced
+      // from the handoff deposits — safe because the reconciliation assertion just above proves
+      // both legs ran and produced exactly these amounts.
       writeFileSync(
         HANDOFF!,
         JSON.stringify(
-          { ...handoff, exitedAmount: totalExited.toString(), alphaExited: alphaExited.toString() },
+          {
+            ...handoff,
+            exitedAmount: totalExited.toString(),
+            alphaExited: alphaExited.toString(),
+            daveExitedAmount: handoff.daveDeposit.amount,
+            erinExitedAmount: handoff.erinDeposit.amount,
+            // Broadcast inputs: the note legs are the only value still off L1, and the balance
+            // they start from already includes the deposit refunds submitted above.
+            broadcastAmount: notesExited.toString(),
+            exitBalanceBefore: balanceFinal.toString(),
+            exitL1Operations: operations,
+          },
           null,
           2,
         ),

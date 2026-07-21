@@ -23,11 +23,9 @@ import { GENERATIONS } from "@obsidion/core/constants"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { generationStorePrefix } from "@obsidion/front-core"
-import type { Hex } from "viem"
 import type { ExitRequestInputs } from "./buildExitRequest"
 import type { MobileV4Prover } from "./v4StackDeps"
-import { getGenerationToolchain } from "../platform/generationToolchain"
-import { deriveStealthKey } from "../platform/oxide/oxideAccountKeys"
+import { bindGenerationToolchainUnlocked } from "../platform/generationToolchain"
 
 // The TEE co-signature is remote (enclave), never a device secret. The runtime
 // builds a RemoteTeeSigner from the manifest enclaveUrl and the request field is
@@ -38,8 +36,6 @@ const TEE_REMOTE_SENTINEL = "0x" + "00".repeat(32)
 // production, ECDSA in test). No raw key rides in the DTO (bare hex — no 0x).
 const SIGNING_KEY_PASSKEY_SENTINEL = "00".repeat(32)
 
-// exitTxRef when submitWithdrawal found every unit already landed (no new tx this pass).
-export const ALREADY_LANDED_EXIT_REF = "already-landed"
 
 /** Auth surface the prover needs — both mobile auth services satisfy it. */
 export interface V4ExitAuthService {
@@ -144,6 +140,13 @@ async function fetchFrozenEnclaveUrl(deps: DeviceV4ProverDeps): Promise<string> 
  */
 async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
   console.log(`[v4exit] boot: gen=${deps.frozen.version} node=${deps.frozen.nodeUrl}`)
+  // Checked before the auth prompt and any proving: the exit payload cannot be built without it,
+  // and failing here names the missing pin instead of surfacing as a relayer that never executes.
+  if (!deps.frozen.exitSubsidyManager) {
+    throw new Error(
+      `v4 exit: frozen GENERATIONS entry (version ${deps.frozen.version}) has no exitSubsidyManager`,
+    )
+  }
   const secretKey = await deps.authService.getSecretKey()
   if (!secretKey) {
     throw new Error("v4 exit: master secret unavailable (authentication cancelled?)")
@@ -155,7 +158,9 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
 
   const [{ simulator, prover }, enclaveUrl, paylinkDescriptors, depositCandidates] =
     await Promise.all([
-      Promise.resolve(getGenerationToolchain(deps.frozen.version)),
+      // Unlocked: boot runs inside the caller's frozen lease, and re-acquiring would hang on the
+      // first migration of a session, before any proof is built.
+      Promise.resolve(bindGenerationToolchainUnlocked(deps.frozen.version)),
       fetchFrozenEnclaveUrl(deps),
       deps.getPaylinkDescriptors?.() ?? Promise.resolve([]),
       deps.getDepositCandidates?.() ?? Promise.resolve([]),
@@ -168,11 +173,9 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
   const dataDirectory = generationStorePrefix(deps.frozen.version, deps.networkName)
   const store = await createStore("pxe_data", { dataDirectory }, createLogger("pxe:v4exit:sqlite"))
 
-  // The MSK-derived stealth EOA is the gas-paying L1 write signer for the refund submission (and
-  // the key SP-B sweeps SIPAs with); a spendable secret, never logged. The refund RECIPIENT is the
-  // user's own v5 SIPA deposit address, resolved here and bound into the escape proof — funds land
-  // straight in the SIPA discovery pipeline, no intermediate stealth-EOA hop.
-  const stealthKey = `0x${deriveStealthKey(secretKey).scalar.toString(16).padStart(64, "0")}` as Hex
+  // The refund recipient is the user's own v5 SIPA deposit address, resolved here and bound into
+  // the escape proof — funds land straight in the SIPA discovery pipeline. This runtime holds no
+  // L1 signer; the operation it emits is executed by a relayer.
   const l1Recipient = await deps.resolveL1Recipient()
 
   const { createV4ExitRuntime } = await import("@obsidion/sdk-mobile-v4")
@@ -182,10 +185,10 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     l1ChainId: deps.l1ChainId,
     dataDirectory,
     secretKey: secretKey.toString(),
-    stealthKey,
     authProvider,
     enclaveUrl,
     portalAddress: deps.frozen.portalAddress ?? "",
+    exitSubsidyManager: deps.frozen.exitSubsidyManager,
     isTestAccount: deps.isTestAccount,
     prover,
     store,
@@ -206,10 +209,13 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
   return { runtime, secretKeyHex: secretKey.toString(), l1Recipient }
 }
 
-/** Flip the ambient native generation back to the canonical stack. */
+/**
+ * Flip the ambient native generation back to the canonical stack. Unlocked: this is the frozen
+ * window's `finally` path, so the lease is still held — acquiring here would deadlock on exit.
+ */
 export async function restoreCanonicalToolchain(): Promise<void> {
   const canonical = GENERATIONS.find((g) => g.status === "canonical")
-  if (canonical) await getGenerationToolchain(canonical.version)
+  if (canonical) await bindGenerationToolchainUnlocked(canonical.version)
 }
 
 /**
@@ -258,17 +264,20 @@ export function makeDeviceV4Prover(
     async unitOutcomes() {
       return (await getBooted()).runtime.unitOutcomes()
     },
-    async submitWithdrawal(l1Recipient) {
-      const runtime = (await getBooted()).runtime
-      const txHash = await runtime.submitWithdrawal(l1Recipient)
-      if (txHash) return txHash
-      // Multi-unit submit returns null in two cases: every unit already landed (a
-      // benign race — a refund mined between the caller's landed-check and this loop),
-      // or a genuine missing receipt. Distinguish by re-reading chain state: all-landed
-      // is a no-op, not a failure — return a sentinel exitTxRef so the record terminalizes
-      // cleanly. Only a truly un-landed null is a submission failure.
-      if (await runtime.withdrawalLanded()) return ALREADY_LANDED_EXIT_REF
-      throw new Error("v4 exit: refund submission returned no tx hash")
+    async nextExitPayload(request) {
+      const { runtime } = await getBooted()
+      // Resolved per payload, not reused from boot: resolveSipaAddress documents its result as
+      // single-use, so every operation must bind its own freshly-gated address. The resolver's
+      // canonical-rollup / is-self / self-heal gates run again with it.
+      const l1Recipient = await deps.resolveL1Recipient()
+      return runtime.nextExitPayload({
+        l1Recipient,
+        skipUnitKeys: request?.skipUnitKeys ?? [],
+        rebuild: request?.rebuild ?? null,
+      })
+    },
+    async nullifiersSpent(nullifiers) {
+      return (await getBooted()).runtime.nullifiersSpent(nullifiers)
     },
     isProvingAvailable() {
       return deps.frozen.nativeRuntime === true

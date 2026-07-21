@@ -115,16 +115,22 @@ export {
   advanceMigration,
   newMigrationRecord,
   retryMigrationRecord,
+  unitsAwaitingExecution,
+  withExitOperation,
   MIGRATION_TERMINAL_PHASES,
   MAX_DEPOSIT_ATTEMPTS,
   MigrationStepError,
 } from "../../../../front-core/src/core/migration/migrationFlow"
 export type {
+  ExitOperationEntry,
+  ExitOperations,
+  ExitOperationState,
   MigrationPhase,
   MigrationRecord,
   MigrationResidual,
   MigrationSteps,
   PersistMigration,
+  SubmitWithdrawalResult,
 } from "../../../../front-core/src/core/migration/migrationFlow"
 export { ExitBundleCodecError } from "../../../../front-core/src/core/migration/exitBundleCodec"
 

@@ -72,38 +72,4 @@ describe("MigrationService.exitFrozenGeneration", () => {
     expect(out.result).toBeNull()
   })
 
-  it("submits via the old v4 TEEPortal refundFrozenNotes interface", async () => {
-    const calls: unknown[][] = []
-    const oldPortal = {
-      async getFreezeArchive() {
-        return Fr.ONE
-      },
-      async freeze() {},
-      async refundFrozenNotes(...args: unknown[]) {
-        calls.push(args)
-      },
-    }
-    const service = new MigrationService({
-      node: null as never,
-      token: null as never,
-      exit: {
-        portal: oldPortal,
-        teeSigner: null as never,
-        owner: null as never,
-        resolveSpendMetadata: null as never,
-      },
-    })
-
-    await service.submitExitToL1({
-      l1Recipient: L1_RECIPIENT,
-      amount: 5000n,
-      nullifiers: [NULLIFIER],
-      proof: PROOF,
-      signature: SIGNATURE,
-    })
-
-    expect(calls).toEqual([
-      [L1_RECIPIENT, 5000n, 0n, [NULLIFIER], PROOF, SIGNATURE, { waitForReceipt: true }],
-    ])
-  })
 })

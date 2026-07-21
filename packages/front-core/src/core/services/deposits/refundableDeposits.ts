@@ -77,8 +77,16 @@ export async function enumerateRefundableDeposits<TFr>(args: {
 
   for (const record of args.records) {
     if (record.recipientL2Address.toLowerCase() !== recipient) continue
-    if (!isSweptDepositRecord(record) || !record.messageSecret) continue
+    // The local phase gate is a cheap pre-filter for normal claim-sync. In migration mode it can
+    // strand value — a sweep-in-flight or un-advanced record is still refundable if L1 shows a
+    // Sweep — so skip it and let readSweepEvents (below) be the authority. messageSecret is a real
+    // proof input, so it stays required in both modes.
+    if (!args.includeLocallyClaimed && !isSweptDepositRecord(record)) continue
+    if (!record.messageSecret) continue
 
+    // Read-sweeps → dedup-vs-claimedInboxIndexes → read-message-key mirrors the claim path in
+    // syncSipaDeposits (wallet-mobile sipaClaims.ts); that path claims + stores, this one only
+    // collects proof inputs.
     let sweeps: Awaited<ReturnType<RefundDepositL1Reads<TFr>["readSweepEvents"]>>
     try {
       sweeps = await args.l1Reads.readSweepEvents(record.sipaAddress)

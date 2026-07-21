@@ -388,13 +388,20 @@ export const GENERATIONS = [
     nativeHandles: { bb: "BBRNV4", acvm: "__acvmnativeV4", noirc: "__noircabinativeV4" },
     contractServiceVersion: "0.0.2", // v4 deployed contracts live in the registry's 0.0.2 slot
     nodeUrl: "https://v4.testnet.rpc.aztec-labs.com",
-    // Sandbox/harness deploy addresses (deterministic CREATE from the scripted
-    // deploy — vendor/oxide/l1-contracts/script/DeployPortal.s.sol). Pinned as
-    // the KTD3 chain-verified fallback for the PoC; the real cutover sources
-    // these from the on-chain registry. Re-read from the migration handoff if
-    // the deploy sequence changes.
-    portalAddress: "0x390C2e7B91A5A687aA4FecC2feaC4F1cB59dc120",
+    // Staging v4 band, from oxide SSM /oxide/staging/versions/v4/* and verified on chain.
+    // Sepolia carries a SECOND v4 portal (0x390C2e7B…dc120) with the same ROLLUP_VERSION and
+    // the same underlying but a different POOL (0x15Ac385f…B859 vs 0x7c464Ec6…36d6). Pinning
+    // that one yields a well-formed payload aimed at the wrong pool rather than a loud failure,
+    // so check UNDERLYING() and POOL() against SSM before changing these. The harness still
+    // overrides both at runtime from the migration handoff.
+    portalAddress: "0x469cA74C8C1dF87bD9d7c706F9470d0bEb99985e",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
+    // Exit-flow SubsidyManager for the frozen v4 portal — a required Pool.processWithdrawals
+    // argument, which the Pool rejects at zero. SSM-only in this deployment; read from
+    // versions.v4.current once oxide publishes it. NOT the deposit-flow subsidyManager the
+    // manifest exposes. Require PORTAL() to equal portalAddress above before pinning a
+    // replacement — the address first supplied for this slot was the v5 band's.
+    exitSubsidyManager: "0x26D43d09Cef6cD628C92fAA3fC36afeEFd582FfD",
     // Deploy sha of the staging v4 oxide cut; the exit WARNs if the live manifest drifts.
     expectedGitSha: "3dd39afd8d8a5ad62f35f5520b2145c4d506897d",
     bundleAsset: "exit-v4",
