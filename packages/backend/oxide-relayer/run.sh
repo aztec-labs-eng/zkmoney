@@ -103,20 +103,23 @@ fi
 
 # Required to run (not to --build-only); a missing manifest fails loudly here, not mid-run.
 ENV_REGISTRY_URL="${OXIDE_ENV_REGISTRY_URL:?set OXIDE_ENV_REGISTRY_URL, written to .env.sandbox by deploySandboxOxide.ts}"
-# The relayer's state DB is deployment-scoped: it hard-guards against a portal
-# address mismatch and refuses to reuse one deployment's DB for another. Namespace
-# the sqlite file by manifest so a fresh sandbox deploy gets a fresh DB instead of
-# tripping "state database deployment mismatch" on a shared one.
-DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json)"
-
-SUBSIDY_MANAGER="$(node -e '
+# The relayer's state DB is deployment-scoped: it refuses to reuse one deployment's
+# DB for another. Namespace the sqlite file by manifest name AND l2Token fingerprint —
+# the name alone is stable across redeploys at the same URL (always "sandbox" locally),
+# and the portal is no better (CREATE-deterministic on a fresh anvil: same deployer key
+# and nonces reproduce the same address). l2Token is the key the relayer's own
+# "state database deployment mismatch" guard compares, and it varies per deployment.
+read -r SUBSIDY_MANAGER L2_TOKEN <<<"$(node -e '
 fetch(process.argv[1]).then(r => r.json()).then(m => {
-  const v = m.versions?.v4?.current?.subsidyManager
-  if (!v) throw new Error("no versions.v4.current.subsidyManager in the manifest")
-  console.log(v)
+  const c = m.versions?.v4?.current
+  if (!c?.subsidyManager) throw new Error("no versions.v4.current.subsidyManager in the manifest")
+  if (!c.l2Token) throw new Error("no versions.v4.current.l2Token in the manifest")
+  console.log(c.subsidyManager, c.l2Token)
 })' "$ENV_REGISTRY_URL")"
+DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
 echo "== manifest: $ENV_REGISTRY_URL =="
 echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="
+echo "== state db tag: $DEPLOYMENT_TAG =="
 
 # The relayer CLI splits the subsidy manager into --deposit-subsidy-manager and
 # --withdrawal-subsidy-manager with no cross-fallback, so withdrawals mode
