@@ -354,7 +354,7 @@ Before its components are fully disintermediated, zk.money charges no fees beyon
 As promotional expenses, Obsidion Labs intends to:
 
 - cover the processor tip for deposits and withdrawals above the minimum;
-- cover the first N months of L2 transaction fees via a funded Fee Payment Contract (FPC), metered at 1000 free transactions per day per device and linked to an app attest proof;
+- cover the first N months of L2 transaction fees via a funded Fee Payment Contract (FPC), metered at 100 free transactions per day per device and linked to an app attest proof;
 - offer initial balances and a referral program.
 
 After the promotion period, users will sign up for an annual subscription to keep their handle. The subscription includes fee coverage, and the promotional subsidies fold into it.
