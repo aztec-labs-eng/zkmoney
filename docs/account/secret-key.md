@@ -213,24 +213,41 @@ MSK from the same slot.
 **Layer 2 — Apple's cross-device `CredRandom` sync bug (NOT solved here; an Apple bug).** For a
 *synced iCloud Keychain* credential, the spec says PRF must be byte-equal across devices
 (`CredRandom` is per-credential, constant). In practice Apple sometimes fails to sync `CredRandom`
-consistently, so each device's Secure Enclave produces its **own** PRF for the "same" credential.
-`prf-compat` pinned this to a **macOS Tahoe regression window**:
+consistently, so a second device's Secure Enclave produces its **own** PRF for the "same" credential.
+`prf-compat` telemetry pins this to a **two-sided OS skew, not a bounded macOS "bad-version"
+window**: divergence needs an iCloud credential **minted on iOS 26.x (Tahoe)** AND recovered on
+**macOS below 26.4**. Both are necessary, and even with both met the outcome is a **per-credential
+coin flip** — the sync bug is intermittent, not deterministic.
 
-| Recovering macOS | iOS-created iCloud credential reproduces? |
-| --- | --- |
-| 15.7.5 (pre-Tahoe) | ✅ matches |
-| 26.2.0 / 26.3.1 | ❌ diverges |
-| 26.4.1 / 26.5.x | ✅ matches |
+- **The create side matters** (absent from the earlier model). iCloud credentials minted on **iOS
+  18.x never diverged** (0 of the iOS-18 cross-device recoveries sampled); every observed divergence
+  came from an iOS-26.x credential.
+- **macOS 26.4 is the fix line.** An iOS-26.x credential recovered on **macOS ≥ 26.4 reproduced every
+  time** (0 divergences); below 26.4 it is unreliable. Lowest clean version observed: 26.4.1.
+- **Not a version window.** The *same* recovering macOS version lands on both sides — macOS 26.2.0
+  and 15.6.1 each both matched and diverged across different credentials — so no version range
+  deterministically fails; only the create+recover pairing, then chance. One tester recovering three
+  credentials on a single 26.2.0 Mac had one diverge and the rest match.
+
+Concrete incidence in the sample: for an iCloud passkey created on iOS 26.x and recovered on a
+below-26.4 Mac, **every affected user (7 of 7) hit divergence on at least one credential** (~88% of
+individual recoveries diverged). Divergence is **exclusively iCloud + cross-device (iPhone→Mac)** —
+never same-device, never iPhone→iPhone; 1Password / GPM never diverge (they fail as no-PRF or
+no-sign-in, a different problem). The sample is small (~8 affected users, ~18 in-window recoveries,
+one clean-boundary version observed), so treat the boundaries as well-supported, not exhaustively
+pinned.
 
 The bug is real but **undocumented** by Apple (no 26.4 release-note / CVE entry); two Apple engineers
-confirmed on the forums that PRF "should be identical." It is silent, version-dependent, and
+confirmed on the forums that PRF "should be identical." It is silent, OS-skew-dependent, and
 per-credential — the lethal class for a key derived solely from PRF.
 
 **Mitigations** (the `prf-compat` playbook):
 
 1. **QR-to-phone (WebAuthn hybrid transport) is the robust recovery default.** Hybrid tunnels CTAP2
    to the *original* authenticator (the phone), so the phone's `CredRandom` always answers — no
-   second device's local copy, no divergence.
+   second device's local copy, no divergence. (Directional: hybrid can pull a credential *out of* a
+   phone, never out of a laptop — so it rescues a phone-created credential, which is exactly what the
+   wallet mints.)
 2. **Pin an OS floor** (macOS 26.4+ / current iOS) for the local-recovery path.
 3. **Verify, don't assume** — see [Recovery](#recovery-verify-before-commit): the wallet re-derives a
    candidate MSK and checks the resulting address against the stored one *before* committing, so a
@@ -251,7 +268,7 @@ only **steer + detect-and-fail-closed**.
 
 | Provider | Status | Slot | Notes |
 | --- | --- | --- | --- |
-| **iCloud Keychain** | ✅ Supported | `first` | The default Apple path. Cross-device subject to the Tahoe bug (Layer 2). |
+| **iCloud Keychain** | ✅ Supported | `first` | The default Apple path. Cross-device recovery of an iOS-26.x credential onto a macOS < 26.4 Mac is subject to the Apple sync bug (Layer 2). |
 | **Google Password Manager** | ✅ Supported | `second` | iOS-native PRF works. **Desktop availability is doubly-gated** (the Google sync-passphrase + iOS→desktop propagation lag) — so a GPM passkey is *not* reliably usable on an arbitrary desktop; QR-to-phone is the robust path. |
 | **FIDO2 security keys (YubiKey 5)** | ⚠️ Wired, pending hardware smoke | `first` | Proven in `prf-compat` (YubiKey 5, iOS 26.4+). Create (via the single combined "Let's go" sheet) + sign + recover are wired end-to-end; not yet verified on a physical key — see [below](#security-keys-yubikey). |
 | **1Password** | ✅ Supported | `first` | Contextualizes `K` internally on iOS native (like iCloud) → verified slot `first` (prf-compat live telemetry, 2026-06-16). Recover via the **native app** or 1Password's own cross-device sync — **not** a QR/hybrid surface (yields `second`) or the desktop browser extension (may return no PRF); R10 verify-before-commit is the backstop. |
