@@ -508,11 +508,12 @@ mobile boot and injected into the front-core tracker, so front-core originates n
 (node RPC only). The withdrawal record rides the same `RecordStorage`-backed store +
 `BridgeActivityFeed` projection as SIPA deposits (§3.3).
 
-**Failure vs delay.** A mined burn is irreversibly finalizable, so a stall (relayer down, dry
-reserve, gas spike, discovery-cursor miss) is not a failure. Terminal `failed` is reachable ONLY
-from a pre-mine local error (validation / signing / burn throw); every post-mine stall surfaces as a
-derived, non-terminal **`delayed`** presentation ("taking longer than usual", offering a "Check
-again" re-poll — never a false-failure notification). This makes the path **trustless in liveness**:
+**Failure vs delay.** A mined burn is finalizable barring a reorg, so a stall (relayer down, dry
+reserve, gas spike, discovery-cursor miss) is not a failure. Terminal `failed` is reachable from a
+pre-mine local error (validation / signing / burn throw) or from the reorg layer observing the burn
+DROPPED after its block reverted (§3.3 reorg layer; the L1-derived `done` never demotes); every
+post-mine stall surfaces as a derived, non-terminal **`delayed`** presentation ("taking longer than
+usual", offering a "Check again" re-poll — never a false-failure notification). This makes the path **trustless in liveness**:
 because finalization is driven by the public burn log against a permissionless Pool, the withdrawal
 completes whenever ANY processor runs — ours or a third party's — and the client only observes it.
 
@@ -843,7 +844,8 @@ decode as 6.
 - **NetworkStorage** is special: it calls `createAztecNodeClient` to validate a node URL via RPC.
   That is node RPC, not contract interaction, so it stays here.
 - **Services:** `BridgeActivityFeed`, `TxLifecycleService`, `WithdrawalTrackingService`,
-  `RegistryTagResolver`, `MasterKeyVault`, `TestAlphaAuthService`, `GlobalEventEmitter`. (The legacy
+  `RegistryTagResolver`, `MasterKeyVault`, `TestAlphaAuthService`, `GlobalEventEmitter`,
+  `ChainTipWatcher`, `ConfirmationTracker`, `ReorgReconcilePass` (reorg layer, below). (The legacy
   `DepositTrackingService` poller died with its backend; `WithdrawalTrackingService` is back but
   re-pointed from relayer-HTTP-polling to on-chain watching (§2.4.2), taking an injected sdk
   `WithdrawalFinalizationReader` so it originates no contract call. SIPA tracking is client-driven
@@ -898,6 +900,7 @@ decode as 6.
   and `groupBridgeHistory` keys SIPA items under the recipient's own identity (`sipa:<recipientL2>`,
   provenance `sipa-recipient`, labeled by the newest resolved name) rather than a linked-wallet
   `provider:address` thread.
+- **Reorg layer.** Chain-derived records survive L2 reorgs: rows carry optional `networkId` (rollup L1 address, stamped from a module-level `activeNetworkId` holder wired in `useAztecContext`), block anchors (`blockNumber`/`blockHash`), the internal six-tier `L2TxTier` (`ReorgTxReceiptLike` in `services/chain/receiptTypes.ts`), and a per-record `reorgEpoch`. Every store has an epoch-guarded demote primitive (`TransactionStorage.demoteByTxHash`, `WithdrawalStorage.demote` with a dropped-burn→failed exception and a `done` floor, `demotePaylinkClaim`, `SIPADepositStore.demote` — only the L2-derived `claimed` phase, `TxRaceStorage.reopen`); demotes bump the epoch and forward writes without the matching epoch are no-ops, so stale eager writers cannot re-confirm a demoted record (the CANCELLED/REPLACED guards are unchanged). Detection: `ChainTipWatcher` (foregrounded singleton, rolling number→hash window over an injected structural node adapter) emits one `reorg {divergence}` or `deep-reorg` event; `ConfirmationTracker` owns the post-inclusion watch set to FINALIZED/DROPPED (handed mined txs by subscribing to `TxLifecycleService` events — the 1Hz pending loop is untouched), classifying receipts as dropped→failed, pending-regression→demote with a grace-window debounce (re-inclusion re-confirms quietly and rewrites the anchor; RPC throws hold state), and scoping reorg-event re-checks to records anchored ≥ divergence. `ReorgReconcilePass` is the cold-start source of truth: on app open / AppState-active it rewrites every non-finalized txHash row on the active network from its receipt (failed rows included, for the re-inclusion corrective path), re-tracks live rows, re-runs injected L1 checks, then kicks a manual `syncPXE` (records first, balances self-heal after). Recipients are symmetric: pending-hint promotion and `TransferReceiver` register incoming rows with the tracker. A generation freeze (detected by rollup-version mismatch against the manifest, the same signal the migration stack uses) stands the layer down: terminal demotes, `exit-required` outcomes, no retry-framed alerts (the exit flow is migration-stack-owned). Mobile: `ReorgBoot` in `app/_layout.tsx` wires adapters/lifecycles; `ReorgNotificationProducer` maps outcomes to fire-once `AppNotificationStore` entries (`reorg:failed|reconfirmed|exit:<txHash>`, plus `paylink:claim-reversed` off the new `paylinkClaimDemoted` event) — quiet outcomes (demote, silent re-confirm, finalized) surface nothing. Verification: unit suites drive fabricated block streams/receipts; `docs/reorg-verification.md` + `scripts/reorg-l1.mjs` script the cheat-code-forced L1-rollback scenarios (deliberately not a CI gate; a true epoch prune needs an upstream prover-configured harness).
 - **React hooks:** thin wrappers over the storage and services, used identically from any React
   surface.
 - **Logging:** app code never calls `console` directly, because on iOS console output reaches the
