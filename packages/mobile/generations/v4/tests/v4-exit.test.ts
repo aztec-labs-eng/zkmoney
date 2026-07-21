@@ -27,7 +27,7 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { foundry } from "viem/chains"
 import type { Address } from "viem"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
-import { TEEPortalContract } from "@oxide/l1-contracts"
+import { OxidePortalContract } from "@oxide/l1-contracts"
 import { TxHash } from "@aztec/stdlib/tx"
 import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
 import { getSponsoredFeePaymentMethod, DEFAULT_CONTRACTS, TokenService } from "@obsidion/sdk-impl-v4"
@@ -89,7 +89,7 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       })
 
       const l1Client = createExtendedL1Client([L1_RPC_URL.LOCAL], MIGRATION_RELAYER_KEY, foundry)
-      const portal = new TEEPortalContract(l1Client as any, handoff.tokenPortal)
+      const portal = new OxidePortalContract(l1Client as any, handoff.tokenPortal)
 
       const tokenArtifact = await contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.assertedToken,
@@ -288,9 +288,12 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
         EXIT_RECIPIENT_ADDRESS,
       )
       expect(balanceStill).toBe(balanceBefore)
-      if (handoff.migratedTotal) {
-        expect(totalExited).toBe(BigInt(handoff.migratedTotal))
-      }
+      // Frozen-notes exit recovers the account remainder plus every paylink escrow. The
+      // frozen-deposit refund is a separate migration leg; seeded deposits stay on the demoted
+      // v4 portal and are not part of this total.
+      const expectedNotesTotal =
+        BigInt(handoff.remainingBalance) + paylinks.reduce((sum: bigint, p) => sum + BigInt(p.amount), 0n)
+      expect(totalExited).toBe(expectedNotesTotal)
 
       writeFileSync(
         HANDOFF!,

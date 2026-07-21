@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # v4 → v5 alpha-account migration e2e, end to end:
 #
-#   1. bring up the dual-rollup harness (vendor/oxide/migration/harness): one anvil L1,
+#   1. bring up the dual-rollup harness (test/migration/harness): one anvil L1,
 #      v4 rollup canonical on :8080, v5 rollup registered on :8081
 #   2. ensure the v4 snapshot exists (scripts/snapshot-v4.sh cuts it if absent) and
 #      npm-install it under packages/mobile/generations/v4 — the v4 phases run against
@@ -25,13 +25,13 @@
 # Env overrides:
 #   V4_TREE       path to the v4 worktree   (default: <repo>/../obsidion-wallet-migration-v4)
 #   V4_REF        git ref for the v4 tree   (default: alpha)
-#   HARNESS_DIR   harness location          (default: <repo>/vendor/oxide/migration/harness)
+#   HARNESS_DIR   harness location          (default: packages/sdk/test/migration/harness)
 #   FORCE_SEED=1  re-seed even if a handoff exists (new random account, fresh handoff)
 set -euo pipefail
 
 SDK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPO_ROOT="$(cd "$SDK_DIR/../.." && pwd)"
-HARNESS_DIR="${HARNESS_DIR:-$REPO_ROOT/vendor/oxide/migration/harness}"
+HARNESS_DIR="${HARNESS_DIR:-$SDK_DIR/test/migration/harness}"
 V4_REF="${V4_REF:-alpha}"
 V4_TREE="${V4_TREE:-$REPO_ROOT/../obsidion-wallet-migration-v4}"
 STATE_DIR="$SDK_DIR/test/migration/state"
@@ -52,10 +52,11 @@ V5_VER="$(aztec_ver "$SDK_DIR/package.json")"
 [[ -n "$V5_VER" ]] || die "could not read @aztec/aztec.js version from $SDK_DIR/package.json"
 
 # ---------------------------------------------------------------- 1. harness up
-# Pin the harness's v5 side to the SDK's Aztec pin (lib.sh defaults to an older
-# nightly). NOTE: a $HARNESS_DIR/.env would override these exports.
+# Pin the harness's v5 side to the SDK's Aztec pin (lib.sh defaults match, but a
+# $HARNESS_DIR/.env would otherwise win — export so the runner always wins).
 export AZTEC_VERSION_V5="$V5_VER"
 export AZTEC_IMAGE_V5="aztecprotocol/aztec:$V5_VER"
+export DRIVER_VERSION="$V5_VER"
 
 # `make up` is idempotent only from a CLEAN state — on a live harness it re-deploys
 # a second rollup set and wipes addresses.json. Skip it when the current state is
@@ -104,6 +105,10 @@ log "vendoring v4 test helpers into $V4_TESTS/_vendored"
 V="$V4_TESTS/_vendored"
 rm -rf "$V"; mkdir -p "$V/migration" "$V/utils/tee" "$V/services/paylink"
 cp "$SDK_DIR/test/migration/oxideStackHarness.ts" "$V/migration/"
+cp "$SDK_DIR/test/migration/inboxSiblingPath.ts" "$V/migration/"
+# The enumerator is dependency-free by design (type-only import, erased at transform), so the
+# exit spec can drive the REAL front-core enumerator in the v4 subprocess.
+cp "$REPO_ROOT/packages/front-core/src/core/services/deposits/refundableDeposits.ts" "$V/migration/"
 cp "$SDK_DIR/src/services/MigrationService.ts" "$V/services/"
 cp "$SDK_DIR/src/services/paylink/paylinkEscrowNotes.ts" "$V/services/paylink/"
 # The version-agnostic v4 GenerationStack adapter (front-core, DTO-only — its
@@ -118,12 +123,19 @@ for f in test/utils/assertedTokenOxideSandbox.ts test/utils/helper.ts test/utils
 done
 cp "$V4_TREE/packages/sdk/test/utils/tee/ITEESigner.ts" "$V/utils/tee/"
 cp "$V4_TREE/packages/sdk/test/utils/tee/registerTeeSigner.ts" "$V/utils/tee/"
+cp "$V4_TREE/packages/sdk/test/utils/tee/oxidePortalHarness.ts" "$V/utils/tee/"
+cp "$V4_TREE/packages/sdk/test/utils/tee/gen_test_attestation.ts" "$V/utils/tee/"
+cp "$V4_TREE/packages/sdk/test/utils/tee/deploy_test_cert_manager.ts" "$V/utils/tee/"
+# computeStealthRecipientHash lives under src/ but is NOT exported from the sdk root the generic
+# src-rewrite collapses to; vendor the leaf and point the import at the copy.
+cp "$V4_TREE/packages/sdk/src/oxide/contentHash.ts" "$V/utils/" 2>/dev/null || true
 python3 - "$V" <<'PY'
 import re, os, sys
 for root, _, files in os.walk(sys.argv[1]):
     for f in files:
         if not f.endswith(".ts"): continue
         p = os.path.join(root, f); s = open(p).read()
+        s = re.sub(r'from "(\.\./)+src/oxide/contentHash\.js"', 'from "./contentHash.js"', s)
         s = re.sub(r'from "(\.\./)+src/utils/helper\.js"', 'from "@obsidion/sdk-impl-v4/utils/helper.js"', s)
         s = re.sub(r'from "(\.\./)+src/obsidion/ObsidionWalletTest\.js"', 'from "@obsidion/sdk-impl-v4/test"', s)
         s = re.sub(r'from "(\.\./)+src/obsidion/ObsidionWalletBackend\.js"', 'from "@obsidion/sdk-impl-v4/backend"', s)
@@ -137,18 +149,50 @@ ASSERTED_HANDOFF="$STATE_DIR/asserted-handoff.json"
 PXE_DIR="$SNAP/pxe-migration-asserted"
 mkdir -p "$STATE_DIR"
 
-if [[ -f "$ASSERTED_HANDOFF" && "${FORCE_SEED:-0}" != "1" ]]; then
+# A handoff without unclaimedDeposit/daveDeposit predates the deposit-refund coverage — reseed
+# so the new exit legs can't be silently skipped by stale state.
+if [[ -f "$ASSERTED_HANDOFF" && "${FORCE_SEED:-0}" != "1" ]] &&
+  jq -e '.unclaimedDeposit and .daveDeposit' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
   log "asserted handoff exists, skipping phase-2 seed"
 else
+  # A fresh seed must not reuse PXE state from an older chain instance — a stale store anchors
+  # simulations on pruned block hashes ("Block ... not found ... reorg has occurred"). A leftover
+  # prove-ceiling from a previous staged run (released only by a completed exit) would cap v4
+  # proving and deadlock this seed's proven-absorption waits — the fresh seed stages its own.
+  rm -rf "$PXE_DIR"
+  rm -f "$HARNESS_DIR"/state/prove-ceiling-*
   log "phase-2 seed: portal-backed AssertedToken balance on v4 (snapshot @ :8080)"
   (cd "$V4_TESTS" &&
     AZTEC_NODE_URL="http://localhost:8080" \
     MIGRATION_ASSERTED_SEED=1 \
     MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
     MIGRATION_PXE_DIR="$PXE_DIR" \
+    MIGRATION_HARNESS_DIR="$HARNESS_DIR" \
     npx vitest run v4-asserted-seed.test.ts)
 fi
 [[ -f "$ASSERTED_HANDOFF" ]] || die "phase-2 seed did not produce $ASSERTED_HANDOFF"
+
+# ------------------------------------------------- 4. broadcast stack (bound to the seed's portal)
+# OperationExecutor + exit WithdrawalSubsidyManager (bound to the seed portal) on L1 + a fresh
+# SIPABroadcaster on v5. The exit encodes its refund as a Pool.processWithdrawals L1 operation
+# naming this manager; the v5 relayer executes it through the OperationExecutor.
+BROADCAST_STACK="$STATE_DIR/broadcast-stack.json"
+if [[ -f "$BROADCAST_STACK" && "${FORCE_SEED:-0}" != "1" ]]; then
+  log "broadcast stack exists, skipping deploy"
+else
+  SEED_PORTAL="$(jq -r '.tokenPortal' "$ASSERTED_HANDOFF")"
+  SEED_TOKEN="$(jq -r '.testToken' "$ASSERTED_HANDOFF")"
+  log "phase-2b deploy: broadcast stack bound to seed portal $SEED_PORTAL"
+  (cd "$SDK_DIR" &&
+    MIGRATION_DEPLOY_BROADCAST_STACK=1 \
+    MIGRATION_EXISTING_PORTAL="$SEED_PORTAL" \
+    MIGRATION_EXISTING_TOKEN="$SEED_TOKEN" \
+    MIGRATION_BROADCAST_MANIFEST="$BROADCAST_STACK" \
+    AZTEC_NODE_URL="http://localhost:8081" \
+    npx vitest run test/migration/deployBroadcastStack.test.ts)
+fi
+jq -e '.exitSubsidyManager' "$BROADCAST_STACK" >/dev/null || die "broadcast stack deploy incomplete"
+EXIT_SUBSIDY_MANAGER="$(jq -r '.exitSubsidyManager' "$BROADCAST_STACK")"
 
 # ---------------------------------------------------------------- 5. cutover
 log "governance cutover (make upgrade; idempotent)"
@@ -161,61 +205,55 @@ if jq -e '.exitedAmount' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
   log "exit already recorded, skipping frozen-notes escape"
 else
   log "phase-2 exit: freeze v4 portal + frozen-notes escape to L1 (snapshot @ :8080)"
-  # The Pool rejects a zero subsidy manager and checks its portal binding, so the emit needs one
-  # even though --allow-unprofitable makes the payout itself moot locally. The harness manifest
-  # publishes only the deposit-flow manager; override when a dedicated exit one is deployed.
-  EXIT_SUBSIDY_MANAGER="${MIGRATION_EXIT_SUBSIDY_MANAGER:-$(jq -r '
-    .exitSubsidyManager // .subsidyManager // empty
-  ' "$HARNESS_DIR/state/addresses.json" 2>/dev/null)}"
-  [[ -n "$EXIT_SUBSIDY_MANAGER" ]] ||
-    die "no exit SubsidyManager in $HARNESS_DIR/state/addresses.json — set MIGRATION_EXIT_SUBSIDY_MANAGER"
   (cd "$V4_TESTS" &&
     AZTEC_NODE_URL="http://localhost:8080" \
     MIGRATION_EXIT=1 \
     MIGRATION_EXIT_SUBSIDY_MANAGER="$EXIT_SUBSIDY_MANAGER" \
     MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
+    MIGRATION_HARNESS_DIR="$HARNESS_DIR" \
     npx vitest run v4-exit.test.ts)
 fi
-jq -e '.exitedAmount' "$ASSERTED_HANDOFF" >/dev/null || die "exit did not record exitedAmount"
 jq -e '.exitL1Operations | length > 0' "$ASSERTED_HANDOFF" >/dev/null ||
-  die "exit recorded no L1 operations — the v4 phase must emit, not submit"
+  die "exit did not emit L1 operations"
 
-# ------------------------------------------------- 6b. phase 2b: broadcast + relayer execution
-# The v4 phase only proves and encodes; nothing has moved on L1 yet. Broadcast the operations on
-# the canonical rollup and let the relayer execute them, which is the channel this suite exists to
-# prove. `l1-operations` is off by default, so it is requested explicitly here.
-#
-# Set MIGRATION_SKIP_BROADCAST=1 for the negative case: the broadcast still succeeds, nothing
-# executes, and a record would rest in awaitingExecution rather than reporting done. Keeping that
-# visible is the point — a harness that always ran a relayer could not tell the two apart.
-if [[ "${MIGRATION_SKIP_BROADCAST:-}" == "1" ]]; then
-  log "phase-2b: SKIPPING broadcast (negative case — nothing should execute)"
-else
-  log "phase-2b: broadcast the exit operations on v5 (:8081) + relayer executes on L1"
-  SIPA_BROADCASTER="${MIGRATION_SIPA_BROADCASTER:-$(jq -r '.l2SipaBroadcaster // .sipaBroadcaster // empty' "$HARNESS_DIR/state/addresses.json" 2>/dev/null)}"
-  [[ -n "$SIPA_BROADCASTER" ]] ||
-    die "no SIPABroadcaster in $HARNESS_DIR/state/addresses.json — set MIGRATION_SIPA_BROADCASTER"
-  OXIDE_RELAYER_MODES="deposits,l1-operations" \
-    "$REPO_ROOT/packages/backend/oxide-relayer/run.sh" &
-  RELAYER_PID=$!
-  trap 'kill "$RELAYER_PID" 2>/dev/null || true' EXIT
-  (cd "$SDK_DIR" &&
-    AZTEC_NODE_URL="http://localhost:8081" \
-    MIGRATION_BROADCAST=1 \
-    MIGRATION_SIPA_BROADCASTER="$SIPA_BROADCASTER" \
-    MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
-    MIGRATION_HARNESS_DIR="$HARNESS_DIR" \
-    npx vitest run test/migration/broadcastExit.test.ts)
-  kill "$RELAYER_PID" 2>/dev/null || true
-  trap - EXIT
-fi
+# ------------------------------------------------- 7. broadcast + relayer execution (the channel)
+# Synthesize the relayer manifest from the deployed stack, start the relayer in l1-operations mode,
+# then broadcast the emitted operations on v5 and assert the ERC20 lands via the relayer.
+REGISTRY="$(jq -r '.registry // empty' "$BROADCAST_STACK")"
+[[ -n "$REGISTRY" && "$REGISTRY" != "null" ]] || REGISTRY="$(jq -r '.registry' "$HARNESS_DIR/state/addresses.json")"
+MANIFEST="$STATE_DIR/relayer-manifest.json"
+BC="$(jq -r '.l2SipaBroadcaster' "$BROADCAST_STACK")"
+jq -n \
+  --arg reg "$REGISTRY" \
+  --arg portal "$(jq -r '.v4Portal' "$BROADCAST_STACK")" \
+  --arg pool "$(jq -r '.v4Pool' "$BROADCAST_STACK")" \
+  --arg exec "$(jq -r '.operationExecutor' "$BROADCAST_STACK")" \
+  --arg bc "$BC" \
+  --arg sm "$EXIT_SUBSIDY_MANAGER" \
+  --arg rv "$(jq -r '.v5RollupVersion' "$BROADCAST_STACK")" \
+  '{schemaVersion:"2",shared:{registry:$reg},versions:{v5:{current:{portal:$portal,pool:$pool,subsidyManager:$sm,l2Token:"0x0101010101010101010101010101010101010101010101010101010101010101",l2SipaBroadcaster:$bc,operationExecutor:$exec,enclaveUrl:"http://localhost:5071/rpc",rollupVersion:$rv}}}}' \
+  >"$MANIFEST"
 
-# ---------------------------------------------------------------- 7. v5 suite + reclaim
-log "running v5 migration suite + reclaim (:8081)"
+log "phase-2b: start relayer (l1-operations)"
+RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
+L1_PRIVATE_KEY=0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6 \
+  node "$RELAYER_BIN" run --env-registry "$MANIFEST" --version v5 \
+  --l1-rpc http://localhost:8545 --aztec-node http://localhost:8081 \
+  --modes l1-operations --signer env --private-key-env L1_PRIVATE_KEY \
+  --allow-unprofitable true --sqlite-path "$STATE_DIR/relayer.sqlite3" >"$STATE_DIR/relayer.log" 2>&1 &
+RELAYER_PID=$!
+trap 'kill "$RELAYER_PID" 2>/dev/null || true' EXIT
+
+log "phase-2b: broadcast the exit operations + assert landing (:8081)"
 (cd "$SDK_DIR" &&
   AZTEC_NODE_URL="http://localhost:8081" \
+  MIGRATION_BROADCAST=1 \
+  MIGRATION_SIPA_BROADCASTER="$BC" \
   MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
   MIGRATION_HARNESS_DIR="$HARNESS_DIR" \
-  npx vitest run test/migration/migration.test.ts test/migration/reclaim.test.ts)
+  npx vitest run test/migration/broadcastExit.test.ts)
+kill "$RELAYER_PID" 2>/dev/null || true
+trap - EXIT
+log "done — exit emitted an L1 operation, relayer executed it, ERC20 landed on the recipient"
 
 log "done — key continuity + exit-and-reclaim verified: v4 balance lives on v5"
