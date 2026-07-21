@@ -862,7 +862,10 @@ deployment and only writes config from those supplied addresses.`)
         ),
         OXIDE_RESOLVER_HTTP_HOST: "0.0.0.0",
         OXIDE_RESOLVER_HTTP_PORT: "5070",
-        OXIDE_RESOLVER_DATA_DIR: "data/sandbox-resolver",
+        // Deployment-scoped: the watcher persists an L1 scan cursor here, and a fresh chain's tip
+        // sits behind the old deployment's cursor — the watcher then refuses to scan ("chain tip N
+        // is over 64 blocks behind the scan cursor M"). Roll the dir with the deployment.
+        OXIDE_RESOLVER_DATA_DIR: `data/sandbox-resolver.${outputs.l2Token.slice(2, 10).toLowerCase()}`,
         // Must be the same keypair registered as this resolver's stealthPublicKey (see
         // ensureSandboxResolver) — the gateway proves with this key, and Registry.resolveWithProof
         // binds the proof's resolver pubkey to the on-chain record.

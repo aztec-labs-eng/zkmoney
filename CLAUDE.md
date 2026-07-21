@@ -521,7 +521,7 @@ and resolve through hoisting from the root workspace. `@obsidion/core/types` and
 
 ### Metro config key points
 
-- Aliases: react/react-native pinned to single instances, @obsidion packages -> mobile wrappers
+- Aliases: react/react-native/expo pinned to single instances (expo via a resolution post-filter — bb-rn-tester's expo 54 otherwise leaks in through pnpm's hidden hoist and its web-only HMR client breaks native dev builds), @obsidion packages -> mobile wrappers
 - Polyfills: assert, buffer, process, path, tty, os
 - Mocks: fs, net, crypto, util, child_process, async_hooks, module
 - blockList: excludes backend/, example-app/, wallet-web/ and dist/node_modules of shared packages
