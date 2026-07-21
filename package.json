@@ -17,6 +17,7 @@
     "clean-build": "./scripts/nuke-and-rebuild.sh",
     "launch:ios": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --target device",
     "launch:ios-simulator": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --target simulator",
+    "sandbox:down": "./packages/mobile/wallet-mobile/scripts/sandbox-down.sh",
     "preview:ios": "open packages/mobile/wallet-mobile/modules/native-ui/PreviewApp/PreviewApp.xcodeproj"
   },
   "engines": {
