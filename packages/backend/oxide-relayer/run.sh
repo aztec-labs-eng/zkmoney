@@ -76,7 +76,7 @@ REBUILD=0
 BUILD_ONLY=0
 while [[ "${1:-}" == "--rebuild" || "${1:-}" == "--build-only" ]]; do
   [[ "$1" == "--rebuild" ]] && REBUILD=1
-  [[ "$1" == "--build-only" ]] && { REBUILD=1; BUILD_ONLY=1; }
+  [[ "$1" == "--build-only" ]] && BUILD_ONLY=1
   shift
 done
 
