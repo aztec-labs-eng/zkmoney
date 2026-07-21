@@ -253,7 +253,19 @@ flowchart TD
 
 ## Payment Requests
 
-A payment request is the reverse of a payment link. The requester asks to be paid a set amount, by contact or by shareable link. A request carries no funds and needs no contract. The payer fulfills it with a normal L2 transfer, and the requester's status flips to fulfilled once the payment lands.
+A payment request is the reverse of a payment link. The requester asks to be paid a set amount, by contact or by shareable link. A request carries no funds and needs no contract. It is off-chain metadata that reuses the existing L2 send.
+
+The requester creates a request addressed to a contact via XMTP, or as a shareable link. The payer opens it and sends a normal L2 transfer for the requested amount. Once the transfer lands, the requester's request flips from pending to fulfilled.
+
+A link-based request can be paid by anyone who opens it, not only a saved contact.
+
+```mermaid
+flowchart TD
+    A[Requester creates request via contact or link]
+    B[Payer opens request]
+    A --> B --> C[Payer sends L2 transfer]
+    C --> D[Requester sees fulfilled status]
+```
 
 ## Pay to Handle (L2)
 
@@ -280,6 +292,8 @@ flowchart TD
 ## Cancel
 
 If a transaction is taking too long to confirm, the user can cancel it. Cancel submits a competing transaction that reuses the same nonce as the original, so only one of the two can be mined. The user pays gas for the cancel.
+
+The same mechanism can resubmit the original payload at a higher fee instead of canceling it, called Speed Up. Only Cancel is exposed in the app today.
 
 # Recovery paths
 
