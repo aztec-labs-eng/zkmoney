@@ -126,14 +126,15 @@ describe("enumerateDepositExitCandidates", () => {
     expect(err.reason).toBe("transient")
   })
 
-  it("surfaces a swept record with no message secret as a residual, keeping other candidates", async () => {
+  it("surfaces a record with no message secret as a residual, keeping other candidates", async () => {
     const bare = "0xbbbb000000000000000000000000000000000000"
+    const unswept = "0xcccc000000000000000000000000000000000000"
     const good = "0x1111111111111111111111111111111111111111"
     const out = await enumerateDepositExitCandidates({
       records: [
         makeRecord({ sipaAddress: bare, messageSecret: "" }),
-        // Unswept and foreign no-secret records are not residuals.
-        makeRecord({ sipaAddress: "0xcccc000000000000000000000000000000000000", messageSecret: "", phase: "funding" }),
+        makeRecord({ sipaAddress: unswept, messageSecret: "", phase: "funding" }),
+        // Foreign no-secret records belong to another recipient's enumeration.
         makeRecord({
           sipaAddress: "0xdddd000000000000000000000000000000000000",
           messageSecret: "",
@@ -145,11 +146,28 @@ describe("enumerateDepositExitCandidates", () => {
       l1Reads: makeL1Reads({ [good]: [{ index: 2n, amount: 20n, txHash: "0xg" }] }),
       buildSiblingPath: fakePath(),
     })
-    expect(out.residuals).toEqual([{ sipaAddress: bare, reason: "missing-message-secret" }])
+    expect(out.residuals).toEqual([
+      { sipaAddress: bare, reason: "missing-message-secret" },
+      { sipaAddress: unswept, reason: "missing-message-secret" },
+    ])
     expect(out.candidates.map((c) => c.sipaAddress)).toEqual([good])
   })
 
-  it("skips a sweep whose message key is consumed (null), as today", async () => {
+  it("names a secret-less record as a residual even when its local phase is not swept", async () => {
+    // Migration mode ignores local phase for candidates, so the residual filter must too —
+    // otherwise an on-chain-swept record with a stale phase and no secret escapes both lists.
+    const stale = "0xbbbb000000000000000000000000000000000000"
+    const out = await enumerateDepositExitCandidates({
+      records: [makeRecord({ sipaAddress: stale, messageSecret: "", phase: "sweeping" })],
+      recipientL2Address: RECIPIENT,
+      l1Reads: makeL1Reads({ [stale]: [{ index: 3n, amount: 30n, txHash: "0xs" }] }),
+      buildSiblingPath: fakePath(),
+    })
+    expect(out.residuals).toEqual([{ sipaAddress: stale, reason: "missing-message-secret" }])
+    expect(out.candidates).toEqual([])
+  })
+
+  it("names a sweep whose message key cannot be read as a residual, keeping the rest", async () => {
     const sipa = "0x1111111111111111111111111111111111111111"
     const out = await enumerateDepositExitCandidates({
       records: [makeRecord({ sipaAddress: sipa })],
@@ -166,6 +184,6 @@ describe("enumerateDepositExitCandidates", () => {
       buildSiblingPath: fakePath(),
     })
     expect(out.candidates.map((c) => c.messageLeafIndex)).toEqual(["2"])
-    expect(out.residuals).toEqual([])
+    expect(out.residuals).toEqual([{ sipaAddress: sipa, reason: "message-key-unreadable" }])
   })
 })

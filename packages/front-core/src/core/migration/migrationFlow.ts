@@ -17,6 +17,8 @@
 //      resume does not rebroadcast what already landed — that saves a fee, it is
 //      not what makes the flow safe.
 
+import type { DepositExitResidual } from "../services/deposits/depositExitCandidates"
+
 export type MigrationPhase =
   | "discovering" // detect the frozen balance; nothing submitted yet
   | "exiting" // build the escape-door proof (read-only until submit — safe to re-run)
@@ -34,7 +36,8 @@ export const MAX_DEPOSIT_ATTEMPTS = 3
 /** A deposit that could not be exited, named on the record (done-with-residual, never log-only). */
 export interface MigrationResidual {
   sipaAddress: string
-  reason: string
+  /** Enumeration drops carry their own reason; `max-attempts` is the step layer giving up. */
+  reason: DepositExitResidual["reason"] | "max-attempts"
 }
 
 /**

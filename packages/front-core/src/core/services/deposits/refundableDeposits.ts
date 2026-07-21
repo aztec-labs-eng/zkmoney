@@ -71,6 +71,11 @@ export async function enumerateRefundableDeposits<TFr>(args: {
    * present a partial view as complete; claim-sync (default) keeps the per-record isolation.
    */
   readErrorsThrow?: boolean
+  /**
+   * Called per sweep whose L1 message key reads back null — the deposit is real but unprovable
+   * from here. Lets migration-time callers name it instead of dropping it.
+   */
+  onUnreadableMessageKey?: (sipaAddress: string) => void
 }): Promise<RefundableDeposit<TFr>[]> {
   const recipient = args.recipientL2Address.toLowerCase()
   const out: RefundableDeposit<TFr>[] = []
@@ -104,7 +109,10 @@ export async function enumerateRefundableDeposits<TFr>(args: {
         if (args.readErrorsThrow) throw err
         continue
       }
-      if (messageKey === null) continue
+      if (messageKey === null) {
+        args.onUnreadableMessageKey?.(record.sipaAddress)
+        continue
+      }
       out.push({
         sipaAddress: record.sipaAddress,
         l2Recipient: record.recipientL2Address,

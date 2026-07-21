@@ -3,18 +3,14 @@
  * candidate descriptors for the frozen v4 exit runtime (the `getDepositCandidates` seam). Strings
  * only — the realm re-mints from hex. Always migration-mode: locally-claimed indexes are
  * candidates (local claim state can lie at freeze), and any L1/inbox read failure throws
- * `DepositExitError("transient")` — a partial view must never look complete. Swept records
- * missing their message secret surface as residuals, never silent skips. No secret material is
- * ever logged or placed in error messages.
+ * `DepositExitError("transient")` — a partial view must never look complete. Records missing their
+ * message secret, and sweeps whose L1 message key reads back null, surface as residuals, never
+ * silent skips. No secret material is ever logged or placed in error messages.
  */
 import type { Address, Hex, PublicClient } from "viem"
 import { DepositExitError, readDepositMessageKey, readSweepEvents } from "@obsidion/sdk"
 import type { SIPADepositRecord } from "./SIPADepositStore"
-import {
-  enumerateRefundableDeposits,
-  isSweptDepositRecord,
-  type RefundDepositL1Reads,
-} from "./refundableDeposits"
+import { enumerateRefundableDeposits, type RefundDepositL1Reads } from "./refundableDeposits"
 
 /** Hex/decimal-string descriptor crossing the frozen-realm seam. */
 export interface DepositExitCandidate {
@@ -31,10 +27,10 @@ export interface DepositExitCandidate {
   inboxSiblingPath: string[]
 }
 
-/** A swept record that cannot become a candidate; surfaced for UX, not dropped. */
+/** A record that cannot become a candidate; surfaced for UX, not dropped. */
 export interface DepositExitResidual {
   sipaAddress: string
-  reason: "missing-message-secret"
+  reason: "missing-message-secret" | "message-key-unreadable"
 }
 
 export interface DepositExitEnumeration {
@@ -62,23 +58,25 @@ export async function enumerateDepositExitCandidates(args: {
   buildSiblingPath: (messageLeafIndex: bigint, anchorBlock?: bigint) => Promise<string[]>
 }): Promise<DepositExitEnumeration> {
   const recipient = args.recipientL2Address.toLowerCase()
+  // No local-phase gate: candidate enumeration ignores phase in migration mode, so residuals must
+  // too — otherwise a record with a stale phase and no secret lands in neither list.
   const residuals: DepositExitResidual[] = args.records
-    .filter(
-      (r) =>
-        r.recipientL2Address.toLowerCase() === recipient &&
-        isSweptDepositRecord(r) &&
-        !r.messageSecret,
-    )
+    .filter((r) => r.recipientL2Address.toLowerCase() === recipient && !r.messageSecret)
     .map((r) => ({ sipaAddress: r.sipaAddress, reason: "missing-message-secret" as const }))
 
   try {
+    const unreadable = new Set<string>()
     const refundable = await enumerateRefundableDeposits({
       records: args.records,
       l1Reads: args.l1Reads,
       recipientL2Address: args.recipientL2Address,
       includeLocallyClaimed: true,
       readErrorsThrow: true,
+      onUnreadableMessageKey: (sipaAddress) => unreadable.add(sipaAddress),
     })
+    for (const sipaAddress of unreadable) {
+      residuals.push({ sipaAddress, reason: "message-key-unreadable" })
+    }
     const candidates: DepositExitCandidate[] = []
     for (const dep of refundable) {
       candidates.push({

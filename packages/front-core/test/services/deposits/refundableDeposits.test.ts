@@ -179,7 +179,7 @@ describe("enumerateRefundableDeposits", () => {
     expect(out[0].amount).toBe(990n)
   })
 
-  it("skips a sweep whose Deposit log cannot be matched, keeping the rest", async () => {
+  it("reports a sweep whose Deposit log cannot be matched, keeping the rest", async () => {
     const sipa = "0x1111111111111111111111111111111111111111"
     const records = [makeRecord({ sipaAddress: sipa })]
     const l1 = makeL1Reads(
@@ -192,13 +192,17 @@ describe("enumerateRefundableDeposits", () => {
       { "0xa:1": null },
     )
 
+    const onUnreadableMessageKey = vi.fn()
     const out = await enumerateRefundableDeposits({
       records,
       l1Reads: l1,
       recipientL2Address: RECIPIENT,
+      onUnreadableMessageKey,
     })
 
     expect(out.map((d) => d.messageLeafIndex)).toEqual([2n])
+    expect(onUnreadableMessageKey).toHaveBeenCalledTimes(1)
+    expect(onUnreadableMessageKey).toHaveBeenCalledWith(sipa)
   })
 
   it("isolates a record whose L1 read throws", async () => {
