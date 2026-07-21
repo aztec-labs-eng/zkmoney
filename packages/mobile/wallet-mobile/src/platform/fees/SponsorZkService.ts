@@ -18,7 +18,7 @@ import { MAX_DAILY_SPONSOR_ZK_TX } from "../appAttest/appAttestConstants"
 import type { PackagedCircuit, ProofResult } from "../../../modules/noir-prover"
 import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
 import { getUtcDateInt } from "./dateUtils"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export interface LoadedCachedProof {
   vkeyFields: Fr[]

@@ -30,7 +30,7 @@ import { UserProfileStorage } from "../profile/UserProfileStorage"
 import { recordCurrentWalletIdentityTag } from "../profile/currentWalletIdentity"
 import { recordPasskeyIdentityMapping } from "../platform/passkey/passkeyIdentityMapping"
 import { useOxideAccountRegistration } from "./useOxideAccountRegistration"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 // Terminal outcomes are remembered per address so subsequent launches make no
 // RPC reads at all; a failed run leaves no marker and retries next launch.

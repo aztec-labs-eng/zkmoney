@@ -1,4 +1,4 @@
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export interface NotificationFeed<TItem> {
   list(): TItem[]

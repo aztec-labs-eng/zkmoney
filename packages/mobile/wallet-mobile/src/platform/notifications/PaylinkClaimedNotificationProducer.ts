@@ -29,7 +29,7 @@ import {
   type NotificationTargetRegistry,
   type ResolvedNotificationTarget,
 } from "./notificationTargetRegistry"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 const PRODUCER_ID = "paylinkClaimed"
 const RECONCILIATION_WINDOW_MS = 24 * 60 * 60 * 1000

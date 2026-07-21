@@ -53,7 +53,7 @@ import { useCallback, useEffect, useRef } from "react"
 import { TxLifecycleService } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { provingProgress, type OriginalFlowKind } from "@obsidion/proving-progress"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export interface InFlightCancelIds {
   queueId: string

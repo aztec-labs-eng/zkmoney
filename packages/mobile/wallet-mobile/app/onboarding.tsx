@@ -21,7 +21,7 @@ import { useShakeOverride } from "../src/hooks/useShakeToReset"
 import { claimRandomTag, resolveAvailableTag } from "../src/onboarding/claimRandomTag"
 import { logUnknownProvider, resolveCreateError } from "../src/onboarding/resolveCreateError"
 import { resolveOxideRegistrationError } from "../src/onboarding/resolveOxideRegistrationError"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 type Step = "welcome" | "tutorial"
 

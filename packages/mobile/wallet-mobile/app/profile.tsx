@@ -44,7 +44,7 @@ import { maskedEmail } from "../src/profile/maskedEmail"
 import { PROFILE_EXTERNAL_URLS } from "../src/config"
 import { useBottomSheet } from "../src/contexts/BottomSheetContext"
 import type { UserProfileSettings } from "../src/profile/types"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 // ─── Route ──────────────────────────────────────────────────────────────────
 // `UserProfileProvider` is mounted at `(tabs)/_layout.tsx` so every tab

@@ -1,6 +1,6 @@
 import { AccountStorage } from "@obsidion/front-core"
 import { PasskeyIdentityMapStore } from "./PasskeyIdentityMapStore"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 /**
  * Best-effort: bind the current account's passkey credentialId to its usertag

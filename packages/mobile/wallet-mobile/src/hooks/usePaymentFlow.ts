@@ -39,7 +39,7 @@ import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
 import { parseUnits } from "viem"
 import { NETWORK } from "../config"
 import { TOKEN_DECIMALS } from "../wallet/config"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 // "handed-off": the wallet's `result.txHash` has resolved
 // (post-submit + post-persist), so the modal can dismiss to home; the activity

@@ -51,7 +51,7 @@ import { deriveKeyFromSecret, type KnownDerivedKeyDomain } from "@obsidion/front
 
 import { xmtpCodecs } from "./codecs"
 import { createXmtpSignerFromSecret, type XmtpSignerBundle } from "./XmtpSigner"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 // ────────────────────────────────────────────────────────────────────────────
 // Storage

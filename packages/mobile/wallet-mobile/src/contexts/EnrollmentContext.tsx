@@ -24,7 +24,7 @@ import {
 import type { PackagedCircuit } from "../../modules/noir-prover"
 import { USE_SPONSOR_FPC } from "../config"
 import { decideAutoEnrollAction } from "./autoEnroll"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export interface EnrollmentContextValue {
   service: SponsorZkService | null

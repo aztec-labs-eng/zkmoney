@@ -10,7 +10,7 @@ import {
   type AppNotificationEntry,
   type ResolvedNotificationTarget,
 } from "../platform/notifications"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 function isResolvedTxDetail(
   target: ResolvedNotificationTarget,

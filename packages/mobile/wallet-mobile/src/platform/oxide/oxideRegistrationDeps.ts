@@ -21,7 +21,7 @@ import { Network, fetchSipaResolverRecords, selectManifestSipaResolver } from "@
 import { NETWORK } from "../../config"
 import type { OxideL1Reader, OxideRegistrationEnv } from "./oxideRegistration"
 import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 /**
  * The known Labs resolver-operator EOA on the CURRENT staging deployment, used ONLY

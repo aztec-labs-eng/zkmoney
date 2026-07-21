@@ -71,7 +71,7 @@ import { usePaymentRequests } from "../src/hooks/usePaymentRequests"
 import { useRequestRowActions } from "../src/hooks/useRequestRowActions"
 import { useMinuteTick } from "../src/hooks/useMinuteTick"
 import { transformPaymentRequests } from "../src/utils/requestRows"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 /**
  * Resolve a counterparty field to a display string for the activity feed.

@@ -2,7 +2,7 @@ import { sepolia, mainnet, foundry } from "viem/chains"
 import type { Address } from "viem"
 import { NETWORK } from "../config"
 import { Network, tokenDecimalsForNetwork } from "@obsidion/sdk"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export const WALLETCONNECT_PROJECT_ID = process.env.EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID ?? ""
 

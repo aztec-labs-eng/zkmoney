@@ -51,7 +51,7 @@ import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { Network, readDepositFee, resolveSipaAddress } from "@obsidion/sdk"
 import type { WalletItemData } from "../../modules/native-ui"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export type ReceiveEthStep = "address" | "picker" | "amount" | "detail"
 

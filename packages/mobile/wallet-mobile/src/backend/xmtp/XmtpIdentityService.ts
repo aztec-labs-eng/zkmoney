@@ -7,7 +7,7 @@
 import type { Fr } from "@aztec/aztec.js/fields"
 
 import { XmtpClientManager } from "./XmtpClientManager"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export interface XmtpIdentityServiceOptions {
   /**

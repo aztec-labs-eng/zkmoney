@@ -121,7 +121,7 @@ export interface RequestReceiverLike {
   process(input: { content: AztecPaymentRequestContent }): Promise<RequestReceiveStatus>
 }
 import { type AztecSendTransferContent, type AztecPaymentRequestContent } from "@obsidion/sdk"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 const POLL_INTERVAL_MS = 5_000
 const VERIFIER_BUDGET_PER_CYCLE = 50

@@ -34,7 +34,7 @@ import type {
   TransferEventClaimsEnvelope,
   VerifiedTransferEvent,
 } from "@obsidion/front-core"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export class TokenServiceVerifierAdapter implements ITokenTransferVerifier {
   constructor(private readonly tokenService: TokenService, private wallet: ObsidionWallet) {}

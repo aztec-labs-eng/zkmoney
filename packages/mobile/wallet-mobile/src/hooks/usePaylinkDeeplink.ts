@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react"
 import { Linking } from "react-native"
 import { canonicalPaylinkUrl, isPaylinkUrl } from "../utils/paylinkUrl"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 /**
  * Listens for inbound paylink deeplinks — both shapes:

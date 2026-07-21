@@ -17,7 +17,7 @@ import { ClientFeeService, ContractService, DEFAULT_CONTRACTS } from "@obsidion/
 import { SponsorZkFeeProvider, SimulatorFeeProvider } from "../platform"
 import { useEnrollment } from "./EnrollmentContext"
 import { USE_SPONSOR_FPC } from "../config"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export function FeeServiceProvider({ children }: { children: React.ReactNode }) {
   const { obsidionWallet } = useAztecContext()

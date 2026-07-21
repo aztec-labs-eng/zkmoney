@@ -21,7 +21,7 @@ import { encodeRequestInline, parseEscrowAmount, useAztecContext } from "@obsidi
 
 import { RequestStorage } from "../utils/requestStorage"
 import { TOKEN_DECIMALS } from "../wallet/config"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export type ReceiveLinkStep = "form" | "result"
 

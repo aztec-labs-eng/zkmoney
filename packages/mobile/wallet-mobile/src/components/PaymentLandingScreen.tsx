@@ -77,7 +77,7 @@ import {
   type WithdrawalRecord,
   type Contact,
 } from "@obsidion/front-core"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 const paymentsSipaStore = SIPADepositStore.get(asyncStorageAdapter)
 const paymentsWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)

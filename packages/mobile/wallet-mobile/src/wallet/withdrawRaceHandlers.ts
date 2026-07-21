@@ -36,7 +36,7 @@ import type {
   WithdrawalStorage,
   WithdrawalTrackingService,
 } from "@obsidion/front-core"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export interface WithdrawRaceHandlerDeps {
   storage: WithdrawalStorage

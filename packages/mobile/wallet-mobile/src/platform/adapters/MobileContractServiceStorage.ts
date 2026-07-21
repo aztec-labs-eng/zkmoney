@@ -10,7 +10,7 @@ import {
 } from "@obsidion/sdk"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export class MobileContractServiceStorage implements IContractServiceStorage {
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()

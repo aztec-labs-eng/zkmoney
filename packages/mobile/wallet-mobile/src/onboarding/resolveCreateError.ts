@@ -1,4 +1,4 @@
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 import { isPasskeyCreateError } from "../platform/passkey/passkeyCreateError"
 import { messageFor, resolveProviderName } from "../platform/passkey/providerSteering"

@@ -49,7 +49,7 @@ import {
   buildCircuitInputs,
   getAsn1ElementLength,
 } from "./appAttestUtils"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export interface TaggingPublicKey {
   x: Fr

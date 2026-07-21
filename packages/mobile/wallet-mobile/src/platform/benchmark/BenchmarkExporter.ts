@@ -14,7 +14,7 @@ import { Share } from "react-native"
 import { serializeBenchmarkReport, serializeBenchmarkSample } from "@obsidion/front-core"
 import type { BenchmarkProvenance, BenchmarkReport, BenchmarkSample } from "@obsidion/core/types"
 import { IS_TEST_ACCOUNT } from "@/config"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 /**
  * Assemble run provenance from the device + build context. Mobile-only fields

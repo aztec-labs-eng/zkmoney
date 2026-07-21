@@ -9,7 +9,7 @@ import {
   walletProviderSlug,
   walletProviderSlugByName,
 } from "../../wallet/wallets"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export interface UpsertDepositL1WalletContactParams {
   address: string

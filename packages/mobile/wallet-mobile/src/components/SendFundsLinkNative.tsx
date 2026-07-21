@@ -23,7 +23,7 @@ import { useInFlowCancel } from "../hooks/useInFlowCancel"
 import { PAYLINK_TEST_EXPIRY_SECONDS, FORCE_TEST_EXPIRY_OPTION } from "../config"
 import { type Deferred } from "../hooks/lazyStart"
 import { useLazyPrepare } from "../hooks/useLazyPrepare"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 /**
  * Frozen create inputs captured from the native "Create link" tap. The single

@@ -37,7 +37,7 @@ import {
   runOxideRegistration,
   type OxideRegistrationResult,
 } from "../platform/oxide/oxideRegistration"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 // The bootstrap route deploys the OxideAccount and upgrades it to R1 (waiting on
 // both receipts server-side) and the paymaster sponsorship window is 180s, so a

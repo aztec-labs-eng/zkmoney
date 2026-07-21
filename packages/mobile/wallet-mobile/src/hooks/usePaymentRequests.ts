@@ -5,7 +5,7 @@ import {
   subscribeToRequestChanges,
   type PaymentRequest,
 } from "../utils/requestStorage"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 interface AddOutgoingArgs {
   contactTag: string

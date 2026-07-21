@@ -6,7 +6,7 @@ import {
   SecurePasskeyIdentityMap,
 } from "@obsidion/react-native-keys"
 import * as Updates from "expo-updates"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 /**
  * Restart the app after a data wipe. `DevSettings.reload()` only works in

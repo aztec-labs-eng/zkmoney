@@ -24,7 +24,7 @@ import {
   type XmtpPeerRecord,
 } from "../backend/xmtp/EnsGatewayXmtpClient"
 import { ROLLUP_ID } from "../config"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 const REFRESH_INTERVAL_MS = 5_000
 

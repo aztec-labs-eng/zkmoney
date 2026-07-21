@@ -34,7 +34,7 @@ import {
   type RefundFlowValue,
   type StartRefundOptions,
 } from "./useRefundFlow"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 interface RefundIds {
   queueId: string

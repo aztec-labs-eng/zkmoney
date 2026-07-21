@@ -17,7 +17,7 @@ import type { OxideEnvProfile } from "@obsidion/core/types"
 import * as Device from "expo-device"
 import Constants from "expo-constants"
 import type { OpenExternalUrlKind, SecurityLevel } from "./profile/types"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"
 
@@ -42,12 +42,14 @@ if (IS_TEST_ACCOUNT && !__DEV__) {
   )
 }
 
-// Production-safety WARNING for the time-perf benchmark (docs/plans/2026-06-03-001).
+// Production-safety alarm for the time-perf benchmark (docs/plans/2026-06-03-001).
 // The benchmark must run in a Release build (Debug proving is unrepresentative),
 // so `__DEV__` can't gate it. Unlike the IS_TEST_ACCOUNT guard above — which
 // HARD-crashes because test mode weakens crypto (a security risk) — the timing
 // flag is benign: the artifact is scalar-only (no PII), the only cost is span
-// overhead + a file write. So this is a loud WARN, not a crash: it never blocks
+// overhead + a file write. So this is a loud `logger.error`, not a crash — error is
+// the one level Release builds neither silence nor strip, and this alarm exists
+// precisely for Release builds: it never blocks
 // a local Release benchmark, but flags the case where the flag is active in a
 // Release build that didn't mark itself a benchmark build (EAS
 // `extra.BENCHMARK_BUILD=true`, or `EXPO_PUBLIC_OBSIDION_BENCHMARK_BUILD=true`).
@@ -56,7 +58,7 @@ const IS_BENCHMARK_BUILD =
   Constants.expoConfig?.extra?.BENCHMARK_BUILD === "true" ||
   process.env.EXPO_PUBLIC_OBSIDION_BENCHMARK_BUILD === "true"
 if (!__DEV__ && readTimingBenchFlag() && !IS_BENCHMARK_BUILD) {
-  logger.warn(
+  logger.error(
     "[TxTimingBenchmark] EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH=true is active in a Release build " +
       "that is not marked a benchmark build. The benchmark will run (per-tx overhead + report " +
       "files). This must NOT be a production/store build — unset the flag before shipping. " +

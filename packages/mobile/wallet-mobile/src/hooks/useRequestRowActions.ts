@@ -13,7 +13,7 @@ import { useRequestResult } from "../requests/RequestResultProvider"
 import { buildRequestShareUrl } from "../utils/requestRows"
 import { RequestDelivery, RequestStorage } from "../utils/requestStorage"
 import { useDeclineRequest } from "./useDeclineRequest"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 interface UseRequestRowActionsArgs {
   /** Bare current-user tag — requester identity for the share re-mint. */

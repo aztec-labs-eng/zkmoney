@@ -4,7 +4,7 @@ import type {
   OutgoingBroadcastQueue,
   TransferBroadcaster,
 } from "@obsidion/front-core"
-import { logger as defaultLogger } from "@obsidion/front-core"
+import { logger as defaultLogger } from "@/utils/logger"
 
 /**
  * Resolved payload from `tokenService.sendToken(...).txPromise`. The public

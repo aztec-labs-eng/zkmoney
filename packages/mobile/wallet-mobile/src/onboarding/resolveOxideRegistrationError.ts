@@ -1,7 +1,7 @@
 import { OxideManifestValidationError } from "@obsidion/core/oxide"
 
 import { AccountServiceError } from "../platform/accountService/AccountServiceClient"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 /**
  * Map an oxide-registration failure to actionable onboarding copy. The sibling

@@ -13,7 +13,7 @@
  */
 
 import type { RequestBroadcaster } from "@obsidion/front-core"
-import { logger as defaultLogger } from "@obsidion/front-core"
+import { logger as defaultLogger } from "@/utils/logger"
 
 import type { PaymentRequest } from "../../utils/requestStorage"
 

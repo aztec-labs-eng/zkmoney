@@ -16,7 +16,7 @@ import {
   getAppAttestVkey,
 } from "../src/platform/appAttest/appAttestCircuit"
 import { Fieldable } from "@aztec/foundation/serialize"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets()

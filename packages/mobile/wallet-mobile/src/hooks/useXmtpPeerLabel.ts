@@ -16,7 +16,7 @@ import { useEffect, useRef, useState } from "react"
 
 import { ROLLUP_ID } from "../config"
 import { EnsGatewayXmtpClient } from "../backend/xmtp/EnsGatewayXmtpClient"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export type PeerLabel =
   | { kind: "tag"; display: string; tag: string; l2Address: string; xmtpAddress: string }

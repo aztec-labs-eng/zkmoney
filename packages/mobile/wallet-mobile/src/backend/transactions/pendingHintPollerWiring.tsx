@@ -38,7 +38,7 @@ import { XmtpClientManager } from "../xmtp/XmtpClientManager"
 import { createXmtpSenderAdapter } from "../xmtp/XmtpSenderAdapter"
 import { getOrCreateHintStore } from "./sharedHintStore"
 import { getOrCreateBroadcastQueue } from "./sharedBroadcastQueue"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 interface Props {
   asyncStorage: IStorageAdapter

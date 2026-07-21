@@ -35,7 +35,7 @@
  * others or the balance read.
  */
 
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export type ReceiveCatchUp = () => Promise<void>
 

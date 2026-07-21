@@ -58,7 +58,7 @@ import { deriveStealthKey } from "../platform/oxide/oxideAccountKeys"
 import { setupSipaDiscovery } from "../platform/oxide/sipaDiscovery"
 import { syncSipaDeposits } from "../platform/oxide/sipaClaims"
 import { runSipaRecovery } from "../platform/oxide/sipaRecovery"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 /** The four native deposit screens this hook drives (owned here since the legacy hook retired). */
 export type DepositStep = "connect" | "detail" | "history" | "manual"

@@ -90,7 +90,7 @@ import { PaylinkClaimProvider } from "../src/contexts/PaylinkClaimContext"
 import { PaylinkClaimMount } from "../src/components/PaylinkClaimMount"
 import { PaymentRequestClaimMount } from "../src/components/PaymentRequestClaimMount"
 import { UserProfileProvider } from "../src/profile/useUserProfile"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider

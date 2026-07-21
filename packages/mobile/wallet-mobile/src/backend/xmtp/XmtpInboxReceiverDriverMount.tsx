@@ -56,7 +56,7 @@ import { TokenServiceVerifierAdapter } from "./TokenServiceVerifierAdapter"
 import { XmtpClientManager } from "./XmtpClientManager"
 import { XmtpIdentityService } from "./XmtpIdentityService"
 import { XmtpInboxReceiverDriver, type CurrentAccountInfo } from "./XmtpInboxReceiverDriver"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 interface Props {
   asyncStorage: IStorageAdapter

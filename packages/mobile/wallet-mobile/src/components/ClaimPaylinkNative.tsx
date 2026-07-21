@@ -20,7 +20,7 @@ import { GOOGLE_IOS_CLIENT_ID } from "@/config"
 import { TOKEN_DECIMALS } from "@/wallet/config"
 import { createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/platform"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 type ClaimStep = "input" | "confirm" | "claiming" | "cleaning-up" | "success" | "error"
 

@@ -66,7 +66,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { useInFlowCancel } from "./useInFlowCancel"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 /**
  * stage → QueueStatus mapping for the withdraw row's `detailedStatus`

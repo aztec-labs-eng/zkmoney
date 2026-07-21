@@ -30,7 +30,7 @@ import type { Dm } from "@xmtp/react-native-sdk"
 import type { DecodedMessage, DecodedMessageUnion } from "@xmtp/react-native-sdk"
 
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 const TEXT_CONTENT_TYPE_ID = "xmtp.org/text:1.0"
 const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:2.0"

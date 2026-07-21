@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import type { IStorageAdapter } from "@obsidion/front-core"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export class AsyncStorageAdapter implements IStorageAdapter {
   private memoryFallback = new Map<string, string>()

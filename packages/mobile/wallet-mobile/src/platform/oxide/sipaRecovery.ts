@@ -29,7 +29,7 @@ import {
   type SipaK1Point,
 } from "@obsidion/front-core"
 import { encodeRecoverErc20Call } from "@obsidion/sdk"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export interface SipaRecoveryDeps {
   record: Pick<

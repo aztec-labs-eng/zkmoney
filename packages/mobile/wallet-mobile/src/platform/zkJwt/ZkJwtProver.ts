@@ -18,7 +18,7 @@ import {
 import { getZkJwtCircuitManifest } from "./zkJwtCircuit"
 import type { JwtInput } from "@obsidion/sdk"
 import type { ZkJwtProofResult } from "@obsidion/front-core"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export type { ZkJwtProofResult }
 

@@ -6,7 +6,7 @@ import { asyncStorageAdapter } from "../platform"
 import { NETWORK } from "../config"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import { mintQRHandshakeShare } from "./useQRHandshakeShare.core"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export {
   CONNECT_FORMAT_VERSION,

@@ -4,7 +4,7 @@ import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { TxLifecycleService, usePaylink, usePaylinkEmail } from "@obsidion/front-core"
 import { nextOperationId, PaylinkActionEnum, PaylinkService } from "@obsidion/sdk"
 import { NativeTxDetailView, type NativeTxDetailDTO } from "../../modules/native-ui"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 /**
  * ⚠️ NOT YET WIRED — held pending a contract change (2026-06-26).

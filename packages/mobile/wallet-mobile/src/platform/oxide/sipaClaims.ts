@@ -45,7 +45,7 @@ import {
   type SIPABroadcasterContract,
   type TokenService,
 } from "@obsidion/sdk"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export interface SipaDepositSyncDeps {
   publicClient: PublicClient

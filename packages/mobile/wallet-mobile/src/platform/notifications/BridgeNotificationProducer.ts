@@ -13,7 +13,7 @@ import type {
 } from "./AppNotificationStore"
 import { SnapshotNotificationProducer } from "./NotificationProducer"
 import type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export type BridgeNotificationFeed = NotificationFeed<ActivityItem>
 

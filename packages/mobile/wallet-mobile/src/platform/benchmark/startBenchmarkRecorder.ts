@@ -13,7 +13,7 @@ import {
   postBenchmarkSample,
   writeBenchmarkSampleFile,
 } from "./BenchmarkExporter"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 // Pinned Aztec SDK version (see repo CLAUDE.md). Stamped into the report
 // provenance; bump alongside the SDK version for v5 before/after captures.

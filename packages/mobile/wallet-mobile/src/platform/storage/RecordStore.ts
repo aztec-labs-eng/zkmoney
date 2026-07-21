@@ -16,7 +16,7 @@
  */
 
 import type { IStorageAdapter } from "@obsidion/front-core"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export interface RecordStoreOptions<TRecord> {
   storage: IStorageAdapter

@@ -37,7 +37,7 @@ import { clearReceiveEthReturnPending } from "../../wallet/pendingReceiveEthRetu
 import { l1ExplorerTxUrl } from "../../utils/explorer"
 import { WALLETS, COINBASE_WALLET_ID } from "../../wallet/wallets"
 import type { WalletItemData } from "../../../modules/native-ui"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 // Mirror useReceiveFromEth's picker list shape (these two are local consts
 // there, not exported). Trust Wallet is dropped; a synthetic "Wallet Connect"

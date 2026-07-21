@@ -15,7 +15,7 @@ import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import { createXmtpSenderAdapter } from "../backend/xmtp/XmtpSenderAdapter"
 import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
 import { RequestStorage, type PaymentRequest } from "../utils/requestStorage"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export function useDeclineRequest() {
   const { rollupAddress } = useAztecContext()

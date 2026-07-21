@@ -25,7 +25,7 @@ import {
 } from "./prfOsFloor"
 import { PasskeyCreateError } from "./passkeyCreateError"
 import { PASSKEY_RP_ID, PASSKEY_RP_NAME } from "./rp"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 /** Both PRF outputs from one dual-salt ceremony, keyed by slot (an authenticator
  * may return only one, so both are optional in RESULTS). */

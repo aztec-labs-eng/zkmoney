@@ -3,7 +3,7 @@
 // orchestration all consume these through the shared `useLazyPrepare` hook.
 // See DESIGN.md §3.7.
 import { readTimingBenchFlag } from "@obsidion/sdk"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 /**
  * Max time a speculative prepare holds the anchor pin while the confirm surface

@@ -12,7 +12,7 @@ import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import { Fieldable } from "@aztec/foundation/serialize"
 import type { SponsorZkProvider } from "@obsidion/sdk"
 import { SponsorZkService } from "./SponsorZkService"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export class SponsorZkFeeProvider implements SponsorZkProvider {
   constructor(private pxe: PXE, private service: SponsorZkService) {}

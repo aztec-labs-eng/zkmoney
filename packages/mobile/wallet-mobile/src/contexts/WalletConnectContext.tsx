@@ -47,7 +47,7 @@ import {
 import { useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { NETWORK } from "../config"
 import { Network } from "@obsidion/sdk"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 // ---------------------------------------------------------------------------
 // State

@@ -49,7 +49,7 @@ import {
   type TxRaceTerminalState,
   type TxRaceTransitionalSignal,
 } from "@obsidion/proving-progress"
-import { logger } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 // pre-submit Cancel is no longer surfaced through the
 // activity-row sheet — the in-flow modal owns it. The `PRE_SUBMIT_STATUSES`
