@@ -217,4 +217,18 @@ describe("MigrationService.buildDepositExitWithFallback", () => {
     expect(err.reason).toBe("transient")
     expect(err.cause).toBe(raw)
   })
+
+  it("unprocessed-leg failure matching the frozen benign patterns is still transient", async () => {
+    const { service } = makeService()
+    const raw = new Error("nullifier non-inclusion check failed")
+    vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(
+      new Error("No L1->L2 membership witness for deposit message 0x02 at 0xanchor"),
+    )
+    vi.mocked(buildUnprocessedDepositRefundProof).mockRejectedValue(raw)
+
+    const err = await service.buildDepositExitWithFallback(fallbackArgs()).catch((e) => e)
+    expect(err).toBeInstanceOf(DepositExitError)
+    expect(err.reason).toBe("transient")
+    expect(err.cause).toBe(raw)
+  })
 })

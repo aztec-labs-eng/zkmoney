@@ -6,6 +6,7 @@ import {
   buildV4ProofMaterial,
   classifyDepositBuildFailure,
   connectFrozenTeeSigner,
+  depositOutcomeReason,
   landedFromCandidates,
   landedFromSpentFlags,
   noteDaoToNullificationEffectFields,
@@ -342,6 +343,40 @@ describe("deposit units (U4)", () => {
   it("all-benign deposit units are never collectively landed (nothing nonempty)", () => {
     expect(allUnitsLanded([depositUnit({ benign: true, landed: true })])).toBe(false)
   })
+
+  it("a transient unit masks as empty everywhere (never submits, lands, aggregates, or flips)", () => {
+    const transient = depositUnit({ transient: true })
+    expect(unitIsEmpty(transient)).toBe(true)
+    expect(unitLanded({ ...transient, landed: true })).toBe(false)
+    expect(selectUnitsToSubmit([transient])).toEqual([])
+    expect(aggregateExitTotal([transient])).toBe(0n)
+    expect(rowsToFlip([{ ...transient, landed: true }])).toEqual([])
+  })
+
+  it("a transient unit is excluded but its siblings still prove/submit", () => {
+    const units = [
+      depositUnit({ key: "0xsipa:1", transient: true }),
+      depositUnit({ key: "0xsipa:2", candidateAmounts: [30n] }),
+    ]
+    expect(selectUnitsToSubmit(units).map((u) => u.key)).toEqual(["0xsipa:2"])
+    expect(aggregateExitTotal(units)).toBe(30n)
+  })
+})
+
+describe("depositOutcomeReason (outcome vocabulary)", () => {
+  it("benign reads already-claimed, transient reads transient", () => {
+    expect(depositOutcomeReason(depositUnit({ benign: true }))).toBe("already-claimed")
+    expect(depositOutcomeReason(depositUnit({ transient: true }))).toBe("transient")
+  })
+
+  it("benign wins over transient", () => {
+    expect(depositOutcomeReason(depositUnit({ benign: true, transient: true }))).toBe("already-claimed")
+  })
+
+  it("no reason on a plain deposit or any non-deposit unit", () => {
+    expect(depositOutcomeReason(depositUnit())).toBeUndefined()
+    expect(depositOutcomeReason(unit({ kind: "escrow" }))).toBeUndefined()
+  })
 })
 
 describe("classifyDepositBuildFailure (KTD2)", () => {
@@ -361,5 +396,13 @@ describe("classifyDepositBuildFailure (KTD2)", () => {
   it("everything else is transient", () => {
     expect(classifyDepositBuildFailure("Anchor block 0x… is not in archive 0x…")).toBe("transient")
     expect(classifyDepositBuildFailure("fetch failed")).toBe("transient")
+  })
+
+  it("membership-witness escalation wins over the benign patterns (precedence pin)", () => {
+    expect(
+      classifyDepositBuildFailure(
+        "No L1->L2 membership witness: could not compute low-nullifier witness for 0x…",
+      ),
+    ).toBe("fallback-unprocessed")
   })
 })

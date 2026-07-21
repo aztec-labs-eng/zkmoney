@@ -82,8 +82,16 @@ export function makeDepositExitEnumeration(
     const recipients = [...new Set(records.map((r) => r.recipientL2Address.toLowerCase()))]
     if (recipients.length === 0) return { candidates: [], residuals: [] }
 
-    inboxAddress ??= fetchInboxAddress(args.frozenNodeUrl)
-    const inbox = inboxSource(args.publicClient, await inboxAddress)
+    let inboxFetch = inboxAddress
+    if (!inboxFetch) {
+      inboxFetch = fetchInboxAddress(args.frozenNodeUrl)
+      inboxAddress = inboxFetch
+      // A transient node failure must not poison the memo for the session — clear so retries re-fetch.
+      inboxFetch.catch(() => {
+        if (inboxAddress === inboxFetch) inboxAddress = null
+      })
+    }
+    const inbox = inboxSource(args.publicClient, await inboxFetch)
     // Version seam: front-core types its client against the root workspace's @aztec/viem;
     // the mobile client duck-types into it (same v4BootWallet cast philosophy).
     const l1Reads = createDepositExitL1Reads(
@@ -109,5 +117,33 @@ export function makeDepositExitEnumeration(
       out.residuals.push(...one.residuals)
     }
     return out
+  }
+}
+
+/**
+ * Attempt-scoped memo over the enumeration: both consumers (prover-boot candidates +
+ * createMigrationSteps residuals) read ONE underlying enumeration within an attempt.
+ * `invalidate()` at attempt start (wired into beforeExit) forces the next read fresh —
+ * a retry always re-enumerates. A rejected read clears itself.
+ */
+export function memoizeDepositExitEnumeration(fn: () => Promise<DepositExitEnumeration>): {
+  get: () => Promise<DepositExitEnumeration>
+  invalidate: () => void
+} {
+  let memo: Promise<DepositExitEnumeration> | null = null
+  return {
+    get: () => {
+      if (!memo) {
+        const p = fn()
+        memo = p
+        p.catch(() => {
+          if (memo === p) memo = null
+        })
+      }
+      return memo
+    },
+    invalidate: () => {
+      memo = null
+    },
   }
 }

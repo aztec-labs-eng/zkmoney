@@ -73,7 +73,7 @@ describe("createMigrationSteps", () => {
     let proof: ExitBundleResult | undefined
     const s = steps({}, (r) => (proof = r))
     const out = await s.buildExit(rec())
-    expect(out).toEqual({ amount: "500", freezeBlock: 99 })
+    expect(out).toEqual({ amount: "500", freezeBlock: 99, residuals: [], depositAttempts: {} })
     expect(getGenerationStack(FROZEN_VERSION).rollupVersion).toBe(FROZEN_VERSION)
     expect(proof?.type).toBe("exit-result")
     expect(proof?.amount).toBe("500")
@@ -520,6 +520,53 @@ describe("createMigrationSteps — deposit exit units", () => {
     expect(final.phase).toBe("done")
     expect(final.amount).toBe("100")
     expect(final.residuals).toEqual([{ sipaAddress: "0xdead", reason: "max-attempts" }])
+  })
+
+  // Real timing: at enumeration a deposit is unclassified (noteCount counts it), classification
+  // happens during the prove, and an all-masked round throws the realm's sentinel. The host must
+  // swallow it and read the reason from the POST-proof outcomes — the path the earlier fakes,
+  // which pre-masked noteCount, never exercised (and which hid the dead bounded-attempts seam).
+  const SENTINEL = "v4 exit: no un-landed notes to prove — nothing to exit this round"
+
+  it("prove-first: sentinel throw + post-proof transient increments the attempt", async () => {
+    const prover = mockProver({
+      enumerateFrozenNotes: async () => ({ noteCount: 1, totalAmount: "70" }),
+      buildProof: async () => {
+        throw new Error(SENTINEL)
+      },
+      unitOutcomes: async () => [deposit("0xdead:1", { outcome: "empty", reason: "transient" })],
+    })
+    const final = await drive(steps({ prover }))
+    expect(final.phase).toBe("failed")
+    expect(final.depositAttempts).toEqual({ "0xdead:1": 1 })
+  })
+
+  it("prove-first: sentinel throw + post-proof benign completes at amount 0", async () => {
+    const prover = mockProver({
+      enumerateFrozenNotes: async () => ({ noteCount: 1, totalAmount: "70" }),
+      buildProof: async () => {
+        throw new Error(SENTINEL)
+      },
+      unitOutcomes: async () => [
+        deposit("0xdead:1", { outcome: "empty", reason: "already-claimed" }),
+      ],
+      withdrawalLanded: async () => true,
+    })
+    const final = await drive(steps({ prover }))
+    expect(final.phase).toBe("done")
+    expect(final.amount).toBe("0")
+  })
+
+  it("prove-first: a non-sentinel build error terminalizes, not swallowed", async () => {
+    const prover = mockProver({
+      enumerateFrozenNotes: async () => ({ noteCount: 1, totalAmount: "70" }),
+      buildProof: async () => {
+        throw new Error("enclave connection refused")
+      },
+      unitOutcomes: async () => [accountOutcome()],
+    })
+    const final = await drive(steps({ prover }))
+    expect(final.phase).toBe("failed")
   })
 
   // Deposit-only run proves during exiting (deposits fold into noteCount realm-side).

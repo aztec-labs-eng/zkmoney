@@ -69,9 +69,12 @@ const UNIT_REASONS = new Set(["already-claimed", "transient"])
 
 function validateOutcomes(outcomes: MobileV4UnitOutcome[]): MobileV4UnitOutcome[] {
   for (const o of outcomes) {
-    const reasonOk =
-      o.reason === undefined ||
-      (UNIT_REASONS.has(o.reason) && o.kind === "deposit" && o.outcome === "empty")
+    // A masked deposit (empty) MUST name its reason — a reasonless deposit+empty is the exact
+    // silent-drop shape fail-closed refuses. Every other unit must carry no reason at all.
+    const isDepositEmpty = o.kind === "deposit" && o.outcome === "empty"
+    const reasonOk = isDepositEmpty
+      ? o.reason !== undefined && UNIT_REASONS.has(o.reason)
+      : o.reason === undefined
     if (!UNIT_KINDS.has(o.kind) || !UNIT_OUTCOMES.has(o.outcome) || !reasonOk) {
       throw new Error(
         `v4 exit: unrecognized unit outcome (key=${o.key} kind=${o.kind} outcome=${o.outcome} reason=${o.reason}) — refusing to proceed`,
@@ -179,6 +182,27 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
           const freezeBlock = await stack.syncToFreeze()
           console.log(`[MigrationExit] freezeBlock=${freezeBlock}; enumerating exit units…`)
           const enumeration = await stack.enumerateFrozenNotes()
+          // Prove BEFORE reading outcomes: a deposit's benign/transient class is only set
+          // during the build attempt, and the amount / attempt bookkeeping below must see it.
+          // A round where every provable unit masks throws the "nothing to exit" sentinel —
+          // swallow it (the classification now lives on the units); any other error is real.
+          if (enumeration.noteCount > 0) {
+            const request = await buildRequest()
+            console.log(
+              `[MigrationExit] request assembled (recipient ${request.l1Recipient}); building escape proofs…`,
+            )
+            try {
+              const result = await stack.buildExitProof(request)
+              console.log(
+                `[MigrationExit] proofs built: aggregate=${result.amount} in ${result.provingMs}ms`,
+              )
+              onProof?.(result)
+            } catch (err) {
+              const message = err instanceof Error ? err.message : String(err)
+              if (!/nothing to exit this round/.test(message)) throw err
+              console.log("[MigrationExit] every provable unit masked (benign/transient/landed)")
+            }
+          }
           const outcomes = validateOutcomes(await prover.unitOutcomes())
           console.log(
             `[MigrationExit] ${outcomes.length} unit(s): ` +
@@ -211,10 +235,8 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
               { depositAttempts: attempts },
             )
           }
-          const extras = {
-            ...(residuals.length > 0 ? { residuals } : {}),
-            ...(Object.keys(attempts).length > 0 ? { depositAttempts: attempts } : {}),
-          }
+          // Always carry residuals/attempts (even empty) so a prior run's stale entries clear.
+          const extras = { residuals, depositAttempts: attempts }
           // R12: nothing exitable anywhere — complete with amount 0, no proofs, no L1 txs.
           // Benign (already-claimed) and escaped deposits are empty and complete the same way;
           // their value is never claimed by the amount.
@@ -225,26 +247,12 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
             return { amount: "0", freezeBlock, ...extras }
           }
           // R13: the record total is the raw in-realm candidate-sum across exited units —
-          // stable across landings, so a resume never zeroes an already-set amount.
+          // stable across landings, so a resume never zeroes an already-set amount. Read from
+          // the post-proof outcomes, so a deposit masked benign/transient is never counted.
           const amount = outcomes
             .filter((o) => o.outcome === "exited")
             .reduce((sum, o) => sum + BigInt(o.amount), 0n)
             .toString()
-          // Prove only when a refundable (un-landed) note set exists this round.
-          if (enumeration.noteCount > 0) {
-            // Assemble the request (reads device secrets) only once there's something to prove.
-            const request = await buildRequest()
-            console.log(
-              `[MigrationExit] request assembled (recipient ${request.l1Recipient}); building escape proofs…`,
-            )
-            const result = await stack.buildExitProof(request)
-            console.log(
-              `[MigrationExit] proofs built: aggregate=${result.amount} in ${result.provingMs}ms`,
-            )
-            onProof?.(result)
-          } else {
-            console.log("[MigrationExit] every exited unit already landed — nothing to prove")
-          }
           return { amount, freezeBlock, ...extras }
         } catch (err) {
           console.error("[MigrationExit] buildExit failed:", err)

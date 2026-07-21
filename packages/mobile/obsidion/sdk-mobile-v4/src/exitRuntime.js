@@ -527,6 +527,7 @@ export async function createV4ExitRuntime(args) {
         claimNullifier,
         deposit: { messageSecret, messageKey, messageLeafIndex, inboxSiblingPath },
         benign: false,
+        transient: false,
         candidates: [],
         notes: [],
         proof: null,
@@ -558,10 +559,31 @@ export async function createV4ExitRuntime(args) {
         console.warn(`[v4exit] escrow unit skipped (build failed): ${err?.message ?? "unknown"}`)
       }
     }
-    // Unlike escrows, a deposit build failure fails the run (retryable): the host's
-    // enumeration already gated the descriptors, so a silent drop would mask value.
+    // A deposit build failure (re-mint/descriptor) masks that unit transient — siblings
+    // still exit; the host sees the reason via unitOutcomes and terminalizes for retry.
     for (const descriptor of depositCandidates) {
-      built.push(await buildDepositUnit(descriptor))
+      const key = `${descriptor.sipaAddress}:${descriptor.messageLeafIndex}`
+      try {
+        built.push(await buildDepositUnit(descriptor))
+      } catch {
+        // buildDepositUnit already logged sanitized; a malformed amount reports 0.
+        let amount = 0n
+        try {
+          amount = BigInt(descriptor.amount)
+        } catch {}
+        built.push({
+          key,
+          kind: "deposit",
+          amount,
+          claimNullifier: null,
+          deposit: null,
+          benign: false,
+          transient: true,
+          candidates: [],
+          notes: [],
+          proof: null,
+        })
+      }
     }
     const anchorBlockNumber = await freezeAnchorBlockNumber()
     for (const unit of built) {
@@ -616,7 +638,7 @@ export async function createV4ExitRuntime(args) {
   // excluded from landed aggregation, submit, and totals; only its outcome DTO carries the
   // reason. Mirror: v4ProverRuntime.unitIsEmpty (deposits there carry candidateAmounts=[amount]).
   function unitIsEmpty(unit) {
-    if (unit.kind === "deposit") return unit.benign === true
+    if (unit.kind === "deposit") return unit.benign === true || unit.transient === true
     return unit.candidates.length === 0
   }
 
@@ -694,11 +716,12 @@ export async function createV4ExitRuntime(args) {
 
   // Deposit refund proof: frozen flavor first; a missing L1->L2 membership witness at the
   // freeze anchor means the message never reached frozen history → unprocessed flavor with
-  // the descriptor's inbox sibling path. The frozen avenue's claim-nullifier non-inclusion
-  // miss (either pin's wording) is the ONLY benign class (KTD2): mark the unit and return
-  // null — masked empty, never a throw. Everything else throws sanitized (raw oxide errors
-  // carry the messageKey; the sipa-keyed unit key is safe). Mirror:
-  // v4ProverRuntime.classifyDepositBuildFailure.
+  // the descriptor's inbox sibling path — checked FIRST (a message matching both patterns
+  // falls back, never masks). The frozen avenue's claim-nullifier non-inclusion miss (either
+  // pin's wording) is the ONLY benign class (KTD2). Everything else is transient: mask the
+  // unit empty and keep proving siblings — the host terminalizes on the reported reason.
+  // Errors log sanitized (raw oxide errors carry the messageKey; the sipa-keyed unit key is
+  // safe). Mirror: v4ProverRuntime.classifyDepositBuildFailure.
   async function buildDepositProof(unit, l1Recipient) {
     const archive = await resolveFrozenArchive()
     const base = {
@@ -726,25 +749,31 @@ export async function createV4ExitRuntime(args) {
       }))
     } catch (err) {
       const message = String(err?.message ?? err)
-      if (/low-nullifier witness|nullifier non-inclusion/.test(message)) {
+      if (/No L1->L2 membership witness/.test(message)) {
+        flavor = "unprocessedDeposit"
+        try {
+          console.log(`[v4exit] unit ${unit.key} absent from frozen history — unprocessed fallback`)
+          ;({ proof, finalization } = await unprocessedDepositApi.buildUnprocessedDepositRefundProof(
+            portal,
+            { ...base, frozenArchive: archive },
+          ))
+        } catch (err2) {
+          console.error(
+            `[v4exit] deposit unit ${unit.key} unprocessed build failed: ${err2?.name ?? "Error"} — masking transient`,
+          )
+          unit.transient = true
+          return null
+        }
+      } else if (/low-nullifier witness|nullifier non-inclusion/.test(message)) {
         console.log(`[v4exit] deposit unit ${unit.key} already claimed on v4 — masking empty`)
         unit.benign = true
         return null
-      }
-      if (!/No L1->L2 membership witness/.test(message)) {
-        console.error(`[v4exit] deposit unit ${unit.key} frozen build failed: ${err?.name ?? "Error"}`)
-        throw new Error(`v4 exit: deposit ${unit.key} refund build failed (frozenDeposit)`)
-      }
-      flavor = "unprocessedDeposit"
-      try {
-        console.log(`[v4exit] unit ${unit.key} absent from frozen history — unprocessed fallback`)
-        ;({ proof, finalization } = await unprocessedDepositApi.buildUnprocessedDepositRefundProof(
-          portal,
-          { ...base, frozenArchive: archive },
-        ))
-      } catch (err2) {
-        console.error(`[v4exit] deposit unit ${unit.key} unprocessed build failed: ${err2?.name ?? "Error"}`)
-        throw new Error(`v4 exit: deposit ${unit.key} refund build failed (unprocessedDeposit)`)
+      } else {
+        console.error(
+          `[v4exit] deposit unit ${unit.key} frozen build failed: ${err?.name ?? "Error"} — masking transient`,
+        )
+        unit.transient = true
+        return null
       }
     }
     const material = {
@@ -779,6 +808,9 @@ export async function createV4ExitRuntime(args) {
       if (!first) first = material
     }
     if (!first) {
+      // Every provable unit masked (benign/transient/landed) this round — no proof material.
+      // The exit-bundle codec rejects an empty-nullifier result, so signal by throw; the host
+      // catches this sentinel, then reads the now-set classification off unitOutcomes.
       throw new Error("v4 exit: no un-landed notes to prove — nothing to exit this round")
     }
     // Observability shape matches the single-proof DTO: aggregate amount, first proof bytes.
@@ -835,7 +867,8 @@ export async function createV4ExitRuntime(args) {
     // Per-unit outcomes for the wiring layer: which escrow rows exited and landed
     // (drives the migrated row flip), which were empty (skipped, row untouched).
     // Amounts are candidate sums (survive landing). The account unit reports under
-    // the key "account"; a benign (already-claimed) deposit reads "empty" with a reason.
+    // the key "account"; a masked deposit reads "empty" with a reason — benign
+    // (already-claimed) wins over transient (host counts an attempt and terminalizes).
     async unitOutcomes() {
       const all = await ensureUnits()
       return Promise.all(
@@ -843,7 +876,11 @@ export async function createV4ExitRuntime(args) {
           key: unit.key,
           kind: unit.kind,
           outcome: unitIsEmpty(unit) ? "empty" : "exited",
-          ...(unit.kind === "deposit" && unit.benign ? { reason: "already-claimed" } : {}),
+          ...(unit.kind === "deposit" && unit.benign
+            ? { reason: "already-claimed" }
+            : unit.kind === "deposit" && unit.transient
+              ? { reason: "transient" }
+              : {}),
           amount:
             unit.kind === "deposit"
               ? unit.amount.toString()

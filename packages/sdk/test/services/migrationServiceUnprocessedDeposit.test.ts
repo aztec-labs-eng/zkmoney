@@ -178,6 +178,18 @@ describe("MigrationService.exitUnprocessedDeposit", () => {
     expect(portal.refundUnprocessedDeposit).not.toHaveBeenCalled()
   })
 
+  it("build failure matching the frozen-avenue benign patterns is still transient (no claim-nullifier step here)", async () => {
+    const { service, portal } = makeService()
+    const raw = new Error("nullifier non-inclusion check failed")
+    vi.mocked(buildUnprocessedDepositRefundProof).mockRejectedValue(raw)
+
+    const err = await service.exitUnprocessedDeposit(depositArgs()).catch((e) => e)
+    expect(err).toBeInstanceOf(DepositExitError)
+    expect(err.reason).toBe("transient")
+    expect(err.cause).toBe(raw)
+    expect(portal.refundUnprocessedDeposit).not.toHaveBeenCalled()
+  })
+
   it("buildUnprocessedRefundProof is public and performs no L1 write", async () => {
     const { service, portal } = makeService()
 

@@ -56,7 +56,7 @@ import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { makeHasLocalState } from "./hasLocalState"
 import { useMigrationDetection } from "./useMigrationDetection"
 import { createMigrationSteps } from "./createMigrationSteps"
-import { makeDepositExitEnumeration } from "./depositExitDeps"
+import { makeDepositExitEnumeration, memoizeDepositExitEnumeration } from "./depositExitDeps"
 import { buildExitBundleRequest } from "./buildExitRequest"
 import { makeReclaimViaSipaDeps } from "./reclaimDeps"
 import { makeDeviceV4Prover, restoreCanonicalToolchain } from "./mobileV4Prover"
@@ -174,15 +174,19 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
       }
 
       // Swept-deposit exit units: one enumeration source feeds the prover (candidates,
-      // resolved at boot) and the step layer (residuals onto the record).
-      const getDepositCandidates =
+      // resolved at boot) and the step layer (residuals onto the record) — attempt-scoped
+      // memo, so both read the SAME enumeration within an attempt; beforeExit invalidates
+      // so a retry re-enumerates.
+      const depositEnumeration =
         frozen.portalAddress && frozen.nodeUrl
-          ? makeDepositExitEnumeration({
-              frozenNodeUrl: toDeviceUrl(frozen.nodeUrl),
-              frozenPortalAddress: frozen.portalAddress,
-              publicClient,
-              store: SIPADepositStore.get(asyncStorageAdapter),
-            })
+          ? memoizeDepositExitEnumeration(
+              makeDepositExitEnumeration({
+                frozenNodeUrl: toDeviceUrl(frozen.nodeUrl),
+                frozenPortalAddress: frozen.portalAddress,
+                publicClient,
+                store: SIPADepositStore.get(asyncStorageAdapter),
+              }),
+            )
           : undefined
 
       const { prover, getRequestInputs } = makeDeviceV4Prover({
@@ -222,8 +226,8 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         // the canonical rollup); bound into the escape proof. The stealth EOA stays the signer.
         resolveL1Recipient: reclaimDeps.resolveOwnSipaAddress,
         getPaylinkDescriptors,
-        ...(getDepositCandidates
-          ? { getDepositCandidates: async () => (await getDepositCandidates()).candidates }
+        ...(depositEnumeration
+          ? { getDepositCandidates: async () => (await depositEnumeration.get()).candidates }
           : {}),
       })
 
@@ -233,13 +237,15 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         buildRequest: async () => buildExitBundleRequest(await getRequestInputs()),
         // Re-assert the frozen generation's ambient native selectors — a prior
         // exit's afterExit restored the canonical ones (side-effect-only; cheap).
+        // Also starts a fresh enumeration attempt (retry must re-enumerate).
         beforeExit: async () => {
+          depositEnumeration?.invalidate()
           await getGenerationToolchain(frozen.version)
         },
         afterExit: restoreCanonicalToolchain,
         markMigrated: (rowTxHash) => markPaylinkMigrated(rowTxHash, transactionStorage),
         describePaylink,
-        ...(getDepositCandidates ? { getDepositCandidates } : {}),
+        ...(depositEnumeration ? { getDepositCandidates: depositEnumeration.get } : {}),
       })
     },
     [networkName, networkType, obsidionAccount, userTag, publicClient, updateRegistryAddress],

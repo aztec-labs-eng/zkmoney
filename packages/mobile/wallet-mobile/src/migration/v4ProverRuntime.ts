@@ -149,21 +149,39 @@ export interface ExitUnitEvidence {
   landed: boolean
   /** Deposit units only: already-claimed classification (KTD2) — masks the unit empty everywhere. */
   benign?: boolean
+  /** Deposit units only: a non-benign build failure — masked empty like benign; the host terminalizes on the reason. */
+  transient?: boolean
 }
 
 /**
- * A benign (already-claimed) deposit unit reads exactly like an empty unit: it never
- * lands, submits, aggregates, or flips — but its outcome DTO still carries the reason.
+ * A benign (already-claimed) or transient deposit unit reads exactly like an empty unit:
+ * it never lands, submits, aggregates, or flips — but its outcome DTO still carries the reason.
  */
-export function unitIsEmpty(unit: Pick<ExitUnitEvidence, "candidateAmounts" | "benign">): boolean {
-  return unit.benign === true || unit.candidateAmounts.length === 0
+export function unitIsEmpty(
+  unit: Pick<ExitUnitEvidence, "candidateAmounts" | "benign" | "transient">,
+): boolean {
+  return unit.benign === true || unit.transient === true || unit.candidateAmounts.length === 0
+}
+
+/**
+ * Mirror of `exitRuntime.js`'s `unitOutcomes` reason field: deposit units only,
+ * benign (already-claimed) wins over transient.
+ */
+export function depositOutcomeReason(
+  unit: Pick<ExitUnitEvidence, "kind" | "benign" | "transient">,
+): "already-claimed" | "transient" | undefined {
+  if (unit.kind !== "deposit") return undefined
+  if (unit.benign) return "already-claimed"
+  if (unit.transient) return "transient"
+  return undefined
 }
 
 /**
  * Mirror of `exitRuntime.js`'s deposit build-failure routing (KTD2): a missing L1->L2
  * membership witness at the freeze anchor falls back to the unprocessed flavor; the
  * claim-nullifier non-inclusion miss (either pin's wording) is the ONLY benign class;
- * everything else is transient (throws, fails the run for retry).
+ * everything else is transient (masked empty; the host counts an attempt and terminalizes
+ * for retry). Checked in this order — a message matching both patterns falls back.
  */
 export type DepositBuildFailureClass = "fallback-unprocessed" | "already-claimed" | "transient"
 
@@ -244,7 +262,9 @@ export function aggregateExitTotal(units: ReadonlyArray<ExitUnitEvidence>): bigi
  * deposit units have no row.
  */
 export function rowsToFlip(
-  units: ReadonlyArray<Pick<ExitUnitEvidence, "key" | "kind" | "candidateAmounts" | "landed" | "benign">>,
+  units: ReadonlyArray<
+    Pick<ExitUnitEvidence, "key" | "kind" | "candidateAmounts" | "landed" | "benign" | "transient">
+  >,
 ): string[] {
   return units
     .filter((u) => u.kind === "escrow" && !unitIsEmpty(u) && u.landed)

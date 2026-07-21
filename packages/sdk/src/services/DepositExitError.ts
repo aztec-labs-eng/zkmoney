@@ -32,7 +32,11 @@ export class DepositExitError extends Error {
     Object.setPrototypeOf(this, DepositExitError.prototype)
   }
 
-  /** Classify a raw proof-build failure, preserving it as `cause`. Idempotent on an already-typed error. */
+  /**
+   * Classify a raw proof-build failure, preserving it as `cause`. Idempotent on an already-typed
+   * error. FROZEN-avenue only: the benign patterns come from its claim-nullifier witness step,
+   * which the unprocessed circuit lacks — unprocessed-leg catches must map to "transient" directly.
+   */
   static classify(err: unknown): DepositExitError {
     if (err instanceof DepositExitError) return err
     const message = String((err as Error)?.message ?? err)

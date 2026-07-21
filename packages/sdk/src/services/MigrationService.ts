@@ -403,7 +403,8 @@ export class MigrationService {
         const { proof, finalization } = await this.buildUnprocessedRefundProof(rest)
         return { flavor: "unprocessedDeposit", proof, finalization }
       } catch (err2) {
-        throw DepositExitError.classify(err2)
+        // Unprocessed circuit has no claim-nullifier step: never classify as already-claimed.
+        throw err2 instanceof DepositExitError ? err2 : new DepositExitError("transient", { cause: err2 })
       }
     }
   }
@@ -434,7 +435,8 @@ export class MigrationService {
     try {
       ;({ proof, finalization } = await this.buildUnprocessedRefundProof(args))
     } catch (err) {
-      throw DepositExitError.classify(err)
+      // Unprocessed circuit has no claim-nullifier step: never classify as already-claimed.
+      throw err instanceof DepositExitError ? err : new DepositExitError("transient", { cause: err })
     }
     await this.submitUnprocessedRefundToL1({
       l1Recipient: args.l1Recipient,
