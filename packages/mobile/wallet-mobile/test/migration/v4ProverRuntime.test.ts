@@ -4,6 +4,7 @@ import {
   allUnitsLanded,
   buildRefundSubmitArgs,
   buildV4ProofMaterial,
+  classifyDepositBuildFailure,
   connectFrozenTeeSigner,
   landedFromCandidates,
   landedFromSpentFlags,
@@ -13,6 +14,7 @@ import {
   selectRefundableNotes,
   selectUnitsToSubmit,
   selectV4AuthMode,
+  unitIsEmpty,
   unitLanded,
   type ExitUnitEvidence,
 } from "@/migration/v4ProverRuntime"
@@ -202,6 +204,7 @@ describe("noteDaoToNullificationEffectFields (escrow mirror)", () => {
 
 const unit = (over: Partial<ExitUnitEvidence> = {}): ExitUnitEvidence => ({
   key: "0xrow",
+  kind: "escrow",
   candidateAmounts: [10n],
   landed: false,
   ...over,
@@ -211,7 +214,7 @@ describe("exit-unit evidence mirrors (escrow legs)", () => {
   // AE6: three units, one landed — only the two un-landed are submitted.
   it("selectUnitsToSubmit returns exactly the un-landed nonempty units", () => {
     const units = [
-      unit({ key: "account", candidateAmounts: [100n], landed: true }),
+      unit({ key: "account", kind: "account", candidateAmounts: [100n], landed: true }),
       unit({ key: "0xa", candidateAmounts: [10n] }),
       unit({ key: "0xb", candidateAmounts: [10n] }),
     ]
@@ -225,7 +228,7 @@ describe("exit-unit evidence mirrors (escrow legs)", () => {
   // AE7: all units empty — nothing submittable, aggregate 0, never "landed".
   it("all-empty units aggregate to 0 with nothing to submit", () => {
     const units = [
-      unit({ key: "account", candidateAmounts: [] }),
+      unit({ key: "account", kind: "account", candidateAmounts: [] }),
       unit({ key: "0xa", candidateAmounts: [] }),
     ]
     expect(aggregateExitTotal(units)).toBe(0n)
@@ -246,7 +249,7 @@ describe("exit-unit evidence mirrors (escrow legs)", () => {
 
   it("aggregateExitTotal sums candidate amounts across units (AE1 shape)", () => {
     const units = [
-      unit({ key: "account", candidateAmounts: [60n, 40n] }),
+      unit({ key: "account", kind: "account", candidateAmounts: [60n, 40n] }),
       unit({ key: "0xa", candidateAmounts: [10n] }),
       unit({ key: "0xb", candidateAmounts: [10n] }),
     ]
@@ -280,7 +283,7 @@ describe("rowsToFlip (R15 gate)", () => {
   // AE8: empty units never flip — a zero-note discovery is ambiguous and the flip is monotonic.
   it("flips only exited-and-landed escrow rows; empty and account units never flip", () => {
     const units = [
-      unit({ key: "account", candidateAmounts: [100n], landed: true }),
+      unit({ key: "account", kind: "account", candidateAmounts: [100n], landed: true }),
       unit({ key: "0xlanded", candidateAmounts: [10n], landed: true }),
       unit({ key: "0xpending", candidateAmounts: [10n], landed: false }),
       unit({ key: "0xempty", candidateAmounts: [], landed: true }),
@@ -289,6 +292,74 @@ describe("rowsToFlip (R15 gate)", () => {
   })
 
   it("returns nothing when no escrow unit landed", () => {
-    expect(rowsToFlip([unit({ key: "0xa" }), unit({ key: "account", candidateAmounts: [1n] })])).toEqual([])
+    expect(rowsToFlip([unit({ key: "0xa" }), unit({ key: "account", kind: "account", candidateAmounts: [1n] })])).toEqual([])
+  })
+
+  it("never flips a deposit unit, even exited-and-landed (kind filter)", () => {
+    const units = [
+      unit({ key: "0xsipa:5", kind: "deposit", candidateAmounts: [50n], landed: true }),
+      unit({ key: "0xrow", kind: "escrow", candidateAmounts: [10n], landed: true }),
+    ]
+    expect(rowsToFlip(units)).toEqual(["0xrow"])
+  })
+})
+
+const depositUnit = (over: Partial<ExitUnitEvidence> = {}): ExitUnitEvidence => ({
+  key: "0xsipa:5",
+  kind: "deposit",
+  candidateAmounts: [50n],
+  landed: false,
+  ...over,
+})
+
+describe("deposit units (U4)", () => {
+  it("a deposit unit is landed when its claim nullifier is spent", () => {
+    expect(unitLanded(depositUnit({ landed: true }))).toBe(true)
+    expect(unitLanded(depositUnit())).toBe(false)
+  })
+
+  it("a benign (already-claimed) unit masks as empty everywhere", () => {
+    const benign = depositUnit({ benign: true })
+    expect(unitIsEmpty(benign)).toBe(true)
+    expect(unitLanded(benign)).toBe(false)
+    expect(unitLanded({ ...benign, landed: true })).toBe(false)
+    expect(rowsToFlip([{ ...benign, landed: true }])).toEqual([])
+  })
+
+  it("a benign unit is excluded from submit/landed/total but an un-landed sibling still blocks", () => {
+    const units = [
+      depositUnit({ key: "0xsipa:1", benign: true }),
+      depositUnit({ key: "0xsipa:2", candidateAmounts: [30n] }),
+      unit({ key: "account", kind: "account", candidateAmounts: [100n], landed: true }),
+    ]
+    expect(selectUnitsToSubmit(units).map((u) => u.key)).toEqual(["0xsipa:2"])
+    expect(aggregateExitTotal(units)).toBe(130n)
+    expect(allUnitsLanded(units)).toBe(false)
+    const afterLanding = units.map((u) => (u.benign ? u : { ...u, landed: true }))
+    expect(allUnitsLanded(afterLanding)).toBe(true)
+  })
+
+  it("all-benign deposit units are never collectively landed (nothing nonempty)", () => {
+    expect(allUnitsLanded([depositUnit({ benign: true, landed: true })])).toBe(false)
+  })
+})
+
+describe("classifyDepositBuildFailure (KTD2)", () => {
+  it("routes a missing frozen-history membership witness to the unprocessed fallback", () => {
+    expect(
+      classifyDepositBuildFailure("No L1->L2 membership witness for deposit message 0x… at 0x…"),
+    ).toBe("fallback-unprocessed")
+  })
+
+  it("classifies already-claimed ONLY on the claim-nullifier non-inclusion miss (both pin variants)", () => {
+    expect(
+      classifyDepositBuildFailure("Could not compute low-nullifier witness for claim nullifier 0x…"),
+    ).toBe("already-claimed")
+    expect(classifyDepositBuildFailure("Cannot prove nullifier non-inclusion")).toBe("already-claimed")
+  })
+
+  it("everything else is transient", () => {
+    expect(classifyDepositBuildFailure("Anchor block 0x… is not in archive 0x…")).toBe("transient")
+    expect(classifyDepositBuildFailure("fetch failed")).toBe("transient")
   })
 })

@@ -84,6 +84,22 @@ export interface DeviceV4ProverDeps {
   getPaylinkDescriptors?: () => Promise<
     Array<{ link: string; taggingSecret: string; txHash: string }>
   >
+  /**
+   * Swept-deposit exit candidates (front-core's enumerateDepositExitCandidates over the
+   * frozen portal). Resolved at boot so a retry re-reads live records. messageSecret /
+   * messageKey are spendable secrets — never logged; the runtime identifies units by
+   * sipaAddress:leafIndex only.
+   */
+  getDepositCandidates?: () => Promise<
+    Array<{
+      sipaAddress: string
+      messageSecret: string
+      messageKey: string
+      messageLeafIndex: string
+      amount: string
+      inboxSiblingPath: string[]
+    }>
+  >
 }
 
 export interface BootedRuntime {
@@ -137,13 +153,16 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     throw new Error("v4 exit: auth provider unavailable")
   }
 
-  const [{ simulator, prover }, enclaveUrl, paylinkDescriptors] = await Promise.all([
-    Promise.resolve(getGenerationToolchain(deps.frozen.version)),
-    fetchFrozenEnclaveUrl(deps),
-    deps.getPaylinkDescriptors?.() ?? Promise.resolve([]),
-  ])
+  const [{ simulator, prover }, enclaveUrl, paylinkDescriptors, depositCandidates] =
+    await Promise.all([
+      Promise.resolve(getGenerationToolchain(deps.frozen.version)),
+      fetchFrozenEnclaveUrl(deps),
+      deps.getPaylinkDescriptors?.() ?? Promise.resolve([]),
+      deps.getDepositCandidates?.() ?? Promise.resolve([]),
+    ])
   console.log(
-    `[v4exit] toolchain bound (AMBIENT now v4); enclaveUrl=${enclaveUrl}; ${paylinkDescriptors.length} paylink escrow descriptor(s)`,
+    `[v4exit] toolchain bound (AMBIENT now v4); enclaveUrl=${enclaveUrl}; ` +
+      `${paylinkDescriptors.length} paylink escrow descriptor(s), ${depositCandidates.length} deposit candidate(s)`,
   )
 
   const dataDirectory = generationStorePrefix(deps.frozen.version, deps.networkName)
@@ -178,6 +197,7 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     // storage from it (shared mobile storage caches the canonical addresses).
     contractServiceVersion: deps.frozen.contractServiceVersion ?? "0.0.2",
     paylinkDescriptors,
+    depositCandidates,
   })
 
   console.log(

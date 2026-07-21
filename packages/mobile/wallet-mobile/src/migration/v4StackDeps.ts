@@ -21,12 +21,15 @@ const WIRE_PROTOCOL_VERSION = 4
 
 /**
  * One exit unit's outcome, as reported across the seam (strings/booleans only).
- * `key` is "account" for the account unit, else the paylink row's create txHash.
+ * `key` is "account" for the account unit, the paylink row's create txHash for escrows,
+ * `sipaAddress:leafIndex` for deposit units.
  */
 export interface MobileV4UnitOutcome {
   key: string
-  kind: "account" | "escrow"
+  kind: "account" | "escrow" | "deposit"
   outcome: "exited" | "empty"
+  /** Deposit units only: why an "empty" outcome masked a candidate (benign already-claimed). */
+  reason?: "already-claimed" | "transient"
   /** Candidate-sum in raw base units (survives landing). */
   amount: string
   landed: boolean

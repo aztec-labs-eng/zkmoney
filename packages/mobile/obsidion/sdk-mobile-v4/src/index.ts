@@ -31,6 +31,7 @@ export { Fr as V4Fr, Point as V4Point } from "@aztec/aztec.js/fields"
 export { createV4ExitRuntime } from "./exitRuntime.js"
 export type {
   CreateV4ExitRuntimeArgs,
+  V4DepositCandidateDescriptor,
   V4ExitEnumeration,
   V4ExitProofMaterial,
   V4ExitRuntime,
