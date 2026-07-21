@@ -251,6 +251,10 @@ flowchart TD
     B --> E[Claim to L1, triggers exit]
 ```
 
+## Payment Requests
+
+A payment request is the reverse of a payment link. The requester asks to be paid a set amount, by contact or by shareable link. A request carries no funds and needs no contract. The payer fulfills it with a normal L2 transfer, and the requester's status flips to fulfilled once the payment lands.
+
 ## Pay to Handle (L2)
 
 For Alice to pay bob.zk.money with funds she holds on Aztec, she must first send Bob a contact request via XMTP.
@@ -273,19 +277,23 @@ flowchart TD
     B-->D
 ```
 
+## Cancel
+
+If a transaction is taking too long to confirm, the user can cancel it. Cancel submits a competing transaction that reuses the same nonce as the original, so only one of the two can be mined. The user pays gas for the cancel.
+
 # Recovery paths
 
-The combined system must survive four failure modes to count as non-custodial. Two converge on the exit container. The other two are protocol-level: passkey sync handles app loss, and permissionless enclave registration handles operator downtime.
+The combined system must survive four failure modes to count as non-custodial. Two converge on the recovery kit. The other two are protocol-level: passkey sync handles app loss, and permissionless enclave registration handles operator downtime.
 
 ```mermaid
 flowchart LR
     F1[Enclave unavailable] --> R1[Register New Enclave]
-    F2[Site down] --> R2[Permissionless deposit and exit via local exit container]
-    F3[App removed] --> R3[Use exit container or manually install Android APK]
-    F4[Relayer down] --> R4[Permissionless deposit and exit via local exit container]
+    F2[Site down] --> R2[Permissionless deposit and exit via local recovery kit]
+    F3[App removed] --> R3[Use recovery kit or manually install Android APK]
+    F4[Relayer down] --> R4[Permissionless deposit and exit via local recovery kit]
 ```
 
-The exit script requires basic command-line knowledge and Chrome. It works on Linux, macOS, and Windows. The exit container requires running a local Python server and launching a specific version of Chrome with certificate checking disabled, so Chrome can resolve localhost to the zk.money domain and access the user's passkey.
+The exit script requires basic command-line knowledge and Chrome. It works on Linux, macOS, and Windows. The recovery kit requires running a local Python server and launching a specific version of Chrome with certificate checking disabled, so Chrome can resolve localhost to the zk.money domain and access the user's passkey.
 
 # Deployment and Operations
 
@@ -298,7 +306,7 @@ Obsidion Labs Limited, an entity incorporated in the BVI entity, will launch and
   - an Oxide Enclave, running on AWS Nitro
   - a Relayer, which will incorporate address screening by Predicate
 - **Contract deployment:** the Oxide contracts deploy from an Obsidion Labs Ethereum wallet, including the portal's one-time PCR0 initialization. After that step, no party — Obsidion Labs included — holds admin, pause, or upgrade rights over any contract.
-- **Clients and distribution:** the iOS app (built in CI and submitted to the App Store), the web frontend (deployed to Vercel), the SDK and other npm packages, and the local exit container.
+- **Clients and distribution:** the iOS app (built in CI and submitted to the App Store), the web frontend (deployed to Vercel), the SDK and other npm packages, and the local recovery kit.
 - **Supporting infrastructure:** metering for the sponsored Fee Payment Contract, and the zk.money website, which is marketing-only — no transactions start from it.
 
 Users can provision, register, and select their own SIPA Resolver, enclave, and relayer in the app's settings without any cooperation from Obsidion Labs; none of these roles can move, redirect, or seize user funds. Obsidion Labs also expects Aztec Labs to run a prover that watches for tips from expedited proving.
@@ -317,7 +325,7 @@ At launch, there should be at least 1 other entity running a Relayer with whom O
 
 ## Software Supply Chain
 
-While the contracts are immutable, the client supply chain is not: compromise of the app store account, npm publish admin, Vercel deployment, GitHub organisation, deployment wallets, or zk.money domain could push malicious updates that drain users despite immutable contracts — for example, by tricking them into signing a malicious transaction. The mitigations are the open-source codebase, the local exit container, and the permissionless role registries, which together let users bypass every Obsidion-operated surface.
+While the contracts are immutable, the client supply chain is not: compromise of the app store account, npm publish admin, Vercel deployment, GitHub organisation, deployment wallets, or zk.money domain could push malicious updates that drain users despite immutable contracts — for example, by tricking them into signing a malicious transaction. The mitigations are the open-source codebase, the local recovery kit, and the permissionless role registries, which together let users bypass every Obsidion-operated surface.
 
 ## Sanctions Measures and Caps
 
