@@ -4,6 +4,7 @@
  */
 
 export interface V4ExitEnumeration {
+  /** Refundable notes across the note units, plus one per deposit unit. */
   noteCount: number
   totalAmount: string
 }
@@ -69,7 +70,7 @@ export interface V4ExitRuntime {
   /** The frozen registry's AssertedToken L2 address (0x 32-byte hex). */
   l2TokenAddress: string
   getBlockNumber(): Promise<number>
-  /** Enumerates every exit unit (account + escrows); totals are the refundable sets'. */
+  /** Enumerates every exit unit (account + escrows + deposits); totals are the exitable sets'. */
   enumerateFrozenNotes(): Promise<V4ExitEnumeration>
   /**
    * Proves every un-landed unit for `l1Recipient` (0x, 20 bytes). Returns the aggregate
