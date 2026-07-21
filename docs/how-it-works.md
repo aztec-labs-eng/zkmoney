@@ -266,7 +266,7 @@ flowchart TD
 
 ## Pay to Handle (L2)
 
-For Alice to pay bob.zk.money with funds she holds on Aztec, she must first send Bob a contact request via XMTP. This is a real handshake, not a placeholder.
+For Alice to pay bob.zk.money with funds she holds on Aztec, she must first send Bob a contact request via XMTP.
 
 The app looks up the handle's XMTP public key in a public registry on L1 (part of the Oxide UX/Resolver layer) through an L1 RPC node, then sends an XMTP message.
 
