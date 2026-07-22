@@ -1845,19 +1845,29 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       return
     }
 
-    // Idempotency check
+    // Idempotency check. The registry file survives sandbox chain resets, so on
+    // sandbox trust it only when the instance is actually live on-chain — a
+    // file-only skip strands every consumer on a dead address ("Contract
+    // instance not found").
     if (!options.forceRedeploy) {
       const existing = await contractService.getContractAddress(contractName as ContractName)
       if (existing) {
-        console.log(`   ${contractName} already deployed at ${existing}, skipping...`)
-        results.push({
-          contractName,
-          address: existing.toString(),
-          artifactHash: "",
-          skipped: true,
-          reason: "Already deployed",
-        })
-        return
+        const live =
+          options.network !== Network.SANDBOX || (await wallet.node.getContract(existing)) != null
+        if (live) {
+          console.log(`   ${contractName} already deployed at ${existing}, skipping...`)
+          results.push({
+            contractName,
+            address: existing.toString(),
+            artifactHash: "",
+            skipped: true,
+            reason: "Already deployed",
+          })
+          return
+        }
+        console.log(
+          `   ${contractName} registry address ${existing} has no instance on-chain (fresh sandbox); redeploying...`,
+        )
       }
     }
 

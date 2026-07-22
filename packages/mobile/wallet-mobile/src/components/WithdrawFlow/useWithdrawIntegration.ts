@@ -37,6 +37,7 @@ import { clearReceiveEthReturnPending } from "../../wallet/pendingReceiveEthRetu
 import { l1ExplorerTxUrl } from "../../utils/explorer"
 import { WALLETS, COINBASE_WALLET_ID } from "../../wallet/wallets"
 import type { WalletItemData } from "../../../modules/native-ui"
+import { logger } from "@/utils/logger"
 
 // Mirror useReceiveFromEth's picker list shape (these two are local consts
 // there, not exported). Trust Wallet is dropped; a synthetic "Wallet Connect"
@@ -374,7 +375,7 @@ export function useWithdrawIntegration(
       }
       await tracker.retry(record.l2TxHash)
     } catch (err) {
-      console.warn("[Withdraw] retry failed:", err)
+      logger.warn("[Withdraw] retry failed:", err)
       Alert.alert(
         "Retry failed",
         err instanceof Error ? err.message : "Could not re-check the withdrawal.",
@@ -384,7 +385,7 @@ export function useWithdrawIntegration(
 
   const openExplorer = useCallback((hash: string) => {
     void Linking.openURL(l1ExplorerTxUrl(hash)).catch((err) => {
-      console.warn("[Withdraw] open explorer failed:", err)
+      logger.warn("[Withdraw] open explorer failed:", err)
     })
   }, [])
 
@@ -477,7 +478,7 @@ export function useWithdrawIntegration(
       })
         .then(() => onRecentWalletsChanged?.())
         .catch((err) => {
-          console.warn("[withdraw] edit wallet failed:", err)
+          logger.warn("[withdraw] edit wallet failed:", err)
           Alert.alert(
             "Couldn't save changes",
             err instanceof Error ? err.message : "Please try again.",
@@ -499,7 +500,7 @@ export function useWithdrawIntegration(
       })
         .then(() => onRecentWalletsChanged?.())
         .catch((err) => {
-          console.warn("[withdraw] remove wallet failed:", err)
+          logger.warn("[withdraw] remove wallet failed:", err)
           Alert.alert(
             "Couldn't remove wallet",
             err instanceof Error ? err.message : "Please try again.",

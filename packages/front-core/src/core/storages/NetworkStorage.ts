@@ -8,6 +8,7 @@ import {
 import { NETWORK_STORAGE_KEY } from "./storage-constants.js"
 import type { IStorageAdapter } from "./adapter.js"
 import { BlockNumber } from "@aztec/foundation/branded-types"
+import { logger } from "src/utils/logger"
 
 export const DEFAULT_TESTNET_NAME = Network.TESTNET
 export const DEFAULT_SANDBOX_NAME = Network.SANDBOX
@@ -200,7 +201,7 @@ export class NetworkStorage {
       const firstBlockHash = await firstBlock.hash()
       return firstBlockHash.toString()
     } catch (error) {
-      console.log("Failed to get network id", error)
+      logger.log("Failed to get network id", error)
       return ""
     }
   }

@@ -47,6 +47,7 @@ import {
 import { useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { NETWORK } from "../config"
 import { Network } from "@obsidion/sdk"
+import { logger } from "@/utils/logger"
 
 // ---------------------------------------------------------------------------
 // State
@@ -250,7 +251,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
   }, [appKitConnected, activeNamespace, connections])
 
   useEffect(() => {
-    console.log("[WalletConnect] snapshot state:", {
+    logger.log("[WalletConnect] snapshot state:", {
       appKitConnected,
       appKitAddress,
       appKitWalletName,
@@ -304,7 +305,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
       })
       dispatch({ type: "SET_BALANCE", balance: formatUnits(balance, TOKEN_DECIMALS) })
     } catch (err) {
-      console.warn("[WalletConnect] Failed to fetch ERC20 balance:", err)
+      logger.warn("[WalletConnect] Failed to fetch ERC20 balance:", err)
       dispatch({ type: "SET_BALANCE_ERROR" })
     }
   }, [publicClient, state.connectedAddress])
@@ -339,9 +340,9 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
         }
 
         try {
-          console.log("[WalletConnect] Calling appKit.connect()...")
+          logger.log("[WalletConnect] Calling appKit.connect()...")
           await appKit!.connect({ wallet })
-          console.log("[WalletConnect] appKit.connect() resolved successfully")
+          logger.log("[WalletConnect] appKit.connect() resolved successfully")
 
           // Persist the wallet deep-link for later use (chain switch, signing)
           if (wallet.mobile_link) {
@@ -351,10 +352,10 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
             })
           }
         } catch (err: any) {
-          console.log("[WalletConnect] appKit.connect() error:", err?.message)
+          logger.log("[WalletConnect] appKit.connect() error:", err?.message)
           // Suppress stale WC session topic errors (non-fatal)
           if (err?.message?.includes("No matching key")) {
-            console.warn("[WalletConnect] Stale session topic — ignoring:", err.message)
+            logger.warn("[WalletConnect] Stale session topic — ignoring:", err.message)
           } else {
             unsubUri?.()
             throw err
@@ -411,7 +412,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
             await switchPromise
           }
         } catch (switchErr) {
-          console.warn("[WalletConnect] chain switch failed (non-fatal):", switchErr)
+          logger.warn("[WalletConnect] chain switch failed (non-fatal):", switchErr)
         }
 
         const walletClient = createWalletClient({
@@ -490,7 +491,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
     (hash: Hash) => {
       let cancelled = false
 
-      console.log("[WalletConnect] watchTransaction starting for", hash)
+      logger.log("[WalletConnect] watchTransaction starting for", hash)
       ;(async () => {
         try {
           const receipt = await publicClient.waitForTransactionReceipt({ hash })
@@ -498,18 +499,18 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
           if (cancelled) return
 
           if (receipt.status !== "success") {
-            console.warn("[WalletConnect] L1 tx reverted:", hash)
+            logger.warn("[WalletConnect] L1 tx reverted:", hash)
             dispatch({ type: "SET_TX_FAILED", error: "Transaction reverted" })
             fetchBalance()
             return
           }
 
-          console.log("[WalletConnect] L1 tx confirmed:", hash)
+          logger.log("[WalletConnect] L1 tx confirmed:", hash)
           dispatch({ type: "SET_TX_CONFIRMED" })
           fetchBalance()
         } catch (err: any) {
           if (!cancelled) {
-            console.warn("[WalletConnect] Receipt polling failed:", err)
+            logger.warn("[WalletConnect] Receipt polling failed:", err)
             dispatch({ type: "SET_TX_FAILED", error: err?.message ?? "Polling failed" })
             fetchBalance()
           }
@@ -530,7 +531,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
   // only drives the shared txStatus surface + a balance refresh.
   useEffect(() => {
     if (state.txStatus !== "pending" || !state.txHash) return
-    console.log("[WalletConnect] Starting receipt watcher for", state.txHash)
+    logger.log("[WalletConnect] Starting receipt watcher for", state.txHash)
     const cleanup = watchTransaction(state.txHash)
     return cleanup
   }, [state.txStatus, state.txHash, watchTransaction])

@@ -30,6 +30,7 @@ import type { Dm } from "@xmtp/react-native-sdk"
 import type { DecodedMessage, DecodedMessageUnion } from "@xmtp/react-native-sdk"
 
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
+import { logger } from "@/utils/logger"
 
 const TEXT_CONTENT_TYPE_ID = "xmtp.org/text:1.0"
 const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:2.0"
@@ -171,7 +172,7 @@ export function useXmtpConversation(
   const refresh = useCallback(async () => {
     const dm = dmRef.current
     if (!dm) {
-      console.log("[useXmtpConversation] refresh skipped — no dm")
+      logger.log("[useXmtpConversation] refresh skipped — no dm")
       return
     }
     try {
@@ -181,7 +182,7 @@ export function useXmtpConversation(
       const myInboxId = manager.getState().inboxId
       const raws = decoded.map((m) => toRawMessage(m, myInboxId))
       raws.sort((a, b) => a.timestamp - b.timestamp)
-      console.log("[useXmtpConversation] refresh", {
+      logger.log("[useXmtpConversation] refresh", {
         dmId: (dm as any).id,
         peer: peerXmtpAddressRef.current,
         myInboxId,
@@ -191,7 +192,7 @@ export function useXmtpConversation(
       })
       setState((s) => ({ ...s, messages: raws }))
     } catch (err) {
-      console.warn("[useXmtpConversation] refresh failed:", err)
+      logger.warn("[useXmtpConversation] refresh failed:", err)
     }
   }, [])
 
@@ -216,18 +217,18 @@ export function useXmtpConversation(
     async (content: AztecSendTransferContent) => {
       const peerAddress = peerXmtpAddressRef.current
       if (!peerAddress) {
-        console.warn("[useXmtpConversation] sendTransfer skipped — no peerAddress")
+        logger.warn("[useXmtpConversation] sendTransfer skipped — no peerAddress")
         return null
       }
       try {
         const manager = XmtpClientManager.getInstance()
-        console.log("[useXmtpConversation] sendTransfer ->", { peerAddress, content })
+        logger.log("[useXmtpConversation] sendTransfer ->", { peerAddress, content })
         const messageId = await manager.sendTransfer(peerAddress, content)
-        console.log("[useXmtpConversation] sendTransfer ok", { messageId })
+        logger.log("[useXmtpConversation] sendTransfer ok", { messageId })
         await refresh()
         return messageId
       } catch (err) {
-        console.warn("[useXmtpConversation] sendTransfer failed:", err)
+        logger.warn("[useXmtpConversation] sendTransfer failed:", err)
         return null
       }
     },
@@ -281,7 +282,7 @@ function toRawMessage(m: DecodedMessage<any>, myInboxId: string | undefined): Xm
           fallbackText: m.fallback,
         }
       }
-      console.warn("[useXmtpConversation] failed to decode payment metadata:", err)
+      logger.warn("[useXmtpConversation] failed to decode payment metadata:", err)
       return {
         kind: "unknown",
         messageId: m.id,

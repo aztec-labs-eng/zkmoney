@@ -39,6 +39,7 @@ import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
 import { parseUnits } from "viem"
 import { NETWORK } from "../config"
 import { TOKEN_DECIMALS } from "../wallet/config"
+import { logger } from "@/utils/logger"
 
 // "handed-off": the wallet's `result.txHash` has resolved
 // (post-submit + post-persist), so the modal can dismiss to home; the activity
@@ -458,7 +459,7 @@ export function usePaymentFlow({
       setFlowContact(null)
     }, []),
     onWritebackFailed: useCallback((err) => {
-      console.warn(
+      logger.warn(
         "[usePaymentFlow] cancelPreSubmitByQueueId failed; staying in failed-cancel state for user retry:",
         err,
       )
@@ -874,7 +875,7 @@ export function usePaymentFlow({
       }
       const recipientAddress = resolveResult.l2Address
 
-      console.log("[Send] tag resolved", {
+      logger.log("[Send] tag resolved", {
         recipientL2Address: recipientAddress,
         hasSipaStealthKey: Boolean(resolveResult.sipaStealthPublicKey),
       })
@@ -1010,7 +1011,7 @@ export function usePaymentFlow({
             networkId: rollupAddress ?? "",
           })
           .catch((err) =>
-            console.warn("[usePaymentFlow] request-fulfilled signal threw:", err),
+            logger.warn("[usePaymentFlow] request-fulfilled signal threw:", err),
           )
       }
 
@@ -1056,13 +1057,13 @@ export function usePaymentFlow({
             accountAddress,
           })
         } else {
-          console.warn("[usePaymentFlow] early-broadcast skipped: sentTx.amount missing", {
+          logger.warn("[usePaymentFlow] early-broadcast skipped: sentTx.amount missing", {
             txHash,
           })
         }
       } catch (err) {
         // Non-fatal — broadcast failures must never block the send UI.
-        console.warn("[usePaymentFlow] early-broadcast threw:", err)
+        logger.warn("[usePaymentFlow] early-broadcast threw:", err)
       }
 
       // ─── Hand off — SwiftUI dismisses the confirm sheet ─────────────────
@@ -1109,7 +1110,7 @@ export function usePaymentFlow({
           const raceRecord = submittedTxHash ? safeGetRaceRecord(submittedTxHash) : null
           const raceInPrep = submittedTxHash ? safeIsRaceInPrep(submittedTxHash) : false
           if (raceRecord || raceInPrep) {
-            console.log(
+            logger.log(
               "[usePaymentFlow] Send pipeline resolved while race active — skipping eager SUCCESS write, leaving terminal to TxLifecycleService",
               { txHash: submittedTxHash, kind: raceRecord?.kind, raceInPrep },
             )
@@ -1130,13 +1131,13 @@ export function usePaymentFlow({
           // the FAILED writeback so we don't race the lifecycle terminal.
           const raceRecord = submittedTxHash ? safeGetRaceRecord(submittedTxHash) : null
           if (raceRecord) {
-            console.log(
+            logger.log(
               "[usePaymentFlow] Send pipeline rejected for tx with active race — leaving terminal write to TxLifecycleService",
               { txHash: submittedTxHash, kind: raceRecord.kind },
             )
             return
           }
-          console.error(
+          logger.error(
             "Detached mining-wait error:",
             error instanceof Error ? error.message : error,
           )
@@ -1209,7 +1210,7 @@ export function usePaymentFlow({
       // failures. The tx is on-chain even though local tracking didn't land.
       const isPersistError = error instanceof SubmittedPendingRecordPersistError
       if (isPersistError) {
-        console.error("Send: tx submitted but pending-record persist failed:", error.message)
+        logger.error("Send: tx submitted but pending-record persist failed:", error.message)
         // Do NOT write FAILED — the tx is on-chain. The "Submitted; tracking
         // failed" prefix triggers the `submitted-tracking-failed` failureKind
         // on the SwiftUI side, surfacing the "View in Activity" CTA.
@@ -1224,7 +1225,7 @@ export function usePaymentFlow({
       // false): overwhelmingly a declined Face ID. Stay in the flow — return
       // to the confirm recap with inputs preserved (see bailToConfirmAsDeclined).
       if (!signedHandoffRef.current) {
-        console.warn(
+        logger.warn(
           "[usePaymentFlow] send aborted before signature (likely declined passkey):",
           error instanceof Error ? error.message : error,
         )
@@ -1235,7 +1236,7 @@ export function usePaymentFlow({
       // Post-hand-off background failure — the modal already dismissed to the
       // chat on signature. Write FAILED so the Activity row reflects it; the
       // setFlowStep("failed") is benign because the page has hidden the sheet.
-      console.error(
+      logger.error(
         "Send transaction setup/submit error:",
         error instanceof Error ? error.message : error,
       )

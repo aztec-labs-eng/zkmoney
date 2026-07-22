@@ -23,6 +23,7 @@ import { type TeeSignerSource } from "src/tee/teeSignerSource"
 import { Asset, Transaction } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, resolveAssetConstants, type AssetConstants } from "src/utils"
+import { logger } from "src/utils/logger"
 
 export type LoadAssetsOptions = {
   onlyLocal?: boolean
@@ -148,7 +149,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         if (cancelled) return
         const delay = Math.min(4000 * 2 ** retryAttemptRef.current, 60_000)
         retryAttemptRef.current += 1
-        console.warn(`[useAsset] token service init failed; retrying in ${delay / 1000}s:`, err)
+        logger.warn(`[useAsset] token service init failed; retrying in ${delay / 1000}s:`, err)
         retryTimer = setTimeout(() => setTokenInitRetryTick((t) => t + 1), delay)
       })
 
@@ -197,7 +198,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         if (!active || gen !== generation || !signer) return
         // Non-secret connect log for smoke debugging (the signer's eth
         // address is public via the on-chain portal binding).
-        console.log("[useAsset] TEE signer connected", {
+        logger.log("[useAsset] TEE signer connected", {
           ethAddress: signer.ethAddress.toString(),
           source: teeSignerSource.label,
         })
@@ -205,7 +206,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         tokenService.setTeeSigner(signer)
       } catch (err) {
         if (!active || gen !== generation) return
-        console.warn("[useAsset] TEE signer connect failed:", err)
+        logger.warn("[useAsset] TEE signer connect failed:", err)
         // teeSigner stays undefined; signing ops throw via getTeeSigner().
         // Ask the source to re-fetch (single-flight) — if its `subscribe`
         // then fires, this reconnects with the fresh snapshot.
@@ -352,7 +353,7 @@ export const useAsset = (options?: UseAssetOptions) => {
             ],
           })
         } catch (err) {
-          console.warn("[useAsset] auto-refresh after tx terminal failed", err)
+          logger.warn("[useAsset] auto-refresh after tx terminal failed", err)
         }
       }, 500)
     }
@@ -439,7 +440,7 @@ export const useAsset = (options?: UseAssetOptions) => {
             ],
           })
         } catch (err) {
-          console.warn("[useAsset] auto-refresh after withdrawal advanced failed", err)
+          logger.warn("[useAsset] auto-refresh after withdrawal advanced failed", err)
         }
       }, 500)
     }
@@ -493,7 +494,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         })
       }
     } catch (error) {
-      console.warn("[useAsset] persisted token-row refresh skipped:", error)
+      logger.warn("[useAsset] persisted token-row refresh skipped:", error)
     }
   }
 
@@ -503,7 +504,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     const _tokenService = options.tokenService ?? tokenService
 
     if ((!_tokenService && !onlyLocal) || (assetsLoading && !bypassLoadingCheck)) {
-      console.log(
+      logger.log(
         "Skipping loadAssets...",
         "((!_tokenService && !onlyLocal): ",
         !_tokenService && !onlyLocal,
@@ -514,7 +515,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     }
 
     const { tokenService: _, ...optionsToLog } = options
-    console.log("loadAssets w/ options: ", optionsToLog)
+    logger.log("loadAssets w/ options: ", optionsToLog)
     bypassLoadingCheckCounter += bypassLoadingCheck ? 1 : 0
     const currentBypassLoadingCheckCounter = bypassLoadingCheckCounter
     setAssetsLoading(true)
@@ -648,7 +649,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       // 4. Set assets
       setAssets(assetsWithBalances)
     } catch (error: any) {
-      console.error("Error loading assets:", error)
+      logger.error("Error loading assets:", error)
       // Keep the last known assets: fabricating an empty list here would read
       // as a genuine $0 balance downstream (send gating, Home balance).
       setAssetsLoading(false)
@@ -665,7 +666,7 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     // search for token in balances
     const tokenBalance = balances[token.address]
-    console.log("tokenBalance: ", tokenBalance)
+    logger.log("tokenBalance: ", tokenBalance)
     // search for token in assets
     const existingAsset = assets?.find((asset) => asset.address === token.address)
 
@@ -682,7 +683,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       isBalanceFetched && tokenBalance !== undefined ? Number(tokenBalance) : defaultBalance
     const balance = decimals > 0 ? rawBalance / 10 ** decimals : rawBalance
 
-    console.log("balance: ", balance)
+    logger.log("balance: ", balance)
 
     return {
       ...constAssetParams,
@@ -723,7 +724,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     if (!accountAddressFromState) return false
     const currentAccount = await AccountStorage.get().getAccount()
     if (!currentAccount) {
-      console.log("No current account found in checkIsSameAccount: ", currentAccount)
+      logger.log("No current account found in checkIsSameAccount: ", currentAccount)
       return false
     }
 
@@ -731,7 +732,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     const isSameAccount = accountAddressFromState.equals(addressFromStorage)
 
     if (!isSameAccount) {
-      console.log(
+      logger.log(
         "Not the same account. state:",
         accountAddressFromState.toString().slice(0, 6) +
           " vs storage: " +
@@ -787,7 +788,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       })
     }
     globalEventEmitter.onIncomingTransfer(handler)
-    console.log("onIncomingTransfer registered")
+    logger.log("onIncomingTransfer registered")
     return () => {
       globalEventEmitter.offIncomingTransfer(handler)
     }

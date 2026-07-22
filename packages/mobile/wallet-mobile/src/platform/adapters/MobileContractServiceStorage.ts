@@ -10,6 +10,7 @@ import {
 } from "@obsidion/sdk"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { logger } from "@/utils/logger"
 
 export class MobileContractServiceStorage implements IContractServiceStorage {
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
@@ -28,7 +29,7 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
   constructor(private network: NetworkType = Network.TESTNET) {
     // Initialize asynchronously - fire and forget
     this.initialize().catch((error) => {
-      console.warn("Error initializing MobileContractServiceStorage:", error)
+      logger.warn("Error initializing MobileContractServiceStorage:", error)
     })
   }
 
@@ -65,7 +66,7 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     try {
       return (await AsyncStorage.getItem(this.STORAGE_KEYS.VERSION)) ?? ""
     } catch (error) {
-      console.warn("Error getting local version, falling back to memory:", error)
+      logger.warn("Error getting local version, falling back to memory:", error)
       this.useMemoryFallback = true
       return this.memoryFallback.get(this.STORAGE_KEYS.VERSION) ?? ""
     }
@@ -82,7 +83,7 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     try {
       await AsyncStorage.setItem(this.STORAGE_KEYS.VERSION, version)
     } catch (error) {
-      console.warn("Error setting local version, falling back to memory:", error)
+      logger.warn("Error setting local version, falling back to memory:", error)
       this.useMemoryFallback = true
       this.memoryFallback.set(this.STORAGE_KEYS.VERSION, version)
     }
@@ -109,7 +110,7 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
       const all = JSON.parse(raw) as NetworkMap<T>
       return (all[this.network] as Record<string, T>) ?? {}
     } catch (e) {
-      console.warn(`Error loading ${key} for ${this.network}, falling back to memory:`, e)
+      logger.warn(`Error loading ${key} for ${this.network}, falling back to memory:`, e)
       this.useMemoryFallback = true
       const raw = this.memoryFallback.get(this.STORAGE_KEYS[key])
       if (!raw) return {}
@@ -146,7 +147,7 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
       const newData = prepareData(raw)
       await AsyncStorage.setItem(this.STORAGE_KEYS[key], newData)
     } catch (e) {
-      console.warn(`Error saving ${key} for ${this.network}, falling back to memory:`, e)
+      logger.warn(`Error saving ${key} for ${this.network}, falling back to memory:`, e)
       this.useMemoryFallback = true
       const raw = this.memoryFallback.get(this.STORAGE_KEYS[key])
       const newData = prepareData(raw)
@@ -249,7 +250,7 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
         await AsyncStorage.removeItem(this.STORAGE_KEYS.VERSION)
       }
     } catch (error) {
-      console.warn("Error clearing storage, falling back to memory:", error)
+      logger.warn("Error clearing storage, falling back to memory:", error)
       this.useMemoryFallback = true
       this.memoryFallback.clear()
       this.artifactCache.clear()
@@ -275,7 +276,7 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
       await AsyncStorage.removeItem(this.STORAGE_KEYS.VERSION)
       await AsyncStorage.removeItem(this.STORAGE_KEYS.OXIDE_TUPLE)
     } catch (error) {
-      console.warn("Error clearing all storage, falling back to memory:", error)
+      logger.warn("Error clearing all storage, falling back to memory:", error)
       this.useMemoryFallback = true
       this.memoryFallback.clear()
     }

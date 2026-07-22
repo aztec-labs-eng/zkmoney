@@ -42,6 +42,7 @@ import {
   type PersistedBroadcastInput,
   type PersistedOutgoingBroadcastRecord,
 } from "./types"
+import { logger } from "src/utils/logger"
 
 export const OUTGOING_BROADCAST_QUEUE_STORAGE_KEY = "@obsidion/outgoing-broadcasts/queue"
 
@@ -214,7 +215,7 @@ export class OutgoingBroadcastQueue {
   // Unreachable — `attemptBroadcast` never returns retry-check-back.
   // Warn instead of throw so a regression doesn't blow up the drain.
   private markRetryCheckBack = async (record: OutgoingBroadcastRecord): Promise<void> => {
-    console.warn(
+    logger.warn(
       `[${STORE_LABEL}] markRetryCheckBack called unexpectedly for ` +
         `${makeBroadcastKey(record.networkId, record.accountAddress, record.txHash)} ` +
         `— this loop never returns retry-check-back outcomes.`,

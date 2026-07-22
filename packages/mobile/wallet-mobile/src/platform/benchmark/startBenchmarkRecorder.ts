@@ -13,6 +13,7 @@ import {
   postBenchmarkSample,
   writeBenchmarkSampleFile,
 } from "./BenchmarkExporter"
+import { logger } from "@/utils/logger"
 
 // Pinned Aztec SDK version (see repo CLAUDE.md). Stamped into the report
 // provenance; bump alongside the SDK version for v5 before/after captures.
@@ -61,10 +62,10 @@ export function startBenchmarkRecorder(): void {
       if (postUrl) {
         try {
           await postBenchmarkSample(sample, provenance, postUrl, now)
-          console.log(`${summary} → POSTed to ${postUrl}`)
+          logger.log(`${summary} → POSTed to ${postUrl}`)
           return
         } catch (err) {
-          console.warn(
+          logger.warn(
             `[TxTimingBenchmark] POST to ${postUrl} failed (${String(
               err,
             )}); writing on-device file`,
@@ -72,11 +73,11 @@ export function startBenchmarkRecorder(): void {
         }
       }
       const { mdPath } = await writeBenchmarkSampleFile(sample, provenance, now)
-      console.log(`${summary} → ${mdPath}`)
+      logger.log(`${summary} → ${mdPath}`)
     },
   })
   recorder.start()
-  console.log(
+  logger.log(
     `[TxTimingBenchmark] ambient per-tx recorder started${postUrl ? ` (POST → ${postUrl})` : ""}`,
   )
 }

@@ -1,5 +1,6 @@
 import { CONTACT_STORAGE_KEY } from "./storage-constants.js"
 import type { IStorageAdapter } from "./adapter.js"
+import { logger } from "src/utils/logger"
 
 /**
  * Address format a `Contact.address` is stored in:
@@ -807,7 +808,7 @@ export class ContactStorage {
           this.entries[newEntryIndex] = entry
           await this.saveToStorage()
         } else {
-          console.error(`Original entry lost after removing conflict`)
+          logger.error(`Original entry lost after removing conflict`)
         }
       } else {
         this.entries[entryIndex] = entry

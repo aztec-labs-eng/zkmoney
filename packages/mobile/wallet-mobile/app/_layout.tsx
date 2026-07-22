@@ -91,6 +91,7 @@ import { PaylinkClaimMount } from "../src/components/PaylinkClaimMount"
 import { PaymentRequestClaimMount } from "../src/components/PaymentRequestClaimMount"
 import { ErrorModalHost } from "../src/components/ErrorModalHost"
 import { UserProfileProvider } from "../src/profile/useUserProfile"
+import { logger } from "@/utils/logger"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
@@ -159,7 +160,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         pxeInitRef.current = true
         setPxeError(null)
         try {
-          console.log("[_layout.tsx] Initializing PXE...")
+          logger.log("[_layout.tsx] Initializing PXE...")
           setPxeStage("Initializing wallet…")
           const simulator = new ACVMRNSimulator()
           const prover = new BBRNPrivateKernelProver(simulator)
@@ -241,7 +242,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
                 await authService.getSecretKey()
               }
             } catch (err) {
-              console.warn("[_layout.tsx] MSK biometric warm-up skipped:", err)
+              logger.warn("[_layout.tsx] MSK biometric warm-up skipped:", err)
             }
           })()
 
@@ -257,7 +258,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           const masterKeyProvider = new MobileMasterKeyProvider(authService)
           setPxeStage("Setting up secure environment…")
           await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
-          console.log("[_layout.tsx] PXE initialized")
+          logger.log("[_layout.tsx] PXE initialized")
           setPxeStage("Restoring activity…")
 
           // Ambient per-tx time-benchmark recorder (docs/plans/2026-06-03-001).
@@ -337,13 +338,13 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             // currentAccount resolver needs.
 
           } catch (err) {
-            console.warn("[_layout.tsx] bridge resume failed:", err)
+            logger.warn("[_layout.tsx] bridge resume failed:", err)
           }
 
           setPxeReady(true)
         } catch (error) {
           pxeInitRef.current = false
-          console.error("[_layout.tsx] PXE init failed:", error)
+          logger.error("[_layout.tsx] PXE init failed:", error)
           setPxeError(error instanceof Error ? error.message : "PXE initialization failed")
         }
       }
@@ -611,7 +612,7 @@ function TxLifecycleBoot() {
               tracker,
             })
           })().catch((err) => {
-            console.warn("[_layout.tsx] handleWithdrawRaceTerminal threw:", err)
+            logger.warn("[_layout.tsx] handleWithdrawRaceTerminal threw:", err)
           })
         })
 
@@ -637,10 +638,10 @@ function TxLifecycleBoot() {
             () => cancelled,
           )
         } catch (err) {
-          console.warn("[_layout.tsx] terminal-race replay skipped:", err)
+          logger.warn("[_layout.tsx] terminal-race replay skipped:", err)
         }
       } catch (err) {
-        console.warn("[_layout.tsx] TxLifecycleService boot failed:", err)
+        logger.warn("[_layout.tsx] TxLifecycleService boot failed:", err)
       }
     })()
 
@@ -667,7 +668,7 @@ function TxLifecycleBoot() {
       const lifecycle = lifecycleRef.current
       if (!lifecycle) return
       lifecycle.resumeAll().catch((err) => {
-        console.warn("[_layout.tsx] TxLifecycleService.resumeAll failed:", err)
+        logger.warn("[_layout.tsx] TxLifecycleService.resumeAll failed:", err)
       })
     })
     return () => {
@@ -737,7 +738,7 @@ function WithdrawalTrackingBoot() {
         // Re-arm non-terminal persisted records after a cold launch.
         void tracker.resumeAll()
       } catch (err) {
-        console.warn("[_layout.tsx] WithdrawalTrackingService boot failed:", err)
+        logger.warn("[_layout.tsx] WithdrawalTrackingService boot failed:", err)
       }
     }
 
@@ -760,7 +761,7 @@ function WithdrawalTrackingBoot() {
     const subscription = AppState.addEventListener("change", (next: AppStateStatus) => {
       if (next !== "active") return
       trackerRef.current?.resumeAll().catch((err) => {
-        console.warn("[_layout.tsx] WithdrawalTrackingService.resumeAll failed:", err)
+        logger.warn("[_layout.tsx] WithdrawalTrackingService.resumeAll failed:", err)
       })
     })
     return () => {
@@ -772,7 +773,7 @@ function WithdrawalTrackingBoot() {
 }
 
 export default function RootLayout() {
-  console.log("[_layout.tsx] Root layout starting...")
+  logger.log("[_layout.tsx] Root layout starting...")
 
   // Release-build-only: shaking the device anywhere surfaces the
   // reset-account confirmation. Mounted at the root so it's active even on the

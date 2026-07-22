@@ -72,6 +72,7 @@ import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { useRequestRowActions } from "../../src/hooks/useRequestRowActions"
 import { useMinuteTick } from "../../src/hooks/useMinuteTick"
 import { transformPaymentRequests } from "../../src/utils/requestRows"
+import { logger } from "@/utils/logger"
 
 /**
  * Resolve a counterparty field to a display string for the activity feed.
@@ -190,7 +191,7 @@ function toNativeLegKind(kind: Transaction["kind"]): "send" | "cancel" {
     return "send"
   }
   if (__DEV__) {
-    console.warn("[activity] unknown tx.kind, defaulting to 'send'", kind)
+    logger.warn("[activity] unknown tx.kind, defaulting to 'send'", kind)
   }
   return "send"
 }
@@ -1059,7 +1060,7 @@ function TxDetailWithRemediation(props: {
   const onRequestRowCancel = useCallback(() => {
     remediation
       .requestCancel()
-      .catch((err) => console.error("[Cancel] requestCancel rejected (unhandled)", err))
+      .catch((err) => logger.error("[Cancel] requestCancel rejected (unhandled)", err))
   }, [remediation, baseDetail.operationId, baseDetail.queueId, liveDetailedStatus, liveTxHash])
 
   return (
@@ -1392,7 +1393,7 @@ export default function ActivityTab() {
       await runReceiveCatchUp()
       await refresh()
     } catch (err) {
-      console.warn("[Activity] pull-to-refresh failed:", err)
+      logger.warn("[Activity] pull-to-refresh failed:", err)
     } finally {
       setPullInFlight(false)
     }
@@ -1461,7 +1462,7 @@ export default function ActivityTab() {
 
   const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {
     void Linking.openURL(event.nativeEvent.url).catch((err) => {
-      console.warn("[Activity] open explorer failed:", err)
+      logger.warn("[Activity] open explorer failed:", err)
     })
   }, [])
 

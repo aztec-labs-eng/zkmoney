@@ -35,6 +35,8 @@
  * others or the balance read.
  */
 
+import { logger } from "@/utils/logger"
+
 export type ReceiveCatchUp = () => Promise<void>
 
 interface CatchUpEntry {
@@ -69,7 +71,7 @@ export async function runReceiveCatchUp(): Promise<void> {
     try {
       await fn()
     } catch (err) {
-      console.warn("[receiveCatchUp] trigger failed:", err)
+      logger.warn("[receiveCatchUp] trigger failed:", err)
     }
   }
 }

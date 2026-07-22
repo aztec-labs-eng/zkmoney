@@ -34,6 +34,7 @@ import {
   type RefundFlowValue,
   type StartRefundOptions,
 } from "./useRefundFlow"
+import { logger } from "@/utils/logger"
 
 interface RefundIds {
   queueId: string
@@ -58,7 +59,7 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
     const next = (globalMounts[MOUNT_KEY] ?? 0) + 1
     globalMounts[MOUNT_KEY] = next
     if (next > 1) {
-      console.warn(
+      logger.warn(
         "[RefundFlow] RefundFlowProvider mounted more than once — the in-flight " +
           "guard must not be split; mount it a single time at the root.",
       )
@@ -177,7 +178,7 @@ export function RefundFlowProvider({ children }: { children: React.ReactNode }) 
       dismissToIdle()
     }, [clearRefundRefs, dismissToIdle]),
     onWritebackFailed: useCallback((err: unknown) => {
-      console.warn("[RefundFlow] refund cancelPreSubmitByQueueId failed:", err)
+      logger.warn("[RefundFlow] refund cancelPreSubmitByQueueId failed:", err)
     }, []),
     onWalletMissing: useCallback(() => {
       dismissToIdle()
