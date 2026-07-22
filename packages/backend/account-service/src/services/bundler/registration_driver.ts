@@ -57,6 +57,15 @@ export interface DriverConfig {
 
 const maxBig = (a: bigint, b: bigint): bigint => (a > b ? a : b)
 
+/**
+ * True when the op carries an ERC-4337 `initCode` — it creates its own account, so the EntryPoint
+ * deploys and executes in one tx and there is no separate deploy to wait on.
+ */
+function isSelfCreating(row: InflightRow): boolean {
+  const initCode = (row.packedOp as { initCode?: string } | null)?.initCode
+  return !!initCode && initCode !== "0x"
+}
+
 export class RegistrationDriver {
   private nextNonce = 0
   private running = false
@@ -134,9 +143,11 @@ export class RegistrationDriver {
     const account = row.account as Address
 
     if (row.status === "accepted" || row.status === "waiting_deploy") {
-      if ((await this.l1.getCode(account)) === "0x") {
-        // The account isn't deployed yet — hold (the deploy row drives independently). The bundle
-        // has no L1 nonce, so an expiry just closes it; there is nothing to cancel.
+      // A self-creating op brings its own account, so it never waits. Only a non-batched op has to
+      // hold until a separate deploy lands, or the EntryPoint rejects it with AA20.
+      if (!isSelfCreating(row) && (await this.l1.getCode(account)) === "0x") {
+        // Hold (the deploy row drives independently). The bundle has no L1 nonce yet, so an expiry
+        // just closes it; there is nothing to cancel.
         if (this.now() >= row.driveUntil) return void (await this.store.close(row.id, "expired"))
         if (row.status === "accepted") await this.store.transition(row.id, { from: "accepted", to: "waiting_deploy" })
         return

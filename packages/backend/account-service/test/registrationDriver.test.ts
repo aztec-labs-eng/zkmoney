@@ -180,6 +180,28 @@ describe("RegistrationDriver — bundle sequencing + terminal classification", (
     expect((await store.get(id))?.status).toBe("mined")
   })
 
+  it("submits a self-creating (initCode) bundle immediately — it never waits for code", async () => {
+    const { l1, broadcasts } = fakeL1()
+    const { driver } = makeDriver(l1)
+    // Batched onboarding: the op carries initCode, so the EntryPoint creates the account itself.
+    // No deploy row will ever land, so waiting on getCode would hang this row forever.
+    const ins = await store.insertSignupBundle({
+      account: ACCOUNT,
+      userOpHash: OP_HASH,
+      opNonce: 0n,
+      packedOp: { sender: ACCOUNT, initCode: `0x${"fa".repeat(30)}` },
+      nameHash: NAME,
+      driveUntil: clock + 3600,
+    })
+    const id = idOf(ins)
+
+    await driver.driveOnce()
+
+    const row = await store.get(id)
+    expect(row?.status).toBe("submitted")
+    expect(broadcasts).toHaveLength(1)
+  })
+
   it("closes failed when the op mined but reverted in execution (sponsored, deposit burned)", async () => {
     const { l1, state } = fakeL1()
     const { driver } = makeDriver(l1)
