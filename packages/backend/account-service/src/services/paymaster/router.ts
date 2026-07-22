@@ -14,7 +14,7 @@ import { Router, type RequestHandler } from "express"
 import { z } from "zod"
 
 import { validateRequest } from "../../middleware/validation.js"
-import { HttpError } from "../../httpError.js"
+import { respondHttpError } from "../../httpError.js"
 import { requireAppAttest, type AppAttestGateOptions } from "../../gating/appAttest.js"
 import { onboardingLimiter } from "../../gating/rateLimiting.js"
 import { UserOpSchema, serializeUserOp, toPackedUserOp } from "../userOp.js"
@@ -62,15 +62,9 @@ export function createPaymasterRouter(
           validAfter: out.validAfter,
         })
       } catch (err) {
-        if (err instanceof HttpError) {
-          // Sponsorship is security-sensitive: surface every refusal (allowlist,
-          // ledger conflict, quota) with its status + reason, not just 5xx.
-          console.warn("[paymaster/sponsor] refused:", err.status, err.message)
-          res.status(err.status).json({ error: err.message })
-        } else {
-          console.error("[paymaster/sponsor] error:", err)
-          res.status(500).json({ error: "internal error" })
-        }
+        // Sponsorship is security-sensitive: surface every refusal (allowlist, ledger
+        // conflict, quota, fee floor) with its status + reason + details, not just 5xx.
+        respondHttpError(res, err, "paymaster/sponsor")
       }
     },
   )

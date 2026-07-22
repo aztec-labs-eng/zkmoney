@@ -394,6 +394,27 @@ export class PgClaimStore {
   }
 
   /**
+   * True when an issued, in-window sponsorship row for (keyId, nameHash) matches
+   * `fingerprint` — i.e. this exact request would replay the stored grant. Read-only:
+   * lets pre-reserve policy checks (the userOp fee floor) exempt replays without
+   * consuming a reservation or a lease.
+   */
+  async hasLiveSponsorshipGrant(
+    keyId: string,
+    nameHash: Hex,
+    fingerprint: Hex,
+    nowSeconds: number,
+  ): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM sponsorship_claims
+       WHERE key_id = $1 AND name_hash = $2 AND status = 'issued'
+         AND valid_until > $3 AND user_op_hash = $4`,
+      [keyId, hexToBuf(nameHash), nowSeconds.toString(), hexToBuf(fingerprint)],
+    )
+    return (result.rowCount ?? 0) > 0
+  }
+
+  /**
    * Finalize a reserved sponsorship with the produced grant, only if the row still
    * holds the exact `valid_until` that was signed (the sponsor sig binds the
    * validity window) — a stale finalize after a reissue is `superseded`.

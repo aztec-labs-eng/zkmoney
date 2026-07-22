@@ -1,5 +1,5 @@
 import type { Address } from "viem"
-import type { AccountServiceConfig, GasCaps } from "../../config.js"
+import type { AccountServiceConfig, FeeFloors, GasCaps } from "../../config.js"
 import type { OpAllowlistConfig } from "../opAllowlist.js"
 
 /**
@@ -14,6 +14,7 @@ export interface BundlerConfig {
   paymaster: Address
   l1RpcUrl: string
   gasCaps: GasCaps
+  feeFloors: FeeFloors
   paymasterVerificationGasLimit: bigint
   paymasterPostOpGasLimit: bigint
 }
@@ -33,6 +34,7 @@ export function bundlerConfigFrom(config: AccountServiceConfig): BundlerConfig {
     paymaster: config.paymaster,
     l1RpcUrl: config.l1RpcUrl,
     gasCaps: config.gasCaps,
+    feeFloors: config.feeFloors,
     paymasterVerificationGasLimit: config.paymasterVerificationGasLimit,
     paymasterPostOpGasLimit: config.paymasterPostOpGasLimit,
   }

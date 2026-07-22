@@ -17,6 +17,7 @@ import {
   keccak256,
   parseAbiParameters,
   size,
+  slice,
   zeroAddress,
 } from "viem"
 import {
@@ -148,7 +149,9 @@ export class PaymasterService {
     // Update ops (updateUserL2Address — no name claim, so `nameHash` is null) skip
     // the signup ledger/quota/empty-record gate entirely: the account already holds
     // a record and there is no name to reserve. Sign through the no-ledger atom.
+    // No ledger means no replay exemption — the floor applies directly.
     if (probe.nameHash === null) {
+      this.assertGasFeesMeetFloor(userOp)
       const validUntil = BigInt(await this.chainNowSeconds()) + BigInt(this.config.validityWindowSeconds)
       const signed = await this.signSponsorship(userOp, validUntil)
       return this.output(signed.userOp, signed.userOpHash, validUntil)
@@ -165,6 +168,13 @@ export class PaymasterService {
 
     const fingerprint = sponsorRequestFingerprint(userOp)
     const nowSeconds = await this.chainNowSeconds()
+
+    // The fee floor gates only NEW grants. An exact replay of a live grant is exempt — the
+    // fingerprint commits to gasFees, so a raised floor would otherwise 409-wedge an in-flight
+    // registration against its own grant until expiry. The read-only peek keeps the check ahead
+    // of reserve (a post-reserve reject would strand a leased row for the lease window).
+    const wouldReplay = await this.claims.hasLiveSponsorshipGrant(keyId, nameHash, fingerprint, nowSeconds)
+    if (!wouldReplay) this.assertGasFeesMeetFloor(userOp)
 
     let reservation
     try {
@@ -216,6 +226,25 @@ export class PaymasterService {
     if (finalizeResult.kind === "superseded") throw new HttpError(409, "reservation superseded, please retry")
 
     return this.output(signed.userOp, signed.userOpHash, reservation.validUntil)
+  }
+
+  /**
+   * The sponsored cost is reimbursed at the op's OWN gasFees rates, so a below-floor op shifts
+   * the bundler's real L1 fee onto the operator EOA instead of the paymaster deposit. Reject
+   * with the required values; the client rebuilds and re-signs (k1, popup-free).
+   */
+  private assertGasFeesMeetFloor(userOp: PackedUserOperation): void {
+    const maxPriorityFeePerGas = BigInt(slice(userOp.gasFees, 0, 16))
+    const maxFeePerGas = BigInt(slice(userOp.gasFees, 16, 32))
+    const { userOpTipFloorWei, userOpMaxFeeFloorWei } = this.config.feeFloors
+    if (maxPriorityFeePerGas < userOpTipFloorWei || maxFeePerGas < userOpMaxFeeFloorWei) {
+      throw new HttpError(400, "userOp gasFees below the sponsored fee floor — rebuild with the required values", {
+        details: {
+          requiredMaxFeePerGas: userOpMaxFeeFloorWei.toString(),
+          requiredMaxPriorityFeePerGas: userOpTipFloorWei.toString(),
+        },
+      })
+    }
   }
 
   /** The server paymaster stub used for the pre-reserve allowlist probe. */

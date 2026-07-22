@@ -1,5 +1,5 @@
 import type { Address } from "viem"
-import type { AccountServiceConfig, GasCaps } from "../../config.js"
+import type { AccountServiceConfig, FeeFloors, GasCaps } from "../../config.js"
 
 /**
  * Slice of AccountServiceConfig the paymaster sub-service depends on. Built only
@@ -14,6 +14,7 @@ export interface PaymasterConfig {
   verificationGasLimit: bigint
   postOpGasLimit: bigint
   gasCaps: GasCaps
+  feeFloors: FeeFloors
   signupQuotaPerDevice: number
   reservationLeaseSeconds: number
   maxClaimAttempts: number
@@ -32,6 +33,7 @@ export function paymasterConfigFrom(config: AccountServiceConfig): PaymasterConf
     verificationGasLimit: config.paymasterVerificationGasLimit,
     postOpGasLimit: config.paymasterPostOpGasLimit,
     gasCaps: config.gasCaps,
+    feeFloors: config.feeFloors,
     signupQuotaPerDevice: config.signupQuotaPerDevice,
     reservationLeaseSeconds: config.reservationLeaseSeconds,
     maxClaimAttempts: config.maxClaimAttempts,

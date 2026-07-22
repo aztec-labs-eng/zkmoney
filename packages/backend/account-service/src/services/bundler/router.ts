@@ -54,7 +54,16 @@ export function createBundlerRouter(
   const router = Router()
 
   router.get("/info", (_req, res) => {
-    res.json({ service: "bundler", bundlerEOA: service.bundlerEOA })
+    const floor = service.userOpFeeFloor
+    res.json({
+      service: "bundler",
+      bundlerEOA: service.bundlerEOA,
+      // Clients build sponsored ops with gasFees at/above this; the sponsor rejects below it.
+      userOpGasFeesFloor: {
+        maxFeePerGas: floor.maxFeePerGas.toString(),
+        maxPriorityFeePerGas: floor.maxPriorityFeePerGas.toString(),
+      },
+    })
   })
 
   const deployGate: RequestHandler = requireAppAttest({

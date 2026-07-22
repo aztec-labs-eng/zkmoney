@@ -140,4 +140,20 @@ describe("PgClaimStore — sponsorship_claims", () => {
     const existing = await store.reserveSponsorship(params({ nameHash: NAME("a1"), quotaPerDevice: 2, nowSeconds: now }))
     expect(existing.kind).not.toBe("quota_exceeded")
   })
+
+  it("hasLiveSponsorshipGrant matches only an issued, in-window row with the exact fingerprint", async () => {
+    const now = Math.floor(Date.now() / 1000)
+
+    // Reserved-only: no grant exists yet.
+    const res = await store.reserveSponsorship(params({ nowSeconds: now }))
+    if (res.kind !== "reserved") throw new Error("expected reserved")
+    expect(await store.hasLiveSponsorshipGrant(KEY, NAME("11"), FP1, now)).toBe(false)
+
+    await store.finalizeSponsorship(KEY, NAME("11"), res.validUntil, PD, FP1)
+    expect(await store.hasLiveSponsorshipGrant(KEY, NAME("11"), FP1, now)).toBe(true)
+    // A different op's fingerprint is not a replay of this grant.
+    expect(await store.hasLiveSponsorshipGrant(KEY, NAME("11"), FP2, now)).toBe(false)
+    // Past validUntil the grant is dead — a repeat is a reissue, not a replay.
+    expect(await store.hasLiveSponsorshipGrant(KEY, NAME("11"), FP1, Number(res.validUntil))).toBe(false)
+  })
 })

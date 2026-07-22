@@ -201,7 +201,13 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       )
     }
 
-    const walletClient = createBundlerWalletClient(bundlerSigner.localAccount, config.l1RpcUrl, config.chainId)
+    const walletClient = createBundlerWalletClient(
+      bundlerSigner.localAccount,
+      config.l1RpcUrl,
+      config.chainId,
+      config.feeFloors,
+      config.gasCaps,
+    )
     bundlerService = new BundlerService(
       bundlerConfigFrom(config),
       walletClient,

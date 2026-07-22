@@ -80,6 +80,14 @@ export class BundlerService {
     return this.beneficiary
   }
 
+  /** The userOp.gasFees floor advertised on /bundler/info; the sponsor enforces it. */
+  get userOpFeeFloor(): { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint } {
+    return {
+      maxFeePerGas: this.config.feeFloors.userOpMaxFeeFloorWei,
+      maxPriorityFeePerGas: this.config.feeFloors.userOpTipFloorWei,
+    }
+  }
+
   /** The EntryPoint's hash of `userOp` — the value the gate binds and the event keys on. */
   userOpHash(userOp: PackedUserOperation): Promise<Hex> {
     return getUserOpHash(this.publicClient, ENTRYPOINT, userOp)

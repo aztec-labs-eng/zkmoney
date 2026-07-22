@@ -25,6 +25,24 @@ export interface GasCaps {
 }
 
 /**
+ * Competitive-fee floors. The L1-tx floor prices the bundler EOA's own transactions (viem's
+ * auto-estimate tips near zero, which is what let the 07-11 spike strand onboarding txs for
+ * minutes); the userOp floor is what /bundler/info advertises and the sponsor enforces so the
+ * paymaster deposit — not the bundler EOA — bears the sponsored cost. userOp floor defaults
+ * equal the fielded client's buildUserOp defaults; raise them per deployment only once fielded
+ * clients read the advertised floor.
+ */
+export interface FeeFloors {
+  /** Minimum priority fee on bundler L1 txs (clamped to gasCaps.maxPriorityFeePerGas). */
+  tipFloorWei: bigint
+  /** maxFee = baseFee × this / 100 + tip, capped by gasCaps.maxFeePerGas. */
+  baseFeeMultiplierPct: bigint
+  /** Minimum userOp.gasFees the sponsor accepts (advertised on /bundler/info). */
+  userOpTipFloorWei: bigint
+  userOpMaxFeeFloorWei: bigint
+}
+
+/**
  * Operator funding monitor (plan §4.4, U7). Watches the two liveness-SPOF balances
  * (paymaster EntryPoint deposit + bundler EOA) and alarms on breach. Thresholds are
  * expressed as multiples of `perOpMaxCostWei` (how many more ops the float covers).
@@ -108,6 +126,8 @@ export interface AccountServiceConfig {
 
   /** Tier-A per-op gas ceilings (measured on anvil at U5/U8, tightened from these). */
   gasCaps: GasCaps
+  /** Competitive-fee floors for bundler txs and sponsored userOps. */
+  feeFloors: FeeFloors
   /** Conservative per-op max paymaster cost, basis of the U7 funding thresholds. */
   perOpMaxCostWei: bigint
   /** Per-device global signup quota (§4.2 Sybil backstop). */
@@ -273,6 +293,28 @@ export function loadConfig(): AccountServiceConfig {
     maxPriorityFeePerGas: BigInt(process.env.OXIDE_ACCOUNT_MAX_PRIORITY_FEE_PER_GAS ?? "20000000000"),
   }
 
+  const feeFloors: FeeFloors = {
+    tipFloorWei: BigInt(process.env.OXIDE_ACCOUNT_TIP_FLOOR_WEI ?? "2000000000"),
+    baseFeeMultiplierPct: BigInt(process.env.OXIDE_ACCOUNT_BASE_FEE_MULT_PCT ?? "300"),
+    userOpTipFloorWei: BigInt(process.env.OXIDE_ACCOUNT_USEROP_TIP_FLOOR_WEI ?? "1000000000"),
+    userOpMaxFeeFloorWei: BigInt(process.env.OXIDE_ACCOUNT_USEROP_MAXFEE_FLOOR_WEI ?? "2000000000"),
+  }
+  // A floor above its cap makes every op unsponsorable; a tip floor above the maxFee floor is
+  // self-contradictory. Fail closed at boot rather than 400 on every request.
+  if (feeFloors.userOpMaxFeeFloorWei > gasCaps.maxFeePerGas) {
+    throw new Error(
+      "OXIDE_ACCOUNT_USEROP_MAXFEE_FLOOR_WEI exceeds OXIDE_ACCOUNT_MAX_FEE_PER_GAS — every op would be rejected",
+    )
+  }
+  if (feeFloors.userOpTipFloorWei > gasCaps.maxPriorityFeePerGas) {
+    throw new Error(
+      "OXIDE_ACCOUNT_USEROP_TIP_FLOOR_WEI exceeds OXIDE_ACCOUNT_MAX_PRIORITY_FEE_PER_GAS — every op would be rejected",
+    )
+  }
+  if (feeFloors.userOpTipFloorWei > feeFloors.userOpMaxFeeFloorWei) {
+    throw new Error("OXIDE_ACCOUNT_USEROP_TIP_FLOOR_WEI exceeds OXIDE_ACCOUNT_USEROP_MAXFEE_FLOOR_WEI")
+  }
+
   return {
     port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.accountService,
     enabledServices,
@@ -293,6 +335,7 @@ export function loadConfig(): AccountServiceConfig {
     paymasterSignerPrivateKey,
     paymasterSignerKmsKeyArn,
     paymasterValidityWindowSeconds,
+    feeFloors,
     paymasterVerificationGasLimit: BigInt(
       process.env.OXIDE_ACCOUNT_PAYMASTER_VERIFICATION_GAS_LIMIT ?? "100000",
     ),
