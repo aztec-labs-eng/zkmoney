@@ -14,8 +14,7 @@ public class NativeContactDetailModule: Module {
                 "onWithdraw",
                 "onCancelRequest",
                 "onCancelPayment",
-                "onAcceptRequest",
-                "onDeclineRequest",
+                "onIncomingRequestTap",
                 "onBridgeTxTap",
                 "onDeleteContact",
                 "onSeeAllTransactions"
