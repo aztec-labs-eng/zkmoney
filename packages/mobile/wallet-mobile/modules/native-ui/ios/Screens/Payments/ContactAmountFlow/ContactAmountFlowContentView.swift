@@ -41,7 +41,7 @@ struct ContactAmountFlowContentView: View {
     /// to 0 whenever the modal (re)appears.
     @State private var dragOffset: CGFloat = 0
 
-    private var amountValue: Double { Double(amountText) ?? 0 }
+    private var amountValue: Double { parseAmount(amountText) ?? 0 }
     private var canSubmit: Bool { amountValue > 0 }
 
     /// Drop the numpad and broadcast a resign so the keyboard reliably

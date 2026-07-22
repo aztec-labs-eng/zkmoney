@@ -35,7 +35,7 @@ struct ReceiveMoneyLinkContentView: View {
     /// Effective amount string for the create payload ("" when none chosen).
     private var enteredAmount: String {
         if let chip = selectedChip { return String(chip) }
-        return customAmount.trimmingCharacters(in: .whitespaces)
+        return canonicalAmountText(customAmount.trimmingCharacters(in: .whitespaces))
     }
 
     var body: some View {
