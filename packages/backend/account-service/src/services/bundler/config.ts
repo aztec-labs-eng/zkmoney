@@ -45,6 +45,7 @@ export function bundlerAllowlistConfig(config: BundlerConfig): OpAllowlistConfig
   return {
     registry: config.registry,
     paymaster: config.paymaster,
+    factory: config.factory,
     gasCaps: config.gasCaps,
     paymasterVerificationGasLimit: config.paymasterVerificationGasLimit,
     paymasterPostOpGasLimit: config.paymasterPostOpGasLimit,

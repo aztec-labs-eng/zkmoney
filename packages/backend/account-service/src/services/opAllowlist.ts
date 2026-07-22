@@ -38,7 +38,12 @@ import {
   slice,
   toFunctionSelector,
 } from "viem"
-import { OxideAccountAbi, RegistryAbi, type PackedUserOperation } from "@oxide/l1-contracts"
+import {
+  OxideAccountAbi,
+  OxideAccountFactoryAbi,
+  RegistryAbi,
+  type PackedUserOperation,
+} from "@oxide/l1-contracts"
 import { XMTP_KV_KEY } from "@obsidion/core/oxide"
 import type { GasCaps } from "../config.js"
 
@@ -46,6 +51,8 @@ export interface OpAllowlistConfig {
   registry: Address
   /** The OxidePaymaster this service signs for; a relayed op must name exactly it. */
   paymaster: Address
+  /** The OxideAccountFactory; the ONLY factory an op's `initCode` may name. */
+  factory: Address
   gasCaps: GasCaps
   paymasterVerificationGasLimit: bigint
   paymasterPostOpGasLimit: bigint
@@ -85,6 +92,30 @@ const reject = (reason: string): OpAllowlistResult => ({ ok: false, reason })
 type InnerCall = { target: Address; value: bigint; data: Hex }
 
 const selectorOf = (data: Hex): Hex => (size(data) >= 4 ? slice(data, 0, 4) : "0x")
+
+/**
+ * Validate an op's `initCode`, which folds account creation into the op so the EntryPoint creates
+ * the account and executes the batch in one tx. Returns a reject reason or null.
+ *
+ * The load-bearing check is the FACTORY: an arbitrary factory could deploy arbitrary code at the
+ * sender address and have the paymaster pay for it, so only the configured OxideAccountFactory —
+ * and only its `deploy(bootstrap)` — may appear. Binding the created address to `op.sender` is NOT
+ * checked here: the EntryPoint already enforces it ("AA14 initCode must return sender"), and doing
+ * it here would need a chain read this allowlist deliberately stays free of.
+ */
+function checkInitCode(initCode: Hex, factory: Address): string | null {
+  if (size(initCode) < 20) return "initCode must be at least 20 bytes (factory ++ calldata)"
+  if (getAddress(slice(initCode, 0, 20)) !== getAddress(factory)) {
+    return "initCode factory is not the configured account factory"
+  }
+  try {
+    const decoded = decodeFunctionData({ abi: OxideAccountFactoryAbi, data: slice(initCode, 20) })
+    if (decoded.functionName !== "deploy") return `initCode calls ${decoded.functionName}, not deploy`
+  } catch {
+    return "initCode calldata is not a decodable factory call"
+  }
+  return null
+}
 
 /** Validate a trailing `addAuthKey` on the sender with empty metadata. Returns a reject reason or null. */
 function checkAddAuthKey(call: InnerCall, sender: Address): string | null {
@@ -205,8 +236,12 @@ export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConf
   if (mode.toLowerCase() !== EXECUTE_BATCH_MODE.toLowerCase()) {
     return reject("execute mode is not the ERC-7821 single-batch mode")
   }
-  // A sponsored op never deploys — the account is bootstrapped before signup.
-  if (size(userOp.initCode) !== 0) return reject("initCode must be empty")
+  // An empty initCode means the account already exists; a non-empty one batches its creation into
+  // this op, and may only ever be our own factory's deploy(bootstrap).
+  if (size(userOp.initCode) !== 0) {
+    const bad = checkInitCode(userOp.initCode, config.factory)
+    if (bad) return reject(bad)
+  }
 
   // 2. Decode the inner call batch (at least one call; each shape bounds its own
   //    count below).

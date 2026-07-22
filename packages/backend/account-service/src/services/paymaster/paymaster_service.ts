@@ -127,6 +127,7 @@ export class PaymasterService {
     const allow = opAllowlist(stubOp, {
       registry: this.config.registry,
       paymaster: this.config.paymaster,
+      factory: this.config.factory,
       gasCaps: this.config.gasCaps,
       paymasterVerificationGasLimit: this.config.verificationGasLimit,
       paymasterPostOpGasLimit: this.config.postOpGasLimit,
@@ -161,6 +162,7 @@ export class PaymasterService {
     const probe = opAllowlist(this.paymasterStub(userOp), {
       registry: this.config.registry,
       paymaster: this.config.paymaster,
+      factory: this.config.factory,
       gasCaps: this.config.gasCaps,
       paymasterVerificationGasLimit: this.config.verificationGasLimit,
       paymasterPostOpGasLimit: this.config.postOpGasLimit,

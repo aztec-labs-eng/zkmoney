@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest"
 import {
   type Address,
   type Hex,
+  concat,
   encodeFunctionData,
   pad,
   parseEther,
 } from "viem"
 import {
   OxideAccountAbi,
+  OxideAccountFactoryAbi,
   buildUserOp,
   encodeAddAuthKey,
   encodeExecuteBatch,
@@ -29,10 +31,14 @@ const SENDER = `0x${"33".repeat(20)}` as Address
 const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
 const PAYMASTER = `0x${"44".repeat(20)}` as Address
 const OTHER_PAYMASTER = `0x${"55".repeat(20)}` as Address
+const FACTORY = `0x${"66".repeat(20)}` as Address
+const ROGUE_FACTORY = `0x${"77".repeat(20)}` as Address
+const BOOTSTRAP = `0x${"88".repeat(20)}` as Address
 
 const CONFIG: OpAllowlistConfig = {
   registry: REGISTRY,
   paymaster: PAYMASTER,
+  factory: FACTORY,
   gasCaps: {
     maxVerificationGasLimit: 500_000n,
     maxCallGasLimit: 1_000_000n,
@@ -314,5 +320,53 @@ describe("opAllowlist", () => {
     const selector = updateL2Call().data.slice(0, 10) as Hex
     const bad: Call = { target: REGISTRY, value: 0n, data: `${selector}00` as Hex }
     expect(opAllowlist(opOf([bad]), CONFIG).ok).toBe(false)
+  })
+})
+
+/**
+ * `initCode` folds account creation into the op. The factory pin is the load-bearing check: an
+ * arbitrary factory could deploy arbitrary code at the sender and have the paymaster pay for it.
+ */
+describe("opAllowlist — initCode (batched account creation)", () => {
+  const deployData = encodeFunctionData({
+    abi: OxideAccountFactoryAbi,
+    functionName: "deploy",
+    args: [BOOTSTRAP],
+  })
+
+  it("accepts our own factory's deploy(bootstrap)", () => {
+    const op = opOf([userSignupCall()], { initCode: concat([FACTORY, deployData]) })
+    expect(opAllowlist(op, CONFIG).ok).toBe(true)
+  })
+
+  it("still accepts an empty initCode (the account already exists)", () => {
+    expect(opAllowlist(opOf([userSignupCall()], { initCode: "0x" }), CONFIG).ok).toBe(true)
+  })
+
+  it("rejects a rogue factory — the check that stops sponsored arbitrary code deployment", () => {
+    const op = opOf([userSignupCall()], { initCode: concat([ROGUE_FACTORY, deployData]) })
+    const res = opAllowlist(op, CONFIG)
+    expect(res.ok).toBe(false)
+    if (!res.ok) expect(res.reason).toMatch(/factory/i)
+  })
+
+  it("rejects a non-deploy call on our own factory", () => {
+    const predictData = encodeFunctionData({
+      abi: OxideAccountFactoryAbi,
+      functionName: "predictAccountAddress",
+      args: [BOOTSTRAP],
+    })
+    const res = opAllowlist(opOf([userSignupCall()], { initCode: concat([FACTORY, predictData]) }), CONFIG)
+    expect(res.ok).toBe(false)
+    if (!res.ok) expect(res.reason).toMatch(/deploy/i)
+  })
+
+  it("rejects an initCode shorter than an address", () => {
+    expect(opAllowlist(opOf([userSignupCall()], { initCode: "0xdeadbeef" }), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects an initCode whose factory calldata is undecodable", () => {
+    const op = opOf([userSignupCall()], { initCode: concat([FACTORY, "0xdeadbeef" as Hex]) })
+    expect(opAllowlist(op, CONFIG).ok).toBe(false)
   })
 })
