@@ -17,6 +17,9 @@ REPO_ROOT="$(cd "$WALLET_MOBILE_DIR/../../.." && pwd)"
 # ── Defaults ─────────────────────────────────────────────────────────────────
 NETWORK="testnet"
 TARGET="device"
+TARGET_SET=0
+SIMULATORS=1
+SIMULATORS_SET=0
 WITH_ENCLAVE=1
 FORCE_DEPLOY=0
 OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-0.0.2}"
@@ -24,7 +27,7 @@ OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-0.0.2}"
 usage() {
   cat <<'EOF'
 Usage: scripts/dev-up.sh [--network sandbox|testnet] [--target device|simulator]
-                         [--no-enclave] [--force-deploy]
+                         [--simulators <n>] [--no-enclave] [--force-deploy]
 
 Boots backend servers, Metro, and the iOS app for local development. Each
 long-running process opens in its own Terminal.app window so logs stay
@@ -39,6 +42,9 @@ profile (previous profile backed up to .env.bak).
 Flags:
   --network sandbox|testnet   L2 network. Default: testnet.
   --target  device|simulator  iOS target. Default: device.
+  --simulators <n>            Run on n simulators (n >= 2; implies --target simulator). Builds
+                              once, installs the same bundle on every sim; all share the one
+                              Metro. For multi-user testing (e.g. p2p transfers).
   --no-enclave                Sandbox only: skip the mock TEE/enclave (deposits still work;
                               withdrawals/TEE-signed sends don't).
   --force-deploy              Sandbox only: force oxide + Obsidion contract redeploy.
@@ -49,6 +55,7 @@ Recipes:
   scripts/dev-up.sh --network sandbox                # full-parity sandbox + real device
   scripts/dev-up.sh --target simulator               # testnet + simulator
   scripts/dev-up.sh --network sandbox --target simulator
+  scripts/dev-up.sh --network sandbox --simulators 2 # p2p testing: two users on two sims
 EOF
 }
 
@@ -57,8 +64,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --network)   NETWORK="${2:-}"; shift 2 ;;
     --network=*) NETWORK="${1#*=}"; shift ;;
-    --target)    TARGET="${2:-}"; shift 2 ;;
-    --target=*)  TARGET="${1#*=}"; shift ;;
+    --target)    TARGET="${2:-}"; TARGET_SET=1; shift 2 ;;
+    --target=*)  TARGET="${1#*=}"; TARGET_SET=1; shift ;;
+    --simulators)   SIMULATORS="${2:-}"; SIMULATORS_SET=1; shift 2 ;;
+    --simulators=*) SIMULATORS="${1#*=}"; SIMULATORS_SET=1; shift ;;
     --no-enclave)   WITH_ENCLAVE=0; shift ;;
     --force-deploy) FORCE_DEPLOY=1; shift ;;
     -h|--help)   usage; exit 0 ;;
@@ -68,6 +77,13 @@ done
 
 case "$NETWORK" in sandbox|testnet) ;; *) echo "--network must be sandbox or testnet (got: $NETWORK)" >&2; exit 1 ;; esac
 case "$TARGET"  in device|simulator) ;; *) echo "--target must be device or simulator (got: $TARGET)" >&2; exit 1 ;; esac
+if [[ "$SIMULATORS_SET" == "1" ]]; then
+  { [[ "$SIMULATORS" =~ ^[0-9]+$ ]] && (( SIMULATORS >= 2 )); } \
+    || { echo "--simulators must be an integer >= 2 (got: $SIMULATORS); for a single sim use --target simulator" >&2; exit 1; }
+  [[ "$TARGET_SET" == "1" && "$TARGET" == "device" ]] \
+    && { echo "--simulators conflicts with --target device" >&2; exit 1; }
+  TARGET="simulator"
+fi
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 c_blue=$'\033[1;34m'; c_green=$'\033[1;32m'; c_yellow=$'\033[1;33m'
@@ -102,6 +118,25 @@ APPLESCRIPT
 port_in_use() {
   local port="$1"
   lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1
+}
+
+# Emit available iPhone simulators as "state|udid|name" lines: booted first, then shutdown models
+# on the newest iOS runtime first. Multi-sim runs consume these top-down.
+list_iphone_sims() {
+  xcrun simctl list -j devices available | node -e '
+    let s = "";
+    process.stdin.on("data", d => (s += d)).on("end", () => {
+      const { devices } = JSON.parse(s);
+      const ver = rt => (rt.match(/iOS-(\d+)-(\d+)/) || [0, 0, 0]).slice(1).map(Number);
+      const rows = Object.keys(devices)
+        .filter(rt => rt.includes("iOS"))
+        .sort((a, b) => { const [am, an] = ver(a), [bm, bn] = ver(b); return bm - am || bn - an; })
+        .flatMap(rt => devices[rt])
+        .filter(d => d.isAvailable && d.name.startsWith("iPhone"))
+        .map(d => `${d.state}|${d.udid}|${d.name}`);
+      rows.sort((a, b) => (b.startsWith("Booted") ? 1 : 0) - (a.startsWith("Booted") ? 1 : 0));
+      process.stdout.write(rows.join("\n"));
+    });'
 }
 
 # One-shot liveness check for the Aztec sandbox JSON-RPC. Returns 0 if it
@@ -254,7 +289,7 @@ SET_IP_SCRIPT="$WALLET_MOBILE_DIR/scripts/set-device-ip.sh"
 # ── Plan summary ─────────────────────────────────────────────────────────────
 step "Plan"
 log  "Network:     $NETWORK"
-log  "Target:      $TARGET"
+log  "Target:      $TARGET$([[ "$SIMULATORS" -gt 1 ]] && echo " ×$SIMULATORS")"
 log  "Wallet dir:  $WALLET_MOBILE_DIR"
 if [[ "$NETWORK" == "sandbox" ]]; then
   log "Will spawn:  anvil → aztec sandbox → backend servers (self-deploying) → Metro;  then run iOS build here"
@@ -411,12 +446,57 @@ else
 fi
 
 # ── 5. iOS build (this terminal) ─────────────────────────────────────────────
-step "5  Building and launching the iOS app ($TARGET)"
+step "5  Building and launching the iOS app ($TARGET$([[ "$SIMULATORS" -gt 1 ]] && echo " ×$SIMULATORS"))"
 log "From here on, this terminal is the iOS build log."
 log "Backend servers, Metro$([[ "$NETWORK" == "sandbox" ]] && echo ", and the Aztec sandbox") are running in their own windows."
 cd "$WALLET_MOBILE_DIR"
 if [[ "$TARGET" == "device" ]]; then
   exec npx expo run:ios --device
-else
+elif [[ "$SIMULATORS" -le 1 ]]; then
   exec npx expo run:ios
 fi
+
+# Multi-simulator: pick the target sims (booted first, boot more as needed), build once against
+# the first, then fan the installed bundle out to the rest. All sims share the one Metro, and
+# each keeps its own storage — separate wallet users for p2p testing.
+SIM_UDIDS=(); SIM_NAMES=()
+while IFS='|' read -r state udid name; do
+  [[ ${#SIM_UDIDS[@]} -ge $SIMULATORS ]] && break
+  if [[ "$state" != "Booted" ]]; then
+    log "Booting simulator: $name"
+    xcrun simctl bootstatus "$udid" -b >/dev/null
+  fi
+  SIM_UDIDS+=("$udid"); SIM_NAMES+=("$name")
+done < <(list_iphone_sims)
+(( ${#SIM_UDIDS[@]} >= SIMULATORS )) \
+  || fail "Only ${#SIM_UDIDS[@]} available iPhone simulator(s); need $SIMULATORS (add device types in Xcode → Devices and Simulators)."
+open -a Simulator
+
+log "Building on ${SIM_NAMES[0]}..."
+npx expo run:ios --device "${SIM_UDIDS[0]}"
+
+APP_BUNDLE_ID="xyz.obsidion.mobile"
+APP_PATH="$(xcrun simctl get_app_container "${SIM_UDIDS[0]}" "$APP_BUNDLE_ID" app)" \
+  || fail "App not installed on ${SIM_NAMES[0]} after the build — check the expo run:ios output above."
+# Same dev-client deep link expo used for the first sim; Metro is reachable from sims via the
+# host's IP (written to .env by set-device-ip.sh) or plain localhost.
+DEV_IP="$(grep '^EXPO_PUBLIC_DEV_MACHINE_IP=' "$WALLET_MOBILE_DIR/.env" | head -1 | cut -d= -f2 || true)"
+DEV_CLIENT_URL="exp+zkmoney://expo-development-client/?url=http%3A%2F%2F${DEV_IP:-localhost}%3A8081"
+
+step "6  Fanning out to the remaining $((SIMULATORS - 1)) simulator(s)"
+for (( i = 1; i < SIMULATORS; i++ )); do
+  log "Installing and launching on ${SIM_NAMES[$i]}"
+  xcrun simctl install "${SIM_UDIDS[$i]}" "$APP_PATH"
+  xcrun simctl openurl "${SIM_UDIDS[$i]}" "$DEV_CLIENT_URL"
+done
+
+# A launch racing a fresh install is sometimes dropped (the app never comes up); nudge any sim
+# left without a running app. grep -c (not -q) so the writer is never SIGPIPEd under pipefail.
+sleep 8
+for (( i = 0; i < SIMULATORS; i++ )); do
+  if ! xcrun simctl spawn "${SIM_UDIDS[$i]}" launchctl list 2>/dev/null | grep -c "$APP_BUNDLE_ID" >/dev/null; then
+    warn "App not running on ${SIM_NAMES[$i]} — relaunching."
+    xcrun simctl openurl "${SIM_UDIDS[$i]}" "$DEV_CLIENT_URL"
+  fi
+done
+log "App running on: ${SIM_NAMES[*]}"
