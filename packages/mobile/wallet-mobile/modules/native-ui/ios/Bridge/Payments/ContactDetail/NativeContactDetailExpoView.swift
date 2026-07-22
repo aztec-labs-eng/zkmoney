@@ -12,8 +12,7 @@ public final class NativeContactDetailExpoView: ExpoView {
     let onWithdraw = EventDispatcher()
     let onCancelRequest = EventDispatcher()
     let onCancelPayment = EventDispatcher()
-    let onAcceptRequest = EventDispatcher()
-    let onDeclineRequest = EventDispatcher()
+    let onIncomingRequestTap = EventDispatcher()
     let onBridgeTxTap = EventDispatcher()
     let onDeleteContact = EventDispatcher()
     let onSeeAllTransactions = EventDispatcher()
@@ -30,8 +29,7 @@ public final class NativeContactDetailExpoView: ExpoView {
                 onWithdraw: { [weak self] in self?.onWithdraw() },
                 onCancelRequest: { [weak self] id in self?.onCancelRequest(["id": id]) },
                 onCancelPayment: { [weak self] id in self?.onCancelPayment(["id": id]) },
-                onAcceptRequest: { [weak self] id in self?.onAcceptRequest(["id": id]) },
-                onDeclineRequest: { [weak self] id in self?.onDeclineRequest(["id": id]) },
+                onIncomingRequestTap: { [weak self] id in self?.onIncomingRequestTap(["id": id]) },
                 onBridgeTxTap: { [weak self] id in self?.onBridgeTxTap(["id": id]) },
                 onDeleteContact: { [weak self] in self?.onDeleteContact() },
                 onSeeAllTransactions: { [weak self] in self?.onSeeAllTransactions() }

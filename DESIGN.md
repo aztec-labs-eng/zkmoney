@@ -1792,7 +1792,13 @@ the single accept surface for every "Send" on a request — reworking the existi
 (`PaymentRequestClaimMount`, `?openRequest=<fragment>`) to open the sheet at review instead of the
 send overlay for a fixed-amount link (any-amount links keep the existing amount-entry flow, since
 the sheet has no amount input), and adding a new `?openRequestId=<id>` entry for a stored incoming
-request resolved from `RequestStorage` by the Home card / Pending / Activity row Send actions. It's
+request resolved from `RequestStorage` by the Home card / Pending / Activity row Send actions. A
+third entry opens the sheet in place: tapping an incoming-request bubble in the contact chat fires
+`onIncomingRequestTap` on `NativeContactDetailView` and runs the same stored-row open path with
+`origin: "contactChat"` — the chat stays mounted beneath the sheet, so every exit (back, decline
+finish, success finish) drops the sheet straight back to the chat rather than clearing route params
+and popping navigation. The chat has no local accept surface of its own: `ContactChatDetailSheet`
+has no incoming-request variant, and both accept and decline live on the RequestPay sheet. It's
 driven by the same `usePaymentFlow` instance the send flow uses, not a second pipeline: opening the
 sheet calls `paymentFlow.startConfirm({mode:"send", contact, amount, fulfillsRequestId})` (the
 lazy-start confirm gate, review dwell overlapping the speculative prepare), Send fires the
