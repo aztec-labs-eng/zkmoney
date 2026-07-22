@@ -91,7 +91,7 @@ struct ManualTransferContentView: View {
 
             Text("Add funds \(viewModel.tokenSymbol)")
                 .font(.scaledSen(28, weight: .semibold, relativeTo: .title))
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .foregroundColor(.white)
                 .multilineTextAlignment(.center)
                 .padding(.top, 4)
 

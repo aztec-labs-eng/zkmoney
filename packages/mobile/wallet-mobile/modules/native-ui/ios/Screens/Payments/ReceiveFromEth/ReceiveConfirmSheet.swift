@@ -55,7 +55,7 @@ struct ReceiveConfirmSheet: View {
             Text("Confirm details")
                 .font(.scaledSen(24, weight: .semibold))
                 .tracking(0.3)
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .foregroundColor(.white)
 
             HStack {
                 GlassCircleButton(action: onBack, accessibilityLabel: "Back") {

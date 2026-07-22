@@ -363,7 +363,7 @@ struct ContactsView: View {
                 ))
 
                 VStack(alignment: .leading, spacing: 4) {
-                    TitleGradientText(
+                    TitleText(
                         text: "Looking up @\(trimmedQuery)…",
                         font: .appCardTitleMedium
                     )
@@ -413,7 +413,7 @@ struct ContactsView: View {
                     ))
 
                     VStack(alignment: .leading, spacing: 4) {
-                        TitleGradientText(
+                        TitleText(
                             text: isSaving
                                 ? "Adding @\(trimmedQuery)…"
                                 : "Add @\(trimmedQuery) as a new contact",

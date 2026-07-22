@@ -403,7 +403,7 @@ struct ReceiveEthAddressContentView: View {
             Text("Additional information")
                 .font(.scaledSen(16, weight: .bold))
                 .tracking(0.3)
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .foregroundColor(.white)
             OneTimeAddressInfoCard()
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -370,7 +370,7 @@ struct PaylinkAnimationSheet<Footer: View>: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 16) {
-                TitleGradientText(
+                TitleText(
                     text: title,
                     font: .scaledSen(24, weight: .semibold, relativeTo: .title2)
                 )

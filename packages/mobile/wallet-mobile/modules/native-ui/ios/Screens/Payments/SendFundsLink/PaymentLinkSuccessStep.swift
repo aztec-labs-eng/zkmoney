@@ -223,7 +223,7 @@ struct PaymentLinkSuccessStep: View {
             Text("Additional information")
                 .font(.scaledSen(16, weight: .bold))
                 .tracking(0.3)
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .foregroundColor(.white)
 
             VStack(spacing: 32) {
                 infoPoint(

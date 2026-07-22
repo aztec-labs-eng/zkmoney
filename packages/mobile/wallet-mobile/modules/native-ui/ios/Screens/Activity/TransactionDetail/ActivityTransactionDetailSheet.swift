@@ -888,7 +888,7 @@ struct ActivityTransactionDetailSheet: View {
         detail: ActivityTxDetail(
             id: "tx-w",
             kind: .withdrawal,
-            counterparty: "0x4a88F2(...)0E3d6A9f",
+            counterparty: "0x4a88F2...0E3d6A9f",
             amount: "$100",
             createdOn: "Today, 14:32",
             transactionId: "Pending",

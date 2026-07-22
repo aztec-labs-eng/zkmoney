@@ -13,16 +13,15 @@ struct GradientText: View {
     }
 }
 
-/// Text with a white → gray gradient (for section titles, card titles).
-struct TitleGradientText: View {
+/// Solid-white title text (for section titles, card titles).
+struct TitleText: View {
     let text: String
     var font: Font = .appTitleSmall
 
     var body: some View {
         Text(text)
             .font(font)
-            .overlay(AppTheme.titleTextGradient)
-            .mask(Text(text).font(font))
+            .foregroundColor(.white)
     }
 }
 
@@ -33,8 +32,8 @@ struct TitleGradientText: View {
         AppTheme.backgroundGradient.ignoresSafeArea()
         VStack(alignment: .leading, spacing: 20) {
             GradientText(text: "zk.money", font: .scaledSen(18, weight: .semibold, relativeTo: .headline))
-            TitleGradientText(text: "Welcome back", font: .appTitleMedium)
-            TitleGradientText(text: "Total balance")
+            TitleText(text: "Welcome back", font: .appTitleMedium)
+            TitleText(text: "Total balance")
         }
         .padding(24)
     }

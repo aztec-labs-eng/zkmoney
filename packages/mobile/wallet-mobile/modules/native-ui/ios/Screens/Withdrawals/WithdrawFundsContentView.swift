@@ -225,7 +225,7 @@ struct WithdrawFundsContentView: View {
         VStack(spacing: 2) {
             Text(displayLabel)
                 .font(.scaledSen(18, weight: .semibold))
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .foregroundColor(.white)
                 .lineLimit(1)
             if hasAlias {
                 Text(displayRecipient)

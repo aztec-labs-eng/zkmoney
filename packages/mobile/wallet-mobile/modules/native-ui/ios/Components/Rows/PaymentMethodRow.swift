@@ -38,7 +38,7 @@ struct ListRow<Leading: View, Trailing: View>: View {
                             .foregroundColor(Color(hex: "#565656"))
                     } else {
                         Text(title)
-                            .foregroundStyle(AppTheme.titleTextGradient)
+                            .foregroundColor(.white)
                     }
                 }
                 .font(.appCardTitleMedium)

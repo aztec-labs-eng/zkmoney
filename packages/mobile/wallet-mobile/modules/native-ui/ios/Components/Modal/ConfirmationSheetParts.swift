@@ -125,7 +125,7 @@ struct ConfirmationSheetPartyCard<Avatar: View>: View {
                     Text(name)
                         .font(.appCardTitle)
                         .tracking(0.3)
-                        .foregroundStyle(AppTheme.titleTextGradient)
+                        .foregroundColor(.white)
 
                     if let nameBadge {
                         Text(nameBadge)
