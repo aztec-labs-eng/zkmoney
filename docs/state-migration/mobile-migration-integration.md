@@ -165,7 +165,7 @@ generation's prefix (`prePrefixLineageVersion` — the oldest `GENERATIONS` entr
 
 Run on ONE simulator:
 
-1. Dual-rollup harness up: `make up` in `vendor/oxide/migration/harness` (v4 canonical :8080, v5
+1. Dual-rollup harness up: `make up` in `packages/sdk/test/migration/harness` (v4 canonical :8080, v5
    registered :8081, anvil :8545).
 2. v4 backends + contracts: `start-servers-sandbox.sh --v4` (delegates to the alpha worktree's
    launcher against :8080).

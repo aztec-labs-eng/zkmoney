@@ -9,11 +9,19 @@
  * The user-perspective steps live in `src/services/MigrationService.ts` (copied into this
  * tree by the runner); this spec wires the harness accounts/keys into them.
  *
+ * Also exits the seed's swept-but-never-claimed deposit via the frozen-deposit refund (no PXE
+ * note exists for it), and proves the claimed funding deposit CANNOT be refunded (nullifier
+ * non-inclusion fails).
+ *
  * Reuses the seed's PXE data directory, so the notes are already in the store.
  * Gated on MIGRATION_EXIT=1.
  */
 import { describe, it, expect } from "vitest"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { InboxContract } from "@aztec/ethereum/contracts"
+import { OxidePortalEventsAbi } from "@oxide/l1-contracts"
+import { buildInboxSiblingPath } from "./_vendored/migration/inboxSiblingPath.js"
+import { enumerateRefundableDeposits } from "./_vendored/migration/refundableDeposits.js"
 // Type-only on purpose: the v4 worktree's @obsidion/core predates these types,
 // and `import type` is erased at transform so the copy runs there unchanged.
 import type { ExitBundleRequest, ExitBundleResult } from "@obsidion/core/types"
@@ -27,10 +35,16 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { foundry } from "viem/chains"
 import type { Address } from "viem"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
-import { OxidePortalContract } from "@oxide/l1-contracts"
+// The snapshot's oxide ships the renamed OxidePortalContract; older cuts had TEEPortalContract.
+import * as l1Contracts from "@oxide/l1-contracts"
 import { TxHash } from "@aztec/stdlib/tx"
+import { deriveKeys } from "@aztec/stdlib/keys"
 import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
-import { getSponsoredFeePaymentMethod, DEFAULT_CONTRACTS, TokenService } from "@obsidion/sdk-impl-v4"
+import {
+  getSponsoredFeePaymentMethod,
+  DEFAULT_CONTRACTS,
+  TokenService,
+} from "@obsidion/sdk-impl-v4"
 import { MigrationService } from "./_vendored/services/MigrationService.js"
 import { PaylinkService } from "@obsidion/sdk-impl-v4"
 import { discoverPaylinkEscrowNotes } from "./_vendored/services/paylink/paylinkEscrowNotes.js"
@@ -89,7 +103,9 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       })
 
       const l1Client = createExtendedL1Client([L1_RPC_URL.LOCAL], MIGRATION_RELAYER_KEY, foundry)
-      const portal = new OxidePortalContract(l1Client as any, handoff.tokenPortal)
+      const PortalCtor: any =
+        (l1Contracts as any).OxidePortalContract ?? (l1Contracts as any).TEEPortalContract
+      const portal = new PortalCtor(l1Client as any, handoff.tokenPortal)
 
       const tokenArtifact = await contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.assertedToken,
@@ -280,34 +296,299 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
         }
       }
 
-      // Nothing has moved on L1 yet, and that is the point: the value arrives only once a
-      // relayer executes these operations. The v5 phase broadcasts them and asserts the balance.
-      const balanceStill = await erc20BalanceOf(
+      // The note legs are emitted, not submitted: nothing has moved on L1 and that is the point —
+      // the value arrives only once a relayer executes the operations in the v5 broadcast phase.
+      const notesExited = totalExited
+      expect(
+        await erc20BalanceOf(publicClient, handoff.testToken as Address, EXIT_RECIPIENT_ADDRESS),
+      ).toBe(balanceBefore)
+      expect(notesExited).toBe(
+        BigInt(handoff.remainingBalance) +
+          paylinks.reduce((sum: bigint, p: any) => sum + BigInt(p.amount), 0n),
+      )
+
+      // --- Exit the swept-but-never-claimed deposit (frozen-deposit refund). It never became a
+      // PXE note, so it's invisible to both note enumerators; the refund proof takes the seeded
+      // message inputs plus the account's address preimage and master tagging secret key —
+      // sourced the same way the spend-metadata resolver sources them.
+      // The fields are mandatory — a handoff without them predates this coverage, and skipping
+      // silently would leave the suite green with the frozen-deposit path unexercised.
+      expect(handoff.unclaimedDeposit).toBeDefined()
+      expect(handoff.fundingDeposit).toBeDefined()
+      {
+        const dep = handoff.unclaimedDeposit
+        const completeAddress = account.getCompleteAddress()
+        const { masterTaggingSecretKey } = await deriveKeys(Fr.fromString(handoff.secretKey))
+
+        const beforeDeposit = await erc20BalanceOf(
+          publicClient,
+          handoff.testToken as Address,
+          EXIT_RECIPIENT_ADDRESS,
+        )
+        const depositExit = await migration.exitFrozenDeposit({
+          l1Recipient,
+          amount: BigInt(dep.amount),
+          messageSecret: Fr.fromString(dep.messageSecret),
+          l2Recipient: account.getAddress(),
+          l2RecipientAddressPreimage: completeAddress,
+          l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+          messageKey: Fr.fromString(dep.messageKey),
+          messageLeafIndex: BigInt(dep.leafIndex),
+          advanceChain,
+        })
+        expect(depositExit.amount).toBe(BigInt(dep.amount))
+        const afterDeposit = await erc20BalanceOf(
+          publicClient,
+          handoff.testToken as Address,
+          EXIT_RECIPIENT_ADDRESS,
+        )
+        // The full escrowed amount lands on L1 — the refund releases it whole.
+        expect(afterDeposit - beforeDeposit).toBe(BigInt(dep.amount))
+        totalExited += depositExit.amount
+
+        // Negative: the funding deposit WAS claimed on v4 — its claim nullifier is in the tree
+        // at the freeze archive, so the refund build fails its non-inclusion witness before any
+        // L1 call, and the recipient balance is untouched.
+        const funded = handoff.fundingDeposit
+        await expect(
+          migration.exitFrozenDeposit({
+            l1Recipient,
+            amount: BigInt(funded.amount),
+            messageSecret: Fr.fromString(funded.messageSecret),
+            l2Recipient: account.getAddress(),
+            l2RecipientAddressPreimage: completeAddress,
+            l2RecipientMasterTaggingSecretKey: masterTaggingSecretKey,
+            messageKey: Fr.fromString(funded.messageKey),
+            messageLeafIndex: BigInt(funded.leafIndex),
+            advanceChain,
+          }),
+          // Pin the failure to the claim-nullifier non-inclusion witness — any other throw
+          // (bad leaf index, membership miss, archive error) would be a wrong-reason green.
+          // Older oxide pins word it "low-nullifier witness"; a129466+ reports the nullifier
+          // already in the tree via "Cannot prove nullifier non-inclusion".
+        ).rejects.toThrow(/low-nullifier witness|nullifier non-inclusion/)
+        const afterNegative = await erc20BalanceOf(
+          publicClient,
+          handoff.testToken as Address,
+          EXIT_RECIPIENT_ADDRESS,
+        )
+        expect(afterNegative).toBe(afterDeposit)
+      }
+
+      // Everything above is the ALPHA account's recoverable value — pin its equality before the
+      // per-identity legs (dave, erin) join the grand total.
+      const alphaExited = totalExited
+      if (handoff.migratedTotal) {
+        expect(alphaExited).toBe(BigInt(handoff.migratedTotal))
+      }
+
+      // ── Claim-erased ("dave"): his local state says claimed, but the claim exists only in
+      // history the freeze erased. Enumerated through the REAL front-core enumerator in
+      // migration mode over a synthetic record + REAL portal Deposit logs (AE2), refunded via
+      // the frozen-deposit flavor under his own identity, for his FULL escrow (the erased
+      // consuming transfer nets nothing out).
+      expect(handoff.daveDeposit).toBeDefined()
+      expect(handoff.erinDeposit).toBeDefined()
+      {
+        const dave = handoff.daveDeposit
+        const depositEvt = OxidePortalEventsAbi.find(
+          (e: any) => e.type === "event" && e.name === "Deposit",
+        )
+        const allDepositLogs = await publicClient.getLogs({
+          address: handoff.tokenPortal as Address,
+          event: depositEvt as any,
+          fromBlock: "earliest",
+        })
+        const daveRecord = {
+          sipaAddress: "0x00000000000000000000000000000000000dave0",
+          recipientL2Address: dave.address,
+          messageSecret: dave.messageSecret,
+          recipientHash: "0x00",
+          recoveryAddress: "0x0000000000000000000000000000000000000000",
+          l1ChainId: L1_CHAIN_ID.LOCAL,
+          amount: "0",
+          tokenSymbol: "USDC",
+          phase: "claimed",
+          startTime: 0,
+          claimedInboxIndexes: [String(dave.leafIndex)],
+        } as any
+        const daveReads = {
+          readSweepEvents: async () => {
+            const log = allDepositLogs.find(
+              (l: any) => BigInt(l.args.index) === BigInt(dave.leafIndex),
+            ) as any
+            return log
+              ? [
+                  {
+                    index: BigInt(log.args.index),
+                    amount: BigInt(log.args.amount),
+                    txHash: log.transactionHash,
+                  },
+                ]
+              : []
+          },
+          readDepositMessageKey: async (_tx: string, index: bigint) => {
+            const log = allDepositLogs.find((l: any) => BigInt(l.args.index) === index) as any
+            return log ? Fr.fromString(log.args.key) : null
+          },
+        }
+        // AE2: invisible under default dedup, surfaced in migration mode.
+        const withoutMode = await enumerateRefundableDeposits({
+          records: [daveRecord],
+          l1Reads: daveReads,
+          recipientL2Address: dave.address,
+        })
+        expect(withoutMode).toHaveLength(0)
+        const candidates = await enumerateRefundableDeposits({
+          records: [daveRecord],
+          l1Reads: daveReads,
+          recipientL2Address: dave.address,
+          includeLocallyClaimed: true,
+        })
+        expect(candidates).toHaveLength(1)
+        const cand = candidates[0] as any
+
+        const daveAccount = await wallet.createObsidionAccount(
+          Fr.fromString(dave.secretKey),
+          new EcdsaK256AlphaAuthProvider(Buffer.from(dave.signingKey, "hex")),
+        )
+        expect(daveAccount.getAddress().toString()).toBe(dave.address)
+        const { masterTaggingSecretKey: daveTsk } = await deriveKeys(Fr.fromString(dave.secretKey))
+
+        const beforeDave = await erc20BalanceOf(
+          publicClient,
+          handoff.testToken as Address,
+          EXIT_RECIPIENT_ADDRESS,
+        )
+        const daveExit = await migration.exitFrozenDeposit({
+          l1Recipient,
+          amount: cand.amount,
+          messageSecret: Fr.fromString(cand.messageSecret),
+          l2Recipient: daveAccount.getAddress(),
+          l2RecipientAddressPreimage: daveAccount.getCompleteAddress(),
+          l2RecipientMasterTaggingSecretKey: daveTsk,
+          messageKey: cand.messageKey,
+          messageLeafIndex: cand.messageLeafIndex,
+          advanceChain,
+        })
+        expect(daveExit.amount).toBe(BigInt(dave.amount))
+        const afterDave = await erc20BalanceOf(
+          publicClient,
+          handoff.testToken as Address,
+          EXIT_RECIPIENT_ADDRESS,
+        )
+        expect(afterDave - beforeDave).toBe(BigInt(dave.amount))
+        totalExited += daveExit.amount
+      }
+
+      // ── Unprocessed absorption ("erin") + AE4 + AE5. The alpha account is her recipient.
+      {
+        const erin = handoff.erinDeposit
+        const dep = handoff.unclaimedDeposit
+        const alphaComplete = account.getCompleteAddress()
+        const { masterTaggingSecretKey: alphaTsk } = await deriveKeys(
+          Fr.fromString(handoff.secretKey),
+        )
+        const inboxAddress = String(
+          ((await node.getNodeInfo()) as any).l1ContractAddresses.inboxAddress,
+        )
+        const inbox = new InboxContract(publicClient as any, inboxAddress)
+
+        // AE4: carol's proven-absorbed deposit is rejected by the unprocessed flavor's cheap
+        // guard before any proving (the sibling path is irrelevant — the guard fires first).
+        await expect(
+          migration.exitUnprocessedDeposit({
+            l1Recipient,
+            amount: BigInt(dep.amount),
+            messageSecret: Fr.fromString(dep.messageSecret),
+            l2Recipient: account.getAddress(),
+            l2RecipientAddressPreimage: alphaComplete,
+            l2RecipientMasterTaggingSecretKey: alphaTsk,
+            messageLeafIndex: BigInt(dep.leafIndex),
+            inboxSiblingPath: [],
+            messageKey: Fr.fromString(dep.messageKey),
+            advanceChain,
+          }),
+        ).rejects.toThrow(/proven-absorbed/)
+
+        // AE3 + AE5: the fallback attempts the frozen flavor first, hits the strict
+        // membership-witness failure (erin is absent from frozen history), and recovers via the
+        // unprocessed flavor with the REAL inbox sibling path. The exact balance delta proves
+        // the failed attempt submitted nothing.
+        const erinPath = await buildInboxSiblingPath(inbox, BigInt(erin.leafIndex))
+        const beforeErin = await erc20BalanceOf(
+          publicClient,
+          handoff.testToken as Address,
+          EXIT_RECIPIENT_ADDRESS,
+        )
+        const erinExit = await migration.exitDepositWithFallback({
+          l1Recipient,
+          amount: BigInt(erin.amount),
+          messageSecret: Fr.fromString(erin.messageSecret),
+          l2Recipient: account.getAddress(),
+          l2RecipientAddressPreimage: alphaComplete,
+          l2RecipientMasterTaggingSecretKey: alphaTsk,
+          messageKey: Fr.fromString(erin.messageKey),
+          messageLeafIndex: BigInt(erin.leafIndex),
+          inboxSiblingPath: erinPath,
+          advanceChain,
+        })
+        expect(erinExit.flavor).toBe("unprocessedDeposit")
+        expect(erinExit.amount).toBe(BigInt(erin.amount))
+        const afterErin = await erc20BalanceOf(
+          publicClient,
+          handoff.testToken as Address,
+          EXIT_RECIPIENT_ADDRESS,
+        )
+        expect(afterErin - beforeErin).toBe(BigInt(erin.amount))
+        totalExited += erinExit.amount
+      }
+
+      // Only the deposit refunds reach L1 in this phase — that flavor calls the portal directly.
+      // The note legs sit in `operations` until the v5 phase broadcasts them.
+      const balanceFinal = await erc20BalanceOf(
         publicClient,
         handoff.testToken as Address,
         EXIT_RECIPIENT_ADDRESS,
       )
-      expect(balanceStill).toBe(balanceBefore)
-      // Frozen-notes exit recovers the account remainder plus every paylink escrow. The
-      // frozen-deposit refund is a separate migration leg; seeded deposits stay on the demoted
-      // v4 portal and are not part of this total.
-      const expectedNotesTotal =
-        BigInt(handoff.remainingBalance) + paylinks.reduce((sum: bigint, p) => sum + BigInt(p.amount), 0n)
-      expect(totalExited).toBe(expectedNotesTotal)
+      expect(balanceFinal - balanceBefore).toBe(totalExited - notesExited)
+      expect(totalExited).toBe(
+        alphaExited + BigInt(handoff.daveDeposit.amount) + BigInt(handoff.erinDeposit.amount),
+      )
 
+      // Per-leg exit markers: the runner re-runs the whole exit unless every marker is present, so
+      // a handoff written before a leg existed can't silently skip that leg's coverage. Sourced
+      // from the handoff deposits — safe because the reconciliation assertion just above proves
+      // both legs ran and produced exactly these amounts.
       writeFileSync(
         HANDOFF!,
         JSON.stringify(
           {
             ...handoff,
             exitedAmount: totalExited.toString(),
-            exitBalanceBefore: balanceBefore.toString(),
+            alphaExited: alphaExited.toString(),
+            daveExitedAmount: handoff.daveDeposit.amount,
+            erinExitedAmount: handoff.erinDeposit.amount,
+            // Broadcast inputs: the note legs are the only value still off L1, and the balance
+            // they start from already includes the deposit refunds submitted above.
+            broadcastAmount: notesExited.toString(),
+            exitBalanceBefore: balanceFinal.toString(),
             exitL1Operations: operations,
           },
           null,
           2,
         ),
       )
+
+      // The freeze pinned the archive long ago — the ceiling is inert; clean it up. Any failure
+      // above leaves it deliberately (see harness/README.md; recovery is FORCE_SEED=1).
+      const harnessDir = process.env.MIGRATION_HARNESS_DIR
+      if (harnessDir) {
+        const v4Rollup: string = JSON.parse(
+          readFileSync(`${harnessDir}/state/addresses.json`, "utf8"),
+        ).v4.rollup
+        rmSync(`${harnessDir}/state/prove-ceiling-${v4Rollup.toLowerCase()}`, { force: true })
+      }
     },
     EXIT_TIMEOUT,
   )

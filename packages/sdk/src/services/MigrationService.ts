@@ -8,13 +8,15 @@
  * older escape-door API is reached by runtime feature detection, so the exit methods work
  * unchanged when executed in the v4 subprocess.
  */
-import type { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import type { AztecAddress, CompleteAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { Fr, type GrumpkinScalar } from "@aztec/aztec.js/fields"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { type ArchiveRef, resolveArchive } from "@oxide/oxide-client/archive_ref.js"
+import * as frozenDepositApi from "@oxide/oxide-client/frozen_deposit.js"
 import * as frozenNotesApi from "@oxide/oxide-client/frozen_notes.js"
+import * as unprocessedDepositApi from "@oxide/oxide-client/unprocessed_deposit.js"
 import { deposit as l1Deposit } from "@oxide/oxide-client/l1_operations.js"
 import type {
   NullificationEffectData,
@@ -68,6 +70,27 @@ type FrozenNotesPortal = {
     teeSignature: { toString(): string },
     options?: PortalWriteOptions,
   ): Promise<unknown>
+  refundFrozenDeposit?(
+    recipient: EthAddress,
+    amount: bigint,
+    processorTip: bigint,
+    siloedNullifier: Fr,
+    proof: Buffer,
+    teeSignature: { toString(): string },
+    options?: PortalWriteOptions,
+  ): Promise<unknown>
+  refundUnprocessedDeposit?(
+    recipient: EthAddress,
+    amount: bigint,
+    processorTip: bigint,
+    siloedNullifier: Fr,
+    messageHash: Fr,
+    messageLeafIndex: bigint,
+    inboxSiblingPath: Fr[],
+    proof: Buffer,
+    teeSignature: { toString(): string },
+    options?: PortalWriteOptions,
+  ): Promise<unknown>
   deposit?(recipientHash: Fr, amount: bigint, options?: PortalWriteOptions): Promise<unknown>
 }
 
@@ -97,6 +120,34 @@ export interface ExitProofOutput {
   amount: bigint
   proof: Buffer
   finalization: { nullifiers: Fr[]; signature: { toString(): string } }
+}
+
+/**
+ * Per-deposit proof inputs shared by every deposit-refund flavor. Caller policy (recipient, token,
+ * key material) is injected here; the frozen and unprocessed variants extend it with their extra
+ * witness (`messageKey` and/or `inboxSiblingPath`).
+ */
+export interface DepositRefundInputs {
+  l1Recipient: EthAddress
+  /** The deposit's escrowed amount — the sweep's NET amount, not the gross funding amount. */
+  amount: bigint
+  messageSecret: Fr
+  l2Recipient: AztecAddress
+  l2RecipientAddressPreimage: CompleteAddress
+  l2RecipientMasterTaggingSecretKey: GrumpkinScalar
+  messageLeafIndex: bigint
+  advanceChain?: () => Promise<void>
+}
+
+/**
+ * Inputs shared by every frozen-NOTE exit flavor. `advanceChain` (optional) produces L2 blocks —
+ * the freeze archive resolves only once the node has the checkpoint block AND its successor, which
+ * a quiet chain may not have produced yet.
+ */
+export interface NotesExitInputs {
+  l1Recipient: EthAddress
+  notes: NullificationEffectData[]
+  advanceChain?: () => Promise<void>
 }
 
 /** v4-side context — everything the exit leg needs beyond node + token. */
@@ -180,16 +231,9 @@ export class MigrationService {
    * archive and build the frozen-notes refund proof (real UltraHonk) with the TEE co-signature.
    * Nothing reaches L1 — encode the result with {@link emitExitL1Operation} and hand it to a
    * relayer. The portal must already be frozen (see {@link ensurePortalFrozen}).
-   *
-   * `advanceChain` (optional) produces L2 blocks — the archive resolves only once the node has
-   * the freeze-checkpoint block AND its successor, which a quiet chain may not have produced yet.
    */
-  async exitFrozenNotesToL1(args: {
-    l1Recipient: EthAddress
-    notes: NullificationEffectData[]
-    advanceChain?: () => Promise<void>
-  }): Promise<{ amount: bigint }> {
-    return this.proveAndWithdrawNotes(this.exit, args)
+  async exitFrozenNotesToL1(args: NotesExitInputs): Promise<{ amount: bigint }> {
+    return this.buildProofForNotes(this.exit, args)
   }
 
   /**
@@ -198,25 +242,228 @@ export class MigrationService {
    * {@link exitFrozenNotesToL1}. owner/resolver/notes are INJECTED, not derived here: note
    * enumeration simulates `token.withdraw(owner)` (a PRIVATE fn) which needs an account entrypoint
    * a paylink lacks, and both the note discovery and the resolver need the tree-specific paylink
-   * API. The caller supplies them; the proof + L1 withdrawal are the account-free account path
-   * (see {@link proveAndWithdrawNotes}) with the paylink's exit context swapped in.
+   * API. The caller supplies them; the proof is the account-free path
+   * (see {@link buildProofForNotes}) with the paylink's exit context swapped in.
    *
    * @param owner              the paylink contract address (its escrow note's owner)
    * @param resolveSpendMetadata resolver built from the paylink's key material (secret + tagging)
    * @param notes              the escrow note(s), discovered via the paylink refund simulation
    */
-  async exitPaylinkEscrow(args: {
-    owner: AztecAddress
-    resolveSpendMetadata: SpendMetadataResolver
-    notes: NullificationEffectData[]
-    l1Recipient: EthAddress
-    advanceChain?: () => Promise<void>
-  }): Promise<{ amount: bigint }> {
+  async exitPaylinkEscrow(
+    args: NotesExitInputs & { owner: AztecAddress; resolveSpendMetadata: SpendMetadataResolver },
+  ): Promise<{ amount: bigint }> {
     const { portal, teeSigner } = this.exit
-    return this.proveAndWithdrawNotes(
+    return this.buildProofForNotes(
       { portal, teeSigner, owner: args.owner, resolveSpendMetadata: args.resolveSpendMetadata },
       { l1Recipient: args.l1Recipient, notes: args.notes, advanceChain: args.advanceChain },
     )
+  }
+
+  /**
+   * Exit a swept-but-never-claimed deposit off the frozen portal to L1 (see DESIGN.md §3.4 for
+   * the full flavor description). No PXE note exists for it, so it's invisible to
+   * {@link getExitableNotes}; per-deposit inputs are injected — enumeration lives in front-core.
+   * Returns the escrowed amount, released in full to the recipient.
+   */
+  async exitFrozenDeposit(
+    args: DepositRefundInputs & { messageKey: Fr },
+  ): Promise<{ amount: bigint }> {
+    const { proof, finalization } = await this.buildDepositRefundProof(args)
+    await this.submitDepositRefundToL1({
+      l1Recipient: args.l1Recipient,
+      amount: args.amount,
+      siloedNullifier: finalization.siloedNullifier,
+      proof,
+      signature: finalization.signature,
+    })
+    return { amount: args.amount }
+  }
+
+  /**
+   * Build tail for the deposit refund: read-only (freeze archive + witnesses), no L1 writes.
+   * Throws before any L1 call when the deposit was already claimed (its claim nullifier is in
+   * the tree, so the non-inclusion witness fails).
+   */
+  private async buildDepositRefundProof(args: DepositRefundInputs & { messageKey: Fr }): Promise<{
+    proof: Buffer
+    finalization: { siloedNullifier: Fr; signature: { toString(): string } }
+  }> {
+    const { portal, teeSigner } = this.exit
+    const { node, token } = this.params
+
+    const archive = await this.resolveFrozenArchive(portal, args.advanceChain)
+
+    const { proof, finalization } = await frozenDepositApi.buildFrozenDepositRefundProof(
+      portal as any,
+      {
+        node,
+        signer: teeSigner,
+        l2Token: token.address,
+        archive,
+        l1Recipient: args.l1Recipient,
+        amount: args.amount,
+        // The direct portal entrypoint enforces a zero tip, so the proof binds it as zero too.
+        processorTip: 0n,
+        messageSecret: args.messageSecret,
+        l2Recipient: args.l2Recipient,
+        l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
+        l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+        messageKey: args.messageKey,
+        messageLeafIndex: args.messageLeafIndex,
+      },
+    )
+    return { proof, finalization }
+  }
+
+  /**
+   * Attempt-based deposit exit: try the frozen-deposit refund, falling back to the unprocessed
+   * flavor ONLY when the build fails its message-membership witness (the message is absent from
+   * frozen history). Any other failure — claimed nullifier, anchor mismatch, leaf mismatch —
+   * propagates: those are not classification signals. Mirrors oxide's epoch-proof race fallback;
+   * at migration time local records are candidates, never truth.
+   */
+  async exitDepositWithFallback(
+    args: DepositRefundInputs & { messageKey: Fr; inboxSiblingPath: Fr[] },
+  ): Promise<{ amount: bigint; flavor: "frozenDeposit" | "unprocessedDeposit" }> {
+    try {
+      const result = await this.exitFrozenDeposit(args)
+      return { ...result, flavor: "frozenDeposit" }
+    } catch (err) {
+      const message = String((err as Error)?.message ?? err)
+      if (!/No L1->L2 membership witness/.test(message)) throw err
+      // The frozen guard already established the message is NOT proven-absorbed; skip the
+      // unprocessed flavor's messageKey guard (it would repeat the same node query).
+      const { messageKey: _unused, ...rest } = args
+      const result = await this.exitUnprocessedDeposit(rest)
+      return { ...result, flavor: "unprocessedDeposit" }
+    }
+  }
+
+  /**
+   * Exit a deposit whose message was never absorbed into PROVEN history (see DESIGN.md §3.4).
+   * The circuit proves the leaf slot lies beyond the frozen tree's absorption boundary, so unlike
+   * {@link exitFrozenDeposit} there is no `messageKey` inclusion witness — but the L1 submit needs
+   * `inboxSiblingPath` (an L1 inbox membership proof), which is INJECTED like every other input.
+   * When `messageKey` is provided, a cheap pre-proof guard rejects a proven-absorbed message
+   * before proving begins (that case belongs to the frozen-deposit flavor).
+   */
+  async exitUnprocessedDeposit(
+    args: DepositRefundInputs & { inboxSiblingPath: Fr[]; messageKey?: Fr },
+  ): Promise<{ amount: bigint }> {
+    const { proof, finalization } = await this.buildUnprocessedRefundProof(args)
+    const p = this.exit.portal
+    if (typeof p.refundUnprocessedDeposit !== "function") {
+      throw new Error("MigrationService: portal wrapper cannot submit unprocessed-deposit refunds")
+    }
+    await p.refundUnprocessedDeposit(
+      args.l1Recipient,
+      args.amount,
+      // Zero tip: the direct portal entrypoint rejects a non-zero one.
+      0n,
+      finalization.siloedNullifier,
+      finalization.messageHash,
+      args.messageLeafIndex,
+      args.inboxSiblingPath,
+      proof,
+      finalization.signature,
+      { waitForReceipt: true },
+    )
+    return { amount: args.amount }
+  }
+
+  /**
+   * Build tail for the unprocessed-deposit refund: read-only. The guard runs before the (real,
+   * minutes-long) proof: a message with a membership witness at the freeze anchor is
+   * proven-absorbed and must go through the frozen-deposit flavor instead.
+   */
+  private async buildUnprocessedRefundProof(
+    args: DepositRefundInputs & { messageKey?: Fr },
+  ): Promise<{
+    proof: Buffer
+    finalization: { siloedNullifier: Fr; messageHash: Fr; signature: { toString(): string } }
+  }> {
+    const { portal, teeSigner } = this.exit
+    const { node } = this.params
+
+    const archive = await this.resolveFrozenArchive(portal, args.advanceChain)
+
+    if (args.messageKey) {
+      const anchorBlockHash = await (archive as any).checkpointEndBlock.hash()
+      const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, args.messageKey)
+      if (witness) {
+        throw new Error(
+          `exitUnprocessedDeposit: message ${args.messageKey.toString()} is proven-absorbed at the freeze anchor — use the frozen-deposit refund`,
+        )
+      }
+    }
+
+    const { proof, finalization } = await unprocessedDepositApi.buildUnprocessedDepositRefundProof(
+      portal as any,
+      {
+        node,
+        signer: teeSigner,
+        l2Token: this.params.token.address,
+        frozenArchive: archive,
+        l1Recipient: args.l1Recipient,
+        amount: args.amount,
+        // The direct portal entrypoint enforces a zero tip, so the proof binds it as zero too.
+        processorTip: 0n,
+        messageSecret: args.messageSecret,
+        l2Recipient: args.l2Recipient,
+        l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
+        l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+        messageLeafIndex: args.messageLeafIndex,
+      },
+    )
+    return { proof, finalization }
+  }
+
+  /** Submit a built deposit refund. Recipient and portal come from args/service state, never from proof output. */
+  private async submitDepositRefundToL1(args: {
+    l1Recipient: EthAddress
+    amount: bigint
+    siloedNullifier: Fr
+    proof: Buffer
+    signature: { toString(): string }
+  }): Promise<void> {
+    const p = this.exit.portal
+    if (typeof p.refundFrozenDeposit !== "function") {
+      throw new Error("MigrationService: portal wrapper cannot submit frozen-deposit refunds")
+    }
+    await p.refundFrozenDeposit(
+      args.l1Recipient,
+      args.amount,
+      // Zero tip: the direct portal entrypoint rejects a non-zero one.
+      0n,
+      args.siloedNullifier,
+      args.proof,
+      args.signature,
+      { waitForReceipt: true },
+    )
+  }
+
+  /**
+   * Resolve the freeze archive, producing L2 blocks via `advanceChain` when the node doesn't yet
+   * hold the checkpoint block and its successor. Throws when the portal isn't frozen.
+   */
+  private async resolveFrozenArchive(
+    portal: FrozenNotesPortal,
+    advanceChain?: () => Promise<void>,
+  ): Promise<ArchiveRef> {
+    const frozenRoot = await portal.getFreezeArchive()
+    if (frozenRoot.equals(Fr.ZERO)) {
+      throw new Error("MigrationService: portal is not frozen — call ensurePortalFrozen first")
+    }
+    let archive: ArchiveRef | undefined
+    for (let i = 0; !archive; i++) {
+      try {
+        archive = await resolveArchive(this.params.node, frozenRoot)
+      } catch (err) {
+        if (!advanceChain || i >= 9) throw err
+        await advanceChain()
+      }
+    }
+    return archive
   }
 
   /**
@@ -249,11 +496,7 @@ export class MigrationService {
    * exit-bundle flow this runs inside the frozen-generation bundle and the HOST submits from
    * the returned calldata material. Portal must already be frozen ({@link ensurePortalFrozen}).
    */
-  async buildExitProof(args: {
-    l1Recipient: EthAddress
-    notes: NullificationEffectData[]
-    advanceChain?: () => Promise<void>
-  }): Promise<ExitProofOutput> {
+  async buildExitProof(args: NotesExitInputs): Promise<ExitProofOutput> {
     return this.buildProofForNotes(this.exit, args)
   }
 
@@ -328,32 +571,12 @@ export class MigrationService {
    * works identically for an account owner or a paylink-contract owner. Read-only L1 access.
    * Portal must already be frozen (see {@link ensurePortalFrozen}).
    */
-  private async buildProofForNotes(
-    ctx: ExitContext,
-    args: {
-      l1Recipient: EthAddress
-      notes: NullificationEffectData[]
-      advanceChain?: () => Promise<void>
-    },
-  ): Promise<ExitProofOutput> {
+  private async buildProofForNotes(ctx: ExitContext, args: NotesExitInputs): Promise<ExitProofOutput> {
     const { portal, teeSigner, owner, resolveSpendMetadata } = ctx
     const { node, token } = this.params
     const { notes } = args
 
-    const frozenRoot = await portal.getFreezeArchive()
-    if (frozenRoot.equals(Fr.ZERO)) {
-      throw new Error("buildProofForNotes: portal is not frozen — call ensurePortalFrozen first")
-    }
-
-    let archive: ArchiveRef | undefined
-    for (let i = 0; !archive; i++) {
-      try {
-        archive = await resolveArchive(node, frozenRoot)
-      } catch (err) {
-        if (!args.advanceChain || i >= 9) throw err
-        await args.advanceChain()
-      }
-    }
+    const archive = await this.resolveFrozenArchive(portal, args.advanceChain)
 
     const amount = notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n)
 
@@ -375,22 +598,6 @@ export class MigrationService {
     })
 
     return { amount, proof, finalization }
-  }
-
-  /**
-   * Prove-only tail shared by the same-era exit paths. Nothing here reaches L1: the caller
-   * encodes the result with {@link emitExitL1Operation} and hands it to a relayer, mirroring what
-   * the app does. A harness that direct-submitted would prove the retired path.
-   */
-  private async proveAndWithdrawNotes(
-    ctx: ExitContext,
-    args: {
-      l1Recipient: EthAddress
-      notes: NullificationEffectData[]
-      advanceChain?: () => Promise<void>
-    },
-  ): Promise<ExitProofOutput> {
-    return this.buildProofForNotes(ctx, args)
   }
 
   /**

@@ -136,11 +136,17 @@ describe.skipIf(!ENABLED)("migration phase-2 reclaim: exited v4 balance lands on
         advanceChain: () => sendEmptyTxs(wallet, account, 2, sponsoredFeePaymentMethod),
       })
 
-      // Full circle: the entire pre-migration v4 value — account remainder PLUS the unclaimed
-      // paylink escrow(s) — is spendable on v5 under the same keys.
+      // Full circle: the entire pre-migration v4 value is spendable on v5 under the alpha keys —
+      // the account's own total (remainder + escrow + swept-unclaimed refund, = migratedTotal)
+      // PLUS the per-identity refunds (claim-erased dave, unprocessed erin), which land in the
+      // same L1 pot and reclaim together.
       const balance = await tokenService.getBalance(account)
       expect(balance).toBe(exitedAmount)
-      expect(balance).toBe(BigInt(handoff.migratedTotal))
+      expect(balance).toBe(
+        BigInt(handoff.migratedTotal) +
+          BigInt(handoff.daveDeposit.amount) +
+          BigInt(handoff.erinDeposit.amount),
+      )
     },
     STEP_TIMEOUT,
   )

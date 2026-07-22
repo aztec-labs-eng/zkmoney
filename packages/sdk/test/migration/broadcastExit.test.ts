@@ -49,7 +49,9 @@ describe.runIf(BROADCAST && !!HANDOFF)("v4 exit — broadcast + relayer executio
       const publicClient = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL.LOCAL) })
       const token = handoff.testToken as Address
       const before = BigInt(handoff.exitBalanceBefore as string)
-      const expected = BigInt(handoff.exitedAmount as string)
+      // Only the note legs ride the operations; the deposit refunds already landed on L1 in the
+      // v4 phase, and `before` was captured after them.
+      const expected = BigInt(handoff.broadcastAmount as string)
 
       // Nothing has moved yet — the v4 phase only proved and encoded.
       expect(await erc20BalanceOf(publicClient, token, EXIT_RECIPIENT_ADDRESS)).toBe(before)

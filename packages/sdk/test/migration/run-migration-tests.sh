@@ -2,6 +2,7 @@
 # v4 → v5 alpha-account migration e2e, end to end:
 #
 #   1. bring up the dual-rollup harness (test/migration/harness): one anvil L1,
+#   1. bring up the dual-rollup harness (test/migration/harness): one anvil L1,
 #      v4 rollup canonical on :8080, v5 rollup registered on :8081
 #   2. ensure the v4 snapshot exists (scripts/snapshot-v4.sh cuts it if absent) and
 #      npm-install it under packages/mobile/generations/v4 — the v4 phases run against
@@ -145,14 +146,41 @@ PY
 
 # ---------------------------------------------------------------- 3. asserted seed on v4
 # AssertedToken (the constrained-delivery token) is the ONLY substrate in this suite.
+
+# A just-booted rollup prices L2 gas ~40000x its floor (it tracks the L1 base fee, which collapses
+# once the deploy burst clears) and only walks down as blocks are produced — a quiet chain stays
+# expensive indefinitely. The seed caps its fees at 1.5x the FLOOR, so seeding into the descent dies
+# with "maxFeesPerGas.feePerL2Gas must be greater than or equal to gasFees.feePerL2Gas". Each smoke
+# run mines one block; loop until the price is back under that cap. The descent plateaus for several
+# blocks at a time, so waiting for it to "stop falling" would stop early on a plateau — wait for the
+# target instead. Default = 1.5x this harness's floor (10_200_000), the multiplier GasSettings
+# applies; override for a harness that prices L2 gas differently.
+V4_GAS_PRICE_TARGET="${V4_GAS_PRICE_TARGET:-15300000}"
+v4_gas_price() {
+  curl -s -m 5 -X POST http://localhost:8080 -H "Content-Type: application/json" \
+    -d '{"jsonrpc":"2.0","method":"node_getCurrentMinFees","params":[],"id":1}' | jq -r '.result.feePerL2Gas'
+}
+settle_v4_gas_price() {
+  local cur n=0
+  while :; do
+    cur="$(v4_gas_price)"
+    [[ -n "$cur" && "$cur" != "null" ]] || die "could not read the v4 gas price"
+    (( cur <= V4_GAS_PRICE_TARGET )) && { log "v4 gas price settled at $cur"; return 0; }
+    (( n++ < 15 )) || die "v4 gas price stuck at $cur (want <= $V4_GAS_PRICE_TARGET) after $((n - 1)) blocks"
+    log "v4 gas price $cur > $V4_GAS_PRICE_TARGET — mining a block ($n)"
+    "$HARNESS_DIR/scripts/smoke.sh" v4 >/dev/null 2>&1 || die "smoke failed while settling the gas price"
+  done
+}
+
 ASSERTED_HANDOFF="$STATE_DIR/asserted-handoff.json"
 PXE_DIR="$SNAP/pxe-migration-asserted"
 mkdir -p "$STATE_DIR"
 
-# A handoff without unclaimedDeposit/daveDeposit predates the deposit-refund coverage — reseed
-# so the new exit legs can't be silently skipped by stale state.
+# A handoff missing any seeded deposit type predates that leg's coverage — reseed so the exit legs
+# can't be silently skipped by stale state. Keep this list in sync with the deposit types the seed
+# writes (unclaimed/funding/dave/erin) and the exit markers gated below.
 if [[ -f "$ASSERTED_HANDOFF" && "${FORCE_SEED:-0}" != "1" ]] &&
-  jq -e '.unclaimedDeposit and .daveDeposit' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
+  jq -e '.unclaimedDeposit and .fundingDeposit and .daveDeposit and .erinDeposit' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
   log "asserted handoff exists, skipping phase-2 seed"
 else
   # A fresh seed must not reuse PXE state from an older chain instance — a stale store anchors
@@ -161,6 +189,7 @@ else
   # proving and deadlock this seed's proven-absorption waits — the fresh seed stages its own.
   rm -rf "$PXE_DIR"
   rm -f "$HARNESS_DIR"/state/prove-ceiling-*
+  settle_v4_gas_price
   log "phase-2 seed: portal-backed AssertedToken balance on v4 (snapshot @ :8080)"
   (cd "$V4_TESTS" &&
     AZTEC_NODE_URL="http://localhost:8080" \
@@ -201,8 +230,11 @@ make -C "$HARNESS_DIR" upgrade
 # ---------------------------------------------------------------- 6. phase 2: exit from demoted v4
 # The exit runs against the v4 snapshot (its own npm install — two Aztec versions
 # can't share one node_modules, so the v4 side stays isolated under generations/v4).
-if jq -e '.exitedAmount' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
-  log "exit already recorded, skipping frozen-notes escape"
+# Skip only when EVERY leg's marker is present — the grand total alone can't tell an all-legs run
+# from an older one that predates dave/erin, so gate on the per-leg markers v4-exit.test.ts writes.
+# A new leg adds its own marker here and auto-invalidates handoffs that lack it.
+if jq -e '.exitedAmount and .daveExitedAmount and .erinExitedAmount and (.exitL1Operations | length > 0)' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
+  log "exit already recorded (all legs), skipping frozen-notes escape"
 else
   log "phase-2 exit: freeze v4 portal + frozen-notes escape to L1 (snapshot @ :8080)"
   (cd "$V4_TESTS" &&
@@ -213,12 +245,27 @@ else
     MIGRATION_HARNESS_DIR="$HARNESS_DIR" \
     npx vitest run v4-exit.test.ts)
 fi
+jq -e '.exitedAmount and .daveExitedAmount and .erinExitedAmount' "$ASSERTED_HANDOFF" >/dev/null ||
+  die "exit did not record all per-leg markers (exitedAmount/daveExitedAmount/erinExitedAmount)"
 jq -e '.exitL1Operations | length > 0' "$ASSERTED_HANDOFF" >/dev/null ||
   die "exit did not emit L1 operations"
 
 # ------------------------------------------------- 7. broadcast + relayer execution (the channel)
 # Synthesize the relayer manifest from the deployed stack, start the relayer in l1-operations mode,
 # then broadcast the emitted operations on v5 and assert the ERC20 lands via the relayer.
+#
+# Skip once the recipient already holds the grand total: the operations carry spent nullifiers, so a
+# second broadcast executes nothing and the spec's "nothing has moved yet" opener would fail against
+# the funds the first run landed. The evidence lives on L1, not in the handoff — this phase records
+# no marker of its own.
+EXIT_RECIPIENT="$(sed -nE 's/.*EXIT_RECIPIENT_ADDRESS = "(0x[0-9a-fA-F]+)".*/\1/p' \
+  "$SDK_DIR/test/migration/oxideStackHarness.ts")"
+[[ -n "$EXIT_RECIPIENT" ]] || die "could not read EXIT_RECIPIENT_ADDRESS from oxideStackHarness.ts"
+RECIPIENT_BAL="$(cast call "$(jq -r '.testToken' "$ASSERTED_HANDOFF")" "balanceOf(address)(uint256)" \
+  "$EXIT_RECIPIENT" --rpc-url http://localhost:8545 | awk '{print $1}')"
+if [[ "$RECIPIENT_BAL" == "$(jq -r '.exitedAmount' "$ASSERTED_HANDOFF")" ]]; then
+  log "broadcast already executed (recipient holds the grand total), skipping phase-2b"
+else
 REGISTRY="$(jq -r '.registry // empty' "$BROADCAST_STACK")"
 [[ -n "$REGISTRY" && "$REGISTRY" != "null" ]] || REGISTRY="$(jq -r '.registry' "$HARNESS_DIR/state/addresses.json")"
 MANIFEST="$STATE_DIR/relayer-manifest.json"
@@ -235,6 +282,10 @@ jq -n \
   >"$MANIFEST"
 
 log "phase-2b: start relayer (l1-operations)"
+# Build the runtime copy through run.sh so its vendor-sha stamp guard runs: launching the binary
+# directly would silently use a runtime built from an older pin, and `l1-operations` is a mode only
+# newer pins know ("invalid relayer mode"). No-op when the stamp already matches vendor/oxide.
+"$REPO_ROOT/packages/backend/oxide-relayer/run.sh" --build-only
 RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
 L1_PRIVATE_KEY=0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6 \
   node "$RELAYER_BIN" run --env-registry "$MANIFEST" --version v5 \
@@ -255,5 +306,16 @@ log "phase-2b: broadcast the exit operations + assert landing (:8081)"
 kill "$RELAYER_PID" 2>/dev/null || true
 trap - EXIT
 log "done — exit emitted an L1 operation, relayer executed it, ERC20 landed on the recipient"
+fi
+
+# ---------------------------------------------------------------- 8. v5 suite + reclaim
+# Runs AFTER the broadcast: the note legs reach L1 only once the relayer executes their operations,
+# and the reclaim deposits the grand total (notes + deposit refunds) back onto v5.
+log "running v5 migration suite + reclaim (:8081)"
+(cd "$SDK_DIR" &&
+  AZTEC_NODE_URL="http://localhost:8081" \
+  MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
+  MIGRATION_HARNESS_DIR="$HARNESS_DIR" \
+  npx vitest run test/migration/migration.test.ts test/migration/reclaim.test.ts)
 
 log "done — key continuity + exit-and-reclaim verified: v4 balance lives on v5"

@@ -831,6 +831,32 @@ deps so no `@aztec/*` types cross the boundary (the v4 deps are constructed mobi
 `sdk-mobile-v4`). `MigrationService` also treats the portal wrapper structurally: the v4 exit path
 receives the frozen portal from the caller instead of importing the current v5 wrapper at module load,
 and reclaim-side portal construction resolves the constructor from whichever oxide package is active.
+`MigrationService` carries four exit flavors: the account's own notes (`exitFrozenNotesToL1`), unclaimed
+paylink escrows (`exitPaylinkEscrow`, injected owner/resolver/notes), swept-but-never-claimed
+deposits (`exitFrozenDeposit` — a deposit that never became a PXE note is invisible to both note
+enumerators; its refund proof shows the L1→L2 message in the freeze archive's message tree AND its claim
+nullifier absent, second-factor-signed under the recipient's `tsk_m` with the TEE co-signature; both
+oxide pins ship the same refund-era deposit API, so unlike frozen notes there is no escape-door feature
+detection), and deposits whose message was never absorbed into proven history at the freeze
+(`exitUnprocessedDeposit` — the circuit proves the message slot lies beyond the frozen tree's absorption
+boundary, so there is no message-tree inclusion witness; the L1 submit instead carries the message's L1
+inbox membership path, and when a `messageKey` is supplied a cheap pre-proof guard rejects
+proven-absorbed messages — those belong to the frozen-deposit flavor — before the minutes-long proof). Refundable-deposit enumeration lives in front-core (`refundableDeposits.ts`): it derives
+per-deposit inputs from persisted `SIPADepositRecord`s (`messageSecret`) plus durable L1 `Sweep`/`Deposit`
+log reads at (record × unclaimed sweep index) granularity, deduped against `claimedInboxIndexes` — never
+from L2 broadcaster notes, which may sit in unproven blocks exactly when the portal freezes. The enumerator does not
+classify frozen-deposit vs unprocessed-deposit eligibility (that needs the freeze archive), so its
+output is a superset — classification is ATTEMPT-BASED (`exitDepositWithFallback`): try frozen first, fall back to
+unprocessed only on the exact message-membership-witness failure, mirroring oxide's own epoch-proof race fallback.
+Migration-time callers additionally opt into the enumerator's `includeLocallyClaimed` mode, which demotes the
+`claimedInboxIndexes` dedup to advisory: at freeze local claim state can lie — a claim consumed only in unproven
+history is erased on-chain, leaving the deposit refundable while the record says claimed. Migration mode likewise drops the local phase gate — a sweep-in-flight or un-advanced record is refundable when the L1 `Sweep` log shows it, so the log read (not the record's phase) is the authority. The dual-rollup e2e stages
+every residual category oxide's testnet orchestrator enumerates (unspent notes, unclaimed escrow, swept-unclaimed,
+claim-erased, unprocessed) using a prove-ceiling knob in the vendored harness driver
+(`packages/sdk/test/migration/harness/` — oxide deleted its local dual-rollup harness upstream in favor of a
+testnet-only nightly, so this repo owns the local full-cutover reproduction): the driver caps `markAsProven` at a
+state-file checkpoint, with deliberately no release on failure paths, so a crashed exit can never un-stage the
+unproven window the claim-erased/unprocessed categories live in.
 `getGenerationStack(version)` is the sole version branch and wraps every adapter's
 `buildExitProof` output through the fail-closed exit-bundle codec — the frozen adapter is old, pinned
 code and its output is untrusted. `MigrationService` is the only consumer that instantiates a

@@ -1,11 +1,12 @@
 /**
  * v4 → v5 alpha-account migration suite (v5 side).
  *
- * Runs against the oxide migration harness (vendor/oxide/migration/harness): one anvil L1,
- * two rollups in one registry, node-v4 on :8080 and node-v5 on :8081. The v4 phase
- * (`v4-asserted-seed.test.ts`, executed in a v4-pinned worktree) created an alpha account
- * and sent AssertedToken transfers on v4 — the constrained-delivery token is the ONLY
- * substrate in this suite — recording everything in the asserted handoff JSON.
+ * Runs against the dual-rollup harness (`test/migration/harness`, overridable via
+ * `MIGRATION_HARNESS_DIR`): one anvil L1, two rollups in one registry, node-v4 on :8080
+ * and node-v5 on :8081. The v4 phase (`v4-asserted-seed.test.ts`, executed in a
+ * v4-pinned worktree) created an alpha account and sent AssertedToken transfers on v4 —
+ * the constrained-delivery token is the ONLY substrate in this suite — recording
+ * everything in the asserted handoff JSON.
  *
  * This suite then, in order (harness state is global, so steps are one ordered file):
  *   1. validates the handoff,
