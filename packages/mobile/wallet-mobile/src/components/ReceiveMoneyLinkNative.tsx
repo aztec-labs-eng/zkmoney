@@ -1,6 +1,7 @@
 import React from "react"
 import { StyleSheet } from "react-native"
 import { NativeReceiveMoneyLinkView } from "../../modules/native-ui"
+import { FORCE_TEST_EXPIRY_OPTION } from "../config"
 import { useReceiveMoneyLink } from "../hooks/useReceiveMoneyLink"
 
 interface ReceiveMoneyLinkNativeProps {
@@ -12,7 +13,7 @@ interface ReceiveMoneyLinkNativeProps {
 }
 
 /**
- * Self-contained host for the "Receive money via link" flow (the requester-side
+ * Self-contained host for the "Request money by paylink" flow (the requester-side
  * payment-link redesign). Mounts the single native screen — which switches
  * internally between the create form and the QR/share result — as an
  * absoluteFill overlay gated by the `useReceiveMoneyLink` step machine, and
@@ -30,6 +31,7 @@ export function ReceiveMoneyLinkNative({ visible, userTag, onClose }: ReceiveMon
       style={[StyleSheet.absoluteFill, { zIndex: 4 }]}
       pointerEvents={visible ? "auto" : "none"}
       visible={visible}
+      showTestExpiryOption={__DEV__ || FORCE_TEST_EXPIRY_OPTION}
       {...flow.props}
     />
   )

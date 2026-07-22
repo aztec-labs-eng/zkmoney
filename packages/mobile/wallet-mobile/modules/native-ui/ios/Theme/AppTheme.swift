@@ -84,27 +84,6 @@ enum AppTheme {
         endPoint: .trailing
     )
 
-    // White-to-gray title gradient from Figma
-    // linear-gradient(~7deg, rgb(255, 255, 255) 30.549%, rgb(202, 202, 202) 69.527%)
-    static let titleTextGradient = LinearGradient(
-        stops: [
-            .init(color: .white, location: 0.305),
-            .init(color: Color(hex: "#CACACA"), location: 0.695),
-        ],
-        startPoint: .bottomLeading,
-        endPoint: .topTrailing
-    )
-
-    // Card title gradient from Figma (slightly different angle ~35deg)
-    static let cardTitleGradient = LinearGradient(
-        stops: [
-            .init(color: .white, location: 0.305),
-            .init(color: Color(hex: "#CACACA"), location: 0.695),
-        ],
-        startPoint: .bottomLeading,
-        endPoint: .topTrailing
-    )
-
     // Accent colors used by AccountCreation and other screens
     static let purpleAccent = cardGradientStart
     static let cyanAccent = cardGradientEnd

@@ -55,6 +55,15 @@ function TabsNavigator() {
         />
         <NativeTabs.Trigger.Label>Receive</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="activity">
+        <NativeTabs.Trigger.Icon
+          src={{
+            default: require("../../assets/tabs/activity-inactive.png"),
+            selected: require("../../assets/tabs/activity.png"),
+          }}
+        />
+        <NativeTabs.Trigger.Label>Activity</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
     </NativeTabs>
   )
 }

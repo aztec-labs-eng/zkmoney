@@ -200,7 +200,7 @@ struct ClaimPaylinkContentView: View {
 
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
-                SheetSurface {
+                SheetSurface(showsHandle: false) {
                     confirmContent
                         .padding(24)
                 }

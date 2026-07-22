@@ -469,6 +469,9 @@ function ProfileTabContent() {
         onSecretKeyTap={handleSecretKeyTap}
         onNotificationsToggle={handleNotificationsToggle}
         onOpenExternalUrl={handleOpenExternalUrl}
+        onShowOnboardingTap={() =>
+          router.push({ pathname: "/onboarding", params: { replay: "tutorial", tag: tag ?? "" } })
+        }
         onResetTap={handleResetApp}
         onFullResetTap={handleFullReset}
       />
@@ -591,10 +594,12 @@ const styles = StyleSheet.create({
   },
   qrPlaceholderBackText: {
     color: "rgba(255,255,255,0.7)",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
   },
   qrPlaceholderError: {
     color: "rgba(255,255,255,0.85)",
+    fontFamily: "Inter-Regular",
     fontSize: 15,
     textAlign: "center",
     marginBottom: 20,
@@ -607,6 +612,7 @@ const styles = StyleSheet.create({
   },
   qrRetryText: {
     color: "#FFFFFF",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
     fontWeight: "600",
   },

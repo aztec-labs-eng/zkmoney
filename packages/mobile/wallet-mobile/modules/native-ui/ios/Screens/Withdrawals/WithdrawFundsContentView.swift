@@ -48,7 +48,7 @@ struct WithdrawFundsContentView: View {
     /// "Today, HH:mm" Date. Cleared on dismiss.
     @State private var dateLabel: String = ""
 
-    private let networkDisplay = "Ethereum (ERC20)"
+    private let networkDisplay = "Ethereum"
 
     private var amountValue: Double { Double(amountText) ?? 0 }
     private var canSubmit: Bool { amountValue > 0 }
@@ -225,7 +225,7 @@ struct WithdrawFundsContentView: View {
         VStack(spacing: 2) {
             Text(displayLabel)
                 .font(.scaledSen(18, weight: .semibold))
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .foregroundColor(.white)
                 .lineLimit(1)
             if hasAlias {
                 Text(displayRecipient)

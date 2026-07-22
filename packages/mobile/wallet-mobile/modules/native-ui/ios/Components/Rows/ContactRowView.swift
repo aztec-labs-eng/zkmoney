@@ -49,9 +49,9 @@ struct ContactRowView: View {
             GradientInitialAvatar(name: initialSource, colors: colors, size: 44)
 
             VStack(alignment: .leading, spacing: 2) {
-                TitleGradientText(
+                TitleText(
                     text: titleText,
-                    font: .system(size: 16, weight: .medium)
+                    font: .appCardTitleMedium
                 )
 
                 Text(subtitleText)

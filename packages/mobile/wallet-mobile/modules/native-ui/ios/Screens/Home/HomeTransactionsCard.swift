@@ -130,7 +130,7 @@ struct HomeTransactionsCard: View {
         } label: {
             HStack(spacing: 4) {
                 Text(text)
-                    .font(.system(size: 16, weight: activeTab == index ? .semibold : .regular))
+                    .font(.scaledSen(16, weight: activeTab == index ? .semibold : .regular, relativeTo: .headline))
                     .foregroundColor(activeTab == index ? AppTheme.primaryText : AppTheme.secondaryText)
 
                 if text.lowercased() == "pending", pendingCount > 0 {
@@ -172,7 +172,7 @@ struct HomeTransactionsCard: View {
 
                 VStack(spacing: 4) {
                     Text(emptyTitle)
-                        .font(.system(size: 16))
+                        .font(.scaledSen(16, weight: .regular, relativeTo: .headline))
                         .foregroundColor(AppTheme.primaryText)
                     Text(emptyDescription)
                         .font(.appCaption)

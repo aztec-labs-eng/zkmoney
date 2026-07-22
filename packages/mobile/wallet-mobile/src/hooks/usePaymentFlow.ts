@@ -159,6 +159,7 @@ function safeIsRaceInPrep(txHash: string): boolean {
 interface UsePaymentFlowArgs {
   obsidionAccount: { getAddress: () => unknown } | null | undefined
   boldAsset: any
+  assetsLoaded: boolean
   tokenService: any
   sendToken: (
     token: TokenSDK,
@@ -258,6 +259,7 @@ interface UsePaymentFlowArgs {
 export function usePaymentFlow({
   obsidionAccount,
   boldAsset,
+  assetsLoaded,
   tokenService,
   sendToken,
   rollupAddress,
@@ -701,6 +703,14 @@ export function usePaymentFlow({
   //   → distinct UX with copy "Submitted; tracking failed — View in Activity".
   // - Generic non-AbortError → flowStep = "failed" with the error message.
 
+  // Latest-value mirrors for startSend's readiness wait — the eager confirm
+  // path can run while these props are still hydrating, and the closure
+  // would capture stale nulls.
+  const sendDepsRef = useRef({ obsidionAccount, tokenService, sendToken })
+  useEffect(() => {
+    sendDepsRef.current = { obsidionAccount, tokenService, sendToken }
+  })
+
   const startSend = useCallback(async (gate: Deferred<void>) => {
     // synchronous double-tap guard. Set BEFORE any state updates or awaits
     // so a second tap within the same React tick sees `true` and bails.
@@ -720,20 +730,45 @@ export function usePaymentFlow({
     // pre-signature failure from a post-hand-off background failure.
     signedHandoffRef.current = false
 
-    if (!boldAsset || !obsidionAccount || !tokenService || !flowContact) {
-      Alert.alert("Error", "Account, token, or token service not available")
-      confirmInFlightRef.current = false
-      return
-    }
-
-    // Per-attempt Symbol token for the pre-context window. Set BEFORE
-    // setFlowStep("sending") so a Cancel
-    // tap that arrives between the next state flush and the
-    // `startTrackingTx` resume can invalidate this attempt. The wrapper
+    // Per-attempt Symbol token for the pre-context window. Set BEFORE the
+    // readiness wait and the `startTrackingTx` resume so a Cancel tap
+    // arriving during either can invalidate this attempt. The wrapper
     // `cancel` (below) nulls this ref; the resume check after
     // `startTrackingTx` then tears down the just-minted synth row.
     const attemptId = Symbol("send-confirm")
     confirmInFlightAttemptRef.current = attemptId
+
+    if (!flowContact) {
+      confirmInFlightRef.current = false
+      confirmInFlightAttemptRef.current = null
+      setFlowStep("amount")
+      return
+    }
+
+    // Wallet services can still be initializing when the user reaches
+    // Confirm (the payments tab has no readiness gate). Wait on the
+    // latest-value ref instead of failing. A Cancel tap during the wait
+    // invalidates the attempt token — the wrapper cancel already returned
+    // the UI to "amount", so bail silently.
+    const waitDeadline = Date.now() + 15_000
+    while (!sendDepsRef.current.obsidionAccount || !sendDepsRef.current.tokenService) {
+      if (confirmInFlightAttemptRef.current !== attemptId) return
+      if (Date.now() >= waitDeadline) {
+        setFlowError("Your wallet is still getting ready. Please try again in a moment.")
+        setFlowStep("failed")
+        confirmInFlightRef.current = false
+        confirmInFlightAttemptRef.current = null
+        return
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+    // One consistent post-wait snapshot for the whole pipeline — the
+    // closure's captured props can be stale nulls (see sendDepsRef).
+    const {
+      obsidionAccount: liveAccount,
+      tokenService: liveTokenService,
+      sendToken: liveSendToken,
+    } = sendDepsRef.current
 
     // Lazy-start: the UI flips to "sending" on Confirm (handleConfirmSend), not
     // here — startSend begins speculatively at confirm-modal mount.
@@ -772,7 +807,7 @@ export function usePaymentFlow({
       queueId = await txLifecycleService.startTrackingTx(
         "send",
         await getEstTime(240000),
-        tokenService,
+        liveTokenService,
       )
 
       // If Cancel was tapped during the `startTrackingTx` await, the
@@ -845,14 +880,32 @@ export function usePaymentFlow({
         hasSipaStealthKey: Boolean(resolveResult.sipaStealthPublicKey),
       })
 
+      // BOLD identity from constants + the token service's address — the
+      // loaded `boldAsset` is null for zero-balance accounts and until the
+      // first balance fetch lands, and the send must not depend on it.
+      const bold = resolveAssetConstants(NETWORK as Network).BOLD
+      // `tokenAddress` is a throwing getter while the address is unset (a
+      // state TokenService.create tolerates) — probe it so the registry
+      // fallback still runs.
+      let serviceTokenAddress: string | undefined
+      try {
+        serviceTokenAddress = liveTokenService.tokenAddress?.toString()
+      } catch {
+        serviceTokenAddress = undefined
+      }
+      const tokenAddress =
+        serviceTokenAddress ??
+        (await ContractService.getInstance().getContractAddress("assertedToken"))?.toString()
+      if (!tokenAddress) throw new Error("Token address unavailable")
+
       const tokenInTx = {
-        address: boldAsset.address,
-        name: boldAsset.name,
-        symbol: boldAsset.symbol,
-        decimals: boldAsset.decimals,
-        logo: boldAsset.logo,
+        address: tokenAddress,
+        name: bold.name,
+        symbol: bold.symbol,
+        decimals: bold.decimals,
+        logo: bold.logo,
         amount: parseFloat(enteredAmount),
-        price: boldAsset.price,
+        price: bold.price,
       }
 
       // Synth row MUST exist before sendToken dispatches so the bridge in
@@ -886,10 +939,10 @@ export function usePaymentFlow({
       }
 
       const tokenSDK: TokenSDK = {
-        address: boldAsset.address,
-        name: boldAsset.name,
-        symbol: boldAsset.symbol,
-        decimals: boldAsset.decimals,
+        address: tokenAddress,
+        name: bold.name,
+        symbol: bold.symbol,
+        decimals: bold.decimals,
       }
 
       // AWAIT sendToken so the modal stays mounted through prove + submit
@@ -904,7 +957,7 @@ export function usePaymentFlow({
       // can throw the MARKED AbortError on a fresh Cancel tap. The catch
       // below discriminates via `isPaylinkPreDispatchAbortError` and owns
       // the synth-row terminalize.
-      const result = await sendToken(tokenSDK, recipientAddress, enteredAmount, {
+      const result = await liveSendToken(tokenSDK, recipientAddress, enteredAmount, {
         operationId,
         isCancelled: () => confirmInFlightAttemptRef.current !== attemptId,
         // Lazy-start: run the speculative leg behind the confirm gate and keep
@@ -983,7 +1036,7 @@ export function usePaymentFlow({
           // attempts retry on the next foreground resume. Cold-launch
           // mount race falls back to the fire-and-forget path.
           const accountAddress = (
-            obsidionAccount?.getAddress?.() as { toString?: () => string } | undefined
+            liveAccount?.getAddress?.() as { toString?: () => string } | undefined
           )?.toString?.()
           const queue = peekBroadcastQueue() ?? undefined
           broadcastSendResult({
@@ -995,9 +1048,9 @@ export function usePaymentFlow({
               amount: sentAmount,
             },
             token: {
-              address: boldAsset.address,
-              symbol: boldAsset.symbol,
-              decimals: boldAsset.decimals,
+              address: tokenAddress,
+              symbol: bold.symbol,
+              decimals: bold.decimals,
             },
             networkId: rollupAddress ?? "",
             queue,
@@ -1201,17 +1254,11 @@ export function usePaymentFlow({
       confirmContextRef.current = null
     }
   }, [
-    boldAsset,
-    obsidionAccount,
-    tokenService,
     flowContact,
     enteredAmount,
     rollupAddress,
-    sendToken,
     onSendComplete,
     refreshTransactions,
-    // `wallet?.node` is read inside the early-broadcast branch.
-    wallet,
     transferBroadcaster,
     requestBroadcaster,
     settleConfirmed,
@@ -1222,7 +1269,7 @@ export function usePaymentFlow({
   // `useLazyPrepare` and wired here (render-phase) rather than passed as a
   // constructor arg. The hook reads the latest runner via its own ref, so the
   // prepare effect never depends on `startSend`'s churning identity (its deps
-  // include `boldAsset`, whose object identity changes on every balance refresh).
+  // include `flowContact`, whose object identity churns on refreshes).
   registerRunPrepare(startSend)
 
   // ─── Confirm tap ─────────────────────────────────────────────────────────
@@ -1243,30 +1290,29 @@ export function usePaymentFlow({
   // the speculative prepare on leaving "confirm" (dismiss → "amount"; or
   // confirm → "sending", where teardown no-ops because phase is "confirmed")
   // and on unmount.
-  // Stable primitives the prepare effect keys on. `boldAsset` (a fresh object
-  // from a [assets] memo) and `flowContact` churn identity on balance refreshes,
-  // but only their address/tag are load-bearing here — depending on the stable
-  // strings keeps the single-flight fingerprint from being re-armed by
-  // incidental re-renders.
-  const boldAddress = boldAsset?.address
+  // Stable primitive the prepare effect keys on. `flowContact` churns identity
+  // on refreshes, but only its tag is load-bearing here — depending on the
+  // stable string keeps the single-flight fingerprint from being re-armed by
+  // incidental re-renders. The asset component of the fingerprint is the
+  // constant "BOLD" (single-asset wallet), so a slow balance fetch never
+  // blocks or re-arms speculation.
   const contactTag = flowContact?.tag
 
   useEffect(() => {
     if (flowMode !== "send" || flowStep !== "confirm") return
-    if (!boldAddress || !obsidionAccount || !tokenService || !contactTag) return
+    if (!obsidionAccount || !tokenService || !contactTag) return
     // Don't speculate while a prior send is still in flight / draining — mirrors
     // startSend's own double-tap/drain guard. Without this, the effect could set
     // a "speculative" gate that startSend then refuses to start, hanging the
     // Confirm tap that later resolves that dead gate.
     if (confirmInFlightRef.current || confirmContextRef.current !== null) return
-    armPrepare(fingerprint(contactTag, enteredAmount, boldAddress))
+    armPrepare(fingerprint(contactTag, enteredAmount, "BOLD"))
     return () => {
       teardownPrepare("left-confirm")
     }
   }, [
     flowMode,
     flowStep,
-    boldAddress,
     obsidionAccount,
     tokenService,
     contactTag,
@@ -1569,6 +1615,10 @@ export function usePaymentFlow({
     mode: flowMode,
     step: flowStep,
     balance,
+    // Assets-fetch completion, not `!!boldAsset`: a genuine $0 account never
+    // has a boldAsset (zero balances are filtered out) but must still see the
+    // insufficient-funds message instead of a silently disabled CTA.
+    balanceLoaded: assetsLoaded,
     errorMessage: flowError,
     provingStage,
     provingElapsed,

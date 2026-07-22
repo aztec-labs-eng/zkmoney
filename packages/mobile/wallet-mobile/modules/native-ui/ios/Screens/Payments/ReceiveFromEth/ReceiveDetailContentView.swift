@@ -51,7 +51,7 @@ struct ReceiveDetailContentView: View {
     vm.status = "pending"
     vm.statusRemaining = "3 minutes..."
     vm.amount = "$100"
-    vm.fromAddress = "0x4a88F2(...)0E3d6A9f"
+    vm.fromAddress = "0x4a88F2...0E3d6A9f"
     vm.dateText = "Today, 14:32"
     return ReceiveDetailContentView(viewModel: vm, onClose: {})
 }
@@ -61,7 +61,7 @@ struct ReceiveDetailContentView: View {
     vm.visible = true
     vm.status = "completed"
     vm.amount = "$100"
-    vm.fromAddress = "0x4a88F2(...)0E3d6A9f"
+    vm.fromAddress = "0x4a88F2...0E3d6A9f"
     vm.dateText = "Today, 14:32"
     return ReceiveDetailContentView(viewModel: vm, onClose: {})
 }

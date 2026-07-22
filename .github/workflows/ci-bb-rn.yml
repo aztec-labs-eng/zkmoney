@@ -5,6 +5,7 @@ name: CI — bb-rn.js parity (iOS simulator)
 # negative glob (`!**/*.md`) so README-only edits in scope dirs don't trigger.
 on:
   push:
+    branches: [main, alpha, next]
     paths:
       - "packages/mobile/aztec/bb-rn.js/**"
       - "packages/mobile/bb-rn-tester/**"

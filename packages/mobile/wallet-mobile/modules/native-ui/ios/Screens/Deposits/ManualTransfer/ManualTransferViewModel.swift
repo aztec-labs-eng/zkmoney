@@ -4,7 +4,7 @@ class ManualTransferViewModel: ObservableObject {
     @Published var visible: Bool = false
     @Published var depositAddress: String = ""
     @Published var tokenSymbol: String = "BOLD"
-    @Published var networkName: String = "Ethereum (ERC20)"
+    @Published var networkName: String = "Ethereum"
     @Published var tokenLogoUrl: String?
     @Published var isGenerating: Bool = false
     /// Full string the QR should encode. Built in React as an EIP-681 URI so

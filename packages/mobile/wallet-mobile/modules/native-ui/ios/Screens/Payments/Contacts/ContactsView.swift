@@ -363,9 +363,9 @@ struct ContactsView: View {
                 ))
 
                 VStack(alignment: .leading, spacing: 4) {
-                    TitleGradientText(
+                    TitleText(
                         text: "Looking up @\(trimmedQuery)…",
-                        font: .system(size: 16, weight: .medium)
+                        font: .appCardTitleMedium
                     )
                     Text("Checking if the tag is registered")
                         .font(.appCaption)
@@ -413,11 +413,11 @@ struct ContactsView: View {
                     ))
 
                     VStack(alignment: .leading, spacing: 4) {
-                        TitleGradientText(
+                        TitleText(
                             text: isSaving
                                 ? "Adding @\(trimmedQuery)…"
                                 : "Add @\(trimmedQuery) as a new contact",
-                            font: .system(size: 16, weight: .medium)
+                            font: .appCardTitleMedium
                         )
                         Text(isSaving ? "Saving" : "Tag verified — tap to add")
                             .font(.appCaption)
@@ -469,7 +469,7 @@ struct ContactsView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("No user found for @\(trimmedQuery)")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.appCardTitleMedium)
                         .foregroundColor(.white)
                     Text("Double-check the tag and try again")
                         .font(.appCaption)

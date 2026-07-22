@@ -66,14 +66,34 @@ export const useAsset = (options?: UseAssetOptions) => {
   const [assets, setAssets] = useState<Asset[] | null>(null)
   const [assetsLoading, setAssetsLoading] = useState(false)
 
+  // Bumped when TokenService init fails so the effect below retries —
+  // otherwise a rejected `TokenService.create` leaves `tokenService` null
+  // forever (the effect deps never change again). Retries back off
+  // exponentially (4s doubling to a 60s cap).
+  const [tokenInitRetryTick, setTokenInitRetryTick] = useState(0)
+  const retryAttemptRef = useRef(0)
+  // Latest assets for the retry path below (assets must not be an effect dep).
+  const assetsRef = useRef<Asset[] | null>(null)
+  useEffect(() => {
+    assetsRef.current = assets
+  }, [assets])
+
   // Initialize services and load global tokens
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount) return
+
+    let cancelled = false
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
 
     const initializeTokenService = async () => {
       if (tokenService) {
         if (!tokenService.account.getAddress().equals(obsidionAccount.getAddress())) {
           await tokenService.setAccount(obsidionAccount)
+        }
+        // A prior init attempt can fail after the service was created (address
+        // resolution, first load); retry ticks re-drive the load until assets land.
+        if (tokenInitRetryTick > 0 && assetsRef.current === null) {
+          loadAssets({ skipLocal: true, bypassLoadingCheck: true, tokenService })
         }
       } else {
         // TokenService is single-asset (the consolidated assertedToken) —
@@ -122,7 +142,22 @@ export const useAsset = (options?: UseAssetOptions) => {
     }
 
     initializeTokenService()
-  }, [obsidionWallet, tokenService, obsidionAccount])
+      .then(() => {
+        retryAttemptRef.current = 0
+      })
+      .catch((err) => {
+        if (cancelled) return
+        const delay = Math.min(4000 * 2 ** retryAttemptRef.current, 60_000)
+        retryAttemptRef.current += 1
+        logger.warn(`[useAsset] token service init failed; retrying in ${delay / 1000}s:`, err)
+        retryTimer = setTimeout(() => setTokenInitRetryTick((t) => t + 1), delay)
+      })
+
+    return () => {
+      cancelled = true
+      if (retryTimer) clearTimeout(retryTimer)
+    }
+  }, [obsidionWallet, tokenService, obsidionAccount, tokenInitRetryTick])
 
   // Background-connect the TEE signer once a `TokenService` is in place.
   //
@@ -615,7 +650,8 @@ export const useAsset = (options?: UseAssetOptions) => {
       setAssets(assetsWithBalances)
     } catch (error: any) {
       logger.error("Error loading assets:", error)
-      setAssets([])
+      // Keep the last known assets: fabricating an empty list here would read
+      // as a genuine $0 balance downstream (send gating, Home balance).
       setAssetsLoading(false)
     }
   }
