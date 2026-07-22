@@ -15,6 +15,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { TxHash } from "@aztec/stdlib/tx"
+import { deriveKeys } from "@aztec/stdlib/keys"
 // Unmocked on purpose: the expected claim nullifier is recomputed with the REAL oxide hash, so a
 // runtime that derives it from the wrong preimage fails here instead of passing a length check.
 import { computeClaimMessageHash, computeClaimMessageNullifier } from "@oxide/oxide-lib/hash.js"
@@ -47,6 +49,13 @@ const fakePortal = {
 // Answer of the frozen-tree claim-nullifier lookup: a witness means the deposit was claimed on
 // L2 before the freeze (benign), undefined means it never was.
 let claimWitness: unknown = undefined
+let accountBalance = 0n
+let syncedNotes: unknown[] = []
+const withdrawSimulation = vi.fn(async () => {
+  throw new Error("No L1 to L2 message found for message hash 0xstale")
+})
+const syncContractNotes = vi.fn(async () => syncedNotes)
+const accountNullifierKey = (await deriveKeys(new Fr(0x424242n))).masterNullifierHidingKey
 
 const fakeNode = {
   getBlockNumber: async () => 42,
@@ -59,6 +68,7 @@ const fakeNode = {
   getCheckpoints: async () => [],
   getContract: async () => ({ address: tokenAddress }),
   getNullifierMembershipWitness: async () => claimWitness,
+  getTxEffect: async () => ({ l2BlockNumber: 40 }),
 }
 
 // The oxide refund-request builder's output, wrapped verbatim by the runtime's
@@ -85,19 +95,23 @@ vi.mock("@aztec/aztec.js/contracts", () => ({
   Contract: {
     at: async () => ({
       address: tokenAddress,
-      // Zero balance: the account unit enumerates empty, leaving deposits the only units.
-      methods: { balance_of_private: () => ({ simulate: async () => ({ result: 0n }) }) },
+      methods: {
+        balance_of_private: () => ({ simulate: async () => ({ result: accountBalance }) }),
+        withdraw: () => ({ with: () => ({ simulate: withdrawSimulation }) }),
+      },
     }),
   },
 }))
 vi.mock("@obsidion/contracts", () => ({ NodeContractServiceStorage: class {} }))
 vi.mock("@obsidion/sdk-impl-v4", () => {
   const wallet = {
-    pxe: { registerContract: async () => {} },
+    pxe: { registerContract: async () => {}, syncContractNotes },
     createObsidionAccount: async () => ({
       getAddress: () => accountAddress,
       getCompleteAddress: () => ({}),
-      makeSpendMetadataResolver: async () => async () => ({}),
+      makeSpendMetadataResolver: async () => async () => ({
+        masterNullifierHidingKey: accountNullifierKey,
+      }),
     }),
   }
   return {
@@ -201,8 +215,51 @@ describe("v4 exit runtime — deposit units", () => {
   beforeEach(() => {
     spentNullifiers = new Set()
     claimWitness = undefined
+    accountBalance = 0n
+    syncedNotes = []
+    withdrawSimulation.mockClear()
+    syncContractNotes.mockClear()
     buildFrozenDeposit.mockClear()
     buildUnprocessedDeposit.mockClear()
+  })
+
+  it("does not let a stale unclaimed-deposit capsule block independent exit units", async () => {
+    accountBalance = 1500n
+    const runtime = await boot([DEPOSITS[0]])
+
+    await expect(runtime.enumerateFrozenNotes()).resolves.toEqual({
+      noteCount: 1,
+      totalAmount: "1500",
+    })
+    expect(syncContractNotes).toHaveBeenCalledWith(tokenAddress, [accountAddress], {
+      owner: accountAddress,
+    })
+    expect(withdrawSimulation).not.toHaveBeenCalled()
+  })
+
+  it("enumerates settled account notes directly from the PXE note store", async () => {
+    syncedNotes = [
+      {
+        owner: accountAddress,
+        note: {
+          items: [new Fr(700), new Fr(2), new Fr(11), new Fr(12), new Fr(13), new Fr(14)],
+        },
+        storageSlot: new Fr(7),
+        noteNonce: new Fr(99),
+        noteHash: new Fr(555),
+        txHash: TxHash.fromField(new Fr(123)),
+      },
+    ]
+    const runtime = await boot([])
+
+    await expect(runtime.enumerateFrozenNotes()).resolves.toEqual({
+      noteCount: 1,
+      totalAmount: "700",
+    })
+    await expect(runtime.unitOutcomes()).resolves.toContainEqual(
+      expect.objectContaining({ key: "account", outcome: "exited", amount: "700" }),
+    )
+    expect(withdrawSimulation).not.toHaveBeenCalled()
   })
 
   it("materializes one exit unit per deposit candidate", async () => {
@@ -270,7 +327,9 @@ describe("v4 exit runtime — deposit units", () => {
   })
 
   it("falls back to the unprocessed flavor when the message has no membership witness", async () => {
-    buildFrozenDeposit.mockRejectedValueOnce(new Error("No L1->L2 membership witness for message"))
+    buildFrozenDeposit.mockRejectedValueOnce(
+      new Error("No L1 to L2 message found for message hash 0x0063"),
+    )
     const runtime = await boot([DEPOSITS[0]])
 
     const payload = await runtime.nextExitPayload({ l1Recipient: L1_RECIPIENT })

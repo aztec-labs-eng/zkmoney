@@ -20,7 +20,7 @@
 import { createLogger } from "@aztec/foundation/log"
 import { makeFetch } from "@aztec/foundation/json-rpc/client"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -37,15 +37,13 @@ import {
   buildProcessRefundUnprocessedDepositRequest,
 } from "@oxide/oxide-client/atlatl/process_refund_requests.js"
 import * as frozenNotesApi from "@oxide/oxide-client/frozen_notes.js"
-import { buildSeedCapsule } from "@oxide/oxide-client/capsules.js"
-import { collectTokenEffects } from "@oxide/oxide-client/token_operations_collector.js"
 import {
   computeNoteNullifier,
   computeClaimMessageHash,
   computeClaimMessageNullifier,
 } from "@oxide/oxide-lib/hash.js"
 import { deriveKeys } from "@aztec/stdlib/keys"
-import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import { MAX_FROZEN_NOTES_PER_REFUND } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import {
   ObsidionWallet,
   ObsidionAlphaTestWallet,
@@ -132,51 +130,6 @@ function makeWitnessCachingFetch(cache) {
 // Mirror of aztec-nr NoteStage::SETTLED — any note read out of the note store lives in the tree.
 const NOTE_STAGE_SETTLED = 3
 
-/**
- * Enumerate the candidate frozen notes for this owner and compute each note's
- * siloed nullifier — BEFORE any spent-filter. The candidate set is a pure read of
- * the frozen L2 state (the on-chain refund does not mutate the frozen rollup), so
- * it is stable across app restarts and survives a landed refund. This is the set
- * the landed-check reads: after a refund lands the refundable set is empty, but the
- * candidate nullifiers still exist and their spentness is the landed signal.
- *
- * Cap-aware, matching oxide-client's getRefundableFrozenNotes intent: the stock
- * helper simulates withdraw(FULL balance) and the withdraw circuit asserts
- * amount <= TX_AMOUNT_CAP, so a balance above the cap never enumerates. Chunk to
- * min(balance, cap); the refund itself is uncapped and spends whole notes.
- */
-async function enumerateCandidateNotes(contract, owner, resolveSpendMetadata) {
-  const balance = (await contract.methods.balance_of_private(owner).simulate({ from: owner })).result
-  if (balance === 0n) return []
-  const amount = balance > TX_AMOUNT_CAP ? TX_AMOUNT_CAP : balance
-  if (amount < balance) {
-    console.log(
-      `[v4exit] balance ${balance} exceeds the per-tx cap ${TX_AMOUNT_CAP} — enumerating a capped chunk (exit takes multiple rounds)`,
-    )
-  }
-  const seedCapsule = buildSeedCapsule(contract.address)
-  // Recipient doesn't affect note selection; withdraw only rejects zero.
-  const arbitraryRecipient = EthAddress.fromNumber(1)
-  const simulation = await contract.methods
-    .withdraw(owner, arbitraryRecipient, amount, 0n, 0n)
-    .with({ capsules: [seedCapsule] })
-    .simulate({ from: owner })
-  console.log("[v4exit] collecting token effects…")
-  // Simulator is shared ACVMRNSimulator (nightly Fr). v4 collectTokenEffects'
-  // AztecAddress.fromFieldUnsafe rejects foreign Fr (instanceof BaseField).
-  // Re-mint into this realm. Requires @oxide/* to resolve into generations/v4
-  // (wildcard exports) — otherwise collector stays on nightly Fr too and remint
-  // still fails.
-  console.log(`[v4exit] re-minting ${simulation.offchainEffects.length} offchain effects into the v4 realm`)
-  const effects = simulation.offchainEffects.map((e) => ({
-    contractAddress: AztecAddress.fromString(e.contractAddress.toString()),
-    data: e.data.map((d) => Fr.fromString(d.toString())),
-  }))
-  const notes = collectTokenEffects(contract.address, effects).nullifiedNotes
-  console.log(`[v4exit] ${notes.length} nullified-note candidates; computing nullifiers…`)
-  return withNullifiers(notes, contract.address, resolveSpendMetadata)
-}
-
 /** Pair each NullificationEffectData with its siloed nullifier via the owner's resolver. */
 async function withNullifiers(notes, tokenAddress, resolveSpendMetadata) {
   return Promise.all(
@@ -200,24 +153,25 @@ async function withNullifiers(notes, tokenAddress, resolveSpendMetadata) {
 }
 
 /**
- * Discover an unclaimed paylink's escrowed AssertedToken note(s) straight from the PXE
- * note store and reconstruct the NullificationEffectData the refund proof consumes —
- * WITHOUT simulating a spend (a paylink has no account entrypoint to simulate through).
+ * Discover an owner's AssertedToken note(s) straight from the PXE note store and reconstruct
+ * the NullificationEffectData the refund proof consumes — WITHOUT simulating a spend. Besides
+ * working for paylinks, this keeps account-note enumeration separate from lazy-claim deposit
+ * capsules, which `balance_of_private` and `withdraw` deliberately include.
  * Inlined from packages/sdk/src/services/paylink/paylinkEscrowNotes.ts (the v5-tree
  * adapter, not present in the v4 snapshot) — keep the two in step. Packed AssertedNote
  * items: [0] amount [1] randomness [2..5] K1 signature {sLo,sHi,rLo,rHi}. Realm-free
  * mirror of the field mapping: wallet-mobile v4ProverRuntime.noteDaoToNullificationEffectFields.
  */
-async function discoverEscrowNotes(pxe, tokenAddress, paylinkAddress, scopes) {
+async function discoverOwnerNotes(pxe, tokenAddress, owner, scopes) {
   if (typeof pxe.syncContractNotes !== "function") {
     throw new Error(
       "v4 exit: PXE.syncContractNotes is missing — the v4 snapshot's pxe patch was not applied",
     )
   }
-  const daos = await pxe.syncContractNotes(tokenAddress, scopes, { owner: paylinkAddress })
-  const escrow = daos.filter((d) => d.owner.equals(paylinkAddress))
+  const daos = await pxe.syncContractNotes(tokenAddress, scopes, { owner })
+  const owned = daos.filter((d) => d.owner.equals(owner))
   const notes = await Promise.all(
-    escrow.map(async (dao) => {
+    owned.map(async (dao) => {
       const items = dao.note.items
       if (items.length < 6) {
         throw new Error(`v4 exit: expected >=6 packed AssertedNote fields, got ${items.length}`)
@@ -238,7 +192,7 @@ async function discoverEscrowNotes(pxe, tokenAddress, paylinkAddress, scopes) {
       }
     }),
   )
-  // A fully-claimed/spent escrow has no active notes; a zero-amount note can't be exited.
+  // A spent owner has no active notes; a zero-amount note can't be exited.
   return notes.filter((n) => n.amount.toBigInt() > 0n)
 }
 
@@ -474,7 +428,7 @@ export async function createV4ExitRuntime(args) {
       step = "register"
       await registerPaylinkContractWithKeys({ wallet, instance, artifact, keyMaterial })
       step = "discover"
-      const escrowNotes = await discoverEscrowNotes(wallet.pxe, token.address, instance.address, [
+      const escrowNotes = await discoverOwnerNotes(wallet.pxe, token.address, instance.address, [
         instance.address,
         account.getAddress(),
       ])
@@ -611,7 +565,11 @@ export async function createV4ExitRuntime(args) {
     try {
       value = await buildProcessRefundFrozenDepositRequest(ctx, { ...common, messageKey: d.messageKey })
     } catch (err) {
-      if (!/No L1->L2 membership witness/.test(String(err?.message ?? ""))) {
+      if (
+        !/No L1(?:->L2 membership witness| to L2 message found)/.test(
+          String(err?.message ?? ""),
+        )
+      ) {
         return maskDeposit(unit, err)
       }
       console.log(`[v4exit] deposit ${unit.key}: message unabsorbed at the anchor — unprocessed flavor`)
@@ -647,9 +605,14 @@ export async function createV4ExitRuntime(args) {
   // it must not abort the account exit or sibling escrows (same skip-not-fail philosophy
   // as the front-core decode gate). A prove/submit failure later still fails the record.
   async function runEnumeration() {
-    const accountCandidates = await enumerateCandidateNotes(
-      token,
-      account.getAddress(),
+    const accountOwner = account.getAddress()
+    const accountNotes = await discoverOwnerNotes(wallet.pxe, token.address, accountOwner, [
+      accountOwner,
+    ])
+    console.log(`[v4exit] account unit: ${accountNotes.length} note(s) discovered`)
+    const accountCandidates = await withNullifiers(
+      accountNotes,
+      token.address,
       resolveSpendMetadata,
     )
     const built = [
@@ -948,7 +911,7 @@ export async function createV4ExitRuntime(args) {
     },
 
     async enumerateFrozenNotes() {
-      console.log("[v4exit] enumerating exit units (withdraw simulation — may prompt auth)…")
+      console.log("[v4exit] enumerating exit units…")
       const all = await runEnumeration()
       // A deposit counts as one exitable item: classification comes later, so an unclassified
       // deposit must still make a deposits-only round look like work to do.

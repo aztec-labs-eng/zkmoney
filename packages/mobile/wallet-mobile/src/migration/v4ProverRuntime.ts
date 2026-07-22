@@ -162,9 +162,10 @@ export function depositOutcomeReason(
 
 /**
  * Mirror of `exitRuntime.js`'s deposit build-failure routing (KTD2): a missing L1->L2
- * membership witness at the freeze anchor falls back to the unprocessed flavor; the
- * positive claim-nullifier evidence is authoritative regardless of the builder's wording; without
- * that evidence the failure is transient (masked empty; the host counts an attempt and
+ * membership witness at the freeze anchor — whether reported by the builder or native oracle —
+ * falls back to the unprocessed flavor. Positive claim-nullifier evidence remains authoritative
+ * regardless of the builder's wording. Without that evidence the failure is transient (masked
+ * empty; the host counts an attempt and
  * terminalizes for retry). Checked in this order so the frozen-history membership miss still
  * selects the unprocessed avenue before the already-claimed classification.
  *
@@ -177,7 +178,9 @@ export function classifyDepositBuildFailure(
   rawMessage: string,
   claimNullifierConfirmed = false,
 ): DepositBuildFailureClass {
-  if (/No L1->L2 membership witness/.test(rawMessage)) return "fallback-unprocessed"
+  if (/No L1(?:->L2 membership witness| to L2 message found)/.test(rawMessage)) {
+    return "fallback-unprocessed"
+  }
   if (claimNullifierConfirmed) return "already-claimed"
   return "transient"
 }

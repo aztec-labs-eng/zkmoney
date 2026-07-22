@@ -11,7 +11,7 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import { encodePacked, keccak256, type Hex } from "viem"
 import { NO_WAIT } from "@aztec/aztec.js/contracts"
 import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { SIPABroadcasterContract } from "@obsidion/sdk"
+import { ContractService, DEFAULT_CONTRACTS, SIPABroadcasterContract } from "@obsidion/sdk"
 
 import type { MobileV4ExitPayload } from "./v4StackDeps"
 import { getGenerationSipaBroadcasterArtifact } from "../platform/oxide/sipaBroadcasterArtifact"
@@ -88,6 +88,19 @@ export function computeOperationId(payload: {
   )
 }
 
+/**
+ * The fee payer must be in the PXE before `entrypoint_setup` simulates. Boot's initFPC
+ * registration is best-effort (failures are warns), so re-assert here — idempotent when
+ * already registered. Sponsor FPC is optional fallback fee infra; its failure never blocks.
+ */
+async function ensureFeeContractsRegistered(): Promise<void> {
+  const contractService = ContractService.getInstance()
+  await contractService.registerContractWithName(DEFAULT_CONTRACTS.obsidionFPC)
+  await contractService
+    .registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
+    .catch((err) => console.warn("v4 exit: sponsor FPC registration failed (continuing):", err))
+}
+
 /** Register the broadcaster in the PXE. `at()` is a pure wrapper — it registers nothing. */
 async function registerBroadcaster(
   deps: BroadcastExitOperationDeps,
@@ -127,6 +140,7 @@ export async function broadcastExitOperation(
   }
 
   return withCanonicalToolchainLease(async () => {
+    await ensureFeeContractsRegistered()
     const broadcaster = await registerBroadcaster(
       deps,
       AztecAddress.fromStringUnsafe(deps.broadcasterAddress),

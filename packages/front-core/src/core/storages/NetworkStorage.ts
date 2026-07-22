@@ -96,8 +96,8 @@ export class NetworkStorage {
         description: "Official Aztec Testnet",
         id: "",
         type: Network.TESTNET,
-        nodeUrl: DEFAULT_TESTNET_NODE_URL,
-        l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
+        nodeUrl: config.nodeUrl ?? DEFAULT_TESTNET_NODE_URL,
+        l1RpcUrl: config.l1RpcUrl ?? DEFAULT_TESTNET_L1_RPC_URL,
         current: config.activeNetwork === Network.TESTNET,
       },
       {

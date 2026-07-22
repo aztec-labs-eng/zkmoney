@@ -369,6 +369,14 @@ describe("classifyDepositBuildFailure (KTD2)", () => {
     ).toBe("fallback-unprocessed")
   })
 
+  it("routes the native oracle's missing-message wording to the unprocessed fallback", () => {
+    expect(
+      classifyDepositBuildFailure(
+        "No L1 to L2 message found for message hash 0x0063056303df201ffe229dc5310159b9",
+      ),
+    ).toBe("fallback-unprocessed")
+  })
+
   it("classifies known builder failures as already-claimed once nullifier evidence is confirmed", () => {
     expect(
       classifyDepositBuildFailure(
