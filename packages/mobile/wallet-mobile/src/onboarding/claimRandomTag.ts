@@ -1,9 +1,16 @@
-/** Outcome of a single tag-registration attempt driven by `claimRandomTag`. */
+/**
+ * Outcome of a single tag-registration attempt driven by `claimRandomTag`. `submitted` is the
+ * async session's SUCCESS terminal — the tag is claimed optimistically and the resume driver
+ * carries it to confirmation; it must never trigger a random-tag retry.
+ */
 export type OnboardingTagRegistrationResult =
   | { status: "registered"; tag: string }
+  | { status: "submitted"; tag: string }
   | { status: "taken" }
 
-export type ClaimRandomTagResult = { status: "registered"; tag: string } | { status: "exhausted" }
+export type ClaimRandomTagResult =
+  | { status: "registered" | "submitted"; tag: string }
+  | { status: "exhausted" }
 
 interface ClaimRandomTagArgs {
   /** The tag already shown to the user on the welcome screen — tried first. */
@@ -63,7 +70,7 @@ export async function claimRandomTag({
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const tag = attempt === 0 ? preferredTag : generateTag()
     const result = await register(tag)
-    if (result.status === "registered") {
+    if (result.status === "registered" || result.status === "submitted") {
       return result
     }
   }

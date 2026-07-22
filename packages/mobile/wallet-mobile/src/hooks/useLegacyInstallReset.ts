@@ -115,17 +115,23 @@ export function useLegacyInstallReset(): void {
             // the discarded tag straight back from the identity map).
             await recordPasskeyIdentityMapping({ l2Address, usertag: "" })
           },
-          claimFreshTag: (preferredTag) =>
-            claimRandomTag({
+          claimFreshTag: async (preferredTag) => {
+            const result = await claimRandomTag({
               preferredTag: preferredTag ?? generateRandomTag(),
               register: async (tag) => {
-                const result = await registerOxideAccount(tag, obsidionAccount)
-                return result.status === "registered"
-                  ? { status: "registered" as const, tag }
-                  : { status: "taken" as const }
+                const outcome = await registerOxideAccount(tag, obsidionAccount)
+                if (outcome.status === "registered") return { status: "registered" as const, tag }
+                if (outcome.status === "submitted") return { status: "submitted" as const, tag }
+                return { status: "taken" as const }
               },
               generateTag: generateRandomTag,
-            }),
+            })
+            // The reset marker only distinguishes claimed vs exhausted; an optimistic
+            // submission IS a claim (the resume driver confirms it).
+            return result.status === "exhausted"
+              ? result
+              : { status: "registered" as const, tag: result.tag }
+          },
           persistTag: async (tag) => {
             await recordCurrentWalletIdentityTag({ l2Address, tag })
             await recordPasskeyIdentityMapping({ l2Address, usertag: tag })

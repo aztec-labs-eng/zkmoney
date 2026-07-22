@@ -54,11 +54,33 @@ export interface SponsorResponse {
 export interface DeployResponse {
   account: Hex
   deployed: boolean
+  /** Async mode: the deploy tx is submitted, not yet mined. Absent on a legacy-shaped response. */
+  pending?: boolean
+  txHash?: Hex
 }
 
 export interface BundleResponse {
-  success: boolean
-  transactionHash?: Hex
+  success?: boolean
+  txHash?: Hex
+  /** Async mode (202): submitted, receipt not awaited. Absent on a legacy-shaped response. */
+  pending?: boolean
+  [k: string]: unknown
+}
+
+export interface StatusResponse {
+  deployed: boolean
+  registered: boolean
+  /**
+   * Whether the account-service's own RPC still knows the queried deploy tx. Present only when
+   * `status` was called with `deployTx`; `false` means the submitter's mempool dropped it.
+   */
+  deployTxKnown?: boolean
+}
+
+export interface BundlerInfoResponse {
+  bundlerEOA: Hex
+  /** Build sponsored ops with gasFees at/above this; the sponsor rejects below it. */
+  userOpGasFeesFloor?: { maxFeePerGas: string; maxPriorityFeePerGas: string }
   [k: string]: unknown
 }
 
@@ -108,7 +130,13 @@ export function deployCanonicalHash(body: DeployArgs): Hex {
 
 /** A typed error carrying the server status so callers can branch (409/502/503). */
 export class AccountServiceError extends Error {
-  constructor(readonly status: number, message: string, readonly body?: unknown) {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly body?: unknown,
+    /** Parsed `Retry-After` seconds (429/503), so callers back off for at least as long as the server asked. */
+    readonly retryAfterSec?: number,
+  ) {
     super(message)
     this.name = "AccountServiceError"
   }
@@ -149,9 +177,13 @@ export class AccountServiceClient {
     return this.postGated("/paymaster/sponsor", req.keyId, preimage, req)
   }
 
-  /** POST /bundler/deploy — gated; idempotent CREATE2 deploy (waits server-side), returns {account, deployed}. */
-  async deploy(req: { keyId: string } & DeployArgs): Promise<DeployResponse> {
-    const preimage = BUNDLER_DEPLOY_PREIMAGE(deployCanonicalHash(req))
+  /**
+   * POST /bundler/deploy — gated; idempotent CREATE2 deploy. `wait:false` asks for submit-only
+   * (honored only when the server has async enabled — a legacy-shaped response means the
+   * deploy completed synchronously).
+   */
+  async deploy(req: { keyId: string; wait?: boolean } & DeployArgs): Promise<DeployResponse> {
+    const preimage = BUNDLER_DEPLOY_PREIMAGE(deployCanonicalHash({ bootstrap: req.bootstrap }))
     return this.postGated("/bundler/deploy", req.keyId, preimage, req)
   }
 
@@ -160,12 +192,28 @@ export class AccountServiceClient {
     keyId: string
     userOp: UserOpJson
     userOpHash: Hex
+    wait?: boolean
   }): Promise<BundleResponse> {
     const preimage = BUNDLER_BUNDLE_PREIMAGE(req.userOpHash)
     return this.postGated("/bundler/bundle", req.keyId, preimage, {
       keyId: req.keyId,
       userOp: req.userOp,
+      ...(req.wait === undefined ? {} : { wait: req.wait }),
     })
+  }
+
+  /**
+   * GET /bundler/status — open; chain-derived registration progress (the resume poll target).
+   * Passing `deployTx` asks the service to also report `deployTxKnown` from its own (submitter's) RPC.
+   */
+  async status(req: { account: Hex; nameHash: Hex; deployTx?: Hex }): Promise<StatusResponse> {
+    const q = `account=${req.account}&nameHash=${req.nameHash}${req.deployTx ? `&deployTx=${req.deployTx}` : ""}`
+    return this.get(`/bundler/status?${q}`)
+  }
+
+  /** GET /bundler/info — open; carries the advertised userOp gasFees floor. */
+  async bundlerInfo(): Promise<BundlerInfoResponse> {
+    return this.get("/bundler/info")
   }
 
   private async postGated<T>(
@@ -191,13 +239,24 @@ export class AccountServiceClient {
       headers: { "Content-Type": "application/json", ...extraHeaders },
       body: JSON.stringify(body),
     })
+    return this.parse(res)
+  }
+
+  private async get<T>(path: string): Promise<T> {
+    const res = await fetchWithTimeout(`${this.baseUrl}${path}`, this.timeoutMs, { method: "GET" })
+    return this.parse(res)
+  }
+
+  private async parse<T>(res: Response): Promise<T> {
     if (!res.ok) {
       const body = await res.json().catch(() => ({} as Record<string, unknown>))
       const message =
         typeof body === "object" && body !== null && "error" in body
           ? String((body as { error: unknown }).error)
           : res.statusText
-      throw new AccountServiceError(res.status, message, body)
+      const retryAfterRaw = res.headers.get("Retry-After")
+      const retryAfterSec = retryAfterRaw !== null && /^\d+$/.test(retryAfterRaw) ? Number(retryAfterRaw) : undefined
+      throw new AccountServiceError(res.status, message, body, retryAfterSec)
     }
     return res.json() as Promise<T>
   }

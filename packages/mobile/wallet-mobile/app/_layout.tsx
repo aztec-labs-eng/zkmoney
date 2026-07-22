@@ -22,6 +22,7 @@ import {
   TxLifecycleService,
   TxRaceStorage,
   EncryptedStorageAdapter,
+  PendingRegistrationStore,
   PendingTxStore,
   TestAlphaAuthService,
   createOxideTeeSignerSource,
@@ -83,6 +84,7 @@ import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxReceiverDriverMount"
 import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaimReconcilerMount"
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
+import { RegistrationResumeMount } from "../src/backend/oxide/RegistrationResumeMount"
 import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
 import { RequestResultProvider } from "../src/requests/RequestResultProvider"
 import { BottomSheetProvider } from "../src/contexts/BottomSheetContext"
@@ -250,6 +252,9 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // Side effect: also construct the TxRaceStorage singleton so
           // TxLifecycleBoot picks up the same instance.
           TxRaceStorage.get(encryptedAdapter)
+          // Pending tag registration (async onboarding): encrypted — the record holds a signed
+          // sponsored op. Registered here so the onboarding session and resume driver can get().
+          void PendingRegistrationStore.get(encryptedAdapter).load()
           // Build a MasterKeyProvider that derives ovsk + tsk from the
           // unlocked MSK via the same recovery helpers used by
           // `recover_account`.
@@ -407,6 +412,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     >
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />
       <PaylinkClaimReconcilerMount />
+      <RegistrationResumeMount />
       <PendingHintPollerMount asyncStorage={asyncStorageAdapter} />
       <EnrollmentProvider>
         <FeeServiceProvider>

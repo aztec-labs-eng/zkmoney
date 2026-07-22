@@ -139,6 +139,10 @@ export const ADDRESS_REGISTRY_URL = toDeviceUrl(
 export const ACCOUNT_SERVICE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL ?? "")
 export const ACCOUNT_SERVICE_TEST_MODE =
   process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE === "true"
+// Optimistic (async) onboarding is staging-only until the driving server ships: without it an
+// app killed after signing strands its bundle. The server enforces its own
+// OXIDE_ACCOUNT_ASYNC_ENABLED gate independently of this flag.
+export const ASYNC_ONBOARDING_ENABLED = NETWORK !== "mainnet"
 // External Sepolia USDC faucet website (packages/web-faucet). Not a dev-machine
 // URL, so no toDeviceUrl. Bundled default points at the live Vercel deploy;
 // override via EXPO_PUBLIC_FAUCET_URL. The in-app "Dev faucet" row was removed

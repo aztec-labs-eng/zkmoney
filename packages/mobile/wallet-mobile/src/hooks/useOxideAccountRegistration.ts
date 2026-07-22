@@ -1,23 +1,28 @@
 /**
  * a1 gasless onboarding: register `<tag>.<ensDomain>` on oxide's Registry by
  * deploying the phone's L1 OxideAccount and landing `userSignup` gaslessly through
- * our account-service. This is the authoritative onboarding registration — the
- * caller awaits it and blocks completion on the result (failures surface as
- * mapped copy via `resolveOxideRegistrationError`). Returns the registration
- * outcome; an interrupted attempt is resumable on the next try because
- * `runOxideRegistration` re-derives the same account from the wallet secret and
- * picks up via its `readUserAddress` / `409` pre-checks.
+ * our account-service.
+ *
+ * Two modes share one deps builder:
+ *  - async (ASYNC_ONBOARDING_ENABLED): the foreground session signs everything and returns
+ *    `submitted` without waiting on any receipt; `useOxideRegistrationResume` (driven by
+ *    RegistrationResumeMount) carries the pending record to confirmation.
+ *  - sync (production until the driving server ships): `runOxideRegistration` blocks on the
+ *    result; failures surface as mapped copy via `resolveOxideRegistrationError`. An interrupted
+ *    attempt is resumable on the next try because the flow re-derives the same account from the
+ *    wallet secret.
  */
 
 import { useCallback } from "react"
 import { type Hex, type PublicClient, createPublicClient, http } from "viem"
-import { useAccountContext } from "@obsidion/front-core"
+import { PendingRegistrationStore, useAccountContext } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 
 import {
   ACCOUNT_SERVICE_TEST_MODE,
   ACCOUNT_SERVICE_URL,
+  ASYNC_ONBOARDING_ENABLED,
   L1_RPC_URL,
   NETWORK,
   OXIDE_ENV_OVERRIDE,
@@ -34,41 +39,38 @@ import {
   resolveStoredR1Key,
 } from "../platform/oxide/oxideRegistrationDeps"
 import {
+  resumeOxideRegistration,
   runOxideRegistration,
+  startOxideRegistrationSession,
+  type OxideAsyncRegistrationDeps,
   type OxideRegistrationResult,
+  type OxideResumeOutcome,
+  type OxideSessionResult,
 } from "../platform/oxide/oxideRegistration"
 
-// The bootstrap route deploys the OxideAccount and upgrades it to R1 (waiting on
-// both receipts server-side) and the paymaster sponsorship window is 180s, so a
-// single a1 HTTP call can legitimately take minutes. Size the client timeout
-// comfortably above that window so it never fires before the flow can finish.
+// The sync path waits on receipts server-side, so a single a1 HTTP call can legitimately take
+// minutes; the async path returns fast but shares the client. Keep the generous timeout.
 const A1_HTTP_TIMEOUT_MS = 240_000
 
 interface RegistrationAccount {
   getAddress(): { toString(): string }
 }
 
-export function useOxideAccountRegistration() {
+/** Builds the full async-capable deps for one attempt. Shared by register + resume. */
+function useOxideRegistrationDepsBuilder() {
   const { getSecretKey, obsidionAccount } = useAccountContext()
 
   return useCallback(
     async (
       tag: string,
-      accountOverride?: RegistrationAccount,
-    ): Promise<OxideRegistrationResult> => {
-      console.log("[OxideRegistration] start", {
-        tag,
-        accountServiceUrl: ACCOUNT_SERVICE_URL,
-        accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
-        manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
-        version: OXIDE_ENV_OVERRIDE.version,
-      })
+      opts: { accountOverride?: RegistrationAccount; l2AddressOverride?: string } = {},
+    ): Promise<OxideAsyncRegistrationDeps> => {
       if (!ACCOUNT_SERVICE_URL) throw new Error("a1 onboarding requires ACCOUNT_SERVICE_URL")
 
       const masterSecret = await getSecretKey()
       if (!masterSecret) throw new Error("a1 onboarding: secret key unavailable")
-      const account: RegistrationAccount | undefined = accountOverride ?? obsidionAccount
-      const l2Address = account?.getAddress().toString()
+      const account: RegistrationAccount | undefined = opts.accountOverride ?? obsidionAccount
+      const l2Address = opts.l2AddressOverride ?? account?.getAddress().toString()
       if (!l2Address) throw new Error("a1 onboarding: account address unavailable")
 
       // Resolve the a1 env tuple from the pinned manifest via the shared loader
@@ -115,7 +117,7 @@ export function useOxideAccountRegistration() {
 
       // The stealth scalar is deterministically re-derivable from the wallet secret
       // (deriveStealthKey), so SP-B recovers it without persistence here.
-      return runOxideRegistration({
+      return {
         tag,
         env,
         masterSecret,
@@ -124,8 +126,60 @@ export function useOxideAccountRegistration() {
         attest,
         r1Key,
         l1: createOxideL1Reader(publicClient),
-      })
+        pendingStore: PendingRegistrationStore.get(),
+      }
     },
     [getSecretKey, obsidionAccount],
   )
+}
+
+export function useOxideAccountRegistration() {
+  const buildDeps = useOxideRegistrationDepsBuilder()
+
+  return useCallback(
+    async (
+      tag: string,
+      accountOverride?: RegistrationAccount,
+    ): Promise<OxideRegistrationResult | OxideSessionResult> => {
+      console.log("[OxideRegistration] start", {
+        tag,
+        async: ASYNC_ONBOARDING_ENABLED,
+        accountServiceUrl: ACCOUNT_SERVICE_URL,
+        accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
+        manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
+        version: OXIDE_ENV_OVERRIDE.version,
+      })
+      const deps = await buildDeps(tag, { accountOverride })
+      return ASYNC_ONBOARDING_ENABLED
+        ? startOxideRegistrationSession(deps)
+        : runOxideRegistration(deps)
+    },
+    [buildDeps],
+  )
+}
+
+/**
+ * One resume tick over the pending record (no-op when none is open). The record pins the
+ * l2Address so a re-sign reproduces the exact op the grant fingerprinted. `force` (a user-tapped
+ * retry) bypasses the backoff gate; the background poller omits it.
+ */
+export function useOxideRegistrationResume() {
+  const buildDeps = useOxideRegistrationDepsBuilder()
+
+  return useCallback(async (opts: { force?: boolean } = {}): Promise<OxideResumeOutcome> => {
+    const record = PendingRegistrationStore.get().current()
+    if (!record) return "idle"
+    // Honor a pending backoff before paying for the deps build (manifest fetch + L1 reads) — a
+    // background tick during the backoff window must not hit those every 5s. A forced retry skips it.
+    if (!opts.force && record.nextAttemptAt !== undefined && Date.now() < record.nextAttemptAt) {
+      return "pending"
+    }
+    const deps = await buildDeps(record.tag, { l2AddressOverride: record.l2Address })
+    // Pin the record `deps` were built for; a resume queued behind another must not drive a
+    // different registration that became current while it waited (stale masterSecret/l2Address).
+    return resumeOxideRegistration(deps, {
+      ...opts,
+      expectedRecord: { account: record.account, nameHash: record.nameHash },
+    })
+  }, [buildDeps])
 }

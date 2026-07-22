@@ -182,9 +182,11 @@ export default function OnboardingScreen() {
           preferredTag: tagToClaim,
           register: async (tag) => {
             const outcome = await registerOxideAccount(tag, freshAccount)
-            return outcome.status === "registered"
-              ? { status: "registered" as const, tag }
-              : { status: "taken" as const }
+            // `submitted` is the async session's success terminal — the tag is claimed
+            // optimistically and the resume driver confirms it; never retry a new tag on it.
+            if (outcome.status === "registered") return { status: "registered" as const, tag }
+            if (outcome.status === "submitted") return { status: "submitted" as const, tag }
+            return { status: "taken" as const }
           },
           generateTag: generateRandomTag,
         })
