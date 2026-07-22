@@ -387,14 +387,14 @@ export const GENERATIONS = [
     // that one yields a well-formed payload aimed at the wrong pool rather than a loud failure,
     // so check UNDERLYING() and POOL() against SSM before changing these. The harness still
     // overrides both at runtime from the migration handoff.
-    portalAddress: "0xB583e73A31D4bD3a6C5ddcdacFfD9accdEE54345",
+    portalAddress: "0x464A098BB52e5D5E2019c78D43BBAF255B2F7fD3",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Exit-flow SubsidyManager for the frozen v4 portal — a required Pool.processWithdrawals
     // argument, which the Pool rejects at zero. SSM-only in this deployment; read from
     // versions.v4.current once oxide publishes it. NOT the deposit-flow subsidyManager the
     // manifest exposes. Require PORTAL() to equal portalAddress above before pinning a
     // replacement — the address first supplied for this slot was the v5 band's.
-    exitSubsidyManager: "0x45884ac21ab244224A9D4E89Eb07a09173BcCD63",
+    exitSubsidyManager: "0xf9103D478DC61Cb41E3cFeF2845EBF14FB7fCd21",
     // Deploy sha of the staging v4 oxide cut; the exit WARNs if the live manifest drifts.
     expectedGitSha: "6e97c0bc0207ab0334734ac941165f3c76479d9b",
     bundleAsset: "exit-v4",
@@ -421,7 +421,7 @@ export const GENERATIONS = [
     portalAddress: "0x381f8c78B2A8EE4c4917db0a2D771A04f4F549cE",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Deploy sha of the staging v5 oxide cut (drift-WARN comparator when v5 is the active band).
-    expectedGitSha: "0x5f3DAeE3298778bD385121817E2F241E873abAB1",
+    expectedGitSha: "34db3667568ed726c194b2d1579b8efca285a003",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
     services: {
