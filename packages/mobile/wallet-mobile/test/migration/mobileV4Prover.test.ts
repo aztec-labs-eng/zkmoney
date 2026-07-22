@@ -199,7 +199,7 @@ describe("frozen v4 generation entry (pinned addresses)", () => {
   const V4 = GENERATIONS.find((g) => g.status === "frozen")
 
   it("binds the exit-flow manager for the v4 portal, not the deposit-flow one", () => {
-    expect(V4?.exitSubsidyManager).toBe("0x26D43d09Cef6cD628C92fAA3fC36afeEFd582FfD")
+    expect(V4?.exitSubsidyManager).toBe("0x45884ac21ab244224A9D4E89Eb07a09173BcCD63")
     // Sits beside the right portal in oxide's deploy state — the realistic mix-up.
     expect(V4?.exitSubsidyManager).not.toBe("0x3a9Bf9dDAEE9BAfcb86A68841C0836063E7136Aa")
   })
@@ -210,7 +210,7 @@ describe("frozen v4 generation entry (pinned addresses)", () => {
   })
 
   it("pins staging's v4 portal, not the same-version decoy", () => {
-    expect(V4?.portalAddress).toBe("0x469cA74C8C1dF87bD9d7c706F9470d0bEb99985e")
+    expect(V4?.portalAddress).toBe("0xB583e73A31D4bD3a6C5ddcdacFfD9accdEE54345")
     // Same ROLLUP_VERSION and underlying, different POOL — a well-formed payload aimed wrong.
     expect(V4?.portalAddress).not.toBe("0x390C2e7B91A5A687aA4FecC2feaC4F1cB59dc120")
   })

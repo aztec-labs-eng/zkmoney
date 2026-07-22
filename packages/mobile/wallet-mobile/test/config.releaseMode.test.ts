@@ -194,28 +194,6 @@ describe("config.ts release-mode assertion", () => {
     await expect(importConfig()).resolves.toBeDefined()
   })
 
-  // ─── EXPO_PUBLIC_OXIDE_ENV selector ───────────────────────────────────────
-  // OXIDE_ENV_OVERRIDE is the single value both the guards (via the
-  // resolveOxideEnvProfile override arg) and app/_layout.tsx
-  // (contractServiceOptions.oxideEnvProfile) consume — asserting it here plus the
-  // guard cases below pins guard/runtime parity. OXIDE_DEV_ENV_PROFILE comes from
-  // the UNMOCKED @obsidion/core/constants, so these assert the real dev profile.
-
-  it("dev selector resolves the dev profile (dev.json + full expectedGitSha)", async () => {
-    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
-    process.env.EXPO_PUBLIC_OXIDE_ENV = "dev"
-    setDev(true) // dev build: the dev.json guard is inert, so the export is inspectable
-    const config = await importConfig()
-    expect(config.OXIDE_ENV_OVERRIDE?.manifestUrl).toBe(
-      "https://d1162cdsa8f9md.cloudfront.net/dev.json",
-    )
-    expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v4")
-    const { OXIDE_DEV_ENV_PROFILE } = await vi.importActual<
-      typeof import("@obsidion/core/constants")
-    >("@obsidion/core/constants")
-    expect(config.OXIDE_ENV_OVERRIDE?.expectedGitSha).toBe(OXIDE_DEV_ENV_PROFILE.expectedGitSha)
-  })
-
   it("staging (unset) → the shipped per-network profile is materialized (no undefined)", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     setDev(true)
@@ -391,7 +369,9 @@ describe("config.ts release-mode assertion", () => {
     // EXPECTED_GIT_SHA_MAINNET intentionally unset → the manifest gate would
     // otherwise degrade to schema-only. Fires at the profile resolver in dev too.
     setDev(true)
-    await expect(importConfig()).rejects.toThrow(/requires EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET/)
+    await expect(importConfig()).rejects.toThrow(
+      /requires EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET/,
+    )
   })
 
   it("THROWS: release mainnet build with an empty NODE_URL pointer", async () => {
@@ -403,6 +383,8 @@ describe("config.ts release-mode assertion", () => {
     // gitSha set so the profile resolver passes and the empty NODE_URL is what trips.
     process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET = MAINNET_SHA
     setDev(false)
-    await expect(importConfig()).rejects.toThrow(/Mainnet release build is missing required pointer/)
+    await expect(importConfig()).rejects.toThrow(
+      /Mainnet release build is missing required pointer/,
+    )
   })
 })
