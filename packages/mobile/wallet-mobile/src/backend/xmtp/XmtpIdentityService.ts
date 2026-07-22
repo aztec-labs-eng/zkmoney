@@ -7,6 +7,7 @@
 import type { Fr } from "@aztec/aztec.js/fields"
 
 import { XmtpClientManager } from "./XmtpClientManager"
+import { logger } from "@/utils/logger"
 
 export interface XmtpIdentityServiceOptions {
   /**
@@ -52,7 +53,7 @@ export class XmtpIdentityService {
 
       return { status: "ready", identity: { xmtpAddress } }
     } catch (err) {
-      console.error("[XmtpIdentityService] identity preparation error:", err)
+      logger.error("[XmtpIdentityService] identity preparation error:", err)
       return {
         status: "failed",
         reason: err instanceof Error ? err.message : String(err),

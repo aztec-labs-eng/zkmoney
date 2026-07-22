@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react"
 import { Linking } from "react-native"
 import { canonicalPaylinkUrl, isPaylinkUrl } from "../utils/paylinkUrl"
+import { logger } from "@/utils/logger"
 
 /**
  * Listens for inbound paylink deeplinks — both shapes:
@@ -38,7 +39,7 @@ export function usePaylinkDeeplink(openClaim: (url: string, counterparty?: strin
     // Cold launch: the URL that opened the app.
     void Linking.getInitialURL()
       .then(handle)
-      .catch((err) => console.warn("[usePaylinkDeeplink] getInitialURL failed:", err))
+      .catch((err) => logger.warn("[usePaylinkDeeplink] getInitialURL failed:", err))
 
     // Warm: app already running.
     const sub = Linking.addEventListener("url", ({ url }) => handle(url))

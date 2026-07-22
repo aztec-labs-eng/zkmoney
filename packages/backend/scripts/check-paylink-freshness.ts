@@ -59,14 +59,12 @@ const MANIFEST_FIX =
   "1. cd packages/backend/address-registry && pnpm sync\n" +
   "  2. Commit the updated registry."
 
-/** Mirrors the four-entry table in deploy.ts (CONTRACT_DIR_TO_NAME /
- *  refreshPaylinkClassIdSnapshot). Enumerated in full on purpose — the
- *  paylinkZKPName casing bug class came from lazy name derivation. */
+/** Mirrors the table in deploy.ts (CONTRACT_DIR_TO_NAME /
+ *  refreshPaylinkClassIdSnapshot). Enumerated in full on purpose — deriving the
+ *  names from the dirs is how casing bugs get in. */
 export const PAYLINK_ARTIFACTS: Array<{ dir: string; pascal: string; key: string }> = [
   { dir: "paylink_email", pascal: "PaylinkEmail", key: "paylinkEmail" },
   { dir: "paylink_direct", pascal: "PaylinkDirect", key: "paylinkDirect" },
-  { dir: "paylink_twitter", pascal: "PaylinkTwitter", key: "paylinkTwitter" },
-  { dir: "paylink_zkp_name", pascal: "PaylinkZKPName", key: "paylinkZKPName" },
 ]
 
 export class DriftError extends Error {}

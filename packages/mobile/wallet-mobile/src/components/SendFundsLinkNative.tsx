@@ -23,6 +23,7 @@ import { useInFlowCancel } from "../hooks/useInFlowCancel"
 import { PAYLINK_TEST_EXPIRY_SECONDS, FORCE_TEST_EXPIRY_OPTION } from "../config"
 import { type Deferred } from "../hooks/lazyStart"
 import { useLazyPrepare } from "../hooks/useLazyPrepare"
+import { logger } from "@/utils/logger"
 
 /**
  * Frozen create inputs captured from the native "Create link" tap. The single
@@ -391,7 +392,7 @@ export function SendFundsLinkNative({
       // (re-tap Send) clears the message via the existing setErrorMessage("")
       // at the top of handleSendTap. The hook's auto-drain subscription
       // independently fires onAbortDrained when BB drains to clean refs.
-      console.warn("[SendFundsLink] cancelPreSubmitByQueueId failed; surfacing inline error:", err)
+      logger.warn("[SendFundsLink] cancelPreSubmitByQueueId failed; surfacing inline error:", err)
       setErrorMessage(`Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`)
     }, []),
   })
@@ -488,7 +489,7 @@ export function SendFundsLinkNative({
     }, [onDone, clearAllRefundRefs]),
     onWritebackFailed: useCallback((err) => {
       // Refund analog: surface the failure inline on the success screen.
-      console.warn(
+      logger.warn(
         "[SendFundsLink] refund cancelPreSubmitByQueueId failed; surfacing inline error:",
         err,
       )
@@ -527,7 +528,6 @@ export function SendFundsLinkNative({
   const claimMethodLabel = (protectionEnabled: boolean, validationType: string): string => {
     if (!protectionEnabled) return "Open link"
     if (validationType === "email") return "Email address"
-    if (validationType === "x") return "X handle"
     return validationType
   }
 
@@ -578,9 +578,7 @@ export function SendFundsLinkNative({
   // token mismatch — no row to cancel yet); set the context + ids; forward
   // `isCancelled` + `onRowPersisted` + `onPreDispatchAbortTerminalized` into
   // the create; then DISPATCH BY RESULT SHAPE. Reads the latest draft from
-  // `pendingCreateDraftRef` (it is invoked with only the gate). X/Twitter
-  // never reaches here — it is routed outside `resolveConfirm` in
-  // `handleSendTap`.
+  // `pendingCreateDraftRef` (it is invoked with only the gate).
   const runPaylinkCreate = useCallback(
     async (gate: Deferred<void>) => {
       // Synchronous double-tap guard — FIRST statement, before any await.
@@ -616,7 +614,7 @@ export function SendFundsLinkNative({
 
       const boldAsset = assets?.find((a) => a.symbol === "BOLD")
       if (!boldAsset) {
-        console.log("[SendFundsLink] ERROR: BOLD not found in assets")
+        logger.log("[SendFundsLink] ERROR: BOLD not found in assets")
         setErrorMessage("BOLD token not found")
         setLinkStep("amount")
         confirmInFlightRef.current = false
@@ -641,7 +639,7 @@ export function SendFundsLinkNative({
           paylinkService,
         )
       } catch (mintErr) {
-        console.log("[SendFundsLink] startTrackingTx failed:", mintErr)
+        logger.log("[SendFundsLink] startTrackingTx failed:", mintErr)
         setErrorMessage(mintErr instanceof Error ? mintErr.message : "Failed to start paylink")
         setLinkStep("amount")
         confirmInFlightAttemptRef.current = null
@@ -724,7 +722,7 @@ export function SendFundsLinkNative({
         // failed (the create hook flags it). Process unconditionally (covers a
         // too-late cancel), clear refs, surface in Activity.
         if (result?.submittedTrackingFailed) {
-          console.log("[SendFundsLink] paylink submitted but tracking failed:", result.error)
+          logger.log("[SendFundsLink] paylink submitted but tracking failed:", result.error)
           clearCreateRefs()
           Alert.alert(
             "Paylink submitted",
@@ -740,7 +738,7 @@ export function SendFundsLinkNative({
         // Clear refs idempotently regardless (no leak).
         if (confirmInFlightAttemptRef.current === attemptId) {
           const message = result?.error || "Failed to create paylink"
-          console.log("[SendFundsLink] ERROR: paylink creation failed:", message)
+          logger.log("[SendFundsLink] ERROR: paylink creation failed:", message)
           setErrorMessage(message)
           setLinkStep("amount")
         }
@@ -756,7 +754,7 @@ export function SendFundsLinkNative({
       try {
         await setSecureClipboardString(result.paymentLink)
       } catch (clipboardError) {
-        console.log("[SendFundsLink] auto-copy failed:", clipboardError)
+        logger.log("[SendFundsLink] auto-copy failed:", clipboardError)
       }
 
       setPaylinkUrl(result.paymentLink)
@@ -797,10 +795,7 @@ export function SendFundsLinkNative({
 
   // ─── "Create link" tap (fired directly from the create form) ─────────────
   //
-  // X/Twitter is routed OUTSIDE the lazy path: preserve today's exact
-  // behavior — mint the queueId, write the CANCELLED row (user-visible
-  // Activity state), surface "not yet supported". Direct + email eager-start
-  // the runner via `resolveConfirm()`.
+  // Stashes the draft, then eager-starts the runner via `resolveConfirm()`.
   const handleSendTap = useCallback(
     (event: {
       nativeEvent: {
@@ -816,45 +811,6 @@ export function SendFundsLinkNative({
         event.nativeEvent
       setLinkAmount(amount)
       setErrorMessage("")
-
-      if (protectionEnabled && validationType !== "email") {
-        // X/Twitter protection — not yet supported. Mint the queueId + write
-        // the CANCELLED row + surface the message (Activity parity).
-        setLinkStep("sending")
-        void (async () => {
-          if (!paylinkService) {
-            setErrorMessage("Payment service not initialized")
-            setLinkStep("amount")
-            return
-          }
-          const txLifecycleService = TxLifecycleService.getInstance()
-          let queueId: string
-          try {
-            queueId = await txLifecycleService.startTrackingTx(
-              PaylinkActionEnum.PAY,
-              240000,
-              paylinkService,
-            )
-          } catch (mintErr) {
-            console.log("[SendFundsLink] startTrackingTx failed:", mintErr)
-            setErrorMessage(mintErr instanceof Error ? mintErr.message : "Failed to start paylink")
-            setLinkStep("amount")
-            return
-          }
-          console.log("[SendFundsLink] ERROR: unsupported validationType:", validationType)
-          setErrorMessage(`${validationType} protection not yet supported`)
-          setLinkStep("amount")
-          // The just-minted queueId never reached the wallet; writing CANCELLED
-          // keeps the synth row consistent with what actually happened.
-          txLifecycleService.completeTransaction(
-            queueId,
-            QueueStatus.CANCELLED,
-            undefined,
-            "Cancelled — unsupported protection type",
-          )
-        })()
-        return
-      }
 
       // Direct + email: stash the draft for the runner, then eager-start it
       // (resolveConfirm's eager path — no speculative prepare exists).
@@ -878,7 +834,7 @@ export function SendFundsLinkNative({
       try {
         await setSecureClipboardString(paylinkUrl)
       } catch (e) {
-        console.log("[SendFundsLink] secure clipboard write failed:", e)
+        logger.log("[SendFundsLink] secure clipboard write failed:", e)
       }
     }
   }, [paylinkUrl])
@@ -912,7 +868,7 @@ export function SendFundsLinkNative({
         | PaylinkTransaction
         | undefined
     } catch (lookupErr) {
-      console.log("[SendFundsLink] refund row lookup failed:", lookupErr)
+      logger.log("[SendFundsLink] refund row lookup failed:", lookupErr)
     }
 
     // Fast path: same-session ref. Otherwise reconstruct from the row's own
@@ -980,7 +936,7 @@ export function SendFundsLinkNative({
         paylinkService,
       )
     } catch (mintErr) {
-      console.log("[SendFundsLink] refund startTrackingTx failed:", mintErr)
+      logger.log("[SendFundsLink] refund startTrackingTx failed:", mintErr)
       refundInFlightAttemptRef.current = null
       setLinkStep("success")
       Alert.alert(
@@ -1095,7 +1051,7 @@ export function SendFundsLinkNative({
         stuckRefundCleanupIfNoOpCancel(txLifecycleService)
         return
       }
-      console.error("Failed to cancel paylink:", error)
+      logger.error("Failed to cancel paylink:", error)
       clearAllRefundRefs()
       setLinkStep("success")
       Alert.alert("Refund failed", error instanceof Error ? error.message : "Unknown error")

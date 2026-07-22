@@ -21,6 +21,7 @@ import { useShakeOverride } from "../src/hooks/useShakeToReset"
 import { claimRandomTag, resolveAvailableTag } from "../src/onboarding/claimRandomTag"
 import { logUnknownProvider, resolveCreateError } from "../src/onboarding/resolveCreateError"
 import { resolveOxideRegistrationError } from "../src/onboarding/resolveOxideRegistrationError"
+import { logger } from "@/utils/logger"
 
 type Step = "welcome" | "tutorial"
 
@@ -110,7 +111,7 @@ export default function OnboardingScreen() {
         setSavedAccounts(accounts)
       })
       .catch((err) => {
-        console.warn("[Onboarding] failed to load saved accounts:", err)
+        logger.warn("[Onboarding] failed to load saved accounts:", err)
       })
     return () => {
       cancelled = true
@@ -259,7 +260,7 @@ export default function OnboardingScreen() {
   // Waitlist variant: "Join waitlist" opens the external signup page.
   const handleJoinWaitlist = useCallback(() => {
     void Linking.openURL(WAITLIST_URL).catch((err) => {
-      console.warn("[Onboarding] failed to open waitlist URL:", err)
+      logger.warn("[Onboarding] failed to open waitlist URL:", err)
     })
   }, [])
 
@@ -430,7 +431,7 @@ export default function OnboardingScreen() {
           const stored = await storage.getAccount()
           if (stored) await storage.updateAccount({ ...stored, name: `@${usertag}` })
         } catch (err) {
-          console.warn("[Onboarding] failed to rename account after login:", err)
+          logger.warn("[Onboarding] failed to rename account after login:", err)
         }
       }
       // Heal the map — this credential missing from it is the reason this

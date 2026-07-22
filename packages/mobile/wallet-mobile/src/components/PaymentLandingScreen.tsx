@@ -64,7 +64,7 @@ import { useDeclineRequest } from "../hooks/useDeclineRequest"
 import { formatRequestDateLabel } from "../utils/requestRows"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import { createXmtpSenderAdapter } from "../backend/xmtp/XmtpSenderAdapter"
-import { RequestStorage } from "../utils/requestStorage"
+import { RequestStorage, type PaymentRequest } from "../utils/requestStorage"
 import { asyncStorageAdapter } from "../platform"
 import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
 import { deriveRecentWithdrawWallets } from "../wallet/recentWithdrawWallets"
@@ -77,6 +77,7 @@ import {
   type WithdrawalRecord,
   type Contact,
 } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 const paymentsSipaStore = SIPADepositStore.get(asyncStorageAdapter)
 const paymentsWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
@@ -101,6 +102,10 @@ interface ActiveRequestPay {
   localStep: "declined" | null
   /** Where the decline signal goes: a stored row (id flip + signal) or a link packet (signal only). */
   source: "stored" | "link"
+  /** "contactChat": opened from an incoming-request bubble — the contact chat
+   *  stays mounted beneath, so exit just drops the sheet instead of popping
+   *  navigation. */
+  origin?: "contactChat"
 }
 
 /**
@@ -171,7 +176,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         const response = await addContact(bareTag, result.l2Address, undefined, undefined, bareTag)
         if (response.success) await contactsDirectory.refresh()
       } catch (err) {
-        console.warn("[payments] link auto-add contact failed", err)
+        logger.warn("[payments] link auto-add contact failed", err)
       }
     },
     [contactsDirectory, addContact],
@@ -249,7 +254,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     try {
       await Share.share({ message: handshakeQr.payload })
     } catch (error) {
-      console.warn("[payments] qr-share failed", error)
+      logger.warn("[payments] qr-share failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -258,7 +263,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     try {
       await Clipboard.setStringAsync(handshakeQr.payload)
     } catch (error) {
-      console.warn("[payments] qr-copy failed", error)
+      logger.warn("[payments] qr-copy failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -272,7 +277,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     (payload: string) => {
       setQrVisible(false)
       void qrHandshake.scan(payload).catch((err) => {
-        console.warn("[payments] qr-scan failed", err)
+        logger.warn("[payments] qr-scan failed", err)
       })
     },
     [qrHandshake],
@@ -492,7 +497,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         // scanner close with no chat opened.
         const result = await resolveTagViaRegistry(bareTag)
         if (result.status !== "resolved") {
-          console.warn("[payments] qr-scan: tag not found", bareTag)
+          logger.warn("[payments] qr-scan: tag not found", bareTag)
           return
         }
         const address = result.l2Address
@@ -505,7 +510,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         if (response.success) {
           await contactsDirectory.refresh()
         } else {
-          console.warn("[payments] qr-scan: addContact failed", response.errors)
+          logger.warn("[payments] qr-scan: addContact failed", response.errors)
         }
 
         setSelectedContact({
@@ -517,7 +522,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         })
         setContactDetailVisible(true)
       } catch (err) {
-        console.warn("[payments] qr-scan handoff failed", err)
+        logger.warn("[payments] qr-scan handoff failed", err)
       } finally {
         router.setParams({ openTag: undefined })
       }
@@ -675,7 +680,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     (requestId: string, txHash: string) => {
       void RequestStorage.setStatusWithTxHash(requestId, "fulfilled", txHash)
         .then(() => paymentRequests.refresh())
-        .catch((err) => console.warn("[payments] local request-fulfilled flip failed", err))
+        .catch((err) => logger.warn("[payments] local request-fulfilled flip failed", err))
     },
     [paymentRequests],
   )
@@ -723,11 +728,15 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   }, [activeRequestPay, paymentFlow.amountFlowProps.step])
 
   const exitRequestPay = useCallback(() => {
+    const fromContactChat = activeRequestPayRef.current?.origin === "contactChat"
     setActiveRequestPay(null)
     // Abandoned (back / declined-finish) before a fulfilling send — drop the
     // staged requester so a later unrelated send doesn't auto-add them.
     linkAutoAddTagRef.current = null
     requestPayReachedHandoffRef.current = false
+    // Chat-origin: the contact chat is still mounted beneath the sheet and no
+    // route params were involved — dropping the sheet lands back on it.
+    if (fromContactChat) return
     router.setParams({ openRequest: undefined, openRequestId: undefined })
     if (router.canGoBack()) router.back()
   }, [router])
@@ -787,7 +796,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
             networkId: rollupAddress ?? "",
           })
         } catch (err) {
-          console.warn("[payments] link request-declined signal failed", err)
+          logger.warn("[payments] link request-declined signal failed", err)
         }
       })()
     }
@@ -814,7 +823,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     // housekeeping rejects before that firing, exit anyway.
     requestPayFinishingRef.current = true
     void paymentFlow.amountFlowProps.onDone().catch((err) => {
-      console.warn("[payments] request-pay finish housekeeping failed", err)
+      logger.warn("[payments] request-pay finish housekeeping failed", err)
       requestPayFinishingRef.current = false
       exitRequestPayRef.current()
     })
@@ -924,33 +933,58 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     [paymentFlow, selectedContact, setContactDetailVisible, setAmountFlowVisible],
   )
 
-  const handleAcceptRequest = useCallback(
-    async (event: { nativeEvent: { id: string } }) => {
-      const target = paymentRequests.findById(event.nativeEvent.id)
-      if (!target || !selectedContact) return
-      // Pre-fill the send flow with the requested amount and jump straight into
-      // the confirm step. `fulfillsRequestId` threads the join key through the
-      // send so the fulfilling tx flips this row and signals the requester.
+  // Open the RequestPay review sheet for a stored pending incoming request and
+  // stage the fulfilling send (startConfirm arms the lazy prepare, and
+  // `fulfillsRequestId` threads the join key so the fulfilling tx flips the row
+  // and signals the requester). Shared by the Home/rows `?openRequestId` entry
+  // and the contact-chat bubble tap.
+  const openStoredRequestPay = useCallback(
+    (row: PaymentRequest, contact: SelectedContact, origin?: "contactChat") => {
       paymentFlow.startConfirm({
         mode: "send",
-        contact: selectedContact,
-        amount: target.amount.toString(),
-        fulfillsRequestId: target.id,
+        contact,
+        amount: String(row.amount),
+        fulfillsRequestId: row.id,
       })
-      setContactDetailVisible(false)
-      setAmountFlowVisible(true)
+      requestPayReachedHandoffRef.current = false
+      setActiveRequestPay({
+        requestId: row.id,
+        requesterTag: row.contactTag,
+        contact,
+        amount: String(row.amount),
+        amountLabel: `$${row.amount.toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`,
+        dateLabel: formatRequestDateLabel(row.createdAt, Date.now()),
+        note: row.note,
+        expiryLabel: row.expiresAt
+          ? `${Math.max(1, Math.ceil((row.expiresAt - Date.now()) / 86_400_000))} days`
+          : undefined,
+        localStep: null,
+        source: "stored",
+        origin,
+      })
     },
-    [paymentFlow, paymentRequests, selectedContact, setContactDetailVisible, setAmountFlowVisible],
+    [paymentFlow],
   )
 
-  // Decline an incoming request from the contact chat: the shared hook flips the
-  // local row and best-effort signals the requester over XMTP. The Task 1
-  // emitter refreshes the list, so no explicit refresh here.
-  const handleDeclineRequest = useCallback(
-    async (event: { nativeEvent: { id: string } }) => {
-      await declineRequest(event.nativeEvent.id)
+  // Incoming-request bubble tap in the contact chat → the same RequestPay
+  // review sheet Home's request card routes to. The chat stays mounted beneath
+  // (origin "contactChat") so back/decline/finish land back on it. A row that
+  // raced to a terminal state or expired drops the tap silently.
+  const handleIncomingRequestTap = useCallback(
+    (event: { nativeEvent: { id: string } }) => {
+      const contact = selectedContact
+      if (!contact) return
+      void (async () => {
+        const row = await RequestStorage.findById(event.nativeEvent.id)
+        const expired = row?.expiresAt != null && Date.now() > row.expiresAt
+        if (!row || row.direction !== "incoming" || row.status !== "pending" || expired) return
+        openStoredRequestPay(row, contact, "contactChat")
+      })().catch((err) => console.warn("[payments] incoming-request tap failed", err))
     },
-    [declineRequest],
+    [selectedContact, openStoredRequestPay],
   )
 
   // Shareable request-link fulfillment. A `…/request#<fragment>` deeplink routes
@@ -1081,31 +1115,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         addressKind: "aztec-l2",
       }
       setSelectedContact(contact)
-      const amountLabel = `$${row.amount.toLocaleString("en-US", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })}`
-      paymentFlow.startConfirm({
-        mode: "send",
-        contact,
-        amount: String(row.amount),
-        fulfillsRequestId: row.id,
-      })
-      requestPayReachedHandoffRef.current = false
-      setActiveRequestPay({
-        requestId: row.id,
-        requesterTag: row.contactTag,
-        contact,
-        amount: String(row.amount),
-        amountLabel,
-        dateLabel: formatRequestDateLabel(row.createdAt, Date.now()),
-        note: row.note,
-        expiryLabel: row.expiresAt
-          ? `${Math.max(1, Math.ceil((row.expiresAt - Date.now()) / 86_400_000))} days`
-          : undefined,
-        localStep: null,
-        source: "stored",
-      })
+      openStoredRequestPay(row, contact)
       setContactDetailVisible(false)
       setAmountFlowVisible(false)
       router.setParams({ openRequestId: undefined })
@@ -1167,7 +1177,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     const row = contactsDirectory.lookup(selectedContact.id)
     const address = selectedContact.address ?? row?.address
     if (!address) {
-      console.warn("[payments] delete contact: missing address for", selectedContact.id)
+      logger.warn("[payments] delete contact: missing address for", selectedContact.id)
       return
     }
     try {
@@ -1178,7 +1188,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       })
       await contactsDirectory.refresh()
     } catch (err) {
-      console.warn("[payments] delete contact failed", err)
+      logger.warn("[payments] delete contact failed", err)
     } finally {
       setContactDetailVisible(false)
       setSelectedContact(null)
@@ -1218,7 +1228,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {
     void Linking.openURL(event.nativeEvent.url).catch((err) => {
-      console.warn("[Payments] open explorer failed:", err)
+      logger.warn("[Payments] open explorer failed:", err)
     })
   }, [])
 
@@ -1382,8 +1392,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
           // tx-detail (the existing on-chain replacement-cancel surface).
           paymentFlow.cancel()
         }}
-        onAcceptRequest={handleAcceptRequest}
-        onDeclineRequest={handleDeclineRequest}
+        onIncomingRequestTap={handleIncomingRequestTap}
         onBridgeTxTap={handleBridgeTxTap}
         onDeleteContact={handleDeleteContact}
         onSeeAllTransactions={() => router.navigate("/activity")}

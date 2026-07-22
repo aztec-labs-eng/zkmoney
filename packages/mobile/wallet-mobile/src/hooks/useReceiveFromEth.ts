@@ -51,6 +51,7 @@ import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { Network, readDepositFee, resolveSipaAddress } from "@obsidion/sdk"
 import type { WalletItemData } from "../../modules/native-ui"
+import { logger } from "@/utils/logger"
 
 export type ReceiveEthStep = "address" | "picker" | "amount" | "detail"
 
@@ -187,7 +188,7 @@ export function useReceiveFromEth({
           }
         }
       } catch (err) {
-        console.warn("[ReceiveEth] env tuple resolution failed:", err)
+        logger.warn("[ReceiveEth] env tuple resolution failed:", err)
       }
     })()
     return () => {
@@ -305,7 +306,7 @@ export function useReceiveFromEth({
       try {
         await wc.disconnect()
       } catch (err) {
-        console.warn("[ReceiveEth] disconnect before open failed:", err)
+        logger.warn("[ReceiveEth] disconnect before open failed:", err)
       }
       if (cancelled) return
       wc.resetTransaction()
@@ -327,7 +328,7 @@ export function useReceiveFromEth({
     setIsGenerating(true)
     void ensureResolvedAddress()
       .catch((err) => {
-        console.error("[ReceiveEth] Failed to resolve deposit address:", err)
+        logger.error("[ReceiveEth] Failed to resolve deposit address:", err)
         if (!cancelled) {
           Alert.alert(
             "Error",
@@ -411,7 +412,7 @@ export function useReceiveFromEth({
     try {
       await Clipboard.setStringAsync(sipaAddress)
     } catch (err) {
-      console.warn("[ReceiveEth] Clipboard copy failed:", err)
+      logger.warn("[ReceiveEth] Clipboard copy failed:", err)
     }
   }, [sipaAddress])
 
@@ -420,7 +421,7 @@ export function useReceiveFromEth({
     try {
       await Share.share({ message: sharePayload })
     } catch (err) {
-      console.warn("[ReceiveEth] Share failed:", err)
+      logger.warn("[ReceiveEth] Share failed:", err)
     }
   }, [sharePayload])
 
@@ -597,7 +598,7 @@ export function useReceiveFromEth({
                   : { phase: "failed", error: "Funding transaction reverted" },
               )
             })
-            .catch((err) => console.warn("[ReceiveEth] receipt wait failed:", err))
+            .catch((err) => logger.warn("[ReceiveEth] receipt wait failed:", err))
         }
         setSentAmount(amount)
         setDetailDate(formatTodayTime())

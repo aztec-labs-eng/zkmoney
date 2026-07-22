@@ -247,7 +247,7 @@ struct StoryReelBackground: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Onboarding reel") {
     StoryReelView(
         slides: StorySlide.onboardingReel,
         isActive: true,

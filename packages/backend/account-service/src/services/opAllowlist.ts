@@ -63,6 +63,7 @@ const sel = (abi: readonly unknown[], name: string): Hex =>
   toFunctionSelector(getAbiItem({ abi, name } as any) as AbiFunction)
 
 const USER_SIGNUP_SELECTOR = sel(RegistryAbi, "userSignup")
+const UPDATE_L2_ADDRESS_SELECTOR = sel(RegistryAbi, "updateUserL2Address")
 const ADD_AUTH_KEY_SELECTOR = sel(OxideAccountAbi, "addAuthKey")
 const SET_DATA_SELECTOR = sel(OxideAccountAbi, "setData")
 
@@ -111,6 +112,75 @@ function checkSetData(call: InnerCall, sender: Address): string | null {
   return null
 }
 
+/**
+ * Validate a `userSignup`-led batch (the four sanctioned shapes): `[userSignup]`
+ * optionally followed IN ORDER by `addAuthKey` then `setData`. Returns the
+ * ledgered `nameHash` on success. Caller has already matched call 0's selector.
+ */
+function checkSignupBatch(
+  calls: readonly InnerCall[],
+  registry: Address,
+  sender: Address,
+): OpAllowlistResult {
+  if (calls.length > 3) return reject(`userSignup batch must hold one to three calls (got ${calls.length})`)
+
+  const signupCall = calls[0]
+  if (signupCall.value !== 0n) return reject("sponsored call must carry zero value")
+  if (getAddress(signupCall.target) !== getAddress(registry)) {
+    return reject("userSignup target is not the Registry")
+  }
+  let nameHash: Hex
+  try {
+    const inner = decodeFunctionData({ abi: RegistryAbi, data: signupCall.data })
+    const user = inner.args[0] as { nameHash: Hex }
+    nameHash = user.nameHash
+  } catch {
+    return reject("userSignup calldata is not decodable")
+  }
+
+  // Trailing calls, IN ORDER: an optional addAuthKey then an optional setData on
+  // the sender. Any other ordering or combination is rejected here.
+  const trailing = calls.slice(1)
+  if (trailing.length === 1) {
+    const selector = selectorOf(trailing[0].data)
+    if (selector === ADD_AUTH_KEY_SELECTOR) {
+      const reason = checkAddAuthKey(trailing[0], sender)
+      if (reason) return reject(reason)
+    } else if (selector === SET_DATA_SELECTOR) {
+      const reason = checkSetData(trailing[0], sender)
+      if (reason) return reject(reason)
+    } else {
+      return reject("second call is neither addAuthKey nor setData")
+    }
+  } else if (trailing.length === 2) {
+    const addReason = checkAddAuthKey(trailing[0], sender)
+    if (addReason) return reject(addReason)
+    const setReason = checkSetData(trailing[1], sender)
+    if (setReason) return reject(setReason)
+  }
+  return { ok: true, nameHash }
+}
+
+/**
+ * Validate a post-migration `updateUserL2Address` op: a SINGLE call on the
+ * Registry, zero value, decodable. It carries no name claim (no nameHash to
+ * ledger). Returns a reject reason or null. The gas/paymaster caps are applied
+ * by the shared block in `opAllowlist`, identical to the signup shapes.
+ */
+function checkUpdateL2Address(calls: readonly InnerCall[], registry: Address): string | null {
+  if (calls.length !== 1) return "updateUserL2Address op must be a single call"
+  const call = calls[0]
+  if (call.value !== 0n) return "sponsored call must carry zero value"
+  if (getAddress(call.target) !== getAddress(registry)) return "updateUserL2Address target is not the Registry"
+  try {
+    const decoded = decodeFunctionData({ abi: RegistryAbi, data: call.data })
+    if (decoded.functionName !== "updateUserL2Address") return "call is not updateUserL2Address"
+  } catch {
+    return "updateUserL2Address calldata is not decodable"
+  }
+  return null
+}
+
 export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConfig): OpAllowlistResult {
   // 1. The outer call must be execute(EXECUTE_BATCH_MODE, executionData).
   let mode: Hex
@@ -128,8 +198,8 @@ export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConf
   // A sponsored op never deploys — the account is bootstrapped before signup.
   if (size(userOp.initCode) !== 0) return reject("initCode must be empty")
 
-  // 2. One to three inner calls: userSignup on the Registry, optionally followed
-  //    IN ORDER by addAuthKey and setData on the sender.
+  // 2. Decode the inner call batch (at least one call; each shape bounds its own
+  //    count below).
   let calls: readonly InnerCall[]
   try {
     ;[calls] = decodeAbiParameters(
@@ -139,50 +209,23 @@ export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConf
   } catch {
     return reject("executionData is not a decodable call batch")
   }
-  if (calls.length < 1 || calls.length > 3) {
-    return reject(`batch must hold one to three calls (got ${calls.length})`)
-  }
+  if (calls.length < 1) return reject("batch must hold at least one call")
 
-  // Call 0: userSignup on the Registry. Its nameHash is the one this service ledgers.
-  const signupCall = calls[0]
-  if (signupCall.value !== 0n) return reject("sponsored call must carry zero value")
-  const signupSelector = size(signupCall.data) >= 4 ? slice(signupCall.data, 0, 4) : "0x"
-
-  let nameHash: Hex | null = null
-  if (getAddress(signupCall.target) !== getAddress(config.registry)) {
-    return reject("userSignup target is not the Registry")
-  }
-  if (signupSelector !== USER_SIGNUP_SELECTOR) return reject("inner selector is not userSignup")
-  try {
-    const inner = decodeFunctionData({ abi: RegistryAbi, data: signupCall.data })
-    const user = inner.args[0] as { nameHash: Hex }
-    nameHash = user.nameHash
-  } catch {
-    return reject("userSignup calldata is not decodable")
-  }
-
-  // Trailing calls, IN ORDER: an optional addAuthKey then an optional setData on
-  // the sender. The four sanctioned shapes are [userSignup], [userSignup,
-  // addAuthKey], [userSignup, setData], [userSignup, addAuthKey, setData]; any
-  // other ordering or combination is rejected here.
-  const trailing = calls.slice(1)
-  if (trailing.length === 1) {
-    const selector = selectorOf(trailing[0].data)
-    if (selector === ADD_AUTH_KEY_SELECTOR) {
-      const reason = checkAddAuthKey(trailing[0], userOp.sender)
-      if (reason) return reject(reason)
-    } else if (selector === SET_DATA_SELECTOR) {
-      const reason = checkSetData(trailing[0], userOp.sender)
-      if (reason) return reject(reason)
-    } else {
-      return reject("second call is neither addAuthKey nor setData")
-    }
-  } else if (trailing.length === 2) {
-    // The only valid two-trailing shape is [addAuthKey, setData], in that order.
-    const addReason = checkAddAuthKey(trailing[0], userOp.sender)
-    if (addReason) return reject(addReason)
-    const setReason = checkSetData(trailing[1], userOp.sender)
-    if (setReason) return reject(setReason)
+  // Dispatch on call 0's selector: a userSignup-led batch (four signup shapes,
+  // ledgers a nameHash) or a single-call updateUserL2Address (post-migration L2
+  // address refresh, no nameHash). Both then share the gas + paymaster caps.
+  const firstSelector = selectorOf(calls[0].data)
+  let nameHash: Hex | null
+  if (firstSelector === USER_SIGNUP_SELECTOR) {
+    const result = checkSignupBatch(calls, config.registry, userOp.sender)
+    if (!result.ok) return result
+    nameHash = result.nameHash
+  } else if (firstSelector === UPDATE_L2_ADDRESS_SELECTOR) {
+    const reason = checkUpdateL2Address(calls, config.registry)
+    if (reason) return reject(reason)
+    nameHash = null
+  } else {
+    return reject("first call is neither userSignup nor updateUserL2Address")
   }
 
   // 3. Cap every client-controlled packed gas field.

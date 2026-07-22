@@ -85,8 +85,8 @@ struct ActivityTxInfoRow: Identifiable {
 struct ActivityTxPaylinkInfo {
     let claimURL: String       // e.g. "https://paylink.zk.money/claim#<payload>"
     let claimURLSuffix: String // e.g. "(...)"
-    let claimMethod: String    // e.g. "X handle" / "Open link"
-    let claimableBy: String    // e.g. "@michaelliot"; empty when unprotected
+    let claimMethod: String    // e.g. "Email address" / "Open link"
+    let claimableBy: String    // e.g. "alice@example.com"; empty when unprotected
     let createdAt: String      // e.g. "25-02-2026 20:54:26"
     let expirationStatus: String // e.g. "Expires in 3 days · 16 Feb, 16:42"
     /// Creator-side refund eligibility. When true the detail sheet shows an

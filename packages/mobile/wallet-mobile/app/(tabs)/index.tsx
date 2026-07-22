@@ -74,6 +74,7 @@ import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { useRequestRowActions } from "../../src/hooks/useRequestRowActions"
 import { useMinuteTick } from "../../src/hooks/useMinuteTick"
 import { transformPaymentRequests } from "../../src/utils/requestRows"
+import { logger } from "@/utils/logger"
 
 registerBridgeNotificationTargets()
 
@@ -180,7 +181,7 @@ function HomeWithAccount() {
           ],
         })
       } catch (err) {
-        console.warn("[Home] cold-start balance fetch failed:", err)
+        logger.warn("[Home] cold-start balance fetch failed:", err)
       } finally {
         setColdStartBalanceSettled(true)
       }
@@ -517,7 +518,7 @@ function HomeWithAccount() {
         })
       }
     } catch (err) {
-      console.warn("[Home] pull-to-refresh failed:", err)
+      logger.warn("[Home] pull-to-refresh failed:", err)
     } finally {
       setPullInFlight(false)
     }
@@ -532,7 +533,7 @@ function HomeWithAccount() {
   }, [router])
 
   const handleStubbedTap = useCallback((label: string) => {
-    console.warn(`[stubbed] ${label}`)
+    logger.warn(`[stubbed] ${label}`)
   }, [])
 
   const handleHomeTransactionTap = useCallback(
@@ -640,7 +641,7 @@ function HomeWithAccount() {
 
   const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {
     void Linking.openURL(event.nativeEvent.url).catch((err) => {
-      console.warn("[Home] open explorer failed:", err)
+      logger.warn("[Home] open explorer failed:", err)
     })
   }, [])
 
@@ -814,7 +815,7 @@ function HomeWithAccount() {
     try {
       await Share.share({ message: handshakeQr.payload })
     } catch (error) {
-      console.warn("[Home] qr-share failed", error)
+      logger.warn("[Home] qr-share failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -823,7 +824,7 @@ function HomeWithAccount() {
     try {
       await setSecureClipboardString(handshakeQr.payload)
     } catch (error) {
-      console.warn("[Home] qr-copy failed", error)
+      logger.warn("[Home] qr-copy failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -850,10 +851,10 @@ function HomeWithAccount() {
 
   const handleScannedQrPayload = useCallback(
     (payload: string) => {
-      console.log("[Home] qr-scan result:", payload)
+      logger.log("[Home] qr-scan result:", payload)
       handleTopOverlayClose()
       void qrHandshake.scan(payload).catch((err) => {
-        console.warn("[Home] qr-scan failed", err)
+        logger.warn("[Home] qr-scan failed", err)
       })
     },
     [handleTopOverlayClose, qrHandshake],
@@ -941,7 +942,7 @@ function HomeWithAccount() {
             })
             await refreshContacts()
           } catch (err) {
-            console.warn("[home] delete linked-wallet contact failed", err)
+            logger.warn("[home] delete linked-wallet contact failed", err)
           } finally {
             depositFlow.handleDepositBack()
           }

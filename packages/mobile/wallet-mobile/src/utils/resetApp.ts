@@ -6,6 +6,7 @@ import {
   SecurePasskeyIdentityMap,
 } from "@obsidion/react-native-keys"
 import * as Updates from "expo-updates"
+import { logger } from "@/utils/logger"
 
 /**
  * Restart the app after a data wipe. `DevSettings.reload()` only works in
@@ -19,7 +20,7 @@ async function reloadApp() {
   try {
     await Updates.reloadAsync()
   } catch (err) {
-    console.warn("[Reset] Updates.reloadAsync() failed, falling back to DevSettings:", err)
+    logger.warn("[Reset] Updates.reloadAsync() failed, falling back to DevSettings:", err)
     DevSettings.reload()
   }
 }
@@ -86,12 +87,12 @@ export function resetApp(opts?: {
                   }
                 } catch {}
               }
-              console.log(`[Reset] Deleted PXE store files: ${dbName}`)
+              logger.log(`[Reset] Deleted PXE store files: ${dbName}`)
             }
           } catch (e) {
-            console.warn("[Reset] Failed to wipe PXE stores:", e)
+            logger.warn("[Reset] Failed to wipe PXE stores:", e)
           }
-          console.log("[Reset] All data cleared, reloading...")
+          logger.log("[Reset] All data cleared, reloading...")
           await reloadApp()
         } catch (err) {
           Alert.alert("Error", err instanceof Error ? err.message : "Reset failed")

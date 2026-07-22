@@ -144,6 +144,15 @@ export class PaymasterService {
       paymasterPostOpGasLimit: this.config.postOpGasLimit,
     })
     if (!probe.ok) throw new HttpError(400, `op not allowlisted: ${probe.reason}`)
+
+    // Update ops (updateUserL2Address — no name claim, so `nameHash` is null) skip
+    // the signup ledger/quota/empty-record gate entirely: the account already holds
+    // a record and there is no name to reserve. Sign through the no-ledger atom.
+    if (probe.nameHash === null) {
+      const validUntil = BigInt(await this.chainNowSeconds()) + BigInt(this.config.validityWindowSeconds)
+      const signed = await this.signSponsorship(userOp, validUntil)
+      return this.output(signed.userOp, signed.userOpHash, validUntil)
+    }
     const nameHash = probe.nameHash as Hex
 
     // A sender that already holds a user record can never complete userSignup — the

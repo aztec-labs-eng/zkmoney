@@ -213,7 +213,7 @@ private struct ReceiveOptionRow<Icon: View>: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Default") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         VStack {

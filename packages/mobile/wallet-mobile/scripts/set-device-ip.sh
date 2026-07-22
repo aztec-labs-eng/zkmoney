@@ -13,6 +13,8 @@ fi
 if grep -q "^EXPO_PUBLIC_DEV_MACHINE_IP=" "$ENV_FILE"; then
   sed -i '' "s|^EXPO_PUBLIC_DEV_MACHINE_IP=.*|EXPO_PUBLIC_DEV_MACHINE_IP=$IP|" "$ENV_FILE"
 else
+  # Guard against a file with no trailing newline — appending would otherwise glue onto the last line.
+  [ -s "$ENV_FILE" ] && [ -n "$(tail -c 1 "$ENV_FILE")" ] && printf '\n' >> "$ENV_FILE"
   echo "EXPO_PUBLIC_DEV_MACHINE_IP=$IP" >> "$ENV_FILE"
 fi
 

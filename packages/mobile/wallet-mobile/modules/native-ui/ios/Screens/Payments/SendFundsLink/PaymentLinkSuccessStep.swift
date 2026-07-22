@@ -5,7 +5,7 @@ import SwiftUI
 struct PaylinkSuccessDetail: Equatable {
     let claimURL: String        // the claim link, e.g. "https://paylink.zk.money/claim#<payload>"
     let claimURLSuffix: String  // optional "(...)"; empty if not used
-    let claimMethod: String     // "Open link" | "X handle" | "Email address"
+    let claimMethod: String     // "Open link" | "Email address"
     let claimableBy: String     // bound email when protected; empty when unprotected
     let amountFormatted: String // face amount of the link, e.g. "$25.00"
     let note: String            // optional note; empty hides the Note row

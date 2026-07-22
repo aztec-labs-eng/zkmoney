@@ -5,6 +5,7 @@ import {
   subscribeToRequestChanges,
   type PaymentRequest,
 } from "../utils/requestStorage"
+import { logger } from "@/utils/logger"
 
 interface AddOutgoingArgs {
   contactTag: string
@@ -61,7 +62,7 @@ export function usePaymentRequests() {
       }
       await RequestStorage.add(request)
       void RequestDelivery.announce(request).catch((err) =>
-        console.warn("[PaymentRequests] announce failed:", err),
+        logger.warn("[PaymentRequests] announce failed:", err),
       )
       await refresh()
       return request

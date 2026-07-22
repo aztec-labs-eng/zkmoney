@@ -1,5 +1,4 @@
 export * from "./OidcKeyRegistry.js"
-export * from "./IdentityRegistry.js"
 export * from "./Token.js"
 export * from "./Deposit.js"
 export * from "./SponsorFPC.js"

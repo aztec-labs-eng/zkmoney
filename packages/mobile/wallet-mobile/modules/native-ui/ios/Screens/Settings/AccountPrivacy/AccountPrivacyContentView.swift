@@ -201,7 +201,7 @@ struct AccountPrivacyContentView: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Fully set up") {
     let vm = AccountPrivacyViewModel()
     vm.visible = true
     vm.tag = "honktheg00se"

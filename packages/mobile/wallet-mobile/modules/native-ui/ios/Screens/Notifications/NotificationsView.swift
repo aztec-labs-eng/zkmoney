@@ -189,7 +189,7 @@ private struct NotificationRow: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("With notifications") {
     NotificationsView(
         notifications: [
             AppNotification(

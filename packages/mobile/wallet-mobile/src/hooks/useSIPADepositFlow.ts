@@ -58,6 +58,7 @@ import { deriveStealthKey } from "../platform/oxide/oxideAccountKeys"
 import { setupSipaDiscovery } from "../platform/oxide/sipaDiscovery"
 import { syncSipaDeposits } from "../platform/oxide/sipaClaims"
 import { runSipaRecovery } from "../platform/oxide/sipaRecovery"
+import { logger } from "@/utils/logger"
 
 /** The four native deposit screens this hook drives (owned here since the legacy hook retired). */
 export type DepositStep = "connect" | "detail" | "history" | "manual"
@@ -190,7 +191,7 @@ export function useSIPADepositFlow({
           }
         }
       } catch (err) {
-        console.warn("[SIPADepositFlow] env tuple resolution failed:", err)
+        logger.warn("[SIPADepositFlow] env tuple resolution failed:", err)
       }
     })()
     return () => {
@@ -236,7 +237,7 @@ export function useSIPADepositFlow({
             tuple,
           })
           discoveryDoneRef.current = true
-          console.log(
+          logger.log(
             "[SIPADepositFlow] discovery wired: sender",
             setup.resolver.l2Address.slice(0, 12) + "…",
             "publisher",
@@ -274,14 +275,14 @@ export function useSIPADepositFlow({
           result.reconciled ||
           result.failed
         ) {
-          console.log(
+          logger.log(
             `[SIPADepositFlow] sync: discovered=${result.discovered} claimed=${result.claimed} ` +
               `pendingSettlement=${result.pendingSettlement} recoverable=${result.recoverable} ` +
               `reconciled=${result.reconciled} failed=${result.failed}`,
           )
         }
       } catch (err) {
-        console.warn("[SIPADepositFlow] sync failed (will retry):", err)
+        logger.warn("[SIPADepositFlow] sync failed (will retry):", err)
       }
     }
 
@@ -403,7 +404,7 @@ export function useSIPADepositFlow({
   useEffect(() => {
     if (!enabled || !depositFlowVisible || !tuple || sipaAddress) return
     void ensureResolvedAddress().catch((err) =>
-      console.warn("[SIPADepositFlow] pre-warm resolve failed (will retry on demand):", err),
+      logger.warn("[SIPADepositFlow] pre-warm resolve failed (will retry on demand):", err),
     )
   }, [enabled, depositFlowVisible, tuple, sipaAddress, ensureResolvedAddress])
 
@@ -413,7 +414,7 @@ export function useSIPADepositFlow({
     // and the send path awaits it.
     setDepositStep("detail")
     void ensureResolvedAddress().catch((err) => {
-      console.error("[SIPADepositFlow] resolve failed:", err)
+      logger.error("[SIPADepositFlow] resolve failed:", err)
       Alert.alert(
         "Error",
         "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
@@ -429,7 +430,7 @@ export function useSIPADepositFlow({
       await ensureResolvedAddress()
       setDepositStep("manual")
     } catch (err) {
-      console.error("[SIPADepositFlow] manual resolve failed:", err)
+      logger.error("[SIPADepositFlow] manual resolve failed:", err)
       Alert.alert(
         "Error",
         "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
@@ -446,7 +447,7 @@ export function useSIPADepositFlow({
     try {
       await walletConnect.disconnect()
     } catch (err) {
-      console.warn("[SIPADepositFlow] disconnect before open failed:", err)
+      logger.warn("[SIPADepositFlow] disconnect before open failed:", err)
     }
     setSipaAddress(null)
     setResolvedName(null)
@@ -568,7 +569,7 @@ export function useSIPADepositFlow({
             walletImageUrl: identity.walletImageUrl,
             walletProvider: identity.walletProvider,
             lastUsedAt: Date.now(),
-          }).catch((err) => console.warn("[SIPADepositFlow] contact upsert failed:", err))
+          }).catch((err) => logger.warn("[SIPADepositFlow] contact upsert failed:", err))
         }
         void publicClient
           .waitForTransactionReceipt({ hash: hash as Hex })
@@ -586,7 +587,7 @@ export function useSIPADepositFlow({
                 : { phase: "failed", error: "Funding transaction reverted" },
             )
           })
-          .catch((err) => console.warn("[SIPADepositFlow] receipt wait failed:", err))
+          .catch((err) => logger.warn("[SIPADepositFlow] receipt wait failed:", err))
         setViewingSipaAddress(null)
         setDepositStep("history")
       } catch (err: unknown) {
@@ -638,7 +639,7 @@ export function useSIPADepositFlow({
             setDepositStep("history")
           }
         } catch (err) {
-          console.warn("[SIPADepositFlow] funding poll failed:", err)
+          logger.warn("[SIPADepositFlow] funding poll failed:", err)
         }
       })()
     }, FUNDING_POLL_MS)
@@ -792,7 +793,7 @@ export function useSIPADepositFlow({
     try {
       await Clipboard.setStringAsync(sipaAddress)
     } catch (err) {
-      console.warn("[SIPADepositFlow] clipboard copy failed:", err)
+      logger.warn("[SIPADepositFlow] clipboard copy failed:", err)
     }
   }, [sipaAddress])
 
@@ -801,7 +802,7 @@ export function useSIPADepositFlow({
     try {
       await Share.share({ message: manualTransferQrPayload })
     } catch (err) {
-      console.warn("[SIPADepositFlow] share failed:", err)
+      logger.warn("[SIPADepositFlow] share failed:", err)
     }
   }, [manualTransferQrPayload])
 

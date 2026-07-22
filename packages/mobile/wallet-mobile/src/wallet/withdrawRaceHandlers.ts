@@ -36,6 +36,7 @@ import type {
   WithdrawalStorage,
   WithdrawalTrackingService,
 } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export interface WithdrawRaceHandlerDeps {
   storage: WithdrawalStorage
@@ -62,7 +63,7 @@ export async function handleWithdrawRaceTerminal(
   try {
     await deps.storage.load()
   } catch (err) {
-    console.warn(
+    logger.warn(
       `[withdrawRaceHandlers] storage.load() failed; proceeding with possibly-stale index:`,
       err,
     )
@@ -78,7 +79,7 @@ export async function handleWithdrawRaceTerminal(
       try {
         await deps.storage.cancelByLocalId(withdrawal.localId, "via-on-chain-race")
       } catch (err) {
-        console.warn(
+        logger.warn(
           `[withdrawRaceHandlers] cancelByLocalId failed for ${withdrawal.localId}:`,
           err,
         )
@@ -94,7 +95,7 @@ export async function handleWithdrawRaceTerminal(
       try {
         await deps.tracker.watch(withdrawal)
       } catch (err) {
-        console.warn(
+        logger.warn(
           `[withdrawRaceHandlers] tracker.watch failed for ${withdrawal.localId}:`,
           err,
         )
@@ -108,7 +109,7 @@ export async function handleWithdrawRaceTerminal(
           error: "Cancellation failed and original tx did not mine",
         })
       } catch (err) {
-        console.warn(
+        logger.warn(
           `[withdrawRaceHandlers] both-failed patch failed for ${withdrawal.localId}:`,
           err,
         )
@@ -124,7 +125,7 @@ export async function handleWithdrawRaceTerminal(
       // Defense-in-depth: log unrecognized terminal states so a future
       // expansion of TxRaceTerminalState surfaces here rather than
       // silently skipping a real outcome.
-      console.warn(
+      logger.warn(
         `[withdrawRaceHandlers] unhandled terminal state '${terminal}' for ${withdrawal.localId}`,
       )
       return
@@ -168,7 +169,7 @@ export async function replayTerminalRaceRecords(
         deps,
       )
     } catch (err) {
-      console.warn("[withdrawRaceHandlers] replay threw:", err)
+      logger.warn("[withdrawRaceHandlers] replay threw:", err)
     }
   }
 }

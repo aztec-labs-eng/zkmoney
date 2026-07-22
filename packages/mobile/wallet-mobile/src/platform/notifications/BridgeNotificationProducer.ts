@@ -13,6 +13,7 @@ import type {
 } from "./AppNotificationStore"
 import { SnapshotNotificationProducer } from "./NotificationProducer"
 import type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
+import { logger } from "@/utils/logger"
 
 export type BridgeNotificationFeed = NotificationFeed<ActivityItem>
 
@@ -180,7 +181,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
 
       const endTime = notificationTimestamp(item)
       if (endTime == null) {
-        console.warn("[BridgeNotificationProducer] terminal bridge record missing endTime:", {
+        logger.warn("[BridgeNotificationProducer] terminal bridge record missing endTime:", {
           kind: item.kind,
           phase,
           id: item.kind === "bridge.withdrawal" ? item.record.localId : item.record.sipaAddress,
@@ -192,7 +193,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
       try {
         await this.notifications.createIfAbsent(inputForItem(item, phase))
       } catch (err) {
-        console.warn("[BridgeNotificationProducer] failed to create notification:", err)
+        logger.warn("[BridgeNotificationProducer] failed to create notification:", err)
       }
     }
   }

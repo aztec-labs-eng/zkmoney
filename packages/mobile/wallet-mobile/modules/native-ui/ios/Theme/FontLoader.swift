@@ -8,10 +8,10 @@ import UIKit
 /// variable-weight; we pick weights via SwiftUI's `.weight()` axis.
 ///
 /// Safe to call `register()` more than once — subsequent calls are no-ops.
-enum FontLoader {
+public enum FontLoader {
     private static var didRegister = false
 
-    static func register() {
+    public static func register() {
         if didRegister { return }
         didRegister = true
 

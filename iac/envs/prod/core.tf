@@ -97,6 +97,7 @@ module "core" {
   azs                         = ["${var.aws_region}a", "${var.aws_region}b"]
   alb_certificate_arn         = aws_acm_certificate_validation.alb.certificate_arn
   alb_ingress_prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront_origins.id]
+  alb_idle_timeout_seconds    = 180 # long account-service onboarding/proving (default 60); keep >= CloudFront origin_read_timeout
 
   # Prod sizing (vs staging's cost-optimized defaults). Revisit under real load.
   single_nat_gateway      = false          # one NAT per AZ (HA; ~$32/mo more than single)
