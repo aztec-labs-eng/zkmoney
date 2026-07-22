@@ -66,6 +66,9 @@ struct NativeTxDetailDTO: Decodable {
     var flowKind: String? = nil
     /// whether to expose the Cancel affordance for this row.
     var canShowCancel: Bool? = nil
+    /// when true, auto-present the cancel confirmation on appear (sheet opened
+    /// via the card-level Cancel button).
+    var autoPresentCancel: Bool? = nil
     /// cancel-leg rows to render under the original.
     var legs: [NativeTxDetailLegDTO]? = nil
     /// remediation state. Drives the Cancel button + disclosure
@@ -342,6 +345,7 @@ public final class NativeTxDetailExpoView: ExpoView {
             leg: leg,
             flowKind: flowKind,
             canShowCancel: dto.canShowCancel ?? false,
+            autoPresentCancel: dto.autoPresentCancel ?? false,
             legs: legs,
             remediation: dto.remediation.flatMap(toRemediationState),
             highLevelStatus: dto.highLevelStatus.flatMap(ActivityTxHighLevelStatus.init(rawValue:))

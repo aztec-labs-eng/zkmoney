@@ -950,7 +950,10 @@ the funds, mapped to `received-confirmed`) or a strikethrough "Declined" bubble 
 pill) when `declined` (the `declinedRequest` role). These terminal states are driven by the local
 `RequestStorage` status, now transitioned by the delivery layer (§2.3 payment-request paragraph):
 when the requestee pays, the payer signals `request-fulfilled` and the requester's row flips to
-Received; a decline signals `request-declined` and renders the Declined bubble. The declined bubble
+Received; a decline signals `request-declined` and renders the Declined bubble. The payment also
+arrives as the transfer itself (same tx hash — §2.3): once that incoming transaction renders in the
+chat, `buildChatMessages` drops the fulfilled request row (matched on `fulfillmentTxHash`) so the
+payment shows once; until the transfer lands, the request bubble is the interim "Received" record. The declined bubble
 is now tappable and opens a declined-detail sheet (the new `.declined` variant: a
 red-tinted "Requested" pill + strikethrough amount + the "Request from" card + Date / Fees /
 Transaction ID / Status (red "✕ Declined", an X glyph rather than a status dot) + a "See all N
@@ -1345,7 +1348,14 @@ and the pill tinted pink, no footer (frame 7585-7142). "Cancel payment" (`onCanc
 event → `paymentFlow.cancel()`) reuses the same off-chain abort: it cancels the send while it is
 still proving (the realistic window once the sheet has handed off at signature and proving continues
 detached); an already-submitted tx is remediated from the Activity tab's tx-detail (the existing
-on-chain replacement-cancel surface, `useActivityRowRemediation`), not duplicated inline. Onchain
+on-chain replacement-cancel surface, `useActivityRowRemediation`), not duplicated inline. That same
+remediation surface is also reachable directly from the Activity list: a pending outgoing send that
+has sat past the `canShowCancel` visibility threshold (a stuck unmined tx holds its note's nullifier
+and blocks the account) renders a **Cancel** button on the row card itself (`transformTransactions`
+emits a `"cancel-tx"` row action). Tapping it (`openCancelForRow`) opens the tx-detail sheet with the
+cancel confirmation auto-presented (`autoPresentCancel` threaded through the DTO → SwiftUI fires
+`showCancelSheet` once on appear), so the user lands straight on "cancel this payment?" and reuses the
+tested prove → race → terminal-pill flow. Onchain
 deposit/withdrawal bubbles keep the legacy From/To detail layout (`.transfer(isSent:)`); only P2P
 sends use `.sentTransfer`.
 
