@@ -157,6 +157,11 @@ export interface NativeHomeViewProps extends ViewProps {
    */
   isRefreshing?: boolean
   /**
+   * True only while the pull-to-refresh handler runs (no cold-start or
+   * background loads). Shows the spinner overlay below the top bar.
+   */
+  isPullRefreshing?: boolean
+  /**
    * True only during the cold-start window — before the first balance
    * fetch has settled. Tells the native side to swap the amount text
    * for a blurred fixed-size placeholder so we don't flash a misleading

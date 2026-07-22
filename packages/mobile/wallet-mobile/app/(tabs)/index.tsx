@@ -893,6 +893,7 @@ function HomeWithAccount() {
         onTransactionAction={onTransactionAction}
         onSeeAllTap={handleSeeAllTap}
         isRefreshing={isRefreshing}
+        isPullRefreshing={pullInFlight}
         isInitialLoad={!coldStartBalanceSettled}
         onRefresh={handleRefresh}
         latestRequest={latestRequestJson}
