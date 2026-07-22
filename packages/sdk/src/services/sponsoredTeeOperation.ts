@@ -1,0 +1,319 @@
+/**
+ * TEE-attested asserted-token operations under ClaimFPC sponsorship — the
+ * composition of `buildTeeOperation` (single-sim staged execution, TEE
+ * signing, capsule assembly, `publish_da`) with `buildClaimSponsorPayload`
+ * (NO_FROM entrypoint batches).
+ *
+ * Shape parity with the account-entrypoint variant, with two differences the
+ * sponsored batch imposes:
+ *   - calls are `FunctionCall` structs dispatched by the FPC (whitelisted:
+ *     `reset_randomness_index` + `publish_da` ByAddress on the token, the
+ *     operation targets ByClass), not an account `BatchCall`;
+ *   - capsules ride the ExecutionPayload tx-globally (`extraCapsules`) —
+ *     they are keyed by (contract, slot), so per-call attachment was never
+ *     load-bearing.
+ *
+ * Batch budget (MAX_SPONSORED_CALLS = 4): [account auth?, reset, op,
+ * publish_da] — ONE operation with an account authorization, two without.
+ */
+import { Contract, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
+import { Capsule, ExecutionPayload } from "@aztec/stdlib/tx"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { ContractArtifact, FunctionCall } from "@aztec/stdlib/abi"
+import type { AuthWitness } from "@aztec/stdlib/auth-witness"
+import { Fr } from "@aztec/aztec.js/fields"
+import { createLogger } from "@aztec/foundation/log"
+import {
+  buildNoteSignatureCapsule,
+  buildSeedCapsule,
+  buildStrictModeCapsule,
+  buildTeeMetadataCapsule,
+  buildTeeNotesCapsule,
+  buildTeeRequiredNullifiersCapsule,
+  buildTeeWithdrawalMessageHashesCapsule,
+  buildWithdrawalSignatureCapsule,
+} from "@oxide/oxide-client/capsules.js"
+import { TEEMetadata, type DepositClaim, type TeeSigner } from "@oxide/oxide-lib/types.js"
+import type { AztecNode } from "@aztec/aztec.js/node"
+import {
+  type Operation,
+  type SpendMetadataResolver,
+  buildTokenOperation,
+  collectTokenEffects,
+} from "../oxide/index.js"
+import {
+  priceDeclaredEffectDeltas,
+  type FinalizedPayload,
+  type PayloadFinalizer,
+} from "../obsidion/stagedExecution.js"
+import {
+  MAX_SPONSORED_CALLS,
+  buildClaimSponsorPayload,
+  type ClassWitnessInput,
+} from "../feePaymentMethod/index.js"
+import { computePublishDaLogEmittedLengths, dedupeByAddressString } from "./teeOperation.js"
+import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+
+const log = createLogger("wallet-sdk:sponsored-tee-operation")
+
+/** Extract the call struct + any capsules an interaction accumulated via `.with()`. */
+async function toCallAndCapsules(
+  interaction: ContractFunctionInteraction,
+): Promise<{ call: FunctionCall; capsules: Capsule[] }> {
+  const payload = await interaction.request()
+  return { call: payload.calls[0]!, capsules: payload.capsules ?? [] }
+}
+
+export interface SponsoredTeeOperationArgs {
+  fpcAddress: AztecAddress
+  fpcArtifact: ContractArtifact
+  user: AztecAddress
+  tokenContract: Contract
+  signer: TeeSigner
+  operations: Operation[]
+  buildOperationCall: (op: Operation, capsules: Capsule[]) => ContractFunctionInteraction
+  resolveSpendMetadata?: SpendMetadataResolver
+  additionalScopes?: AztecAddress[]
+  /** Class witnesses aligned with `operations` (undefined for ByAddress targets). */
+  operationClassWitnesses: (ClassWitnessInput | undefined)[]
+  /** Account authorization riding the batch (authorize_intents), when the ops consume intents. */
+  accountCall?: { call: FunctionCall; classWitness: ClassWitnessInput }
+  intentHashes?: Fr[]
+  combinedAuthWitness?: AuthWitness
+  date: bigint | number
+  txIndex: number
+}
+
+export interface SponsoredTeeOperationResult {
+  /** Simulation-shape sponsored payload; send with `{ from: NO_FROM, ...sendOpts }`. */
+  payload: ExecutionPayload
+  sendOpts: {
+    additionalScopes: AztecAddress[]
+    finalize: PayloadFinalizer
+  }
+}
+
+export async function buildSponsoredTeeOperation(
+  ctx: { wallet: ObsidionWallet; node: AztecNode },
+  args: SponsoredTeeOperationArgs,
+): Promise<SponsoredTeeOperationResult> {
+  const { node } = ctx
+  const {
+    fpcAddress,
+    fpcArtifact,
+    user,
+    tokenContract,
+    signer,
+    operations,
+    buildOperationCall,
+    resolveSpendMetadata,
+    operationClassWitnesses,
+  } = args
+  if (operations.length === 0) {
+    throw new Error("buildSponsoredTeeOperation called with no operations")
+  }
+  const fixedCalls = (args.accountCall ? 1 : 0) + 2 // auth? + reset + publish_da
+  if (operations.length + fixedCalls > MAX_SPONSORED_CALLS) {
+    throw new Error(
+      `sponsored TEE batch would need ${operations.length + fixedCalls} calls; the FPC dispatches at most ${MAX_SPONSORED_CALLS}`,
+    )
+  }
+  for (const op of operations) {
+    if (op.kind === "outerCall" && op.authwits?.length) {
+      throw new Error(
+        "sponsored TEE operations must not carry per-op authwits — intents ride the FPC intent capsule",
+      )
+    }
+  }
+
+  const additionalScopes = dedupeByAddressString([
+    ...(args.additionalScopes ?? []),
+    ...operations.flatMap((op) =>
+      op.kind === "outerCall" && op.additionalScopes ? op.additionalScopes : [],
+    ),
+  ])
+
+  const seedCapsule = buildSeedCapsule(tokenContract.address)
+  const resetCall = (await tokenContract.methods.reset_randomness_index!().request()).calls[0]!
+
+  const assembleSponsored = async (
+    opCapsules: Capsule[],
+    tail: { call: FunctionCall; classWitness?: undefined }[],
+    extraCapsules: Capsule[],
+  ): Promise<ExecutionPayload> => {
+    const innerCalls: FunctionCall[] = []
+    const classWitnesses: (ClassWitnessInput | undefined)[] = []
+    if (args.accountCall) {
+      innerCalls.push(args.accountCall.call)
+      classWitnesses.push(args.accountCall.classWitness)
+    }
+    innerCalls.push(resetCall)
+    classWitnesses.push(undefined)
+    const collectedOpCapsules: Capsule[] = []
+    for (let i = 0; i < operations.length; i++) {
+      const { call, capsules } = await toCallAndCapsules(buildOperationCall(operations[i]!, opCapsules))
+      innerCalls.push(call)
+      classWitnesses.push(operationClassWitnesses[i])
+      collectedOpCapsules.push(...capsules)
+    }
+    for (const t of tail) {
+      innerCalls.push(t.call)
+      classWitnesses.push(undefined)
+    }
+    return buildClaimSponsorPayload({
+      fpcAddress,
+      fpcArtifact,
+      user,
+      innerCalls,
+      classWitnesses,
+      intentHashes: args.intentHashes,
+      combinedAuthWitness: args.combinedAuthWitness,
+      date: args.date,
+      txIndex: args.txIndex,
+      extraCapsules: dedupeCapsules([...collectedOpCapsules, ...extraCapsules]),
+    })
+  }
+
+  // Simulation shape: [auth?, reset, ...ops] with only the seed capsule — the
+  // wallet's single internal sim is both the gas source and the effects feed
+  // the TEE attests over.
+  const payload = await assembleSponsored([seedCapsule], [], [seedCapsule])
+
+  const finalize: PayloadFinalizer = async (simResult): Promise<FinalizedPayload> => {
+    const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader
+    const anchorBlockHash = await anchorBlockHeader.hash()
+
+    const collected = collectTokenEffects(tokenContract.address, simResult.offchainEffects)
+
+    const deposits: DepositClaim[] = []
+    for (const claim of collected.claims) {
+      const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, claim.messageHash)
+      if (!witness) {
+        throw new Error(`No L1->L2 membership witness for deposit message ${claim.messageHash}`)
+      }
+      const [witnessLeafIndex, siblingPath] = witness
+      if (witnessLeafIndex !== claim.inboxIndex) {
+        throw new Error(
+          `Deposit witness leaf index ${witnessLeafIndex} does not match claim effect leaf index ${claim.inboxIndex}`,
+        )
+      }
+      deposits.push({
+        recipient: claim.recipient,
+        amount: claim.amount,
+        messageSecret: claim.messageSecret,
+        messageLeafIndex: claim.inboxIndex,
+        siblingPath: siblingPath.toTuple(),
+      })
+    }
+
+    let spendMetadata: Awaited<ReturnType<SpendMetadataResolver>>[] = []
+    if (collected.nullifiedNotes.length > 0) {
+      if (!resolveSpendMetadata) {
+        throw new Error(
+          `buildSponsoredTeeOperation: ${collected.nullifiedNotes.length} nullified note(s) but no resolveSpendMetadata`,
+        )
+      }
+      spendMetadata = await Promise.all(collected.nullifiedNotes.map(resolveSpendMetadata))
+    }
+
+    const tokenOperation = await buildTokenOperation(
+      node,
+      tokenContract.address,
+      anchorBlockHeader,
+      collected,
+      spendMetadata,
+      { deposits },
+    )
+    log.info("requesting TEE signature (sponsored)", {
+      tokenContract: tokenContract.address.toString(),
+      user: user.toString(),
+      operationKinds: operations.map((op) => op.kind),
+      createdNotes: tokenOperation.createdNotes.length,
+      nullifiedNotes: collected.nullifiedNotes.length,
+      deposits: deposits.length,
+    })
+    const signOutput = await signer.signTokenOperation(tokenOperation)
+    const { signatures, requiredNullifiers, teeNotes, withdrawalMessageHashes, withdrawalSignatures } =
+      signOutput
+    const { createdNotes, withdrawals } = tokenOperation
+
+    const sigCapsules = await Promise.all(
+      createdNotes.map((note, j) =>
+        buildNoteSignatureCapsule(tokenContract.address, note.randomness, signatures[j]!),
+      ),
+    )
+    const dummyCapsules = await Promise.all(
+      collected.squashedTransientNotes.map((note) =>
+        buildNoteSignatureCapsule(tokenContract.address, note.randomness, {
+          sLo: Fr.zero(),
+          sHi: Fr.zero(),
+          rLo: Fr.zero(),
+          rHi: Fr.zero(),
+        }),
+      ),
+    )
+    const withdrawalSigCapsules = await Promise.all(
+      withdrawals.map((withdrawal, k) =>
+        buildWithdrawalSignatureCapsule(tokenContract.address, withdrawal, withdrawalSignatures[k]!),
+      ),
+    )
+    const realCallCapsules = [
+      seedCapsule,
+      buildStrictModeCapsule(tokenContract.address),
+      ...sigCapsules,
+      ...dummyCapsules,
+      ...withdrawalSigCapsules,
+    ]
+
+    const teeMetadata = TEEMetadata.fromPublicKey(signer.publicKey, await anchorBlockHeader.hash())
+    const publishDa = await toCallAndCapsules(
+      tokenContract.methods.publish_da!().with({
+        capsules: [
+          buildTeeNotesCapsule(tokenContract.address, teeNotes),
+          buildTeeRequiredNullifiersCapsule(tokenContract.address, requiredNullifiers),
+          buildTeeMetadataCapsule(tokenContract.address, teeMetadata),
+          buildTeeWithdrawalMessageHashesCapsule(tokenContract.address, withdrawalMessageHashes),
+        ],
+      }),
+    )
+
+    const finalizedPayload = await assembleSponsored(
+      realCallCapsules,
+      [{ call: publishDa.call }],
+      [...realCallCapsules, ...publishDa.capsules],
+    )
+
+    const publishDaLogLengths = computePublishDaLogEmittedLengths({
+      teeNotes: teeNotes.length,
+      requiredNullifiers: requiredNullifiers.length,
+      withdrawalMessageHashes: withdrawalMessageHashes.length,
+      metadataFields: teeMetadata.toFields().length,
+    })
+    const gasDelta = priceDeclaredEffectDeltas({ privateLogEmittedLengths: publishDaLogLengths })
+
+    log.info("assembled sponsored exec payload", {
+      callLayout: [
+        ...(args.accountCall ? ["account-auth"] : []),
+        "reset_randomness_index",
+        ...operations.map((op) => `op:${op.kind}`),
+        "publish_da",
+      ],
+      sigCapsules: sigCapsules.length,
+      dummyCapsules: dummyCapsules.length,
+      gasDelta: { daGas: gasDelta.daGas, l2Gas: gasDelta.l2Gas },
+    })
+
+    return { payload: finalizedPayload, gasDelta }
+  }
+
+  return { payload, sendOpts: { additionalScopes, finalize } }
+}
+
+/** Capsules are keyed by (contract, slot); a duplicate key would shadow — keep the LAST writer. */
+function dedupeCapsules(capsules: Capsule[]): Capsule[] {
+  const byKey = new Map<string, Capsule>()
+  for (const c of capsules) {
+    byKey.set(`${c.contractAddress.toString()}:${c.storageSlot.toString()}`, c)
+  }
+  return [...byKey.values()]
+}

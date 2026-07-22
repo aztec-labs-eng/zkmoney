@@ -7,7 +7,6 @@ pub contract ObsidionFPC {
     use crate::config::Config;
 
     use aztec::{
-        authwit::{auth::IS_VALID_SELECTOR, entrypoint::FunctionCall},
         macros::{functions::{allow_phase_change, external, initializer, view}, storage::storage},
         protocol::{
             abis::{function_selector::FunctionSelector, gas_settings::GasSettings},
