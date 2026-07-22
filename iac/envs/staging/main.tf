@@ -88,6 +88,7 @@ module "core" {
   alb_certificate_arn = aws_acm_certificate_validation.alb.certificate_arn
 
   alb_ingress_prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront_origins.id]
+  alb_idle_timeout_seconds    = 180 # long account-service onboarding/proving (default 60); keep >= CloudFront origin_read_timeout
 
   # Staging defaults: cost-optimized, single-AZ RDS, single NAT.
   single_nat_gateway     = true
@@ -433,6 +434,11 @@ module "account_service_cloudfront" {
   cache_ttl       = { min = 0, default = 0, max = 0 }
   allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
   cached_methods  = ["GET", "HEAD"]
+
+  # Long onboarding/proving requests exceed the 30s default. The "Response timeout per origin"
+  # quota is PER ACCOUNT (>60 needs an AWS service-quota increase) — confirm this account's
+  # quota is >=120 before applying; terraform plan cannot see quota state.
+  origin_read_timeout = 120
 }
 
 # ── paylink-storage (DynamoDB + 2 Lambdas + API Gateway + CloudFront) ──────
