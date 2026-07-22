@@ -16,7 +16,9 @@ import {
   type Address,
   type Hex,
   type WalletClient,
+  concat,
   createWalletClient,
+  encodeFunctionData,
   http,
   keccak256,
   toBytes,
@@ -27,9 +29,13 @@ import { foundry } from "viem/chains"
 import {
   type PackedUserOperation,
   type R1PublicKeyArg,
+  OxideAccountFactoryAbi,
   buildUserOp,
   encodeAddAuthKey,
   encodeExecuteBatch,
+  encodeOxidePaymasterData,
+  getPaymasterHash,
+  packPaymasterAndData,
   encodeR1UserOpSignature,
   encodeSetData,
   encodeUpdateUserL2Address,
@@ -783,5 +789,128 @@ describe("a1 bundler allowlist (local anvil)", () => {
 
   it("runs the preflight regardless of IS_TEST_MODE (throws even in test mode)", async () => {
     await expect(startApp(a1Config(wrongPaymaster, true))).rejects.toThrow(/not allowlisted/)
+  })
+})
+
+/**
+ * Batched onboarding: fold account creation into the UserOp via ERC-4337 `initCode`, so the
+ * EntryPoint creates the account and executes `userSignup` in ONE handleOps tx. Proves the chain
+ * accepts it — EntryPoint v0.8's SenderCreator invoking our factory, and the paymaster validating
+ * an op whose sender does not exist yet.
+ */
+// SKIPPED: not testable on this harness. `deployCanonicalEntryPoint` relocates the EntryPoint
+// RUNTIME to the canonical address via anvil_setCode, but v0.8 creates its SenderCreator during
+// the original deployment, bound to that original address. The relocated EntryPoint therefore
+// calls a SenderCreator that rejects it ("AA97 should call from EntryPoint"). Every other e2e
+// test deploys the account with a direct factory call, so none of them touch that path. Enabling
+// this needs the canonical EntryPoint deployed (constructor run) at its address rather than etched.
+describe.skip("initCode batching (local anvil)", () => {
+  let running: RunningApp
+
+  beforeAll(async () => {
+    running = await startA1App()
+  })
+
+  it("creates the account AND claims the name in ONE handleOps tx (no separate deploy)", async () => {
+    const device = makeDevice("device-initcode", "initcode")
+    const nameHash = keccak256(toBytes("namehash(initcode.oxide.eth)"))
+    const account = await predictAccountAddress(
+      clients.publicClient,
+      set.factory,
+      device.bootstrap.address,
+    )
+
+    // Precondition: nothing deployed at the predicted address.
+    const codeBefore = await clients.publicClient.getCode({ address: account })
+    expect(codeBefore === undefined || codeBefore === "0x").toBe(true)
+
+    const sign = await postJson(running.baseUrl, "/domain/sign", {
+      keyId: device.keyId,
+      nameHash,
+      userAddress: account,
+    })
+    expect(sign.status).toBe(200)
+
+    const callData = encodeExecuteBatch([
+      {
+        target: set.registry,
+        value: 0n,
+        data: encodeUserSignup(userRecord(nameHash), {
+          nonce: BigInt(sign.json.nonce),
+          deadline: BigInt(sign.json.deadline),
+          signature: sign.json.signature as Hex,
+        }),
+      },
+    ])
+
+    // The batch: factory ++ deploy(bootstrap). buildUserOp raises verificationGasLimit to 300k
+    // for the init path on its own.
+    const initCode = concat([
+      set.factory,
+      encodeFunctionData({
+        abi: OxideAccountFactoryAbi,
+        functionName: "deploy",
+        args: [device.bootstrap.address],
+      }),
+    ])
+
+    // Sponsor by hand: the service allowlist bans initCode by design, so this signs the paymaster
+    // grant directly to isolate the on-chain question.
+    const VGL = 100_000n
+    const POGL = 50_000n
+    const block = await clients.publicClient.getBlock({ blockTag: "latest" })
+    const validUntil = block.timestamp + 3600n
+    const stub = buildUserOp({
+      sender: account,
+      nonce: 0n,
+      callData,
+      initCode,
+      paymasterAndData: packPaymasterAndData(
+        set.paymaster,
+        VGL,
+        POGL,
+        encodeOxidePaymasterData(validUntil, 0n),
+      ),
+    })
+    const pmHash = await getPaymasterHash(clients.publicClient, set.paymaster, stub, validUntil, 0n)
+    const sponsorSig = await clients.accounts.sponsor.signMessage({ message: { raw: pmHash } })
+    const sponsored: PackedUserOperation = {
+      ...stub,
+      paymasterAndData: packPaymasterAndData(
+        set.paymaster,
+        VGL,
+        POGL,
+        encodeOxidePaymasterData(validUntil, 0n, sponsorSig),
+      ),
+    }
+
+    const userOpHash = await getUserOpHash(clients.publicClient, ENTRYPOINT, sponsored)
+    const signedOp: PackedUserOperation = {
+      ...sponsored,
+      signature: await signK1UserOpHash(device.bootstrap, userOpHash),
+    }
+
+    const bundlerWallet: WalletClient = createWalletClient({
+      account: clients.accounts.bundler,
+      chain: foundry,
+      transport: http(ANVIL_RPC_URL),
+    })
+    const { receipt } = await handleOps(
+      bundlerWallet,
+      clients.publicClient,
+      ENTRYPOINT,
+      [signedOp],
+      clients.accounts.bundler.address,
+      { waitForReceipt: true },
+    )
+
+    expect(receipt?.status).toBe("success")
+    // One tx did both: the account exists AND the Registry resolves the name to it.
+    const codeAfter = await clients.publicClient.getCode({ address: account })
+    expect(codeAfter).toBeDefined()
+    expect(codeAfter).not.toBe("0x")
+    expect((await readUserAddress(clients.publicClient, set.registry, nameHash)).toLowerCase()).toBe(
+      account.toLowerCase(),
+    )
   })
 })
