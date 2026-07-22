@@ -2,7 +2,13 @@ name: CI — Sandbox Tests
 
 on:
   push:
+    branches: [main, alpha, next]
   pull_request:
+
+# Rapid successive pushes: only the latest SHA matters.
+concurrency:
+  group: ci-sandbox-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   AZTEC_VERSION: 4.3.0
