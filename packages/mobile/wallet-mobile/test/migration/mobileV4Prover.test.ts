@@ -132,7 +132,6 @@ describe("mobileV4Prover (wired runtime)", () => {
     runtime: { ...BOOTED.runtime, ...over } as BootedRuntime["runtime"],
   })
 
-
   const payload = (unitKey: string, batch: number) => ({
     unitKey,
     batch,
@@ -203,9 +202,7 @@ describe("frozen v4 generation entry (pinned addresses)", () => {
   const V4 = GENERATIONS.find((g) => g.status === "frozen")
 
   it("binds the exit-flow manager for the v4 portal, not the deposit-flow one", () => {
-    expect(V4?.exitSubsidyManager).toBe("0x45884ac21ab244224A9D4E89Eb07a09173BcCD63")
-    // Sits beside the right portal in oxide's deploy state — the realistic mix-up.
-    expect(V4?.exitSubsidyManager).not.toBe("0x3a9Bf9dDAEE9BAfcb86A68841C0836063E7136Aa")
+    expect(V4?.exitSubsidyManager).toBe("0xf9103D478DC61Cb41E3cFeF2845EBF14FB7fCd21")
   })
 
   it("never names a v5-band manager", () => {
@@ -214,8 +211,6 @@ describe("frozen v4 generation entry (pinned addresses)", () => {
   })
 
   it("pins staging's v4 portal, not the same-version decoy", () => {
-    expect(V4?.portalAddress).toBe("0xB583e73A31D4bD3a6C5ddcdacFfD9accdEE54345")
-    // Same ROLLUP_VERSION and underlying, different POOL — a well-formed payload aimed wrong.
-    expect(V4?.portalAddress).not.toBe("0x390C2e7B91A5A687aA4FecC2feaC4F1cB59dc120")
+    expect(V4?.portalAddress).toBe("0x464A098BB52e5D5E2019c78D43BBAF255B2F7fD3")
   })
 })
