@@ -9,7 +9,6 @@ import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
-import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { createEthereumChain } from "@aztec/ethereum/chain"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
@@ -30,7 +29,7 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { ObsidionFPCContract } from "@obsidion/contracts"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { getChainTimestamp } from "./email.js"
-import { sendEmptyTxs } from "../../src/utils/helper.js"
+import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import { ZKAppAttestFeePaymentMethod } from "../../src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
@@ -216,9 +215,9 @@ export async function setupObsidionFPC(
 
   const bridgeResult = await portalManager.bridgeTokensPublic(fpcAddress, FEE_JUICE_AMOUNT, true)
 
-  await sendEmptyTxs(wallet, deployerAccount, 2)
-
-  await waitForL1ToL2MessageReady(node, Fr.fromHexString(bridgeResult.messageHash), {
+  // Sandbox mines only on txs, so a fixed empty-tx count races the inbox lag —
+  // this helper keeps nudging blocks until the message is ready.
+  await waitForSandboxL1ToL2Message(wallet, deployerAccount, Fr.fromHexString(bridgeResult.messageHash), {
     timeoutSeconds: 120,
   })
 
