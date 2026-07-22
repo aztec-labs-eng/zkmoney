@@ -729,6 +729,7 @@ async function deployLocalOxideSandbox(params: {
     from: from.getAddress(),
     fee: { paymentMethod },
   })
+
   await wallet.stop()
 
   return {
