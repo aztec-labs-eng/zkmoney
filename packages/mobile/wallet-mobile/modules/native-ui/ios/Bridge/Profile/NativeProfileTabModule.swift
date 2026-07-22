@@ -31,6 +31,12 @@ public class NativeProfileTabModule: Module {
                 }
             }
 
+            Prop("registrationState") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.registrationState = value ?? "none"
+                }
+            }
+
             Prop("referralEnabled") { (view, enabled: Bool?) in
                 DispatchQueue.main.async {
                     view.viewModel.referralEnabled = enabled ?? false

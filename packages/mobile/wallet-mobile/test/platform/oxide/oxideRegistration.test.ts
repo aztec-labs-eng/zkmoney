@@ -436,10 +436,6 @@ function makeAsyncDeps(nowMs = 1_000_000_000_000) {
   const base = makeDeps()
   const pendingStore = makePendingStore()
   const status = vi.fn(async () => ({ deployed: true, registered: false }))
-  const bundlerInfo = vi.fn(async () => ({
-    bundlerEOA: OTHER_ACCOUNT,
-    userOpGasFeesFloor: { maxFeePerGas: "2000000000", maxPriorityFeePerGas: "1000000000" },
-  }))
   const accountService = {
     ...base.accountService,
     deploy: vi.fn(async () => ({
@@ -456,7 +452,6 @@ function makeAsyncDeps(nowMs = 1_000_000_000_000) {
       validAfter: "0",
     })),
     status,
-    bundlerInfo,
   }
   const deps = {
     ...(base.deps as unknown as Record<string, unknown>),
@@ -464,7 +459,7 @@ function makeAsyncDeps(nowMs = 1_000_000_000_000) {
     pendingStore,
     now: () => nowMs,
   } as unknown as OxideAsyncRegistrationDeps
-  return { ...base, deps, accountService, pendingStore, status, bundlerInfo }
+  return { ...base, deps, accountService, pendingStore, status }
 }
 
 function submittedRecord(nowMs: number, over: Partial<PendingRegistrationRecord> = {}): PendingRegistrationRecord {
@@ -526,24 +521,25 @@ describe("startOxideRegistrationSession", () => {
     expect(pendingStore.current()?.deployKnownComplete).toBe(true)
   })
 
-  it("builds the op at/above the advertised gasFees floor", async () => {
+  it("builds the op at the deterministic defaults (no /bundler/info pre-fetch)", async () => {
     const { deps, accountService, l1 } = makeAsyncDeps()
     l1.readUserAddress.mockReset()
     l1.readUserAddress.mockResolvedValue(zeroAddress)
 
     await startOxideRegistrationSession(deps)
     const sentOp = accountService.sponsor.mock.calls[0][0].userOp as UserOpJson
-    const tip = BigInt(slice(sentOp.gasFees as Hex, 0, 16))
-    const maxFee = BigInt(slice(sentOp.gasFees as Hex, 16, 32))
-    expect(tip).toBeGreaterThanOrEqual(1_000_000_000n)
-    expect(maxFee).toBeGreaterThanOrEqual(2_000_000_000n)
+    // Exactly the vendored buildUserOp defaults (which equal the server userOp floor defaults) —
+    // deterministic so a post-crash resume reproduces the same sponsor fingerprint.
+    expect(BigInt(slice(sentOp.gasFees as Hex, 0, 16))).toBe(1_000_000_000n)
+    expect(BigInt(slice(sentOp.gasFees as Hex, 16, 32))).toBe(2_000_000_000n)
+    // The flow must NOT consult /bundler/info — that read could differ between session and resume.
+    expect((accountService as { bundlerInfo?: unknown }).bundlerInfo).toBeUndefined()
   })
 
   it("rebuilds exactly once with the sponsor 400's required fee values", async () => {
     const { deps, accountService, l1 } = makeAsyncDeps()
     l1.readUserAddress.mockReset()
     l1.readUserAddress.mockResolvedValue(zeroAddress)
-    accountService.bundlerInfo.mockResolvedValue({ bundlerEOA: OTHER_ACCOUNT })
     accountService.sponsor
       .mockRejectedValueOnce(
         new AccountServiceError(400, "below floor", {
@@ -607,7 +603,7 @@ describe("resumeOxideRegistration", () => {
     expect(accountService.sponsor).not.toHaveBeenCalled()
   })
 
-  it("treats a not_deployed 503 as retryable and keeps the record open", async () => {
+  it("treats a not_deployed 503 as retryable, keeps the record open, and does not count it as an expiry", async () => {
     const now = 1_000_000_000_000
     const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
     l1.readUserAddress.mockReset()
@@ -619,6 +615,202 @@ describe("resumeOxideRegistration", () => {
 
     expect(await resumeOxideRegistration(deps)).toBe("pending")
     expect(pendingStore.current()?.phase).toBe("submitted")
+    // A transient error must not escalate the badge.
+    expect(pendingStore.current()?.consecutiveExpiries).toBe(0)
+  })
+
+  it("re-POSTs deploy only when it's stale AND the submitter's RPC reports the deploy tx gone", async () => {
+    const now = 1_000_000_000_000
+    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValue(zeroAddress)
+    // The service reports its own RPC no longer knows the deploy tx → genuinely dropped.
+    accountService.status.mockResolvedValue({ deployed: false, registered: false, deployTxKnown: false })
+    await pendingStore.upsert(
+      OXIDE_ACCOUNT,
+      {},
+      submittedRecord(now, {
+        deployTxHash: `0x${"77".repeat(32)}`,
+        deploySubmittedAt: now - 120_000,
+        deployKnownComplete: false,
+      }),
+    )
+
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    // The stored deploy tx is passed so the service probes its OWN RPC, not the client's.
+    expect(accountService.status).toHaveBeenCalledWith(expect.objectContaining({ deployTx: `0x${"77".repeat(32)}` }))
+    expect(accountService.deploy).toHaveBeenCalledWith(expect.objectContaining({ wait: false }))
+    expect(pendingStore.current()?.deploySubmittedAt).toBe(now)
+    expect(accountService.bundle).not.toHaveBeenCalled()
+  })
+
+  it("does NOT re-POST a stale deploy the submitter's RPC still knows (no double-submit)", async () => {
+    const now = 1_000_000_000_000
+    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValue(zeroAddress)
+    // Still known to the submitter (pending) → not gone.
+    accountService.status.mockResolvedValue({ deployed: false, registered: false, deployTxKnown: true })
+    await pendingStore.upsert(
+      OXIDE_ACCOUNT,
+      {},
+      submittedRecord(now, {
+        deployTxHash: `0x${"77".repeat(32)}`,
+        deploySubmittedAt: now - 120_000,
+        deployKnownComplete: false,
+      }),
+    )
+
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(accountService.deploy).not.toHaveBeenCalled()
+  })
+
+  it("does not re-POST a recently-submitted deploy", async () => {
+    const now = 1_000_000_000_000
+    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValue(zeroAddress)
+    accountService.status.mockResolvedValue({ deployed: false, registered: false, deployTxKnown: false })
+    await pendingStore.upsert(
+      OXIDE_ACCOUNT,
+      {},
+      submittedRecord(now, { deploySubmittedAt: now - 5_000, deployKnownComplete: false }),
+    )
+
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(accountService.deploy).not.toHaveBeenCalled()
+  })
+
+  it("serializes concurrent resumes so a forced retry can't double-submit the deploy", async () => {
+    const now = 1_000_000_000_000
+    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValue(zeroAddress)
+    accountService.status.mockResolvedValue({ deployed: false, registered: false, deployTxKnown: false })
+    await pendingStore.upsert(
+      OXIDE_ACCOUNT,
+      {},
+      submittedRecord(now, {
+        deployTxHash: `0x${"77".repeat(32)}`,
+        deploySubmittedAt: now - 120_000,
+        deployKnownComplete: false,
+      }),
+    )
+
+    // A background tick and a user-forced "Retry now" fire together. The second runs after the
+    // first stamps deploySubmittedAt=now, so its staleness gate is closed → one deploy POST only.
+    await Promise.all([resumeOxideRegistration(deps), resumeOxideRegistration(deps, { force: true })])
+    expect(accountService.deploy).toHaveBeenCalledTimes(1)
+  })
+
+  it("no-ops a queued resume whose deps were built for a since-replaced record", async () => {
+    const now = 1_000_000_000_000
+    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValue(zeroAddress)
+    // Current record is a DIFFERENT registration (a reclaim's fresh name) than the deps were built
+    // for; the tick must not drive it with the stale snapshot.
+    await pendingStore.upsert(
+      OXIDE_ACCOUNT,
+      {},
+      submittedRecord(now, { nameHash: composeWireNameHash("bob", "oxidestaging.eth") }),
+    )
+
+    const outcome = await resumeOxideRegistration(deps, {
+      expectedRecord: { account: OXIDE_ACCOUNT, nameHash: NAME_HASH_ALICE },
+    })
+    expect(outcome).toBe("pending")
+    expect(accountService.status).not.toHaveBeenCalled()
+    expect(accountService.deploy).not.toHaveBeenCalled()
+  })
+
+  it("re-signs a crashed-mid-session record (no signedOp, no validUntil) instead of wedging", async () => {
+    const now = 1_000_000_000_000
+    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValue(zeroAddress)
+    // The session persisted the record but died before the signed-op upsert.
+    await pendingStore.upsert(
+      OXIDE_ACCOUNT,
+      {},
+      submittedRecord(now, { signedOp: undefined, userOpHash: undefined, validUntil: undefined }),
+    )
+
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    const record = pendingStore.current()
+    // Reached the re-sign path (not a transient backoff), producing a fresh signed op…
+    expect(accountService.signDomain).toHaveBeenCalledTimes(1)
+    expect(accountService.sponsor).toHaveBeenCalledTimes(1)
+    expect(record?.signedOp?.signature).toBe(await expectedK1Signature(USER_OP_HASH))
+    // …but a never-signed crash record is not a grant expiry, so the counter stays 0.
+    expect(record?.consecutiveExpiries).toBe(0)
+  })
+
+  it("polls without re-POSTing while a recently-submitted op is still mining", async () => {
+    const now = 1_000_000_000_000
+    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValue(zeroAddress)
+    await pendingStore.upsert(OXIDE_ACCOUNT, {}, submittedRecord(now, { bundleSubmittedAt: now - 10_000 }))
+
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    // A 10s-old submission is still mining — no duplicate handleOps.
+    expect(accountService.bundle).not.toHaveBeenCalled()
+  })
+
+  it("re-POSTs once a submitted op is stale enough to be considered dropped", async () => {
+    const now = 1_000_000_000_000
+    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValue(zeroAddress)
+    await pendingStore.upsert(OXIDE_ACCOUNT, {}, submittedRecord(now, { bundleSubmittedAt: now - 120_000 }))
+
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(accountService.bundle).toHaveBeenCalledTimes(1)
+    expect(pendingStore.current()?.bundleSubmittedAt).toBe(now)
+  })
+
+  it("forces a re-sign on a success:false 502 (op mined but reverted, nonce consumed)", async () => {
+    const now = 1_000_000_000_000
+    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValue(zeroAddress)
+    accountService.bundle.mockRejectedValueOnce(
+      new AccountServiceError(502, "sponsored op reverted on-chain", {
+        success: false,
+        txHash: `0x${"99".repeat(32)}`,
+      }),
+    )
+    await pendingStore.upsert(OXIDE_ACCOUNT, {}, submittedRecord(now))
+
+    // First tick: 502 success:false drops the dead op and counts the failed cycle.
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    const afterFirst = pendingStore.current()
+    expect(afterFirst?.signedOp).toBeUndefined()
+    expect(afterFirst?.consecutiveExpiries).toBe(1)
+
+    // Next tick has no signed op → re-signs rather than re-POSTing the dead op.
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(accountService.signDomain).toHaveBeenCalledTimes(1)
+    expect(accountService.sponsor).toHaveBeenCalledTimes(1)
+    // The re-sign didn't double-count (the op was already cleared).
+    expect(pendingStore.current()?.consecutiveExpiries).toBe(1)
+  })
+
+  it("honors the nextAttemptAt backoff gate unless forced", async () => {
+    const now = 1_000_000_000_000
+    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValue(zeroAddress)
+    await pendingStore.upsert(OXIDE_ACCOUNT, {}, submittedRecord(now, { nextAttemptAt: now + 30_000 }))
+
+    // Backoff not elapsed → no work, no status read.
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(accountService.status).not.toHaveBeenCalled()
+
+    // A forced (user-tapped) retry bypasses the gate.
+    expect(await resumeOxideRegistration(deps, { force: true })).toBe("pending")
+    expect(accountService.status).toHaveBeenCalledTimes(1)
   })
 
   it("closes failed_taken when the Registry resolves the name to another account", async () => {
@@ -632,6 +824,38 @@ describe("resumeOxideRegistration", () => {
     const record = pendingStore.records.get(OXIDE_ACCOUNT.toLowerCase())
     expect(record?.phase).toBe("failed_taken")
     expect(record?.signedOp).toBeUndefined()
+  })
+
+  it("re-sign on the resume path also converges through the sponsor 400 fee-floor rebuild", async () => {
+    const now = 1_000_000_000_000
+    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValue(zeroAddress)
+    accountService.sponsor
+      .mockRejectedValueOnce(
+        new AccountServiceError(400, "below floor", {
+          requiredMaxFeePerGas: "5000000000",
+          requiredMaxPriorityFeePerGas: "3000000000",
+        }),
+      )
+      .mockResolvedValue({
+        userOp: CANONICAL_OP,
+        userOpHash: USER_OP_HASH,
+        validUntil: String(Math.floor(now / 1000) + 14_400),
+        validAfter: "0",
+      })
+    await pendingStore.upsert(
+      OXIDE_ACCOUNT,
+      {},
+      submittedRecord(now, { validUntil: Math.floor(now / 1000) - 10 }),
+    )
+
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    // The re-sign rebuilt once at the required values and produced a fresh signed op.
+    expect(accountService.sponsor).toHaveBeenCalledTimes(2)
+    const retried = accountService.sponsor.mock.calls[1][0].userOp as UserOpJson
+    expect(BigInt(slice(retried.gasFees as Hex, 16, 32))).toBe(5_000_000_000n)
+    expect(pendingStore.current()?.signedOp?.signature).toBe(await expectedK1Signature(USER_OP_HASH))
   })
 
   it("counts a genuine expiry and silently re-signs a fresh grant", async () => {

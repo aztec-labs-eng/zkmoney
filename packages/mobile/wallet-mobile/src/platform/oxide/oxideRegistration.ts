@@ -56,10 +56,10 @@ export type OxideAccountServiceRoutes = Pick<
   "signDomain" | "sponsor" | "deploy" | "bundle"
 >
 
-/** The async session/resume additionally polls status and reads the advertised fee floor. */
+/** The async session/resume additionally polls status. */
 export type OxideAccountServiceAsyncRoutes = Pick<
   AccountServiceClient,
-  "signDomain" | "sponsor" | "deploy" | "bundle" | "status" | "bundlerInfo"
+  "signDomain" | "sponsor" | "deploy" | "bundle" | "status"
 >
 
 /** Resolved a1 environment (from the OxideEnvTuple + the known dev resolver). */
@@ -319,34 +319,28 @@ export type OxideResumeOutcome = "idle" | "pending" | "confirmed" | "taken" | "f
 const RESUME_NOT_DEPLOYED_RETRY_MS = 15_000
 const RESUME_TRANSIENT_RETRY_MS = 30_000
 const RESUME_POLL_AFTER_BUNDLE_MS = 15_000
+// After a bundle POST, poll (don't re-POST) until this elapses — long enough for several L1
+// blocks so a slow-mining op mines rather than spawning duplicate handleOps txs, short enough
+// that a genuinely dropped tx is re-submitted for liveness.
+const BUNDLE_RESUBMIT_AFTER_MS = 90_000
+// Likewise for the deploy tx: re-POST the idempotent deploy (server getCode fast-paths a live
+// account) once the last submission is this stale, so a dropped deploy tx doesn't wedge forever.
+const DEPLOY_RESUBMIT_AFTER_MS = 90_000
 
 /** validUntil is the binding bound (the U10 cap keeps it under the domain deadline). */
 function grantExpired(record: PendingRegistrationRecord, nowSec: number): boolean {
   return record.validUntil !== undefined && nowSec > record.validUntil
 }
 
-async function fetchGasFeesFloor(
-  accountService: OxideAccountServiceAsyncRoutes,
-): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint } | undefined> {
-  try {
-    const info = await accountService.bundlerInfo()
-    const floor = info.userOpGasFeesFloor
-    if (!floor) return undefined
-    return {
-      maxFeePerGas: BigInt(floor.maxFeePerGas),
-      maxPriorityFeePerGas: BigInt(floor.maxPriorityFeePerGas),
-    }
-  } catch {
-    // The floor is an optimization (avoid one 400 round-trip); sponsor's 400 carries the
-    // required values as the authoritative fallback.
-    return undefined
-  }
+/** Back off for at least the server's Retry-After (429/503) but never below our own floor. */
+function retryDelayMs(err: AccountServiceError, floorMs: number): number {
+  return err.retryAfterSec !== undefined ? Math.max(floorMs, err.retryAfterSec * 1000) : floorMs
 }
 
 /**
- * Claim → build (at/above the advertised floor) → sponsor → verify → sign. Shared by the
+ * Claim → build (at the deterministic defaults) → sponsor → verify → sign. Shared by the
  * foreground session and the expiry re-sign. A sponsor 400 carrying required fee values triggers
- * exactly one rebuild; a 409 is disambiguated on-chain like the sync flow.
+ * exactly one rebuild (the floor handshake); a 409 is disambiguated on-chain like the sync flow.
  */
 async function claimSponsorSign(
   deps: OxideAsyncRegistrationDeps,
@@ -376,7 +370,6 @@ async function claimSponsorSign(
     signature: claim.signature,
   }
 
-  const gasFees = await fetchGasFeesFloor(accountService)
   const nonce = await l1.getAccountNonce(env.entryPoint, ctx.oxideAccount)
   const build = (fees?: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }) =>
     buildSignupUserOp({
@@ -391,34 +384,60 @@ async function claimSponsorSign(
       nonce,
       gasFees: fees,
     })
-  let userOp = build(gasFees)
+  // Build at the vendored buildUserOp defaults (which equal the server's userOp floor defaults),
+  // then converge to a raised floor only via the 400-rebuild below. This keeps the op — and thus
+  // the sponsor fingerprint — DETERMINISTIC across a crash: a resume that lost its signed op
+  // rebuilds the same fingerprint and replays the still-live grant, rather than minting a
+  // divergent one that 409s against it. (A pre-fetched /bundler/info floor could differ between
+  // the session and the resume and break that.)
+  let userOp = build()
 
   await deps.persistStealthScalar?.(ctx.stealth.scalar)
 
-  let sponsored
-  try {
-    sponsored = await accountService.sponsor({ keyId: ctx.keyId, userOp: packedToJson(userOp) })
-  } catch (err) {
-    if (err instanceof AccountServiceError && err.status === 400) {
-      const body = err.body as { requiredMaxFeePerGas?: string; requiredMaxPriorityFeePerGas?: string }
-      if (body?.requiredMaxFeePerGas && body?.requiredMaxPriorityFeePerGas) {
-        userOp = build({
-          maxFeePerGas: BigInt(body.requiredMaxFeePerGas),
-          maxPriorityFeePerGas: BigInt(body.requiredMaxPriorityFeePerGas),
-        })
-        sponsored = await accountService.sponsor({ keyId: ctx.keyId, userOp: packedToJson(userOp) })
-      } else {
+  // A 409 for the same name is disambiguated on-chain (ours → registered, other → taken, still
+  // unclaimed → rethrow as transient), applied to EVERY sponsor call including the raised-floor
+  // rebuild — a name can be claimed in the gap between the two calls too.
+  type SponsorAttempt =
+    | { kind: "ok"; sponsored: Awaited<ReturnType<typeof accountService.sponsor>> }
+    | { kind: "registered" }
+    | { kind: "taken" }
+    | { kind: "floor"; required: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint } }
+  const attempt = async (op: PackedUserOperation): Promise<SponsorAttempt> => {
+    try {
+      return { kind: "ok", sponsored: await accountService.sponsor({ keyId: ctx.keyId, userOp: packedToJson(op) }) }
+    } catch (err) {
+      if (err instanceof AccountServiceError && err.status === 400) {
+        const body = err.body as { requiredMaxFeePerGas?: string; requiredMaxPriorityFeePerGas?: string }
+        if (body?.requiredMaxFeePerGas && body?.requiredMaxPriorityFeePerGas) {
+          return {
+            kind: "floor",
+            required: {
+              maxFeePerGas: BigInt(body.requiredMaxFeePerGas),
+              maxPriorityFeePerGas: BigInt(body.requiredMaxPriorityFeePerGas),
+            },
+          }
+        }
         throw err
       }
-    } else if (err instanceof AccountServiceError && err.status === 409) {
-      const claimant = await l1.readUserAddress(env.registry, ctx.nameHash)
-      if (eqAddr(claimant, ctx.oxideAccount)) return { kind: "registered" }
-      if (claimant !== zeroAddress) return { kind: "taken" }
-      throw err
-    } else {
+      if (err instanceof AccountServiceError && err.status === 409) {
+        const claimant = await l1.readUserAddress(env.registry, ctx.nameHash)
+        if (eqAddr(claimant, ctx.oxideAccount)) return { kind: "registered" }
+        if (claimant !== zeroAddress) return { kind: "taken" }
+      }
       throw err
     }
   }
+
+  let outcome = await attempt(userOp)
+  if (outcome.kind === "floor") {
+    // Raised floor: rebuild once at the required values, then the SAME disambiguation applies.
+    userOp = build(outcome.required)
+    outcome = await attempt(userOp)
+    if (outcome.kind === "floor") throw new Error("sponsor rejected the fee floor twice — the advertised floor is unstable")
+  }
+  if (outcome.kind === "registered") return { kind: "registered" }
+  if (outcome.kind === "taken") return { kind: "taken" }
+  const sponsored = outcome.sponsored
 
   const localOp: PackedUserOperation = { ...userOp, paymasterAndData: sponsored.userOp.paymasterAndData }
   const localHash = await l1.getUserOpHash(env.entryPoint, localOp)
@@ -474,13 +493,32 @@ export async function startOxideRegistrationSession(
     )
   }
 
+  // Full reset patch (not just the deploy fields): the account keys the record, so a fresh
+  // claim after a lost name race must overwrite the terminal record wholesale or it would stay
+  // closed and the resume driver would never pick it up.
   await pendingStore.upsert(
     oxideAccount,
     {
+      tag: deps.tag,
+      name,
+      nameHash,
+      l2Address: deps.l2Address,
+      r1KeyUsed: !!deps.r1Key,
+      phase: "submitted",
       deployTxHash: deploy.txHash,
+      deploySubmittedAt: now(),
       // A response without `pending` is either the idempotent fast-path (code exists) or an
       // async-disabled server that completed the deploy synchronously — both mean mined.
       deployKnownComplete: !deploy.pending,
+      signedOp: undefined,
+      userOpHash: undefined,
+      bundleSubmittedAt: undefined,
+      validUntil: undefined,
+      domainDeadline: undefined,
+      consecutiveExpiries: 0,
+      nextAttemptAt: undefined,
+      startTime: now(),
+      endTime: undefined,
     },
     {
       tag: deps.tag,
@@ -525,13 +563,50 @@ export async function startOxideRegistrationSession(
  * rate-limited; the status GET is not), then: bundle the persisted signed op once the account is
  * deployed, silently re-sign after a genuine grant expiry, and close the record on confirmation
  * or terminal failure.
+ *
+ * Serialized process-wide: the background poller and a user-forced "Retry now" both land here, and
+ * two ticks running concurrently would read the same pre-stamp record and double-submit a deploy or
+ * bundle. Each call runs after the prior settles, so it sees the prior's stamps.
  */
-export async function resumeOxideRegistration(deps: OxideAsyncRegistrationDeps): Promise<OxideResumeOutcome> {
+let resumeTail: Promise<unknown> = Promise.resolve()
+
+/** Options carry the record identity `deps` were built for so a queued tick can't apply them to a
+ *  different registration that became current while it waited its turn. */
+export interface ResumeOptions {
+  force?: boolean
+  expectedRecord?: { account: string; nameHash: string }
+}
+
+export function resumeOxideRegistration(
+  deps: OxideAsyncRegistrationDeps,
+  opts: ResumeOptions = {},
+): Promise<OxideResumeOutcome> {
+  const run = resumeTail.then(
+    () => resumeTick(deps, opts),
+    () => resumeTick(deps, opts),
+  )
+  // Keep the chain alive across a rejected tick so serialization survives a thrown resume.
+  resumeTail = run.catch(() => undefined)
+  return run
+}
+
+async function resumeTick(deps: OxideAsyncRegistrationDeps, opts: ResumeOptions): Promise<OxideResumeOutcome> {
   const { env, l1, accountService, pendingStore } = deps
   const now = deps.now ?? Date.now
   const record = pendingStore.current()
   if (!record) return "idle"
-  if (record.nextAttemptAt !== undefined && now() < record.nextAttemptAt) return "pending"
+  // `deps` (masterSecret / l2Address / tag) were snapshotted for a specific record before this tick
+  // queued behind resumeTail. If a different registration became current meanwhile (e.g. a reclaim
+  // after a lost name), skip — its own tick drives it with matching deps. Never apply stale deps.
+  if (
+    opts.expectedRecord &&
+    (record.account.toLowerCase() !== opts.expectedRecord.account.toLowerCase() ||
+      record.nameHash.toLowerCase() !== opts.expectedRecord.nameHash.toLowerCase())
+  ) {
+    return "pending"
+  }
+  // A user-initiated retry (opts.force) skips the backoff gate; the background poller honors it.
+  if (!opts.force && record.nextAttemptAt !== undefined && now() < record.nextAttemptAt) return "pending"
 
   const account = record.account as Address
   const nameHash = record.nameHash as Hex
@@ -542,7 +617,9 @@ export async function resumeOxideRegistration(deps: OxideAsyncRegistrationDeps):
 
   let status
   try {
-    status = await accountService.status({ account, nameHash })
+    // Pass the stored deploy tx so the service reports deployTxKnown from ITS OWN (submitter's)
+    // RPC — the sound source for the re-POST decision below.
+    status = await accountService.status({ account, nameHash, deployTx: record.deployTxHash as Hex | undefined })
   } catch {
     return backoff(RESUME_TRANSIENT_RETRY_MS)
   }
@@ -559,25 +636,68 @@ export async function resumeOxideRegistration(deps: OxideAsyncRegistrationDeps):
   const nowSec = Math.floor(now() / 1000)
   const keyId = await deps.attest.ensureRegisteredKey()
 
-  if (!grantExpired(record, nowSec)) {
-    if (!record.signedOp || !record.userOpHash) return backoff(RESUME_TRANSIENT_RETRY_MS)
-    if (!status.deployed && !record.deployKnownComplete) return backoff(RESUME_NOT_DEPLOYED_RETRY_MS)
+  // Nothing can bundle until the account is deployed (else AA20). Only re-POST the deploy once the
+  // submission is stale AND the tx is genuinely gone from the SUBMITTER's mempool (server-probed):
+  // re-POSTing a still-pending deploy wastes a redundant CREATE2. No stored hash means no deploy
+  // ever landed server-side, so a (re-)POST is safe.
+  if (!status.deployed && !record.deployKnownComplete) {
+    const stale =
+      record.deploySubmittedAt === undefined || now() - record.deploySubmittedAt >= DEPLOY_RESUBMIT_AFTER_MS
+    const txGone = record.deployTxHash === undefined || status.deployTxKnown === false
+    if (stale && txGone) {
+      const bootstrapAddr = deriveBootstrapKey(deps.masterSecret).address as Hex
+      try {
+        const redeploy = await accountService.deploy({ keyId, bootstrap: bootstrapAddr, wait: false })
+        if (!eqAddr(redeploy.account, account)) {
+          // The factory the service deploys from disagrees with our predicted account — the same
+          // fail-closed guard the foreground session applies (a stale/wrong factory).
+          await pendingStore.close(account, "failed_terminal")
+          return "failed"
+        }
+        await pendingStore.upsert(account, { deployTxHash: redeploy.txHash, deploySubmittedAt: now() })
+      } catch (err) {
+        // Stamp even on failure so a record that never recorded a submission time doesn't re-POST
+        // every tick; honor the server's Retry-After when present.
+        await pendingStore.upsert(account, { deploySubmittedAt: now() })
+        if (err instanceof AccountServiceError) return backoff(retryDelayMs(err, RESUME_NOT_DEPLOYED_RETRY_MS))
+      }
+    }
+    return backoff(RESUME_NOT_DEPLOYED_RETRY_MS)
+  }
+
+  // A live signed op is re-POSTed verbatim; anything else (grant expired, or a record left with
+  // no signed op by a crash between the initial and post-sign upserts) needs a fresh sign.
+  const hasLiveGrant = !!record.signedOp && !!record.userOpHash && !grantExpired(record, nowSec)
+
+  if (hasLiveGrant) {
+    // The op is already submitted and recently enough that it should still be mining — poll,
+    // don't re-POST (a duplicate handleOps lands a second tx that AA25-reverts once one mines).
+    if (record.bundleSubmittedAt !== undefined && now() - record.bundleSubmittedAt < BUNDLE_RESUBMIT_AFTER_MS) {
+      return backoff(RESUME_POLL_AFTER_BUNDLE_MS)
+    }
     try {
-      // Re-POST the persisted op VERBATIM while its grant is live — a rebuild would change the
-      // sponsor fingerprint and 409 against our own grant.
+      // POST the persisted op VERBATIM — a rebuild would change the sponsor fingerprint and 409
+      // against our own grant. Stamped so subsequent ticks poll rather than re-POST.
       await accountService.bundle({
         keyId,
         userOp: record.signedOp as unknown as UserOpJson,
         userOpHash: record.userOpHash as Hex,
         wait: false,
       })
+      await pendingStore.upsert(account, { bundleSubmittedAt: now() })
       return backoff(RESUME_POLL_AFTER_BUNDLE_MS)
     } catch (err) {
       if (err instanceof AccountServiceError) {
         const reason = (err.body as { reason?: string } | undefined)?.reason
-        if (err.status === 503 && reason === "not_deployed") return backoff(RESUME_NOT_DEPLOYED_RETRY_MS)
-        if (err.status === 503 || err.status === 429) return backoff(RESUME_TRANSIENT_RETRY_MS)
-        if (err.status === 409) {
+        if (err.status === 503 && reason === "not_deployed") {
+          return backoff(retryDelayMs(err, RESUME_NOT_DEPLOYED_RETRY_MS))
+        }
+        if (err.status === 503 || err.status === 429) {
+          return backoff(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS))
+        }
+        if (err.status === 409 || err.status === 502) {
+          // First: did our own op already land? A 502 fires when it mines between the cached
+          // status read and this re-POST.
           const claimant = await l1.readUserAddress(env.registry, nameHash)
           if (eqAddr(claimant, account)) {
             await pendingStore.close(account, "confirmed")
@@ -587,15 +707,27 @@ export async function resumeOxideRegistration(deps: OxideAsyncRegistrationDeps):
             await pendingStore.close(account, "failed_taken")
             return "taken"
           }
-          return backoff(RESUME_TRANSIENT_RETRY_MS)
-        }
-        if (err.status === 502) {
-          // Near the grant boundary a 502 is the on-chain expiry check firing ahead of our
-          // clock — fall through to the re-sign path. Otherwise the op itself is bad.
-          if (record.validUntil !== undefined && nowSec >= record.validUntil - 60) {
-            await pendingStore.upsert(account, { validUntil: nowSec })
+          // A success:false 502 means the op MINED but reverted in execution (OOG / deadline) —
+          // its nonce is consumed, so re-POSTing it can only AA25-revert. Drop the dead op and
+          // count the failed cycle; the next tick re-signs and the server's consumed-nonce
+          // reissue accepts a fresh grant at the next nonce.
+          const minedButReverted = (err.body as { success?: boolean } | undefined)?.success === false
+          if (minedButReverted) {
+            await pendingStore.upsert(account, {
+              signedOp: undefined,
+              userOpHash: undefined,
+              bundleSubmittedAt: undefined,
+              consecutiveExpiries: record.consecutiveExpiries + 1,
+            })
             return backoff(0)
           }
+          // Otherwise a transient relay failure (cross-replica nonce race, RPC blip): retry the
+          // SAME op; a genuinely-stuck op self-heals via re-sign once the local grant expires.
+          return backoff(RESUME_TRANSIENT_RETRY_MS)
+        }
+        // A 400 (allowlist/zod reject) is deterministic for this exact op — a rebuild reproduces
+        // it, so it cannot self-heal. Close terminally rather than loop.
+        if (err.status === 400) {
           await pendingStore.close(account, "failed_terminal")
           return "failed"
         }
@@ -604,10 +736,12 @@ export async function resumeOxideRegistration(deps: OxideAsyncRegistrationDeps):
     }
   }
 
-  // Genuine expiry: count it, then silently re-sign (bootstrap k1 — no ceremony). The ledgers
-  // refresh/reissue per the server's grant guards.
+  // Needs a (re-)sign. Count an expiry only when a previously-signed grant is what lapsed — a
+  // crash-left record with no signed op never had a grant, and clearing signedOp below keeps a
+  // failed re-sign from re-counting the same expiry on the next tick.
+  const countsAsExpiry = !!record.signedOp && !!record.userOpHash
   await pendingStore.upsert(account, {
-    consecutiveExpiries: record.consecutiveExpiries + 1,
+    consecutiveExpiries: record.consecutiveExpiries + (countsAsExpiry ? 1 : 0),
     signedOp: undefined,
     userOpHash: undefined,
   })
@@ -635,6 +769,7 @@ export async function resumeOxideRegistration(deps: OxideAsyncRegistrationDeps):
     userOpHash: result.userOpHash,
     validUntil: result.validUntil,
     domainDeadline: result.domainDeadline,
+    bundleSubmittedAt: undefined,
     nextAttemptAt: now(),
   })
   return "pending"

@@ -67,6 +67,8 @@ import {
   resolveContactByCounterparty,
 } from "../../src/platform/bridge"
 import { useUserProfile } from "../../src/profile/useUserProfile"
+import { useRegistrationState } from "../../src/hooks/useRegistrationState"
+import { useRegistrationBadgeTap } from "../../src/hooks/useRegistrationBadgeTap"
 import { useRefundFlow } from "../../src/refund/useRefundFlow"
 import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
 import { useRequestResult } from "../../src/requests/RequestResultProvider"
@@ -189,6 +191,8 @@ function HomeWithAccount() {
 
   const { currentWalletIdentity } = useUserProfile()
   const userTag = currentWalletIdentity.tag
+  const registrationSnapshot = useRegistrationState()
+  const handleRegistrationBadgeTap = useRegistrationBadgeTap(registrationSnapshot)
 
   // ─── Deposit flow ────────────────────────────────────────────────────────
 
@@ -869,6 +873,8 @@ function HomeWithAccount() {
         userHasFunded={userHasFunded}
         hasUnviewedStory={topOverlay.hasUnviewedStory}
         hasUnreadNotifications={hasUnreadNotifications}
+        registrationState={registrationSnapshot.state}
+        onRegistrationBadgeTap={handleRegistrationBadgeTap}
         showInviteCard={false /* invite/referral cards hidden for this version */}
         transactions={homeTransactionsJson}
         pendingTransactions={pendingTransactionsJson}

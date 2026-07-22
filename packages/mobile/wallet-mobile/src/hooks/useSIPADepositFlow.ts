@@ -37,6 +37,7 @@ import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
 import { depositFeeProps } from "./depositFeeProps"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { clearReceiveEthReturnPending } from "../wallet/pendingReceiveEthReturn"
+import { depositResolveErrorCopy } from "../onboarding/registrationPendingCopy"
 import { L1_RPC_URL, NETWORK, toDeviceUrl } from "../config"
 import { asyncStorageAdapter } from "../platform"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
@@ -414,10 +415,8 @@ export function useSIPADepositFlow({
     setDepositStep("detail")
     void ensureResolvedAddress().catch((err) => {
       console.error("[SIPADepositFlow] resolve failed:", err)
-      Alert.alert(
-        "Error",
-        "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
-      )
+      const copy = depositResolveErrorCopy()
+      Alert.alert(copy.title, copy.message)
       // Only unwind if the user is still on this attempt's amount screen.
       setDepositStep((step) => (step === "detail" ? "connect" : step))
     })
@@ -430,10 +429,8 @@ export function useSIPADepositFlow({
       setDepositStep("manual")
     } catch (err) {
       console.error("[SIPADepositFlow] manual resolve failed:", err)
-      Alert.alert(
-        "Error",
-        "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
-      )
+      const copy = depositResolveErrorCopy()
+      Alert.alert(copy.title, copy.message)
     } finally {
       setManualIsGenerating(false)
     }

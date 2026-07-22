@@ -15,9 +15,11 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Share } from "react-native"
+import { Alert, Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { encodeRequestInline, parseEscrowAmount, useAztecContext } from "@obsidion/front-core"
+
+import { pendingTagShareWarning } from "../onboarding/registrationPendingCopy"
 
 import { RequestStorage } from "../utils/requestStorage"
 import { TOKEN_DECIMALS } from "../wallet/config"
@@ -150,6 +152,10 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
     if (!linkUrl) return
     try {
       await Clipboard.setStringAsync(linkUrl)
+      // The copied link embeds the tag a recipient resolves — surface the same pending caveat as
+      // sharing (non-blocking; the link is already on the clipboard).
+      const warning = pendingTagShareWarning()
+      if (warning) Alert.alert("Tag still registering", warning)
     } catch (err) {
       console.warn("[ReceiveMoneyLink] Clipboard copy failed:", err)
     }
@@ -157,11 +163,24 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
 
   const handleShareLink = useCallback(async () => {
     if (!linkUrl) return
-    try {
-      await Share.share({ message: linkUrl })
-    } catch (err) {
-      console.warn("[ReceiveMoneyLink] Share failed:", err)
+    const doShare = async () => {
+      try {
+        await Share.share({ message: linkUrl })
+      } catch (err) {
+        console.warn("[ReceiveMoneyLink] Share failed:", err)
+      }
     }
+    // The link embeds the tag, which third parties resolve — warn (not block) while the
+    // registration is still pending.
+    const warning = pendingTagShareWarning()
+    if (warning) {
+      Alert.alert("Tag still registering", warning, [
+        { text: "Cancel", style: "cancel" },
+        { text: "Share anyway", onPress: () => void doShare() },
+      ])
+      return
+    }
+    await doShare()
   }, [linkUrl])
 
   const props = {

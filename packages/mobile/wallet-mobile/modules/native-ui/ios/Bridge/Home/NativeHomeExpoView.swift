@@ -8,6 +8,8 @@ final class HomeViewModel: ObservableObject {
     @Published var userHasFunded: Bool = false
     @Published var hasUnviewedStory: Bool = false
     @Published var hasUnreadNotifications: Bool = false
+    /// Tag registration progress: "none" | "pending" | "escalated" | "failed".
+    @Published var registrationState: String = "none"
     @Published var showInviteCard: Bool = true
     @Published var balanceError: String? = nil
     @Published var transactions: [HomeTransaction] = []
@@ -41,6 +43,7 @@ struct NativeHomeContentView: View {
     var onSeeAllTap: () -> Void
     var onRefresh: () -> Void
     var onRequestCardAction: (String, String) -> Void
+    var onRegistrationBadgeTap: () -> Void
 
     var body: some View {
         HomeGetStartedView(
@@ -52,6 +55,7 @@ struct NativeHomeContentView: View {
             userHasFunded: viewModel.userHasFunded,
             hasUnviewedStory: viewModel.hasUnviewedStory,
             hasUnreadNotifications: viewModel.hasUnreadNotifications,
+            registrationState: viewModel.registrationState,
             balanceError: viewModel.balanceError,
             showInviteCard: viewModel.showInviteCard,
             isLoading: viewModel.isRefreshing,
@@ -71,6 +75,7 @@ struct NativeHomeContentView: View {
             onTransactionTap: onTransactionTap,
             onSeeAllTap: onSeeAllTap,
             onRefresh: onRefresh,
+            onRegistrationBadgeTap: onRegistrationBadgeTap,
             // Closure provider so `.refreshable` reads the latest value
             // (set via the `isRefreshing` Prop) on every poll. Capturing
             // `viewModel.isRefreshing` directly would freeze the value at
@@ -100,6 +105,7 @@ public final class NativeHomeExpoView: ExpoView {
     let onSeeAllTap = EventDispatcher()
     let onRefresh = EventDispatcher()
     let onRequestCardAction = EventDispatcher()
+    let onRegistrationBadgeTap = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -119,7 +125,8 @@ public final class NativeHomeExpoView: ExpoView {
                 onTransactionTap: { [weak self] id in self?.onTransactionTap(["id": id]) },
                 onSeeAllTap: { [weak self] in self?.onSeeAllTap() },
                 onRefresh: { [weak self] in self?.onRefresh() },
-                onRequestCardAction: { [weak self] id, action in self?.onRequestCardAction(["id": id, "action": action]) }
+                onRequestCardAction: { [weak self] id, action in self?.onRequestCardAction(["id": id, "action": action]) },
+                onRegistrationBadgeTap: { [weak self] in self?.onRegistrationBadgeTap() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

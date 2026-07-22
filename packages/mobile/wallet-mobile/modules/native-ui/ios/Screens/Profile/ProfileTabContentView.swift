@@ -3,6 +3,8 @@ import SwiftUI
 class ProfileTabViewModel: ObservableObject {
     @Published var visible: Bool = false
     @Published var tag: String? = nil
+    /// Tag registration progress: "none" | "pending" | "escalated" | "failed".
+    @Published var registrationState: String = "none"
     @Published var referralEnabled: Bool = false
     @Published var referralAmountLabel: String = ""
     @Published var referralPerInviteLabel: String = ""
@@ -122,6 +124,23 @@ struct ProfileTabContentView: View {
         .accessibilityLabel("Profile avatar")
     }
 
+    private var registrationStatusLabel: String? {
+        switch viewModel.registrationState {
+        case "pending": return "Registering…"
+        case "escalated": return "Still registering — this is taking longer than usual"
+        case "failed": return "This tag wasn't available — claim a new one"
+        default: return nil
+        }
+    }
+
+    private var registrationStatusColor: Color {
+        switch viewModel.registrationState {
+        case "failed": return AppTheme.accentPink
+        case "escalated": return Color.orange
+        default: return AppTheme.secondaryText
+        }
+    }
+
     @ViewBuilder
     private var tagBlock: some View {
         if let tag = viewModel.tag, !tag.isEmpty {
@@ -136,6 +155,12 @@ struct ProfileTabContentView: View {
                 Text(".zk.money")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundColor(AppTheme.secondaryText)
+                if let status = registrationStatusLabel {
+                    Text(status)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(registrationStatusColor)
+                        .padding(.top, 6)
+                }
             }
             .accessibilityElement(children: .combine)
         } else {
