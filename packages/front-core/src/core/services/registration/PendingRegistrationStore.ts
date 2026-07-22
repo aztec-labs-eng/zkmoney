@@ -37,13 +37,6 @@ export interface PendingRegistrationRecord {
   /** Whether the batch installed an r1 key — pinned so a resumed rebuild is identical. */
   r1KeyUsed: boolean
   phase: PendingRegistrationPhase
-  /** Async deploy submission hash; resume skips the deploy POST while status shows undeployed. */
-  deployTxHash?: string
-  /** ms epoch of the last deploy POST; resume re-POSTs the (idempotent) deploy once this is stale,
-   *  so a dropped/evicted deploy tx doesn't wedge the registration forever. */
-  deploySubmittedAt?: number
-  /** Async-disabled server fallback: a legacy deploy response means the deploy already mined. */
-  deployKnownComplete?: boolean
   /** The signed sponsored op (JSON wire shape). Re-POSTed verbatim while its grant is live; redacted on close. */
   signedOp?: Record<string, string>
   userOpHash?: string

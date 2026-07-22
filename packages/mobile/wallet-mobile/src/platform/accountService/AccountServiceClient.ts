@@ -70,11 +70,6 @@ export interface BundleResponse {
 export interface StatusResponse {
   deployed: boolean
   registered: boolean
-  /**
-   * Whether the account-service's own RPC still knows the queried deploy tx. Present only when
-   * `status` was called with `deployTx`; `false` means the submitter's mempool dropped it.
-   */
-  deployTxKnown?: boolean
 }
 
 export interface BundlerInfoResponse {
@@ -202,13 +197,9 @@ export class AccountServiceClient {
     })
   }
 
-  /**
-   * GET /bundler/status — open; chain-derived registration progress (the resume poll target).
-   * Passing `deployTx` asks the service to also report `deployTxKnown` from its own (submitter's) RPC.
-   */
-  async status(req: { account: Hex; nameHash: Hex; deployTx?: Hex }): Promise<StatusResponse> {
-    const q = `account=${req.account}&nameHash=${req.nameHash}${req.deployTx ? `&deployTx=${req.deployTx}` : ""}`
-    return this.get(`/bundler/status?${q}`)
+  /** GET /bundler/status — open; chain-derived registration progress (the resume poll target). */
+  async status(req: { account: Hex; nameHash: Hex }): Promise<StatusResponse> {
+    return this.get(`/bundler/status?account=${req.account}&nameHash=${req.nameHash}`)
   }
 
   /** GET /bundler/info — open; carries the advertised userOp gasFees floor. */

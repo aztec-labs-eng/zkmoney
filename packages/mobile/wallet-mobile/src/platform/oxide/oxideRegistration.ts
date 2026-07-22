@@ -1,25 +1,28 @@
 /**
- * The a1 gasless-onboarding orchestration: deploy the per-user L1 OxideAccount and
- * land `Registry.userSignup` gaslessly, sponsored by our account-service. The account
- * is bootstrapped by a secp256k1 key that signs its own UserOps until the first r1 key
- * is installed, so onboarding is one k1-signed sponsored `[userSignup, addAuthKey, setData]`
- * batch — no passkey ceremony, no popup — that also publishes the account's XMTP binding
- * (§ forward discovery) into its own KV slot in the same op. When no r1 key is available
- * yet, the batch is `[userSignup, setData]` and control stays with the bootstrap key.
+ * The a1 gasless-onboarding orchestration: create the per-user L1 OxideAccount and land
+ * `Registry.userSignup` gaslessly in ONE transaction, sponsored by our account-service.
+ * Account creation rides in the op's `initCode`, so the EntryPoint deploys the account and
+ * executes the batch together. The account is bootstrapped by a secp256k1 key that signs
+ * its own UserOps until the first r1 key is installed, so onboarding is one k1-signed
+ * sponsored `[userSignup, addAuthKey, setData]` batch — no passkey ceremony, no popup —
+ * that also publishes the account's XMTP binding (§ forward discovery) into its own KV
+ * slot in the same op. When no r1 key is available yet, the batch is `[userSignup, setData]`
+ * and control stays with the bootstrap key.
  *
  * Pure over injected collaborators (account-service client, L1 reader) so the full
  * request sequence is testable without HTTP/RPC/native passkeys. Deterministic key
- * material makes it resumable: a crash between deploy and signup re-derives the SAME
- * account and picks up where it left off.
+ * material makes it resumable: a crash before the op mines re-derives the SAME account
+ * and picks up where it left off.
  */
 
-import { type Address, type Hex, zeroAddress } from "viem"
+import { type Address, type Hex, concat, encodeFunctionData, zeroAddress } from "viem"
 import {
   type AuthKeyEntry,
   type DomainAuthArg,
   type PackedUserOperation,
   type R1PublicKeyArg,
   type UserArg,
+  OxideAccountFactoryAbi,
   buildUserOp,
   encodeAddAuthKey,
   encodeExecuteBatch,
@@ -133,6 +136,8 @@ function buildSignupUserOp(p: {
   domainAuth: DomainAuthArg
   nonce: bigint
   gasFees?: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }
+  /** Batches account creation into the op: factory ++ deploy(bootstrap). */
+  initCode: Hex
 }): PackedUserOperation {
   const user: UserArg = {
     nameHash: p.nameHash,
@@ -159,8 +164,21 @@ function buildSignupUserOp(p: {
     sender: p.oxideAccount,
     nonce: p.nonce,
     callData: encodeExecuteBatch(calls),
+    initCode: p.initCode,
     gas: { callGasLimit: ONBOARDING_CALL_GAS_LIMIT, ...(p.gasFees ?? {}) },
   })
+}
+
+/**
+ * The op's `initCode`: the EntryPoint creates the account from this as it executes, so onboarding
+ * is ONE transaction and never has to order a deploy ahead of the signup. The service allowlist
+ * accepts it only for the configured factory's `deploy(bootstrap)`.
+ */
+function signupInitCode(factory: Address, bootstrap: Address): Hex {
+  return concat([
+    factory,
+    encodeFunctionData({ abi: OxideAccountFactoryAbi, functionName: "deploy", args: [bootstrap] }),
+  ])
 }
 
 /** PackedUserOperation → the account-service JSON wire shape (bigints → decimal strings). */
@@ -195,19 +213,11 @@ export async function runOxideRegistration(deps: OxideRegistrationDeps): Promise
   if (eqAddr(existing, oxideAccount)) return { status: "registered", name, oxideAccount }
   if (existing !== zeroAddress) return { status: "taken" }
 
-  // Phase 1 — deploy the account (idempotent; the service waits + verifies server-side).
-  const deploy = await accountService.deploy({ keyId, bootstrap: bootstrap.address as Hex })
-  // The service returns the account it actually CREATE2-deployed. If it disagrees with the account
-  // we predicted, the factory we predicted from (mainnet: the published registry's) is stale or wrong
-  // — fail closed before signing rather than sign for an account the service never created.
-  if (!eqAddr(deploy.account, oxideAccount)) {
-    throw new Error(
-      `account-service deployed ${deploy.account} but onboarding predicted ${oxideAccount} — ` +
-        "the account factory is stale or wrong; refusing to sign",
-    )
-  }
+  // Account creation rides along in the op's initCode, so there is no deploy to order ahead of
+  // the signup and no window where the account exists but the name was never claimed.
+  const initCode = signupInitCode(env.factory, bootstrap.address as Address)
 
-  // Phase 2 — name claim → build the k1-signed batch → sponsor → adopt paymasterAndData → bundle.
+  // Name claim → build the k1-signed batch → sponsor → adopt paymasterAndData → bundle.
   const claim = await accountService.signDomain({ keyId, nameHash, userAddress: oxideAccount })
   const domainAuth: DomainAuthArg = {
     nonce: BigInt(claim.nonce),
@@ -226,6 +236,7 @@ export async function runOxideRegistration(deps: OxideRegistrationDeps): Promise
     r1Key,
     domainAuth,
     nonce,
+    initCode,
   })
 
   // Persist the stealth scalar before the gas-burning bundle (SP-B recovers from it).
@@ -323,9 +334,6 @@ const RESUME_POLL_AFTER_BUNDLE_MS = 15_000
 // blocks so a slow-mining op mines rather than spawning duplicate handleOps txs, short enough
 // that a genuinely dropped tx is re-submitted for liveness.
 const BUNDLE_RESUBMIT_AFTER_MS = 90_000
-// Likewise for the deploy tx: re-POST the idempotent deploy (server getCode fast-paths a live
-// account) once the last submission is this stale, so a dropped deploy tx doesn't wedge forever.
-const DEPLOY_RESUBMIT_AFTER_MS = 90_000
 
 /** validUntil is the binding bound (the U10 cap keeps it under the domain deadline). */
 function grantExpired(record: PendingRegistrationRecord, nowSec: number): boolean {
@@ -380,6 +388,7 @@ async function claimSponsorSign(
       nameHash: ctx.nameHash,
       stealth: ctx.stealth,
       r1Key: ctx.useR1 ? deps.r1Key : undefined,
+      initCode: signupInitCode(env.factory, ctx.bootstrap.address as Address),
       domainAuth,
       nonce,
       gasFees: fees,
@@ -485,17 +494,9 @@ export async function startOxideRegistrationSession(
   }
   if (existing !== zeroAddress) return { status: "taken" }
 
-  const deploy = await accountService.deploy({ keyId, bootstrap: bootstrap.address as Hex, wait: false })
-  if (!eqAddr(deploy.account, oxideAccount)) {
-    throw new Error(
-      `account-service deployed ${deploy.account} but onboarding predicted ${oxideAccount} — ` +
-        "the account factory is stale or wrong; refusing to sign",
-    )
-  }
-
-  // Full reset patch (not just the deploy fields): the account keys the record, so a fresh
-  // claim after a lost name race must overwrite the terminal record wholesale or it would stay
-  // closed and the resume driver would never pick it up.
+  // A full record, not a partial patch: the account keys the record, so a fresh claim after a
+  // lost name race must overwrite the terminal record wholesale or it would stay closed and the
+  // resume driver would never pick it up.
   await pendingStore.upsert(
     oxideAccount,
     {
@@ -505,11 +506,6 @@ export async function startOxideRegistrationSession(
       l2Address: deps.l2Address,
       r1KeyUsed: !!deps.r1Key,
       phase: "submitted",
-      deployTxHash: deploy.txHash,
-      deploySubmittedAt: now(),
-      // A response without `pending` is either the idempotent fast-path (code exists) or an
-      // async-disabled server that completed the deploy synchronously — both mean mined.
-      deployKnownComplete: !deploy.pending,
       signedOp: undefined,
       userOpHash: undefined,
       bundleSubmittedAt: undefined,
@@ -560,13 +556,12 @@ export async function startOxideRegistrationSession(
 
 /**
  * One resume tick, driven on app-open / foreground / poll. Status-first (the mutating routes are
- * rate-limited; the status GET is not), then: bundle the persisted signed op once the account is
- * deployed, silently re-sign after a genuine grant expiry, and close the record on confirmation
- * or terminal failure.
+ * rate-limited; the status GET is not), then: re-POST the persisted signed op, silently re-sign
+ * after a genuine grant expiry, and close the record on confirmation or terminal failure.
  *
  * Serialized process-wide: the background poller and a user-forced "Retry now" both land here, and
- * two ticks running concurrently would read the same pre-stamp record and double-submit a deploy or
- * bundle. Each call runs after the prior settles, so it sees the prior's stamps.
+ * two ticks running concurrently would read the same pre-stamp record and double-submit the bundle.
+ * Each call runs after the prior settles, so it sees the prior's stamps.
  */
 let resumeTail: Promise<unknown> = Promise.resolve()
 
@@ -617,9 +612,7 @@ async function resumeTick(deps: OxideAsyncRegistrationDeps, opts: ResumeOptions)
 
   let status
   try {
-    // Pass the stored deploy tx so the service reports deployTxKnown from ITS OWN (submitter's)
-    // RPC — the sound source for the re-POST decision below.
-    status = await accountService.status({ account, nameHash, deployTx: record.deployTxHash as Hex | undefined })
+    status = await accountService.status({ account, nameHash })
   } catch {
     return backoff(RESUME_TRANSIENT_RETRY_MS)
   }
@@ -635,35 +628,6 @@ async function resumeTick(deps: OxideAsyncRegistrationDeps, opts: ResumeOptions)
 
   const nowSec = Math.floor(now() / 1000)
   const keyId = await deps.attest.ensureRegisteredKey()
-
-  // Nothing can bundle until the account is deployed (else AA20). Only re-POST the deploy once the
-  // submission is stale AND the tx is genuinely gone from the SUBMITTER's mempool (server-probed):
-  // re-POSTing a still-pending deploy wastes a redundant CREATE2. No stored hash means no deploy
-  // ever landed server-side, so a (re-)POST is safe.
-  if (!status.deployed && !record.deployKnownComplete) {
-    const stale =
-      record.deploySubmittedAt === undefined || now() - record.deploySubmittedAt >= DEPLOY_RESUBMIT_AFTER_MS
-    const txGone = record.deployTxHash === undefined || status.deployTxKnown === false
-    if (stale && txGone) {
-      const bootstrapAddr = deriveBootstrapKey(deps.masterSecret).address as Hex
-      try {
-        const redeploy = await accountService.deploy({ keyId, bootstrap: bootstrapAddr, wait: false })
-        if (!eqAddr(redeploy.account, account)) {
-          // The factory the service deploys from disagrees with our predicted account — the same
-          // fail-closed guard the foreground session applies (a stale/wrong factory).
-          await pendingStore.close(account, "failed_terminal")
-          return "failed"
-        }
-        await pendingStore.upsert(account, { deployTxHash: redeploy.txHash, deploySubmittedAt: now() })
-      } catch (err) {
-        // Stamp even on failure so a record that never recorded a submission time doesn't re-POST
-        // every tick; honor the server's Retry-After when present.
-        await pendingStore.upsert(account, { deploySubmittedAt: now() })
-        if (err instanceof AccountServiceError) return backoff(retryDelayMs(err, RESUME_NOT_DEPLOYED_RETRY_MS))
-      }
-    }
-    return backoff(RESUME_NOT_DEPLOYED_RETRY_MS)
-  }
 
   // A live signed op is re-POSTed verbatim; anything else (grant expired, or a record left with
   // no signed op by a crash between the initial and post-sign upserts) needs a fresh sign.

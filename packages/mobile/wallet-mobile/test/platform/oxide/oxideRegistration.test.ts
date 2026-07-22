@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
 import {
+  concat,
   decodeAbiParameters,
   decodeFunctionData,
+  encodeFunctionData,
   parseAbiParameters,
   slice,
   type Address,
@@ -10,6 +12,7 @@ import {
 } from "viem"
 import {
   OxideAccountAbi,
+  OxideAccountFactoryAbi,
   encodeAddAuthKey,
   encodeExecuteBatch,
   encodeSetData,
@@ -129,6 +132,18 @@ async function expectedK1Signature(hash: Hex): Promise<Hex> {
   return signK1UserOpHash(deriveBootstrapKey(SECRET), hash)
 }
 
+/** The initCode that batches account creation into the op: factory ++ deploy(bootstrap). */
+function expectedInitCode(): Hex {
+  return concat([
+    FACTORY,
+    encodeFunctionData({
+      abi: OxideAccountFactoryAbi,
+      functionName: "deploy",
+      args: [deriveBootstrapKey(SECRET).address],
+    }),
+  ])
+}
+
 const CHAIN_ID = 11155111
 
 /** The setData call the flow appends, publishing the XMTP binding for `account`. */
@@ -153,7 +168,7 @@ function extractSetData(callData: Hex): { key: Hex; value: Hex } {
 }
 
 describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", () => {
-  it("drives attest → deploy → domain/sign → sponsor → k1-sign → bundle and registers", async () => {
+  it("drives attest → domain/sign → sponsor → k1-sign → bundle and registers", async () => {
     const { deps, accountService } = makeDeps()
     const result = await runOxideRegistration(deps)
 
@@ -163,11 +178,8 @@ describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", 
       oxideAccount: OXIDE_ACCOUNT,
     })
 
-    // Phase 1: idempotent deploy carries only the bootstrap address (no r1 key, no upgrade sig).
-    expect(accountService.deploy).toHaveBeenCalledWith({
-      keyId: "k1",
-      bootstrap: expect.stringMatching(/^0x[0-9a-fA-F]{40}$/),
-    })
+    // Onboarding is ONE transaction: no separate deploy POST — account creation rides in initCode.
+    expect(accountService.deploy).not.toHaveBeenCalled()
 
     // The bundled op is signed with a 65-byte k1 signature over the locally-recomputed hash —
     // no WebAuthn ceremony anywhere in the flow.
@@ -175,6 +187,7 @@ describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", 
       keyId: "k1",
       userOpHash: USER_OP_HASH,
       userOp: expect.objectContaining({
+        initCode: expectedInitCode(),
         paymasterAndData: "0xbeef",
         signature: await expectedK1Signature(USER_OP_HASH),
       }),
@@ -292,21 +305,19 @@ describe("runOxideRegistration — sponsor-response integrity", () => {
   })
 })
 
-describe("runOxideRegistration — factory reconciliation", () => {
-  it("throws before signing when the deployed account differs from the predicted account", async () => {
+describe("runOxideRegistration — factory binding", () => {
+  // The op's sender is predicted by CREATE2 from the SAME factory its initCode names, so a stale or
+  // wrong factory can no longer produce a mismatched-but-valid op: the service allowlist rejects an
+  // initCode that isn't its configured factory, and the EntryPoint enforces initCode-returns-sender
+  // (AA14). Both bind at protocol level, so the flow carries no client-side reconciliation.
+  it("names the configured factory in the op's initCode and sends the predicted account as sender", async () => {
     const { deps, accountService } = makeDeps()
-    accountService.deploy.mockReset().mockResolvedValue({ account: OTHER_ACCOUNT, deployed: true })
-    await expect(runOxideRegistration(deps)).rejects.toThrow(/factory is stale or wrong/i)
-    expect(accountService.signDomain).not.toHaveBeenCalled()
-    expect(accountService.sponsor).not.toHaveBeenCalled()
-    expect(accountService.bundle).not.toHaveBeenCalled()
-  })
+    await runOxideRegistration(deps)
 
-  it("proceeds when the deployed account matches the predicted account", async () => {
-    const { deps, accountService } = makeDeps()
-    const result = await runOxideRegistration(deps)
-    expect(result.status).toBe("registered")
-    expect(accountService.signDomain).toHaveBeenCalled()
+    const op = accountService.bundle.mock.calls[0][0].userOp as UserOpJson
+    expect(op.initCode).toBe(expectedInitCode())
+    expect(slice(op.initCode as Hex, 0, 20).toLowerCase()).toBe(FACTORY.toLowerCase())
+    expect((op.sender as string).toLowerCase()).toBe(OXIDE_ACCOUNT.toLowerCase())
   })
 })
 
@@ -493,32 +504,21 @@ describe("startOxideRegistrationSession", () => {
       name: "alice.oxidestaging.eth",
       oxideAccount: OXIDE_ACCOUNT,
     })
-    expect(accountService.deploy).toHaveBeenCalledWith(
-      expect.objectContaining({ wait: false }),
-    )
+    // The session signs and persists only — nothing is POSTed to the chain-mutating routes.
+    expect(accountService.deploy).not.toHaveBeenCalled()
     expect(accountService.bundle).not.toHaveBeenCalled()
 
     const record = pendingStore.current()
     expect(record).toMatchObject({
       phase: "submitted",
-      deployTxHash: `0x${"77".repeat(32)}`,
-      deployKnownComplete: false,
       userOpHash: USER_OP_HASH,
       r1KeyUsed: true,
     })
+    // The persisted op carries its own creation, so resume can re-POST it verbatim with no deploy.
+    expect(record?.signedOp?.initCode).toBe(expectedInitCode())
     expect(record?.signedOp?.signature).toBe(await expectedK1Signature(USER_OP_HASH))
     expect(record?.validUntil).toBeGreaterThan(0)
     expect(record?.domainDeadline).toBe(999)
-  })
-
-  it("marks the deploy known-complete on a legacy-shaped (async-disabled) response", async () => {
-    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps()
-    l1.readUserAddress.mockReset()
-    l1.readUserAddress.mockResolvedValue(zeroAddress)
-    accountService.deploy.mockResolvedValue({ account: OXIDE_ACCOUNT, deployed: true })
-
-    await startOxideRegistrationSession(deps)
-    expect(pendingStore.current()?.deployKnownComplete).toBe(true)
   })
 
   it("builds the op at the deterministic defaults (no /bundler/info pre-fetch)", async () => {
@@ -619,88 +619,32 @@ describe("resumeOxideRegistration", () => {
     expect(pendingStore.current()?.consecutiveExpiries).toBe(0)
   })
 
-  it("re-POSTs deploy only when it's stale AND the submitter's RPC reports the deploy tx gone", async () => {
+  it("re-POSTs the op while the account is still undeployed — creation rides in its initCode", async () => {
     const now = 1_000_000_000_000
     const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
     l1.readUserAddress.mockReset()
     l1.readUserAddress.mockResolvedValue(zeroAddress)
-    // The service reports its own RPC no longer knows the deploy tx → genuinely dropped.
-    accountService.status.mockResolvedValue({ deployed: false, registered: false, deployTxKnown: false })
-    await pendingStore.upsert(
-      OXIDE_ACCOUNT,
-      {},
-      submittedRecord(now, {
-        deployTxHash: `0x${"77".repeat(32)}`,
-        deploySubmittedAt: now - 120_000,
-        deployKnownComplete: false,
-      }),
-    )
-
-    expect(await resumeOxideRegistration(deps)).toBe("pending")
-    // The stored deploy tx is passed so the service probes its OWN RPC, not the client's.
-    expect(accountService.status).toHaveBeenCalledWith(expect.objectContaining({ deployTx: `0x${"77".repeat(32)}` }))
-    expect(accountService.deploy).toHaveBeenCalledWith(expect.objectContaining({ wait: false }))
-    expect(pendingStore.current()?.deploySubmittedAt).toBe(now)
-    expect(accountService.bundle).not.toHaveBeenCalled()
-  })
-
-  it("does NOT re-POST a stale deploy the submitter's RPC still knows (no double-submit)", async () => {
-    const now = 1_000_000_000_000
-    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
-    l1.readUserAddress.mockReset()
-    l1.readUserAddress.mockResolvedValue(zeroAddress)
-    // Still known to the submitter (pending) → not gone.
-    accountService.status.mockResolvedValue({ deployed: false, registered: false, deployTxKnown: true })
-    await pendingStore.upsert(
-      OXIDE_ACCOUNT,
-      {},
-      submittedRecord(now, {
-        deployTxHash: `0x${"77".repeat(32)}`,
-        deploySubmittedAt: now - 120_000,
-        deployKnownComplete: false,
-      }),
-    )
+    accountService.status.mockResolvedValue({ deployed: false, registered: false })
+    await pendingStore.upsert(OXIDE_ACCOUNT, {}, submittedRecord(now, { bundleSubmittedAt: now - 120_000 }))
 
     expect(await resumeOxideRegistration(deps)).toBe("pending")
     expect(accountService.deploy).not.toHaveBeenCalled()
+    expect(accountService.bundle).toHaveBeenCalledWith(expect.objectContaining({ wait: false }))
+    expect(pendingStore.current()?.bundleSubmittedAt).toBe(now)
   })
 
-  it("does not re-POST a recently-submitted deploy", async () => {
+  it("serializes concurrent resumes so a forced retry can't double-submit the op", async () => {
     const now = 1_000_000_000_000
     const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
     l1.readUserAddress.mockReset()
     l1.readUserAddress.mockResolvedValue(zeroAddress)
-    accountService.status.mockResolvedValue({ deployed: false, registered: false, deployTxKnown: false })
-    await pendingStore.upsert(
-      OXIDE_ACCOUNT,
-      {},
-      submittedRecord(now, { deploySubmittedAt: now - 5_000, deployKnownComplete: false }),
-    )
-
-    expect(await resumeOxideRegistration(deps)).toBe("pending")
-    expect(accountService.deploy).not.toHaveBeenCalled()
-  })
-
-  it("serializes concurrent resumes so a forced retry can't double-submit the deploy", async () => {
-    const now = 1_000_000_000_000
-    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
-    l1.readUserAddress.mockReset()
-    l1.readUserAddress.mockResolvedValue(zeroAddress)
-    accountService.status.mockResolvedValue({ deployed: false, registered: false, deployTxKnown: false })
-    await pendingStore.upsert(
-      OXIDE_ACCOUNT,
-      {},
-      submittedRecord(now, {
-        deployTxHash: `0x${"77".repeat(32)}`,
-        deploySubmittedAt: now - 120_000,
-        deployKnownComplete: false,
-      }),
-    )
+    accountService.status.mockResolvedValue({ deployed: false, registered: false })
+    await pendingStore.upsert(OXIDE_ACCOUNT, {}, submittedRecord(now, { bundleSubmittedAt: now - 120_000 }))
 
     // A background tick and a user-forced "Retry now" fire together. The second runs after the
-    // first stamps deploySubmittedAt=now, so its staleness gate is closed → one deploy POST only.
+    // first stamps bundleSubmittedAt=now, so its staleness gate is closed → one bundle POST only.
     await Promise.all([resumeOxideRegistration(deps), resumeOxideRegistration(deps, { force: true })])
-    expect(accountService.deploy).toHaveBeenCalledTimes(1)
+    expect(accountService.bundle).toHaveBeenCalledTimes(1)
   })
 
   it("no-ops a queued resume whose deps were built for a since-replaced record", async () => {
