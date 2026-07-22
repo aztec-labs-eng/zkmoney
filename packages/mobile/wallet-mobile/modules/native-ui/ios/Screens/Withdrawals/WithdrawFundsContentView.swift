@@ -50,7 +50,7 @@ struct WithdrawFundsContentView: View {
 
     private let networkDisplay = "Ethereum"
 
-    private var amountValue: Double { Double(amountText) ?? 0 }
+    private var amountValue: Double { parseAmount(amountText) ?? 0 }
     private var canSubmit: Bool { amountValue > 0 }
 
     /// True when the typed amount exceeds the spendable balance. Gated on a
@@ -403,7 +403,7 @@ struct WithdrawFundsContentView: View {
                 // tapping doesn't proceed — the helper above explains why.
                 guard !isOverspent else { return }
                 isAmountFocused = false
-                onAmountEntered?(amountText)
+                onAmountEntered?(canonicalAmountText(amountText))
             }
 
             AmountChipRow(values: [10, 25, 50, 250], glass: true) { value in
@@ -744,7 +744,7 @@ struct WithdrawFundsContentView: View {
     }
 
     private var formattedAmount: String {
-        let value = Double(viewModel.amount) ?? amountValue
+        let value = parseAmount(viewModel.amount) ?? amountValue
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.currencySymbol = "$"

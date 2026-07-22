@@ -1079,7 +1079,8 @@ white, digits dimmed at zero), the Token/Network card, and a "Send money" CTA + 
 chips. Amount entry uses the iOS **decimal-pad keyboard** (the `TextField` + `@FocusState`
 focused/unfocused overlay shared with the L2 `ContactAmountFlow` send screen) instead of the custom
 `NumpadView`, so the two amount surfaces read identically; the CTA + chips ride a rounded-top
-`AppTheme.background` panel that rises with the keyboard and fades when it is dismissed. The
+`AppTheme.background` panel that rises with the keyboard and fades when it is dismissed.
+All SwiftUI amount inputs accept both `.` and `,` decimal separators — the decimal-pad keyboard inserts the device locale's separator, and `NumpadView`'s decimal key shows/inserts it. Shared helpers in `NumpadView.swift` (`parseAmount` / `canonicalAmountText`) do the parsing, and every amount string emitted across the bridge to JS is dot-canonical. The
 Confirm-details sheet (frame 7585-11142) is `ReceiveConfirmSheet`, presented inline on the amount
 module via `floatingSheet`: a back-chevron + centered "Confirm details" header, a
 purple→cyan-bordered "Receive from `<addr>`" row, a Date/Fees/Estimated-time/[divider]/Amount table,
