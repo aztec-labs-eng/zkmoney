@@ -1,4 +1,4 @@
-# Cuts a staging release-candidate tag (rc-X.Y.Z) on the tip of alpha via a
+# Cuts a staging release-candidate tag (rc-X.Y.Z) on the tip of next via a
 # GitHub App token, so the push bypasses the tag ruleset while humans stay
 # blocked. `environment: staging` gates the dispatch. The pushed tag fires
 # deploy-backend-staging.yml; a green run there is the precondition
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version, no prefix (e.g. 1.2.0) — creates rc-<version> on the tip of alpha"
+        description: "Version, no prefix (e.g. 1.2.0) — creates rc-<version> on the tip of next"
         required: true
         type: string
 
@@ -38,10 +38,10 @@ jobs:
           app-id: ${{ secrets.DEPLOYER_APP_ID }}
           private-key: ${{ secrets.DEPLOYER_APP_PRIVATE_KEY }}
 
-      - name: Checkout alpha
+      - name: Checkout next
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          ref: alpha
+          ref: next
           token: ${{ steps.app-token.outputs.token }}
 
       - name: Create and push tag

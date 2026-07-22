@@ -1,4 +1,4 @@
-# Promotes alpha to prod in one gated operation: given X.Y.Z, verifies rc-X.Y.Z
+# Promotes next to prod in one gated operation: given X.Y.Z, verifies rc-X.Y.Z
 # exists and its staging deploy succeeded, fast-forwards main to that commit with
 # a GitHub App token (the only identity allowed to move main or push protected
 # tags), then tags vX.Y.Z — which fires deploy-backend-prod.yml. FF-only by
@@ -91,7 +91,7 @@ jobs:
           if ! git merge --ff-only "$RC_COMMIT"; then
             echo "ERROR: main cannot fast-forward to $RC_COMMIT. Commits on main not behind it:"
             git log --oneline "$RC_COMMIT..origin/main" || true
-            echo "main has diverged from alpha — heal it with a manual admin reset"
+            echo "main has diverged from next — heal it with a manual admin reset"
             echo "(see iac/docs/ci-and-release-strategy.md, Baseline reset), then re-run."
             exit 1
           fi

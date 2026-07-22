@@ -24,20 +24,20 @@ real rehearsal.
 
 ## Branches
 
-- **`alpha`** — the integration trunk and the repo's default branch. Every
-  feature branch opens a PR into `alpha`.
+- **`next`** — the integration trunk and the repo's default branch. Every
+  feature branch opens a PR into `next`.
 - **`main`** — the production **release cursor**: a pointer that only ever
-  fast-forwards up `alpha`'s history to the last commit cleared for prod. Nothing
+  fast-forwards up `next`'s history to the last commit cleared for prod. Nothing
   is authored on it; it reflects what is (or is about to be) live in prod. A
   ruleset restricts pushes to the deployer GitHub App — humans never move `main`;
   `release-prod.yml` does.
-- **feature branches** — `<initials>/<topic>`, PR → `alpha`.
+- **feature branches** — `<initials>/<topic>`, PR → `next`.
 
 ## Release tags
 
 Releases are cut as tags, and the tag prefix picks the tier:
 
-- **`rc<semver>`** (e.g. `rc-1.2.3`) → **staging** deploy. Cut from `alpha`;
+- **`rc<semver>`** (e.g. `rc-1.2.3`) → **staging** deploy. Cut from `next`;
   validated on staging.
 - **`v<semver>`** (e.g. `v1.2.3`) → **prod** deploy, **reviewer-gated**. Cut
   from `main` after promotion.
@@ -59,8 +59,8 @@ for another.
 
 ## The model: trunk-based promotion
 
-`alpha` is the trunk; `main` is a **release cursor** that only ever fast-forwards
-up `alpha`'s history. The whole model rests on one principle:
+`next` is the trunk; `main` is a **release cursor** that only ever fast-forwards
+up `next`'s history. The whole model rests on one principle:
 
 > **A release is a trunk commit that staging has proven, so promotion is always
 > a fast-forward.**
@@ -73,7 +73,7 @@ validation prove it. The git mechanics stay trivial — a promotion is
 ## The flow
 
 ```
-feature branch --PR--> alpha (trunk)
+feature branch --PR--> next (trunk)
                          |
                          +-- tag rc-X.Y.Z --> staging deploy --> VALIDATE
                          |
@@ -83,29 +83,29 @@ feature branch --PR--> alpha (trunk)
                          +-- tag vX.Y.Z --> prod deploy (reviewer-gated) --> mainnet
 ```
 
-`main` is only a pointer you slide up `alpha` to commits that passed staging.
+`main` is only a pointer you slide up `next` to commits that passed staging.
 Dev work should never target `main`.
 
-## The core invariant: `main` ⊆ `alpha`
+## The core invariant: `main` ⊆ `next`
 
-Every commit's content on `main` must already exist on `alpha`. `main` may lag
-`alpha`, never lead it. If code lives on `main` and not on `alpha`, the next
+Every commit's content on `main` must already exist on `next`. `main` may lag
+`next`, never lead it. If code lives on `main` and not on `next`, the next
 promotion reverts it or conflicts — the fix silently regresses in prod. Under
 FF-only promotion this holds by construction: `main` is always an ancestor of
-`alpha`. The deliberate, temporary exception is a hotfix release branch (below),
+`next`. The deliberate, temporary exception is a hotfix release branch (below),
 where prod briefly runs a commit that sits on neither branch until the next
 promotion supersedes it.
 
 ## Promote: fast-forward to a staging-proven commit
 
 Staging is the gate, not a formality: `main` only ever moves to a commit that has
-a green staging run (`rc-*`) behind it. "Is `alpha` releasable?" is then *proven*,
+a green staging run (`rc-*`) behind it. "Is `next` releasable?" is then *proven*,
 not assumed — prod mirrors staging's shape, so staging is the real rehearsal.
 
 The whole release is two workflow dispatches; nothing is pushed by hand:
 
 1. **Cut the rc** — dispatch **Release Staging** (`release-staging.yml`) with a
-   bare version (`1.2.0`). It tags the tip of `alpha` as `rc-1.2.0`, which fires
+   bare version (`1.2.0`). It tags the tip of `next` as `rc-1.2.0`, which fires
    the staging deploy. Validate on staging.
 2. **Promote** — dispatch **Release Prod** (`release-prod.yml`) with the same
    version, approved
@@ -121,7 +121,7 @@ is fixed at rc-cut time, since the rc tags the trunk tip at that moment.
 Everything up to it ships; work that shouldn't ship yet either waits on its
 feature branch or rides a later train. No merge commits, no force-push; `main`
 stays 0-ahead and always an ancestor
-of `alpha`. (GitHub's "N behind" counter is expected and harmless — it just measures
+of `next`. (GitHub's "N behind" counter is expected and harmless — it just measures
 how far the cursor trails the trunk.)
 
 ### When the staging deploy fails
@@ -132,7 +132,7 @@ rc tags never move, so the remedy depends on why it failed:
   on the rc tag** from the Actions UI. A re-run updates the same run's
   conclusion, so a green re-run satisfies the promote gate. It also checks out
   the same commit, so the proof stays tied to the rc.
-- **The code is broken** — fix on `alpha`, cut the next patch rc (`rc-1.2.1`),
+- **The code is broken** — fix on `next`, cut the next patch rc (`rc-1.2.1`),
   promote `v1.2.1`. The burned version number never ships; that's fine — the
   version sequence records attempts, the `v*` tags record what shipped.
 - **Do not redeploy staging via `workflow_dispatch` to "fix" a red rc** — the
@@ -142,14 +142,14 @@ rc tags never move, so the remedy depends on why it failed:
 
 ## Hotfixes: patch the release line
 
-Promoting a hotfix through `alpha` ships *everything* on the trunk behind it, and
+Promoting a hotfix through `next` ships *everything* on the trunk behind it, and
 the trunk usually carries work that isn't ready to deploy — so a prod fix rarely
 gets to ride an immediate promotion. The primary hotfix path is a **release
 branch** off the deployed tag:
 
 ```bash
 git switch -c release/v1.0.x v1.0.0
-# land the minimal fix here, or cherry-pick -x <sha> if it already exists on alpha
+# land the minimal fix here, or cherry-pick -x <sha> if it already exists on next
 git push -u origin release/v1.0.x
 ```
 
@@ -164,17 +164,17 @@ rollback-by-tag depends on every deployed commit having its `v*` tag.
 
 Two obligations close the loop:
 
-- **Back-port the fix to `alpha` immediately** (open a PR the same day). `main`
+- **Back-port the fix to `next` immediately** (open a PR the same day). `main`
   never moves during a hotfix — prod temporarily runs a commit the cursor doesn't
   point to — and the next normal promotion supersedes the hotfix in prod. If the
-  fix isn't on `alpha` by then, that promotion silently reverts it.
+  fix isn't on `next` by then, that promotion silently reverts it.
 - **The next planned release must version above the hotfix** (`v1.0.1` shipped →
   the next train is `v1.1.0` or `v1.0.2`, never a reused number). Tags are
   immutable — you never edit one.
 
 **Fix-forward when the trunk allows it:** if the fix can wait for the next
 planned release, or the trunk happens to be in a shippable state, just land it on
-`alpha` and run the normal two-dispatch train — no release branch, no divergence
+`next` and run the normal two-dispatch train — no release branch, no divergence
 between deployed state and trunk, and the staging run validates the whole train.
 Prefer it when the timing works; the release branch exists because it usually
 doesn't.
@@ -182,8 +182,8 @@ doesn't.
 ## Baseline reset
 
 To make `main` a clean cursor reset it onto a
-staging-proven `alpha` commit. A hotfix does not create that state: `main`
-never moves during one, so the next promotion is a plain FF. A reset (not a merge) is required: to make `main` an ancestor of `alpha`, which is what unlocks FF-forever afterward.
+staging-proven `next` commit. A hotfix does not create that state: `main`
+never moves during one, so the next promotion is a plain FF. A reset (not a merge) is required: to make `main` an ancestor of `next`, which is what unlocks FF-forever afterward.
 A merge would leave a `main`-only merge commit and trap you in merge-forever.
 
 A diverged `main` deliberately has no workflow path: `release-prod.yml` is
@@ -194,21 +194,21 @@ admin):
 ```bash
 git fetch origin
 git switch main
-git reset --hard <staging-proven-alpha-sha>       # `origin/alpha` for the tip
+git reset --hard <staging-proven-next-sha>       # `origin/next` for the tip
 git push --force-with-lease origin main
 ```
 
 This is the one sanctioned force-push of `main`. Before running it, audit
-what `main` carries that `alpha` doesn't and confirm none of it is unique,
+what `main` carries that `next` doesn't and confirm none of it is unique,
 unshipped work:
 
 ```bash
-git diff --stat origin/alpha origin/main
+git diff --stat origin/next origin/main
 comm -23 <(git ls-tree -r --name-only origin/main | sort) \
-         <(git ls-tree -r --name-only origin/alpha | sort)
+         <(git ls-tree -r --name-only origin/next | sort)
 ```
 
-Anything genuinely `main`-only is an invariant violation to port back to `alpha`
+Anything genuinely `main`-only is an invariant violation to port back to `next`
 first, never to discard blindly. A reset moves the branch pointer only — it does not
 delete commits or touch tags: existing `v*` tags keep pointing at their commits and
 stay deployable.
@@ -218,7 +218,7 @@ stay deployable.
 
 - **`release-staging.yml`** ("Release Staging") — `workflow_dispatch`,
   `environment: staging`. Takes a bare version (`1.2.0`), tags the tip of
-  `alpha` as `rc-1.2.0` with the deployer App token. The pushed tag fires the
+  `next` as `rc-1.2.0` with the deployer App token. The pushed tag fires the
   staging deploy.
 - **`release-prod.yml`** ("Release Prod") — `workflow_dispatch`, `environment: production`
   (required reviewers approve the promotion). Takes the bare version; verifies
