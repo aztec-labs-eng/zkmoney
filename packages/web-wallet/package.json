@@ -1,0 +1,55 @@
+{
+  "name": "@obsidion/web-wallet",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "license": "(MIT-0 OR Apache-2.0)",
+  "scripts": {
+    "dev": "vite",
+    "build": "rm -rf dist && NODE_OPTIONS=--max-old-space-size=8192 vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "sandbox:up": "./scripts/sandbox-up.sh",
+    "sandbox:down": "./scripts/sandbox-down.sh",
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test smoke",
+    "test:e2e:onboarding": "playwright test onboarding"
+  },
+  "dependencies": {
+    "@aztec/aztec.js": "v5.0.1",
+    "@aztec/bb.js": "v5.0.1",
+    "@aztec/foundation": "v5.0.1",
+    "@aztec/kv-store": "v5.0.1",
+    "@aztec/noir-acvm_js": "v5.0.1",
+    "@aztec/noir-noirc_abi": "v5.0.1",
+    "@aztec/pxe": "v5.0.1",
+    "@aztec/stdlib": "v5.0.1",
+    "@noble/curves": "^1.7.0",
+    "@obsidion/core": "workspace:*",
+    "@obsidion/front-core": "workspace:*",
+    "@obsidion/sdk": "workspace:*",
+    "@obsidion/web-ds": "workspace:*",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "react-router-dom": "^6.30.0",
+    "viem": "npm:@aztec/viem@2.38.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.1",
+    "@types/node": "^18.7.23",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^6.0.1",
+    "buffer": "^6.0.3",
+    "jsdom": "^25.0.1",
+    "typescript": "5.7.3",
+    "vite": "^8.0.10",
+    "vite-plugin-node-polyfills": "^0.28.0",
+    "vitest": "^2.1.5"
+  },
+  "engines": {
+    "node": ">=20.10.0"
+  }
+}

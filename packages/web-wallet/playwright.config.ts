@@ -1,0 +1,32 @@
+import { defineConfig, devices } from "@playwright/test"
+
+// E2e against the LOCAL SANDBOX stack (bring it up first: `pnpm sandbox:up`).
+// Serves a production build via `vite preview` — the dev server's dep
+// optimizer re-bundles mid-flow when WASM workers load and 404s the running
+// page's lazy chunks (see vite.config.ts). Uses Playwright's own bundled
+// Chromium (`playwright install`), so CI keeps browsers in ~/.cache/ms-playwright.
+const PORT = Number(process.env.SMOKE_PORT ?? 5499)
+
+export default defineConfig({
+  testDir: "e2e",
+  workers: 1,
+  timeout: 600_000,
+  expect: { timeout: 30_000 },
+  reporter: [["list"]],
+  use: {
+    ...devices["Desktop Chrome"],
+    baseURL: `http://localhost:${PORT}`,
+    launchOptions: {
+      // --disable-dev-shm-usage: WASM proving churns a large heap; the default
+      // /dev/shm is too small in headless/container runs and the tab crashes
+      // ("target closed") — route shared memory to /tmp instead.
+      args: ["--disable-dev-shm-usage"],
+    },
+  },
+  webServer: {
+    command: `pnpm build && pnpm preview --port ${PORT} --strictPort`,
+    port: PORT,
+    timeout: 420_000,
+    reuseExistingServer: !!process.env.PW_REUSE_SERVER,
+  },
+})
