@@ -69,6 +69,13 @@ export interface AccountServiceConfig {
   IS_TEST_MODE: boolean
   /** Emergency kill-switch (plan §4.7): every mutating handler 503s, no restart. */
   freeze: boolean
+  /**
+   * Honor `wait:false` on bundler routes. Off (the default) treats every request as legacy
+   * sync — production stays off until the driving server (Phase B) exists, because without it
+   * an app killed after signing strands its bundle and unmined deploys have no cross-process
+   * dedupe.
+   */
+  asyncEnabled: boolean
 
   /** L1 chain the Registry / OxideAccounts live on (EIP-712 domain chainId). */
   chainId: bigint
@@ -320,6 +327,7 @@ export function loadConfig(): AccountServiceConfig {
     enabledServices,
     IS_TEST_MODE,
     freeze: process.env.FREEZE === "true",
+    asyncEnabled: process.env.OXIDE_ACCOUNT_ASYNC_ENABLED === "true",
     chainId,
     registry: requireAddress("OXIDE_ACCOUNT_REGISTRY", process.env.OXIDE_ACCOUNT_REGISTRY),
     domainOwnerPrivateKey,

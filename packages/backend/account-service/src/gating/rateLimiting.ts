@@ -27,3 +27,24 @@ export function onboardingLimiter(disabled = false): RequestHandler {
     message: { error: "Too many onboarding requests" },
   })
 }
+
+const STATUS_WINDOW_MS = 60 * 1000
+const STATUS_MAX = 60
+
+/**
+ * Laxer limiter for the read-only status poll — deliberately separate so client polling can
+ * never consume the mutating-endpoint budget, while still bounding per-IP RPC amplification.
+ */
+export function statusLimiter(disabled = false): RequestHandler {
+  if (disabled) {
+    return (_req, _res, next) => next()
+  }
+  return rateLimit({
+    windowMs: STATUS_WINDOW_MS,
+    max: STATUS_MAX,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => req.ip || "unknown",
+    message: { error: "Too many status requests" },
+  })
+}

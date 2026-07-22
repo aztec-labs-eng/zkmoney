@@ -16,6 +16,8 @@ import {
   type Hex,
   type PublicClient,
   type WalletClient,
+  TransactionNotFoundError,
+  WaitForTransactionReceiptTimeoutError,
   getAddress,
   parseEventLogs,
 } from "viem"
@@ -25,6 +27,7 @@ import {
   deployAccount,
   getUserOpHash,
   predictAccountAddress,
+  readUserAddress,
 } from "@oxide/l1-contracts"
 
 import { ENTRYPOINT } from "../../clients.js"
@@ -36,6 +39,9 @@ import { bundlerAllowlistConfig, type BundlerConfig } from "./config.js"
 export interface DeployResult {
   account: Address
   deployed: boolean
+  /** Async mode: the deploy tx is submitted and not yet mined. */
+  pending?: boolean
+  txHash?: Hex
 }
 
 export interface BundleResult {
@@ -43,6 +49,19 @@ export interface BundleResult {
   success: boolean
   txHash: Hex
 }
+
+/** Async-mode bundle acceptance: submitted, receipt not awaited. */
+export interface BundleAccepted {
+  userOpHash: Hex
+  txHash: Hex
+  pending: true
+}
+
+// Legacy sync waits are bounded UNDER the gateway ceiling (30s staging CloudFront) so a slow
+// mine surfaces as a clean typed 503 instead of an empty-body gateway 504.
+const LEGACY_RECEIPT_TIMEOUT_MS = 20_000
+const RETRY_AFTER_PENDING_SEC = 30
+const RETRY_AFTER_NOT_DEPLOYED_SEC = 15
 
 /**
  * Serializes the bundler EOA's transactions so each fetches a fresh pending nonce
@@ -94,10 +113,14 @@ export class BundlerService {
   }
 
   /**
-   * predict -> deploy-if-needed (waits). Idempotent: a double-tapped deploy returns
+   * predict -> deploy-if-needed. Idempotent: a double-tapped deploy returns
    * `deployed: false` on the second call, no revert. The account signs its own UserOps
    * with the bootstrap key until it installs its first r1 key (a regular UserOp), so
    * there is no separate upgrade step here.
+   *
+   * Legacy mode waits (bounded) for the receipt; async mode returns as soon as the tx is
+   * submitted, with dedupe during the unmined window limited to the `getCode` fast-path —
+   * one reason async is gated off in production until the journal-backed driver exists.
    *
    * The predicted account (a fixed CREATE2 of the bootstrap key) keys a Postgres
    * advisory lock that serializes the deploy ACROSS service processes — without it two
@@ -110,7 +133,8 @@ export class BundlerService {
    * reject, a liveness wrinkle, not the unrecoverable CREATE2 hazard deploy has. A single
    * relay worker is the cross-process answer when needed.
    */
-  async deploy(bootstrap: Address): Promise<DeployResult> {
+  async deploy(bootstrap: Address, opts: { wait?: boolean } = {}): Promise<DeployResult> {
+    const wait = opts.wait ?? true
     const account = await predictAccountAddress(this.publicClient, this.config.factory, bootstrap)
     // Cross-process per-account lock first, then the in-process EOA serializer.
     return this.withAccountLock(account, () =>
@@ -118,9 +142,32 @@ export class BundlerService {
         const code = await this.publicClient.getCode({ address: account })
         if (code && code !== "0x") return { account, deployed: false }
 
-        await deployAccount(this.walletClient, this.publicClient, this.config.factory, bootstrap, {
-          waitForReceipt: true,
-        })
+        const { txHash } = await deployAccount(
+          this.walletClient,
+          this.publicClient,
+          this.config.factory,
+          bootstrap,
+        )
+        if (!wait) return { account, deployed: false, pending: true, txHash }
+        let receipt
+        try {
+          receipt = await this.publicClient.waitForTransactionReceipt({
+            hash: txHash,
+            timeout: LEGACY_RECEIPT_TIMEOUT_MS,
+          })
+        } catch (err) {
+          if (err instanceof WaitForTransactionReceiptTimeoutError) {
+            throw new HttpError(503, "deploy submitted but not yet mined — retry shortly", {
+              retryAfterSec: RETRY_AFTER_PENDING_SEC,
+            })
+          }
+          throw err
+        }
+        // A reverted deploy (the factory rejects only a zero bootstrap, so this is defensive) must
+        // not be reported as a successful deploy.
+        if (receipt.status !== "success") {
+          throw new HttpError(502, "deploy transaction reverted")
+        }
         return { account, deployed: true }
       }),
     )
@@ -129,9 +176,15 @@ export class BundlerService {
   /**
    * Re-validate the op (defense in depth — the full op is present, so the
    * paymaster gas slice is re-checked too) and relay it inline. Reports tx-revert,
-   * a missing event, and execution success:false as distinct outcomes.
+   * a missing event, and execution success:false as distinct outcomes. Async mode
+   * returns at submission; legacy mode waits (bounded) for the receipt.
    */
-  async bundle(userOp: PackedUserOperation, userOpHash: Hex): Promise<BundleResult> {
+  async bundle(
+    userOp: PackedUserOperation,
+    userOpHash: Hex,
+    opts: { wait?: boolean } = {},
+  ): Promise<BundleResult | BundleAccepted> {
+    const wait = opts.wait ?? true
     const allow = opAllowlist(userOp, bundlerAllowlistConfig(this.config))
     if (!allow.ok) {
       throw new HttpError(400, `op not allowlisted: ${allow.reason}`)
@@ -152,11 +205,39 @@ export class BundlerService {
           args: [[userOp], this.beneficiary],
         } as any)) as Hex
       } catch (err) {
+        // An undeployed sender (AA20 — the client raced its own deploy) is retryable, never
+        // terminal: the op is fine, it just needs the deploy to mine first.
+        const code = await this.publicClient.getCode({ address: userOp.sender }).catch(() => undefined)
+        if (!code || code === "0x") {
+          console.warn("[bundler/bundle] sender not deployed yet", { userOpHash })
+          throw new HttpError(503, "sender account not deployed yet — retry once the deploy confirms", {
+            retryAfterSec: RETRY_AFTER_NOT_DEPLOYED_SEC,
+            details: { reason: "not_deployed" },
+          })
+        }
         console.error("[bundler/bundle] handleOps relay failed (op validation reverted)", { userOpHash, err })
         throw new HttpError(502, "handleOps relay failed (op validation reverted)")
       }
-      return { txHash: hash, receipt: await this.publicClient.waitForTransactionReceipt({ hash }) }
+      if (!wait) return { txHash: hash, receipt: undefined }
+      try {
+        return {
+          txHash: hash,
+          receipt: await this.publicClient.waitForTransactionReceipt({
+            hash,
+            timeout: LEGACY_RECEIPT_TIMEOUT_MS,
+          }),
+        }
+      } catch (err) {
+        if (err instanceof WaitForTransactionReceiptTimeoutError) {
+          throw new HttpError(503, "handleOps submitted but not yet mined — retry shortly", {
+            retryAfterSec: RETRY_AFTER_PENDING_SEC,
+          })
+        }
+        throw err
+      }
     })
+
+    if (!receipt) return { userOpHash, txHash, pending: true }
 
     if (receipt.status !== "success") {
       console.error("[bundler/bundle] handleOps tx reverted", { txHash, userOpHash })
@@ -186,5 +267,36 @@ export class BundlerService {
       console.error("[bundler/bundle] sponsored op reverted on-chain (deposit burned)", { txHash, userOpHash })
     }
     return { userOpHash, success, txHash }
+  }
+
+  /**
+   * Chain-derived registration status: the account has code, and the Registry resolves the name to it.
+   * When `deployTx` is supplied, also reports whether THIS service's RPC still knows that tx —
+   * the resume driver uses it to decide a re-POST, and only the submitter's RPC can answer soundly
+   * (the client's own RPC may never have seen a still-pending tx). A definitive "not found" means
+   * dropped; any ambiguous RPC error stays "known" so the client won't re-POST over a live tx.
+   */
+  async status(
+    account: Address,
+    nameHash: Hex,
+    deployTx?: Hex,
+  ): Promise<{ deployed: boolean; registered: boolean; deployTxKnown?: boolean }> {
+    const [code, claimant] = await Promise.all([
+      this.publicClient.getCode({ address: account }),
+      readUserAddress(this.publicClient, this.config.registry, nameHash),
+    ])
+    const result: { deployed: boolean; registered: boolean; deployTxKnown?: boolean } = {
+      deployed: !!code && code !== "0x",
+      registered: claimant.toLowerCase() === account.toLowerCase(),
+    }
+    if (deployTx) {
+      result.deployTxKnown = await this.publicClient
+        .getTransaction({ hash: deployTx })
+        .then(
+          () => true,
+          (err) => !(err instanceof TransactionNotFoundError),
+        )
+    }
+    return result
   }
 }

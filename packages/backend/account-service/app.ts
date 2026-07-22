@@ -35,7 +35,12 @@ import { createBundlerRouter } from "./src/services/bundler/router.js"
 import { createAttestRouter } from "./src/services/attest/router.js"
 import { getPaymasterDeposit } from "@oxide/l1-contracts"
 
-import { ENTRYPOINT, createBundlerWalletClient, createL1PublicClient } from "./src/clients.js"
+import {
+  ENTRYPOINT,
+  createBundlerWalletClient,
+  createL1PublicClient,
+  l1BlockTimestampSeconds,
+} from "./src/clients.js"
 import {
   hasP256Precompile,
   isBundlerAllowlisted,
@@ -143,7 +148,13 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       privateKey: config.domainOwnerPrivateKey,
       kmsKeyArn: config.domainOwnerKmsKeyArn,
     })
-    domainService = new DomainService(domainConfigFrom(config), signer, claimStore)
+    // On the a1 gasless path the NameClaim deadline must be sourced from L1 block time so it
+    // agrees with the paymaster's block-time grant cap; the standalone a2 path has no L1 client
+    // and keeps DomainService's wall-clock default.
+    const domainNowSeconds = publicClient
+      ? () => l1BlockTimestampSeconds(publicClient)
+      : undefined
+    domainService = new DomainService(domainConfigFrom(config), signer, claimStore, domainNowSeconds)
     app.use("/domain", createDomainRouter(domainService, gateDeps))
   }
 
@@ -215,7 +226,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       bundlerSigner.address,
       withAccountLock(pool),
     )
-    app.use("/bundler", createBundlerRouter(bundlerService, gateDeps))
+    app.use("/bundler", createBundlerRouter(bundlerService, gateDeps, { asyncEnabled: config.asyncEnabled }))
   }
 
   // Funding monitor (§4.4): watches the paymaster deposit + bundler EOA. Alarm-only
