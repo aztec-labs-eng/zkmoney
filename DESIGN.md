@@ -942,7 +942,10 @@ the funds, mapped to `received-confirmed`) or a strikethrough "Declined" bubble 
 pill) when `declined` (the `declinedRequest` role). These terminal states are driven by the local
 `RequestStorage` status, now transitioned by the delivery layer (§2.3 payment-request paragraph):
 when the requestee pays, the payer signals `request-fulfilled` and the requester's row flips to
-Received; a decline signals `request-declined` and renders the Declined bubble. The declined bubble
+Received; a decline signals `request-declined` and renders the Declined bubble. The payment also
+arrives as the transfer itself (same tx hash — §2.3): once that incoming transaction renders in the
+chat, `buildChatMessages` drops the fulfilled request row (matched on `fulfillmentTxHash`) so the
+payment shows once; until the transfer lands, the request bubble is the interim "Received" record. The declined bubble
 is now tappable and opens a declined-detail sheet (the new `.declined` variant: a
 red-tinted "Requested" pill + strikethrough amount + the "Request from" card + Date / Fees /
 Transaction ID / Status (red "✕ Declined", an X glyph rather than a status dot) + a "See all N
