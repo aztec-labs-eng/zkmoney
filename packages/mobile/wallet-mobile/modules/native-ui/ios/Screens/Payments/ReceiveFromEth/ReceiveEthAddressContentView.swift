@@ -151,7 +151,7 @@ struct ReceiveEthAddressContentView: View {
                 .frame(width: 84, height: 84)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Privacy by default")
+                Text("Private by default")
                     .font(.scaledSen(20, weight: .bold))
                     .tracking(-0.22)
                     .foregroundColor(AppTheme.primaryText)

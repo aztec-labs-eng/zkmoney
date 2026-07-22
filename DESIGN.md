@@ -1046,7 +1046,7 @@ screens are wired only to this Receive entry, and the legacy deposit flow (`useD
 intact, so the two eth-deposit UXs coexist until a later unification. The first screen,
 **`NativeReceiveEthAddress`** (frame 7406-7052), inverts the old ordering so the one-time-address
 screen is the entry and the wallet picker becomes a card on it (not the entry): a purple→cyan
-"Privacy by default" gradient card (a bundled shield-eye illustration + "this address can't be
+"Private by default" gradient card (a bundled shield-eye illustration + "this address can't be
 linked to your @tag"), a card showing the fresh single-use SIPA address (truncated first 8 +
 `...` + last 6) beside an inline copy button (a real button riding the same first-tap warning gate
 as the big Copy) and a regenerate button (`onRefreshTap`, re-resolving a fresh single-use address
@@ -1157,7 +1157,7 @@ send side's "Send money by paylink") + privacy banner persist across the step), 
 `ReceiveMoneyLinkNative` wrapper mounted on `PaymentLandingScreen` as an absoluteFill sibling (a
 `useOverlayVisibility` slot added to both tab-bar aggregate lists, mirroring
 `ReceiveFromEthNative`). The **form** (7406-7050) shows a shared `OnchainPrivacyBanner` (a
-purple→cyan gradient card reusing the `privacy-shield-eye` illustration + "Privacy by default" /
+purple→cyan gradient card reusing the `privacy-shield-eye` illustration + "Private by default" /
 "This is a one-time unique address. It can't be linked to your zk.money @tag."), a "New payment
 link" card (Your address `<tag>.zk.money` / Token BOLD / Network Ethereum (ERC20)), an optional
 amount
