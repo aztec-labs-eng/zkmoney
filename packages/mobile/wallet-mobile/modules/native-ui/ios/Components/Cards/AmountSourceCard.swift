@@ -268,7 +268,7 @@ private struct AmountSourceAvatar: View {
     }
 }
 
-#Preview {
+#Preview("Default") {
     ZStack {
         AppTheme.background.ignoresSafeArea()
         AmountSourceCard(

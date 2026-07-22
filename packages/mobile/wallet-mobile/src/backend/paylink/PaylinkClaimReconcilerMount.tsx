@@ -34,6 +34,7 @@ import {
   isCanonicalToolchainActive,
   withCanonicalToolchainLease,
 } from "../../platform/generationToolchain"
+import { logger } from "@/utils/logger"
 
 // Module-level handle so the activity detail-open tap can fire a single-row
 // recheck without prop-drilling. Set while the mount is active.
@@ -104,7 +105,7 @@ export function PaylinkClaimReconcilerMount(): null {
             )
             result.set(row.txHash, spent)
           } catch (err) {
-            console.warn("[PaylinkClaimReconcilerMount] checkSpent row failed:", row.txHash, err)
+            logger.warn("[PaylinkClaimReconcilerMount] checkSpent row failed:", row.txHash, err)
           }
         }
         return result

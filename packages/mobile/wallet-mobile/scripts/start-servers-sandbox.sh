@@ -1,9 +1,9 @@
 #!/bin/bash
 # Start all backend services for sandbox development, including the resolver-service and
-# oxide-relayer. On a cold sandbox it deploys both the Oxide stack and the Obsidion contracts
-# (FPCs, identityRegistry, assertedToken, paylinks) — both are needed before the app can transact.
-# Pass --with-enclave to also start the mock TEE/enclave and register it on-chain,
-# enabling withdrawals/TEE-signed sends; without it, deposits (which need no enclave) still work.
+# oxide-relayer. Deploys the oxide stack AND the Obsidion contract set first when the chain is
+# fresh (or --force-deploy). Pass --with-enclave to also start the mock TEE/enclave and register
+# it on-chain, enabling withdrawals/TEE-signed sends; without it, deposits (which need no enclave)
+# still work.
 # Against the dual-rollup harness, pass --v4 (alpha worktree stack on :8080) or --v5 (this tree on
 # :8081); no flag = plain sandbox on :8080.
 # Requires: docker (for postgres), aztec sandbox running on localhost:8080
@@ -164,6 +164,23 @@ else
     NEEDS_DEPLOY=1
   fi
 fi
+
+# A restarted chain wipes the deployed contracts while sandbox.json survives, so a valid-looking
+# manifest can point at a dead deployment. Probe the manifest's portal for L1 code and redeploy
+# when it's gone. Skipped when L1 isn't answering — the deploy itself will fail loudly then.
+if [ "$NEEDS_DEPLOY" = "0" ]; then
+  PORTAL=$(node -e "process.stdout.write(require('$MANIFEST_PATH').versions?.[process.env.OXIDE_VERSION || 'v4']?.current?.portal ?? '')" 2>/dev/null)
+  if [ -n "$PORTAL" ]; then
+    PORTAL_CODE=$(curl -s -m 3 -X POST http://localhost:8545 -H 'Content-Type: application/json' \
+      -d "{\"jsonrpc\":\"2.0\",\"method\":\"eth_getCode\",\"params\":[\"$PORTAL\",\"latest\"],\"id\":1}" \
+      | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(JSON.parse(s).result??'')}catch{}})" 2>/dev/null)
+    if [ "$PORTAL_CODE" = "0x" ]; then
+      echo "Manifest portal $PORTAL has no code on localhost:8545 (fresh chain); redeploying."
+      NEEDS_DEPLOY=1
+    fi
+  fi
+fi
+
 if [ "$NEEDS_DEPLOY" = "1" ]; then
   echo "Deploying sandbox oxide stack..."
   (cd "$BACKEND_DIR" && "${PNPM[@]}" run oxide:sandbox:deploy)
@@ -189,6 +206,27 @@ if [ "$NEEDS_CONTRACTS" = "1" ]; then
   DEPLOY_ARGS=(--network sandbox --version "$CONTRACT_VERSION")
   [ "$FORCE_DEPLOY" = "1" ] && DEPLOY_ARGS+=(--force)
   (cd "$BACKEND_DIR" && "${PNPM[@]}" run run:deploy "${DEPLOY_ARGS[@]}")
+  echo ""
+fi
+
+# 0c. Bootstrap the Obsidion L2 contract set when the chain is fresh or the sandbox slot was never
+# filled. Order matters: sandbox never bridges fee-juice into a fresh sponsorFPC, and every other
+# contract pays its own deploy through it. run:deploy is idempotent and on sandbox re-checks that
+# registry addresses actually exist on-chain, so a rerun self-heals partial deploys.
+OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-0.0.2}"
+REGISTRY_PATH="$BACKEND_DIR/address-registry/deployed-contracts.json"
+NEEDS_OBSIDION="$NEEDS_DEPLOY"
+if [ "$NEEDS_OBSIDION" = "0" ] && \
+   ! node -e "process.exit(require('$REGISTRY_PATH')['$OBSIDION_VERSION']?.sponsorFPC?.address?.sandbox ? 0 : 1)" 2>/dev/null; then
+  NEEDS_OBSIDION=1
+fi
+if [ "$NEEDS_OBSIDION" = "1" ]; then
+  echo "Deploying Obsidion contracts (version $OBSIDION_VERSION)..."
+  (cd "$BACKEND_DIR" && \
+    export EMAIL_REGISTRY_URL_SANDBOX="${EMAIL_REGISTRY_URL_SANDBOX:-http://localhost:5010/email}" && \
+    pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION" --includes sponsorFPC && \
+    pnpm sandbox:fund-sponsor-fpc && \
+    pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION")
   echo ""
 fi
 

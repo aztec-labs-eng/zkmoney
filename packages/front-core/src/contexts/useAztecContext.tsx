@@ -24,6 +24,7 @@ import { createLogger } from "@aztec/foundation/log"
 import type { PrivateKernelProver } from "@aztec/stdlib/interfaces/client"
 import type { AztecAsyncKVStore } from "@aztec/kv-store"
 import type { CircuitSimulator } from "@aztec/simulator/client"
+import { logger } from "src/utils/logger"
 
 /**
  * Options bundle for {@link AztecContextProps.initializePXE}. The two
@@ -152,9 +153,9 @@ export const AztecProvider = ({
     if (obsidionWallet) return // Already initialized
 
     const network = currentNetwork
-    console.log("network", network)
+    logger.log("network", network)
     if (!network) return
-    console.log("network found")
+    logger.log("network found")
 
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
@@ -163,7 +164,7 @@ export const AztecProvider = ({
     // and the production tx timeout). The one per-network value is `l1ChainId`,
     // selected by `network.type` below rather than off this flag.
     const isProd = network.type !== Network.SANDBOX
-    console.log("isProd", isProd)
+    logger.log("isProd", isProd)
     try {
       // Adoption path: the caller already built the wallet through a
       // generation-specific create (v4 boot). Skip construction, keep the
@@ -184,7 +185,7 @@ export const AztecProvider = ({
       // const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
       const node = createAztecNodeClient(network.nodeUrl)
       // setAztecNode(node)
-      console.log("node created")
+      logger.log("node created")
 
       let newPxe: PXE | undefined
       {
@@ -269,19 +270,19 @@ export const AztecProvider = ({
       // console.error("Error initializing PXE", error)
       // setNetworkStatus("unstable")
       // throw error // Propagate the error so callers know initialization failed
-      console.error("Error initializing PXE")
-      console.error("Error type:", error?.constructor?.name)
+      logger.error("Error initializing PXE")
+      logger.error("Error type:", error?.constructor?.name)
 
       // Log all enumerable properties of the error
       if (error && typeof error === "object") {
-        console.error(
+        logger.error(
           "Error properties:",
           JSON.stringify(error, Object.getOwnPropertyNames(error), 2),
         )
       }
 
       // Also log the raw error
-      console.error("Raw error:", error)
+      logger.error("Raw error:", error)
 
       setNetworkStatus("unstable")
       throw error

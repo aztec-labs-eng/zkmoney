@@ -16,6 +16,7 @@ import {
   getAppAttestVkey,
 } from "../src/platform/appAttest/appAttestCircuit"
 import { Fieldable } from "@aztec/foundation/serialize"
+import { logger } from "@/utils/logger"
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets()
@@ -50,7 +51,7 @@ export default function SettingsScreen() {
       const hash = await poseidon2Hash(getAppAttestVkey() as unknown as Fieldable[])
       const hashStr = (hash as any).toString()
       setVkeyHash(hashStr)
-      console.log(`[Settings] VKey hash (computed): ${hashStr}`)
+      logger.log(`[Settings] VKey hash (computed): ${hashStr}`)
     }
   }, [])
 
@@ -71,10 +72,10 @@ export default function SettingsScreen() {
         protocolAddresses.feeJuice,
         storageSlot,
       )
-      console.log("[Settings] FPC balance:", balance.toBigInt().toString())
+      logger.log("[Settings] FPC balance:", balance.toBigInt().toString())
       setFpcBalance(balance.toBigInt().toString())
     } catch (e) {
-      console.warn("[Settings] Failed to fetch FPC balance:", e)
+      logger.warn("[Settings] Failed to fetch FPC balance:", e)
       setFpcBalance("error")
     } finally {
       setBalanceLoading(false)
@@ -94,7 +95,7 @@ export default function SettingsScreen() {
         fpcAddress: fpcAddr?.toString() ?? "not found",
       })
     } catch (e) {
-      console.warn("[Settings] Token debug fetch failed:", e)
+      logger.warn("[Settings] Token debug fetch failed:", e)
     }
   }, [boldAsset])
 
@@ -105,10 +106,10 @@ export default function SettingsScreen() {
       const contractService = ContractService.getInstance()
       const tokenAddress = await contractService.getContractAddress("assertedToken")
       if (!tokenAddress) {
-        console.warn("[Settings] BOLD address not found")
+        logger.warn("[Settings] BOLD address not found")
         return
       }
-      console.log("[Settings] Refreshing balance for BOLD at:", tokenAddress.toString())
+      logger.log("[Settings] Refreshing balance for BOLD at:", tokenAddress.toString())
       await loadAssets({
         bypassLoadingCheck: true,
         skipLocal: true,
@@ -121,9 +122,9 @@ export default function SettingsScreen() {
           },
         ],
       })
-      console.log("[Settings] Balance refresh complete")
+      logger.log("[Settings] Balance refresh complete")
     } catch (e) {
-      console.warn("[Settings] Balance refresh failed:", e)
+      logger.warn("[Settings] Balance refresh failed:", e)
     } finally {
       setRefreshingBalance(false)
     }

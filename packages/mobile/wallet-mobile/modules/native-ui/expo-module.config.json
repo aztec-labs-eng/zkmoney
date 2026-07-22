@@ -39,7 +39,8 @@
       "NativeMigrationPromptModule",
       "AppAttestModule",
       "SecureClipboardModule",
-      "NativeShakeModule"
+      "NativeShakeModule",
+      "NativeErrorModalModule"
     ]
   }
 }

@@ -131,6 +131,8 @@ vi.mock("@aztec/aztec.js/fields", () => {
 
 vi.mock("expo-router", () => ({
   useRouter: () => ({ replace: mocks.routerReplace }),
+  // No replay param — tests exercise the regular welcome-first flow.
+  useLocalSearchParams: () => ({}),
 }))
 
 vi.mock("@obsidion/front-core", async () => {

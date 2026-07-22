@@ -15,6 +15,7 @@ import type {
   ProcessBatchOptions,
   ProcessBatchResult,
 } from "./types"
+import { logger } from "src/utils/logger"
 
 const DEFAULT_LABEL = "PendingCoordinationLoop"
 
@@ -110,7 +111,7 @@ export class PendingCoordinationLoop<TRecord, TReason, TInput = TRecord> {
       try {
         terminal = await this.isTerminalForKey(key)
       } catch (err) {
-        console.warn(
+        logger.warn(
           `[${this.label}] isTerminalForKey threw for ${key}:`,
           err,
         )

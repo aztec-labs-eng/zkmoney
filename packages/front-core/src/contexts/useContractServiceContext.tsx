@@ -17,6 +17,7 @@ import { canonicalContractServiceVersion } from "../core/migration/generationReg
 import { BalanceStorage, NetworkStorage, TokenStorage } from "src/core"
 import { useAztecContext } from "./useAztecContext"
 import { useStorageContext } from "./useStorageContext"
+import { logger } from "src/utils/logger"
 
 type VersionBump = "major" | "minor" | "patch" | "downgrade" | "none" | undefined
 
@@ -62,13 +63,13 @@ export const ContractServiceProvider = ({
       if (!obsidionWallet || !currentNetwork) return
 
       const network = await NetworkStorage.get().getNetwork()
-      console.log("initializing contract service: ", network)
+      logger.log("initializing contract service: ", network)
 
       let existingInstance
       try {
         existingInstance = ContractService.getInstance()
       } catch (error) {
-        console.log("Error getting ContractService instance:", error)
+        logger.log("Error getting ContractService instance:", error)
         existingInstance = null
       }
 
@@ -95,7 +96,7 @@ export const ContractServiceProvider = ({
         options.artifactRegistryURL,
       )
 
-      console.log("contract service created: ", newContractService?.getNetwork())
+      logger.log("contract service created: ", newContractService?.getNetwork())
 
       setContractService(newContractService)
       await initFPC(obsidionWallet, newContractService)
@@ -106,7 +107,7 @@ export const ContractServiceProvider = ({
           options.onL1AddressesLoaded(l1Addresses)
         }
       } catch (err) {
-        console.warn("Failed to load L1 addresses from registry:", err)
+        logger.warn("Failed to load L1 addresses from registry:", err)
       }
     }
     initializeContractService()
@@ -162,14 +163,14 @@ export const ContractServiceProvider = ({
         )
         if (cancelled || !stored) return
         if (!stored.equals(AztecAddress.fromStringUnsafe(tuple.l2Token))) {
-          console.warn(
+          logger.warn(
             "[ContractServiceProvider] persisted token address predates the oxide tuple — " +
               `stored=${stored.toString()} manifest=${tuple.l2Token}; opening reset confirmation`,
           )
           openEnvRedeployReset()
         }
       } catch (error) {
-        console.warn("[ContractServiceProvider] first-tuple reconciliation failed:", error)
+        logger.warn("[ContractServiceProvider] first-tuple reconciliation failed:", error)
       }
     }
 
@@ -182,7 +183,7 @@ export const ContractServiceProvider = ({
         return
       }
       if (prev.portal !== tuple.portal || prev.l2Token !== tuple.l2Token) {
-        console.warn(
+        logger.warn(
           "[ContractServiceProvider] oxide environment redeployed " +
             `(portal ${prev.portal} → ${tuple.portal}, l2Token ${prev.l2Token} → ${tuple.l2Token})`,
         )
@@ -305,7 +306,7 @@ export const ContractServiceProvider = ({
         contractsChanged,
       })
     } catch (error) {
-      console.error("Error fetching contract registry:", error)
+      logger.error("Error fetching contract registry:", error)
       throw error
     }
   }
@@ -333,7 +334,7 @@ export const ContractServiceProvider = ({
           const l1Addresses = await resetConfirmation.contractService.getL1Addresses()
           options.onL1AddressesLoaded(l1Addresses)
         } catch (error) {
-          console.warn("Failed to refresh L1 addresses after reset:", error)
+          logger.warn("Failed to refresh L1 addresses after reset:", error)
         }
       }
     } else if (resetConfirmation.type === "minor") {
@@ -395,13 +396,13 @@ const initFPC = async (obsidionWallet: ObsidionWallet, contractService: Contract
     const sponsoredFPCAddress = await contractService.getContractAddress(
       DEFAULT_CONTRACTS.sponsorFPC,
     )
-    console.log("sponsoredFPCAddress: ", sponsoredFPCAddress?.toString())
+    logger.log("sponsoredFPCAddress: ", sponsoredFPCAddress?.toString())
     if (!sponsoredFPCAddress) {
-      console.warn("Sponsored FPC address not found in registry — skipping sponsor FPC")
+      logger.warn("Sponsored FPC address not found in registry — skipping sponsor FPC")
     } else {
       const instance = await obsidionWallet.node.getContract(sponsoredFPCAddress)
       if (!instance) {
-        console.warn("Sponsored FPC instance not found on node — skipping sponsor FPC")
+        logger.warn("Sponsored FPC instance not found on node — skipping sponsor FPC")
       } else {
         const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
         // ⚠️ TEMP DIAGNOSTIC (dual-generation artifact debugging) — revert after.
@@ -410,7 +411,7 @@ const initFPC = async (obsidionWallet: ObsidionWallet, contractService: Contract
         const artifactHash = await computeArtifactHash(artifact)
           .then((h) => h.toString())
           .catch((e) => `unavailable (${e instanceof Error ? e.message : e})`)
-        console.log(
+        logger.log(
           `[initFPC] sponsorFPC artifact.name=${artifact.name}` +
             ` computed artifactHash=${artifactHash}` +
             ` instance class=${instance.currentContractClassId.toString()}`,
@@ -430,10 +431,10 @@ const initFPC = async (obsidionWallet: ObsidionWallet, contractService: Contract
     )
     if (obsidionFPCAddress) {
       await contractService.registerContractWithName(DEFAULT_CONTRACTS.obsidionFPC)
-      console.log("ObsidionFPC registered at:", obsidionFPCAddress.toString())
+      logger.log("ObsidionFPC registered at:", obsidionFPCAddress.toString())
     }
   } catch (e) {
-    console.warn("Failed to register ObsidionFPC:", e)
+    logger.warn("Failed to register ObsidionFPC:", e)
   }
 }
 

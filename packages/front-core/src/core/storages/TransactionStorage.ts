@@ -34,6 +34,7 @@ import { AccountStorage } from "./AccountStorage"
 import { NetworkStorage } from "./NetworkStorage"
 import type { IStorageAdapter } from "./adapter"
 import { TRANSACTIONS_STORAGE_KEY } from "./constants"
+import { logger } from "src/utils/logger"
 
 /**
  * Persistent store for the wallet's transaction history. Mirrors the shape of
@@ -154,7 +155,7 @@ export class TransactionStorage {
       try {
         await accountStorage.stripLegacyTransactions()
       } catch (stripErr) {
-        console.warn(
+        logger.warn(
           `${LOG_PREFIX} Legacy transactions migrated to new key but strip failed:`,
           stripErr,
         )
@@ -452,7 +453,7 @@ export class TransactionStorage {
 
           if (!needsUpdate) return
 
-          console.log(
+          logger.log(
             `${LOG_PREFIX} Updating active transaction:`,
             tx.queueId,
             "status:",
@@ -493,7 +494,7 @@ export class TransactionStorage {
       "Action must be a valid token action",
     )
 
-    console.log(`${LOG_PREFIX} Adding token transaction:`, {
+    logger.log(`${LOG_PREFIX} Adding token transaction:`, {
       action,
       tokenSymbol: token.symbol,
       tokenAddress: token.address,
@@ -505,7 +506,7 @@ export class TransactionStorage {
     const queueItem = queueId ? this.findQueueItem(queueId) : undefined
 
     if (hasUnknownAmount) {
-      console.log(`${LOG_PREFIX} Setting hasUnknownAmount flag to true for`, token.symbol)
+      logger.log(`${LOG_PREFIX} Setting hasUnknownAmount flag to true for`, token.symbol)
       token.hasUnknownAmount = true
     }
 
@@ -614,7 +615,7 @@ export class TransactionStorage {
       try {
         globalEventEmitter.emitIncomingTransfer(result.tx)
       } catch (err) {
-        console.warn(`${LOG_PREFIX} incomingTransfer listener threw:`, err)
+        logger.warn(`${LOG_PREFIX} incomingTransfer listener threw:`, err)
       }
     }
 
@@ -870,7 +871,7 @@ export class TransactionStorage {
   ): Promise<void> {
     assert(token, "Token must be provided")
 
-    console.log(`${LOG_PREFIX} Adding faucet transaction:`, {
+    logger.log(`${LOG_PREFIX} Adding faucet transaction:`, {
       tokenSymbol: token.symbol,
       tokenAddress: token.address,
       amount: token.amount,
@@ -922,7 +923,7 @@ export class TransactionStorage {
   ): Promise<void> {
     const queueItem = this.findQueueItem(queueId)
     if (!queueItem) {
-      console.log(`${LOG_PREFIX} Queue item not found:`, queueId)
+      logger.log(`${LOG_PREFIX} Queue item not found:`, queueId)
       return
     }
 
@@ -1076,14 +1077,14 @@ export class TransactionStorage {
               ) || mutated
           }
         } catch (error) {
-          console.log(
+          logger.log(
             `${LOG_PREFIX} Could not get receipt for ${tx.txHash}:`,
             error instanceof Error ? error.message : error,
           )
         }
       }
     } catch (error) {
-      console.error(`${LOG_PREFIX} Error checking contract call statuses:`, error)
+      logger.error(`${LOG_PREFIX} Error checking contract call statuses:`, error)
     }
 
     if (mutated) {
@@ -1126,7 +1127,7 @@ export class TransactionStorage {
     detailedStatus?: QueueStatus,
     progress?: number,
   ): Promise<void> {
-    console.log(`${LOG_PREFIX} Adding account creation transaction:`, {
+    logger.log(`${LOG_PREFIX} Adding account creation transaction:`, {
       action,
       txHash,
       status,
@@ -1180,7 +1181,7 @@ export class TransactionStorage {
         () => true,
       )
     } catch (error) {
-      console.error(`${LOG_PREFIX} Failed to create transaction:`, error)
+      logger.error(`${LOG_PREFIX} Failed to create transaction:`, error)
       throw error
     }
   }

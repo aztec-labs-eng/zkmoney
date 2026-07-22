@@ -157,6 +157,11 @@ export interface NativeHomeViewProps extends ViewProps {
    */
   isRefreshing?: boolean
   /**
+   * True only while the pull-to-refresh handler runs (no cold-start or
+   * background loads). Shows the spinner overlay below the top bar.
+   */
+  isPullRefreshing?: boolean
+  /**
    * True only during the cold-start window — before the first balance
    * fetch has settled. Tells the native side to swap the amount text
    * for a blurred fixed-size placeholder so we don't flash a misleading
@@ -475,10 +480,9 @@ export interface NativeContactDetailViewProps extends ViewProps {
    *  sheet. Carries the bubble id. React aborts the in-flight
    *  send via the existing off-chain cancel path. */
   onCancelPayment?: (event: { nativeEvent: { id: string } }) => void
-  /** Fires when user accepts an incoming request from the bubble detail sheet. */
-  onAcceptRequest?: (event: { nativeEvent: { id: string } }) => void
-  /** Fires when user declines an incoming request from the bubble detail sheet. */
-  onDeclineRequest?: (event: { nativeEvent: { id: string } }) => void
+  /** Fires when the user taps an incoming-request bubble. Carries the
+   *  `RequestStorage` row id; React opens the RequestPay review sheet. */
+  onIncomingRequestTap?: (event: { nativeEvent: { id: string } }) => void
   /** Fires when the user taps a bridge bubble (deposit/withdrawal) in a wallet-mode
    *  thread. Carries the underlying record id (depositAddress for deposits, l2TxHash
    *  or localId for withdrawals). React resolves it and presents `NativeTxDetailView`. */
@@ -514,6 +518,8 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   currentUserAvatarColorHex?: [string, string]
   /** Used to render the "Balance: $X" line on the current-user card. */
   balance?: number
+  /** True once the BOLD asset has loaded — distinguishes a genuine $0 balance from a still-loading one. */
+  balanceLoaded?: boolean
   errorMessage?: string
   provingStage?: string
   provingElapsed?: number
@@ -787,6 +793,8 @@ export interface NativeProfileTabViewProps extends ViewProps {
   onSecretKeyTap?: () => void
   onNotificationsToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
   onOpenExternalUrl?: (event: { nativeEvent: { kind: ProfileOpenExternalUrlKind } }) => void
+  /** Replays the onboarding tutorial slides. */
+  onShowOnboardingTap?: () => void
   onResetTap?: () => void
   /** Full reset: the reset wipe plus the passkey identity map (user-tag map). */
   onFullResetTap?: () => void
@@ -958,11 +966,16 @@ export interface NativeActivityViewProps extends ViewProps {
   transactions: string
   /** `null` this PR — recovery card is stubbed until the front-core primitive lands. */
   activeFilter?: ActivityFilter | null
+  /** `false` hides the top-nav back chevron (tab presentation). Defaults to `true`. */
+  showsBackButton?: boolean
+  /** Keeps the pull-to-refresh spinner visible while the JS reload runs. */
+  isRefreshing?: boolean
   onBack?: () => void
   onFilterChange?: (event: { nativeEvent: { filter: ActivityFilter | null } }) => void
   onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
   onTransactionAction?: (event: { nativeEvent: { id: string; actionId: string } }) => void
   onRecoveryTap?: () => void
+  onRefresh?: () => void
 }
 
 // ─── NativeNotificationsView ────────────────────────────────────────────────
@@ -1089,6 +1102,12 @@ export interface NativeTxDetailDTO {
    * and the wallet's `IPendingTxStore` (TTL-evicted records hide the flag).
    */
   canShowCancel?: boolean
+  /**
+   * When true, the detail sheet auto-presents the cancel confirmation on
+   * appear. Set when the sheet was opened via the card-level Cancel button
+   * so the user lands straight on the confirm prompt. Fires once per open.
+   */
+  autoPresentCancel?: boolean
   /**
    * cancel-leg sibling rows to render under the original.
    */
@@ -1352,7 +1371,7 @@ export interface NativeManualTransferViewProps extends ViewProps {
   depositAddress: string
   /** Display ticker for the supported token, e.g. "BOLD". */
   tokenSymbol: string
-  /** Display name for the supported chain, e.g. "Ethereum (ERC20)". */
+  /** Display name for the supported chain, e.g. "Ethereum". */
   networkName: string
   /** Optional remote URL for the token logo. Falls back to a rendered "$" icon. */
   tokenLogoUrl?: string
@@ -1385,11 +1404,13 @@ export interface NativeReceiveEthAddressViewProps extends ViewProps {
   depositAddress: string
   /** Display ticker for the supported token, e.g. "BOLD". */
   tokenSymbol: string
-  /** Display name for the supported chain, e.g. "Ethereum (ERC20)". */
+  /** Display name for the supported chain, e.g. "Ethereum". */
   networkName: string
   /** True while a regenerate call is in flight. */
   isGenerating: boolean
   onCopyTap?: () => void
+  /** Regenerate the one-time deposit address. */
+  onRefreshTap?: () => void
   onShareTap?: () => void
   onConnectWalletTap?: () => void
   onHelpTap?: () => void
@@ -1469,6 +1490,8 @@ export interface NativeReceiveMoneyLinkViewProps extends ViewProps {
   note: string
   /** Result details: expiry duration, e.g. "7 days". */
   expiryLabel: string
+  /** Offers the "~5 min (test)" expiry row (dev builds only). */
+  showTestExpiryOption?: boolean
   onCreateLink?: (event: {
     nativeEvent: { amount: string; note: string; expirationDays: number }
   }) => void
@@ -1509,6 +1532,20 @@ export interface NativeRequestPayViewProps extends ViewProps {
   onCancelSending?: () => void
   onRetry?: () => void
   onFinished?: () => void
+}
+
+// ─── NativeErrorModalView ────────────────────────────────────────────────────
+
+export interface NativeErrorModalViewProps extends ViewProps {
+  visible: boolean
+  title: string
+  message: string
+  /** Raw technical payload, rendered smaller under the message. */
+  detail?: string
+  /** Show the Report button. Off by default. */
+  showReport?: boolean
+  onDismiss?: () => void
+  onReport?: () => void
 }
 
 // ─── Platform-specific view resolution ───────────────────────────────────────
@@ -1620,6 +1657,9 @@ function resolveViews() {
       txDetail: requireNativeViewManager<NativeTxDetailViewProps>(
         "NativeTxDetail",
       ) as React.ComponentType<NativeTxDetailViewProps>,
+      errorModal: requireNativeViewManager<NativeErrorModalViewProps>(
+        "NativeErrorModal",
+      ) as React.ComponentType<NativeErrorModalViewProps>,
       migrationPrompt: requireNativeViewManager<NativeMigrationPromptViewProps>(
         "NativeMigrationPrompt",
       ) as React.ComponentType<NativeMigrationPromptViewProps>,
@@ -1660,6 +1700,7 @@ function resolveViews() {
     qrScanner: Fallback as React.ComponentType<NativeQRScannerViewProps>,
     story: Fallback as React.ComponentType<NativeStoryViewProps>,
     txDetail: Fallback as React.ComponentType<NativeTxDetailViewProps>,
+    errorModal: Fallback as React.ComponentType<NativeErrorModalViewProps>,
     migrationPrompt: Fallback as React.ComponentType<NativeMigrationPromptViewProps>,
   }
 }
@@ -1700,4 +1741,5 @@ export const NativeQRView = views.qr
 export const NativeQRScannerView = views.qrScanner
 export const NativeStoryView = views.story
 export const NativeTxDetailView = views.txDetail
+export const NativeErrorModalView = views.errorModal
 export const NativeMigrationPromptView = views.migrationPrompt

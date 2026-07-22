@@ -71,7 +71,37 @@ const DEBUG = process.env.METRO_RESOLVER_DEBUG === "1"
  * exports parsing (exact match, wildcards, conditionals) + .pnpm store searching
  * for transitive dependencies from front-core/sdk.
  */
-const createCustomResolver = (defaultResolver) => {
+// wallet-mobile's own expo copy — see the expo single-instance pin below.
+const WALLET_MOBILE_EXPO_DIR = path.dirname(
+  require.resolve("expo/package.json", { paths: [path.resolve(__dirname, "..")] }),
+)
+
+const createCustomResolver = (rawDefaultResolver) => {
+  // Post-filter every delegated resolution: re-anchor any file that resolved into a
+  // FOREIGN expo copy onto wallet-mobile's own expo. The specifier-prefix pin below
+  // can't catch everything — expo's own resolver (wrapped here as the fallback)
+  // redirects react-native's relative `../Utilities/HMRClient` import to
+  // `expo/src/async-require/hmr.ts` and resolves it via pnpm's hidden hoist, which
+  // serves bb-rn-tester's expo@54 (web-only hmr: unguarded `document`, breaks
+  // HMRClient.setup on native).
+  const defaultResolver = (context, moduleName, platform) => {
+    const res = rawDefaultResolver(context, moduleName, platform)
+    if (
+      res?.type === "sourceFile" &&
+      !res.filePath.startsWith(WALLET_MOBILE_EXPO_DIR) &&
+      /\/node_modules\/\.pnpm\/expo@[0-9]/.test(res.filePath)
+    ) {
+      const sub = res.filePath.split(/\/node_modules\/expo\//)[1]
+      if (sub) {
+        const pinned = path.join(WALLET_MOBILE_EXPO_DIR, sub)
+        if (require("fs").existsSync(pinned)) {
+          if (DEBUG) console.log(`[resolver:expo-pin] ${res.filePath} -> ${pinned}`)
+          return { type: "sourceFile", filePath: pinned }
+        }
+      }
+    }
+    return res
+  }
   return (context, moduleName, platform) => {
     // CRITICAL: NEVER intercept React Native core modules
     if (
@@ -84,6 +114,23 @@ const createCustomResolver = (defaultResolver) => {
     ) {
       // console.log("⏩ [ASSET DEBUG] Passing React Native module to default resolver")
       return defaultResolver(context, moduleName, platform)
+    }
+
+    // Pin `expo` and every `expo/*` subpath to wallet-mobile's own copy.
+    // bb-rn-tester still declares expo 54, and pnpm's hidden hoist
+    // (.pnpm/node_modules) serves that copy to any resolution that falls
+    // through normal walk-up — notably react-native's HMRClient alias, which
+    // imports the explicit file `expo/src/async-require/hmr.ts` (extension
+    // given, so platform expansion never applies) and lands on 54's web-only
+    // HMR client: `document` is undeclared on native, HMRClient.setup()
+    // throws, and dev split-bundle registration then dies with "Expected
+    // HMRClient.setup() call at startup".
+    if (moduleName === "expo" || moduleName.startsWith("expo/")) {
+      const target =
+        moduleName === "expo"
+          ? WALLET_MOBILE_EXPO_DIR
+          : path.join(WALLET_MOBILE_EXPO_DIR, moduleName.slice("expo/".length))
+      return defaultResolver(context, target, platform)
     }
 
     // The frozen v4 generation's @obsidion/l1-bridge barrel re-exports Node-only

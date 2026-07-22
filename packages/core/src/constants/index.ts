@@ -26,7 +26,6 @@ export const DEFAULT_CONTRACTS = {
   // (TOKEN_METADATA in TokenService, UI strings), never as a ContractName.
   assertedToken: "assertedToken",
   oidcKeyRegistry: "oidcKeyRegistry",
-  identityRegistry: "identityRegistry",
   sponsorFPC: "sponsorFPC",
   fpcContract: "fpcContract",
   fpcUSDContract: "fpcUSDContract",
@@ -35,8 +34,6 @@ export const DEFAULT_CONTRACTS = {
   obsidionAccountAlpha: "obsidionAccountAlpha",
   obsidionAccountAlphaTest: "obsidionAccountAlphaTest",
   paylinkEmail: "paylinkEmail",
-  paylinkTwitter: "paylinkTwitter",
-  paylinkZKPName: "paylinkZKPName",
   paylinkDirect: "paylinkDirect",
   passwordFPC: "passwordFPC",
 } as const
@@ -44,7 +41,6 @@ export const DEFAULT_CONTRACTS = {
 export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.assertedToken,
   DEFAULT_CONTRACTS.oidcKeyRegistry,
-  DEFAULT_CONTRACTS.identityRegistry,
   DEFAULT_CONTRACTS.sponsorFPC,
   DEFAULT_CONTRACTS.fpcContract,
   DEFAULT_CONTRACTS.fpcUSDContract,
@@ -53,8 +49,6 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.obsidionAccountAlpha,
   DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
   DEFAULT_CONTRACTS.paylinkEmail,
-  DEFAULT_CONTRACTS.paylinkTwitter,
-  DEFAULT_CONTRACTS.paylinkZKPName,
   DEFAULT_CONTRACTS.paylinkDirect,
   DEFAULT_CONTRACTS.passwordFPC,
 ] as const
@@ -329,8 +323,6 @@ export const SERVICE_PORTS = {
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
   paylinkDirect: "0x0979f5cd7c1c466ba37eac72183c9b01f9284d019a185faa4138ee0f672e3a3f",
   paylinkEmail: "0x0cbee8843837c6a920c20548c34892c408c336b96ad5e94a65038f9b605f05c6",
-  paylinkTwitter: "0x24097bcfbfa5d1e3dc95917affcbf73506c0b5b4826c10b692fa0fb06fadaa0a",
-  paylinkZKPName: "0x102b63a239f5a561b20600d9a0a4dea2e741b5ae108a8768a84e87525107802f",
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =

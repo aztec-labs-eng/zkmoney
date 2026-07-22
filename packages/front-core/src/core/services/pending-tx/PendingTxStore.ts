@@ -48,6 +48,7 @@ import {
   KEY_PENDING,
   MAX_TX_LIFETIME_MS,
 } from "./types"
+import { logger } from "src/utils/logger"
 
 type ListChangedListener = (records: PendingTxRecord[]) => void
 
@@ -126,7 +127,7 @@ export class PendingTxStore implements IPendingTxStore {
       try {
         decodeRecord(stored)
       } catch (err) {
-        console.warn(
+        logger.warn(
           "[PendingTxStore] dropping unparsable record %s: %s",
           stored.txHash,
           (err as Error).message,
@@ -254,7 +255,7 @@ export class PendingTxStore implements IPendingTxStore {
       try {
         listener(live)
       } catch (err) {
-        console.warn("[PendingTxStore] listChanged listener error:", err)
+        logger.warn("[PendingTxStore] listChanged listener error:", err)
       }
     })
   }
@@ -268,7 +269,7 @@ export class PendingTxStore implements IPendingTxStore {
       try {
         listener(txHash)
       } catch (err) {
-        console.warn("[PendingTxStore] listener threw:", err)
+        logger.warn("[PendingTxStore] listener threw:", err)
       }
     }
   }
@@ -295,7 +296,7 @@ function safeDecode(stored: StoredRecord): PendingTxRecord | undefined {
   try {
     return decodeRecord(stored)
   } catch (err) {
-    console.warn(
+    logger.warn(
       "[PendingTxStore] decode failed for %s: %s",
       stored.txHash,
       (err as Error).message,

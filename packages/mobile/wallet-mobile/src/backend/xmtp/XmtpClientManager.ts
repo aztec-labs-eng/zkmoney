@@ -51,6 +51,7 @@ import { deriveKeyFromSecret, type KnownDerivedKeyDomain } from "@obsidion/front
 
 import { xmtpCodecs } from "./codecs"
 import { createXmtpSignerFromSecret, type XmtpSignerBundle } from "./XmtpSigner"
+import { logger } from "@/utils/logger"
 
 // ────────────────────────────────────────────────────────────────────────────
 // Storage
@@ -264,7 +265,7 @@ export class XmtpClientManager {
    */
   async sendTransfer(peerAddress: string, content: AztecSendTransferContent): Promise<string> {
     const dm = await this.findOrCreateDm(peerAddress)
-    console.log("[XmtpClientManager] sendTransfer", {
+    logger.log("[XmtpClientManager] sendTransfer", {
       peerAddress,
       dmId: (dm as any).id,
       clientInboxId: this.state.inboxId,
@@ -280,7 +281,7 @@ export class XmtpClientManager {
    */
   async sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string> {
     const dm = await this.findOrCreateDm(peerAddress)
-    console.log("[XmtpClientManager] sendRequest", {
+    logger.log("[XmtpClientManager] sendRequest", {
       peerAddress,
       kind: content.kind,
       dmId: (dm as any).id,
@@ -312,7 +313,7 @@ export class XmtpClientManager {
 
     const payload = buildConnectBack({ version: content.version, uuid: content.uuid })
     const dm = await this.findOrCreateDm(peerXmtp)
-    console.log("[XmtpClientManager] sendConnectBack", {
+    logger.log("[XmtpClientManager] sendConnectBack", {
       peerXmtp,
       dmId: (dm as any).id,
       clientInboxId: this.state.inboxId,
@@ -347,7 +348,7 @@ export class XmtpClientManager {
       updateConsent?: (state: ConsentState) => Promise<void>
     }
     if (typeof asAny.updateConsent !== "function") {
-      console.warn(
+      logger.warn(
         "[XmtpClientManager] updateConsent not available on Conversation — " +
           "SDK fork may need upgrade; skipping",
       )
@@ -374,7 +375,7 @@ export class XmtpClientManager {
       const ethIdentity = state?.identities?.find((i: any) => i.kind === "ETHEREUM")
       return ethIdentity?.identifier ?? null
     } catch (err) {
-      console.warn("[XmtpClientManager] getDmPeerAddress failed:", err)
+      logger.warn("[XmtpClientManager] getDmPeerAddress failed:", err)
       return null
     }
   }
@@ -464,7 +465,7 @@ export class XmtpClientManager {
       return client
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      console.error("[XmtpClientManager] client initialization failed:", err)
+      logger.error("[XmtpClientManager] client initialization failed:", err)
       this.setState({ status: "error", error: message })
       return null
     }
@@ -474,7 +475,7 @@ export class XmtpClientManager {
     { signer, material }: XmtpSignerBundle,
     dbEncryptionKey: Uint8Array,
   ): Promise<XmtpClient> {
-    console.log("[XmtpClientManager] cold start — Client.create()")
+    logger.log("[XmtpClientManager] cold start — Client.create()")
     return Client.create(signer, {
       env: this.env,
       dbEncryptionKey,
@@ -487,7 +488,7 @@ export class XmtpClientManager {
     dbEncryptionKey: Uint8Array,
     inboxId: InboxId,
   ): Promise<XmtpClient> {
-    console.log("[XmtpClientManager] warm start — Client.build()")
+    logger.log("[XmtpClientManager] warm start — Client.build()")
     const identity = new PublicIdentity(material.address, "ETHEREUM")
     return Client.build(
       identity,

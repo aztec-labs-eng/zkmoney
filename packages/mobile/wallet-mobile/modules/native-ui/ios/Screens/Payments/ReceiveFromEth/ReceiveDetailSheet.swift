@@ -192,11 +192,11 @@ struct ReceiveDetailSheet: View {
                 status: "pending",
                 statusRemaining: "3 minutes...",
                 amount: "$100",
-                fromAddress: "0x4a88F2(...)0E3d6A9f",
+                fromAddress: "0x4a88F2...0E3d6A9f",
                 dateText: "Today, 14:32",
                 estimatedTime: "3 mins",
                 currency: "BOLD",
-                networkName: "Ethereum (ERC20)"
+                networkName: "Ethereum"
             )
             .background(AppTheme.sheetSurface)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -216,11 +216,11 @@ struct ReceiveDetailSheet: View {
                 status: "completed",
                 statusRemaining: "",
                 amount: "$100",
-                fromAddress: "0x4a88F2(...)0E3d6A9f",
+                fromAddress: "0x4a88F2...0E3d6A9f",
                 dateText: "Today, 14:32",
                 estimatedTime: "3 mins",
                 currency: "BOLD",
-                networkName: "Ethereum (ERC20)"
+                networkName: "Ethereum"
             )
             .background(AppTheme.sheetSurface)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))

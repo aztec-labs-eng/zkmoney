@@ -9,6 +9,7 @@ import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { PXE } from "@aztec/pxe/client/lazy"
 import type { SponsorZkProvider } from "@obsidion/sdk"
 import { SponsorZkService } from "./SponsorZkService"
+import { logger } from "@/utils/logger"
 
 export class SponsorZkFeeProvider implements SponsorZkProvider {
   constructor(private pxe: PXE, private service: SponsorZkService) {}
@@ -23,7 +24,7 @@ export class SponsorZkFeeProvider implements SponsorZkProvider {
       const registeredAccounts = await this.pxe.getRegisteredAccounts()
       const accountInfo = registeredAccounts.find((a: any) => a.address.equals(from))
       if (!accountInfo) {
-        console.warn("[SponsorZkFeeProvider] Account not registered, falling back")
+        logger.warn("[SponsorZkFeeProvider] Account not registered, falling back")
         return null
       }
 
@@ -33,7 +34,7 @@ export class SponsorZkFeeProvider implements SponsorZkProvider {
       // cross-check went away with the raw point (single enrolled account per device).
       const cached = await this.service.loadCachedProof()
       if (!cached) {
-        console.warn("[SponsorZkFeeProvider] No cached proof found, falling back")
+        logger.warn("[SponsorZkFeeProvider] No cached proof found, falling back")
         return null
       }
 
@@ -47,7 +48,7 @@ export class SponsorZkFeeProvider implements SponsorZkProvider {
         certChainPublicInputs: cached.publicInputs,
       })
     } catch (err) {
-      console.warn("[SponsorZkFeeProvider] Failed:", err)
+      logger.warn("[SponsorZkFeeProvider] Failed:", err)
       return null
     }
   }

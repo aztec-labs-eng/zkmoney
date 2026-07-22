@@ -10,7 +10,8 @@ public class NativeActivityModule: Module {
                 "onFilterChange",
                 "onTransactionTap",
                 "onTransactionAction",
-                "onRecoveryTap"
+                "onRecoveryTap",
+                "onRefresh"
             )
 
             Prop("transactions") { (view, json: String?) in
@@ -24,6 +25,14 @@ public class NativeActivityModule: Module {
                 DispatchQueue.main.async {
                     view.viewModel.activeFilter = value.flatMap { ActivityFilter(rawValue: $0) }
                 }
+            }
+
+            Prop("showsBackButton") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.showsBackButton = value ?? true }
+            }
+
+            Prop("isRefreshing") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.isRefreshing = value ?? false }
             }
         }
     }

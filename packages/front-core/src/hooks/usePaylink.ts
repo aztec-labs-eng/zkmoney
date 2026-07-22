@@ -29,6 +29,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { parseEscrowAmount } from "../utils/escrowAmount"
+import { logger } from "src/utils/logger"
 
 export interface PaylinkResult {
   success: boolean
@@ -104,7 +105,7 @@ export const usePaylink = () => {
         await new Promise((resolve) => setTimeout(resolve, 100))
         setPaylinkService(service)
       } catch (error) {
-        console.error("Error initializing PaylinkService:", error)
+        logger.error("Error initializing PaylinkService:", error)
       }
     }
 
@@ -147,7 +148,7 @@ export const usePaylink = () => {
           },
         )
       } catch (error) {
-        console.error("[usePaylink] Error marking transaction as claimed:", error)
+        logger.error("[usePaylink] Error marking transaction as claimed:", error)
         return false
       }
     },
@@ -166,7 +167,7 @@ export const usePaylink = () => {
           },
         )
       } catch (error) {
-        console.error("[usePaylink] Error marking transaction as refunded:", error)
+        logger.error("[usePaylink] Error marking transaction as refunded:", error)
         return false
       }
     },
@@ -384,7 +385,7 @@ export const usePaylink = () => {
               "Cancelled by user before submit",
             )
           } catch (terminalizeErr) {
-            console.warn(
+            logger.warn(
               "[usePaylink] completeTransaction CANCELLED failed after pre-dispatch abort:",
               terminalizeErr,
             )
@@ -427,14 +428,14 @@ export const usePaylink = () => {
         // to "amount" with a retry affordance would risk a second escrow
         // for the same paylink.
         if (error instanceof SubmittedPendingRecordPersistError) {
-          console.error(
+          logger.error(
             "[usePaylink] paylink-deploy submitted but pending-record persist failed:",
             error.message,
           )
           try {
             await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
-            console.error(
+            logger.error(
               "[usePaylink] patchTxHashForQueue failed in persist-error path:",
               patchErr,
             )
@@ -460,7 +461,7 @@ export const usePaylink = () => {
             "[usePaylink]",
           )
         }
-        console.error("Failed to create direct paylink:", error)
+        logger.error("Failed to create direct paylink:", error)
         txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
@@ -623,14 +624,14 @@ export const usePaylink = () => {
         // (Activity tab "view tx", future hash-probe reconciliation) can
         // match it — mirrors createDirectPaylink's persist-error path.
         if (error instanceof SubmittedPendingRecordPersistError) {
-          console.error(
+          logger.error(
             "[usePaylink] claim submitted but pending-record persist failed:",
             error.message,
           )
           try {
             await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
-            console.error(
+            logger.error(
               "[usePaylink] patchTxHashForQueue failed in claim persist-error path:",
               patchErr,
             )
@@ -643,7 +644,7 @@ export const usePaylink = () => {
           }
         }
         // Class 4: Genuine failure → existing FAILED path.
-        console.error("Failed to claim direct paylink:", error)
+        logger.error("Failed to claim direct paylink:", error)
         await txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
@@ -716,7 +717,7 @@ export const usePaylink = () => {
           return { success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE }
         }
       } catch (lookupErr) {
-        console.warn("[usePaylink] refund pre-flight row lookup failed:", lookupErr)
+        logger.warn("[usePaylink] refund pre-flight row lookup failed:", lookupErr)
       }
 
       try {
@@ -809,14 +810,14 @@ export const usePaylink = () => {
           return { success: false, error: "AbortError", queueId }
         }
         if (error instanceof SubmittedPendingRecordPersistError) {
-          console.error(
+          logger.error(
             "[usePaylink] refund submitted but pending-record persist failed:",
             error.message,
           )
           try {
             await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
-            console.error(
+            logger.error(
               "[usePaylink] patchTxHashForQueue failed in refund persist-error path:",
               patchErr,
             )
@@ -841,7 +842,7 @@ export const usePaylink = () => {
           )
           return { success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE, queueId }
         }
-        console.error("Failed to refund paylink:", error)
+        logger.error("Failed to refund paylink:", error)
         await txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
@@ -870,7 +871,7 @@ export const usePaylink = () => {
   const generatePaymentLink = useCallback(
     async (params: PaylinkParams): Promise<string> => {
       if (!paylinkService) {
-        console.error("Payment service not initialized")
+        logger.error("Payment service not initialized")
         return ""
       }
       return paylinkService.generatePaymentLink(params)

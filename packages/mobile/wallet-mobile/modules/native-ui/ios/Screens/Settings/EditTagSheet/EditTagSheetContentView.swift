@@ -77,7 +77,7 @@ struct EditTagSheetContentView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Choose a new tag")
-                .font(.system(size: 26, weight: .bold))
+                .font(.scaledSen(26, weight: .bold, relativeTo: .title2))
                 .foregroundColor(.white)
                 .padding(.top, 4)
 

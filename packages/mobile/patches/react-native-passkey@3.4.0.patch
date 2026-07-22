@@ -1,5 +1,5 @@
 diff --git a/ios/Passkey.swift b/ios/Passkey.swift
-index c41b8adf72e2d485e1c65fc64b48836f2ad15cbe..4708d185edcd311af1696eb3b023d462320187be 100644
+index c41b8adf72e2d485e1c65fc64b48836f2ad15cbe..77323324782318fc51043e7b1574943158f3b604 100644
 --- a/ios/Passkey.swift
 +++ b/ios/Passkey.swift
 @@ -43,7 +43,7 @@ class Passkey: NSObject, RNPasskeyResultHandler {
@@ -20,7 +20,7 @@ index c41b8adf72e2d485e1c65fc64b48836f2ad15cbe..4708d185edcd311af1696eb3b023d462
        
        // Get authorization controller
        let authController: ASAuthorizationController = self.configureAuthController(forcePlatformKey: forcePlatformKey, forceSecurityKey: forceSecurityKey, platformKeyRequest: platformKeyRequest, securityKeyRequest: securityKeyRequest);
-@@ -126,16 +126,32 @@ class Passkey: NSObject, RNPasskeyResultHandler {
+@@ -126,16 +126,35 @@ class Passkey: NSObject, RNPasskeyResultHandler {
    /**
     Creates and returns security key create request
     */
@@ -39,8 +39,10 @@ index c41b8adf72e2d485e1c65fc64b48836f2ad15cbe..4708d185edcd311af1696eb3b023d462
 +
      authRequest.credentialParameters = request.pubKeyCredParams.map({ $0.appleise() })
 +
-+    // PRF Extension (security key). Mirrors the platform registration path but
-+    // gated on the SDK that first exposed `prf` on the security-key request.
++    // PRF Extension (security key). Mirrors the platform registration path. The
++    // security-key request only has `prf` from the iOS 26.4 SDK (Xcode 26.4 / Swift 6.3);
++    // older toolchains compile this block out, devices below iOS 26.4 skip it at runtime.
++    #if compiler(>=6.3)
 +    if #available(iOS 26.4, *) {
 +      if let prf = request.extensions?.prf {
 +        // evalByCredential is invalid at registration per the WebAuthn standard.
@@ -54,10 +56,11 @@ index c41b8adf72e2d485e1c65fc64b48836f2ad15cbe..4708d185edcd311af1696eb3b023d462
 +        }
 +      }
 +    }
++    #endif
      if #available(iOS 17.4, *) {
        if let excludeCredentials = request.excludeCredentials {
          authRequest.excludedCredentials = excludeCredentials.map({ $0.getCrossPlatformDescriptor() })
-@@ -260,12 +276,29 @@ class Passkey: NSObject, RNPasskeyResultHandler {
+@@ -260,12 +279,31 @@ class Passkey: NSObject, RNPasskeyResultHandler {
    /**
     Creates and returns security key get request
     */
@@ -73,6 +76,7 @@ index c41b8adf72e2d485e1c65fc64b48836f2ad15cbe..4708d185edcd311af1696eb3b023d462
 +
 +    // PRF Extension (security key). Assertion uses `...PRFAssertionInput.InputValues`
 +    // via the library's `toInputValues()` / `toPerCredentialInputValues()` helpers.
++    #if compiler(>=6.3)
 +    if #available(iOS 26.4, *) {
 +      if let prf = request.extensions?.prf {
 +        if prf.evalByCredential != nil {
@@ -87,12 +91,13 @@ index c41b8adf72e2d485e1c65fc64b48836f2ad15cbe..4708d185edcd311af1696eb3b023d462
 +        }
 +      }
 +    }
++    #endif
 +
      if let allowCredentials = request.allowCredentials {
        authRequest.allowedCredentials = allowCredentials.map({ $0.getCrossPlatformDescriptor() })
      }
 diff --git a/ios/PasskeyDelegate.swift b/ios/PasskeyDelegate.swift
-index 7fe938725a2909826eb7c2b988c953d760e5ee76..09c8d851dd3b865dd489405990f6b7a806448b4e 100644
+index 7fe938725a2909826eb7c2b988c953d760e5ee76..b2dfa9ae60a2aeb5d615b9974e8072c9a106c17a 100644
 --- a/ios/PasskeyDelegate.swift
 +++ b/ios/PasskeyDelegate.swift
 @@ -100,7 +100,8 @@ class PasskeyDelegate: NSObject, ASAuthorizationControllerDelegate, ASAuthorizat
@@ -105,7 +110,7 @@ index 7fe938725a2909826eb7c2b988c953d760e5ee76..09c8d851dd3b865dd489405990f6b7a8
      );
  
      _completionHandler.onSuccess(.create(createResponse));
-@@ -123,16 +124,33 @@ class PasskeyDelegate: NSObject, ASAuthorizationControllerDelegate, ASAuthorizat
+@@ -123,16 +124,36 @@ class PasskeyDelegate: NSObject, ASAuthorizationControllerDelegate, ASAuthorizat
       
      let response =  AuthenticatorAttestationResponseJSON(
        clientDataJSON: credential.rawClientDataJSON.toBase64URLEncodedString(),
@@ -116,7 +121,9 @@ index 7fe938725a2909826eb7c2b988c953d760e5ee76..09c8d851dd3b865dd489405990f6b7a8
 -     
 +
 +    // PRF Extension (security key) — mirrors the platform registration handler.
++    // The security-key credential only has `prf` from the iOS 26.4 SDK (Swift 6.3+).
 +    var prf: AuthenticationExtensionsPRFOutputsJSON?;
++    #if compiler(>=6.3)
 +    if #available(iOS 26.4, *) {
 +      if (credential.prf != nil) {
 +        prf = AuthenticationExtensionsPRFOutputsJSON(
@@ -128,6 +135,7 @@ index 7fe938725a2909826eb7c2b988c953d760e5ee76..09c8d851dd3b865dd489405990f6b7a8
 +        )
 +      }
 +    }
++    #endif
 +    let clientExtensionResults = (prf != nil) ? AuthenticationExtensionsClientOutputsJSON(largeBlob: nil, prf: prf) : nil;
 +
      let createResponse = RNPasskeyCreateResponseJSON(
@@ -143,7 +151,7 @@ index 7fe938725a2909826eb7c2b988c953d760e5ee76..09c8d851dd3b865dd489405990f6b7a8
      _completionHandler.onSuccess(.create(createResponse));
    }
    
-@@ -181,28 +199,45 @@ class PasskeyDelegate: NSObject, ASAuthorizationControllerDelegate, ASAuthorizat
+@@ -181,28 +202,47 @@ class PasskeyDelegate: NSObject, ASAuthorizationControllerDelegate, ASAuthorizat
          id: credential.credentialID.toBase64URLEncodedString(),
          rawId: credential.credentialID.toBase64URLEncodedString(),
          response: response,
@@ -170,6 +178,7 @@ index 7fe938725a2909826eb7c2b988c953d760e5ee76..09c8d851dd3b865dd489405990f6b7a8
 +
 +    // PRF Extension (security key) — mirrors the platform assertion handler.
 +    var prf: AuthenticationExtensionsPRFOutputsJSON?;
++    #if compiler(>=6.3)
 +    if #available(iOS 26.4, *) {
 +      if (credential.prf != nil) {
 +        prf = AuthenticationExtensionsPRFOutputsJSON(
@@ -180,6 +189,7 @@ index 7fe938725a2909826eb7c2b988c953d760e5ee76..09c8d851dd3b865dd489405990f6b7a8
 +        )
 +      }
 +    }
++    #endif
 +    let clientExtensionResults = (prf != nil) ? AuthenticationExtensionsClientOutputsJSON(largeBlob: nil, prf: prf) : nil;
 +
      let getResponse = RNPasskeyGetResponseJSON(

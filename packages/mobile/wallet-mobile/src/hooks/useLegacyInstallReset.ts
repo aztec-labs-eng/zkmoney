@@ -47,6 +47,7 @@ import { UserProfileStorage } from "../profile/UserProfileStorage"
 import { recordCurrentWalletIdentityTag } from "../profile/currentWalletIdentity"
 import { recordPasskeyIdentityMapping } from "../platform/passkey/passkeyIdentityMapping"
 import { useOxideAccountRegistration } from "./useOxideAccountRegistration"
+import { logger } from "@/utils/logger"
 
 // Terminal outcomes are remembered per address so subsequent launches make no
 // RPC reads at all; a failed run leaves no marker and retries next launch.
@@ -150,21 +151,21 @@ export function useLegacyInstallReset(): void {
         })
 
         if (outcome.status === "failed") {
-          console.warn("[LegacyInstallReset] failed; will retry next launch:", outcome.error)
+          logger.warn("[LegacyInstallReset] failed; will retry next launch:", outcome.error)
           return
         }
         // The launch-time self-heal is the durable retry engine for the in-flow migration
         // address-update: a stale record means an earlier attempt didn't land. Passkey-only, so a
         // test account (no passkey) can't self-heal — skip it.
         if (outcome.status === "kept" && outcome.stale && IS_TEST_ACCOUNT) {
-          console.log("[LegacyInstallReset] test account — skipping stale-record self-heal")
+          logger.log("[LegacyInstallReset] test account — skipping stale-record self-heal")
         } else if (outcome.status === "kept" && outcome.stale) {
           // Land a gasless, r1(passkey)-signed updateUserL2Address so the resolver record names the
           // current generation's rollup version + L2 address. Non-fatal — a failure leaves no
           // terminal marker and retries next launch. Signing prompts the passkey.
           const webauthnData = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
           if (!webauthnData) {
-            console.warn(
+            logger.warn(
               "[LegacyInstallReset] no passkey on the current account — cannot self-heal",
             )
           } else {
@@ -200,9 +201,9 @@ export function useLegacyInstallReset(): void {
                 l1,
               })
               await clearAddressUpdatePending(l2Address)
-              console.log("[LegacyInstallReset] stale record self-healed via updateUserL2Address")
+              logger.log("[LegacyInstallReset] stale record self-healed via updateUserL2Address")
             } catch (updateErr) {
-              console.warn(
+              logger.warn(
                 "[LegacyInstallReset] stale-record self-heal failed; will retry next launch:",
                 updateErr,
               )
@@ -210,10 +211,10 @@ export function useLegacyInstallReset(): void {
             }
           }
         }
-        console.log(`[LegacyInstallReset] ${outcome.status}`, "tag" in outcome ? outcome.tag : "")
+        logger.log(`[LegacyInstallReset] ${outcome.status}`, "tag" in outcome ? outcome.tag : "")
         await AsyncStorage.setItem(marker, JSON.stringify({ at: Date.now(), ...outcome }))
       } catch (err) {
-        console.warn("[LegacyInstallReset] errored; will retry next launch:", err)
+        logger.warn("[LegacyInstallReset] errored; will retry next launch:", err)
       }
     })()
   }, [obsidionAccount, getSecretKey, registerOxideAccount])

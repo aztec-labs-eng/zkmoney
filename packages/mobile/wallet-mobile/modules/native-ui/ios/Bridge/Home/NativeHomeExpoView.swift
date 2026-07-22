@@ -17,6 +17,9 @@ final class HomeViewModel: ObservableObject {
     /// every state sync to know whether to keep the `UIRefreshControl`
     /// spinner visible.
     @Published var isRefreshing: Bool = false
+    /// Pull-to-refresh handler in flight (pull only — no cold-start or
+    /// background loads). Shows the spinner overlay below the top bar.
+    @Published var isPullRefreshing: Bool = false
     /// Driven by the RN side via the `isInitialLoad` prop. True only
     /// until the cold-start balance fetch settles; tells
     /// `HomeBalanceSection` to render a blurred placeholder instead of
@@ -56,6 +59,7 @@ struct NativeHomeContentView: View {
             showInviteCard: viewModel.showInviteCard,
             isLoading: viewModel.isRefreshing,
             isInitialLoad: viewModel.isInitialLoad,
+            isPullRefreshing: viewModel.isPullRefreshing,
             latestRequest: viewModel.latestRequest,
             onRequestCardAction: onRequestCardAction,
             onScanTap: onScanTap,

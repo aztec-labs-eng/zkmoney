@@ -164,6 +164,44 @@ describe("buildChatMessages", () => {
     expect(roleById["r-declined"]).toBe("request-declined")
   })
 
+  it("hides a fulfilled outgoing request when its fulfilling transaction renders in the chat", () => {
+    // The requestee's payment arrives twice: as a `request-fulfilled` flip
+    // (fulfillmentTxHash) and as the transfer itself (same txHash). The
+    // transaction bubble takes precedence — the request row must not render.
+    const fulfilled = request({
+      id: "r-paid",
+      status: "fulfilled",
+      fulfillmentTxHash: "0xpay",
+      createdAt: 1000,
+    })
+    const payingTx = tokenTx({
+      action: "receive",
+      from: "maria",
+      senderL2Address: MARIA_ADDRESS,
+      txHash: "0xpay",
+      timestamp: 2000,
+    })
+    const result = buildChatMessages(maria, { transactions: [payingTx], requests: [fulfilled] })
+    expect(result).toHaveLength(1)
+    expect(result[0].id).toBe("0xpay")
+    expect(result[0].role).toBe("received-confirmed")
+  })
+
+  it("keeps the fulfilled request bubble when the fulfilling transaction is not in the chat", () => {
+    const fulfilled = request({
+      id: "r-paid-early",
+      status: "fulfilled",
+      fulfillmentTxHash: "0xnot-arrived",
+    })
+    const unrelatedTx = tokenTx({ action: "receive", from: MARIA_ADDRESS, txHash: "0xother" })
+    const result = buildChatMessages(maria, {
+      transactions: [unrelatedTx],
+      requests: [fulfilled],
+    })
+    expect(result.map((m) => m.id)).toContain("r-paid-early")
+    expect(result.find((m) => m.id === "r-paid-early")?.role).toBe("received-confirmed")
+  })
+
   it("filters out requests for a different contact tag (case-insensitive match)", () => {
     const forMaria = request({ id: "r-maria", contactTag: "MARIA" })
     const forTheo = request({ id: "r-theo", contactTag: "theo" })

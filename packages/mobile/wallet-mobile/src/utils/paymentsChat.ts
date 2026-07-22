@@ -108,6 +108,8 @@ export function buildChatMessages(
     return messages.map(({ _ts: _, ...rest }) => rest)
   }
 
+  const renderedTxHashes = new Set<string>()
+
   if (contactAddress) {
     const filtered = transactions.filter((tx: Transaction) => {
       if (!("token" in tx) || !tx.token) return false
@@ -133,6 +135,7 @@ export function buildChatMessages(
       const role = transferRole(isSend ? "sent" : "received", status)
       const fiat = "token" in tx ? (tx.token?.amount ?? 0) : 0
       const sign = isSend ? "-" : "+"
+      if (tx.txHash) renderedTxHashes.add(tx.txHash.toLowerCase())
       messages.push({
         id: tx.txHash || tx.queueId || String(tx.timestamp),
         dateLabel: formatDateLabel(tx.timestamp),
@@ -174,6 +177,11 @@ export function buildChatMessages(
       role = r.direction === "outgoing" ? "request-out" : "request-in"
     } else if (r.direction === "outgoing" && r.status === "fulfilled") {
       // The contact paid the request → the user received the funds (Received ✓).
+      // The payment arrives twice over XMTP: a `request-fulfilled` flip and the
+      // transfer itself (same tx hash). Once the transfer renders as a
+      // transaction bubble it takes precedence — drop the request row. Until
+      // then the request row is the only "Received" record, so keep it.
+      if (r.fulfillmentTxHash && renderedTxHashes.has(r.fulfillmentTxHash.toLowerCase())) continue
       role = "received-confirmed"
       amount = `+$${r.amount.toFixed(2)}`
     } else if (r.direction === "outgoing" && r.status === "declined") {

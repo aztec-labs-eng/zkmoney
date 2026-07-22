@@ -47,7 +47,7 @@ struct RowChevron: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Variants") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         HStack(spacing: 16) {

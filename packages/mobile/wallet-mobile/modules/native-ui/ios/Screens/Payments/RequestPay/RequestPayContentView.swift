@@ -29,7 +29,7 @@ struct RequestPayContentView: View {
                     PaylinkLinkReadySheet(title: "Money sent!", onFinished: onFinished)
                         .transition(.opacity)
                 case "declined":
-                    RequestDeclinedSheet(title: "Request declined!", onFinished: onFinished)
+                    RequestDeclinedSheet(title: "Request declined", onFinished: onFinished)
                         .transition(.opacity)
                 default: // review | error
                     reviewOverlay
@@ -42,13 +42,15 @@ struct RequestPayContentView: View {
 
     private var reviewOverlay: some View {
         ZStack {
-            Color.black.opacity(0.6)
+            // Same scrim as the sending/success/declined sheets so step swaps
+            // don't jump the backdrop luminance.
+            Color(hex: "#030303").opacity(0.75)
                 .ignoresSafeArea()
                 .onTapGesture { onBack() }
 
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
-                SheetSurface {
+                SheetSurface(showsHandle: false) {
                     Group {
                         if viewModel.step == "error" {
                             errorBody

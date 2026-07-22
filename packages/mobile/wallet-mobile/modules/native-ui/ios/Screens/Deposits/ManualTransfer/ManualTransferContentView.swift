@@ -90,8 +90,8 @@ struct ManualTransferContentView: View {
             }
 
             Text("Add funds \(viewModel.tokenSymbol)")
-                .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .font(.scaledSen(28, weight: .semibold, relativeTo: .title))
+                .foregroundColor(.white)
                 .multilineTextAlignment(.center)
                 .padding(.top, 4)
 
@@ -127,7 +127,7 @@ struct ManualTransferContentView: View {
                 .foregroundColor(Color(hex: "#F8E083"))
                 .padding(.top, 2)
 
-            Text("The current address only supports depositing \(viewModel.tokenSymbol) on Ethereum (ERC20), depositing other assets will result in loss.")
+            Text("The current address only supports depositing \(viewModel.tokenSymbol) on Ethereum, depositing other assets will result in loss.")
                 .font(.appCaption)
                 .foregroundColor(Color(hex: "#B4B4B4"))
                 .lineSpacing(4)
@@ -458,7 +458,7 @@ struct ManualTransferContentView: View {
     vm.visible = true
     vm.depositAddress = "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0"
     vm.tokenSymbol = "BOLD"
-    vm.networkName = "Ethereum (ERC20)"
+    vm.networkName = "Ethereum"
     vm.qrPayload = "ethereum:0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0"
     return ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
@@ -477,7 +477,7 @@ struct ManualTransferContentView: View {
     vm.visible = true
     vm.depositAddress = ""
     vm.tokenSymbol = "BOLD"
-    vm.networkName = "Ethereum (ERC20)"
+    vm.networkName = "Ethereum"
     vm.isGenerating = true
     return ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()

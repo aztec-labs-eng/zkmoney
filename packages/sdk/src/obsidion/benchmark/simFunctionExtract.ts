@@ -29,7 +29,7 @@ export const NON_ALLOWLISTED = "<non-allowlisted>"
  *
  * SCOPE: the functions reachable in the FIVE benchmarked Oxide flows (send,
  * withdraw, paylink create/claim/refund). First-party contracts that are NOT
- * benchmarked (e.g. `IdentityRegistry`) are intentionally absent — if one ever
+ * benchmarked (e.g. `OidcKeyRegistry`) are intentionally absent — if one ever
  * appears in a benchmarked sim it redacts to `"<non-allowlisted>"` (safe, not a
  * leak) and the fixture test in simFunctionExtract.test.ts fails, forcing an
  * explicit, reviewed addition. Exported so that test can assert exact membership.
@@ -53,7 +53,7 @@ export const ALLOWLISTED_NAMES: ReadonlySet<string> = new Set([
     ],
   ),
   // Paylink contracts
-  ...["PaylinkDirect", "PaylinkEmail", "PaylinkTwitter", "PaylinkZKPName"].flatMap((c) => [
+  ...["PaylinkDirect", "PaylinkEmail"].flatMap((c) => [
     `${c}:claim`,
     `${c}:refund_pre_claim`,
     `${c}:refund_post_claim`,

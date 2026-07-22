@@ -2,6 +2,7 @@ import type { PaylinkTransaction, Transaction } from "src/types"
 import { TransactionStorage } from "../../storages/TransactionStorage"
 import { globalEventEmitter } from "../GlobalEventEmitter"
 import { isRefundInFlight } from "./refundInFlight"
+import { logger } from "src/utils/logger"
 
 /**
  * Creator-side detection of off-device paylink claims.
@@ -105,7 +106,7 @@ export class PaylinkClaimReconciler {
         .filter(isCandidate)
       await this.reconcileCandidates(candidates)
     } catch (error) {
-      console.warn("[PaylinkClaimReconciler] reconcile failed:", error)
+      logger.warn("[PaylinkClaimReconciler] reconcile failed:", error)
     }
   }
 
@@ -117,7 +118,7 @@ export class PaylinkClaimReconciler {
         .find((r) => r.txHash === txHash && isCandidate(r))
       if (row) await this.reconcileCandidates([row])
     } catch (error) {
-      console.warn("[PaylinkClaimReconciler] reconcileTxHash failed:", txHash, error)
+      logger.warn("[PaylinkClaimReconciler] reconcileTxHash failed:", txHash, error)
     }
   }
 
@@ -130,7 +131,7 @@ export class PaylinkClaimReconciler {
       spent = await this.checkSpent(candidates)
     } catch (error) {
       // Best-effort: a failed batched read leaves every row unchanged.
-      console.warn("[PaylinkClaimReconciler] checkSpent failed:", error)
+      logger.warn("[PaylinkClaimReconciler] checkSpent failed:", error)
       return
     }
 
@@ -157,7 +158,7 @@ export class PaylinkClaimReconciler {
         )
         if (flipped) globalEventEmitter.emitPaylinkClaimed({ txHash: row.txHash })
       } catch (error) {
-        console.warn("[PaylinkClaimReconciler] row flip failed:", row.txHash, error)
+        logger.warn("[PaylinkClaimReconciler] row flip failed:", row.txHash, error)
       }
     }
   }

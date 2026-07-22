@@ -9,6 +9,7 @@ import {
   walletProviderSlug,
   walletProviderSlugByName,
 } from "../../wallet/wallets"
+import { logger } from "@/utils/logger"
 
 export interface UpsertDepositL1WalletContactParams {
   address: string
@@ -65,7 +66,7 @@ export async function upsertDepositL1WalletContact({
       lastUsedAt,
     })
   } catch (err) {
-    console.warn("[L1WalletContacts] Failed to upsert deposit contact:", err)
+    logger.warn("[L1WalletContacts] Failed to upsert deposit contact:", err)
   }
 }
 
@@ -107,7 +108,7 @@ export async function upsertSavedL1WalletContact({
       lastUsedAt: lastUsedAt ?? Date.now(),
     })
   } catch (err) {
-    console.warn("[L1WalletContacts] Failed to upsert saved recipient:", err)
+    logger.warn("[L1WalletContacts] Failed to upsert saved recipient:", err)
   }
 }
 

@@ -5,7 +5,7 @@ import SwiftUI
 struct PaylinkSuccessDetail: Equatable {
     let claimURL: String        // the claim link, e.g. "https://paylink.zk.money/claim#<payload>"
     let claimURLSuffix: String  // optional "(...)"; empty if not used
-    let claimMethod: String     // "Open link" | "X handle" | "Email address"
+    let claimMethod: String     // "Open link" | "Email address"
     let claimableBy: String     // bound email when protected; empty when unprotected
     let amountFormatted: String // face amount of the link, e.g. "$25.00"
     let note: String            // optional note; empty hides the Note row
@@ -58,7 +58,7 @@ struct PaymentLinkSuccessStep: View {
 
     private var topBar: some View {
         ScreenNavBar(
-            title: "Send money via link",
+            title: "Send money by paylink",
             onLeading: { onDone() }
         ) {
             GlassCircleButton(action: onHelp, accessibilityLabel: "Help") {
@@ -223,7 +223,7 @@ struct PaymentLinkSuccessStep: View {
             Text("Additional information")
                 .font(.scaledSen(16, weight: .bold))
                 .tracking(0.3)
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .foregroundColor(.white)
 
             VStack(spacing: 32) {
                 infoPoint(

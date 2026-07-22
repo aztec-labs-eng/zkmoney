@@ -33,6 +33,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { parseEscrowAmount } from "../utils/escrowAmount"
+import { logger } from "src/utils/logger"
 
 export interface EmailPaymentResult {
   success: boolean
@@ -104,7 +105,7 @@ export const usePaylinkEmail = () => {
         await new Promise((resolve) => setTimeout(resolve, 100))
         setPaylinkService(service)
       } catch (error) {
-        console.error("Error initializing PaylinkService:", error)
+        logger.error("Error initializing PaylinkService:", error)
       }
     }
 
@@ -144,7 +145,7 @@ export const usePaylinkEmail = () => {
           },
         )
       } catch (error) {
-        console.error("[usePaylinkEmail] Error marking transaction as claimed:", error)
+        logger.error("[usePaylinkEmail] Error marking transaction as claimed:", error)
         return false
       }
     },
@@ -163,7 +164,7 @@ export const usePaylinkEmail = () => {
           },
         )
       } catch (error) {
-        console.error("[usePaylinkEmail] Error marking transaction as refunded:", error)
+        logger.error("[usePaylinkEmail] Error marking transaction as refunded:", error)
         return false
       }
     },
@@ -380,7 +381,7 @@ export const usePaylinkEmail = () => {
               "Cancelled by user before submit",
             )
           } catch (terminalizeErr) {
-            console.warn(
+            logger.warn(
               "[usePaylinkEmail] completeTransaction CANCELLED failed after pre-dispatch abort:",
               terminalizeErr,
             )
@@ -408,14 +409,14 @@ export const usePaylinkEmail = () => {
         // out-of-scope hash-probe-registry follow-up). Caller MUST
         // distinguish via `submittedTrackingFailed: true`.
         if (error instanceof SubmittedPendingRecordPersistError) {
-          console.error(
+          logger.error(
             "[usePaylinkEmail] paylink-deploy submitted but pending-record persist failed:",
             error.message,
           )
           try {
             await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
-            console.error(
+            logger.error(
               "[usePaylinkEmail] patchTxHashForQueue failed in persist-error path:",
               patchErr,
             )
@@ -441,7 +442,7 @@ export const usePaylinkEmail = () => {
             "[usePaylinkEmail]",
           )
         }
-        console.error("Failed to create email paylink:", error)
+        logger.error("Failed to create email paylink:", error)
         txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
@@ -583,14 +584,14 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
         if (error instanceof SubmittedPendingRecordPersistError) {
-          console.error(
+          logger.error(
             "[usePaylinkEmail] claim submitted but pending-record persist failed:",
             error.message,
           )
           try {
             await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
-            console.error(
+            logger.error(
               "[usePaylinkEmail] patchTxHashForQueue failed in claim persist-error path:",
               patchErr,
             )
@@ -602,7 +603,7 @@ export const usePaylinkEmail = () => {
             queueId,
           }
         }
-        console.error("Failed to claim payment:", error)
+        logger.error("Failed to claim payment:", error)
         await txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
@@ -732,14 +733,14 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
         if (error instanceof SubmittedPendingRecordPersistError) {
-          console.error(
+          logger.error(
             "[usePaylinkEmail] zk claim submitted but pending-record persist failed:",
             error.message,
           )
           try {
             await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
-            console.error(
+            logger.error(
               "[usePaylinkEmail] patchTxHashForQueue failed in zk claim persist-error path:",
               patchErr,
             )
@@ -751,7 +752,7 @@ export const usePaylinkEmail = () => {
             queueId,
           }
         }
-        console.error("Failed to claim payment (ZK):", error)
+        logger.error("Failed to claim payment (ZK):", error)
         await txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
@@ -822,7 +823,7 @@ export const usePaylinkEmail = () => {
           return { success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE }
         }
       } catch (lookupErr) {
-        console.warn("[usePaylinkEmail] refund pre-flight row lookup failed:", lookupErr)
+        logger.warn("[usePaylinkEmail] refund pre-flight row lookup failed:", lookupErr)
       }
 
       try {
@@ -909,14 +910,14 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
         if (error instanceof SubmittedPendingRecordPersistError) {
-          console.error(
+          logger.error(
             "[usePaylinkEmail] refund submitted but pending-record persist failed:",
             error.message,
           )
           try {
             await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
-            console.error(
+            logger.error(
               "[usePaylinkEmail] patchTxHashForQueue failed in refund persist-error path:",
               patchErr,
             )
@@ -938,7 +939,7 @@ export const usePaylinkEmail = () => {
           )
           return { success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE, queueId }
         }
-        console.error("Failed to refund payment:", error)
+        logger.error("Failed to refund payment:", error)
         await txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
@@ -970,7 +971,7 @@ export const usePaylinkEmail = () => {
   const generatePaymentLink = useCallback(
     async (params: PaylinkParams): Promise<string> => {
       if (!paylinkService) {
-        console.error("Payment service not initialized")
+        logger.error("Payment service not initialized")
         return ""
       }
       return paylinkService.generatePaymentLink(params)

@@ -91,7 +91,7 @@ struct RefundConfirmSheet: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Default") {
     ZStack {
         AppTheme.background.ignoresSafeArea()
         RefundConfirmSheet(

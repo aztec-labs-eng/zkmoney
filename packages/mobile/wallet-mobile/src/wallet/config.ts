@@ -2,6 +2,7 @@ import { sepolia, mainnet, foundry } from "viem/chains"
 import type { Address } from "viem"
 import { NETWORK } from "../config"
 import { ContractService, Network, tokenDecimalsForNetwork } from "@obsidion/sdk"
+import { logger } from "@/utils/logger"
 
 export const WALLETCONNECT_PROJECT_ID = process.env.EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID ?? ""
 
@@ -25,7 +26,7 @@ function pickTargetChain() {
     case Network.TESTNET:
       return sepolia
     default:
-      console.warn(`[TARGET_CHAIN] unknown NETWORK "${NETWORK}"; falling back to sepolia`)
+      logger.warn(`[TARGET_CHAIN] unknown NETWORK "${NETWORK}"; falling back to sepolia`)
       return sepolia
   }
 }
@@ -94,7 +95,7 @@ export function setL1Addresses(addresses: { token: string; portal: string; facto
   _l1Token = addresses.token as Address
   _l1Portal = addresses.portal as Address
   _l1Factory = addresses.factory ? (addresses.factory as Address) : null
-  console.log(
+  logger.log(
     `[L1 Addresses] token=${_l1Token}, portal=${_l1Portal}` +
       (_l1Factory ? `, factory=${_l1Factory}` : ""),
   )

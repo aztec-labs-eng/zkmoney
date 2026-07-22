@@ -48,6 +48,7 @@ import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { deriveRecentWithdrawWallets } from "../../src/wallet/recentWithdrawWallets"
 import { TOKEN_DECIMALS } from "../../src/wallet/config"
+import { shareErrorReport } from "../../src/errors/shareErrorReport"
 
 import { useSIPADepositFlow } from "../../src/hooks/useSIPADepositFlow"
 import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
@@ -57,7 +58,7 @@ import {
   transformTransactions,
   transformWithdrawals,
   useBridgeTerminalFlashTick,
-} from "../activity"
+} from "./activity"
 import { asyncStorageAdapter } from "../../src/platform"
 import { runReceiveCatchUp } from "../../src/backend/receiveCatchUp"
 import { registerBridgeNotificationTargets } from "../../src/platform/notifications/bridgeNotificationTarget"
@@ -74,6 +75,7 @@ import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { useRequestRowActions } from "../../src/hooks/useRequestRowActions"
 import { useMinuteTick } from "../../src/hooks/useMinuteTick"
 import { transformPaymentRequests } from "../../src/utils/requestRows"
+import { logger } from "@/utils/logger"
 
 registerBridgeNotificationTargets()
 
@@ -180,7 +182,7 @@ function HomeWithAccount() {
           ],
         })
       } catch (err) {
-        console.warn("[Home] cold-start balance fetch failed:", err)
+        logger.warn("[Home] cold-start balance fetch failed:", err)
       } finally {
         setColdStartBalanceSettled(true)
       }
@@ -517,7 +519,7 @@ function HomeWithAccount() {
         })
       }
     } catch (err) {
-      console.warn("[Home] pull-to-refresh failed:", err)
+      logger.warn("[Home] pull-to-refresh failed:", err)
     } finally {
       setPullInFlight(false)
     }
@@ -532,7 +534,7 @@ function HomeWithAccount() {
   }, [router])
 
   const handleStubbedTap = useCallback((label: string) => {
-    console.warn(`[stubbed] ${label}`)
+    logger.warn(`[stubbed] ${label}`)
   }, [])
 
   const handleHomeTransactionTap = useCallback(
@@ -640,7 +642,7 @@ function HomeWithAccount() {
 
   const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {
     void Linking.openURL(event.nativeEvent.url).catch((err) => {
-      console.warn("[Home] open explorer failed:", err)
+      logger.warn("[Home] open explorer failed:", err)
     })
   }, [])
 
@@ -814,7 +816,7 @@ function HomeWithAccount() {
     try {
       await Share.share({ message: handshakeQr.payload })
     } catch (error) {
-      console.warn("[Home] qr-share failed", error)
+      logger.warn("[Home] qr-share failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -823,7 +825,7 @@ function HomeWithAccount() {
     try {
       await setSecureClipboardString(handshakeQr.payload)
     } catch (error) {
-      console.warn("[Home] qr-copy failed", error)
+      logger.warn("[Home] qr-copy failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -850,10 +852,10 @@ function HomeWithAccount() {
 
   const handleScannedQrPayload = useCallback(
     (payload: string) => {
-      console.log("[Home] qr-scan result:", payload)
+      logger.log("[Home] qr-scan result:", payload)
       handleTopOverlayClose()
       void qrHandshake.scan(payload).catch((err) => {
-        console.warn("[Home] qr-scan failed", err)
+        logger.warn("[Home] qr-scan failed", err)
       })
     },
     [handleTopOverlayClose, qrHandshake],
@@ -880,11 +882,18 @@ function HomeWithAccount() {
         onReceiveTap={handleReceiveTap}
         onInviteTap={() => handleStubbedTap("invite")}
         onBalanceErrorClose={() => handleStubbedTap("balance-error close")}
-        onBalanceErrorReport={() => handleStubbedTap("balance-error report")}
+        onBalanceErrorReport={() =>
+          void shareErrorReport({
+            title: "Balance load failed",
+            message: "HomeBalanceErrorTab report",
+            context: "home:balance",
+          })
+        }
         onTransactionTap={handleHomeTransactionTap}
         onTransactionAction={onTransactionAction}
         onSeeAllTap={handleSeeAllTap}
         isRefreshing={isRefreshing}
+        isPullRefreshing={pullInFlight}
         isInitialLoad={!coldStartBalanceSettled}
         onRefresh={handleRefresh}
         latestRequest={latestRequestJson}
@@ -941,7 +950,7 @@ function HomeWithAccount() {
             })
             await refreshContacts()
           } catch (err) {
-            console.warn("[home] delete linked-wallet contact failed", err)
+            logger.warn("[home] delete linked-wallet contact failed", err)
           } finally {
             depositFlow.handleDepositBack()
           }
@@ -1164,10 +1173,12 @@ const styles = StyleSheet.create({
   },
   qrPlaceholderBackText: {
     color: "rgba(255,255,255,0.7)",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
   },
   qrPlaceholderError: {
     color: "rgba(255,255,255,0.85)",
+    fontFamily: "Inter-Regular",
     fontSize: 15,
     textAlign: "center",
     marginBottom: 20,
@@ -1180,6 +1191,7 @@ const styles = StyleSheet.create({
   },
   qrRetryText: {
     color: "#FFFFFF",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
     fontWeight: "600",
   },

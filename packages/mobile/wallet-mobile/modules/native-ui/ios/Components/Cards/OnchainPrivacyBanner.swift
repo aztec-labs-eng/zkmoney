@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Gradient "Privacy by default" info banner shown at the top of the
+/// Gradient "Private by default" info banner shown at the top of the
 /// "Receive money via link" screens (Figma nodes 7406:7050 / 7406:7051).
 ///
 /// Visual treatment mirrors `ReceiveEthAddressContentView.privacyCard` (the same
@@ -9,14 +9,14 @@ import SwiftUI
 /// banner from one source.
 struct OnchainPrivacyBanner: View {
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 10) {
             Image("privacy-shield-eye", bundle: NativeUIBundle.bundle)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 84, height: 84)
+                .frame(width: 60, height: 60)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Privacy by default")
+                Text("Private by default")
                     .font(.scaledSen(20, weight: .bold))
                     .tracking(-0.22)
                     .foregroundColor(AppTheme.primaryText)
@@ -49,7 +49,7 @@ struct OnchainPrivacyBanner: View {
 
 // MARK: - Preview
 
-#Preview("Privacy by default banner") {
+#Preview("Private by default banner") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         OnchainPrivacyBanner()

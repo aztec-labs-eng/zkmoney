@@ -242,7 +242,7 @@ private struct AddContactSheetContentView: View {
             Text("Add new contact")
                 .font(.appDisplay)
                 .tracking(0.3)
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .foregroundColor(.white)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(subtitleAttributed)
@@ -423,7 +423,7 @@ private struct AddContactSheetContentView: View {
 
                     Text("No results found")
                         .font(.appCardTitleMedium)
-                        .foregroundStyle(AppTheme.titleTextGradient)
+                        .foregroundColor(.white)
 
                     Spacer(minLength: 0)
                 }
@@ -459,9 +459,9 @@ private struct AddContactSheetContentView: View {
                         ))
 
                         VStack(alignment: .leading, spacing: 4) {
-                            TitleGradientText(
+                            TitleText(
                                 text: "Add @\(query) as a new contact",
-                                font: .system(size: 16, weight: .medium)
+                                font: .appCardTitleMedium
                             )
                             if !viewModel.errorMessage.isEmpty {
                                 Text(viewModel.errorMessage)

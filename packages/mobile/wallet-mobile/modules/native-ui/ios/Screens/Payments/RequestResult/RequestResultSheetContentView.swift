@@ -5,8 +5,8 @@ enum RequestResultVariant: String {
     case declined
 }
 
-/// One-shot result celebration for payment requests: "Money sent!" (success
-/// Lottie) or "Request declined!" (drawn X tile). Auto-fires `onFinished`.
+/// One-shot result confirmation for payment requests: "Money sent!" (success
+/// Lottie) or "Request declined" (drawn X). Auto-fires `onFinished`.
 struct RequestResultCard: View {
     let title: String
     let variant: RequestResultVariant
@@ -22,8 +22,9 @@ struct RequestResultCard: View {
     }
 }
 
-/// Declined celebration (Figma 8296-9632): PaylinkAnimationSheet chrome with a
-/// gradient-circle X tile instead of a Lottie. Auto-dismisses after 2.8s.
+/// Declined confirmation: PaylinkAnimationSheet chrome with a neutral
+/// glass-circle X instead of a Lottie. Auto-dismisses after 1.8s; a tap
+/// anywhere dismisses sooner.
 struct RequestDeclinedSheet: View {
     let title: String
     var onFinished: () -> Void
@@ -42,19 +43,19 @@ struct RequestDeclinedSheet: View {
             Color(hex: "#030303")
                 .opacity(0.75)
                 .ignoresSafeArea()
+                .onTapGesture { finishOnce() }
 
             VStack(spacing: 16) {
-                TitleGradientText(
+                TitleText(
                     text: title,
                     font: .scaledSen(24, weight: .semibold, relativeTo: .title2)
                 )
                 .frame(height: 40)
 
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.white.opacity(0.1))
                     Circle()
-                        .fill(AppTheme.purpleCyanGradient)
+                        .fill(AppTheme.divider)
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
                         .frame(width: 96, height: 96)
                     // Two overlaid single-line shapes so both strokes draw
                     // simultaneously (a single two-subpath shape trims serially).
@@ -70,14 +71,9 @@ struct RequestDeclinedSheet: View {
                     .animation(.easeOut(duration: 0.4).delay(0.15), value: drawn)
                 }
                 .frame(width: 160, height: 164)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .padding(24)
             .frame(maxWidth: .infinity)
-            .overlay(alignment: .top) {
-                SheetDragHandle(opacity: 0.3)
-                    .padding(.top, 8)
-            }
             .background(
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .fill(AppTheme.sheetSurface)
@@ -85,11 +81,12 @@ struct RequestDeclinedSheet: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
             .colorScheme(.dark)
-            .transition(.move(edge: .bottom))
+            .contentShape(Rectangle())
+            .onTapGesture { finishOnce() }
         }
         .onAppear {
             drawn = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { finishOnce() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { finishOnce() }
         }
     }
 }
@@ -132,6 +129,6 @@ struct RequestResultSheetContentView: View {
 #Preview("Declined") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
-        RequestDeclinedSheet(title: "Request declined!", onFinished: { print("done") })
+        RequestDeclinedSheet(title: "Request declined", onFinished: { print("done") })
     }
 }

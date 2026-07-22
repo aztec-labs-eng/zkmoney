@@ -5,7 +5,6 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractServiceOptions, ContractName } from "@obsidion/core/types"
 
 import OidcKeyRegistryContractArtifactJson from "../artifacts/target/oidc_key_registry/oidc_key_registry-OidcKeyRegistry.json" with { type: "json" }
-import IdentityRegistryContractArtifactJson from "../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json" with { type: "json" }
 import SponsorFPCContractArtifactJson from "../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
 import AssertedTokenContractArtifactJson from "../artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json" with { type: "json" }
 import ObsidionFPCContractArtifactJson from "../artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json" with { type: "json" }
@@ -14,8 +13,6 @@ import ObsidionAccountAlphaTestArtifactJson from "../artifacts/target/alpha_acco
 import ObsidionAccountAlphaSimulatedArtifactJson from "../artifacts/target/alpha_account_simulated/obsidion_alpha_account_simulated-ObsidionAccountAlphaSimulated.json" with { type: "json" }
 import PaylinkDirectContractArtifactJson from "../artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json" with { type: "json" }
 import PaylinkEmailContractArtifactJson from "../artifacts/target/paylink_email/paylink_email-PaylinkEmail.json" with { type: "json" }
-import PaylinkTwitterContractArtifactJson from "../artifacts/target/paylink_twitter/paylink_twitter-PaylinkTwitter.json" with { type: "json" }
-import PaylinkZKPNameContractArtifactJson from "../artifacts/target/paylink_zkp_name/paylink_zkp_name-PaylinkZKPName.json" with { type: "json" }
 import PasswordFPCContractArtifactJson from "../artifacts/target/password_fpc/password_fpc-PasswordFPC.json" with { type: "json" }
 import SIPABroadcasterContractArtifactJson from "../artifacts/target/sipa_broadcaster_contract/sipa_broadcaster_contract-SIPABroadcaster.json" with { type: "json" }
 
@@ -68,9 +65,6 @@ export const getHardcodedArtifact = async (
   if (contract === DEFAULT_CONTRACTS.oidcKeyRegistry) {
     artifactJson = OidcKeyRegistryContractArtifactJson
   }
-  if (contract === DEFAULT_CONTRACTS.identityRegistry) {
-    artifactJson = IdentityRegistryContractArtifactJson
-  }
   if (contract === DEFAULT_CONTRACTS.sponsorFPC) {
     artifactJson = SponsorFPCContractArtifactJson
   }
@@ -88,12 +82,6 @@ export const getHardcodedArtifact = async (
   }
   if (contract === DEFAULT_CONTRACTS.paylinkEmail) {
     artifactJson = PaylinkEmailContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.paylinkTwitter) {
-    artifactJson = PaylinkTwitterContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.paylinkZKPName) {
-    artifactJson = PaylinkZKPNameContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.obsidionFPC) {
     artifactJson = ObsidionFPCContractArtifactJson

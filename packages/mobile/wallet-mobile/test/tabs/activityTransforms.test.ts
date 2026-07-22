@@ -93,7 +93,7 @@ vi.mock("@obsidion/front-core", async () => {
         : row.isMigrated
         ? { eligible: false, reason: "migrated" }
         : { eligible: false, reason: "unavailable" },
-    // Hooks / classes that `app/activity.tsx` imports at module load
+    // Hooks / classes that `app/(tabs)/activity.tsx` imports at module load
     // time. None of them are invoked by the pure transform functions
     // under test; the stubs just prevent ReferenceError at module
     // evaluation.
@@ -200,7 +200,7 @@ import {
   transformSipaDeposits,
   transformTransactions,
   transformWithdrawals,
-} from "../../app/activity"
+} from "../../app/(tabs)/activity"
 import type { Transaction, WithdrawalRecord, SIPADepositRecord } from "@obsidion/front-core"
 
 const NOW = 1_700_000_010_000
@@ -500,6 +500,59 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
     expect(dto!.kind).toBe("outgoingLink")
     expect(dto!.amountFormatted.startsWith("-")).toBe(true)
     expect(dto!.flowKind).toBe("paylink-create")
+  })
+
+  it("does not surface the plain-send cancel-tx action on paylink rows", () => {
+    const txHash = "0xcreate2000000000000000000000000000000000000000000000000000000000"
+    const row = paylinkCreate({ txHash, startTime: NOW - 10_000, status: "pending" })
+    const opts = {
+      pendingTxHashes: new Set<string>([txHash.toLowerCase()]),
+      pendingRecordsByHash: new Map(),
+      now: NOW,
+    }
+    const [dto] = transformTransactions([row], undefined, opts)
+    expect(dto!.actions?.some((a) => a.id === "cancel-tx")).not.toBe(true)
+  })
+})
+
+describe("transformTransactions — card-level Cancel on pending sends", () => {
+  const SEND_HASH = "0xsend10000000000000000000000000000000000000000000000000000000000a"
+  const TO = "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12"
+
+  function pendingSend(over: Partial<Transaction> = {}): Transaction {
+    return {
+      timestamp: NOW,
+      startTime: NOW - 10_000, // 10s > 5s mocked threshold
+      status: "pending",
+      txHash: SEND_HASH,
+      action: "send",
+      to: TO,
+      token: { amount: 5, price: 1, symbol: "USDC" },
+      ...over,
+    } as unknown as Transaction
+  }
+
+  const pastThreshold = {
+    pendingTxHashes: new Set<string>([SEND_HASH.toLowerCase()]),
+    pendingRecordsByHash: new Map(),
+    now: NOW,
+  }
+
+  it("adds a cancel-tx action once a pending send is past the visibility threshold", () => {
+    const [dto] = transformTransactions([pendingSend()], undefined, pastThreshold)
+    expect(dto!.canShowCancel).toBe(true)
+    expect(dto!.actions).toEqual([{ id: "cancel-tx", title: "Cancel", style: "neutral" }])
+  })
+
+  it("omits the cancel action while the send is still within the threshold", () => {
+    const [dto] = transformTransactions([pendingSend({ startTime: NOW })], undefined, pastThreshold)
+    expect(dto!.canShowCancel).toBe(false)
+    expect(dto!.actions).toBeUndefined()
+  })
+
+  it("omits the cancel action for a settled send", () => {
+    const [dto] = transformTransactions([pendingSend({ status: "success" })], undefined, pastThreshold)
+    expect(dto!.actions).toBeUndefined()
   })
 })
 

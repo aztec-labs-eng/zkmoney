@@ -12,6 +12,7 @@ import {
   AccountActions,
 } from "src/types"
 import { TOKEN_ACTIONS, TRANSACTION_ACTIONS, LOG_PREFIX } from "./constants"
+import { logger } from "src/utils/logger"
 
 // ACTION.paylink resolves to the persisted field name
 // `emailPaymentAction`, kept unchanged for back-compat with rows persisted
@@ -61,7 +62,7 @@ const isTokenTx = (params: Partial<TxParams>): params is Partial<TokenTransactio
 
 function makeTokenTx(params: Partial<TokenTransaction>): TokenTransaction {
   if (!params.token) {
-    console.error(`${LOG_PREFIX} Token transaction missing token object`)
+    logger.error(`${LOG_PREFIX} Token transaction missing token object`)
     throw new Error("Token transaction requires a token object")
   }
   return {
@@ -78,7 +79,7 @@ const isFaucetTx = (params: Partial<TxParams>): params is Partial<FaucetTransact
 
 function makeFaucetTx(params: Partial<FaucetTransaction>): FaucetTransaction {
   if (!params.token) {
-    console.error(`${LOG_PREFIX} Faucet transaction missing token object`)
+    logger.error(`${LOG_PREFIX} Faucet transaction missing token object`)
     throw new Error("Faucet transaction requires a token object")
   }
   return {
@@ -102,7 +103,7 @@ function makePaylink(params: Partial<PaylinkTransaction>): PaylinkTransaction {
   // row would force the read-time recipient-shape projection to take a guess
   // it can't reliably make on a fresh write. Fail loudly at the boundary instead.
   if (params.flavor !== "direct" && params.flavor !== "email" && params.flavor !== "zk") {
-    console.error(`${LOG_PREFIX} Paylink transaction missing flavor discriminator`)
+    logger.error(`${LOG_PREFIX} Paylink transaction missing flavor discriminator`)
     throw new Error("Paylink transaction requires a flavor: 'direct' | 'email' | 'zk'")
   }
   return {
@@ -134,6 +135,6 @@ export function createTransactionObject(params: Partial<TxParams>): Transaction 
     }
   }
 
-  console.error(`${LOG_PREFIX} Could not classify transaction`, params)
+  logger.error(`${LOG_PREFIX} Could not classify transaction`, params)
   return undefined
 }

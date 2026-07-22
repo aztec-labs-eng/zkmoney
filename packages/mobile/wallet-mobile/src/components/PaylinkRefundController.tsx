@@ -4,6 +4,7 @@ import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { TxLifecycleService, usePaylink, usePaylinkEmail } from "@obsidion/front-core"
 import { nextOperationId, PaylinkActionEnum, PaylinkService } from "@obsidion/sdk"
 import { NativeTxDetailView, type NativeTxDetailDTO } from "../../modules/native-ui"
+import { logger } from "@/utils/logger"
 
 /**
  * ⚠️ NOT YET WIRED — held pending a contract change (2026-06-26).
@@ -27,7 +28,7 @@ import { NativeTxDetailView, type NativeTxDetailDTO } from "../../modules/native
  * TO RE-ENABLE once the contract supports cancelling an active link (e.g.
  * `from_claimable = creation + grace`, or a depositor cancel-while-unclaimed
  * path): (1) re-emit `bottomAction: "cancelReclaim"` for unclaimed paylinks in
- * `buildTxDetailDTO` in `app/activity.tsx` and `app/(tabs)/index.tsx`; (2)
+ * `buildTxDetailDTO` in `app/(tabs)/activity.tsx` and `app/(tabs)/index.tsx`; (2)
  * route paylink rows (`detail.kind === "paylink"`) to this component instead of
  * the bare `NativeTxDetailView` in both tabs' render; (3) re-check the
  * `gracePeriod` value below against the contract's then-current reclaim window.
@@ -140,7 +141,7 @@ export function PaylinkRefundController(props: {
       )
     } catch (error) {
       if (submittedRef.current) return
-      console.error("[PaylinkRefund] refund failed:", error)
+      logger.error("[PaylinkRefund] refund failed:", error)
       Alert.alert(
         "Couldn't cancel link",
         error instanceof Error ? error.message : "Unknown error",

@@ -1,3 +1,5 @@
+import { logger } from "@/utils/logger"
+
 export interface NotificationFeed<TItem> {
   list(): TItem[]
   onChanged(listener: (items: TItem[]) => void): () => void
@@ -64,7 +66,7 @@ export class SnapshotNotificationProducer<TItem> implements NotificationProducer
     try {
       await this.processSnapshot(items, baseline)
     } catch (err) {
-      console.warn(`[${this.label}] notification producer failed:`, err)
+      logger.warn(`[${this.label}] notification producer failed:`, err)
     }
   }
 }

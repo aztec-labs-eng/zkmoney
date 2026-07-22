@@ -102,20 +102,10 @@ struct AddFundsSheetContentView: View {
     var body: some View {
         SheetSurface {
             VStack(spacing: 24) {
-            // Frame-2 title: white→#DEDEDE near-horizontal gradient + 0.3
-            // tracking. Kept local rather than via the shared TitleGradientText
-            // (white→#CACACA, diagonal, no tracking) so the shared token stays
-            // untouched. `.tracking` is applied to the Text directly (iOS 15-safe).
             Text("Receive funds")
                 .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
                 .tracking(0.3)
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [.white, Color(hex: "#DEDEDE")],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
+                .foregroundColor(.white)
                 .multilineTextAlignment(.center)
 
             VStack(spacing: 8) {
@@ -213,7 +203,7 @@ private struct ReceiveOptionRow<Icon: View>: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Default") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         VStack {

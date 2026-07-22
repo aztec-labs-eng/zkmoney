@@ -418,10 +418,10 @@ struct ReceiveEthAmountContentView: View {
     let vm = ReceiveEthAmountViewModel()
     vm.visible = true
     vm.walletName = "Rainbow"
-    vm.walletAddress = "0x4a88F2C9b1E3(...)C7b0E3d6A9f"
+    vm.walletAddress = "0x4a88F2C9b1E3...C7b0E3d6A9f"
     vm.balance = "$200"
     vm.currency = "BOLD"
-    vm.networkName = "Ethereum (ERC20)"
+    vm.networkName = "Ethereum"
     return ReceiveEthAmountContentView(viewModel: vm, onSendMoney: { _ in }, onBack: {})
 }
 
@@ -429,10 +429,10 @@ struct ReceiveEthAmountContentView: View {
     let vm = ReceiveEthAmountViewModel()
     vm.visible = true
     vm.walletName = "Rainbow"
-    vm.walletAddress = "0x4a88F2C9b1E3(...)C7b0E3d6A9f"
+    vm.walletAddress = "0x4a88F2C9b1E3...C7b0E3d6A9f"
     vm.balance = "$200"
     vm.currency = "BOLD"
-    vm.networkName = "Ethereum (ERC20)"
+    vm.networkName = "Ethereum"
     let view = ReceiveEthAmountContentView(viewModel: vm, onSendMoney: { _ in }, onBack: {})
     return view
 }

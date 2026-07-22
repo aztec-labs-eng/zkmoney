@@ -7,6 +7,7 @@ import {
 import { NETWORK_STORAGE_KEY } from "./storage-constants.js"
 import type { IStorageAdapter } from "./adapter.js"
 import { getActiveGenerationNode } from "../activeGenerationNode.js"
+import { logger } from "src/utils/logger"
 
 export const DEFAULT_TESTNET_NAME = Network.TESTNET
 export const DEFAULT_SANDBOX_NAME = Network.SANDBOX
@@ -222,7 +223,7 @@ export class NetworkStorage {
       const info = await node.getNodeInfo()
       return info.l1ContractAddresses.rollupAddress.toString()
     } catch (error) {
-      console.log("Failed to get network id", error)
+      logger.log("Failed to get network id", error)
       return ""
     }
   }

@@ -143,7 +143,7 @@ struct StoryReelView: View {
     private var titleBlock: some View {
         VStack(spacing: 12) {
             Text(slides[index].title)
-                .font(.system(size: 38, weight: .semibold))
+                .font(.scaledSen(38, weight: .semibold, relativeTo: .largeTitle))
                 .tracking(0.3)
                 .foregroundStyle(titleGradient)
                 .multilineTextAlignment(.center)
@@ -247,7 +247,7 @@ struct StoryReelBackground: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Onboarding reel") {
     StoryReelView(
         slides: StorySlide.onboardingReel,
         isActive: true,
