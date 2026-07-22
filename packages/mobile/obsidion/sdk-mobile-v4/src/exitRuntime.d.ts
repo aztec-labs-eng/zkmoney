@@ -4,6 +4,7 @@
  */
 
 export interface V4ExitEnumeration {
+  /** Refundable notes across the note units, plus one per deposit unit. */
   noteCount: number
   totalAmount: string
 }
@@ -16,15 +17,18 @@ export interface V4ExitProofMaterial {
 }
 
 /**
- * One exit unit's post-enumeration outcome. `key` is "account" for the account unit,
- * else the paylink row's create txHash. `amount` is the unit's candidate sum (raw base
- * units, survives landing). `exited` means escrow/account notes were found on the frozen
- * chain; `empty` means none (v5-era paylink, pre-freeze spend, or nothing to migrate).
+ * One exit unit's post-enumeration outcome. `key` is "account" for the account unit, the
+ * paylink row's create txHash for escrows, `sipaAddress:leafIndex` for deposits. `amount`
+ * is the unit's candidate sum (raw base units, survives landing). `exited` means exitable
+ * value was found; `empty` means none (v5-era paylink, pre-freeze spend, nothing to
+ * migrate) — or, with `reason: "already-claimed"`, a deposit whose claim nullifier is in
+ * the frozen tree (benign: masked empty everywhere, the reason only rides the DTO).
  */
 export interface V4ExitUnitOutcome {
   key: string
-  kind: "account" | "escrow"
+  kind: "account" | "escrow" | "deposit"
   outcome: "exited" | "empty"
+  reason?: "already-claimed" | "transient"
   amount: string
   landed: boolean
 }
@@ -40,13 +44,33 @@ export interface V4PaylinkDescriptor {
   txHash: string
 }
 
+/**
+ * One swept-deposit exit candidate — hex/decimal strings from the host's front-core
+ * enumeration (depositExitCandidates); the runtime re-mints every field in-realm.
+ * `messageSecret`/`messageKey` are spendable secrets: never logged, and the unit is
+ * identified as `sipaAddress:messageLeafIndex` only.
+ */
+export interface V4DepositCandidateDescriptor {
+  sipaAddress: string
+  /** Fr hex — spendable secret. */
+  messageSecret: string
+  /** Fr hex — spendable secret. */
+  messageKey: string
+  /** Decimal string. */
+  messageLeafIndex: string
+  /** The sweep's NET amount, decimal string. */
+  amount: string
+  /** Fr hex per level — the unprocessed flavor's L1 inbox membership proof. */
+  inboxSiblingPath: string[]
+}
+
 export interface V4ExitRuntime {
   /** The re-established v4 account address (0x 32-byte hex). */
   accountAddress: string
   /** The frozen registry's AssertedToken L2 address (0x 32-byte hex). */
   l2TokenAddress: string
   getBlockNumber(): Promise<number>
-  /** Enumerates every exit unit (account + escrows); totals are the refundable sets'. */
+  /** Enumerates every exit unit (account + escrows + deposits); totals are the exitable sets'. */
   enumerateFrozenNotes(): Promise<V4ExitEnumeration>
   /**
    * Proves every un-landed unit for `l1Recipient` (0x, 20 bytes). Returns the aggregate
@@ -131,6 +155,8 @@ export interface CreateV4ExitRuntimeArgs {
   contractServiceVersion: string
   /** Stored paylink rows to exit as escrow units (decode-gated by the wiring layer). */
   paylinkDescriptors?: V4PaylinkDescriptor[]
+  /** Swept-deposit candidates to exit as deposit units (host-enumerated). */
+  depositCandidates?: V4DepositCandidateDescriptor[]
   /**
    * Persistent KV for anchor-state witness responses. The node prunes the freeze anchor's
    * world state within hours of the freeze; witnesses fetched while it is still servable

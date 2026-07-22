@@ -29,9 +29,22 @@ import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import { Buffer32 } from "@aztec/foundation/buffer"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { computeRecipientHash } from "@oxide/oxide-lib/content_hash.js"
-import { OxidePortalEventsAbi } from "@oxide/l1-contracts"
+import {
+  OxidePortalEventsAbi,
+  SIPAAbi,
+  DepositFeeStoreAbi,
+  DepositFeeStoreBytecode,
+  SubsidyManagerAbi,
+  SubsidyManagerBytecode,
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
+  RegistryAbi,
+  deployContract,
+  deployRegistryAndSIPAFactory,
+  predictSIPA,
+} from "@oxide/l1-contracts"
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
-import { getContract } from "viem"
+import { getContract, parseEventLogs } from "viem"
 import type { Address } from "viem"
 import {
   initializePortalAndRegisterTeeForAssertedToken,
@@ -41,6 +54,7 @@ import { mintTestTokens } from "./_vendored/utils/tee/oxidePortalHarness.js"
 import {
   MIGRATION_RELAYER_KEY,
   deployHarnessTeePortalStack,
+  deriveEnclaveEncryptionKeypair,
   setupHarnessWallet,
 } from "./_vendored/migration/oxideStackHarness.js"
 
@@ -65,7 +79,9 @@ const DIRECT_ESCROW = 300_000_000_000_000_000n
 const UNCLAIMED_DEPOSIT = 200_000_000_000_000_000n
 // Claim-erased ("dave"): deposited + PROVEN, then claimed only in the unproven window behind the
 // prove-ceiling, so at freeze the claim exists solely in erased history. Separate identity — his
-// claim must not touch the alpha account's note set.
+// claim must not touch the alpha account's note set. His deposit arrives through a REAL SIPA
+// sweep (deployed via the Registry, swept into the Pool), so this is the NET amount the Sweep
+// log carries; the gross funding adds the DepositFeeStore fee on top.
 const DAVE_DEPOSIT = 150_000_000_000_000_000n
 const DAVE_TRANSFER_HUMAN = "0.05"
 // Unprocessed absorption ("erin"): deposited under the ceiling; inbox subtree closed via cheat,
@@ -117,7 +133,19 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
         rollupVersion,
       })
 
-      const oxideStack = await deployHarnessTeePortalStack(node, teeSigner, MIGRATION_RELAYER_KEY)
+      // Real P-256 enclave-encryption key on the TEE binding (LocalTeeSigner's placeholder is
+      // the zero point, which RemoteTeeSigner cannot HPKE-seal to). Derived from a persisted
+      // seed so the exit's in-process enclave can reconstruct the private half.
+      const enclaveEncryptionSeed = randomBytes(32)
+      const enclaveEncryption = await deriveEnclaveEncryptionKeypair(enclaveEncryptionSeed)
+
+      const oxideStack = await deployHarnessTeePortalStack(
+        node,
+        teeSigner,
+        MIGRATION_RELAYER_KEY,
+        undefined,
+        enclaveEncryption.publicKey,
+      )
 
       const tokenService = await TokenService.create(wallet, account, undefined, teeSigner)
       const portalEth = EthAddress.fromString(oxideStack.l1Deployment.tokenPortal)
@@ -154,8 +182,15 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
       const bridgeArtifact = await contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.assertedToken,
       )
+      // registerTee must present the SAME enc key the fixture attests; the helper reads it off
+      // the signer, so hand it a minimal view with the derived key (it only reads these three).
+      const registrationTeeSigner = {
+        publicKey: teeSigner.publicKey,
+        ethAddress: teeSigner.ethAddress,
+        encryptionPublicKey: enclaveEncryption.publicKey,
+      } as any
       await initializePortalAndRegisterTeeForAssertedToken({
-        teeSigner,
+        teeSigner: registrationTeeSigner,
         oxideStack,
         l2BridgeAddress: tokenContract.address,
         wallet,
@@ -329,31 +364,126 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
         new EcdsaK256AlphaAuthProvider(daveSigningKey),
       )
       const daveMessageSecret = Fr.random()
+
+      // dave arrives through the REAL relayer-shaped path: SIPA clone (via the Registry) swept
+      // into the harness Pool, which escrows the net amount in the portal and emits the SIPA
+      // `Sweep(index, amount)` log the production readers consume. One-time SIPA-side stack:
+      // fee store + price feed + subsidy manager (deposit config zeroed → subsidy 0, no funding
+      // needed) + Registry linked with SIPAFactory (verifier unused by deploySIPAContract).
+      const relayerAccountOpts = {
+        account: oxideStack.relayerWallet.account!,
+        chain: oxideStack.relayerWallet.chain,
+      }
+      const feeStore = await deployContract(
+        oxideStack.relayerWallet,
+        oxideStack.publicClient,
+        DepositFeeStoreAbi,
+        DepositFeeStoreBytecode,
+      )
+      const priceFeed = await deployContract(
+        oxideStack.relayerWallet,
+        oxideStack.publicClient,
+        MockV3AggregatorAbi,
+        MockV3AggregatorBytecode,
+        [8, 3_000_00000000n],
+      )
+      const subsidyManager = await deployContract(
+        oxideStack.relayerWallet,
+        oxideStack.publicClient,
+        SubsidyManagerAbi,
+        SubsidyManagerBytecode,
+        [relayerAddr, oxideStack.l1Deployment.tokenPortal, priceFeed.toString()],
+      )
+      const { registry: sipaRegistry } = await deployRegistryAndSIPAFactory(
+        oxideStack.relayerWallet,
+        oxideStack.publicClient,
+        relayerAddr,
+        relayerAddr,
+      )
+      const depositFee = (await oxideStack.publicClient.readContract({
+        address: feeStore.toString() as Address,
+        abi: DepositFeeStoreAbi,
+        functionName: "depositFee",
+        args: [oxideStack.l1Deployment.testToken as Address],
+      })) as bigint
+      const daveGross = DAVE_DEPOSIT + depositFee
+
+      const daveRecipientHash = computeRecipientHash(daveMessageSecret, dave.getAddress())
+      const daveSipaArgs = [
+        daveRecipientHash.toString() as `0x${string}`,
+        relayerAddr,
+        rollupVersion,
+        oxideStack.l1Deployment.pool as Address,
+        feeStore.toString() as Address,
+      ] as const
+      const daveSipa = (await predictSIPA(
+        oxideStack.publicClient,
+        sipaRegistry.toString() as Address,
+        ...daveSipaArgs,
+      )) as Address
+      const deploySipaHash = await oxideStack.relayerWallet.writeContract({
+        address: sipaRegistry.toString() as Address,
+        abi: RegistryAbi,
+        functionName: "deploySIPAContract",
+        args: [...daveSipaArgs],
+        ...relayerAccountOpts,
+      })
+      await oxideStack.publicClient.waitForTransactionReceipt({ hash: deploySipaHash })
+
+      // Fund the SIPA itself (senders pay the counterfactual address) and sweep.
       await mintTestTokens(
         oxideStack.relayerWallet,
         oxideStack.publicClient,
         oxideStack.l1Deployment.testToken as Address,
-        relayerAddr,
-        DAVE_DEPOSIT,
+        daveSipa,
+        daveGross,
       )
-      const daveApprove = await erc20.write.approve(
-        [oxideStack.l1Deployment.tokenPortal as Address, DAVE_DEPOSIT],
-        { account: oxideStack.relayerWallet.account!, chain: oxideStack.relayerWallet.chain },
+      const sweepHash = await oxideStack.relayerWallet.writeContract({
+        address: daveSipa,
+        abi: SIPAAbi,
+        functionName: "sweep",
+        args: [
+          oxideStack.l1Deployment.testToken as Address,
+          relayerAddr,
+          subsidyManager.toString() as Address,
+        ],
+        ...relayerAccountOpts,
+      })
+      const sweepReceipt = await oxideStack.publicClient.waitForTransactionReceipt({
+        hash: sweepHash,
+      })
+      const sweepLogs = parseEventLogs({
+        abi: SIPAAbi,
+        eventName: "Sweep",
+        logs: sweepReceipt.logs,
+      }) as any[]
+      expect(sweepLogs.length).toBe(1)
+      // The Sweep log's NET amount is the refundable escrow — gross minus the relayer fee.
+      expect(BigInt(sweepLogs[0].args.amount)).toBe(DAVE_DEPOSIT)
+      const depositLogs = (
+        parseEventLogs({
+          abi: OxidePortalEventsAbi,
+          eventName: "Deposit",
+          logs: sweepReceipt.logs,
+        }) as any[]
+      ).filter(
+        (l) =>
+          l.address.toLowerCase() === (oxideStack.l1Deployment.tokenPortal as string).toLowerCase(),
       )
-      await oxideStack.publicClient.waitForTransactionReceipt({ hash: daveApprove })
-      const { event: daveEvent } = await oxideStack.l1Deployment.portal.deposit(
-        computeRecipientHash(daveMessageSecret, dave.getAddress()),
-        DAVE_DEPOSIT,
-        { waitForReceipt: true },
-      )
-      expect(daveEvent).toBeDefined()
+      expect(depositLogs.length).toBe(1)
+      expect(BigInt(depositLogs[0].args.index)).toBe(BigInt(sweepLogs[0].args.index))
+      const daveEvent = {
+        messageKey: Fr.fromString(depositLogs[0].args.key),
+        leafIndex: BigInt(depositLogs[0].args.index),
+      }
+
       let daveWitness: unknown
       for (let i = 0; !daveWitness && i < 90; i++) {
         await sendEmptyTxs(wallet, account, 2, sponsoredFeePaymentMethod)
         const proven = await node.getProvenBlockNumber()
         if (proven > 0) {
           daveWitness = await node
-            .getL1ToL2MessageMembershipWitness(proven, daveEvent!.messageKey)
+            .getL1ToL2MessageMembershipWitness(proven, daveEvent.messageKey)
             .catch(() => undefined)
         }
       }
@@ -374,7 +504,7 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
       await tokenContract
         .withWallet(wallet)
         .methods.store_unclaimed_deposit(
-          new Fr(daveEvent!.leafIndex),
+          new Fr(daveEvent.leafIndex),
           DAVE_DEPOSIT,
           dave.getAddress(),
           { message_secret: daveMessageSecret },
@@ -402,7 +532,7 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
           messageSecret: daveMessageSecret,
           recipient: dave.getAddress(),
           amount: DAVE_DEPOSIT,
-          messageLeafIndex: new Fr(daveEvent!.leafIndex),
+          messageLeafIndex: new Fr(daveEvent.leafIndex),
         },
       )
       const daveNullifier = await computeClaimMessageNullifier(tokenContract.address, daveMessageHash)
@@ -486,16 +616,22 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
               leafIndex: fundingArgs.index.toString(),
               amount: FUND_AMOUNT.toString(),
             },
+            // Persisted so the exit's in-process enclave can rebuild the registered HPKE key.
+            enclaveEncryptionSeed: enclaveEncryptionSeed.toString("hex"),
             // Claim-erased: locally claimed, but the claim exists only in erased history at
             // freeze — refundable via the frozen-deposit flavor with dave's own identity.
+            // `amount` is the Sweep log's NET; `grossAmount` funded the SIPA (net + fee).
             daveDeposit: {
               secretKey: daveSecretKey.toString(),
               signingKey: daveSigningKey.toString("hex"),
               address: dave.getAddress().toString(),
               messageSecret: daveMessageSecret.toString(),
-              messageKey: daveEvent!.messageKey.toString(),
-              leafIndex: daveEvent!.leafIndex.toString(),
+              messageKey: daveEvent.messageKey.toString(),
+              leafIndex: daveEvent.leafIndex.toString(),
               amount: DAVE_DEPOSIT.toString(),
+              grossAmount: daveGross.toString(),
+              sipaAddress: daveSipa,
+              sweepTxHash: sweepHash,
             },
             // Unprocessed absorption: subtree closed, absorption unproven; recipient is the
             // alpha account, so the exit reuses its derived key material.

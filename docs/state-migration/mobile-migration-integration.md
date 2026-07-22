@@ -57,7 +57,11 @@ One screen, one tap: **"Move your funds to the new network."** Behind it:
   action** — every exit lands as the same L1 asset and funnels into a single reclaim.
 
 It is a **resumable** action, not an atomic one: the L1 legs take minutes, so the flow is a state
-machine that survives the app being backgrounded or killed and picks up where it left off.
+machine that survives the app being backgrounded or killed and picks up where it left off. Deposit
+exits carry a bounded retry budget: a transient per-deposit failure counts an attempt on the
+persisted record, and at `MAX_DEPOSIT_ATTEMPTS` the deposit converts to a named residual on the
+record — the run completes done-with-residual instead of wedging, and the residual is visible on the
+record, never log-only.
 
 ## How each phase runs on-device
 
@@ -78,7 +82,7 @@ The migration runs in four phases. Two of them use the v5 stack the app already 
 | Phase | What happens on-device | Which stack |
 |---|---|---|
 | 1. Discover | Read the generation manifest, cross-check the L1 registry, find frozen rollups the user still holds funds on | v5 (have it) |
-| 2. Exit | Freeze the old portal, enumerate the locked notes, build the escape-door proof + TEE co-signature | **v4 (old)** |
+| 2. Exit | Freeze the old portal, enumerate the locked notes and swept-but-unclaimed deposits (deposit candidates enumerate **host-side** from SIPA records + L1 sweep logs), build the escape/refund proofs + TEE co-signatures **in-realm** | **v4 (old)** |
 | 3. Withdraw | Submit the L1 withdrawal from the proof; the portal releases the ERC-20 | L1 / viem (have it) |
 | 4. Reclaim | Deposit the ERC-20 into the v5 portal, materialise the private balance | v5 (have it) |
 
@@ -114,7 +118,8 @@ proof source:
 
 - The host↔runner boundary is a **versioned JSON envelope** (`ExitBundleRequest` in, `ExitBundleResult`
   out — types in `@obsidion/core`), validated fail-closed, so the runner's internals never leak into
-  the app.
+  the app. Deposit exit candidates ride the same boundary as hex descriptors and deposit units fold
+  into the same result shape — the envelope needed no new version.
 - The host **validates every runner message fail-closed** (`parseExitBundleMessage` in
   `front-core-mobile`) — the runner is old, frozen code and is treated as untrusted input.
 - `MigrationService` **splits proof-build from submission**: the runner only calls `buildExitProof`

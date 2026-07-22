@@ -252,6 +252,81 @@ describe("syncSipaDeposits", () => {
     expect(store.records.get(SIPA_B)).toMatchObject({ phase: "claimed" })
   })
 
+  it("backfills empty discovery-derived fields on an existing self-initiated record", async () => {
+    const store = makeStore()
+    // Self-initiated create: record exists before discovery, derived fields empty.
+    store.records.set(SIPA_A, {
+      phase: "funded",
+      messageSecret: "",
+      recipientHash: "",
+      recoveryAddress: "",
+      amount: "1.0",
+    })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 0n, fee: 100n, sweepable: false })
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "funded",
+      messageSecret: SECRET_A.toString(),
+      recipientHash: `0xhash1111`,
+      recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+      amount: "1.0",
+    })
+  })
+
+  it("never overwrites non-empty derived fields; patches only the empty ones", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "funded",
+      messageSecret: "",
+      recipientHash: "0xexistinghash",
+      recoveryAddress: "0xexistingrecovery",
+    })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 0n, fee: 100n, sweepable: false })
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      messageSecret: SECRET_A.toString(),
+      recipientHash: "0xexistinghash",
+      recoveryAddress: "0xexistingrecovery",
+    })
+  })
+
+  it("leaves a fully-populated existing record untouched by the backfill", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "broadcast",
+      messageSecret: "0xoldsecret",
+      recipientHash: "0xoldhash",
+      recoveryAddress: "0xoldrecovery",
+    })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 0n, fee: 100n, sweepable: false })
+
+    await syncSipaDeposits(deps)
+
+    expect(store.upsert).not.toHaveBeenCalledWith(
+      SIPA_A,
+      expect.objectContaining({ messageSecret: expect.anything() }),
+      expect.anything(),
+    )
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      messageSecret: "0xoldsecret",
+      recipientHash: "0xoldhash",
+      recoveryAddress: "0xoldrecovery",
+    })
+  })
+
   it("fails fast on a staging-shaped tuple (no SIPA surface)", async () => {
     const { deps } = makeDeps()
     const tuple = { ...TUPLE, pool: undefined } as unknown as OxideEnvTuple

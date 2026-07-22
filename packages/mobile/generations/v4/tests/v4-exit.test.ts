@@ -18,10 +18,16 @@
  */
 import { describe, it, expect } from "vitest"
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
+import { connect as netConnect } from "node:net"
 import { InboxContract } from "@aztec/ethereum/contracts"
-import { OxidePortalEventsAbi } from "@oxide/l1-contracts"
-import { buildInboxSiblingPath } from "./_vendored/migration/inboxSiblingPath.js"
+import { buildInboxSiblingPath, buildInboxSiblingPathHex } from "./_vendored/migration/inboxSiblingPath.js"
 import { enumerateRefundableDeposits } from "./_vendored/migration/refundableDeposits.js"
+import {
+  createDepositExitL1Reads,
+  enumerateDepositExitCandidates,
+} from "./_vendored/migration/depositExitCandidates.js"
+import { DepositExitError } from "./_vendored/services/DepositExitError.js"
 // Type-only on purpose: the v4 worktree's @obsidion/core predates these types,
 // and `import type` is erased at transform so the copy runs there unchanged.
 import type { ExitBundleRequest, ExitBundleResult } from "@obsidion/core/types"
@@ -35,6 +41,8 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { foundry } from "viem/chains"
 import type { Address } from "viem"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import { EnclaveSession, startRpcServer } from "@oxide/tee-enclave/rpc.js"
+import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
 // The snapshot's oxide ships the renamed OxidePortalContract; older cuts had TEEPortalContract.
 import * as l1Contracts from "@oxide/l1-contracts"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -53,6 +61,7 @@ import { sendEmptyTxs } from "@obsidion/sdk-impl-v4/utils/helper.js"
 import {
   EXIT_RECIPIENT_ADDRESS,
   MIGRATION_RELAYER_KEY,
+  deriveEnclaveEncryptionKeypair,
   erc20BalanceOf,
   setupHarnessWallet,
 } from "./_vendored/migration/oxideStackHarness.js"
@@ -348,10 +357,13 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
 
         // Negative: the funding deposit WAS claimed on v4 — its claim nullifier is in the tree
         // at the freeze archive, so the refund build fails its non-inclusion witness before any
-        // L1 call, and the recipient balance is untouched.
+        // L1 call, and the recipient balance is untouched. The SDK avenue classifies that into
+        // the typed benign reason; the raw cause still pins the exact witness failure so any
+        // other throw (bad leaf index, membership miss, archive error) can't green by accident.
+        // Older oxide pins word it "low-nullifier witness"; a129466+ says "nullifier non-inclusion".
         const funded = handoff.fundingDeposit
-        await expect(
-          migration.exitFrozenDeposit({
+        const claimedErr = await migration
+          .exitFrozenDeposit({
             l1Recipient,
             amount: BigInt(funded.amount),
             messageSecret: Fr.fromString(funded.messageSecret),
@@ -361,12 +373,16 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
             messageKey: Fr.fromString(funded.messageKey),
             messageLeafIndex: BigInt(funded.leafIndex),
             advanceChain,
-          }),
-          // Pin the failure to the claim-nullifier non-inclusion witness — any other throw
-          // (bad leaf index, membership miss, archive error) would be a wrong-reason green.
-          // Older oxide pins word it "low-nullifier witness"; a129466+ reports the nullifier
-          // already in the tree via "Cannot prove nullifier non-inclusion".
-        ).rejects.toThrow(/low-nullifier witness|nullifier non-inclusion/)
+          })
+          .then(
+            () => null,
+            (e: unknown) => e,
+          )
+        expect(claimedErr).toBeInstanceOf(DepositExitError)
+        expect((claimedErr as DepositExitError).reason).toBe("already-claimed")
+        expect(String((claimedErr as DepositExitError).cause)).toMatch(
+          /low-nullifier witness|nullifier non-inclusion/,
+        )
         const afterNegative = await erc20BalanceOf(
           publicClient,
           handoff.testToken as Address,
@@ -382,71 +398,130 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
         expect(alphaExited).toBe(BigInt(handoff.migratedTotal))
       }
 
+      // Shared by the dave enumeration (candidate sibling paths) and the erin leg.
+      const inboxAddress = String(
+        ((await node.getNodeInfo()) as any).l1ContractAddresses.inboxAddress,
+      )
+      const inbox = new InboxContract(publicClient as any, inboxAddress)
+
       // ── Claim-erased ("dave"): his local state says claimed, but the claim exists only in
-      // history the freeze erased. Enumerated through the REAL front-core enumerator in
-      // migration mode over a synthetic record + REAL portal Deposit logs (AE2), refunded via
-      // the frozen-deposit flavor under his own identity, for his FULL escrow (the erased
-      // consuming transfer nets nothing out).
+      // history the freeze erased. Enumerated through the PRODUCTION front-core surface —
+      // `createDepositExitL1Reads` (sdk `readSweepEvents`/`readDepositMessageKey` over the REAL
+      // SIPA `Sweep` log the seed emitted) feeding `enumerateDepositExitCandidates` in migration
+      // mode (AE2) — then refunded via the frozen-deposit flavor under his own identity, co-signed
+      // by the mock enclave over `RemoteTeeSigner`'s wire protocol. His FULL escrow comes back
+      // (the erased consuming transfer nets nothing out).
       expect(handoff.daveDeposit).toBeDefined()
       expect(handoff.erinDeposit).toBeDefined()
       {
         const dave = handoff.daveDeposit
-        const depositEvt = OxidePortalEventsAbi.find(
-          (e: any) => e.type === "event" && e.name === "Deposit",
+        // A handoff without these predates the genuine-Sweep + RemoteTeeSigner coverage — the
+        // runner's reseed gate should have caught it; failing loudly beats a silent skip.
+        expect(dave.sipaAddress).toBeDefined()
+        expect(handoff.enclaveEncryptionSeed).toBeDefined()
+        const l1Reads = createDepositExitL1Reads(
+          publicClient as any,
+          handoff.tokenPortal as Address,
         )
-        const allDepositLogs = await publicClient.getLogs({
-          address: handoff.tokenPortal as Address,
-          event: depositEvt as any,
-          fromBlock: "earliest",
-        })
+
+        // The genuine Sweep log surfaces through the production reader with the NET amount.
+        const sweeps = await l1Reads.readSweepEvents(dave.sipaAddress)
+        expect(sweeps).toHaveLength(1)
+        expect(sweeps[0].index).toBe(BigInt(dave.leafIndex))
+        expect(sweeps[0].amount).toBe(BigInt(dave.amount))
+        expect(BigInt(dave.grossAmount)).toBeGreaterThan(BigInt(dave.amount))
+
         const daveRecord = {
-          sipaAddress: "0x00000000000000000000000000000000000dave0",
+          sipaAddress: dave.sipaAddress,
           recipientL2Address: dave.address,
           messageSecret: dave.messageSecret,
           recipientHash: "0x00",
           recoveryAddress: "0x0000000000000000000000000000000000000000",
           l1ChainId: L1_CHAIN_ID.LOCAL,
-          amount: "0",
-          tokenSymbol: "USDC",
+          // Display amount is the GROSS funding string — the candidate must NOT carry it.
+          amount: "0.4",
+          tokenSymbol: "BOLD",
           phase: "claimed",
           startTime: 0,
           claimedInboxIndexes: [String(dave.leafIndex)],
         } as any
-        const daveReads = {
-          readSweepEvents: async () => {
-            const log = allDepositLogs.find(
-              (l: any) => BigInt(l.args.index) === BigInt(dave.leafIndex),
-            ) as any
-            return log
-              ? [
-                  {
-                    index: BigInt(log.args.index),
-                    amount: BigInt(log.args.amount),
-                    txHash: log.transactionHash,
-                  },
-                ]
-              : []
-          },
-          readDepositMessageKey: async (_tx: string, index: bigint) => {
-            const log = allDepositLogs.find((l: any) => BigInt(l.args.index) === index) as any
-            return log ? Fr.fromString(log.args.key) : null
-          },
-        }
-        // AE2: invisible under default dedup, surfaced in migration mode.
+
+        // AE2: invisible under default dedup, surfaced by the migration-mode enumeration.
         const withoutMode = await enumerateRefundableDeposits({
           records: [daveRecord],
-          l1Reads: daveReads,
+          l1Reads,
           recipientL2Address: dave.address,
         })
         expect(withoutMode).toHaveLength(0)
-        const candidates = await enumerateRefundableDeposits({
+        const { candidates, residuals } = await enumerateDepositExitCandidates({
           records: [daveRecord],
-          l1Reads: daveReads,
           recipientL2Address: dave.address,
-          includeLocallyClaimed: true,
+          l1Reads,
+          buildSiblingPath: (leafIndex: bigint, anchorBlock?: bigint) =>
+            buildInboxSiblingPathHex(inbox, leafIndex, { anchorBlock }),
         })
+        expect(residuals).toHaveLength(0)
         expect(candidates).toHaveLength(1)
-        const cand = candidates[0] as any
+        const cand = candidates[0]!
+        // The candidate carries the Sweep log's NET amount, not the record's display amount.
+        expect(BigInt(cand.amount)).toBe(BigInt(dave.amount))
+        expect(cand.messageKey).toBe(dave.messageKey)
+        expect(BigInt(cand.messageLeafIndex)).toBe(BigInt(dave.leafIndex))
+        expect(cand.inboxSiblingPath.length).toBeGreaterThan(0)
+
+        // ── RemoteTeeSigner leg: serve the reconstructed signer through the REAL enclave
+        // runtime (EnclaveSession + framed RPC server) behind a minimal HTTP↔TCP shim (what
+        // tee-proxy does in prod), and let `connect` verify the on-chain binding — the seed
+        // registered the derived HPKE key, so the sealed round-trip opens.
+        const encKeypair = await deriveEnclaveEncryptionKeypair(
+          Buffer.from(handoff.enclaveEncryptionSeed, "hex"),
+        )
+        const session = new (EnclaveSession as any)(teeSigner, encKeypair, {
+          attestation: Buffer.alloc(80),
+          userData: {
+            publicKeyX: teeSigner.publicKey.x,
+            publicKeyY: teeSigner.publicKey.y,
+            encPubKeyX: (encKeypair.publicKey as any).x,
+            encPubKeyY: (encKeypair.publicKey as any).y,
+          },
+        })
+        const tcpServer = startRpcServer(session, { host: "127.0.0.1", port: 0 })
+        await new Promise<void>((resolve) => tcpServer.once("listening", resolve))
+        const tcpPort = (tcpServer.address() as any).port as number
+        const httpServer = createServer((req, res) => {
+          const chunks: Buffer[] = []
+          req.on("data", (c) => chunks.push(c))
+          req.on("end", () => {
+            const sock = netConnect(tcpPort, "127.0.0.1")
+            const out: Buffer[] = []
+            sock.on("data", (d) => out.push(d))
+            sock.on("close", () => res.end(Buffer.concat(out)))
+            sock.on("error", () => {
+              res.statusCode = 500
+              res.end()
+            })
+            // Write WITHOUT half-closing: the enclave server (allowHalfOpen=false) would tear
+            // down its writable side on our FIN before the async sealed dispatch responds. The
+            // frame is length-prefixed, so the server needs no EOF; it ends the socket itself.
+            sock.write(Buffer.concat(chunks))
+          })
+        })
+        await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve))
+        const enclaveUrl = `http://127.0.0.1:${(httpServer.address() as any).port}`
+
+        const remoteTeeSigner = await RemoteTeeSigner.connect(enclaveUrl, portal as any)
+        // connect() verified the attested keys against the registered binding.
+        expect(remoteTeeSigner.ethAddress.toString()).toBe(teeSigner.ethAddress.toString())
+        const remoteMigration = new MigrationService({
+          node,
+          token,
+          exit: {
+            portal,
+            teeSigner: remoteTeeSigner,
+            owner: account.getAddress(),
+            resolveSpendMetadata: await account.makeSpendMetadataResolver(),
+          },
+        })
 
         const daveAccount = await wallet.createObsidionAccount(
           Fr.fromString(dave.secretKey),
@@ -460,17 +535,21 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
           handoff.testToken as Address,
           EXIT_RECIPIENT_ADDRESS,
         )
-        const daveExit = await migration.exitFrozenDeposit({
+        // Exit driven entirely from the candidate's hex descriptor — the same seam shape the
+        // frozen realm re-mints from — with the finalization co-signed over the remote RPC.
+        const daveExit = await remoteMigration.exitFrozenDeposit({
           l1Recipient,
-          amount: cand.amount,
+          amount: BigInt(cand.amount),
           messageSecret: Fr.fromString(cand.messageSecret),
           l2Recipient: daveAccount.getAddress(),
           l2RecipientAddressPreimage: daveAccount.getCompleteAddress(),
           l2RecipientMasterTaggingSecretKey: daveTsk,
-          messageKey: cand.messageKey,
-          messageLeafIndex: cand.messageLeafIndex,
+          messageKey: Fr.fromString(cand.messageKey),
+          messageLeafIndex: BigInt(cand.messageLeafIndex),
           advanceChain,
         })
+        tcpServer.close()
+        httpServer.close()
         expect(daveExit.amount).toBe(BigInt(dave.amount))
         const afterDave = await erc20BalanceOf(
           publicClient,
@@ -489,15 +568,12 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
         const { masterTaggingSecretKey: alphaTsk } = await deriveKeys(
           Fr.fromString(handoff.secretKey),
         )
-        const inboxAddress = String(
-          ((await node.getNodeInfo()) as any).l1ContractAddresses.inboxAddress,
-        )
-        const inbox = new InboxContract(publicClient as any, inboxAddress)
 
         // AE4: carol's proven-absorbed deposit is rejected by the unprocessed flavor's cheap
         // guard before any proving (the sibling path is irrelevant — the guard fires first).
-        await expect(
-          migration.exitUnprocessedDeposit({
+        // The SDK avenue classifies the guard failure as a typed transient (never a drop).
+        const absorbedErr = await migration
+          .exitUnprocessedDeposit({
             l1Recipient,
             amount: BigInt(dep.amount),
             messageSecret: Fr.fromString(dep.messageSecret),
@@ -508,8 +584,14 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
             inboxSiblingPath: [],
             messageKey: Fr.fromString(dep.messageKey),
             advanceChain,
-          }),
-        ).rejects.toThrow(/proven-absorbed/)
+          })
+          .then(
+            () => null,
+            (e: unknown) => e,
+          )
+        expect(absorbedErr).toBeInstanceOf(DepositExitError)
+        expect((absorbedErr as DepositExitError).reason).toBe("transient")
+        expect(String((absorbedErr as DepositExitError).cause)).toMatch(/proven-absorbed/)
 
         // AE3 + AE5: the fallback attempts the frozen flavor first, hits the strict
         // membership-witness failure (erin is absent from frozen history), and recovers via the

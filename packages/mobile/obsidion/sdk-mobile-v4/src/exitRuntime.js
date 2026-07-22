@@ -1,10 +1,11 @@
 /**
  * Frozen-v4 exit runtime — the device-side implementation behind wallet-mobile's
  * MobileV4Prover. Boots the frozen v4 wallet/PXE against the v4 store, re-establishes
- * the account, and drives the refund-era frozen-notes escape as a list of EXIT UNITS —
- * the account unit plus one per eligible paylink escrow: enumerate/discover → prove
- * (buildFrozenNotesRefundProof with a RemoteTeeSigner co-signature) → emit an L1-operation
- * payload per (unitKey, batch).
+ * the account, and drives the refund-era escape as a list of EXIT UNITS — the account unit,
+ * one per eligible paylink escrow, and one per swept-deposit candidate: enumerate/discover →
+ * prove (a RemoteTeeSigner co-signed refund proof) → emit an L1-operation payload per
+ * (unitKey, batch). Note units refund whole frozen notes; a deposit unit refunds one
+ * never-claimed L1→L2 deposit message.
  *
  * This runtime holds no L1 signer. Its only L1 client is read-only (freeze archive, TEE
  * binding, spent-nullifier checks); the payload it emits is executed by a third party, and
@@ -19,7 +20,7 @@
 import { createLogger } from "@aztec/foundation/log"
 import { makeFetch } from "@aztec/foundation/json-rpc/client"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -30,12 +31,19 @@ import { OxidePortalContract, PoolAbi } from "@oxide/l1-contracts"
 import { toRewardContextArgs } from "@oxide/l1-contracts/pool.js"
 import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
 import { resolveArchive } from "@oxide/oxide-client/archive_ref.js"
-import { buildProcessRefundFrozenNotesRequest } from "@oxide/oxide-client/atlatl/process_refund_requests.js"
+import {
+  buildProcessRefundFrozenNotesRequest,
+  buildProcessRefundFrozenDepositRequest,
+  buildProcessRefundUnprocessedDepositRequest,
+} from "@oxide/oxide-client/atlatl/process_refund_requests.js"
 import * as frozenNotesApi from "@oxide/oxide-client/frozen_notes.js"
-import { buildSeedCapsule } from "@oxide/oxide-client/capsules.js"
-import { collectTokenEffects } from "@oxide/oxide-client/token_operations_collector.js"
-import { computeNoteNullifier } from "@oxide/oxide-lib/hash.js"
-import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import {
+  computeNoteNullifier,
+  computeClaimMessageHash,
+  computeClaimMessageNullifier,
+} from "@oxide/oxide-lib/hash.js"
+import { deriveKeys } from "@aztec/stdlib/keys"
+import { MAX_FROZEN_NOTES_PER_REFUND } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import {
   ObsidionWallet,
   ObsidionAlphaTestWallet,
@@ -64,12 +72,13 @@ const ARCHIVE_RESOLVE_DELAY_MS = 3_000
 // Anchor-state witnesses decay: the node serves historical world state only for a rolling
 // window (~80 blocks) behind its tip, while the freeze anchor is fixed forever. Persist each
 // witness response the first time it is fetched so a later run — after the node has pruned
-// the anchor state — can still build the proof. Only these three methods are cached; every
+// the anchor state — can still build the proof. Only these methods are cached; every
 // other read comes from the block store, which never prunes.
 const ANCHOR_WITNESS_METHODS = new Set([
   "node_getBlockHashMembershipWitness",
   "node_getLowNullifierMembershipWitness",
   "node_getNoteHashMembershipWitness",
+  "node_getNullifierMembershipWitness",
 ])
 
 /**
@@ -121,51 +130,6 @@ function makeWitnessCachingFetch(cache) {
 // Mirror of aztec-nr NoteStage::SETTLED — any note read out of the note store lives in the tree.
 const NOTE_STAGE_SETTLED = 3
 
-/**
- * Enumerate the candidate frozen notes for this owner and compute each note's
- * siloed nullifier — BEFORE any spent-filter. The candidate set is a pure read of
- * the frozen L2 state (the on-chain refund does not mutate the frozen rollup), so
- * it is stable across app restarts and survives a landed refund. This is the set
- * the landed-check reads: after a refund lands the refundable set is empty, but the
- * candidate nullifiers still exist and their spentness is the landed signal.
- *
- * Cap-aware, matching oxide-client's getRefundableFrozenNotes intent: the stock
- * helper simulates withdraw(FULL balance) and the withdraw circuit asserts
- * amount <= TX_AMOUNT_CAP, so a balance above the cap never enumerates. Chunk to
- * min(balance, cap); the refund itself is uncapped and spends whole notes.
- */
-async function enumerateCandidateNotes(contract, owner, resolveSpendMetadata) {
-  const balance = (await contract.methods.balance_of_private(owner).simulate({ from: owner })).result
-  if (balance === 0n) return []
-  const amount = balance > TX_AMOUNT_CAP ? TX_AMOUNT_CAP : balance
-  if (amount < balance) {
-    console.log(
-      `[v4exit] balance ${balance} exceeds the per-tx cap ${TX_AMOUNT_CAP} — enumerating a capped chunk (exit takes multiple rounds)`,
-    )
-  }
-  const seedCapsule = buildSeedCapsule(contract.address)
-  // Recipient doesn't affect note selection; withdraw only rejects zero.
-  const arbitraryRecipient = EthAddress.fromNumber(1)
-  const simulation = await contract.methods
-    .withdraw(owner, arbitraryRecipient, amount, 0n, 0n)
-    .with({ capsules: [seedCapsule] })
-    .simulate({ from: owner })
-  console.log("[v4exit] collecting token effects…")
-  // Simulator is shared ACVMRNSimulator (nightly Fr). v4 collectTokenEffects'
-  // AztecAddress.fromFieldUnsafe rejects foreign Fr (instanceof BaseField).
-  // Re-mint into this realm. Requires @oxide/* to resolve into generations/v4
-  // (wildcard exports) — otherwise collector stays on nightly Fr too and remint
-  // still fails.
-  console.log(`[v4exit] re-minting ${simulation.offchainEffects.length} offchain effects into the v4 realm`)
-  const effects = simulation.offchainEffects.map((e) => ({
-    contractAddress: AztecAddress.fromString(e.contractAddress.toString()),
-    data: e.data.map((d) => Fr.fromString(d.toString())),
-  }))
-  const notes = collectTokenEffects(contract.address, effects).nullifiedNotes
-  console.log(`[v4exit] ${notes.length} nullified-note candidates; computing nullifiers…`)
-  return withNullifiers(notes, contract.address, resolveSpendMetadata)
-}
-
 /** Pair each NullificationEffectData with its siloed nullifier via the owner's resolver. */
 async function withNullifiers(notes, tokenAddress, resolveSpendMetadata) {
   return Promise.all(
@@ -189,24 +153,25 @@ async function withNullifiers(notes, tokenAddress, resolveSpendMetadata) {
 }
 
 /**
- * Discover an unclaimed paylink's escrowed AssertedToken note(s) straight from the PXE
- * note store and reconstruct the NullificationEffectData the refund proof consumes —
- * WITHOUT simulating a spend (a paylink has no account entrypoint to simulate through).
+ * Discover an owner's AssertedToken note(s) straight from the PXE note store and reconstruct
+ * the NullificationEffectData the refund proof consumes — WITHOUT simulating a spend. Besides
+ * working for paylinks, this keeps account-note enumeration separate from lazy-claim deposit
+ * capsules, which `balance_of_private` and `withdraw` deliberately include.
  * Inlined from packages/sdk/src/services/paylink/paylinkEscrowNotes.ts (the v5-tree
  * adapter, not present in the v4 snapshot) — keep the two in step. Packed AssertedNote
  * items: [0] amount [1] randomness [2..5] K1 signature {sLo,sHi,rLo,rHi}. Realm-free
  * mirror of the field mapping: wallet-mobile v4ProverRuntime.noteDaoToNullificationEffectFields.
  */
-async function discoverEscrowNotes(pxe, tokenAddress, paylinkAddress, scopes) {
+async function discoverOwnerNotes(pxe, tokenAddress, owner, scopes) {
   if (typeof pxe.syncContractNotes !== "function") {
     throw new Error(
       "v4 exit: PXE.syncContractNotes is missing — the v4 snapshot's pxe patch was not applied",
     )
   }
-  const daos = await pxe.syncContractNotes(tokenAddress, scopes, { owner: paylinkAddress })
-  const escrow = daos.filter((d) => d.owner.equals(paylinkAddress))
+  const daos = await pxe.syncContractNotes(tokenAddress, scopes, { owner })
+  const owned = daos.filter((d) => d.owner.equals(owner))
   const notes = await Promise.all(
-    escrow.map(async (dao) => {
+    owned.map(async (dao) => {
       const items = dao.note.items
       if (items.length < 6) {
         throw new Error(`v4 exit: expected >=6 packed AssertedNote fields, got ${items.length}`)
@@ -227,7 +192,7 @@ async function discoverEscrowNotes(pxe, tokenAddress, paylinkAddress, scopes) {
       }
     }),
   )
-  // A fully-claimed/spent escrow has no active notes; a zero-amount note can't be exited.
+  // A spent owner has no active notes; a zero-amount note can't be exited.
   return notes.filter((n) => n.amount.toBigInt() > 0n)
 }
 
@@ -419,12 +384,22 @@ export async function createV4ExitRuntime(args) {
   console.log("[v4exit] RemoteTeeSigner connected")
 
   const descriptors = args.paylinkDescriptors ?? []
+  const depositDescriptors = args.depositCandidates ?? []
 
-  // Exit units: the account unit plus one per paylink descriptor. Each carries its
-  // own candidates (pre-spent-filter, the landed evidence), refundable notes, and
-  // proof material. Built by runEnumeration; null until then. All v4-realm material
-  // stays inside this closure — only strings/booleans/amount strings cross out.
+  // Exit units: the account unit, one per paylink descriptor, one per deposit candidate.
+  // A note unit carries its candidates (pre-spent-filter, the landed evidence), refundable
+  // notes and proof material; a deposit unit carries one re-minted descriptor and its claim
+  // nullifier. Built by runEnumeration; null until then. All v4-realm material stays inside
+  // this closure — only strings/booleans/amount strings cross out.
   let units = null
+
+  // The L2 recipient's master tagging key is the refund's second authorization factor.
+  // Derived once, on demand — never logged, never in a thrown message.
+  let taggingKey = null
+  function masterTaggingSecretKey() {
+    taggingKey ??= deriveKeys(Fr.fromString(args.secretKey)).then((k) => k.masterTaggingSecretKey)
+    return taggingKey
+  }
 
   // Reconstruct one paylink in-realm from its descriptor and discover its escrow
   // notes. Never log the link or tagging secret — identify the unit by txHash only,
@@ -453,7 +428,7 @@ export async function createV4ExitRuntime(args) {
       step = "register"
       await registerPaylinkContractWithKeys({ wallet, instance, artifact, keyMaterial })
       step = "discover"
-      const escrowNotes = await discoverEscrowNotes(wallet.pxe, token.address, instance.address, [
+      const escrowNotes = await discoverOwnerNotes(wallet.pxe, token.address, instance.address, [
         instance.address,
         account.getAddress(),
       ])
@@ -473,15 +448,171 @@ export async function createV4ExitRuntime(args) {
     }
   }
 
+  /**
+   * Re-mint one host deposit descriptor (hex/decimal strings) into v4-realm types. The unit key
+   * is `sipaAddress:messageLeafIndex` — the only deposit identifier that may be logged; the
+   * message secret and key are spendable, so a parse failure reports the SIPA address alone
+   * (Fr.fromString embeds its input in the error it throws).
+   */
+  function buildDepositUnit(d) {
+    try {
+      return {
+        key: `${d.sipaAddress}:${d.messageLeafIndex}`,
+        kind: "deposit",
+        candidates: [],
+        notes: [],
+        proof: null,
+        deposit: {
+          messageSecret: Fr.fromString(d.messageSecret),
+          messageKey: Fr.fromString(d.messageKey),
+          messageLeafIndex: BigInt(d.messageLeafIndex),
+          amount: BigInt(d.amount),
+          inboxSiblingPath: (d.inboxSiblingPath ?? []).map((s) => Fr.fromString(s)),
+        },
+        claimNullifier: null,
+        request: null,
+        benign: false,
+        transient: false,
+      }
+    } catch {
+      throw new Error(`v4 exit: deposit ${d.sipaAddress} has an unreadable descriptor`)
+    }
+  }
+
+  /**
+   * The siloed L2 claim nullifier the deposit's refund spends — derived from the descriptor and
+   * portal context alone, with no proving, so it survives a cold boot and answers the landed
+   * check before any exit work happens.
+   */
+  async function depositClaimNullifier(unit) {
+    if (!unit.claimNullifier) {
+      const [l2Portal, rollupVersion] = await Promise.all([
+        portal.getL2Portal(),
+        portal.getRollupVersion(),
+      ])
+      const messageHash = computeClaimMessageHash(
+        { l1Portal: portal.address, l1ChainId: portal.getChainId(), l2Portal, rollupVersion },
+        {
+          messageSecret: unit.deposit.messageSecret,
+          recipient: account.getAddress(),
+          amount: unit.deposit.amount,
+          messageLeafIndex: new Fr(unit.deposit.messageLeafIndex),
+        },
+      )
+      unit.claimNullifier = await computeClaimMessageNullifier(l2Portal, messageHash)
+    }
+    return unit.claimNullifier
+  }
+
+  /**
+   * Positive evidence that the deposit was claimed on L2 before the freeze: its claim nullifier
+   * IS in the frozen tree, so no refund can ever be built for it. A missing witness or a failed
+   * query answers false — writing a deposit off is invisible to the user, so it must never rest
+   * on a node that merely could not answer.
+   */
+  async function depositAlreadyClaimed(unit) {
+    if (!anchor) return false
+    try {
+      const witness = await node.getNullifierMembershipWitness(
+        anchor.number,
+        await depositClaimNullifier(unit),
+      )
+      return witness != null
+    } catch (err) {
+      console.warn(`[v4exit] deposit ${unit.key}: claim-nullifier check failed (${err?.name ?? "Error"})`)
+      return false
+    }
+  }
+
+  function markBenign(unit) {
+    unit.benign = true
+    console.log(`[v4exit] deposit ${unit.key}: claimed on L2 before the freeze — nothing to exit`)
+  }
+
+  /** Mask a deposit unit: benign only on positive already-claimed evidence, transient otherwise. */
+  async function maskDeposit(unit, err) {
+    if (await depositAlreadyClaimed(unit)) {
+      markBenign(unit)
+    } else {
+      unit.transient = true
+      console.warn(`[v4exit] deposit ${unit.key}: build failed (${err?.name ?? "Error"}) — transient`)
+    }
+    return null
+  }
+
+  /**
+   * The deposit's refund request, or null once the unit is masked. Frozen flavor first; a message
+   * with no membership witness at the anchor was never absorbed into proven history, which is
+   * exactly the unprocessed flavor's precondition, so that one failure — and only that one —
+   * falls back. Builder errors carry the message key, so only the error class is ever logged.
+   */
+  async function buildDepositRequest(unit, l1Recipient) {
+    if (unit.request && unit.request.l1Recipient === l1Recipient) return unit.request.value
+    const d = unit.deposit
+    const ctx = { portal, node, signer: teeSigner, l2Token: token.address }
+    const common = {
+      l1Recipient: EthAddress.fromString(l1Recipient),
+      amount: d.amount,
+      processorTip: 0n,
+      messageSecret: d.messageSecret,
+      l2Recipient: account.getAddress(),
+      l2RecipientAddressPreimage: account.getCompleteAddress(),
+      l2RecipientMasterTaggingSecretKey: await masterTaggingSecretKey(),
+      messageLeafIndex: d.messageLeafIndex,
+    }
+    console.log(`[v4exit] building deposit refund for unit ${unit.key}…`)
+    let value
+    try {
+      value = await buildProcessRefundFrozenDepositRequest(ctx, { ...common, messageKey: d.messageKey })
+    } catch (err) {
+      if (
+        !/No L1(?:->L2 membership witness| to L2 message found)/.test(
+          String(err?.message ?? ""),
+        )
+      ) {
+        return maskDeposit(unit, err)
+      }
+      console.log(`[v4exit] deposit ${unit.key}: message unabsorbed at the anchor — unprocessed flavor`)
+      try {
+        value = await buildProcessRefundUnprocessedDepositRequest(ctx, {
+          ...common,
+          inboxSiblingPath: d.inboxSiblingPath,
+        })
+      } catch (err2) {
+        // The unprocessed circuit has no claim-nullifier step, so its failure is never benign.
+        unit.transient = true
+        console.warn(
+          `[v4exit] deposit ${unit.key}: unprocessed build failed (${err2?.name ?? "Error"}) — transient`,
+        )
+        return null
+      }
+    }
+    unit.request = { l1Recipient, value }
+    return value
+  }
+
+  /** One deposit's L1-operation payload (single batch), or null once the unit is masked. */
+  async function buildDepositPayload(unit, l1Recipient) {
+    const request = await buildDepositRequest(unit, l1Recipient)
+    if (!request) return null
+    const nullifier = await depositClaimNullifier(unit)
+    return encodePoolPayload(unit.key, 0, request, [nullifier.toString()], unit.deposit.amount)
+  }
+
   // Enumerate every unit's candidates and derive its refundable set. A per-descriptor
   // build failure (unparseable link, reconstruct/discover error, codec divergence, a
   // v5-era row that passed local eligibility) DROPS that escrow unit with a warning —
   // it must not abort the account exit or sibling escrows (same skip-not-fail philosophy
   // as the front-core decode gate). A prove/submit failure later still fails the record.
   async function runEnumeration() {
-    const accountCandidates = await enumerateCandidateNotes(
-      token,
-      account.getAddress(),
+    const accountOwner = account.getAddress()
+    const accountNotes = await discoverOwnerNotes(wallet.pxe, token.address, accountOwner, [
+      accountOwner,
+    ])
+    console.log(`[v4exit] account unit: ${accountNotes.length} note(s) discovered`)
+    const accountCandidates = await withNullifiers(
+      accountNotes,
+      token.address,
       resolveSpendMetadata,
     )
     const built = [
@@ -494,8 +625,12 @@ export async function createV4ExitRuntime(args) {
         console.warn(`[v4exit] escrow unit skipped (build failed): ${err?.message ?? "unknown"}`)
       }
     }
+    // A deposit descriptor is authoritative value the host already enumerated from L1 — an
+    // unreadable one fails the run rather than dropping (unlike a locally-stored paylink row).
+    for (const d of depositDescriptors) built.push(buildDepositUnit(d))
     const anchorBlockNumber = await freezeAnchorBlockNumber()
     for (const unit of built) {
+      if (unit.kind === "deposit") continue // no notes: nothing to anchor-filter or spent-filter
       if (anchorBlockNumber != null && unit.candidates.length) {
         unit.candidates = await dropPostAnchorCandidates(unit.candidates, anchorBlockNumber, unit.key)
       }
@@ -543,6 +678,17 @@ export async function createV4ExitRuntime(args) {
     return units
   }
 
+  /**
+   * A unit with nothing left to exit: no candidates for a note unit; for a deposit, a masked
+   * one — benign (claimed before the freeze) or transient (its build failed). A masked deposit
+   * reads empty everywhere — it never proves, submits, lands or counts toward the amount — and
+   * only its outcome DTO carries the reason.
+   */
+  function unitIsEmpty(unit) {
+    if (unit.kind === "deposit") return unit.benign || unit.transient
+    return unit.candidates.length === 0
+  }
+
   // Per-unit landed evidence: EVERY candidate nullifier is spent on L1. Candidate
   // (pre-spent-filter) evidence survives landing. Requiring all — not just the first —
   // means a unit with more candidates than MAX_FROZEN_NOTES_PER_REFUND (one round only
@@ -550,7 +696,11 @@ export async function createV4ExitRuntime(args) {
   // after a first partial round (which would strand notes, overstate the amount, and
   // mis-flip the row). Empty units are never landed. Mirror: v4ProverRuntime.unitLanded.
   async function unitLanded(unit) {
-    if (unit.candidates.length === 0) return false
+    if (unitIsEmpty(unit)) return false
+    // A deposit's refund spends the one claim nullifier — its whole landed evidence.
+    if (unit.kind === "deposit") {
+      return portal.isRefundNullifierSpent(await depositClaimNullifier(unit))
+    }
     const spent = await Promise.all(
       unit.candidates.map((c) => portal.isRefundNullifierSpent(c.nullifier)),
     )
@@ -643,9 +793,7 @@ export async function createV4ExitRuntime(args) {
     return { notes: picked.map((c) => c.note), nullifiers: picked.map((c) => c.nullifier.toString()) }
   }
 
-  // Encode one batch as a Pool.processWithdrawals call. The Pool is mandatory: a direct portal
-  // call is forced to tip 0, leaving the executor's payout at zero, so it could never be picked
-  // up. Reward floors are zeroed — the executor guards profitability with its own minPayout.
+  // Prove one note batch and encode it as an L1-operation payload.
   async function buildBatchPayload(unit, batch, l1Recipient, notes, nullifiers) {
     const frozenRoot = await portal.getFreezeArchive()
     if (frozenRoot.equals(Fr.ZERO)) {
@@ -680,6 +828,15 @@ export async function createV4ExitRuntime(args) {
       }
     }
 
+    const amount = notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n)
+    return encodePoolPayload(unit.key, batch, request, nullifiers, amount)
+  }
+
+  // Wrap one refund request — frozen notes, frozen deposit or unprocessed deposit alike — as a
+  // Pool.processWithdrawals call. The Pool is mandatory: a direct portal call is forced to tip 0,
+  // leaving the executor's payout at zero, so it could never be picked up. Reward floors are
+  // zeroed — the executor guards profitability with its own minPayout.
+  async function encodePoolPayload(unitKey, batch, request, nullifiers, amount) {
     const [pool, payoutToken] = await Promise.all([portal.getPool(), portal.getUnderlying()])
     const calldata = encodeFunctionData({
       abi: PoolAbi,
@@ -696,10 +853,8 @@ export async function createV4ExitRuntime(args) {
         { perOp: 0n, batch: 0n },
       ],
     })
-
-    const amount = notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n)
     return {
-      unitKey: unit.key,
+      unitKey,
       batch,
       target: pool.toString(),
       payoutToken: payoutToken.toString(),
@@ -711,12 +866,26 @@ export async function createV4ExitRuntime(args) {
 
   // Prove every nonempty, un-landed unit for l1Recipient. Returns the aggregate
   // amount plus the first proven unit's material for the observability DTO.
+  //
+  // Deposit units are classified here rather than proven: the claim-nullifier check settles
+  // already-claimed without any proving, and their proof material only exists inside the
+  // encoded L1 request nextExitPayload builds. A deposits-only round therefore finds no
+  // material and throws the sentinel below, which the caller reads as "consult the outcomes".
   async function buildAllProofs(l1Recipient) {
     const all = await ensureUnits()
     let aggregate = 0n
     let first = null
     for (const unit of all) {
-      if (unit.candidates.length === 0) continue
+      if (unit.kind === "deposit") {
+        if (unitIsEmpty(unit) || (await unitLanded(unit))) continue
+        if (await depositAlreadyClaimed(unit)) {
+          markBenign(unit)
+        } else {
+          aggregate += unit.deposit.amount
+        }
+        continue
+      }
+      if (unitIsEmpty(unit)) continue
       // Check-before-reprove: a landed unit never re-proves (or re-submits).
       if (await unitLanded(unit)) {
         console.log(`[v4exit] unit ${unit.key} already landed — skipping prove`)
@@ -742,14 +911,20 @@ export async function createV4ExitRuntime(args) {
     },
 
     async enumerateFrozenNotes() {
-      console.log("[v4exit] enumerating exit units (withdraw simulation — may prompt auth)…")
+      console.log("[v4exit] enumerating exit units…")
       const all = await runEnumeration()
-      const noteCount = all.reduce((sum, u) => sum + u.notes.length, 0)
+      // A deposit counts as one exitable item: classification comes later, so an unclassified
+      // deposit must still make a deposits-only round look like work to do.
+      const noteCount = all.reduce((sum, u) => sum + (u.kind === "deposit" ? 1 : u.notes.length), 0)
       const totalAmount = all.reduce(
-        (sum, u) => sum + u.notes.reduce((s, n) => s + n.amount.toBigInt(), 0n),
+        (sum, u) =>
+          sum +
+          (u.kind === "deposit"
+            ? u.deposit.amount
+            : u.notes.reduce((s, n) => s + n.amount.toBigInt(), 0n)),
         0n,
       )
-      console.log(`[v4exit] ${all.length} unit(s), ${noteCount} refundable note(s), total=${totalAmount}`)
+      console.log(`[v4exit] ${all.length} unit(s), ${noteCount} exitable item(s), total=${totalAmount}`)
       return { noteCount, totalAmount: totalAmount.toString() }
     },
 
@@ -790,13 +965,38 @@ export async function createV4ExitRuntime(args) {
       if (rebuild) {
         const unit = all.find((u) => u.key === rebuild.unitKey)
         if (!unit) throw new Error(`v4 exit: rebuild names unknown unit ${rebuild.unitKey}`)
+        if (unit.kind === "deposit") {
+          const payload = await buildDepositPayload(unit, l1Recipient)
+          if (!payload) throw new Error(`v4 exit: deposit unit ${unit.key} could not be rebuilt`)
+          return payload
+        }
         const { notes, nullifiers } = selectPersistedBatch(unit, rebuild.nullifiers)
         return buildBatchPayload(unit, rebuild.batch, l1Recipient, notes, nullifiers)
       }
 
+      // A transient mask is per-ATTEMPT, and this runtime is a process-wide memo: left in place
+      // it would read empty for the rest of the process, so every retry would skip the deposit
+      // while still reporting "transient" — burning the attempt bound without ever rebuilding.
+      // Clearing it here makes a fresh round a genuine attempt. `benign` is positive on-chain
+      // evidence (claimed before the freeze) and is never retried.
+      for (const unit of all) {
+        if (unit.kind === "deposit" && unit.transient) {
+          unit.transient = false
+          unit.request = null
+        }
+      }
+
       const skip = new Set(skipUnitKeys)
       for (const unit of all) {
-        if (unit.candidates.length === 0 || skip.has(unit.key)) continue
+        if (unitIsEmpty(unit) || skip.has(unit.key)) continue
+        // One deposit is one operation: a single batch, its claim nullifier the landed evidence.
+        // A build that masks the unit falls through to the next one rather than failing the round.
+        if (unit.kind === "deposit") {
+          if (await unitLanded(unit)) continue
+          const payload = await buildDepositPayload(unit, l1Recipient)
+          if (payload) return payload
+          continue
+        }
         const { batch, notes, nullifiers } = await selectFreshBatch(unit)
         if (notes.length === 0) continue // every candidate spent — this unit is done
         return buildBatchPayload(unit, batch, l1Recipient, notes, nullifiers)
@@ -809,7 +1009,7 @@ export async function createV4ExitRuntime(args) {
     // Enumerates on a cold boot; false when there is nothing to migrate.
     async withdrawalLanded() {
       const all = await ensureUnits()
-      const nonempty = all.filter((u) => u.candidates.length > 0)
+      const nonempty = all.filter((u) => !unitIsEmpty(u))
       if (nonempty.length === 0) return false
       for (const unit of nonempty) {
         if (!(await unitLanded(unit))) return false
@@ -819,16 +1019,21 @@ export async function createV4ExitRuntime(args) {
 
     // Per-unit outcomes for the wiring layer: which escrow rows exited and landed
     // (drives the migrated row flip), which were empty (skipped, row untouched).
-    // Amounts are candidate sums (survive landing). The account unit reports under
-    // the key "account".
+    // Amounts are candidate sums (survive landing) — a deposit's is its swept amount.
+    // The account unit reports under the key "account"; a masked deposit reads empty
+    // and names why, so a write-off is never silent.
     async unitOutcomes() {
       const all = await ensureUnits()
       return Promise.all(
         all.map(async (unit) => ({
           key: unit.key,
           kind: unit.kind,
-          outcome: unit.candidates.length > 0 ? "exited" : "empty",
-          amount: unit.candidates.reduce((s, c) => s + c.note.amount.toBigInt(), 0n).toString(),
+          outcome: unitIsEmpty(unit) ? "empty" : "exited",
+          reason: unit.benign ? "already-claimed" : unit.transient ? "transient" : undefined,
+          amount:
+            unit.kind === "deposit"
+              ? unit.deposit.amount.toString()
+              : unit.candidates.reduce((s, c) => s + c.note.amount.toBigInt(), 0n).toString(),
           landed: await unitLanded(unit),
         })),
       )

@@ -85,6 +85,20 @@ describe("NetworkStorage — active-network selection", () => {
     expect(persisted[Network.MAINNET]).toBeUndefined()
   })
 
+  it("fresh testnet install uses the runtime node and L1 RPC URLs", async () => {
+    const adapter = new InMemoryStorage()
+    const storage = NetworkStorage.get(adapter, {
+      activeNetwork: Network.TESTNET,
+      nodeUrl: "http://canonical-testnet-node",
+      l1RpcUrl: "http://canonical-testnet-l1",
+    })
+
+    const current = await storage.getNetwork()
+
+    expect(current.nodeUrl).toBe("http://canonical-testnet-node")
+    expect(current.l1RpcUrl).toBe("http://canonical-testnet-l1")
+  })
+
   it("sandbox build (flag off): sandbox current, isProd false", async () => {
     const adapter = new InMemoryStorage()
     const storage = NetworkStorage.get(adapter, {

@@ -121,11 +121,68 @@ export async function landedFromCandidates<TNullifier>(args: {
 
 /** A unit's landed evidence and value, realm-free (amounts as raw bigint). */
 export interface ExitUnitEvidence {
-  /** "account" for the account unit, else the paylink row's create txHash. */
+  /** "account" for the account unit, the paylink row's create txHash for escrows, sipa:leafIndex for deposits. */
   key: string
-  /** Per-note candidate amounts (pre-spent-filter; survives landing). Empty = nothing found. */
+  kind: "account" | "escrow" | "deposit"
+  /**
+   * Per-note candidate amounts (pre-spent-filter; survives landing). Empty = nothing found.
+   * A deposit unit carries its single escrowed amount.
+   */
   candidateAmounts: ReadonlyArray<bigint>
+  /** Deposits: the pre-derived claim nullifier is spent on L1. Notes: every candidate nullifier spent. */
   landed: boolean
+  /** Deposit units only: already-claimed classification (KTD2) — masks the unit empty everywhere. */
+  benign?: boolean
+  /** Deposit units only: a non-benign build failure — masked empty like benign; the host terminalizes on the reason. */
+  transient?: boolean
+}
+
+/**
+ * A benign (already-claimed) or transient deposit unit reads exactly like an empty unit:
+ * it never lands, submits, aggregates, or flips — but its outcome DTO still carries the reason.
+ */
+export function unitIsEmpty(
+  unit: Pick<ExitUnitEvidence, "candidateAmounts" | "benign" | "transient">,
+): boolean {
+  return unit.benign === true || unit.transient === true || unit.candidateAmounts.length === 0
+}
+
+/**
+ * Mirror of `exitRuntime.js`'s `unitOutcomes` reason field: deposit units only,
+ * benign (already-claimed) wins over transient.
+ */
+export function depositOutcomeReason(
+  unit: Pick<ExitUnitEvidence, "kind" | "benign" | "transient">,
+): "already-claimed" | "transient" | undefined {
+  if (unit.kind !== "deposit") return undefined
+  if (unit.benign) return "already-claimed"
+  if (unit.transient) return "transient"
+  return undefined
+}
+
+/**
+ * Mirror of `exitRuntime.js`'s deposit build-failure routing (KTD2): a missing L1->L2
+ * membership witness at the freeze anchor — whether reported by the builder or native oracle —
+ * falls back to the unprocessed flavor. Positive claim-nullifier evidence remains authoritative
+ * regardless of the builder's wording. Without that evidence the failure is transient (masked
+ * empty; the host counts an attempt and
+ * terminalizes for retry). Checked in this order so the frozen-history membership miss still
+ * selects the unprocessed avenue before the already-claimed classification.
+ *
+ * Same rule as the sdk's `DepositExitError.classifyConfirmed`: an unconfirmed miss is a pruned or
+ * unreachable node as often as a real claim, and a benign write-off is permanent and invisible.
+ */
+export type DepositBuildFailureClass = "fallback-unprocessed" | "already-claimed" | "transient"
+
+export function classifyDepositBuildFailure(
+  rawMessage: string,
+  claimNullifierConfirmed = false,
+): DepositBuildFailureClass {
+  if (/No L1(?:->L2 membership witness| to L2 message found)/.test(rawMessage)) {
+    return "fallback-unprocessed"
+  }
+  if (claimNullifierConfirmed) return "already-claimed"
+  return "transient"
 }
 
 /**
@@ -158,9 +215,9 @@ export function noteDaoToNullificationEffectFields<TField extends { toBigInt(): 
   }
 }
 
-/** Mirror of `exitRuntime.js`'s per-unit `unitLanded`: empty units are never landed. */
+/** Mirror of `exitRuntime.js`'s per-unit `unitLanded`: empty (and benign) units are never landed. */
 export function unitLanded(unit: ExitUnitEvidence): boolean {
-  return unit.candidateAmounts.length > 0 && unit.landed
+  return !unitIsEmpty(unit) && unit.landed
 }
 
 /**
@@ -168,17 +225,28 @@ export function unitLanded(unit: ExitUnitEvidence): boolean {
  * landed. Zero nonempty units → false (nothing to migrate is not "landed").
  */
 export function allUnitsLanded(units: ReadonlyArray<ExitUnitEvidence>): boolean {
-  const nonempty = units.filter((u) => u.candidateAmounts.length > 0)
+  const nonempty = units.filter((u) => !unitIsEmpty(u))
   return nonempty.length > 0 && nonempty.every((u) => u.landed)
 }
 
 /**
+ * Mirror of `exitRuntime.js`'s `submitWithdrawal` loop (R11): submit only nonempty,
+ * un-landed units — a landed unit is skipped before any re-prove.
+ */
+export function selectUnitsToSubmit(units: ReadonlyArray<ExitUnitEvidence>): ExitUnitEvidence[] {
+  return units.filter((u) => !unitIsEmpty(u) && !u.landed)
+}
+
+/**
  * Mirror of the record-amount aggregation (R13): the exit total is the sum of every
- * unit's candidate amounts — raw in-realm results, stable across landings; row-display
- * amounts never feed it.
+ * nonempty unit's candidate amounts — raw in-realm results, stable across landings;
+ * row-display amounts never feed it. Benign deposits contribute nothing.
  */
 export function aggregateExitTotal(units: ReadonlyArray<ExitUnitEvidence>): bigint {
-  return units.reduce((sum, u) => sum + u.candidateAmounts.reduce((s, a) => s + a, 0n), 0n)
+  return units.reduce(
+    (sum, u) => (unitIsEmpty(u) ? sum : sum + u.candidateAmounts.reduce((s, a) => s + a, 0n)),
+    0n,
+  )
 }
 
 /**
@@ -219,24 +287,30 @@ export function selectNotesByNullifier<TNote>(
  * a fresh selection would re-pick the slice already in flight. The gate is per unit: one unit
  * waiting on an operation does not stop the others.
  */
-export function selectNextPayloadUnit<TUnit extends { key: string; candidateAmounts: ReadonlyArray<bigint> }>(
-  units: ReadonlyArray<TUnit>,
-  skipUnitKeys: ReadonlyArray<string>,
-): TUnit | null {
+export function selectNextPayloadUnit<
+  TUnit extends {
+    key: string
+    candidateAmounts: ReadonlyArray<bigint>
+    benign?: boolean
+    transient?: boolean
+  },
+>(units: ReadonlyArray<TUnit>, skipUnitKeys: ReadonlyArray<string>): TUnit | null {
   const skip = new Set(skipUnitKeys)
-  return units.find((u) => u.candidateAmounts.length > 0 && !skip.has(u.key)) ?? null
+  return units.find((u) => !unitIsEmpty(u) && !skip.has(u.key)) ?? null
 }
 
 /**
  * The R15 gate: only escrow units that EXITED (found notes) and LANDED flip their row
  * to migrated. Empty units never flip (a bare zero-note discovery is ambiguous — v5-era
- * paylink, pre-freeze spend, or a false-empty — and the flip is monotonic). The account
- * unit has no row.
+ * paylink, pre-freeze spend, or a false-empty — and the flip is monotonic). Account and
+ * deposit units have no row.
  */
 export function rowsToFlip(
-  units: ReadonlyArray<Pick<ExitUnitEvidence, "key" | "candidateAmounts" | "landed">>,
+  units: ReadonlyArray<
+    Pick<ExitUnitEvidence, "key" | "kind" | "candidateAmounts" | "landed" | "benign" | "transient">
+  >,
 ): string[] {
   return units
-    .filter((u) => u.key !== "account" && u.candidateAmounts.length > 0 && u.landed)
+    .filter((u) => u.kind === "escrow" && !unitIsEmpty(u) && u.landed)
     .map((u) => u.key)
 }

@@ -21,8 +21,12 @@ import {
   makeV4GenerationStack,
   registerGenerationStack,
   getGenerationStack,
+  MAX_DEPOSIT_ATTEMPTS,
+  MigrationStepError,
   unitsAwaitingExecution,
+  type MigrationLandedResult,
   type MigrationRecord,
+  type MigrationResidual,
   type ExitOperations,
   type MigrationSteps,
   type SubmitWithdrawalResult,
@@ -74,20 +78,101 @@ export interface CreateMigrationStepsArgs {
    * feeds the user-facing failure copy. The raw tx hash stays in the logged error.
    */
   describePaylink?: (txHashPrefix: string) => Promise<string | null>
+  /**
+   * Deposit-exit enumeration (front-core enumerateDepositExitCandidates bound at the
+   * wiring site; the same source feeds the prover's candidates). Its residuals land on
+   * the record — visible done-with-residual, never log-only.
+   */
+  getDepositCandidates?: () => Promise<{ residuals: MigrationResidual[] }>
 }
 
-/** The first operation whose payload the node no longer serves, so it must be re-proved. */
-function firstStaleEntry(
+// FAIL-CLOSED (the frozen realm is integrity-untrusted): only exact matches to the closed
+// outcome enum are consumed. A reason is only valid on an empty deposit unit. Anything
+// unrecognized terminalizes — the fail-safe direction is retry, never drop, never done.
+const UNIT_KINDS = new Set(["account", "escrow", "deposit"])
+const UNIT_OUTCOMES = new Set(["exited", "empty"])
+const UNIT_REASONS = new Set(["already-claimed", "transient"])
+
+function validateOutcomes(outcomes: MobileV4UnitOutcome[]): MobileV4UnitOutcome[] {
+  for (const o of outcomes) {
+    // A masked deposit (empty) MUST name its reason — a reasonless deposit+empty is the exact
+    // silent-drop shape fail-closed refuses. Every other unit must carry no reason at all.
+    const isDepositEmpty = o.kind === "deposit" && o.outcome === "empty"
+    const reasonOk = isDepositEmpty
+      ? o.reason !== undefined && UNIT_REASONS.has(o.reason)
+      : o.reason === undefined
+    if (!UNIT_KINDS.has(o.kind) || !UNIT_OUTCOMES.has(o.outcome) || !reasonOk) {
+      throw new Error(
+        `v4 exit: unrecognized unit outcome (key=${o.key} kind=${o.kind} outcome=${o.outcome} reason=${o.reason}) — refusing to proceed`,
+      )
+    }
+  }
+  return outcomes
+}
+
+/**
+ * Bounded-attempts bookkeeping for transient deposits — the single counter site. A transient
+ * below the bound counts an attempt and lands in `retryKeys` (the caller terminalizes with the
+ * patched counts); at the bound it converts to a named residual and the run proceeds without it.
+ * Counts are never reset, so the conversion is idempotent across re-runs.
+ */
+function tallyTransients(
+  outcomes: MobileV4UnitOutcome[],
   record: MigrationRecord,
-): { unitKey: string; batch: number; nullifiers: string[] } | null {
+): { attempts: Record<string, number>; residuals: MigrationResidual[]; retryKeys: string[] } {
+  const attempts = { ...(record.depositAttempts ?? {}) }
+  const residuals: MigrationResidual[] = []
+  const retryKeys: string[] = []
+  for (const o of outcomes) {
+    if (o.reason !== "transient") continue
+    const n = attempts[o.key] ?? 0
+    if (n >= MAX_DEPOSIT_ATTEMPTS) {
+      residuals.push({ sipaAddress: o.key.split(":")[0], reason: "max-attempts" })
+    } else {
+      attempts[o.key] = n + 1
+      retryKeys.push(o.key)
+    }
+  }
+  return { attempts, residuals, retryKeys }
+}
+
+/** Union by (address, reason) so re-running a pass never duplicates an already-named residual. */
+function mergeResiduals(
+  existing: MigrationResidual[] | undefined,
+  added: MigrationResidual[],
+): MigrationResidual[] {
+  const out = [...(existing ?? [])]
+  for (const r of added) {
+    if (!out.some((e) => e.sipaAddress === r.sipaAddress && e.reason === r.reason)) out.push(r)
+  }
+  return out
+}
+
+// The patch is the only channel a failing step has onto the record, so it must carry the residuals
+// too — a max-attempts write-off discovered in the same pass as a sibling retry is otherwise lost.
+const transientError = (
+  retryKeys: string[],
+  attempts: Record<string, number>,
+  residuals: MigrationResidual[],
+) =>
+  new MigrationStepError(
+    `v4 exit: deposit unit(s) ${retryKeys.join(", ")} failed transiently — tap retry`,
+    { depositAttempts: attempts, residuals },
+  )
+
+/** Operations whose payloads the node no longer serves, in persisted traversal order. */
+function staleEntries(
+  record: MigrationRecord,
+): Array<{ unitKey: string; batch: number; nullifiers: string[] }> {
+  const stale = []
   for (const [unitKey, batches] of Object.entries(record.operations ?? {})) {
     for (const [batch, entry] of Object.entries(batches)) {
       if (entry.state === "stale") {
-        return { unitKey, batch: Number(batch), nullifiers: entry.nullifiers }
+        stale.push({ unitKey, batch: Number(batch), nullifiers: entry.nullifiers })
       }
     }
   }
-  return null
+  return stale
 }
 
 // The runtime names a failing escrow unit by its row-txHash short-form (never the link).
@@ -126,6 +211,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
     afterExit,
     markMigrated,
     describePaylink,
+    getDepositCandidates,
   } = args
 
   // Register the frozen stack lazily; getGenerationStack wraps it fail-closed.
@@ -150,7 +236,9 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
   }
 
   // Escrow errors reach the record's user-visible `error` — humanize them once here.
+  // A MigrationStepError passes through intact: its recordPatch must reach advanceMigration.
   async function rethrowHumanized(err: unknown): Promise<never> {
+    if (err instanceof MigrationStepError) throw err
     const message = err instanceof Error ? err.message : String(err)
     throw new Error(await humanizeEscrowError(message, describePaylink))
   }
@@ -165,13 +253,21 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       try {
         await markMigrated(o.key)
       } catch (err) {
-        console.warn(`[MigrationExit] migrated flip failed for row ${o.key} (re-asserted next pass):`, err)
+        console.warn(
+          `[MigrationExit] migrated flip failed for row ${o.key} (re-asserted next pass):`,
+          err,
+        )
       }
     }
   }
 
   return {
-    async buildExit(_record: MigrationRecord): Promise<{ amount: string; freezeBlock: number }> {
+    async buildExit(record: MigrationRecord): Promise<{
+      amount: string
+      freezeBlock: number
+      residuals?: MigrationResidual[]
+      depositAttempts?: Record<string, number>
+    }> {
       return withFrozenToolchain(async () => {
         try {
           const stack = getGenerationStack(frozenVersion)
@@ -180,38 +276,61 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
           const freezeBlock = await stack.syncToFreeze()
           console.log(`[MigrationExit] freezeBlock=${freezeBlock}; enumerating exit units…`)
           const enumeration = await stack.enumerateFrozenNotes()
-          const outcomes = await prover.unitOutcomes()
-          console.log(
-            `[MigrationExit] ${outcomes.length} unit(s): ` +
-              outcomes.map((o) => `${o.key.slice(0, 10)}=${o.outcome}${o.landed ? "/landed" : ""}`).join(" "),
-          )
-          // R12: nothing exitable anywhere — complete with amount 0, no proofs, no L1 txs.
-          if (outcomes.every((o) => o.outcome === "empty")) {
-            console.log("[MigrationExit] nothing to exit (all units empty) — completing with amount 0")
-            return { amount: "0", freezeBlock }
-          }
-          // R13: the record total is the raw in-realm candidate-sum across exited units —
-          // stable across landings, so a resume never zeroes an already-set amount.
-          const amount = outcomes
-            .filter((o) => o.outcome === "exited")
-            .reduce((sum, o) => sum + BigInt(o.amount), 0n)
-            .toString()
-          // Prove only when a refundable (un-landed) note set exists this round.
+          // Prove BEFORE reading outcomes: a deposit's benign/transient class is only set
+          // during the build attempt, and the amount / attempt bookkeeping below must see it.
+          // A round where every provable unit masks throws the "nothing to exit" sentinel —
+          // swallow it (the classification now lives on the units); any other error is real.
           if (enumeration.noteCount > 0) {
-            // Assemble the request (reads device secrets) only once there's something to prove.
             const request = await buildRequest()
             console.log(
               `[MigrationExit] request assembled (recipient ${request.l1Recipient}); building escape proofs…`,
             )
-            const result = await stack.buildExitProof(request)
-            console.log(
-              `[MigrationExit] proofs built: aggregate=${result.amount} in ${result.provingMs}ms`,
-            )
-            onProof?.(result)
-          } else {
-            console.log("[MigrationExit] every exited unit already landed — nothing to prove")
+            try {
+              const result = await stack.buildExitProof(request)
+              console.log(
+                `[MigrationExit] proofs built: aggregate=${result.amount} in ${result.provingMs}ms`,
+              )
+              onProof?.(result)
+            } catch (err) {
+              const message = err instanceof Error ? err.message : String(err)
+              if (!/nothing to exit this round/.test(message)) throw err
+              console.log("[MigrationExit] every provable unit masked (benign/transient/landed)")
+            }
           }
-          return { amount, freezeBlock }
+          const outcomes = validateOutcomes(await prover.unitOutcomes())
+          console.log(
+            `[MigrationExit] ${outcomes.length} unit(s): ` +
+              outcomes
+                .map((o) => `${o.key.slice(0, 10)}=${o.outcome}${o.landed ? "/landed" : ""}`)
+                .join(" "),
+          )
+          // Enumeration residuals (e.g. missing-message-secret) ride the record, not just logs.
+          const residuals: MigrationResidual[] = getDepositCandidates
+            ? [...(await getDepositCandidates()).residuals]
+            : []
+          const tally = tallyTransients(outcomes, record)
+          const attempts = tally.attempts
+          residuals.push(...tally.residuals)
+          if (tally.retryKeys.length > 0) throw transientError(tally.retryKeys, attempts, residuals)
+          // Always carry residuals/attempts (even empty) so a prior run's stale entries clear.
+          const extras = { residuals, depositAttempts: attempts }
+          // R12: nothing exitable anywhere — complete with amount 0, no proofs, no L1 txs.
+          // Benign (already-claimed) and escaped deposits are empty and complete the same way;
+          // their value is never claimed by the amount.
+          if (outcomes.every((o) => o.outcome === "empty")) {
+            console.log(
+              "[MigrationExit] nothing to exit (all units empty) — completing with amount 0",
+            )
+            return { amount: "0", freezeBlock, ...extras }
+          }
+          // R13: the record total is the raw in-realm candidate-sum across exited units —
+          // stable across landings, so a resume never zeroes an already-set amount. Read from
+          // the post-proof outcomes, so a deposit masked benign/transient is never counted.
+          const amount = outcomes
+            .filter((o) => o.outcome === "exited")
+            .reduce((sum, o) => sum + BigInt(o.amount), 0n)
+            .toString()
+          return { amount, freezeBlock, ...extras }
         } catch (err) {
           console.error("[MigrationExit] buildExit failed:", err)
           if (err instanceof Error && err.stack) console.error("[MigrationExit] stack:", err.stack)
@@ -220,20 +339,29 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       })
     },
 
-    // Reconcile-before-submit (R9/R11/KTD3): true once EVERY nonempty unit's refund landed
+    // Aggregate post-submit reconcile (R9/R11/KTD3): true once EVERY nonempty unit's refund landed
     // on L1 (per-unit candidate-nullifier spentness — survives landing). All-empty units
     // (nothing to exit) also read true so a zero-exitable resume walks straight through.
     // Flip landed rows on EVERY withdrawing pass, unconditionally — flipLandedRows self-
     // filters to exited-and-landed units off a live per-unit read, so a partial-landing
     // resume (some units landed, a sibling still failing → aggregate false) still flips the
     // landed rows. This is the only flip pass the machine runs before it leaves withdrawing.
-    async withdrawalLanded(_record: MigrationRecord): Promise<boolean> {
+    async withdrawalLanded(record: MigrationRecord): Promise<MigrationLandedResult> {
       return withFrozenToolchain(async () => {
         try {
-          const outcomes = await prover.unitOutcomes()
-          if (outcomes.every((o) => o.outcome === "empty")) return true
+          const outcomes = validateOutcomes(await prover.unitOutcomes())
+          // An un-escaped transient must never read as empty here either (fail-safe = retry).
+          // It counts its attempt through the same tally as buildExit, so the bound stays
+          // reachable for a transient first seen after the record left `exiting`. Merged rather
+          // than replaced: `buildExit`'s enumeration residuals are already on the record and this
+          // pass has no way to re-derive them.
+          const { attempts, residuals, retryKeys } = tallyTransients(outcomes, record)
+          const merged = mergeResiduals(record.residuals, residuals)
+          if (retryKeys.length > 0) throw transientError(retryKeys, attempts, merged)
+          const extras = { residuals: merged, depositAttempts: attempts }
+          if (outcomes.every((o) => o.outcome === "empty")) return { landed: true, ...extras }
           await flipLandedRows(outcomes)
-          return prover.withdrawalLanded()
+          return { landed: await prover.withdrawalLanded(), ...extras }
         } catch (err) {
           return rethrowHumanized(err)
         }
@@ -251,17 +379,24 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       // A stale entry is rebuilt from its PERSISTED nullifier set, never re-selected. Fresh
       // selection takes the next unspent slice, and after a restart candidate ordering can differ
       // — so it could hand back a different slice under the original batch's key, leaving the
-      // record tracking one operation while two are live. Stale is drained before fresh work.
-      const stale = firstStaleEntry(record)
+      // record tracking one operation while two are live. An unspent stale is drained first; a
+      // late-executed stale falls through to fresh work.
+      const stale = staleEntries(record)
       let payload
       try {
-        payload = await withFrozenToolchain(() =>
-          stale
-            ? prover.nextExitPayload({ rebuild: stale })
-            : // Units with a live operation yield nothing: their notes are still unspent, so a
-              // fresh selection would re-pick the batch already in flight.
-              prover.nextExitPayload({ skipUnitKeys: unitsAwaitingExecution(record) }),
-        )
+        payload = await withFrozenToolchain(async () => {
+          for (const entry of stale) {
+            // A deferred relayer can execute after the entry was marked stale. Recheck the exact
+            // persisted batch before rebuilding. If it landed, continue fresh selection so a
+            // sibling transient still gets its real retry attempt before aggregate reconciliation.
+            if (!(await prover.nullifiersSpent(entry.nullifiers))) {
+              return prover.nextExitPayload({ rebuild: entry })
+            }
+          }
+          // Units with a live operation yield nothing: their notes are still unspent, so a fresh
+          // selection would re-pick the batch already in flight.
+          return prover.nextExitPayload({ skipUnitKeys: unitsAwaitingExecution(record) })
+        })
       } catch (err) {
         return rethrowHumanized(err)
       }
@@ -303,12 +438,12 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
     },
 
     /**
-     * Re-read every published operation. `executed` once this batch's own nullifiers read spent —
+     * Re-read every non-executed operation. `executed` once this batch's own nullifiers read spent —
      * the unit-level landed check cannot answer that, since it is true only when EVERY candidate
      * is spent. `stale` once the broadcast transaction finalized with them still unspent: the node
      * no longer serves the payload, so no NEW relayer can discover it. `stale` does not assert the
      * original is dead — a deferred relayer may still execute it — it only stops the record waiting
-     * on something undiscoverable. The cost of being wrong is one wasted broadcast fee.
+     * on something undiscoverable. The submit seam rechecks its persisted nullifiers before rebuild.
      */
     async reconcileOperations(record: MigrationRecord): Promise<ExitOperations> {
       const operations = record.operations ?? {}
@@ -318,11 +453,12 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
         next[unitKey] = {}
         for (const [batch, entry] of Object.entries(batches)) {
           next[unitKey][Number(batch)] =
-            entry.state !== "broadcast"
+            entry.state === "executed"
               ? entry
               : await withFrozenToolchain(async () => {
                   const spent = await prover.nullifiersSpent(entry.nullifiers)
                   if (spent) return { ...entry, state: "executed" as const }
+                  if (entry.state === "stale") return entry
                   if (finalized >= entry.broadcastAtL2Block) {
                     console.log(
                       `[MigrationExit] ${unitKey} batch ${batch} went stale (payload no longer served) — rebuildable`,

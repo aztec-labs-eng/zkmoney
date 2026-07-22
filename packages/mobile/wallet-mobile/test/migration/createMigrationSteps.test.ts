@@ -15,7 +15,9 @@ import {
   advanceMigration,
   clearGenerationStacks,
   getGenerationStack,
+  MAX_DEPOSIT_ATTEMPTS,
   newMigrationRecord,
+  retryMigrationRecord,
   type MigrationRecord,
 } from "@obsidion/front-core"
 import {
@@ -112,6 +114,54 @@ function steps(
 
 const rec = () => newMigrationRecord("m1", FROZEN_VERSION, 0)
 
+/**
+ * Stateful prover fake for the multi-unit shape: a unit lands once its operation is broadcast,
+ * `unitOutcomes` reflects live landed state (like the runtime's chain reads), and `nextExitPayload`
+ * honours the caller's skip gate — a unit with an operation in flight yields nothing.
+ */
+function unitProver(initial: MobileV4UnitOutcome[], over: Partial<MobileV4Prover> = {}) {
+  const outcomes = initial.map((o) => ({ ...o }))
+  const exited = () => outcomes.filter((o) => o.outcome === "exited")
+  const noteCount = exited().filter((o) => !o.landed).length
+  const nextExitPayload = vi.fn(async (req?: { skipUnitKeys?: string[] }) => {
+    const skip = new Set(req?.skipUnitKeys ?? [])
+    const unit = exited().find((o) => !o.landed && !skip.has(o.key))
+    return unit ? { ...PAYLOAD, unitKey: unit.key, amount: unit.amount } : null
+  })
+  const broadcastOperation = vi.fn(async (payload: typeof PAYLOAD) => {
+    const unit = outcomes.find((o) => o.key === payload.unitKey)
+    if (unit) unit.landed = true
+    return {
+      unitKey: payload.unitKey,
+      batch: payload.batch,
+      operationId: OPERATION_ID,
+      broadcastAtL2Block: 1234,
+      nullifiers: payload.nullifiers,
+    }
+  })
+  const buildProof = vi.fn(async () => ({
+    amount: 70n,
+    proof: new Uint8Array([0xab]),
+    nullifiers: [{ toString: () => "0x" + "66".repeat(32) }],
+    signature: { toString: () => "0x" + "88".repeat(65) },
+  }))
+  const prover = mockProver({
+    enumerateFrozenNotes: async () => ({
+      noteCount,
+      totalAmount: exited()
+        .filter((o) => !o.landed)
+        .reduce((s, o) => s + BigInt(o.amount), 0n)
+        .toString(),
+    }),
+    unitOutcomes: async () => outcomes.map((o) => ({ ...o })),
+    withdrawalLanded: async () => exited().length > 0 && exited().every((o) => o.landed),
+    nextExitPayload,
+    buildProof,
+    ...over,
+  })
+  return { prover, broadcastOperation, nextExitPayload, buildProof, outcomes }
+}
+
 registerGenerationToolchain(FROZEN_VERSION, () => ({ simulator: {}, prover: {} }) as never)
 
 describe("createMigrationSteps", () => {
@@ -121,7 +171,7 @@ describe("createMigrationSteps", () => {
     let proof: ExitBundleResult | undefined
     const s = steps({}, (r) => (proof = r))
     const out = await s.buildExit(rec())
-    expect(out).toEqual({ amount: "500", freezeBlock: 99 })
+    expect(out).toEqual({ amount: "500", freezeBlock: 99, residuals: [], depositAttempts: {} })
     expect(getGenerationStack(FROZEN_VERSION).rollupVersion).toBe(FROZEN_VERSION)
     expect(proof?.type).toBe("exit-result")
     expect(proof?.amount).toBe("500")
@@ -141,12 +191,14 @@ describe("createMigrationSteps", () => {
     expect(() => getGenerationStack(424242)).toThrow(/No GenerationStack registered/)
   })
 
-  // AE1: a landed refund short-circuits the non-idempotent submit even though the refundable set
-  // is empty. Driven through the REAL flow (advanceMigration) so it exercises the landed→skip gate
-  // in migrationFlow, not just the (structurally submit-free) withdrawalLanded step.
-  it("withdrawalLanded true → advanceMigration builds no payload (AE1)", async () => {
-    const nextExitPayload = vi.fn(async () => null)
+  // AE1: the submit seam checks chain spentness and returns no payload for a landed refund, then
+  // the aggregate reconcile advances the flow. No operation reaches the broadcaster.
+  it("landed refund → submit seam yields no payload before aggregate reconcile (AE1)", async () => {
+    const unitLanded = vi.fn(async () => true)
+    const nextExitPayload = vi.fn(async () => ((await unitLanded()) ? null : PAYLOAD))
+    const broadcastOperation = vi.fn(defaultBroadcast)
     const s = steps({
+      broadcastOperation,
       prover: mockProver({ withdrawalLanded: async () => true, nextExitPayload }),
     })
     const final = await advanceMigration(
@@ -155,7 +207,9 @@ describe("createMigrationSteps", () => {
       async () => {},
       () => 0,
     )
-    expect(nextExitPayload).not.toHaveBeenCalled()
+    expect(nextExitPayload).toHaveBeenCalledTimes(1)
+    expect(unitLanded).toHaveBeenCalledTimes(1)
+    expect(broadcastOperation).not.toHaveBeenCalled()
     expect(final.phase).toBe("done")
   })
 
@@ -174,6 +228,94 @@ describe("createMigrationSteps", () => {
         nullifiers: PAYLOAD.nullifiers,
         state: "broadcast",
       },
+    })
+  })
+
+  it("late execution skips the stale rebuild and permits the next slice", async () => {
+    const staleNullifiers = ["0x" + "11".repeat(32)]
+    let landed = false
+    const nullifiersSpent = vi.fn(async (nullifiers: string[]) => nullifiers === staleNullifiers)
+    const nextExitPayload = vi.fn(
+      async (request?: { rebuild?: unknown; skipUnitKeys?: string[] }) => {
+        if (request?.rebuild) throw new Error("spent stale batch must not rebuild")
+        return { ...PAYLOAD, batch: 1 }
+      },
+    )
+    const broadcastOperation = vi.fn(async (payload: typeof PAYLOAD) => {
+      landed = true
+      return defaultBroadcast(payload)
+    })
+    const s = steps({
+      broadcastOperation,
+      prover: mockProver({
+        nullifiersSpent,
+        nextExitPayload,
+        unitOutcomes: async () => [accountOutcome({ landed })],
+        withdrawalLanded: async () => landed,
+      }),
+    })
+    const stale: MigrationRecord = {
+      ...rec(),
+      phase: "withdrawing",
+      amount: "500",
+      freezeBlock: 99,
+      operations: {
+        account: {
+          0: {
+            operationId: OPERATION_ID,
+            broadcastAtL2Block: 1234,
+            nullifiers: staleNullifiers,
+            state: "stale",
+          },
+        },
+      },
+    }
+
+    await expect(s.reconcileOperations(stale)).resolves.toMatchObject({
+      account: { 0: { state: "executed" } },
+    })
+    const final = await advanceMigration(stale, s, async () => {}, () => 0)
+
+    expect(final.phase).toBe("done")
+    expect(nullifiersSpent).toHaveBeenCalledWith(staleNullifiers)
+    expect(nextExitPayload).toHaveBeenCalledTimes(1)
+    expect(nextExitPayload.mock.calls[0]?.[0]?.rebuild).toBeUndefined()
+    expect(broadcastOperation).toHaveBeenCalledTimes(1)
+    expect(final.operations?.account?.[1]?.state).toBe("broadcast")
+  })
+
+  it("rebuilds the first unspent stale batch after skipping a spent stale batch", async () => {
+    const spentNullifiers = ["0x" + "11".repeat(32)]
+    const unspentNullifiers = ["0x" + "22".repeat(32)]
+    const nullifiersSpent = vi.fn(async (nullifiers: string[]) => nullifiers === spentNullifiers)
+    const nextExitPayload = vi.fn(async () => null)
+    const s = steps({ prover: mockProver({ nullifiersSpent, nextExitPayload }) })
+    const record: MigrationRecord = {
+      ...rec(),
+      operations: {
+        account: {
+          0: {
+            operationId: OPERATION_ID,
+            broadcastAtL2Block: 1234,
+            nullifiers: spentNullifiers,
+            state: "stale",
+          },
+        },
+        escrow: {
+          0: {
+            operationId: "0x" + "88".repeat(32),
+            broadcastAtL2Block: 1235,
+            nullifiers: unspentNullifiers,
+            state: "stale",
+          },
+        },
+      },
+    }
+
+    await expect(s.submitWithdrawal(record)).resolves.toEqual({ kind: "none-remaining" })
+    expect(nextExitPayload).toHaveBeenCalledTimes(1)
+    expect(nextExitPayload).toHaveBeenCalledWith({
+      rebuild: { unitKey: "escrow", batch: 0, nullifiers: unspentNullifiers },
     })
   })
 
@@ -276,49 +418,6 @@ describe("createMigrationSteps", () => {
 describe("createMigrationSteps — escrow exit units", () => {
   beforeEach(() => clearGenerationStacks())
 
-  /**
-   * A stateful prover fake for the multi-unit shape: submit lands every exited unit,
-   * unitOutcomes reflects live landed state (like the runtime's chain reads).
-   */
-  function unitProver(initial: MobileV4UnitOutcome[], over: Partial<MobileV4Prover> = {}) {
-    const outcomes = initial.map((o) => ({ ...o }))
-    const exited = () => outcomes.filter((o) => o.outcome === "exited")
-    const noteCount = exited().filter((o) => !o.landed).length
-    // One payload per exited, un-landed unit, honouring the caller's gate exactly as the real
-    // seam does — a unit with an operation in flight yields nothing.
-    const nextExitPayload = vi.fn(async (req?: { skipUnitKeys?: string[] }) => {
-      const skip = new Set(req?.skipUnitKeys ?? [])
-      const unit = exited().find((o) => !o.landed && !skip.has(o.key))
-      return unit ? { ...PAYLOAD, unitKey: unit.key, amount: unit.amount } : null
-    })
-    // Stands in for the executor: the batch lands once its operation is published.
-    const broadcastOperation = vi.fn(async (payload: typeof PAYLOAD) => {
-      const unit = outcomes.find((o) => o.key === payload.unitKey)
-      if (unit) unit.landed = true
-      return {
-        unitKey: payload.unitKey,
-        batch: payload.batch,
-        operationId: OPERATION_ID,
-        broadcastAtL2Block: 1234,
-        nullifiers: payload.nullifiers,
-      }
-    })
-    const prover = mockProver({
-      enumerateFrozenNotes: async () => ({
-        noteCount,
-        totalAmount: exited()
-          .filter((o) => !o.landed)
-          .reduce((s, o) => s + BigInt(o.amount), 0n)
-          .toString(),
-      }),
-      unitOutcomes: async () => outcomes.map((o) => ({ ...o })),
-      withdrawalLanded: async () => exited().length > 0 && exited().every((o) => o.landed),
-      nextExitPayload,
-      ...over,
-    })
-    return { prover, broadcastOperation, nextExitPayload, outcomes }
-  }
-
   const escrow = (key: string, over: Partial<MobileV4UnitOutcome> = {}): MobileV4UnitOutcome => ({
     key,
     kind: "escrow",
@@ -330,11 +429,7 @@ describe("createMigrationSteps — escrow exit units", () => {
 
   // AE1: account 100 + two escrows of 10 — record amount is the raw aggregate "120".
   it("aggregates account + escrow amounts into the record total (AE1)", async () => {
-    const { prover } = unitProver([
-      accountOutcome({ amount: "100" }),
-      escrow("0xa"),
-      escrow("0xb"),
-    ])
+    const { prover } = unitProver([accountOutcome({ amount: "100" }), escrow("0xa"), escrow("0xb")])
     const s = steps({ prover })
     expect((await s.buildExit(rec())).amount).toBe("120")
   })
@@ -411,7 +506,7 @@ describe("createMigrationSteps — escrow exit units", () => {
     })
     const { prover } = unitProver([escrow("0xa", { landed: true })])
     const s = steps({ prover, markMigrated })
-    await expect(s.withdrawalLanded(rec())).resolves.toBe(true)
+    await expect(s.withdrawalLanded(rec())).resolves.toMatchObject({ landed: true })
   })
 
   // Flip-liveness (review finding): a landed escrow row flips even when a sibling unit is
@@ -430,7 +525,7 @@ describe("createMigrationSteps — escrow exit units", () => {
     })
     const s = steps({ prover, markMigrated })
     const landed = await s.withdrawalLanded(rec())
-    expect(landed).toBe(false)
+    expect(landed).toMatchObject({ landed: false })
     // The landed escrow flips; the pending one and the account do not.
     expect(markMigrated.mock.calls.map((c) => c[0])).toEqual(["0xlanded"])
   })
@@ -478,20 +573,326 @@ describe("createMigrationSteps — escrow exit units", () => {
   })
 })
 
+describe("createMigrationSteps — deposit exit units", () => {
+  beforeEach(() => clearGenerationStacks())
+
+  const deposit = (key: string, over: Partial<MobileV4UnitOutcome> = {}): MobileV4UnitOutcome => ({
+    key,
+    kind: "deposit",
+    outcome: "exited",
+    amount: "70",
+    landed: false,
+    ...over,
+  })
+
+  const drive = (s: ReturnType<typeof steps>, record = rec()) =>
+    advanceMigration(
+      record,
+      s,
+      async () => {},
+      () => 0,
+    )
+
+  // an already-claimed deposit is a benign drop — excluded from the amount, run completes.
+  it("already-claimed deposit → done with the deposit excluded from the amount", async () => {
+    const { prover, broadcastOperation } = unitProver([
+      accountOutcome({ amount: "500" }),
+      deposit("0xsipa:5", { outcome: "empty", reason: "already-claimed" }),
+    ])
+    const final = await drive(steps({ prover, broadcastOperation }))
+    expect(final.phase).toBe("done")
+    expect(final.amount).toBe("500")
+  })
+
+  it("an all-benign run still completes at amount 0 (no false full-recovery)", async () => {
+    const { prover, broadcastOperation } = unitProver([
+      deposit("0xsipa:5", { outcome: "empty", reason: "already-claimed" }),
+    ])
+    const final = await drive(steps({ prover, broadcastOperation }))
+    expect(final.phase).toBe("done")
+    expect(final.amount).toBe("0")
+    expect(broadcastOperation).not.toHaveBeenCalled()
+  })
+
+  // a transient deposit terminalizes (retry path) and counts the attempt on the record.
+  it("transient deposit → failed with the attempt counted; retry re-attempts", async () => {
+    const { prover } = unitProver([
+      accountOutcome(),
+      deposit("0xdead:1", { outcome: "empty", reason: "transient" }),
+    ])
+    const s = steps({ prover })
+    const failed = await drive(s)
+    expect(failed.phase).toBe("failed")
+    expect(failed.failedFrom).toBe("exiting")
+    expect(failed.depositAttempts).toEqual({ "0xdead:1": 1 })
+    const retried = await drive(s, retryMigrationRecord(failed))
+    expect(retried.phase).toBe("failed")
+    expect(retried.depositAttempts).toEqual({ "0xdead:1": 2 })
+  })
+
+  // FAIL-CLOSED: anything outside the closed outcome shape terminalizes — never drop, never done.
+  it.each([
+    [{ key: "account", kind: "account", outcome: "partially-exited", amount: "5", landed: false }],
+    [
+      {
+        key: "0xs:1",
+        kind: "deposit",
+        outcome: "empty",
+        reason: "shrug",
+        amount: "5",
+        landed: false,
+      },
+    ],
+    [{ key: "0xs:1", kind: "vault", outcome: "exited", amount: "5", landed: false }],
+    [
+      {
+        key: "0xs:1",
+        kind: "deposit",
+        outcome: "exited",
+        reason: "already-claimed",
+        amount: "5",
+        landed: false,
+      },
+    ],
+    [
+      {
+        key: "account",
+        kind: "account",
+        outcome: "exited",
+        reason: "already-claimed",
+        amount: "5",
+        landed: false,
+      },
+    ],
+  ])("unrecognized outcome shape %j → terminalizes", async (bad) => {
+    const { prover } = unitProver([accountOutcome(), bad as unknown as MobileV4UnitOutcome])
+    const final = await drive(steps({ prover }))
+    expect(final.phase).toBe("failed")
+  })
+
+  // A transient misreported as the only (empty) unit must not complete at amount 0.
+  it("transient-only run terminalizes instead of completing at amount 0", async () => {
+    const { prover } = unitProver([deposit("0xdead:1", { outcome: "empty", reason: "transient" })])
+    const final = await drive(steps({ prover }))
+    expect(final.phase).toBe("failed")
+  })
+
+  // R7 escape: at the bound the deposit converts to a named record residual and the run proceeds.
+  it("deposit at MAX attempts → converts to residual, run completes done-with-residual", async () => {
+    const { prover, broadcastOperation } = unitProver([
+      accountOutcome({ amount: "100" }),
+      deposit("0xdead:1", { outcome: "empty", reason: "transient" }),
+    ])
+    const start = { ...rec(), depositAttempts: { "0xdead:1": MAX_DEPOSIT_ATTEMPTS } }
+    const final = await drive(steps({ prover, broadcastOperation }), start)
+    expect(final.phase).toBe("done")
+    expect(final.amount).toBe("100")
+    expect(final.residuals).toEqual([{ sipaAddress: "0xdead", reason: "max-attempts" }])
+  })
+
+  // Real timing: at enumeration a deposit is unclassified (noteCount counts it), classification
+  // happens during the prove, and an all-masked round throws the realm's sentinel. The host
+  // swallows it and reads the reason from the POST-proof outcomes.
+  const SENTINEL = "v4 exit: no un-landed notes to prove — nothing to exit this round"
+
+  it("prove-first: sentinel throw + post-proof transient increments the attempt", async () => {
+    const prover = mockProver({
+      enumerateFrozenNotes: async () => ({ noteCount: 1, totalAmount: "70" }),
+      buildProof: async () => {
+        throw new Error(SENTINEL)
+      },
+      unitOutcomes: async () => [deposit("0xdead:1", { outcome: "empty", reason: "transient" })],
+    })
+    const final = await drive(steps({ prover }))
+    expect(final.phase).toBe("failed")
+    expect(final.depositAttempts).toEqual({ "0xdead:1": 1 })
+  })
+
+  it("prove-first: sentinel throw + post-proof benign completes at amount 0", async () => {
+    const prover = mockProver({
+      enumerateFrozenNotes: async () => ({ noteCount: 1, totalAmount: "70" }),
+      buildProof: async () => {
+        throw new Error(SENTINEL)
+      },
+      unitOutcomes: async () => [
+        deposit("0xdead:1", { outcome: "empty", reason: "already-claimed" }),
+      ],
+      withdrawalLanded: async () => true,
+    })
+    const final = await drive(steps({ prover }))
+    expect(final.phase).toBe("done")
+    expect(final.amount).toBe("0")
+  })
+
+  it("prove-first: a non-sentinel build error terminalizes, not swallowed", async () => {
+    const prover = mockProver({
+      enumerateFrozenNotes: async () => ({ noteCount: 1, totalAmount: "70" }),
+      buildProof: async () => {
+        throw new Error("enclave connection refused")
+      },
+      unitOutcomes: async () => [accountOutcome()],
+    })
+    const final = await drive(steps({ prover }))
+    expect(final.phase).toBe("failed")
+  })
+
+  // Deposit-only run proves during exiting (deposits fold into noteCount realm-side).
+  it("deposit-only run proves and completes with the deposit amount", async () => {
+    const markMigrated = vi.fn(async () => true)
+    const { prover, buildProof, broadcastOperation } = unitProver([
+      accountOutcome({ outcome: "empty", amount: "0" }),
+      deposit("0xsipa:5"),
+    ])
+    const final = await drive(steps({ prover, broadcastOperation, markMigrated }))
+    expect(final.phase).toBe("done")
+    expect(final.amount).toBe("70")
+    expect(buildProof).toHaveBeenCalled()
+    expect(broadcastOperation).toHaveBeenCalledTimes(1)
+    // R15 regression: deposit units have no row — only escrow units ever flip.
+    expect(markMigrated).not.toHaveBeenCalled()
+  })
+
+  // Enumeration residuals (e.g. missing-message-secret) land on the record, visibly.
+  it("enumeration residuals surface on the done record", async () => {
+    const { prover, broadcastOperation } = unitProver([accountOutcome()])
+    const s = steps({
+      prover,
+      broadcastOperation,
+      getDepositCandidates: async () => ({
+        residuals: [{ sipaAddress: "0xres", reason: "missing-message-secret" }],
+      }),
+    })
+    const final = await drive(s)
+    expect(final.phase).toBe("done")
+    expect(final.residuals).toEqual([{ sipaAddress: "0xres", reason: "missing-message-secret" }])
+  })
+
+  // The bounded-attempts escape must be reachable from every phase that reads unit outcomes,
+  // including `withdrawing`: a transient there patches the record so its attempt count moves.
+  it("transient deposit at withdrawing counts the attempt and escapes at the bound", async () => {
+    const { prover } = unitProver([
+      accountOutcome({ landed: true }),
+      deposit("0xdead:1", { outcome: "empty", reason: "transient" }),
+    ])
+    const s = steps({ prover })
+    const resumed: MigrationRecord = {
+      ...rec(),
+      phase: "withdrawing",
+      amount: "500",
+      freezeBlock: 99,
+    }
+    let r = await drive(s, resumed)
+    expect(r.phase).toBe("failed")
+    expect(r.failedFrom).toBe("withdrawing")
+    expect(r.depositAttempts).toEqual({ "0xdead:1": 1 })
+
+    for (let n = 2; n <= MAX_DEPOSIT_ATTEMPTS; n++) {
+      r = await drive(s, retryMigrationRecord(r))
+      expect(r.phase).toBe("failed")
+      expect(r.depositAttempts).toEqual({ "0xdead:1": n })
+    }
+    // At the bound the transient is escaped, so the landed account walks the record to done —
+    // carrying a residual that names the written-off deposit. `buildExit` is the only other site
+    // that writes residuals and it never runs again on this path, so without the reconcile
+    // carrying it the record would reach done silently claiming full recovery.
+    const escaped = await drive(s, retryMigrationRecord(r))
+    expect(escaped.phase).toBe("done")
+    expect(escaped.residuals).toEqual([{ sipaAddress: "0xdead", reason: "max-attempts" }])
+    // Idempotent: the reconcile runs on every withdrawing pass, and attempt counts never reset.
+    const again = await s.withdrawalLanded(escaped)
+    expect(again).toMatchObject({
+      residuals: [{ sipaAddress: "0xdead", reason: "max-attempts" }],
+      depositAttempts: { "0xdead:1": MAX_DEPOSIT_ATTEMPTS },
+    })
+  })
+
+  it("retry attempts a transient deposit before terminalizing the new failure", async () => {
+    const staleNullifiers = ["0x" + "22".repeat(32)]
+    const events: string[] = []
+    let transient = true
+    const nextExitPayload = vi.fn(async () => {
+      events.push("clear-old-mask")
+      transient = false
+      events.push("build-attempt")
+      transient = true
+      return null
+    })
+    const broadcastOperation = vi.fn(defaultBroadcast)
+    const prover = mockProver({
+      unitOutcomes: async () => {
+        events.push("reconcile")
+        return [
+          deposit("0xdead:1", {
+            outcome: transient ? "empty" : "exited",
+            reason: transient ? "transient" : undefined,
+          }),
+        ]
+      },
+      withdrawalLanded: async () => false,
+      nullifiersSpent: async (nullifiers) => nullifiers === staleNullifiers,
+      nextExitPayload,
+    })
+    const resumed: MigrationRecord = {
+      ...rec(),
+      phase: "withdrawing",
+      amount: "70",
+      freezeBlock: 99,
+      depositAttempts: { "0xdead:1": 1 },
+      operations: {
+        account: {
+          0: {
+            operationId: OPERATION_ID,
+            broadcastAtL2Block: 1234,
+            nullifiers: staleNullifiers,
+            state: "stale",
+          },
+        },
+      },
+    }
+
+    const final = await drive(steps({ prover, broadcastOperation }), resumed)
+
+    expect(nextExitPayload).toHaveBeenCalledTimes(1)
+    expect(events).toEqual(["clear-old-mask", "build-attempt", "reconcile"])
+    expect(broadcastOperation).not.toHaveBeenCalled()
+    expect(final.phase).toBe("failed")
+    expect(final.failedFrom).toBe("withdrawing")
+    expect(final.depositAttempts).toEqual({ "0xdead:1": 2 })
+  })
+
+  // Resume at withdrawing with the deposit already landed: no re-submit, no flip, walks to done.
+  it("landed deposit resume walks through withdrawing without re-submitting", async () => {
+    const markMigrated = vi.fn(async () => true)
+    const { prover, broadcastOperation } = unitProver([deposit("0xsipa:5", { landed: true })])
+    const resumed: MigrationRecord = {
+      ...rec(),
+      phase: "withdrawing",
+      amount: "70",
+      freezeBlock: 99,
+    }
+    const final = await drive(steps({ prover, broadcastOperation, markMigrated }), resumed)
+    expect(final.phase).toBe("done")
+    expect(broadcastOperation).not.toHaveBeenCalled()
+    expect(markMigrated).not.toHaveBeenCalled()
+  })
+})
+
 describe("humanizeEscrowError", () => {
   it("rewrites a runtime escrow failure with the row's human label", async () => {
     const out = await humanizeEscrowError(
       "v4 exit: paylink 0x12345678…: parse failed",
       async () => "to bob ($25)",
     )
-    expect(out).toBe("Couldn't migrate the paylink to bob ($25). Tap retry to try again. (0x12345678…)")
+    expect(out).toBe(
+      "Couldn't migrate the paylink to bob ($25). Tap retry to try again. (0x12345678…)",
+    )
   })
 
   it("passes non-escrow errors and unknown rows through verbatim", async () => {
     expect(await humanizeEscrowError("rpc down", async () => "to bob")).toBe("rpc down")
-    expect(
-      await humanizeEscrowError("v4 exit: paylink 0x12345678…: boom", async () => null),
-    ).toBe("v4 exit: paylink 0x12345678…: boom")
+    expect(await humanizeEscrowError("v4 exit: paylink 0x12345678…: boom", async () => null)).toBe(
+      "v4 exit: paylink 0x12345678…: boom",
+    )
     expect(await humanizeEscrowError("v4 exit: paylink 0x12345678…: boom", undefined)).toBe(
       "v4 exit: paylink 0x12345678…: boom",
     )

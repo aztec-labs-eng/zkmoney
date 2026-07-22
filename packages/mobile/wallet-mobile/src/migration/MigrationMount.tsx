@@ -25,6 +25,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react"
 import type { GenerationManifestEntry, NetworkType, OxideEnvTuple } from "@obsidion/core/types"
 import { GENERATIONS, Network } from "@obsidion/core/constants"
 import {
+  SIPADepositStore,
   TestAlphaAuthService,
   TransactionStorage,
   eligibleEscrowRows,
@@ -58,6 +59,7 @@ import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple
 import { broadcastExitOperation } from "./broadcastExitOperation"
 import { useMigrationDetection } from "./useMigrationDetection"
 import { createMigrationSteps } from "./createMigrationSteps"
+import { makeDepositExitEnumeration, memoizeDepositExitEnumeration } from "./depositExitDeps"
 import { buildExitBundleRequest } from "./buildExitRequest"
 import { makeReclaimViaSipaDeps } from "./reclaimDeps"
 import { makeDeviceV4Prover, restoreCanonicalToolchain } from "./mobileV4Prover"
@@ -192,6 +194,22 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         return `${to}${amount}`
       }
 
+      // Swept-deposit exit units: one enumeration source feeds the prover (candidates,
+      // resolved at boot) and the step layer (residuals onto the record) — attempt-scoped
+      // memo, so both read the SAME enumeration within an attempt; beforeExit invalidates
+      // so a retry re-enumerates.
+      const depositEnumeration =
+        frozen.portalAddress && frozen.nodeUrl
+          ? memoizeDepositExitEnumeration(
+              makeDepositExitEnumeration({
+                frozenNodeUrl: toDeviceUrl(frozen.nodeUrl),
+                frozenPortalAddress: frozen.portalAddress,
+                publicClient,
+                store: SIPADepositStore.get(asyncStorageAdapter),
+              }),
+            )
+          : undefined
+
       const { prover, getRequestInputs } = makeDeviceV4Prover({
         frozen,
         networkName,
@@ -211,14 +229,15 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
           useLocalArtifactForToken: USE_LOCAL_ARTIFACT_FOR_TOKEN,
           addressRegistryURL: frozen.services?.addressRegistry
             ? toDeviceUrl(
-                `${frozen.services.addressRegistry}/addresses/${frozen.contractServiceVersion ?? "0.0.2"}.json`,
+                `${frozen.services.addressRegistry}/addresses/${
+                  frozen.contractServiceVersion ?? "0.0.2"
+                }.json`,
               )
             : undefined,
         },
         // Remote networks read the frozen v4 tuple from the shipped dual-band oxide
         // manifest; sandbox keeps the frozen registry's /oxide/sandbox.json fallback.
-        frozenManifestUrl:
-          NETWORK === Network.SANDBOX ? undefined : OXIDE_ENV_OVERRIDE.manifestUrl,
+        frozenManifestUrl: NETWORK === Network.SANDBOX ? undefined : OXIDE_ENV_OVERRIDE.manifestUrl,
         // Anchor-state witnesses are cached the first time they're fetched — the node
         // prunes the freeze block's world state within hours, and the cache lets a
         // later proving run still succeed.
@@ -228,6 +247,9 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         // the canonical rollup); bound into the escape proof. No L1 signer — a relayer executes it.
         resolveL1Recipient: reclaimDeps.resolveOwnSipaAddress,
         getPaylinkDescriptors,
+        ...(depositEnumeration
+          ? { getDepositCandidates: async () => (await depositEnumeration.get()).candidates }
+          : {}),
       })
 
       return createMigrationSteps({
@@ -250,13 +272,16 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
           ),
         // Re-assert the frozen generation's ambient native selectors — a prior
         // exit's afterExit restored the canonical ones (side-effect-only; cheap).
+        // Also starts a fresh enumeration attempt (retry must re-enumerate).
         // Unlocked: the step already holds the frozen lease around this hook.
         beforeExit: async () => {
+          depositEnumeration?.invalidate()
           await bindGenerationToolchainUnlocked(frozen.version)
         },
         afterExit: restoreCanonicalToolchain,
         markMigrated: (rowTxHash) => markPaylinkMigrated(rowTxHash, transactionStorage),
         describePaylink,
+        ...(depositEnumeration ? { getDepositCandidates: depositEnumeration.get } : {}),
       })
     },
     [

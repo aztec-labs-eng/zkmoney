@@ -17,7 +17,7 @@ import type { SIPADepositPhase, SIPADepositRecord } from "./SIPADepositStore"
 export interface RefundDepositL1Reads<TFr> {
   readSweepEvents(
     sipaAddress: string,
-  ): Promise<ReadonlyArray<{ index: bigint; amount: bigint; txHash: string }>>
+  ): Promise<ReadonlyArray<{ index: bigint; amount: bigint; txHash: string; blockNumber?: bigint }>>
   readDepositMessageKey(sweepTxHash: string, inboxIndex: bigint): Promise<TFr | null>
 }
 
@@ -35,6 +35,8 @@ export interface RefundableDeposit<TFr> {
   messageLeafIndex: bigint
   /** Net amount the sweep escrowed in the portal (gross − fee) — what the refund proof must claim. */
   amount: bigint
+  /** The sweep's L1 block, when the reader supplies it — the inbox sibling-path scan anchor. */
+  sweepBlockNumber?: bigint
 }
 
 /**
@@ -42,7 +44,7 @@ export interface RefundableDeposit<TFr> {
  * topped-up SIPA is re-swept without a new broadcast, so a terminal record can still hold
  * unclaimed sweep indexes — the `claimedInboxIndexes` dedup filters the spent ones.
  */
-function isSwept(record: SIPADepositRecord): boolean {
+export function isSweptDepositRecord(record: SIPADepositRecord): boolean {
   const phase: SIPADepositPhase = record.phase
   if (phase === "pendingClaim" || phase === "claimed") return true
   return phase === "sweeping" && !!record.sweepTxHash
@@ -64,6 +66,16 @@ export async function enumerateRefundableDeposits<TFr>(args: {
    * Default (false) keeps the dedup for normal claim-sync callers.
    */
   includeLocallyClaimed?: boolean
+  /**
+   * Rethrow L1 read failures instead of isolating them. Migration-time enumeration must never
+   * present a partial view as complete; claim-sync (default) keeps the per-record isolation.
+   */
+  readErrorsThrow?: boolean
+  /**
+   * Called per sweep whose L1 message key reads back null — the deposit is real but unprovable
+   * from here. Lets migration-time callers name it instead of dropping it.
+   */
+  onUnreadableMessageKey?: (sipaAddress: string) => void
 }): Promise<RefundableDeposit<TFr>[]> {
   const recipient = args.recipientL2Address.toLowerCase()
   const out: RefundableDeposit<TFr>[] = []
@@ -74,7 +86,7 @@ export async function enumerateRefundableDeposits<TFr>(args: {
     // strand value — a sweep-in-flight or un-advanced record is still refundable if L1 shows a
     // Sweep — so skip it and let readSweepEvents (below) be the authority. messageSecret is a real
     // proof input, so it stays required in both modes.
-    if (!args.includeLocallyClaimed && !isSwept(record)) continue
+    if (!args.includeLocallyClaimed && !isSweptDepositRecord(record)) continue
     if (!record.messageSecret) continue
 
     // Read-sweeps → dedup-vs-claimedInboxIndexes → read-message-key mirrors the claim path in
@@ -83,7 +95,8 @@ export async function enumerateRefundableDeposits<TFr>(args: {
     let sweeps: Awaited<ReturnType<RefundDepositL1Reads<TFr>["readSweepEvents"]>>
     try {
       sweeps = await args.l1Reads.readSweepEvents(record.sipaAddress)
-    } catch {
+    } catch (err) {
+      if (args.readErrorsThrow) throw err
       continue
     }
     const claimed = new Set(args.includeLocallyClaimed ? [] : (record.claimedInboxIndexes ?? []))
@@ -92,10 +105,14 @@ export async function enumerateRefundableDeposits<TFr>(args: {
       let messageKey: TFr | null
       try {
         messageKey = await args.l1Reads.readDepositMessageKey(sweep.txHash, sweep.index)
-      } catch {
+      } catch (err) {
+        if (args.readErrorsThrow) throw err
         continue
       }
-      if (messageKey === null) continue
+      if (messageKey === null) {
+        args.onUnreadableMessageKey?.(record.sipaAddress)
+        continue
+      }
       out.push({
         sipaAddress: record.sipaAddress,
         l2Recipient: record.recipientL2Address,
@@ -103,6 +120,7 @@ export async function enumerateRefundableDeposits<TFr>(args: {
         messageKey,
         messageLeafIndex: sweep.index,
         amount: sweep.amount,
+        sweepBlockNumber: sweep.blockNumber,
       })
     }
   }

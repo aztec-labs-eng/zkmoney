@@ -12,7 +12,7 @@
  * broadcast receipt would prove only that we published something.
  */
 import { describe, it, expect, beforeAll } from "vitest"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { createPublicClient, http, type Address } from "viem"
 import { foundry } from "viem/chains"
 import { EthAddress } from "@aztec/foundation/eth-address"
@@ -63,6 +63,15 @@ describe.runIf(BROADCAST && !!HANDOFF)("v4 exit — broadcast + relayer executio
           payoutToken: EthAddress.fromString(op.payoutToken),
           calldata: Buffer.from(op.calldata.replace(/^0x/, ""), "hex"),
         })),
+      )
+
+      // Point of no return: the operations are published, so the phase is no longer repeatable —
+      // its opening "nothing has moved yet" check would fail on a re-run. Mark before asserting
+      // anything downstream. The recipient's balance can't serve as the marker: the later reclaim
+      // phase deposits it into the v5 portal and drains the recipient back to zero.
+      writeFileSync(
+        HANDOFF!,
+        JSON.stringify({ ...handoff, broadcastExecutedAt: new Date().toISOString() }, null, 2),
       )
 
       // Now wait on the relayer. A timeout here is the liveness failure the design accepts, so it

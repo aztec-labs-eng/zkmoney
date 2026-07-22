@@ -23,6 +23,7 @@ import { GENERATIONS } from "@obsidion/core/constants"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { generationStorePrefix } from "@obsidion/front-core"
+import type { V4DepositCandidateDescriptor, V4PaylinkDescriptor } from "@obsidion/sdk-mobile-v4"
 import type { ExitRequestInputs } from "./buildExitRequest"
 import type { MobileV4Prover } from "./v4StackDeps"
 import { bindGenerationToolchainUnlocked } from "../platform/generationToolchain"
@@ -74,12 +75,14 @@ export interface DeviceV4ProverDeps {
   resolveL1Recipient: () => Promise<string>
   /**
    * Stored paylink rows to exit as escrow units (decode-gated via eligibleEscrowRows).
-   * Resolved at boot so a retry re-reads the live rows. The descriptor strings carry
-   * spendable secrets — never logged; the runtime identifies units by txHash only.
+   * Resolved at boot so a retry re-reads the live rows.
    */
-  getPaylinkDescriptors?: () => Promise<
-    Array<{ link: string; taggingSecret: string; txHash: string }>
-  >
+  getPaylinkDescriptors?: () => Promise<V4PaylinkDescriptor[]>
+  /**
+   * Swept-deposit exit candidates (front-core's enumerateDepositExitCandidates over the
+   * frozen portal). Resolved at boot so a retry re-reads live records.
+   */
+  getDepositCandidates?: () => Promise<V4DepositCandidateDescriptor[]>
 }
 
 export interface BootedRuntime {
@@ -140,15 +143,18 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     throw new Error("v4 exit: auth provider unavailable")
   }
 
-  const [{ simulator, prover }, enclaveUrl, paylinkDescriptors] = await Promise.all([
-    // Unlocked: boot runs inside the caller's frozen lease, and re-acquiring would hang on the
-    // first migration of a session, before any proof is built.
-    Promise.resolve(bindGenerationToolchainUnlocked(deps.frozen.version)),
-    fetchFrozenEnclaveUrl(deps),
-    deps.getPaylinkDescriptors?.() ?? Promise.resolve([]),
-  ])
+  const [{ simulator, prover }, enclaveUrl, paylinkDescriptors, depositCandidates] =
+    await Promise.all([
+      // Unlocked: boot runs inside the caller's frozen lease, and re-acquiring would hang on the
+      // first migration of a session, before any proof is built.
+      Promise.resolve(bindGenerationToolchainUnlocked(deps.frozen.version)),
+      fetchFrozenEnclaveUrl(deps),
+      deps.getPaylinkDescriptors?.() ?? Promise.resolve([]),
+      deps.getDepositCandidates?.() ?? Promise.resolve([]),
+    ])
   console.log(
-    `[v4exit] toolchain bound (AMBIENT now v4); enclaveUrl=${enclaveUrl}; ${paylinkDescriptors.length} paylink escrow descriptor(s)`,
+    `[v4exit] toolchain bound (AMBIENT now v4); enclaveUrl=${enclaveUrl}; ` +
+      `${paylinkDescriptors.length} paylink escrow descriptor(s), ${depositCandidates.length} deposit candidate(s)`,
   )
 
   const dataDirectory = generationStorePrefix(deps.frozen.version, deps.networkName)
@@ -181,6 +187,7 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     // storage from it (shared mobile storage caches the canonical addresses).
     contractServiceVersion: deps.frozen.contractServiceVersion ?? "0.0.2",
     paylinkDescriptors,
+    depositCandidates,
   })
 
   console.log(

@@ -14,6 +14,7 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { L1_RPC_URL } from "@obsidion/core/constants"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import { P256PublicKey } from "@oxide/oxide-lib/encryption.js"
 import { createPublicClient, createWalletClient, http } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
@@ -87,15 +88,35 @@ export async function setupHarnessWallet(opts: {
 }
 
 /**
+ * P-256 enclave-encryption keypair derived from a persisted 32-byte seed (HPKE DeriveKeyPair).
+ * The seed registers this public key on the portal's TEE binding; the exit's in-process enclave
+ * re-derives the private half so `RemoteTeeSigner`'s HPKE-sealed RPCs open. `@hpke/core` is
+ * imported lazily — it is only installed in the v4 snapshot realm, and only v4-realm specs call
+ * this (the root-tree specs merely import this module).
+ */
+export async function deriveEnclaveEncryptionKeypair(
+  seed: Buffer,
+): Promise<{ publicKey: P256PublicKey; privateKey: unknown }> {
+  const { DhkemP256HkdfSha256 } = (await import("@hpke/core")) as any
+  const kem = new DhkemP256HkdfSha256()
+  const kp = await kem.deriveKeyPair(Uint8Array.from(seed).buffer)
+  const rawPub = Buffer.from(await kem.serializePublicKey(kp.publicKey))
+  return { publicKey: P256PublicKey.fromSec1Uncompressed(rawPub), privateKey: kp.privateKey }
+}
+
+/**
  * `tryDeploySandboxTeePortalStack` with the relayer key parameterized and (on trees whose
  * `deploySandboxOxidePortalStack` supports it) an existing underlying ERC20 reused
- * instead of a fresh test-token deploy.
+ * instead of a fresh test-token deploy. `encryptionPublicKey` overrides the signer's
+ * placeholder P-256 key in the attestation fixture (LocalTeeSigner publishes zeros, which a
+ * `RemoteTeeSigner` cannot seal to).
  */
 export async function deployHarnessTeePortalStack(
   node: AztecNode,
   teeSigner: LocalTeeSigner,
   relayerPrivateKey: Hex,
   existingTestToken?: Address,
+  encryptionPublicKey?: P256PublicKey,
 ): Promise<SandboxTeePortalStack> {
   const httpUrl = L1_RPC_URL.LOCAL
   const nodeInfo = await node.getNodeInfo()
@@ -125,7 +146,7 @@ export async function deployHarnessTeePortalStack(
       pubKeyX: teeSigner.publicKey.x,
       pubKeyY: teeSigner.publicKey.y,
       ethAddress: teeSigner.ethAddress,
-      encryptionPublicKey: teeSigner.encryptionPublicKey,
+      encryptionPublicKey: encryptionPublicKey ?? teeSigner.encryptionPublicKey,
     },
     {
       relayerPrivateKey,

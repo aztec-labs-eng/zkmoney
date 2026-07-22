@@ -99,6 +99,11 @@ export default defineConfig({
       // for pure-JS paths. Keep unit tests independent from bb-rn's generated
       // `dest/` and native Nitro bridge.
       "@aztec/bb.js": path.resolve(__dirname, "./test/shims/aztecBbJs.ts"),
+      // Same missing-`dest/` story as bb.js: the acvm/noirc RN forks ship only
+      // a `./dest` entry the mobile CI runner never builds. Shim so the resolver
+      // is satisfied; tests needing real behavior `vi.mock` the package.
+      "@aztec/noir-acvm_js": path.resolve(__dirname, "./test/shims/aztecNoirAcvm.ts"),
+      "@aztec/noir-noirc_abi": path.resolve(__dirname, "./test/shims/aztecNoirNoircAbi.ts"),
       "@obsidion/react-native-keys": path.resolve(
         __dirname,
         "./test/shims/reactNativeKeys.ts",

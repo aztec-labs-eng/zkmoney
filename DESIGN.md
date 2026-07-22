@@ -831,7 +831,7 @@ deps so no `@aztec/*` types cross the boundary (the v4 deps are constructed mobi
 `sdk-mobile-v4`). `MigrationService` also treats the portal wrapper structurally: the v4 exit path
 receives the frozen portal from the caller instead of importing the current v5 wrapper at module load,
 and reclaim-side portal construction resolves the constructor from whichever oxide package is active.
-`MigrationService` carries four exit flavors: the account's own notes (`exitFrozenNotesToL1`), unclaimed
+`MigrationService` carries four exit flavors: the account's own notes (`buildExitProof`), unclaimed
 paylink escrows (`exitPaylinkEscrow`, injected owner/resolver/notes), swept-but-never-claimed
 deposits (`exitFrozenDeposit` — a deposit that never became a PXE note is invisible to both note
 enumerators; its refund proof shows the L1→L2 message in the freeze archive's message tree AND its claim
@@ -848,6 +848,7 @@ from L2 broadcaster notes, which may sit in unproven blocks exactly when the por
 classify frozen-deposit vs unprocessed-deposit eligibility (that needs the freeze archive), so its
 output is a superset — classification is ATTEMPT-BASED (`exitDepositWithFallback`): try frozen first, fall back to
 unprocessed only on the exact message-membership-witness failure, mirroring oxide's own epoch-proof race fallback.
+Both deposit avenues split build from submit (`buildDepositRefundProof` / `buildUnprocessedRefundProof` / `buildDepositExitWithFallback` — proof material only, no L1 writes), and proof-build failures classify through `DepositExitError` (`reason: "already-claimed" | "transient"`; the message is a fixed sanitized string, the raw error only on `cause`). `already-claimed` is a permanent write-off, so it demands positive evidence: the oxide message shape alone is never enough — the claim nullifier must be confirmed present at the freeze anchor, and an unconfirmed or failed check stays `transient` so the deposit is retried rather than silently abandoned. The unprocessed flavor's inbox membership path comes from sdk's `buildInboxSiblingPath` — a bounded L1 `MessageSent` scan anchored on the sweep's block. Deposit refunds also need a TEE surface the note path never touches: finalization is co-signed via the frozen enclave's `signFrozenDepositRefundFinalization` / `signUnprocessedDepositRefundFinalization` RPCs, and the dual-rollup e2e proves that round-trip through an in-process enclave behind `RemoteTeeSigner`.
 Migration-time callers additionally opt into the enumerator's `includeLocallyClaimed` mode, which demotes the
 `claimedInboxIndexes` dedup to advisory: at freeze local claim state can lie — a claim consumed only in unproven
 history is erased on-chain, leaving the deposit refundable while the record says claimed. Migration mode likewise drops the local phase gate — a sweep-in-flight or un-advanced record is refundable when the L1 `Sweep` log shows it, so the log read (not the record's phase) is the authority. The dual-rollup e2e stages
@@ -867,13 +868,24 @@ and reports the migratable frozen set; `migrationCtaState` maps that to the prom
 probe failure a distinct re-checkable `unknown` rather than folding it into "nothing to migrate". The
 migration itself is a resumable phase machine (`migrationFlow.ts` — `advanceMigration`) that survives
 a kill across the minutes-long L1 legs: it persists only progress markers (phase, freeze block,
-amount, and a per-`(unitKey, batch)` operation entry — id, broadcast block, nullifiers, state) —
-never portal/recipient/L1-asset (KTD3, re-derived from chain on resume). Double-execution is bounded
-by the on-chain nullifier guard, not by client bookkeeping: two live operations for one batch can
-coexist, and the second reverts in the relayer's own profitability call. A chain reconcile still runs
-before publishing so a resume does not rebroadcast what already landed — that saves a fee, it is not
-what makes the flow safe. Production backs `persist` with the same `RecordStorage` kernel as the bridge
-`WithdrawalStorage`. The `sdk-mobile-v4`-backed v4 exit is proven end-to-end through this seam by the
+amount, the withdrawal tx ref, a per-`(unitKey, batch)` operation entry — id, broadcast block,
+nullifiers, state — plus named deposit residuals and per-deposit-key attempt counts) — never
+portal/recipient/L1-asset (KTD3, re-derived from chain on resume). Double-execution is bounded by the
+on-chain nullifier guard, not by client bookkeeping: two live operations for one batch can coexist, and
+the second reverts in the relayer's own profitability call. A chain reconcile still runs before
+publishing so a resume does not rebroadcast what already landed — that saves a fee, it is not what makes
+the flow safe. Production backs `persist` with the same `RecordStorage` kernel as the bridge
+`WithdrawalStorage`. Frozen swept-deposit units ride the same machine: the host step layer consumes the
+realm's per-unit outcomes FAIL-CLOSED (the frozen realm is integrity-untrusted, so only an exact match to
+the closed kind/outcome/reason enum is consumed — an `empty`/`already-claimed` deposit is the sole benign
+drop, excluded from the amount; anything unrecognized terminalizes for retry, never drop, never done). A
+`transient` deposit failure counts an attempt on the record and terminalizes; at `MAX_DEPOSIT_ATTEMPTS`
+the next run converts that deposit to a named record residual (`{sipaAddress, reason}`) and proceeds —
+done-with-residual is visible on the persisted record, never log-only, and enumeration residuals
+(missing-message-secret, message-key-unreadable) land there the same way — the residual filter ignores local phase exactly as migration-mode candidate enumeration does, so every enumerated record is either a candidate or a named residual. The wiring (`depositExitDeps.ts`) binds front-core's
+`enumerateDepositExitCandidates` over the frozen band's portal + a viem Inbox `MessageSent` reader (inbox
+address from the frozen node's info), and one bound source feeds both seams: candidates → the v4 prover
+boot, the full enumeration → `createMigrationSteps`. Candidates cross the host→realm boundary as hex descriptors (`{sipaAddress, messageSecret, messageKey, messageLeafIndex, amount, inboxSiblingPath}`) on the same `DeviceV4ProverDeps` slot the escrow descriptors ride (`getDepositCandidates`); the exit-bundle envelope is unchanged — each non-benign deposit unit folds into `noteCount` as 1. In-realm, `buildDepositUnit` mirrors the escrow unit: frozen-deposit refund first, unprocessed fallback on the exact membership-witness miss; landed evidence is the pre-proof `computeClaimMessageNullifier` checked against the portal's `isRefundNullifierSpent`. Classification is typed in-realm — the sole benign class is the frozen-avenue claim-nullifier non-inclusion miss (either pin's message wording), everything else transient — and a benign unit reads exactly like an empty one, masked from every landed/submit/aggregate/flip gate. The `sdk-mobile-v4`-backed v4 exit is proven end-to-end through this seam by the
 dual-rollup harness (`run-migration-tests.sh`), which drives the real v4 UltraHonk exit through
 `makeV4GenerationStack`. The mobile surface (`wallet-mobile/src/migration/` — `MigrationFlowProvider`
 + `useMigrationDetection` + `MigrationProgressOverlay`, and the SwiftUI `NativeMigrationPrompt` screen)

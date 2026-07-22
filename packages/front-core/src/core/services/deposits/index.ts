@@ -1,4 +1,5 @@
 export * from "./SIPADepositStore"
 export * from "./depositAmounts"
+export * from "./depositExitCandidates"
 export * from "./refundableDeposits"
 export * from "./sipa"

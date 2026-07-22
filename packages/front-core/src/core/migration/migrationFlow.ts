@@ -13,9 +13,11 @@
 //      third party executes it, so the bound on double-execution is the on-chain
 //      nullifier guard, not client bookkeeping: two live operations for the same
 //      batch can coexist, and the second simply reverts in the executor's own
-//      profitability call. A chain reconcile still runs before publishing so a
-//      resume does not rebroadcast what already landed — that saves a fee, it is
-//      not what makes the flow safe.
+//      profitability call. The submit seam checks chain spentness before it
+//      returns a payload, and the driver reconciles after every submit attempt.
+//      Those checks save a fee; they are not what makes the flow safe.
+
+import type { DepositExitResidual } from "../services/deposits/depositExitCandidates"
 
 export type MigrationPhase =
   | "discovering" // detect the frozen balance; nothing submitted yet
@@ -28,13 +30,32 @@ export type MigrationPhase =
 
 export const MIGRATION_TERMINAL_PHASES: ReadonlySet<MigrationPhase> = new Set(["done", "failed"])
 
+/** Non-benign deposit failures tolerated per deposit key before it converts to a residual. */
+export const MAX_DEPOSIT_ATTEMPTS = 3
+
+/** A deposit that could not be exited, named on the record (done-with-residual, never log-only). */
+export interface MigrationResidual {
+  sipaAddress: string
+  /** Enumeration drops carry their own reason; `max-attempts` is the step layer giving up. */
+  reason: DepositExitResidual["reason"] | "max-attempts"
+}
+
 /**
- * `awaitingExecution` is non-terminal but not self-advancing: the app has published everything it
- * can and the next move belongs to a relayer. `advanceMigration` yields here rather than looping,
- * and the caller re-drives on its own triggers. A driver that spun would burn battery waiting on
- * someone else's transaction.
+ * A step failure that must also patch the persisted record (e.g. incremented deposit
+ * attempt counts) — `advanceMigration` merges `recordPatch` into the failed record.
  */
-export const MIGRATION_RESTING_PHASES: ReadonlySet<MigrationPhase> = new Set(["awaitingExecution"])
+export class MigrationStepError extends Error {
+  readonly recordPatch?: Pick<MigrationRecord, "depositAttempts" | "residuals">
+
+  constructor(
+    message: string,
+    recordPatch?: Pick<MigrationRecord, "depositAttempts" | "residuals">,
+  ) {
+    super(message)
+    this.name = "MigrationStepError"
+    this.recordPatch = recordPatch
+  }
+}
 
 /**
  * `broadcast` — published, awaiting an executor. `executed` — this batch's nullifiers read spent.
@@ -124,26 +145,6 @@ function keepFresh(
   return out
 }
 
-/** Nullifiers the record is still waiting to see spent. */
-export function pendingNullifiers(record: MigrationRecord): string[] {
-  return entriesOf(record)
-    .filter((e) => e.state !== "executed")
-    .flatMap((e) => e.nullifiers)
-}
-
-/**
- * Presentation-only staleness, derived rather than stored — the same shape the withdrawal
- * tracker uses. A wait that exceeds the threshold is shown as delayed, never failed: the
- * operation is still live and a relayer may execute it at any time.
- */
-export function isMigrationDelayed(
-  record: MigrationRecord,
-  thresholdMs: number,
-  now: number,
-): boolean {
-  return record.phase === "awaitingExecution" && now - record.phaseEnteredAt > thresholdMs
-}
-
 /**
  * Persisted migration progress. Deliberately carries only non-security-critical
  * markers — portal / recipient / L1 asset are absent by design.
@@ -176,9 +177,23 @@ export interface MigrationRecord {
   error?: string
   /** The phase that threw (set alongside phase === "failed") — where retry resumes. */
   failedFrom?: MigrationPhase
+  /** Named unrecoverable deposit residuals — visible on a done record. */
+  residuals?: MigrationResidual[]
+  /** Per-deposit-key non-benign failure counts — the bounded-attempts escape. */
+  depositAttempts?: Record<string, number>
   startTime: number
   phaseEnteredAt: number
   endTime?: number
+}
+
+/**
+ * The landed verdict plus any record state the reconcile discovered. `buildExit` is not the only
+ * place a deposit can be written off: a transient first seen after the record left `exiting` runs
+ * its attempt bound here, and this is the channel that names the resulting residual on the record.
+ */
+export interface MigrationLandedResult
+  extends Pick<MigrationRecord, "residuals" | "depositAttempts"> {
+  landed: boolean
 }
 
 /**
@@ -190,19 +205,26 @@ export interface MigrationRecord {
  * `*Landed` reconcilers read chain state for the resume path.
  */
 export interface MigrationSteps {
-  /** Build the escape-door proof; returns the aggregate. Read-only vs L1. */
-  buildExit(record: MigrationRecord): Promise<{ amount: string; freezeBlock: number }>
+  /** Build the escape-door proof; returns the aggregate plus any residual/attempt state. Read-only vs L1. */
+  buildExit(record: MigrationRecord): Promise<{
+    amount: string
+    freezeBlock: number
+    residuals?: MigrationResidual[]
+    depositAttempts?: Record<string, number>
+  }>
   /** Chain check: has the L1 withdrawal for this record already landed? */
-  withdrawalLanded(record: MigrationRecord): Promise<boolean>
+  withdrawalLanded(record: MigrationRecord): Promise<boolean | MigrationLandedResult>
   /**
-   * Broadcast the next not-yet-broadcast payload and return its entry, or report that none
-   * remain. One per invocation so each is independently resumable after a kill.
+   * Check per-unit spentness, then broadcast the next not-yet-broadcast payload and return its
+   * entry, or report that none remain. One per invocation so each is independently resumable
+   * after a kill.
    */
   submitWithdrawal(record: MigrationRecord): Promise<SubmitWithdrawalResult>
   /**
-   * Re-read every `broadcast` entry against chain and return the updated collection: `executed`
+   * Re-read every non-executed entry against chain and return the updated collection: `executed`
    * once this batch's nullifiers read spent, `stale` once the broadcast transaction finalized with
-   * them still unspent. Chain-driven, like every other reconciler here.
+   * them still unspent. Stale entries remain observable for deferred execution. Chain-driven, like
+   * every other reconciler here.
    */
   reconcileOperations(record: MigrationRecord): Promise<ExitOperations>
   /**
@@ -221,8 +243,26 @@ export interface MigrationSteps {
 export type PersistMigration = (record: MigrationRecord) => Promise<void>
 
 /** Fresh record at the start of a migration. `now` is injected for determinism. */
-export function newMigrationRecord(localId: string, rollupVersion: number, now: number): MigrationRecord {
+export function newMigrationRecord(
+  localId: string,
+  rollupVersion: number,
+  now: number,
+): MigrationRecord {
   return { localId, rollupVersion, phase: "discovering", startTime: now, phaseEnteredAt: now }
+}
+
+/** Read the landed verdict, folding any record state the reconcile handed back and persisting it. */
+async function readLanded(
+  record: MigrationRecord,
+  steps: MigrationSteps,
+  persist: PersistMigration,
+): Promise<{ landed: boolean; record: MigrationRecord }> {
+  const out = await steps.withdrawalLanded(record)
+  if (typeof out === "boolean") return { landed: out, record }
+  const { landed, ...patch } = out
+  const next = { ...record, ...patch }
+  await persist(next)
+  return { landed, record: next }
 }
 
 async function enter(
@@ -292,16 +332,25 @@ export async function advanceMigration(
           break
         case "exiting": {
           // Read-only vs L1 until submit — re-running after a kill here is safe.
-          const { amount, freezeBlock } = await steps.buildExit(r)
-          r = await enter({ ...r, amount, freezeBlock }, "withdrawing", persist, clock())
+          const { amount, freezeBlock, residuals, depositAttempts } = await steps.buildExit(r)
+          r = await enter(
+            {
+              ...r,
+              amount,
+              freezeBlock,
+              ...(residuals ? { residuals } : {}),
+              ...(depositAttempts ? { depositAttempts } : {}),
+            },
+            "withdrawing",
+            persist,
+            clock(),
+          )
           break
         }
         case "withdrawing": {
-          // Reconcile first: if everything already landed (a kill mid-broadcast), publish nothing.
-          if (await steps.withdrawalLanded(r)) {
-            r = await enter(r, "reclaiming", persist, clock())
-            break
-          }
+          // Submit before the aggregate reconcile. The submit seam skips chain-landed units, and
+          // this ordering lets a retry clear a per-attempt transient mask and make one real build
+          // attempt before withdrawalLanded may terminalize the newly-observed failure.
           const result = await steps.submitWithdrawal(r)
           if (result.kind === "broadcast-one") {
             // The loop terminates because a broadcast unit is gated out of the next selection.
@@ -321,8 +370,22 @@ export async function advanceMigration(
             r = withExitOperation(r, result.unitKey, result.batch, result.entry)
             await persist(r)
             publishExhausted = false
-            break
           }
+
+          // Reconcile after every attempt, including a successful sibling broadcast: this is the
+          // transient terminalization point, and the operation entry is already durable if one
+          // went live. A fully-landed resume reaches reclaim without publishing because the submit
+          // seam returns none after its per-unit spentness checks.
+          {
+            const landed = await readLanded(r, steps, persist)
+            r = landed.record
+            if (landed.landed) {
+              r = await enter(r, "reclaiming", persist, clock())
+              break
+            }
+          }
+          if (result.kind === "broadcast-one") break
+
           // Everything publishable is published. Rest until a relayer executes it — entering on
           // the FIRST broadcast would park a multi-batch exit with payloads still pending.
           publishExhausted = true
@@ -345,9 +408,13 @@ export async function advanceMigration(
           // A reconcile that moved an entry (executed, or stale and rebuildable) is progress, so
           // the pass may publish again. The guard only bars a SECOND fruitless publish attempt.
           if (JSON.stringify(operations) !== before) publishExhausted = false
-          if (await steps.withdrawalLanded(r)) {
-            r = await enter(r, "reclaiming", persist, clock())
-            break
+          {
+            const landed = await readLanded(r, steps, persist)
+            r = landed.record
+            if (landed.landed) {
+              r = await enter(r, "reclaiming", persist, clock())
+              break
+            }
           }
           // A batch landed but its unit has more slices, or an operation went stale and can be
           // rebuilt: either way there is publishable work again. Anything else rests.
@@ -368,7 +435,13 @@ export async function advanceMigration(
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    r = await enter({ ...r, error: message, failedFrom: r.phase }, "failed", persist, clock())
+    const patch = err instanceof MigrationStepError ? err.recordPatch : undefined
+    r = await enter(
+      { ...r, ...patch, error: message, failedFrom: r.phase },
+      "failed",
+      persist,
+      clock(),
+    )
   }
   return r
 }
