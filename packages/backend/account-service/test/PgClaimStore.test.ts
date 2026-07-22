@@ -146,6 +146,42 @@ describe("PgClaimStore", () => {
     expect(third.kind).toBe("exhausted") // attempts(2) >= cap(2)
   })
 
+  it("an issued claim near its deadline refreshes (fresh nonce/deadline) without consuming an attempt", async () => {
+    const t0 = 7_000_000
+    // Issue a claim with 3600s of life, then come back when only ~100s remain.
+    const res = await store.reserve(params({ freshNonce: 500n, nowSeconds: t0, validityWindowSeconds: 3600 }))
+    if (res.kind !== "reserved") throw new Error("expected reserved")
+    await store.finalize(KEY, NAME, res.nonce, res.deadline, SIG)
+
+    const refresh = await store.reserve(
+      params({
+        freshNonce: 501n,
+        nowSeconds: t0 + 3500,
+        validityWindowSeconds: 3600,
+        refreshThresholdSeconds: 200,
+      }),
+    )
+    expect(refresh.kind).toBe("reserved")
+    if (refresh.kind !== "reserved") throw new Error("expected reserved")
+    expect(refresh.nonce).toBe(501n) // fresh nonce, not a replay
+    expect(refresh.deadline).toBe(BigInt(t0 + 3500 + 3600))
+
+    const attempts = await pool.query("SELECT attempts FROM domain_claims WHERE key_id = $1", [KEY])
+    expect(attempts.rows[0].attempts).toBe(1) // unchanged — refresh is server policy, not a retry
+
+    // With plenty of remaining life the same threshold replays instead.
+    await store.finalize(KEY, NAME, refresh.nonce, refresh.deadline, SIG)
+    const replay = await store.reserve(
+      params({
+        freshNonce: 502n,
+        nowSeconds: t0 + 3600,
+        validityWindowSeconds: 3600,
+        refreshThresholdSeconds: 200,
+      }),
+    )
+    expect(replay.kind).toBe("issued")
+  })
+
   it("a repeat reserve with a different userAddress conflicts (reserved, issued, and expired rows)", async () => {
     // reserved row
     await store.reserve(params({ freshNonce: 400n, userAddress: ADDR_A }))

@@ -23,6 +23,7 @@ import {
 import {
   type PackedUserOperation,
   encodeOxidePaymasterData,
+  getAccountNonce,
   getPaymasterHash,
   getUser,
   getUserOpHash,
@@ -31,6 +32,7 @@ import {
 } from "@oxide/l1-contracts"
 
 import { ENTRYPOINT } from "../../clients.js"
+import { GRANT_DEADLINE_MARGIN_SECONDS } from "../../config.js"
 import { HttpError } from "../../httpError.js"
 import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore } from "../../stores/PgClaimStore.js"
@@ -38,6 +40,25 @@ import { opAllowlist } from "../opAllowlist.js"
 import type { PaymasterConfig } from "./config.js"
 
 const ZERO_NAME_HASH = `0x${"0".repeat(64)}` as Hex
+
+/** A capped grant shorter than this is useless — refuse and have the client refresh the claim. */
+export const GRANT_MIN_WINDOW_SECONDS = 900
+
+/**
+ * Per-op R6b: a grant must die before the op's embedded NameClaim deadline (the Registry checks
+ * it at execution, where a revert still charges the paymaster). Returns the validity window to
+ * grant, or null when the remaining deadline is too short for a usable grant.
+ */
+export function capGrantWindowSeconds(
+  nowSeconds: number,
+  windowSeconds: number,
+  domainDeadline: bigint | null,
+): number | null {
+  if (domainDeadline === null) return windowSeconds
+  const cap = Number(domainDeadline) - GRANT_DEADLINE_MARGIN_SECONDS - nowSeconds
+  if (cap < GRANT_MIN_WINDOW_SECONDS) return null
+  return Math.min(windowSeconds, cap)
+}
 
 export interface SponsorInput {
   keyId: string
@@ -173,8 +194,36 @@ export class PaymasterService {
     // fingerprint commits to gasFees, so a raised floor would otherwise 409-wedge an in-flight
     // registration against its own grant until expiry. The read-only peek keeps the check ahead
     // of reserve (a post-reserve reject would strand a leased row for the lease window).
-    const wouldReplay = await this.claims.hasLiveSponsorshipGrant(keyId, nameHash, fingerprint, nowSeconds)
+    const live = await this.claims.getLiveSponsorship(keyId, nameHash, nowSeconds)
+    const wouldReplay =
+      live?.fingerprint != null && live.fingerprint.toLowerCase() === fingerprint.toLowerCase()
     if (!wouldReplay) this.assertGasFeesMeetFloor(userOp)
+
+    // Consumed-nonce proof: EntryPoint nonces advance only in mined ops, so a live grant whose
+    // op nonce is below the account's current nonce (a mined-but-execution-failed signup) can
+    // never validate again — a mismatching fingerprint may then reissue instead of wedging on
+    // conflict for the rest of the window. The proven nonce is re-checked against the row inside
+    // the locked reserve, so a concurrent reissue between this peek and the reserve can't let a
+    // stale proof mint a second live grant.
+    let provenConsumedOpNonce: bigint | undefined
+    if (live && !wouldReplay && live.opNonce !== null) {
+      const accountNonce = await getAccountNonce(this.publicClient, ENTRYPOINT, userOp.sender)
+      if (live.opNonce < accountNonce) provenConsumedOpNonce = live.opNonce
+    }
+
+    // Per-op R6b cap. A replay never mints a grant, so the cap applies only to fresh issuance;
+    // every live grant already satisfied it at its own issuance.
+    const effectiveWindowSeconds = capGrantWindowSeconds(
+      nowSeconds,
+      this.config.validityWindowSeconds,
+      probe.domainDeadline,
+    )
+    if (!wouldReplay && effectiveWindowSeconds === null) {
+      throw new HttpError(
+        409,
+        "the name claim is too close to its deadline for a fresh sponsorship — refresh the domain claim first",
+      )
+    }
 
     let reservation
     try {
@@ -184,10 +233,11 @@ export class PaymasterService {
         account: userOp.sender,
         userOpHash: fingerprint,
         nowSeconds,
-        validityWindowSeconds: this.config.validityWindowSeconds,
+        validityWindowSeconds: effectiveWindowSeconds ?? this.config.validityWindowSeconds,
         leaseSeconds: this.config.reservationLeaseSeconds,
         maxAttempts: this.config.maxClaimAttempts,
         quotaPerDevice: this.config.signupQuotaPerDevice,
+        provenConsumedOpNonce,
       })
     } catch {
       throw new HttpError(503, "sponsorship ledger unavailable")
@@ -219,6 +269,7 @@ export class PaymasterService {
         reservation.validUntil,
         signed.userOp.paymasterAndData,
         fingerprint,
+        userOp.nonce,
       )
     } catch {
       throw new HttpError(503, "sponsorship ledger unavailable")

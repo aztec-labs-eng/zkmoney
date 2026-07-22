@@ -90,10 +90,13 @@ function opOf(calls: Call[], over: Partial<PackedUserOperation> = {}): PackedUse
 }
 
 describe("opAllowlist", () => {
-  it("accepts a well-formed userSignup op and extracts the name_hash", () => {
+  it("accepts a well-formed userSignup op and extracts the name_hash + domain deadline", () => {
     const res = opAllowlist(opOf([userSignupCall()]), CONFIG)
     expect(res.ok).toBe(true)
-    if (res.ok) expect(res.nameHash?.toLowerCase()).toBe(NAME_HASH.toLowerCase())
+    if (res.ok) {
+      expect(res.nameHash?.toLowerCase()).toBe(NAME_HASH.toLowerCase())
+      expect(res.domainDeadline).toBe(9_999_999_999n)
+    }
   })
 
   it("rejects a non-execute outer call", () => {
@@ -261,10 +264,13 @@ describe("opAllowlist", () => {
     data: encodeUpdateUserL2Address(`0x${"77".repeat(32)}` as Hex, 1_095_927_382n),
   })
 
-  it("accepts a single updateUserL2Address op and ledgers no name_hash", () => {
+  it("accepts a single updateUserL2Address op and ledgers no name_hash (and no deadline)", () => {
     const res = opAllowlist(opOf([updateL2Call()]), CONFIG)
     expect(res.ok).toBe(true)
-    if (res.ok) expect(res.nameHash).toBeNull()
+    if (res.ok) {
+      expect(res.nameHash).toBeNull()
+      expect(res.domainDeadline).toBeNull()
+    }
   })
 
   it("rejects an updateUserL2Address whose target is not the Registry", () => {

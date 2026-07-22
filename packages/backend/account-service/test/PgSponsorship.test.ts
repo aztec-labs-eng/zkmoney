@@ -141,19 +141,72 @@ describe("PgClaimStore — sponsorship_claims", () => {
     expect(existing.kind).not.toBe("quota_exceeded")
   })
 
-  it("hasLiveSponsorshipGrant matches only an issued, in-window row with the exact fingerprint", async () => {
+  it("getLiveSponsorship exposes only an issued, in-window row (fingerprint + opNonce)", async () => {
     const now = Math.floor(Date.now() / 1000)
 
     // Reserved-only: no grant exists yet.
     const res = await store.reserveSponsorship(params({ nowSeconds: now }))
     if (res.kind !== "reserved") throw new Error("expected reserved")
-    expect(await store.hasLiveSponsorshipGrant(KEY, NAME("11"), FP1, now)).toBe(false)
+    expect(await store.getLiveSponsorship(KEY, NAME("11"), now)).toBeNull()
 
-    await store.finalizeSponsorship(KEY, NAME("11"), res.validUntil, PD, FP1)
-    expect(await store.hasLiveSponsorshipGrant(KEY, NAME("11"), FP1, now)).toBe(true)
-    // A different op's fingerprint is not a replay of this grant.
-    expect(await store.hasLiveSponsorshipGrant(KEY, NAME("11"), FP2, now)).toBe(false)
+    await store.finalizeSponsorship(KEY, NAME("11"), res.validUntil, PD, FP1, 0n)
+    const live = await store.getLiveSponsorship(KEY, NAME("11"), now)
+    expect(live).toEqual({ fingerprint: FP1, opNonce: 0n, validUntil: res.validUntil })
     // Past validUntil the grant is dead — a repeat is a reissue, not a replay.
-    expect(await store.hasLiveSponsorshipGrant(KEY, NAME("11"), FP1, Number(res.validUntil))).toBe(false)
+    expect(await store.getLiveSponsorship(KEY, NAME("11"), Number(res.validUntil))).toBeNull()
+  })
+
+  it("a fingerprint conflict with a consumed stored nonce reissues instead of wedging", async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const res = await store.reserveSponsorship(params({ nowSeconds: now, validityWindowSeconds: 14400 }))
+    if (res.kind !== "reserved") throw new Error("expected reserved")
+    await store.finalizeSponsorship(KEY, NAME("11"), res.validUntil, PD, FP1, 0n)
+
+    // Live grant, different op, nonce still spendable -> conflict (one live burn capability).
+    const wedged = await store.reserveSponsorship(params({ userOpHash: FP2, nowSeconds: now }))
+    expect(wedged.kind).toBe("conflict")
+
+    // The caller proved on-chain that the STORED nonce (0n) is consumed -> reissue, fresh window.
+    const reissued = await store.reserveSponsorship(
+      params({ userOpHash: FP2, nowSeconds: now, provenConsumedOpNonce: 0n }),
+    )
+    expect(reissued.kind).toBe("reserved")
+
+    // The reissue cleared the dead grant's payload; there is no live grant until finalize.
+    expect(await store.getLiveSponsorship(KEY, NAME("11"), now)).toBeNull()
+  })
+
+  it("a stale consumed-nonce proof (row reissued+refinalized) falls back to conflict, not a second grant", async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const res = await store.reserveSponsorship(params({ nowSeconds: now, validityWindowSeconds: 14400 }))
+    if (res.kind !== "reserved") throw new Error("expected reserved")
+    await store.finalizeSponsorship(KEY, NAME("11"), res.validUntil, PD, FP1, 0n)
+
+    // A concurrent request reissued + refinalized the row with a NEW op nonce (1n) between our
+    // peek and reserve. Our proof was against the old nonce (0n).
+    const reissued = await store.reserveSponsorship(
+      params({ userOpHash: FP2, nowSeconds: now, provenConsumedOpNonce: 0n }),
+    )
+    if (reissued.kind !== "reserved") throw new Error("expected reserved")
+    await store.finalizeSponsorship(KEY, NAME("11"), reissued.validUntil, PD, FP2, 1n)
+
+    // A third request carrying the STALE proof (0n) must NOT reissue over the now-live (nonce 1n)
+    // grant — the row no longer holds nonce 0n, so it conflicts.
+    const stale = await store.reserveSponsorship(
+      params({ userOpHash: FP1, nowSeconds: now, provenConsumedOpNonce: 0n }),
+    )
+    expect(stale.kind).toBe("conflict")
+  })
+
+  it("consumed-nonce reissue still caps on maxAttempts", async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const res = await store.reserveSponsorship(params({ nowSeconds: now, maxAttempts: 1 }))
+    if (res.kind !== "reserved") throw new Error("expected reserved")
+    await store.finalizeSponsorship(KEY, NAME("11"), res.validUntil, PD, FP1, 0n)
+
+    const capped = await store.reserveSponsorship(
+      params({ userOpHash: FP2, nowSeconds: now, maxAttempts: 1, provenConsumedOpNonce: 0n }),
+    )
+    expect(capped.kind).toBe("exhausted")
   })
 })

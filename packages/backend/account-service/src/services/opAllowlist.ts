@@ -52,7 +52,14 @@ export interface OpAllowlistConfig {
 }
 
 export type OpAllowlistResult =
-  | { ok: true; nameHash: Hex | null }
+  | {
+      ok: true
+      nameHash: Hex | null
+      /** The userSignup NameClaim deadline (unix seconds); null for update ops. The sponsor caps
+       *  each grant's validUntil against it — the Registry checks it at execution time, where a
+       *  revert still charges the paymaster. */
+      domainDeadline: bigint | null
+    }
   | { ok: false; reason: string }
 
 // ERC-7821 single-batch mode (CALLTYPE_BATCH, EXECTYPE_DEFAULT, no opData) —
@@ -130,10 +137,13 @@ function checkSignupBatch(
     return reject("userSignup target is not the Registry")
   }
   let nameHash: Hex
+  let domainDeadline: bigint
   try {
     const inner = decodeFunctionData({ abi: RegistryAbi, data: signupCall.data })
     const user = inner.args[0] as { nameHash: Hex }
+    const domainAuth = inner.args[1] as { deadline: bigint }
     nameHash = user.nameHash
+    domainDeadline = domainAuth.deadline
   } catch {
     return reject("userSignup calldata is not decodable")
   }
@@ -158,7 +168,7 @@ function checkSignupBatch(
     const setReason = checkSetData(trailing[1], sender)
     if (setReason) return reject(setReason)
   }
-  return { ok: true, nameHash }
+  return { ok: true, nameHash, domainDeadline }
 }
 
 /**
@@ -216,14 +226,17 @@ export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConf
   // address refresh, no nameHash). Both then share the gas + paymaster caps.
   const firstSelector = selectorOf(calls[0].data)
   let nameHash: Hex | null
+  let domainDeadline: bigint | null
   if (firstSelector === USER_SIGNUP_SELECTOR) {
     const result = checkSignupBatch(calls, config.registry, userOp.sender)
     if (!result.ok) return result
     nameHash = result.nameHash
+    domainDeadline = result.domainDeadline
   } else if (firstSelector === UPDATE_L2_ADDRESS_SELECTOR) {
     const reason = checkUpdateL2Address(calls, config.registry)
     if (reason) return reject(reason)
     nameHash = null
+    domainDeadline = null
   } else {
     return reject("first call is neither userSignup nor updateUserL2Address")
   }
@@ -254,5 +267,5 @@ export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConf
   if (pmVerificationGas > config.paymasterVerificationGasLimit) return reject("paymaster verificationGasLimit over cap")
   if (pmPostOpGas > config.paymasterPostOpGasLimit) return reject("paymaster postOpGasLimit over cap")
 
-  return { ok: true, nameHash }
+  return { ok: true, nameHash, domainDeadline }
 }

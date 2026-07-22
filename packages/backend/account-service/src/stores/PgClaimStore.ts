@@ -39,6 +39,12 @@ export interface ReserveParams {
   validityWindowSeconds: number
   leaseSeconds: number
   maxAttempts: number
+  /**
+   * An issued in-window claim with less than this remaining is refreshed (fresh nonce/deadline,
+   * no attempt consumed) instead of replayed, so the sponsor's per-op grant cap always has a
+   * usable deadline to work against. Unset disables refresh.
+   */
+  refreshThresholdSeconds?: number
 }
 
 export interface ReserveSponsorshipParams {
@@ -60,6 +66,13 @@ export interface ReserveSponsorshipParams {
   maxAttempts: number
   /** Per-device distinct-name signup quota (§4.2). */
   quotaPerDevice: number
+  /**
+   * The op nonce PaymasterService proved consumed on-chain (EntryPoint.getNonce) for the grant
+   * it peeked. Honored only if the row STILL holds exactly this nonce inside the locked reserve
+   * transaction — a concurrent reissue+finalize between peek and lock changes op_nonce, so a
+   * stale proof falls back to conflict rather than minting a second live grant.
+   */
+  provenConsumedOpNonce?: bigint
 }
 
 export type ReserveSponsorshipResult =
@@ -72,7 +85,7 @@ export type ReserveSponsorshipResult =
 
 export type FinalizeSponsorshipResult = { kind: "finalized" } | { kind: "superseded" }
 
-type RowDecisionKind = "conflict" | "replay" | "inflight" | "redrive" | "reissue" | "exhausted"
+type RowDecisionKind = "conflict" | "replay" | "refresh" | "inflight" | "redrive" | "reissue" | "exhausted"
 
 interface ExistingRowState {
   subjectMatches: boolean
@@ -82,24 +95,35 @@ interface ExistingRowState {
   attempts: number
   /** Whether an issued+in-window row may be replayed (domain: always; sponsorship: fingerprint match). */
   replayMatches: boolean
+  /**
+   * Domain rows only: an issued in-window claim whose remaining deadline is too short for a
+   * fresh sponsorship grant is refreshed (fresh nonce/deadline) instead of replayed — a server
+   * policy decision, so it does NOT consume an attempt.
+   */
+  refreshEligible: boolean
+  /**
+   * Sponsorship rows only: the stored grant's op nonce is already consumed on-chain, so the old
+   * paymaster signature can never validate again — a mismatching fingerprint may reissue
+   * without minting a second live burn capability.
+   */
+  storedNonceConsumed: boolean
 }
 
 /**
  * The shared existing-row decision. A repeat carrying a different subject can
  * never re-bind onto the original (conflict). An issued+in-window grant replays
  * only when `replayMatches`; a mismatching repeat while it's live is a conflict —
- * a second live grant can't be minted. A live lease means a first attempt is
- * mid-sign (inflight). An abandoned lease with the window still open re-drives the
- * same reservation; anything expired reissues a fresh one; both cap on attempts.
+ * a second live grant can't be minted — unless the stored grant is provably dead
+ * (`storedNonceConsumed`). A live lease means a first attempt is mid-sign
+ * (inflight). An abandoned lease with the window still open re-drives the same
+ * reservation; anything expired reissues a fresh one; both cap on attempts.
  */
 function decideRow(s: ExistingRowState, maxAttempts: number): { kind: RowDecisionKind } {
   if (!s.subjectMatches) return { kind: "conflict" }
   if (s.status === "issued" && s.inWindow) {
-    // A live grant exists. Replay it only for the exact same request; a different
-    // fingerprint (sponsorship: changed nonce/gas/calldata) must NOT mint a second
-    // live grant — the prior paymaster sig can't be revoked, so a second one would
-    // let one device/name burn the deposit twice. Refuse until the window expires.
-    return { kind: s.replayMatches ? "replay" : "conflict" }
+    if (s.replayMatches) return { kind: s.refreshEligible ? "refresh" : "replay" }
+    if (s.storedNonceConsumed) return { kind: s.attempts >= maxAttempts ? "exhausted" : "reissue" }
+    return { kind: "conflict" }
   }
   if (s.status === "reserved" && s.leaseLive) return { kind: "inflight" }
   if (s.status === "reserved" && s.inWindow) {
@@ -193,14 +217,20 @@ export class PgClaimStore {
     const storedNonce = BigInt(row.nonce)
     const storedDeadline = BigInt(row.deadline)
     const nowMs = p.nowSeconds * 1000
+    const inWindow = storedDeadline > BigInt(p.nowSeconds)
     const decision = decideRow(
       {
         subjectMatches: Buffer.compare(row.user_address, hexToBuf(p.userAddress)) === 0,
         status: row.status as "reserved" | "issued",
-        inWindow: storedDeadline > BigInt(p.nowSeconds),
+        inWindow,
         leaseLive: row.lease_expires_at != null && new Date(row.lease_expires_at).getTime() > nowMs,
         attempts: Number(row.attempts),
         replayMatches: true,
+        refreshEligible:
+          p.refreshThresholdSeconds !== undefined &&
+          inWindow &&
+          storedDeadline - BigInt(p.nowSeconds) < BigInt(p.refreshThresholdSeconds),
+        storedNonceConsumed: false,
       },
       p.maxAttempts,
     )
@@ -227,6 +257,23 @@ export class PgClaimStore {
           [p.keyId, hexToBuf(p.nameHash), leaseExpiry],
         )
         return { kind: "reserved", nonce: storedNonce, deadline: storedDeadline }
+      case "refresh":
+        // Server-policy refresh (remaining deadline too short for a fresh grant): fresh
+        // nonce/deadline WITHOUT consuming an attempt — this is not a client retry.
+        await client.query(
+          `UPDATE domain_claims
+             SET nonce = $3, deadline = $4, status = 'reserved', signature = NULL,
+                 lease_expires_at = $5
+           WHERE key_id = $1 AND name_hash = $2`,
+          [
+            p.keyId,
+            hexToBuf(p.nameHash),
+            p.freshNonce.toString(),
+            newDeadline.toString(),
+            leaseExpiry,
+          ],
+        )
+        return { kind: "reserved", nonce: p.freshNonce, deadline: newDeadline }
       case "reissue":
         // Expired (issued-expired or reserved-expired) -> fresh nonce/window.
         await client.query(
@@ -289,7 +336,7 @@ export class PgClaimStore {
       const leaseExpiry = new Date((p.nowSeconds + p.leaseSeconds) * 1000)
 
       const existing = await client.query(
-        `SELECT account, valid_until, status, paymaster_and_data, user_op_hash, attempts, lease_expires_at
+        `SELECT account, valid_until, status, paymaster_and_data, user_op_hash, op_nonce, attempts, lease_expires_at
          FROM sponsorship_claims WHERE key_id = $1 AND name_hash = $2`,
         [p.keyId, hexToBuf(p.nameHash)],
       )
@@ -336,6 +383,7 @@ export class PgClaimStore {
       status: string
       paymaster_and_data: Buffer | null
       user_op_hash: Buffer | null
+      op_nonce: string | null
       attempts: number
       lease_expires_at: Date | string | null
     },
@@ -349,6 +397,13 @@ export class PgClaimStore {
     const fingerprintMatches =
       row.user_op_hash != null && Buffer.compare(row.user_op_hash, hexToBuf(p.userOpHash)) === 0
 
+    // The consumed-nonce proof is trusted only when the row still holds the exact nonce it was
+    // proven against — a concurrent reissue+finalize changes op_nonce, invalidating a stale proof.
+    const storedNonceConsumed =
+      p.provenConsumedOpNonce !== undefined &&
+      row.op_nonce !== null &&
+      BigInt(row.op_nonce) === p.provenConsumedOpNonce
+
     const decision = decideRow(
       {
         subjectMatches: Buffer.compare(row.account, hexToBuf(p.account)) === 0,
@@ -357,6 +412,8 @@ export class PgClaimStore {
         leaseLive: row.lease_expires_at != null && new Date(row.lease_expires_at).getTime() > nowMs,
         attempts: Number(row.attempts),
         replayMatches: fingerprintMatches,
+        refreshEligible: false,
+        storedNonceConsumed,
       },
       p.maxAttempts,
     )
@@ -370,6 +427,9 @@ export class PgClaimStore {
           paymasterAndData: bufToHex(row.paymaster_and_data as Buffer),
           validUntil: storedValidUntil,
         }
+      case "refresh":
+        // Unreachable: refreshEligible is domain-only.
+        return { kind: "conflict" }
       case "inflight":
         return { kind: "inflight" }
       case "exhausted":
@@ -385,7 +445,7 @@ export class PgClaimStore {
         await client.query(
           `UPDATE sponsorship_claims
              SET valid_until = $3, status = 'reserved', paymaster_and_data = NULL, user_op_hash = NULL,
-                 attempts = attempts + 1, lease_expires_at = $4
+                 op_nonce = NULL, attempts = attempts + 1, lease_expires_at = $4
            WHERE key_id = $1 AND name_hash = $2`,
           [p.keyId, hexToBuf(p.nameHash), newValidUntil.toString(), leaseExpiry],
         )
@@ -394,24 +454,27 @@ export class PgClaimStore {
   }
 
   /**
-   * True when an issued, in-window sponsorship row for (keyId, nameHash) matches
-   * `fingerprint` — i.e. this exact request would replay the stored grant. Read-only:
-   * lets pre-reserve policy checks (the userOp fee floor) exempt replays without
-   * consuming a reservation or a lease.
+   * The issued, in-window sponsorship row for (keyId, nameHash), or null. Read-only: lets
+   * pre-reserve policy checks (fee-floor replay exemption, the consumed-nonce proof) inspect
+   * the live grant without consuming a reservation or a lease.
    */
-  async hasLiveSponsorshipGrant(
+  async getLiveSponsorship(
     keyId: string,
     nameHash: Hex,
-    fingerprint: Hex,
     nowSeconds: number,
-  ): Promise<boolean> {
+  ): Promise<{ fingerprint: Hex | null; opNonce: bigint | null; validUntil: bigint } | null> {
     const result = await this.pool.query(
-      `SELECT 1 FROM sponsorship_claims
-       WHERE key_id = $1 AND name_hash = $2 AND status = 'issued'
-         AND valid_until > $3 AND user_op_hash = $4`,
-      [keyId, hexToBuf(nameHash), nowSeconds.toString(), hexToBuf(fingerprint)],
+      `SELECT user_op_hash, op_nonce, valid_until FROM sponsorship_claims
+       WHERE key_id = $1 AND name_hash = $2 AND status = 'issued' AND valid_until > $3`,
+      [keyId, hexToBuf(nameHash), nowSeconds.toString()],
     )
-    return (result.rowCount ?? 0) > 0
+    if ((result.rowCount ?? 0) === 0) return null
+    const row = result.rows[0] as { user_op_hash: Buffer | null; op_nonce: string | null; valid_until: string }
+    return {
+      fingerprint: row.user_op_hash ? bufToHex(row.user_op_hash) : null,
+      opNonce: row.op_nonce !== null ? BigInt(row.op_nonce) : null,
+      validUntil: BigInt(row.valid_until),
+    }
   }
 
   /**
@@ -425,12 +488,20 @@ export class PgClaimStore {
     validUntil: bigint,
     paymasterAndData: Hex,
     userOpHash: Hex,
+    opNonce?: bigint,
   ): Promise<FinalizeSponsorshipResult> {
     const result = await this.pool.query(
       `UPDATE sponsorship_claims
-         SET status = 'issued', paymaster_and_data = $4, user_op_hash = $5
+         SET status = 'issued', paymaster_and_data = $4, user_op_hash = $5, op_nonce = $6
        WHERE key_id = $1 AND name_hash = $2 AND status = 'reserved' AND valid_until = $3`,
-      [keyId, hexToBuf(nameHash), validUntil.toString(), hexToBuf(paymasterAndData), hexToBuf(userOpHash)],
+      [
+        keyId,
+        hexToBuf(nameHash),
+        validUntil.toString(),
+        hexToBuf(paymasterAndData),
+        hexToBuf(userOpHash),
+        opNonce !== undefined ? opNonce.toString() : null,
+      ],
     )
     return (result.rowCount ?? 0) > 0 ? { kind: "finalized" } : { kind: "superseded" }
   }

@@ -31,10 +31,18 @@ export interface SignNameOutput {
 }
 
 export class DomainService {
+  /**
+   * `nowSeconds` sources the NameClaim deadline. On the a1 gasless path it MUST be L1 block time:
+   * the paymaster caps each sponsorship grant against this deadline using block time too, and a
+   * chain clock ahead of service wall time (local Aztec sandbox warps Anvil time forward) would
+   * otherwise make every wall-clock deadline too short for a grant — a permanent sponsor 409 /
+   * domain-refresh loop. The standalone a2 path has no L1 client and falls back to wall time.
+   */
   constructor(
     private readonly config: DomainConfig,
     private readonly signer: OperatorSigner,
     private readonly claims: PgClaimStore,
+    private readonly nowSeconds: () => Promise<number> = async () => Math.floor(Date.now() / 1000),
   ) {}
 
   get registry(): Address {
@@ -50,7 +58,7 @@ export class DomainService {
   }
 
   async signName(input: SignNameInput): Promise<SignNameOutput> {
-    const nowSeconds = Math.floor(Date.now() / 1000)
+    const nowSeconds = await this.nowSeconds()
     const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
 
     // Only the store calls are wrapped for 503; the HttpErrors below are thrown
@@ -66,6 +74,7 @@ export class DomainService {
         validityWindowSeconds: this.config.validityWindowSeconds,
         leaseSeconds: this.config.reservationLeaseSeconds,
         maxAttempts: this.config.maxClaimAttempts,
+        refreshThresholdSeconds: this.config.refreshThresholdSeconds,
       })
     } catch {
       throw new HttpError(503, "claim ledger unavailable")
