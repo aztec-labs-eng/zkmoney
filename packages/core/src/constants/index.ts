@@ -235,6 +235,7 @@ export const GOOGLE_CLIENT_ID =
   _env("GOOGLE_CLIENT_ID") ||
   "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
 
+// TODO: This is annoying we have all of these, they need to be cleaned and unified
 export const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 
 export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
@@ -299,8 +300,8 @@ export const MAINNET_ENS_DOMAIN = "zk.money"
 // boot fires the drift WARN by design.
 export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
   manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
-  version: "v4",
-  expectedGitSha: "3dd39afd8d8a5ad62f35f5520b2145c4d506897d",
+  version: "v5",
+  expectedGitSha: "77e06a28e5e48fd901ef2919ffc0531d48ddf1e6",
 }
 
 // ── Service ports ────────────────────────────────────────────────────
@@ -394,16 +395,16 @@ export const GENERATIONS = [
     // that one yields a well-formed payload aimed at the wrong pool rather than a loud failure,
     // so check UNDERLYING() and POOL() against SSM before changing these. The harness still
     // overrides both at runtime from the migration handoff.
-    portalAddress: "0x469cA74C8C1dF87bD9d7c706F9470d0bEb99985e",
+    portalAddress: "0xB583e73A31D4bD3a6C5ddcdacFfD9accdEE54345",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Exit-flow SubsidyManager for the frozen v4 portal — a required Pool.processWithdrawals
     // argument, which the Pool rejects at zero. SSM-only in this deployment; read from
     // versions.v4.current once oxide publishes it. NOT the deposit-flow subsidyManager the
     // manifest exposes. Require PORTAL() to equal portalAddress above before pinning a
     // replacement — the address first supplied for this slot was the v5 band's.
-    exitSubsidyManager: "0x26D43d09Cef6cD628C92fAA3fC36afeEFd582FfD",
+    exitSubsidyManager: "0x45884ac21ab244224A9D4E89Eb07a09173BcCD63",
     // Deploy sha of the staging v4 oxide cut; the exit WARNs if the live manifest drifts.
-    expectedGitSha: "3dd39afd8d8a5ad62f35f5520b2145c4d506897d",
+    expectedGitSha: "6e97c0bc0207ab0334734ac941165f3c76479d9b",
     bundleAsset: "exit-v4",
     // Canonical v4 backend pins the staging tier (*.staging.zk.money). Sandbox/local
     // overrides still win via EXPO_PUBLIC_* in wallet-mobile config.ts.
@@ -416,7 +417,7 @@ export const GENERATIONS = [
   },
   {
     version: 1821665230, // v5 testnet rollup (v5.testnet.rpc.aztec-labs.com node_getNodeInfo → rollupVersion)
-    status: "canonical", // TODO: maybe next is beter
+    status: "canonical",
     stack: "v5", // wallet/PXE built from the current @obsidion/sdk (nightly aztec_* RPC)
     // v5 native fork: the *_v5 dynamic frameworks (BBRN_v5 / ACVMRN_v5 / NoircAbiRN_v5),
     // rust-v5 crate pinned to noir c57152f9 (aztec 5.0.0-nightly.20260708). Packaged
@@ -425,10 +426,10 @@ export const GENERATIONS = [
     nativeHandles: { bb: "BBRNV5", acvm: "__acvmnativeV5", noirc: "__noircabinativeV5" },
     contractServiceVersion: "0.0.3", // v5 deployed contracts live in the registry's 0.0.3 slot
     nodeUrl: "https://v5.testnet.rpc.aztec-labs.com",
-    portalAddress: "0x5DD3FF86421efB63589300EdDb7900C63AF6e95e",
+    portalAddress: "0x381f8c78B2A8EE4c4917db0a2D771A04f4F549cE",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Deploy sha of the staging v5 oxide cut (drift-WARN comparator when v5 is the active band).
-    expectedGitSha: "34db3667568ed726c194b2d1579b8efca285a003",
+    expectedGitSha: "0x5f3DAeE3298778bD385121817E2F241E873abAB1",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
     services: {
