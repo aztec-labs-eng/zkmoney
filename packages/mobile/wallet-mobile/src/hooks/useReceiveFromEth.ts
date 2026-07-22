@@ -327,7 +327,14 @@ export function useReceiveFromEth({
   // Decoupled from the open effect because the manifest fetch may still be in
   // flight when the flow opens; this re-fires when `tuple` lands. ─────────────
   useEffect(() => {
-    if (!visible || !tuple || sipaAddress) return
+    if (!visible || !tuple) return
+    if (sipaAddress) {
+      // The successful resolve re-fires this effect via the `sipaAddress` dep,
+      // which marks the previous run cancelled before its `.finally` clears the
+      // flag — clear it here so the spinner flips back to the refresh icon.
+      setIsGenerating(false)
+      return
+    }
     let cancelled = false
     setIsGenerating(true)
     void ensureResolvedAddress()
