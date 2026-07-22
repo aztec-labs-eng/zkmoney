@@ -36,6 +36,9 @@ struct ActivityTransactionDetailSheet: View {
     @State private var dragOffset: CGFloat = 0
     @State private var isDismissing: Bool = false
     @State private var showCancelSheet: Bool = false
+    // Guards the one-shot auto-present of the cancel confirmation so live
+    // detail re-renders don't re-open it after the user dismisses.
+    @State private var didAutoPresentCancel: Bool = false
 
     private var safeAreaBottom: CGFloat {
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
@@ -62,7 +65,16 @@ struct ActivityTransactionDetailSheet: View {
         .ignoresSafeArea()
         .allowsHitTesting(scrimOpacity > 0)
         .colorScheme(.dark)
-        .onAppear { animateIn() }
+        .onAppear {
+            animateIn()
+            // Card-level Cancel opens the sheet with the confirmation already
+            // up. Only fires when the row carries remediation state (the
+            // confirm sheet lives in `remediationSection`).
+            if detail.autoPresentCancel, detail.remediation != nil, !didAutoPresentCancel {
+                didAutoPresentCancel = true
+                showCancelSheet = true
+            }
+        }
     }
 
     /// The floating sheet card. `SheetSurface` supplies the #212121 platter, 24pt

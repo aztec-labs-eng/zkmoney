@@ -498,6 +498,14 @@ export function transformTransactions(
       // paylink; Cancel (refund) only once the escrow is reclaimable — the
       // contract only lets the creator reclaim an EXPIRED link (see the
       // buildTxDetailDTO note re: cancelReclaim).
+      //
+      // Plain outgoing sends surface a card-level Cancel once they've been
+      // pending past the visibility threshold (`canShowCancel`). A stuck
+      // unmined send holds its note's nullifier and blocks the account, so
+      // Cancel on the card gives the user a direct unblock path without
+      // first opening the detail sheet. The tap routes through
+      // `onTransactionAction` (id `"cancel-tx"`) to the tested remediation
+      // flow — see `openCancelForRow`.
       actions: paylinkDetail
         ? [
             ...(paylinkDetail.expirationStatus === "Expired"
@@ -515,7 +523,9 @@ export function transformTransactions(
                 ]
               : []),
           ]
-        : undefined,
+        : isSend && flags.canShowCancel
+          ? [{ id: "cancel-tx", title: "Cancel", style: "neutral" as const }]
+          : undefined,
       // paylink-claim and paylink-refund rows are never cancellable from
       // the Activity surface. `persistPendingRecord` writes a
       // `PendingTxRecord` for every kind (ObsidionWallet.ts:1985-2045), so
@@ -879,6 +889,13 @@ function TxDetailWithRemediation(props: {
    * meaningful when `baseDetail.contact` is set.
    */
   onShowContact?: () => void
+  /**
+   * When true, the SwiftUI detail sheet auto-presents the cancel
+   * confirmation on appear. Set when the sheet was opened by the
+   * card-level Cancel button (`openCancelForRow`) so the user lands
+   * straight on the confirm prompt instead of the read-only sheet.
+   */
+  autoPresentCancel?: boolean
 }) {
   const {
     baseDetail,
@@ -892,6 +909,7 @@ function TxDetailWithRemediation(props: {
     onShareLink,
     onRefund,
     onShowContact,
+    autoPresentCancel,
   } = props
   const txLifecycleService = TxLifecycleService.getInstance()
   const remediation = useActivityRowRemediation(originalTxHash, {
@@ -946,6 +964,7 @@ function TxDetailWithRemediation(props: {
   const detailWithRemediation = useMemo<NativeTxDetailDTO>(
     () => ({
       ...baseDetail,
+      autoPresentCancel,
       // only clear `steps` for transfer-kind
       // rows — the modal owns proving UX for those. Bridge-kind rows
       // (deposit/withdrawal) populate `steps` from `buildBridgeTxDetailDTO`
@@ -1051,7 +1070,7 @@ function TxDetailWithRemediation(props: {
         canCancel: remediation.canCancel,
       },
     }),
-    [baseDetail, remediation, layeredHighLevelStatus],
+    [baseDetail, remediation, layeredHighLevelStatus, autoPresentCancel],
   )
 
   const detailJson = useMemo(() => JSON.stringify(detailWithRemediation), [detailWithRemediation])
@@ -1198,6 +1217,10 @@ export default function ActivityTab() {
   const [feedItems, setFeedItems] = useState<ActivityItem[]>(() => activityFeed.list())
   const [activeFilter, setActiveFilter] = useState<ActivityFilter | null>(null)
   const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
+  // Set when the detail sheet is opened via a card-level Cancel tap
+  // (`openCancelForRow`), so SwiftUI auto-presents the cancel confirmation.
+  // Reset whenever the sheet is opened by a normal row tap or closed.
+  const [autoPresentCancel, setAutoPresentCancel] = useState(false)
 
   // subscribe to the wallet's persistent pending-tx store so the
   // `canShowCancel` flag hides the moment a record is TTL-evicted or
@@ -1385,6 +1408,8 @@ export default function ActivityTab() {
   const handleTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
+      // A normal row tap opens the read-only sheet — never auto-present cancel.
+      setAutoPresentCancel(false)
       if (paymentRequests.findById(id)) return // request rows act via their buttons only
 
       const sipaDeposit = sipaDeposits.find((r) => r.sipaAddress.toLowerCase() === id.toLowerCase())
@@ -1419,6 +1444,36 @@ export default function ActivityTab() {
     [sipaDeposits, withdrawals, mergedTransactions, contactsDirectoryForTx, paymentRequests.findById],
   )
 
+  // Card-level Cancel: open the transfer row's detail sheet with the cancel
+  // confirmation auto-presented, so the user lands straight on "cancel this
+  // payment?" instead of the read-only sheet. Routes through the same
+  // `TxDetailWithRemediation` mount as a normal open, reusing the tested
+  // prove → race → terminal-pill flow.
+  const openCancelForRow = useCallback(
+    (id: string) => {
+      const tx = mergedTransactions.find((t) => t.id === id)
+      if (!tx) return
+      const dto = buildTxDetailDTO(tx)
+      setSelectedTx(enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx))
+      setAutoPresentCancel(true)
+    },
+    [mergedTransactions, contactsDirectoryForTx],
+  )
+
+  // Route card actions: the `"cancel-tx"` action (pending send cards) opens
+  // the cancel confirmation; everything else (paylink/request rows) falls
+  // through to the shared request-row dispatcher.
+  const handleTransactionAction = useCallback(
+    (event: { nativeEvent: { id: string; actionId: string } }) => {
+      if (event.nativeEvent.actionId === "cancel-tx") {
+        openCancelForRow(event.nativeEvent.id)
+        return
+      }
+      onTransactionAction(event)
+    },
+    [openCancelForRow, onTransactionAction],
+  )
+
   // Fires when the user taps the contact-identity hero in the tx-detail
   // sheet. Closes the tx-detail and navigates to the payments tab with
   // `?openContactId=<id>`; the payments handler resolves the contact via
@@ -1441,6 +1496,7 @@ export default function ActivityTab() {
 
   const handleTxDetailClose = useCallback(() => {
     setSelectedTx(null)
+    setAutoPresentCancel(false)
   }, [])
 
   const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {
@@ -1592,7 +1648,7 @@ export default function ActivityTab() {
         onBack={handleBack}
         onFilterChange={handleFilterChange}
         onTransactionTap={handleTransactionTap}
-        onTransactionAction={onTransactionAction}
+        onTransactionAction={handleTransactionAction}
       />
 
       {/* C3: when we have an active token transfer + wallet, mount the
@@ -1607,6 +1663,7 @@ export default function ActivityTab() {
           originalTxHash={remediationOriginalTxHash}
           wallet={obsidionWallet as ObsidionWallet}
           onClose={handleTxDetailClose}
+          autoPresentCancel={autoPresentCancel}
           onOpenExplorer={handleOpenExplorer}
           onCopyLink={handlePaylinkCopy}
           onShareLink={handlePaylinkShare}
