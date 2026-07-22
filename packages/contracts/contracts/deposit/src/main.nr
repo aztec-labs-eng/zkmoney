@@ -17,7 +17,7 @@ pub contract Deposit {
         // },
     };
 
-    use token::Token;
+    use oxide_token_contract::OxideToken;
 
     // #[storage]
     // struct Storage<Context> {
@@ -28,34 +28,9 @@ pub contract Deposit {
 
     #[external("private")]
     fn deposit_private(from: AztecAddress, amount: u128, nonce: Field, asset: AztecAddress) {
-        Token::at(asset)
-            .transfer_in_private(from, self.context.this_address(), amount, nonce)
+        OxideToken::at(asset)
+            .transfer_private_to_private(from, self.context.this_address(), amount, nonce)
             .call(self.context);
-    }
-
-    /// @notice Shield tokens from Deposit's public balance to user's private balance
-    /// @dev Prepares a partial note for `to` (private) and enqueues the public finalize,
-    ///      all in a SINGLE transaction.
-    ///
-    ///      IMPORTANT: User must first transfer tokens to Deposit's public balance before calling this!
-    ///      No authwit needed because Deposit transfers from its OWN public balance (Deposit is both
-    ///      `from` and the completer of the partial note).
-    /// @param to The address that will own the private note
-    /// @param amount The amount of tokens to shield
-    /// @param asset The token contract address
-    #[external("private")]
-    fn shield_with_commitment(
-        to: AztecAddress,
-        amount: u128,
-        asset: AztecAddress,
-    ) {
-        let partial_note = Token::at(asset)
-            .prepare_private_balance_increase(to)
-            .call(self.context);
-
-        Token::at(asset)
-            .finalize_transfer_to_private(amount, partial_note)
-            .enqueue(self.context);
     }
 
     // #[external("private")]

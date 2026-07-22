@@ -45,7 +45,7 @@ import { truncateMiddle } from "@/utils/helpers"
 import { avatarColorsForTag } from "../src/utils/avatarColors"
 import { buildPaylinkHistoryDetail } from "@/utils/paylinkHistoryDetail"
 import { recheckPaylinkClaim } from "@/backend/paylink/PaylinkClaimReconcilerMount"
-import { asyncStorageAdapter } from "../src/platform"
+import { asyncStorageAdapter } from "../src/platform/adapters"
 import {
   buildBridgeTxDetailDTO,
   enrichTxDetailWithContact,

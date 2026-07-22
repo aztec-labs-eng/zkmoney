@@ -89,12 +89,12 @@ export default defineConfig({
       ),
       "@obsidion/sdk": path.resolve(__dirname, "../../sdk/src/index.ts"),
       "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
-      // CI runs wallet-mobile tests without building the mobile foundation fork.
-      // This test path only needs the pure-JS SHA256 module, so load source.
-      "@aztec/foundation/crypto/sha256": path.resolve(
-        __dirname,
-        "../aztec/foundation/src/crypto/sha256/index.ts",
-      ),
+      // CI runs wallet-mobile tests without building the mobile foundation fork
+      // (`dest/`). Package exports point at dest, so map every subpath to source.
+      // Trailing `/` = Vite path-prefix match (`@aztec/foundation/log` → `src/log`).
+      // Modules that touch Barretenberg at load time hit the `@aztec/bb.js` shim
+      // below; tests that need real crypto behavior `vi.mock` the subpath.
+      "@aztec/foundation/": path.resolve(__dirname, "../aztec/foundation/src") + "/",
       // The mobile foundation fork imports `@aztec/bb.js` at module load even
       // for pure-JS paths. Keep unit tests independent from bb-rn's generated
       // `dest/` and native Nitro bridge.

@@ -125,7 +125,7 @@ vi.mock("../../modules/native-ui", () => ({
   NativeTxDetailView: "NativeTxDetailView",
 }))
 
-vi.mock("../../src/platform", () => ({
+vi.mock("../../src/platform/adapters", () => ({
   asyncStorageAdapter: {},
 }))
 

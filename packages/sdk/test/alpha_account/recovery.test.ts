@@ -73,9 +73,15 @@ describe("Alpha Account: recover_account (self-service entrypoint)", () => {
       )
 
       // Cheap protocol call — wonderland_token deploy exceeds sandbox DA gas cap.
-      await feeJuiceContract.methods
-        .check_balance(0n)
-        .send({ from: alphaAccount.getAddress() })
+      // Explicit gasSettings: the sim-derived estimate under-counts for the
+      // entrypoint_setup first tx and trips the kernel's gasUsed <= gasLimits assert.
+      await feeJuiceContract.methods.check_balance(0n).send({
+        from: alphaAccount.getAddress(),
+        fee: {
+          paymentMethod: sponsoredFeePaymentMethod,
+          gasSettings: await getSandboxGasSettings(node),
+        },
+      })
 
       // Capture chain info
       const nodeInfo = await node.getNodeInfo()
@@ -219,9 +225,10 @@ describe("Alpha Account: recover_account (self-service entrypoint)", () => {
       // Verify: new key works
       alphaAccount.setAuthProvider(newAuthProvider)
 
-      const tx = await feeJuiceContract.methods
-        .check_balance(0n)
-        .send({ from: alphaAccount.getAddress() })
+      const tx = await feeJuiceContract.methods.check_balance(0n).send({
+        from: alphaAccount.getAddress(),
+        fee: { paymentMethod: sponsoredFeePaymentMethod, gasSettings },
+      })
       expect((tx as any).receipt?.status).toBeDefined()
     },
     TIMEOUT,

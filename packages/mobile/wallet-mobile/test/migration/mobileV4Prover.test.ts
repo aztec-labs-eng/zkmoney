@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest"
 
 // Native JSI / sqlite modules can't load under node — stub the import chain.
 vi.mock("@obsidion/aztec-sqlite-store", () => ({ createStore: async () => ({}) }))
-vi.mock("@aztec/foundation/log", () => ({ createLogger: () => ({}) }))
+// Partial mock: stdlib's DebugLog schema imports LogLevels from the same module.
+vi.mock("@aztec/foundation/log", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@aztec/foundation/log")>()
+  return { ...actual, createLogger: () => ({}) }
+})
 vi.mock("@obsidion/aztec-react-native-prover", () => ({
   BBRNPrivateKernelProver: class {
     constructor(public simulator: unknown) {}

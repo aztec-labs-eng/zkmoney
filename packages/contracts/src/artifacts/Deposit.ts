@@ -82,9 +82,6 @@ export class DepositContract extends ContractBase {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** shield_with_commitment(to: struct, amount: integer, asset: struct) */
-    shield_with_commitment: ((to: AztecAddressLike, amount: (bigint | number), asset: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
