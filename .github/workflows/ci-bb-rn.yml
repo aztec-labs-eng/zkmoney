@@ -239,11 +239,13 @@ jobs:
         # toolchain. Deliberately NO restore-keys: any input change misses and
         # rebuilds from source — a stale framework is never served. hashFiles
         # runs before the cargo cache below can restore target/, so the hash
-        # covers only checked-out sources.
+        # covers only checked-out sources. .cargo/config.toml is listed
+        # explicitly — it is a build input, and hidden-file coverage of `**`
+        # is not worth betting the key on.
         uses: actions/cache@v4
         with:
           path: packages/mobile/aztec/bb-rn.js/native/Frameworks/BBRN.xcframework
-          key: bbrn-xcfw-sim-${{ steps.bbver.outputs.version }}-xc${{ steps.xcode.outputs.version }}-${{ hashFiles('packages/mobile/aztec/bb-rn.js/native/Rust/**', 'packages/mobile/aztec/bb-rn.js/native/Scripts/build.sh') }}
+          key: bbrn-xcfw-sim-${{ steps.bbver.outputs.version }}-xc${{ steps.xcode.outputs.version }}-${{ hashFiles('packages/mobile/aztec/bb-rn.js/native/Rust/**', 'packages/mobile/aztec/bb-rn.js/native/Rust/.cargo/config.toml', 'packages/mobile/aztec/bb-rn.js/native/Scripts/build.sh') }}
 
       - name: Setup Rust 1.89.0 + iOS targets
         if: steps.cache-xcfw.outputs.cache-hit != 'true'
