@@ -56,6 +56,20 @@ cast send <OXIDE_ACCOUNT_PAYMASTER> "setBundlerAllowed(address,bool)" <BUNDLER_E
 
 Operator keys are root keys (§4.7): a raw `*_PRIVATE_KEY` is refused outside `IS_TEST_MODE` unless `ALLOW_RAW_KEYS=true` — staging/prod use `*_KMS_KEY_ARN`.
 
+## Fees, grant windows, async mode
+
+| Env | Default | What it does |
+| --- | --- | --- |
+| `OXIDE_ACCOUNT_TIP_FLOOR_WEI` | 2 gwei | Minimum priority fee on bundler L1 txs (clamped to the tip cap). |
+| `OXIDE_ACCOUNT_BASE_FEE_MULT_PCT` | 300 | Bundler maxFee = baseFee × this / 100 + tip, capped by `OXIDE_ACCOUNT_MAX_FEE_PER_GAS`. |
+| `OXIDE_ACCOUNT_USEROP_TIP_FLOOR_WEI` | 1 gwei | Minimum `userOp.gasFees` tip the sponsor accepts (advertised on `/bundler/info`). |
+| `OXIDE_ACCOUNT_USEROP_MAXFEE_FLOOR_WEI` | 2 gwei | Minimum `userOp.gasFees` maxFee. Defaults equal the fielded client's build defaults; raise per deployment only once clients read the advertised floor. |
+| `OXIDE_ACCOUNT_PAYMASTER_VALIDITY_WINDOW_SECONDS` | 14400 | Sponsorship grant window (hours-scale so a spike never forces a re-sign). |
+| `OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS` | 21600 | NameClaim window; boot fails closed unless it exceeds the paymaster window by 30 min — the Registry checks the deadline at execution, where a revert still burns paymaster deposit. |
+| `OXIDE_ACCOUNT_ASYNC_ENABLED` | false | Honor `wait:false` on `/bundler/deploy` + `/bundler/bundle` (return at submission; 202 for bundle). Off = every request is legacy sync with a bounded (~20s) receipt wait. Keep off in production until a server-side driving loop exists. |
+
+`GET /bundler/status?account=&nameHash=` (open, own per-IP limiter + short-TTL cache) returns chain-derived `{deployed, registered}` — the client resume poll target.
+
 ## Layout
 
 ```
