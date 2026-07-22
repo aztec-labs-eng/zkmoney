@@ -722,9 +722,12 @@ Consumers of the canonical parser:
   404, a zero-address read is a permanent `notFound`, and a transport failure throws (retryable) —
   preserving the `ITagForwardResolver` null-is-permanent / throw-is-deferred contract callers depend
   on. Every recipient-side call site now reads through this resolver — send-to-tag, add-contact,
-  QR-handshake verify, and the XMTP incoming-transfer sender check on mobile all consume it (mobile
-  wires it from the manifest tuple via a shared `resolveTagViaRegistry` helper; onboarding's
-  tag-availability probe reads `readUserByNameHash` the same way) — so the ens-gateway
+  QR-handshake verify, and the XMTP incoming-transfer sender check on mobile all consume it through
+  the shared front-core `resolveTagViaRegistry` / `isTagRegisteredOnRegistry` helpers, which load the
+  manifest through the single `loadOxideManifestTuple` (the one place the mainnet prod-gate +
+  `entryPoint`/`ensDomain` overlay live) and take the L1 client + chain as config; mobile passes its
+  Expo config through a thin platform shim, and onboarding's tag-availability probe reads through the
+  same helpers — so the ens-gateway
   `resolveL2`/`lookupTag` routes are no longer called at runtime (the `TagService` client is deleted
   along with the gateway package). Tag-initiated XMTP sender/note discovery is restored on a
   **per-account on-chain binding** in place of the absent gateway `xmtpAddress`: each account may
@@ -2114,7 +2117,7 @@ On first-run onboarding the wallet registers the user's chosen label on oxide's 
 directly, §3.3, and there is no tag-less fallback). It is gasless, sponsored by `account-service`
 (§3.5). `useOxideAccountRegistration` (`wallet-mobile/src/hooks/`) assembles the collaborators from
 the resolved `OxideEnvTuple` (§3.2.1) — which requires the a1 shared block, carried by both
-`staging.json` and `dev.json` — and `runOxideRegistration` (`src/platform/oxide/`) drives two
+`staging.json` and `dev.json` — and `runOxideRegistration` (`@obsidion/front-core`, `src/oxide/`) drives two
 on-chain phases:
 
 1. **Deploy.** Derive the deterministic bootstrap EOA and stealth key from the wallet master secret,
@@ -2147,7 +2150,7 @@ on-chain phases:
    `Registry.readUserAddress(nameHash) == OxideAccount` (and, when an r1 key was sent,
    `getAuthKeys(OxideAccount)` is non-empty).
 
-The client talks to `account-service` through `AccountServiceClient` (pure viem, five routes) with a per-route App-Attest assertion over a service-namespaced preimage; the device's account-service App-Attest key is registered once via `AccountServiceAttestClient` (`/attest/key`) and persisted. Local sandbox pairs the backend's `IS_TEST_MODE=true` with `EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=true`, causing mobile to register a dummy account-service key and skip native App Attest assertions for this client only; release config permits that bypass only against private/local account-service URLs, and testnet/staging leave it disabled. The `userSignup` encoders + `OxideAccount` reads come from `@oxide/l1-contracts` via the `l1-contracts-mobile` wrapper, and a preimage-parity test pins the client's hashes against account-service's so the two viem copies (mobile `viem`, backend `@aztec/viem`) can never drift silently. Because the two L1 phases measure 1–3 min, onboarding awaits them behind a dedicated `registeringTag` progress phase carrying duration-expectation copy (and the HTTP client timeout is sized above the 180s sponsorship window so it can't fire mid-flow); a failure hard-blocks with retry and maps to actionable copy via `resolveOxideRegistrationError` (offline / manifest-unreachable / sponsor-bundler outage / propagation-ambiguous / misconfiguration) rather than surfacing the raw error. An interrupted attempt resumes on the next try — the account re-derives deterministically from the wallet secret and `runOxideRegistration`'s `readUserAddress`/`409` pre-checks skip the already-landed work — and a successful claim persists the label to `UserProfileStorage` + the synced Keychain identity map as own-tag recovery breadcrumbs.
+The onboarding orchestration and its collaborators — `runOxideRegistration`, the L1 reads, the `account-service` client (`AccountServiceClient`, pure viem, five routes), passkey→r1 (`oxideWebAuthn`), and bootstrap/stealth key derivation (`oxideAccountKeys`) — live in `front-core/src/oxide/` as the single, environment-agnostic source (mobile reaches it through the `front-core-mobile` wrapper). `AccountServiceClient` gates each mutating route with an attestation over a service-namespaced preimage produced by an injected `AssertionProvider` — App Attest on mobile, wired by `AccountServiceAttestClient` (which also registers the device's account-service key once via `/attest/key` and persists it). Local sandbox pairs the backend's `IS_TEST_MODE=true` with `EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=true`, causing mobile to register a dummy account-service key and skip native App Attest assertions for this client only; release config permits that bypass only against private/local account-service URLs, and testnet/staging leave it disabled. The `userSignup` encoders + `OxideAccount` reads come from `@oxide/l1-contracts` via the `l1-contracts-mobile` wrapper, and a preimage-parity test pins the client's hashes against account-service's so the two viem copies (mobile `viem`, backend `@aztec/viem`) can never drift silently. Because the two L1 phases measure 1–3 min, onboarding awaits them behind a dedicated `registeringTag` progress phase carrying duration-expectation copy (and the HTTP client timeout is sized above the 180s sponsorship window so it can't fire mid-flow); a failure hard-blocks with retry and maps to actionable copy via `resolveOxideRegistrationError` (offline / manifest-unreachable / sponsor-bundler outage / propagation-ambiguous / misconfiguration) rather than surfacing the raw error. An interrupted attempt resumes on the next try — the account re-derives deterministically from the wallet secret and `runOxideRegistration`'s `readUserAddress`/`409` pre-checks skip the already-landed work — and a successful claim persists the label to `UserProfileStorage` + the synced Keychain identity map as own-tag recovery breadcrumbs.
 
 **Legacy-install reset (not a migration).** On first launch per account, `useLegacyInstallReset`
 (mounted in the tabs layout) reconciles local tag state with the Registry via a three-outcome check
@@ -2178,16 +2181,25 @@ On a dev.json-shaped oxide env, the wallet wires its PXE to discover oxide's res
 deposit notes. The Labs resolver broadcasts a `SIPANote` from its L2 account via the
 `SIPABroadcaster` Publisher (the manifest `l2SipaBroadcaster`, §3.2.1), and a PXE only decodes notes
 from registered senders, for contracts whose artifact it holds. `setupSipaDiscovery`
-(`wallet-mobile/src/platform/oxide/`) therefore does three things: reads the resolver records off
+(`@obsidion/front-core`, `src/oxide/`; mobile drives it from `useSIPADepositFlow`) therefore does three things: reads the resolver records off
 the L1 `Registry` and picks the one consistent with the live manifest (`fetchSipaResolverRecords` /
 `selectManifestSipaResolver` in sdk — matching on `depositPool` + `depositFeeStore`, because
 resolver records survive deployment rolls and a stale record points at a retired pool), registers
 that record's `l2Address` as a PXE sender, and registers the Publisher contract (instance from the
-node, artifact bundled in `@obsidion/contracts`). The setup is idempotent (PXE upserts). The
-Publisher artifact is codegen'd in-repo from `vendor/oxide`'s `sipa_broadcaster_contract` under the
-same class-id-parity discipline as the asserted token — compiled with `--inliner-aggressiveness 0`
-to match oxide's deploy pipeline, with a drift-sentinel test pinning the local-build class id (and,
-env-gated, the live instance's). The sender-side counterpart is `resolveSipaAddress` in sdk — a
+node, artifact via `getGenerationSipaBroadcasterArtifact` in `@obsidion/front-core`, `src/oxide/`).
+The registration shape is per-generation: a 4.3.0 PXE takes the combined `{ instance, artifact }`, a
+v5 PXE splits it into `registerContractClass` + `registerContract(instance)` — the branch keys off
+`canonicalGenerationStack()`. The setup is idempotent (PXE upserts). The Publisher artifact is
+codegen'd in-repo from `vendor/oxide`'s `sipa_broadcaster_contract` under the same class-id-parity
+discipline as the asserted token — compiled with `--inliner-aggressiveness 0` to match oxide's deploy
+pipeline, with a drift-sentinel test pinning the local-build class id (and, env-gated, the live
+instance's). Because per-function VK sizes differ by generation (v4 4064 / v5 4576 fields), a v4
+device must register the v4-compiled artifact; the loader resolves it through front-core's
+generation-artifact registry (`registerGenerationArtifact` / `getRegisteredGenerationArtifact`,
+mirroring `registerGenerationStack`), which the mobile platform populates at v4 boot
+(`v4BootWallet`) with the inert v4 JSON from its `generations/v4` snapshot — the one artifact source
+front-core cannot reach directly. Unregistered (v5 / web), the loader falls back to the canonical
+artifact from the `@obsidion/sdk` barrel. The sender-side counterpart is `resolveSipaAddress` in sdk — a
 CCIP-read (EIP-3668) resolve of `<label>.<ensDomain>` through the Registry's `resolve` → gateway
 `OffchainLookup` → `resolveWithProof` round-trip, with viem's `ccipRead` driving the HTTP leg,
 returning the recipient's counterfactual SIPA deposit address (zero-address results are rejected —
@@ -2215,7 +2227,7 @@ Deriving the SIPA address from a discovered note is primary-path load-bearing: i
 independent viem reconstruction of the clone init code and — env-gated — to a locally-deployed
 Registry's `predictSIPA` on anvil and the deployed `Registry.predictSIPA` on Sepolia.
 
-The claim path composes those pieces in `syncSipaDeposits` (`wallet-mobile/src/platform/oxide/`):
+The claim path composes those pieces in `syncSipaDeposits` (`@obsidion/front-core`, `src/oxide/`):
 page the discovered `message_secret`s off the Publisher (`fetchSipaNoteSecrets`, sdk), derive each
 note's SIPA address offline, read the SIPA's L1 `Sweep` events (`readSweepEvents`, sdk — the only
 source of the claim's inbox index + net amount), extract the deposit's L1→L2 message key from the

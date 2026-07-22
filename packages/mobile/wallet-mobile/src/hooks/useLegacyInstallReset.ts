@@ -12,7 +12,14 @@ import { useEffect, useRef } from "react"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { http, createPublicClient, type Address, type Hex, type PublicClient } from "viem"
 import { getUser } from "@oxide/l1-contracts"
-import { composeWireNameHash, normalizeTag, useAccountContext } from "@obsidion/front-core"
+import {
+  composeWireNameHash,
+  createOxideL1Reader,
+  deriveBootstrapKey,
+  normalizeTag,
+  resolveOxideAccountFactory,
+  useAccountContext,
+} from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import { generate } from "random-words"
@@ -26,11 +33,6 @@ import {
 } from "../config"
 import { clearAddressUpdatePending } from "../migration/addressUpdatePending"
 import { TARGET_CHAIN } from "../wallet/config"
-import { deriveBootstrapKey } from "../platform/oxide/oxideAccountKeys"
-import {
-  createOxideL1Reader,
-  resolveOxideAccountFactory,
-} from "../platform/oxide/oxideRegistrationDeps"
 import { runOxideL2AddressUpdate } from "../platform/oxide/oxideL2AddressUpdate"
 import { makeOxideR1UserOpSigner } from "../platform/oxide/oxideR1UserOpSigner"
 import { PasskeyAPIMobile } from "../platform/passkey/PasskeyAPIMobile"

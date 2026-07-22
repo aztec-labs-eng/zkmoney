@@ -27,19 +27,27 @@ import {
   encodeUserSignup,
   signK1UserOpHash,
 } from "@oxide/l1-contracts"
-
-import type { AccountServiceClient, UserOpJson } from "../accountService/AccountServiceClient"
-import { AccountServiceError } from "../accountService/AccountServiceClient"
-import { composeWireNameHash } from "@obsidion/front-core"
 import { buildXmtpBinding, deriveXmtpSigner } from "@obsidion/sdk"
 import { XMTP_KV_KEY } from "@obsidion/core/oxide"
+
+import { composeWireNameHash } from "../core/services/wireDomain"
+import type { AccountServiceClient, NameClaimResponse, UserOpJson } from "./accountServiceClient"
+import { AccountServiceError } from "./accountServiceClient"
 import { deriveBootstrapKey, deriveStealthKey, type FieldLike } from "./oxideAccountKeys"
+
+/** The Registry `User` fields recovery consumes; nameHash zero means unregistered. */
+export interface RegistryUser {
+  nameHash: Hex
+  l2Address: Hex
+}
 
 /** L1 reads the flow needs; the real impl wraps @oxide/l1-contracts + a viem PublicClient. */
 export interface OxideL1Reader {
   predictAccountAddress(factory: Address, bootstrap: Address): Promise<Address>
   getAccountNonce(entryPoint: Address, account: Address): Promise<bigint>
   readUserAddress(registry: Address, nameHash: Hex): Promise<Address>
+  /** The `users[account]` record — reverse lookup for passkey-first recovery. */
+  getUser(registry: Address, account: Address): Promise<RegistryUser>
   /** EntryPoint.getUserOpHash over a locally-built op — the value we independently re-derive and sign. */
   getUserOpHash(entryPoint: Address, op: PackedUserOperation): Promise<Hex>
   /** The account's installed r1 keys; used to confirm the addAuthKey landed. */
@@ -69,10 +77,10 @@ export interface OxideRegistrationDeps {
   env: OxideRegistrationEnv
   /** Wallet master secret — derives the deterministic bootstrap + stealth keys. */
   masterSecret: FieldLike
-  /** The phone's Aztec L2 account address, recorded as `User.l2Address`. */
+  /** The user's Aztec L2 account address, recorded as `User.l2Address`. */
   l2Address: Hex
   accountService: OxideAccountServiceRoutes
-  /** Registers/returns this device's account-service App-Attest keyId (gates every route). */
+  /** Registers/returns this device's account-service attestation keyId (gates every route). */
   attest: { ensureRegisteredKey(): Promise<string> }
   /**
    * The device passkey's P-256 public key. When present, it is installed as the account's
@@ -89,13 +97,23 @@ export interface OxideRegistrationDeps {
 }
 
 export type OxideRegistrationResult =
-  | { status: "registered"; name: string; oxideAccount: Address }
+  | {
+      status: "registered"
+      name: string
+      oxideAccount: Address
+      /**
+       * The claim artifacts this run obtained, when it claimed (absent on the
+       * idempotent already-registered paths). They feed ClaimFPC eligibility
+       * (`subscribe_with_name_claim`); recovery without them reads L1 back.
+       */
+      claim?: NameClaimResponse
+    }
   | { status: "taken" }
 
 const eqAddr = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
 
 // Post-verify polls the Registry read: the bundler waited for the receipt on ITS node, but the
-// mobile reads on its own (possibly lagging) RPC, so tolerate cross-provider propagation.
+// client reads on its own (possibly lagging) RPC, so tolerate cross-provider propagation.
 const POST_VERIFY_MAX_RETRIES = 5
 const POST_VERIFY_RETRY_DELAY_MS = 2000
 
@@ -205,7 +223,7 @@ export async function runOxideRegistration(deps: OxideRegistrationDeps): Promise
     // (retryable) rather than a silently-permanent (mislabeled) "taken".
     if (err instanceof AccountServiceError && err.status === 409) {
       const claimant = await l1.readUserAddress(env.registry, nameHash)
-      if (eqAddr(claimant, oxideAccount)) return { status: "registered", name, oxideAccount }
+      if (eqAddr(claimant, oxideAccount)) return { status: "registered", name, oxideAccount, claim }
       if (claimant !== zeroAddress) return { status: "taken" }
     }
     throw err
@@ -222,17 +240,12 @@ export async function runOxideRegistration(deps: OxideRegistrationDeps): Promise
   }
   const signedOp: UserOpJson = {
     ...packedToJson(localOp),
-    // deriveBootstrapKey yields a mobile-viem account; @oxide/l1-contracts is typed against
-    // @aztec/viem. The two are runtime-identical but nominally distinct to tsc, so bridge here.
-    signature: await signK1UserOpHash(
-      bootstrap as unknown as Parameters<typeof signK1UserOpHash>[0],
-      localHash,
-    ),
+    signature: await signK1UserOpHash(bootstrap, localHash),
   }
   await accountService.bundle({ keyId, userOp: signedOp, userOpHash: localHash })
 
   // Success bar: the Registry now resolves the name to our L1 account (and, when an r1 key was sent,
-  // it landed atomically in the same op). Poll briefly so the mobile's own RPC lagging the block the
+  // it landed atomically in the same op). Poll briefly so the client's own RPC lagging the block the
   // bundler already confirmed doesn't false-negative a registration that actually landed.
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   for (let attempt = 0; ; attempt++) {
@@ -241,7 +254,7 @@ export async function runOxideRegistration(deps: OxideRegistrationDeps): Promise
       if (r1Key && (await l1.getAuthKeys(oxideAccount)).length === 0) {
         throw new Error(`userSignup landed for ${name} but no r1 key was installed on ${oxideAccount}`)
       }
-      return { status: "registered", name, oxideAccount }
+      return { status: "registered", name, oxideAccount, claim }
     }
     if (attempt >= POST_VERIFY_MAX_RETRIES) {
       throw new Error(`userSignup landed but Registry resolves ${name} to ${owner}, not ${oxideAccount}`)

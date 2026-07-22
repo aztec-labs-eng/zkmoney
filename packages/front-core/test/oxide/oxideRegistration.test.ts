@@ -19,30 +19,12 @@ import {
   type UserArg,
 } from "@oxide/l1-contracts"
 
-import {
-  runOxideRegistration,
-  type OxideRegistrationDeps,
-} from "../../../src/platform/oxide/oxideRegistration"
-import {
-  AccountServiceError,
-  type UserOpJson,
-} from "../../../src/platform/accountService/AccountServiceClient"
-import { deriveBootstrapKey, deriveStealthKey } from "../../../src/platform/oxide/oxideAccountKeys"
-import { composeWireNameHash } from "@obsidion/front-core"
+import { runOxideRegistration, type OxideRegistrationDeps } from "../../src/oxide/oxideRegistration"
+import { AccountServiceError, type UserOpJson } from "../../src/oxide/accountServiceClient"
+import { deriveBootstrapKey, deriveStealthKey } from "../../src/oxide/oxideAccountKeys"
+import { composeWireNameHash } from "../../src/core/services/wireDomain"
 import { buildXmtpBinding, deriveXmtpSigner, verifyXmtpBinding } from "@obsidion/sdk"
 import { XMTP_KV_KEY } from "@obsidion/core/oxide"
-
-// AccountServiceClient (imported for AccountServiceError/UserOpJson) transitively
-// pulls in modules/app-attest → expo; the orchestration never calls AppAttest
-// directly (it uses the injected account-service fakes), so stub the module out.
-vi.mock("../../../modules/app-attest", () => ({
-  AppAttest: {
-    isSupported: () => false,
-    generateKey: vi.fn(),
-    attestKey: vi.fn(),
-    generateAssertion: vi.fn(async () => ""),
-  },
-}))
 
 const OXIDE_ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
 const OTHER_ACCOUNT = "0x00000000000000000000000000000000000000bb" as Address
@@ -156,6 +138,7 @@ describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", 
       status: "registered",
       name: "alice.oxidestaging.eth",
       oxideAccount: OXIDE_ACCOUNT,
+      claim: { signature: DOMAIN_SIG, nonce: "1", deadline: "999" },
     })
 
     // Phase 1: idempotent deploy carries only the bootstrap address (no r1 key, no upgrade sig).
@@ -310,7 +293,11 @@ describe("runOxideRegistration — resume + contention", () => {
     const { deps, accountService, l1 } = makeDeps()
     l1.readUserAddress.mockReset().mockResolvedValue(OXIDE_ACCOUNT)
     const result = await runOxideRegistration(deps)
-    expect(result).toEqual({ status: "registered", name: "alice.oxidestaging.eth", oxideAccount: OXIDE_ACCOUNT })
+    expect(result).toEqual({
+      status: "registered",
+      name: "alice.oxidestaging.eth",
+      oxideAccount: OXIDE_ACCOUNT,
+    })
     expect(accountService.deploy).not.toHaveBeenCalled()
     expect(accountService.sponsor).not.toHaveBeenCalled()
   })
@@ -329,7 +316,9 @@ describe("runOxideRegistration — failure mapping", () => {
     const { deps, accountService, l1 } = makeDeps()
     l1.readUserAddress.mockReset()
     l1.readUserAddress.mockResolvedValueOnce(zeroAddress).mockResolvedValue(OTHER_ACCOUNT)
-    accountService.sponsor.mockRejectedValueOnce(new AccountServiceError(409, "name already registered"))
+    accountService.sponsor.mockRejectedValueOnce(
+      new AccountServiceError(409, "name already registered"),
+    )
     const result = await runOxideRegistration(deps)
     expect(result).toEqual({ status: "taken" })
     expect(accountService.bundle).not.toHaveBeenCalled()
@@ -339,12 +328,15 @@ describe("runOxideRegistration — failure mapping", () => {
     const { deps, accountService, l1 } = makeDeps()
     l1.readUserAddress.mockReset()
     l1.readUserAddress.mockResolvedValueOnce(zeroAddress).mockResolvedValue(OXIDE_ACCOUNT)
-    accountService.sponsor.mockRejectedValueOnce(new AccountServiceError(409, "name already registered"))
+    accountService.sponsor.mockRejectedValueOnce(
+      new AccountServiceError(409, "name already registered"),
+    )
     const result = await runOxideRegistration(deps)
     expect(result).toEqual({
       status: "registered",
       name: "alice.oxidestaging.eth",
       oxideAccount: OXIDE_ACCOUNT,
+      claim: { signature: DOMAIN_SIG, nonce: "1", deadline: "999" },
     })
     expect(accountService.bundle).not.toHaveBeenCalled()
   })
@@ -361,7 +353,9 @@ describe("runOxideRegistration — failure mapping", () => {
 
   it("propagates a bundle failure (onboarding not marked complete)", async () => {
     const { deps, accountService } = makeDeps()
-    accountService.bundle.mockRejectedValueOnce(new AccountServiceError(502, "sponsored op reverted"))
+    accountService.bundle.mockRejectedValueOnce(
+      new AccountServiceError(502, "sponsored op reverted"),
+    )
     await expect(runOxideRegistration(deps)).rejects.toBeInstanceOf(AccountServiceError)
   })
 
@@ -384,6 +378,7 @@ describe("runOxideRegistration — failure mapping", () => {
       status: "registered",
       name: "alice.oxidestaging.eth",
       oxideAccount: OXIDE_ACCOUNT,
+      claim: { signature: DOMAIN_SIG, nonce: "1", deadline: "999" },
     })
   })
 })

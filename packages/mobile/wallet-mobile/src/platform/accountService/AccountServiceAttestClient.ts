@@ -12,7 +12,17 @@
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 
 import { AppAttest } from "../../../modules/app-attest"
-import { ATTEST_KEY_PREIMAGE, type AccountServiceClient } from "./AccountServiceClient"
+import {
+  ATTEST_KEY_PREIMAGE,
+  type AccountServiceClient,
+  type AssertionProvider,
+} from "@obsidion/front-core"
+
+/** App Attest-backed assertion provider: the per-request assertion the front-core client injects. */
+export const appAttestAssertionProvider: AssertionProvider = {
+  generateAssertion: (keyId, clientDataHashB64) =>
+    AppAttest.generateAssertion(keyId, clientDataHashB64),
+}
 
 /** The persisted account-service keyId slot (backed by AppAttestStorage in the app). */
 export interface AccountKeyStore {

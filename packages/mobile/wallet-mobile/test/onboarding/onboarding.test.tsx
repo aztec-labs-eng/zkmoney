@@ -253,20 +253,6 @@ vi.mock("../../src/hooks/useOxideAccountRegistration", () => ({
   useOxideAccountRegistration: () => mocks.registerOxideAccount,
 }))
 
-// The error mapper (resolveOxideRegistrationError) imports AccountServiceError
-// from the client module, which hard-imports the App-Attest Expo native module
-// — unloadable in jsdom. The mapper only needs the class for instanceof.
-vi.mock("../../src/platform/accountService/AccountServiceClient", () => {
-  class AccountServiceError extends Error {
-    status: number
-    constructor(status: number, message = "account-service error") {
-      super(message)
-      this.status = status
-    }
-  }
-  return { AccountServiceError }
-})
-
 // The create-flow availability probe resolves through the shared helper, which
 // pulls in config.ts + viem + wallet-config. Stub it so the probe is a
 // controllable boolean and those deps stay out of the onboarding suite.
