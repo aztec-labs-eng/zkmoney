@@ -64,7 +64,12 @@ export interface AccountServiceConfig {
   domainOwnerPrivateKey?: Hex
   domainOwnerKmsKeyArn?: string
 
-  /** NameClaim validity window (deadline = now + this). Reference default 3600. */
+  /**
+   * NameClaim validity window (deadline = now + this). Must outlive the sponsorship window by
+   * GRANT_DEADLINE_MARGIN_SECONDS: the Registry checks the deadline at execution time, and an
+   * execution-phase revert still charges the paymaster — a grant that outlives its op's domain
+   * deadline is a deposit burn.
+   */
   domainValidityWindowSeconds: number
 
   /** Reservation lease (plan U5): re-drive allowed once a reserved row's lease lapses. */
@@ -92,7 +97,10 @@ export interface AccountServiceConfig {
   paymasterSignerPrivateKey?: Hex
   paymasterSignerKmsKeyArn?: string
 
-  /** Sponsorship validity window (validUntil = now + this). */
+  /**
+   * Sponsorship validity window (validUntil = now + this). Hours-scale so the server can hold
+   * and drive a client-signed op through fee spikes without forcing a re-sign.
+   */
   paymasterValidityWindowSeconds: number
   /** Server-set paymaster verification/postOp gas (not caller-controlled). */
   paymasterVerificationGasLimit: bigint
@@ -148,6 +156,13 @@ function assertExactlyOneKey(label: string, privateKey: Hex | undefined, kmsKeyA
     throw new Error(`exactly one of ${label} private key or KMS key arn must be set`)
   }
 }
+
+/**
+ * Minimum gap between the domain NameClaim deadline and any sponsorship grant's validUntil.
+ * Config-level backstop here; the paymaster additionally caps each grant per-op against the
+ * deadline embedded in its calldata.
+ */
+export const GRANT_DEADLINE_MARGIN_SECONDS = 1800
 
 /** Chains on which IS_TEST_MODE may run without an explicit override — local anvil/sandbox only. */
 const DEV_CHAIN_IDS = new Set<bigint>([31337n])
@@ -228,6 +243,28 @@ export function loadConfig(): AccountServiceConfig {
     paymaster = requireAddress("OXIDE_ACCOUNT_PAYMASTER", process.env.OXIDE_ACCOUNT_PAYMASTER)
   }
 
+  const domainValidityWindowSeconds = parseInt(
+    process.env.OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS ?? "21600",
+    10,
+  )
+  const paymasterValidityWindowSeconds = parseInt(
+    process.env.OXIDE_ACCOUNT_PAYMASTER_VALIDITY_WINDOW_SECONDS ?? "14400",
+    10,
+  )
+  // Sponsored ops embed the domain deadline; a grant that outlives it burns deposit on an
+  // execution revert. Fail closed on a window pairing that makes that possible.
+  if (
+    enabledServices.includes("paymaster") &&
+    domainValidityWindowSeconds < paymasterValidityWindowSeconds + GRANT_DEADLINE_MARGIN_SECONDS
+  ) {
+    throw new Error(
+      `OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS (${domainValidityWindowSeconds}) must exceed ` +
+        `OXIDE_ACCOUNT_PAYMASTER_VALIDITY_WINDOW_SECONDS (${paymasterValidityWindowSeconds}) by at ` +
+        `least ${GRANT_DEADLINE_MARGIN_SECONDS}s — a sponsorship grant must never outlive its ` +
+        `op's NameClaim deadline`,
+    )
+  }
+
   const gasCaps: GasCaps = {
     maxVerificationGasLimit: BigInt(process.env.OXIDE_ACCOUNT_MAX_VERIFICATION_GAS_LIMIT ?? "500000"),
     maxCallGasLimit: BigInt(process.env.OXIDE_ACCOUNT_MAX_CALL_GAS_LIMIT ?? "1000000"),
@@ -245,10 +282,7 @@ export function loadConfig(): AccountServiceConfig {
     registry: requireAddress("OXIDE_ACCOUNT_REGISTRY", process.env.OXIDE_ACCOUNT_REGISTRY),
     domainOwnerPrivateKey,
     domainOwnerKmsKeyArn,
-    domainValidityWindowSeconds: parseInt(
-      process.env.OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS ?? "3600",
-      10,
-    ),
+    domainValidityWindowSeconds,
     reservationLeaseSeconds: parseInt(process.env.ACCOUNT_RESERVATION_LEASE_SECONDS ?? "120", 10),
     maxClaimAttempts: parseInt(process.env.ACCOUNT_MAX_CLAIM_ATTEMPTS ?? "5", 10),
     l1RpcUrl,
@@ -258,10 +292,7 @@ export function loadConfig(): AccountServiceConfig {
     bundlerKmsKeyArn,
     paymasterSignerPrivateKey,
     paymasterSignerKmsKeyArn,
-    paymasterValidityWindowSeconds: parseInt(
-      process.env.OXIDE_ACCOUNT_PAYMASTER_VALIDITY_WINDOW_SECONDS ?? "180",
-      10,
-    ),
+    paymasterValidityWindowSeconds,
     paymasterVerificationGasLimit: BigInt(
       process.env.OXIDE_ACCOUNT_PAYMASTER_VERIFICATION_GAS_LIMIT ?? "100000",
     ),

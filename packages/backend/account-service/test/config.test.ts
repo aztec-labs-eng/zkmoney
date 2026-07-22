@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
 
-import { loadConfig } from "../src/config.js"
+import { GRANT_DEADLINE_MARGIN_SECONDS, loadConfig } from "../src/config.js"
 
 const ADDR = {
   registry: "0x1111111111111111111111111111111111111111",
@@ -89,5 +89,46 @@ describe("loadConfig — live-dev a1 stack", () => {
     setDevLiveKmsEnv()
     process.env.OXIDE_ACCOUNT_FACTORY = `0x${"0".repeat(40)}`
     expect(() => loadConfig()).toThrow(/non-zero 0x-prefixed 20-byte address/)
+  })
+})
+
+describe("loadConfig — grant validity windows", () => {
+  it("defaults to hours-scale windows that satisfy the deadline margin", () => {
+    setDevLiveKmsEnv()
+    const config = loadConfig()
+    expect(config.paymasterValidityWindowSeconds).toBe(14400)
+    expect(config.domainValidityWindowSeconds).toBe(21600)
+    expect(config.domainValidityWindowSeconds).toBeGreaterThanOrEqual(
+      config.paymasterValidityWindowSeconds + GRANT_DEADLINE_MARGIN_SECONDS,
+    )
+  })
+
+  it("refuses a domain window that does not outlive the paymaster window by the margin", () => {
+    setDevLiveKmsEnv()
+    process.env.OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS = "14400"
+    process.env.OXIDE_ACCOUNT_PAYMASTER_VALIDITY_WINDOW_SECONDS = "14400"
+    expect(() => loadConfig()).toThrow(/must exceed/)
+  })
+
+  it("passes exactly at the margin boundary and fails one second under", () => {
+    setDevLiveKmsEnv()
+    process.env.OXIDE_ACCOUNT_PAYMASTER_VALIDITY_WINDOW_SECONDS = "14400"
+    process.env.OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS = String(
+      14400 + GRANT_DEADLINE_MARGIN_SECONDS,
+    )
+    expect(loadConfig().domainValidityWindowSeconds).toBe(14400 + GRANT_DEADLINE_MARGIN_SECONDS)
+
+    process.env.OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS = String(
+      14400 + GRANT_DEADLINE_MARGIN_SECONDS - 1,
+    )
+    expect(() => loadConfig()).toThrow(/must exceed/)
+  })
+
+  it("does not enforce the margin on a domain-only deployment (no sponsorship grants exist)", () => {
+    setDevLiveKmsEnv()
+    process.env.ENABLED_SERVICES = "domain"
+    process.env.OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS = "3600"
+    process.env.OXIDE_ACCOUNT_PAYMASTER_VALIDITY_WINDOW_SECONDS = "14400"
+    expect(loadConfig().domainValidityWindowSeconds).toBe(3600)
   })
 })
