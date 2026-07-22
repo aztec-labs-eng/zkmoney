@@ -18,6 +18,7 @@
       "bundleIdentifier": "xyz.obsidion.mobile",
       "associatedDomains": [
         "webcredentials:auth.zk.money",
+        "webcredentials:auth.test.zk.money",
         "applinks:paylink.zk.money",
         "applinks:paylink.test.zk.money"
       ]

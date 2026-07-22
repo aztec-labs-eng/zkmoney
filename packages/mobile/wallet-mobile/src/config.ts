@@ -17,6 +17,7 @@ import type { OxideEnvProfile } from "@obsidion/core/types"
 import * as Device from "expo-device"
 import Constants from "expo-constants"
 import type { OpenExternalUrlKind, SecurityLevel } from "./profile/types"
+import { NETWORK } from "./network"
 import { logger } from "@/utils/logger"
 
 export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"
@@ -90,20 +91,10 @@ export const FORCE_TEST_EXPIRY_OPTION = true
  */
 export const USE_SPONSOR_FPC = IS_SIMULATOR || process.env.EXPO_PUBLIC_USE_SPONSOR_FPC === "true"
 
-// Normalize the free-form EXPO_PUBLIC_NETWORK once. Absent/empty → testnet (the
-// historical default); an unknown explicit value throws rather than silently
-// resolving to bogus/testnet config, so a typo'd "mainnet" can't ship a
-// mainnet-intended binary pointed at testnet.
-function resolveNetwork(raw: string | undefined): Network {
-  if (!raw) return Network.TESTNET
-  if ((Object.values(Network) as string[]).includes(raw)) return raw as Network
-  throw new Error(
-    `EXPO_PUBLIC_NETWORK="${raw}" is not a valid network ` +
-      `(expected ${Object.values(Network).join(", ")}). Failing fast so a typo cannot ` +
-      `silently ship a misconfigured binary.`,
-  )
-}
-export const NETWORK: Network = resolveNetwork(process.env.EXPO_PUBLIC_NETWORK)
+// EXPO_PUBLIC_NETWORK resolution lives in the leaf src/network.ts (so passkey
+// RP selection can read it without this module's native deps); re-exported
+// here as the app-wide access point.
+export { NETWORK }
 
 // Build-time gate for the mainnet network entry (R9). A STATIC EXPO_PUBLIC_*
 // read so Metro inlines it; default off, so testnet/sandbox builds never

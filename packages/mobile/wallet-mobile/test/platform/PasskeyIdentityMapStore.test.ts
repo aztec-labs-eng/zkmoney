@@ -3,6 +3,11 @@ import {
   PasskeyIdentityMapStore,
   type IPasskeyIdentityMapBackend,
 } from "../../src/platform/passkey/PasskeyIdentityMapStore"
+import { PASSKEY_RP_ID } from "../../src/platform/passkey/rp"
+
+// A live RP domain that is not this build's RP (both are real deployments
+// sharing the one iCloud-synced keychain document).
+const FOREIGN_RP = PASSKEY_RP_ID === "auth.zk.money" ? "auth.test.zk.money" : "auth.zk.money"
 
 class FakeBackend implements IPasskeyIdentityMapBackend {
   value: string | null = null
@@ -25,7 +30,7 @@ describe("PasskeyIdentityMapStore", () => {
     expect(doc.version).toBe(2)
     expect(doc.entries["cred-1"].usertag).toBe("alice")
     expect(doc.entries["cred-1"].l2Address).toBe("0xabc") // lowercased
-    expect(doc.entries["cred-1"].rpId).toBe("auth.zk.money")
+    expect(doc.entries["cred-1"].rpId).toBe(PASSKEY_RP_ID)
     expect(doc.entries["cred-1"].updatedAt).toBeGreaterThan(0)
   })
 
@@ -48,12 +53,12 @@ describe("PasskeyIdentityMapStore", () => {
     expect(Object.keys(doc.entries)).toEqual(["new-cred"])
   })
 
-  it("drops entries tagged with a different RP", async () => {
+  it("hides entries tagged with a different RP from lookup", async () => {
     const backend = new FakeBackend()
     backend.value = JSON.stringify({
       version: 2,
       entries: {
-        "auth-cred": { usertag: "alice", l2Address: "0xaa", rpId: "auth.zk.money", updatedAt: 2 },
+        "auth-cred": { usertag: "alice", l2Address: "0xaa", rpId: PASSKEY_RP_ID, updatedAt: 2 },
         "old-cred": { usertag: "bob", l2Address: "0xbb", rpId: "obsidion.xyz", updatedAt: 2 },
       },
     })
@@ -61,6 +66,69 @@ describe("PasskeyIdentityMapStore", () => {
 
     expect((await store.lookup("auth-cred"))?.usertag).toBe("alice")
     expect(await store.lookup("old-cred")).toBeNull()
+  })
+
+  it("retains foreign-RP entries in the stored document across upserts", async () => {
+    // The keychain document is shared by builds pointed at different networks
+    // (one iCloud item). A testnet build's upsert must not erase mainnet
+    // entries, and vice-versa.
+    const backend = new FakeBackend()
+    backend.value = JSON.stringify({
+      version: 2,
+      entries: {
+        "foreign-cred": { usertag: "alice", l2Address: "0xaa", rpId: FOREIGN_RP, updatedAt: 2 },
+      },
+    })
+    const store = new PasskeyIdentityMapStore(backend)
+
+    await store.upsert("local-cred", { usertag: "bob", l2Address: "0xbb" })
+
+    const doc = JSON.parse(backend.value!)
+    expect(doc.entries["foreign-cred"]).toMatchObject({ usertag: "alice", rpId: FOREIGN_RP })
+    expect(doc.entries["local-cred"].rpId).toBe(PASSKEY_RP_ID)
+    // Hidden from lookups, but not erased.
+    expect(await store.lookup("foreign-cred")).toBeNull()
+  })
+
+  it("hides foreign-RP entries from entries() and findByL2Address", async () => {
+    const backend = new FakeBackend()
+    backend.value = JSON.stringify({
+      version: 2,
+      entries: {
+        "foreign-cred": { usertag: "alice", l2Address: "0xaa", rpId: FOREIGN_RP, updatedAt: 99 },
+        "local-cred": { usertag: "bob", l2Address: "0xaa", rpId: PASSKEY_RP_ID, updatedAt: 1 },
+      },
+    })
+    const store = new PasskeyIdentityMapStore(backend)
+
+    expect(Object.keys(await store.entries())).toEqual(["local-cred"])
+    // The foreign entry is newer but must not win the reverse lookup.
+    expect((await store.findByL2Address("0xAA"))?.credentialId).toBe("local-cred")
+  })
+
+  it("replaces a foreign-RP entry wholesale when the same credentialId is upserted", async () => {
+    const backend = new FakeBackend()
+    backend.value = JSON.stringify({
+      version: 2,
+      entries: {
+        "cred-1": {
+          usertag: "alice",
+          l2Address: "0xaa",
+          rpId: FOREIGN_RP,
+          prfSlot: "second",
+          updatedAt: 2,
+        },
+      },
+    })
+    const store = new PasskeyIdentityMapStore(backend)
+
+    await store.upsert("cred-1", { usertag: "bob" })
+
+    const entry = await store.lookup("cred-1")
+    expect(entry).toMatchObject({ usertag: "bob", rpId: PASSKEY_RP_ID })
+    // Fields from the foreign-RP incarnation are not inherited.
+    expect(entry?.prfSlot).toBeUndefined()
+    expect(entry?.l2Address).toBe("")
   })
 
   it("merges partial patches without dropping existing fields", async () => {

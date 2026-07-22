@@ -37,9 +37,11 @@ locals {
     # a delegated subzone (only dev/staging are), so both are apex-zone CNAMEs.
     "paylink"      = { ttl = 300, records = ["cname.vercel-dns.com."] }
     "paylink.test" = { ttl = 300, records = ["cname.vercel-dns.com."] }
-    # WebAuthn RP origin (@obsidion/auth-web) on Vercel — serves the passkey
-    # AASA (webcredentials) + .well-known/webauthn related origins.
-    "auth" = { ttl = 300, records = ["cname.vercel-dns.com."] }
+    # WebAuthn RP origins (@obsidion/auth-web, one Vercel project serving
+    # both) — passkey AASA (webcredentials) + .well-known/webauthn related
+    # origins. "auth" is the mainnet RP, "auth.test" the testnet/sandbox RP.
+    "auth"      = { ttl = 300, records = ["cname.vercel-dns.com."] }
+    "auth.test" = { ttl = 300, records = ["cname.vercel-dns.com."] }
   }
 }
 

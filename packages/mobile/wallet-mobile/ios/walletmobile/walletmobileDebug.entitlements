@@ -9,6 +9,7 @@
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>webcredentials:auth.zk.money</string>
+		<string>webcredentials:auth.test.zk.money</string>
 		<string>applinks:paylink.zk.money</string>
 		<string>applinks:paylink.test.zk.money</string>
 	</array>
