@@ -469,6 +469,9 @@ function ProfileTabContent() {
         onSecretKeyTap={handleSecretKeyTap}
         onNotificationsToggle={handleNotificationsToggle}
         onOpenExternalUrl={handleOpenExternalUrl}
+        onShowOnboardingTap={() =>
+          router.push({ pathname: "/onboarding", params: { replay: "tutorial", tag: tag ?? "" } })
+        }
         onResetTap={handleResetApp}
         onFullResetTap={handleFullReset}
       />

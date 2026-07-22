@@ -27,6 +27,8 @@ struct ProfileTabContentView: View {
     var onNotificationsToggle: ((Bool) -> Void)?
     /// Called with the external-URL kind: "twitter" | "app-store" | "support" | "report-bug" | "suggest-feature" | "about".
     var onOpenExternalUrl: ((String) -> Void)?
+    /// Replays the onboarding tutorial slides.
+    var onShowOnboardingTap: (() -> Void)?
     /// Wipes all local data and reloads the app (confirmation prompt lives on
     /// the React side in `resetApp`).
     var onResetTap: (() -> Void)?
@@ -243,6 +245,18 @@ struct ProfileTabContentView: View {
                 onTap: { onOpenExternalUrl?("suggest-feature") }
             ) { ExternalLinkIcon() }
 
+            // Disabled for now; the onShowOnboardingTap plumbing through the
+            // bridge and React stays live, so uncommenting re-enables it.
+            // SettingsRow(
+            //     customIcon: AnyView(IconCircleChrome {
+            //         Image(systemName: "play.fill")
+            //             .font(.system(size: 18, weight: .medium))
+            //             .foregroundColor(.white)
+            //     }),
+            //     label: "Show onboarding again",
+            //     onTap: { onShowOnboardingTap?() }
+            // ) { RowChevron() }
+
             SettingsRow(
                 customIcon: AnyView(IconCircleChrome {
                     MiniInfoCircleIconShape().fill(Color.white).frame(width: 20, height: 20)
@@ -315,6 +329,7 @@ struct ProfileTabContentView: View {
         onSecretKeyTap: { print("secret_key") },
         onNotificationsToggle: { v in print("notifications_\(v)") },
         onOpenExternalUrl: { kind in print("open_\(kind)") },
+        onShowOnboardingTap: { print("show_onboarding") },
         onResetTap: { print("reset") },
         onFullResetTap: { print("full_reset") }
     )

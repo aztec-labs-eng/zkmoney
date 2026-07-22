@@ -13,6 +13,7 @@ public final class NativeProfileTabExpoView: ExpoView {
     let onSecretKeyTap = EventDispatcher()
     let onNotificationsToggle = EventDispatcher()
     let onOpenExternalUrl = EventDispatcher()
+    let onShowOnboardingTap = EventDispatcher()
     let onResetTap = EventDispatcher()
     let onFullResetTap = EventDispatcher()
 
@@ -33,6 +34,7 @@ public final class NativeProfileTabExpoView: ExpoView {
                 onOpenExternalUrl: { [weak self] kind in
                     self?.onOpenExternalUrl(["kind": kind])
                 },
+                onShowOnboardingTap: { [weak self] in self?.onShowOnboardingTap() },
                 onResetTap: { [weak self] in self?.onResetTap() },
                 onFullResetTap: { [weak self] in self?.onFullResetTap() }
             )
