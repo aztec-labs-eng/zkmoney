@@ -610,7 +610,7 @@ struct NewPaymentContentView: View {
                         .foregroundColor(.white)
                         .frame(width: 24, height: 24)
                 },
-                title: "From an Ethereum address",
+                title: "Receive from Ethereum",
                 description: "Receive from MetaMask, Coinbase, or any Ethereum wallet."
             )
 
@@ -622,8 +622,8 @@ struct NewPaymentContentView: View {
                         .fill(Color.white)
                         .frame(width: 22, height: 22)
                 },
-                title: "Via payment link",
-                description: "Generate a shareable link. Anyone can pay you, no app needed."
+                title: "Request payment",
+                description: "Share a payment request link. Anyone can pay you, no app needed."
             )
         }
     }
@@ -636,7 +636,7 @@ struct NewPaymentContentView: View {
     // "Coming soon" section are no longer surfaced here.
     private var sendOtherMethodsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Other ways to send")
+            Text("Other ways to send money")
                 .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
@@ -648,7 +648,7 @@ struct NewPaymentContentView: View {
                         .fill(Color.white)
                         .frame(width: 22, height: 22)
                 },
-                title: "Via payment link",
+                title: "Create payment link",
                 description: "Generate a shareable link. You can pay anyone, no app needed."
             )
 
@@ -663,7 +663,7 @@ struct NewPaymentContentView: View {
                         .foregroundColor(.white)
                         .frame(width: 24, height: 24)
                 },
-                title: "To an Ethereum address",
+                title: "Send to Ethereum",
                 description: "Send to MetaMask, Coinbase, or any Ethereum wallet."
             )
         }

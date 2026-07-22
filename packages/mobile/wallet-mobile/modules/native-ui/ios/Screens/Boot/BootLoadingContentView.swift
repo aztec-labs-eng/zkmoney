@@ -75,7 +75,7 @@ struct BootLoadingContentView: View {
                     errorBlock
                 } else {
                     Text("Private money made simple")
-                        .font(.scaledSen(20, weight: .regular, relativeTo: .title3))
+                        .font(.scaledSen(20.2, weight: .regular, relativeTo: .title3))
                         .foregroundColor(AppTheme.secondaryText)
                         .multilineTextAlignment(.center)
                 }
@@ -311,7 +311,7 @@ private struct IndeterminateProgressBar: View {
                     )
                 )
             Text("Private money made simple")
-                .font(.scaledSen(20, weight: .regular, relativeTo: .title3))
+                .font(.scaledSen(20.2, weight: .regular, relativeTo: .title3))
                 .foregroundColor(AppTheme.secondaryText)
                 .multilineTextAlignment(.center)
         }
