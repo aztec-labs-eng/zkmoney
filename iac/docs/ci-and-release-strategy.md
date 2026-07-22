@@ -181,11 +181,9 @@ doesn't.
 
 ## Baseline reset
 
-To make `main` a clean cursor — once when adopting the model, or to heal any
-state where `main` has stopped being an ancestor of `alpha` — reset it onto a
-staging-proven `alpha` commit. (A hotfix does not create that state: `main`
-never moves during one, so the next promotion is a plain FF.) A reset (not a merge) is required: only a reset
-makes `main` an ancestor of `alpha`, which is what unlocks FF-forever afterward.
+To make `main` a clean cursor reset it onto a
+staging-proven `alpha` commit. A hotfix does not create that state: `main`
+never moves during one, so the next promotion is a plain FF. A reset (not a merge) is required: to make `main` an ancestor of `alpha`, which is what unlocks FF-forever afterward.
 A merge would leave a `main`-only merge commit and trap you in merge-forever.
 
 A diverged `main` deliberately has no workflow path: `release-prod.yml` is
