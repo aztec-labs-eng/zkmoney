@@ -14,14 +14,17 @@
 import express, { type Express, type NextFunction, type Request, type Response } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
+import pg from "pg"
+import type { Address, LocalAccount, PublicClient, WalletClient } from "viem"
 import { pathToFileURL } from "url"
 
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
 import { createPool } from "./src/db/pool.js"
-import { withAccountLock } from "./src/db/advisoryLock.js"
+import { createDriverLease, withAccountLock } from "./src/db/advisoryLock.js"
 import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
 import { PgClaimStore } from "./src/stores/PgClaimStore.js"
+import { PgInflightStore } from "./src/stores/PgInflightStore.js"
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
 import { domainConfigFrom } from "./src/services/domain/config.js"
@@ -32,6 +35,8 @@ import { createPaymasterRouter } from "./src/services/paymaster/router.js"
 import { BundlerService } from "./src/services/bundler/bundler_service.js"
 import { bundlerConfigFrom } from "./src/services/bundler/config.js"
 import { createBundlerRouter } from "./src/services/bundler/router.js"
+import { RegistrationDriver } from "./src/services/bundler/registration_driver.js"
+import { createDriverL1 } from "./src/services/bundler/driver_l1.js"
 import { createAttestRouter } from "./src/services/attest/router.js"
 import { getPaymasterDeposit } from "@oxide/l1-contracts"
 
@@ -82,6 +87,75 @@ function accountServiceRequestLog(req: Request, res: Response, next: NextFunctio
     })
   })
   next()
+}
+
+
+/** How often the lease-holder sweeps the journal for work other tasks accepted. */
+const DRIVER_POLL_MS = 3_000
+/** Replacement/cancel bump over the prior pending send (RBF minimum is +10%). */
+const DRIVER_BUMP_PCT = 25
+
+interface DriverRuntime {
+  stop: () => Promise<void>
+}
+
+/**
+ * Start the single L1 submitter. The lease is taken on a DEDICATED connection and acquisition runs
+ * in the BACKGROUND: an incoming task blocks there until the draining task releases, and HTTP
+ * readiness must never wait on that. Until the lease is held nothing is submitted — work still
+ * accumulates in the journal, and this driver picks it up the moment it wins the lease.
+ */
+async function startRegistrationDriver(deps: {
+  config: AccountServiceConfig
+  inflight: PgInflightStore
+  publicClient: PublicClient
+  walletClient: WalletClient
+  account: LocalAccount
+  bundlerEOA: Address
+}): Promise<DriverRuntime> {
+  const leaseClient = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  await leaseClient.connect()
+  const lease = createDriverLease(leaseClient)
+
+  const driver = new RegistrationDriver(
+    deps.inflight,
+    lease,
+    createDriverL1({
+      publicClient: deps.publicClient,
+      walletClient: deps.walletClient,
+      account: deps.account,
+      bundlerEOA: deps.bundlerEOA,
+      factory: deps.config.factory as Address,
+      beneficiary: deps.bundlerEOA,
+      chainId: deps.config.chainId,
+      feeFloors: deps.config.feeFloors,
+      gasCaps: deps.config.gasCaps,
+    }),
+    { bumpPct: DRIVER_BUMP_PCT },
+  )
+
+  let timer: ReturnType<typeof setInterval> | null = null
+  void (async () => {
+    try {
+      await lease.acquire()
+      // Whatever was in flight when the previous holder died gets rebroadcast or replaced first.
+      await driver.reconcile()
+      timer = setInterval(() => void driver.driveOnce(), DRIVER_POLL_MS)
+    } catch (err) {
+      console.error("[driver] lease acquisition failed; this task will not submit", err)
+    }
+  })()
+
+  return {
+    stop: async () => {
+      if (timer) clearInterval(timer)
+      // End the connection rather than unlocking first. A task that is still BLOCKED waiting for
+      // the lease has a pending pg_advisory_lock on this connection, and an unlock would queue
+      // behind it and never return — hanging shutdown. Ending the session drops the lock (that is
+      // what session-scoped means) and aborts the pending acquire.
+      await leaseClient.end().catch(() => undefined)
+    },
+  }
 }
 
 export async function createApp(config: AccountServiceConfig): Promise<{
@@ -187,6 +261,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   }
 
   let bundlerService: BundlerService | null = null
+  let driverRuntime: DriverRuntime | null = null
   if (config.enabledServices.includes("bundler")) {
     if (!publicClient || !config.l1RpcUrl) throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL")
     const bundlerSigner = await OperatorSigner.fromKeyMaterial({
@@ -219,14 +294,28 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       config.feeFloors,
       config.gasCaps,
     )
+    const inflight = new PgInflightStore(pool)
     bundlerService = new BundlerService(
       bundlerConfigFrom(config),
       walletClient,
       publicClient,
       bundlerSigner.address,
       withAccountLock(pool),
+      inflight,
     )
     app.use("/bundler", createBundlerRouter(bundlerService, gateDeps, { asyncEnabled: config.asyncEnabled }))
+
+    // The single submitter. HTTP only ever JOURNALS work; this driver — behind a process-lifetime
+    // lease, on its own connection — is the one thing that signs and broadcasts from the bundler
+    // EOA, so overlapping deploys can never produce two nonce users.
+    driverRuntime = await startRegistrationDriver({
+      config,
+      inflight,
+      publicClient,
+      walletClient,
+      account: bundlerSigner.localAccount,
+      bundlerEOA: bundlerSigner.address,
+    })
   }
 
   // Funding monitor (§4.4): watches the paymaster deposit + bundler EOA. Alarm-only
@@ -273,6 +362,9 @@ export async function createApp(config: AccountServiceConfig): Promise<{
 
   const shutdown = async () => {
     operatorMonitor?.stop()
+    // Release the lease before the pool goes, so the next task's driver unblocks promptly
+    // instead of waiting for this connection to time out.
+    await driverRuntime?.stop()
     await pool.end()
   }
 

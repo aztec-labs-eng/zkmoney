@@ -1,7 +1,10 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
 
+import { buildUserOp } from "@oxide/l1-contracts"
+
 import { createPool } from "../src/db/pool.js"
+import { serializeUserOp } from "../src/services/userOp.js"
 import { PgInflightStore } from "../src/stores/PgInflightStore.js"
 import { RegistrationDriver, type DriverL1, type Fees, type SignedTx } from "../src/services/bundler/registration_driver.js"
 
@@ -14,6 +17,12 @@ const NAME = ("0x" + "11".repeat(32)) as Hex
 const OP_HASH = ("0x" + "22".repeat(32)) as Hex
 
 const FLOOR: Fees = { maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n }
+
+/** A full wire-shape op — the driver converts the journaled JSON back before signing. */
+const wireOp = (initCode?: Hex): Record<string, unknown> =>
+  serializeUserOp(
+    buildUserOp({ sender: ACCOUNT, nonce: 0n, callData: "0x", initCode }),
+  ) as unknown as Record<string, unknown>
 
 let clock = 1_000_000_000
 
@@ -68,7 +77,7 @@ const bundleRow = (over: { driveUntil?: number } = {}) =>
     account: ACCOUNT,
     userOpHash: OP_HASH,
     opNonce: 0n,
-    packedOp: { sender: ACCOUNT },
+    packedOp: wireOp(),
     nameHash: NAME,
     driveUntil: over.driveUntil ?? clock + 3600,
   })
@@ -189,7 +198,7 @@ describe("RegistrationDriver — bundle sequencing + terminal classification", (
       account: ACCOUNT,
       userOpHash: OP_HASH,
       opNonce: 0n,
-      packedOp: { sender: ACCOUNT, initCode: `0x${"fa".repeat(30)}` },
+      packedOp: wireOp(`0x${"fa".repeat(30)}` as Hex),
       nameHash: NAME,
       driveUntil: clock + 3600,
     })

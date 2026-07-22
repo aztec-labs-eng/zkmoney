@@ -19,7 +19,10 @@ import {
   TransactionNotFoundError,
   WaitForTransactionReceiptTimeoutError,
   getAddress,
+  hexToBigInt,
   parseEventLogs,
+  size,
+  slice,
 } from "viem"
 import {
   EntryPointAbi,
@@ -33,7 +36,9 @@ import {
 import { ENTRYPOINT } from "../../clients.js"
 import type { AccountLock } from "../../db/advisoryLock.js"
 import { HttpError } from "../../httpError.js"
+import type { InflightRow, PgInflightStore } from "../../stores/PgInflightStore.js"
 import { opAllowlist } from "../opAllowlist.js"
+import { serializeUserOp } from "../userOp.js"
 import { bundlerAllowlistConfig, type BundlerConfig } from "./config.js"
 
 export interface DeployResult {
@@ -84,6 +89,27 @@ export class NonceLock {
   }
 }
 
+/** How long a legacy (blocking) caller waits on its journaled row before getting a retryable 503. */
+const LEGACY_ROW_TIMEOUT_MS = 20_000
+const LEGACY_ROW_POLL_MS = 500
+
+/**
+ * Margin subtracted from an op's own validity when setting `drive_until`, so the driver stops
+ * driving — and can still land a same-nonce cancel — before the grant it depends on lapses.
+ */
+const DRIVE_MARGIN_SECONDS = 120
+/** A deploy carries no op deadline of its own, so its drive window is a flat maximum pending age. */
+const DEPLOY_MAX_PENDING_SECONDS = 900
+
+/**
+ * `paymasterAndData` is paymaster(20) ++ verificationGasLimit(16) ++ postOpGasLimit(16) ++
+ * validUntil(6) ++ validAfter(6) ++ signature, so the grant's expiry sits at byte 52.
+ */
+function paymasterValidUntil(paymasterAndData: Hex): bigint | null {
+  if (size(paymasterAndData) < 58) return null
+  return hexToBigInt(slice(paymasterAndData, 52, 58))
+}
+
 export class BundlerService {
   private readonly nonceLock = new NonceLock()
 
@@ -93,6 +119,11 @@ export class BundlerService {
     private readonly publicClient: PublicClient,
     private readonly beneficiary: Address,
     private readonly withAccountLock: AccountLock,
+    /** The in-flight journal. Accepting work means journaling it; the leased driver submits it. */
+    private readonly inflight: PgInflightStore,
+    private readonly now: () => number = () => Math.floor(Date.now() / 1000),
+    /** How long a blocking caller waits on its row before a retryable 503. Shortened in tests. */
+    private readonly legacyWaitMs: number = LEGACY_ROW_TIMEOUT_MS,
   ) {}
 
   get bundlerEOA(): Address {
@@ -136,41 +167,51 @@ export class BundlerService {
   async deploy(bootstrap: Address, opts: { wait?: boolean } = {}): Promise<DeployResult> {
     const wait = opts.wait ?? true
     const account = await predictAccountAddress(this.publicClient, this.config.factory, bootstrap)
-    // Cross-process per-account lock first, then the in-process EOA serializer.
-    return this.withAccountLock(account, () =>
-      this.nonceLock.run(async () => {
-        const code = await this.publicClient.getCode({ address: account })
-        if (code && code !== "0x") return { account, deployed: false }
+    // The per-account lock still serializes acceptance across replicas, so two callers can't both
+    // decide the account needs a deploy row.
+    return this.withAccountLock(account, async () => {
+      const code = await this.publicClient.getCode({ address: account })
+      if (code && code !== "0x") return { account, deployed: false }
 
-        const { txHash } = await deployAccount(
-          this.walletClient,
-          this.publicClient,
-          this.config.factory,
-          bootstrap,
-        )
-        if (!wait) return { account, deployed: false, pending: true, txHash }
-        let receipt
-        try {
-          receipt = await this.publicClient.waitForTransactionReceipt({
-            hash: txHash,
-            timeout: LEGACY_RECEIPT_TIMEOUT_MS,
-          })
-        } catch (err) {
-          if (err instanceof WaitForTransactionReceiptTimeoutError) {
-            throw new HttpError(503, "deploy submitted but not yet mined — retry shortly", {
-              retryAfterSec: RETRY_AFTER_PENDING_SEC,
-            })
-          }
-          throw err
-        }
-        // A reverted deploy (the factory rejects only a zero bootstrap, so this is defensive) must
-        // not be reported as a successful deploy.
-        if (receipt.status !== "success") {
-          throw new HttpError(502, "deploy transaction reverted")
-        }
-        return { account, deployed: true }
-      }),
-    )
+      // Accepting work means journaling it. A conflict is an open deploy for this account that
+      // another caller (or an earlier re-POST) already journaled — dedupe onto it rather than
+      // opening a second submission chain.
+      const insert = await this.inflight.insertDeploy({
+        account,
+        bootstrap,
+        driveUntil: this.now() + DEPLOY_MAX_PENDING_SECONDS,
+      })
+      const rowId =
+        insert.kind === "inserted"
+          ? insert.id
+          : (await this.inflight.loadOpen()).find((r) => r.kind === "deploy" && r.account === account)?.id
+
+      if (!wait) return { account, deployed: false, pending: true }
+      if (rowId === undefined) return { account, deployed: false, pending: true }
+
+      const row = await this.waitForRow(rowId)
+      if (!row) {
+        throw new HttpError(503, "deploy submitted but not yet mined — retry shortly", {
+          retryAfterSec: RETRY_AFTER_PENDING_SEC,
+        })
+      }
+      if (row.status !== "mined") throw new HttpError(502, "deploy did not complete")
+      return { account, deployed: true }
+    })
+  }
+
+  /**
+   * Block a legacy caller until its journaled row reaches a terminal state. Returns null on
+   * timeout — the row keeps driving, so a retry of the same request converges on it.
+   */
+  private async waitForRow(id: number, timeoutMs = this.legacyWaitMs): Promise<InflightRow | null> {
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      const row = await this.inflight.get(id)
+      if (row && (row.status === "mined" || row.status === "failed" || row.status === "expired")) return row
+      if (Date.now() >= deadline) return null
+      await new Promise((r) => setTimeout(r, LEGACY_ROW_POLL_MS))
+    }
   }
 
   /**
@@ -190,83 +231,87 @@ export class BundlerService {
       throw new HttpError(400, `op not allowlisted: ${allow.reason}`)
     }
 
-    // A validation failure (e.g. a bad WebAuthn sig) makes handleOps revert. viem's
-    // gas estimation surfaces that as a throw before the tx is even sent; a revert
-    // that slips past estimation surfaces as a reverted receipt. Both are the same
-    // outcome: the op never executed, the relay failed — never a clean success.
-    // The send + wait run under the EOA serializer so the nonce advances cleanly.
-    const { txHash, receipt } = await this.nonceLock.run(async () => {
-      let hash: Hex
-      try {
-        hash = (await this.walletClient.writeContract({
-          address: ENTRYPOINT,
-          abi: EntryPointAbi,
-          functionName: "handleOps",
-          args: [[userOp], this.beneficiary],
-        } as any)) as Hex
-      } catch (err) {
-        // An undeployed sender (AA20 — the client raced its own deploy) is retryable, never
-        // terminal: the op is fine, it just needs the deploy to mine first.
-        const code = await this.publicClient.getCode({ address: userOp.sender }).catch(() => undefined)
-        if (!code || code === "0x") {
-          console.warn("[bundler/bundle] sender not deployed yet", { userOpHash })
-          throw new HttpError(503, "sender account not deployed yet — retry once the deploy confirms", {
-            retryAfterSec: RETRY_AFTER_NOT_DEPLOYED_SEC,
-            details: { reason: "not_deployed" },
-          })
-        }
-        console.error("[bundler/bundle] handleOps relay failed (op validation reverted)", { userOpHash, err })
-        throw new HttpError(502, "handleOps relay failed (op validation reverted)")
-      }
-      if (!wait) return { txHash: hash, receipt: undefined }
-      try {
-        return {
-          txHash: hash,
-          receipt: await this.publicClient.waitForTransactionReceipt({
-            hash,
-            timeout: LEGACY_RECEIPT_TIMEOUT_MS,
-          }),
-        }
-      } catch (err) {
-        if (err instanceof WaitForTransactionReceiptTimeoutError) {
-          throw new HttpError(503, "handleOps submitted but not yet mined — retry shortly", {
-            retryAfterSec: RETRY_AFTER_PENDING_SEC,
-          })
-        }
-        throw err
-      }
-    })
+    // Idempotency anchor: the same signed op maps to its existing row rather than opening a second
+    // submission chain. Terminal rows answer from the journal; open ones report progress.
+    const existing = await this.inflight.getByUserOpHash(userOpHash)
+    if (existing) return this.fromRow(existing, userOpHash, wait)
 
-    if (!receipt) return { userOpHash, txHash, pending: true }
+    // The driver must stop driving before the grant this op depends on lapses, leaving room for a
+    // same-nonce cancel to land. The NameClaim deadline binds it further on a signup.
+    const validUntil = paymasterValidUntil(userOp.paymasterAndData)
+    const deadlines = [validUntil, allow.domainDeadline].filter((d): d is bigint => d !== null)
+    const driveUntil = deadlines.length
+      ? Number(deadlines.reduce((a, b) => (a < b ? a : b))) - DRIVE_MARGIN_SECONDS
+      : this.now() + DEPLOY_MAX_PENDING_SECONDS
 
-    if (receipt.status !== "success") {
-      console.error("[bundler/bundle] handleOps tx reverted", { txHash, userOpHash })
-      throw new HttpError(502, "handleOps reverted (op validation failed)")
+    const params = {
+      account: userOp.sender,
+      userOpHash,
+      opNonce: userOp.nonce,
+      // bigint fields can't go into jsonb; store the wire shape the driver converts back.
+      packedOp: serializeUserOp(userOp) as unknown as Record<string, unknown>,
+      driveUntil,
+    }
+    const insert = allow.nameHash
+      ? await this.inflight.insertSignupBundle({ ...params, nameHash: allow.nameHash })
+      : await this.inflight.insertUpdateBundle(params)
+
+    if (insert.kind === "conflict") {
+      // Either the same hash raced us, or a different op already drives this EntryPoint nonce —
+      // the fanout guard. Report that row's progress; never submit a second variant on one nonce.
+      const anchored = await this.inflight.getByUserOpHash(userOpHash)
+      const onNonce = anchored ?? (await this.inflight.getOpenBundle(userOp.sender, userOp.nonce))
+      if (onNonce) return this.fromRow(onNonce, userOpHash, wait)
+      throw new HttpError(409, "a different op already occupies this account nonce; re-sign")
     }
 
-    // Decode only EntryPoint logs, then match exactly one event — receipt logs are
-    // global to the tx.
-    const events = parseEventLogs({
-      abi: EntryPointAbi,
-      eventName: "UserOperationEvent",
-      logs: receipt.logs.filter((l) => getAddress(l.address) === getAddress(ENTRYPOINT)),
-    })
-    const matched = events.filter(
-      (e) =>
-        (e.args.userOpHash as Hex).toLowerCase() === userOpHash.toLowerCase() &&
-        getAddress(e.args.sender as Address) === getAddress(userOp.sender),
-    )
-    if (matched.length !== 1) {
-      console.error("[bundler/bundle] no unique UserOperationEvent", { txHash, userOpHash, count: matched.length })
-      throw new HttpError(502, "no matching UserOperationEvent in receipt")
-    }
+    if (!wait) return { userOpHash, txHash: undefined as unknown as Hex, pending: true }
 
-    const success = matched[0].args.success as boolean
-    if (!success) {
-      // Sponsored but the op reverted in execution — the paymaster was charged.
-      console.error("[bundler/bundle] sponsored op reverted on-chain (deposit burned)", { txHash, userOpHash })
+    const row = await this.waitForRow(insert.id)
+    if (!row) {
+      throw new HttpError(503, "handleOps submitted but not yet mined — retry shortly", {
+        retryAfterSec: RETRY_AFTER_PENDING_SEC,
+      })
     }
-    return { userOpHash, success, txHash }
+    return this.terminalResult(row, userOpHash)
+  }
+
+  /** Answer a re-POST from an existing row: terminal rows resolve, open ones report pending. */
+  private async fromRow(
+    row: InflightRow,
+    userOpHash: Hex,
+    wait: boolean,
+  ): Promise<BundleResult | BundleAccepted> {
+    if (row.status === "mined" || row.status === "failed" || row.status === "expired") {
+      return this.terminalResult(row, userOpHash)
+    }
+    if (!wait) return { userOpHash, txHash: this.lastHash(row), pending: true }
+    const settled = await this.waitForRow(row.id)
+    if (!settled) {
+      throw new HttpError(503, "handleOps submitted but not yet mined — retry shortly", {
+        retryAfterSec: RETRY_AFTER_PENDING_SEC,
+      })
+    }
+    return this.terminalResult(settled, userOpHash)
+  }
+
+  /** Map a terminal row onto the legacy wire contract (200 success / 502 with the same shape). */
+  private terminalResult(row: InflightRow, userOpHash: Hex): BundleResult {
+    const txHash = this.lastHash(row)
+    // An expired row never executed; the client must re-sign rather than read it as a failure.
+    if (row.status === "expired") {
+      throw new HttpError(409, "the sponsorship window lapsed before the op mined; re-sign")
+    }
+    if (row.status !== "mined") {
+      // Sponsored but the op did not succeed on-chain — the paymaster was charged. The router
+      // renders success:false as the legacy 502 shape.
+      console.error("[bundler/bundle] sponsored op did not succeed on-chain", { txHash, userOpHash })
+    }
+    return { userOpHash, success: row.status === "mined", txHash }
+  }
+
+  private lastHash(row: InflightRow): Hex {
+    return (row.sendRecords.at(-1)?.txHash ?? "0x") as Hex
   }
 
   /**

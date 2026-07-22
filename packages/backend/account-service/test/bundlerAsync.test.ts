@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import express from "express"
 import type { AddressInfo } from "node:net"
 import { type Address, type Hex, TransactionNotFoundError, WaitForTransactionReceiptTimeoutError } from "viem"
@@ -10,6 +10,8 @@ import {
   packPaymasterAndData,
 } from "@oxide/l1-contracts"
 
+import { createPool } from "../src/db/pool.js"
+import { PgInflightStore } from "../src/stores/PgInflightStore.js"
 import { HttpError } from "../src/httpError.js"
 import { BundlerService } from "../src/services/bundler/bundler_service.js"
 import { createBundlerRouter } from "../src/services/bundler/router.js"
@@ -23,6 +25,10 @@ const BUNDLER_EOA = `0x${"66".repeat(20)}` as Address
 const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
 const TX_HASH = `0x${"77".repeat(32)}` as Hex
 const OP_HASH = `0x${"88".repeat(32)}` as Hex
+const OTHER_OP_HASH = `0x${"99".repeat(32)}` as Hex
+const NOW = 1_000_000_000
+
+const pool = createPool()
 
 const CONFIG: BundlerConfig = {
   chainId: 31337n,
@@ -94,120 +100,163 @@ function serviceWith(clients: ReturnType<typeof fakeClients>): BundlerService {
     clients.publicClient as never,
     BUNDLER_EOA,
     (_account, fn) => fn(),
+    new PgInflightStore(pool),
   )
 }
 
 afterEach(() => vi.restoreAllMocks())
+afterAll(async () => {
+  await pool.end()
+})
 
-describe("BundlerService async mode", () => {
-  it("wait:false deploy returns pending + txHash without a receipt wait", async () => {
-    const clients = fakeClients()
-    const service = serviceWith(clients)
-    const out = await service.deploy(SENDER, { wait: false })
-    expect(out).toMatchObject({ deployed: false, pending: true, txHash: TX_HASH })
-    expect(clients.publicClient.waitForTransactionReceipt).not.toHaveBeenCalled()
+describe("BundlerService journals work for the driver", () => {
+  const inflight = new PgInflightStore(pool)
+
+  beforeEach(async () => {
+    await pool.query("TRUNCATE inflight_ops RESTART IDENTITY")
   })
 
-  it("legacy deploy bounds the receipt wait and maps a timeout to a retryable 503", async () => {
-    const clients = fakeClients({
-      waitForTransactionReceipt: vi
-        .fn()
-        .mockRejectedValue(new WaitForTransactionReceiptTimeoutError({ hash: TX_HASH })),
+  const svc = (clients: ReturnType<typeof fakeClients>, legacyWaitMs = 300): BundlerService =>
+    new BundlerService(
+      CONFIG,
+      clients.walletClient as never,
+      clients.publicClient as never,
+      BUNDLER_EOA,
+      (_account, fn) => fn(),
+      inflight,
+      () => NOW,
+      legacyWaitMs,
+    )
+
+  it("wait:false deploy journals a row and submits nothing itself", async () => {
+    const clients = fakeClients()
+    const out = await svc(clients).deploy(SENDER, { wait: false })
+
+    expect(out).toMatchObject({ deployed: false, pending: true })
+    // The driver is the only submitter — accepting work must not touch the wallet.
+    expect(clients.walletClient.writeContract).not.toHaveBeenCalled()
+    const open = await inflight.loadOpen()
+    expect(open).toHaveLength(1)
+    expect(open[0]).toMatchObject({ kind: "deploy", status: "accepted" })
+  })
+
+  it("a repeated deploy dedupes onto the open row instead of opening a second chain", async () => {
+    const clients = fakeClients()
+    await svc(clients).deploy(SENDER, { wait: false })
+    await svc(clients).deploy(SENDER, { wait: false })
+    expect(await inflight.loadOpen()).toHaveLength(1)
+  })
+
+  it("wait:false bundle journals a row and returns a 202-shaped acceptance", async () => {
+    const clients = fakeClients()
+    const out = await svc(clients).bundle(signupOp(), OP_HASH, { wait: false })
+
+    expect(out).toMatchObject({ userOpHash: OP_HASH, pending: true })
+    expect(clients.walletClient.writeContract).not.toHaveBeenCalled()
+    const open = await inflight.loadOpen()
+    expect(open).toHaveLength(1)
+    expect(open[0]).toMatchObject({ kind: "bundle", status: "accepted", userOpHash: OP_HASH })
+  })
+
+  it("a re-POST of the same signed op maps to its existing row, never a second submission chain", async () => {
+    const clients = fakeClients()
+    await svc(clients).bundle(signupOp(), OP_HASH, { wait: false })
+    const again = await svc(clients).bundle(signupOp(), OP_HASH, { wait: false })
+
+    expect(again).toMatchObject({ userOpHash: OP_HASH, pending: true })
+    expect(await inflight.loadOpen()).toHaveLength(1)
+  })
+
+  it("a different op on the same account nonce reports the open row (fanout guard), no second row", async () => {
+    const clients = fakeClients()
+    await svc(clients).bundle(signupOp(), OP_HASH, { wait: false })
+    // Same sender + same EntryPoint nonce, different hash: only one may ever drive that nonce.
+    const other = await svc(clients).bundle(signupOp(), OTHER_OP_HASH, { wait: false })
+
+    expect(other).toMatchObject({ pending: true })
+    expect(await inflight.loadOpen()).toHaveLength(1)
+  })
+
+  it("a legacy bundle whose row mines returns the legacy success shape", async () => {
+    const clients = fakeClients()
+    const row = await inflight.insertSignupBundle({
+      account: SENDER,
+      userOpHash: OP_HASH,
+      opNonce: 0n,
+      packedOp: {},
+      nameHash: NAME_HASH,
+      driveUntil: NOW + 600,
     })
-    const service = serviceWith(clients)
-    const err = await service.deploy(SENDER).catch((e) => e)
+    const id = (row as { id: number }).id
+    await inflight.appendSend(id, {
+      expectedStatus: "accepted",
+      send: {
+        txHash: TX_HASH,
+        rawTx: "0xraw",
+        maxFeePerGas: "1",
+        maxPriorityFeePerGas: "1",
+        reason: "original",
+        sentAt: NOW,
+      },
+      newStatus: "submitted",
+    })
+    await inflight.close(id, "mined")
+
+    const out = await svc(clients).bundle(signupOp(), OP_HASH, { wait: true })
+    expect(out).toEqual({ userOpHash: OP_HASH, success: true, txHash: TX_HASH })
+  })
+
+  it("a legacy bundle whose row failed returns success:false (the router renders the 502)", async () => {
+    const clients = fakeClients()
+    const row = await inflight.insertSignupBundle({
+      account: SENDER,
+      userOpHash: OP_HASH,
+      opNonce: 0n,
+      packedOp: {},
+      nameHash: NAME_HASH,
+      driveUntil: NOW + 600,
+    })
+    await inflight.close((row as { id: number }).id, "failed")
+
+    const out = (await svc(clients).bundle(signupOp(), OP_HASH, { wait: true })) as {
+      success: boolean
+    }
+    expect(out.success).toBe(false)
+  })
+
+  it("an expired row tells the client to re-sign rather than reporting a failure", async () => {
+    const clients = fakeClients()
+    const row = await inflight.insertSignupBundle({
+      account: SENDER,
+      userOpHash: OP_HASH,
+      opNonce: 0n,
+      packedOp: {},
+      nameHash: NAME_HASH,
+      driveUntil: NOW + 600,
+    })
+    await inflight.close((row as { id: number }).id, "expired")
+
+    const err = await svc(clients).bundle(signupOp(), OP_HASH, { wait: true }).catch((e) => e)
+    expect(err).toBeInstanceOf(HttpError)
+    expect(err.status).toBe(409)
+  })
+
+  it("a legacy caller whose row is still driving gets a retryable 503, and the row keeps driving", async () => {
+    const clients = fakeClients()
+    const err = await svc(clients, 150).bundle(signupOp(), OP_HASH, { wait: true }).catch((e) => e)
+
     expect(err).toBeInstanceOf(HttpError)
     expect(err.status).toBe(503)
     expect(err.options.retryAfterSec).toBeGreaterThan(0)
-    const waitArgs = clients.publicClient.waitForTransactionReceipt.mock.calls[0][0]
-    expect(waitArgs.timeout).toBeLessThan(30_000)
+    // The timeout is the caller's, not the work's — the row is still open for the driver.
+    expect(await inflight.loadOpen()).toHaveLength(1)
   })
 
-  it("legacy deploy still reports deployed:true on a mined receipt", async () => {
+  it("rejects a non-allowlisted op before journaling anything", async () => {
     const clients = fakeClients()
-    const service = serviceWith(clients)
-    const out = await service.deploy(SENDER)
-    expect(out).toMatchObject({ deployed: true })
-  })
-
-  it("legacy deploy maps a mined-but-reverted receipt to a 502", async () => {
-    const clients = fakeClients({
-      waitForTransactionReceipt: vi.fn().mockResolvedValue({ status: "reverted", logs: [] }),
-    })
-    const service = serviceWith(clients)
-    const err = await service.deploy(SENDER).catch((e) => e)
-    expect(err).toBeInstanceOf(HttpError)
-    expect(err.status).toBe(502)
-  })
-
-  it("wait:false bundle returns a 202-shaped acceptance at submission", async () => {
-    const clients = fakeClients()
-    const service = serviceWith(clients)
-    const out = await service.bundle(signupOp(), OP_HASH, { wait: false })
-    expect(out).toEqual({ userOpHash: OP_HASH, txHash: TX_HASH, pending: true })
-    expect(clients.publicClient.waitForTransactionReceipt).not.toHaveBeenCalled()
-  })
-
-  it("a validation throw with an undeployed sender is a retryable not_deployed 503", async () => {
-    const clients = fakeClients({
-      writeContract: vi.fn().mockRejectedValue(new Error("AA20 account not deployed")),
-      getCode: vi.fn().mockResolvedValue("0x"),
-    })
-    const service = serviceWith(clients)
-    const err = await service.bundle(signupOp(), OP_HASH, { wait: false }).catch((e) => e)
-    expect(err).toBeInstanceOf(HttpError)
-    expect(err.status).toBe(503)
-    expect(err.options.details?.reason).toBe("not_deployed")
-  })
-
-  it("a validation throw with a deployed sender keeps the terminal 502 contract", async () => {
-    const clients = fakeClients({
-      writeContract: vi.fn().mockRejectedValue(new Error("bad signature")),
-      getCode: vi.fn().mockResolvedValue("0x6001"),
-    })
-    const service = serviceWith(clients)
-    const err = await service.bundle(signupOp(), OP_HASH, { wait: false }).catch((e) => e)
-    expect(err).toBeInstanceOf(HttpError)
-    expect(err.status).toBe(502)
-  })
-
-  it("status derives {deployed, registered} from chain reads only", async () => {
-    const clients = fakeClients({
-      getCode: vi.fn().mockResolvedValue("0x6001"),
-      readContract: vi.fn().mockResolvedValue(SENDER),
-    })
-    const service = serviceWith(clients)
-    expect(await service.status(SENDER, NAME_HASH)).toEqual({ deployed: true, registered: true })
-
-    const other = fakeClients({
-      getCode: vi.fn().mockResolvedValue("0x"),
-      readContract: vi.fn().mockResolvedValue(`0x${"00".repeat(20)}`),
-    })
-    expect(await serviceWith(other).status(SENDER, NAME_HASH)).toEqual({
-      deployed: false,
-      registered: false,
-    })
-  })
-
-  it("reports deployTxKnown from the submitter's RPC when a deployTx is queried", async () => {
-    const known = fakeClients({ getTransaction: vi.fn().mockResolvedValue({ hash: TX_HASH }) })
-    expect(await serviceWith(known).status(SENDER, NAME_HASH, TX_HASH)).toMatchObject({ deployTxKnown: true })
-
-    const dropped = fakeClients({
-      getTransaction: vi.fn().mockRejectedValue(new TransactionNotFoundError({ hash: TX_HASH })),
-    })
-    expect(await serviceWith(dropped).status(SENDER, NAME_HASH, TX_HASH)).toMatchObject({ deployTxKnown: false })
-
-    // An ambiguous RPC error stays "known" so the client never re-POSTs over a possibly-live tx.
-    const blip = fakeClients({ getTransaction: vi.fn().mockRejectedValue(new Error("429 rate limited")) })
-    expect(await serviceWith(blip).status(SENDER, NAME_HASH, TX_HASH)).toMatchObject({ deployTxKnown: true })
-  })
-
-  it("omits deployTxKnown (and skips the tx probe) when no deployTx is queried", async () => {
-    const clients = fakeClients()
-    const out = await serviceWith(clients).status(SENDER, NAME_HASH)
-    expect(out).not.toHaveProperty("deployTxKnown")
-    expect(clients.publicClient.getTransaction).not.toHaveBeenCalled()
+    const bad = { ...signupOp(), callData: "0xdeadbeef" as Hex }
+    await expect(svc(clients).bundle(bad, OP_HASH, { wait: false })).rejects.toBeInstanceOf(HttpError)
+    expect(await inflight.loadOpen()).toHaveLength(0)
   })
 })
 

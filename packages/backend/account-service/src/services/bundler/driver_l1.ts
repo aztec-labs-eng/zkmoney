@@ -13,6 +13,7 @@ import {
   type LocalAccount,
   type PublicClient,
   type WalletClient,
+  EstimateGasExecutionError,
   TransactionReceiptNotFoundError,
   encodeFunctionData,
   getAddress,
@@ -23,7 +24,7 @@ import { EntryPointAbi, OxideAccountFactoryAbi, type PackedUserOperation } from 
 
 import { ENTRYPOINT, computeL1Fees } from "../../clients.js"
 import type { FeeFloors, GasCaps } from "../../config.js"
-import type { DriverL1, Fees, SignedTx } from "./registration_driver.js"
+import { OpRejectedError, type DriverL1, type Fees, type SignedTx } from "./registration_driver.js"
 
 /** Estimates are point-in-time; pad so a slightly heavier block doesn't out-of-gas the send. */
 const GAS_BUFFER_PCT = 120n
@@ -62,8 +63,15 @@ export function createDriverL1(deps: {
   }
 
   const estimate = async (to: Address, data: Hex): Promise<bigint> => {
-    const est = await publicClient.estimateGas({ account: bundlerEOA, to, data })
-    return (est * GAS_BUFFER_PCT) / 100n
+    try {
+      const est = await publicClient.estimateGas({ account: bundlerEOA, to, data })
+      return (est * GAS_BUFFER_PCT) / 100n
+    } catch (err) {
+      // The node executed it and it reverted -> the op is bad, and no retry changes that. A
+      // transport failure is a different error type and stays retryable.
+      if (err instanceof EstimateGasExecutionError) throw new OpRejectedError(err)
+      throw err
+    }
   }
 
   return {

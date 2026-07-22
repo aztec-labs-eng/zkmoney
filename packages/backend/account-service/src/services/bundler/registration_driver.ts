@@ -20,6 +20,7 @@ import type { PackedUserOperation } from "@oxide/l1-contracts"
 
 import type { DriverLease } from "../../db/advisoryLock.js"
 import type { InflightRow, PgInflightStore, SendRecord } from "../../stores/PgInflightStore.js"
+import { toPackedUserOp } from "../userOp.js"
 
 export interface Fees {
   maxFeePerGas: bigint
@@ -50,12 +51,29 @@ export interface DriverL1 {
   broadcast(rawTx: Hex): Promise<void>
 }
 
+/**
+ * The node executed the op and it reverted — the op itself is bad (bad signature, failed
+ * validation), not a transient RPC problem. Retrying can only reproduce it, so the driver closes
+ * the row instead of spinning until its deadline.
+ */
+export class OpRejectedError extends Error {
+  constructor(readonly cause: unknown) {
+    super("op rejected on-chain during gas estimation")
+    this.name = "OpRejectedError"
+  }
+}
+
 export interface DriverConfig {
   /** RBF / replacement bump on BOTH fee fields, percent (RBF minimum is +10). */
   bumpPct: number
 }
 
 const maxBig = (a: bigint, b: bigint): bigint => (a > b ? a : b)
+
+/** The journaled op, converted back from its JSON-safe wire shape into bigint-bearing fields. */
+function packedOpOf(row: InflightRow): PackedUserOperation {
+  return toPackedUserOp(row.packedOp as never)
+}
 
 /**
  * True when the op carries an ERC-4337 `initCode` — it creates its own account, so the EntryPoint
@@ -179,10 +197,22 @@ export class RegistrationDriver {
     if (this.lease.lost) return
     const fees = await this.l1.currentFloor()
     const nonce = this.nextNonce++
-    const signed =
-      kind === "deploy"
-        ? await this.l1.signDeploy(nonce, fees, row.bootstrap as Address)
-        : await this.l1.signBundle(nonce, fees, row.packedOp as unknown as PackedUserOperation)
+    let signed: SignedTx
+    try {
+      signed =
+        kind === "deploy"
+          ? await this.l1.signDeploy(nonce, fees, row.bootstrap as Address)
+          : await this.l1.signBundle(nonce, fees, packedOpOf(row))
+    } catch (err) {
+      // A rejected op can never succeed on retry, and it consumed no nonce — close it so the
+      // caller learns now instead of waiting out the drive window.
+      if (err instanceof OpRejectedError) {
+        this.nextNonce -= 1
+        await this.store.close(row.id, "failed")
+        return
+      }
+      throw err
+    }
     const journaled = await this.store.appendSend(row.id, {
       expectedStatus: row.status,
       send: this.record(signed, "original"),
@@ -221,7 +251,7 @@ export class RegistrationDriver {
         ? await this.l1.signCancel(nonce, fees)
         : row.kind === "deploy"
           ? await this.l1.signDeploy(nonce, fees, row.bootstrap as Address)
-          : await this.l1.signBundle(nonce, fees, row.packedOp as unknown as PackedUserOperation)
+          : await this.l1.signBundle(nonce, fees, packedOpOf(row))
     const journaled = await this.store.appendSend(row.id, {
       expectedStatus: row.status,
       send: this.record(signed, reason),
