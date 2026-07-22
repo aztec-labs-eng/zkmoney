@@ -190,6 +190,13 @@ describe("freeze kill-switch", () => {
         maxFeePerGas: 200000000000n,
         maxPriorityFeePerGas: 20000000000n,
       },
+      feeFloors: {
+        tipFloorWei: 2000000000n,
+        baseFeeMultiplierPct: 300n,
+        userOpTipFloorWei: 1000000000n,
+        userOpMaxFeeFloorWei: 2000000000n,
+      },
+      asyncEnabled: false,
       perOpMaxCostWei: 430000000000000000n,
       signupQuotaPerDevice: 3,
       funding: {

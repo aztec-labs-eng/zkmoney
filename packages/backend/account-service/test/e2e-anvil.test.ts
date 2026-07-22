@@ -109,6 +109,13 @@ async function startApp(config: Partial<AccountServiceConfig>): Promise<RunningA
       maxFeePerGas: 200_000_000_000n,
       maxPriorityFeePerGas: 20_000_000_000n,
     },
+    feeFloors: {
+      tipFloorWei: 2_000_000_000n,
+      baseFeeMultiplierPct: 300n,
+      userOpTipFloorWei: 1_000_000_000n,
+      userOpMaxFeeFloorWei: 2_000_000_000n,
+    },
+    asyncEnabled: false,
     perOpMaxCostWei: 430_000_000_000_000_000n,
     signupQuotaPerDevice: 3,
     funding: {
