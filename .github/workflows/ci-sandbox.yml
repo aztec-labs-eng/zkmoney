@@ -190,9 +190,24 @@ jobs:
         run: cd packages/contracts && pnpm test
 
   sdk-tests:
-    name: SDK Integration Tests
+    name: SDK Integration Tests (${{ matrix.shard.name }})
     needs: [build-contracts]
     runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          # The seven test invocations are unchanged — same commands, same
+          # env, same services (sandbox + Postgres + email-registry) in every
+          # shard — but distributed across four runners, balanced by measured
+          # group duration, so wall time ≈ the slowest group instead of the
+          # sum of all seven. Each `groups` token gates its step below via
+          # contains(); tokens are chosen to be collision-free substrings.
+          - { name: "alpha-account + xmtp", groups: "alpha-account xmtp" }
+          - { name: "oidc + token", groups: "oidc token" }
+          - { name: "paylink-email", groups: "paylink-email" }
+          - { name: "paylink-direct + service", groups: "paylink-direct paylink-service" }
 
     services:
       postgres:
@@ -245,24 +260,12 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts/target
 
-      - name: Start Aztec Sandbox
+      - name: Start Aztec Sandbox (background)
+        # Launch only — readiness is gated below, after install + build, so
+        # the ~45s warm-up overlaps work that doesn't need the sandbox.
         run: |
-          aztec start --local-network &
-          echo "Waiting for sandbox to be ready..."
-          for i in $(seq 1 120); do
-            if curl -s -X POST http://localhost:8080 \
-              -H "Content-Type: application/json" \
-              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
-              2>/dev/null | grep -q "result"; then
-              echo "Sandbox is ready after ~${i}s"
-              break
-            fi
-            if [ "$i" -eq 120 ]; then
-              echo "ERROR: Sandbox did not become ready within 120s"
-              exit 1
-            fi
-            sleep 1
-          done
+          nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
+          echo "Sandbox starting in background (pid $!); readiness gated before tests"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -297,22 +300,46 @@ jobs:
           pnpm start &
           sleep 5
 
+      - name: Wait for sandbox readiness
+        run: |
+          for i in $(seq 1 120); do
+            if curl -s -X POST http://localhost:8080 \
+              -H "Content-Type: application/json" \
+              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
+              2>/dev/null | grep -q "result"; then
+              echo "Sandbox is ready"
+              break
+            fi
+            if [ "$i" -eq 120 ]; then
+              echo "ERROR: Sandbox did not become ready"
+              tail -200 /tmp/aztec-sandbox.log || true
+              exit 1
+            fi
+            sleep 1
+          done
+
       - name: Run Alpha Account Tests
+        if: contains(matrix.shard.groups, 'alpha-account')
         run: cd packages/sdk && pnpm test -- alpha_account/
 
       - name: Run OidcKeyRegistry Tests
+        if: contains(matrix.shard.groups, 'oidc')
         run: cd packages/sdk && pnpm test -- oidcKeyRegistry.test.ts
 
       - name: Run Token Service Tests
+        if: contains(matrix.shard.groups, 'token')
         run: cd packages/sdk && pnpm test -- token/
 
       - name: Run Paylink Email Tests
+        if: contains(matrix.shard.groups, 'paylink-email')
         run: cd packages/sdk && pnpm test -- paylink/email
 
       - name: Run Paylink Direct Tests
+        if: contains(matrix.shard.groups, 'paylink-direct')
         run: cd packages/sdk && pnpm test -- paylink/direct
 
       - name: Run Paylink Service Tests
+        if: contains(matrix.shard.groups, 'paylink-service')
         run: cd packages/sdk && pnpm test -- paylinkService.test.ts
 
       # Real XMTP `dev` env + real PXE. Gated behind RUN_INTEGRATION so it
@@ -320,6 +347,7 @@ jobs:
       # it. Uses fresh random EOAs + an sentAtNs lower bound to tolerate the
       # shared dev env. Reuses this job's sandbox + Anvil + forge artifacts.
       - name: Run XMTP Transfer Lifecycle Integration Test
+        if: contains(matrix.shard.groups, 'xmtp')
         env:
           RUN_INTEGRATION: "1"
         run: cd packages/sdk && pnpm test -- xmtp/transferLifecycle.integration.test.ts
@@ -374,23 +402,12 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts/target
 
-      - name: Start Aztec Sandbox
+      - name: Start Aztec Sandbox (background)
+        # Launch only — readiness is gated below, after install + build, so
+        # the ~45s warm-up overlaps work that doesn't need the sandbox.
         run: |
-          aztec start --local-network &
-          for i in $(seq 1 120); do
-            if curl -s -X POST http://localhost:8080 \
-              -H "Content-Type: application/json" \
-              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
-              2>/dev/null | grep -q "result"; then
-              echo "Sandbox is ready after ~${i}s"
-              break
-            fi
-            if [ "$i" -eq 120 ]; then
-              echo "ERROR: Sandbox did not become ready within 120s"
-              exit 1
-            fi
-            sleep 1
-          done
+          nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
+          echo "Sandbox starting in background (pid $!); readiness gated before tests"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -411,6 +428,24 @@ jobs:
 
       - name: Build SDK
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
+
+      - name: Wait for sandbox readiness
+        run: |
+          for i in $(seq 1 120); do
+            if curl -s -X POST http://localhost:8080 \
+              -H "Content-Type: application/json" \
+              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
+              2>/dev/null | grep -q "result"; then
+              echo "Sandbox is ready"
+              break
+            fi
+            if [ "$i" -eq 120 ]; then
+              echo "ERROR: Sandbox did not become ready"
+              tail -200 /tmp/aztec-sandbox.log || true
+              exit 1
+            fi
+            sleep 1
+          done
 
       - name: Run fees tests
         env:

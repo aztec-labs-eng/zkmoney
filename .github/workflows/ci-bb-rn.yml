@@ -99,6 +99,7 @@ jobs:
           command -v sccache || echo "sccache: not installed"
 
       - name: Select Xcode 26 (fmt patch targets Xcode 26.4+ clang)
+        id: xcode
         # macos-15's default Xcode is 16.x; Xcode 26 is preinstalled but not
         # selected. Pick the highest installed Xcode_26*.app via a python3
         # numeric-component sort — sidesteps both the `ls`-under-pipefail
@@ -122,6 +123,45 @@ jobs:
             echo "Selected: $XCODE"
             xcodebuild -version
           fi
+          # Compact toolchain fingerprint for cache keys (e.g. "26.4-17E100").
+          VER=$(xcodebuild -version | awk 'NR==1{v=$2} NR==2{b=$3} END{print v"-"b}')
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Pick simulator UDID dynamically
+        id: pick-sim
+        # Single jq pipeline: iterate iOS-MAJ-MIN runtimes in numeric
+        # descending order, emit available "iPhone *" UDIDs across them, take
+        # the first via `[ ... ] | first // empty`. No `grep -m 1` — that
+        # triggers SIGPIPE under pipefail.
+        run: |
+          set -euo pipefail
+          UDID=$(xcrun simctl list devices available --json | jq -r '
+            [
+              .devices
+              | to_entries
+              | map(select(.key | test("iOS-[0-9]+-[0-9]+")))
+              | map(. + { ver:
+                  (.key | capture("iOS-(?<maj>[0-9]+)-(?<min>[0-9]+)")
+                        | (.maj|tonumber) * 1000 + (.min|tonumber)) })
+              | sort_by(.ver) | reverse
+              | .[].value[]
+              | select(.name | test("^iPhone "))
+              | .udid
+            ] | first // empty
+          ')
+          if [ -z "$UDID" ]; then
+            echo "::error::No available iPhone simulator on this runner"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "Selected UDID: $UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Boot simulator (background)
+        # Kick the ~90s cold boot off now so it overlaps the pnpm installs,
+        # native build, and xcodebuild. The "Wait for simulator boot" step
+        # below gates on bootstatus before install/launch.
+        run: nohup xcrun simctl boot "${{ steps.pick-sim.outputs.udid }}" >/dev/null 2>&1 || true &
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -157,20 +197,6 @@ jobs:
         working-directory: packages/mobile
         run: pnpm install --frozen-lockfile
 
-      - name: Setup Rust 1.89.0 + iOS targets
-        # rust-toolchain.toml at packages/mobile/aztec/bb-rn.js/native/Rust/rust-toolchain.toml
-        # already pins channel + simulator/device/macOS targets; `rustup show`
-        # installs them. The defensive `target add` ensures a clear error if
-        # the toml ever drops the sim target.
-        # build-generations.sh builds the v5 crate for BOTH device + simulator
-        # (its build-dynamic-framework wrap is per-slice), so the device target
-        # must be present even though the tester only links the sim slice.
-        working-directory: packages/mobile/aztec/bb-rn.js/native/Rust
-        run: |
-          rustup show
-          rustup target add aarch64-apple-ios-sim
-          rustup target add aarch64-apple-ios
-
       - name: Resolve BARRETENBERG_VERSION (matches build.sh:65-67 in spirit)
         id: bbver
         # Anchors on the `aztec = ` dependency line. Nargo.toml has multiple
@@ -203,7 +229,54 @@ jobs:
           echo "version=$BBVER" >> "$GITHUB_OUTPUT"
           echo "BARRETENBERG_VERSION=$BBVER" >> "$GITHUB_ENV"
 
+      - name: Cache built frameworks (exact-input hash)
+        id: cache-xcfw
+        # Output cache for the finished frameworks: base BBRN.xcframework plus
+        # the per-generation BBRN_v4/BBRN_v5 dynamic frameworks — all three are
+        # produced by the guarded build step, so they cache and restore as one
+        # unit. The key is an exact hash of EVERY input that feeds them: all
+        # tracked sources under native/Rust and native/Rust-v5 (Cargo.{toml,lock},
+        # build.rs, src/**, include/**, rust-toolchain.toml, .cargo/config.toml),
+        # the build scripts, the resolved barretenberg tag, and the selected
+        # Xcode toolchain. Deliberately NO restore-keys: any input change misses
+        # and rebuilds from source — a stale framework is never served. hashFiles
+        # runs before the cargo cache below can restore target/, so the hash
+        # covers only checked-out sources. .cargo/config.toml is listed
+        # explicitly — it is a build input, and hidden-file coverage of `**`
+        # is not worth betting the key on.
+        uses: actions/cache@v4
+        with:
+          path: |
+            packages/mobile/aztec/bb-rn.js/native/Frameworks/BBRN.xcframework
+            packages/mobile/aztec/bb-rn.js/native/Frameworks/BBRN_v4.xcframework
+            packages/mobile/aztec/bb-rn.js/native/Frameworks/BBRN_v5.xcframework
+          key:
+            bbrn-xcfw-gens-${{ steps.bbver.outputs.version }}-xc${{ steps.xcode.outputs.version
+            }}-${{ hashFiles('packages/mobile/aztec/bb-rn.js/native/Rust/**',
+            'packages/mobile/aztec/bb-rn.js/native/Rust/.cargo/config.toml',
+            'packages/mobile/aztec/bb-rn.js/native/Rust-v5/**',
+            'packages/mobile/aztec/bb-rn.js/native/Rust-v5/.cargo/config.toml',
+            'packages/mobile/aztec/bb-rn.js/native/Scripts/build.sh',
+            'packages/mobile/aztec/bb-rn.js/native/Scripts/build-generations.sh',
+            'packages/mobile/aztec/bb-rn.js/native/Scripts/build-dynamic-framework.sh') }}
+
+      - name: Setup Rust 1.89.0 + iOS targets
+        if: steps.cache-xcfw.outputs.cache-hit != 'true'
+        # rust-toolchain.toml at packages/mobile/aztec/bb-rn.js/native/Rust/rust-toolchain.toml
+        # already pins channel + simulator/device/macOS targets; `rustup show`
+        # installs them. The defensive `target add` ensures a clear error if
+        # the toml ever drops the sim target.
+        # build-generations.sh builds the v5 crate for BOTH device + simulator
+        # (its build-dynamic-framework wrap is per-slice), so the device target
+        # must be present even though the tester only links the sim slice.
+        working-directory: packages/mobile/aztec/bb-rn.js/native/Rust
+        run: |
+          rustup show
+          rustup target add aarch64-apple-ios-sim
+          rustup target add aarch64-apple-ios
+
       - name: Cache cargo registry + target
+        if: steps.cache-xcfw.outputs.cache-hit != 'true'
         # Key includes lockfile, manifest, toolchain, build script, and the
         # resolved BARRETENBERG_VERSION so a Nargo bump invalidates correctly.
         uses: actions/cache@v4
@@ -212,7 +285,12 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             packages/mobile/aztec/bb-rn.js/native/Rust/target
-          key: bbrn-cargo-${{ runner.os }}-${{ steps.bbver.outputs.version }}-${{ hashFiles('packages/mobile/aztec/bb-rn.js/native/Rust/Cargo.lock', 'packages/mobile/aztec/bb-rn.js/native/Rust/Cargo.toml', 'packages/mobile/aztec/bb-rn.js/native/Rust/rust-toolchain.toml', 'packages/mobile/aztec/bb-rn.js/native/Scripts/build.sh') }}
+          key:
+            bbrn-cargo-${{ runner.os }}-${{ steps.bbver.outputs.version }}-${{
+            hashFiles('packages/mobile/aztec/bb-rn.js/native/Rust/Cargo.lock',
+            'packages/mobile/aztec/bb-rn.js/native/Rust/Cargo.toml',
+            'packages/mobile/aztec/bb-rn.js/native/Rust/rust-toolchain.toml',
+            'packages/mobile/aztec/bb-rn.js/native/Scripts/build.sh') }}
           restore-keys: |
             bbrn-cargo-${{ runner.os }}-${{ steps.bbver.outputs.version }}-
             bbrn-cargo-${{ runner.os }}-
@@ -223,6 +301,7 @@ jobs:
         run: pnpm --filter @aztec/bb.js build
 
       - name: Build BBRN + per-generation (v4/v5) xcframeworks
+        if: steps.cache-xcfw.outputs.cache-hit != 'true'
         working-directory: packages/mobile/aztec/bb-rn.js/native
         # macos-15 default runners are 3-vCPU Apple Silicon. build.sh
         # defaults CONSERVATIVE_JOBS=24 (great on a 10-core dev machine,
@@ -239,6 +318,28 @@ jobs:
         run: |
           ./Scripts/build.sh ios_sim
           ./Scripts/build-generations.sh
+
+      - name: Assert framework sim slices present
+        # Fails in 1s (whether freshly built or cache-restored) instead of as
+        # a linker error 5 minutes into xcodebuild. Checks the per-generation
+        # frameworks too — the pod vendors BBRN_v4/BBRN_v5.
+        run: |
+          set -euo pipefail
+          FW=packages/mobile/aztec/bb-rn.js/native/Frameworks
+          bad=0
+          for p in \
+            "$FW/BBRN.xcframework/ios-simulator-arm64/libBBRNLib.a" \
+            "$FW/BBRN_v4.xcframework/ios-arm64-simulator/BBRN_v4.framework" \
+            "$FW/BBRN_v5.xcframework/ios-arm64-simulator/BBRN_v5.framework"; do
+            if [ ! -e "$p" ]; then
+              echo "::error::$p missing — framework build or cache restore is broken"
+              bad=1
+            fi
+          done
+          if [ "$bad" -ne 0 ]; then
+            find "$FW" -maxdepth 3 2>/dev/null || true
+            exit 1
+          fi
 
       - name: Cache CocoaPods
         uses: actions/cache@v4
@@ -310,43 +411,15 @@ jobs:
             fi
           done
 
-      - name: Pick simulator UDID dynamically
-        id: pick-sim
-        # Single jq pipeline: iterate iOS-MAJ-MIN runtimes in numeric
-        # descending order, emit available "iPhone *" UDIDs across them, take
-        # the first via `[ ... ] | first // empty`. No `grep -m 1` — that
-        # triggers SIGPIPE under pipefail.
+      - name: Wait for simulator boot
+        # Boot was kicked off in the background right after Xcode selection,
+        # overlapping the builds. The re-issued `boot` is a no-op if the boot
+        # is underway or done. `bootstatus -b` returns when device state is
+        # Booted, but system services (springboard, runtime daemon) can still
+        # be warming up for a few seconds — install/launch sometimes flakes
+        # immediately after. The 5s wait is a cheap stabilizer.
         run: |
-          set -euo pipefail
-          UDID=$(xcrun simctl list devices available --json | jq -r '
-            [
-              .devices
-              | to_entries
-              | map(select(.key | test("iOS-[0-9]+-[0-9]+")))
-              | map(. + { ver:
-                  (.key | capture("iOS-(?<maj>[0-9]+)-(?<min>[0-9]+)")
-                        | (.maj|tonumber) * 1000 + (.min|tonumber)) })
-              | sort_by(.ver) | reverse
-              | .[].value[]
-              | select(.name | test("^iPhone "))
-              | .udid
-            ] | first // empty
-          ')
-          if [ -z "$UDID" ]; then
-            echo "::error::No available iPhone simulator on this runner"
-            xcrun simctl list devices available
-            exit 1
-          fi
-          echo "Selected UDID: $UDID"
-          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-
-      - name: Boot simulator
-        # `bootstatus -b` returns when device state is Booted, but system
-        # services (springboard, runtime daemon) can still be warming up for
-        # a few seconds — install/launch sometimes flakes immediately after.
-        # The 5s wait is a cheap stabilizer.
-        run: |
-          xcrun simctl boot "${{ steps.pick-sim.outputs.udid }}" || true
+          xcrun simctl boot "${{ steps.pick-sim.outputs.udid }}" 2>/dev/null || true
           xcrun simctl bootstatus "${{ steps.pick-sim.outputs.udid }}" -b
           sleep 5
 
