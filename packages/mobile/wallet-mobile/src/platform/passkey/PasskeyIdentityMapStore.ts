@@ -174,41 +174,18 @@ export class PasskeyIdentityMapStore {
    * to `l2Address` (preserving its usertag) and return that usertag, so the tag stays constant and
    * resolves for the new account. Returns null when no tagged entry exists.
    *
-   * `credentialId` (the active passkey, unchanged by migration) selects the entry exactly, so
-   * another account's tag can never be adopted. Without it — or when that entry carries no usertag
-   * (e.g. the tag was claimed under a rotated credential) — falls back to the newest tagged entry,
-   * which assumes one tagged passkey identity per device.
+   * Only the entry keyed by `credentialId` (the active passkey, unchanged by migration) is ever
+   * touched — another account's tag can never be adopted. Any miss (no credentialId, no entry, no
+   * usertag on it) returns null and the profile's re-enter/verify affordance is the recovery path.
    */
   async rebindUsertagToAddress(l2Address: string, credentialId?: string): Promise<string | null> {
+    if (!credentialId) return null
     const needle = l2Address.toLowerCase()
     const doc = await this.read()
-
-    const own = credentialId ? doc.entries[credentialId] : undefined
-    if (own?.usertag) {
-      if (own.l2Address !== needle) await this.upsert(credentialId!, { l2Address })
-      return own.usertag
-    }
-
-    let best: {
-      credentialId: string
-      usertag: string
-      l2Address: string
-      updatedAt: number
-    } | null = null
-    for (const [credentialId, entry] of Object.entries(doc.entries)) {
-      if (!entry.usertag) continue
-      if (!best || entry.updatedAt >= best.updatedAt) {
-        best = {
-          credentialId,
-          usertag: entry.usertag,
-          l2Address: entry.l2Address,
-          updatedAt: entry.updatedAt,
-        }
-      }
-    }
-    if (!best) return null
-    if (best.l2Address !== needle) await this.upsert(best.credentialId, { l2Address })
-    return best.usertag
+    const own = doc.entries[credentialId]
+    if (!own?.usertag) return null
+    if (own.l2Address !== needle) await this.upsert(credentialId, { l2Address })
+    return own.usertag
   }
 
   async entries(): Promise<Record<string, PasskeyIdentityEntry>> {

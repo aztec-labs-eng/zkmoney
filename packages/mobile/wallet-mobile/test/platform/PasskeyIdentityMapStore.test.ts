@@ -81,7 +81,7 @@ describe("PasskeyIdentityMapStore", () => {
     await store.upsert("cred-1", { usertag: "alice", l2Address: "0xV4" })
     expect(await store.findByL2Address("0xV5")).toBeNull()
 
-    expect(await store.rebindUsertagToAddress("0xV5")).toBe("alice")
+    expect(await store.rebindUsertagToAddress("0xV5", "cred-1")).toBe("alice")
 
     // The new address now resolves, tag unchanged.
     expect(await store.findByL2Address("0xV5")).toMatchObject({
@@ -90,14 +90,14 @@ describe("PasskeyIdentityMapStore", () => {
     })
   })
 
-  it("rebind returns null when no tagged entry exists", async () => {
+  it("rebind returns null when the credential's entry has no usertag", async () => {
     const backend = new FakeBackend()
     const store = new PasskeyIdentityMapStore(backend)
     await store.upsert("cred-1", { l2Address: "0xV4", isMskRoot: true }) // slot entry, no usertag
-    expect(await store.rebindUsertagToAddress("0xV5")).toBeNull()
+    expect(await store.rebindUsertagToAddress("0xV5", "cred-1")).toBeNull()
   })
 
-  it("rebind keyed by credentialId picks the caller's own entry, not the newest tagged one", async () => {
+  it("rebind only ever touches the caller's own entry", async () => {
     const backend = new FakeBackend()
     const store = new PasskeyIdentityMapStore(backend)
     await store.upsert("cred-alice", { usertag: "alice", l2Address: "0xA4" })
@@ -108,17 +108,11 @@ describe("PasskeyIdentityMapStore", () => {
     // Alice's entry moved; Bob's is untouched.
     expect((await store.lookup("cred-alice"))?.l2Address).toBe("0xa5")
     expect((await store.lookup("cred-bob"))?.l2Address).toBe("0xb4")
-  })
 
-  it("rebind falls back to the newest tagged entry when the credentialId entry has no usertag", async () => {
-    const backend = new FakeBackend()
-    const store = new PasskeyIdentityMapStore(backend)
-    // Tag claimed under a rotated credential; the active credential's entry is tag-less.
-    await store.upsert("cred-root", { usertag: "alice", l2Address: "0xV4" })
-    await store.upsert("cred-rotated", { l2Address: "0xV4", isMskRoot: false })
-
-    expect(await store.rebindUsertagToAddress("0xV5", "cred-rotated")).toBe("alice")
-    expect((await store.lookup("cred-root"))?.l2Address).toBe("0xv5")
+    // Never adopts another entry's tag: no credentialId, or a tag-less own entry, both miss.
+    expect(await store.rebindUsertagToAddress("0xC5")).toBeNull()
+    await store.upsert("cred-carol", { l2Address: "0xC4" })
+    expect(await store.rebindUsertagToAddress("0xC5", "cred-carol")).toBeNull()
   })
 
   it("preserves prfSlot/prfAaguid/isMskRoot when a later breadcrumb upsert omits them (R11)", async () => {
