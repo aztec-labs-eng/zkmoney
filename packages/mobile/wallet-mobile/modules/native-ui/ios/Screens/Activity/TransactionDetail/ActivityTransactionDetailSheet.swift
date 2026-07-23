@@ -36,6 +36,9 @@ struct ActivityTransactionDetailSheet: View {
     @State private var dragOffset: CGFloat = 0
     @State private var isDismissing: Bool = false
     @State private var showCancelSheet: Bool = false
+    // Guards the one-shot auto-present of the cancel confirmation so live
+    // detail re-renders don't re-open it after the user dismisses.
+    @State private var didAutoPresentCancel: Bool = false
 
     private var safeAreaBottom: CGFloat {
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
@@ -62,7 +65,16 @@ struct ActivityTransactionDetailSheet: View {
         .ignoresSafeArea()
         .allowsHitTesting(scrimOpacity > 0)
         .colorScheme(.dark)
-        .onAppear { animateIn() }
+        .onAppear {
+            animateIn()
+            // Card-level Cancel opens the sheet with the confirmation already
+            // up. Only fires when the row carries remediation state (the
+            // confirm sheet lives in `remediationSection`).
+            if detail.autoPresentCancel, detail.remediation != nil, !didAutoPresentCancel {
+                didAutoPresentCancel = true
+                showCancelSheet = true
+            }
+        }
     }
 
     /// The floating sheet card. `SheetSurface` supplies the #212121 platter, 24pt
@@ -420,10 +432,12 @@ struct ActivityTransactionDetailSheet: View {
 
     @ViewBuilder
     private var statusBadge: some View {
-        if detail.kind == .paylink, let paylink = detail.paylink {
-            // Paylink status reflects the link lifecycle (awaiting claim /
-            // claimed / refunded), not the create-tx's success. A static gold
-            // dot for the awaiting-claim case, per Figma 8233-7531.
+        // A paylink walks Pending (create tx mining) → Unclaimed (mined,
+        // awaiting a claim) → settled. Surface the claim lifecycle only once the
+        // create tx has succeeded (gold "Unclaimed" dot per Figma 8233-7531);
+        // mining / failed / cancelled create-tx states fall through to the
+        // generic badge.
+        if detail.kind == .paylink, let paylink = detail.paylink, effectiveStatus == .completed {
             paylinkStatusBadge(paylink.expirationStatus)
         } else {
             genericStatusBadge
@@ -438,7 +452,7 @@ struct ActivityTransactionDetailSheet: View {
             case "Claimed": return (AppTheme.accentGreen, "Claimed")
             case "Refunded": return (AppTheme.accentPink, "Refunded")
             case "Expired": return (AppTheme.accentPink, "Expired")
-            default: return (AppTheme.accentGold, "Pending")
+            default: return (AppTheme.accentGold, "Unclaimed")
             }
         }()
         HStack(spacing: 6) {
@@ -469,7 +483,7 @@ struct ActivityTransactionDetailSheet: View {
         case .awaitingClaim:
             HStack(spacing: 6) {
                 Circle().fill(AppTheme.accentGold).frame(width: 8, height: 8)
-                Text("Awaiting claim")
+                Text("Unclaimed")
                     .font(.scaledSen(14, weight: .semibold))
                     .foregroundColor(AppTheme.accentGold)
             }
@@ -509,11 +523,11 @@ struct ActivityTransactionDetailSheet: View {
                     .foregroundColor(AppTheme.secondaryText)
                 Spacer()
                 HStack(spacing: 6) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                    Image("bold-logo", bundle: NativeUIBundle.bundle)
                         .resizable()
                         .scaledToFit()
                         .frame(width: 16, height: 16)
-                    Text("USDC")
+                    Text("BOLD")
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)
                 }
@@ -528,7 +542,7 @@ struct ActivityTransactionDetailSheet: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: 16, height: 16)
-                    Text("Ethereum (ERC20)")
+                    Text("Ethereum")
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)
                 }
@@ -619,7 +633,7 @@ struct ActivityTransactionDetailSheet: View {
             )
         case .awaitingClaim:
             StatusPill(
-                label: "Awaiting claim",
+                label: "Unclaimed",
                 icon: "clock.fill",
                 labelColor: AppTheme.accentGold,
                 iconColor: AppTheme.accentGold
@@ -886,7 +900,7 @@ struct ActivityTransactionDetailSheet: View {
         detail: ActivityTxDetail(
             id: "tx-w",
             kind: .withdrawal,
-            counterparty: "0x4a88F2(...)0E3d6A9f",
+            counterparty: "0x4a88F2...0E3d6A9f",
             amount: "$100",
             createdOn: "Today, 14:32",
             transactionId: "Pending",
@@ -941,12 +955,12 @@ struct ActivityTransactionDetailSheet: View {
             state: .completed,
             steps: [],
             paylink: ActivityTxPaylinkInfo(
-                claimURL: "honktheg00se.zk.money/",
+                claimURL: "paylink.zk.money/claim#Kx9mBqR2vT",
                 claimURLSuffix: "(...)",
                 claimMethod: "Email",
                 claimableBy: "maria@zkpassport.id",
                 createdAt: "Today, 14:32",
-                expirationStatus: "Awaiting claim"
+                expirationStatus: "Unclaimed"
             )
         ),
         onClose: { print("close") },
@@ -968,10 +982,10 @@ struct ActivityTransactionDetailSheet: View {
             state: .completed,
             steps: [],
             paylink: ActivityTxPaylinkInfo(
-                claimURL: "claim.zk.money/TqJhPA29zWKU5",
+                claimURL: "paylink.zk.money/claim#TqJhPA29zWKU5",
                 claimURLSuffix: "(...)",
-                claimMethod: "X handle",
-                claimableBy: "@michaelliot",
+                claimMethod: "Email address",
+                claimableBy: "alice@example.com",
                 createdAt: "25-02-2026 20:54:26",
                 expirationStatus: "Claimed",
                 refundEligible: false,

@@ -36,7 +36,6 @@ import {
   DEFAULT_CONTRACTS,
   TESTNET_TIMEOUT,
   PublicKeyRegistry,
-  IdentityRegistryService,
   TokenService,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
@@ -67,6 +66,7 @@ import {
 } from "./deploy.types.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
+import type { Address, PublicClient, WalletClient } from "viem"
 dotenv.config()
 
 // ─────────────────────────────────────────────────────────────
@@ -74,13 +74,10 @@ dotenv.config()
 // ─────────────────────────────────────────────────────────────
 
 const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
-
-type SandboxNitroDeployment = Awaited<
-  ReturnType<typeof import("@obsidion/l1-bridge").deployBridgeContractsWithRealNitro>
->
-type SandboxLocalTeeSigner = Awaited<
-  ReturnType<typeof import("../bridge-relayer/src/tee/index.js").LocalTEESignerClient.fromEnv>
->
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as const
+const OXIDE_TEST_TOKEN_DECIMALS = 18
+const CAPS_RATE = 10n ** 18n
+const CAPS_GLOBAL_LIMIT = 500_000n * 10n ** 18n
 
 // Network defaults. Private-API RPC URLs (Alchemy, Infura) must come from env.
 const NETWORK_DEFAULTS = {
@@ -95,11 +92,122 @@ const NETWORK_DEFAULTS = {
     l1ChainId: L1_CHAIN_ID.SEPOLIA,
   },
   mainnet: {
-    nodeUrl: "", // TBD
-    l1RpcUrl: "", // TBD
+    nodeUrl: process.env.NODE_URL_MAINNET || "",
+    l1RpcUrl: process.env.L1_RPC_URL_MAINNET || "",
     l1ChainId: L1_CHAIN_ID.MAINNET,
   },
 } as const
+
+interface AztecL1Wiring {
+  registry: Address
+  rollup: Address
+  rollupVersion: bigint
+}
+
+async function deployLocalSandboxL1Stack(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  aztec: AztecL1Wiring,
+): Promise<{ tokenPortal: Address; testToken: Address; pool: Address }> {
+  const {
+    OxidePortalAbi,
+    OxidePortalBytecode,
+    TestERC20Abi,
+    TestERC20Bytecode,
+    PoolAbi,
+    PoolBytecode,
+  } = await import("@oxide/l1-contracts")
+  const account = walletClient.account!
+  const owner = account.address
+
+  const tokenHash = await walletClient.deployContract({
+    account,
+    chain: walletClient.chain!,
+    abi: TestERC20Abi,
+    bytecode: TestERC20Bytecode,
+    args: ["BOLD", "BOLD", owner],
+  })
+  const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
+  const testToken = tokenReceipt.contractAddress!
+
+  const poolHash = await walletClient.deployContract({
+    account,
+    chain: walletClient.chain!,
+    abi: PoolAbi,
+    bytecode: PoolBytecode,
+    args: [aztec.rollup, owner],
+  })
+  const poolReceipt = await publicClient.waitForTransactionReceipt({ hash: poolHash })
+  const pool = poolReceipt.contractAddress!
+
+  const portalHash = await walletClient.deployContract({
+    account,
+    chain: walletClient.chain!,
+    abi: OxidePortalAbi,
+    bytecode: OxidePortalBytecode,
+    args: [
+      owner,
+      pool,
+      ZERO_ADDRESS, // certManager — sandbox has no TEE attestation
+      ZERO_ADDRESS, // nitroValidator
+      testToken, // underlying
+      aztec.registry, // portal resolves rollup + inbox/outbox from the registry by version
+      aztec.rollupVersion,
+      {
+        frozenNotes: ZERO_ADDRESS,
+        frozenDeposit: ZERO_ADDRESS,
+        unprocessedDeposit: ZERO_ADDRESS,
+      },
+      CAPS_RATE,
+      CAPS_GLOBAL_LIMIT,
+    ],
+  })
+  const portalReceipt = await publicClient.waitForTransactionReceipt({ hash: portalHash })
+  const tokenPortal = portalReceipt.contractAddress!
+
+  return { tokenPortal, testToken, pool }
+}
+
+async function initializeLocalSandboxPortal(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  portalAddress: Address,
+  l2BridgeAddress: AztecAddress,
+): Promise<void> {
+  const { OxidePortalAbi } = await import("@oxide/l1-contracts")
+  const { getContract } = await import("viem")
+  const portal = getContract({
+    address: portalAddress,
+    abi: OxidePortalAbi,
+    client: { public: publicClient, wallet: walletClient },
+  })
+  const hash = await portal.write.initialize([l2BridgeAddress.toString()], {
+    account: walletClient.account!,
+    chain: walletClient.chain!,
+  })
+  await publicClient.waitForTransactionReceipt({ hash })
+}
+
+async function mintTestTokens(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  tokenAddress: Address,
+  recipient: Address,
+  amount: bigint,
+): Promise<void> {
+  const { TestERC20Abi } = await import("@oxide/l1-contracts")
+  const { getContract } = await import("viem")
+  const token = getContract({
+    address: tokenAddress,
+    abi: TestERC20Abi,
+    client: { public: publicClient, wallet: walletClient },
+  })
+  const hash = await token.write.mint([recipient, amount], {
+    account: walletClient.account!,
+    chain: walletClient.chain!,
+  })
+  await publicClient.waitForTransactionReceipt({ hash })
+}
 
 // ─────────────────────────────────────────────────────────────
 // Helper Functions
@@ -280,15 +388,17 @@ function getSavedArtifactHash(contractName: string, options: DeployOptions): str
  * Save L1 contract addresses to the registry's top-level `l1Addresses`
  * section, keyed by network, merging over existing slots.
  *
- * On testnet+ only the obsidion-owned slots (factory, resolver) may be
- * written — the oxide-owned slots (token, portal) are sync-from-oxide's
- * property (the runtime reads them from the manifest; the file slots are
- * only the fallback tier). On sandbox the full locally-deployed set is
- * written, since the local anvil stack is obsidion-deployed end to end.
+ * Only sandbox writes here now: the local anvil stack is obsidion-deployed
+ * end to end. On testnet+ the L1 contracts (token, portal) are oxide-owned —
+ * the runtime reads them from the manifest, and sync-from-oxide owns the
+ * registry-file fallback slots; deploy.ts writes no L1 contract there. It writes
+ * no account factory either: the mainnet OxideAccountFactory is deployed
+ * out-of-band by the operator runbook and its address is published straight
+ * into the registry `l1Addresses.mainnet.factory`.
  */
 function saveL1Addresses(
   network: string,
-  addresses: { factory: string; token?: string; portal?: string; resolver?: string },
+  addresses: { token: string; portal: string },
   registryPath: string = DEFAULT_REGISTRY_PATH,
 ): void {
   let registry: Record<string, unknown> = {}
@@ -408,6 +518,7 @@ async function bootstrapAdminAccount(
   adminSigningKey: Fq | undefined,
   bridgeHandler: FeeJuiceBridgeHandler,
   isSandbox: boolean,
+  sandboxBootstrapPaymentMethod?: FeePaymentMethod,
 ): Promise<{ adminAccount: Account; adminAddress: AztecAddress }> {
   // Register the admin instance on PXE first (idempotent). `run:deploy` starts
   // each invocation with `rm -rf pxe-*`, so without this the subsequent
@@ -427,7 +538,19 @@ async function bootstrapAdminAccount(
     return { adminAccount, adminAddress }
   }
 
-  console.log(`   Admin not deployed, self-bootstrapping via bridged fee juice...`)
+  console.log(`   Admin not deployed, bootstrapping fee payment...`)
+
+  if (isSandbox && sandboxBootstrapPaymentMethod) {
+    console.log(`   Deploying admin with sandbox SponsoredFPC bootstrap payer...`)
+    await wallet.createAdminAccount(
+      adminSecretKey,
+      adminSalt,
+      adminSigningKey,
+      sandboxBootstrapPaymentMethod,
+    )
+    console.log(`   Admin deployed with sandbox SponsoredFPC bootstrap payer.`)
+    return { adminAccount, adminAddress }
+  }
 
   // Sandbox needs a pre-funded account to send block-advancing empty txs
   // between L1 bridge tx and admin deploy (Aztec sandbox only mines blocks when
@@ -745,13 +868,11 @@ async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCompileRe
 
   // Compile contracts and collect class IDs.
   // Map contract dir → the camelCase key used in EXPECTED_PAYLINK_CLASS_IDS.
-  // Enumerated explicitly: naive `replace(/_([a-z])/g, c => c.toUpperCase())`
-  // mangles `paylink_zkp_name` to `paylinkZkpName`, but the key is `paylinkZKPName`.
+  // Enumerated rather than derived so an unmapped dir throws below instead of
+  // silently producing a key that matches nothing.
   const CONTRACT_DIR_TO_NAME: Record<string, string> = {
     paylink_email: "paylinkEmail",
     paylink_direct: "paylinkDirect",
-    paylink_twitter: "paylinkTwitter",
-    paylink_zkp_name: "paylinkZKPName",
   }
   const classIds: Record<string, string> = {}
 
@@ -868,12 +989,10 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
   const PAYLINK_DIRS: Array<{ dir: string; pascal: string; key: ContractName }> = [
     { dir: "paylink_direct", pascal: "PaylinkDirect", key: "paylinkDirect" as ContractName },
     { dir: "paylink_email", pascal: "PaylinkEmail", key: "paylinkEmail" as ContractName },
-    { dir: "paylink_twitter", pascal: "PaylinkTwitter", key: "paylinkTwitter" as ContractName },
-    { dir: "paylink_zkp_name", pascal: "PaylinkZKPName", key: "paylinkZKPName" as ContractName },
   ]
   const TOKEN_ARTIFACT = resolve(
     repoRoot,
-    "packages/contracts/src/artifacts/target/asserted_token_contract/asserted_token_contract-AssertedToken.json",
+    "packages/contracts/src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json",
   )
   const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")
 
@@ -926,18 +1045,18 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     const prior = extractTokenFromSection()
     if (!prior) {
       throw new Error(
-        `refreshPaylinkClassIdSnapshot: asserted_token_contract artifact not found at ${TOKEN_ARTIFACT} ` +
+        `refreshPaylinkClassIdSnapshot: oxide_token_contract artifact not found at ${TOKEN_ARTIFACT} ` +
           `and no prior EXPECTED_TOKEN_CLASS_ID exists. Run a full deploy or recompile.`,
       )
     }
-    console.log(`   asserted_token_contract: artifact missing, preserving prior snapshot value`)
+    console.log(`   oxide_token_contract: artifact missing, preserving prior snapshot value`)
     token = prior
   }
 
   // Generate new section. Sort paylink keys alphabetically (matching the
   // initial layout) so reordering doesn't churn the diff.
   const sortedKeys: ContractName[] = (
-    ["paylinkDirect", "paylinkEmail", "paylinkTwitter", "paylinkZKPName"] as ContractName[]
+    ["paylinkDirect", "paylinkEmail"] as ContractName[]
   ).filter((k) => paylinks[k] !== undefined)
   const paylinkLines = sortedKeys.map((k) => `  ${k}: "${paylinks[k]}",`).join("\n")
   const newSection =
@@ -992,12 +1111,12 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
   //   1. refreshZkJwtVkeyHash() — regenerate the ZKJWT_VKEY_HASH constant +
   //      committed vk. Not baked into bytecode, but the email deposit sources
   //      its vkey_hash from the constant, so it must stay fresh (Check D).
-  //   2. compilePaylinks(allFour) — compile and read back class ids.
+  //   2. compilePaylinks(allPaylinks) — compile and read back class ids.
   //   3. refreshPaylinkClassIdSnapshot() — write the auto-gen section in core.
   // Skipping step 3 means consumers (mobile, email-registry) keep asserting
   // against the prior class-id snapshot.
   await refreshZkJwtVkeyHash()
-  const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
+  const allPaylinks = ["paylink_email", "paylink_direct"]
   const { classIds } = await compilePaylinks(allPaylinks)
   await refreshPaylinkClassIdSnapshot()
 
@@ -1094,33 +1213,67 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const l1RpcUrl = options.l1RpcUrl ?? networkDefaults.l1RpcUrl
   const l1ChainId = options.l1ChainId ?? networkDefaults.l1ChainId
 
-  if (!l1RpcUrl) {
+  if (!nodeUrl) {
     throw new Error(
-      `L1 RPC URL is not configured for network=${network}. Set L1_RPC_URL in env (or pass ` +
-        `--l1RpcUrl). Alchemy/Infura URLs carry private API keys and must not be hardcoded.`,
+      `Aztec node URL is not configured for network=${network}. Pass --nodeUrl — mainnet has no ` +
+        `default node until oxide's mainnet deployment is live.`,
+    )
+  }
+
+  if (!l1RpcUrl) {
+    const envVar =
+      network === Network.MAINNET
+        ? "L1_RPC_URL_MAINNET"
+        : network === Network.TESTNET
+          ? "L1_RPC_URL_TESTNET"
+          : "L1_RPC_URL"
+    throw new Error(
+      `L1 RPC URL is not configured for network=${network}. Set ${envVar} in env (or pass ` +
+        `--l1RpcUrl). Mainnet has no public fallback — provide your own private endpoint. ` +
+        `Alchemy/Infura URLs carry private API keys and must not be hardcoded.`,
+    )
+  }
+  if (!nodeUrl) {
+    throw new Error(
+      `Aztec node URL is not configured for network=${network}. Set NODE_URL_MAINNET in env ` +
+        `(or pass --nodeUrl) — a mainnet deploy must not fall back to the localhost node.`,
     )
   }
   const registryPath = options.registryPath ?? DEFAULT_REGISTRY_PATH
   const timeout = options.timeout ?? (network === Network.SANDBOX ? undefined : TESTNET_TIMEOUT)
 
-  // Network-specific env vars for email configuration
+  // Network-specific env vars for email configuration. Three-way so a mainnet
+  // deploy doesn't register against the testnet email registry / Google client;
+  // the generic (unsuffixed) vars remain the final fallback for any network.
   const googleClientId =
     options.googleClientId ??
     (network === Network.SANDBOX
       ? process.env.GOOGLE_CLIENT_ID_SANDBOX
-      : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
+      : network === Network.MAINNET
+        ? process.env.GOOGLE_CLIENT_ID_MAINNET
+        : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
     process.env.GOOGLE_CLIENT_ID
 
   const emailRegistryUrl =
     options.emailRegistryUrl ??
     (network === Network.SANDBOX
       ? process.env.EMAIL_REGISTRY_URL_SANDBOX
-      : process.env.EMAIL_REGISTRY_URL_TESTNET) ??
+      : network === Network.MAINNET
+        ? process.env.EMAIL_REGISTRY_URL_MAINNET
+        : process.env.EMAIL_REGISTRY_URL_TESTNET) ??
     process.env.EMAIL_REGISTRY_URL ??
     EMAIL_REGISTRY_URL
 
-  const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
-  const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
+  // Mainnet defaults both on so a bare `run:deploy:mainnet` resolves the locally
+  // compiled artifacts with no artifact env to configure. An explicit env value
+  // (including "false") always wins; testnet/sandbox keep the explicit opt-in.
+  const artifactDefault = network === Network.MAINNET
+  const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT
+    ? process.env.USE_HARDCODED_ARTIFACT === "true"
+    : artifactDefault
+  const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN
+    ? process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
+    : artifactDefault
 
   console.log(`\n🚀 Starting deployment to ${network}...`)
   console.log(`   Version: ${version}`)
@@ -1140,6 +1293,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // proverEnabled: true only for testnet/mainnet (sandbox uses simulated proofs)
   const proverEnabled = network !== Network.SANDBOX
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
+  // Mainnet skips the drainable SponsorFPC, so its deploys pay from the admin's
+  // own bridged fee juice. testnet/sandbox keep the fail-loud "SponsorFPC not set"
+  // guard (a missing SponsorFPC there is an error, not the intended state).
+  wallet.setAllowDirectFeeJuice(network === Network.MAINNET)
   console.log(`   Connected to Aztec node (prover: ${proverEnabled ? "enabled" : "disabled"})`)
 
   // Create ContractService with in-memory storage
@@ -1205,6 +1362,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
   }
   const bridgeHandler = new FeeJuiceBridgeHandler(wallet, l1Client, l1RpcUrl, l1ChainId)
+  const sandboxBootstrapPaymentMethod =
+    network === Network.SANDBOX
+      ? await fpcDeployer.registerAndGetExistingSponsoredFPC(undefined, {
+          useTestnetArtifact: false,
+        })
+      : undefined
 
   // ─────────────────────────────────────────────────────────────
   // C. Admin Account Setup (self-bootstrap, no external FPC)
@@ -1231,6 +1394,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     options.adminSigningKey,
     bridgeHandler,
     network === Network.SANDBOX,
+    sandboxBootstrapPaymentMethod,
   )
   console.log(`   Admin account: ${adminAddress.toString()}`)
 
@@ -1336,17 +1500,24 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           contractService,
         )
 
-        const ourFPC = await fpcManager.deploySponsoredFPCWithFunding({
-          network,
-          existingSponsoredPaymentMethod: feePaymentMethod,
-          bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
-        })
+        const ourFPC =
+          network === Network.SANDBOX
+            ? await fpcManager.deploySponsoredFPC(
+                await createSendOptions(wallet, adminAddress, sandboxBootstrapPaymentMethod),
+              )
+            : await fpcManager.deploySponsoredFPCWithFunding({
+                network,
+                existingSponsoredPaymentMethod: feePaymentMethod,
+                bridgeTimeoutSeconds: 600,
+              })
 
         // Set our FPC on wallet - subsequent operations will use wallet's default
         // (ObsidionFeeJuicePaymentMethod via getDefaultSendOptions)
         wallet.setOwnSponsorFPCAddress(ourFPC.address)
-        // Clear feePaymentMethod - createSendOptions/createDeployOptions will use wallet defaults
-        feePaymentMethod = undefined
+        // Sandbox uses the canonical SponsoredFPC only as the deploy-time payer;
+        // the registry still points at our custom sponsorFPC for app parity.
+        feePaymentMethod =
+          network === Network.SANDBOX ? sandboxBootstrapPaymentMethod : undefined
 
         const sponsorFPCArtifact = await contractService.getArtifactForContract(
           DEFAULT_CONTRACTS.sponsorFPC,
@@ -1674,19 +1845,29 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       return
     }
 
-    // Idempotency check
+    // Idempotency check. The registry file survives sandbox chain resets, so on
+    // sandbox trust it only when the instance is actually live on-chain — a
+    // file-only skip strands every consumer on a dead address ("Contract
+    // instance not found").
     if (!options.forceRedeploy) {
       const existing = await contractService.getContractAddress(contractName as ContractName)
       if (existing) {
-        console.log(`   ${contractName} already deployed at ${existing}, skipping...`)
-        results.push({
-          contractName,
-          address: existing.toString(),
-          artifactHash: "",
-          skipped: true,
-          reason: "Already deployed",
-        })
-        return
+        const live =
+          options.network !== Network.SANDBOX || (await wallet.node.getContract(existing)) != null
+        if (live) {
+          console.log(`   ${contractName} already deployed at ${existing}, skipping...`)
+          results.push({
+            contractName,
+            address: existing.toString(),
+            artifactHash: "",
+            skipped: true,
+            reason: "Already deployed",
+          })
+          return
+        }
+        console.log(
+          `   ${contractName} registry address ${existing} has no instance on-chain (fresh sandbox); redeploying...`,
+        )
       }
     }
 
@@ -1712,17 +1893,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       errors.push({ contractName, error: errorMsg })
     }
   }
-
-  // // Identity Registry
-  // await deployIfNeeded(
-  //   DEFAULT_CONTRACTS.identityRegistry,
-  //   async () => {
-  //     const service = new IdentityRegistryService(wallet, adminAccount)
-  //     const contract = await service.deployIdentityRegistry()
-  //     return { address: contract.address }
-  //   },
-  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.identityRegistry),
-  // )
 
   // OIDC key registry
   let oidcKeyRegistryAddress: AztecAddress | null = null
@@ -1817,9 +1987,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   let l1PortalAddress = options.portalAddress
   let l1TokenAddress: string | undefined
-  let l1FactoryAddress: string | undefined
-  let sandboxNitroDeployment: SandboxNitroDeployment | undefined
-  let sandboxTeeSigner: SandboxLocalTeeSigner | undefined
 
   // Load existing L1 addresses from local registry file (the remote ContractService
   // registry may not have L1 addresses, so read directly from the JSON file).
@@ -1832,27 +1999,20 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     if (l1Addrs && !skipL1Load) {
       if (!l1PortalAddress && l1Addrs.portal) l1PortalAddress = l1Addrs.portal
       if (!l1TokenAddress && l1Addrs.token) l1TokenAddress = l1Addrs.token
-      if (!l1FactoryAddress && l1Addrs.factory) l1FactoryAddress = l1Addrs.factory
     }
   } catch {}
 
-  // Step F0 is per-network:
-  //   - SANDBOX: deploy the FULL local L1 stack (MockERC20 + TEEPortal +
-  //     StealthDepositFactory) on anvil and mint test tokens — the local
-  //     environment is obsidion-deployed end to end (mocked enclave signer).
-  //   - testnet+: deploy ONLY the StealthDepositFactory, the single
-  //     obsidion-owned L1 contract. The L1 token and TEEPortal are
-  //     oxide-owned: their addresses arrive via oxide's env-registry
-  //     manifest (runtime) and sync-from-oxide (registry-file fallback
-  //     slots); obsidion tooling must never deploy them on shared networks.
+  // Step F0 is SANDBOX-ONLY: deploy the local L1 stack (MockERC20 +
+  // OxidePortal + pool) on anvil and mint test tokens — the local environment
+  // is obsidion-deployed end to end (mocked enclave signer). On testnet+
+  // deploy.ts deploys nothing on L1: the token and OxidePortal are oxide-owned
+  // (addresses arrive via oxide's env-registry manifest at runtime,
+  // sync-from-oxide fills the registry-file fallback slots), and the mainnet
+  // OxideAccountFactory is deployed by the operator runbook, not here.
   const isSandbox = network === Network.SANDBOX
-  const needsL1Deploy = isSandbox ? !l1PortalAddress : !l1FactoryAddress
+  const needsL1Deploy = isSandbox && !l1PortalAddress
   if (options.deployL1 && needsL1Deploy) {
-    console.log(
-      `\n📦 Step F0: Deploying ${
-        isSandbox ? "local L1 bridge stack" : "StealthDepositFactory"
-      } (${network})...`,
-    )
+    console.log(`\n📦 Step F0: Deploying local L1 bridge stack (${network})...`)
 
     try {
       const { createPublicClient, createWalletClient, http } = await import("viem")
@@ -1866,11 +2026,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           : process.env.L1_PRIVATE_KEY
       ) as `0x${string}`
       if (!l1PrivateKey) throw new Error("L1_PRIVATE_KEY env var is required for L1 deployment")
-      const normalizedL1PrivateKey = (
-        l1PrivateKey.startsWith("0x") ? l1PrivateKey : `0x${l1PrivateKey}`
-      ) as `0x${string}`
 
-      const relayerAccount = privateKeyToAccount(normalizedL1PrivateKey)
+      const relayerAccount = privateKeyToAccount(
+        l1PrivateKey.startsWith("0x") ? l1PrivateKey : `0x${l1PrivateKey}`,
+      )
       const l1Public = createPublicClient({ chain: l1Chain, transport: http(l1RpcUrl) })
       const l1Wallet = createWalletClient({
         account: relayerAccount,
@@ -1879,63 +2038,26 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       })
 
       if (isSandbox) {
-        const { deployBridgeContractsWithRealNitro, mintTestTokens } = await import(
-          "@obsidion/l1-bridge"
-        )
-        const { LocalTEESignerClient } = await import("../bridge-relayer/src/tee/index.js")
-        const { EthAddress: TeeEthAddress } = await import("@aztec/foundation/eth-address")
-
         const nodeInfo = await node.getNodeInfo()
         const l1Addrs = nodeInfo.l1ContractAddresses
-        const draftBridgeContext = {
-          l1Portal: TeeEthAddress.ZERO,
-          l1ChainId: BigInt(l1ChainId),
-          l2Bridge: AztecAddress.ZERO,
-          rollupVersion: BigInt(nodeInfo.rollupVersion),
-        }
-        sandboxTeeSigner = await LocalTEESignerClient.fromEnv(draftBridgeContext)
-        console.log(`   ✅ TEE signer loaded: ${sandboxTeeSigner.ethAddress.toString()}`)
 
-        const l1Block = await l1Public.getBlock()
-        const l1Deployment = await deployBridgeContractsWithRealNitro(
-          l1Wallet as any,
-          l1Public as any,
-          {
-            registry: l1Addrs.registryAddress.toString() as `0x${string}`,
-            rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
-            inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
-            outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
-            rollupVersion: BigInt(nodeInfo.rollupVersion),
-          },
-          {
-            pubKeyX: sandboxTeeSigner.publicKey.x,
-            pubKeyY: sandboxTeeSigner.publicKey.y,
-            ethAddress: sandboxTeeSigner.ethAddress,
-            encryptionPublicKey: sandboxTeeSigner.encryptionPublicKey,
-          },
-          {
-            relayerPrivateKey: normalizedL1PrivateKey,
-            l1Chain,
-            l1RpcUrl,
-            l1ChainTimestampMillis: Number(l1Block.timestamp) * 1000,
-          },
-        )
-        sandboxNitroDeployment = l1Deployment
+        const l1Deployment = await deployLocalSandboxL1Stack(l1Wallet, l1Public, {
+          registry: l1Addrs.registryAddress.toString() as `0x${string}`,
+          rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
+          rollupVersion: BigInt(nodeInfo.rollupVersion),
+        })
 
         l1PortalAddress = l1Deployment.tokenPortal
         l1TokenAddress = l1Deployment.testToken
-        l1FactoryAddress = l1Deployment.stealthDepositFactory
 
         console.log(`   ✅ TokenPortal: ${l1PortalAddress}`)
-        console.log(`   ✅ MockERC20:   ${l1TokenAddress}`)
-        console.log(`   ✅ Factory:     ${l1FactoryAddress}`)
+        console.log(`   ✅ TestERC20: ${l1TokenAddress}`)
 
         saveL1Addresses(
           network,
           {
             token: l1TokenAddress!,
             portal: l1PortalAddress,
-            factory: l1FactoryAddress!,
           },
           options.registryPath,
         )
@@ -1947,7 +2069,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           ? options.depositorAddress
           : "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
         const depositor = depositorAddr as `0x${string}`
-        const mintAmount = 10000n * 10n ** 6n // 10,000 USDC-decimals test tokens
+        const mintAmount = 10000n * 10n ** BigInt(OXIDE_TEST_TOKEN_DECIMALS)
 
         const ethTxHash = await l1Wallet.sendTransaction({
           to: depositor,
@@ -1958,26 +2080,18 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         console.log(`   ✅ Sent 10 ETH to depositor ${depositor}`)
 
         await mintTestTokens(
-          l1Wallet as any,
-          l1Public as any,
+          l1Wallet,
+          l1Public,
           l1TokenAddress! as `0x${string}`,
           depositor,
           mintAmount,
         )
         console.log(`   ✅ Minted 10,000 test tokens to depositor ${depositor}`)
-      } else {
-        const { deployStealthDepositFactory } = await import("@obsidion/l1-bridge")
-
-        l1FactoryAddress = await deployStealthDepositFactory(l1Wallet as any, l1Public as any)
-        console.log(`   ✅ Factory: ${l1FactoryAddress}`)
-
-        // Save the factory; oxide-owned token/portal slots are preserved untouched.
-        saveL1Addresses(network, { factory: l1FactoryAddress! }, options.registryPath)
       }
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)
       console.error(`   ❌ L1 deployment failed: ${errorMsg}`)
-      errors.push({ contractName: "l1-bridge" as any, error: errorMsg })
+      errors.push({ contractName: "localL1Sandbox" as any, error: errorMsg })
     }
   }
 
@@ -2054,7 +2168,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       }
 
       // The legacy separate "USDC" token deploy is gone: token + bridge are
-      // the same consolidated assertedToken contract ("USDC" survives only as
+      // the same consolidated assertedToken contract ("BOLD" survives only as
       // its display symbol). The bridge deploy above IS the token deploy.
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)
@@ -2084,7 +2198,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // ─────────────────────────────────────────────────────────────
   // F2. Initialize L1 portal → L2 bridge link (SANDBOX ONLY)
   // ─────────────────────────────────────────────────────────────
-  // On testnet+ the TEEPortal is oxide-deployed and oxide-initialized — its
+  // On testnet+ the OxidePortal is oxide-deployed and oxide-initialized — its
   // binding arrives ready via the env-registry manifest, so there is nothing
   // to initialize. Locally, the portal deployed in F0 must be linked to the
   // bridge deployed in Step F.
@@ -2108,28 +2222,21 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const { createPublicClient, createWalletClient, http } = await import("viem")
         const { privateKeyToAccount } = await import("viem/accounts")
         const { foundry } = await import("viem/chains")
-        const { initializePortal } = await import("@obsidion/l1-bridge")
-        const { createExtendedL1Client } = await import("@aztec/ethereum/client")
-        const { LocalTEESignerClient, assertTeeSignerApproved, registerTeeSigner } = await import(
-          "../bridge-relayer/src/tee/index.js"
-        )
-        const { EthAddress: TeeEthAddress } = await import("@aztec/foundation/eth-address")
+        const { OxidePortalAbi } = await import("@oxide/l1-contracts")
 
         const _l1Key = (process.env.L1_PRIVATE_KEY_SANDBOX ??
           process.env.L1_PRIVATE_KEY) as `0x${string}`
 
         if (_l1Key) {
-          const normalizedL1Key = (
-            _l1Key.startsWith("0x") ? _l1Key : `0x${_l1Key}`
-          ) as `0x${string}`
-          const relayerAccount = privateKeyToAccount(normalizedL1Key)
+          const relayerAccount = privateKeyToAccount(
+            _l1Key.startsWith("0x") ? _l1Key : `0x${_l1Key}`,
+          )
           const l1Public = createPublicClient({ chain: foundry, transport: http(l1RpcUrl) })
           const l1Wallet = createWalletClient({
             account: relayerAccount,
             chain: foundry,
             transport: http(l1RpcUrl),
           })
-          let portalLinked = false
 
           // Check if portal is already initialized before calling initialize()
           const isInitialized = await l1Public.readContract({
@@ -2147,7 +2254,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           })
 
           if (isInitialized) {
-            // TEEPortal's `initialize` is one-shot — once bound to an L2 bridge,
+            // OxidePortal's `initialize` is one-shot — once bound to an L2 bridge,
             // the binding cannot be moved. If the L2 bridge has been redeployed
             // we must redeploy the portal too. Surface this loudly so an
             // operator can react.
@@ -2155,16 +2262,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             const portalBridge = (
               (await l1Public.readContract({
                 address: l1PortalAddress as `0x${string}`,
-                abi: [
-                  {
-                    name: "$l2Bridge",
-                    type: "function",
-                    inputs: [],
-                    outputs: [{ type: "bytes32" }],
-                    stateMutability: "view",
-                  },
-                ],
-                functionName: "$l2Bridge",
+                abi: OxidePortalAbi,
+                functionName: "$l2Portal",
               })) as `0x${string}`
             ).toLowerCase()
 
@@ -2175,26 +2274,25 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
                   10,
                 )}...), skipping`,
               )
-              portalLinked = true
             } else {
               console.error(
                 `\n📦 Step F2: L1 portal linked to STALE L2 bridge\n` +
                   `   stored:  ${portalBridge}\n` +
                   `   desired: ${desiredBridge}\n` +
-                  `   ⚠️ TEEPortal binding is immutable — redeploy the portal to bind to the new bridge.`,
+                  `   ⚠️ OxidePortal binding is immutable — redeploy the portal to bind to the new bridge.`,
               )
-              // TEEPortal has no migrate surface — exit cleanly so the
+              // OxidePortal has no migrate surface — exit cleanly so the
               // operator can decide whether to redeploy.
               throw new Error(
-                `TEEPortal at ${l1PortalAddress} is bound to a stale L2 bridge (${portalBridge}); redeploy the portal to bind to ${desiredBridge}.`,
+                `OxidePortal at ${l1PortalAddress} is bound to a stale L2 bridge (${portalBridge}); redeploy the portal to bind to ${desiredBridge}.`,
               )
             }
           } else {
             console.log(`\n📦 Step F2: Initializing L1 portal → L2 bridge link...`)
 
-            await initializePortal(
-              l1Wallet as any,
-              l1Public as any,
+            await initializeLocalSandboxPortal(
+              l1Wallet,
+              l1Public,
               l1PortalAddress as `0x${string}`,
               AztecAddress.fromString(l2BridgeAddress),
             )
@@ -2204,74 +2302,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
                 10,
               )}...)`,
             )
-            portalLinked = true
           }
-
-          if (portalLinked) {
-            const nodeInfo = await node.getNodeInfo()
-            const bridgeAddress = AztecAddress.fromString(l2BridgeAddress)
-            const bridgeContext = {
-              l1Portal: TeeEthAddress.fromString(l1PortalAddress),
-              l1ChainId: BigInt(l1ChainId),
-              l2Bridge: bridgeAddress,
-              rollupVersion: BigInt(nodeInfo.rollupVersion),
-            }
-            const reifiedSigner = (
-              sandboxTeeSigner ?? (await LocalTEESignerClient.fromEnv(bridgeContext))
-            ).withBridgeContext(bridgeContext)
-
-            if (sandboxNitroDeployment) {
-              console.log("\n📦 Step F3: Registering sandbox TEE signer on L1 + L2...")
-
-              const bridgeArtifact = await contractService.getArtifactForContract(
-                DEFAULT_CONTRACTS.assertedToken,
-              )
-              const ownFpcAddress = wallet.getOwnSponsorFPCAddress()
-              const teeFeePaymentMethod =
-                feePaymentMethod ??
-                (ownFpcAddress
-                  ? new ObsidionFeeJuicePaymentMethod(
-                      ownFpcAddress,
-                      GasSettings.fallback({
-                        maxFeesPerGas: await wallet.node.getCurrentMinFees(),
-                      }),
-                    )
-                  : undefined)
-
-              await registerTeeSigner({
-                signer: reifiedSigner,
-                portal: sandboxNitroDeployment.portal,
-                fixture: sandboxNitroDeployment.fixture,
-                nitroValidatorAddress: sandboxNitroDeployment.nitroValidatorAddress,
-                l2BridgeAddress: bridgeAddress,
-                bridgeArtifact,
-                wallet,
-                relayerAccount: adminAccount as any,
-                l1Client: createExtendedL1Client([l1RpcUrl], normalizedL1Key, foundry),
-                network: Network.SANDBOX,
-                feePaymentMethod: teeFeePaymentMethod,
-              })
-              console.log(`   ✅ Sandbox TEE signer registered: ${reifiedSigner.ethAddress}`)
-            } else {
-              console.log("\n📦 Step F3: Verifying existing sandbox TEE signer approval...")
-            }
-
-            await assertTeeSignerApproved({
-              node,
-              l2BridgeAddress: bridgeAddress,
-              signer: reifiedSigner,
-            })
-          }
-        } else {
-          throw new Error(
-            "L1_PRIVATE_KEY_SANDBOX or L1_PRIVATE_KEY is required to initialize the " +
-              "sandbox portal and register the TEE signer.",
-          )
         }
       } catch (initErr) {
-        const errorMsg = initErr instanceof Error ? initErr.message : String(initErr)
-        console.error(`   ❌ Portal initialization / TEE registration failed:`, errorMsg)
-        errors.push({ contractName: "teeSignerRegistration", error: errorMsg })
+        console.error(
+          `   ⚠️ Portal initialization failed:`,
+          initErr instanceof Error ? initErr.message : initErr,
+        )
       }
     }
   }

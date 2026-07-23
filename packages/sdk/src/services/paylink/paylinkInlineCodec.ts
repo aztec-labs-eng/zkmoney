@@ -31,10 +31,8 @@ const KEY_EMAIL = 9 // plaintext claim email (email flavor only); display hint f
 const TYPE_TO_INT: Record<string, number> = {
   paylinkDirect: 0,
   paylinkEmail: 1,
-  paylinkTwitter: 2,
-  paylinkZKPName: 3,
 }
-const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail", "paylinkTwitter", "paylinkZKPName"]
+const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail"]
 
 const MAX_FRAGMENT_BYTES = 512 // DoS guard before decode; custom-key payloads stay below this.
 const FIELD_BYTES = 32

@@ -62,7 +62,7 @@ describe("checkArtifactClassIds (Check C)", () => {
     expect(drifts.some((d) => d.message.includes("paylink_email") && d.check === "C")).toBe(true)
   })
 
-  it("reports every absent artifact — all four flavors enumerated, none silently skipped", async () => {
+  it("reports every absent artifact — every flavor enumerated, none silently skipped", async () => {
     const artifactJsonByKey: Record<string, unknown> = {}
     for (const { key } of PAYLINK_ARTIFACTS) {
       artifactJsonByKey[key] = undefined
@@ -71,7 +71,7 @@ describe("checkArtifactClassIds (Check C)", () => {
     expect(drifts).toHaveLength(PAYLINK_ARTIFACTS.length)
   })
 
-  it("reports a missing constants key as drift when the artifact IS present (zkp_name regression guard)", async () => {
+  it("reports a missing constants key as drift when the artifact IS present", async () => {
     // Truthy artifact stub: the constants-key check fires before any artifact
     // loading, so the stub never reaches loadContractArtifact.
     const artifactJsonByKey: Record<string, unknown> = { paylinkEmail: {} }
@@ -87,22 +87,13 @@ describe("checkArtifactClassIds (Check C)", () => {
       none[key] = undefined
     }
     expect(noArtifactsBuilt(none)).toBe(true)
-    // One artifact present → NOT a clean checkout; the missing three must
+    // One artifact present → NOT a clean checkout; the missing ones must
     // surface as drift via checkArtifactClassIds, never as a skip.
     expect(noArtifactsBuilt({ ...none, paylinkEmail: {} })).toBe(false)
   })
 
-  it("covers all four paylink flavors by enumeration", () => {
-    expect(PAYLINK_ARTIFACTS.map((p) => p.key).sort()).toEqual([
-      "paylinkDirect",
-      "paylinkEmail",
-      "paylinkTwitter",
-      "paylinkZKPName",
-    ])
-    // The casing that broke refreshPaylinkClassIdSnapshot — keep it pinned.
-    expect(PAYLINK_ARTIFACTS.find((p) => p.dir === "paylink_zkp_name")?.pascal).toBe(
-      "PaylinkZKPName",
-    )
+  it("covers every paylink flavor by enumeration", () => {
+    expect(PAYLINK_ARTIFACTS.map((p) => p.key).sort()).toEqual(["paylinkDirect", "paylinkEmail"])
   })
 })
 

@@ -12,15 +12,11 @@ import {
   View,
 } from "react-native"
 import { useRouter } from "expo-router"
-import { Buffer } from "buffer"
 import * as Clipboard from "expo-clipboard"
-import { useAccountContext, TagService, normalizeTag } from "@obsidion/front-core"
+import { useAccountContext, TagValidationError, normalizeTag } from "@obsidion/front-core"
 
-import { signTagUpdate, computeUpdateMessage } from "../src/utils/tagAuth"
 import { resetApp } from "../src/utils/resetApp"
-import { TagAttestService } from "../src/platform/TagAttestService"
-import { classifyTagError } from "../src/profile/classifyTagError"
-import { ENS_GATEWAY_URL } from "../src/config"
+import { resolveTagViaRegistry } from "../src/platform/oxide/registryTagResolution"
 
 import {
   NativeProfileTabView,
@@ -48,6 +44,7 @@ import { maskedEmail } from "../src/profile/maskedEmail"
 import { PROFILE_EXTERNAL_URLS } from "../src/config"
 import { useBottomSheet } from "../src/contexts/BottomSheetContext"
 import type { UserProfileSettings } from "../src/profile/types"
+import { logger } from "@/utils/logger"
 
 // ─── Route ──────────────────────────────────────────────────────────────────
 // `UserProfileProvider` is mounted at `(tabs)/_layout.tsx` so every tab
@@ -67,7 +64,7 @@ function ProfileTabContent() {
     saveProfileSettings,
   } = useUserProfile()
   const { setTabBarHidden } = useBottomSheet()
-  const { recoverSigningKey, obsidionAccount, getSecretKey } = useAccountContext()
+  const { recoverSigningKey, obsidionAccount } = useAccountContext()
   const router = useRouter()
 
   /** Whether the user's QR-code sheet is currently presented. */
@@ -148,7 +145,7 @@ function ProfileTabContent() {
     try {
       await Share.share({ message: handshakeQr.payload })
     } catch (error) {
-      console.warn("[Profile] qr-share failed", error)
+      logger.warn("[Profile] qr-share failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -168,7 +165,7 @@ function ProfileTabContent() {
     try {
       await Clipboard.setStringAsync(handshakeQr.payload)
     } catch (error) {
-      console.warn("[Profile] qr-copy failed", error)
+      logger.warn("[Profile] qr-copy failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -176,7 +173,7 @@ function ProfileTabContent() {
     (payload: string) => {
       setQrVisible(false)
       void qrHandshake.scan(payload).catch((err) => {
-        console.warn("[Profile] qr-scan failed", err)
+        logger.warn("[Profile] qr-scan failed", err)
       })
     },
     [qrHandshake],
@@ -208,6 +205,21 @@ function ProfileTabContent() {
         message:
           "You'll be signed out on this device. You can sign back in anytime with your passkey.",
         confirmLabel: "Log out",
+      }),
+    [],
+  )
+
+  // "Full reset" is the destructive counterpart to Log out: it wipes everything
+  // Log out does *plus* the passkey identity map (the user-tag map), which can
+  // cost access to previously claimed @tags — hence the stronger warning.
+  const handleFullReset = useCallback(
+    () =>
+      resetApp({
+        title: "Full reset",
+        message:
+          "This erases all local data and your passkey identity map. You may permanently lose access to your previously claimed @tags and accounts. This can't be undone.",
+        confirmLabel: "Erase everything",
+        wipeIdentityMap: true,
       }),
     [],
   )
@@ -280,8 +292,20 @@ function ProfileTabContent() {
   }, [])
 
   const handleEditTag = useCallback(() => {
+    // Rename is disabled at the Registry cutover: `updateUserNameHash` exists
+    // on-chain but the account-service sponsors `userSignup` only, so there is
+    // no gasless rename path. Steering copy (the X-linking-row pattern) instead
+    // of a dead sheet. The sheet still opens for the TAG-LESS state — there it
+    // is the re-enter/verify recovery affordance, not a rename.
+    if (currentWalletIdentity.tag) {
+      Alert.alert(
+        "Tag changes unavailable",
+        "Changing your tag is temporarily unavailable. Your current tag keeps working.",
+      )
+      return
+    }
     dispatch({ type: "OPEN_SHEET", kind: "editTag" })
-  }, [])
+  }, [currentWalletIdentity.tag])
 
   const handleEditEmail = useCallback(() => {
     Alert.alert("Coming soon", "Email verification isn't available yet")
@@ -307,19 +331,25 @@ function ProfileTabContent() {
     dispatch({ type: "DISMISS_SHEET" })
   }, [])
 
+  // Re-enter/verify recovery for the TAG-LESS state: the user types the tag
+  // they remember, we forward-resolve it on the oxide Registry and confirm it
+  // maps to THIS wallet's address, then restore local persistence (profile
+  // store + synced Keychain identity map). Zero chain mutation — the on-chain
+  // record survived whatever wiped local state; only the display string did not.
   const handleEditTagSubmit = useCallback(
     async (event: { nativeEvent: { tag: string } }) => {
       if (!profileSettings || !obsidionAccount) {
         dispatch({ type: "TAG_SUBMIT_ERROR", message: "Account not ready" })
         return
       }
-      const oldTag = currentWalletIdentity.tag
-      if (!oldTag) {
-        dispatch({ type: "TAG_SUBMIT_ERROR", message: "No tag to edit — claim one first" })
+      if (currentWalletIdentity.tag) {
+        // The sheet only opens tag-less (handleEditTag steers renames away);
+        // this is a belt-and-braces guard against a stale open sheet.
+        dispatch({ type: "TAG_SUBMIT_ERROR", message: "Tag changes are temporarily unavailable" })
         return
       }
-      const newTag = normalizeTag(event.nativeEvent.tag)
-      if (!newTag) {
+      const tag = normalizeTag(event.nativeEvent.tag)
+      if (!tag) {
         dispatch({ type: "TAG_SUBMIT_ERROR", message: "Please enter a valid tag" })
         return
       }
@@ -328,42 +358,43 @@ function ProfileTabContent() {
       dispatch({ type: "TAG_SUBMIT_START" })
       submitStartedAtRef.current = Date.now()
 
+      const fail = (message: string) => {
+        submitStartedAtRef.current = null
+        dispatch({ type: "TAG_SUBMIT_ERROR", message })
+      }
+
       try {
-        const secretKey = await getSecretKey()
-        if (!secretKey) throw new Error("Secret key not available")
-        const { signature } = await signTagUpdate(secretKey, oldTag, newTag, l2Address)
+        const resolution = await resolveTagViaRegistry(tag)
+        if (resolution.status === "notFound") {
+          fail("That tag isn't registered — check the spelling")
+          return
+        }
+        if (resolution.status === "staleRollup") {
+          fail("That tag is registered on an old network version")
+          return
+        }
+        if (resolution.l2Address.toLowerCase() !== l2Address.toLowerCase()) {
+          fail("That tag belongs to a different wallet")
+          return
+        }
 
-        // App Attest assertion — required for attested accounts in production.
-        const tagAttest = new TagAttestService()
-        const msgHash = computeUpdateMessage(oldTag, newTag, l2Address)
-        const attest = await tagAttest
-          .generateTagAssertion(Buffer.from(msgHash))
-          .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
-
-        const tagService = new TagService(ENS_GATEWAY_URL)
-        await tagService.updateTag(
-          oldTag,
-          newTag,
-          l2Address,
-          signature,
-          attest.attestAssertion,
-          attest.attestKeyId,
-        )
-
-        await recordCurrentWalletIdentityTag({ l2Address, tag: newTag })
-        await recordPasskeyIdentityMapping({ l2Address, usertag: newTag })
+        await recordCurrentWalletIdentityTag({ l2Address, tag })
+        await recordPasskeyIdentityMapping({ l2Address, usertag: tag })
         submitStartedAtRef.current = null
         dispatch({ type: "TAG_SUBMIT_SUCCESS" })
-        Alert.alert("Tag updated", `Your tag is now @${newTag}`)
+        Alert.alert("Tag recovered", `Your tag is @${tag}`)
       } catch (err) {
-        submitStartedAtRef.current = null
-        dispatch({ type: "TAG_SUBMIT_ERROR", message: classifyTagError(err) })
+        fail(
+          err instanceof TagValidationError
+            ? "Please enter a valid tag"
+            : "Couldn't verify your tag — check your connection and try again",
+        )
       }
     },
-    [profileSettings, currentWalletIdentity, obsidionAccount, getSecretKey],
+    [profileSettings, currentWalletIdentity, obsidionAccount],
   )
 
-  // Foreground watchdog: if AppState returns to 'active' and a tag submit has
+  // Foreground watchdog: if AppState returns to 'active' and a tag verify has
   // been in flight > 10s, reset isSubmitting and surface an error. iOS may
   // suspend a backgrounded fetch indefinitely; without this, the sheet stays
   // stuck because onDismiss is gated by !isSubmitting.
@@ -378,7 +409,7 @@ function ProfileTabContent() {
       submitStartedAtRef.current = null
       dispatch({
         type: "TAG_SUBMIT_ERROR",
-        message: "Couldn't confirm your update — please check your tag",
+        message: "Couldn't verify your tag — please try again",
       })
     })
     return () => sub.remove()
@@ -438,7 +469,11 @@ function ProfileTabContent() {
         onSecretKeyTap={handleSecretKeyTap}
         onNotificationsToggle={handleNotificationsToggle}
         onOpenExternalUrl={handleOpenExternalUrl}
+        onShowOnboardingTap={() =>
+          router.push({ pathname: "/onboarding", params: { replay: "tutorial", tag: tag ?? "" } })
+        }
         onResetTap={handleResetApp}
+        onFullResetTap={handleFullReset}
       />
 
       <NativeSecurityPrivacyView
@@ -559,10 +594,12 @@ const styles = StyleSheet.create({
   },
   qrPlaceholderBackText: {
     color: "rgba(255,255,255,0.7)",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
   },
   qrPlaceholderError: {
     color: "rgba(255,255,255,0.85)",
+    fontFamily: "Inter-Regular",
     fontSize: 15,
     textAlign: "center",
     marginBottom: 20,
@@ -575,6 +612,7 @@ const styles = StyleSheet.create({
   },
   qrRetryText: {
     color: "#FFFFFF",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
     fontWeight: "600",
   },

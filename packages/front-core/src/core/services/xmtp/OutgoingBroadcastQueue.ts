@@ -27,8 +27,6 @@
  *     and preserve attempt/error telemetry. Only a dropped tx gives up.
  */
 
-import { fromTransferEventMessage, toTransferEventMessage } from "@obsidion/sdk"
-
 import type { IStorageAdapter } from "../../storages/adapter"
 import type { BroadcastInput, BroadcastStatus } from "../../../xmtp/types"
 import { RecordStorage } from "../bridge/RecordStorage"
@@ -44,6 +42,7 @@ import {
   type PersistedBroadcastInput,
   type PersistedOutgoingBroadcastRecord,
 } from "./types"
+import { logger } from "src/utils/logger"
 
 export const OUTGOING_BROADCAST_QUEUE_STORAGE_KEY = "@obsidion/outgoing-broadcasts/queue"
 
@@ -69,10 +68,9 @@ function extractTxHashFromBroadcastKey(key: string): string {
 
 /**
  * Project the runtime `BroadcastInput` into its JSON-safe persisted form.
- * `Fr` / `AztecAddress` / `TxHash` / `bigint` inside `transferEventMessage`
- * become hex / decimal strings via the sdk codec projection, and
- * `amountAtomic` is forced to a string so `JSON.stringify` never sees a
- * `bigint`.
+ * Under codec 2.0 every field is JSON-native except `amountAtomic`, which
+ * may be a `bigint` and is normalized to a string so `JSON.stringify`
+ * doesn't choke.
  */
 function projectInput(input: BroadcastInput): PersistedBroadcastInput {
   return {
@@ -83,9 +81,7 @@ function projectInput(input: BroadcastInput): PersistedBroadcastInput {
       typeof input.amountAtomic === "bigint" ? input.amountAtomic.toString() : input.amountAtomic,
     networkId: input.networkId,
     memo: input.memo,
-    transferEventMessage: input.transferEventMessage
-      ? fromTransferEventMessage(input.transferEventMessage)
-      : undefined,
+    txHash: input.txHash,
   }
 }
 
@@ -98,9 +94,7 @@ function hydrateInput(persisted: PersistedBroadcastInput): BroadcastInput {
     amountAtomic: persisted.amountAtomic,
     networkId: persisted.networkId,
     memo: persisted.memo,
-    transferEventMessage: persisted.transferEventMessage
-      ? toTransferEventMessage(persisted.transferEventMessage)
-      : undefined,
+    txHash: persisted.txHash,
   }
 }
 
@@ -201,12 +195,7 @@ export class OutgoingBroadcastQueue {
     record: OutgoingBroadcastRecord,
     reason: OutgoingBroadcastFailReason,
   ): Promise<void> => {
-    await this.markFailedTerminal(
-      record.txHash,
-      record.accountAddress,
-      record.networkId,
-      reason,
-    )
+    await this.markFailedTerminal(record.txHash, record.accountAddress, record.networkId, reason)
   }
 
   // Bumps attempts + stamps lastAttemptAt/lastError. No cap — record stays
@@ -225,10 +214,8 @@ export class OutgoingBroadcastQueue {
 
   // Unreachable — `attemptBroadcast` never returns retry-check-back.
   // Warn instead of throw so a regression doesn't blow up the drain.
-  private markRetryCheckBack = async (
-    record: OutgoingBroadcastRecord,
-  ): Promise<void> => {
-    console.warn(
+  private markRetryCheckBack = async (record: OutgoingBroadcastRecord): Promise<void> => {
+    logger.warn(
       `[${STORE_LABEL}] markRetryCheckBack called unexpectedly for ` +
         `${makeBroadcastKey(record.networkId, record.accountAddress, record.txHash)} ` +
         `— this loop never returns retry-check-back outcomes.`,

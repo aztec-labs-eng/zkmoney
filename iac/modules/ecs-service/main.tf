@@ -196,6 +196,18 @@ resource "aws_lb_listener_rule" "this" {
     }
   }
 
+  # Origin lockdown: only traffic carrying the CloudFront-injected shared secret
+  # is routed. Without it a request matches no rule → the listener's 404.
+  dynamic "condition" {
+    for_each = var.origin_verify_secret == "" ? [] : [1]
+    content {
+      http_header {
+        http_header_name = "x-origin-verify"
+        values           = [var.origin_verify_secret]
+      }
+    }
+  }
+
   tags = var.tags
 }
 

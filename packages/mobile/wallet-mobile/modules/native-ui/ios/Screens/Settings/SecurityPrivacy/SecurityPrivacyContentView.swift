@@ -155,7 +155,7 @@ struct SecurityPrivacyContentView: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Medium, attention needed") {
     let vm = SecurityPrivacyViewModel()
     vm.visible = true
     vm.level = .medium

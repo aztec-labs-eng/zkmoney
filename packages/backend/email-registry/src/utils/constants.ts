@@ -21,13 +21,29 @@ function requireClassId(name: string, value: string | undefined): string {
   return value
 }
 
-// Network toggle: Network.SANDBOX or Network.TESTNET (default: sandbox)
+// Network toggle: Network.SANDBOX, Network.TESTNET, or Network.MAINNET (default: sandbox)
 export const NETWORK = process.env.NETWORK ?? Network.SANDBOX
 
-// Node URL
-export const AZTEC_NODE_URL =
-  process.env.AZTEC_NODE_URL ??
-  (NETWORK === Network.TESTNET ? TESTNET_NODE_URL : CORE_AZTEC_NODE_URL)
+// Node URL. The generic AZTEC_NODE_URL env wins for any network; otherwise it is
+// per-network. Mainnet has no bundled node URL, so it MUST be given one via
+// AZTEC_NODE_URL_MAINNET (or AZTEC_NODE_URL) — a mainnet process must never fall
+// back to the localhost node the way sandbox does.
+function resolveAztecNodeUrl(): string {
+  if (process.env.AZTEC_NODE_URL) return process.env.AZTEC_NODE_URL
+  if (NETWORK === Network.TESTNET) return TESTNET_NODE_URL
+  if (NETWORK === Network.MAINNET) {
+    const mainnetNodeUrl = process.env.AZTEC_NODE_URL_MAINNET
+    if (!mainnetNodeUrl) {
+      throw new Error(
+        "email-registry: NETWORK=mainnet requires AZTEC_NODE_URL_MAINNET (or AZTEC_NODE_URL). " +
+          "A mainnet process must not fall back to the localhost node.",
+      )
+    }
+    return mainnetNodeUrl
+  }
+  return CORE_AZTEC_NODE_URL
+}
+export const AZTEC_NODE_URL = resolveAztecNodeUrl()
 
 // Contract class IDs (for validation). Sourced from the @obsidion/core/constants
 // auto-gen section so deploy.ts is the sole writer.
@@ -55,8 +71,9 @@ const DEFAULT_ALLOWED_PAYLINK_DOMAINS = [
   "app.obsidion.xyz",
   "staging.obsidion.xyz",
   "dev.zk.money",
-  "claim.zk.money",
-  "claim.staging.zk.money",
+  "paylink.zk.money",
+  "paylink.test.zk.money",
+  "paylink.staging.zk.money",
 ]
 
 export const ALLOWED_PAYLINK_DOMAINS = (

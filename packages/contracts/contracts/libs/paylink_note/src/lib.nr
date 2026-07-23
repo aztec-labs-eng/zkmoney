@@ -1,4 +1,4 @@
-use asserted_token_contract::AssertedToken;
+use oxide_token_contract::OxideToken;
 use aztec::{
     context::PrivateContext,
     macros::notes::note,
@@ -14,7 +14,7 @@ use poseidon::poseidon2::Poseidon2;
 use public_checks::utils::privately_check_timestamp;
 
 /// Note for a Paylink
-/// - hash: the committed data (email hash, zkpassport hash, twitter handle, etc.)
+/// - hash: the committed data (the email hash); direct paylinks use a fixed DIRECT_HASH
 /// - sender_hash: so the initiator can reclaim in the appropriate time range
 /// - data: packed amount and claimable timestamps
 /// - oidc_key_registry/vkey_hash: optional email-zk binding fields; non-email
@@ -97,7 +97,7 @@ pub fn unpack_data(data_field: Field) -> (u128, u64, u64) {
 // TRANSFER HELPER
 // =============================================
 
-/// Calls AssertedToken::transfer_private_to_private.
+/// Calls OxideToken::transfer_private_to_private.
 pub fn transfer(
     from: AztecAddress,
     to: AztecAddress,
@@ -114,7 +114,7 @@ pub fn transfer(
         [amount as Field, token_address.to_field()],
     );
     debug_log_format("[PAYLINK_TRANSFER] nonce=0 (hardcoded)", []);
-    AssertedToken::at(token_address).transfer_private_to_private(from, to, amount, 0).call(context);
+    OxideToken::at(token_address).transfer_private_to_private(from, to, amount, 0).call(context);
     debug_log_format("[PAYLINK_TRANSFER] transfer call complete", []);
 }
 

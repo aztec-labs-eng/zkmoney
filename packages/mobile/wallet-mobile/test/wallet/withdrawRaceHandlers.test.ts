@@ -15,7 +15,7 @@ const sampleWithdrawal = (overrides: Partial<WithdrawalRecord> = {}): Withdrawal
   recipient: VALID_RECIPIENT,
   recipientProvenance: "saved-recipient",
   amount: "1.0",
-  tokenSymbol: "USDC",
+  tokenSymbol: "BOLD",
   phase: "l2_mined",
   startTime: 1_700_000_000_000,
   ...overrides,
@@ -38,9 +38,9 @@ const makeStorageStub = (record: WithdrawalRecord | null) => {
 
 const makeTrackerStub = () => {
   const calls = {
-    submit: vi.fn(async (_record: WithdrawalRecord) => undefined),
+    watch: vi.fn(async (_record: WithdrawalRecord) => undefined),
   }
-  const stub = { submit: calls.submit } as unknown as WithdrawalTrackingService
+  const stub = { watch: calls.watch } as unknown as WithdrawalTrackingService
   return { stub, calls }
 }
 
@@ -75,7 +75,7 @@ describe("withdrawRaceHandlers — handleWithdrawRaceTerminal", () => {
 
     expect(storageCalls.cancelByLocalId).not.toHaveBeenCalled()
     expect(storageCalls.patch).not.toHaveBeenCalled()
-    expect(trackerCalls.submit).not.toHaveBeenCalled()
+    expect(trackerCalls.watch).not.toHaveBeenCalled()
   })
 
   it("mined-as-replacement → calls cancelByLocalId(localId, 'via-on-chain-race')", async () => {
@@ -95,10 +95,10 @@ describe("withdrawRaceHandlers — handleWithdrawRaceTerminal", () => {
       "wdraw_replaced",
       "via-on-chain-race",
     )
-    expect(trackerCalls.submit).not.toHaveBeenCalled()
+    expect(trackerCalls.watch).not.toHaveBeenCalled()
   })
 
-  it("mined-as-original → calls tracker.submit(record), no storage write", async () => {
+  it("mined-as-original → calls tracker.watch(record), no storage write", async () => {
     const withdrawal = sampleWithdrawal({ localId: "wdraw_original" })
     const { stub: storage, calls: storageCalls } = makeStorageStub(withdrawal)
     const { stub: tracker, calls: trackerCalls } = makeTrackerStub()
@@ -111,12 +111,12 @@ describe("withdrawRaceHandlers — handleWithdrawRaceTerminal", () => {
       { storage, tracker },
     )
 
-    expect(trackerCalls.submit).toHaveBeenCalledWith(withdrawal)
+    expect(trackerCalls.watch).toHaveBeenCalledWith(withdrawal)
     expect(storageCalls.cancelByLocalId).not.toHaveBeenCalled()
     expect(storageCalls.patch).not.toHaveBeenCalled()
   })
 
-  it("already-mined-skip → calls tracker.submit(record), same shape as mined-as-original", async () => {
+  it("already-mined-skip → calls tracker.watch(record), same shape as mined-as-original", async () => {
     const withdrawal = sampleWithdrawal({ localId: "wdraw_already" })
     const { stub: storage, calls: storageCalls } = makeStorageStub(withdrawal)
     const { stub: tracker, calls: trackerCalls } = makeTrackerStub()
@@ -129,11 +129,11 @@ describe("withdrawRaceHandlers — handleWithdrawRaceTerminal", () => {
       { storage, tracker },
     )
 
-    expect(trackerCalls.submit).toHaveBeenCalledWith(withdrawal)
+    expect(trackerCalls.watch).toHaveBeenCalledWith(withdrawal)
     expect(storageCalls.cancelByLocalId).not.toHaveBeenCalled()
   })
 
-  it("both-failed → patches phase=failed with descriptive error, no tracker.submit", async () => {
+  it("both-failed → patches phase=failed with descriptive error, no tracker.watch", async () => {
     const withdrawal = sampleWithdrawal({ localId: "wdraw_both_failed" })
     const { stub: storage, calls: storageCalls } = makeStorageStub(withdrawal)
     const { stub: tracker, calls: trackerCalls } = makeTrackerStub()
@@ -153,7 +153,7 @@ describe("withdrawRaceHandlers — handleWithdrawRaceTerminal", () => {
         error: expect.stringMatching(/Cancellation failed/),
       }),
     )
-    expect(trackerCalls.submit).not.toHaveBeenCalled()
+    expect(trackerCalls.watch).not.toHaveBeenCalled()
   })
 
   it("submit-error → no-op (replacement never reached mempool, original still tracked elsewhere)", async () => {
@@ -171,7 +171,7 @@ describe("withdrawRaceHandlers — handleWithdrawRaceTerminal", () => {
 
     expect(storageCalls.cancelByLocalId).not.toHaveBeenCalled()
     expect(storageCalls.patch).not.toHaveBeenCalled()
-    expect(trackerCalls.submit).not.toHaveBeenCalled()
+    expect(trackerCalls.watch).not.toHaveBeenCalled()
   })
 
   it("no-op when terminalState is undefined (race not yet terminal)", async () => {
@@ -189,7 +189,7 @@ describe("withdrawRaceHandlers — handleWithdrawRaceTerminal", () => {
 
     expect(storageCalls.cancelByLocalId).not.toHaveBeenCalled()
     expect(storageCalls.patch).not.toHaveBeenCalled()
-    expect(trackerCalls.submit).not.toHaveBeenCalled()
+    expect(trackerCalls.watch).not.toHaveBeenCalled()
   })
 })
 
@@ -211,7 +211,7 @@ describe("withdrawRaceHandlers — replayTerminalRaceRecords", () => {
     await replayTerminalRaceRecords(records, { storage, tracker })
 
     expect(storageCalls.cancelByLocalId).toHaveBeenCalledTimes(1)
-    expect(trackerCalls.submit).toHaveBeenCalledTimes(1)
+    expect(trackerCalls.watch).toHaveBeenCalledTimes(1)
   })
 
   it("respects cancelled() and aborts mid-replay", async () => {
@@ -234,7 +234,7 @@ describe("withdrawRaceHandlers — replayTerminalRaceRecords", () => {
 
     // First record dispatched (cancelByLocalId called); second skipped.
     expect(storageCalls.cancelByLocalId).toHaveBeenCalledTimes(1)
-    expect(trackerCalls.submit).not.toHaveBeenCalled()
+    expect(trackerCalls.watch).not.toHaveBeenCalled()
   })
 
   it("swallows handler exceptions and continues to next record", async () => {
@@ -263,7 +263,7 @@ describe("withdrawRaceHandlers — replayTerminalRaceRecords", () => {
 
     // Despite the first throwing through to replay's catch, the second was
     // still dispatched.
-    expect(trackerCalls.submit).toHaveBeenCalledTimes(1)
+    expect(trackerCalls.watch).toHaveBeenCalledTimes(1)
     expect(storageCalls.cancelByLocalId).not.toHaveBeenCalled()
   })
 })

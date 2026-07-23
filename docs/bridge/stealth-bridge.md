@@ -3,6 +3,13 @@ title: Stealth Bridge Spec
 ---
 # Stealth Bridge Spec
 
+> **RETIRED (2026-07-03).** This document describes the decommissioned
+> CREATE2 stealth / ens-gateway architecture. The packages it covers are
+> deleted from this branch — see [DECOMMISSIONED.md](./DECOMMISSIONED.md) for the
+> drain-gate record and code-recovery pointers. The deployed legacy
+> instances keep serving legacy-branch builds (owner scope). Kept for
+> historical reference only.
+
 Target spec for the L1↔L2 stealth deposit / withdrawal stack: the L1 stealth
 contract trio (`ObsidionStealthResolver`, `StealthDepositFactory`,
 `StealthDeposit`), the ENS-resolution path inside `ens-gateway`, and the

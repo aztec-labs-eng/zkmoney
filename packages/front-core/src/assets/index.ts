@@ -4,7 +4,7 @@
 import img from "./qrcode.png"
 import ethLogo from "./eth.png"
 import daiLogo from "./dai.png"
-import usdcLogo from "./usdc.png"
+import boldLogo from "./bold.png"
 import aztecLogoDark from "./aztecLogoDark.svg"
 import aztecLogoLight from "./aztecLogoLight.svg"
 import shieldSwapLogo from "./shieldswap.jpg"
@@ -31,7 +31,7 @@ export {
   img,
   ethLogo,
   daiLogo,
-  usdcLogo,
+  boldLogo,
   aztecLogoDark,
   aztecLogoLight,
   obsidionLogoDark,

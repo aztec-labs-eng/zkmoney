@@ -32,7 +32,6 @@
     "typescript": "5.7.3"
   },
   "dependencies": {
-    "@aws-sdk/client-sqs": "^3.658.0",
     "@aztec/aztec.js": "v4.3.0",
     "@aztec/stdlib": "v4.3.0",
     "@zkpassport/poseidon2": "0.6.2",
@@ -44,7 +43,6 @@
     "express": "^4.21.2",
     "express-rate-limit": "^7.1.5",
     "ky": "^1.7.5",
-    "mailgun.js": "11.1.0",
     "neverthrow": "^8.2.0",
     "node-cron": "^3.0.3",
     "ox": "^0.1.1",

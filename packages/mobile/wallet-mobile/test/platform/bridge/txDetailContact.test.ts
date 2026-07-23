@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import type { DepositRecord, WithdrawalRecord } from "@obsidion/front-core"
+import type { SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 
 vi.mock("../../../src/utils/explorer", () => ({
   l1ExplorerTxUrl: (hash: string) => `https://l1.example/tx/${hash}`,
@@ -12,20 +12,23 @@ import type { ContactRow } from "../../../src/hooks/useContactsDirectory"
 
 const WALLET_ADDR = "0x0000000000000000000000000000000000000002"
 
-// A funded deposit from an unrecognized wallet → the record only carries the
-// "External Wallet" placeholder, so the saved label has to come from contacts.
-const deposit: DepositRecord = {
-  depositAddress: "0x0000000000000000000000000000000000000001",
-  l1TxHash: "0x".concat("1".repeat(64)),
+// A funded SIPA deposit from an unrecognized wallet → the record only carries
+// the "External Wallet" placeholder, so the saved label has to come from contacts.
+const deposit: SIPADepositRecord = {
+  sipaAddress: "0x0000000000000000000000000000000000000001",
+  recipientL2Address: "0x" + "11".repeat(32),
+  messageSecret: "0x" + "22".repeat(32),
+  recipientHash: "0x" + "33".repeat(32),
+  recoveryAddress: "0x0000000000000000000000000000000000000009",
   l1ChainId: 11155111,
   amount: "200.00",
-  tokenSymbol: "USDC",
+  tokenSymbol: "BOLD",
   walletAddress: WALLET_ADDR,
   walletName: "External Wallet",
   walletProvider: "unknown",
-  phase: "done",
+  phase: "claimed",
   startTime: Date.UTC(2026, 1, 15, 11, 15),
-}
+} as SIPADepositRecord
 
 const withdrawal: WithdrawalRecord = {
   localId: "withdrawal-1",
@@ -36,7 +39,7 @@ const withdrawal: WithdrawalRecord = {
   recipientProvenance: "deposit-attested",
   amount: "125.00",
   rawAmount: "125000000",
-  tokenSymbol: "USDC",
+  tokenSymbol: "BOLD",
   phase: "done",
   startTime: Date.UTC(2026, 1, 15, 11, 15),
   walletProvider: "rainbow",
@@ -68,7 +71,7 @@ describe("isRealWalletLabel", () => {
 
 describe("enrichTxDetailWithContact — deposit label resolution", () => {
   it("renders a labelled L1 deposit like the matching withdrawal-to-L1", () => {
-    const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
+    const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: deposit })
     expect(dto.counterparty).toBe("External Wallet") // baseline derived from the record
 
     const enriched = enrichTxDetailWithContact(dto, WALLET_ADDR, directoryWith([labeledRow]))
@@ -94,7 +97,7 @@ describe("enrichTxDetailWithContact — deposit label resolution", () => {
 
   it("matches the withdrawal-to-L1 info-row layout exactly", () => {
     const depositRows = enrichTxDetailWithContact(
-      buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }),
+      buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: deposit }),
       WALLET_ADDR,
       directoryWith([labeledRow]),
     ).infoRows?.map((r) => r.label)
@@ -106,7 +109,7 @@ describe("enrichTxDetailWithContact — deposit label resolution", () => {
   })
 
   it("does NOT override when the resolved contact has only the placeholder name", () => {
-    const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
+    const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: deposit })
     const enriched = enrichTxDetailWithContact(
       dto,
       WALLET_ADDR,
@@ -116,19 +119,19 @@ describe("enrichTxDetailWithContact — deposit label resolution", () => {
   })
 
   it("leaves the deposit DTO unchanged when no contact resolves", () => {
-    const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
+    const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: deposit })
     const enriched = enrichTxDetailWithContact(dto, WALLET_ADDR, directoryWith([]))
     expect(enriched.counterparty).toBe("External Wallet")
     expect(enriched.contact).toBeUndefined()
   })
 
-  it("short-circuits enrichment for a zero-address (mint) counterparty — no stale contact re-attaches", () => {
+  it("short-circuits enrichment for a zero-address counterparty — no stale contact re-attaches", () => {
     const ZERO = "0x0000000000000000000000000000000000000000"
-    const mintDeposit: DepositRecord = { ...deposit, fundingFromAddress: ZERO, walletAddress: ZERO }
-    const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: mintDeposit })
-    expect(dto.counterparty).toBe("Faucet") // labelled by buildDepositDetail
+    const zeroDeposit = { ...deposit, walletAddress: ZERO } as SIPADepositRecord
+    const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: zeroDeposit })
 
-    // A stale zero-address "External Wallet" contact must NOT re-pollute the hero.
+    // A stale zero-address "External Wallet" contact must NOT re-pollute the hero:
+    // enrichment is skipped wholesale for a zero-address counterparty.
     const staleZeroContact: ContactRow = {
       ...labeledRow,
       id: `l1:unknown:${ZERO}`,
@@ -137,7 +140,7 @@ describe("enrichTxDetailWithContact — deposit label resolution", () => {
     }
     const enriched = enrichTxDetailWithContact(dto, ZERO, directoryWith([staleZeroContact]))
 
-    expect(enriched.counterparty).toBe("Faucet")
+    expect(enriched.counterparty).toBe(dto.counterparty)
     expect(enriched.contact).toBeUndefined()
     expect(enriched.heroSubtitleOverride).toBeUndefined()
   })

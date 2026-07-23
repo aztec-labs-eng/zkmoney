@@ -7,20 +7,24 @@ import {
   AUTH_TYPE,
   AlphaAuthService,
   AlphaAuthProvider,
-  buildRecoveryTxRequest,
-  ContractService,
-  DEFAULT_CONTRACTS,
-  proveTxWithProgress,
+  // Used only by the temporarily-disabled recoverSigningKey (see below):
+  // buildRecoveryTxRequest,
+  // ContractService,
+  // DEFAULT_CONTRACTS,
+  // proveTxWithProgress,
 } from "@obsidion/sdk"
-import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+// Used only by the temporarily-disabled recoverSigningKey (see below):
+// import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { useAztecContext } from "src/contexts"
 import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
 import { CompleteAddress } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/foundation/curves/bn254"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
-import { waitForTx } from "@aztec/aztec.js/node"
+import { logger } from "src/utils/logger"
+// Used only by the temporarily-disabled recoverSigningKey (see below):
+// import { GasSettings } from "@aztec/stdlib/gas"
+// import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
+// import { waitForTx } from "@aztec/aztec.js/node"
 
 export type UseAuthenticator = () => {
   showUnlockModal: boolean
@@ -68,7 +72,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     setCallingGetAccountContract(true)
 
     if (callingGetAccountContract) {
-      console.log("callingGetAccountContract is true, returning")
+      logger.log("callingGetAccountContract is true, returning")
       return
     }
 
@@ -77,7 +81,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     // cleared.
     setUnlockError(undefined)
 
-    console.log("getAccountContract...")
+    logger.log("getAccountContract...")
     const currentAccount = await AccountStorage.get().getAccount()
 
     service = service || authService
@@ -95,7 +99,6 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       if (!isDefined(authProvider, "authProvider not found")) return
 
       const secretKey = await service.getSecretKey()
-      console.log("secretKey in getAccountContract: ", secretKey?.toString())
       if (!isDefined(secretKey, "secretKey")) {
         // Mobile auth service returns `undefined` (not throws) when Face ID
         // is cancelled or fails — surface a retryable error so the UI can
@@ -116,14 +119,14 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           register: true,
         },
       )
-      console.log(
+      logger.log(
         "obsidionAccount in getAccountContract: ",
         obsidionAccount?.getAddress().toString(),
       )
 
       return obsidionAccount
     } catch (error) {
-      console.error("Failed to get obsidion account: ", error)
+      logger.error("Failed to get obsidion account: ", error)
       setUnlockError(error instanceof Error ? error.message : "Failed to unlock account.")
       return
     } finally {
@@ -165,7 +168,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
   ): Promise<ObsidionAccount> => {
     updateStatus(`${isImport ? "Recovering" : "Creating"} passkey...`)
 
-    console.log("createAccount...")
+    logger.log("createAccount...")
     if (!accountName) accountName = "Account 1"
 
     assert(obsidionWallet, "wallet not found")
@@ -247,7 +250,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         })
 
         const l2Address = obsidionAccount.getAddress().toString()
-        console.log("Account created at:", l2Address)
+        logger.log("Account created at:", l2Address)
 
         // REQUIRED before committing the MSK: persist the recovery record so a
         // fresh-device recover has an address to verify against. A failure
@@ -269,7 +272,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         setObsidionAccount(obsidionAccount)
         return obsidionAccount
       } catch (error) {
-        console.error("Failed to create obsidion account:", error)
+        logger.error("Failed to create obsidion account:", error)
         throw error
       }
     }
@@ -282,7 +285,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     pubkey: string,
     authenticatorType?: "platform" | "security-key",
   ) => {
-    console.log("addWebauthnAccount...")
+    logger.log("addWebauthnAccount...")
     await AccountStorage.get().addWebauthnAccount(
       accountName,
       obsidionAccount.getCompleteAddress().toString(),
@@ -302,6 +305,14 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
    * The recovery entrypoint proves MSK knowledge and enables the new key on-chain.
    */
   const recoverSigningKey = async (updateStatus?: (status: string) => void): Promise<boolean> => {
+    // Temporarily disabled for the mainnet launch: recovery pays its fee through
+    // the SponsorFPC (fee_entrypoint_private), which is not deployed on mainnet.
+    // Re-enable by uncommenting the body below once SponsorFPC is available, or
+    // repoint the fee call to ObsidionFPC.
+    updateStatus?.("Recovery is temporarily unavailable.")
+    return false
+
+    /* Temporarily disabled — see note above.
     assert(obsidionWallet, "wallet not found")
     assert(authService, "authService not found")
     assert(obsidionAccount, "account not found")
@@ -408,7 +419,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           isMskRoot: false,
         })
       } catch (err) {
-        console.warn("[recoverSigningKey] failed to record rotated credential metadata:", err)
+        logger.warn("[recoverSigningKey] failed to record rotated credential metadata:", err)
       }
       if (currentAccount) {
         currentAccount.signKeyConfig.webauthnData = { credentialId, pubkey }
@@ -419,10 +430,11 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       return true
     } catch (error) {
       provingProgress.emitReset()
-      console.error("recoverSigningKey failed:", error)
+      logger.error("recoverSigningKey failed:", error)
       updateStatus?.(`Recovery failed: ${error instanceof Error ? error.message : "Unknown error"}`)
       return false
     }
+    */
   }
 
   return {

@@ -236,7 +236,7 @@ describe("RefundFlowProvider — happy path", () => {
     // Tap stashes the refund; the confirm sheet opens after the native tap
     // settles so it can layer over the existing tx-detail surface.
     act(() => {
-      captured!.startRefund("claim.zk.money/abc", "$25.00")
+      captured!.startRefund("paylink.zk.money/claim#abc", "$25.00")
     })
     expect(captured!.step).toBe("idle")
     expect(captured!.refundAmount).toBe("$25.00")
@@ -252,7 +252,7 @@ describe("RefundFlowProvider — happy path", () => {
       captured!.confirmRefund()
     })
     expect(captured!.step).toBe("refunding")
-    expect(mocks.startRefund).toHaveBeenCalledWith("claim.zk.money/abc", expect.any(Object))
+    expect(mocks.startRefund).toHaveBeenCalledWith("paylink.zk.money/claim#abc", expect.any(Object))
 
     // ids minted by the hook BEFORE dispatch.
     act(() => {
@@ -266,7 +266,7 @@ describe("RefundFlowProvider — happy path", () => {
 
   it("a matching-op Mining event dismisses the modal (handoff to the activity feed)", async () => {
     renderProvider()
-    startAndConfirm("claim.zk.money/abc")
+    startAndConfirm("paylink.zk.money/claim#abc")
     act(() => {
       mocks.refundState.lastOpts!.onIdsMinted!(IDS)
     })
@@ -283,7 +283,7 @@ describe("RefundFlowProvider — confirm step", () => {
   it("defers opening confirm until the next frame", () => {
     renderProvider()
     act(() => {
-      captured!.startRefund("claim.zk.money/abc", "$42.00")
+      captured!.startRefund("paylink.zk.money/claim#abc", "$42.00")
     })
     expect(captured!.step).toBe("idle")
     expect(captured!.refundAmount).toBe("$42.00")
@@ -298,7 +298,7 @@ describe("RefundFlowProvider — confirm step", () => {
     const onConfirmed = vi.fn()
     renderProvider()
     act(() => {
-      captured!.startRefund("claim.zk.money/abc", "$42.00", { onConfirmed })
+      captured!.startRefund("paylink.zk.money/claim#abc", "$42.00", { onConfirmed })
     })
     expect(onConfirmed).not.toHaveBeenCalled()
 
@@ -316,7 +316,7 @@ describe("RefundFlowProvider — confirm step", () => {
   it("startRefund opens confirm + stashes the amount; no dispatch until confirmRefund", () => {
     renderProvider()
     act(() => {
-      captured!.startRefund("claim.zk.money/abc", "$42.00")
+      captured!.startRefund("paylink.zk.money/claim#abc", "$42.00")
     })
     flushAnimationFrame()
     expect(captured!.step).toBe("confirm")
@@ -328,14 +328,14 @@ describe("RefundFlowProvider — confirm step", () => {
     })
     expect(captured!.step).toBe("refunding")
     expect(mocks.startRefund).toHaveBeenCalledTimes(1)
-    expect(mocks.startRefund).toHaveBeenCalledWith("claim.zk.money/abc", expect.any(Object))
+    expect(mocks.startRefund).toHaveBeenCalledWith("paylink.zk.money/claim#abc", expect.any(Object))
   })
 
   it("cancelConfirm returns to idle and never dispatches", () => {
     const onConfirmed = vi.fn()
     renderProvider()
     act(() => {
-      captured!.startRefund("claim.zk.money/abc", "$42.00", { onConfirmed })
+      captured!.startRefund("paylink.zk.money/claim#abc", "$42.00", { onConfirmed })
     })
     flushAnimationFrame()
     expect(captured!.step).toBe("confirm")
@@ -361,24 +361,24 @@ describe("RefundFlowProvider — confirm step", () => {
   it("after a cancelled confirm, a fresh startRefund + confirm proceeds", () => {
     renderProvider()
     act(() => {
-      captured!.startRefund("claim.zk.money/abc", "$1.00")
+      captured!.startRefund("paylink.zk.money/claim#abc", "$1.00")
     })
     flushAnimationFrame()
     act(() => {
       captured!.cancelConfirm()
     })
     // The in-flight latch must not be left set by a cancelled confirm.
-    startAndConfirm("claim.zk.money/def", "$2.00")
+    startAndConfirm("paylink.zk.money/claim#def", "$2.00")
     expect(captured!.step).toBe("refunding")
     expect(mocks.startRefund).toHaveBeenCalledTimes(1)
-    expect(mocks.startRefund).toHaveBeenCalledWith("claim.zk.money/def", expect.any(Object))
+    expect(mocks.startRefund).toHaveBeenCalledWith("paylink.zk.money/claim#def", expect.any(Object))
   })
 })
 
 describe("RefundFlowProvider — R10 operationId scoping", () => {
   it("a different-op stage event does NOT change stage/elapsed and does NOT trigger success", () => {
     renderProvider()
-    startAndConfirm("claim.zk.money/abc")
+    startAndConfirm("paylink.zk.money/claim#abc")
     act(() => {
       mocks.refundState.lastOpts!.onIdsMinted!(IDS)
     })
@@ -394,7 +394,7 @@ describe("RefundFlowProvider — R10 operationId scoping", () => {
 
   it("the matching op DOES paint the stage label", () => {
     renderProvider()
-    startAndConfirm("claim.zk.money/abc")
+    startAndConfirm("paylink.zk.money/claim#abc")
     act(() => {
       mocks.refundState.lastOpts!.onIdsMinted!(IDS)
     })
@@ -407,7 +407,7 @@ describe("RefundFlowProvider — R10 operationId scoping", () => {
 
   it("an event arriving BEFORE ids are minted is ignored (not mis-attributed)", () => {
     renderProvider()
-    startAndConfirm("claim.zk.money/abc")
+    startAndConfirm("paylink.zk.money/claim#abc")
     // No onIdsMinted yet — refundIdsRef is still null.
     act(() => {
       mocks.driveStageStart("mining", IDS.operationId)
@@ -420,7 +420,7 @@ describe("RefundFlowProvider — R10 operationId scoping", () => {
 describe("RefundFlowProvider — cancel", () => {
   it("pre-submit cancel (ids not yet minted) flips the isCancelled predicate and dismisses", () => {
     renderProvider()
-    startAndConfirm("claim.zk.money/abc")
+    startAndConfirm("paylink.zk.money/claim#abc")
     expect(captured!.step).toBe("refunding")
     // Predicate is false before cancel.
     expect(mocks.refundState.lastOpts!.isCancelled()).toBe(false)
@@ -438,7 +438,7 @@ describe("RefundFlowProvider — cancel", () => {
 
   it("post-submit cancel (ids minted) routes to inFlowCancelRefund.cancel() and dismisses", () => {
     renderProvider()
-    startAndConfirm("claim.zk.money/abc")
+    startAndConfirm("paylink.zk.money/claim#abc")
     act(() => {
       mocks.refundState.lastOpts!.onIdsMinted!(IDS)
     })
@@ -456,7 +456,7 @@ describe("RefundFlowProvider — cancel", () => {
 
   it("post-submit cancel that races the submit routes to too-late (no terminalize, submitted alert)", () => {
     renderProvider()
-    startAndConfirm("claim.zk.money/abc")
+    startAndConfirm("paylink.zk.money/claim#abc")
     act(() => {
       mocks.refundState.lastOpts!.onIdsMinted!(IDS)
     })
@@ -481,7 +481,7 @@ describe("RefundFlowProvider — cancel", () => {
 
   it("no-active-prove / suspended-no-op cancel is a no-op at the wallet but clears refs so the next refund proceeds", async () => {
     renderProvider()
-    startAndConfirm("claim.zk.money/abc")
+    startAndConfirm("paylink.zk.money/claim#abc")
     act(() => {
       mocks.refundState.lastOpts!.onIdsMinted!(IDS)
     })
@@ -500,7 +500,7 @@ describe("RefundFlowProvider — cancel", () => {
     expect(captured!.step).toBe("idle")
 
     // Next refund proceeds (in-flight guard cleared).
-    startAndConfirm("claim.zk.money/def")
+    startAndConfirm("paylink.zk.money/claim#def")
     expect(mocks.startRefund).toHaveBeenCalledTimes(2)
     expect(captured!.step).toBe("refunding")
   })
@@ -508,7 +508,7 @@ describe("RefundFlowProvider — cancel", () => {
   it("a pre-dispatch abort (AbortError after the cancel flag clears) dismisses without alerting", async () => {
     const alertSpy = vi.spyOn(Alert, "alert")
     renderProvider()
-    startAndConfirm("claim.zk.money/abc")
+    startAndConfirm("paylink.zk.money/claim#abc")
     act(() => {
       mocks.refundState.lastOpts!.onIdsMinted!(IDS)
     })
@@ -525,7 +525,7 @@ describe("RefundFlowProvider — cancel", () => {
 
   it("a second confirmRefund before ids mint is rejected (no duplicate dispatch)", () => {
     renderProvider()
-    startAndConfirm("claim.zk.money/abc")
+    startAndConfirm("paylink.zk.money/claim#abc")
     // Before onIdsMinted, refundIdsRef is still null; the synchronous
     // refundActiveRef latch must reject the re-entry so no second lifecycle
     // row is minted.
@@ -540,7 +540,7 @@ describe("RefundFlowProvider — failure", () => {
   it("a failure result alerts (with the error message) and resets to idle", async () => {
     const alertSpy = vi.spyOn(Alert, "alert")
     renderProvider()
-    startAndConfirm("claim.zk.money/abc")
+    startAndConfirm("paylink.zk.money/claim#abc")
     act(() => {
       mocks.refundState.lastOpts!.onIdsMinted!(IDS)
     })
@@ -554,7 +554,7 @@ describe("RefundFlowProvider — failure", () => {
   it("a thrown error alerts and resets to idle", async () => {
     const alertSpy = vi.spyOn(Alert, "alert")
     renderProvider()
-    startAndConfirm("claim.zk.money/abc")
+    startAndConfirm("paylink.zk.money/claim#abc")
 
     await act(async () => {
       mocks.refundState.reject?.(new Error("boom"))
@@ -570,7 +570,7 @@ describe("RefundFlowProvider — failure", () => {
 describe("RefundFlowProvider — in-flight guard", () => {
   it("a second startRefund while one is in flight is rejected (no confirm reopen, single dispatch)", () => {
     renderProvider()
-    startAndConfirm("claim.zk.money/abc")
+    startAndConfirm("paylink.zk.money/claim#abc")
     act(() => {
       mocks.refundState.lastOpts!.onIdsMinted!(IDS)
     })
@@ -578,7 +578,7 @@ describe("RefundFlowProvider — in-flight guard", () => {
     // Second tap while ids are set → rejected by the synchronous guard at the
     // top of startRefund (no confirm reopen; step stays refunding).
     act(() => {
-      captured!.startRefund("claim.zk.money/abc", "$1.00")
+      captured!.startRefund("paylink.zk.money/claim#abc", "$1.00")
     })
     expect(captured!.step).toBe("refunding")
     expect(mocks.startRefund).toHaveBeenCalledTimes(1)

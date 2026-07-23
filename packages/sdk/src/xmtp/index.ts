@@ -7,6 +7,15 @@ export {
 } from "./xmtpCrypto.js"
 
 export {
+  buildXmtpBinding,
+  verifyXmtpBinding,
+  XMTP_BINDING_VERSION,
+  XMTP_BINDING_ENVELOPE_LENGTH,
+  type XmtpBindingContext,
+  type BuildXmtpBindingArgs,
+} from "./xmtpBinding.js"
+
+export {
   AztecSendTransferCodec,
   AztecSendTransferContentTypeId,
 } from "./AztecSendTransferCodec.js"
@@ -17,13 +26,21 @@ export {
 } from "./ConnectBackCodec.js"
 
 export {
+  AztecPaymentRequestCodec,
+  AztecPaymentRequestContentTypeId,
+} from "./AztecPaymentRequestCodec.js"
+
+export {
   AztecSendTransferContentSchema,
   CodecDecodeError,
-  OFFCHAIN_EVENT_CIPHERTEXT_LEN,
   ConnectBackContentSchema,
   CONNECT_BACK_UUID_MAX_LEN,
+  AztecPaymentRequestContentSchema,
+  PAYMENT_REQUEST_ID_MAX_LEN,
+  PAYMENT_REQUEST_NOTE_MAX_LEN,
   type AztecSendTransferContent,
   type ConnectBackContent,
+  type AztecPaymentRequestContent,
 } from "./types.js"
 
 export {
@@ -38,8 +55,10 @@ export {
 } from "./buildConnectBack.js"
 
 export {
-  fromTransferEventMessage,
-  toTransferEventMessage,
-  type EncodedOffchainEvent,
-} from "./offchainEventMapping.js"
-
+  buildPaymentRequest,
+  buildPaymentRequestFulfilled,
+  buildPaymentRequestDeclined,
+  type BuildPaymentRequestArgs,
+  type BuildPaymentRequestFulfilledArgs,
+  type BuildPaymentRequestDeclinedArgs,
+} from "./buildPaymentRequest.js"

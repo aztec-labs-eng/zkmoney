@@ -18,6 +18,7 @@ import { createLogger } from "@aztec/foundation/log"
 import type { PrivateKernelProver } from "@aztec/stdlib/interfaces/client"
 import type { AztecAsyncKVStore } from "@aztec/kv-store"
 import type { CircuitSimulator } from "@aztec/simulator/client"
+import { logger } from "src/utils/logger"
 
 /**
  * Options bundle for {@link AztecContextProps.initializePXE}. The two
@@ -135,22 +136,25 @@ export const AztecProvider = ({
     if (obsidionWallet) return // Already initialized
 
     const network = currentNetwork
-    console.log("network", network)
+    logger.log("network", network)
     if (!network) return
-    console.log("network found")
+    logger.log("network found")
 
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
-    const isProd = network.type === Network.TESTNET
-    console.log("isProd", isProd)
+    // Prod = not the local sandbox (testnet AND mainnet enable the native prover
+    // and the production tx timeout). The one per-network value is `l1ChainId`,
+    // selected by `network.type` below rather than off this flag.
+    const isProd = network.type !== Network.SANDBOX
+    logger.log("isProd", isProd)
     try {
       // console.time("createPXEService")
 
       // const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
       const node = createAztecNodeClient(network.nodeUrl)
       // setAztecNode(node)
-      console.log("node created")
+      logger.log("node created")
 
       let newPxe: PXE | undefined
       {
@@ -166,7 +170,12 @@ export const AztecProvider = ({
           // so enable proveTx perf logs for that runtime only.
           proveTxPerfLogs: !!customProver || !!customStore || !!customSimulator,
           dataDirectory: network.name,
-          l1ChainId: isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL,
+          l1ChainId:
+            network.type === Network.MAINNET
+              ? L1_CHAIN_ID.MAINNET
+              : network.type === Network.TESTNET
+                ? L1_CHAIN_ID.SEPOLIA
+                : L1_CHAIN_ID.LOCAL,
         })
 
         // Enable loggers to see detailed timing information
@@ -225,19 +234,19 @@ export const AztecProvider = ({
       // console.error("Error initializing PXE", error)
       // setNetworkStatus("unstable")
       // throw error // Propagate the error so callers know initialization failed
-      console.error("Error initializing PXE")
-      console.error("Error type:", error?.constructor?.name)
+      logger.error("Error initializing PXE")
+      logger.error("Error type:", error?.constructor?.name)
 
       // Log all enumerable properties of the error
       if (error && typeof error === "object") {
-        console.error(
+        logger.error(
           "Error properties:",
           JSON.stringify(error, Object.getOwnPropertyNames(error), 2),
         )
       }
 
       // Also log the raw error
-      console.error("Raw error:", error)
+      logger.error("Raw error:", error)
 
       setNetworkStatus("unstable")
       throw error

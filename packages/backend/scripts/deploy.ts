@@ -2,10 +2,8 @@
  * CLI wrapper for the unified deployment script.
  *
  * Usage:
- *   pnpm run:deploy -n sandbox --version 0.6.0
- *   pnpm run:deploy -n testnet --version 0.6.0 --includes oidcKeyRegistry
- *   pnpm run:deploy -n sandbox --version 0.6.0 --tokens assertedToken
- *   pnpm run:deploy -n sandbox --version 0.6.0 --excludes assertedToken
+ *   pnpm run:deploy -n sandbox --version 0.0.2
+ *   pnpm run:deploy -n testnet --version 0.0.2 --includes oidcKeyRegistry
  *
  * Options:
  *   -n, --network         Target network: sandbox, testnet, mainnet (default: sandbox)
@@ -13,13 +11,11 @@
  *   --includes            Comma-separated list of contracts to deploy (default: all)
  *   --excludes            Comma-separated list of contracts to skip
  *   --force               Force redeploy even if contract exists
- *   --deployTokens        Deploy the local test token (consolidated bridge/assertedToken)
- *   --tokens              Comma-separated tokens to deploy (e.g., assertedToken)
  *   --nodeUrl             Aztec node URL (default: http://localhost:8080)
  *   --l1RpcUrl            L1 RPC URL for fee bridging
  *   --l1ChainId           L1 chain ID (default: 31337 for sandbox)
  *   --adminSecretKey      Admin account secret key (hex)
- *   --portalAddress       L1 TEEPortal address for bridge (default: EthAddress.ZERO)
+ *   --portalAddress       L1 OxidePortal address for bridge (default: EthAddress.ZERO)
  *   --registryPath        Path to deployed-contracts.json
  *   --sponsoredFpcAddress Override sponsored FPC address
  *   --recompilePaylinks   Recompile paylink contracts offline (no on-chain txs)
@@ -34,16 +30,13 @@
  *
  * Examples:
  *   # Full sandbox deployment
- *   pnpm run:deploy -n sandbox --version 0.6.0
+ *   pnpm run:deploy -n sandbox --version 0.0.2
  *
  *   # Deploy only email registry on testnet
- *   pnpm run:deploy -n testnet --version 0.6.0 --includes oidcKeyRegistry
- *
- *   # Deploy only the token contract
- *   pnpm run:deploy -n sandbox --version 0.6.0 --tokens assertedToken
+ *   pnpm run:deploy -n testnet --version 0.0.2 --includes oidcKeyRegistry
  *
  *   # Force redeploy specific contracts
- *   pnpm run:deploy -n sandbox --version 0.6.0 --includes sponsorFPC --force
+ *   pnpm run:deploy -n sandbox --version 0.0.2 --includes sponsorFPC --force
  */
 
 import { parseArgs } from "node:util"
@@ -90,18 +83,15 @@ Usage:
 
 Options:
   -n, --network <network>     Target network: sandbox, testnet, mainnet (default: sandbox)
-  --version <version>         Contract version (required, e.g., "0.6.0")
+  --version <version>         Contract version (required, e.g., "0.0.2")
   --includes <contracts>      Comma-separated contracts to deploy (default: all)
   --excludes <contracts>      Comma-separated contracts to skip
   --force                     Force redeploy even if contract exists
-  --deployL1                  Deploy L1 bridge contracts (skipped by default)
-  --deployTokens              Deploy the local test token (consolidated bridge/assertedToken)
-  --tokens <tokens>           Deploy specific tokens (e.g., assertedToken)
   --nodeUrl <url>             Aztec node URL (default: http://localhost:8080)
   --l1RpcUrl <url>            L1 RPC URL for fee bridging
   --l1ChainId <id>            L1 chain ID (default: 31337 for sandbox)
   --adminSecretKey <key>      Admin account secret key (hex)
-  --portalAddress <hex>       L1 TEEPortal address for bridge (default: EthAddress.ZERO)
+  --portalAddress <hex>       L1 OxidePortal address for bridge (default: EthAddress.ZERO)
   --registryPath <path>       Path to deployed-contracts.json
   --recompilePaylinks         Recompile paylink contracts offline (no wallet/PXE/on-chain txs)
   --dryRun                    Print the resolved deploy params and exit before any
@@ -110,7 +100,7 @@ Options:
   -h, --help                  Show this help message
 
 Available Contracts:
-  sponsorFPC, obsidionFPC, webauthnModule, devModule, oidcKeyRegistry, identityRegistry,
+  sponsorFPC, obsidionFPC, webauthnModule, devModule, oidcKeyRegistry,
   obsidionAccount, assertedToken, paylinkEmail, paylinkDirect
 
 Environment Variables:
@@ -121,21 +111,23 @@ Environment Variables:
 
 Examples:
   # Full sandbox deployment
-  pnpm run:deploy -n sandbox --version 0.6.0
+  pnpm run:deploy -n sandbox --version 0.0.2
 
   # Deploy only OIDC key registry on testnet
-  pnpm run:deploy -n testnet --version 0.6.0 --includes oidcKeyRegistry
+  pnpm run:deploy -n testnet --version 0.0.2 --includes oidcKeyRegistry
 
-  # Deploy only the token contract
-  pnpm run:deploy -n sandbox --version 0.6.0 --tokens assertedToken
-
-  # Deploy all except tokens
-  pnpm run:deploy -n sandbox --version 0.6.0 --excludes assertedToken
-
-  # Skip paylink compile + class registration (useful when zkPassport deps drift)
-  pnpm run:deploy -n sandbox --version 0.9.0 --excludes oidcKeyRegistry,paylinkEmail,paylinkDirect
+  # Skip paylink compile + class registration (useful when the paylink contracts are unchanged)
+  pnpm run:deploy -n sandbox --version 0.0.2 --excludes oidcKeyRegistry,paylinkEmail,paylinkDirect
 `)
   process.exit(0)
+}
+
+if (values.deployL1 || values.deployTokens || values.tokens?.length) {
+  console.error(
+    "Error: local L1/token deployment flags are retired. Run `pnpm oxide:sandbox:deploy` to " +
+      "configure Oxide-owned sandbox contracts, then run `pnpm run:deploy` only for Obsidion-owned contracts.",
+  )
+  process.exit(1)
 }
 
 // Validate required arguments

@@ -77,7 +77,7 @@ async function buildConfig(
 const program = new Command()
 program
   .name("xmtp-bot")
-  .description("Obsidion XMTP test counterparty CLI")
+  .description("zk.money XMTP test counterparty CLI")
   .option("--tag <name>", "persisted identity name (default: sandbox-bot)")
   .option("--ens-gateway-url <url>", "override ens-gateway URL")
   .option("--address-registry-url <url>", "override address-registry URL")
@@ -99,7 +99,7 @@ program
 program
   .command("send-payment <recipient> <amount>")
   .description(
-    "Send <amount> USDC (human-readable, e.g. 10) to <recipient> with verified XMTP metadata",
+    "Send <amount> BOLD (human-readable, e.g. 10) to <recipient> with verified XMTP metadata",
   )
   .action(async (recipient: string, amount: string) => {
     const { tag, config } = await buildConfig(program)
@@ -108,7 +108,7 @@ program
 
 program
   .command("balance")
-  .description("Print the bot's private USDC balance")
+  .description("Print the bot's private BOLD balance")
   .action(async () => {
     const { tag, config } = await buildConfig(program)
     await runBalance({ tag, config })
@@ -117,7 +117,7 @@ program
 program
   .command("send-bad-metadata <recipient> <amountAtomic>")
   .description("Send a hand-crafted (unverified) payment metadata message")
-  .option("--token <address>", "token contract address (defaults to USDC fixture)")
+  .option("--token <address>", "token contract address (defaults to BOLD fixture)")
   .action(async (recipient: string, amountAtomic: string, cmdOpts: { token?: string }) => {
     const { tag, config } = await buildConfig(program)
     await runSendBadMetadata({

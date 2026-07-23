@@ -385,13 +385,13 @@ describe("SponsorZkService", () => {
       expect(await storage.getTxIndex(20260417)).toBe(3)
     })
 
-    it("throws once the daily limit (1000) is reached", async () => {
+    it("throws once the daily limit (100) is reached", async () => {
       const svc = new SponsorZkService()
       const aa = getInternalAppAttest(svc)
       aa.isEnrolled = vi.fn().mockResolvedValue(true)
       aa.createFeePaymentMethod.mockResolvedValue({ kind: "fpm" })
 
-      await storage.setTxIndex(1000)
+      await storage.setTxIndex(100)
       await expect(svc.createFeePaymentMethod(params)).rejects.toThrow(
         /Daily transaction limit reached/,
       )

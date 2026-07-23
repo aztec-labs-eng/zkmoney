@@ -3,8 +3,10 @@
  * identified by their Aztec tag.
  *
  * Responsibilities:
- *   - Resolve the peer's `xmtpAddress` via ens-gateway `/resolve-l2`
- *   - Open (or find) the DM with that peer
+ *   - Open (or find) a DM with a peer given directly by XMTP address.
+ *     Tag-initiated DMs are disabled — `xmtpAddress` has no on-chain source
+ *     after the ens-gateway cutover; the tag→inbox mapping returns with
+ *     the future XMTP workstream.
  *   - Expose decoded messages as a raw `XmtpRawMessage[]` (verification +
  *     rendering policy live upstream — the consuming screen owns the PXE
  *     context needed for verification)
@@ -19,20 +21,19 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Alert } from "react-native"
 
 import { CodecDecodeError, type AztecSendTransferContent } from "@obsidion/sdk"
 
-import { normalizeTag, useAztecContext } from "@obsidion/front-core"
+import { normalizeTag } from "@obsidion/front-core"
 import type { Dm } from "@xmtp/react-native-sdk"
 import type { DecodedMessage, DecodedMessageUnion } from "@xmtp/react-native-sdk"
 
-import { TagService } from "@obsidion/front-core"
-
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
-import { ENS_GATEWAY_URL } from "../config"
+import { logger } from "@/utils/logger"
 
 const TEXT_CONTENT_TYPE_ID = "xmtp.org/text:1.0"
-const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:1.1"
+const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:2.0"
 
 const REFRESH_INTERVAL_MS = 5_000
 
@@ -74,7 +75,8 @@ export interface UseXmtpConversationApi {
 }
 
 export interface UseXmtpConversationParams {
-  /** Aztec tag of the peer. When provided, ens-gateway forward-resolves it. */
+  /** Aztec tag of the peer. Tag-initiated DMs are currently disabled (see
+   *  `openDm`) — `xmtpAddress` has no on-chain source post-cutover. */
   peerAztecTag?: string
   /**
    * XMTP Ethereum address of the peer. When provided without a tag (e.g.
@@ -117,12 +119,6 @@ export function useXmtpConversation(
   )
   const directAddress = normalized.peerXmtpAddress
 
-  // The hex rollup address from the live Aztec context — same value the rest
-  // of the app uses for resolveL2 / register-tag. The previous static
-  // `ROLLUP_ID` env-var import resolved to "" in dev and made every resolve
-  // call 400 with "Missing or invalid query parameter: rollup".
-  const { rollupAddress } = useAztecContext()
-
   const openDm = useCallback(async () => {
     if (!normalizedTag && !directAddress) return
     const manager = XmtpClientManager.getInstance()
@@ -137,36 +133,21 @@ export function useXmtpConversation(
 
     setState((s) => ({ ...s, status: "resolving" }))
     try {
-      let xmtpAddress: string | undefined = directAddress
+      const xmtpAddress: string | undefined = directAddress
 
       if (!xmtpAddress && normalizedTag) {
-        if (!rollupAddress) {
-          setState((s) => ({
-            ...s,
-            status: "failed",
-            error: "no rollup address from context",
-          }))
-          return
-        }
-        const tagService = new TagService(ENS_GATEWAY_URL)
-        const resolved = await tagService.resolveL2(normalizedTag, rollupAddress)
-        if ("retired" in resolved) {
-          setState((s) => ({
-            ...s,
-            status: "failed",
-            error: `tag retired (successor: ${resolved.successor})`,
-          }))
-          return
-        }
-        if (!resolved.xmtpAddress) {
-          setState((s) => ({
-            ...s,
-            status: "failed",
-            error: "peer has no xmtp binding",
-          }))
-          return
-        }
-        xmtpAddress = resolved.xmtpAddress
+        // Tag-initiated DMs are disabled: `xmtpAddress` has no on-chain source
+        // after the ens-gateway cutover, so a tag can no longer resolve a
+        // peer inbox. Steer the user instead of failing silently; the tag→inbox
+        // mapping returns with the future XMTP workstream. Address-initiated
+        // DMs (directAddress) are unaffected.
+        Alert.alert("Coming soon", "Messaging by tag isn't available yet")
+        setState((s) => ({
+          ...s,
+          status: "failed",
+          error: "messaging by tag unavailable",
+        }))
+        return
       }
 
       if (!xmtpAddress) {
@@ -186,12 +167,12 @@ export function useXmtpConversation(
         error: err instanceof Error ? err.message : String(err),
       }))
     }
-  }, [normalizedTag, directAddress, rollupAddress])
+  }, [normalizedTag, directAddress])
 
   const refresh = useCallback(async () => {
     const dm = dmRef.current
     if (!dm) {
-      console.log("[useXmtpConversation] refresh skipped — no dm")
+      logger.log("[useXmtpConversation] refresh skipped — no dm")
       return
     }
     try {
@@ -201,7 +182,7 @@ export function useXmtpConversation(
       const myInboxId = manager.getState().inboxId
       const raws = decoded.map((m) => toRawMessage(m, myInboxId))
       raws.sort((a, b) => a.timestamp - b.timestamp)
-      console.log("[useXmtpConversation] refresh", {
+      logger.log("[useXmtpConversation] refresh", {
         dmId: (dm as any).id,
         peer: peerXmtpAddressRef.current,
         myInboxId,
@@ -211,7 +192,7 @@ export function useXmtpConversation(
       })
       setState((s) => ({ ...s, messages: raws }))
     } catch (err) {
-      console.warn("[useXmtpConversation] refresh failed:", err)
+      logger.warn("[useXmtpConversation] refresh failed:", err)
     }
   }, [])
 
@@ -236,18 +217,18 @@ export function useXmtpConversation(
     async (content: AztecSendTransferContent) => {
       const peerAddress = peerXmtpAddressRef.current
       if (!peerAddress) {
-        console.warn("[useXmtpConversation] sendTransfer skipped — no peerAddress")
+        logger.warn("[useXmtpConversation] sendTransfer skipped — no peerAddress")
         return null
       }
       try {
         const manager = XmtpClientManager.getInstance()
-        console.log("[useXmtpConversation] sendTransfer ->", { peerAddress, content })
+        logger.log("[useXmtpConversation] sendTransfer ->", { peerAddress, content })
         const messageId = await manager.sendTransfer(peerAddress, content)
-        console.log("[useXmtpConversation] sendTransfer ok", { messageId })
+        logger.log("[useXmtpConversation] sendTransfer ok", { messageId })
         await refresh()
         return messageId
       } catch (err) {
-        console.warn("[useXmtpConversation] sendTransfer failed:", err)
+        logger.warn("[useXmtpConversation] sendTransfer failed:", err)
         return null
       }
     },
@@ -301,7 +282,7 @@ function toRawMessage(m: DecodedMessage<any>, myInboxId: string | undefined): Xm
           fallbackText: m.fallback,
         }
       }
-      console.warn("[useXmtpConversation] failed to decode payment metadata:", err)
+      logger.warn("[useXmtpConversation] failed to decode payment metadata:", err)
       return {
         kind: "unknown",
         messageId: m.id,

@@ -6,6 +6,7 @@ import {
   SecurePasskeyIdentityMap,
 } from "@obsidion/react-native-keys"
 import * as Updates from "expo-updates"
+import { logger } from "@/utils/logger"
 
 /**
  * Restart the app after a data wipe. `DevSettings.reload()` only works in
@@ -19,7 +20,7 @@ async function reloadApp() {
   try {
     await Updates.reloadAsync()
   } catch (err) {
-    console.warn("[Reset] Updates.reloadAsync() failed, falling back to DevSettings:", err)
+    logger.warn("[Reset] Updates.reloadAsync() failed, falling back to DevSettings:", err)
     DevSettings.reload()
   }
 }
@@ -33,11 +34,18 @@ async function reloadApp() {
  * passkey itself, so the user can sign back in with the same passkey (the
  * MSK is re-derived from the passkey PRF on next login). Pass `opts` to
  * relabel the confirmation alert for that "log out" framing.
+ *
+ * `wipeIdentityMap: true` turns this into a **full reset** that also deletes
+ * the passkey identity map (the synced-Keychain user-tag map). That map is the
+ * only breadcrumb linking a passkey back to its @tag, so wiping it can cost
+ * access to previously claimed tags — the caller must warn accordingly. It
+ * does NOT delete the iOS passkey credential itself (system-managed).
  */
 export function resetApp(opts?: {
   title?: string
   message?: string
   confirmLabel?: string
+  wipeIdentityMap?: boolean
 }) {
   const title = opts?.title ?? "Reset App"
   const message =
@@ -57,12 +65,13 @@ export function resetApp(opts?: {
           try {
             await SecureGrumpkinKey.deleteGrumpkinKey()
           } catch {}
-          // Uncomment if you want to wipe the passkey identity map
-          // when resetting the app
-          // Warning: DO NOT include these lines in a release build
-          // try {
-          //   await SecurePasskeyIdentityMap.deletePasskeyIdentityMap()
-          // } catch {}
+          // Full reset only: also wipe the passkey identity map (user-tag map).
+          // Omitted by the default reset / Log out so the passkey stays usable.
+          if (opts?.wipeIdentityMap) {
+            try {
+              await SecurePasskeyIdentityMap.deletePasskeyIdentityMap()
+            } catch {}
+          }
           // Wipe PXE SQLite databases by deleting files directly
           // (opening a second connection while PXE is alive causes SIGABRT)
           try {
@@ -78,12 +87,12 @@ export function resetApp(opts?: {
                   }
                 } catch {}
               }
-              console.log(`[Reset] Deleted PXE store files: ${dbName}`)
+              logger.log(`[Reset] Deleted PXE store files: ${dbName}`)
             }
           } catch (e) {
-            console.warn("[Reset] Failed to wipe PXE stores:", e)
+            logger.warn("[Reset] Failed to wipe PXE stores:", e)
           }
-          console.log("[Reset] All data cleared, reloading...")
+          logger.log("[Reset] All data cleared, reloading...")
           await reloadApp()
         } catch (err) {
           Alert.alert("Error", err instanceof Error ? err.message : "Reset failed")

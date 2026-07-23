@@ -33,6 +33,13 @@ locals {
       ttl     = 60
       records = ["_59089ad4a6799b1aa24fccb80ea6b844.vhzmpjdqfx.acm-validations.aws."]
     }
+    # Paylink landing page (@obsidion/paylink-web) on Vercel. "test" is not
+    # a delegated subzone (only dev/staging are), so both are apex-zone CNAMEs.
+    "paylink"      = { ttl = 300, records = ["cname.vercel-dns.com."] }
+    "paylink.test" = { ttl = 300, records = ["cname.vercel-dns.com."] }
+    # WebAuthn RP origin (@obsidion/auth-web) on Vercel — serves the passkey
+    # AASA (webcredentials) + .well-known/webauthn related origins.
+    "auth" = { ttl = 300, records = ["cname.vercel-dns.com."] }
   }
 }
 

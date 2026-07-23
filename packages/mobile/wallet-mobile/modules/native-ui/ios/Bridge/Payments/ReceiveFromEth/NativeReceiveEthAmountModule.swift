@@ -36,19 +36,31 @@ public class NativeReceiveEthAmountModule: Module {
 
             Prop("currency") { (view, currency: String?) in
                 DispatchQueue.main.async {
-                    view.viewModel.currency = currency ?? "USDC"
+                    view.viewModel.currency = currency ?? "BOLD"
                 }
             }
 
             Prop("networkName") { (view, name: String?) in
                 DispatchQueue.main.async {
-                    view.viewModel.networkName = name ?? "Ethereum (ERC20)"
+                    view.viewModel.networkName = name ?? "Ethereum"
                 }
             }
 
             Prop("txStatus") { (view, status: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.txStatus = status ?? "idle"
+                }
+            }
+
+            Prop("depositFee") { (view, fee: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.depositFee = fee ?? ""
+                }
+            }
+
+            Prop("feeReady") { (view, ready: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.feeReady = ready ?? false
                 }
             }
         }

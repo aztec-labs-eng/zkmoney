@@ -72,6 +72,12 @@ public class NativeContactAmountFlowModule: Module {
                 }
             }
 
+            Prop("balanceLoaded") { (view, loaded: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.balanceLoaded = loaded ?? false
+                }
+            }
+
             Prop("errorMessage") { (view, message: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.errorMessage = message ?? ""
@@ -95,12 +101,6 @@ public class NativeContactAmountFlowModule: Module {
             Prop("signing") { (view, signing: Bool?) in
                 DispatchQueue.main.async {
                     view.viewModel.signing = signing ?? false
-                }
-            }
-
-            Prop("cancelCountdown") { (view, seconds: Int?) in
-                DispatchQueue.main.async {
-                    view.viewModel.cancelCountdown = seconds ?? 0
                 }
             }
 

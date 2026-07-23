@@ -10,12 +10,12 @@ struct WalletDetailContentView: View {
     @State private var showDepositConfirmation: Bool = false
 
     private var amountIsValid: Bool {
-        guard let value = Double(amountText.replacingOccurrences(of: ",", with: ".")) else { return false }
+        guard let value = parseAmount(amountText) else { return false }
         return value > 0
     }
 
     private var enteredAmount: Double? {
-        Double(amountText.replacingOccurrences(of: ",", with: "."))
+        parseAmount(amountText)
     }
 
     private var walletBalanceAmount: Double? {
@@ -25,10 +25,9 @@ struct WalletDetailContentView: View {
             .filter { allowedCharacters.contains($0) }
             .map(String.init)
             .joined()
-            .replacingOccurrences(of: ",", with: ".")
 
         guard !sanitized.isEmpty else { return nil }
-        return Double(sanitized)
+        return parseAmount(sanitized)
     }
 
     private var hasInsufficientBalance: Bool {
@@ -66,12 +65,51 @@ struct WalletDetailContentView: View {
         return formatter.string(from: NSNumber(value: value)) ?? "$0.00"
     }
 
+    // MARK: - Deposit fee / net
+
+    /// The flat fee as a number, once React has read it on-chain. `nil` while
+    /// unknown so the breakdown stays hidden rather than showing a fake $0.
+    private var depositFeeValue: Double? {
+        guard viewModel.feeReady else { return nil }
+        return parseAmount(viewModel.depositFee)
+    }
+
+    /// Net credited to the L2 balance = gross − fee, once both are known and the
+    /// gross clears the fee. `nil` (breakdown hidden) for empty/partial input or
+    /// an amount at/below the fee (that case is blocked downstream anyway).
+    private var netReceiveAmount: Double? {
+        guard let amount = enteredAmount, let fee = depositFeeValue, amount > fee else { return nil }
+        return amount - fee
+    }
+
+    private var showsFeeBreakdown: Bool {
+        !hasInsufficientBalance && netReceiveAmount != nil
+    }
+
+    private func formatUsd(_ value: Double) -> String {
+        String(format: "$%.2f", value)
+    }
+
+    private var confirmationFeeText: String? {
+        guard let fee = depositFeeValue, netReceiveAmount != nil else { return nil }
+        return formatUsd(fee)
+    }
+
+    private var confirmationNetText: String? {
+        guard let net = netReceiveAmount else { return nil }
+        return formatUsd(net)
+    }
+
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
             ZStack(alignment: .top) {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 12) {
                         amountCards
+
+                        if showsFeeBreakdown {
+                            feeBreakdownCard
+                        }
 
                         if hasInsufficientBalance {
                             insufficientBalanceCard
@@ -106,6 +144,8 @@ struct WalletDetailContentView: View {
                 toPerson: toPerson,
                 amountText: confirmationAmountText,
                 currency: viewModel.currency,
+                feeText: confirmationFeeText,
+                netText: confirmationNetText,
                 onClose: { showDepositConfirmation = false },
                 onConfirm: submitDeposit
             )
@@ -182,6 +222,25 @@ struct WalletDetailContentView: View {
                 }
             )
         }
+    }
+
+    /// Subordinate fee/net breakdown below the From/To cards. The cards keep the
+    /// gross (the amount actually transferred to the deposit address); this reads
+    /// as the deduction that follows it.
+    private var feeBreakdownCard: some View {
+        VStack(spacing: 4) {
+            ConfirmationSheetDetailRow(label: "Deposit fee", value: formatUsd(depositFeeValue ?? 0))
+            ConfirmationSheetDetailRow(label: "You'll receive", value: formatUsd(netReceiveAmount ?? 0))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(Color.white.opacity(0.05))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     private var insufficientBalanceCard: some View {
@@ -305,8 +364,7 @@ struct WalletDetailContentView: View {
     private func submitDeposit() {
         guard amountIsValid && !isAwaiting && !hasInsufficientBalance else { return }
         showDepositConfirmation = false
-        let normalized = amountText.replacingOccurrences(of: ",", with: ".")
-        onAddFundsTap?(normalized)
+        onAddFundsTap?(canonicalAmountText(amountText))
     }
 }
 
@@ -315,6 +373,9 @@ private struct DepositConfirmationSheet: View {
     let toPerson: TransferAmountPerson
     let amountText: String
     let currency: String
+    /// Formatted fee + net, present only when the gross clears a known fee.
+    var feeText: String? = nil
+    var netText: String? = nil
     var onClose: () -> Void = {}
     var onConfirm: () -> Void = {}
 
@@ -377,7 +438,12 @@ private struct DepositConfirmationSheet: View {
     private var detailsBlock: some View {
         VStack(spacing: 8) {
             ConfirmationSheetDetailRow(label: "Estimated time", value: "~5 minutes")
-            ConfirmationSheetDetailRow(label: "Fees", value: "0 \(currency)")
+            if let feeText, let netText {
+                ConfirmationSheetDetailRow(label: "Deposit fee", value: feeText)
+                ConfirmationSheetDetailRow(label: "You'll receive", value: netText)
+            } else {
+                ConfirmationSheetDetailRow(label: "Fees", value: "0 \(currency)")
+            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -449,7 +515,7 @@ private struct UnevenTopRoundedRectangle: Shape {
     vm.recipientHandle = "@honktheg00se"
     vm.balance = "$1,234.56"
     vm.balanceLoading = false
-    vm.currency = "USDC"
+    vm.currency = "BOLD"
     vm.txStatus = "idle"
     return ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
@@ -471,7 +537,7 @@ private struct UnevenTopRoundedRectangle: Shape {
     vm.recipientHandle = "@honktheg00se"
     vm.balance = "$500.00"
     vm.balanceLoading = false
-    vm.currency = "USDC"
+    vm.currency = "BOLD"
     vm.txStatus = "awaiting_signature"
     return ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()

@@ -1,9 +1,9 @@
 ---
-title: "Quick Start: Building the Obsidion Mobile Wallet"
+title: "Quick Start: Building the zk.money Mobile Wallet"
 ---
-# Quick Start Guide: Building Obsidion Mobile Wallet
+# Quick Start Guide: Building zk.money Mobile Wallet
 
-This guide will walk you through building the Obsidion mobile wallet from scratch and running it on
+This guide will walk you through building the zk.money mobile wallet from scratch and running it on
 your iPhone.
 
 ---
@@ -92,7 +92,7 @@ pnpm setup
 ### Step 3: Install Dependencies (Root + Mobile Workspace)
 
 The mobile wallet depends on shared packages (`@obsidion/core`, `@obsidion/contracts`,
-`@obsidion/sdk`, `@obsidion/front-core`, `@obsidion/l1-bridge`) from the root workspace. Install
+`@obsidion/sdk`, `@obsidion/front-core`) from the root workspace. Install
 dependencies for both workspaces:
 
 ```bash
@@ -180,7 +180,7 @@ cd ../..
 - Builds `@aztec/foundation` (mobile fork of crypto utilities)
 - Builds the React-Native stack (`noirc_abi_rn`, `acvm_rn_js`, simulator, sqlite-store, prover)
 - Builds root workspace `@obsidion/sdk` (chains transitively: `@obsidion/core` →
-  `@obsidion/contracts` → `@obsidion/l1-bridge` → `@obsidion/sdk`)
+  `@obsidion/contracts` → vendored oxide L1 artifacts → `@obsidion/sdk`)
 - Builds `@obsidion/front-core` (the front-core script in `wallet-mobile/package.json` is named
   `build:core` — note this is NOT the leaf `@obsidion/core` package)
 - Builds `@obsidion/react-native-keys` (secure master-key storage)
@@ -434,7 +434,7 @@ pnpm build:native
 
 ## Summary
 
-You should now have the Obsidion mobile wallet running on your iPhone! The app runs a full Private
+You should now have the zk.money mobile wallet running on your iPhone! The app runs a full Private
 Execution Environment (PXE) on-device with native zero-knowledge proof generation.
 
 For more details about the architecture, see [README.md](./README.md).

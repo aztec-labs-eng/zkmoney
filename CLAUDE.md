@@ -1,4 +1,4 @@
-# Obsidion Wallet
+# zk.money Wallet
 
 Aztec-based privacy wallet monorepo — mobile (primary), backend, and smart contracts. Aztec SDK
 version: `v4.3.0`.
@@ -112,8 +112,7 @@ Always use `pnpm` (not `npm`) for all package operations in this project.
 cd packages/backend/address-registry && pnpm start  # Address registry (localhost:8082)
 cd packages/backend/email-registry && pnpm start    # Email registry (localhost:5010)
 cd packages/backend/fees && pnpm start              # Fee payment service (localhost:5040)
-cd packages/backend/ens-gateway && pnpm start       # ENS CCIP-Read gateway + L2 tag resolver (localhost:5030)
-cd packages/backend/bridge-relayer && pnpm start    # L1 deposit sweeper (localhost:3457)
+cd packages/backend/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool under --allow-unprofitable (relayer EOA absorbs the gas; the manifest SubsidyManager is passed as --deposit-subsidy-manager, plus --withdrawal-subsidy-manager in withdrawals mode, unfunded). Reads OXIDE_ENV_REGISTRY_URL from .env.sandbox (no default; fails loudly without it); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
 ```
 
 For local testnet wiring of all services together, see
@@ -144,16 +143,18 @@ packages/
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
+  design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Express API server
     fees/            — Fee payment contract service
-    bridge-relayer/  — L1 deposit sweeper (Bun runtime)
     email-registry/  — Email verification (Mailgun)
     address-registry/ — Contract deployer registry
-    ens-gateway/     — ENS CCIP-Read gateway + L2 tag resolver
+    account-service/ — L1 ERC-4337 onboarding operator (gasless tag claim)
+    oxide-relayer/   — sandbox-only SIPA deposit sweeper + L2->L1 withdrawal finalizer (production is oxide-hosted; out-of-tree; run.sh; not a pnpm workspace member)
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   l1-bridge/         — Solidity L1 bridge + TS utils (Forge)
   mobile/            — React Native app (NESTED monorepo, see below)
   web-bench/         — Web benchmarking tool
+  landing-page-web/  — Static paylink landing page (paylink.zk.money / paylink.test.zk.money); serves the iOS apple-app-site-association for universal links
 
 scripts/
   build_contracts.sh    — Compile Noir contracts (supports -contract/-exclude filters)
@@ -164,7 +165,7 @@ scripts/
 docs/
   bridge/            — L1->L2 token bridge architecture (CEX-style, EIP-7702)
   mobile/            — Mobile build/setup guides + forked-package internals (hub: docs/mobile/README.md)
-  paylink/           — Payment link specs (email/zkPassport/twitter flavors)
+  paylink/           — Payment link specs (direct/email flavors)
   state-migration/   — State migration proposals + Obsidion Portal design
 ```
 
@@ -253,20 +254,21 @@ never the reverse.
 
 **Belongs in `front-core`:**
 
-- `DepositStorage` — persists deposit records via `IStorageAdapter`. No contract calls.
+- `SIPADepositStore` — persists SIPA deposit records via `IStorageAdapter`. No contract calls.
 - `NetworkStorage` — persists the active L2 network (sandbox / testnet / mainnet). Calls
   `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
   RPC, not contract interaction — it stays in front-core.
-- `WithdrawalTrackingService` — polls a relayer HTTP endpoint, patches storage, fires listeners. No
-  node RPC, no contract calls.
-- `BridgeActivityFeed` — in-memory aggregator merging two stores into a unified subscribe-able list.
-  Pure orchestration over storage.
+- `WithdrawalTrackingService` — drives a withdrawal record through its phases by watching chain (node
+  RPC plus an injected sdk finalization reader), patching storage, firing listeners. Node RPC, not
+  contract interaction — it stays in front-core.
+- `BridgeActivityFeed` — in-memory aggregator merging the SIPA-deposit and withdrawal stores into a
+  unified subscribe-able list. Pure orchestration over storage.
 
 **Belongs in `sdk`:**
 
 - `ObsidionAccountEntrypoint` — drives `entrypoint_contract.methods.execute` for tx submission.
   Direct contract interaction.
-- `PaylinkService` / `TokenService` / `IdentityRegistryService` — call contract methods on their
+- `PaylinkService` / `TokenService` / `OidcKeyRegistryService` — call contract methods on their
   respective deployed contracts. (`ContractService` itself lives in `@obsidion/contracts` because it
   loads artifacts; sdk only re-exports it.)
 - `TokenBridgeService` — drives the L1↔L2 bridge contract methods.
@@ -374,6 +376,12 @@ packages/mobile/
                                    # Folder-references modules/native-ui/ios/{Screens,
                                    #  Components,Theme,Shapes,Models}; zero RN/Expo/JSI
                                    #  deps. See PreviewApp/README.md.
+    Package.swift (native-ui)     # NativeUIKit: SPM overlay over the SAME ios/ sources
+                                   #  (minus Bridge/); resources via Bundle.module.
+                                   #  See modules/native-ui/README.md.
+    StorybookApp/                 # StorybookKit catalogue app (iOS 17+, swift-storybook
+                                   #  2.9.1, -all_load); auto-collects the 230 named
+                                   #  previews from NativeUIKit. ruby generate.rb.
     src/                          # Hooks, backend adapters, config, polyfills
     ios/                          # Xcode project + CRS files
 
@@ -513,7 +521,7 @@ and resolve through hoisting from the root workspace. `@obsidion/core/types` and
 
 ### Metro config key points
 
-- Aliases: react/react-native pinned to single instances, @obsidion packages -> mobile wrappers
+- Aliases: react/react-native/expo pinned to single instances (expo via a resolution post-filter — bb-rn-tester's expo 54 otherwise leaks in through pnpm's hidden hoist and its web-only HMR client breaks native dev builds), @obsidion packages -> mobile wrappers
 - Polyfills: assert, buffer, process, path, tty, os
 - Mocks: fs, net, crypto, util, child_process, async_hooks, module
 - blockList: excludes backend/, example-app/, wallet-web/ and dist/node_modules of shared packages

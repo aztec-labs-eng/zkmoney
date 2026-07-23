@@ -23,7 +23,8 @@ import {
   EnsGatewayXmtpClient,
   type XmtpPeerRecord,
 } from "../backend/xmtp/EnsGatewayXmtpClient"
-import { ENS_GATEWAY_URL, ROLLUP_ID } from "../config"
+import { ROLLUP_ID } from "../config"
+import { logger } from "@/utils/logger"
 
 const REFRESH_INTERVAL_MS = 5_000
 
@@ -62,7 +63,7 @@ export function useXmtpInbox(): UseXmtpInboxApi {
     requests: [],
   })
   const conversationsRef = useRef<Map<string, Conversation<any>>>(new Map())
-  const clientRef = useRef(new EnsGatewayXmtpClient(ENS_GATEWAY_URL))
+  const clientRef = useRef(new EnsGatewayXmtpClient())
 
   const refresh = useCallback(async () => {
     const manager = XmtpClientManager.getInstance()
@@ -97,7 +98,7 @@ export function useXmtpInbox(): UseXmtpInboxApi {
 
       setState({ status: "ready", accepted, requests })
     } catch (err) {
-      console.warn("[useXmtpInbox] refresh failed:", err)
+      logger.warn("[useXmtpInbox] refresh failed:", err)
       setState((s) => ({
         ...s,
         status: "error",
@@ -163,7 +164,7 @@ async function summarize(
   try {
     consent = (await asAny.consentState?.()) ?? ("unknown" as ConsentState)
   } catch (err) {
-    console.warn("[useXmtpInbox] consentState failed:", err)
+    logger.warn("[useXmtpInbox] consentState failed:", err)
   }
 
   const peerXmtpAddress = await manager.getDmPeerAddress(conversation)
@@ -186,7 +187,7 @@ async function summarize(
       unread = false
     }
   } catch (err) {
-    console.warn("[useXmtpInbox] lastMessage failed:", err)
+    logger.warn("[useXmtpInbox] lastMessage failed:", err)
   }
 
   const peerInboxId = await (async () => {

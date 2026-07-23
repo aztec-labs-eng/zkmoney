@@ -9,7 +9,7 @@
  * - Metro resolvers handle:
  *   1. Node.js polyfills/mocks (fs, net, crypto, etc.)
  *   2. Workspace package resolution
- *   3. Blocking irrelevant packages (backend, l1-bridge)
+ *   3. Blocking irrelevant backend packages
  *
  * Key: pnpm.overrides + wrapper packages do the heavy lifting at install time,
  * Metro just needs to resolve the actual files correctly.
@@ -78,7 +78,6 @@ config.resolver.alias = {
   "@obsidion/contracts": path.resolve(__dirname, "../../contracts/src/index.ts"),
   "@obsidion/front-core-impl": path.resolve(__dirname, "../../front-core/src/index.ts"),
   "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
-  "@obsidion/l1-bridge-impl": path.resolve(__dirname, "../../l1-bridge/src/index.ts"),
   // @obsidion/core — leaf workspace package with three named subpath exports.
   // Alias all to SOURCE so Metro doesn't fall through to dist/ via the
   // package.json exports map (matches how the other @obsidion packages
@@ -125,6 +124,12 @@ config.resolver.extraNodeModules = {
   "node:path": require.resolve("path-browserify"),
   "node:url": require.resolve("./mocks/url-mock.js"),
   "node:child_process": require.resolve("./mocks/child_process-empty.js"),
+  // Complete the `node:`-prefixed builtin set (node:fs/util/path/url/child_process
+  // are above; crypto/os/process were missing). RN has no Node crypto/os/process,
+  // so map them to the same shims as their bare counterparts.
+  "node:crypto": require.resolve("./mocks/crypto-mock.js"),
+  "node:os": require.resolve("os-browserify/browser"),
+  "node:process": require.resolve("process/browser"),
   "async_hooks": require.resolve("./mocks/async_hooks-mocks.js"),
   "module": require.resolve("./mocks/module-mock.js"),
   // Note: svelte/store is handled in metroResolvers/index.js (must intercept early
@@ -267,7 +272,6 @@ config.watchFolders = [
   // Mobile wrapper packages
   path.resolve(__dirname, "../obsidion/front-core-mobile"),
   path.resolve(__dirname, "../obsidion/sdk-mobile"),
-  path.resolve(__dirname, "../obsidion/l1-bridge-mobile"),
   path.resolve(__dirname, "../../proving-progress"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-prover"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-simulator"),
@@ -278,7 +282,6 @@ config.watchFolders = [
   path.resolve(__dirname, "../../contracts"),
   path.resolve(__dirname, "../../core"),
   path.resolve(__dirname, "../../sdk"),
-  path.resolve(__dirname, "../../l1-bridge"),
   // Parent node_modules for transitive dependencies. Required because pnpm
   // symlinks inside wallet-mobile/node_modules resolve into ../node_modules
   // (and into .pnpm beneath it) — Metro needs those paths watchable to

@@ -11,26 +11,15 @@ locals {
   secrets = {
     common = {
       L1_RPC_URL           = "L1 RPC URL — same endpoint for every service in this tier"
-      ADMIN_SECRET_KEY     = "Aztec admin account secret key — used by deploy.ts, bridge-relayer fee sponsorship, and email-registry-jwk-cron"
+      ADMIN_SECRET_KEY     = "Aztec admin account secret key — used by deploy.ts and email-registry-jwk-cron"
       ADDRESS_REGISTRY_URL = "Address-registry CloudFront URL ending in /addresses/latest.json"
-      FPC_PASSWORD         = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC, and by the bridge-relayer (follow-up) to pay fees. High-entropy CSPRNG, ≤31 printable-ASCII chars, e.g. openssl rand -base64 24 | tr -d '=+/' | head -c 31"
+      FPC_PASSWORD         = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC. High-entropy CSPRNG, ≤31 printable-ASCII chars, e.g. openssl rand -base64 24 | tr -d '=+/' | head -c 31"
     }
     deploy = {
       L1_PRIVATE_KEY       = "L1 EOA private key the deploy script funds gas from"
-      DEPLOYER_PRIVATE_KEY = "Aztec contract deployer key (also used for ens-gateway sepolia setup scripts)"
+      DEPLOYER_PRIVATE_KEY = "Aztec contract deployer key"
       GOOGLE_CLIENT_ID     = "Google OAuth client ID — wired into the deployed email-registry contract"
       # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
-    }
-    bridge-relayer = {
-      AZTEC_NODE_URL = "Aztec node URL the relayer connects to"
-      # Ships in the app bundle — abuse filtering, not auth.
-      RELAYER_CLIENT_SECRET = "Shared bearer token for X-Obsidion-Client — enforced at the CloudFront edge (relayer_auth), not by the relayer service"
-      # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
-      # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
-      # TEE signer config: both tiers point at the same enclave (testnet).
-      # Missing these falls back to the local backend, which crashes on staging.
-      TEE_BACKEND          = "TEE signer backend: 'local' (sandbox) or 'remote' (testnet/prod)"
-      TEE_ENCLAVE_HTTP_URL = "Oxide enclave HTTP endpoint (testnet value: http://54.235.34.228:8080/rpc)"
     }
     fees = {
       # Empty after alpha's FPC refactor (commit 0eb2285e2) consolidated
@@ -54,33 +43,24 @@ locals {
       MAILGUN_DOMAIN  = "Mailgun sending domain"
       MAILGUN_FROM    = "Mailgun From: header"
     }
-    ens-gateway = {
-      # GATEWAY_SIGNER_PRIVATE_KEY is intentionally absent: staging signs
-      # CCIP-Read responses via KMS (env GATEWAY_SIGNER_KMS_KEY_ARN is set
-      # on both the ens-gateway service and the poller worker, so
-      # loadConfig() takes the KMS branch). deploy-ens-staging derives
-      # the address via iac/scripts/kms-eoa-address.mjs and bakes it into
-      # the OffchainResolver — neither runtime nor deploy needs the PK.
+    account-service = {
+      # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap
+      # (not declared here — the task role reads it via the path wildcard).
       #
-      # Written by deploy-ens-staging after resolver deploy; "REPLACE" sentinel = no resolver yet.
-      RESOLVER_ADDRESS = "L1 OffchainResolver contract address (0x-prefixed, 42 chars)"
-      # L2 rollup id the tag resolver uses to scope tag lookups (e.g. testnet rollup id).
-      # Empty string disables tag scoping; production should set explicitly.
-      ROLLUP_ID = "L2 rollup id used by the tag resolver"
-      # Feature flag string `true` / `false`. Gates the App Attest middleware on
-      # registerTag / updateTag / attestKey routes — production sets `true`.
-      APP_ATTEST_ENABLED = "Enable App Attest middleware on tag-mutating routes (true|false)"
-      # Feature flag string `true` / `false`. When `true`, skips App Attest signature
-      # verification, Schnorr signature verification, and rate limiting. Staging is
-      # production-equivalent — value should stay `false` (or unset) here.
-      IS_TEST_MODE = "Skip attest/Schnorr/rate-limit checks (true|false)"
-      # L1_RPC_URL comes from /common/.
-      # DATABASE_URL patched in by rds-bootstrap.sh.
-      # DEPLOYER_PRIVATE_KEY is NOT here — that's a one-off setup key in `deploy`.
-      # Optional websocket RPC for Transfer-event detection. CAUTION: never
-      # leave at "REPLACE" (sentinel is truthy, breaks ws transport). HTTP
-      # polling fallback when unset.
-      L1_WS_URL = "L1 websocket RPC (wss://) for Transfer-event detection; optional — HTTP polling fallback when absent"
+      # Deployment-specific L1 wiring — operator-seeded, rotatable without a TF
+      # apply. All "REPLACE" until seeded; validate-staging-secrets.sh blocks every
+      # staging deploy until they're set, so seed in the same window.
+      OXIDE_ACCOUNT_REGISTRY   = "Deployed Registry address (EIP-712 verifyingContract for NameClaim), 0x-prefixed"
+      OXIDE_ACCOUNT_FACTORY    = "Deployed OxideAccountFactory address, 0x-prefixed"
+      OXIDE_ACCOUNT_PAYMASTER  = "Deployed OxidePaymaster (stock) address, 0x-prefixed"
+      OXIDE_ACCOUNT_L1_RPC_URL = "Paid Sepolia RPC endpoint — config.ts reads this OXIDE_ACCOUNT_-prefixed key, not /common/L1_RPC_URL"
+      # Raw secp256k1 operator keys (0x-prefixed, 32-byte) — reuses the existing
+      # staging keys already wired into the deployed contracts. ALLOW_RAW_KEYS=true
+      # (service env) permits them outside IS_TEST_MODE. domainOwner is
+      # non-rotatable if leaked — treat it as a root key.
+      OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY     = "domainOwner secp256k1 private key — must be Registry-authorized to sign NameClaim"
+      OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = "paymaster signer secp256k1 private key — must equal OxidePaymaster.signer"
+      OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY          = "bundler L1 EOA secp256k1 private key — pays handleOps gas; must be allowlisted"
     }
   }
 }
@@ -128,7 +108,7 @@ module "address_registry" {
 }
 
 # ─── Shared ECR repo (one per tier) ──────────────────────────────────────────
-# Per-service tags (`fees-<sha>`, `ens-gateway-<sha>`, …) keep history separate
+# Per-service tags (`fees-<sha>`, `account-service-<sha>`, …) keep history separate
 # without paying the ceremony of one repo per service.
 
 module "ecr" {
@@ -143,18 +123,6 @@ module "ecr_buildcache" {
   image_tag_mutability = "MUTABLE"
   # One overwritten tag per cache scope — no need for deep retention.
   keep_image_count = 10
-}
-
-# ─── Private DNS for in-VPC service-to-service calls ─────────────────────────
-# One namespace per tier. Internal services (bridge-relayer today) register
-# under it; callers reach them at <service>.<namespace>:<port>.
-
-module "cloudmap" {
-  source = "../../modules/cloudmap-namespace"
-
-  namespace   = "${local.name_prefix}.local"
-  vpc_id      = module.core.vpc_id
-  description = "Private DNS for ${local.name_prefix} internal services"
 }
 
 # ─── Bastion (RDS bootstrap + ad-hoc psql) ──────────────────────────────────
@@ -224,187 +192,6 @@ module "fees" {
   alb_https_listener_arn      = module.core.alb_https_listener_arn
 }
 
-# ── ens-gateway ──────────────────────────────────────────────────────────────
-# CCIP-Read gateway. secp256k1 signing (EIP-191), so the key lives in KMS, app
-# calls KMS.Sign at runtime. CloudFront in front of the ALB hostname for
-# edge caching (same name yields the same answer until on-chain state changes).
-
-module "ens_gateway_signing_key" {
-  source = "../../modules/kms-signing-key"
-
-  name        = "${local.name_prefix}-ens-gateway-signer"
-  description = "ens-gateway CCIP-Read response signer (EIP-191 / secp256k1)"
-  byok        = false
-  # Sign access is granted via aws_iam_role_policy.ens_gateway_kms_sign below
-  # (attached after the task role exists).
-}
-
-module "ens_gateway" {
-  source = "../../modules/ecs-service"
-
-  name        = "ens-gateway"
-  name_prefix = local.name_prefix
-
-  # SDK-loading service: tsx + @obsidion/sdk + artifacts need ~2GiB at boot;
-  # the 256/512 module defaults OOM-kill esbuild. Don't shrink below 2048.
-  cpu    = 512
-  memory = 2048
-
-  image = "${module.ecr.url}:ens-gateway-${var.ens_gateway_image_tag}"
-
-  # track_deployed_image: CI roll jobs own the image; *_image_tag vars are
-  # bootstrap-only. Flip false only when recreating the tier from scratch.
-  track_deployed_image = true
-  container_port       = 5030
-
-  env = {
-    NETWORK                 = "testnet"
-    PORT                    = "5030"
-    OBSIDION_SECRETS_SOURCE = "aws"
-    OBSIDION_TIER           = local.env
-    AWS_REGION              = var.aws_region
-    # Sepolia. Also keys the poller's event_cursor row — changing it
-    # resets the cursor (re-initialises at L1 head).
-    L1_CHAIN_ID = "11155111"
-    # KMS-backed CCIP-Read signer (never leaves HSM). Shared with the
-    # poller worker below.
-    GATEWAY_SIGNER_KMS_KEY_ARN = module.ens_gateway_signing_key.key_arn
-    # The poller runs as its own worker (module.ens_gateway_poller below);
-    # turn off the embedded one so only one process advances the cursor.
-    SWEEP_POLLER_ENABLED = "false"
-    # bridge-relayer is internal — Cloud Map private DNS, no ALB hop.
-    RELAYER_URL          = "http://bridge-relayer.${module.cloudmap.namespace}:3457"
-    ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
-  }
-
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["ens-gateway"].arn_pattern, module.secrets["ens-gateway"].path_arn]
-
-  listener_rule = {
-    # CloudFront fronts this; the ALB host is internal-only, but we still
-    # match on it so the listener rule is unambiguous. Lock down further by
-    # adding origin_custom_headers + a host-header match if you want
-    # CloudFront-only ingress.
-    host_headers = ["ens-gateway.${var.service_domain_suffix}"]
-    priority     = 110
-  }
-
-  vpc_id                      = module.core.vpc_id
-  subnet_ids                  = module.core.private_subnet_ids
-  ecs_cluster_arn             = module.core.ecs_cluster_arn
-  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
-  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
-  alb_https_listener_arn      = module.core.alb_https_listener_arn
-}
-
-# ens-gateway task role gets kms:Sign as a separate attachment so the key + service modules
-# can be evaluated independently.
-data "aws_iam_policy_document" "ens_gateway_kms_sign" {
-  statement {
-    actions   = ["kms:Sign", "kms:GetPublicKey", "kms:DescribeKey"]
-    resources = [module.ens_gateway_signing_key.key_arn]
-  }
-}
-
-resource "aws_iam_role_policy" "ens_gateway_kms_sign" {
-  name   = "kms-sign"
-  role   = module.ens_gateway.task_role_name
-  policy = data.aws_iam_policy_document.ens_gateway_kms_sign.json
-}
-
-# Poller gets read-only KMS (GetPublicKey/DescribeKey only) — loadConfig()
-# constructs a signer eagerly when GATEWAY_SIGNER_KMS_KEY_ARN is set, which
-# calls GetPublicKey to derive the Ethereum address. The poller dispatches
-# sweeps to the bridge-relayer rather than signing CCIP-Read responses
-# itself, so kms:Sign is not granted here.
-data "aws_iam_policy_document" "ens_gateway_poller_kms_read" {
-  statement {
-    actions   = ["kms:GetPublicKey", "kms:DescribeKey"]
-    resources = [module.ens_gateway_signing_key.key_arn]
-  }
-}
-
-resource "aws_iam_role_policy" "ens_gateway_poller_kms_read" {
-  name   = "kms-read"
-  role   = module.ens_gateway_poller.task_role_name
-  policy = data.aws_iam_policy_document.ens_gateway_poller_kms_read.json
-}
-
-# ens-gateway sweep poller — same image, different entry. Singleton; pinned
-# to FARGATE (no Spot) because mid-tick interruption costs us nothing for
-# the next tick (cursor doesn't advance until success), but the reconcile
-# loop deserves the stability.
-
-module "ens_gateway_poller" {
-  source = "../../modules/ecs-worker"
-
-  name        = "ens-gateway-poller"
-  name_prefix = local.name_prefix
-
-  # SDK-loading service: tsx + @obsidion/sdk + artifacts need ~2GiB at boot;
-  # the 256/512 module defaults OOM-kill esbuild. Don't shrink below 2048.
-  cpu    = 512
-  memory = 2048
-
-  image = "${module.ecr.url}:ens-gateway-${var.ens_gateway_image_tag}"
-
-  # track_deployed_image: CI roll jobs own the image; *_image_tag vars are
-  # bootstrap-only. Flip false only when recreating the tier from scratch.
-  track_deployed_image = true
-  command              = ["node", "--import", "tsx", "poller.ts"]
-
-  env = {
-    NETWORK                    = "testnet"
-    OBSIDION_SECRETS_SOURCE    = "aws"
-    OBSIDION_TIER              = local.env
-    AWS_REGION                 = var.aws_region
-    # Sepolia — see ens_gateway env (cursor-key caveat).
-    L1_CHAIN_ID                = "11155111"
-    RELAYER_URL                = "http://bridge-relayer.${module.cloudmap.namespace}:3457"
-    ADDRESS_REGISTRY_URL       = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
-    GATEWAY_SIGNER_KMS_KEY_ARN = module.ens_gateway_signing_key.key_arn
-  }
-
-  # Same secret bundle as the HTTP service — both processes read DATABASE_URL,
-  # RELAYER_URL, L1_RPC_URL, and the KMS key ARN. The poller ignores any
-  # HTTP-only keys.
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["ens-gateway"].arn_pattern, module.secrets["ens-gateway"].path_arn]
-
-  vpc_id                      = module.core.vpc_id
-  subnet_ids                  = module.core.private_subnet_ids
-  ecs_cluster_arn             = module.core.ecs_cluster_arn
-  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
-  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
-}
-
-module "ens_gateway_cloudfront" {
-  source = "../../modules/cloudfront-origin"
-
-  name               = "${local.name_prefix}-ens-gateway"
-  comment            = "ens-gateway CCIP-Read edge cache"
-  origin_domain_name = module.core.alb_dns_name
-
-  aliases             = ["ens-gateway.${var.service_domain_suffix}"]
-  acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
-
-  web_acl_arn = module.waf_cloudfront.web_acl_arn
-
-  # Forward Host explicitly so the ALB listener rule's host_headers match on
-  # the public hostname (ens-gateway.<suffix>) instead of the ALB's internal
-  # DNS name. Without this, every CloudFront-fronted request would hit the
-  # listener default action (404). Authorization + Origin retained from the
-  # module default.
-  forward_headers = ["Host", "Authorization", "Origin"]
-
-  # CCIP-Read responses are deterministic per (name, function) pair until
-  # on-chain state changes. Short default TTL is conservative; raise once
-  # we measure cache hit rate.
-  cache_ttl = {
-    min     = 0
-    default = 30
-    max     = 300
-  }
-}
-
 module "fees_cloudfront" {
   source = "../../modules/cloudfront-origin"
 
@@ -442,164 +229,6 @@ module "email_registry_cloudfront" {
   cached_methods  = ["GET", "HEAD"]
 }
 
-# ── bridge-relayer ───────────────────────────────────────────────────────────
-# Internal HTTP service. Receives /sweep dispatches from ens-gateway-poller,
-# signs L1 transactions, manages the L1 EOA nonce. Singleton (singleton matches
-# singleton-nonce) until C.11 advisory-lock leader election.
-
-module "bridge_relayer_l1_eoa" {
-  source = "../../modules/kms-signing-key"
-
-  name        = "${local.name_prefix}-bridge-relayer-l1-eoa"
-  description = "bridge-relayer L1 EOA signer (secp256k1). Signs sweeps, withdraws, deposits."
-  byok        = false
-  # Sign access is granted via aws_iam_role_policy.bridge_relayer_kms_sign
-  # below (attached after the task role exists).
-}
-
-# Public + internal: the ALB/CloudFront path serves the app's withdraw flow
-# (edge-gated via aws_cloudfront_function.relayer_auth); the Cloud Map
-# registration keeps ens-gateway + the poller on private DNS, no edge hop.
-module "bridge_relayer" {
-  source = "../../modules/ecs-service"
-
-  name        = "bridge-relayer"
-  name_prefix = local.name_prefix
-
-  # Sized for in-process ClientIVC claim proving (multi-core, multi-GB
-  # peak), not just SDK boot — 512/2048 stretches one proof to minutes.
-  cpu    = 4096
-  memory = 8192
-
-  image = "${module.ecr.url}:bridge-relayer-${var.bridge_relayer_image_tag}"
-
-  # track_deployed_image: CI roll jobs own the image; *_image_tag vars are
-  # bootstrap-only. Flip false only when recreating the tier from scratch.
-  track_deployed_image = true
-  container_port       = 3457
-
-  # SINGLETON — all sweeps share one L1 EOA (SWEEP_CONCURRENCY=1, no nonce
-  # allocator). min == max == 1 disables autoscaling; never raise without
-  # the in-process nonce allocator (see app.ts:251-266).
-  desired_count = 1
-  autoscale = {
-    min        = 1
-    max        = 1
-    target_cpu = 60
-  }
-  # Pin to on-demand FARGATE (no Spot) — mid-flight L1 txs deserve stability.
-  is_critical = true
-
-  env = {
-    NETWORK                 = "testnet"
-    PORT                    = "3457"
-    OBSIDION_SECRETS_SOURCE = "aws"
-    OBSIDION_TIER           = local.env
-    AWS_REGION              = var.aws_region
-    # Sepolia. Unset, app.ts defaults to 31337/foundry and L1 writes fail
-    # with "invalid chain ID".
-    L1_CHAIN_ID = "11155111"
-    # Deposit-event recovery scan bound. Code default is 100000 blocks at
-    # chunk=10 (~10k getLogs/attempt) — enough to monopolize the single
-    # sweep slot. Task env beats the SSM copy (loader won't override env).
-    LOG_SCAN_LOOKBACK_BLOCKS = "2000"
-    # KMS-backed L1 signer via createKmsAccount; no raw PK in process
-    # memory or env.
-    L1_EOA_KMS_KEY_ARN   = module.bridge_relayer_l1_eoa.key_arn
-    ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
-    # JobQueue concurrency for sweep handling. Default 1 because all sweeps
-    # share one L1 EOA; >1 needs the in-process nonce allocator (not yet
-    # built). Bump only with that context — see app.ts:251-266.
-    SWEEP_CONCURRENCY = "1"
-  }
-
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["bridge-relayer"].arn_pattern, module.secrets["bridge-relayer"].path_arn]
-
-  listener_rule = {
-    host_headers = ["relayer.${var.service_domain_suffix}"]
-    priority     = 130
-  }
-
-  vpc_id                      = module.core.vpc_id
-  subnet_ids                  = module.core.private_subnet_ids
-  ecs_cluster_arn             = module.core.ecs_cluster_arn
-  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
-  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
-  alb_https_listener_arn      = module.core.alb_https_listener_arn
-  cloudmap_namespace_id       = module.cloudmap.id
-}
-
-data "aws_iam_policy_document" "bridge_relayer_kms_sign" {
-  statement {
-    actions   = ["kms:Sign", "kms:GetPublicKey", "kms:DescribeKey"]
-    resources = [module.bridge_relayer_l1_eoa.key_arn]
-  }
-}
-
-resource "aws_iam_role_policy" "bridge_relayer_kms_sign" {
-  name   = "kms-sign"
-  role   = module.bridge_relayer.task_role_name
-  policy = data.aws_iam_policy_document.bridge_relayer_kms_sign.json
-}
-
-# Baked into the relayer_auth CF Function source at apply time (CF Functions
-# can't reach SSM at runtime) — rotating the SSM value requires a re-apply.
-data "aws_ssm_parameter" "relayer_client_secret" {
-  name       = "/obsidion/${local.env}/bridge-relayer/RELAYER_CLIENT_SECRET"
-  depends_on = [module.secrets]
-}
-
-# Relayer edge gate: GET /health allowlisted, everything else requires
-# X-Obsidion-Client. Token ships in the app bundle — abuse filtering, not auth.
-resource "aws_cloudfront_function" "relayer_auth" {
-  name    = "${local.name_prefix}-relayer-auth"
-  runtime = "cloudfront-js-2.0"
-  comment = "Gate relayer.${var.service_domain_suffix} on X-Obsidion-Client shared secret"
-  publish = true
-  code    = <<-EOT
-    var RELAYER_CLIENT_SECRET = ${jsonencode(nonsensitive(data.aws_ssm_parameter.relayer_client_secret.value))}
-
-    function handler(event) {
-      var req = event.request
-      if (req.method === 'GET' && req.uri === '/health') {
-        return req
-      }
-      var hdr = req.headers['x-obsidion-client']
-      if (!hdr || hdr.value !== RELAYER_CLIENT_SECRET) {
-        return { statusCode: 401, statusDescription: 'Unauthorized' }
-      }
-      return req
-    }
-  EOT
-}
-
-module "bridge_relayer_cloudfront" {
-  source = "../../modules/cloudfront-origin"
-
-  name               = "${local.name_prefix}-bridge-relayer"
-  comment            = "bridge-relayer edge (shared-secret gated)"
-  origin_domain_name = module.core.alb_dns_name
-
-  aliases             = ["relayer.${var.service_domain_suffix}"]
-  acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
-
-  web_acl_arn = module.waf_cloudfront.web_acl_arn
-
-  viewer_request_function_arn = aws_cloudfront_function.relayer_auth.arn
-
-  # Host forwarded for the ALB listener rule's host_headers match (same
-  # rationale as ens_gateway_cloudfront above). X-Obsidion-Client is consumed
-  # at the edge and not needed by the origin.
-  forward_headers = ["Host", "Authorization", "Origin"]
-
-  # Relayer responses are job state — always dynamic, never cache.
-  cache_ttl = {
-    min     = 0
-    default = 0
-    max     = 0
-  }
-}
-
 # ─── WAF ─────────────────────────────────────────────────────────────────────
 # Single CloudFront WAF covers all public services. ALB SG restricts ingress
 # to the CloudFront prefix list; direct ALB hits get RST. The regional
@@ -612,7 +241,7 @@ module "waf_cloudfront" {
   }
 
   name        = "${local.name_prefix}-cloudfront"
-  description = "CloudFront WAF - ens-gateway distribution today, future cacheable HTTP services"
+  description = "CloudFront WAF - covers every public service (fees, email-registry, paylink, account-service)"
   scope       = "CLOUDFRONT"
 
   rate_limit_per_5min = 5000 # CCIP-Read traffic is heavier per IP than direct ALB
@@ -642,9 +271,6 @@ module "email_registry" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
-    # Mailgun delivery is async via SQS — handler enqueues, Lambda calls Mailgun.
-    # Removes synchronous Mailgun-HTTP-from-the-request-handler.
-    MAILGUN_QUEUE_URL    = module.mailgun_queue.url
     ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
   }
 
@@ -706,66 +332,107 @@ module "email_registry_jwk_cron" {
   ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
 }
 
-# ── Mailgun delivery (HTTP to SQS FIFO to Lambda to Mailgun) ───────────────
-# The email-registry HTTP handler enqueues `{paylinkId, recipientEmail, …}`
-# to this FIFO queue (message_group_id = paylinkId for ordering, content
-# dedup catches double-sends within 5 min). A Lambda consumer drains the
-# queue, calls Mailgun, retries via SQS visibility-timeout on failure, DLQs
-# after 3 attempts.
-#
-# Removes synchronous Mailgun-HTTP-from-the-request-handler — delivery is now
-# durable and idempotent end-to-end.
 
-module "mailgun_queue" {
-  source = "../../modules/sqs-fifo-queue"
+# ── account-service (a1 gasless onboarding operator) ─────────────────────────
+# ERC-4337 onboarding: domain NameClaim signer + funded OxidePaymaster sponsor +
+# single-EOA bundler. The three secp256k1 operator keys are supplied as raw
+# private keys via SSM (the OXIDE_ACCOUNT_*_PRIVATE_KEY secrets + ALLOW_RAW_KEYS
+# below): staging reuses the keys already wired into the deployed contracts, so
+# no KMS keys are minted and no on-chain re-authorization is needed. SINGLETON —
+# the bundler serializes its shared L1 EOA nonce in-process only (BundlerService
+# NonceLock), so it pins min == max == 1 and never scales horizontally.
 
-  name = "${local.name_prefix}-mailgun-deliver"
+module "account_service" {
+  source = "../../modules/ecs-service"
 
-  # 60s visibility — Mailgun calls are sub-second; over-budget for retries.
-  visibility_timeout_seconds = 60
-  max_receive_count          = 3
-}
+  name        = "account-service"
+  name_prefix = local.name_prefix
 
-module "mailgun_consumer" {
-  source = "../../modules/lambda-sqs-consumer"
+  # a1 loads @oxide/l1-contracts + @obsidion/core + viem under tsx; size like the
+  # other SDK-adjacent services (256/512 OOM-kills esbuild at boot).
+  cpu    = 512
+  memory = 2048
 
-  name = "${local.name_prefix}-mailgun-deliver"
+  image = "${module.ecr.url}:account-service-${var.account_service_image_tag}"
 
-  # CI builds the zip from packages/backend/email-registry/src/lambda/mailgun-deliver.ts
-  # and uploads. Until then, deploy a stub zip (placeholder) to bring the
-  # function up. The ECR-based path is also viable; zip is lighter for a
-  # consumer with no Aztec deps.
-  zip_path        = var.mailgun_lambda_zip_path
-  zip_source_hash = filebase64sha256(var.mailgun_lambda_zip_path)
-  handler         = "index.handler"
-  runtime         = "nodejs22.x"
+  # A brand-new task-def family must use false on its first apply (the track data
+  # source errors when the family doesn't exist yet); flip the tfvar to true after
+  # bring-up so CI roll jobs own the image. See iac/docs/staging-deploy-runbook.md.
+  track_deployed_image = var.account_service_track_deployed_image
+  container_port       = 5060
 
-  queue_arn           = module.mailgun_queue.arn
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["mailgun-deliver"].arn_pattern, module.secrets["mailgun-deliver"].path_arn]
+  # SINGLETON — the bundler's shared L1 EOA nonce is serialized in-process only
+  # (BundlerService NonceLock); two tasks race the same pending nonce. min == max
+  # == 1 disables autoscaling. Never raise without a cross-process nonce
+  # allocator.
+  desired_count = 1
+  autoscale = {
+    min        = 1
+    max        = 1
+    target_cpu = 60
+  }
+  # Pin to on-demand FARGATE (no Spot) — a funded operator with in-flight L1 txs.
+  is_critical = true
 
   env = {
+    PORT                    = "5060"
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
-    MAILGUN_PARAMETER_PATH  = module.secrets["mailgun-deliver"].path_prefix
+    AWS_REGION              = var.aws_region
+    # Which sub-services mount. A phased first deploy can set "domain" to prove
+    # App-Attest with zero funds at risk, then flip the tfvar to add paymaster,bundler.
+    ENABLED_SERVICES = var.account_service_enabled_services
+    # Sepolia. Unset, config.ts defaults to 31337 (which would also bypass auth).
+    OXIDE_ACCOUNT_CHAIN_ID = "11155111"
+    # Operator signing keys are supplied as raw secp256k1 private keys via SSM
+    # (the three OXIDE_ACCOUNT_*_PRIVATE_KEY secrets in local.secrets); this flag
+    # lets config.ts accept them outside IS_TEST_MODE. Reuses the existing staging
+    # keys, so the on-chain signer/authorization/allowlist state already matches.
+    ALLOW_RAW_KEYS = "true"
+    # Funding monitor on (config default is off) → alarm-only; autoTopUp stays off.
+    OXIDE_ACCOUNT_FUNDING_MONITOR_ENABLED = "true"
+    # Staging-realistic per-op cost anchoring the funding-monitor thresholds. The
+    # 0.43 ETH code default is mainnet-scale and would alarm permanently on Sepolia;
+    # "0" (the tfvar default) keeps the monitor inert until a real value is set.
+    OXIDE_ACCOUNT_PER_OP_MAX_COST_WEI = var.account_service_per_op_max_cost_wei
   }
 
-  # Mailgun has per-account rate limits. Cap concurrency so a queue burst
-  # doesn't blow our Mailgun quota. Tune per account.
-  reserved_concurrency = 5
-}
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["account-service"].arn_pattern, module.secrets["account-service"].path_arn]
 
-# Allow the email-registry HTTP service to publish to the queue.
-data "aws_iam_policy_document" "email_registry_send_mailgun" {
-  statement {
-    actions   = ["sqs:SendMessage", "sqs:GetQueueUrl", "sqs:GetQueueAttributes"]
-    resources = [module.mailgun_queue.arn]
+  listener_rule = {
+    host_headers = ["account.${var.service_domain_suffix}"]
+    priority     = 140
   }
+
+  vpc_id                      = module.core.vpc_id
+  subnet_ids                  = module.core.private_subnet_ids
+  ecs_cluster_arn             = module.core.ecs_cluster_arn
+  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
+  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
+  alb_https_listener_arn      = module.core.alb_https_listener_arn
 }
 
-resource "aws_iam_role_policy" "email_registry_send_mailgun" {
-  name   = "sqs-send-mailgun"
-  role   = module.email_registry.task_role_name
-  policy = data.aws_iam_policy_document.email_registry_send_mailgun.json
+# account-service edge. ALB SG only accepts CloudFront-origin ingress, so the
+# service needs its own distribution. TTL=0 (mutating). forward_headers MUST
+# include x-app-attest-assertion — the App-Attest gate reads that header and the
+# origin-request policy is a whitelist; omit it and the edge strips it, 401ing
+# every real device request permanently.
+module "account_service_cloudfront" {
+  source = "../../modules/cloudfront-origin"
+
+  name               = "${local.name_prefix}-account-service"
+  comment            = "account-service edge (TTL=0, mutating)"
+  origin_domain_name = module.core.alb_dns_name
+
+  aliases             = ["account.${var.service_domain_suffix}"]
+  acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
+  web_acl_arn         = module.waf_cloudfront.web_acl_arn
+
+  forward_headers = ["Host", "Authorization", "Origin", "x-app-attest-assertion"]
+
+  cache_ttl       = { min = 0, default = 0, max = 0 }
+  allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
+  cached_methods  = ["GET", "HEAD"]
 }
 
 # ── paylink-storage (DynamoDB + 2 Lambdas + API Gateway + CloudFront) ──────
@@ -803,8 +470,7 @@ module "paylink_get" {
 
   # Cap concurrency so a request flood can't pin the account-wide Lambda
   # quota or fan out into a DDB-write storm. 20 leaves headroom over expected
-  # claim traffic (mailgun_consumer = 5 is the lower-volume precedent); raise
-  # once we have real traffic numbers.
+  # claim traffic; raise once we have real traffic numbers.
   reserved_concurrency = 20
 }
 
@@ -972,9 +638,8 @@ module "paylink_cloudfront" {
 # ─── Public DNS records ──────────────────────────────────────────────────────
 # Hosted zone is provisioned out-of-band (NS delegation from the parent
 # account); Terraform discovers its zone ID via data source. One ALIAS per
-# public hostname: ALB-direct for fees/email-registry, CloudFront for
-# ens-gateway/paylink, address-registry CloudFront for each entry in
-# var.address_registry_aliases.
+# public hostname: CloudFront in front of the ALB for fees/email-registry/
+# paylink/account-service, plus the address-registry CloudFront.
 
 data "aws_route53_zone" "service" {
   name = var.service_domain_zone
@@ -1074,18 +739,6 @@ resource "aws_route53_record" "email_registry" {
   }
 }
 
-resource "aws_route53_record" "ens_gateway" {
-  zone_id = data.aws_route53_zone.service.zone_id
-  name    = "ens-gateway.${var.service_domain_suffix}"
-  type    = "A"
-
-  alias {
-    name                   = module.ens_gateway_cloudfront.distribution_domain
-    zone_id                = module.ens_gateway_cloudfront.hosted_zone_id
-    evaluate_target_health = false
-  }
-}
-
 resource "aws_route53_record" "paylink" {
   zone_id = data.aws_route53_zone.service.zone_id
   name    = "paylink.${var.service_domain_suffix}"
@@ -1098,14 +751,14 @@ resource "aws_route53_record" "paylink" {
   }
 }
 
-resource "aws_route53_record" "bridge_relayer" {
+resource "aws_route53_record" "account_service" {
   zone_id = data.aws_route53_zone.service.zone_id
-  name    = "relayer.${var.service_domain_suffix}"
+  name    = "account.${var.service_domain_suffix}"
   type    = "A"
 
   alias {
-    name                   = module.bridge_relayer_cloudfront.distribution_domain
-    zone_id                = module.bridge_relayer_cloudfront.hosted_zone_id
+    name                   = module.account_service_cloudfront.distribution_domain
+    zone_id                = module.account_service_cloudfront.hosted_zone_id
     evaluate_target_health = false
   }
 }
@@ -1199,26 +852,6 @@ data "aws_iam_policy_document" "staging_deploy" {
     ]
     resources = ["arn:aws:lambda:${var.aws_region}:*:function:${local.name_prefix}-*"]
   }
-
-  # KMS public-key read: the deploy-ens-staging workflow derives the
-  # gateway signer's Ethereum address from the KMS key so the deploy
-  # script can bake it into the OffchainResolver. Read-only metadata; the
-  # actual kms:Sign permission stays on the runtime task role, not here.
-  statement {
-    actions = [
-      "kms:GetPublicKey",
-      "kms:DescribeKey",
-    ]
-    resources = ["arn:aws:kms:${var.aws_region}:*:key/*"]
-  }
-
-  # SSM write: deploy-ens-staging publishes the resolver address back to
-  # the gateway's runtime secret bundle. Scoped to the single key so the
-  # role can't accidentally clobber any other secret.
-  statement {
-    actions   = ["ssm:PutParameter"]
-    resources = ["arn:aws:ssm:${var.aws_region}:*:parameter/obsidion/staging/ens-gateway/RESOLVER_ADDRESS"]
-  }
 }
 
 data "aws_iam_openid_connect_provider" "github" {
@@ -1260,22 +893,6 @@ resource "aws_iam_role_policy" "oidc_address_registry" {
   name   = "address-registry"
   role   = module.oidc.role_name
   policy = data.aws_iam_policy_document.oidc_address_registry.json
-}
-
-data "aws_iam_policy_document" "oidc_ens_gateway_invalidate" {
-  # Lets the workflow invalidate the ens-gateway CDN after a deploy that
-  # changes cacheable paths. Rare but operationally useful — keeps a CF
-  # cache from masking a fresh resolver address.
-  statement {
-    actions   = ["cloudfront:CreateInvalidation"]
-    resources = ["arn:aws:cloudfront::*:distribution/${module.ens_gateway_cloudfront.distribution_id}"]
-  }
-}
-
-resource "aws_iam_role_policy" "oidc_ens_gateway_invalidate" {
-  name   = "ens-gateway-invalidate"
-  role   = module.oidc.role_name
-  policy = data.aws_iam_policy_document.oidc_ens_gateway_invalidate.json
 }
 
 # ─── Outputs ─────────────────────────────────────────────────────────────────
@@ -1320,49 +937,9 @@ output "rds_endpoint" {
   value       = module.core.rds_endpoint
 }
 
-output "ens_gateway_cloudfront_domain" {
-  description = "Public CDN domain for ens-gateway. The `ens-gateway.<service_domain_suffix>` Route53 ALIAS (aws_route53_record.ens_gateway) points here automatically."
-  value       = module.ens_gateway_cloudfront.distribution_domain
-}
-
-output "ens_gateway_signing_key_arn" {
-  description = "KMS key ARN for the ens-gateway CCIP-Read signer. Service reads via GATEWAY_SIGNER_KMS_KEY_ARN env var."
-  value       = module.ens_gateway_signing_key.key_arn
-}
-
-output "ens_gateway_poller_log_group" {
-  description = "CloudWatch log group for the SweepPoller worker."
-  value       = module.ens_gateway_poller.log_group_name
-}
-
-output "bridge_relayer_internal_url" {
-  description = "Internal URL the gateway/poller use to reach the relayer. Cloud Map private DNS, in-VPC only."
-  value       = "http://${module.bridge_relayer.discovery_service_name}.${module.cloudmap.namespace}:3457"
-}
-
-output "bridge_relayer_l1_eoa_key_arn" {
-  description = "KMS key for the bridge-relayer L1 EOA. Service reads via L1_EOA_KMS_KEY_ARN env var."
-  value       = module.bridge_relayer_l1_eoa.key_arn
-}
-
 output "email_registry_jwk_cron_log_group" {
   description = "CloudWatch log group for the JWK cron worker."
   value       = module.email_registry_jwk_cron.log_group_name
-}
-
-output "mailgun_queue_url" {
-  description = "Producer (email-registry HTTP) writes to this SQS URL."
-  value       = module.mailgun_queue.url
-}
-
-output "mailgun_queue_dlq_arn" {
-  description = "Dead-letter queue. Alarm on ApproximateNumberOfMessagesVisible > 0."
-  value       = module.mailgun_queue.dlq_arn
-}
-
-output "mailgun_consumer_log_group" {
-  description = "Tail to debug Mailgun delivery."
-  value       = module.mailgun_consumer.log_group_name
 }
 
 output "waf_cloudfront_acl_arn" {
@@ -1383,12 +960,17 @@ output "email_registry_cloudfront_domain" {
 output "service_cloudfront_distribution_ids" {
   description = "Map of public service → CloudFront distribution ID. Use for invalidations (`aws cloudfront create-invalidation --distribution-id ...`)."
   value = {
-    "fees"           = module.fees_cloudfront.distribution_id
-    "email-registry" = module.email_registry_cloudfront.distribution_id
-    "ens-gateway"    = module.ens_gateway_cloudfront.distribution_id
-    "paylink"        = module.paylink_cloudfront.distribution_id
-    "addresses"      = module.address_registry.distribution_id
+    "fees"            = module.fees_cloudfront.distribution_id
+    "email-registry"  = module.email_registry_cloudfront.distribution_id
+    "paylink"         = module.paylink_cloudfront.distribution_id
+    "addresses"       = module.address_registry.distribution_id
+    "account-service" = module.account_service_cloudfront.distribution_id
   }
+}
+
+output "account_service_cloudfront_domain" {
+  description = "Public CDN domain for account-service. The `account.<service_domain_suffix>` Route53 ALIAS (aws_route53_record.account_service) points here automatically."
+  value       = module.account_service_cloudfront.distribution_domain
 }
 
 output "paylink_table_name" {

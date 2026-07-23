@@ -24,6 +24,7 @@ import {
 import type { PackagedCircuit } from "../../modules/noir-prover"
 import { USE_SPONSOR_FPC } from "../config"
 import { decideAutoEnrollAction } from "./autoEnroll"
+import { logger } from "@/utils/logger"
 
 export interface EnrollmentContextValue {
   service: SponsorZkService | null
@@ -55,7 +56,7 @@ export function EnrollmentProvider({ children }: { children: React.ReactNode }) 
     if (!service) return
     service.checkAndRecoverEnrollment().then((wasInterrupted: boolean) => {
       if (wasInterrupted) {
-        console.warn("[EnrollmentContext] Previous enrollment was interrupted")
+        logger.warn("[EnrollmentContext] Previous enrollment was interrupted")
       }
       setState(service.state)
     })
@@ -72,7 +73,7 @@ export function EnrollmentProvider({ children }: { children: React.ReactNode }) 
     (circuitManifest: PackagedCircuit, vk: string) => {
       if (!service) return
       setError(null)
-      console.log("[EnrollmentContext] Enrolling")
+      logger.log("[EnrollmentContext] Enrolling")
 
       void (async () => {
         try {
@@ -148,17 +149,17 @@ export function EnrollmentProvider({ children }: { children: React.ReactNode }) 
           clearTimeout(retryTimerRef.current)
           retryTimerRef.current = null
         }
-        console.log("[AutoEnroll] starting enrollment")
+        logger.log("[AutoEnroll] starting enrollment")
         try {
           enroll(getAppAttestCircuitManifest(), getAppAttestVkBase64())
         } catch (err) {
-          console.warn("[AutoEnroll] failed to load circuit manifest/vk:", err)
+          logger.warn("[AutoEnroll] failed to load circuit manifest/vk:", err)
         }
         break
 
       case "schedule-retry":
         if (retryTimerRef.current) break
-        console.log(
+        logger.log(
           `[AutoEnroll] error state, retrying in ${decision.delayMs}ms ` +
             `(attempt ${attemptRef.current + 1})`,
         )

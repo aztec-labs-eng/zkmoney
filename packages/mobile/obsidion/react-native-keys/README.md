@@ -1,6 +1,6 @@
 ## react-native-keys
 
-`react-native-keys` is the native key management layer for the Obsidion mobile wallet. It exposes a
+`react-native-keys` is the native key management layer for the zk.money mobile wallet. It exposes a
 dual-key architecture to JavaScript / TypeScript via a JSI bridge:
 
 - **Master Secret Key (MSK)**: an app-level secret stored in the iOS Keychain (generic password
@@ -193,7 +193,7 @@ biometric enforcement in several places):
 - **Similarities**
   - **Both are biometric-gated on device**: MSK via Keychain + `.biometryAny`, signing key via
     Secure Enclave + `.biometryAny`.
-  - **Both back account access** in the Obsidion wallet: the MSK as the root Aztec secret, the
+  - **Both back account access** in the zk.money wallet: the MSK as the root Aztec secret, the
     signing key as the ECDSA authenticator.
 
 - **Differences**

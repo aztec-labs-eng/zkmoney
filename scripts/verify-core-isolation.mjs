@@ -30,7 +30,6 @@ const FORBIDDEN_PATTERNS = [
   /\/@obsidion\/contracts\/dist\/artifacts\//,
   /\/@obsidion\/contracts\/dist\//,
   /\/@obsidion\/sdk\/dist\//,
-  /\/@obsidion\/l1-bridge\/dist\//,
   /\/@aztec\/[^/]+\/dest\//,
 ]
 

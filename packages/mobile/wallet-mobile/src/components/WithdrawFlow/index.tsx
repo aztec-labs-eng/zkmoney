@@ -30,15 +30,14 @@ import { useWithdrawIntegration } from "./useWithdrawIntegration"
 import type { WithdrawFlowHandle } from "./types"
 
 export type { WithdrawFlowHandle } from "./types"
-export { buildRecentWithdrawWallets } from "./recentWallets"
 
 export interface WithdrawFlowNativeProps {
   /**
-   * Current L2 balance in token units (USDC). Used to drive the amount
+   * Current L2 balance in token units (BOLD). Used to drive the amount
    * screen's balance display + Max button gate.
    */
   balance: number
-  /** Optional pre-formatted balance label. Falls back to `${balance.toFixed(2)} USDC`. */
+  /** Optional pre-formatted balance label. Falls back to `${balance.toFixed(2)} BOLD`. */
   balanceDisplay?: string
   /** ETA copy rendered on the confirm + detail screens' "Estimated time" row. */
   etaText?: string
@@ -48,7 +47,7 @@ export interface WithdrawFlowNativeProps {
   /**
    * expo-router path the external-wallet ("Connect your mobile wallet") deep-link
    * return should land on. The connect path launches a wallet app, which
-   * re-foregrounds us via the bare `wallet-mobile://` redirect — that resolves to
+   * re-foregrounds us via the bare `zkmoney://` redirect — that resolves to
    * the default (Home) tab, so a mount living off Home must arm a redirect back
    * to its own route (see `pendingWithdrawReturn` + `app/+native-intent.tsx`).
    * The Send-landing mount passes `/payments`; the Home-tab mount omits it (its
@@ -64,6 +63,13 @@ export interface WithdrawFlowNativeProps {
    * writer races the Home effect, which would otherwise re-show the bar.)
    */
   onActiveChange?: (active: boolean) => void
+  /**
+   * Fires after a saved L1 recipient is written or removed (edit-form save, a
+   * named form submit, or a "Remove wallet?" confirm). Hosts wire it to their
+   * `refreshL1WalletContacts` so the `recentWallets` prop reflects the change
+   * immediately.
+   */
+  onRecentWalletsChanged?: () => void
 }
 
 export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNativeProps>(
@@ -77,10 +83,11 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
       currentUserHandle = "@",
       returnRoute,
       onActiveChange,
+      onRecentWalletsChanged,
     },
     ref,
   ) => {
-    const integration = useWithdrawIntegration({ balance, returnRoute })
+    const integration = useWithdrawIntegration({ balance, returnRoute, onRecentWalletsChanged })
 
     // Report active state up so the Home tab's single-writer effect hides the
     // bottom tab bar while any withdraw surface is open.
@@ -108,6 +115,8 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
       prefillProvenance,
       handleOnchainWithdrawBack,
       handleOnchainWithdrawSubmit,
+      handleEditWallet,
+      handleDeleteWallet,
       handleConnectWallet,
       walletPickerVisible,
       walletPickerItems,
@@ -122,7 +131,7 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
       handleWithdrawRetry,
     } = integration
 
-    const resolvedBalanceDisplay = balanceDisplay ?? `${balance.toFixed(2)} USDC`
+    const resolvedBalanceDisplay = balanceDisplay ?? `${balance.toFixed(2)} BOLD`
     const recentWalletsJson = JSON.stringify(recentWallets)
 
     return (
@@ -135,13 +144,15 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
           recentWallets={recentWalletsJson}
           balance={resolvedBalanceDisplay}
           balanceRaw={balance}
-          tokenSymbol="USDC"
+          tokenSymbol="BOLD"
           etaText={etaText}
           prefillAddress={prefillAddress}
           prefillAlias={prefillAlias}
           prefillProvenance={prefillProvenance}
           onBack={handleOnchainWithdrawBack}
           onSubmit={handleOnchainWithdrawSubmit}
+          onEditWallet={handleEditWallet}
+          onDeleteWallet={handleDeleteWallet}
           onConnectWallet={handleConnectWallet}
         />
 

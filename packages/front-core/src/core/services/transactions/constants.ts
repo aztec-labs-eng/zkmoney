@@ -53,8 +53,9 @@ export const LOG_PREFIX = "[TransactionStorage]" as const
 // floor to wait for.
 export const CANCEL_VISIBLE_THRESHOLD_MS = 0
 
-// util mtehod to get estimated time for a transaction
+// util method to get estimated time for a transaction: the production estimate
+// applies to testnet AND mainnet; only the local sandbox uses the short one.
 export const getEstTime = async (time?: number) => {
   const network = await NetworkStorage.get().getNetwork()
-  return network.type === Network.TESTNET ? time || 180000 : 20000 // 20 secs for sandbox
+  return network.type !== Network.SANDBOX ? time || 180000 : 20000 // 20 secs for sandbox
 }

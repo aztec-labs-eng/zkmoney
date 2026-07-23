@@ -83,10 +83,10 @@ struct ActivityTxInfoRow: Identifiable {
 }
 
 struct ActivityTxPaylinkInfo {
-    let claimURL: String       // e.g. "claim.zk.money/TqJhPA29zWKU5"
+    let claimURL: String       // e.g. "https://paylink.zk.money/claim#<payload>"
     let claimURLSuffix: String // e.g. "(...)"
-    let claimMethod: String    // e.g. "X handle" / "Open link"
-    let claimableBy: String    // e.g. "@michaelliot"; empty when unprotected
+    let claimMethod: String    // e.g. "Email address" / "Open link"
+    let claimableBy: String    // e.g. "alice@example.com"; empty when unprotected
     let createdAt: String      // e.g. "25-02-2026 20:54:26"
     let expirationStatus: String // e.g. "Expires in 3 days · 16 Feb, 16:42"
     /// Creator-side refund eligibility. When true the detail sheet shows an
@@ -116,7 +116,7 @@ enum PaylinkStatusKind: String {
 
     var label: String {
         switch self {
-        case .awaitingClaim: return "Awaiting claim"
+        case .awaitingClaim: return "Unclaimed"
         case .claimed: return "Claimed"
         case .refunded: return "Refunded"
         case .expired: return "Expired"
@@ -197,6 +197,9 @@ struct ActivityTxDetail: Identifiable {
     /// status, and the wallet's `IPendingTxStore` (TTL-evicted records hide
     /// the affordance).
     var canShowCancel: Bool = false
+    /// When true, the sheet auto-presents the cancel confirmation on appear
+    /// (opened via the card-level Cancel button). Fires once per open.
+    var autoPresentCancel: Bool = false
     /// Sibling cancel-leg rows to render under the original tx. Empty for
     /// a row that itself is a leg (no nested legs supported).
     var legs: [ActivityTxLegRow] = []
@@ -270,12 +273,13 @@ extension ActivityTxDetail {
         switch tx.kind {
         case .deposit: kind = .deposit
         case .withdraw: kind = .withdrawal
-        case .sent: kind = .transferSent
+        case .sent, .outgoingRequest: kind = .transferSent
         case .outgoingLink: kind = .paylink
         case .received, .incomingRequest: kind = .transferReceived
         }
 
-        let isPending = tx.pending || tx.kind == .incomingRequest || tx.kind == .outgoingLink
+        let isPending =
+            tx.pending || tx.kind == .incomingRequest || tx.kind == .outgoingRequest || tx.kind == .outgoingLink
         let state: ActivityTxState = isPending
             ? .pending(progress: 0.3, timeRemaining: "3 minutes remaining...")
             : .completed

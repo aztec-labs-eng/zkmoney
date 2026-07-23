@@ -3,9 +3,9 @@ import SwiftUI
 /// Successfully-created paylink details delivered from TS via the bridge.
 /// Populated when proving completes; consumed by `PaymentLinkSuccessStep`.
 struct PaylinkSuccessDetail: Equatable {
-    let claimURL: String        // the claim link, e.g. "claim.zk.money/TqJhPA29zWKU5"
+    let claimURL: String        // the claim link, e.g. "https://paylink.zk.money/claim#<payload>"
     let claimURLSuffix: String  // optional "(...)"; empty if not used
-    let claimMethod: String     // "Open link" | "X handle" | "Email address"
+    let claimMethod: String     // "Open link" | "Email address"
     let claimableBy: String     // bound email when protected; empty when unprotected
     let amountFormatted: String // face amount of the link, e.g. "$25.00"
     let note: String            // optional note; empty hides the Note row
@@ -18,18 +18,19 @@ struct PaylinkSuccessDetail: Equatable {
 /// "Share link to send payment" — result step for the redesigned escrow paylink
 /// flow (Figma node 7585:11728). Visually mirrors the requester-side
 /// `ReceiveMoneyLinkContentView` result (privacy banner → link + QR → details →
-/// Share/Copy → Additional information) with send-adapted copy, plus the
-/// escrow-only **Cancel payment link** (refund) affordance the Figma omits but
-/// the flow needs. Rendered as the `step == "success"` case in
-/// `SendFundsLinkContentView`; forwards taps to the bridge events
-/// (`onCopyLink` / `onShareLink` / `onCancelPaylink` / `onDone`).
+/// Share/Copy → Additional information) with send-adapted copy. Rendered as the
+/// `step == "success"` case in `SendFundsLinkContentView`; forwards taps to the
+/// bridge events (`onCopyLink` / `onShareLink` / `onDone`).
+///
+/// No reclaim/refund affordance here: a paylink is refundable only after its
+/// expiry, and this result always shows a just-created (non-expired) link, so
+/// reclaiming lives on the transaction detail sheet instead.
 struct PaymentLinkSuccessStep: View {
     let detail: PaylinkSuccessDetail
     var onDone: () -> Void = {}
     var onHelp: () -> Void = {}
     var onCopyLink: () -> Void = {}
     var onShareLink: () -> Void = {}
-    var onCancelReclaim: () -> Void = {}
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -42,7 +43,6 @@ struct PaymentLinkSuccessStep: View {
                         resultCard
                     }
                     additionalInfoSection
-                    cancelLink
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 104)
@@ -58,7 +58,7 @@ struct PaymentLinkSuccessStep: View {
 
     private var topBar: some View {
         ScreenNavBar(
-            title: "Send money via link",
+            title: "Send money by paylink",
             onLeading: { onDone() }
         ) {
             GlassCircleButton(action: onHelp, accessibilityLabel: "Help") {
@@ -113,9 +113,9 @@ struct PaymentLinkSuccessStep: View {
                 .accessibilityIdentifier("paylink-copy-url")
             }
 
-            // QR encodes the actionable zkmoney:// deeplink (see paylinkDeeplink);
-            // the link text above the code keeps the clean claim.zk.money form.
-            QRCodeCard(payload: paylinkDeeplink(detail.claimURL), showLabel: false, invert: true, correctionLevel: "M")
+            // QR encodes the `https://paylink.zk.money/claim#…` universal link — the same
+            // string shown above the code — so a scan opens the app to the claim sheet.
+            QRCodeCard(payload: detail.claimURL, showLabel: false, invert: true, correctionLevel: "M")
 
             resultDetailsCard
 
@@ -223,7 +223,7 @@ struct PaymentLinkSuccessStep: View {
             Text("Additional information")
                 .font(.scaledSen(16, weight: .bold))
                 .tracking(0.3)
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .foregroundColor(.white)
 
             VStack(spacing: 32) {
                 infoPoint(
@@ -239,27 +239,6 @@ struct PaymentLinkSuccessStep: View {
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    // MARK: - Cancel (refund) affordance
-
-    private var cancelLink: some View {
-        Button(action: { onCancelReclaim() }) {
-            HStack {
-                Text("Cancel payment link")
-                    .font(.scaledSen(14, weight: .semibold))
-                    .foregroundColor(AppTheme.accentPink)
-                Spacer()
-                Image(systemName: "trash")
-                    .font(.appCardTitleMedium)
-                    .foregroundColor(AppTheme.accentPink)
-            }
-            .padding(16)
-            .background(AppTheme.pinkSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(ScaleButtonStyle())
-        .accessibilityIdentifier("paylink-cancel-reclaim")
     }
 
     // MARK: - Shared helpers
@@ -309,7 +288,7 @@ struct PaymentLinkSuccessStep: View {
 #Preview("Unprotected") {
     PaymentLinkSuccessStep(
         detail: PaylinkSuccessDetail(
-            claimURL: "claim.zk.money/TqJhPA29zWKU5",
+            claimURL: "paylink.zk.money/claim#TqJhPA29zWKU5",
             claimURLSuffix: "(...)",
             claimMethod: "Open link",
             claimableBy: "",
@@ -322,15 +301,14 @@ struct PaymentLinkSuccessStep: View {
         ),
         onDone: { print("done") },
         onCopyLink: { print("copy_link") },
-        onShareLink: { print("share_link") },
-        onCancelReclaim: { print("cancel_reclaim") }
+        onShareLink: { print("share_link") }
     )
 }
 
 #Preview("Protected (email)") {
     PaymentLinkSuccessStep(
         detail: PaylinkSuccessDetail(
-            claimURL: "claim.zk.money/AbCdEfGhIjK12",
+            claimURL: "paylink.zk.money/claim#AbCdEfGhIjK12",
             claimURLSuffix: "(...)",
             claimMethod: "Email address",
             claimableBy: "maria@zkpassport.id",
@@ -343,7 +321,6 @@ struct PaymentLinkSuccessStep: View {
         ),
         onDone: { print("done") },
         onCopyLink: { print("copy_link") },
-        onShareLink: { print("share_link") },
-        onCancelReclaim: { print("cancel_reclaim") }
+        onShareLink: { print("share_link") }
     )
 }

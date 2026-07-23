@@ -1,9 +1,9 @@
 {
-  "0.0.1": {
+  "0.0.2": {
     "adminAccount": {
       "address": {
         "testnet": "0x29244dcd0e40d4f03c4d7c7403ef14d35401e0194da4a1dec63f999eb03a5404",
-        "mainnet": "",
+        "mainnet": "0x27da53d2cc71a2c997d632dc351e3c4bed5082ed635998ca921b41b30618dc71",
         "sandbox": ""
       },
       "artifactHash": "0x2538ffa67c3ca85b601e007b657af52c31fe4ff81fb282ed681119b81a993ba4"
@@ -18,23 +18,23 @@
     },
     "obsidionFPC": {
       "address": {
-        "testnet": "0x1d468431cf6e2a3cac3bd163dee3eac24f12093b241aefadc47b65f8f73b54df",
-        "mainnet": "",
+        "testnet": "0x16b7d6ca8f7e01b9c3543e7263bc20071939de3554ce3010832ce1b2d899bdbe",
+        "mainnet": "0x0322d2b1e90d99b61da100f8e94228b17370ca1c3ffd06e97da181844ca8d4c1",
         "sandbox": ""
       },
-      "artifactHash": "0x28371395e817cc0269f9fa82720f2ba2c34cf55c6511fe08105d41fe0fbc6e8f"
+      "artifactHash": "0x123e36fde139940fbd042638dd94285d9c31edb5f65e8c01c1776a130842b52f"
     },
     "oidcKeyRegistry": {
       "address": {
         "testnet": "0x2b14f1e88c3027b0c9829c8a992120e21b46afc3cfaef9634d7052cf0502495d",
-        "mainnet": "",
+        "mainnet": "0x12899e667d47de069ecd77e280f6c1eaec5257a47ce3dd7ae05766202cbb3179",
         "sandbox": ""
       },
       "artifactHash": "0x0399bd8354ba182970e2e1a0aa08c1075867a07d80ad415265c2be98f97e017b"
     },
     "assertedToken": {
       "address": {
-        "testnet": "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517",
+        "testnet": "0x0f0db43c8b9fa995006f843e1c10f525f37e1193dd229ade58d08913b7bf168d",
         "mainnet": "",
         "sandbox": ""
       },
@@ -51,9 +51,15 @@
   },
   "l1Addresses": {
     "testnet": {
-      "token": "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
-      "portal": "0xd0f9d0c24acd6374a654c61cb2662e6250cdb4f1",
+      "token": "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
+      "portal": "0xa2d6695b8DEA539dCaE87479E67De3875D652700",
       "factory": "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
+    },
+    "mainnet": {
+      "token": "0x6440f144b7e50D6a8439336510312d2F54beB01D",
+      "portal": "0x1E6142c98D83c8D14b09668d90583E940A646458",
+      "factory": "0x4cdcb56943088919e881f8d00a6db9083ef3b788",
+      "paymaster": "0xa91f07f8897755fa041ba2e850b17b1243e227ab"
     }
   }
 }

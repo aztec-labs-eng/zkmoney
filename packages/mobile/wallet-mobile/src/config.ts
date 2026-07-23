@@ -8,9 +8,16 @@ import {
   resolveOxideEnvProfile,
   readTimingBenchFlag,
 } from "@obsidion/sdk"
+// Direct-core import (not via the @obsidion/sdk barrel): config.releaseMode.test
+// mocks @obsidion/sdk, so pulling the dev profile straight from the unmocked
+// leaf keeps the test from having to extend that mock. Established mobile
+// pattern (see appAttestCircuit.ts, paymentsChat.ts).
+import { OXIDE_DEV_ENV_PROFILE, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
+import type { OxideEnvProfile } from "@obsidion/core/types"
 import * as Device from "expo-device"
 import Constants from "expo-constants"
 import type { OpenExternalUrlKind, SecurityLevel } from "./profile/types"
+import { logger } from "@/utils/logger"
 
 export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"
 
@@ -35,12 +42,14 @@ if (IS_TEST_ACCOUNT && !__DEV__) {
   )
 }
 
-// Production-safety WARNING for the time-perf benchmark (docs/plans/2026-06-03-001).
+// Production-safety alarm for the time-perf benchmark (docs/plans/2026-06-03-001).
 // The benchmark must run in a Release build (Debug proving is unrepresentative),
 // so `__DEV__` can't gate it. Unlike the IS_TEST_ACCOUNT guard above — which
 // HARD-crashes because test mode weakens crypto (a security risk) — the timing
 // flag is benign: the artifact is scalar-only (no PII), the only cost is span
-// overhead + a file write. So this is a loud WARN, not a crash: it never blocks
+// overhead + a file write. So this is a loud `logger.error`, not a crash — error is
+// the one level Release builds neither silence nor strip, and this alarm exists
+// precisely for Release builds: it never blocks
 // a local Release benchmark, but flags the case where the flag is active in a
 // Release build that didn't mark itself a benchmark build (EAS
 // `extra.BENCHMARK_BUILD=true`, or `EXPO_PUBLIC_OBSIDION_BENCHMARK_BUILD=true`).
@@ -49,7 +58,7 @@ const IS_BENCHMARK_BUILD =
   Constants.expoConfig?.extra?.BENCHMARK_BUILD === "true" ||
   process.env.EXPO_PUBLIC_OBSIDION_BENCHMARK_BUILD === "true"
 if (!__DEV__ && readTimingBenchFlag() && !IS_BENCHMARK_BUILD) {
-  console.warn(
+  logger.error(
     "[TxTimingBenchmark] EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH=true is active in a Release build " +
       "that is not marked a benchmark build. The benchmark will run (per-tx overhead + report " +
       "files). This must NOT be a production/store build — unset the flag before shipping. " +
@@ -81,15 +90,35 @@ export const FORCE_TEST_EXPIRY_OPTION = true
  */
 export const USE_SPONSOR_FPC = IS_SIMULATOR || process.env.EXPO_PUBLIC_USE_SPONSOR_FPC === "true"
 
-export const NETWORK = process.env.EXPO_PUBLIC_NETWORK ?? Network.TESTNET
+// Normalize the free-form EXPO_PUBLIC_NETWORK once. Absent/empty → testnet (the
+// historical default); an unknown explicit value throws rather than silently
+// resolving to bogus/testnet config, so a typo'd "mainnet" can't ship a
+// mainnet-intended binary pointed at testnet.
+function resolveNetwork(raw: string | undefined): Network {
+  if (!raw) return Network.TESTNET
+  if ((Object.values(Network) as string[]).includes(raw)) return raw as Network
+  throw new Error(
+    `EXPO_PUBLIC_NETWORK="${raw}" is not a valid network ` +
+      `(expected ${Object.values(Network).join(", ")}). Failing fast so a typo cannot ` +
+      `silently ship a misconfigured binary.`,
+  )
+}
+export const NETWORK: Network = resolveNetwork(process.env.EXPO_PUBLIC_NETWORK)
+
+// Build-time gate for the mainnet network entry (R9). A STATIC EXPO_PUBLIC_*
+// read so Metro inlines it; default off, so testnet/sandbox builds never
+// surface or persist a mainnet network. The mainnet-pointer build sets it true.
+export const ENABLE_MAINNET = process.env.EXPO_PUBLIC_ENABLE_MAINNET === "true"
 
 export const USE_HARDCODED_ARTIFACT = process.env.EXPO_PUBLIC_USE_HARDCODED_ARTIFACT !== "false"
 export const USE_LOCAL_ARTIFACT_FOR_TOKEN =
   process.env.EXPO_PUBLIC_USE_LOCAL_ARTIFACT_FOR_TOKEN !== "false"
 
-// On physical device, replace localhost with the dev machine's LAN IP
-const DEV_MACHINE_IP = process.env.EXPO_PUBLIC_DEV_MACHINE_IP ?? ""
-const toDeviceUrl = (url: string) =>
+// On physical device, replace localhost with the dev machine's LAN IP. Exported so callers that
+// consume a URL not sourced from env — e.g. the resolver gateway URL viem reads from the Registry's
+// on-chain CCIP `OffchainLookup` — can apply the same rewrite before the phone dials localhost (itself).
+export const DEV_MACHINE_IP = process.env.EXPO_PUBLIC_DEV_MACHINE_IP ?? ""
+export const toDeviceUrl = (url: string) =>
   !IS_SIMULATOR && DEV_MACHINE_IP ? url.replace("localhost", DEV_MACHINE_IP) : url
 
 // Bridge EXPO_PUBLIC_ env vars to non-prefixed names for SDK consumption
@@ -106,8 +135,13 @@ export const ADDRESS_REGISTRY_URL = toDeviceUrl(
       ? `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
       : ""),
 )
-export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
-export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
+// Obsidion's productionized account-service (a1 gasless onboarding: bundler +
+// paymaster-signer + domain-signer). OUR service at OUR URL — never the
+// manifest's `accountServiceUrl` (oxide's reference service). HTTPS-guarded in
+// release below like the other backend URLs.
+export const ACCOUNT_SERVICE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL ?? "")
+export const ACCOUNT_SERVICE_TEST_MODE =
+  process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE === "true"
 // External Sepolia USDC faucet website (packages/web-faucet). Not a dev-machine
 // URL, so no toDeviceUrl. Bundled default points at the live Vercel deploy;
 // override via EXPO_PUBLIC_FAUCET_URL. The in-app "Dev faucet" row was removed
@@ -138,32 +172,25 @@ export const BENCHMARK_POST_URL = toDeviceUrl(
   process.env.EXPO_PUBLIC_OBSIDION_BENCHMARK_POST_URL ?? "",
 )
 
-// XMTP identity is served from ens-gateway after the consolidation.
-// No separate XMTP_REGISTRY_URL remains.
-
 /** Active rollup id used when resolving tags to L2 addresses. */
 export const ROLLUP_ID = process.env.EXPO_PUBLIC_ROLLUP_ID ?? ""
 
-// Shared-secret header for the dev tier's CloudFront edge gate on
-// relayer.<dev_zone>. The edge 401s any request lacking this header; see
-// iac/envs/dev/main.tf (origin_selector function). Collapses to {} when
-// no secret is set, so local sandbox / unauthenticated relayers don't
-// accidentally send an empty "X-Obsidion-Client" the edge would reject.
-const RELAYER_CLIENT_SECRET = process.env.EXPO_PUBLIC_RELAYER_CLIENT_SECRET ?? ""
-export const RELAYER_HEADERS: Record<string, string> = RELAYER_CLIENT_SECRET
-  ? { "X-Obsidion-Client": RELAYER_CLIENT_SECRET }
-  : {}
-
-export const NODE_URL = toDeviceUrl(
-  NETWORK === Network.SANDBOX
-    ? process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL
-    : process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL,
-)
-export const L1_RPC_URL = toDeviceUrl(
-  NETWORK === Network.SANDBOX
-    ? process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL
-    : process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "",
-)
+// Per-network node + L1-RPC pointers. Static EXPO_PUBLIC_* reads (Metro inlines
+// only static member access), so each network's var is named literally. Mainnet
+// node URL defaults empty — the arm exists; the value is filled by the mainnet
+// build profile and asserted non-empty in the release guard below.
+const NODE_URL_BY_NETWORK: Record<Network, string> = {
+  [Network.SANDBOX]: process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL,
+  [Network.TESTNET]: process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL,
+  [Network.MAINNET]: process.env.EXPO_PUBLIC_NODE_URL_MAINNET ?? "",
+}
+const L1_RPC_URL_BY_NETWORK: Record<Network, string> = {
+  [Network.SANDBOX]: process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL,
+  [Network.TESTNET]: process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "",
+  [Network.MAINNET]: process.env.EXPO_PUBLIC_L1_RPC_URL_MAINNET ?? CORE_L1_RPC_URL.MAINNET,
+}
+export const NODE_URL = toDeviceUrl(NODE_URL_BY_NETWORK[NETWORK])
+export const L1_RPC_URL = toDeviceUrl(L1_RPC_URL_BY_NETWORK[NETWORK])
 
 // Set on process.env so SDK constants pick them up
 if (EMAIL_REGISTRY_URL) process.env.EMAIL_REGISTRY_URL = EMAIL_REGISTRY_URL
@@ -184,9 +211,124 @@ if (ADDRESS_REGISTRY_URL) process.env.ADDRESS_REGISTRY_URL = ADDRESS_REGISTRY_UR
 // effective URL below matches what ContractService resolves when the
 // _layout option is undefined.
 const effectiveAddressRegistryUrl = ADDRESS_REGISTRY_URL || CORE_ADDRESS_REGISTRY_URL
+
+// ─── Oxide env selector (dev | staging | local) ─────────────────────────────
+// EXPO_PUBLIC_OXIDE_ENV picks the oxide manifest without a source edit: `staging`
+// (the default) is the shipped manifest; `dev` points at oxide's live v4
+// deployment (dev.json), and `local`/`sandbox` points at a locally-served
+// schema-v2 sandbox manifest. The selected profile is the `override` arg to BOTH
+// resolveOxideEnvProfile here (so the guards inspect the selected URL) AND
+// ContractService at runtime (set on `contractServiceOptions.oxideEnvProfile` in
+// app/_layout.tsx) — one exported value, so the guard and the runtime fetch can
+// never diverge (origin D3). For `staging`/unset the profile is the shipped
+// per-network manifest
+// (OXIDE_ENV_PROFILES[network]) — the same value the default resolution would
+// pick, now materialized eagerly so the exported profile is always concrete.
+//
+// EXPO_PUBLIC_OXIDE_VERSION optionally re-pins the dev stream, but only to a
+// parity-verified one: the vendored oxide artifacts (class IDs / VKs) match
+// exactly one deployed bytecode lineage, so the allowlist is currently {v4}.
+// Any other stream the manifest exposes (v4new / v5 / mitch-* / vtest) would
+// resolve a manifest whose deployed bytecode the app can't match — fail fast at
+// config load rather than silently resolving then falling back to the registry.
+const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4"]
+const OXIDE_ENV_SELECTOR = process.env.EXPO_PUBLIC_OXIDE_ENV ?? "staging"
+if (
+  OXIDE_ENV_SELECTOR !== "dev" &&
+  OXIDE_ENV_SELECTOR !== "staging" &&
+  OXIDE_ENV_SELECTOR !== "local" &&
+  OXIDE_ENV_SELECTOR !== "sandbox"
+) {
+  throw new Error(
+    `EXPO_PUBLIC_OXIDE_ENV=${OXIDE_ENV_SELECTOR} is not a valid oxide env selector ` +
+      `(expected "dev", "staging", "local", or "sandbox"). Failing fast so a typo ` +
+      `cannot silently resolve staging during a dev smoke.`,
+  )
+}
+const localOxideManifestUrl = toDeviceUrl(
+  process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL ||
+    `http://localhost:${SERVICE_PORTS.addressRegistry}/oxide/sandbox.json`,
+)
+// The oxide env profile is REQUIRED, not an optional dev override: registration
+// and every tag resolution now run against oxide's Registry (the ens-gateway is
+// gone), so a missing profile is a fatal misconfiguration rather than a
+// silently-disabled feature. `dev` selects the live-v4 dev.json; `staging`/unset
+// selects the shipped per-network manifest; `local`/`sandbox` selects the local
+// manifest URL above. A network with no profile (mainnet unless explicitly
+// overridden) has no Registry to reach, so we fail fast at load instead of
+// booting into a state where the first tag operation throws.
+function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
+  if (OXIDE_ENV_SELECTOR === "dev") {
+    return {
+      ...OXIDE_DEV_ENV_PROFILE,
+      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || OXIDE_DEV_ENV_PROFILE.version,
+    }
+  }
+  if (OXIDE_ENV_SELECTOR === "local" || OXIDE_ENV_SELECTOR === "sandbox") {
+    return {
+      manifestUrl: localOxideManifestUrl,
+      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || "v4",
+      expectedGitSha: process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA || undefined,
+    }
+  }
+  if (NETWORK === Network.MAINNET) {
+    // Design B: the mainnet profile is env-supplied via static EXPO_PUBLIC reads
+    // (so Metro inlines them), NOT a baked OXIDE_ENV_PROFILES constant. Version
+    // defaults to the same-sha "v4" cut (already allowlisted). A mainnet build with
+    // no manifest pointer must fail here rather than boot pointer-less;
+    // manifest-incompatible is made fatal downstream (OxideEnvRegistryClient
+    // prod-schema gate).
+    const mainnetManifestUrl = process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET
+    if (!mainnetManifestUrl) {
+      throw new Error(
+        "EXPO_PUBLIC_NETWORK=mainnet requires EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET " +
+          "(plus _EXPECTED_GIT_SHA_MAINNET). A mainnet build must not boot without an oxide " +
+          "manifest pointer.",
+      )
+    }
+    // The same-sha pin is a real-funds safety input, not an optional hint: the
+    // prod manifest gate only checks the gitSha when one is supplied, so a
+    // missing pin silently degrades mainnet validation to schema-only and would
+    // accept a wrong deploy cut. Require it here (the sync writer requires it too).
+    const mainnetExpectedGitSha = process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET
+    if (!mainnetExpectedGitSha) {
+      throw new Error(
+        "EXPO_PUBLIC_NETWORK=mainnet requires EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET — the " +
+          "same-sha parity pin. Without it the mainnet manifest gate degrades to schema-only and " +
+          "would accept a manifest from a different, incompatible deploy cut.",
+      )
+    }
+    return {
+      manifestUrl: toDeviceUrl(mainnetManifestUrl),
+      version: process.env.EXPO_PUBLIC_OXIDE_VERSION_MAINNET || "v4",
+      expectedGitSha: mainnetExpectedGitSha,
+    }
+  }
+  const shipped = OXIDE_ENV_PROFILES[NETWORK as Network]
+  if (!shipped) {
+    throw new Error(
+      `No oxide env profile is configured for network "${NETWORK}". Registration and tag ` +
+        `resolution run entirely against oxide's Registry, so a profile is required. Use a ` +
+        `network with a shipped profile (testnet) or set EXPO_PUBLIC_OXIDE_ENV=dev/local.`,
+    )
+  }
+  return shipped
+}
+export const OXIDE_ENV_OVERRIDE: OxideEnvProfile = resolveRequiredOxideEnvProfile()
+if (!OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
+  throw new Error(
+    `EXPO_PUBLIC_OXIDE_VERSION=${OXIDE_ENV_OVERRIDE.version} is not a parity-verified oxide stream. ` +
+      `Only ${OXIDE_VERSION_ALLOWLIST.join(
+        ", ",
+      )} matches the pinned vendored artifacts; other streams ` +
+      `(v4new / v5 / mitch-* / vtest) resolve a manifest whose deployed bytecode the app's class IDs ` +
+      `do not match. Unset EXPO_PUBLIC_OXIDE_VERSION or pin a parity-verified stream.`,
+  )
+}
+
 const oxideEnvProfile = resolveOxideEnvProfile(
   NETWORK as Network,
-  undefined,
+  OXIDE_ENV_OVERRIDE,
   effectiveAddressRegistryUrl,
 )
 
@@ -207,14 +349,32 @@ const ALLOW_DEV_MANIFEST_IN_RELEASE =
 if (
   !__DEV__ &&
   !ALLOW_DEV_MANIFEST_IN_RELEASE &&
-  oxideEnvProfile?.manifestUrl.includes("dev.json")
+  (oxideEnvProfile?.manifestUrl.includes("dev.json") ||
+    oxideEnvProfile?.manifestUrl.includes("sandbox.json"))
 ) {
   throw new Error(
     `Release build resolves the oxide manifest to ${oxideEnvProfile.manifestUrl} — ` +
-      "dev.json must never ship in a released binary. Pin staging.json in " +
+      "dev.json must never ship in a released binary, and local sandbox.json must not ship either. Pin staging.json in " +
       "OXIDE_ENV_PROFILES (@obsidion/core/constants) before building for release. " +
-      "For a LOCAL Release-mode device smoke against the dev tier, set " +
+      "For a LOCAL Release-mode device smoke against the dev tier or sandbox, set " +
       "EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true in .env (never in an EAS profile).",
+  )
+}
+
+// Loopback / private-LAN hosts (localhost + RFC1918) are exempt from the release
+// HTTPS guard below: a physical-device dev smoke reaches the account-service at the dev
+// machine's LAN IP, which can't present a public TLS cert, and that traffic never leaves
+// for the public internet — the plaintext leak this guard targets. A shipped build
+// carries no localhost/LAN URLs (DEV_MACHINE_IP + local service URLs are dev-only), so
+// this exemption never fires in a real release.
+const isPrivateHostUrl = (url: string): boolean => {
+  const host = url.replace(/^https?:\/\//, "").split(/[:/]/)[0]
+  return (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(host)
   )
 }
 
@@ -227,21 +387,43 @@ if (!__DEV__) {
   const nonEnclaveOutbound: Record<string, string> = {
     EMAIL_REGISTRY_URL,
     ADDRESS_REGISTRY_URL,
-    ENS_GATEWAY_URL,
-    RELAYER_URL,
+    ACCOUNT_SERVICE_URL,
     FAUCET_URL,
     NODE_URL,
     L1_RPC_URL,
     OXIDE_MANIFEST_URL: oxideEnvProfile?.manifestUrl ?? "",
   }
   const insecure = Object.entries(nonEnclaveOutbound)
-    .filter(([, url]) => url !== "" && !url.startsWith("https://"))
+    .filter(([, url]) => url !== "" && !url.startsWith("https://") && !isPrivateHostUrl(url))
     .map(([name, url]) => `${name}=${url}`)
   if (insecure.length > 0) {
     throw new Error(
       "Release build has non-HTTPS outbound endpoints (ATS arbitrary-loads is on, " +
         `so TLS must be enforced here): ${insecure.join(", ")}`,
     )
+  }
+  if (ACCOUNT_SERVICE_TEST_MODE && !isPrivateHostUrl(ACCOUNT_SERVICE_URL)) {
+    throw new Error(
+      "EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=true is only allowed with a private/local " +
+        "account-service URL.",
+    )
+  }
+  // A mainnet release binary must ship with its build-baked pointers filled: the
+  // HTTPS guard above only checks non-empty URLs, so an empty mainnet pointer
+  // passes silently and ships misconfigured. Scoped to mainnet so testnet/sandbox
+  // (which tolerate an empty L1_RPC_URL today) stay byte-for-byte unchanged. The
+  // oxide manifest URL and same-sha gitSha are enforced (thrown on empty) by the
+  // profile resolver above; version defaults to the allowlisted v4.
+  if (NETWORK === Network.MAINNET) {
+    const missing = Object.entries({ NODE_URL, L1_RPC_URL, ACCOUNT_SERVICE_URL })
+      .filter(([, url]) => url === "")
+      .map(([name]) => name)
+    if (missing.length > 0) {
+      throw new Error(
+        `Mainnet release build is missing required pointer(s): ${missing.join(", ")}. ` +
+          "Set the corresponding EXPO_PUBLIC_*_MAINNET vars before building.",
+      )
+    }
   }
 }
 

@@ -122,7 +122,7 @@ vi.mock("@obsidion/front-core", () => ({
     },
   }),
   useAssetContext: () => ({
-    assets: [{ symbol: "USDC", decimals: 6, address: "0xUSDC", price: 1 }],
+    assets: [{ symbol: "BOLD", decimals: 6, address: "0xBOLD", price: 1 }],
   }),
   useAztecContext: () => ({
     obsidionWallet: { requestLocalCancel: mocks.requestLocalCancel },
@@ -157,6 +157,11 @@ vi.mock("@aztec/aztec.js/fields", () => ({
 }))
 
 vi.mock("@/config", () => ({ GOOGLE_IOS_CLIENT_ID: "test-client-id" }))
+
+// `@/wallet/config` eagerly evaluates TARGET_CHAIN = pickTargetChain() at module
+// load, which reads NETWORK from the mocked `@/config`. The component only needs
+// TOKEN_DECIMALS, so mock the module directly rather than the whole chain.
+vi.mock("@/wallet/config", () => ({ TOKEN_DECIMALS: 18 }))
 
 vi.mock("@/platform", () => ({
   createZkJwtService: () => ({
@@ -205,7 +210,7 @@ function getProps(): Record<string, unknown> {
 async function pasteDirectPaylinkUrl(): Promise<void> {
   await act(async () => {
     ;(getProps().onUrlPasted as (e: { nativeEvent: { url: string } }) => void)({
-      nativeEvent: { url: "https://claim.zk.money/?p=test" },
+      nativeEvent: { url: "https://paylink.zk.money/claim#test" },
     })
   })
   await flushMicrotasks()
@@ -250,7 +255,7 @@ describe("ClaimPaylinkNative — cancel-orchestrator wiring", () => {
     // Mirror production: wallet IS in scope at the moment handleBack fires.
     // The release effect's initial `context === undefined` check would
     // otherwise pass in test env and fire release immediately on step
-    // transition (after MUST-FIX 1 cleared awaitingPreDispatchAbortRef in
+    // transition (after awaitingPreDispatchAbortRef was cleared in
     // onCleaningUp). Returning a defined context keeps the effect waiting
     // for an explicit operation-context-change event before releasing.
     mocks.getCurrentOperationContext.mockReturnValue({ operationId: "op-1" })

@@ -2,11 +2,17 @@ name: CI — Mobile Wallet
 
 on:
   push:
+    branches: [main, alpha, next]
   pull_request:
+
+# Rapid successive pushes: only the latest SHA matters.
+concurrency:
+  group: ci-mobile-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
-    name: wallet-mobile (vitest)
+    name: zkmoney (vitest)
     runs-on: ubuntu-latest
 
     steps:
@@ -58,8 +64,8 @@ jobs:
         # `@oxide/oxide-client/capsules.js`. That subpath resolves through the
         # package's exports map to `vendor/oxide/yarn-project/oxide-client/dest/`,
         # so we need the vendor packages compiled before vitest runs. Mirrors
-        # the prebuild hook in packages/l1-bridge/package.json.
-        run: node packages/l1-bridge/scripts/build-oxide-tee.mjs
+        # the prebuild hook in packages/sdk/package.json.
+        run: node scripts/build-oxide-tee.mjs
 
       - name: Install mobile nested workspace
         working-directory: packages/mobile

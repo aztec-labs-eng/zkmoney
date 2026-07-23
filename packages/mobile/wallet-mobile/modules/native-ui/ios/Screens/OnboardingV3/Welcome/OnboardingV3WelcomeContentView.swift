@@ -33,7 +33,7 @@ struct OnboardingV3WelcomeContentView: View {
 
     private var isBusy: Bool {
         switch viewModel.phase {
-        case .introCreate, .creatingAccount, .preparingWallet, .loggingIn:
+        case .introCreate, .creatingAccount, .preparingWallet, .registeringTag, .loggingIn:
             return true
         case .idle, .chooseAccount, .typeTag, .noAccountFound:
             return false
@@ -47,7 +47,7 @@ struct OnboardingV3WelcomeContentView: View {
         switch viewModel.phase {
         case .chooseAccount, .introCreate, .typeTag, .noAccountFound:
             return true
-        case .idle, .creatingAccount, .preparingWallet, .loggingIn:
+        case .idle, .creatingAccount, .preparingWallet, .registeringTag, .loggingIn:
             return false
         }
     }
@@ -263,10 +263,18 @@ private struct OnboardingV3ProgressSheet: View {
     /// second line (e.g. show-all-passkeys log-in, where the tag isn't known yet).
     private var displayedUsertag: String {
         switch phase {
-        case .preparingWallet: return usertag
+        case .preparingWallet, .registeringTag: return usertag
         case .loggingIn: return loginUsertag
         default: return ""
         }
+    }
+
+    /// Duration-expectation copy shown under the rows while a minutes-long step
+    /// is in flight. Empty for the fast phases, which need no reassurance.
+    private var waitNote: String {
+        phase == .registeringTag
+            ? "This can take a couple of minutes. Keep the app open."
+            : ""
     }
 
     private let titleGradient = LinearGradient(
@@ -279,13 +287,15 @@ private struct OnboardingV3ProgressSheet: View {
         switch phase {
         case .loggingIn:
             return [("Account found", .done), ("Preparing your wallet", .active)]
+        case .registeringTag:
+            return [("Account created", .done), ("Registering your tag on-chain", .active)]
         default:
             return [("Account created", .done), ("Preparing your wallet", .active)]
         }
     }
 
     var body: some View {
-        SheetSurface {
+        SheetSurface(showsHandle: false) {
             VStack(spacing: 24) {
                 VStack(spacing: 12) {
                     ZStack {
@@ -312,6 +322,14 @@ private struct OnboardingV3ProgressSheet: View {
                     ForEach(rows.indices, id: \.self) { i in
                         row(label: rows[i].label, state: rows[i].state)
                     }
+                }
+
+                if !waitNote.isEmpty {
+                    Text(waitNote)
+                        .font(.scaledSen(12, weight: .regular, relativeTo: .footnote))
+                        .foregroundColor(AppTheme.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(24)
@@ -374,8 +392,14 @@ private struct OnboardingV3AccountPickerSheet: View {
         endPoint: .topTrailing
     )
 
+    // Natural height of the tag rows and of the fixed chrome (header + footer),
+    // measured live so the list hugs its content yet caps before the sheet's top
+    // would leave the screen.
+    @State private var listContentHeight: CGFloat = 0
+    @State private var chromeHeight: CGFloat = 0
+
     var body: some View {
-        SheetSurface {
+        SheetSurface(showsHandle: false) {
             VStack(spacing: 24) {
                 VStack(spacing: 12) {
                     ZStack {
@@ -392,23 +416,33 @@ private struct OnboardingV3AccountPickerSheet: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .background(measureHeight(OnboardingV3ChromeHeightKey.self))
 
-                VStack(spacing: 8) {
-                    ForEach(usertags, id: \.self) { tag in
-                        pickerRow(action: { onSelect(tag) }) {
-                            HStack(spacing: 0) {
-                                Text("@\(tag)")
-                                    .font(.scaledSen(18, weight: .medium, relativeTo: .body))
-                                    .tracking(0.3)
-                                    .foregroundStyle(tagGradient)
-                                Text(".zk.money")
-                                    .font(.scaledSen(18, weight: .medium, relativeTo: .body))
-                                    .tracking(0.3)
-                                    .foregroundColor(AppTheme.secondaryText)
+                // Only the saved-account list scrolls. It hugs its content until the
+                // sheet would grow past the screen top, then caps — so the header and
+                // the footer (manual entry, passkey recovery) stay reachable regardless.
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(spacing: 8) {
+                        ForEach(usertags, id: \.self) { tag in
+                            pickerRow(action: { onSelect(tag) }) {
+                                HStack(spacing: 0) {
+                                    Text("@\(tag)")
+                                        .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                                        .tracking(0.3)
+                                        .foregroundStyle(tagGradient)
+                                    Text(".zk.money")
+                                        .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                                        .tracking(0.3)
+                                        .foregroundColor(AppTheme.secondaryText)
+                                }
                             }
                         }
                     }
+                    .background(measureHeight(OnboardingV3ListContentHeightKey.self))
+                }
+                .frame(height: listHeight)
 
+                VStack(spacing: 8) {
                     orDivider
 
                     pickerRow(action: onTypeTagManually) {
@@ -429,8 +463,42 @@ private struct OnboardingV3AccountPickerSheet: View {
                     .buttonStyle(.plain)
                     .frame(maxWidth: .infinity, minHeight: 44)
                 }
+                .background(measureHeight(OnboardingV3ChromeHeightKey.self))
             }
             .padding(24)
+        }
+        .onPreferenceChange(OnboardingV3ListContentHeightKey.self) { if $0 > 0 { listContentHeight = $0 } }
+        .onPreferenceChange(OnboardingV3ChromeHeightKey.self) { if $0 > 0 { chromeHeight = $0 } }
+    }
+
+    /// Tag-list height: hug the rows until the sheet would reach the screen top,
+    /// then cap so only the list scrolls. Falls back to the cap until measured.
+    private var listHeight: CGFloat {
+        listContentHeight > 0 ? min(listContentHeight, listCap) : listCap
+    }
+
+    /// Largest list height that keeps header + list + footer within the space
+    /// between the safe-area top and the sheet's bottom inset.
+    private var listCap: CGFloat {
+        // Sheet padding (24 top + bottom) plus the two 24pt VStack gaps flanking the list.
+        let verticalChrome: CGFloat = 24 * 2 + 24 * 2
+        // Sheet sits 32pt above the safe-area bottom (call-site bottom padding).
+        let available = UIScreen.main.bounds.height - safeAreaTop - safeAreaBottom - 32
+        return max(140, available - chromeHeight - verticalChrome)
+    }
+
+    private var safeAreaTop: CGFloat { Self.safeAreaInset(\.top, fallback: 47) }
+    private var safeAreaBottom: CGFloat { Self.safeAreaInset(\.bottom, fallback: 34) }
+
+    private static func safeAreaInset(_ kp: KeyPath<UIEdgeInsets, CGFloat>, fallback: CGFloat) -> CGFloat {
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let window = scene.windows.first else { return fallback }
+        return window.safeAreaInsets[keyPath: kp]
+    }
+
+    private func measureHeight<K: PreferenceKey>(_ key: K.Type) -> some View where K.Value == CGFloat {
+        GeometryReader { proxy in
+            Color.clear.preference(key: key, value: proxy.size.height)
         }
     }
 
@@ -479,6 +547,18 @@ private struct OnboardingV3AccountPickerSheet: View {
     }
 }
 
+private struct OnboardingV3ListContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// Header and footer both report here; summed so `chromeHeight` is the fixed,
+/// non-scrolling height flanking the tag list.
+private struct OnboardingV3ChromeHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value += nextValue() }
+}
+
 // MARK: - Create-account explainer bottom sheet
 
 /// "Welcome @<tag>" sheet (Figma 7434:2461) shown after "Get started" on a
@@ -498,7 +578,7 @@ private struct OnboardingV3IntroSheet: View {
     )
 
     var body: some View {
-        SheetSurface {
+        SheetSurface(showsHandle: false) {
             VStack(spacing: 24) {
                 VStack(spacing: 12) {
                     ZStack {
@@ -581,7 +661,7 @@ private struct OnboardingV3TypeTagSheet: View {
     }
 
     var body: some View {
-        SheetSurface {
+        SheetSurface(showsHandle: false) {
             VStack(spacing: 24) {
                 VStack(spacing: 12) {
                     ZStack {
@@ -674,7 +754,7 @@ private struct OnboardingV3NoAccountFoundSheet: View {
     )
 
     var body: some View {
-        SheetSurface {
+        SheetSurface(showsHandle: false) {
             VStack(spacing: 24) {
                 VStack(spacing: 12) {
                     ZStack {
@@ -719,10 +799,6 @@ private struct SecurityKeyWarningSheet: View {
 
     var body: some View {
         VStack(spacing: 24) {
-            Capsule()
-                .fill(Color.white.opacity(0.3))
-                .frame(width: 64, height: 4)
-
             VStack(spacing: 12) {
                 ZStack {
                     Circle()
@@ -826,6 +902,13 @@ private struct SecurityKeyWarningSheet: View {
     return OnboardingV3WelcomeContentView(viewModel: vm)
 }
 
+#Preview("Registering tag") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    vm.phase = .registeringTag
+    return OnboardingV3WelcomeContentView(viewModel: vm)
+}
+
 #Preview("Error") {
     let vm = OnboardingV3WelcomeViewModel()
     vm.usertag = "honktheg00se"
@@ -847,6 +930,20 @@ private struct SecurityKeyWarningSheet: View {
     let vm = OnboardingV3WelcomeViewModel()
     vm.usertag = "honktheg00se"
     vm.savedUsertags = ["honktheg00se", "cyphergirl", "test1"]
+    vm.phase = .chooseAccount
+    return OnboardingV3WelcomeContentView(
+        viewModel: vm,
+        onSelectAccount: { print("select \($0)") },
+        onTypeTagManually: { print("type tag manually") },
+        onDismissAccountPicker: { print("dismiss") },
+        onShowAllPasskeys: { print("show all passkeys") }
+    )
+}
+
+#Preview("Choose account (many)") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    vm.savedUsertags = (1...12).map { "savedaccount\($0)" }
     vm.phase = .chooseAccount
     return OnboardingV3WelcomeContentView(
         viewModel: vm,

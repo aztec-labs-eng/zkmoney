@@ -6,7 +6,7 @@ import UIKit
 // L2→L1 withdraw, redesigned onto the send-to-existing-user visual language
 // (Figma 7458-5366 / 7585-9149 amount · 7585-9420 confirm · 7585-9570 sending ·
 // 7585-9703 detail-pending · 7585-9891 detail-completed). The recipient is an
-// L1 address (not a contact) and the cards carry Token (USDC) + Network
+// L1 address (not a contact) and the cards carry Token (BOLD) + Network
 // (Ethereum ERC20) rows.
 //
 // Step machine (React-driven via useWithdrawFlow):
@@ -48,9 +48,9 @@ struct WithdrawFundsContentView: View {
     /// "Today, HH:mm" Date. Cleared on dismiss.
     @State private var dateLabel: String = ""
 
-    private let networkDisplay = "Ethereum (ERC20)"
+    private let networkDisplay = "Ethereum"
 
-    private var amountValue: Double { Double(amountText) ?? 0 }
+    private var amountValue: Double { parseAmount(amountText) ?? 0 }
     private var canSubmit: Bool { amountValue > 0 }
 
     /// True when the typed amount exceeds the spendable balance. Gated on a
@@ -225,7 +225,7 @@ struct WithdrawFundsContentView: View {
         VStack(spacing: 2) {
             Text(displayLabel)
                 .font(.scaledSen(18, weight: .semibold))
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .foregroundColor(.white)
                 .lineLimit(1)
             if hasAlias {
                 Text(displayRecipient)
@@ -353,7 +353,7 @@ struct WithdrawFundsContentView: View {
         return isOverspent ? AppTheme.accentPink : AppTheme.primaryText
     }
 
-    /// Token (USDC) + Network (Ethereum ERC20) rows — a separate hairline card
+    /// Token (BOLD) + Network (Ethereum ERC20) rows — a separate hairline card
     /// below the amount card (Figma 7585-9132). Reused verbatim on the confirm
     /// + detail sheets.
     private var tokenNetworkCard: some View {
@@ -364,7 +364,7 @@ struct WithdrawFundsContentView: View {
                     .foregroundColor(AppTheme.secondaryText)
                 Spacer()
                 HStack(spacing: 6) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                    Image("bold-logo", bundle: NativeUIBundle.bundle)
                         .resizable()
                         .scaledToFit()
                         .frame(width: 16, height: 16)
@@ -403,7 +403,7 @@ struct WithdrawFundsContentView: View {
                 // tapping doesn't proceed — the helper above explains why.
                 guard !isOverspent else { return }
                 isAmountFocused = false
-                onAmountEntered?(amountText)
+                onAmountEntered?(canonicalAmountText(amountText))
             }
 
             AmountChipRow(values: [10, 25, 50, 250], glass: true) { value in
@@ -744,7 +744,7 @@ struct WithdrawFundsContentView: View {
     }
 
     private var formattedAmount: String {
-        let value = Double(viewModel.amount) ?? amountValue
+        let value = parseAmount(viewModel.amount) ?? amountValue
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.currencySymbol = "$"
@@ -834,7 +834,7 @@ private func makeWithdrawVM(step: String) -> WithdrawFundsViewModel {
     vm.amount = "100"
     vm.balanceDisplay = "$200"
     vm.balanceRaw = 200
-    vm.tokenSymbol = "USDC"
+    vm.tokenSymbol = "BOLD"
     vm.etaText = "~15 minutes"
     return vm
 }

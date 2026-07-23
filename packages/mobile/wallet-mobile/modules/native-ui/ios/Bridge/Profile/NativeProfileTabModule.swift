@@ -14,7 +14,9 @@ public class NativeProfileTabModule: Module {
                 "onSecretKeyTap",
                 "onNotificationsToggle",
                 "onOpenExternalUrl",
-                "onResetTap"
+                "onShowOnboardingTap",
+                "onResetTap",
+                "onFullResetTap"
             )
 
             Prop("visible") { (view, visible: Bool?) in

@@ -1,5 +1,5 @@
 /**
- * Unit tests for the fail-closed PasswordFPC resolver shared by the bridge-relayer and JWK cron.
+ * Unit tests for the fail-closed PasswordFPC resolver used by the JWK cron.
  * Pure — no PXE / sandbox; the deps are minimal structural mocks.
  */
 

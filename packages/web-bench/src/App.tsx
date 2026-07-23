@@ -108,7 +108,7 @@ export default function App() {
   return (
     <div className="mx-auto max-w-2xl p-8 space-y-6">
       <header>
-        <h1 className="text-2xl font-semibold">Obsidion Wallet Bench</h1>
+        <h1 className="text-2xl font-semibold">zk.money Wallet Bench</h1>
         <p className="text-sm text-neutral-400 mt-1">
           Benchmarks WASM proving of an Aztec transaction through ObsidionAccount + Obsidion token,
           paid via custom sponsorFPC. Per-kernel timings are printed to the DevTools console by the

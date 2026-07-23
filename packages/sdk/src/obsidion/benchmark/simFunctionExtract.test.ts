@@ -28,13 +28,13 @@ function simTimings(perFunction: SimulationTimings["perFunction"]): SimulationTi
  * reviewed privacy source of truth; keep it in lock-step with `ALLOWLISTED_NAMES`.
  */
 const EXPECTED_ALLOWLIST = [
-  // AssertedToken
-  "AssertedToken:reset_note_index",
-  "AssertedToken:transfer_private_to_private",
-  "AssertedToken:withdraw",
-  "AssertedToken:publish_da",
-  "AssertedToken:claim",
-  "AssertedToken:recurse_subtract_balance_internal",
+  // OxideToken
+  "OxideToken:reset_note_index",
+  "OxideToken:transfer_private_to_private",
+  "OxideToken:withdraw",
+  "OxideToken:publish_da",
+  "OxideToken:claim",
+  "OxideToken:recurse_subtract_balance_internal",
   // ObsidionAccountAlpha (real)
   "ObsidionAccountAlpha:entrypoint",
   "ObsidionAccountAlpha:entrypoint_with_intent",
@@ -62,14 +62,6 @@ const EXPECTED_ALLOWLIST = [
   "PaylinkEmail:refund_pre_claim",
   "PaylinkEmail:refund_post_claim",
   "PaylinkEmail:deposit",
-  "PaylinkTwitter:claim",
-  "PaylinkTwitter:refund_pre_claim",
-  "PaylinkTwitter:refund_post_claim",
-  "PaylinkTwitter:deposit",
-  "PaylinkZKPName:claim",
-  "PaylinkZKPName:refund_pre_claim",
-  "PaylinkZKPName:refund_post_claim",
-  "PaylinkZKPName:deposit",
   // Fee-paying contracts
   "SponsorFPC:fee_entrypoint_private",
   "SponsorFPC:fee_entrypoint_public",
@@ -82,7 +74,7 @@ describe("extractSimFunctions", () => {
     const out = extractSimFunctions(
       simTimings([
         {
-          functionName: "AssertedToken:transfer_private_to_private",
+          functionName: "OxideToken:transfer_private_to_private",
           time: 4200,
           oracles: { getNotes: { times: [10, 20] }, getKey: { times: [5] } },
         },
@@ -91,7 +83,7 @@ describe("extractSimFunctions", () => {
     )!
     expect(out).toHaveLength(2)
     expect(out[0]).toEqual({
-      name: "AssertedToken:transfer_private_to_private",
+      name: "OxideToken:transfer_private_to_private",
       witgenMs: 4200,
       oracleMs: 35, // 10 + 20 + 5
     })
@@ -116,7 +108,7 @@ describe("extractSimFunctions", () => {
   it("does not leak via bare or suffix matching (exact full-name only)", () => {
     expect(normalizeFunctionName("claim")).toBe(NON_ALLOWLISTED)
     expect(normalizeFunctionName("SomethingElse:claim")).toBe(NON_ALLOWLISTED)
-    expect(normalizeFunctionName("AssertedToken:claim")).toBe("AssertedToken:claim")
+    expect(normalizeFunctionName("OxideToken:claim")).toBe("OxideToken:claim")
   })
 
   it("keeps kernel circuits by prefix, redacts near-misses", () => {
@@ -128,18 +120,18 @@ describe("extractSimFunctions", () => {
   it("treats missing/empty oracles as 0 and sums across multiple oracles", () => {
     const out = extractSimFunctions(
       simTimings([
-        { functionName: "AssertedToken:withdraw", time: 10 },
-        { functionName: "AssertedToken:publish_da", time: 20, oracles: {} },
+        { functionName: "OxideToken:withdraw", time: 10 },
+        { functionName: "OxideToken:publish_da", time: 20, oracles: {} },
         {
-          functionName: "AssertedToken:reset_note_index",
+          functionName: "OxideToken:reset_note_index",
           time: 30,
           oracles: { a: { times: [1, 2] }, b: { times: [3, 4] } },
         },
       ]),
     )!
-    expect(out.find((r) => r.name === "AssertedToken:withdraw")!.oracleMs).toBe(0)
-    expect(out.find((r) => r.name === "AssertedToken:publish_da")!.oracleMs).toBe(0)
-    expect(out.find((r) => r.name === "AssertedToken:reset_note_index")!.oracleMs).toBe(10)
+    expect(out.find((r) => r.name === "OxideToken:withdraw")!.oracleMs).toBe(0)
+    expect(out.find((r) => r.name === "OxideToken:publish_da")!.oracleMs).toBe(0)
+    expect(out.find((r) => r.name === "OxideToken:reset_note_index")!.oracleMs).toBe(10)
   })
 
   it("returns undefined for absent timings, [] for present-but-empty perFunction", () => {
@@ -151,7 +143,7 @@ describe("extractSimFunctions", () => {
     const out = extractSimFunctions(
       simTimings([
         {
-          functionName: "AssertedToken:claim",
+          functionName: "OxideToken:claim",
           time: 5,
           oracles: { getNotes: { times: [1] } },
         },
@@ -165,10 +157,10 @@ describe("extractSimFunctions", () => {
   it("passes through oracleMs > witgenMs unclamped (no subset invariant)", () => {
     const out = extractSimFunctions(
       simTimings([
-        { functionName: "AssertedToken:withdraw", time: 5, oracles: { o: { times: [99] } } },
+        { functionName: "OxideToken:withdraw", time: 5, oracles: { o: { times: [99] } } },
       ]),
     )!
-    expect(out[0]).toEqual({ name: "AssertedToken:withdraw", witgenMs: 5, oracleMs: 99 })
+    expect(out[0]).toEqual({ name: "OxideToken:withdraw", witgenMs: 5, oracleMs: 99 })
   })
 
   it("allowlist membership: runtime Set equals the reviewed enumeration exactly", () => {
@@ -197,18 +189,18 @@ describe("extractSimFunctions", () => {
     const out = extractSimFunctions({
       perFunction: [
         { time: 5 }, // no functionName → skipped
-        { functionName: "AssertedToken:withdraw", time: "x" }, // non-numeric time → 0
-        { functionName: "AssertedToken:claim", time: 7, oracles: { a: { times: null } } },
-        { functionName: "AssertedToken:publish_da", time: 3, oracles: null },
+        { functionName: "OxideToken:withdraw", time: "x" }, // non-numeric time → 0
+        { functionName: "OxideToken:claim", time: 7, oracles: { a: { times: null } } },
+        { functionName: "OxideToken:publish_da", time: 3, oracles: null },
       ],
     } as unknown as SimulationTimings)!
-    expect(out.find((r) => r.name === "AssertedToken:withdraw")).toEqual({
-      name: "AssertedToken:withdraw",
+    expect(out.find((r) => r.name === "OxideToken:withdraw")).toEqual({
+      name: "OxideToken:withdraw",
       witgenMs: 0,
       oracleMs: 0,
     })
-    expect(out.find((r) => r.name === "AssertedToken:claim")!.oracleMs).toBe(0)
-    expect(out.find((r) => r.name === "AssertedToken:publish_da")!.oracleMs).toBe(0)
+    expect(out.find((r) => r.name === "OxideToken:claim")!.oracleMs).toBe(0)
+    expect(out.find((r) => r.name === "OxideToken:publish_da")!.oracleMs).toBe(0)
     // The nameless row was skipped, not crashed.
     expect(out).toHaveLength(3)
   })

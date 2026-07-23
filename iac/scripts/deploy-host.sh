@@ -123,35 +123,8 @@ fi
 # As of the Dockerfile 3-stage rewrite (deps / build / runtime), the SDK
 # chain compiles inside the `build` stage. The cache key for that stage
 # only changes when source under packages/{core,contracts,sdk,front-core,
-# l1-bridge,proving-progress} actually changes. A "nothing changed" deploy
+# proving-progress} actually changes. A "nothing changed" deploy
 # now hits the cache and skips re-building entirely.
-#
-# `pnpm install` (WITHOUT the sdk build step) was re-added on 2026-05-28
-# for forge build below. Post-oxide-merge, packages/l1-bridge/foundry.toml
-# remappings resolve `@oz/`, `@aztec/`, etc. through
-# `node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/...`
-# — that path requires `pnpm install` to extract from the npm tarball.
-# Cache impact: zero. `**/node_modules` is in iac/backend-compose/.dockerignore,
-# so the host's node_modules never enters Docker's build context. The host's
-# install is purely transient for the forge build's use.
-# --ignore-scripts skips postinstall hooks that could mutate files outside
-# of node_modules and bust the Docker cache.
-sudo -u ubuntu pnpm -C "$REPO_PATH" install --frozen-lockfile --ignore-scripts
-
-# ens-gateway reads StealthDeposit bytecode at runtime via loadStealthDepositBytecode();
-# `out/` is gitignored and foundry isn't in the base image, so build on host before compose.
-if ! command -v forge >/dev/null 2>&1; then
-  curl -fsSL https://foundry.paradigm.xyz | bash
-  export PATH="/home/ubuntu/.foundry/bin:$PATH"
-  /home/ubuntu/.foundry/bin/foundryup
-fi
-export PATH="/home/ubuntu/.foundry/bin:$PATH"
-# forge needs lib/openzeppelin-contracts and lib/forge-std — both git
-# submodules. The kickoff `git clone` / `git fetch` doesn't init them.
-sudo -u ubuntu git -C "$REPO_PATH" submodule update --init --recursive -- \
-  packages/l1-bridge/lib/openzeppelin-contracts \
-  packages/l1-bridge/lib/forge-std
-( cd "$REPO_PATH/packages/l1-bridge" && forge build )
 
 compose() {
   # Base compose + dev-tier CloudWatch overlay (each container's stdout/stderr
@@ -171,8 +144,7 @@ compose() {
     --env-file "$REPO_PATH/iac/backend-compose/.env.dev" "$@"
 }
 
-# bridge-relayer migrates from its own app.ts.
-MIGRATE_SERVICES="ens-gateway email-registry"
+MIGRATE_SERVICES="email-registry"
 
 migrate_for() {
   for svc in "$@"; do

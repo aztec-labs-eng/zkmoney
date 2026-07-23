@@ -20,6 +20,8 @@ struct ReceiveDetailSheet: View {
     /// The connected wallet address funds are received from (display-truncated).
     let fromAddress: String
     let dateText: String
+    /// Formatted deposit fee, e.g. "$0.25"; "Free" when the fee is unknown.
+    var feeText: String = "Free"
     let estimatedTime: String
     let currency: String
     let networkName: String
@@ -99,7 +101,7 @@ struct ReceiveDetailSheet: View {
                 Text(dateText).font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
             }
             row(label: "Fees") {
-                Text("Free").font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
+                Text(feeText).font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
             }
             row(label: "Estimated time") {
                 Text(estimatedTime).font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
@@ -144,7 +146,7 @@ struct ReceiveDetailSheet: View {
         VStack(spacing: 20) {
             row(label: "Token") {
                 HStack(spacing: 6) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
+                    Image("bold-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
                     Text(currency).font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
                 }
             }
@@ -190,11 +192,11 @@ struct ReceiveDetailSheet: View {
                 status: "pending",
                 statusRemaining: "3 minutes...",
                 amount: "$100",
-                fromAddress: "0x4a88F2(...)0E3d6A9f",
+                fromAddress: "0x4a88F2...0E3d6A9f",
                 dateText: "Today, 14:32",
-                estimatedTime: "~15 minutes",
-                currency: "USDC",
-                networkName: "Ethereum (ERC20)"
+                estimatedTime: "3 mins",
+                currency: "BOLD",
+                networkName: "Ethereum"
             )
             .background(AppTheme.sheetSurface)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -214,11 +216,11 @@ struct ReceiveDetailSheet: View {
                 status: "completed",
                 statusRemaining: "",
                 amount: "$100",
-                fromAddress: "0x4a88F2(...)0E3d6A9f",
+                fromAddress: "0x4a88F2...0E3d6A9f",
                 dateText: "Today, 14:32",
-                estimatedTime: "~15 minutes",
-                currency: "USDC",
-                networkName: "Ethereum (ERC20)"
+                estimatedTime: "3 mins",
+                currency: "BOLD",
+                networkName: "Ethereum"
             )
             .background(AppTheme.sheetSurface)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))

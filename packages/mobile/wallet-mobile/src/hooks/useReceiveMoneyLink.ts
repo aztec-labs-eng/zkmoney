@@ -1,7 +1,7 @@
 /**
- * useReceiveMoneyLink — owns the "Receive money via link" flow:
+ * useReceiveMoneyLink — owns the "Request money by paylink" flow:
  * a link that lets ANYONE pay the current user's @tag,
- * with an OPTIONAL amount/note and a 7/15/30/60-day expiry.
+ * with an OPTIONAL amount/note and a preset or custom day-count expiry.
  *
  * SCOPE (requester-side UI only — see DESIGN.md §3.4): "Create link" generates a
  * REPRESENTATIVE shareable link string CLIENT-SIDE. It does NOT write to the
@@ -17,8 +17,32 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
+import { encodeRequestInline, parseEscrowAmount, useAztecContext } from "@obsidion/front-core"
+
+import { FORCE_TEST_EXPIRY_OPTION, PAYLINK_TEST_EXPIRY_SECONDS } from "../config"
+import { RequestStorage } from "../utils/requestStorage"
+import { TOKEN_DECIMALS } from "../wallet/config"
+import { logger } from "@/utils/logger"
 
 export type ReceiveLinkStep = "form" | "result"
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000
+const MS_PER_HOUR = 60 * 60 * 1000
+const MS_PER_MIN = 60 * 1000
+
+/** "3 days" / "5 hours" / "5 mins" — coarsest unit that fits, singular below 2. */
+function formatExpiryDuration(ms: number): string {
+  if (ms >= MS_PER_DAY) {
+    const days = Math.round(ms / MS_PER_DAY)
+    return `${days} ${days === 1 ? "day" : "days"}`
+  }
+  if (ms >= MS_PER_HOUR) {
+    const hours = Math.round(ms / MS_PER_HOUR)
+    return `${hours} ${hours === 1 ? "hour" : "hours"}`
+  }
+  const mins = Math.max(1, Math.round(ms / MS_PER_MIN))
+  return `${mins} ${mins === 1 ? "min" : "mins"}`
+}
 
 interface UseReceiveMoneyLinkArgs {
   /** Current wallet tag (bare, no @) — becomes "<tag>.zk.money". */
@@ -29,18 +53,8 @@ interface UseReceiveMoneyLinkArgs {
   onClose: () => void
 }
 
-/** Unambiguous base-58-ish alphabet (no 0/O/1/l/I) for the stub link id. */
-const LINK_ID_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
-
-function randomLinkId(length = 8): string {
-  let out = ""
-  for (let i = 0; i < length; i++) {
-    out += LINK_ID_ALPHABET[Math.floor(Math.random() * LINK_ID_ALPHABET.length)]
-  }
-  return out
-}
-
 export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMoneyLinkArgs) {
+  const { rollupAddress } = useAztecContext()
   const onCloseRef = useRef(onClose)
   useEffect(() => {
     onCloseRef.current = onClose
@@ -70,17 +84,80 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
     (event: { nativeEvent: { amount: string; note: string; expirationDays: number } }) => {
       // Capture synchronously — the synthetic native event is recycled.
       const { amount, note: noteValue, expirationDays } = event.nativeEvent
-      const tag = userTag || "you"
-      const id = randomLinkId()
-      setLinkUrl(`https://${tag}.zk.money/${id}`)
-      setLinkDisplay(`${tag}.zk.money/(...)`)
-      const parsed = parseFloat(amount)
-      setAmountLabel(Number.isFinite(parsed) && parsed > 0 ? `$${amount}` : "Any amount")
-      setNote(noteValue ?? "")
-      setExpiryLabel(`${expirationDays} days`)
+      // 0 days is the bridge sentinel for the dev-only ~5-min test expiry.
+      const isTestExpiry = (__DEV__ || FORCE_TEST_EXPIRY_OPTION) && expirationDays === 0
+      const durationMs = isTestExpiry
+        ? PAYLINK_TEST_EXPIRY_SECONDS * 1000
+        : expirationDays * MS_PER_DAY
+      // parseEscrowAmount accepts a comma decimal separator and keeps atomic
+      // units exact at 18 dp. A blank / non-positive amount mints an "any amount"
+      // link (amountAtomic 0); a non-empty amount it rejects fails the mint
+      // rather than silently minting a wrong value.
+      let human = 0
+      let amountAtomic = "0"
+      if (amount.trim()) {
+        try {
+          const escrow = parseEscrowAmount(amount, TOKEN_DECIMALS)
+          if (escrow.human > 0) {
+            human = escrow.human
+            amountAtomic = escrow.atomic.toString()
+          }
+        } catch {
+          logger.warn("[ReceiveMoneyLink] invalid amount — cannot mint link:", amount)
+          return
+        }
+      }
+      const hasAmount = human > 0
+      const expiresAt = Date.now() + durationMs
+      const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      const note = noteValue?.trim() || undefined
+
+      // The fragment must carry a network id; bail rather than mint a link that
+      // can't be decoded (the account/node context is normally hydrated here).
+      if (!rollupAddress) {
+        logger.warn("[ReceiveMoneyLink] no rollup id yet — cannot mint request link")
+        return
+      }
+
+      // Self-contained request: everything the payer needs rides in the fragment
+      // (no server, no persistence backend — mirrors the paylink posture).
+      const fragment = encodeRequestInline({
+        requestId,
+        requesterTag: userTag,
+        amountAtomic: BigInt(amountAtomic),
+        tokenDecimals: TOKEN_DECIMALS,
+        tokenSymbol: "BOLD",
+        note,
+        expiresAt,
+        networkId: rollupAddress,
+      })
+
+      // Persist an outgoing `kind:"link"` row keyed by the same `requestId` — the
+      // join key the `request-fulfilled` signal flips when the link is paid.
+      void RequestStorage.add({
+        id: requestId,
+        contactTag: "",
+        amount: human,
+        asset: "BOLD",
+        direction: "outgoing",
+        status: "pending",
+        createdAt: Date.now(),
+        kind: "link",
+        amountAtomic,
+        tokenDecimals: TOKEN_DECIMALS,
+        note,
+        expiresAt,
+        networkId: rollupAddress,
+      }).catch((err) => logger.warn("[ReceiveMoneyLink] persist link request failed:", err))
+
+      setLinkUrl(`https://paylink.zk.money/request#${fragment}`)
+      setLinkDisplay("paylink.zk.money/request")
+      setAmountLabel(hasAmount ? `$${human}` : "Any amount")
+      setNote(note ?? "")
+      setExpiryLabel(formatExpiryDuration(durationMs))
       setStep("result")
     },
-    [userTag],
+    [userTag, rollupAddress],
   )
 
   // Nav back: result → form (edit & regenerate); form → close the flow.
@@ -97,7 +174,7 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
     try {
       await Clipboard.setStringAsync(linkUrl)
     } catch (err) {
-      console.warn("[ReceiveMoneyLink] Clipboard copy failed:", err)
+      logger.warn("[ReceiveMoneyLink] Clipboard copy failed:", err)
     }
   }, [linkUrl])
 
@@ -106,7 +183,7 @@ export function useReceiveMoneyLink({ userTag, visible, onClose }: UseReceiveMon
     try {
       await Share.share({ message: linkUrl })
     } catch (err) {
-      console.warn("[ReceiveMoneyLink] Share failed:", err)
+      logger.warn("[ReceiveMoneyLink] Share failed:", err)
     }
   }, [linkUrl])
 

@@ -16,10 +16,7 @@
  * receiver-side-only.
  */
 
-import type {
-  OffchainTransferEnvelope,
-  TransferEventClaimsEnvelope,
-} from "../../../xmtp/receiverTypes"
+import type { TransferEventClaimsEnvelope } from "../../../xmtp/receiverTypes"
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -62,8 +59,6 @@ export interface PendingReceiveHintRecord {
   accountAddress: string
   networkId: string
 
-  /** XMTP envelope as received; carries the sender's `blockNumber` hint. */
-  hintPayload: OffchainTransferEnvelope
   /** Verifier claims resolved at receive time (sender L2 addr, amount, etc.). */
   claims: TransferEventClaimsEnvelope
 
@@ -72,6 +67,10 @@ export interface PendingReceiveHintRecord {
   xmtpMessageId?: string
   memo?: string
 
+  /** Token contract address (hex). Sourced from the wire payload's
+   *  `content.token`. The poller uses this to resolve display
+   *  symbol/decimals when promoting the record to a verified row. */
+  tokenAddress: string
   tokenSymbol?: string
   tokenDecimals?: number
 
@@ -95,11 +94,11 @@ export interface UpsertHintInput {
   txHash: string
   accountAddress: string
   networkId: string
-  hintPayload: OffchainTransferEnvelope
   claims: TransferEventClaimsEnvelope
   senderTag: string
   xmtpMessageId?: string
   memo?: string
+  tokenAddress: string
   tokenSymbol?: string
   tokenDecimals?: number
   receivedAt: number

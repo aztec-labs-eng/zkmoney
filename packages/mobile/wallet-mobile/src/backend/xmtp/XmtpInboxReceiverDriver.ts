@@ -46,6 +46,7 @@ import {
   type PendingReceiveHintStore,
   type ReceiveInput,
   type ReceiveStatus,
+  type RequestReceiveStatus,
 } from "@obsidion/front-core"
 
 /**
@@ -110,7 +111,17 @@ export interface XmtpClientManagerLike {
    */
   getDmPeerAddress(conversation: Conversation<any>): Promise<string | null>
 }
-import { type AztecSendTransferContent } from "@obsidion/sdk"
+
+/**
+ * Structural surface the driver consumes from `RequestReceiver`. Same reasoning
+ * as `TransferReceiverLike` — a hand-rolled fake satisfies it and the real
+ * receiver does too because the method signature matches.
+ */
+export interface RequestReceiverLike {
+  process(input: { content: AztecPaymentRequestContent }): Promise<RequestReceiveStatus>
+}
+import { type AztecSendTransferContent, type AztecPaymentRequestContent } from "@obsidion/sdk"
+import { logger } from "@/utils/logger"
 
 const POLL_INTERVAL_MS = 5_000
 const VERIFIER_BUDGET_PER_CYCLE = 50
@@ -148,11 +159,17 @@ const CONSUMER_DEADLINE_MS = 5 * 60_000
 // `DecodedMessage.contentTypeId`. Matches the precedent in
 // useXmtpConversation.ts. Bumping the codec version requires updating
 // this string in both places.
-const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:1.1"
+const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:2.0"
 // Connect-back handshake content type. Mirrors the codec id
 // `ConnectBackContentTypeId` from `@obsidion/sdk`; hardcoded here for the same
 // reason as the transfer type id above (the RN SDK stamps a plain string).
 const CONNECT_BACK_TYPE_ID = "obsidion.xyz/connect-back:1.0"
+// Payment-request content type. Mirrors `AztecPaymentRequestContentTypeId` from
+// `@obsidion/sdk`; hardcoded here for the same reason as the ids above (the RN
+// SDK stamps a plain string). Payment-request messages are cheap (a local
+// storage write, no PXE / verifier), so they share the connect-back per-cycle
+// budget rather than the verifier budget.
+const PAYMENT_REQUEST_TYPE_ID = "obsidion.xyz/payment-request:1.0"
 
 export interface CurrentAccountInfo {
   tag: string
@@ -180,6 +197,12 @@ export interface XmtpInboxReceiverDriverOptions {
    * no processing). The mobile mount always supplies it.
    */
   connectBackReceiver?: ConnectBackReceiverLike
+  /**
+   * Payment-request handler. Optional — when omitted, payment-request messages
+   * are treated like any other non-transfer content (cursor advances, no
+   * processing). The mobile mount always supplies it.
+   */
+  requestReceiver?: RequestReceiverLike
   /**
    * This device's own XMTP (Ethereum-format) address, used to ignore
    * self-sent connect-backs. Optional; the receiver degrades gracefully when
@@ -1024,6 +1047,66 @@ export class XmtpInboxReceiverDriver {
         continue
       }
 
+      // Payment request (announce / fulfilled / declined). Dispatched before the
+      // transfer type check, sharing the cheap-message (connect-back) budget —
+      // processing is a local storage write, never a PXE / verifier call.
+      if (msg.contentTypeId === PAYMENT_REQUEST_TYPE_ID) {
+        if (!this.opts.requestReceiver) {
+          this.info("payment-request received but no receiver is wired", {
+            convId: shortenId(convId),
+            msgId: shortenId(msg.id),
+          })
+          advancedTo = msg.sentNs
+          continue
+        }
+
+        if (connectBackBudgetRemaining === 0) {
+          this.state.cursors[convId] = advancedTo
+          return {
+            budgetRemaining,
+            connectBackBudgetRemaining: 0,
+            exhaustedMidConversation: true,
+          }
+        }
+
+        let requestContent: AztecPaymentRequestContent
+        try {
+          requestContent = msg.content() as AztecPaymentRequestContent
+        } catch (err) {
+          this.warn("decoding payment-request failed", { convId, msgId: msg.id, err })
+          advancedTo = msg.sentNs
+          continue
+        }
+
+        connectBackBudgetRemaining -= 1
+
+        let requestResult: RequestReceiveStatus
+        try {
+          requestResult = await this.opts.requestReceiver.process({ content: requestContent })
+        } catch (err) {
+          // The receiver never throws; a throw is treated as deferred — hold
+          // the cursor and re-present next cycle.
+          this.warn("requestReceiver.process threw", { convId, msgId: msg.id, err })
+          this.state.cursors[convId] = advancedTo
+          return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
+        }
+
+        this.debug("payment-request result", {
+          convId: shortenId(convId),
+          msgId: shortenId(msg.id),
+          status: requestResult.status,
+        })
+
+        if (requestResult.status === "deferred") {
+          this.state.cursors[convId] = advancedTo
+          return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
+        }
+
+        // accepted | duplicate | ignored: terminal for this message; advance.
+        advancedTo = msg.sentNs
+        continue
+      }
+
       if (msg.contentTypeId !== AZTEC_SEND_TRANSFER_TYPE_ID) {
         // Non-transfer content (text, reaction, etc.) — advance cursor
         // and skip. No verifier budget consumed.
@@ -1156,19 +1239,19 @@ export class XmtpInboxReceiverDriver {
 
   private warn(...args: unknown[]): void {
     if (this.opts.logger) this.opts.logger.warn("[XmtpInboxReceiverDriver]", ...args)
-    else console.warn("[XmtpInboxReceiverDriver]", ...args)
+    else logger.warn("[XmtpInboxReceiverDriver]", ...args)
   }
 
   private info(...args: unknown[]): void {
     if (this.opts.logger) this.opts.logger.log("[XmtpInboxReceiverDriver]", ...args)
-    else console.log("[XmtpInboxReceiverDriver]", ...args)
+    else logger.log("[XmtpInboxReceiverDriver]", ...args)
   }
 
   /** No-op when `opts.debug` is false. */
   private debug(...args: unknown[]): void {
     if (!this.debugEnabled) return
     if (this.opts.logger) this.opts.logger.log("[XmtpInboxReceiverDriver]", ...args)
-    else console.log("[XmtpInboxReceiverDriver]", ...args)
+    else logger.log("[XmtpInboxReceiverDriver]", ...args)
   }
 }
 

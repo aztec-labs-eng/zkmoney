@@ -39,6 +39,15 @@ describe("deriveXmtpSigner", () => {
     expect(fromHex.address).toBe(fromBig.address)
   })
 
+  it("derives the same address from a field's 0x-hex and its bigint (registration↔client parity)", () => {
+    // Onboarding publishes the binding from `masterSecret.toString()` (0x-hex); the mobile XMTP
+    // client derives its inbox from `secret.toBigInt()`. These MUST agree or a sender resolves an
+    // address the recipient never listens on. Guards both the zero-padded and minimal-hex forms.
+    for (const secretHex of [`0x${"11".repeat(32)}`, "0x2a", `0x${"0".repeat(60)}dead`] as const) {
+      expect(deriveXmtpSigner(secretHex).address).toBe(deriveXmtpSigner(BigInt(secretHex)).address)
+    }
+  })
+
   it("uses a domain separator distinct from stealth keys", () => {
     // If the separator were reused, the derived scalar would collide with
     // the stealth spending/viewing keys. We assert the raw separator value

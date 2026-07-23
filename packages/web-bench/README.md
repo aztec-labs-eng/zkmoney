@@ -66,7 +66,7 @@ restart.
 1. **Create Account** — generates an Fr master secret + a platform passkey (WebAuthn
    P-256). Stores `{secretKeyHex, credentialId, pubkeyHex}` in `localStorage` under
    `web-bench:account:v1`. No tx yet.
-2. **Faucet (drip via bridge)** — calls `TokenBridgeService.dripToken("100")`. This is the
+2. **Faucet (drip via bridge)** — funds the account (≈100 units via the bridge faucet flow). This is the
    first on-chain tx for the account, so it also **deploys + initializes** the
    ObsidionAccount via `entrypoint_setup`. Slower than a steady-state transfer.
 3. **Transfer 1 USDC (BENCHMARK)** — `TokenService.sendToken(RECIPIENT, "1")`, private →

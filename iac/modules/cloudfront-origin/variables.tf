@@ -13,6 +13,12 @@ variable "origin_domain_name" {
   type        = string
 }
 
+variable "origin_read_timeout" {
+  description = "Seconds CloudFront waits for the origin response (origin response timeout). Default 30; values >60 require an AWS service-quota increase, max 180."
+  type        = number
+  default     = 30
+}
+
 variable "origin_path" {
   description = "Path prefix appended to every origin request. Use for API Gateway stages (e.g. \"/prod\"). Empty = root."
   type        = string

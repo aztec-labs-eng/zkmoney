@@ -53,6 +53,10 @@ describe("buildPaylinkHistoryDetail", () => {
   })
 
   it("sets paylinkStatus and the matching expirationStatus label", () => {
+    const unclaimed = buildPaylinkHistoryDetail(row(), "$1", "alice", undefined, 1500)
+    expect(unclaimed?.paylinkStatus).toBe("awaitingClaim")
+    expect(unclaimed?.expirationStatus).toBe("Unclaimed")
+
     const claimed = buildPaylinkHistoryDetail(row({ isClaimed: true }), "$1", "alice", undefined, 3000)
     expect(claimed?.paylinkStatus).toBe("claimed")
     expect(claimed?.expirationStatus).toBe("Claimed")

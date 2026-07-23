@@ -14,7 +14,7 @@ const BASE_NOTIFICATION: CreateAppNotificationInput = {
   domain: "bridge",
   sourceId: "bridge:deposit:0xabc:done",
   title: "Deposit complete",
-  description: "10 USDC arrived",
+  description: "10 BOLD arrived",
   timestampMs: 1_700_000_000_000,
   systemIcon: "checkmark.circle.fill",
   severity: "success",

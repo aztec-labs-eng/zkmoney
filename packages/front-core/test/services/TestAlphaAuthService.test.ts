@@ -430,7 +430,7 @@ describe("TestAlphaAuthService — clear() during in-flight work", () => {
   })
 
   it("clear() racing an in-flight MSK load does NOT resurrect cachedMSK", async () => {
-    // Codex MUST-FIX regression: previously the IIFE wrote cachedMSK
+    // Regression: previously the IIFE wrote cachedMSK
     // unconditionally after the await, so a clear() between in-flight
     // install and load resolution was undone by the post-await write.
     const { service, vault } = freshService()
@@ -483,7 +483,7 @@ describe("TestAlphaAuthService — clear() during in-flight work", () => {
   })
 
   it("getSecretKey returns a fresh Fr on each call (defensive copy)", async () => {
-    // Codex SHOULD-FIX regression: previously cached Fr directly. Upstream
+    // Regression: previously cached Fr directly. Upstream
     // Fr.value is publicly mutable and toBuffer() returns the backing array;
     // mutating one caller's Fr could poison every future cache hit.
     const { service, vault } = freshService()
@@ -552,7 +552,7 @@ describe("TestAlphaAuthService.recoverPasskey — partial-state recovery", () =>
   })
 
   it("F1: K256-present/MSK-missing mismatch leaves NO cached AlphaAuthProvider", async () => {
-    // Codex Stage 4 MUST-FIX: a previous-impl bug called getAuthProvider()
+    // A previous-impl bug called getAuthProvider()
     // before the mismatch check, which cached an EcdsaK256AlphaAuthProvider
     // even though account state was invalid. After the fix, recoverPasskey()
     // reads raw storage/vault BEFORE constructing any provider, so a

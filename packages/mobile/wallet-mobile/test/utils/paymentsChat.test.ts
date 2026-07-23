@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
-import type { DepositRecord, Transaction, WithdrawalRecord } from "@obsidion/front-core"
+import type { SIPADepositRecord, Transaction, WithdrawalRecord } from "@obsidion/front-core"
 import { QueueStatus } from "@obsidion/core/constants"
 import {
   buildChatMessages,
@@ -56,7 +56,7 @@ function request(overrides: Partial<PaymentRequest>): PaymentRequest {
     id: "req-1",
     contactTag: "maria",
     amount: 10,
-    asset: "USDC",
+    asset: "BOLD",
     direction: "outgoing",
     status: "pending",
     createdAt: 1_700_000_000_000,
@@ -64,18 +64,21 @@ function request(overrides: Partial<PaymentRequest>): PaymentRequest {
   }
 }
 
-function deposit(overrides: Partial<DepositRecord>): DepositRecord {
+function sipaDeposit(overrides: Partial<SIPADepositRecord>): SIPADepositRecord {
   return {
-    depositAddress: "0x0000000000000000000000000000000000000001",
-    l1TxHash: "0x0000000000000000000000000000000000000000000000000000000000000002",
+    sipaAddress: "0x00000000000000000000000000000000000000aa",
+    recipientL2Address: THEO_ADDRESS,
+    messageSecret: "0x01",
+    recipientHash: "0x02",
+    recoveryAddress: "0x0000000000000000000000000000000000000003",
     l1ChainId: 1,
     amount: "10",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     walletAddress: MARIA_ADDRESS,
-    phase: "done",
+    phase: "claimed",
     startTime: 1_700_000_000_000,
     ...overrides,
-  } as DepositRecord
+  } as SIPADepositRecord
 }
 
 function withdrawal(overrides: Partial<WithdrawalRecord>): WithdrawalRecord {
@@ -84,7 +87,7 @@ function withdrawal(overrides: Partial<WithdrawalRecord>): WithdrawalRecord {
     recipient: MARIA_ADDRESS,
     recipientProvenance: "deposit-attested",
     amount: "4",
-    tokenSymbol: "USDC",
+    tokenSymbol: "BOLD",
     phase: "done",
     startTime: 1_700_000_001_000,
     ...overrides,
@@ -132,7 +135,11 @@ describe("buildChatMessages", () => {
   })
 
   it("maps an outgoing pending request to request-out with formatted timeLabel (not 'Pending')", () => {
-    const r = request({ direction: "outgoing", amount: 12.5, createdAt: Date.UTC(2026, 1, 3, 11, 15) })
+    const r = request({
+      direction: "outgoing",
+      amount: 12.5,
+      createdAt: Date.UTC(2026, 1, 3, 11, 15),
+    })
     const result = buildChatMessages(maria, { requests: [r] })
     expect(result).toHaveLength(1)
     expect(result[0].role).toBe("request-out")
@@ -157,6 +164,44 @@ describe("buildChatMessages", () => {
     expect(roleById["r-declined"]).toBe("request-declined")
   })
 
+  it("hides a fulfilled outgoing request when its fulfilling transaction renders in the chat", () => {
+    // The requestee's payment arrives twice: as a `request-fulfilled` flip
+    // (fulfillmentTxHash) and as the transfer itself (same txHash). The
+    // transaction bubble takes precedence — the request row must not render.
+    const fulfilled = request({
+      id: "r-paid",
+      status: "fulfilled",
+      fulfillmentTxHash: "0xpay",
+      createdAt: 1000,
+    })
+    const payingTx = tokenTx({
+      action: "receive",
+      from: "maria",
+      senderL2Address: MARIA_ADDRESS,
+      txHash: "0xpay",
+      timestamp: 2000,
+    })
+    const result = buildChatMessages(maria, { transactions: [payingTx], requests: [fulfilled] })
+    expect(result).toHaveLength(1)
+    expect(result[0].id).toBe("0xpay")
+    expect(result[0].role).toBe("received-confirmed")
+  })
+
+  it("keeps the fulfilled request bubble when the fulfilling transaction is not in the chat", () => {
+    const fulfilled = request({
+      id: "r-paid-early",
+      status: "fulfilled",
+      fulfillmentTxHash: "0xnot-arrived",
+    })
+    const unrelatedTx = tokenTx({ action: "receive", from: MARIA_ADDRESS, txHash: "0xother" })
+    const result = buildChatMessages(maria, {
+      transactions: [unrelatedTx],
+      requests: [fulfilled],
+    })
+    expect(result.map((m) => m.id)).toContain("r-paid-early")
+    expect(result.find((m) => m.id === "r-paid-early")?.role).toBe("received-confirmed")
+  })
+
   it("filters out requests for a different contact tag (case-insensitive match)", () => {
     const forMaria = request({ id: "r-maria", contactTag: "MARIA" })
     const forTheo = request({ id: "r-theo", contactTag: "theo" })
@@ -166,7 +211,13 @@ describe("buildChatMessages", () => {
   })
 
   it("filters out transactions without a token field", () => {
-    const noToken = { timestamp: 1, status: "success", txHash: "0x", action: "send", to: MARIA_ADDRESS } as unknown as Transaction
+    const noToken = {
+      timestamp: 1,
+      status: "success",
+      txHash: "0x",
+      action: "send",
+      to: MARIA_ADDRESS,
+    } as unknown as Transaction
     const withToken = tokenTx({ action: "send", to: MARIA_ADDRESS })
     const result = buildChatMessages(maria, { transactions: [noToken, withToken] })
     expect(result).toHaveLength(1)
@@ -218,52 +269,24 @@ describe("buildChatMessages", () => {
   })
 
   it("uses txHash, then queueId, then timestamp string as message id", () => {
-    const withHash = tokenTx({ action: "send", to: MARIA_ADDRESS, txHash: "0xhash", timestamp: 1000 })
-    const withQueue = { ...tokenTx({ action: "send", to: MARIA_ADDRESS, txHash: "", timestamp: 2000 }), queueId: "queue-1" } as Transaction
-    const noHashOrQueue = tokenTx({ action: "send", to: MARIA_ADDRESS, txHash: "", timestamp: 3000 })
+    const withHash = tokenTx({
+      action: "send",
+      to: MARIA_ADDRESS,
+      txHash: "0xhash",
+      timestamp: 1000,
+    })
+    const withQueue = {
+      ...tokenTx({ action: "send", to: MARIA_ADDRESS, txHash: "", timestamp: 2000 }),
+      queueId: "queue-1",
+    } as Transaction
+    const noHashOrQueue = tokenTx({
+      action: "send",
+      to: MARIA_ADDRESS,
+      txHash: "",
+      timestamp: 3000,
+    })
     const result = buildChatMessages(maria, { transactions: [withHash, withQueue, noHashOrQueue] })
     expect(result.map((m) => m.id)).toEqual(["0xhash", "queue-1", "3000"])
-  })
-
-  it("maps L1 deposits and withdrawals into the shared contact chat", () => {
-    const result = buildChatMessages(l1Wallet, {
-      bridge: {
-        deposits: [deposit({ amount: "12.5", startTime: 1000 })],
-        withdrawals: [withdrawal({ amount: "3.25", startTime: 2000, l2TxHash: "0xwithdraw" })],
-      },
-    })
-
-    expect(result.map((m) => m.role)).toEqual(["received-confirmed", "sent-confirmed"])
-    expect(result.map((m) => m.amount)).toEqual(["+$12.50", "-$3.25"])
-    expect(result.map((m) => m.id)).toEqual([
-      "0x0000000000000000000000000000000000000001",
-      "0xwithdraw",
-    ])
-  })
-
-  it("marks in-flight L1 bridge records as pending", () => {
-    const result = buildChatMessages(l1Wallet, {
-      bridge: {
-        deposits: [deposit({ phase: "sweeping" })],
-        withdrawals: [withdrawal({ phase: "awaiting_proven" })],
-      },
-    })
-
-    expect(result.map((m) => m.role)).toEqual(["received-pending", "sent-pending"])
-    expect(result.map((m) => m.timeLabel)).toEqual(["Pending", "Pending"])
-  })
-
-  it("keeps failed L1 bridge records visible with failed transfer roles", () => {
-    const result = buildChatMessages(l1Wallet, {
-      bridge: {
-        deposits: [deposit({ phase: "failed", startTime: 1000 })],
-        withdrawals: [withdrawal({ phase: "failed", startTime: 2000 })],
-      },
-    })
-
-    expect(result.map((m) => m.role)).toEqual(["received-failed", "sent-failed"])
-    expect(result.map((m) => m.timeLabel)).toEqual(["Failed", "Failed"])
-    expect(result.find((m) => m.id === "withdraw-local")?.role).not.toBe("sent-confirmed")
   })
 
   it("maps failed L2 token transfers to failed transfer roles", () => {
@@ -311,47 +334,117 @@ describe("buildChatMessages", () => {
     ])
   })
 
-  it("filters L1 bridge chat by address and ignores payment requests", () => {
-    const result = buildChatMessages(
-      l1Wallet,
-      {
-        requests: [request({ id: "l1-request", contactTag: l1Wallet.tag })],
-        bridge: {
-          deposits: [
-            deposit({ depositAddress: "0x0000000000000000000000000000000000000001" }),
-            deposit({
-              depositAddress: "0x0000000000000000000000000000000000000002",
-              walletAddress: THEO_ADDRESS,
-            }),
-          ],
-          withdrawals: [
-            withdrawal({ localId: "for-maria" }),
-            withdrawal({ localId: "for-theo", recipient: THEO_ADDRESS }),
-          ],
-        },
-      },
-    )
-
-    expect(result.map((m) => m.id)).toEqual([
-      "0x0000000000000000000000000000000000000001",
-      "for-maria",
-    ])
-  })
-
-  it("hides awaiting_funds and expired deposits from the L1 thread", () => {
+  it("renders SIPA deposits in the sender-wallet thread with phase-true labels", () => {
     const result = buildChatMessages(l1Wallet, {
       bridge: {
-        deposits: [
-          deposit({ depositAddress: "0x0000000000000000000000000000000000000010", phase: "awaiting_funds" }),
-          deposit({ depositAddress: "0x0000000000000000000000000000000000000011", phase: "expired" }),
-          deposit({ depositAddress: "0x0000000000000000000000000000000000000012", phase: "sweeping" }),
+        sipaDeposits: [
+          // resolved = nothing observable yet — hidden like awaiting_funds
+          sipaDeposit({
+            sipaAddress: "0x00000000000000000000000000000000000000a0",
+            phase: "resolved",
+          }),
+          sipaDeposit({
+            sipaAddress: "0x00000000000000000000000000000000000000a1",
+            phase: "claimed",
+            amount: "12.5",
+            startTime: 1_700_000_000_000,
+          }),
+          sipaDeposit({
+            sipaAddress: "0x00000000000000000000000000000000000000a2",
+            phase: "recoverable",
+            startTime: 1_700_000_100_000,
+          }),
+          sipaDeposit({
+            sipaAddress: "0x00000000000000000000000000000000000000a3",
+            phase: "recovered",
+            startTime: 1_700_000_200_000,
+          }),
+          // other wallet's deposit — filtered out of this thread
+          sipaDeposit({
+            sipaAddress: "0x00000000000000000000000000000000000000a4",
+            phase: "claimed",
+            walletAddress: THEO_ADDRESS,
+          }),
         ],
       },
     })
 
-    expect(result.map((m) => m.id)).toEqual([
-      "0x0000000000000000000000000000000000000012",
+    expect(result).toEqual([
+      expect.objectContaining({
+        id: "0x00000000000000000000000000000000000000a1",
+        amount: "+$12.50",
+        role: "received-confirmed",
+      }),
+      expect.objectContaining({
+        id: "0x00000000000000000000000000000000000000a2",
+        role: "received-pending",
+        timeLabel: "Needs recovery",
+      }),
+      expect.objectContaining({
+        id: "0x00000000000000000000000000000000000000a3",
+        role: "received-confirmed",
+        timeLabel: "Recovered",
+      }),
     ])
+  })
+
+  it("shows the net (gross - fee) for a SIPA deposit with a persisted fee", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        sipaDeposits: [
+          sipaDeposit({
+            sipaAddress: "0x00000000000000000000000000000000000000b1",
+            phase: "funded",
+            amount: "100",
+            fee: "250000000000000000",
+          }),
+        ],
+      },
+    })
+    expect(result).toEqual([expect.objectContaining({ amount: "+$99.75" })])
+  })
+
+  it("maps a done L1 withdrawal into the recipient's contact chat as sent-confirmed", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        withdrawals: [withdrawal({ amount: "3.25", startTime: 2000, l2TxHash: "0xwithdraw" })],
+      },
+    })
+
+    expect(result.map((m) => m.role)).toEqual(["sent-confirmed"])
+    expect(result.map((m) => m.amount)).toEqual(["-$3.25"])
+    expect(result.map((m) => m.id)).toEqual(["0xwithdraw"])
+  })
+
+  it("marks an in-flight L1 withdrawal as pending", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: { withdrawals: [withdrawal({ phase: "awaiting_proven" })] },
+    })
+
+    expect(result.map((m) => m.role)).toEqual(["sent-pending"])
+    expect(result.map((m) => m.timeLabel)).toEqual(["Pending"])
+  })
+
+  it("keeps a failed L1 withdrawal visible with a failed transfer role", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: { withdrawals: [withdrawal({ phase: "failed", startTime: 2000 })] },
+    })
+
+    expect(result.map((m) => m.role)).toEqual(["sent-failed"])
+    expect(result.map((m) => m.timeLabel)).toEqual(["Failed"])
+  })
+
+  it("filters L1 withdrawals by recipient address", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        withdrawals: [
+          withdrawal({ localId: "for-maria" }),
+          withdrawal({ localId: "for-theo", recipient: THEO_ADDRESS }),
+        ],
+      },
+    })
+
+    expect(result.map((m) => m.id)).toEqual(["for-maria"])
   })
 })
 

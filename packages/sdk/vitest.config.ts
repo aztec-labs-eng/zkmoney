@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config"
 // Coverage gate.
 //
 // The SDK's substantive tests live under `test/` and require a running Aztec
-// sandbox (TokenBridgeService, PaylinkService, ObsidionWallet — all spin up
+// sandbox (TokenService, PaylinkService, ObsidionWallet — all spin up
 // PXE and execute real contract calls). Those are not part of the default
 // `pnpm test` run; they need infra. The `scripts/` directory holds the
 // sandbox-free unit tests (selector parity, hash helpers, etc.).
@@ -42,7 +42,7 @@ export default defineConfig({
     fileParallelism: false,
     server: {
       deps: {
-        inline: [/@zkpassport\/utils/, /@aztec\/accounts/],
+        inline: [/@aztec\/accounts/],
       },
     },
     onConsoleLog() {

@@ -5,39 +5,23 @@ This directory contains scripts for deploying Obsidion contracts to Aztec networ
 ## Quick Start
 
 ```bash
-# Full sandbox deployment (bridge + tokens + all contracts)
-pnpm run:deploy -n sandbox --version 0.9.0 --deployL1 --deployTokens
+# Deploy/configure local oxide sandbox contracts and manifest
+pnpm oxide:sandbox:deploy
+
+# Mint local L1 sandbox tokens and transfer them to a SIPA deposit address
+pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
 
 # Full testnet deployment
 export ADMIN_SECRET_KEY="0x..."
 export L1_PRIVATE_KEY="your-l1-private-key"
-pnpm run:deploy -n testnet --version 0.9.0
+pnpm run:deploy -n testnet --version 0.0.2
 
 # Partial deployment (specific contracts only)
-pnpm run:deploy -n sandbox --version 0.9.0 --includes oidcKeyRegistry
+pnpm run:deploy -n sandbox --version 0.0.2 --includes oidcKeyRegistry
 
 # Recompile paylink contracts after switching networks (no on-chain txs)
-pnpm run:deploy -n testnet --version 0.9.0 --recompilePaylinks
+pnpm run:deploy -n testnet --version 0.0.2 --recompilePaylinks
 ```
-
-## Fund a testnet address
-
-`pnpm fund:testnet <aztec-address> <amount-usdc>` funds an arbitrary Aztec testnet address with private asserted-token USDC over the L1 stealth-deposit path. It derives a one-off stealth deposit address from a per-run seed + nonce, asks the live `StealthDepositFactory` for the deployable CREATE2 address, mints the L1 shortfall to it (you must hold a registered oxide minter key), then POSTs `/sweep` to a bridge-relayer that owns the TEE-signed L2 claim. Sepolia/testnet only; the relayer defaults to loopback. Stealth deposit addresses are one-shot — pass `--nonce` to target a fresh address for the same recipient.
-
-```bash
-FUNDER_MINTER_PRIVATE_KEY="0x..." pnpm fund:testnet 0x<aztec-addr> 100
-```
-
-| Flag | Env | Description |
-| ---- | --- | ----------- |
-| — | `FUNDER_MINTER_PRIVATE_KEY` | **Required** — oxide token minter key (or `--funderPrivateKey`) |
-| `--relayerUrl <url>` | `RELAYER_URL` | Bridge-relayer URL (default `http://127.0.0.1:3457`) |
-| `--allowRemoteRelayer` | `ALLOW_REMOTE_RELAYER` | Permit a non-loopback HTTPS relayer |
-| `--relayerClientSecret <v>` | `EXPO_PUBLIC_RELAYER_CLIENT_SECRET` | `X-Obsidion-Client` header (required for a remote relayer) |
-| `--l1RpcUrl <url>` | `L1_RPC_URL_TESTNET` | Sepolia RPC URL |
-| `--nonce <int>` | — | Force a fresh stealth deposit address for the same recipient |
-| `--addressRegistryUrl <url>` | `ADDRESS_REGISTRY_URL` | Override the address registry |
-| `--yes`, `-y` | — | Skip the confirmation prompt |
 
 ## Network Defaults
 
@@ -47,11 +31,15 @@ When you select a network, URLs and chain IDs are automatically configured:
 | ------- | ---------------------------------- | ---------------------------------------- | ----------- |
 | sandbox | http://localhost:8080              | http://localhost:8545                    | 31337       |
 | testnet | https://v4.testnet.rpc.aztec-labs.com | https://eth-sepolia.g.alchemy.com/v2/... | 11155111    |
-| mainnet | TBD                                | TBD                                      | 1           |
+| mainnet | requires `--nodeUrl` (no default)  | requires `L1_RPC_URL_MAINNET` / `--l1RpcUrl` (no default) | 1           |
 
 You can override any of these with CLI options (e.g., `--nodeUrl`, `--l1RpcUrl`, `--l1ChainId`).
 
 ## Deployment Pipeline
+
+For real zkmoney-on-sandbox parity, oxide-owned contracts are deployed/configured by `pnpm oxide:sandbox:deploy`, which writes `address-registry/sandbox.json`, generated `.env.sandbox` files, registry fallback slots for older readers, and the local Oxide `Registry` resolver record that mobile uses before account-service registration. If all `OXIDE_SANDBOX_*` output env vars are already supplied, the command skips deployment and only writes config from those addresses. The normal `run:deploy` command is only for Obsidion-owned contracts/classes/paylinks and no longer deploys local L1/token infrastructure; on sandbox it uses Aztec's canonical SponsoredFPC only as the temporary deploy payer, while the `sponsorFPC` registry slot is still Obsidion's custom FPC artifact/deployment.
+
+For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the local `TestERC20` to the sandbox token-owner EOA, transfers it to the provided SIPA address, and verifies the amount is above the manifest's `depositFeeStore.depositFee(token)` floor. It uses the generated sandbox manifest to find the token/deposit-fee addresses, so no MetaMask custom network setup is required.
 
 The script runs these steps in order. Each step is skipped if its contracts are excluded or already
 deployed.
@@ -63,9 +51,6 @@ deployed.
 | D    | SponsorFPC     | Deploy our Sponsored FPC with fee juice bridging from L1                                   |
 | D2   | ObsidionFPC    | Deploy ObsidionFPC (admin authority + initial cert-chain trust)                            |
 | E    | Contracts      | Deploy oidcKeyRegistry, obsidionAccount, etc.                                                |
-| F0   | L1 Bridge      | `--deployL1`: on **sandbox**, deploy the full local L1 stack (MockERC20, TEEPortal, StealthDepositFactory) + mint test tokens; on **testnet+**, deploy ONLY the StealthDepositFactory — token/portal are oxide-deployed (env-registry manifest / sync-from-oxide) |
-| F    | Tokens         | **Sandbox-only.** Deploy the consolidated L2 bridge/token (assertedToken; display symbol "USDC") — fires on `--deployTokens`, `--tokens assertedToken`, or `--includes assertedToken`. Any token flag on testnet+ aborts the run |
-| F2   | Portal Init    | **Sandbox-only.** Link the locally-deployed L1 portal to the L2 bridge (oxide portals arrive pre-initialized) |
 | G    | Paylinks       | Patch Noir sources with assertedToken address, compile, register classes                   |
 
 ### `--recompilePaylinks` (offline mode)
@@ -75,7 +60,7 @@ Skips the entire pipeline above. Instead:
 1. Reads the assertedToken address from the registry for the target network
 2. Refreshes `ZKJWT_VKEY_HASH` in `@obsidion/core/constants` from the current zkJWT circuit
 3. Patches `TOKEN_ADDRESS` in `paylink_note/src/lib.nr` (affects all paylink flavors)
-4. Compiles all 4 paylink contracts (email, direct, twitter, zkp_name)
+4. Compiles the paylink contracts (email, direct)
 5. Regenerates the auto-gen section in `packages/core/src/constants/index.ts`
    (`EXPECTED_PAYLINK_CLASS_IDS` + `EXPECTED_TOKEN_CLASS_ID`); consumers in SDK
    and email-registry import from there
@@ -91,16 +76,11 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | `--includes`            | Comma-separated contracts to deploy                          | all                                        |
 | `--excludes`            | Comma-separated contracts to skip                            | none                                       |
 | `--force`               | Force redeploy even if exists                                | false                                      |
-| `--deployL1`            | Sandbox: full local L1 stack; testnet+: StealthDepositFactory only | false                                |
-| `--deployTokens`        | Deploy the consolidated L2 bridge/token (sandbox-only)       | false                                      |
-| `--tokens`              | Deploy specific tokens (only `assertedToken`; sandbox-only)  | -                                          |
 | `--nodeUrl`             | Aztec node URL                                               | per network                                |
 | `--l1RpcUrl`            | L1 RPC URL for fee bridging                                  | per network                                |
 | `--l1ChainId`           | L1 chain ID                                                  | per network                                |
 | `--adminSecretKey`      | Admin account secret key (hex)                               | from env                                   |
 | `--adminSalt`           | Salt for admin account derivation                            | Fr.ONE                                     |
-| `--portalAddress`       | L1 TokenPortal address for bridge constructor                | from registry                              |
-| `--depositorAddress`    | L1 address to receive minted test USDC + ETH                 | -                                          |
 | `--sponsoredFpcAddress` | Override Aztec's SponsoredFPC address for bootstrapping      | -                                          |
 | `--registryPath`        | Path to deployed-contracts.json                              | ./address-registry/deployed-contracts.json |
 | `--recompilePaylinks`   | Recompile paylink contracts offline (no on-chain txs)        | false                                      |
@@ -114,33 +94,46 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | `obsidionFPC`         | Obsidion FPC with sponsor-zk App Attest verification        |
 | `oidcKeyRegistry`     | OIDC key registry for email paylink JWT verification        |
 | `obsidionAccount`     | Obsidion account contract (class registration)              |
-| `assertedToken`       | Consolidated L2 bridge/token (display: USD Coin, "USDC", 6 decimals) |
 
 ## Environment Variables
 
 | Variable                       | Description                                        | Required                                     |
 | ------------------------------ | -------------------------------------------------- | -------------------------------------------- |
 | `ADMIN_SECRET_KEY`             | Secret key for admin account                       | On testnet (or generates new)                |
-| `L1_PRIVATE_KEY`               | L1 private key for fee bridging and L1 deployments | For testnet/mainnet                          |
+| `L1_PRIVATE_KEY`               | L1 private key for fee bridging                    | For testnet/mainnet                          |
+| `FPC_PASSWORD`                 | PasswordFPC secret (≤31 printable ASCII; baked immutably) | For testnet/mainnet (fresh PasswordFPC deploy) |
+| `NODE_URL_MAINNET`             | Aztec node URL (mainnet)                           | For mainnet (or `--nodeUrl`; no default)     |
+| `L1_RPC_URL_MAINNET`           | L1 RPC URL (mainnet)                               | For mainnet (or `--l1RpcUrl`; no default)    |
+| `L1_RPC_URL_TESTNET`           | L1 RPC URL (testnet)                               | Optional (falls back to public Sepolia)      |
 | `GOOGLE_CLIENT_ID`             | Google OAuth client ID                             | For oidcKeyRegistry                          |
 | `GOOGLE_CLIENT_ID_SANDBOX`     | Google OAuth client ID (sandbox override)          | Optional                                     |
 | `GOOGLE_CLIENT_ID_TESTNET`     | Google OAuth client ID (testnet override)          | Optional                                     |
+| `GOOGLE_CLIENT_ID_MAINNET`     | Google OAuth client ID (mainnet override)          | Optional                                     |
 | `APPLE_AUD`                    | Apple Sign-In audience                             | Default: xyz.obsidion.mobile                 |
 | `EMAIL_REGISTRY_URL`           | Email-registry URL (embedded in deployed contracts) | Default: https://registry.obsidion.xyz/email |
-| `DEPOSITOR_ADDRESS`            | L1 address to receive test tokens on sandbox       | Optional                                     |
-| `USE_HARDCODED_ARTIFACT`       | Use hardcoded artifacts in ContractService         | Optional                                     |
-| `USE_LOCAL_ARTIFACT_FOR_TOKEN` | Use local artifact for token contracts             | Optional                                     |
+| `EMAIL_REGISTRY_URL_MAINNET`   | Email-registry URL (mainnet override)              | Optional                                     |
+| `USE_HARDCODED_ARTIFACT`       | Use hardcoded artifacts in ContractService         | Default: true on mainnet, else false         |
+| `USE_LOCAL_ARTIFACT_FOR_TOKEN` | Use local artifact for token contracts             | Default: true on mainnet, else false         |
 
 ## Examples
 
 ### Full Sandbox Deployment (from scratch)
 
 ```bash
-# Start sandbox first
-aztec start --local-network
+# Start full-parity sandbox first
+anvil --odyssey --host 0.0.0.0 --port 8545 --chain-id 31337
+aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545
 
-# Deploy everything: L1 bridge, tokens, all L2 contracts
-pnpm run:deploy -n sandbox --version 0.9.0 --deployL1 --deployTokens
+# Deploy/configure local oxide contracts and generated env files
+pnpm oxide:sandbox:deploy
+
+# Deploy Obsidion's custom sponsorFPC registry entry for mobile boot parity
+GOOGLE_CLIENT_ID_SANDBOX=local-sandbox-google-client-id \
+EMAIL_REGISTRY_URL_SANDBOX=http://localhost:5010/email \
+pnpm run:deploy -n sandbox --version 0.0.2 --includes sponsorFPC
+
+# Fund a SIPA deposit address shown by the mobile app
+pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
 ```
 
 ### Testnet Deployment
@@ -150,17 +143,15 @@ export ADMIN_SECRET_KEY="0x..."
 export L1_PRIVATE_KEY="0x..."
 export GOOGLE_CLIENT_ID="..."
 
-pnpm run:deploy -n testnet --version 0.9.0
+pnpm run:deploy -n testnet --version 0.0.2
 ```
 
 ### Partial Deployment
 
 ```bash
 # Deploy only OIDC key registry (reuses existing FPC from registry)
-pnpm run:deploy -n testnet --version 0.9.0 --includes oidcKeyRegistry
+pnpm run:deploy -n testnet --version 0.0.2 --includes oidcKeyRegistry
 
-# Deploy all contracts except tokens
-pnpm run:deploy -n sandbox --version 0.9.0 --excludes assertedToken
 ```
 
 ### Switch Networks (recompile paylinks)
@@ -169,7 +160,7 @@ When switching between sandbox and testnet, paylink artifacts become stale becau
 assertedToken address. Recompile without needing a running node:
 
 ```bash
-pnpm run:deploy -n testnet --version 0.9.0 --recompilePaylinks
+pnpm run:deploy -n testnet --version 0.0.2 --recompilePaylinks
 ```
 
 ### Force Redeploy
@@ -178,16 +169,7 @@ Force redeploy specific contracts (even if already deployed). Note: `--force` do
 `sponsorFPC` because fee juice minting has limited supply per sandbox instance.
 
 ```bash
-pnpm run:deploy -n sandbox --version 0.9.0 --includes oidcKeyRegistry --force
-```
-
-### Deploy L1 Bridge + Tokens
-
-```bash
-# Deploy the StealthDepositFactory (L1 token/portal are oxide-owned; no local minting)
-pnpm run:deploy -n sandbox --version 0.9.0 \
-  --deployL1 --deployTokens \
-  --depositorAddress 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+pnpm run:deploy -n sandbox --version 0.0.2 --includes oidcKeyRegistry --force
 ```
 
 ## How It Works
@@ -218,7 +200,7 @@ Deployed addresses are saved to `address-registry/deployed-contracts.json`:
 
 ```json
 {
-  "0.9.0": {
+  "0.0.2": {
     "adminAccount": {
       "address": { Network.SANDBOX: "0x...", Network.TESTNET: "0x...", Network.MAINNET: "" },
       "artifactHash": "0x..."
@@ -255,7 +237,7 @@ Testnet/mainnet deployments require L1 configuration for fee bridging:
 
 ```bash
 export L1_PRIVATE_KEY="0x..."
-pnpm run:deploy -n testnet --version 0.9.0
+pnpm run:deploy -n testnet --version 0.0.2
 ```
 
 ### "GOOGLE_CLIENT_ID or EMAIL_REGISTRY_URL is not set"
@@ -277,7 +259,7 @@ network. Run a full deployment first, or manually add the address to `deployed-c
 If you need to redeploy an existing contract, use `--force`:
 
 ```bash
-pnpm run:deploy -n sandbox --version 0.9.0 --includes oidcKeyRegistry --force
+pnpm run:deploy -n sandbox --version 0.0.2 --includes oidcKeyRegistry --force
 ```
 
 ### Admin Key Warning

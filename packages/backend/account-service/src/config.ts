@@ -1,0 +1,283 @@
+/**
+ * account-service configuration.
+ *
+ * Env names follow oxide's `@oxide/account-service` reference (re-grounded
+ * 2026-06-29 against the sibling checkout, commit 88c223b) for the contract /
+ * key vars, plus the generic operational knobs the plan §6 specifies.
+ *
+ * `ENABLED_SERVICES` gates which sub-services mount (plan D3): "domain" for the
+ * standalone a2 path, "domain,paymaster,bundler" for the full gasless a1 path.
+ */
+
+import { SERVICE_PORTS } from "@obsidion/core/constants"
+import { isAllZeroHex } from "@obsidion/core/oxide"
+import type { Address, Hex } from "viem"
+
+export type SubService = "domain" | "paymaster" | "bundler"
+
+/** Per-op Tier-A ceilings on the client-controlled packed gas fields (plan §4.3). */
+export interface GasCaps {
+  maxVerificationGasLimit: bigint
+  maxCallGasLimit: bigint
+  maxPreVerificationGas: bigint
+  maxFeePerGas: bigint
+  maxPriorityFeePerGas: bigint
+}
+
+/**
+ * Operator funding monitor (plan §4.4, U7). Watches the two liveness-SPOF balances
+ * (paymaster EntryPoint deposit + bundler EOA) and alarms on breach. Thresholds are
+ * expressed as multiples of `perOpMaxCostWei` (how many more ops the float covers).
+ * Auto-topup defaults OFF — a leaked signer + auto-topup would amplify the loss to
+ * `float + dailyTopUpCap`, so the default deployment is alarm-only.
+ */
+export interface FundingConfig {
+  enabled: boolean
+  pollIntervalMs: number
+  warnOps: number
+  pageOps: number
+  criticalOps: number
+  autoTopUp: boolean
+  /** When auto-topup is on, refill back to this many ops of headroom. */
+  topUpToOps: number
+  /** Max wei the monitor may top up per UTC day (sized as max-tolerable-daily-loss). */
+  dailyTopUpCapWei: bigint
+}
+
+export interface AccountServiceConfig {
+  port: number
+  enabledServices: SubService[]
+  /** Skip App-Attest verification + rate limits (local harness / CI). */
+  IS_TEST_MODE: boolean
+  /** Emergency kill-switch (plan §4.7): every mutating handler 503s, no restart. */
+  freeze: boolean
+
+  /** L1 chain the Registry / OxideAccounts live on (EIP-712 domain chainId). */
+  chainId: bigint
+  /** Deployed Registry address (EIP-712 verifyingContract for NameClaim). */
+  registry: Address
+
+  /**
+   * domainOwner signer material. Exactly one of privateKey / kmsKeyArn when
+   * "domain" is enabled. Raw key is dev/IS_TEST_MODE only (plan D7/§4.7).
+   */
+  domainOwnerPrivateKey?: Hex
+  domainOwnerKmsKeyArn?: string
+
+  /** NameClaim validity window (deadline = now + this). Reference default 3600. */
+  domainValidityWindowSeconds: number
+
+  /** Reservation lease (plan U5): re-drive allowed once a reserved row's lease lapses. */
+  reservationLeaseSeconds: number
+  /** Max reserve attempts per (device, name) before giving up (plan U5). */
+  maxClaimAttempts: number
+
+  // ── a1 gasless stack (paymaster + bundler) — required only when enabled ──
+  /** L1 JSON-RPC endpoint for the paymaster/bundler clients. */
+  l1RpcUrl?: string
+  /** Deployed OxideAccountFactory (bundler bootstrap predicts/deploys through it). */
+  factory?: Address
+  /** Deployed stock OxidePaymaster the sponsor signs for. */
+  paymaster?: Address
+  /**
+   * Harness-only escape hatch: skip the bundler-allowlist startup preflight so the e2e can
+   * boot against a deliberately non-allowlisting paymaster. Never set by `loadConfig` —
+   * production always runs the preflight regardless of IS_TEST_MODE.
+   */
+  skipBundlerAllowlistPreflight?: boolean
+  /** Bundler EOA signer material (relays handleOps). Exactly one when "bundler" enabled. */
+  bundlerPrivateKey?: Hex
+  bundlerKmsKeyArn?: string
+  /** Paymaster sponsor signer material (EIP-191). Exactly one when "paymaster" enabled. */
+  paymasterSignerPrivateKey?: Hex
+  paymasterSignerKmsKeyArn?: string
+
+  /** Sponsorship validity window (validUntil = now + this). */
+  paymasterValidityWindowSeconds: number
+  /** Server-set paymaster verification/postOp gas (not caller-controlled). */
+  paymasterVerificationGasLimit: bigint
+  paymasterPostOpGasLimit: bigint
+
+  /** Tier-A per-op gas ceilings (measured on anvil at U5/U8, tightened from these). */
+  gasCaps: GasCaps
+  /** Conservative per-op max paymaster cost, basis of the U7 funding thresholds. */
+  perOpMaxCostWei: bigint
+  /** Per-device global signup quota (§4.2 Sybil backstop). */
+  signupQuotaPerDevice: number
+  /** Operator funding monitor (§4.4) — alarm-only by default. */
+  funding: FundingConfig
+}
+
+function parseEnabledServices(raw: string | undefined): SubService[] {
+  const valid: SubService[] = ["domain", "paymaster", "bundler"]
+  const list = (raw ?? "domain")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean) as SubService[]
+  for (const s of list) {
+    if (!valid.includes(s)) throw new Error(`ENABLED_SERVICES: unknown sub-service "${s}"`)
+  }
+  return list.length ? list : ["domain"]
+}
+
+function requireAddress(name: string, v: string | undefined): Address {
+  if (!v || !/^0x[0-9a-fA-F]{40}$/.test(v) || isAllZeroHex(v)) {
+    throw new Error(`${name} must be a non-zero 0x-prefixed 20-byte address (got "${v ?? ""}")`)
+  }
+  return v as Address
+}
+
+/**
+ * Operator keys are root keys (§4.7) — a raw private key in the environment is
+ * dev/test-only. Production uses a KMS arn; an explicit ALLOW_RAW_KEYS=true is the
+ * only non-test escape hatch (dev/anvil — a leaked Tier-A signer drains the
+ * deposit with no on-chain ceiling).
+ */
+function assertRawKeyAllowed(envName: string, privateKey: Hex | undefined, isTestMode: boolean): void {
+  if (privateKey && !isTestMode && process.env.ALLOW_RAW_KEYS !== "true") {
+    throw new Error(
+      `refusing a raw ${envName} outside IS_TEST_MODE — use a KMS key arn (plan §4.7), or set ` +
+        `ALLOW_RAW_KEYS=true for an explicit local override`,
+    )
+  }
+}
+
+/** Exactly one of a privateKey / kmsKeyArn pair must be set for an enabled signer. */
+function assertExactlyOneKey(label: string, privateKey: Hex | undefined, kmsKeyArn: string | undefined): void {
+  if (!!privateKey === !!kmsKeyArn) {
+    throw new Error(`exactly one of ${label} private key or KMS key arn must be set`)
+  }
+}
+
+/** Chains on which IS_TEST_MODE may run without an explicit override — local anvil/sandbox only. */
+const DEV_CHAIN_IDS = new Set<bigint>([31337n])
+
+/**
+ * IS_TEST_MODE makes the App-Attest gate a pass-through and disables rate limits —
+ * a local/CI affordance. On any real deployment that's a full auth bypass on a
+ * funded service, so this is fail-closed via an allowlist (not a public-chain
+ * denylist, which silently permits unlisted public chains): permit it only on a
+ * recognized local dev chain (anvil/sandbox 31337) AND with a non-deployed
+ * NODE_ENV (unset/test/development); refuse on every other chain or any deployed
+ * tier unless an explicit ALLOW_TEST_MODE=true override is set (mirrors the
+ * raw-key escape hatch above).
+ */
+function assertTestModeAllowed(chainId: bigint, isTestMode: boolean): void {
+  if (!isTestMode) return
+  if (process.env.ALLOW_TEST_MODE === "true") return
+  // The dev-chain allowlist is only fail-closed when chainId is EXPLICIT: OXIDE_ACCOUNT_CHAIN_ID
+  // defaults to 31337 (the sole allowlisted dev chain), so an operator who sets IS_TEST_MODE=true
+  // but forgets chainId would silently satisfy the allowlist and run the App-Attest bypass on a
+  // funded service. Require it explicitly under test mode.
+  if (!process.env.OXIDE_ACCOUNT_CHAIN_ID) {
+    throw new Error(
+      "refusing IS_TEST_MODE=true with OXIDE_ACCOUNT_CHAIN_ID unset — it defaults to the dev chain " +
+        "(31337) and would silently satisfy the test-mode allowlist, bypassing App-Attest. Set " +
+        "OXIDE_ACCOUNT_CHAIN_ID explicitly (or ALLOW_TEST_MODE=true to override).",
+    )
+  }
+  const nodeEnv = process.env.NODE_ENV
+  const deployedTier = !!nodeEnv && nodeEnv !== "test" && nodeEnv !== "development"
+  if (!DEV_CHAIN_IDS.has(chainId) || deployedTier) {
+    const reason = !DEV_CHAIN_IDS.has(chainId) ? `chainId ${chainId}` : `NODE_ENV=${nodeEnv}`
+    const allowed = [...DEV_CHAIN_IDS].map((c) => c.toString()).join(", ")
+    throw new Error(
+      `refusing IS_TEST_MODE=true on ${reason} — it disables App-Attest + rate limits (a full auth ` +
+        `bypass). IS_TEST_MODE is allowed only on a local dev chain (${allowed}) with NODE_ENV ` +
+        `unset/test/development; set ALLOW_TEST_MODE=true for a deliberate override.`,
+    )
+  }
+}
+
+export function loadConfig(): AccountServiceConfig {
+  const enabledServices = parseEnabledServices(process.env.ENABLED_SERVICES)
+  const IS_TEST_MODE = process.env.IS_TEST_MODE === "true"
+  const chainId = BigInt(process.env.OXIDE_ACCOUNT_CHAIN_ID ?? "31337")
+  assertTestModeAllowed(chainId, IS_TEST_MODE)
+
+  const domainOwnerPrivateKey = process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY as Hex | undefined
+  const domainOwnerKmsKeyArn = process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN
+  if (enabledServices.includes("domain")) {
+    assertExactlyOneKey("OXIDE_ACCOUNT_DOMAIN_OWNER", domainOwnerPrivateKey, domainOwnerKmsKeyArn)
+    assertRawKeyAllowed("OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY", domainOwnerPrivateKey, IS_TEST_MODE)
+  }
+
+  const bundlerPrivateKey = process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY as Hex | undefined
+  const bundlerKmsKeyArn = process.env.OXIDE_ACCOUNT_BUNDLER_KMS_KEY_ARN
+  const paymasterSignerPrivateKey = process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY as Hex | undefined
+  const paymasterSignerKmsKeyArn = process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN
+
+  let l1RpcUrl = process.env.OXIDE_ACCOUNT_L1_RPC_URL
+  let factory: Address | undefined
+  let paymaster: Address | undefined
+
+  if (enabledServices.includes("paymaster")) {
+    if (!l1RpcUrl) throw new Error("OXIDE_ACCOUNT_L1_RPC_URL is required when 'paymaster' is enabled")
+    assertExactlyOneKey("OXIDE_ACCOUNT_PAYMASTER_SIGNER", paymasterSignerPrivateKey, paymasterSignerKmsKeyArn)
+    assertRawKeyAllowed("OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY", paymasterSignerPrivateKey, IS_TEST_MODE)
+  }
+  if (enabledServices.includes("bundler")) {
+    if (!l1RpcUrl) throw new Error("OXIDE_ACCOUNT_L1_RPC_URL is required when 'bundler' is enabled")
+    factory = requireAddress("OXIDE_ACCOUNT_FACTORY", process.env.OXIDE_ACCOUNT_FACTORY)
+    assertExactlyOneKey("OXIDE_ACCOUNT_BUNDLER", bundlerPrivateKey, bundlerKmsKeyArn)
+    assertRawKeyAllowed("OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY", bundlerPrivateKey, IS_TEST_MODE)
+  }
+  // The paymaster address is needed by the paymaster sponsor AND by the bundler relay,
+  // which re-validates that a relayed op names our paymaster — load it for either.
+  if (enabledServices.includes("paymaster") || enabledServices.includes("bundler")) {
+    paymaster = requireAddress("OXIDE_ACCOUNT_PAYMASTER", process.env.OXIDE_ACCOUNT_PAYMASTER)
+  }
+
+  const gasCaps: GasCaps = {
+    maxVerificationGasLimit: BigInt(process.env.OXIDE_ACCOUNT_MAX_VERIFICATION_GAS_LIMIT ?? "500000"),
+    maxCallGasLimit: BigInt(process.env.OXIDE_ACCOUNT_MAX_CALL_GAS_LIMIT ?? "1000000"),
+    maxPreVerificationGas: BigInt(process.env.OXIDE_ACCOUNT_MAX_PRE_VERIFICATION_GAS ?? "500000"),
+    maxFeePerGas: BigInt(process.env.OXIDE_ACCOUNT_MAX_FEE_PER_GAS ?? "200000000000"),
+    maxPriorityFeePerGas: BigInt(process.env.OXIDE_ACCOUNT_MAX_PRIORITY_FEE_PER_GAS ?? "20000000000"),
+  }
+
+  return {
+    port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.accountService,
+    enabledServices,
+    IS_TEST_MODE,
+    freeze: process.env.FREEZE === "true",
+    chainId,
+    registry: requireAddress("OXIDE_ACCOUNT_REGISTRY", process.env.OXIDE_ACCOUNT_REGISTRY),
+    domainOwnerPrivateKey,
+    domainOwnerKmsKeyArn,
+    domainValidityWindowSeconds: parseInt(
+      process.env.OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS ?? "3600",
+      10,
+    ),
+    reservationLeaseSeconds: parseInt(process.env.ACCOUNT_RESERVATION_LEASE_SECONDS ?? "120", 10),
+    maxClaimAttempts: parseInt(process.env.ACCOUNT_MAX_CLAIM_ATTEMPTS ?? "5", 10),
+    l1RpcUrl,
+    factory,
+    paymaster,
+    bundlerPrivateKey,
+    bundlerKmsKeyArn,
+    paymasterSignerPrivateKey,
+    paymasterSignerKmsKeyArn,
+    paymasterValidityWindowSeconds: parseInt(
+      process.env.OXIDE_ACCOUNT_PAYMASTER_VALIDITY_WINDOW_SECONDS ?? "180",
+      10,
+    ),
+    paymasterVerificationGasLimit: BigInt(
+      process.env.OXIDE_ACCOUNT_PAYMASTER_VERIFICATION_GAS_LIMIT ?? "100000",
+    ),
+    paymasterPostOpGasLimit: BigInt(process.env.OXIDE_ACCOUNT_PAYMASTER_POSTOP_GAS_LIMIT ?? "50000"),
+    gasCaps,
+    perOpMaxCostWei: BigInt(process.env.OXIDE_ACCOUNT_PER_OP_MAX_COST_WEI ?? "430000000000000000"),
+    signupQuotaPerDevice: parseInt(process.env.OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE ?? "3", 10),
+    funding: {
+      enabled: process.env.OXIDE_ACCOUNT_FUNDING_MONITOR_ENABLED === "true",
+      pollIntervalMs: parseInt(process.env.OXIDE_ACCOUNT_FUNDING_POLL_INTERVAL_MS ?? "60000", 10),
+      warnOps: parseInt(process.env.OXIDE_ACCOUNT_FUNDING_WARN_OPS ?? "50", 10),
+      pageOps: parseInt(process.env.OXIDE_ACCOUNT_FUNDING_PAGE_OPS ?? "20", 10),
+      criticalOps: parseInt(process.env.OXIDE_ACCOUNT_FUNDING_CRITICAL_OPS ?? "5", 10),
+      autoTopUp: process.env.OXIDE_ACCOUNT_FUNDING_AUTO_TOPUP === "true",
+      topUpToOps: parseInt(process.env.OXIDE_ACCOUNT_FUNDING_TOPUP_TO_OPS ?? "50", 10),
+      dailyTopUpCapWei: BigInt(process.env.OXIDE_ACCOUNT_FUNDING_DAILY_TOPUP_CAP_WEI ?? "0"),
+    },
+  }
+}

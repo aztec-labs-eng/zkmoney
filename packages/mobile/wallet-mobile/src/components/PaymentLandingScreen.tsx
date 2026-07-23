@@ -17,20 +17,19 @@ import {
   useTransactions,
   useAssetContext,
   useTokenAction,
-  TagService,
+  RequestBroadcaster,
+  decodeRequestInline,
   normalizeTag,
   ContactStorage,
 } from "@obsidion/front-core"
-import { useLocalSearchParams, useRouter } from "expo-router"
-import { ENS_GATEWAY_URL } from "../config"
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router"
 import {
   NativeNewPaymentView,
-  NativeOnchainTransferSheetView,
   NativeAddContactSheetView,
-  NativePaymentLinkIntroSheetView,
   NativeContactsView,
   NativeContactDetailView,
   NativeContactAmountFlowView,
+  NativeRequestPayView,
   NativeTxDetailView,
   NativeQRView,
   type NativeContactPayload,
@@ -39,16 +38,13 @@ import {
 } from "../../modules/native-ui"
 import { qrPayloadDisplayLabel } from "../utils/qrPayload"
 import { useQRHandshakeShare } from "../hooks/useQRHandshakeShare"
+import { formatUnits } from "viem"
 import { useQRHandshakeScan } from "../hooks/useQRHandshakeScan"
 import { buildBridgeTxDetailDTO, enrichTxDetailWithContact } from "../platform/bridge"
 import { SendFundsLinkNative } from "./SendFundsLinkNative"
 import { ReceiveFromEthNative } from "./ReceiveFromEthNative"
 import { ReceiveMoneyLinkNative } from "./ReceiveMoneyLinkNative"
-import {
-  WithdrawFlowNative,
-  type WithdrawFlowHandle,
-  buildRecentWithdrawWallets,
-} from "./WithdrawFlow"
+import { WithdrawFlowNative, type WithdrawFlowHandle } from "./WithdrawFlow"
 import { useBottomSheet } from "../contexts/BottomSheetContext"
 import { usePaylinkClaim } from "../contexts/PaylinkClaimContext"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
@@ -64,19 +60,53 @@ import { useAddContactSheet } from "../hooks/useAddContactSheet"
 import { useInlineAddContact } from "../hooks/useInlineAddContact"
 import { usePaymentRequests } from "../hooks/usePaymentRequests"
 import { usePaymentFlow } from "../hooks/usePaymentFlow"
+import { useDeclineRequest } from "../hooks/useDeclineRequest"
+import { formatRequestDateLabel } from "../utils/requestRows"
+import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
+import { createXmtpSenderAdapter } from "../backend/xmtp/XmtpSenderAdapter"
+import { RequestStorage, type PaymentRequest } from "../utils/requestStorage"
 import { asyncStorageAdapter } from "../platform"
+import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
+import { deriveRecentWithdrawWallets } from "../wallet/recentWithdrawWallets"
 import { useRefundFlow } from "../refund/useRefundFlow"
 import { RefundProgressOverlay } from "../refund/RefundProgressOverlay"
 import {
-  DepositStorage,
-  type DepositRecord,
+  SIPADepositStore,
+  type SIPADepositRecord,
   WithdrawalStorage,
   type WithdrawalRecord,
   type Contact,
 } from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
-const paymentsDepositStore = DepositStorage.get(asyncStorageAdapter)
+const paymentsSipaStore = SIPADepositStore.get(asyncStorageAdapter)
 const paymentsWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
+
+/**
+ * In-flight RequestPay sheet state. The sheet is the unified accept surface for
+ * both intercepted fixed-amount request links (`source: "link"`) and stored
+ * incoming requests (`source: "stored"`); it renders its own
+ * review/sending/success/declined/error steps while `usePaymentFlow` drives the
+ * send underneath.
+ */
+interface ActiveRequestPay {
+  requestId: string
+  requesterTag: string
+  contact: SelectedContact
+  amount: string
+  amountLabel: string
+  dateLabel: string
+  note?: string
+  expiryLabel?: string
+  /** "declined" overrides the flow-derived step; null follows usePaymentFlow. */
+  localStep: "declined" | null
+  /** Where the decline signal goes: a stored row (id flip + signal) or a link packet (signal only). */
+  source: "stored" | "link"
+  /** "contactChat": opened from an incoming-request bubble — the contact chat
+   *  stays mounted beneath, so exit just drops the sheet instead of popping
+   *  navigation. */
+  origin?: "contactChat"
+}
 
 /**
  * Shared contact-picker landing screen, mounted as the root of both the
@@ -100,22 +130,22 @@ export interface PaymentLandingScreenProps {
 export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const { obsidionAccount } = useAccountContext()
   const { rollupAddress, obsidionWallet } = useAztecContext()
-  const { usdcAsset, totalBalanceUsd } = useBalance()
+  const { boldAsset, totalBalanceUsd, assetsLoaded } = useBalance()
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { refresh: refreshTransactions, transactions } = useTransactions(obsidionAccount)
-  const {
-    onDepositFlowStart,
-    onWithdrawFlowStart,
-    onWithdrawFlowStartForLinkedWallet,
-    setTabBarHidden,
-  } = useBottomSheet()
+  const { onWithdrawFlowStartForLinkedWallet, setTabBarHidden } = useBottomSheet()
   const { openClaimManual } = usePaylinkClaim()
   const router = useRouter()
   const contactsDirectory = useContactsDirectory()
   const { contactsJson } = contactsDirectory
 
-  const tagService = useMemo(() => new TagService(ENS_GATEWAY_URL), [])
+  // Signals a request declined back to the requester (the payer side). Same
+  // singleton access pattern as `usePaymentFlow`'s broadcasters.
+  const requestBroadcaster = useMemo(
+    () => new RequestBroadcaster(createXmtpSenderAdapter(XmtpClientManager.getInstance())),
+    [],
+  )
 
   const addContact = useCallback(
     async (name: string, address: string, _email?: string, _verified?: boolean, tag?: string) => {
@@ -131,9 +161,40 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   const getContacts = useCallback(() => ContactStorage.get().getEntries(), [])
 
+  // Resolve a bare tag on-chain and save it as an L2 contact if not already
+  // known. Mirrors the QR-scan handoff add below. No-op when the tag is
+  // unresolvable or already saved, so a failed resolve never blocks a payment.
+  const autoAddContactByTag = useCallback(
+    async (tag: string) => {
+      const bareTag = normalizeTag(tag) ?? tag
+      if (!bareTag) return
+      const existing = contactsDirectory.lookup(bareTag)
+      if (existing && existing.addressKind !== "ethereum-l1") return
+      try {
+        const result = await resolveTagViaRegistry(bareTag)
+        if (result.status !== "resolved") return
+        const response = await addContact(bareTag, result.l2Address, undefined, undefined, bareTag)
+        if (response.success) await contactsDirectory.refresh()
+      } catch (err) {
+        logger.warn("[payments] link auto-add contact failed", err)
+      }
+    },
+    [contactsDirectory, addContact],
+  )
+  // Latest `autoAddContactByTag` for the send callbacks (which fire outside
+  // render and must stay stable so `usePaymentFlow` isn't re-created on every
+  // contacts refresh).
+  const autoAddContactByTagRef = useRef(autoAddContactByTag)
+  useEffect(() => {
+    autoAddContactByTagRef.current = autoAddContactByTag
+  }, [autoAddContactByTag])
+  // Sender tag of an opened request link, staged when the link is armed and
+  // consumed once its fulfilling send confirms — auto-adds the requester as a
+  // contact. Cleared on abandonment (back / decline) so a later unrelated send
+  // never inherits it. Only set for links: the tag always rides in the packet.
+  const linkAutoAddTagRef = useRef<string | null>(null)
+
   const addContactSheet = useAddContactSheet({
-    rollupAddress,
-    tagService,
     addContact,
     getContacts,
     refreshContacts: contactsDirectory.refresh,
@@ -141,11 +202,18 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   // Inline add-contact pipeline used by NewPayment's "Add @<tag> as a new
   // contact" CTA — same resolve+save as `addContactSheet`, but no sheet:
-  // we run it on tap and jump straight into the new contact's chat on
-  // success. `addContactSheet` is still used by the full ContactsView page.
+  // we run it on tap and jump straight into the new contact's chat on success.
   const inlineAddContact = useInlineAddContact({
-    rollupAddress,
-    tagService,
+    addContact,
+    getContacts,
+    refreshContacts: contactsDirectory.refresh,
+  })
+
+  // Separate pipeline for the full Contacts page's search-driven resolve — the
+  // Contacts list resolves an unsaved @tag the same way NewPayment does. Kept
+  // independent from `inlineAddContact` so the two screens' resolve/save state
+  // never cross-talk (both native views are mounted at once).
+  const contactsInlineAdd = useInlineAddContact({
     addContact,
     getContacts,
     refreshContacts: contactsDirectory.refresh,
@@ -186,7 +254,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     try {
       await Share.share({ message: handshakeQr.payload })
     } catch (error) {
-      console.warn("[payments] qr-share failed", error)
+      logger.warn("[payments] qr-share failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -195,7 +263,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     try {
       await Clipboard.setStringAsync(handshakeQr.payload)
     } catch (error) {
-      console.warn("[payments] qr-copy failed", error)
+      logger.warn("[payments] qr-copy failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -209,7 +277,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     (payload: string) => {
       setQrVisible(false)
       void qrHandshake.scan(payload).catch((err) => {
-        console.warn("[payments] qr-scan failed", err)
+        logger.warn("[payments] qr-scan failed", err)
       })
     },
     [qrHandshake],
@@ -225,18 +293,46 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const [receiveEntry, setReceiveEntry] = useState(false)
   const [contactDetailVisible, setContactDetailVisible] = useOverlayVisibility()
   const [amountFlowVisible, setAmountFlowVisible] = useOverlayVisibility()
-  const [paymentLinkIntroVisible, setPaymentLinkIntroVisible] = useState(false)
   const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
   const [receiveEthVisible, setReceiveEthVisible] = useOverlayVisibility()
   const [receiveLinkVisible, setReceiveLinkVisible] = useOverlayVisibility()
-  const [onchainTransferVisible, setOnchainTransferVisible] = useState(false)
-  const [deposits, setDeposits] = useState<DepositRecord[]>(() => paymentsDepositStore.list())
+  // Tab blur discards the receive-link overlay so it reopens fresh.
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        if (receiveLinkVisible) setReceiveLinkVisible(false)
+      }
+    }, [receiveLinkVisible, setReceiveLinkVisible]),
+  )
+  const [sipaRecords, setSipaRecords] = useState<SIPADepositRecord[]>(() =>
+    paymentsSipaStore.list(),
+  )
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
     paymentsWithdrawalStore.list(),
   )
   const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
-  const onchainTransferHandoffRef = useRef(false)
   const { startRefund } = useRefundFlow()
+
+  // ─── RequestPay sheet ─────────────────────────────────────────────────────
+  const [activeRequestPay, setActiveRequestPay] = useState<ActiveRequestPay | null>(null)
+  // Read from the send pipeline's callbacks (fired outside React's render), so
+  // they always see the current sheet without re-subscribing.
+  const activeRequestPayRef = useRef<ActiveRequestPay | null>(null)
+  useEffect(() => {
+    activeRequestPayRef.current = activeRequestPay
+  }, [activeRequestPay])
+  // True only between the user finishing on the success screen and the sheet
+  // exiting. Lets `onSendComplete` tell its two firings apart: the hand-off one
+  // (at signature — keep the sheet up so its "Money sent!" step shows) from the
+  // onDone one (exit). See `handleRequestPayFinished`.
+  const requestPayFinishingRef = useRef(false)
+  // Assigned once `exitRequestPay` is defined (below); the send callbacks call
+  // it via this ref because they close over `onSendComplete`, declared earlier.
+  const exitRequestPayRef = useRef<() => void>(() => {})
+  // True once the active request-pay send reached hand-off: the tx is already
+  // submitted, so the error-step Retry must NOT re-send (a post-hand-off failure
+  // clears the send guards, letting a retried confirm mint a second transfer).
+  const requestPayReachedHandoffRef = useRef(false)
 
   // Keep tx-detail behind the confirm sheet; close only when refund is confirmed.
   const handleRefund = useCallback(() => {
@@ -272,19 +368,20 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   useEffect(() => {
     refreshL1WalletContacts().catch(console.warn)
-  }, [deposits, refreshL1WalletContacts])
+  }, [sipaRecords, refreshL1WalletContacts])
 
-  const visibleDeposits = useMemo(
-    () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
-    [deposits],
-  )
+  // Saved-recipient writes from the withdraw flow (edit-form save / named form
+  // submit) — refresh so the picker's "Recent" list updates immediately.
+  const handleRecentWalletsChanged = useCallback(() => {
+    refreshL1WalletContacts().catch(console.warn)
+  }, [refreshL1WalletContacts])
 
   const recentWithdrawWallets = useMemo(
-    () => buildRecentWithdrawWallets(l1WalletContacts, visibleDeposits),
-    [l1WalletContacts, visibleDeposits],
+    () => deriveRecentWithdrawWallets(l1WalletContacts, sipaRecords),
+    [l1WalletContacts, sipaRecords],
   )
 
-  const l2UsdcBalance = useMemo(() => {
+  const l2BoldBalance = useMemo(() => {
     const parsed = parseFloat(totalBalanceUsd)
     return Number.isFinite(parsed) ? parsed : 0
   }, [totalBalanceUsd])
@@ -293,26 +390,24 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     contactDetailVisible ||
       amountFlowVisible ||
       sendLinkVisible ||
-      paymentLinkIntroVisible ||
       receiveEthVisible ||
       receiveLinkVisible ||
-      onchainTransferVisible ||
       withdrawActive ||
-      qrVisible,
+      qrVisible ||
+      activeRequestPay !== null,
   )
 
   const paymentsOverlayHidesTabBar =
     contactDetailVisible ||
     amountFlowVisible ||
     sendLinkVisible ||
-    paymentLinkIntroVisible ||
     receiveEthVisible ||
     receiveLinkVisible ||
-    onchainTransferVisible ||
     withdrawActive ||
     addContactSheet.sheetProps.visible ||
     qrVisible ||
-    selectedTx !== null
+    selectedTx !== null ||
+    activeRequestPay !== null
 
   useEffect(() => {
     setTabBarHidden(paymentsOverlayHidesTabBar)
@@ -324,11 +419,11 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   useEffect(() => {
     let cancelled = false
-    void paymentsDepositStore.load().then(() => {
-      if (!cancelled) setDeposits(paymentsDepositStore.list())
+    void paymentsSipaStore.load().then(() => {
+      if (!cancelled) setSipaRecords(paymentsSipaStore.list())
     })
-    const unsubscribe = paymentsDepositStore.onListChanged((records) => {
-      if (!cancelled) setDeposits(records)
+    const unsubscribe = paymentsSipaStore.onListChanged((records) => {
+      if (!cancelled) setSipaRecords(records)
     })
     return () => {
       cancelled = true
@@ -360,11 +455,15 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     openContactId?: string
     openPaylink?: string
     openContacts?: string
+    openRequest?: string
+    openRequestId?: string
   }>()
   const openTagParam = searchParams.openTag
   const openContactIdParam = searchParams.openContactId
   const openPaylinkParam = searchParams.openPaylink
   const openContactsParam = searchParams.openContacts
+  const openRequestParam = searchParams.openRequest
+  const openRequestIdParam = searchParams.openRequestId
   // Guard against handling the same param twice (StrictMode double-invoke,
   // re-renders before the param clears, etc.).
   const handledOpenTagRef = useRef<string | null>(null)
@@ -404,9 +503,9 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         // Resolve on-chain. If the tag has been retired (no current
         // owner) we silently drop the scan — the user just sees the
         // scanner close with no chat opened.
-        const result = await tagService.resolveL2(bareTag, rollupAddress ?? "")
-        if ("retired" in result) {
-          console.warn("[payments] qr-scan: tag not found", bareTag)
+        const result = await resolveTagViaRegistry(bareTag)
+        if (result.status !== "resolved") {
+          logger.warn("[payments] qr-scan: tag not found", bareTag)
           return
         }
         const address = result.l2Address
@@ -419,7 +518,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         if (response.success) {
           await contactsDirectory.refresh()
         } else {
-          console.warn("[payments] qr-scan: addContact failed", response.errors)
+          logger.warn("[payments] qr-scan: addContact failed", response.errors)
         }
 
         setSelectedContact({
@@ -431,7 +530,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         })
         setContactDetailVisible(true)
       } catch (err) {
-        console.warn("[payments] qr-scan handoff failed", err)
+        logger.warn("[payments] qr-scan handoff failed", err)
       } finally {
         router.setParams({ openTag: undefined })
       }
@@ -442,8 +541,8 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openTagParam])
 
-  // Receive sheet → "Via payment link": opens the payment-link intro sheet
-  // (then SendFundsLinkNative). Navigated here as
+  // Add-funds sheet → "Via payment link": opens the send-side escrow create
+  // flow (SendFundsLinkNative) directly. Navigated here as
   // `/(tabs)/payments?openPaylink=1`; clear the param after handling.
   const handledOpenPaylinkRef = useRef(false)
   useEffect(() => {
@@ -453,7 +552,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     }
     if (handledOpenPaylinkRef.current) return
     handledOpenPaylinkRef.current = true
-    setPaymentLinkIntroVisible(true)
+    setSendLinkVisible(true)
     router.setParams({ openPaylink: undefined })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openPaylinkParam])
@@ -483,7 +582,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   // or L2) via the directory's `lookup` (matches by `c.id === id || c.tag === id`)
   // and open its chat. Distinct from the QR-handoff `openTag` flow above:
   // that flow accepts an arbitrary tag string and falls through to an
-  // on-chain `tagService.resolveL2` + auto-add when no saved contact
+  // on-chain `resolveTagViaRegistry` + auto-add when no saved contact
   // matches. Here the contact is known to exist (we built the contact
   // payload from it during tx-detail enrichment) so the fallback is just
   // a no-op + param clear.
@@ -537,21 +636,43 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         buildChatMessages(selectedContact, {
           transactions,
           requests,
-          bridge: { deposits, withdrawals },
+          bridge: { sipaDeposits: sipaRecords, withdrawals },
           paylinks: [],
         }),
       ),
-    [selectedContact, transactions, requests, deposits, withdrawals],
+    [selectedContact, transactions, requests, sipaRecords, withdrawals],
   )
 
   // ─── Send / Request flow ────────────────────────────────────────────────
 
   const onSendComplete = useCallback(() => {
+    // Link-sourced send confirmed: auto-add the link sender as a contact. Runs
+    // for both the fixed-amount RequestPay sheet and the any-amount flow, ahead
+    // of the RequestPay early-return below. The ref self-clears, so the second
+    // firing on a request-pay send (hand-off then finish) is a no-op.
+    const autoAddTag = linkAutoAddTagRef.current
+    if (autoAddTag) {
+      linkAutoAddTagRef.current = null
+      void autoAddContactByTagRef.current(autoAddTag)
+    }
+    // RequestPay: the sheet renders its own sending/success steps, so the
+    // hand-off callback must NOT open the contact chat. `onSendComplete` fires
+    // twice for a request-pay send — once at the signature hand-off (flowStep
+    // "handed-off"), once from `onDone` at finish. Only the finish firing
+    // (marked via `requestPayFinishingRef`) exits; the hand-off firing keeps the
+    // sheet up so its "Money sent!" success step shows. Exiting here (rather than
+    // in `handleRequestPayFinished`) batches the state clear with `onDone`'s
+    // `setFlowStep("amount")`, so the re-arm effect can't re-fire on success.
+    if (activeRequestPayRef.current) {
+      if (requestPayFinishingRef.current) {
+        requestPayFinishingRef.current = false
+        exitRequestPayRef.current()
+      }
+      return
+    }
     // Close the amount-entry sheet but keep `selectedContact` so the user
     // lands back on `ContactDetail` for the same contact — they can see
-    // the new transaction appear in the chat history. Previously this
-    // also cleared `selectedContact` and hid `ContactDetail`, which
-    // bounced the user all the way back to the NewPayment root.
+    // the new transaction appear in the chat history.
     setAmountFlowVisible(false)
     setContactDetailVisible(true)
   }, [setAmountFlowVisible, setContactDetailVisible])
@@ -561,24 +682,161 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     setContactDetailVisible(true)
   }, [setAmountFlowVisible, setContactDetailVisible])
 
+  // Optimistic local flip when a send fulfils a request (payer side). The
+  // authoritative flip on the requester's device arrives via the XMTP signal.
+  const handleRequestFulfilledLocal = useCallback(
+    (requestId: string, txHash: string) => {
+      void RequestStorage.setStatusWithTxHash(requestId, "fulfilled", txHash)
+        .then(() => paymentRequests.refresh())
+        .catch((err) => logger.warn("[payments] local request-fulfilled flip failed", err))
+    },
+    [paymentRequests],
+  )
+
   const paymentFlow = usePaymentFlow({
     obsidionAccount,
-    usdcAsset,
+    boldAsset,
+    assetsLoaded,
     tokenService,
     sendToken,
     rollupAddress,
-    tagService,
     refreshTransactions,
     loadAssets,
     addOutgoingRequest: paymentRequests.addOutgoing,
     onSendComplete,
     onRequestComplete,
+    onRequestFulfilledLocal: handleRequestFulfilledLocal,
     senderTag: currentWalletIdentity.tag,
     // Off-chain Cancel surface. Without this prop,
     // `paymentFlow.cancel()` falls into the no-wallet fallback that just
     // clears UI state — proving keeps running and the proven tx submits.
     wallet: obsidionWallet,
   })
+
+  // ─── RequestPay sheet: step mapping, exit, re-arm, handlers ───────────────
+
+  const declineRequest = useDeclineRequest()
+
+  // The sheet renders its own steps. `localStep` ("declined") wins; otherwise it
+  // follows the send flow. Sends have no "success" flowStep — "handed-off" (at
+  // signature) is the terminal step, so it maps to the sheet's "success".
+  const requestPayStep = useMemo(() => {
+    if (!activeRequestPay) return "review"
+    if (activeRequestPay.localStep) return activeRequestPay.localStep
+    switch (paymentFlow.amountFlowProps.step) {
+      case "sending":
+        return "sending"
+      case "handed-off":
+      case "success":
+        return "success"
+      case "failed":
+        return "error"
+      default:
+        return "review" // confirm | amount
+    }
+  }, [activeRequestPay, paymentFlow.amountFlowProps.step])
+
+  const exitRequestPay = useCallback(() => {
+    const fromContactChat = activeRequestPayRef.current?.origin === "contactChat"
+    setActiveRequestPay(null)
+    // Abandoned (back / declined-finish) before a fulfilling send — drop the
+    // staged requester so a later unrelated send doesn't auto-add them.
+    linkAutoAddTagRef.current = null
+    requestPayReachedHandoffRef.current = false
+    // Chat-origin: the contact chat is still mounted beneath the sheet and no
+    // route params were involved — dropping the sheet lands back on it.
+    if (fromContactChat) return
+    router.setParams({ openRequest: undefined, openRequestId: undefined })
+    if (router.canGoBack()) router.back()
+  }, [router])
+  useEffect(() => {
+    exitRequestPayRef.current = exitRequestPay
+  }, [exitRequestPay])
+
+  // Latch hand-off for the active request-pay send (see the ref's doc).
+  useEffect(() => {
+    if (!activeRequestPay || activeRequestPay.localStep) return
+    const step = paymentFlow.amountFlowProps.step
+    if (step === "handed-off" || step === "success") {
+      requestPayReachedHandoffRef.current = true
+    }
+  }, [activeRequestPay, paymentFlow.amountFlowProps.step])
+
+  // Cancel-during-sending lands flowStep back on "amount"; re-arm the confirm
+  // (and its lazy prepare) so a second Send works from the same review sheet.
+  // startConfirm sets flowStep "confirm", so this can't retrigger. The
+  // `localStep` guard keeps it dormant while the declined step is showing, and
+  // the success exit batches its state clear with onDone's `setFlowStep("amount")`
+  // so this never fires on a completed send.
+  useEffect(() => {
+    if (!activeRequestPay || activeRequestPay.localStep) return
+    if (requestPayReachedHandoffRef.current) return
+    if (paymentFlow.amountFlowProps.step !== "amount") return
+    paymentFlow.startConfirm({
+      mode: "send",
+      contact: activeRequestPay.contact,
+      amount: activeRequestPay.amount,
+      fulfillsRequestId: activeRequestPay.requestId,
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRequestPay, paymentFlow.amountFlowProps.step])
+
+  const handleRequestPayBack = useCallback(() => {
+    if (requestPayStep !== "review" && requestPayStep !== "error") return
+    paymentFlow.amountFlowProps.onCancelConfirm()
+    exitRequestPay()
+  }, [requestPayStep, paymentFlow.amountFlowProps, exitRequestPay])
+
+  const handleRequestPayDecline = useCallback(() => {
+    const active = activeRequestPayRef.current
+    if (!active) return
+    paymentFlow.amountFlowProps.onCancelConfirm()
+    if (active.source === "stored") {
+      void declineRequest(active.requestId)
+    } else {
+      // Link packet — no local row; resolve the requester and signal directly.
+      void (async () => {
+        try {
+          const resolution = await resolveTagViaRegistry(active.requesterTag)
+          if (resolution.status !== "resolved" || !resolution.xmtpAddress) return
+          await requestBroadcaster.signalDeclined({
+            recipientXmtpAddress: resolution.xmtpAddress,
+            requestId: active.requestId,
+            networkId: rollupAddress ?? "",
+          })
+        } catch (err) {
+          logger.warn("[payments] link request-declined signal failed", err)
+        }
+      })()
+    }
+    setActiveRequestPay((prev) => (prev ? { ...prev, localStep: "declined" } : prev))
+  }, [paymentFlow.amountFlowProps, declineRequest, rollupAddress, requestBroadcaster])
+
+  // Post-hand-off the tx is already submitted — Retry must not re-send; exit
+  // and let the activity row track it.
+  const handleRequestPayRetry = useCallback(() => {
+    if (requestPayReachedHandoffRef.current) {
+      exitRequestPay()
+      return
+    }
+    paymentFlow.amountFlowProps.onRetry()
+  }, [exitRequestPay, paymentFlow.amountFlowProps])
+
+  const handleRequestPayFinished = useCallback(() => {
+    if (activeRequestPayRef.current?.localStep === "declined") {
+      exitRequestPay()
+      return
+    }
+    // Success finish. Mark finishing so `onDone`'s trailing `onSendComplete`
+    // exits the sheet (batched with its `setFlowStep("amount")`). If the
+    // housekeeping rejects before that firing, exit anyway.
+    requestPayFinishingRef.current = true
+    void paymentFlow.amountFlowProps.onDone().catch((err) => {
+      logger.warn("[payments] request-pay finish housekeeping failed", err)
+      requestPayFinishingRef.current = false
+      exitRequestPayRef.current()
+    })
+  }, [exitRequestPay, paymentFlow.amountFlowProps])
 
   // ─── Cross-hook glue handlers ────────────────────────────────────────────
 
@@ -648,6 +906,32 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     [inlineAddContact, setContactDetailVisible],
   )
 
+  // Contacts page counterparts. Same debounced resolve + inline add, but the
+  // add closes the Contacts list before opening the new contact's chat.
+  const handleContactsResolveTagRequest = useCallback(
+    (event: { nativeEvent: { tag: string } }) => {
+      void contactsInlineAdd.resolveTag(event.nativeEvent.tag)
+    },
+    [contactsInlineAdd],
+  )
+
+  const handleContactsAddContactTap = useCallback(
+    async (event: { nativeEvent: { tag: string } }) => {
+      const added = await contactsInlineAdd.saveResolvedTag(event.nativeEvent.tag)
+      if (!added) return
+      setContactsViewVisible(false)
+      setSelectedContact({
+        id: added.tag,
+        name: added.tag,
+        tag: added.tag,
+        address: added.address,
+        addressKind: "aztec-l2",
+      })
+      setContactDetailVisible(true)
+    },
+    [contactsInlineAdd, setContactDetailVisible],
+  )
+
   const handleStartFlow = useCallback(
     (mode: "send" | "request") => {
       if (!selectedContact) return
@@ -658,70 +942,210 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     [paymentFlow, selectedContact, setContactDetailVisible, setAmountFlowVisible],
   )
 
-  const handleAcceptRequest = useCallback(
-    async (event: { nativeEvent: { id: string } }) => {
-      const target = paymentRequests.findById(event.nativeEvent.id)
-      if (!target || !selectedContact) return
-      // Pre-fill the send flow with the requested amount and jump straight
-      // into the confirm step. The bubble's status stays `pending` until the
-      // send completes successfully (status update is wired in a follow-up
-      // when we know the tx-hash → request-id mapping).
+  // Open the RequestPay review sheet for a stored pending incoming request and
+  // stage the fulfilling send (startConfirm arms the lazy prepare, and
+  // `fulfillsRequestId` threads the join key so the fulfilling tx flips the row
+  // and signals the requester). Shared by the Home/rows `?openRequestId` entry
+  // and the contact-chat bubble tap.
+  const openStoredRequestPay = useCallback(
+    (row: PaymentRequest, contact: SelectedContact, origin?: "contactChat") => {
       paymentFlow.startConfirm({
         mode: "send",
-        contact: selectedContact,
-        amount: target.amount.toString(),
+        contact,
+        amount: String(row.amount),
+        fulfillsRequestId: row.id,
+      })
+      requestPayReachedHandoffRef.current = false
+      setActiveRequestPay({
+        requestId: row.id,
+        requesterTag: row.contactTag,
+        contact,
+        amount: String(row.amount),
+        amountLabel: `$${row.amount.toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`,
+        dateLabel: formatRequestDateLabel(row.createdAt, Date.now()),
+        note: row.note,
+        expiryLabel: row.expiresAt
+          ? `${Math.max(1, Math.ceil((row.expiresAt - Date.now()) / 86_400_000))} days`
+          : undefined,
+        localStep: null,
+        source: "stored",
+        origin,
+      })
+    },
+    [paymentFlow],
+  )
+
+  // Incoming-request bubble tap in the contact chat → the same RequestPay
+  // review sheet Home's request card routes to. The chat stays mounted beneath
+  // (origin "contactChat") so back/decline/finish land back on it. A row that
+  // raced to a terminal state or expired drops the tap silently.
+  const handleIncomingRequestTap = useCallback(
+    (event: { nativeEvent: { id: string } }) => {
+      const contact = selectedContact
+      if (!contact) return
+      void (async () => {
+        const row = await RequestStorage.findById(event.nativeEvent.id)
+        const expired = row?.expiresAt != null && Date.now() > row.expiresAt
+        if (!row || row.direction !== "incoming" || row.status !== "pending" || expired) return
+        openStoredRequestPay(row, contact, "contactChat")
+      })().catch((err) => console.warn("[payments] incoming-request tap failed", err))
+    },
+    [selectedContact, openStoredRequestPay],
+  )
+
+  // Shareable request-link fulfillment. A `…/request#<fragment>` deeplink routes
+  // here (via PaymentRequestClaimMount) with the decoded fragment as
+  // `openRequest`. Decode → build a synthetic contact for the requester's tag →
+  // fixed-amount requests open the RequestPay review sheet, any-amount requests
+  // open the amount-entry flow. The send path resolves the tag → L2 address
+  // fresh, so no saved contact is required. `fulfillsRequestId` threads the join
+  // key so the fulfilling tx signals the requester's link row.
+  const handledOpenRequestRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!openRequestParam) {
+      handledOpenRequestRef.current = null
+      return
+    }
+    if (handledOpenRequestRef.current === openRequestParam) return
+    // Wait for the network context before touching the link — the guard below and
+    // the tag resolution both need it. This effect re-runs when rollupAddress
+    // arrives, so a cold-open before hydration is deferred, not processed blind.
+    if (!rollupAddress) return
+    handledOpenRequestRef.current = openRequestParam
+
+    let packet
+    try {
+      packet = decodeRequestInline(openRequestParam)
+    } catch {
+      Alert.alert("Invalid request link", "This payment request link could not be read.")
+      router.setParams({ openRequest: undefined })
+      return
+    }
+
+    // Soft expiry — checked here at the UI, not in decode.
+    if (packet.expiresAt && Date.now() > packet.expiresAt) {
+      Alert.alert("Request expired", "This payment request link has expired.")
+      router.setParams({ openRequest: undefined })
+      return
+    }
+
+    // A link minted for another network scales its amount in that network's token
+    // decimals; rollupAddress is the same string the encoder stamps as networkId.
+    if (packet.networkId !== rollupAddress) {
+      Alert.alert("Wrong network", "This payment request is for a different network.")
+      router.setParams({ openRequest: undefined })
+      return
+    }
+
+    const contact: SelectedContact = {
+      id: packet.requesterTag,
+      name: packet.requesterTag,
+      tag: packet.requesterTag,
+      addressKind: "aztec-l2",
+    }
+    setSelectedContact(contact)
+    // Requester tag rides in the packet, so it's always known — stage it for
+    // the auto-add that fires when this link's fulfilling send confirms.
+    linkAutoAddTagRef.current = packet.requesterTag
+
+    // Scale by the link's own decimals — legacy (pre-v2) links omit them and were
+    // always 6-dp. formatUnits stays exact and never emits scientific notation,
+    // which the downstream amount parser can't read.
+    const amountStr = formatUnits(packet.amountAtomic, packet.tokenDecimals ?? 6)
+    if (packet.amountAtomic > 0n) {
+      // Fixed-amount link → open the RequestPay review sheet (startConfirm arms
+      // the lazy prepare gate). No stored row exists for a link, so a decline
+      // signals the requester directly (`source: "link"`).
+      const amountLabel = `$${Number(amountStr).toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`
+      paymentFlow.startConfirm({
+        mode: "send",
+        contact,
+        amount: amountStr,
+        fulfillsRequestId: packet.requestId,
+      })
+      requestPayReachedHandoffRef.current = false
+      setActiveRequestPay({
+        requestId: packet.requestId,
+        requesterTag: packet.requesterTag,
+        contact,
+        amount: amountStr,
+        amountLabel,
+        dateLabel: formatRequestDateLabel(Date.now(), Date.now()),
+        note: packet.note || undefined,
+        expiryLabel: packet.expiresAt
+          ? `${Math.max(1, Math.ceil((packet.expiresAt - Date.now()) / 86_400_000))} days`
+          : undefined,
+        localStep: null,
+        source: "link",
       })
       setContactDetailVisible(false)
-      setAmountFlowVisible(true)
-    },
-    [paymentFlow, paymentRequests, selectedContact, setContactDetailVisible, setAmountFlowVisible],
-  )
+      setAmountFlowVisible(false)
+      router.setParams({ openRequest: undefined })
+      return
+    }
+    // "Any amount" link — the payer types the amount in the existing flow.
+    paymentFlow.startAmount({ mode: "send", contact, fulfillsRequestId: packet.requestId })
+    setContactDetailVisible(false)
+    setAmountFlowVisible(true)
+    router.setParams({ openRequest: undefined })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequestParam, rollupAddress])
+
+  // Stored incoming request → RequestPay sheet. Task 5's Send actions (Home
+  // card, pending/activity rows) route here as `?openRequestId=<id>`. A row that
+  // raced to fulfilled/declined/expired elsewhere, or isn't a pending incoming
+  // request, silently drops the param.
+  const handledOpenRequestIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!openRequestIdParam) {
+      handledOpenRequestIdRef.current = null
+      return
+    }
+    if (handledOpenRequestIdRef.current === openRequestIdParam) return
+    handledOpenRequestIdRef.current = openRequestIdParam
+
+    void (async () => {
+      const row = await RequestStorage.findById(openRequestIdParam)
+      const expired = row?.expiresAt != null && Date.now() > row.expiresAt
+      if (!row || row.direction !== "incoming" || row.status !== "pending" || expired) {
+        router.setParams({ openRequestId: undefined })
+        return
+      }
+      const contact: SelectedContact = {
+        id: row.contactTag,
+        name: row.contactTag,
+        tag: row.contactTag,
+        addressKind: "aztec-l2",
+      }
+      setSelectedContact(contact)
+      openStoredRequestPay(row, contact)
+      setContactDetailVisible(false)
+      setAmountFlowVisible(false)
+      router.setParams({ openRequestId: undefined })
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequestIdParam])
 
   const handleAmountFlowBack = useCallback(() => {
     paymentFlow.cancel()
+    // Any-amount request link backed out before sending — drop the staged
+    // requester so a later unrelated send doesn't auto-add them.
+    linkAutoAddTagRef.current = null
     setAmountFlowVisible(false)
     setContactDetailVisible(true)
   }, [paymentFlow, setAmountFlowVisible, setContactDetailVisible])
 
-  const openOnchainTransferSheet = useCallback(() => {
-    setOnchainTransferVisible(true)
-    setTabBarHidden(true)
-  }, [setTabBarHidden])
-
-  const dismissOnchainTransferSheet = useCallback(() => {
-    setOnchainTransferVisible(false)
-    if (onchainTransferHandoffRef.current) {
-      onchainTransferHandoffRef.current = false
-      return
-    }
-    setTabBarHidden(false)
-  }, [setTabBarHidden])
-
-  const handleOnchainDeposit = useCallback(() => {
-    onchainTransferHandoffRef.current = true
-    setOnchainTransferVisible(false)
-    setTabBarHidden(false)
-    router.navigate("/(tabs)/")
-    requestAnimationFrame(() => onDepositFlowStart())
-  }, [onDepositFlowStart, router, setTabBarHidden])
-
-  const handleOnchainWithdraw = useCallback(() => {
-    onchainTransferHandoffRef.current = true
-    setOnchainTransferVisible(false)
-    setTabBarHidden(false)
-    router.navigate("/(tabs)/")
-    requestAnimationFrame(() => onWithdrawFlowStart())
-  }, [onWithdrawFlowStart, router, setTabBarHidden])
-
   const handleContactDeposit = useCallback(() => {
     if (selectedContact?.addressKind !== "ethereum-l1") return
-    // Open the redesigned "Receive from an Ethereum address" flow
-    // (ReceiveFromEthNative, mounted on this page) instead of the legacy Home
-    // deposit flow. Both reuse the same WalletConnect / stealth-address backend;
-    // routing here previously fell through to `onDepositFlowStart()` (the
-    // useDepositFlow handler on the Home tab), which surfaced the old deposit UI.
-    // The overlay-visibility effect hides the tab bar while `receiveEthVisible`,
-    // so no manual tab-bar/navigation handling is needed.
+    // Contact-scoped entry into the Receive-from-Ethereum flow (ReceiveFromEthNative,
+    // mounted on this page). The overlay-visibility effect hides the tab bar while
+    // `receiveEthVisible`, so no manual tab-bar handling is needed.
     setContactDetailVisible(false)
     setSelectedContact(null)
     setReceiveEthVisible(true)
@@ -762,7 +1186,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     const row = contactsDirectory.lookup(selectedContact.id)
     const address = selectedContact.address ?? row?.address
     if (!address) {
-      console.warn("[payments] delete contact: missing address for", selectedContact.id)
+      logger.warn("[payments] delete contact: missing address for", selectedContact.id)
       return
     }
     try {
@@ -773,7 +1197,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       })
       await contactsDirectory.refresh()
     } catch (err) {
-      console.warn("[payments] delete contact failed", err)
+      logger.warn("[payments] delete contact failed", err)
     } finally {
       setContactDetailVisible(false)
       setSelectedContact(null)
@@ -784,9 +1208,9 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
       const idLower = id.toLowerCase()
-      const deposit = deposits.find((d) => d.depositAddress.toLowerCase() === idLower)
+      const deposit = sipaRecords.find((d) => d.sipaAddress.toLowerCase() === idLower)
       if (deposit) {
-        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
+        const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: deposit })
         setSelectedTx(enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectory))
         return
       }
@@ -796,7 +1220,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         setSelectedTx(enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectory))
       }
     },
-    [deposits, withdrawals, contactsDirectory],
+    [sipaRecords, withdrawals, contactsDirectory],
   )
 
   // Fires when the user taps the contact-identity hero in the tx-detail
@@ -813,7 +1237,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {
     void Linking.openURL(event.nativeEvent.url).catch((err) => {
-      console.warn("[Payments] open explorer failed:", err)
+      logger.warn("[Payments] open explorer failed:", err)
     })
   }, [])
 
@@ -844,38 +1268,28 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
           const id = event.nativeEvent.id
           if (variant === "receive") {
             // Receive frame's "other ways to receive" cards.
-            if (id === "ethereum-address") {
-              // Open the dedicated Receive-from-Ethereum flow (the new Figma
-              // redesign), hosted by ReceiveFromEthNative on this page. It
-              // reuses the real WalletConnect / stealth-address backend; the
-              // legacy Home deposit flow is left untouched (additive scope).
-              setReceiveEthVisible(true)
-            } else if (id === "payment-link") {
+            if (id === "payment-link") {
               // Open the dedicated "Receive money via link" flow (the
               // requester-side payment-link redesign). NOT the send-side escrow
               // paylink intro sheet — that sheet is send-only ("Send payment").
               setReceiveLinkVisible(true)
+            } else if (id === "ethereum-address") {
+              // "From an Ethereum address" → the dedicated Receive-from-Ethereum
+              // flow hosted by ReceiveFromEthNative (address → picker → amount →
+              // detail). The legacy Home deposit flow is left untouched.
+              setReceiveEthVisible(true)
             }
             return
           }
           if (id === "payment-link") {
-            // Open the redesigned "Send money via link" escrow flow directly
-            // The legacy intro bottom-sheet
-            // (NativePaymentLinkIntroSheetView) is bypassed — the new design
-            // goes straight from the card to the create form — and is left as
-            // dead code (same pattern as the withdraw entry-routing fix).
+            // "Send money via link" opens the escrow create form directly.
             setSendLinkVisible(true)
           } else if (id === "onchain-transfer") {
-            // Send landing: "To an Ethereum address" goes straight to the
-            // withdraw recipient picker. The legacy
-            // Deposit/Withdraw chooser sheet (NativeOnchainTransferSheetView)
-            // is skipped — it's obsolete now that deposit lives on the Receive
-            // landing ("From an Ethereum address") and "To an Ethereum address"
-            // here is withdraw-only. `WithdrawFlowNative` is mounted in place on
-            // this screen (send variant), so open it directly via the ref — the
-            // push transitions match the other in-page flows and back returns to
-            // the Send landing, not Home. (Previously this routed to the Home
-            // tab, where the only withdraw mount lived, so back landed on Home.)
+            // "To an Ethereum address" opens the withdraw recipient picker.
+            // `WithdrawFlowNative` is mounted in place on this screen (send
+            // variant), so open it directly via the ref — the push transitions
+            // match the other in-page flows and back returns to the Send
+            // landing, not Home.
             withdrawRef.current?.openSendToL1()
           } else if (id === "claim-paylink") {
             // The claim sheet now lives at the root (PaylinkClaimMount) so it
@@ -883,15 +1297,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
             openClaimManual()
           }
         }}
-      />
-
-      <NativeOnchainTransferSheetView
-        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
-        pointerEvents={onchainTransferVisible ? "auto" : "none"}
-        visible={onchainTransferVisible}
-        onDismiss={dismissOnchainTransferSheet}
-        onDepositTap={handleOnchainDeposit}
-        onWithdrawTap={handleOnchainWithdraw}
       />
 
       <NativeContactsView
@@ -912,7 +1317,12 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
           setContactsViewVisible(false)
           handleContactTap(event)
         }}
-        onAddContactTap={() => addContactSheet.open()}
+        onResolveTagRequest={handleContactsResolveTagRequest}
+        onAddContactTap={handleContactsAddContactTap}
+        resolvedTag={contactsInlineAdd.lastResolved?.tag ?? ""}
+        resolveStatus={contactsInlineAdd.lastResolved?.status}
+        isSavingContact={contactsInlineAdd.isSaving}
+        saveErrorMessage={contactsInlineAdd.saveError}
         onShowMyCode={() => setQrVisible(true)}
       />
 
@@ -962,17 +1372,6 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         {...addContactSheet.sheetProps}
       />
 
-      <NativePaymentLinkIntroSheetView
-        style={[StyleSheet.absoluteFill, { zIndex: 2 }]}
-        pointerEvents={paymentLinkIntroVisible ? "auto" : "none"}
-        visible={paymentLinkIntroVisible}
-        onDismiss={() => setPaymentLinkIntroVisible(false)}
-        onSendPayment={() => {
-          setPaymentLinkIntroVisible(false)
-          setSendLinkVisible(true)
-        }}
-      />
-
       <NativeContactDetailView
         style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
         pointerEvents={contactDetailVisible ? "auto" : "none"}
@@ -1002,8 +1401,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
           // tx-detail (the existing on-chain replacement-cancel surface).
           paymentFlow.cancel()
         }}
-        onAcceptRequest={handleAcceptRequest}
-        onDeclineRequest={paymentRequests.decline}
+        onIncomingRequestTap={handleIncomingRequestTap}
         onBridgeTxTap={handleBridgeTxTap}
         onDeleteContact={handleDeleteContact}
         onSeeAllTransactions={() => router.navigate("/activity")}
@@ -1021,6 +1419,26 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         {...paymentFlow.amountFlowProps}
       />
 
+      <NativeRequestPayView
+        style={[StyleSheet.absoluteFill, { zIndex: 3 }]}
+        pointerEvents={activeRequestPay ? "auto" : "none"}
+        visible={!!activeRequestPay}
+        step={requestPayStep}
+        requesterTag={activeRequestPay?.requesterTag ?? ""}
+        amountLabel={activeRequestPay?.amountLabel ?? ""}
+        dateLabel={activeRequestPay?.dateLabel ?? ""}
+        note={activeRequestPay?.note ?? ""}
+        expiryLabel={activeRequestPay?.expiryLabel ?? ""}
+        errorMessage={paymentFlow.amountFlowProps.errorMessage}
+        signing={paymentFlow.amountFlowProps.signing}
+        onBack={handleRequestPayBack}
+        onSendTap={paymentFlow.amountFlowProps.onConfirmTap}
+        onDeclineTap={handleRequestPayDecline}
+        onCancelSending={paymentFlow.amountFlowProps.onRequestLocalCancel}
+        onRetry={handleRequestPayRetry}
+        onFinished={handleRequestPayFinished}
+      />
+
       <SendFundsLinkNative
         visible={sendLinkVisible}
         userTag={currentUserTag}
@@ -1030,7 +1448,10 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
       <ReceiveFromEthNative
         visible={receiveEthVisible}
-        userTag={currentUserTag}
+        // Raw registered tag (not the "you"/handle display fallback): it derives
+        // the SIPA deposit address, so an unregistered account must block rather
+        // than resolve a guessy name bound to someone else.
+        userTag={currentWalletIdentity.tag ?? ""}
         onClose={() => setReceiveEthVisible(false)}
       />
 
@@ -1049,15 +1470,16 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       {variant === "send" && (
         <WithdrawFlowNative
           ref={withdrawRef}
-          balance={l2UsdcBalance}
+          balance={l2BoldBalance}
           recentWallets={recentWithdrawWallets}
           currentUserName={currentUserName}
           currentUserHandle={currentUserHandle}
           // This mount lives on the Send tab (off the default Home tab), so the
           // "Connect your mobile wallet" deep-link return must be routed back
-          // here — a bare wallet-mobile:// return otherwise lands on Home.
+          // here — a bare zkmoney:// return otherwise lands on Home.
           returnRoute="/payments"
           onActiveChange={setWithdrawActive}
+          onRecentWalletsChanged={handleRecentWalletsChanged}
         />
       )}
 
@@ -1094,10 +1516,12 @@ const styles = StyleSheet.create({
   },
   qrPlaceholderBackText: {
     color: "rgba(255,255,255,0.7)",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
   },
   qrPlaceholderError: {
     color: "rgba(255,255,255,0.85)",
+    fontFamily: "Inter-Regular",
     fontSize: 15,
     textAlign: "center",
     marginBottom: 20,
@@ -1110,6 +1534,7 @@ const styles = StyleSheet.create({
   },
   qrRetryText: {
     color: "#FFFFFF",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
     fontWeight: "600",
   },

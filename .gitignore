@@ -13,6 +13,9 @@ dest
 .env.*
 !.env.example
 !**/.env.example
+# Mainnet-pointer templates (present-and-blank; NO secrets) must be committable.
+!.env.mainnet.example
+!**/.env.mainnet.example
 *storybook.log
 *storybook-static
 .tsbuildinfo
@@ -22,9 +25,9 @@ dest
 # Compound-engineering session artifacts (brainstorms, plans, solutions)
 # Produced by /ce-brainstorm, /ce-plan, /ce-compound, /ce-doc-review, etc.
 # Ignored by default; force-add (git add -f) when a doc is worth committing.
-docs/brainstorms/
-docs/plans/
-docs/solutions/
+docs/brainstorms
+docs/plans
+docs/solutions
 
 # package-specific ignores
 packages/sdk/test/test.test.ts
@@ -41,6 +44,7 @@ packages/contracts/src/artifacts/target/
 # normally cleaned up by restorePatch() but linger after crashes/interrupts.
 packages/contracts/contracts/**/*.nr.bak
 packages/backend/email-registry/data/
+packages/backend/address-registry/sandbox.json
 packages/backend/scripts/mint-fee-juice.ts
 packages/backend/ens-gateway/data/
 # Per-run deploy output (uploaded as a workflow artifact; a committed copy
@@ -70,14 +74,26 @@ res
 .context/
 
 # docs
-/docs/brainstorms/
-/docs/plans/
-/docs/reviews/
-/docs/futurework/
+/docs/brainstorms
+/docs/plans
+/docs/reviews
+/docs/futurework
 /docs/feedback
 
-# seed-staging-secrets.sh key backups — NEVER commit (fresh private keys)
-staging-secrets-backup-*.txt
+# seed-{staging,prod}-secrets.sh key backups — NEVER commit (fresh private keys)
+*-secrets-backup-*.txt
 
 # obsidian
 docs/.obsidian/workspace.json
+.vercel
+.env*
+
+# design-sync (claude.ai/design) machine state — durable inputs in .design-sync/ stay committed
+.ds-sync/
+ds-bundle/
+.design-sync/.cache/
+.design-sync/learnings/
+.design-sync/node_modules/
+.design-sync/webds/node_modules/
+.design-sync/webds/dist/
+.design-sync/sb-reference/

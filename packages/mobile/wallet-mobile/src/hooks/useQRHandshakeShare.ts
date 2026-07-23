@@ -6,6 +6,7 @@ import { asyncStorageAdapter } from "../platform"
 import { NETWORK } from "../config"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import { mintQRHandshakeShare } from "./useQRHandshakeShare.core"
+import { logger } from "@/utils/logger"
 
 export {
   CONNECT_FORMAT_VERSION,
@@ -112,7 +113,7 @@ export function useQRHandshakeShare({ visible, name, l2Address }: UseQRHandshake
         setStatus("ready")
       } catch (err) {
         if (runIdRef.current !== runId) return
-        console.warn("[useQRHandshakeShare] mint failed", err)
+        logger.warn("[useQRHandshakeShare] mint failed", err)
         setError("Couldn't generate code — try again in a moment")
         setStatus("error")
       }

@@ -1,8 +1,8 @@
 /**
  * RecordStorage — Generic persistence + subscription kernel for domain stores.
  *
- * Extracted from DepositStorage so DepositStorage and WithdrawalStorage
- * share one implementation of:
+ * Extracted from the (since-removed) legacy bridge stores so every domain
+ * store — today `SIPADepositStore` — shares one implementation of:
  *   - lazy load-from-storage with shared promise to prevent double-load
  *   - single-key persistence as a JSON object keyed by the record's
  *     caller-chosen string key
@@ -18,6 +18,7 @@
  */
 
 import type { IStorageAdapter } from "../../storages/adapter"
+import { logger } from "src/utils/logger"
 
 export interface RecordStorageOptions<TRecord> {
   storage: IStorageAdapter
@@ -46,7 +47,7 @@ export class RecordStorage<TRecord> {
 
   /**
    * Serializes `persist()` calls so concurrent writers (resumeAll fan-out,
-   * tick's applyJobStatus, useWithdrawFlow.markMined) can't interleave their
+   * tick's applyJobStatus) can't interleave their
    * JSON.stringify → setItem round trips. Each mutation chains onto the
    * previous one via this promise; failures are caught inside `persist()`
    * so one bad write doesn't poison the chain.
@@ -82,7 +83,7 @@ export class RecordStorage<TRecord> {
           }
         }
       } catch (err) {
-        console.warn(`[${this.label}] Failed to load from storage:`, err)
+        logger.warn(`[${this.label}] Failed to load from storage:`, err)
       } finally {
         this.loaded = true
       }
@@ -114,7 +115,7 @@ export class RecordStorage<TRecord> {
     try {
       await this.storage.setItem(this.storageKey, JSON.stringify(obj))
     } catch (err) {
-      console.warn(`[${this.label}] Failed to persist:`, err)
+      logger.warn(`[${this.label}] Failed to persist:`, err)
     }
   }
 
@@ -254,7 +255,7 @@ export class RecordStorage<TRecord> {
       try {
         listener(record)
       } catch (err) {
-        console.warn(`[${this.label}] updated listener error:`, err)
+        logger.warn(`[${this.label}] updated listener error:`, err)
       }
     }
   }
@@ -265,7 +266,7 @@ export class RecordStorage<TRecord> {
       try {
         listener(snapshot)
       } catch (err) {
-        console.warn(`[${this.label}] listChanged listener error:`, err)
+        logger.warn(`[${this.label}] listChanged listener error:`, err)
       }
     }
   }

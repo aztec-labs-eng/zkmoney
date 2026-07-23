@@ -3,6 +3,13 @@ import React from "react"
 
 import { AddFundsSheetNative } from "../../src/components/AddFundsSheetNative"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
+import { useLegacyInstallReset } from "../../src/hooks/useLegacyInstallReset"
+
+/** Render-less mount for the launch-time legacy-install reset (runs once per account). */
+function LegacyInstallResetMount() {
+  useLegacyInstallReset()
+  return null
+}
 
 function TabsNavigator() {
   const { tabBarHidden } = useBottomSheet()
@@ -12,6 +19,10 @@ function TabsNavigator() {
       // full-screen overlay over itself (contact detail, amount flow, …).
       hidden={tabBarHidden}
       minimizeBehavior="never"
+      // The iOS 26 liquid-glass bar material follows the trait collection, not
+      // this prop — the app is pinned dark app-wide (UIUserInterfaceStyle=Dark)
+      // so the bar stays dark in light mode. Blur set to match for iOS < 26.
+      blurEffect="systemChromeMaterialDark"
       labelStyle={{
         default: { color: "rgba(253, 253, 253, 0.8)" },
         selected: { color: "#FDFDFD" },
@@ -44,6 +55,15 @@ function TabsNavigator() {
         />
         <NativeTabs.Trigger.Label>Receive</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="activity">
+        <NativeTabs.Trigger.Icon
+          src={{
+            default: require("../../assets/tabs/activity-inactive.png"),
+            selected: require("../../assets/tabs/activity.png"),
+          }}
+        />
+        <NativeTabs.Trigger.Label>Activity</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
     </NativeTabs>
   )
 }
@@ -51,6 +71,7 @@ function TabsNavigator() {
 export default function TabLayout() {
   return (
     <>
+      <LegacyInstallResetMount />
       <TabsNavigator />
       {/* Receive-options sheet for the Home "Deposit" quick-action. The
           BottomSheetProvider it reads lives in the root layout. */}

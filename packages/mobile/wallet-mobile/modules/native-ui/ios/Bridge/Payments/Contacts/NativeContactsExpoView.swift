@@ -8,6 +8,7 @@ public final class NativeContactsExpoView: ExpoView {
     let onBack = EventDispatcher()
     let onContactTap = EventDispatcher()
     let onAddContactTap = EventDispatcher()
+    let onResolveTagRequest = EventDispatcher()
     let onShowMyCode = EventDispatcher()
 
     public override func didMoveToWindow() {
@@ -25,7 +26,8 @@ public final class NativeContactsExpoView: ExpoView {
                         "addressKind": contact.addressKind ?? "aztec-l2"
                     ])
                 },
-                onAddContactTap: { [weak self] in self?.onAddContactTap() },
+                onAddContactTap: { [weak self] tag in self?.onAddContactTap(["tag": tag]) },
+                onResolveTagRequest: { [weak self] tag in self?.onResolveTagRequest(["tag": tag]) },
                 onShowMyCode: { [weak self] in self?.onShowMyCode() }
             )
             let hc = UIHostingController(rootView: contentView)

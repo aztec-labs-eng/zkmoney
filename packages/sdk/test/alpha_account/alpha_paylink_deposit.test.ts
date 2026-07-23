@@ -3,7 +3,7 @@
  *
  * Replicates the exact mobile wallet flow:
  *   - ObsidionAccountAlphaTest (K256) as sender
- *   - AssertedToken (USDC) as the token
+ *   - AssertedToken (BOLD) as the token
  *   - PaylinkEmail.deposit as the deposit method (with authwit)
  *
  * This isolates whether the PaylinkEmail deposit + alpha account authwit
@@ -12,7 +12,7 @@
  * Uses `setupAssertedTokenSandbox` to provision the L1 portal + TEE
  * registration + asserted-token contract (same fixture as paylink/email
  * happy-path / failures), then creates an ObsidionAccount on the same wallet
- * and funds it via an L1 deposit → L2 claim into the alpha's address. The
+ * and funds it via an L1 deposit recorded as a lazy-claim deposit into the alpha's address. The
  * deposit tx itself runs as the alpha account's first tx (entrypoint_setup
  * is bundled), exercising ObsidionAccountEntrypoint end-to-end.
  *
@@ -63,7 +63,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
 
   beforeAll(async () => {
     // 1. Sandbox bring-up: deploys the L1 portal + TEE stack, registers the
-    //    TEE signer on L2, deploys asserted-token (USDC), and L1-claims an
+    //    TEE signer on L2, deploys asserted-token (BOLD), and L1-claims an
     //    initial private balance into `accounts[DEFAULT_ACCOUNT_INDEX]`.
     const sandbox = await setupAssertedTokenSandbox({
       relayerAccountIndex: DEFAULT_ACCOUNT_INDEX,
@@ -82,9 +82,9 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
     const secretKey = Fr.random()
     alphaAccount = await wallet.createObsidionAccount(secretKey, authProvider)
 
-    // 3. Fund the alpha's private balance directly via L1 deposit → L2 claim.
-    //    The claim sender stays the Schnorr `deployerAccount` (default), so
-    //    we don't need to initialize the alpha account before it owns funds.
+    // 3. Fund the alpha's private balance via an L1 deposit recorded on L2 as a lazy-claim deposit.
+    //    The store simulation runs as the registered (not-yet-deployed) alpha, so it owns funds
+    //    before being initialized on-chain; deployerAccount only advances blocks for the message.
     await sandbox.fundPrivateBalance({
       amount: parseUnits("100", sandbox.tokenDecimals),
       recipient: alphaAccount.getAddress(),
@@ -165,7 +165,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
 
       const paylinkParams = await paylinkService.createPaylinkContract(
         {
-          amount: 1000000n, // 1 USDC (6 decimals)
+          amount: 1000000n, // 1 BOLD (6 decimals)
           hash: commitment,
           token: token,
           registry_address: oidcKeyRegistryAddress,

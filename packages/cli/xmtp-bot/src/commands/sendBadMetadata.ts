@@ -5,11 +5,13 @@ import { loadOrCreateIdentity } from "../identity.ts"
 import { createXmtpClient, sendPaymentMetadata } from "../xmtp.ts"
 import { resolveTag } from "../ens.ts"
 
-/** Default token used when --token is not supplied. Matches the USDC fixture
- * the wallet seeds in sandbox. */
+/** Default token used when --token is not supplied. Matches the BOLD fixture
+ * the wallet seeds in sandbox. Exception to the per-network decimals rule: this
+ * is a synthetic bad-metadata payload (`amountAtomic` is pre-atomized by the
+ * caller), so the decimals field is a fixed fixture value, not network-derived. */
 const DEFAULT_TOKEN_ADDRESS =
   "0x0c8c7e67a3eccac31a00153678c30c5179f250c7302c2b9ee4c72dbd3b38f118"
-const DEFAULT_TOKEN = { address: DEFAULT_TOKEN_ADDRESS, symbol: "USDC", decimals: 6 }
+const DEFAULT_TOKEN = { address: DEFAULT_TOKEN_ADDRESS, symbol: "BOLD", decimals: 6 }
 
 export interface SendBadMetadataOptions {
   tag: string
@@ -20,11 +22,17 @@ export interface SendBadMetadataOptions {
 }
 
 /**
- * Sends a send-transfer XMTP payload that has no `offchainEvent`. With the
- * 1.1 schema, missing offchainEvent is the canonical "unverifiable" shape:
- * the verifier returns `unverified` ("no offchain event in payload") and the
- * rendering policy drops the bubble on the recipient side. Use this command
- * to exercise the recipient's hide-unverified path.
+ * Sends a 2.0 send-transfer XMTP payload with a synthetic `txHash` that
+ * does not correspond to any real on-chain tx. The recipient's verifier
+ * scopes its `getPrivateEvents` query by this hash, finds no matching
+ * event, eventually exhausts the soft retry budget, and synthesizes
+ * `verifier-rejected-final`. Use this command to exercise the
+ * recipient's "unverifiable bubble" rendering policy.
+ *
+ * (Under 1.1 this command shipped a payload with no `offchainEvent`,
+ * which the receiver's step-1 gate immediately rejected. The 2.0 codec
+ * requires `txHash`, so the "bad metadata" shape is now a hash that
+ * doesn't resolve, not a missing field.)
  */
 export async function runSendBadMetadata(opts: SendBadMetadataOptions): Promise<void> {
   if (!/^[1-9][0-9]*$/.test(opts.amountAtomic)) {
@@ -51,19 +59,29 @@ export async function runSendBadMetadata(opts: SendBadMetadataOptions): Promise<
   })
 
   const token = opts.tokenAddress ? { address: opts.tokenAddress, decimals: 6 } : DEFAULT_TOKEN
+  // Synthetic 32-byte hash that will not resolve to any on-chain tx.
+  const fakeTxHash =
+    "0x" +
+    Array.from({ length: 32 }, () =>
+      Math.floor(Math.random() * 256)
+        .toString(16)
+        .padStart(2, "0"),
+    ).join("")
   const content = buildAztecSendTransfer({
     senderTag: identity.persisted.tag,
     token,
     amountAtomic: opts.amountAtomic,
     networkId: `aztec-${opts.config.network}`,
     memo: "[bad-metadata test message]",
+    txHash: fakeTxHash,
   })
 
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
-  log.info("sending unverifiable metadata (no offchainEvent)", {
+  log.info("sending unverifiable metadata (fake txHash)", {
     from: identity.persisted.tag,
     toXmtpAddress: recipient.xmtpAddress,
     amountAtomic: opts.amountAtomic,
+    fakeTxHash,
   })
   const messageId = await sendPaymentMetadata(client, recipient.xmtpAddress, content)
   log.info("bad metadata sent", { messageId })

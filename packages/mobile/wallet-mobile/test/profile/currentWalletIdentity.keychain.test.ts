@@ -29,27 +29,21 @@ describe("hydrateCurrentWalletIdentity keychain fallback", () => {
       l2Address,
       storage: freshProfileStorage(l2Address),
       keychainTagResolver: async () => "alice",
-      tagService: {
-        resolveOwner: async () => {
-          throw new Error("gateway should not be called when keychain resolves")
-        },
-      },
     })
     expect(identity.tag).toBe("alice")
   })
 
-  it("falls through to the gateway when the keychain has no entry", async () => {
+  it("lands tag-less when the keychain has no entry (the keychain is the last resort)", async () => {
     const l2Address = "0xk2"
     const identity = await hydrateCurrentWalletIdentity({
       l2Address,
       storage: freshProfileStorage(l2Address),
       keychainTagResolver: async () => null,
-      tagService: { resolveOwner: async () => ({ tag: "bob" }) as any },
     })
-    expect(identity.tag).toBe("bob")
+    expect(identity.tag).toBe("")
   })
 
-  it("falls through to the gateway when the keychain resolver throws", async () => {
+  it("lands tag-less (no crash) when the keychain resolver throws", async () => {
     const l2Address = "0xk3"
     const identity = await hydrateCurrentWalletIdentity({
       l2Address,
@@ -57,9 +51,8 @@ describe("hydrateCurrentWalletIdentity keychain fallback", () => {
       keychainTagResolver: async () => {
         throw new Error("keychain unavailable")
       },
-      tagService: { resolveOwner: async () => ({ tag: "carol" }) as any },
     })
-    expect(identity.tag).toBe("carol")
+    expect(identity.tag).toBe("")
   })
 
   it("persists the keychain-recovered tag to profile storage", async () => {

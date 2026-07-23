@@ -26,13 +26,13 @@ public class NativeManualTransferModule: Module {
 
             Prop("tokenSymbol") { (view, symbol: String?) in
                 DispatchQueue.main.async {
-                    view.viewModel.tokenSymbol = symbol ?? "USDC"
+                    view.viewModel.tokenSymbol = symbol ?? "BOLD"
                 }
             }
 
             Prop("networkName") { (view, name: String?) in
                 DispatchQueue.main.async {
-                    view.viewModel.networkName = name ?? "Ethereum (ERC20)"
+                    view.viewModel.networkName = name ?? "Ethereum"
                 }
             }
 
@@ -51,6 +51,24 @@ public class NativeManualTransferModule: Module {
             Prop("qrPayload") { (view, payload: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.qrPayload = payload ?? ""
+                }
+            }
+
+            Prop("validityNote") { (view, note: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.validityNote = note ?? ""
+                }
+            }
+
+            Prop("depositFee") { (view, fee: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.depositFee = fee ?? ""
+                }
+            }
+
+            Prop("feeReady") { (view, ready: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.feeReady = ready ?? false
                 }
             }
         }

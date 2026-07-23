@@ -18,7 +18,7 @@ struct ConnectWalletContentView: View {
                             // "Select a wallet" label
                             Text("Select a wallet")
                                 .font(.appCaptionMedium)
-                                .foregroundStyle(AppTheme.titleTextGradient)
+                                .foregroundColor(.white)
 
                             // Wallet rows
                             ForEach(viewModel.wallets) { wallet in
@@ -40,7 +40,7 @@ struct ConnectWalletContentView: View {
 
                                     Text("Wallet Connect")
                                         .font(.appCardTitle)
-                                        .foregroundStyle(AppTheme.titleTextGradient)
+                                        .foregroundColor(.white)
 
                                     Spacer()
                                 }
@@ -115,7 +115,7 @@ struct ConnectWalletContentView: View {
                 // Wallet name
                 Text(wallet.name)
                     .font(.appCardTitle)
-                    .foregroundStyle(AppTheme.titleTextGradient)
+                    .foregroundColor(.white)
 
                 Spacer()
 

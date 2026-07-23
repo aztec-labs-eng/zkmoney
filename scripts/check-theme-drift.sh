@@ -4,7 +4,7 @@
 # Fails when a change introduces:
 #   1. A raw migrated hex literal outside Theme/AppTheme.swift
 #   2. A Color.(white|black).opacity(...) literal outside Theme/
-#   3. A .font(.system(...)) call outside Theme/ that is not exempted
+#   3. A .font(.system(...)) or `font: .system(...)` argument outside Theme/ that is not exempted
 #      in packages/mobile/wallet-mobile/modules/native-ui/ios/Theme/EXEMPT_FONT_SITES.md
 #
 # Usage:
@@ -35,7 +35,8 @@ HEX_RE='Color\(hex:[[:space:]]*"#(BFC2D7|C2BFBF|A000FF|0099FF|FDFDFD|EED04E|56E7
 # AppTheme.divider manually as part of the Payments Phase-2 batch.
 OPACITY_RE='Color\.(white|black)\.opacity\(0\.08\)'
 
-FONT_RE='\.font\(\.system\('
+# Matches both the modifier form `.font(.system(` and the parameter form `font: .system(`.
+FONT_RE='\.font\(\.system\(|font:[[:space:]]*\.system\('
 
 MODE="${MODE:-diff}"
 BASE_REF="${BASE_REF:-origin/main}"

@@ -3,23 +3,8 @@ import type { UpsertHintInput } from "../../src/core/services/transactions/types
 import type { TokenTransaction } from "../../src/types/transactions"
 import type {
   NewIncomingTokenTx,
-  OffchainTransferEnvelope,
   TransferEventClaimsEnvelope,
 } from "../../src/xmtp/receiverTypes"
-
-export function makeXmtpReceiveEnvelope(
-  overrides: Partial<OffchainTransferEnvelope> = {},
-): OffchainTransferEnvelope {
-  return {
-    ciphertext: ["0xaa", "0xbb"],
-    recipient: "0xrecipient",
-    contractAddress: "0xcontract",
-    txHash: "0xtx",
-    anchorBlockTimestamp: "1700000000",
-    blockNumber: 100,
-    ...overrides,
-  }
-}
 
 export function makeXmtpReceiveClaims(
   overrides: Partial<TransferEventClaimsEnvelope> = {},
@@ -40,13 +25,13 @@ export function makePendingHintInput(overrides: Partial<UpsertHintInput> = {}): 
     txHash: "0xABC",
     accountAddress: "0xAlice",
     networkId: "testnet-alpha",
-    hintPayload: makeXmtpReceiveEnvelope(),
     claims: makeXmtpReceiveClaims(),
     senderTag: "alice",
     xmtpMessageId: "msg-1",
     memo: "thx",
     receivedAt: 1_000,
-    tokenSymbol: "USDC",
+    tokenAddress: "0xcontract",
+    tokenSymbol: "BOLD",
     tokenDecimals: 6,
     ...overrides,
   }

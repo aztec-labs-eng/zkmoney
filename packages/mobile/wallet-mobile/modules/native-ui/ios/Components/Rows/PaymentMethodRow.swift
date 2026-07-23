@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Shared building blocks used across payment-method picker screens
-// (PaymentLinkSheet, NewPayment overlays). Each row follows the same
+// (the NewPayment overlays). Each row follows the same
 // `leading icon + title/subtitle + trailing` shape.
 
 struct ChevronRight: View {
@@ -38,7 +38,7 @@ struct ListRow<Leading: View, Trailing: View>: View {
                             .foregroundColor(Color(hex: "#565656"))
                     } else {
                         Text(title)
-                            .foregroundStyle(AppTheme.titleTextGradient)
+                            .foregroundColor(.white)
                     }
                 }
                 .font(.appCardTitleMedium)

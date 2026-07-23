@@ -14,8 +14,9 @@
 
 import { useEffect, useRef, useState } from "react"
 
-import { ENS_GATEWAY_URL, ROLLUP_ID } from "../config"
+import { ROLLUP_ID } from "../config"
 import { EnsGatewayXmtpClient } from "../backend/xmtp/EnsGatewayXmtpClient"
+import { logger } from "@/utils/logger"
 
 export type PeerLabel =
   | { kind: "tag"; display: string; tag: string; l2Address: string; xmtpAddress: string }
@@ -64,14 +65,14 @@ export function useXmtpPeerLabel(xmtpAddress: string | undefined): PeerLabel | n
     // Optimistic placeholder so the UI always has something to render.
     setLabel({ kind: "address", display: truncateAddress(xmtpAddress), xmtpAddress })
 
-    const client = new EnsGatewayXmtpClient(ENS_GATEWAY_URL)
+    const client = new EnsGatewayXmtpClient()
     let cancelled = false
 
     void (async () => {
       const resolved = await client
         .resolveByXmtpAddress(xmtpAddress, ROLLUP_ID)
         .catch((err) => {
-          console.warn("[useXmtpPeerLabel] resolve failed:", err)
+          logger.warn("[useXmtpPeerLabel] resolve failed:", err)
           return null
         })
       if (cancelled || lastAddressRef.current !== key) return

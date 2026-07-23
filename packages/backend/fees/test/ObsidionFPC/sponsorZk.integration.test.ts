@@ -486,39 +486,60 @@ describe("ZK Sponsor Flow Integration", () => {
     await expect(interaction.send(sendOptions)).rejects.toThrow()
   })
 
-  it.skip("should continue immediately then reject after delayed root CA untrust", async () => {
-    const date = await getChainDateInt(wallet.node)
+  // Config-consolidation behavior: the three former storage vars (max_fee, trusted vkey,
+  // trusted root) now live in one DelayedPublicMutable<Config>. This exercises the new admin
+  // model WITHOUT chain time-warp: the multi-field read-modify-write MERGE (the load-bearing
+  // new logic) and the immediate-vs-delayed split are both observable on the *scheduled* value,
+  // which is what the admin setters RMW. Actual post-delay activation is DelayedPublicMutable's
+  // own (upstream-tested) property and would need time-warp past CONFIG_UPDATE_DELAY (3600s).
+  it("merges admin config updates in one delay window and leaves the current value intact", async () => {
+    // Decode helper: tuple getters return Fr for Field elements and bigint for u128; normalize
+    // both to bigint so comparisons don't depend on the exact decoded representation.
+    const big = (v: any): bigint =>
+      typeof v === "bigint"
+        ? v
+        : typeof v?.toBigInt === "function"
+          ? v.toBigInt()
+          : BigInt(v.toString())
+    const from = deployerAccount.getAddress()
+    const vkeyHash = await computeVkeyHash(certChainVkey)
 
-    const { sendOptions, interaction } = await buildZkPaymentMethod(date, 5)
-    console.log("Sending pre-update ZK-sponsored tx (txIndex=5)...")
-    const tx = await interaction.send(sendOptions)
-    expect(tx).toBeDefined()
-    console.log("Pre-update tx succeeded:", tx.receipt.txHash.toString())
+    // Bootstrapped current config == deploy-time trusted pair + MAX_FEE.
+    const cur = (await fpcContract.methods.get_config().simulate({ from })).result
+    expect(big(cur[0])).toBe(MAX_FEE)
+    expect(big(cur[1])).toBe(big(vkeyHash))
+    expect(big(cur[2])).toBe(big(rootCaHash))
 
     const fpcOptions: SendInteractionOptions = {
-      from: deployerAccount.getAddress(),
+      from,
       fee: { paymentMethod: sponsoredFeePaymentMethod },
       additionalScopes: [fpcAddress],
     }
-    console.log("Scheduling root CA untrust:", rootCaHash.toString())
-    await fpcContract.methods.untrust_root_ca(rootCaHash).send(fpcOptions)
 
-    const { sendOptions: immediateOpts } = await buildZkPaymentMethod(date, 6)
-    const immediateInteraction = tokenContract.methods.mint_to_private(
-      deployerAccount.getAddress(),
-      1n,
+    // Two DIFFERENT admin updates inside one CONFIG_UPDATE_DELAY window. Each RMWs the
+    // SCHEDULED config, so the second (root) must NOT drop the first (max_fee).
+    const newMaxFee = MAX_FEE + 4242n
+    const newRoot = new Fr(rootCaHash.toBigInt() + 1n)
+    await fpcContract.methods.set_max_fee(newMaxFee).send(fpcOptions)
+    await fpcContract.methods.set_trusted_root(newRoot).send(fpcOptions)
+
+    // The scheduled (pending) config carries BOTH changes; the untouched vkey is preserved.
+    const sched = (await fpcContract.methods.get_config_scheduled().simulate({ from })).result
+    expect(big(sched[0])).toBe(newMaxFee) // first update survived the second
+    expect(big(sched[2])).toBe(newRoot.toBigInt()) // second update applied
+    expect(big(sched[1])).toBe(big(vkeyHash)) // untouched field preserved
+
+    // CURRENT config is unchanged until the 3600s delay elapses: the original root is still
+    // trusted, the new one is not, and a sponsored tx still settles against the original pair.
+    expect((await fpcContract.methods.get_root_trusted(rootCaHash).simulate({ from })).result).toBe(
+      true,
     )
-    await expect(immediateInteraction.send(immediateOpts)).resolves.toBeDefined()
-    console.log("Immediate post-schedule tx still succeeds")
-
-    const postDelayDate = await getChainDateInt(wallet.node)
-    const { sendOptions: untrustedOpts } = await buildZkPaymentMethod(postDelayDate, 7)
-    const untrustedInteraction = tokenContract.methods.mint_to_private(
-      deployerAccount.getAddress(),
-      1n,
+    expect((await fpcContract.methods.get_root_trusted(newRoot).simulate({ from })).result).toBe(
+      false,
     )
 
-    await expect(untrustedInteraction.send(untrustedOpts)).rejects.toThrow()
-    console.log("Post-delay tx correctly rejected")
+    const date = await getChainDateInt(wallet.node)
+    const { sendOptions, interaction } = await buildZkPaymentMethod(date, 9)
+    await expect(interaction.send(sendOptions)).resolves.toBeDefined()
   })
 })

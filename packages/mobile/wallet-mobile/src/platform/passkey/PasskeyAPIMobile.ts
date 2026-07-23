@@ -24,10 +24,8 @@ import {
   isSecurityKeyPrfSupported,
 } from "./prfOsFloor"
 import { PasskeyCreateError } from "./passkeyCreateError"
-
-// RP ID for iOS passkey domain
-const PASSKEY_RP_ID = "obsidion.xyz"
-const PASSKEY_RP_NAME = "Obsidion Wallet"
+import { PASSKEY_RP_ID, PASSKEY_RP_NAME } from "./rp"
+import { logger } from "@/utils/logger"
 
 /** Both PRF outputs from one dual-salt ceremony, keyed by slot (an authenticator
  * may return only one, so both are optional in RESULTS). */
@@ -379,7 +377,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
               cause: err,
             })
           }
-          console.warn("[PasskeyAPIMobile] chained PRF assertion after create failed:", err)
+          logger.warn("[PasskeyAPIMobile] chained PRF assertion after create failed:", err)
         }
       }
 
@@ -452,7 +450,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
           authenticatorType: firstPair.authenticatorType,
         }
       }
-      console.warn(
+      logger.warn(
         "[PasskeyAPIMobile] expected public key matches neither recovered candidate; " +
           "falling back to two-assertion recovery",
       )

@@ -372,7 +372,7 @@ describe("MobileAlphaAuthService — clear() during in-flight work", () => {
   })
 
   it("clear() racing an in-flight MSK load does NOT resurrect cachedMSK", async () => {
-    // Regression for Codex MUST-FIX: the IIFE used to write cachedMSK
+    // Regression: the IIFE used to write cachedMSK
     // unconditionally after the await. If clear() ran between in-flight
     // install and load resolution, the post-await write would re-install
     // the cache after logout. The identity guard fixes this.

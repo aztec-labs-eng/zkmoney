@@ -2,7 +2,13 @@ name: CI — Core Isolation
 
 on:
   push:
+    branches: [main, alpha, next]
   pull_request:
+
+# Rapid successive pushes: only the latest SHA matters.
+concurrency:
+  group: ci-core-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify-core-isolation:
@@ -43,6 +49,6 @@ jobs:
       - name: Verify @obsidion/core isolation (no transitive artifact pulls)
         # The script walks @obsidion/core's compiled `dist/` and fails if
         # resolution touches @obsidion/contracts/dist/, @obsidion/sdk/dist/,
-        # @obsidion/l1-bridge/dist/, or @aztec/*/dest/ runtime entry points.
+        # @obsidion/sdk/dist/, or @aztec/*/dest/ runtime entry points.
         # See scripts/verify-core-isolation.mjs.
         run: node scripts/verify-core-isolation.mjs

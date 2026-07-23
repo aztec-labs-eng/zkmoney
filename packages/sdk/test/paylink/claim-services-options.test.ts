@@ -10,9 +10,10 @@
  * spy on the instance's `sendAndWait` to capture the third arg, and assert
  * the captured `sendOptions` shape.
  *
- * Per-flavor leaves intentionally do NOT consume `options.isCancelled` —
- * that gate lives in the router (`PaylinkService.claimPaylink`). This
- * suite therefore asserts only the spread plumbing.
+ * Per-flavor leaves do not *consume* `options.isCancelled` (that gate lives in
+ * the router, `PaylinkService.claimPaylink`), but they DO forward it through
+ * their `sendAndWait` bag so it reaches `wallet.sendTx`'s pre-sign guard. This
+ * suite asserts both the operationId/kind spread and the `isCancelled` forward.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -20,7 +21,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { PaylinkDirectClaimService } from "../../src/services/paylink/claimServices/PaylinkDirectClaimService.js"
 import { PaylinkEmailClaimService } from "../../src/services/paylink/claimServices/PaylinkEmailClaimService.js"
-import { PaylinkZKPNameClaimService } from "../../src/services/paylink/claimServices/PaylinkZKPNameClaimService.js"
 import type { ClaimSubmitContext } from "../../src/services/paylink/types.js"
 import type { TokenService } from "../../src/services/TokenService.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
@@ -122,6 +122,16 @@ describe("PaylinkDirectClaimService.claimPayment — sendOptions spread", () => 
     expect(calls[0].kind).toBe("paylink-claim")
   })
 
+  it("forwards isCancelled to sendAndWait so it reaches the wallet's pre-sign guard", async () => {
+    const calls = spySendAndWait(service)
+    const isCancelled = () => false
+    await service.claimPayment(contract, undefined, recipient, TEE_CTX_STUB, {
+      operationId: "op-direct-4",
+      isCancelled,
+    })
+    expect(calls[0].isCancelled).toBe(isCancelled)
+  })
+
   it("omits operationId / kind when caller does not pass them (back-compat)", async () => {
     const calls = spySendAndWait(service)
     await service.claimPayment(contract, undefined, recipient, TEE_CTX_STUB)
@@ -188,49 +198,19 @@ describe("PaylinkEmailClaimService.claimPayment — sendOptions spread", () => {
     expect(calls[0].kind).toBe("paylink-claim")
   })
 
+  it("forwards isCancelled to sendAndWait so it reaches the wallet's pre-sign guard", async () => {
+    const calls = spySendAndWait(service)
+    const isCancelled = () => false
+    await service.claimPayment(contract, makeStubProof(), recipient, TEE_CTX_STUB, {
+      operationId: "op-email-2",
+      isCancelled,
+    })
+    expect(calls[0].isCancelled).toBe(isCancelled)
+  })
+
   it("omits operationId / kind when caller does not pass them (back-compat)", async () => {
     const calls = spySendAndWait(service)
     await service.claimPayment(contract, makeStubProof(), recipient, TEE_CTX_STUB)
-    expect(calls).toHaveLength(1)
-    expect(calls[0].operationId).toBeUndefined()
-    expect(calls[0].kind).toBeUndefined()
-  })
-})
-
-describe("PaylinkZKPNameClaimService.claimPayment — sendOptions spread", () => {
-  let wallet: any
-  let sender: any
-  let recipient: any
-  let contract: any
-  let service: PaylinkZKPNameClaimService
-
-  beforeEach(() => {
-    wallet = makeStubWallet()
-    sender = makeStubSender()
-    recipient = makeStubRecipient()
-    contract = {
-      address: AztecAddress.fromBigInt(55n),
-      methods: {
-        claim: (..._args: unknown[]) => ({}),
-      },
-    }
-    service = new PaylinkZKPNameClaimService(wallet, sender)
-  })
-
-  it("forwards operationId and kind to sendAndWait when caller passes them", async () => {
-    const calls = spySendAndWait(service)
-    await service.claimPayment(contract, {} as any, recipient, TEE_CTX_STUB, {
-      operationId: "op-zk-1",
-      kind: "paylink-claim",
-    })
-    expect(calls).toHaveLength(1)
-    expect(calls[0].operationId).toBe("op-zk-1")
-    expect(calls[0].kind).toBe("paylink-claim")
-  })
-
-  it("omits operationId / kind when caller does not pass them (back-compat)", async () => {
-    const calls = spySendAndWait(service)
-    await service.claimPayment(contract, {} as any, recipient, TEE_CTX_STUB)
     expect(calls).toHaveLength(1)
     expect(calls[0].operationId).toBeUndefined()
     expect(calls[0].kind).toBeUndefined()

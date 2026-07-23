@@ -49,6 +49,7 @@ import {
   type TxRaceTerminalState,
   type TxRaceTransitionalSignal,
 } from "@obsidion/proving-progress"
+import { logger } from "@/utils/logger"
 
 // pre-submit Cancel is no longer surfaced through the
 // activity-row sheet — the in-flow modal owns it. The `PRE_SUBMIT_STATUSES`
@@ -128,7 +129,7 @@ export interface ActivityRowRemediation {
    */
   replacementTxHash: string | undefined
   terminalState: TxRaceTerminalState | undefined
-  /** Submit-error reason on the underlying race record (FIX-MED1). */
+  /** Submit-error reason on the underlying race record. */
   errorReason: TxRaceErrorReason | undefined
   /**
    * Persisted cancel race kind — present once a cancel race has been
@@ -263,7 +264,7 @@ export function useActivityRowRemediation(
     if (localInFlight !== null) {
       // Mutual-exclusion / mid-flight defensive guard. UI should already
       // disable the button, but a race could still slip through.
-      console.warn("[Cancel] BAIL: localInFlight is set", { localInFlight })
+      logger.warn("[Cancel] BAIL: localInFlight is set", { localInFlight })
       return
     }
 
@@ -277,7 +278,7 @@ export function useActivityRowRemediation(
     // `liveTxHash` should be set as soon as the user can see MINING.
     const liveTxHash = row.synthRow?.txHash ?? originalTxHash
     if (!liveTxHash || liveTxHash === row.synthRow?.queueId) {
-      console.error("[Cancel] BAIL: liveTxHash is empty or equals queueId", {
+      logger.error("[Cancel] BAIL: liveTxHash is empty or equals queueId", {
         liveTxHash,
         queueId: row.synthRow?.queueId,
       })
@@ -293,13 +294,13 @@ export function useActivityRowRemediation(
     // prepared for this hash so the polling loop's `handlePendingOnly`
     // and `usePaymentFlow`'s `.then` SUCCESS write both bail during the
     // ~12-15s prove window. Placed AFTER the liveTxHash/queueId bail
-    // (round-impl-review SHOULD-FIX 1) so a queue-id-only key never
+    // so a queue-id-only key never
     // gets stranded in the in-prep set. Cleared in the `finally` below;
     // also cleared explicitly on the post-claim early-bail paths
     // (no-pending-record after 5s wait, prove-failed) before they return.
     txLifecycleService.claimRaceInPrep(liveTxHash)
 
-    // MINING window race (Codex round-N MUST-FIX 2): the wallet emits
+    // MINING window race: the wallet emits
     // `Mining` with `txHash` BEFORE `aztecNode.sendTx` runs and BEFORE
     // `persistPendingRecord` writes to `pendingTxStore`. So even with
     // the bridge-patched `liveTxHash`, the pending record may not exist
@@ -359,7 +360,7 @@ export function useActivityRowRemediation(
       )
     })
     if (recordExists === undefined) {
-      console.error("[Cancel] BAIL: pending record not landed within 5s", { liveTxHash })
+      logger.error("[Cancel] BAIL: pending record not landed within 5s", { liveTxHash })
       setError({
         reason: "no-pending-record",
         message: "tx submit not yet confirmed — try again in a moment",
@@ -377,7 +378,7 @@ export function useActivityRowRemediation(
         | { skipped: "already-mined" }
         | { provenCancelTx: unknown; cancelTxHash: string }
     } catch (err) {
-      console.error("[Cancel] proveCancel THREW", {
+      logger.error("[Cancel] proveCancel THREW", {
         message: err instanceof Error ? err.message : String(err),
         name: err instanceof Error ? err.name : undefined,
       })
@@ -419,7 +420,7 @@ export function useActivityRowRemediation(
         )
       }
     } catch (err) {
-      console.error("[Cancel] startRace THREW", {
+      logger.error("[Cancel] startRace THREW", {
         message: err instanceof Error ? err.message : String(err),
       })
       setError({
@@ -469,7 +470,7 @@ export function useActivityRowRemediation(
     replacementTxHash: cancelRecord?.replacementTxHash,
     terminalState,
     errorReason,
-    // FIX-MED2: surface the persisted cancel race kind so terminal UI
+    // Surface the persisted cancel race kind so terminal UI
     // keeps context even after `inFlight` flips to null at
     // terminalization. Speed-up records are filtered out at the hook
     // boundary by `cancelRecord`; this only surfaces `'cancel'`.

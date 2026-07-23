@@ -1,18 +1,16 @@
 /**
  * WithdrawalStorage — On-device tracking for L2→L1 withdrawals.
  *
- * Mirror image of DepositStorage: singleton backed by the shared RecordStorage
- * kernel, persisted as a single JSON blob under one storage key, per-record
- * and list-changed listeners, newest-first listing.
+ * Singleton backed by the shared RecordStorage kernel, persisted as a single
+ * JSON blob under one storage key, per-record and list-changed listeners,
+ * newest-first listing.
  *
  * Keying lifecycle — withdrawals are always keyed by `localId`, generated when
  * the user taps Confirm. `l2TxHash` is stored on the record once the L2 burn is
- * mined and is used as a secondary lookup for tracker/relayer flows.
-
+ * mined and is used as a secondary lookup for the chain-watching tracker.
  *
- * This store does NOT extend DepositStorage or share its DepositRecord shape.
- * The activity tab / linked-wallet detail merge both shapes via
- * ActivityFeed.
+ * The activity tab / linked-wallet detail merge withdrawals with SIPA deposits
+ * via ActivityFeed.
  */
 
 import type { IStorageAdapter } from "../../storages/adapter"
@@ -63,17 +61,14 @@ function mergeWithdrawalRecords(
     l2TxHash: incoming.l2TxHash ?? existing.l2TxHash,
     blockNumber: incoming.blockNumber ?? existing.blockNumber,
     rawAmount: incoming.rawAmount ?? existing.rawAmount,
-    jobId: incoming.jobId ?? existing.jobId,
+    withdrawalId: incoming.withdrawalId ?? existing.withdrawalId,
     l1TxHash: incoming.l1TxHash ?? existing.l1TxHash,
     error: incoming.error ?? existing.error,
     endTime:
       existing.endTime != null && incoming.endTime != null
         ? Math.max(existing.endTime, incoming.endTime)
         : incoming.endTime ?? existing.endTime,
-    stallStartedAt:
-      existing.stallStartedAt != null && incoming.stallStartedAt != null
-        ? Math.max(existing.stallStartedAt, incoming.stallStartedAt)
-        : incoming.stallStartedAt ?? existing.stallStartedAt,
+    phaseEnteredAt: incoming.phaseEnteredAt ?? existing.phaseEnteredAt,
   }
 }
 
@@ -119,7 +114,7 @@ export class WithdrawalStorage {
     return this.store.getByKey(key) ?? this.findByL2TxHash(key)
   }
 
-  /** Convenience: look up by l2TxHash specifically (used by tracker dedupe). */
+  /** Convenience: look up by l2TxHash specifically (used by the tracker). */
   getByL2TxHash(l2TxHash: string): WithdrawalRecord | null {
     return this.findByL2TxHash(l2TxHash.toLowerCase())
   }
@@ -174,8 +169,8 @@ export class WithdrawalStorage {
     rawAmount: string,
   ): Promise<WithdrawalRecord> {
     // Fail fast on a malformed hash — silently storing a non-0x / non-hex
-    // string will trip the outbox lookup later under the guise of "relayer
-    // couldn't find the message" and mask the real root cause.
+    // string would trip the tx-effect / receipt lookups later under the guise
+    // of "burn not found" and mask the real root cause.
     if (!isHash(l2TxHash)) {
       throw new Error(
         `WithdrawalStorage.markMined: l2TxHash is not a valid 32-byte hex hash (${l2TxHash})`,
@@ -201,16 +196,12 @@ export class WithdrawalStorage {
   /**
    * Cancel an in-flight withdrawal by stable `localId`. Patches `phase` to
    * `"failed"` with `cancelReason` set so the activity-row presenter can
-   * distinguish a user-driven cancel from a generic L1-redeem failure. The
-   * existing `error` field carries a descriptive message; consumers reading
-   * `error` directly continue to see human copy.
+   * distinguish a user-driven cancel from a generic pre-mine failure.
    *
    * Late-event guard: a `cancelByLocalId` firing AFTER the row reached
-   * `done` (L1 redeem succeeded) is silently no-op'd, returning the
-   * existing record. `patch()` does NOT go through `mergeWithdrawalRecords`,
-   * so without this guard a late race-terminal subscriber event could flip a
-   * successful withdrawal to `"failed"` — which would be a regression in the
-   * UX (a completed withdrawal must never retroactively appear cancelled).
+   * `done` is silently no-op'd. `patch()` does NOT go through
+   * `mergeWithdrawalRecords`, so without this guard a late race-terminal
+   * subscriber event could flip a completed withdrawal to `"failed"`.
    */
   async cancelByLocalId(
     localId: string,
@@ -223,12 +214,9 @@ export class WithdrawalStorage {
     }
     // Late-event guard: a `done` row outranks any cancel.
     if (existing.phase === "done") return existing
-    // Idempotence guard for already-cancelled rows.
-    // Without this, a stale pre-submit cancel route arriving after a
-    // `via-on-chain-race` race-terminal would clobber the canonical
-    // race cancelReason with `before-signing`, scrambling the UI's
-    // "Cancelled (cancellation-tx)" vs "Cancelled (off-chain)" copy.
-    // The first cancel wins; subsequent cancels return the existing row.
+    // Idempotence guard: the first cancel wins so a stale pre-submit cancel
+    // arriving after a `via-on-chain-race` race-terminal can't clobber the
+    // canonical race cancelReason.
     if (existing.phase === "failed" && existing.cancelReason !== undefined) {
       return existing
     }

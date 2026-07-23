@@ -1,23 +1,54 @@
 import SwiftUI
 
+// MARK: - Amount text helpers
+
+/// Dot-canonical form of a user-typed amount ("1,5" → "1.5"). The iOS decimal pad
+/// inserts the locale decimal separator; parsing and JS-bound emits need ".".
+func canonicalAmountText(_ text: String) -> String {
+    text.replacingOccurrences(of: ",", with: ".")
+}
+
+/// Numeric value of a user-typed amount, accepting "," or "." decimals.
+func parseAmount(_ text: String) -> Double? {
+    Double(canonicalAmountText(text))
+}
+
 // MARK: - Format Display Amount
 
-func formatDisplayAmount(_ text: String) -> String {
-    if text == "0" || text.isEmpty { return "0.00" }
-    let normalized = text.replacingOccurrences(of: ",", with: ".")
-    if let value = Double(normalized) {
-        if text.contains(".") || text.contains(",") {
-            let parts = normalized.split(separator: ".", maxSplits: 1)
-            let decimals = parts.count > 1 ? String(parts[1]) : ""
-            let intPart = parts.count > 0 ? String(parts[0]) : "0"
-            if decimals.isEmpty {
-                return "\(intPart)."
-            }
-            return normalized
-        }
-        return String(format: "%.0f", value)
+func formatDisplayAmount(
+    _ text: String,
+    decimalSeparator: String = Locale.current.decimalSeparator ?? "."
+) -> String {
+    if text == "0" || text.isEmpty { return "0\(decimalSeparator)00" }
+    guard let value = parseAmount(text) else { return text }
+    if text.contains(".") || text.contains(",") { return text }
+    return String(format: "%.0f", value)
+}
+
+// MARK: - Numpad key application
+
+/// Applies a numpad key to the amount text. `.decimal` inserts the given (locale)
+/// separator; digit/decimal limits treat "," and "." alike.
+func numpadApply(
+    _ key: NumpadKey,
+    to text: String,
+    maxDecimals: Int = 2,
+    maxDigits: Int = 10,
+    decimalSeparator: String = Locale.current.decimalSeparator ?? "."
+) -> String {
+    switch key {
+    case .digit(let d):
+        if text == "0" { return d }
+        let parts = canonicalAmountText(text).split(separator: ".", maxSplits: 1)
+        if parts.count > 1 && parts[1].count >= maxDecimals { return text }
+        if text.count >= maxDigits { return text }
+        return text + d
+    case .decimal:
+        if text.contains(".") || text.contains(",") { return text }
+        return text + decimalSeparator
+    case .backspace:
+        return text.count > 1 ? String(text.dropLast()) : "0"
     }
-    return text
 }
 
 // MARK: - Numpad View
@@ -26,6 +57,7 @@ struct NumpadView: View {
     @Binding var amountText: String
     var maxDecimals: Int = 2
     var maxDigits: Int = 10
+    var decimalSeparator: String = Locale.current.decimalSeparator ?? "."
 
     private let buttons: [[NumpadKey]] = [
         [.digit("1"), .digit("2"), .digit("3")],
@@ -65,7 +97,7 @@ struct NumpadView: View {
                         }
                     }
                 case .decimal:
-                    Text(",")
+                    Text(decimalSeparator)
                         .font(.appTitleMedium)
                         .foregroundColor(.white)
                 case .backspace:
@@ -97,27 +129,13 @@ struct NumpadView: View {
     }
 
     private func handleNumpadTap(_ key: NumpadKey) {
-        switch key {
-        case .digit(let d):
-            if amountText == "0" {
-                amountText = d
-            } else {
-                let parts = amountText.split(separator: ".", maxSplits: 1)
-                if parts.count > 1 && parts[1].count >= maxDecimals { return }
-                if amountText.count >= maxDigits { return }
-                amountText += d
-            }
-        case .decimal:
-            if !amountText.contains(".") {
-                amountText += "."
-            }
-        case .backspace:
-            if amountText.count > 1 {
-                amountText.removeLast()
-            } else {
-                amountText = "0"
-            }
-        }
+        amountText = numpadApply(
+            key,
+            to: amountText,
+            maxDecimals: maxDecimals,
+            maxDigits: maxDigits,
+            decimalSeparator: decimalSeparator
+        )
     }
 }
 
@@ -140,6 +158,6 @@ private struct NumpadPreviewHost: View {
     }
 }
 
-#Preview {
+#Preview("Interactive") {
     NumpadPreviewHost()
 }

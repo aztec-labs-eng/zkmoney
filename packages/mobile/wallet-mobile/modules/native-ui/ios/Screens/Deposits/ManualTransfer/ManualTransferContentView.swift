@@ -3,10 +3,10 @@ import CoreImage.CIFilterBuiltins
 
 /// Manual Transfer screen — shown when the user taps "Transfer manually" on
 /// the Connect Wallet screen. Displays the CREATE2 stealth deposit address
-/// so the user can send USDC from any external wallet (MetaMask in-browser,
+/// so the user can send BOLD from any external wallet (MetaMask in-browser,
 /// hardware wallet, CEX withdrawal, etc.) without going through WalletConnect.
 ///
-/// Matches Figma node 842:6212 — "Onchain Deposit / Add funds USDC".
+/// Matches Figma node 842:6212 — "Onchain Deposit / Add funds BOLD".
 struct ManualTransferContentView: View {
     @ObservedObject var viewModel: ManualTransferViewModel
     var onCopyTap: (() -> Void)?
@@ -69,9 +69,8 @@ struct ManualTransferContentView: View {
 
     private var heroSection: some View {
         VStack(spacing: 4) {
-            // USDC icon — use SF Symbol as a fallback since we don't have a
-            // bundled asset for USDC. If a logo URL is passed through the
-            // ViewModel we honor it.
+            // Token icon — bundled BOLD logo, unless a logo URL is passed
+            // through the ViewModel.
             if let url = viewModel.tokenLogoUrl, let imageURL = URL(string: url) {
                 AsyncImage(url: imageURL) { phase in
                     switch phase {
@@ -91,8 +90,8 @@ struct ManualTransferContentView: View {
             }
 
             Text("Add funds \(viewModel.tokenSymbol)")
-                .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .font(.scaledSen(28, weight: .semibold, relativeTo: .title))
+                .foregroundColor(.white)
                 .multilineTextAlignment(.center)
                 .padding(.top, 4)
 
@@ -106,17 +105,19 @@ struct ManualTransferContentView: View {
 
             warningBanner
                 .padding(.top, 12)
+
+            if !viewModel.validityNote.isEmpty {
+                validityBanner
+                    .padding(.top, 4)
+            }
         }
     }
 
     private var tokenIconPlaceholder: some View {
-        ZStack {
-            Circle()
-                .fill(Color(hex: "#2775CA"))  // USDC brand blue
-            Text("$")
-                .font(.system(size: 28, weight: .bold))
-                .foregroundColor(.white)
-        }
+        Image("bold-logo", bundle: NativeUIBundle.bundle)
+            .resizable()
+            .scaledToFit()
+            .clipShape(Circle())
     }
 
     private var warningBanner: some View {
@@ -126,7 +127,7 @@ struct ManualTransferContentView: View {
                 .foregroundColor(Color(hex: "#F8E083"))
                 .padding(.top, 2)
 
-            Text("The current address only supports depositing \(viewModel.tokenSymbol) on Ethereum (ERC20), depositing other assets will result in loss.")
+            Text("The current address only supports depositing \(viewModel.tokenSymbol) on Ethereum, depositing other assets will result in loss.")
                 .font(.appCaption)
                 .foregroundColor(Color(hex: "#B4B4B4"))
                 .lineSpacing(4)
@@ -135,6 +136,28 @@ struct ManualTransferContentView: View {
         }
         .padding(10)
         .background(Color(hex: "#F8E083").opacity(0.1))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    /// Address-lifetime caveat (single-use, short validity). Rendered only
+    /// when the React side supplies a note — the legacy stealth addresses
+    /// have no expiry and pass none.
+    private var validityBanner: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "clock.fill")
+                .font(.appBody)
+                .foregroundColor(Color(hex: "#8FB8F8"))
+                .padding(.top, 2)
+
+            Text(viewModel.validityNote)
+                .font(.appCaption)
+                .foregroundColor(Color(hex: "#B4B4B4"))
+                .lineSpacing(4)
+
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(Color(hex: "#8FB8F8").opacity(0.1))
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
@@ -152,19 +175,26 @@ struct ManualTransferContentView: View {
             }
 
             infoCard(label: "Token", value: viewModel.tokenSymbol) {
-                // USDC logo — match the hero placeholder for consistency
-                ZStack {
-                    Circle()
-                        .fill(Color(hex: "#2775CA"))
-                    Text("$")
-                        .font(.appCaptionMedium)
-                        .foregroundColor(.white)
-                }
-                .frame(width: 24, height: 24)
+                Image("bold-logo", bundle: NativeUIBundle.bundle)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 24, height: 24)
+                    .clipShape(Circle())
+            }
+
+            if let feeText = depositFeeText {
+                infoCard(label: "Deposit fee", value: feeText) { EmptyView() }
             }
 
             destinationAddressCard
         }
+    }
+
+    /// Flat fee card value, once React has read it on-chain. `nil` while unknown
+    /// so the card stays hidden rather than showing a fake $0.
+    private var depositFeeText: String? {
+        guard viewModel.feeReady, let fee = parseAmount(viewModel.depositFee) else { return nil }
+        return String(format: "$%.2f", fee)
     }
 
     private func infoCard<Trailing: View>(
@@ -438,9 +468,11 @@ struct ManualTransferContentView: View {
     let vm = ManualTransferViewModel()
     vm.visible = true
     vm.depositAddress = "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0"
-    vm.tokenSymbol = "USDC"
-    vm.networkName = "Ethereum (ERC20)"
+    vm.tokenSymbol = "BOLD"
+    vm.networkName = "Ethereum"
     vm.qrPayload = "ethereum:0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0"
+    vm.depositFee = "0.25"
+    vm.feeReady = true
     return ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         ManualTransferContentView(
@@ -457,8 +489,8 @@ struct ManualTransferContentView: View {
     let vm = ManualTransferViewModel()
     vm.visible = true
     vm.depositAddress = ""
-    vm.tokenSymbol = "USDC"
-    vm.networkName = "Ethereum (ERC20)"
+    vm.tokenSymbol = "BOLD"
+    vm.networkName = "Ethereum"
     vm.isGenerating = true
     return ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()

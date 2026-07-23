@@ -16,15 +16,14 @@ export const networks = [Network.TESTNET, Network.SANDBOX]
 
 // ── Contracts catalog ─────────────────────────────────────────────────
 
-export const CONTRACT_SERVICE_VERSION = "0.0.1"
+export const CONTRACT_SERVICE_VERSION = "0.0.2"
 
 export const DEFAULT_CONTRACTS = {
   // The oxide-owned consolidated token+bridge contract. This is the ONLY
-  // token contract identity — "USDC" survives strictly as a display symbol
+  // token contract identity — "BOLD" survives strictly as a display symbol
   // (TOKEN_METADATA in TokenService, UI strings), never as a ContractName.
   assertedToken: "assertedToken",
   oidcKeyRegistry: "oidcKeyRegistry",
-  identityRegistry: "identityRegistry",
   sponsorFPC: "sponsorFPC",
   fpcContract: "fpcContract",
   fpcUSDContract: "fpcUSDContract",
@@ -33,8 +32,6 @@ export const DEFAULT_CONTRACTS = {
   obsidionAccountAlpha: "obsidionAccountAlpha",
   obsidionAccountAlphaTest: "obsidionAccountAlphaTest",
   paylinkEmail: "paylinkEmail",
-  paylinkTwitter: "paylinkTwitter",
-  paylinkZKPName: "paylinkZKPName",
   paylinkDirect: "paylinkDirect",
   passwordFPC: "passwordFPC",
 } as const
@@ -42,7 +39,6 @@ export const DEFAULT_CONTRACTS = {
 export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.assertedToken,
   DEFAULT_CONTRACTS.oidcKeyRegistry,
-  DEFAULT_CONTRACTS.identityRegistry,
   DEFAULT_CONTRACTS.sponsorFPC,
   DEFAULT_CONTRACTS.fpcContract,
   DEFAULT_CONTRACTS.fpcUSDContract,
@@ -51,8 +47,6 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.obsidionAccountAlpha,
   DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
   DEFAULT_CONTRACTS.paylinkEmail,
-  DEFAULT_CONTRACTS.paylinkTwitter,
-  DEFAULT_CONTRACTS.paylinkZKPName,
   DEFAULT_CONTRACTS.paylinkDirect,
   DEFAULT_CONTRACTS.passwordFPC,
 ] as const
@@ -172,8 +166,26 @@ export enum Visibility {
 export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 2
 export const DEFAULT_DECIMALS = 18
-export const USDC_DECIMALS = 6
 export const FEE_JUICE_DECIMALS = 0
+
+// Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, BOLD on
+// mainnet). The resolver + fail-loud guard are retained so a future token with
+// different decimals is a single-entry change. Nothing here reads env or ambient
+// network, so this stays outside the eager-evaluation ordering contract for the
+// URL block below.
+export const TOKEN_DECIMALS_BY_NETWORK: Record<Network, number> = {
+  [Network.SANDBOX]: 18,
+  [Network.TESTNET]: 18,
+  [Network.MAINNET]: 18,
+}
+
+export function tokenDecimalsForNetwork(network: Network): number {
+  const decimals = TOKEN_DECIMALS_BY_NETWORK[network]
+  // Guard the `NETWORK as Network` casts at the call sites: an unrecognized env value would
+  // otherwise return undefined and mis-scale every amount as NaN deep in the math. Fail loud instead.
+  if (decimals === undefined) throw new Error(`tokenDecimalsForNetwork: unknown network ${network}`)
+  return decimals
+}
 
 // ── Chain ────────────────────────────────────────────────────────────
 
@@ -205,8 +217,11 @@ const _env = (name: string): string | undefined =>
 
 export const WALLET_URL = "https://app.obsidion.xyz"
 
+// export const EMAIL_REGISTRY_URL =
+//   _env("EMAIL_REGISTRY_URL") || "https://registry.obsidion.xyz/email"
+
 export const EMAIL_REGISTRY_URL =
-  _env("EMAIL_REGISTRY_URL") || "https://registry.obsidion.xyz/email"
+  _env("EMAIL_REGISTRY_URL") || "https://email-registry.zk.money/email"
 
 export const GOOGLE_CLIENT_ID =
   _env("GOOGLE_CLIENT_ID") ||
@@ -219,7 +234,7 @@ export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 // ── Registry URLs ────────────────────────────────────────────────────
 
 export const ADDRESS_REGISTRY_URL =
-  _env("ADDRESS_REGISTRY_URL") || "https://registry.obsidion.xyz/addresses"
+  _env("ADDRESS_REGISTRY_URL") || "https://addresses.zk.money/addresses/latest.json"
 export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
 
 // ── Oxide env-registry ───────────────────────────────────────────────
@@ -241,8 +256,40 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
   [Network.TESTNET]: {
     manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
     version: "v4",
+    expectedGitSha: "3e22bc848458039c94b406de93075581e00177e5",
   },
-  // sandbox / mainnet: no manifest — the oxide code path never runs there.
+  // Only testnet has a baked default. Sandbox uses the local-smoke override;
+  // mainnet's profile is env-supplied (EXPO_PUBLIC_OXIDE_*_MAINNET, Design B),
+  // so neither is baked here.
+}
+
+// Mainnet a1 values the app supplies itself — prod.json leaves them zero/empty by
+// design. entryPoint is the canonical ERC-4337 v0.8 singleton (same address on
+// every chain); ensDomain is the naming domain the wallet composes tags under.
+// Deployment-invariant, so safe to pin here; the tradeoff is one-way — a change
+// only ships via an app release, not a manifest rotation.
+export const MAINNET_ENTRY_POINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
+export const MAINNET_ENS_DOMAIN = "zk.money"
+
+// The `dev` env profile — oxide's live v4 deployment on Sepolia. It is NOT in
+// OXIDE_ENV_PROFILES (that map holds the shipped per-network default, staging);
+// it is selected only when EXPO_PUBLIC_OXIDE_ENV=dev (wallet-mobile config.ts),
+// and the release guard blocks it from a shipped binary unless the local-smoke
+// escape hatch (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE) is set.
+// `expectedGitSha` is the FULL 40-char deploy sha of the deployed STAGING cut; the
+// boot-time drift WARN (OxideEnvRegistryClient) compares the live tuple.gitSha
+// against it full-to-full. Both the shipped staging profile and this dev
+// override carry that staging cut, and it moves only when staging redeploys.
+// The `vendor/oxide` pin is separate: it may sit on a NEWER deploy cut than
+// this sha when that cut is interface-identical (same contract sources → same
+// class-ids/VKs), which serves multiple live deployments from one pin (§5.5).
+// So do NOT sync these shas to the vendor pin — bump each only when its own
+// deployment rolls. dev.json may deploy a different cut, in which case a dev
+// boot fires the drift WARN by design.
+export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
+  manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
+  version: "v4",
+  expectedGitSha: "3e22bc848458039c94b406de93075581e00177e5",
 }
 
 // ── Service ports ────────────────────────────────────────────────────
@@ -253,11 +300,10 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
 
 export const SERVICE_PORTS = {
   oidcKeyRegistry: 5010,
-  ensGateway: 5030,
   fees: 5040,
   senderDiscovery: 5050,
+  accountService: 5060,
   addressRegistry: 8082,
-  bridgeRelayer: 3457,
 } as const
 
 // ── BEGIN AUTO-GEN: contract class ids ──
@@ -269,14 +315,12 @@ export const SERVICE_PORTS = {
 // paylink Noir source changes).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x22787af2c1192bad2a7f0729c0c834685113970bee72e11231e8eaa93b34a4de",
-  paylinkEmail: "0x281b74dfb7238476bdc8dc8313fe591a8e91ec994f08c07079d7de324c7f9d36",
-  paylinkTwitter: "0x03c362389efdd38af45d770337f9fd5b735b207cfa9703bc6726b243855f00ae",
-  paylinkZKPName: "0x0b8d4d8518f9533b9762a6cfb4cc34289b227347d4688620fc58ddd6cb567042",
+  paylinkDirect: "0x22cf7fd4505a6faba9d12b908e5c1c5361ff9f7d1d1655cab84137b8f4685816",
+  paylinkEmail: "0x1ae1a4fe8853fad1ce52d72a6e3da4449c54370a5a2fadddfbd5f70ce4396fc6",
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x160e213d31f66f66a0cb1233857c57734d9e5563d8e527ba155cc84dc742eb14"
+  "0x200153d4817676678917efa6e833eba2092f5e3a659693811aa421fae25c2889"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──

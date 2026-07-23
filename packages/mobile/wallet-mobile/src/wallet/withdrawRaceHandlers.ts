@@ -17,11 +17,11 @@
  *
  * Branches:
  *   - mined-as-replacement → cancelByLocalId(localId, "via-on-chain-race").
- *     Skip tracker.submit; the L1 redeem is no-op'd because the L2 burn was
+ *     Skip tracker.watch; the L1 redeem is no-op'd because the L2 burn was
  *     fenced by the cancel's nullifier collision.
- *   - mined-as-original    → tracker.submit(record). The L2 burn landed; the
- *     race lost, so the L1 redeem proceeds normally.
- *   - already-mined-skip    → tracker.submit. Race never started because the
+ *   - mined-as-original    → tracker.watch(record). The L2 burn landed; the
+ *     race lost, so the L1 finalization is watched normally.
+ *   - already-mined-skip    → tracker.watch. Race never started because the
  *     original was already mined when probed; same handling as
  *     mined-as-original.
  *   - both-failed           → patch phase=failed with descriptive error.
@@ -30,10 +30,13 @@
  *     keeps tracking it.
  */
 
-import type { WithdrawalRecord } from "@obsidion/front-core"
-import { WithdrawalStorage } from "@obsidion/front-core"
-import { WithdrawalTrackingService } from "@obsidion/front-core"
-import type { TxRaceRecord } from "@obsidion/front-core"
+import type {
+  TxRaceRecord,
+  WithdrawalRecord,
+  WithdrawalStorage,
+  WithdrawalTrackingService,
+} from "@obsidion/front-core"
+import { logger } from "@/utils/logger"
 
 export interface WithdrawRaceHandlerDeps {
   storage: WithdrawalStorage
@@ -60,7 +63,7 @@ export async function handleWithdrawRaceTerminal(
   try {
     await deps.storage.load()
   } catch (err) {
-    console.warn(
+    logger.warn(
       `[withdrawRaceHandlers] storage.load() failed; proceeding with possibly-stale index:`,
       err,
     )
@@ -76,7 +79,7 @@ export async function handleWithdrawRaceTerminal(
       try {
         await deps.storage.cancelByLocalId(withdrawal.localId, "via-on-chain-race")
       } catch (err) {
-        console.warn(
+        logger.warn(
           `[withdrawRaceHandlers] cancelByLocalId failed for ${withdrawal.localId}:`,
           err,
         )
@@ -85,15 +88,15 @@ export async function handleWithdrawRaceTerminal(
 
     case "mined-as-original":
     case "already-mined-skip":
-      // Race didn't win (or never started) — proceed with L1 redeem. The
-      // tracker is idempotent on already-submitted records; the in-flight
-      // hook's race-in-prep gate already skipped its own submit, so this
-      // call is the authoritative one.
+      // Race didn't win (or never started) — proceed to watch the L1
+      // finalization. The tracker is idempotent on already-armed records; the
+      // in-flight hook's race-in-prep gate already skipped its own watch, so
+      // this call is the authoritative one.
       try {
-        await deps.tracker.submit(withdrawal)
+        await deps.tracker.watch(withdrawal)
       } catch (err) {
-        console.warn(
-          `[withdrawRaceHandlers] tracker.submit failed for ${withdrawal.localId}:`,
+        logger.warn(
+          `[withdrawRaceHandlers] tracker.watch failed for ${withdrawal.localId}:`,
           err,
         )
       }
@@ -106,7 +109,7 @@ export async function handleWithdrawRaceTerminal(
           error: "Cancellation failed and original tx did not mine",
         })
       } catch (err) {
-        console.warn(
+        logger.warn(
           `[withdrawRaceHandlers] both-failed patch failed for ${withdrawal.localId}:`,
           err,
         )
@@ -122,7 +125,7 @@ export async function handleWithdrawRaceTerminal(
       // Defense-in-depth: log unrecognized terminal states so a future
       // expansion of TxRaceTerminalState surfaces here rather than
       // silently skipping a real outcome.
-      console.warn(
+      logger.warn(
         `[withdrawRaceHandlers] unhandled terminal state '${terminal}' for ${withdrawal.localId}`,
       )
       return
@@ -150,7 +153,7 @@ export function findWithdrawalByL2Hash(
  * `cancelled` lets the caller abort mid-replay if the host effect tears down.
  *
  * Idempotent — handlers guard against re-fire (cancelByLocalId returns the
- * existing record when phase is already failed+cancelReason; tracker.submit
+ * existing record when phase is already failed+cancelReason; tracker.watch
  * dedupes; patch is a no-op for matching state).
  */
 export async function replayTerminalRaceRecords(
@@ -166,7 +169,7 @@ export async function replayTerminalRaceRecords(
         deps,
       )
     } catch (err) {
-      console.warn("[withdrawRaceHandlers] replay threw:", err)
+      logger.warn("[withdrawRaceHandlers] replay threw:", err)
     }
   }
 }

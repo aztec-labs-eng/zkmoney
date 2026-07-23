@@ -3,7 +3,7 @@ import SwiftUI
 /// Per-contact P2P history screen. Renders the contact's chat-style history,
 /// the Request/Send CTAs, and a tap-detail sheet for individual messages.
 /// Owns its own sheet-presentation state so the React side only sees high-level
-/// events (back, send, request, cancel-request, accept-request, decline-request).
+/// events (back, send, request, cancel-request, incoming-request-tap).
 struct ContactDetailContentView: View {
     @ObservedObject var viewModel: ContactDetailViewModel
 
@@ -15,8 +15,9 @@ struct ContactDetailContentView: View {
     var onCancelRequest: (String) -> Void = { _ in }
     /// "Cancel payment" on a pending sent-transfer detail (frame 7458-6276).
     var onCancelPayment: (String) -> Void = { _ in }
-    var onAcceptRequest: (String) -> Void = { _ in }
-    var onDeclineRequest: (String) -> Void = { _ in }
+    /// Tap on an incoming-request bubble. React opens the RequestPay review
+    /// sheet (the unified accept surface) instead of a local detail sheet.
+    var onIncomingRequestTap: (String) -> Void = { _ in }
     var onBridgeTxTap: (String) -> Void = { _ in }
     var onDeleteContact: () -> Void = {}
     /// "See all N transactions" tap on the received-transfer detail (frame 14).
@@ -65,6 +66,8 @@ struct ContactDetailContentView: View {
                         onMessageTap: { message in
                             if viewModel.contact.isL1Address {
                                 onBridgeTxTap(message.id)
+                            } else if case .incomingRequest = message.role {
+                                onIncomingRequestTap(message.id)
                             } else {
                                 // Declined requests are now tappable too (frame
                                 // 7579-5613 → declined detail sheet 7579-5675).
@@ -266,25 +269,9 @@ struct ContactDetailContentView: View {
                 onShowProfile: showProfile
             )
         case .incomingRequest:
-            ContactChatDetailSheet(
-                variant: .incomingRequest,
-                amount: message.amount,
-                contact: viewModel.contact,
-                date: dateString,
-                currentUserName: viewModel.currentUserName,
-                currentUserHandle: viewModel.currentUserHandle,
-                currentUserAvatarColors: viewModel.currentUserAvatarColors,
-                onClose: { selectedMessage = nil },
-                onAccept: {
-                    onAcceptRequest(message.id)
-                    selectedMessage = nil
-                },
-                onDecline: {
-                    onDeclineRequest(message.id)
-                    selectedMessage = nil
-                },
-                onShowProfile: showProfile
-            )
+            // Unreachable: incoming-request taps fire `onIncomingRequestTap`
+            // and never set `selectedMessage`.
+            EmptyView()
         case .declinedRequest:
             // Frame 7579-5675: declined request detail — strikethrough amount,
             // red "✕ Declined" status. Reuses the request-detail layout.

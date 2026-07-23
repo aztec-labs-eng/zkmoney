@@ -9,7 +9,7 @@ import {
   ActivityIndicator,
   Alert,
 } from "react-native"
-import * as Clipboard from "expo-clipboard"
+import { setSecureClipboardString } from "../../modules/secure-clipboard"
 import { useRouter } from "expo-router"
 import {
   useAccountContext,
@@ -18,16 +18,11 @@ import {
   useTransactions,
   useAssetContext,
   ContactStorage,
-  DepositStorage,
-  type DepositRecord,
+  type Contact,
   WithdrawalStorage,
   type WithdrawalRecord,
-  type Contact,
-  isZeroAddress,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
-import { IS_TEST_ACCOUNT } from "../../src/config"
-import { seedTestTags } from "../../src/utils/seedTestTags"
 import {
   NativeHomeView,
   NativeConnectWalletView,
@@ -39,47 +34,48 @@ import {
   NativeQRScannerView,
   NativeStoryView,
   NativeTxDetailView,
+  NativeRequestResultSheetView,
   type NativeContactPayload,
   type NativeTxDetailDTO,
   type NativeHomeTransactionDTO,
 } from "../../modules/native-ui"
 import { buildChatMessages, type SelectedContact } from "../../src/utils/paymentsChat"
 import { qrPayloadDisplayLabel } from "../../src/utils/qrPayload"
-import { deeplinkPaylinkUrl } from "../../src/utils/paylinkUrl"
 import { useQRHandshakeShare } from "../../src/hooks/useQRHandshakeShare"
 import { useQRHandshakeScan } from "../../src/hooks/useQRHandshakeScan"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
-import {
-  WithdrawFlowNative,
-  type WithdrawFlowHandle,
-  buildRecentWithdrawWallets,
-} from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
+import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
+import { deriveRecentWithdrawWallets } from "../../src/wallet/recentWithdrawWallets"
+import { TOKEN_DECIMALS } from "../../src/wallet/config"
+import { shareErrorReport } from "../../src/errors/shareErrorReport"
 
-import { useDepositFlow } from "../../src/hooks/useDepositFlow"
+import { useSIPADepositFlow } from "../../src/hooks/useSIPADepositFlow"
 import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
 import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import {
-  splitHomeTransactions,
-  transformDeposits,
-  transformInFlightDeposits,
-  transformInFlightWithdrawals,
+  transformSipaDeposits,
   transformTransactions,
   transformWithdrawals,
   useBridgeTerminalFlashTick,
-} from "../activity"
+} from "./activity"
 import { asyncStorageAdapter } from "../../src/platform"
 import { runReceiveCatchUp } from "../../src/backend/receiveCatchUp"
 import { registerBridgeNotificationTargets } from "../../src/platform/notifications/bridgeNotificationTarget"
 import {
   buildBridgeTxDetailDTO,
   enrichTxDetailWithContact,
-  isRealWalletLabel,
   resolveContactByCounterparty,
 } from "../../src/platform/bridge"
 import { useUserProfile } from "../../src/profile/useUserProfile"
 import { useRefundFlow } from "../../src/refund/useRefundFlow"
 import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
+import { useRequestResult } from "../../src/requests/RequestResultProvider"
+import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
+import { useRequestRowActions } from "../../src/hooks/useRequestRowActions"
+import { useMinuteTick } from "../../src/hooks/useMinuteTick"
+import { transformPaymentRequests } from "../../src/utils/requestRows"
+import { logger } from "@/utils/logger"
 
 registerBridgeNotificationTargets()
 
@@ -93,7 +89,7 @@ registerBridgeNotificationTargets()
 // useState calls would produce.
 
 // TODO(receive-flow cleanup): the "qr" (Home QR-display) and "story" overlays are
-// now unreachable after the redesign — nothing dispatches SHOW for them. 
+// now unreachable after the redesign — nothing dispatches SHOW for them.
 // In a dedicated cleanup PR, story should be removed.
 // TBD determined if QR should be added again on the home screen
 type TopOverlay = "notifications" | "qr" | "qrScanner" | "story" | "txDetail" | null
@@ -129,11 +125,6 @@ const initialTopOverlay: TopOverlayState = {
   selectedTx: null,
 }
 
-// Singletons — shared with the Activity tab; safe to re-fetch here because
-// `DepositStorage.get()` / `WithdrawalStorage.get()` return the same instances.
-const homeDepositStore = DepositStorage.get(asyncStorageAdapter)
-const homeWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
-
 function HomeWithAccount() {
   const { obsidionAccount } = useAccountContext()
   const { rollupAddress } = useAztecContext()
@@ -148,18 +139,10 @@ function HomeWithAccount() {
   } = useBottomSheet()
   const router = useRouter()
 
-  useEffect(() => {
-    if (IS_TEST_ACCOUNT && rollupAddress) {
-      seedTestTags(rollupAddress).catch((err) =>
-        console.warn("[seedTestTags]", err instanceof Error ? err.message : err),
-      )
-    }
-  }, [rollupAddress])
-
   // Cold-start balance fetch. The `useAsset` hook in front-core fires its
   // own `loadAssets` when `tokenService` is first created, but on a fresh
   // app load that call can land before `ContractService` has resolved the
-  // USDC address from the registry. The resulting `initialTokens` ends
+  // BOLD address from the registry. The resulting `initialTokens` ends
   // up empty, `loadAssets` hits its `tokensToLoad.length === 0` early-
   // return, and `assets` is set to `[]` — leaving the home-screen balance
   // stuck at $0.00 until the user pulls to refresh.
@@ -186,20 +169,20 @@ function HomeWithAccount() {
     coldStartBalanceFiredRef.current = true
     void (async () => {
       try {
-        const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
-        if (!usdcAddr) return
+        const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+        if (!tokenAddr) return
         await loadAssets({
           tokensToUpdateBalance: [
             {
-              address: usdcAddr.toString(),
-              symbol: "USDC",
-              decimals: 6,
-              name: "USDC",
+              address: tokenAddr.toString(),
+              symbol: "BOLD",
+              decimals: TOKEN_DECIMALS,
+              name: "BOLD",
             },
           ],
         })
       } catch (err) {
-        console.warn("[Home] cold-start balance fetch failed:", err)
+        logger.warn("[Home] cold-start balance fetch failed:", err)
       } finally {
         setColdStartBalanceSettled(true)
       }
@@ -212,27 +195,30 @@ function HomeWithAccount() {
   // ─── Deposit flow ────────────────────────────────────────────────────────
 
   const handleDepositComplete = useCallback(async () => {
-    // ASSET_CONSTANTS handled inside the deposit flow; here we just bump the
-    // wallet balance once the flow's done.
-    const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
-    if (usdcAddr) {
+    // Asset display metadata is handled inside the deposit flow; here we just
+    // bump the wallet balance once the flow's done.
+    const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+    if (tokenAddr) {
       loadAssets({
         bypassLoadingCheck: true,
         tokensToUpdateBalance: [
           {
-            address: usdcAddr.toString(),
-            symbol: "USDC",
-            decimals: 6,
-            name: "USDC",
+            address: tokenAddr.toString(),
+            symbol: "BOLD",
+            decimals: TOKEN_DECIMALS,
+            name: "BOLD",
           },
         ],
       })
     }
   }, [loadAssets])
 
-  const depositFlow = useDepositFlow({
+  // SIPA is the ONLY deposit flow — the legacy CREATE2 stealth stack was
+  // removed with the ens-gateway/bridge decommission.
+  const depositFlow = useSIPADepositFlow({
     userTag,
     onDepositComplete: handleDepositComplete,
+    enabled: true,
   })
   const connectWalletVisible =
     depositFlow.depositFlowVisible && depositFlow.depositStep === "connect"
@@ -245,7 +231,7 @@ function HomeWithAccount() {
       withdrawRef.current?.openForLinkedWallet(params)
     })
     return () => {
-      setWithdrawFlowStartForLinkedWalletHandler(() => { })
+      setWithdrawFlowStartForLinkedWalletHandler(() => {})
     }
   }, [setWithdrawFlowStartForLinkedWalletHandler])
 
@@ -254,21 +240,38 @@ function HomeWithAccount() {
       withdrawRef.current?.openSendToL1()
     })
     return () => {
-      setWithdrawFlowStartHandler(() => { })
+      setWithdrawFlowStartHandler(() => {})
     }
   }, [setWithdrawFlowStartHandler])
 
-  const l2UsdcBalance = useMemo(() => {
+  const l2BoldBalance = useMemo(() => {
     const parsed = parseFloat(totalBalanceUsd)
     return Number.isFinite(parsed) ? parsed : 0
   }, [totalBalanceUsd])
 
+  // Withdrawal records for the wallet-thread chat bubbles — a withdrawal to a
+  // linked wallet shows in that wallet's thread as a "sent" bubble, mirroring
+  // how deposits from it appear. Subscribes to the same WithdrawalStorage
+  // singleton the tracker + activity feed use.
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([])
+  useEffect(() => {
+    const store = WithdrawalStorage.get(asyncStorageAdapter)
+    let cancelled = false
+    setWithdrawals(store.list())
+    void store.load().then(() => {
+      if (!cancelled) setWithdrawals(store.list())
+    })
+    const unsubscribe = store.onListChanged((records) => {
+      if (!cancelled) setWithdrawals(records)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
   // ─── V2 Home props ──────────────────────────────────────────────────────
 
-  const [deposits, setDeposits] = useState<DepositRecord[]>(() => homeDepositStore.list())
-  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
-    homeWithdrawalStore.list(),
-  )
   const [l1WalletContacts, setL1WalletContacts] = useState<Contact[]>([])
 
   const refreshL1WalletContacts = useCallback(async () => {
@@ -281,54 +284,20 @@ function HomeWithAccount() {
   }, [])
 
   useEffect(() => {
-    let cancelled = false
-    void homeDepositStore.load().then(() => {
-      if (!cancelled) setDeposits(homeDepositStore.list())
-    })
-    const unsubscribe = homeDepositStore.onListChanged((records) => {
-      if (!cancelled) setDeposits(records)
-    })
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
-  }, [])
-
-  useEffect(() => {
     refreshL1WalletContacts().catch(console.warn)
-  }, [deposits, refreshL1WalletContacts])
+  }, [depositFlow.sipaRecords, refreshL1WalletContacts])
 
-  useEffect(() => {
-    let cancelled = false
-    void homeWithdrawalStore.load().then(() => {
-      if (!cancelled) setWithdrawals(homeWithdrawalStore.list())
-    })
-    const unsubscribe = homeWithdrawalStore.onListChanged((records) => {
-      if (!cancelled) setWithdrawals(records)
-    })
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
-  }, [])
+  // Saved-recipient writes from the withdraw flow (edit-form save / named form
+  // submit) — refresh so the picker's "Recent" list updates immediately.
+  const handleRecentWalletsChanged = useCallback(() => {
+    refreshL1WalletContacts().catch(console.warn)
+  }, [refreshL1WalletContacts])
 
-  const visibleDeposits = useMemo(
-    () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
-    [deposits],
-  )
-  const terminalFlashTick = useBridgeTerminalFlashTick(visibleDeposits, withdrawals)
-
-  const recentWithdrawWallets = useMemo(
-    () => buildRecentWithdrawWallets(l1WalletContacts, visibleDeposits),
-    [l1WalletContacts, visibleDeposits],
-  )
+  const terminalFlashTick = useBridgeTerminalFlashTick(depositFlow.sipaRecords)
 
   const contactsDirectoryForTx = useContactsDirectory()
   const { lookupByAddress, refresh: refreshContacts } = contactsDirectoryForTx
-  const resolveTag = useCallback(
-    (addr: string) => lookupByAddress(addr)?.tag,
-    [lookupByAddress],
-  )
+  const resolveTag = useCallback((addr: string) => lookupByAddress(addr)?.tag, [lookupByAddress])
   // Row-avatar resolver — see `ContactAvatarResolver`. Emits the saved
   // contact's name + stable colour gradient seed so the list-row avatar
   // matches the tx-details hero. Tolerates both address- and tag-shaped
@@ -343,19 +312,21 @@ function HomeWithAccount() {
     [contactsDirectoryForTx],
   )
 
-  // Deposit-row label resolver — see `WalletLabelResolver`. Resolves a deposit's
-  // funding wallet to its saved L1 contact label so a deposit from a saved
-  // wallet reads with the user's label, mirroring the withdrawal side.
-  const resolveWalletLabel = useCallback(
-    (address: string | undefined): string | undefined => {
-      if (!address) return undefined
-      const needle = address.toLowerCase()
-      const row = contactsDirectoryForTx.contacts.find(
-        (c) => c.addressKind === "ethereum-l1" && c.address.toLowerCase() === needle,
-      )
-      return row && isRealWalletLabel(row.name) ? row.name : undefined
-    },
-    [contactsDirectoryForTx],
+  const sipaRows = useMemo(
+    () => transformSipaDeposits(depositFlow.sipaRecords, resolveContactAvatar),
+    [depositFlow.sipaRecords, resolveContactAvatar],
+  )
+
+  const withdrawalRows = useMemo(
+    () => transformWithdrawals(withdrawals, resolveContactAvatar),
+    [withdrawals, resolveContactAvatar],
+  )
+
+  // Recent recipients for the withdraw quick-pick: L1 wallets funded from
+  // (deposit-attested) plus saved L1 contacts. See deriveRecentWithdrawWallets.
+  const recentWithdrawWallets = useMemo(
+    () => deriveRecentWithdrawWallets(l1WalletContacts, depositFlow.sipaRecords),
+    [l1WalletContacts, depositFlow.sipaRecords],
   )
 
   const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
@@ -365,34 +336,60 @@ function HomeWithAccount() {
         now: Date.now(),
         resolveContactAvatar,
       }),
-      ...transformDeposits(visibleDeposits, resolveContactAvatar, resolveWalletLabel),
-      ...transformWithdrawals(withdrawals, resolveContactAvatar),
+      ...sipaRows,
+      ...withdrawalRows,
     ],
-    [transactions, visibleDeposits, withdrawals, resolveTag, resolveContactAvatar, resolveWalletLabel],
+    [transactions, sipaRows, withdrawalRows, resolveTag, resolveContactAvatar],
   )
-
-  // Partition the merged feed into the two Home tabs. The "Pending" tab
-  // surfaces every unsettled item — pending P2P transfers, deposits, withdrawals and unclaimed paylinks. 
-  // The "Transactions" tab surfaces settled rows only, with the pending ids excluded so a pending tx never double-shows in both tabs.
-  // `terminalFlashTick` keeps the dep array honest across the in-flight transformer's ~1.5s terminal-flash window.
-  const homeFeedSplit = useMemo(() => {
-    const now = Date.now()
-    return splitHomeTransactions(
-      mergedTransactions,
-      transformInFlightDeposits(visibleDeposits, now, undefined, resolveWalletLabel),
-      transformInFlightWithdrawals(withdrawals, now),
-    )
-  }, [mergedTransactions, visibleDeposits, withdrawals, terminalFlashTick, resolveWalletLabel])
 
   const homeTransactionsJson = useMemo(
-    () => JSON.stringify(homeFeedSplit.settled),
-    [homeFeedSplit],
+    () =>
+      JSON.stringify(
+        [...mergedTransactions].sort((a, b) => b.timestampMs - a.timestampMs).slice(0, 5),
+      ),
+    [mergedTransactions],
   )
 
-  const pendingTransactionsJson = useMemo(
-    () => JSON.stringify(homeFeedSplit.pending),
-    [homeFeedSplit],
+  const paymentRequests = usePaymentRequests()
+  // Minute tick so a request crossing `expiresAt` drops out of the rows/card
+  // without a storage change to trigger a recompute.
+  const nowTick = useMinuteTick()
+
+  const requestRows = useMemo(
+    () => transformPaymentRequests(paymentRequests.requests, { now: nowTick }),
+    [paymentRequests.requests, nowTick],
   )
+
+  const pendingTransactionsJson = useMemo(() => {
+    // Pending payment requests plus in-flight bridge rows (SIPA deposits +
+    // L2→L1 withdrawals) — same bridge rows as the Activity tab, pending only.
+    const pendingTransactions = [...requestRows, ...sipaRows, ...withdrawalRows]
+      .filter((row) => row.pending)
+      .sort((a, b) => b.timestampMs - a.timestampMs)
+    return JSON.stringify(pendingTransactions)
+  }, [requestRows, sipaRows, withdrawalRows, terminalFlashTick])
+
+  // Newest pending, non-expired incoming request for the Home hero card
+  // (frame 7645-4203). `null` hides the card entirely.
+  const latestRequestJson = useMemo(() => {
+    const newest = paymentRequests.requests
+      .filter(
+        (r) =>
+          r.direction === "incoming" &&
+          r.status === "pending" &&
+          (r.expiresAt == null || r.expiresAt > nowTick),
+      )
+      .sort((a, b) => b.createdAt - a.createdAt)[0]
+    if (!newest) return null
+    return JSON.stringify({
+      id: newest.id,
+      tag: newest.contactTag,
+      timestampMs: newest.createdAt,
+      // No digit grouping — matches the feed-row formatters (requestRows.usd, txDetail.formatCurrency).
+      amountFormatted: `-$${newest.amount.toFixed(2)}`,
+      avatarColorHex: avatarColorsForTag(newest.contactTag),
+    })
+  }, [paymentRequests.requests, nowTick])
 
   const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])
@@ -406,11 +403,22 @@ function HomeWithAccount() {
   }, [totalBalanceUsd])
 
   const userHasFunded = useMemo(
-    () => l2UsdcBalance > 0 || mergedTransactions.length > 0,
-    [l2UsdcBalance, mergedTransactions.length],
+    () => l2BoldBalance > 0 || mergedTransactions.length > 0,
+    [l2BoldBalance, mergedTransactions.length],
   )
 
   const { startRefund } = useRefundFlow()
+  const requestResult = useRequestResult()
+
+  const findFeedRow = useCallback(
+    (id: string) => mergedTransactions.find((t) => t.id === id),
+    [mergedTransactions],
+  )
+  const { onTransactionAction, onRequestCardAction } = useRequestRowActions({
+    userTag: userTag ?? "",
+    findRow: findFeedRow,
+    startRefund,
+  })
 
   // ─── Top-overlay coordinator ────────────────────────────────────────────
 
@@ -432,7 +440,8 @@ function HomeWithAccount() {
       topOverlay.active === "qr" ||
       topOverlay.active === "qrScanner" ||
       topOverlay.active === "story" ||
-      topOverlay.active === "txDetail"
+      topOverlay.active === "txDetail" ||
+      requestResult.active !== null
     setTabBarHidden(shouldHide)
     return () => setTabBarHidden(false)
   }, [
@@ -440,6 +449,7 @@ function HomeWithAccount() {
     depositFlow.depositFlowVisible,
     withdrawFlowActive,
     topOverlay.active,
+    requestResult.active,
     setTabBarHidden,
   ])
 
@@ -450,8 +460,6 @@ function HomeWithAccount() {
     handleNotificationRowTap,
     handleMarkAsRead,
   } = useHomeAppNotifications({
-    visibleDeposits,
-    withdrawals,
     transactions,
     openNotificationsOverlay: () => dispatchTopOverlay({ type: "SHOW", overlay: "notifications" }),
     openTxDetail: (detail) => dispatchTopOverlay({ type: "TX_DETAIL_SELECT", tx: detail }),
@@ -497,21 +505,21 @@ function HomeWithAccount() {
       // JSON-RPC responses (see the loading-gate note above).
       await runReceiveCatchUp()
 
-      const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
-      if (usdcAddr) {
+      const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+      if (tokenAddr) {
         await loadAssets({
           tokensToUpdateBalance: [
             {
-              address: usdcAddr.toString(),
-              symbol: "USDC",
-              decimals: 6,
-              name: "USDC",
+              address: tokenAddr.toString(),
+              symbol: "BOLD",
+              decimals: TOKEN_DECIMALS,
+              name: "BOLD",
             },
           ],
         })
       }
     } catch (err) {
-      console.warn("[Home] pull-to-refresh failed:", err)
+      logger.warn("[Home] pull-to-refresh failed:", err)
     } finally {
       setPullInFlight(false)
     }
@@ -526,24 +534,21 @@ function HomeWithAccount() {
   }, [router])
 
   const handleStubbedTap = useCallback((label: string) => {
-    console.warn(`[stubbed] ${label}`)
+    logger.warn(`[stubbed] ${label}`)
   }, [])
 
   const handleHomeTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
-      const deposit = visibleDeposits.find(
-        (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
+      if (paymentRequests.findById(id)) return // request rows act via their buttons only
+      const sipaRecord = depositFlow.sipaRecords.find(
+        (r) => r.sipaAddress.toLowerCase() === id.toLowerCase(),
       )
-      if (deposit) {
-        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
+      if (sipaRecord) {
+        const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: sipaRecord })
         dispatchTopOverlay({
           type: "TX_DETAIL_SELECT",
-          tx: enrichTxDetailWithContact(
-            dto,
-            deposit.fundingFromAddress ?? deposit.walletAddress,
-            contactsDirectoryForTx,
-          ),
+          tx: enrichTxDetailWithContact(dto, sipaRecord.walletAddress, contactsDirectoryForTx),
         })
         return
       }
@@ -564,25 +569,41 @@ function HomeWithAccount() {
         tx: enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx),
       })
     },
-    [mergedTransactions, visibleDeposits, withdrawals, contactsDirectoryForTx],
+    [mergedTransactions, depositFlow, withdrawals, contactsDirectoryForTx, paymentRequests.findById],
   )
 
   const handleBridgeBubbleTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
-      const deposit = visibleDeposits.find(
-        (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
+      // SIPA rows (bubble id = the SIPA address) open the tracking sheet.
+      // `recoverable` additionally offers the recoverERC20 exit first.
+      const sipaRecord = depositFlow.sipaRecords.find(
+        (r) => r.sipaAddress.toLowerCase() === id.toLowerCase(),
       )
-      if (deposit) {
-        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
-        dispatchTopOverlay({
-          type: "TX_DETAIL_SELECT",
-          tx: enrichTxDetailWithContact(
-            dto,
-            deposit.fundingFromAddress ?? deposit.walletAddress,
-            contactsDirectoryForTx,
-          ),
-        })
+      if (sipaRecord) {
+        const openDetail = () => {
+          const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: sipaRecord })
+          dispatchTopOverlay({
+            type: "TX_DETAIL_SELECT",
+            tx: enrichTxDetailWithContact(dto, sipaRecord.walletAddress, contactsDirectoryForTx),
+          })
+        }
+        if (sipaRecord.phase === "recoverable") {
+          Alert.alert(
+            "Deposit needs recovery",
+            "This deposit can't be swept (it's at or below the protocol fee). Recover it back to your connected wallet?",
+            [
+              { text: "View details", onPress: openDetail },
+              {
+                text: "Recover",
+                onPress: () => void depositFlow.recoverDeposit(sipaRecord),
+              },
+              { text: "Not now", style: "cancel" },
+            ],
+          )
+          return
+        }
+        openDetail()
         return
       }
       const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
@@ -592,9 +613,10 @@ function HomeWithAccount() {
           type: "TX_DETAIL_SELECT",
           tx: enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
         })
+        return
       }
     },
-    [visibleDeposits, withdrawals, contactsDirectoryForTx],
+    [contactsDirectoryForTx, depositFlow, withdrawals],
   )
 
   // Fires when the user taps the contact-identity hero in the tx-detail
@@ -620,22 +642,21 @@ function HomeWithAccount() {
 
   const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {
     void Linking.openURL(event.nativeEvent.url).catch((err) => {
-      console.warn("[Home] open explorer failed:", err)
+      logger.warn("[Home] open explorer failed:", err)
     })
   }, [])
 
-  // Copy/share the actionable `zkmoney://` deeplink (see deeplinkPaylinkUrl);
-  // the detail sheet keeps displaying the clean `claim.zk.money` form.
+  // Copy/share the `https://paylink.zk.money/claim#…` universal link.
   const handlePaylinkCopy = useCallback(async () => {
     const url = topOverlay.selectedTx?.paylink?.claimURL
     if (!url) return
-    await Clipboard.setStringAsync(deeplinkPaylinkUrl(url))
+    await setSecureClipboardString(url)
   }, [topOverlay.selectedTx])
 
   const handlePaylinkShare = useCallback(async () => {
     const url = topOverlay.selectedTx?.paylink?.claimURL
     if (!url) return
-    await Share.share({ message: deeplinkPaylinkUrl(url) })
+    await Share.share({ message: url })
   }, [topOverlay.selectedTx])
 
   // Keep tx-detail behind the confirm sheet; close only when refund is confirmed.
@@ -656,13 +677,13 @@ function HomeWithAccount() {
   //
   // Two re-derivation paths, keyed off `selectedTx.kind`:
   //
-  // - Bridge rows (deposit/withdrawal): look the record back up in
-  //   `visibleDeposits`/`withdrawals` and rebuild via `buildBridgeTxDetailDTO`
-  //   so alpha's bridge-specific fields (`infoRows`, `steps`, `bottomAction`,
-  //   `explorerUrl`, phase-driven `state.progress` + `timeRemaining`) survive
-  //   the re-derive. Routing a bridge row through `buildTxDetailDTO` below
-  //   would silently strip those fields and the sheet would render the
-  //   token/faucet default (Created on + Transaction ID only).
+  // - Bridge rows (SIPA deposits — DTO kind "deposit", id = the SIPA
+  //   address): look the record back up and rebuild via
+  //   `buildBridgeTxDetailDTO` so the bridge-specific fields (`infoRows`,
+  //   `steps`, `bottomAction`, `explorerUrl`, phase-driven `state.progress`
+  //   + `timeRemaining`) survive the re-derive. Routing a bridge row through
+  //   `buildTxDetailDTO` below would silently strip those fields and the
+  //   sheet would render the token/faucet default.
   //
   // - Token/faucet transfer rows: match by operationId / queueId / id (see
   //   activity.tsx for the rationale). If the row has dropped out of
@@ -679,20 +700,18 @@ function HomeWithAccount() {
     // wiped on the first re-render and the SwiftUI hero falls back to the
     // arrow icon.
     if (sel.kind === "deposit") {
-      const d = visibleDeposits.find(
-        (record) => record.depositAddress.toLowerCase() === sel.id.toLowerCase(),
+      const record = depositFlow.sipaRecords.find(
+        (r) => r.sipaAddress.toLowerCase() === sel.id.toLowerCase(),
       )
-      if (!d) return sel
+      if (!record) return sel
       return enrichTxDetailWithContact(
-        buildBridgeTxDetailDTO({ kind: "deposit", record: d }),
-        d.fundingFromAddress ?? d.walletAddress,
+        buildBridgeTxDetailDTO({ kind: "sipaDeposit", record }),
+        record.walletAddress,
         contactsDirectoryForTx,
       )
     }
     if (sel.kind === "withdrawal") {
-      const w = withdrawals.find(
-        (record) => (record.l2TxHash ?? record.localId) === sel.id,
-      )
+      const w = withdrawals.find((record) => (record.l2TxHash ?? record.localId) === sel.id)
       if (!w) return sel
       return enrichTxDetailWithContact(
         buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }),
@@ -711,7 +730,7 @@ function HomeWithAccount() {
   }, [
     topOverlay.selectedTx,
     mergedTransactions,
-    visibleDeposits,
+    depositFlow.sipaRecords,
     withdrawals,
     contactsDirectoryForTx,
   ])
@@ -729,23 +748,15 @@ function HomeWithAccount() {
   const walletThreadContact = useMemo<SelectedContact | null>(() => {
     const { walletAddressFull, walletProvider, walletName } = depositFlow.walletThreadIdentity
     if (!walletAddressFull) return null
-    // A mint-funded deposit carries the zero address as its funder — read it as
-    // "Faucet" (name + handle) instead of the "External Wallet" placeholder over
-    // a truncated zero address.
-    const isMint = isZeroAddress(walletAddressFull)
-    // Prefer the saved L1 contact label (resolved by address) over the
-    // deposit-derived walletName / "External Wallet" placeholder
-    // Unknown wallets keep the deposit name.
-    const label = isMint ? "Faucet" : resolveWalletLabel(walletAddressFull) ?? walletName
     return {
       id: `l1:${walletProvider ?? "unknown"}:${walletAddressFull.toLowerCase()}`,
-      name: label,
-      tag: isMint ? "Faucet" : walletAddressFull,
+      name: walletName,
+      tag: walletAddressFull,
       address: walletAddressFull,
       addressKind: "ethereum-l1",
       provenance: "deposit-attested",
     } satisfies SelectedContact
-  }, [depositFlow.walletThreadIdentity, resolveWalletLabel])
+  }, [depositFlow.walletThreadIdentity])
 
   const walletThreadContactPayloadJson = useMemo(() => {
     if (!walletThreadContact) return ""
@@ -765,11 +776,11 @@ function HomeWithAccount() {
     () =>
       JSON.stringify(
         buildChatMessages(walletThreadContact, {
-          bridge: { deposits, withdrawals },
+          bridge: { sipaDeposits: depositFlow.sipaRecords, withdrawals },
           paylinks: [],
         }),
       ),
-    [walletThreadContact, deposits, withdrawals],
+    [walletThreadContact, depositFlow.sipaRecords, withdrawals],
   )
 
   // ─── Tap handlers ────────────────────────────────────────────────────────
@@ -805,16 +816,16 @@ function HomeWithAccount() {
     try {
       await Share.share({ message: handshakeQr.payload })
     } catch (error) {
-      console.warn("[Home] qr-share failed", error)
+      logger.warn("[Home] qr-share failed", error)
     }
   }, [handshakeQr.payload])
 
   const handleQrCopy = useCallback(async () => {
     if (!handshakeQr.payload) return
     try {
-      await Clipboard.setStringAsync(handshakeQr.payload)
+      await setSecureClipboardString(handshakeQr.payload)
     } catch (error) {
-      console.warn("[Home] qr-copy failed", error)
+      logger.warn("[Home] qr-copy failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -841,10 +852,10 @@ function HomeWithAccount() {
 
   const handleScannedQrPayload = useCallback(
     (payload: string) => {
-      console.log("[Home] qr-scan result:", payload)
+      logger.log("[Home] qr-scan result:", payload)
       handleTopOverlayClose()
       void qrHandshake.scan(payload).catch((err) => {
-        console.warn("[Home] qr-scan failed", err)
+        logger.warn("[Home] qr-scan failed", err)
       })
     },
     [handleTopOverlayClose, qrHandshake],
@@ -871,12 +882,22 @@ function HomeWithAccount() {
         onReceiveTap={handleReceiveTap}
         onInviteTap={() => handleStubbedTap("invite")}
         onBalanceErrorClose={() => handleStubbedTap("balance-error close")}
-        onBalanceErrorReport={() => handleStubbedTap("balance-error report")}
+        onBalanceErrorReport={() =>
+          void shareErrorReport({
+            title: "Balance load failed",
+            message: "HomeBalanceErrorTab report",
+            context: "home:balance",
+          })
+        }
         onTransactionTap={handleHomeTransactionTap}
+        onTransactionAction={onTransactionAction}
         onSeeAllTap={handleSeeAllTap}
         isRefreshing={isRefreshing}
+        isPullRefreshing={pullInFlight}
         isInitialLoad={!coldStartBalanceSettled}
         onRefresh={handleRefresh}
+        latestRequest={latestRequestJson}
+        onRequestCardAction={onRequestCardAction}
       />
 
       <NativeConnectWalletView
@@ -914,9 +935,7 @@ function HomeWithAccount() {
           if (!walletAddressFull) return
           withdrawRef.current?.openForLinkedWallet({
             address: walletAddressFull,
-            // Pre-fill the withdraw form with the saved label when known, so the
-            // alias matches what's shown in the thread (not "External Wallet").
-            alias: resolveWalletLabel(walletAddressFull) ?? walletName,
+            alias: walletName,
           })
         }}
         onBridgeTxTap={handleBridgeBubbleTap}
@@ -931,7 +950,7 @@ function HomeWithAccount() {
             })
             await refreshContacts()
           } catch (err) {
-            console.warn("[home] delete linked-wallet contact failed", err)
+            logger.warn("[home] delete linked-wallet contact failed", err)
           } finally {
             depositFlow.handleDepositBack()
           }
@@ -949,11 +968,12 @@ function HomeWithAccount() {
 
       <WithdrawFlowNative
         ref={withdrawRef}
-        balance={l2UsdcBalance}
-        recentWallets={recentWithdrawWallets}
+        balance={l2BoldBalance}
         currentUserName={userName}
         currentUserHandle={userHandle}
+        recentWallets={recentWithdrawWallets}
         onActiveChange={setWithdrawFlowActive}
+        onRecentWalletsChanged={handleRecentWalletsChanged}
       />
 
       {/* V2 top-overlays */}
@@ -1041,6 +1061,17 @@ function HomeWithAccount() {
       )}
 
       <RefundProgressOverlay />
+
+      {requestResult.active && (
+        <NativeRequestResultSheetView
+          key={requestResult.active.nonce}
+          style={[StyleSheet.absoluteFill, { zIndex: 40 }]}
+          visible
+          title={requestResult.active.title}
+          variant={requestResult.active.variant}
+          onFinished={requestResult.dismiss}
+        />
+      )}
     </View>
   )
 }
@@ -1054,6 +1085,7 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     // share sheet (kind === "paylink"); rows missing the carrier (legacy
     // data) fall back to the generic transferSent layout.
     outgoingLink: "transferSent",
+    outgoingRequest: "transferSent",
     received: "transferReceived",
     incomingRequest: "transferReceived",
   }
@@ -1079,10 +1111,10 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : isTerminal && tx.highLevelStatus === "cancelled"
-        ? { kind: "cancelled" }
-        : isTerminal && tx.highLevelStatus === "replaced"
-          ? { kind: "replaced" }
-          : { kind: "completed" },
+      ? { kind: "cancelled" }
+      : isTerminal && tx.highLevelStatus === "replaced"
+      ? { kind: "replaced" }
+      : { kind: "completed" },
     steps: [],
     highLevelStatus: tx.highLevelStatus,
     paylink: tx.paylink,
@@ -1141,10 +1173,12 @@ const styles = StyleSheet.create({
   },
   qrPlaceholderBackText: {
     color: "rgba(255,255,255,0.7)",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
   },
   qrPlaceholderError: {
     color: "rgba(255,255,255,0.85)",
+    fontFamily: "Inter-Regular",
     fontSize: 15,
     textAlign: "center",
     marginBottom: 20,
@@ -1157,6 +1191,7 @@ const styles = StyleSheet.create({
   },
   qrRetryText: {
     color: "#FFFFFF",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
     fontWeight: "600",
   },

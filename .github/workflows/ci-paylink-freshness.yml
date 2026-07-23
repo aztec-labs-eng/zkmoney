@@ -43,7 +43,7 @@
 #   pnpm --dir packages/backend exec tsx scripts/check-paylink-freshness.ts --oxide-manifest
 # All jobs check out the workflow's own ref (no ref override): scheduled runs
 # therefore check the default branch's committed state, which is the only tree
-# guaranteed to contain this script. Once the branch flow (feature -> alpha ->
+# guaranteed to contain this script. Once the branch flow (feature -> next ->
 # main) catches up, that is also the deployed truth.
 
 name: CI — Paylink Freshness Guard

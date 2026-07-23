@@ -89,7 +89,7 @@ export class ConnectBackCodec implements ContentCodec<ConnectBackContent> {
    * token to non-Obsidion clients.
    */
   fallback(_content: ConnectBackContent): string {
-    return "Connected on Obsidion"
+    return "Connected on zk.money"
   }
 
   /** Trigger push delivery at notification-server level when push is wired up. */
