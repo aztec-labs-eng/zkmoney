@@ -168,8 +168,6 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
   const updateRegistryAddress = useMemo(() => {
     if (!v5Address) return undefined
     return makeRegistryAddressUpdate({
-      manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
-      manifestVersion: OXIDE_ENV_OVERRIDE.version,
       accountServiceUrl: ACCOUNT_SERVICE_URL,
       accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
       isTestAccount: IS_TEST_ACCOUNT,
@@ -206,8 +204,6 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
       const reclaimDeps = makeReclaimViaSipaDeps({
         userTag,
         v5Account,
-        manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
-        manifestVersion: OXIDE_ENV_OVERRIDE.version,
         publicClient,
         chain: TARGET_CHAIN,
         selfHealRecord: updateRegistryAddress,

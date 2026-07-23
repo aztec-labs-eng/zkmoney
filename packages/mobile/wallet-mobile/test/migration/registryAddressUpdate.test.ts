@@ -1,11 +1,15 @@
 // makeRegistryAddressUpdate — the own account comes from the shared helper (which
-// sources the factory from the address registry on mainnet), NOT from the raw
-// manifest tuple: a mainnet-shaped manifest with no accountFactory must still
-// produce a working update.
+// sources the factory from the address registry on mainnet) and the tuple from the
+// overlay-applying manifest loader: a mainnet-shaped tuple (no accountFactory in
+// the manifest; entryPoint from the app overlay) must produce a working update.
 import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 
 vi.mock("../../src/config", () => ({ NETWORK: "sandbox" }))
+vi.mock("../../src/platform/oxide/loadOxideManifestTuple", () => ({
+  loadOxideManifestTuple: vi.fn(),
+}))
 vi.mock("../../src/platform/oxide/oxideL2AddressUpdate", () => ({
   runOxideL2AddressUpdate: vi.fn(),
 }))
@@ -38,26 +42,18 @@ const REGISTRY = "0x" + "10".repeat(20)
 const ENTRY_POINT = "0x" + "11".repeat(20)
 const L2 = "0x" + "22".repeat(32)
 
-// prod.json-shaped (schema v2): shared block WITHOUT accountFactory (mainnet omits it).
-const CURRENT = {
-  timestamp: "2026-07-23T00:00:00Z",
-  portal: "0x" + "33".repeat(20),
-  l2Token: "0x" + "44".repeat(32),
-  enclaveUrl: "https://enclave.test",
+// Post-overlay mainnet shape: registry from the manifest, entryPoint overlaid by
+// the app, NO accountFactory (the shared helper sources it from the address registry).
+const TUPLE = {
+  registry: REGISTRY,
+  entryPoint: ENTRY_POINT,
   rollupVersion: "7",
-}
-const MANIFEST = {
-  schemaVersion: "2",
-  shared: { token: "0x" + "55".repeat(20), registry: REGISTRY, entryPoint: ENTRY_POINT },
-  versions: { v5: { current: CURRENT } },
-}
+} as OxideEnvTuple
 
 function make(overrides: Partial<Parameters<typeof makeRegistryAddressUpdate>[0]> = {}) {
   const resolveOwnAccount = vi.fn(async () => OWN_ACCOUNT)
   const runUpdate = vi.fn(async () => undefined)
   const update = makeRegistryAddressUpdate({
-    manifestUrl: "https://manifest.test/prod.json",
-    manifestVersion: "v5",
     accountServiceUrl: "https://account.test",
     accountServiceTestMode: false,
     isTestAccount: false,
@@ -65,7 +61,7 @@ function make(overrides: Partial<Parameters<typeof makeRegistryAddressUpdate>[0]
     chain: undefined,
     l2Address: L2,
     getSecretKey: async () => ({ toString: () => "0xabcd" }),
-    fetchManifest: async () => MANIFEST,
+    loadTuple: async () => TUPLE,
     getWebAuthnData: async () => ({ credentialId: "cred", pubkey: "0x04" }) as never,
     makeL1Reader: () => ({ getAuthKeys: vi.fn() }) as never,
     resolveOwnAccount: resolveOwnAccount as never,
@@ -76,7 +72,7 @@ function make(overrides: Partial<Parameters<typeof makeRegistryAddressUpdate>[0]
 }
 
 describe("makeRegistryAddressUpdate", () => {
-  it("works against a mainnet-shaped manifest with no accountFactory", async () => {
+  it("works against a mainnet-shaped tuple with no accountFactory", async () => {
     const { update, resolveOwnAccount, runUpdate } = make()
     await update()
     expect(resolveOwnAccount).toHaveBeenCalledTimes(1)
@@ -88,13 +84,9 @@ describe("makeRegistryAddressUpdate", () => {
     expect(args.l2Address).toBe(L2)
   })
 
-  it("still fails loud when the manifest lacks registry/entryPoint", async () => {
+  it("still fails loud when the tuple lacks registry/entryPoint", async () => {
     const { update } = make({
-      fetchManifest: async () => ({
-        schemaVersion: "2",
-        shared: { token: "0x" + "55".repeat(20) },
-        versions: { v5: { current: CURRENT } },
-      }),
+      loadTuple: async () => ({ rollupVersion: "7" }) as OxideEnvTuple,
     })
     await expect(update()).rejects.toThrow("registry/entryPoint")
   })

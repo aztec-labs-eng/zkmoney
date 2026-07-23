@@ -11,12 +11,13 @@
  * is testable without live HTTP/RPC.
  */
 import { http, createPublicClient, type Address, type Hex, type PublicClient } from "viem"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { AccountStorage, type WebAuthnData } from "@obsidion/front-core"
 
 import { NETWORK } from "../config"
 import type { FieldLike } from "../platform/oxide/oxideAccountKeys"
 import { createOxideL1Reader } from "../platform/oxide/oxideRegistrationDeps"
+import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import { resolveOwnOxideAccount } from "../platform/oxide/ownRegistryRecord"
 import type { OxideL1Reader } from "../platform/oxide/oxideRegistration"
 import { makeOxideR1UserOpSigner } from "../platform/oxide/oxideR1UserOpSigner"
@@ -27,8 +28,6 @@ import { AccountServiceAttestClient } from "../platform/accountService/AccountSe
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
 
 export interface RegistryAddressUpdateDeps {
-  manifestUrl: string
-  manifestVersion: string
   accountServiceUrl: string
   accountServiceTestMode: boolean
   isTestAccount: boolean
@@ -39,7 +38,7 @@ export interface RegistryAddressUpdateDeps {
   /** The wallet master secret (Fr/FieldLike) — the bootstrap key + oxideAccount derive from it. */
   getSecretKey: () => Promise<FieldLike | undefined>
   // Injectable seams (defaulted for production; overridden in tests).
-  fetchManifest?: (url: string) => Promise<unknown>
+  loadTuple?: () => Promise<OxideEnvTuple>
   getWebAuthnData?: () => Promise<WebAuthnData | undefined>
   makeL1Reader?: (client: PublicClient) => OxideL1Reader
   resolveOwnAccount?: typeof resolveOwnOxideAccount
@@ -49,8 +48,6 @@ export interface RegistryAddressUpdateDeps {
 /** Build the in-flow `updateRegistryAddress()` thunk. Returns a no-op-with-log under test mode. */
 export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () => Promise<void> {
   const {
-    manifestUrl,
-    manifestVersion,
     accountServiceUrl,
     accountServiceTestMode,
     isTestAccount,
@@ -58,7 +55,7 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
     chain,
     l2Address,
     getSecretKey,
-    fetchManifest = async (url) => (await fetch(url)).json(),
+    loadTuple = loadOxideManifestTuple,
     getWebAuthnData = () => AccountStorage.get().getWebAuthnDataForCurrentAccount(),
     makeL1Reader = createOxideL1Reader,
     resolveOwnAccount = resolveOwnOxideAccount,
@@ -77,7 +74,9 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
     }
     if (!accountServiceUrl) throw new Error("registry address update requires ACCOUNT_SERVICE_URL")
 
-    const { tuple } = extractOxideEnvTuple(await fetchManifest(manifestUrl), manifestVersion)
+    // The overlay-applying loader: prod.json leaves entryPoint/ensDomain empty by design; a raw
+    // extract here would fail (or target a zero entryPoint) on mainnet.
+    const tuple = await loadTuple()
     if (!tuple.registry || !tuple.entryPoint) {
       throw new Error("registry address update: oxide manifest lacks registry/entryPoint")
     }
