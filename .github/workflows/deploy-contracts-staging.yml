@@ -4,7 +4,7 @@
 name: Deploy contracts (staging)
 
 env:
-  AZTEC_VERSION: 4.3.0
+  AZTEC_VERSION: 5.0.1
 
 on:
   workflow_dispatch:

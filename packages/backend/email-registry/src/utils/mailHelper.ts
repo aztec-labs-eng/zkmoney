@@ -152,7 +152,7 @@ export const validateContractExists = async (
       return { isValid: false, error: `Invalid ${contractType} address format` }
     }
 
-    const aztecAddress = AztecAddress.fromString(address)
+    const aztecAddress = AztecAddress.fromStringUnsafe(address)
     const contractInstance = await aztecNode.getContract(aztecAddress)
 
     if (!contractInstance) {

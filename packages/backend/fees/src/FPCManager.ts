@@ -1,7 +1,7 @@
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { createLogger } from "@aztec/foundation/log"
-import { Account, AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -127,7 +127,7 @@ export class FPCManager {
       options?.sponsoredFpcAddress,
     )
     if (options?.sponsoredFpcAddress) {
-      wallet.setOwnSponsorFPCAddress(AztecAddress.fromString(options.sponsoredFpcAddress))
+      wallet.setOwnSponsorFPCAddress(AztecAddress.fromStringUnsafe(options.sponsoredFpcAddress))
     } else {
       const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
       const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -216,12 +216,15 @@ export class FPCManager {
     } else {
       // Step 2: Bridge fee juice to our FPC
       logger.info(`\n💰 Step 2: Bridging ${feeJuiceAmount} fee juice to our FPC...`)
+      // Block-advancer account is sandbox-only (tx-driven sequencer). Testnet/mainnet
+      // sequencers advance on a wall clock — passing an account there wrongly runs
+      // waitForSandboxL1ToL2Message → sendEmptyTx → "SponsoredFPC not deployed."
       const bridgeResult = await this.bridgingService.bridge(
         feeJuiceAmount,
         ourFPC.address,
         isSandbox,
         bridgeTimeoutSeconds,
-        this.adminAccount,
+        isSandbox ? this.adminAccount : undefined,
       )
       logger.info(`   Bridge result: messageHash=${bridgeResult.messageHash}`)
 
@@ -276,7 +279,7 @@ export class FPCManager {
       recipient,
       isSandbox,
       undefined,
-      this.adminAccount,
+      isSandbox ? this.adminAccount : undefined,
     )
 
     logger.info(`Bridge complete, claiming fee juice...`)
@@ -310,7 +313,7 @@ export class FPCManager {
       fpcAddress,
       isSandbox,
       undefined,
-      this.adminAccount,
+      isSandbox ? this.adminAccount : undefined,
     )
 
     await this.bridgingService.claim(
@@ -387,7 +390,7 @@ export class FPCManager {
         fpc.address,
         isSandbox,
         bridgeTimeoutSeconds,
-        this.adminAccount,
+        isSandbox ? this.adminAccount : undefined,
       )
 
       await this.bridgingService.claim(
@@ -464,7 +467,7 @@ export class FPCManager {
         fpc.address,
         isSandbox,
         bridgeTimeoutSeconds,
-        this.adminAccount,
+        isSandbox ? this.adminAccount : undefined,
       )
 
       await this.bridgingService.claim(

@@ -56,7 +56,7 @@ Options:
   --amount <amount>         Human token amount, using token decimals (default: 1000)
   --manifestUrl <url>       Sandbox manifest URL (default: ${DEFAULT_MANIFEST_URL})
   --manifestPath <path>     Fallback manifest path (default: ${DEFAULT_MANIFEST_PATH})
-  --version <version>       Manifest version key (default: ${DEFAULT_VERSION})
+  --version <version>       Manifest versions.* key (default: v4; use v5 for the :8182 canonical band)
   --l1RpcUrl <url>          Local L1 RPC URL (default: ${DEFAULT_L1_RPC_URL})
   --aztecNodeUrl <url>      Local Aztec node URL, used to advance L2 blocks after the sweep
                             (default: ${DEFAULT_AZTEC_NODE_URL})
@@ -147,8 +147,10 @@ async function main(): Promise<void> {
   const token = tuple.token as Address
   const sipaAddress = sipa as Address
   const depositFeeStore = tuple.depositFeeStore as Address
-  const [decimals, symbol, fee, beforeBalance] = await Promise.all([
-    publicClient.readContract({ address: token, abi: tokenAbi, functionName: "decimals" }),
+  // The wallet treats the asserted token as 6-decimal USDC (TOKEN_METADATA); the sandbox
+  // TestERC20 mock reports 18. Amounts must use the wallet's scale, not the mock's.
+  const decimals = 6
+  const [symbol, fee, beforeBalance] = await Promise.all([
     publicClient.readContract({ address: token, abi: tokenAbi, functionName: "symbol" }),
     publicClient.readContract({
       address: depositFeeStore,
