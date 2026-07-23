@@ -80,12 +80,12 @@ export L1_PRIVATE_KEY=0x...           # your funded EOA key — funds the fee-ju
 export GOOGLE_CLIENT_ID=...           # for the OIDC key registry (we provide)
 ```
 
-> **Your L1 account must already hold the v5 fee-juice asset** (the L2 gas token) — not just ETH
-> for gas. The v5 rollup is a separate Aztec deployment on chain 1 with its **own** fee-juice asset
-> + portal (the deployer resolves their addresses live from node info), so a v4-era fee-juice
-> balance does **not** carry over — acquire the v5 asset in this EOA beforehand (coordinate with
-> oxide, same as last time). The deploy bridges that balance to the admin so it can pay for its own
-> deploys; it does **not** mint fee juice — the run warns loudly if the L1 balance is short.
+> **Your L1 account must already hold ≥1000 of the fee-juice asset** — AZTEC, the L2 gas token
+> (`0xa27ec0006e59f245217ff08cd52a7e8b169e62d2`, the same L1 ERC-20 the v4 launch used; the v5
+> rollup only has its own fee-juice *portal*, which the deployer resolves live from node info).
+> The deploy bridges a fixed **1000 AZTEC** to the admin so it can pay for its own deploys; it does
+> **not** mint fee juice — the run warns loudly if the L1 balance is short. Balances already
+> bridged into the v4 rollup do not carry over; L1 AZTEC does.
 
 ### 1.2 Preview (no transactions)
 
@@ -137,11 +137,12 @@ endpoints.
 
 ## Part 2 — L1 ERC-4337 sponsor stack (`deploy-and-fund.local`)
 
-> **Already deployed — v5 reuses the v4-launch stack unchanged.** The factory + paymaster are live
-> and their addresses already sit in `l1Addresses.mainnet` of `deployed-contracts.json`. **Skip
-> §2.1–2.3** for the v5 bring-up; §2.4 (verify), §2.5 (top-up), and §2.6 (ownership) remain the
-> live operational reference. These scripts need the extra yarn / forge / `build-oxide-tee.mjs`
-> setup noted above.
+> **Do not redeploy — v5 reuses the v4-launch stack unchanged.** The factory + paymaster are live
+> and their addresses already sit in `l1Addresses.mainnet` of `deployed-contracts.json`. **The one
+> Part 2 task for the v5 bring-up is a top-up**: the paymaster's EntryPoint deposit and the bundler
+> float have drained since the v4 launch — run §2.5 with the env shown there. Skip §2.1–2.3 (the
+> deploy path) entirely. These scripts need the extra yarn / forge / `build-oxide-tee.mjs` setup
+> noted above.
 
 Run from `packages/backend/account-service`. One script, three modes: deploy + fund (default),
 top-up (`--fund-only`), and a read-only check (`--verify`). Deployer / owner is your funded EOA; the
@@ -199,14 +200,34 @@ Confirms the paymaster baked your signer, the bundler is allowlisted, and report
 stake + bundler-float balances, exiting non-zero on any failure. (This is the L1 slice; we run the
 full service preflight — P-256 precompile, Registry domainOwner, funding thresholds — on our side.)
 
-### 2.5 Top up later
+### 2.5 Top up (the v5 bring-up task)
 
-When a balance runs low, re-run with `--fund-only` (additive; a `0` skips that leg) — no redeploy:
+`--fund-only` tops up the already-deployed paymaster + bundler — no redeploy. Every amount is an
+**additive delta** (what gets sent, not a target balance); a `0` skips that leg. In
+`account-service/.env`:
 
 ```sh
-pnpm exec tsx scripts/deploy-and-fund.local.ts --fund-only            # preview
+OXIDE_ACCOUNT_L1_RPC_URL=<mainnet rpc>
+OXIDE_ACCOUNT_CHAIN_ID=1
+OXIDE_ACCOUNT_DEPLOYER_PRIVATE_KEY=<your funded EOA key>   # or omit and export L1_PRIVATE_KEY
+OXIDE_ACCOUNT_PAYMASTER=0xa91f07f8897755fa041ba2e850b17b1243e227ab          # the live mainnet paymaster
+OXIDE_ACCOUNT_BUNDLER_ADDRESS=0xd09F7FD0535E3bA37E6351474160b2Df7646014C    # float destination
+OXIDE_ACCOUNT_PAYMASTER_SIGNER_ADDRESS=0xec825984e53c966a99af8bb4b4fe39d84d851649  # only --verify reads it
+
+# top-up deltas, real ETH. Sized 2026-07-23: deposit held 0.084 and the bundler 0.112 — these
+# restore the 0.3 / 0.3 launch levels. Stake never drains, so 0.
+PAYMASTER_DEPOSIT_ETH=0.22
+PAYMASTER_STAKE_ETH=0
+BUNDLER_FLOAT_ETH=0.19
+```
+
+```sh
+pnpm exec tsx scripts/deploy-and-fund.local.ts --fund-only            # preview — confirm targets + amounts
 pnpm exec tsx scripts/deploy-and-fund.local.ts --fund-only --execute  # add the funds
 ```
+
+Then run §2.4 (`--verify`) to see the refreshed balances. Rerun this section any time a balance runs
+low.
 
 ### 2.6 What you own after this
 
@@ -226,11 +247,11 @@ signer address) and handing back the new addresses.
 The deployer EOA must hold:
 
 - **deploy gas** — ETH for the deploy txs,
-- **L2 fee-juice** — your L1 account's balance of the **v5** fee-juice asset (not ETH); bridged to
-  the admin so it pays for its own deploys. It is not minted — hold it beforehand.
+- **L2 fee-juice** — ≥1000 AZTEC (the same L1 fee asset the v4 launch used, not ETH); bridged to
+  the admin so it pays for its own deploys. It is not minted — hold it beforehand,
+- **§2.5 top-up ETH** — the deposit + bundler-float deltas, plus gas.
 
-The Part 2 balances (paymaster deposit / stake / bundler float) were funded at the v4 launch; only
-§2.5 top-ups draw on the EOA now. You can top up any time.
+The paymaster stake was funded at the v4 launch and never drains. You can top up any time.
 
 ## Hand off
 
