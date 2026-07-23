@@ -68,7 +68,7 @@ struct MigrationPromptContentView: View {
         var text = "\(value) has left the old network. Relayers finish the last step automatically — your funds arrive on the new network with nothing more to do. Your keys carried over, nothing to back up."
         if viewModel.residualCount > 0 {
             let deposits = viewModel.residualCount == 1 ? "1 deposit" : "\(viewModel.residualCount) deposits"
-            text += " \(deposits) couldn't be moved automatically and stay on the old network."
+            text += " \(deposits) couldn't be moved automatically — those funds are not lost, and you can recover them with your recovery kit."
         }
         return text
     }
