@@ -13,7 +13,7 @@ name: Deploy backend (staging)
 
 on:
   push:
-    tags: ["rc[-0-9]*"]
+    tags: ["rc-[0-9]*"]
   workflow_dispatch:
     inputs:
       # No `ref` input: the build checks out the ref the workflow was
