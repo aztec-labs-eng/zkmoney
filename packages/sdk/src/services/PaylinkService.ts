@@ -1,8 +1,17 @@
 // This is an MVP for a service that will be used for all the repeatable
 // boilerplate code for all the different paylink types
 
-import { Account } from "@aztec/aztec.js/account"
+import { Account, NO_FROM } from "@aztec/aztec.js/account"
+import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
+import { buildSponsoredTeeOperation } from "./sponsoredTeeOperation.js"
+import { buildOperationCall } from "./paylink/paylinkClaimSubmit.js"
+import { makePaylinkSpendMetadataResolver } from "./paylink/paylinkSpendMetadata.js"
+import {
+  computeIntentsOnlySignatureHash,
+  padIntentHashes,
+} from "../feePaymentMethod/sponsoredCall.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
 import { TokenService } from "./TokenService.js"
@@ -12,6 +21,7 @@ import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/cont
 import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import {
   computeContractAddressFromInstance,
+  computeSaltedInitializationHash,
   ContractInstance,
   ContractInstanceWithAddress,
   getContractClassFromArtifact,
@@ -90,6 +100,20 @@ export type PaylinkParams = {
   taggingPublicKey: PublicKey
   // Creator-only: the tagging secret behind `taggingPublicKey`.
   taggingSecret?: Fr
+}
+
+/**
+ * ClaimFPC sponsorship inputs for the `NO_FROM`, gasless paylink legs. The
+ * account-entrypoint (self-paid) create/claim methods take none of this; the
+ * sponsored methods wrap the SAME TEE-attested op in a ClaimFPC batch instead
+ * of paying through the sender's account. `resolveTxIndex(date)` yields the
+ * per-chain-day sponsor index the FPC nullifies on (caller-managed state);
+ * `fpcArtifact` is passed in because ClaimFPC is not a `DEFAULT_CONTRACTS` entry.
+ */
+export interface PaylinkSponsorContext {
+  fpcAddress: AztecAddress
+  fpcArtifact: ContractArtifact
+  resolveTxIndex: (date: number) => number | Promise<number>
 }
 
 export class PaylinkService extends ServiceBase {
@@ -775,5 +799,250 @@ export class PaylinkService extends ServiceBase {
     })
 
     return instance
+  }
+
+  // ─── ClaimFPC-sponsored (NO_FROM) legs ──────────────────────────────────────
+
+  /**
+   * The sender as its concrete alpha account — the sponsored legs need the
+   * `authProvider` (intents-only signing) and spend-metadata resolver that the
+   * base `Account` type doesn't surface.
+   */
+  private asObsidionAccount(): ObsidionAccount {
+    if (!(this.sender instanceof ObsidionAccount)) {
+      throw new Error("sponsored paylinks require an ObsidionAccount sender")
+    }
+    return this.sender
+  }
+
+  private async chainInfoFields(): Promise<{ chainId: Fr; version: Fr }> {
+    const info = await this.wallet.node.getNodeInfo()
+    return { chainId: new Fr(info.l1ChainId), version: new Fr(info.rollupVersion) }
+  }
+
+  /** UTC yyyymmdd of the chain head — the FPC nullifies sponsorship on (user, date, txIndex). */
+  private async chainDateInt(): Promise<number> {
+    const block = await this.wallet.node.getBlock("latest" as never)
+    if (!block) throw new Error("no L2 block — is the node running?")
+    const d = new Date(Number((block as { timestamp: bigint }).timestamp) * 1000)
+    return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate()
+  }
+
+  private async registerSponsorFpc(sponsor: PaylinkSponsorContext): Promise<ContractArtifact> {
+    const instance = await this.wallet.node.getContract(sponsor.fpcAddress)
+    if (!instance) throw new Error(`ClaimFPC not found on-chain at ${sponsor.fpcAddress}`)
+    await this.wallet.pxe.registerContract({ instance, artifact: sponsor.fpcArtifact })
+    return sponsor.fpcArtifact
+  }
+
+  private async classWitness(instance: ContractInstanceWithAddress) {
+    return {
+      classId: instance.originalContractClassId,
+      saltedInitializationHash: await computeSaltedInitializationHash(instance),
+      publicKeys: instance.publicKeys.toNoirStruct() as never,
+    }
+  }
+
+  /** The `authorize_intents` account call + its class witness (for the sponsored batch). */
+  private async buildAuthorizeIntentsCall(user: AztecAddress, intentHashes: Fr[]) {
+    const accountArtifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.obsidionAccountAlpha,
+    )
+    const call = (
+      await Contract.at(user, accountArtifact, this.wallet).methods.authorize_intents!(
+        padIntentHashes(intentHashes),
+      ).request()
+    ).calls[0]!
+    const instance = await this.wallet.pxe.getContractInstance(user)
+    if (!instance) throw new Error("user account instance not registered in PXE")
+    return { call, classWitness: await this.classWitness(instance) }
+  }
+
+  /**
+   * ClaimFPC-sponsored, TEE-attested DIRECT paylink creation. Mirrors
+   * `createPaylinkContract`'s key/instance setup, but instead of paying through
+   * the sender's account it wraps the escrow `deposit` in a ClaimFPC batch and
+   * submits NO_FROM; the escrow pulls funding from the sender via the collapsed
+   * authwit. Returns the reconstruction params for the share link.
+   */
+  public async createSponsoredPaylink(
+    args: { amount: bigint; token: AztecAddress; until_claimable: bigint },
+    sponsor: PaylinkSponsorContext,
+  ): Promise<PaylinkParams> {
+    assert(
+      args.token.equals(this.tokenService.tokenAddress),
+      `paylink token ${args.token.toString()} does not match the wallet's token ${this.tokenService.tokenAddress.toString()}`,
+    )
+    const account = this.asObsidionAccount()
+    const user = account.getAddress()
+    const { chainId, version } = await this.chainInfoFields()
+
+    // Counterfactual escrow — fixed salt/deployer so the link fragment alone
+    // reconstructs the address.
+    const paylinkKeys = await derivePaylinkKeys()
+    const depositArgs = [args.amount, 0n, args.until_claimable, args.token, user]
+    const artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.paylinkDirect,
+    )
+    const instance = await getContractInstanceFromInstantiationParams(artifact, {
+      constructorArgs: depositArgs,
+      constructorArtifact: "deposit",
+      salt: new Fr(0n),
+      publicKeys: paylinkKeys.publicKeys,
+    })
+    await registerPaylinkContractWithKeys({
+      wallet: this.wallet,
+      instance,
+      artifact,
+      keyMaterial: paylinkKeys,
+    })
+    // Oxide-token notes are discovered only via sender tags; the deposit tags them sender = escrow.
+    await this.wallet.pxe.registerSender(instance.address)
+    const escrow = Contract.at(instance.address, artifact, this.wallet)
+
+    const token = await this.tokenService.getTokenContract()
+    const fpcArtifact = await this.registerSponsorFpc(sponsor)
+
+    // One passkey signature covers the funding-pull intent AND unlocks the session.
+    const pull = token.methods.transfer_private_to_private!(user, instance.address, args.amount, 0)
+    const intentHash = await computeAuthWitMessageHash(
+      { caller: instance.address, action: pull },
+      { chainId, version },
+    )
+    const combinedWitness = await account
+      .getAuthProvider()
+      .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
+
+    const accountCall = await this.buildAuthorizeIntentsCall(user, [intentHash])
+    const date = await this.chainDateInt()
+    const op = await buildSponsoredTeeOperation(
+      { wallet: this.wallet, node: this.wallet.node as never },
+      {
+        fpcAddress: sponsor.fpcAddress,
+        fpcArtifact,
+        user,
+        tokenContract: token,
+        signer: this.getTeeSigner(),
+        operations: [
+          {
+            kind: "outerCall",
+            interaction: escrow.methods.deposit!(...depositArgs),
+            additionalScopes: [instance.address],
+          },
+        ],
+        buildOperationCall,
+        resolveSpendMetadata: await account.makeSpendMetadataResolver(),
+        operationClassWitnesses: [await this.classWitness(instance)],
+        accountCall,
+        intentHashes: [intentHash],
+        combinedAuthWitness: combinedWitness,
+        date,
+        txIndex: await sponsor.resolveTxIndex(date),
+      },
+    )
+
+    const sent = await this.wallet.sendTx(op.payload, {
+      from: NO_FROM,
+      sendMessagesAs: user,
+      additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
+      finalize: op.sendOpts.finalize,
+    })
+    const txHash = (
+      sent as { receipt?: { txHash?: { toString(): string } } }
+    ).receipt?.txHash?.toString()
+    if (!txHash) throw new Error("sponsored paylink create returned no tx hash")
+
+    return {
+      secret: paylinkKeys.secretKey,
+      initHash: instance.initializationHash,
+      txHash,
+      paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+      amount: args.amount,
+      taggingPublicKey: paylinkKeys.publicKeys.masterTaggingPublicKey,
+      taggingSecret: paylinkKeys.taggingSecret,
+    }
+  }
+
+  /**
+   * ClaimFPC-sponsored, TEE-attested DIRECT paylink claim. The claim is
+   * authorized BY the recipient (msg_sender is the FPC), so the escrow consumes
+   * the recipient's authwit over the fresh-nonce'd claim intent.
+   */
+  public async claimSponsoredPaylink(
+    claimParams: PaylinkParams,
+    sponsor: PaylinkSponsorContext,
+  ): Promise<void> {
+    const account = this.asObsidionAccount()
+    const user = account.getAddress()
+    const { chainId, version } = await this.chainInfoFields()
+
+    const publicKeys = await reconstructPaylinkPublicKeys(
+      claimParams.secret,
+      claimParams.taggingPublicKey,
+    )
+    const paylinkType = claimParams.paylinkType as ContractName
+    const { instance } = await this.reconstructPaylinkContract(
+      paylinkType,
+      claimParams.secret,
+      claimParams.initHash,
+      publicKeys,
+    )
+    await this.wallet.pxe.registerSender(instance.address)
+    const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    const escrow = Contract.at(instance.address, artifact, this.wallet)
+
+    const token = await this.tokenService.getTokenContract()
+    const fpcArtifact = await this.registerSponsorFpc(sponsor)
+
+    const claimInteraction = escrow.methods.claim!(user, Fr.random())
+    const claimIntentHash = await computeAuthWitMessageHash(
+      { caller: sponsor.fpcAddress, action: claimInteraction },
+      { chainId, version },
+    )
+    const combinedWitness = await account
+      .getAuthProvider()
+      .createAuthWit(await computeIntentsOnlySignatureHash([claimIntentHash]))
+
+    const accountCall = await this.buildAuthorizeIntentsCall(user, [claimIntentHash])
+    const date = await this.chainDateInt()
+    const op = await buildSponsoredTeeOperation(
+      { wallet: this.wallet, node: this.wallet.node as never },
+      {
+        fpcAddress: sponsor.fpcAddress,
+        fpcArtifact,
+        user,
+        tokenContract: token,
+        signer: this.getTeeSigner(),
+        operations: [
+          {
+            kind: "outerCall",
+            interaction: claimInteraction,
+            additionalScopes: [instance.address],
+          },
+        ],
+        buildOperationCall,
+        resolveSpendMetadata: makePaylinkSpendMetadataResolver(
+          instance,
+          TxHash.fromString(claimParams.txHash),
+          {
+            secretKey: claimParams.secret,
+            publicKeys: instance.publicKeys,
+          },
+        ),
+        operationClassWitnesses: [await this.classWitness(instance)],
+        accountCall,
+        intentHashes: [claimIntentHash],
+        combinedAuthWitness: combinedWitness,
+        date,
+        txIndex: await sponsor.resolveTxIndex(date),
+      },
+    )
+
+    await this.wallet.sendTx(op.payload, {
+      from: NO_FROM,
+      sendMessagesAs: user,
+      additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
+      finalize: op.sendOpts.finalize,
+    })
   }
 }
