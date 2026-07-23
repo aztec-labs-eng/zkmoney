@@ -275,6 +275,13 @@ struct ReceiveEthAddressContentView: View {
                         .foregroundColor(AppTheme.primaryText)
                 }
             }
+            if let feeText = depositFeeText {
+                detailRow(label: "Deposit fee") {
+                    Text(feeText)
+                        .font(.scaledSen(14, weight: .semibold))
+                        .foregroundColor(AppTheme.primaryText)
+                }
+            }
         }
         .padding(24)
         .background(AppTheme.cardSurface)
@@ -409,6 +416,13 @@ struct ReceiveEthAddressContentView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Flat fee row value, once React has read it on-chain. `nil` while unknown
+    /// so the row stays hidden rather than showing a fake $0.
+    private var depositFeeText: String? {
+        guard viewModel.feeReady, let fee = parseAmount(viewModel.depositFee) else { return nil }
+        return String(format: "$%.2f", fee)
+    }
+
     /// `0x4a88F2...3d6A9f` — first 8 + "..." + last 6.
     private var truncatedAddress: String {
         let a = viewModel.depositAddress
@@ -424,6 +438,8 @@ struct ReceiveEthAddressContentView: View {
     let vm = ReceiveEthAddressViewModel()
     vm.visible = true
     vm.depositAddress = "0x4a88F2C9b1E3aaBcDe19284Cd773d6A9f"
+    vm.depositFee = "0.25"
+    vm.feeReady = true
     return ReceiveEthAddressContentView(
         viewModel: vm,
         onCopyTap: {},

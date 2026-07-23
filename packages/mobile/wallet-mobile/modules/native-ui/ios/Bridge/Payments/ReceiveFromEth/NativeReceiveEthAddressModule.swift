@@ -43,6 +43,18 @@ public class NativeReceiveEthAddressModule: Module {
                     view.viewModel.isGenerating = generating ?? false
                 }
             }
+
+            Prop("depositFee") { (view, fee: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.depositFee = fee ?? ""
+                }
+            }
+
+            Prop("feeReady") { (view, ready: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.feeReady = ready ?? false
+                }
+            }
         }
     }
 }

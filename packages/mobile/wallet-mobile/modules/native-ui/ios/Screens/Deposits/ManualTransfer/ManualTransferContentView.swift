@@ -182,8 +182,19 @@ struct ManualTransferContentView: View {
                     .clipShape(Circle())
             }
 
+            if let feeText = depositFeeText {
+                infoCard(label: "Deposit fee", value: feeText) { EmptyView() }
+            }
+
             destinationAddressCard
         }
+    }
+
+    /// Flat fee card value, once React has read it on-chain. `nil` while unknown
+    /// so the card stays hidden rather than showing a fake $0.
+    private var depositFeeText: String? {
+        guard viewModel.feeReady, let fee = parseAmount(viewModel.depositFee) else { return nil }
+        return String(format: "$%.2f", fee)
     }
 
     private func infoCard<Trailing: View>(
@@ -460,6 +471,8 @@ struct ManualTransferContentView: View {
     vm.tokenSymbol = "BOLD"
     vm.networkName = "Ethereum"
     vm.qrPayload = "ethereum:0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0"
+    vm.depositFee = "0.25"
+    vm.feeReady = true
     return ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         ManualTransferContentView(

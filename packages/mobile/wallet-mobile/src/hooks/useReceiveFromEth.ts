@@ -661,6 +661,7 @@ export function useReceiveFromEth({
     tokenSymbol: "BOLD",
     networkName,
     isGenerating,
+    ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
     onCopyTap: handleCopy,
     onRefreshTap: handleRefresh,
     onShareTap: handleShare,
