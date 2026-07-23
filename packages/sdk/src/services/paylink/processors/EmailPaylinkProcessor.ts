@@ -54,7 +54,7 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
   getConstructorArgs(args: PaylinkConstructorArgs): unknown[] {
     // Matches PaylinkEmail.deposit(amount, oidc_key_registry, vkey_hash, emailhash,
     // from_claimable, until_claimable, token_address). registry + vkey are per-paylink init
-    // args (ULT-79); token is per-paylink and read from the note at claim.
+    // args; token is per-paylink and read from the note at claim.
     assert(
       args.registry_address !== undefined,
       "email paylink requires an oidc_key_registry address",

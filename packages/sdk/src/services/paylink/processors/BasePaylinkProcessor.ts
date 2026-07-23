@@ -12,7 +12,7 @@ export interface PaylinkConstructorArgs {
   token: AztecAddress
   from_claimable: bigint
   until_claimable: bigint
-  // OidcKeyRegistry address + zkJWT vkey hash this paylink binds to (ULT-79, email flavor).
+  // OidcKeyRegistry address + zkJWT vkey hash this paylink binds to (email flavor).
   registry_address?: AztecAddress
   vkey_hash?: FieldLike
 }

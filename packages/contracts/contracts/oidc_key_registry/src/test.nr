@@ -1,4 +1,4 @@
-// TXE tests for OidcKeyRegistry (ULT-79): adding/removing issuer JWKs and auds, the per-issuer
+// TXE tests for OidcKeyRegistry: adding/removing issuer JWKs and auds, the per-issuer
 // generation-counter rotation semantics, issuer scoping, the operator/guardian role split, and the
 // pause switch. h_iss / jwk_id / aud values are opaque Fields to the contract (it only hashes and
 // stores them), so arbitrary test constants exercise the full state machine.
@@ -133,8 +133,9 @@ unconstrained fn assert_valid_passes_for_listed_key_and_allowed_aud() {
     env.call_public(operator, c.add_aud(AUD1));
     env.call_public(operator, c.set_issuer_jwks(GOOGLE_H_ISS, pad1(K1), 1));
 
-    // Should not revert.
-    env.view_public(c.assert_valid(GOOGLE_H_ISS, AUD1, K1));
+    // Should not revert: a token issued "now" is within the freshness window.
+    let iat = env.last_block_timestamp();
+    env.view_public(c.assert_valid(GOOGLE_H_ISS, AUD1, K1, iat));
 }
 
 #[test(should_fail_with = "invalid aud")]
@@ -144,7 +145,7 @@ unconstrained fn assert_valid_fails_when_aud_not_allowed() {
 
     env.call_public(operator, c.set_issuer_jwks(GOOGLE_H_ISS, pad1(K1), 1));
     // aud was never added
-    env.view_public(c.assert_valid(GOOGLE_H_ISS, AUD1, K1));
+    env.view_public(c.assert_valid(GOOGLE_H_ISS, AUD1, K1, env.last_block_timestamp()));
 }
 
 #[test(should_fail_with = "invalid jwk")]
@@ -154,7 +155,22 @@ unconstrained fn assert_valid_fails_for_unlisted_key() {
 
     env.call_public(operator, c.add_aud(AUD1));
     // no jwks set for the issuer
-    env.view_public(c.assert_valid(GOOGLE_H_ISS, AUD1, K1));
+    env.view_public(c.assert_valid(GOOGLE_H_ISS, AUD1, K1, env.last_block_timestamp()));
+}
+
+#[test(should_fail_with = "stale zkJWT proof")]
+unconstrained fn assert_valid_fails_for_stale_iat() {
+    let (env, addr, operator, _, _) = setup();
+    let c = OidcKeyRegistry::at(addr);
+
+    env.call_public(operator, c.add_aud(AUD1));
+    env.call_public(operator, c.set_issuer_jwks(GOOGLE_H_ISS, pad1(K1), 1));
+
+    // Issuer/aud/jwk are all valid, but the login token is older than IAT_ALLOWED_DELAY (14 days),
+    // so the claim-time freshness gate must reject it. 1_209_600 == IAT_ALLOWED_DELAY.
+    let iat = env.last_block_timestamp();
+    env.mine_block_at(iat + 1_209_600 + 1);
+    env.view_public(c.assert_valid(GOOGLE_H_ISS, AUD1, K1, iat));
 }
 
 //--------------------------- guardian: invalidate / pause / rotate ---------------------------

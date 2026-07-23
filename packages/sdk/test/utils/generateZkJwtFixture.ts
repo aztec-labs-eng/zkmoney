@@ -41,13 +41,16 @@ function normalizeCaller(callerHex: string): string {
   return Fr.fromHexString(callerHex).toString()
 }
 
-async function buildJwtInputForCaller(callerHex: string): Promise<JwtInput> {
+async function buildJwtInputForCaller(
+  callerHex: string,
+  iatSeconds: number = Math.floor(Date.now() / 1000),
+): Promise<JwtInput> {
   const callerBigInt = BigInt(callerHex)
   const preimage = Fr.random().toBigInt()
   const nonce = computeNonce(preimage, callerBigInt)
 
   const payload = createJwtPayload(undefined, nonce, {
-    iat: Math.floor(Date.now() / 1000),
+    iat: iatSeconds,
   })
   // setupJwtMocking installs a global fetch interceptor for Google + Apple certs
   // using the repo's local JWKS fixture. Leaving it in place matches the existing
@@ -59,9 +62,23 @@ async function buildJwtInputForCaller(callerHex: string): Promise<JwtInput> {
   return input
 }
 
-/** Regenerate `test/fixtures/zkjwt/fixture.json` bound to `callerHex`. */
-export async function regenerateZkJwtFixture(callerHex: string): Promise<ZkJwtFixture> {
-  const input = await buildJwtInputForCaller(callerHex)
+/**
+ * Prove the zkJWT circuit for `callerHex` and pack proof/public_inputs/vk into
+ * a fixture object.
+ *
+ * @param iatSeconds  JWT `iat` to embed (defaults to now). Backdate it past
+ *                    PaylinkEmail's IAT_ALLOWED_DELAY to exercise the claim
+ *                    freshness gate.
+ * @param persist     When true (default) the fixture is also written to the
+ *                    shared fixture.json. Pass false for one-off proofs (e.g. a
+ *                    stale-iat proof) that must not clobber the happy-path
+ *                    fixture the other tests rely on.
+ */
+export async function generateZkJwtFixtureForCaller(
+  callerHex: string,
+  { iatSeconds, persist = true }: { iatSeconds?: number; persist?: boolean } = {},
+): Promise<ZkJwtFixture> {
+  const input = await buildJwtInputForCaller(callerHex, iatSeconds)
   writeZkJwtProverToml(PROVER_TOML, input, callerHex)
 
   // Use `aztec-nargo` (matches the project's contract-compile toolchain at
@@ -88,14 +105,27 @@ export async function regenerateZkJwtFixture(callerHex: string): Promise<ZkJwtFi
     public_inputs: publicInputsJson.public_inputs,
     vk_base64: vkBytes.toString("base64"),
   }
-  writeFileSync(FIXTURE_PATH, JSON.stringify(fixture, null, 2))
+  if (persist) writeFileSync(FIXTURE_PATH, JSON.stringify(fixture, null, 2))
   return fixture
 }
 
+/** Regenerate `test/fixtures/zkjwt/fixture.json` bound to `callerHex`. */
+export async function regenerateZkJwtFixture(callerHex: string): Promise<ZkJwtFixture> {
+  return generateZkJwtFixtureForCaller(callerHex)
+}
+
+// A committed fixture's `iat` (public_inputs[4]) is frozen at generation time.
+// PaylinkEmail::claim now rejects proofs whose iat is older than IAT_ALLOWED_DELAY
+// (2 weeks), so a stale committed fixture fails every *successful*-claim test.
+// Regenerate once the fixture ages past this threshold — kept well under the
+// 2-week gate to leave margin for the sandbox clock drift + test-run duration.
+const FIXTURE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
+
 /**
- * Returns a fixture whose `public_inputs[0]` equals `callerHex`. If the on-disk
- * fixture already matches, it's returned as-is; otherwise the full pipeline runs
- * and the fixture is rewritten.
+ * Returns a fixture whose `public_inputs[0]` equals `callerHex` AND whose `iat`
+ * is fresh enough to pass PaylinkEmail's on-chain freshness gate. Regenerates
+ * (full prove) on caller mismatch or when the on-disk fixture's iat is stale;
+ * otherwise returns the on-disk fixture as-is.
  */
 export async function ensureZkJwtFixtureForCaller(callerHex: string): Promise<ZkJwtFixture> {
   const want = normalizeCaller(callerHex)
@@ -108,8 +138,14 @@ export async function ensureZkJwtFixtureForCaller(callerHex: string): Promise<Zk
       return regenerateZkJwtFixture(callerHex)
     }
     const have = normalizeCaller(existing.public_inputs[0]!)
-    if (have === want) return existing
-    console.log(`[zkJWT fixture] caller mismatch (have=${have}, want=${want}); regenerating`)
+    const iat = Number(BigInt(existing.public_inputs[4]!))
+    const ageSeconds = Math.floor(Date.now() / 1000) - iat
+    if (have === want && ageSeconds < FIXTURE_MAX_AGE_SECONDS) return existing
+    if (have !== want) {
+      console.log(`[zkJWT fixture] caller mismatch (have=${have}, want=${want}); regenerating`)
+    } else {
+      console.log(`[zkJWT fixture] iat stale (age=${ageSeconds}s >= ${FIXTURE_MAX_AGE_SECONDS}s); regenerating`)
+    }
   } else {
     console.log(`[zkJWT fixture] no fixture on disk; generating for ${want}`)
   }

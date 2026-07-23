@@ -11,8 +11,8 @@ pub contract PaylinkEmail {
         utils::comparison::Comparator,
     };
 
-    // Recursive proof constants (matching obsidion_fpc).
-    // VKEY_SIZE stays 115 after the ULT-79 circuit change (measured: VK length unchanged).
+    // Recursive proof constants (matching obsidion_fpc / paylink_zkp_name).
+    // VKEY_SIZE stays 115 after the circuit change (measured: VK length unchanged).
     global VKEY_SIZE: u32 = 115;
     global PROOF_SIZE: u32 = 500;
     global HONK_IDENTIFIER: u32 = 6;
@@ -78,7 +78,7 @@ pub contract PaylinkEmail {
 
     /// Claim using a pre-generated UltraHonk proof of the zkJWT circuit.
     ///
-    /// Public outputs from the proof (ULT-79: 7 fields, h_iss appended at index 6):
+    /// Public outputs from the proof (7 fields, h_iss appended at index 6):
     ///   [caller, email_hash, pre_email_hash, aud_hash, iat_as_field, jwk_id, h_iss]
     ///
     /// The vkey hash and registry address are read from the per-paylink binding set at deposit, so
@@ -125,9 +125,11 @@ pub contract PaylinkEmail {
             self.context,
         );
 
-        // Verify (issuer, aud, jwk) against the bound OidcKeyRegistry at its current generation.
+        // Verify (issuer, aud, jwk) against the bound OidcKeyRegistry at its current generation, and
+        // reject a stale login token. iat is bound by the proof verified above; the freshness gate
+        // rides on this already-enqueued view so claim() adds no extra public call.
         OidcKeyRegistry::at(note.oidc_key_registry)
-            .assert_valid(h_iss, aud_hash, jwk_id)
+            .assert_valid(h_iss, aud_hash, jwk_id, iat as u64)
             .enqueue_view_incognito(self.context);
     }
 
