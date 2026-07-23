@@ -259,6 +259,18 @@ RESOLVER_PORT=$((5070 + PORT_OFFSET))
 ENCLAVE_HTTP_PORT=$((5071 + PORT_OFFSET))
 ENCLAVE_TCP_PORT=$((5001 + PORT_OFFSET))
 
+# account-service tenant DB (domain_claims / app_attest_keys / sponsorship_claims) —
+# its postgres came up with packages/backend/docker-compose.yml above. Apply migrations
+# (idempotent); retry until postgres is accepting connections. Without this the
+# domain-signer /sign 503s on the missing claims table (onboarding never lands the claim).
+echo "Migrating account-service DB..."
+for _ in $(seq 1 15); do
+  (cd "$BACKEND_DIR/account-service" && \
+    DATABASE_URL="postgresql://postgres:postgres@localhost:5432/account_service" \
+    pnpm db:migrate) && break
+  sleep 2
+done
+
 echo ""
 echo "Starting services (PORT_OFFSET=$PORT_OFFSET)..."
 echo "  Email Registry      → localhost:$EMAIL_PORT"

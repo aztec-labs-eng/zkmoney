@@ -1,0 +1,31 @@
+diff --git a/dest/private/acvm_wasm.js b/dest/private/acvm_wasm.js
+--- a/dest/private/acvm_wasm.js
++++ b/dest/private/acvm_wasm.js
+@@ -4,19 +4,26 @@
+ import initAbi from '@aztec/noir-noirc_abi';
+ import { acvm } from './acvm/acvm.js';
+ import { enrichNoirError } from './circuit_simulator.js';
++// Backport of aztec-packages#23681 (merged upstream, absent from 4.3.0): memoize
++// the WASM init promise, not its result. Concurrent init() calls re-ran
++// initAbi()/initACVM(), re-instantiating the WASM modules under in-flight
++// executions and dropping their closures ("closure invoked recursively or
++// after being dropped").
++let wasmInitPromise;
+ export class WASMSimulator {
+     log;
+     constructor(loggerOrBindings){
+         this.log = resolveLogger('wasm-simulator', loggerOrBindings);
+     }
+     async init() {
+         // If these are available, then we are in the
+         // web environment. For the node environment, this
+         // is a no-op.
+         if (typeof initAbi === 'function') {
+-            /** @ts-expect-error The node bundle doesn't include these default imports, so TS complains */ await Promise.all([
++            /** @ts-expect-error The node bundle doesn't include these default imports, so TS complains */ wasmInitPromise ??= Promise.all([
+                 initAbi(),
+                 initACVM()
+             ]);
++            await wasmInitPromise;
+         }
+     }

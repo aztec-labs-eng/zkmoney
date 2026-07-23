@@ -123,19 +123,14 @@ landing screen takes a typed handle and `signInWithX` adopts it.
   Registry via `getUser(predicted OxideAccount)`
   (ownership is by construction: only this passkey's MSK derives that bootstrap key), then the L2
   account re-registers and the local records rebuild. Naming the claim (the chain stores only the
-  tag's hash): the WebAuthn **largeBlob** recovery hint `{tag, l2Address}` — written into the
-  credential during onboarding by piggybacking on the intents-only signing assertion (zero extra
-  prompts), synced with the passkey by the provider, read back on the recovery assertion — is the
-  primary source; a `?handle=` from the claim link / X session and the typed-confirm step are the
-  fallbacks. Every source is verified client-side against the on-chain `nameHash`, so a wrong hint
-  only falls through. largeBlob support: iCloud Keychain (iOS 17+) yes, Google Password Manager
-  partial/newer, Windows Hello no (re-verify at release); credentials only carry blobs if created
-  after this landed. When oxide's v5 `NameClaim` event lands with the raw name (push for that —
-  hash-only doesn't help), logs become another source. Wipe-and-recover (typing-free, asserts the
-  confirm step does NOT appear) is part of the onboarding e2e via the virtual authenticator's
-  `ctap2_1` + `hasLargeBlob`. The L1-Registry check replaces mobile's identity-map candidate
-  selection (browser storage is device-local and presumed wiped); the largeBlob hint is the web
-  analog of mobile's iCloud-synced `usertag` map entry.
+  tag's hash): a `?handle=` from the claim link / X session names it directly; otherwise the
+  recovered account lands on the typed-confirm step (`Account found`), where the tag is entered.
+  Every source is verified client-side against the on-chain `nameHash`, so a wrong name only falls
+  through. When oxide's v5 `NameClaim` event lands with the raw name (push for that — hash-only
+  doesn't help), logs become another source. Wipe-and-recover is part of the onboarding e2e via the
+  virtual authenticator's `ctap2_1` + PRF, exercising the confirm step. The L1-Registry check
+  replaces mobile's identity-map candidate selection (browser storage is device-local and presumed
+  wiped).
 - ~~Paylink screens~~ WIRED for real (DIRECT flavor): `features/paylink/realGateway.ts` runs
   ClaimFPC-sponsored creation AND claiming from the browser over the sdk primitives
   (`buildClaimSponsorPayload` + the inline-fragment codec — `PaylinkService`'s TEE-flavored
