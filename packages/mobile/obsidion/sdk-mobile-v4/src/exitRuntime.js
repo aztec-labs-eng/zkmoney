@@ -59,8 +59,20 @@ import {
 // by a relative path.
 import { makePaylinkSpendMetadataResolver } from "@obsidion/sdk-impl-v4/dist/services/paylink/paylinkSpendMetadata.js"
 import { NodeContractServiceStorage } from "@obsidion/contracts"
-import { foundry, sepolia } from "viem/chains"
+import { foundry, mainnet, sepolia } from "viem/chains"
 import { encodeFunctionData } from "viem"
+
+// The frozen L1 chain by id. The portal's getChainId() reads the viem client's
+// chain object, and that value is proved as the refund's `_chain_id` public
+// input — it MUST equal the deployment's real chain (1 on mainnet), or the
+// verifier rejects the proof (SumcheckFailed). A bare sepolia-or-foundry
+// fallthrough silently proved 31337 on mainnet.
+const l1ChainForId = (id) => {
+  if (id === mainnet.id) return mainnet
+  if (id === sepolia.id) return sepolia
+  if (id === foundry.id) return foundry
+  throw new Error(`v4 exit: unsupported L1 chain id ${id}`)
+}
 
 // The L1 client key is never used to sign here (reads only: freeze archive,
 // TEE binding, refund witnesses) but createExtendedL1Client requires one.
@@ -303,7 +315,7 @@ export async function createV4ExitRuntime(args) {
 
   // Anchor-clamp the node BEFORE the PXE boots: everything downstream must see the
   // chain as of the freeze anchor, not the live tip.
-  const earlyChain = args.l1ChainId === sepolia.id ? sepolia : foundry
+  const earlyChain = l1ChainForId(args.l1ChainId)
   const earlyL1 = createExtendedL1Client([args.l1RpcUrl], READ_ONLY_L1_KEY, earlyChain)
   const earlyPortal = new OxidePortalContract(earlyL1, args.portalAddress)
   const anchor = await resolveFreezeAnchor(rawNode, earlyPortal)
@@ -394,7 +406,7 @@ export async function createV4ExitRuntime(args) {
   // wallet + contractService, never tokenService/registry.
   const paylinkService = new PaylinkService(wallet, account, undefined, contractService, undefined, undefined)
 
-  const chain = args.l1ChainId === sepolia.id ? sepolia : foundry
+  const chain = l1ChainForId(args.l1ChainId)
   const l1Client = createExtendedL1Client([args.l1RpcUrl], READ_ONLY_L1_KEY, chain)
   const portal = new OxidePortalContract(l1Client, args.portalAddress)
 
