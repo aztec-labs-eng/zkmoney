@@ -446,6 +446,11 @@ export interface NativeContactChatMessageDTO {
     | "request-out"
     | "request-in"
     | "request-declined"
+  /** Block-explorer URL for the message's tx hash (Aztec Scan for L2,
+   *  Etherscan for L1). Unset when `id` isn't an on-chain tx hash
+   *  (requests, paylinks, SIPA deposits keyed by address) — the detail
+   *  sheet's Transaction ID row is then not tappable. */
+  explorerUrl?: string
 }
 
 /** Identity shape for the contact rendered by ContactDetail / ContactAmountFlow. */
@@ -495,6 +500,9 @@ export interface NativeContactDetailViewProps extends ViewProps {
   /** Fires when the user taps "See all N transactions" on the received-transfer
    *  detail sheet. React navigates to the Activity tab. */
   onSeeAllTransactions?: () => void
+  /** Fires when the user taps the Transaction ID row on a bubble detail sheet.
+   *  Carries the message's `explorerUrl`; React opens it via `Linking`. */
+  onOpenExplorer?: (event: { nativeEvent: { url: string } }) => void
 }
 
 // ─── NativeContactAmountFlowView ────────────────────────────────────────────
@@ -1073,6 +1081,9 @@ export interface NativeTxDetailInfoRowDTO {
   label: string
   value: string
   opensExplorer?: boolean
+  /** Block-explorer URL for the row's value. When set, the row renders as a
+   *  tappable link firing `onOpenExplorer`. */
+  url?: string
 }
 
 export interface NativeTxDetailDTO {

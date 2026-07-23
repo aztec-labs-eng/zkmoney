@@ -173,7 +173,7 @@ vi.mock("../../src/hooks/useRequestRowActions", () => ({
 
 vi.mock("../../src/utils/explorer", () => ({
   l1ExplorerTxUrl: (hash: string) => `https://l1.example/tx/${hash}`,
-  l2ExplorerTxEffectsBase: () => "https://l2.example/tx/",
+  l2ExplorerTxUrl: (hash: string) => `https://l2.example/tx/${hash}`,
 }))
 
 import {
