@@ -300,7 +300,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           if (canonical?.stack === "v4") {
             const wallet = await createV4BootWallet({
               nodeUrl: currentNetwork.nodeUrl,
-              isProd: currentNetwork.type === Network.TESTNET,
               dataDirectory: genPrefix,
               isTestAccount: IS_TEST_ACCOUNT,
               prover,

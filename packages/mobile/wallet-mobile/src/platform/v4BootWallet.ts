@@ -20,7 +20,7 @@ import { createLogger } from "@aztec/foundation/log"
 import { ContractService as FrontCoreContractService } from "@obsidion/sdk"
 import { setPaylinkServiceFactory, setTokenServiceFactory } from "@obsidion/front-core"
 import type { IPendingTxStore, MasterKeyProvider, ObsidionWallet } from "@obsidion/sdk"
-import { L1_CHAIN_ID } from "@obsidion/core/constants"
+import { L1_CHAIN_ID, Network } from "@obsidion/core/constants"
 import type { NetworkType } from "@obsidion/core/types"
 import { MobileContractServiceStorage } from "./adapters"
 import { wrapWithV4PointRehome } from "./wrapWithV4PointRehome"
@@ -32,7 +32,6 @@ import { wrapWithV4PointRehome } from "./wrapWithV4PointRehome"
 
 export interface V4BootWalletArgs {
   nodeUrl: string
-  isProd: boolean
   /** Generation×network-prefixed PXE store namespace (generationStorePrefix). */
   dataDirectory: string
   isTestAccount: boolean
@@ -48,6 +47,19 @@ export interface V4BootWalletArgs {
     addressRegistryURL?: string
     artifactRegistryURL?: string
     [k: string]: unknown
+  }
+}
+
+function l1ChainIdForNetwork(network: NetworkType): number {
+  switch (network) {
+    case Network.MAINNET:
+      return L1_CHAIN_ID.MAINNET
+    case Network.TESTNET:
+      return L1_CHAIN_ID.SEPOLIA
+    case Network.SANDBOX:
+      return L1_CHAIN_ID.LOCAL
+    default:
+      throw new Error(`v4 boot wallet: unsupported network "${network}"`)
   }
 }
 
@@ -72,7 +84,11 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
     // (front-core's isProd gate is a browser-proving workaround, not a mobile one).
     proverEnabled: true,
     dataDirectory: args.dataDirectory,
-    l1ChainId: args.isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL,
+    // The PXE's L1 chain id is a tx-context public input on every proof; it must
+    // match the real chain (1 on mainnet) or the rollup rejects the proof. Select
+    // by network across all three — a bare prod-or-local boolean silently proved
+    // 31337 on mainnet.
+    l1ChainId: l1ChainIdForNetwork(args.network),
   })
   const WalletClass = args.isTestAccount ? V4ObsidionAlphaTestWallet : V4ObsidionWallet
   const wallet = await WalletClass.create(
