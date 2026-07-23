@@ -16,7 +16,8 @@
     "build:ios": "sh ./Scripts/build-noirc-abi-dev-cache.sh ios",
     "build:ios:sim": "sh ./Scripts/build-noirc-abi-dev-cache.sh ios_sim",
     "build:mac": "sh ./Scripts/build-noirc-abi-dev-cache.sh mac",
-    "build:native": "sh ./Scripts/build-noirc-abi-dev-cache.sh ios_sim && sh ./Scripts/build-noirc-abi-dev-cache.sh ios",
+    "build:native": "sh ./Scripts/build-noirc-abi-dev-cache.sh ios_sim && sh ./Scripts/build-noirc-abi-dev-cache.sh ios && sh ./Scripts/build-generations.sh",
+    "build:generations": "sh ./Scripts/build-generations.sh",
     "clean": "rm -rf dest tsconfig.tsbuildinfo XCFrameworks",
     "test": "echo 'No tests yet'"
   },
