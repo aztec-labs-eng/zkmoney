@@ -4,43 +4,44 @@ title: Contract deployment runbook (operator)
 
 # Contract deployment runbook (operator)
 
-Two on-chain deploy jobs for the **mainnet** (chain 1) bring-up, run locally by a single funded
+One on-chain deploy job for the **v5 mainnet** (chain 1) bring-up, run locally by a single funded
 operator EOA (the one that holds the funds):
 
 1. **L2 Obsidion contracts** — the admin account, the App-Attest `obsidionFPC`, and the OIDC key
-   registry, via the unified deployer (`pnpm run:deploy:mainnet`).
-2. **L1 ERC-4337 sponsor stack** — `OxideAccountFactory` + `OxidePaymaster` for gasless onboarding,
-   via `deploy-and-fund.local.ts` (deploy + fund).
+   registry, via the unified deployer (`pnpm run:deploy:mainnet`), into the registry's **`0.0.3`**
+   version slot.
 
-Both write their addresses into **one** file —
+The **L1 ERC-4337 sponsor stack** (`OxideAccountFactory` + `OxidePaymaster`) went live at the v4
+launch and v5 **reuses it unchanged** — nothing to redeploy there. Part 2 below is kept as its
+operational reference (verify / top-up / ownership).
+
+The deploy writes its addresses into **one** file —
 `packages/backend/address-registry/deployed-contracts.json` — so the whole handoff is that single
-file: run both jobs, hand the file back, and we seed the addresses into SSM and roll the services.
+file: run the job, hand the file back, and we seed the addresses into SSM and roll the services.
 Nothing here needs AWS access.
 
 ## Setup (from a fresh clone)
 
-**Prerequisites:** Node ≥ 20.10 and pnpm 9.14.4 (`corepack enable`), **yarn** (classic), and
-**Foundry** (`forge`). The last two are the non-obvious ones — building the vendored oxide contracts
-shells out to `yarn install` + `forge build`.
+**Prerequisites:** Node ≥ 20.10, pnpm 9.14.4 (`corepack enable`), and the Aztec toolchain (below).
 
 ```sh
-git clone --recurse-submodules -b v4-mainnet <repo-url> && cd obsidion-wallet   # branch matters: the launch ships from v4-mainnet, NOT the default branch
+git clone --recurse-submodules -b v5-mainnet <repo-url> && cd obsidion-wallet   # branch matters: the launch ships from v5-mainnet, NOT the default branch
 pnpm i                            # installs deps AND inits the vendor/oxide submodule (prepare hook)
-node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1-2 min cold)
 ```
 
-That is the **whole** setup for Part 2 — the L1 ERC-4337 script pulls only viem +
-`@oxide/l1-contracts`, so it needs no Aztec toolchain and no SDK build.
-
-Part 1 (the L2 deploy) is heavier — it **compiles Noir contracts**, so it needs the Aztec toolchain
-pinned to the SDK version (`v4.3.0`); a mismatched `aztec-nargo` / `bb` produces different bytecode
-and class-ids.
+The L2 deploy **compiles Noir contracts**, so it needs the Aztec toolchain pinned to the SDK
+version (`v5.0.1`); a mismatched `aztec-nargo` / `bb` produces different bytecode and class-ids.
 
 ```sh
-aztec-up -v 4.3.0     # aztec-nargo + bb at v4.3.0 — MUST match the pinned @aztec/* SDK
+aztec-up -v 5.0.1     # aztec-nargo + bb at v5.0.1 — MUST match the pinned @aztec/* SDK
 pnpm build-contracts  # compiles the Noir contracts, generates the TS artifacts
 pnpm build:backend    # builds the @obsidion/sdk chain (tsc; imports the generated artifacts)
 ```
+
+Only the Part 2 ops scripts (§2.4 verify / §2.5 top-up) need more: they pull `@oxide/l1-contracts`,
+whose build shells out to `yarn install` + `forge build` — so **yarn** (classic), **Foundry**
+(`forge`), and a one-time `node scripts/build-oxide-tee.mjs` (~1-2 min cold). The L2 deploy never
+touches any of that.
 
 **Order matters:** the generated artifacts are gitignored, and `pnpm build:backend` imports them —
 on a fresh clone it fails until `pnpm build-contracts` has run. See
@@ -49,10 +50,11 @@ on a fresh clone it fails until `pnpm build-contracts` has run. See
 ## What you provide vs. what we provide
 
 - **You (operator):** a funded EOA. Its L1 key pays gas for every deploy, funds the L2 admin's
-  fee-juice bridge, and funds the paymaster deposit/stake + bundler float. You become the on-chain
-  owner of whatever you deploy.
-- **Us:** the L2 admin secret + OAuth config, and the two ERC-4337 addresses (paymaster-signer,
-  bundler) you bake in — handed to you out of band. You never hold our runtime signing keys.
+  fee-juice bridge, and covers any Part 2 top-ups. You become the on-chain owner of whatever you
+  deploy.
+- **Us:** the L2 admin secret + OAuth config — handed to you out of band. You never hold our
+  runtime signing keys. (The ERC-4337 paymaster-signer / bundler addresses in Part 2 were already
+  baked in at the v4 deploy.)
 
 ---
 
@@ -71,18 +73,25 @@ export L1_PRIVATE_KEY=0x...           # your funded EOA key — funds the fee-ju
 export GOOGLE_CLIENT_ID=...           # for the OIDC key registry (we provide)
 ```
 
-> **Your L1 account must already hold the fee-juice asset** (the L2 gas token) — not just ETH for
-> gas. The deploy bridges that balance to the admin so it can pay for its own deploys; it does
-> **not** mint fee juice. Hold it beforehand — the run warns loudly if the L1 fee-juice balance is
-> short.
+> **Your L1 account must already hold the v5 fee-juice asset** (the L2 gas token) — not just ETH
+> for gas. The v5 rollup is a separate Aztec deployment on chain 1 with its **own** fee-juice asset
+> + portal (the deployer resolves their addresses live from node info), so a v4-era fee-juice
+> balance does **not** carry over — acquire the v5 asset in this EOA beforehand (coordinate with
+> oxide, same as last time). The deploy bridges that balance to the admin so it can pay for its own
+> deploys; it does **not** mint fee juice — the run warns loudly if the L1 balance is short.
 
 ### 1.2 Preview (no transactions)
 
 `--dryRun` prints the resolved network / version / URLs and exits before any node call or deploy:
 
 ```sh
-pnpm run:deploy:mainnet --version 0.0.2 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc> --dryRun
+pnpm run:deploy:mainnet --version 0.0.3 --nodeUrl https://v5.mainnet.rpc.aztec-labs.com/b26a62c7b00ff58226030df1c55c76be --l1RpcUrl <mainnet-l1-rpc> --dryRun
 ```
+
+> **`--version 0.0.3` is load-bearing:** v5 contracts live in the registry's `0.0.3` slot — `0.0.2`
+> is the frozen v4 slot the migration app still reads for the exit flow. The deployer treats the
+> key as free-form and will happily deploy into `0.0.2` if told to, so check the version echoed by
+> the dry run before the real run.
 
 ### 1.3 Deploy
 
@@ -90,7 +99,7 @@ The launch deploys the smallest working set — the admin account, the App-Attes
 runtime fee payer), and the `oidcKeyRegistry` (seeded once with the current Google/Apple JWK sets):
 
 ```sh
-pnpm run:deploy:mainnet --version 0.0.2 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc> --includes obsidionFPC,oidcKeyRegistry
+pnpm run:deploy:mainnet --version 0.0.3 --nodeUrl https://v5.mainnet.rpc.aztec-labs.com/b26a62c7b00ff58226030df1c55c76be --l1RpcUrl <mainnet-l1-rpc> --includes obsidionFPC,oidcKeyRegistry
 ```
 
 The admin account self-bootstraps by bridging fee juice from L1; addresses land under the version
@@ -105,6 +114,9 @@ doesn't touch them (their registry slots are filled by `sync-from-oxide`).
 - **`fees` and `email-registry` services are not deployed/run** — the app calls neither at runtime.
 - **Account recovery is disabled in the launch build** (it pays through `sponsorFPC`); re-enabling
   it means deploying `sponsorFPC` or repointing recovery to `obsidionFPC`.
+- **The run ends with "📦 Step D.5: Ensuring PublicChecks is published"** — the deployer publishes
+  Aztec's canonical `PublicChecks` class + instance if the fresh rollup lacks it (paylink claim
+  needs it on-chain). Idempotent, no operator action — just expected in the logs.
 
 `GOOGLE_CLIENT_ID` (the mainnet OAuth client id) is required — `oidcKeyRegistry` bakes it as an
 allowed `aud` and fetches live Google/Apple JWKS at deploy, so the deploy host needs egress to those
@@ -112,11 +124,17 @@ endpoints.
 
 > **Fail-loud:** neither the Aztec node URL nor the L1 RPC URL has a mainnet default, so the run
 > refuses to start without `--nodeUrl` (or `NODE_URL_MAINNET`) and without `--l1RpcUrl` (or
-> `L1_RPC_URL_MAINNET`). Pass oxide's mainnet node and your mainnet L1 RPC.
+> `L1_RPC_URL_MAINNET`). Pass the v5 mainnet node (the URL above) and your mainnet L1 RPC.
 
 ---
 
 ## Part 2 — L1 ERC-4337 sponsor stack (`deploy-and-fund.local`)
+
+> **Already deployed — v5 reuses the v4-launch stack unchanged.** The factory + paymaster are live
+> and their addresses already sit in `l1Addresses.mainnet` of `deployed-contracts.json`. **Skip
+> §2.1–2.3** for the v5 bring-up; §2.4 (verify), §2.5 (top-up), and §2.6 (ownership) remain the
+> live operational reference. These scripts need the extra yarn / forge / `build-oxide-tee.mjs`
+> setup noted above.
 
 Run from `packages/backend/account-service`. One script, three modes: deploy + fund (default),
 top-up (`--fund-only`), and a read-only check (`--verify`). Deployer / owner is your funded EOA; the
@@ -201,19 +219,17 @@ signer address) and handing back the new addresses.
 The deployer EOA must hold:
 
 - **deploy gas** — ETH for the deploy txs,
-- **L2 fee-juice** (Part 1) — your L1 account's fee-juice-asset balance (not ETH); bridged to the
-  admin so it pays for its own deploys. It is not minted — hold it beforehand,
-- **`PAYMASTER_DEPOSIT_ETH`** (Part 2) — sponsors user operations; drawn down as users onboard,
-- **`PAYMASTER_STAKE_ETH`** (Part 2) — EntryPoint stake,
-- **`BUNDLER_FLOAT_ETH`** (Part 2) — the bundler's gas to submit ops.
+- **L2 fee-juice** — your L1 account's balance of the **v5** fee-juice asset (not ETH); bridged to
+  the admin so it pays for its own deploys. It is not minted — hold it beforehand.
 
-You can top up any time.
+The Part 2 balances (paymaster deposit / stake / bundler float) were funded at the v4 launch; only
+§2.5 top-ups draw on the EOA now. You can top up any time.
 
 ## Hand off
 
-Send us **`deployed-contracts.json`**. That single file carries the L2 addresses (version key) and
-the L1 factory + paymaster (`l1Addresses`) — it's the whole handoff. We seed the addresses into SSM
-and roll the services.
+Send us **`deployed-contracts.json`**. That single file carries the new `0.0.3` L2 addresses (the
+L1 factory + paymaster rows under `l1Addresses` are already there from the v4 launch) — it's the
+whole handoff. We seed the addresses into SSM and roll the services.
 
 ---
 
