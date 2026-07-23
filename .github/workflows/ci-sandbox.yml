@@ -595,3 +595,131 @@ jobs:
 
       - name: Run web-wallet unit tests
         run: cd packages/web-wallet && pnpm test
+
+  web-wallet-e2e:
+    name: Web Wallet E2E
+    needs: [build-contracts]
+    runs-on: ubuntu-latest
+    # Full local stack (anvil+P256, aztec, oxide/obsidion/ClaimFPC deploys, backend
+    # services + mock TEE) via sandbox-up.sh, then Playwright against a prod build.
+    # In-browser proving is OFF (VITE_PROVER_ENABLED=false): the sandbox sequencer
+    # accepts unproven txs, so onboarding + sponsored paylink run in seconds. Real
+    # WASM proving is exercised locally, not per-PR.
+    timeout-minutes: 75
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Install Foundry (Aztec installer + anvil P256 precompile)
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Aztec
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        run:
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
+          env.AZTEC_VERSION }})
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      - name: Download contract artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts/target
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # sandbox-up's deploy scripts (tsx) import @obsidion/core|sdk from their built
+      # dist, and the app build consumes front-core dist. build:sdk chains
+      # core→contracts→sdk + build-oxide-tee (vendored @oxide); then front-core's dist.
+      # (Contract artifacts were downloaded above so the contracts tsc resolves them.)
+      - name: Build @obsidion packages
+        run: cd packages/front-core && pnpm build:sdk && pnpm build
+
+      # Playwright's own bundled Chromium (config uses devices["Desktop Chrome"], no
+      # system-Chromium executablePath); browsers cached keyed on the resolved version.
+      - name: Resolve Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> $GITHUB_OUTPUT
+        working-directory: packages/web-wallet
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+
+      - name: Install Playwright Chromium (+ OS deps)
+        run: pnpm exec playwright install --with-deps chromium
+        working-directory: packages/web-wallet
+
+      # Full sandbox: anvil(P256) + aztec + vendored-oxide compile + oxide/obsidion/
+      # ClaimFPC deploys + backend services + mock TEE + L2 block ticker. Idempotent
+      # and self-checking; backgrounds the long-running services (they persist to the
+      # e2e step on the same runner).
+      - name: Bring up sandbox stack
+        run: pnpm sandbox:up
+        working-directory: packages/web-wallet
+
+      - name: Run e2e (in-browser proving off)
+        env:
+          VITE_PROVER_ENABLED: "false"
+        run: pnpm test:e2e
+        working-directory: packages/web-wallet
+
+      - name: Upload Playwright report + sandbox logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-wallet-e2e-report
+          path: |
+            packages/web-wallet/playwright-report/
+            packages/web-wallet/test-results/
+            /tmp/webwallet-sandbox-logs/
+          retention-days: 7
+          if-no-files-found: ignore
