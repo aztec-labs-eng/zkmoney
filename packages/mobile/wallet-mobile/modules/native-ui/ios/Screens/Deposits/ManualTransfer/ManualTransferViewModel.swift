@@ -14,4 +14,8 @@ class ManualTransferViewModel: ObservableObject {
     /// Address-lifetime caveat rendered under the address card. Empty hides
     /// the row (the legacy stealth addresses have no expiry to warn about).
     @Published var validityNote: String = ""
+    /// Flat deposit fee as a decimal string (e.g. "0.25"). Empty until read.
+    @Published var depositFee: String = ""
+    /// True once the on-chain fee has been read; gates the fee card.
+    @Published var feeReady: Bool = false
 }
