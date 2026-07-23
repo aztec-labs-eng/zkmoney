@@ -33,15 +33,22 @@ The L2 deploy **compiles Noir contracts**, so it needs the Aztec toolchain pinne
 version (`v5.0.1`); a mismatched `aztec-nargo` / `bb` produces different bytecode and class-ids.
 
 ```sh
-aztec-up -v 5.0.1     # aztec-nargo + bb at v5.0.1 — MUST match the pinned @aztec/* SDK
-pnpm build-contracts  # compiles the Noir contracts, generates the TS artifacts
-pnpm build:backend    # builds the @obsidion/sdk chain (tsc; imports the generated artifacts)
+aztec-up install 5.0.1  # aztec-nargo + bb at v5.0.1 — MUST match the pinned @aztec/* SDK
+pnpm build-contracts    # compiles the Noir contracts, generates the TS artifacts
+pnpm build:backend      # builds the @obsidion/sdk chain (tsc; imports the generated artifacts)
 ```
 
-Only the Part 2 ops scripts (§2.4 verify / §2.5 top-up) need more: they pull `@oxide/l1-contracts`,
-whose build shells out to `yarn install` + `forge build` — so **yarn** (classic), **Foundry**
-(`forge`), and a one-time `node scripts/build-oxide-tee.mjs` (~1-2 min cold). The L2 deploy never
-touches any of that.
+Only the Part 2 ops scripts (§2.4 verify / §2.5 top-up) need more — they import
+`@oxide/l1-contracts`, built from the `vendor/oxide` submodule. Install **yarn** (classic) and
+**Foundry** (`forge`), then:
+
+```sh
+git submodule update --init vendor/oxide  # sync the vendored oxide to this branch's pinned commit
+node scripts/build-oxide-tee.mjs          # builds @oxide/l1-contracts (yarn install + forge build inside vendor/oxide; ~1-2 min cold, later runs skip finished steps)
+```
+
+Re-run both after any branch switch or pull that moves the submodule pin. The L2 deploy never
+touches any of this.
 
 **Order matters:** the generated artifacts are gitignored, and `pnpm build:backend` imports them —
 on a fresh clone it fails until `pnpm build-contracts` has run. See
