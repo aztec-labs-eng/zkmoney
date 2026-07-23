@@ -271,8 +271,7 @@ jobs:
             const inlineable = [];
             const unanchorable = [];
             for (const f of findings) {
-              if (!f || typeof f !== 'object') continue;
-              if (f.title && f.path && Number.isInteger(f.line)) {
+              if (f && typeof f === 'object' && f.title && f.path && Number.isInteger(f.line)) {
                 inlineable.push(f);
               } else {
                 unanchorable.push(f);
@@ -289,6 +288,9 @@ jobs:
             });
 
             function renderFinding(f) {
+              if (!f || typeof f !== 'object') {
+                return '- **?** (invalid finding entry: ' + JSON.stringify(f) + ')';
+              }
               const sev = f.severity || '?';
               const loc = f.path
                 ? '`' + f.path + (Number.isInteger(f.line) ? ':' + f.line : '') + '`'
