@@ -1,27 +1,22 @@
 /**
- * Legacy-install reset — deliberately NOT a migration. A pre-cutover install
- * lands in a working oxide identity state on first launch of the cutover
- * build: a matching (shadow-)registration is kept, a mismatched Registry
- * record discards the gateway-era local tag (tag-less → the profile
- * re-enter/verify affordance), and an unregistered account claims a fresh tag
- * through the standard a1 flow. Pre-cutover tags are abandoned by design —
- * no old-nameHash preflight, no squat/conflict handling, and nothing here
- * ever consults the retired ens-gateway.
+ * Launch-time own-record reconciliation — deliberately NOT a migration, and
+ * deliberately non-destructive: the only action it can drive is the `kept`+stale
+ * self-heal (the caller lands a sponsored `updateUserL2Address` re-pointing the
+ * own Registry record at the current L2 address + rollup). A mismatched or absent
+ * record is a no-op — restore login and the Profile re-enter affordance own those
+ * states; nothing here mutates local tag state or claims on-chain names. A record
+ * still on a frozen rollup whose migration has not completed is deferred
+ * untouched: the migration flow owns the frozen→canonical transition.
  */
 
 export type LegacyInstallResetOutcome =
-  /** Registered and the record matches the local tag — nothing to do. */
+  /** Registered and the record matches the local tag; `stale` → caller self-heals. */
   | { status: "kept"; tag: string; stale: boolean }
-  /**
-   * Registered under a DIFFERENT nameHash (or with no local tag): the
-   * plaintext behind the Registry record is unrecoverable here, so the
-   * gateway-era local tag is discarded and the identity lands tag-less.
-   * Zero signup attempts — `userSignup` would revert UserAlreadyExists.
-   */
-  | { status: "discarded" }
-  /** Unregistered — a fresh claim landed and was persisted. */
-  | { status: "claimed"; tag: string }
-  /** The fresh claim failed; local state untouched, retried next launch. */
+  /** Unregistered, tag-less, or record under a different nameHash: nothing to reconcile. */
+  | { status: "noop" }
+  /** Frozen-rollup record, migration not completed: hands off, re-evaluated next launch. */
+  | { status: "deferred" }
+  /** The Registry read failed; decided nothing, retried next launch. */
   | { status: "failed"; error: unknown }
 
 export interface OwnRegistryUser {
@@ -35,24 +30,13 @@ export interface LegacyInstallResetDeps {
   readOwnUser(): Promise<OwnRegistryUser | null>
   /** Wire nameHash for a bare tag (`composeWireNameHash` on the manifest domain). */
   composeNameHash(tag: string): string
-  /** The locally persisted (possibly gateway-era) tag, normalized; null if none. */
+  /** The locally persisted tag, normalized; null if none. */
   localTag: string | null
   /** The wallet's Aztec L2 address + live rollup version (staleness check only). */
   ownL2Address: string
   currentRollupVersion: bigint
-  /** Clear the local tag from BOTH stores (profile store + keychain usertag). */
-  discardLocalTag(): Promise<void>
-  /**
-   * Standard a1 claim (claimRandomTag over the oxide registration). The legacy
-   * tag rides along as the preferred candidate purely because the claim flow
-   * takes one — if it happens to be free the name survives; if not, the flow
-   * retries with fresh random tags. Standard claim semantics, not migration.
-   */
-  claimFreshTag(
-    preferredTag: string | null,
-  ): Promise<{ status: "registered"; tag: string } | { status: "exhausted" }>
-  /** Persist a landed claim (profile store + keychain breadcrumbs; overwrites). */
-  persistTag(tag: string): Promise<void>
+  /** Has THIS account completed the migration off `version`? Gates frozen-record self-heal. */
+  isMigrationCompletedFor(version: bigint): Promise<boolean>
 }
 
 export async function runLegacyInstallReset(
@@ -66,30 +50,18 @@ export async function runLegacyInstallReset(
     return { status: "failed", error }
   }
 
-  if (user) {
-    if (deps.localTag && eqHex(deps.composeNameHash(deps.localTag), user.nameHash)) {
-      // Registered-but-stale (rolled rollupVersion / obsolete l2Address):
-      // reported so the caller lands the gasless updateUserL2Address
-      // self-heal (sponsored by the account-service op allowlist).
-      const stale =
-        user.rollupVersion !== deps.currentRollupVersion ||
-        !eqHex(user.l2Address, deps.ownL2Address)
-      return { status: "kept", tag: deps.localTag, stale }
-    }
-    if (deps.localTag) await deps.discardLocalTag()
-    return { status: "discarded" }
+  if (!user || !deps.localTag || !eqHex(deps.composeNameHash(deps.localTag), user.nameHash)) {
+    return { status: "noop" }
   }
 
-  try {
-    const result = await deps.claimFreshTag(deps.localTag)
-    if (result.status === "exhausted") {
-      return { status: "failed", error: new Error("fresh-tag claim exhausted") }
-    }
-    await deps.persistTag(result.tag)
-    return { status: "claimed", tag: result.tag }
-  } catch (error) {
-    return { status: "failed", error }
+  const onCurrentRollup = user.rollupVersion === deps.currentRollupVersion
+  if (!onCurrentRollup && !(await deps.isMigrationCompletedFor(user.rollupVersion))) {
+    // A frozen record before its migration completes is the migration's detection
+    // signal AND its transition to own — never re-point it from here.
+    return { status: "deferred" }
   }
+  const stale = !onCurrentRollup || !eqHex(user.l2Address, deps.ownL2Address)
+  return { status: "kept", tag: deps.localTag, stale }
 }
 
 function eqHex(a: string, b: string): boolean {

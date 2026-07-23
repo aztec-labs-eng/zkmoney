@@ -35,7 +35,7 @@ import {
   type MigrationSteps,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
-import { ccipRequest, createPublicClient, http } from "viem"
+import { ccipRequest, createPublicClient, http, type PublicClient } from "viem"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import {
   ACCOUNT_SERVICE_TEST_MODE,
@@ -57,6 +57,7 @@ import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { makeHasLocalState } from "./hasLocalState"
 import { migrateLegacyCompletionOnce } from "./migrationCompleted"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
+import { readOwnRegistryUser } from "../platform/oxide/ownRegistryRecord"
 import { broadcastExitOperation } from "./broadcastExitOperation"
 import { useMigrationDetection } from "./useMigrationDetection"
 import { createMigrationSteps } from "./createMigrationSteps"
@@ -119,10 +120,33 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
     if (v5Address) void migrateLegacyCompletionOnce(v5Address)
   }, [v5Address])
 
-  const hasLocalState = useCallback(makeHasLocalState(networkName, v5Address), [
-    networkName,
-    v5Address,
-  ])
+  // Own-record on-chain fallback for detection: a restored account with wiped
+  // marker/store still has its Registry record on the frozen rollup. Unknown
+  // (null) on any failure or before the manifest resolves — detection then falls
+  // back to the local probes. The underlying read is TTL-cached in the shared
+  // helper, so the 60s poll doesn't hammer the RPC.
+  const recordIsOnFrozenRollup = useCallback(
+    async (generation: GenerationManifestEntry): Promise<boolean | null> => {
+      if (!oxideTuple) return null
+      try {
+        const { user } = await readOwnRegistryUser({
+          network: NETWORK,
+          tuple: oxideTuple,
+          client: publicClient as unknown as PublicClient,
+          getSecretKey,
+        })
+        return user ? user.rollupVersion === BigInt(generation.version) : null
+      } catch {
+        return null
+      }
+    },
+    [oxideTuple, publicClient, getSecretKey],
+  )
+
+  const hasLocalState = useCallback(
+    makeHasLocalState(networkName, v5Address, recordIsOnFrozenRollup),
+    [networkName, v5Address, recordIsOnFrozenRollup],
+  )
   const [migrationRunning, setMigrationRunning] = useState(false)
 
   const { cta, migratable, recheck } = useMigrationDetection({
