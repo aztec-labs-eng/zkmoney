@@ -102,7 +102,7 @@
     "assertedToken": {
       "address": {
         "testnet": "",
-        "mainnet": "",
+        "mainnet": "0x0c035b5b1b5a50f527f75b3ff11df0593e1651267a4457c890233df1cafa7b47",
         "sandbox": ""
       },
       "artifactHash": ""
@@ -111,6 +111,12 @@
       "sandbox": {
         "token": "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
         "portal": "0x5DD3FF86421efB63589300EdDb7900C63AF6e95e"
+      },
+      "mainnet": {
+        "token": "0x6440f144b7e50D6a8439336510312d2F54beB01D",
+        "portal": "0x9475AD283d37b04CbEABE90f0948C709Eb99bdf2",
+        "factory": "0x4cdcb56943088919e881f8d00a6db9083ef3b788",
+        "paymaster": "0xa91f07f8897755fa041ba2e850b17b1243e227ab"
       }
     },
     "passwordFPC": {
