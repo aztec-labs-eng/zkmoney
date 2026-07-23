@@ -27,11 +27,11 @@ struct OnboardingV3TutorialContentView: View {
         ),
         OnboardingV3Slide(
             imageName: "onboarding-v3-lock",
-            title: "Privacy by default in every payment"
+            title: "Every payment is private by default"
         ),
         OnboardingV3Slide(
             imageName: "onboarding-v3-lock",
-            title: "Privacy by default in every payment"
+            title: "Every payment is private by default"
         ),
     ]
 

@@ -27,6 +27,8 @@ struct ProfileTabContentView: View {
     var onNotificationsToggle: ((Bool) -> Void)?
     /// Called with the external-URL kind: "twitter" | "app-store" | "support" | "report-bug" | "suggest-feature" | "about".
     var onOpenExternalUrl: ((String) -> Void)?
+    /// Replays the onboarding tutorial slides.
+    var onShowOnboardingTap: (() -> Void)?
     /// Wipes all local data and reloads the app (confirmation prompt lives on
     /// the React side in `resetApp`).
     var onResetTap: (() -> Void)?
@@ -108,7 +110,7 @@ struct ProfileTabContentView: View {
                         // initial; fall back to the person glyph pre-claim.
                         if let tag = viewModel.tag, let first = tag.first {
                             Text(String(first).uppercased())
-                                .font(.system(size: 46, weight: .semibold))
+                                .font(.scaledSen(46, weight: .semibold, relativeTo: .largeTitle))
                                 .foregroundColor(.white)
                         } else {
                             Image(systemName: "person.fill")
@@ -127,14 +129,14 @@ struct ProfileTabContentView: View {
         if let tag = viewModel.tag, !tag.isEmpty {
             VStack(spacing: 0) {
                 Text("@\(tag)")
-                    .font(.system(size: 28, weight: .semibold))
+                    .font(.scaledSen(28, weight: .semibold, relativeTo: .title))
                     .foregroundStyle(LinearGradient(
                         colors: [Color.white, Color(hex: "#DEDEDE")],
                         startPoint: .leading,
                         endPoint: .trailing
                     ))
                 Text(".zk.money")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.appCardTitleMedium)
                     .foregroundColor(AppTheme.secondaryText)
             }
             .accessibilityElement(children: .combine)
@@ -243,6 +245,18 @@ struct ProfileTabContentView: View {
                 onTap: { onOpenExternalUrl?("suggest-feature") }
             ) { ExternalLinkIcon() }
 
+            // Disabled for now; the onShowOnboardingTap plumbing through the
+            // bridge and React stays live, so uncommenting re-enables it.
+            // SettingsRow(
+            //     customIcon: AnyView(IconCircleChrome {
+            //         Image(systemName: "play.fill")
+            //             .font(.system(size: 18, weight: .medium))
+            //             .foregroundColor(.white)
+            //     }),
+            //     label: "Show onboarding again",
+            //     onTap: { onShowOnboardingTap?() }
+            // ) { RowChevron() }
+
             SettingsRow(
                 customIcon: AnyView(IconCircleChrome {
                     MiniInfoCircleIconShape().fill(Color.white).frame(width: 20, height: 20)
@@ -286,7 +300,7 @@ struct ProfileTabContentView: View {
     private var fullResetButton: some View {
         Button(action: { onFullResetTap?() }) {
             Text("Full reset")
-                .font(.system(size: 15, weight: .medium))
+                .font(.scaledInter(15, weight: .medium, relativeTo: .body))
                 .foregroundColor(AppTheme.accentPink.opacity(0.7))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
@@ -315,6 +329,7 @@ struct ProfileTabContentView: View {
         onSecretKeyTap: { print("secret_key") },
         onNotificationsToggle: { v in print("notifications_\(v)") },
         onOpenExternalUrl: { kind in print("open_\(kind)") },
+        onShowOnboardingTap: { print("show_onboarding") },
         onResetTap: { print("reset") },
         onFullResetTap: { print("full_reset") }
     )

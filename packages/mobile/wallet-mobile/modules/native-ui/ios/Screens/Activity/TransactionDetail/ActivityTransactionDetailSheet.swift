@@ -542,7 +542,7 @@ struct ActivityTransactionDetailSheet: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: 16, height: 16)
-                    Text("Ethereum (ERC20)")
+                    Text("Ethereum")
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)
                 }
@@ -900,7 +900,7 @@ struct ActivityTransactionDetailSheet: View {
         detail: ActivityTxDetail(
             id: "tx-w",
             kind: .withdrawal,
-            counterparty: "0x4a88F2(...)0E3d6A9f",
+            counterparty: "0x4a88F2...0E3d6A9f",
             amount: "$100",
             createdOn: "Today, 14:32",
             transactionId: "Pending",

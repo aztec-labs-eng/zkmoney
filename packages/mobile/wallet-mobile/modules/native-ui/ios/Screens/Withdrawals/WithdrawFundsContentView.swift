@@ -48,9 +48,9 @@ struct WithdrawFundsContentView: View {
     /// "Today, HH:mm" Date. Cleared on dismiss.
     @State private var dateLabel: String = ""
 
-    private let networkDisplay = "Ethereum (ERC20)"
+    private let networkDisplay = "Ethereum"
 
-    private var amountValue: Double { Double(amountText) ?? 0 }
+    private var amountValue: Double { parseAmount(amountText) ?? 0 }
     private var canSubmit: Bool { amountValue > 0 }
 
     /// True when the typed amount exceeds the spendable balance. Gated on a
@@ -225,7 +225,7 @@ struct WithdrawFundsContentView: View {
         VStack(spacing: 2) {
             Text(displayLabel)
                 .font(.scaledSen(18, weight: .semibold))
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .foregroundColor(.white)
                 .lineLimit(1)
             if hasAlias {
                 Text(displayRecipient)
@@ -403,7 +403,7 @@ struct WithdrawFundsContentView: View {
                 // tapping doesn't proceed — the helper above explains why.
                 guard !isOverspent else { return }
                 isAmountFocused = false
-                onAmountEntered?(amountText)
+                onAmountEntered?(canonicalAmountText(amountText))
             }
 
             AmountChipRow(values: [10, 25, 50, 250], glass: true) { value in
@@ -744,7 +744,7 @@ struct WithdrawFundsContentView: View {
     }
 
     private var formattedAmount: String {
-        let value = Double(viewModel.amount) ?? amountValue
+        let value = parseAmount(viewModel.amount) ?? amountValue
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.currencySymbol = "$"

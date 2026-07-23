@@ -10,12 +10,12 @@
 - notes: shadow black@5% r22.4 y0 gives a very soft halo; UnevenRoundedRectangle only ≥iOS16; cross-file deps: GradientInitialAvatar, AppTheme, Typography, NativeUIBundle.
 
 ## OnchainPrivacyBanner
-- purpose: "Privacy by default" gradient info banner on receive-via-link screens.
+- purpose: "Private by default" gradient info banner on receive-via-link screens.
 - anatomy: HStack(spacing 16){ shield image · VStack(leading, spacing 4){ title, body } · Spacer(min 0) }, padded, gradient background, clipped, stroked overlay.
 - metrics: image 84×84 (scaledToFit); text VStack spacing 4; outer padding 24 all sides; corner radius 12; border strokeBorder lineWidth 1; title tracking -0.22.
 - colors: background LinearGradient leading→trailing [#A000FF @82%, #0099FF @82%]; border #A000FF @100%; both text lines primaryText #FDFDFD.
 - typography: title scaledSen(20, bold); body scaledSen(12, regular).
-- props/variants: none (static copy: "Privacy by default" / "This is a one-time unique address. It can't be linked to your zk.money @tag.").
+- props/variants: none (static copy: "Private by default" / "This is a one-time unique address. It can't be linked to your zk.money @tag.").
 - states: none.
 - icons: Image("privacy-shield-eye") bundle asset (raster), 84×84.
 - notes: body text `.fixedSize(horizontal: false, vertical: true)` (wraps, never truncates). Cross-file: AppTheme.cardGradientStart/End.

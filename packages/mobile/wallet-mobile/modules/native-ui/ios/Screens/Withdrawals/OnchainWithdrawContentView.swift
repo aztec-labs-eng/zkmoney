@@ -620,7 +620,7 @@ struct RemoveWalletConfirmSheet: View {
 
             Text("Remove \(displayName)?")
                 .font(.scaledSen(24, weight: .semibold))
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .foregroundColor(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
 

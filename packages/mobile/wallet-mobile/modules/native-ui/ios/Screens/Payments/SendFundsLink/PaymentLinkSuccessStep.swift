@@ -58,7 +58,7 @@ struct PaymentLinkSuccessStep: View {
 
     private var topBar: some View {
         ScreenNavBar(
-            title: "Send money via link",
+            title: "Send money by paylink",
             onLeading: { onDone() }
         ) {
             GlassCircleButton(action: onHelp, accessibilityLabel: "Help") {
@@ -223,7 +223,7 @@ struct PaymentLinkSuccessStep: View {
             Text("Additional information")
                 .font(.scaledSen(16, weight: .bold))
                 .tracking(0.3)
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .foregroundColor(.white)
 
             VStack(spacing: 32) {
                 infoPoint(

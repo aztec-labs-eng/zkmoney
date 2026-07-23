@@ -191,11 +191,11 @@ struct QRScannerView: View {
 
             VStack(spacing: 8) {
                 Text("Camera access is off")
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.scaledSen(22, weight: .semibold, relativeTo: .title2))
                     .foregroundColor(.white)
                     .multilineTextAlignment(.center)
                 Text("Turn it on in Settings to scan QR codes.")
-                    .font(.system(size: 15))
+                    .font(.scaledInter(15, relativeTo: .subheadline))
                     .foregroundColor(Color.white.opacity(0.6))
                     .multilineTextAlignment(.center)
             }
@@ -224,7 +224,7 @@ struct QRScannerView: View {
                 .foregroundColor(.white.opacity(0.8))
 
             Text("Camera is unavailable on this device.")
-                .font(.system(size: 17, weight: .medium))
+                .font(.scaledInter(17, weight: .medium, relativeTo: .body))
                 .foregroundColor(.white)
                 .multilineTextAlignment(.center)
         }

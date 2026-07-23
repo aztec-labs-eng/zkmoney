@@ -295,7 +295,7 @@ private struct OnboardingV3ProgressSheet: View {
     }
 
     var body: some View {
-        SheetSurface {
+        SheetSurface(showsHandle: false) {
             VStack(spacing: 24) {
                 VStack(spacing: 12) {
                     ZStack {
@@ -399,7 +399,7 @@ private struct OnboardingV3AccountPickerSheet: View {
     @State private var chromeHeight: CGFloat = 0
 
     var body: some View {
-        SheetSurface {
+        SheetSurface(showsHandle: false) {
             VStack(spacing: 24) {
                 VStack(spacing: 12) {
                     ZStack {
@@ -578,7 +578,7 @@ private struct OnboardingV3IntroSheet: View {
     )
 
     var body: some View {
-        SheetSurface {
+        SheetSurface(showsHandle: false) {
             VStack(spacing: 24) {
                 VStack(spacing: 12) {
                     ZStack {
@@ -661,7 +661,7 @@ private struct OnboardingV3TypeTagSheet: View {
     }
 
     var body: some View {
-        SheetSurface {
+        SheetSurface(showsHandle: false) {
             VStack(spacing: 24) {
                 VStack(spacing: 12) {
                     ZStack {
@@ -754,7 +754,7 @@ private struct OnboardingV3NoAccountFoundSheet: View {
     )
 
     var body: some View {
-        SheetSurface {
+        SheetSurface(showsHandle: false) {
             VStack(spacing: 24) {
                 VStack(spacing: 12) {
                     ZStack {
@@ -799,10 +799,6 @@ private struct SecurityKeyWarningSheet: View {
 
     var body: some View {
         VStack(spacing: 24) {
-            Capsule()
-                .fill(Color.white.opacity(0.3))
-                .frame(width: 64, height: 4)
-
             VStack(spacing: 12) {
                 ZStack {
                     Circle()

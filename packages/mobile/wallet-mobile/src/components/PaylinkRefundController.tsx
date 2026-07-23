@@ -28,7 +28,7 @@ import { logger } from "@/utils/logger"
  * TO RE-ENABLE once the contract supports cancelling an active link (e.g.
  * `from_claimable = creation + grace`, or a depositor cancel-while-unclaimed
  * path): (1) re-emit `bottomAction: "cancelReclaim"` for unclaimed paylinks in
- * `buildTxDetailDTO` in `app/activity.tsx` and `app/(tabs)/index.tsx`; (2)
+ * `buildTxDetailDTO` in `app/(tabs)/activity.tsx` and `app/(tabs)/index.tsx`; (2)
  * route paylink rows (`detail.kind === "paylink"`) to this component instead of
  * the bare `NativeTxDetailView` in both tabs' render; (3) re-check the
  * `gracePeriod` value below against the contract's then-current reclaim window.

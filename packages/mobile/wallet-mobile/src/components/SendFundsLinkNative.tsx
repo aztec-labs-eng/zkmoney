@@ -21,6 +21,7 @@ import { nextOperationId, PaylinkActionEnum, QueueStatus, type PaylinkParams } f
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 import { PAYLINK_TEST_EXPIRY_SECONDS, FORCE_TEST_EXPIRY_OPTION } from "../config"
+import { showErrorModal } from "../errors/errorModal"
 import { type Deferred } from "../hooks/lazyStart"
 import { useLazyPrepare } from "../hooks/useLazyPrepare"
 import { logger } from "@/utils/logger"
@@ -640,7 +641,12 @@ export function SendFundsLinkNative({
         )
       } catch (mintErr) {
         logger.log("[SendFundsLink] startTrackingTx failed:", mintErr)
-        setErrorMessage(mintErr instanceof Error ? mintErr.message : "Failed to start paylink")
+        showErrorModal({
+          title: "Couldn't create link",
+          message: "Failed to start the payment link.",
+          detail: mintErr instanceof Error ? mintErr.message : String(mintErr),
+          context: "paylink:create",
+        })
         setLinkStep("amount")
         confirmInFlightAttemptRef.current = null
         confirmInFlightRef.current = false
@@ -739,7 +745,12 @@ export function SendFundsLinkNative({
         if (confirmInFlightAttemptRef.current === attemptId) {
           const message = result?.error || "Failed to create paylink"
           logger.log("[SendFundsLink] ERROR: paylink creation failed:", message)
-          setErrorMessage(message)
+          showErrorModal({
+            title: "Couldn't create link",
+            message: "The payment link wasn't created. Nothing left your account.",
+            detail: message,
+            context: "paylink:create",
+          })
           setLinkStep("amount")
         }
         clearCreateRefs()

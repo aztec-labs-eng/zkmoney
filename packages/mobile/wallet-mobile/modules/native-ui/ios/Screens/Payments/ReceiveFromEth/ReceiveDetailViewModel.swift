@@ -20,5 +20,5 @@ class ReceiveDetailViewModel: ObservableObject {
     /// In-progress remaining-time text, e.g. "3 minutes...".
     @Published var statusRemaining: String = ""
     @Published var currency: String = "BOLD"
-    @Published var networkName: String = "Ethereum (ERC20)"
+    @Published var networkName: String = "Ethereum"
 }

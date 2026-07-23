@@ -2,7 +2,13 @@ name: CI — Core Isolation
 
 on:
   push:
+    branches: [main, alpha, next]
   pull_request:
+
+# Rapid successive pushes: only the latest SHA matters.
+concurrency:
+  group: ci-core-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify-core-isolation:

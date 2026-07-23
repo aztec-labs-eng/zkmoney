@@ -17,6 +17,11 @@ export function useBalance() {
       totalBalanceUsd: balanceUsd.toFixed(2),
       boldBalance: boldBalance.toFixed(2),
       boldAsset,
+      // True once an asset fetch has completed successfully (a failed load
+      // keeps the previous value). `boldAsset` alone can't signal this:
+      // zero-balance assets are filtered out, so it stays null forever for an
+      // empty account.
+      assetsLoaded: assets !== null,
     }
   }, [assets])
 }

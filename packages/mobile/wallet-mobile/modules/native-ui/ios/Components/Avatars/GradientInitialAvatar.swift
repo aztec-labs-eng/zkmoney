@@ -29,7 +29,7 @@ struct GradientInitialAvatar: View {
                 )
                 .overlay(
                     Text(initial)
-                        .font(.system(size: fontSize, weight: .semibold))
+                        .font(.sen(fontSize, weight: .semibold))
                         .foregroundColor(.white)
                 )
                 .padding(ringInset)

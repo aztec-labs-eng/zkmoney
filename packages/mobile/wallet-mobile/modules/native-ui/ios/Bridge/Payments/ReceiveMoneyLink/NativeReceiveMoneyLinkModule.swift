@@ -54,6 +54,12 @@ public class NativeReceiveMoneyLinkModule: Module {
                 }
             }
 
+            Prop("showTestExpiryOption") { (view, show: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.showTestExpiryOption = show ?? false
+                }
+            }
+
             Prop("expiryLabel") { (view, value: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.expiryLabel = value ?? ""

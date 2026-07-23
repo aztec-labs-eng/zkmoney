@@ -506,7 +506,7 @@ struct ContactChatDetailSheet: View {
             .accessibilityLabel("Open \(contact.name)'s profile")
 
             Text(amount)
-                .font(.system(size: 44, weight: .semibold))
+                .font(.scaledSen(44, weight: .semibold, relativeTo: .largeTitle))
                 .foregroundColor(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)

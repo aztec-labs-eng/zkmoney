@@ -22,7 +22,7 @@ import {
   normalizeTag,
   ContactStorage,
 } from "@obsidion/front-core"
-import { useLocalSearchParams, useRouter } from "expo-router"
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router"
 import {
   NativeNewPaymentView,
   NativeAddContactSheetView,
@@ -130,7 +130,7 @@ export interface PaymentLandingScreenProps {
 export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const { obsidionAccount } = useAccountContext()
   const { rollupAddress, obsidionWallet } = useAztecContext()
-  const { boldAsset, totalBalanceUsd } = useBalance()
+  const { boldAsset, totalBalanceUsd, assetsLoaded } = useBalance()
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { refresh: refreshTransactions, transactions } = useTransactions(obsidionAccount)
@@ -296,6 +296,14 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
   const [receiveEthVisible, setReceiveEthVisible] = useOverlayVisibility()
   const [receiveLinkVisible, setReceiveLinkVisible] = useOverlayVisibility()
+  // Tab blur discards the receive-link overlay so it reopens fresh.
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        if (receiveLinkVisible) setReceiveLinkVisible(false)
+      }
+    }, [receiveLinkVisible, setReceiveLinkVisible]),
+  )
   const [sipaRecords, setSipaRecords] = useState<SIPADepositRecord[]>(() =>
     paymentsSipaStore.list(),
   )
@@ -688,6 +696,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const paymentFlow = usePaymentFlow({
     obsidionAccount,
     boldAsset,
+    assetsLoaded,
     tokenService,
     sendToken,
     rollupAddress,
@@ -1507,10 +1516,12 @@ const styles = StyleSheet.create({
   },
   qrPlaceholderBackText: {
     color: "rgba(255,255,255,0.7)",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
   },
   qrPlaceholderError: {
     color: "rgba(255,255,255,0.85)",
+    fontFamily: "Inter-Regular",
     fontSize: 15,
     textAlign: "center",
     marginBottom: 20,
@@ -1523,6 +1534,7 @@ const styles = StyleSheet.create({
   },
   qrRetryText: {
     color: "#FFFFFF",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
     fontWeight: "600",
   },
