@@ -68,7 +68,7 @@ struct MigrationPromptContentView: View {
             Text(
                 viewModel.isWaitingOnThirdParty
                     ? "Your funds are on their way. You can keep using your wallet — this finishes on its own."
-                    : "This can take a few minutes. You can leave the app — it resumes automatically."
+                    : "This can take a few minutes. — Please keep the app open."
             )
             .font(.footnote)
             .foregroundColor(.white.opacity(0.6))

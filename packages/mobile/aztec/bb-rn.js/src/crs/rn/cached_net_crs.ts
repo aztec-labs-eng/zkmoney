@@ -10,7 +10,7 @@ const CRS_URLS = {
   BN254_G1: 'https://crs.aztec.network/g1.dat',
   BN254_G2: 'https://crs.aztec.network/g2.dat',
   // Each bb generation hardcodes its ECCVM VK as MSMs over one grumpkin point set — v5-line bb
-  // (5.0.0-nightly.20260701+) over v2, the frozen v4 fork over v1. The wrong set fails the IPA
+  // over v2, the frozen v4 fork over v1. The wrong set fails the IPA
   // G_0 check, so the loader picks per generation (see grumpkinSrsVersion).
   GRUMPKIN_G1_V1: 'https://crs.aztec.network/grumpkin_g1.dat',
   GRUMPKIN_G1_V2: 'https://crs.aztec.network/grumpkin_g1_v2.dat',

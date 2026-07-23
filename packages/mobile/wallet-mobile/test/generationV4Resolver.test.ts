@@ -221,7 +221,7 @@ describe("generationV4Resolver", () => {
     expect(isV4Origin(SHARED_ORIGIN, V4_ROOT)).toBe(false)
   })
 
-  it("v4-origin accounts stub JSON pins to the v4 install even when root pnpm has a newer nightly", () => {
+  it("v4-origin accounts stub JSON pins to the v4 install even when root pnpm has a newer version", () => {
     const fs = require("fs")
     const v4Stub = path.join(
       V4_ROOT,

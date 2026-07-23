@@ -212,7 +212,7 @@ export class NetworkStorage {
 
   public async getNetworkId(_nodeUrl: string): Promise<string> {
     // Use the canonical generation's node (published by the wallet) rather than a
-    // fresh nightly client — the latter speaks aztec_* and fails against a v4
+    // fresh v5 client — the latter speaks aztec_* and fails against a v4
     // node. The rollup's L1 address is a stable, version-agnostic per-deployment
     // fingerprint (getNodeInfo returns it identically on v4 and v5). Empty until
     // the wallet has booted; getAllNetworkConfigs back-fills it once available.

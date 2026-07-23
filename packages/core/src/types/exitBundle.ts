@@ -182,7 +182,7 @@ export interface GenerationManifestEntry {
   /**
    * Which TS sdk lineage constructs this generation's wallet/PXE on device: "v4" = the frozen
    * snapshot via @obsidion/sdk-mobile-v4 (4.3.0 `node_*` RPC), "v5" = the current @obsidion/sdk
-   * (nightly `aztec_*` RPC). Boot picks the create path from the canonical entry's value.
+   * (5.0.1 `aztec_*` RPC). Boot picks the create path from the canonical entry's value.
    */
   stack?: "v4" | "v5"
   /**

@@ -106,7 +106,7 @@ function resolveExportEntry(pkgDir, entry) {
  * Expand exports["./*"] (e.g. "./dest/*") against a subpath like
  * "./token_operations_collector.js". Real @oxide packages ship only this
  * wildcard — exact-key lookup misses and used to fall through to shared
- * vendor/oxide (nightly Fr), breaking v4 exit's collectTokenEffects remint.
+ * vendor/oxide (v5 Fr), breaking v4 exit's collectTokenEffects remint.
  */
 function resolveWildcardExport(pkgDir, exportsField, subpath) {
   if (!exportsField || subpath === ".") return null
@@ -260,7 +260,7 @@ const STUB_ARTIFACT_RE =
  * `import('../../../artifacts/<Name>.json')`. Under package-exports + pnpm
  * that path often mis-anchors, so Metro can't find the file and we intercept
  * by basename. A naive fallback to the newest root `.pnpm/@aztec+accounts@*`
- * picks the nightly (v5, VK 4576) even when the importer is v4-origin — then
+ * picks the v5 (VK 4576) even when the importer is v4-origin — then
  * BBRNV4 dies with `mega_vk_as_fields: expected 4064, got 4576` on the first
  * stub registration after ObsidionAccountAlphaSimulated (paylink create).
  *

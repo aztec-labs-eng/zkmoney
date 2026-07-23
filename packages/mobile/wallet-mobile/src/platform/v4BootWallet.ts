@@ -1,20 +1,20 @@
 /**
  * v4 boot-wallet create path (dual-stack U5). When the canonical generation is
  * stack:"v4", the app's LIVE wallet must come from the frozen sdk snapshot —
- * front-core's own runtime imports are the nightly stack, whose node client
+ * front-core's own runtime imports are the v5 stack, whose node client
  * speaks `aztec_*` RPC and can't handshake a 4.3.0 `node_*` node. Everything
  * version-sensitive here (node client, PXE config, wallet classes) imports via
  * @obsidion/sdk-mobile-v4, which the Metro resolver routes into the v4 physical
  * install (generations/v4/node_modules).
  *
  * The casts are the version seam: the injected prover/store/simulator/logger
- * instances are built against nightly interfaces and duck-type into the 4.3.0
+ * instances are built against v5 interfaces and duck-type into the 4.3.0
  * ones (the compiled native runtime's noir rev IS the v4.3.0 build). A real
  * interface divergence surfaces as a loud runtime failure at PXE init, not a
  * silent wrong-version proof.
  */
 import { createLogger } from "@aztec/foundation/log"
-// The ContractService class front-core is statically bound to (nightly sdk).
+// The ContractService class front-core is statically bound to (v5 sdk).
 // Distinct class + singleton from the v4 snapshot's ContractService below; we
 // point its singleton at the v4 instance so front-core serves v4 artifacts.
 import { ContractService as FrontCoreContractService } from "@obsidion/sdk"
@@ -115,14 +115,14 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
 
   // Route front-core's contract layer onto the v4 instance. Every front-core
   // `getInstance()` site (TokenService/ServiceBase registration, useAsset, fee
-  // paths) reads the nightly ContractService singleton, so without this it
+  // paths) reads the v5 ContractService singleton, so without this it
   // loads v5 artifacts against the v4 node — failing the bb VK size check
   // (mega_vk_as_fields 4064 vs 4576). The provider's own `getInstance()` check
   // then adopts this instead of creating a fresh one.
   FrontCoreContractService.adoptInstance(v4ContractService as unknown as FrontCoreContractService)
 
   // Paylink creation DEPLOYS an escrow instance, and instance computation
-  // (class id / address / init hash) is version-sensitive — the nightly stdlib
+  // (class id / address / init hash) is version-sensitive — the v5 stdlib
   // hashes the v4 artifact to a class id neither chain accepts. Route
   // front-core's paylink hooks (both flavors) onto the v4-origin PaylinkService.
   // wrapWithV4PointRehome converts v5-decoded Points before they hit the v4 PXE.
@@ -144,7 +144,7 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
 
   // The send/withdraw TEE dispatch pipeline is protocol-versioned end-to-end
   // (offchain-effect layout, ancestry-hint node APIs, attestation format) —
-  // the nightly TokenService calls node APIs a 4.3.0 node doesn't serve and
+  // the v5 TokenService calls node APIs a 4.3.0 node doesn't serve and
   // builds attestations the v4 enclave won't sign. Route front-core's asset
   // hook onto the v4-origin TokenService.
   setTokenServiceFactory(async (deps) => {

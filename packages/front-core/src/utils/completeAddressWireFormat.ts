@@ -1,7 +1,7 @@
 /** Wire layout of a persisted CompleteAddress hex blob (0x-optional). */
 export type CompleteAddressWireFormat = "v4" | "v5" | "unknown"
 
-/** v4 CompleteAddress is 320 bytes; nightly/v5 is 288. */
+/** v4 CompleteAddress is 320 bytes; v5 is 288. */
 export function completeAddressWireFormat(hex: string): CompleteAddressWireFormat {
   const hexChars = hex.replace(/^0x/i, "").length
   if (hexChars % 2 !== 0) return "unknown"
