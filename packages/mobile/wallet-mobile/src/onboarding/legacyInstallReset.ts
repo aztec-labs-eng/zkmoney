@@ -68,10 +68,9 @@ export async function runLegacyInstallReset(
 
   if (user) {
     if (deps.localTag && eqHex(deps.composeNameHash(deps.localTag), user.nameHash)) {
-      // Registered-but-stale (rolled rollupVersion / obsolete l2Address) is
-      // informational only: a gasless self-heal doesn't exist (the op
-      // allowlist sponsors userSignup only) — sponsored profile mutations
-      // are a named follow-up.
+      // Registered-but-stale (rolled rollupVersion / obsolete l2Address):
+      // reported so the caller lands the gasless updateUserL2Address
+      // self-heal (sponsored by the account-service op allowlist).
       const stale =
         user.rollupVersion !== deps.currentRollupVersion ||
         !eqHex(user.l2Address, deps.ownL2Address)
