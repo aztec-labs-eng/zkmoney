@@ -43,6 +43,7 @@ import {
   type PendingHintDiscardReason,
   type PendingReceiveHintRecord,
 } from "./types"
+import { logger } from "src/utils/logger"
 
 const STORE_LABEL = "PendingReceiveHintPoller"
 
@@ -160,7 +161,7 @@ export class PendingReceiveHintPoller {
       try {
         this.onPromoted(promoted)
       } catch (cbErr) {
-        console.warn("[PendingReceiveHintPoller] onPromoted callback error:", cbErr)
+        logger.warn("[PendingReceiveHintPoller] onPromoted callback error:", cbErr)
       }
     }
   }

@@ -42,6 +42,7 @@ import {
   DEFAULT_DUPLICATE_NULLIFIER_MATCHER,
   type DuplicateNullifierMatcher as ErrorShapeMatcher,
 } from "./error-shapes"
+import { logger } from "src/utils/logger"
 
 /**
  * `getTxReceipt` is the ONLY node API the lifecycle service touches. We model
@@ -467,7 +468,7 @@ export class TxLifecycleService {
       ) {
         const race = this.raceStorage.get(txHash)
         if (race && !race.terminalState) {
-          console.log(
+          logger.log(
             "[TxLifecycleService] suppressing FAILED status — active race in progress",
             { queueId, txHash, kind: race.kind, raceStatus: race.status },
           )
@@ -575,7 +576,7 @@ export class TxLifecycleService {
         return
       }
     } catch (error) {
-      console.error(`Error recording transaction: ${error}`)
+      logger.error(`Error recording transaction: ${error}`)
     }
 
     this.updateTransactionHash(queueId, txHash, "Unknown action type")
@@ -761,7 +762,7 @@ export class TxLifecycleService {
         this.unregisterRowSource(result.queueId)
       }
     } catch (err) {
-      console.warn(
+      logger.warn(
         `[TxLifecycleService] writeTerminalToTransactionStorage failed for ${args.txHash}:`,
         err,
       )
@@ -790,7 +791,7 @@ export class TxLifecycleService {
         this.unregisterRowSource(result.queueId)
       }
     } catch (err) {
-      console.warn(
+      logger.warn(
         `[TxLifecycleService] writePendingResolvedToTransactionStorage failed for ${txHash}:`,
         err,
       )
@@ -996,7 +997,7 @@ export class TxLifecycleService {
       } catch (err) {
         // Patch throws on unknown localId — a race where the row was already
         // removed. Best-effort once the row is gone.
-        console.warn(
+        logger.warn(
           `[TxLifecycleService] cancelPreSubmitByQueueId(${queueId}) withdrawal patch failed:`,
           err,
         )
@@ -1078,7 +1079,7 @@ export class TxLifecycleService {
         void TransactionStorage.get()
           .patchSynthRowAtMining(queueId, mapped, e.txHash)
           .catch((err) =>
-            console.error("[Bridge] patchSynthRowAtMining FAILED", err),
+            logger.error("[Bridge] patchSynthRowAtMining FAILED", err),
           )
       }
     }
@@ -1091,7 +1092,7 @@ export class TxLifecycleService {
         void TransactionStorage.get()
           .patchDetailedStatusForQueue(item.id, item.status)
           .catch((err) =>
-            console.error("[Bridge] patchDetailedStatusForQueue FAILED", err),
+            logger.error("[Bridge] patchDetailedStatusForQueue FAILED", err),
           )
       }
     }
@@ -1329,7 +1330,7 @@ export class TxLifecycleService {
       try {
         teardown()
       } catch (err) {
-        console.warn("[TxLifecycleService] bridge teardown threw:", err)
+        logger.warn("[TxLifecycleService] bridge teardown threw:", err)
       }
     }
     this.bridgeTeardowns = []
@@ -1390,7 +1391,7 @@ export class TxLifecycleService {
         elapsed > SLOW_TICK_THRESHOLD_MS &&
         this.now() - this.lastSlowWarnAt > SLOW_TICK_WARN_INTERVAL_MS
       ) {
-        console.warn(`[TxLifecycleService] slow tick: ${elapsed}ms`)
+        logger.warn(`[TxLifecycleService] slow tick: ${elapsed}ms`)
         this.lastSlowWarnAt = this.now()
       }
       this.tickInFlight = false
@@ -1439,7 +1440,7 @@ export class TxLifecycleService {
 
     const terminal = classifyRaceTerminal(oState, cState)
     if (terminal) {
-      console.log("[TxLifecycleService] handleRace: classified terminal", {
+      logger.log("[TxLifecycleService] handleRace: classified terminal", {
         originalTxHash: race.originalTxHash,
         replacementTxHash: replacementHash,
         kind: race.kind,
@@ -1782,7 +1783,7 @@ export class TxLifecycleService {
       } catch (err) {
         // Defensive: removeExpired throws on a non-expired record; swallow so
         // the dedupe set is released and the next sweep retries.
-        console.warn(`[TxLifecycleService] removeExpired threw for ${txHash}:`, err)
+        logger.warn(`[TxLifecycleService] removeExpired threw for ${txHash}:`, err)
       }
     } finally {
       this.activeExpirations.delete(txHash)
@@ -1798,7 +1799,7 @@ export class TxLifecycleService {
       try {
         listener(event)
       } catch (err) {
-        console.warn("[TxLifecycleService] listener threw:", err)
+        logger.warn("[TxLifecycleService] listener threw:", err)
       }
     }
   }
@@ -1823,7 +1824,7 @@ export class TxLifecycleService {
     try {
       provingProgress.emitTerminalState(evt)
     } catch (err) {
-      console.warn("[TxLifecycleService] emitTerminalState threw:", err)
+      logger.warn("[TxLifecycleService] emitTerminalState threw:", err)
     }
   }
 

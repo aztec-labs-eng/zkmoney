@@ -2,7 +2,13 @@ name: CI — Postgres-backed Services
 
 on:
   push:
+    branches: [main, alpha, next]
   pull_request:
+
+# Rapid successive pushes: only the latest SHA matters.
+concurrency:
+  group: ci-postgres-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   AZTEC_VERSION: 4.3.0

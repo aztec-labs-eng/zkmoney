@@ -28,7 +28,7 @@ struct OneTimeAddressWarningSheet: View {
                 Text("This is a unique\none-time address")
                     .font(.scaledSen(24, weight: .bold))
                     .tracking(0.3)
-                    .foregroundStyle(AppTheme.titleTextGradient)
+                    .foregroundColor(.white)
                     .multilineTextAlignment(.center)
             }
 

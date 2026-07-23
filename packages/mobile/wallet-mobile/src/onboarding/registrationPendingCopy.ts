@@ -28,7 +28,7 @@ export function depositResolveErrorCopy(): { title: string; message: string } {
     }
   }
   return {
-    title: "Error",
+    title: "Couldn't get deposit address",
     message:
       "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
   }

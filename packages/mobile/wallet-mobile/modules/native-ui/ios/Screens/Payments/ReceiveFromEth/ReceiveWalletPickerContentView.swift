@@ -66,7 +66,7 @@ struct ReceiveWalletPickerContentView: View {
 
                 Text(wallet.name)
                     .font(.scaledSen(16, weight: .bold))
-                    .foregroundStyle(AppTheme.titleTextGradient)
+                    .foregroundColor(.white)
 
                 Spacer(minLength: 8)
 

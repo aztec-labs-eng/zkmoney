@@ -16,6 +16,7 @@ import {
 import { recordPasskeyIdentityMapping } from "../platform/passkey/passkeyIdentityMapping"
 import { recordCurrentWalletIdentityTag } from "../profile/currentWalletIdentity"
 import { useOxideAccountRegistration, useOxideRegistrationResume } from "./useOxideAccountRegistration"
+import { logger } from "@/utils/logger"
 
 function randomTag(): string {
   const words = generate({ exactly: 2, minLength: 3, maxLength: 6 }) as string[]
@@ -45,7 +46,7 @@ export function useRegistrationBadgeTap(snapshot: {
           await recordPasskeyIdentityMapping({ l2Address: record.l2Address, usertag: normalizeTag(tag) })
         }
       } catch (err) {
-        console.warn("[RegistrationBadge] re-claim failed:", err)
+        logger.warn("[RegistrationBadge] re-claim failed:", err)
         Alert.alert("Couldn't claim your tag", "Please try again in a moment.")
       }
     },

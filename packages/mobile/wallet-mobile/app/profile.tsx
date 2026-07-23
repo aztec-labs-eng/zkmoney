@@ -45,6 +45,7 @@ import { maskedEmail } from "../src/profile/maskedEmail"
 import { PROFILE_EXTERNAL_URLS } from "../src/config"
 import { useBottomSheet } from "../src/contexts/BottomSheetContext"
 import type { UserProfileSettings } from "../src/profile/types"
+import { logger } from "@/utils/logger"
 
 // ─── Route ──────────────────────────────────────────────────────────────────
 // `UserProfileProvider` is mounted at `(tabs)/_layout.tsx` so every tab
@@ -145,7 +146,7 @@ function ProfileTabContent() {
     try {
       await Share.share({ message: handshakeQr.payload })
     } catch (error) {
-      console.warn("[Profile] qr-share failed", error)
+      logger.warn("[Profile] qr-share failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -165,7 +166,7 @@ function ProfileTabContent() {
     try {
       await Clipboard.setStringAsync(handshakeQr.payload)
     } catch (error) {
-      console.warn("[Profile] qr-copy failed", error)
+      logger.warn("[Profile] qr-copy failed", error)
     }
   }, [handshakeQr.payload])
 
@@ -173,7 +174,7 @@ function ProfileTabContent() {
     (payload: string) => {
       setQrVisible(false)
       void qrHandshake.scan(payload).catch((err) => {
-        console.warn("[Profile] qr-scan failed", err)
+        logger.warn("[Profile] qr-scan failed", err)
       })
     },
     [qrHandshake],
@@ -471,6 +472,9 @@ function ProfileTabContent() {
         onSecretKeyTap={handleSecretKeyTap}
         onNotificationsToggle={handleNotificationsToggle}
         onOpenExternalUrl={handleOpenExternalUrl}
+        onShowOnboardingTap={() =>
+          router.push({ pathname: "/onboarding", params: { replay: "tutorial", tag: tag ?? "" } })
+        }
         onResetTap={handleResetApp}
         onFullResetTap={handleFullReset}
       />
@@ -593,10 +597,12 @@ const styles = StyleSheet.create({
   },
   qrPlaceholderBackText: {
     color: "rgba(255,255,255,0.7)",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
   },
   qrPlaceholderError: {
     color: "rgba(255,255,255,0.85)",
+    fontFamily: "Inter-Regular",
     fontSize: 15,
     textAlign: "center",
     marginBottom: 20,
@@ -609,6 +615,7 @@ const styles = StyleSheet.create({
   },
   qrRetryText: {
     color: "#FFFFFF",
+    fontFamily: "Inter-Regular",
     fontSize: 16,
     fontWeight: "600",
   },

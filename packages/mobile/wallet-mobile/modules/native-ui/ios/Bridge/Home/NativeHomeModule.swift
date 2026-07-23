@@ -79,6 +79,10 @@ public class NativeHomeModule: Module {
                 DispatchQueue.main.async { view.viewModel.isRefreshing = value ?? false }
             }
 
+            Prop("isPullRefreshing") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.isPullRefreshing = value ?? false }
+            }
+
             Prop("isInitialLoad") { (view, value: Bool?) in
                 DispatchQueue.main.async { view.viewModel.isInitialLoad = value ?? false }
             }

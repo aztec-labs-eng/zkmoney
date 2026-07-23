@@ -44,6 +44,7 @@ import {
   type NotificationTargetRegistry,
   type ResolvedNotificationTarget,
 } from "./notificationTargetRegistry"
+import { logger } from "@/utils/logger"
 
 const PRODUCER_ID = "transferReceive"
 const RECONCILIATION_WINDOW_MS = 24 * 60 * 60 * 1000
@@ -176,7 +177,7 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
     try {
       await this.opts.notificationStore.createIfAbsent(notificationInputForReceive(tx))
     } catch (err) {
-      console.warn("[TransferReceiveNotificationProducer] createIfAbsent failed:", err)
+      logger.warn("[TransferReceiveNotificationProducer] createIfAbsent failed:", err)
     }
   }
 
@@ -185,7 +186,7 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
     try {
       transactions = await this.opts.accountTransactions()
     } catch (err) {
-      console.warn("[TransferReceiveNotificationProducer] reconciliation read failed:", err)
+      logger.warn("[TransferReceiveNotificationProducer] reconciliation read failed:", err)
       return
     }
     if (!transactions || transactions.length === 0) return

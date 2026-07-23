@@ -13,6 +13,7 @@ import { AppState, type AppStateStatus } from "react-native"
 import { PendingRegistrationStore } from "@obsidion/front-core"
 
 import { ASYNC_ONBOARDING_ENABLED } from "../../config"
+import { logger } from "@/utils/logger"
 import { useOxideRegistrationResume } from "../../hooks/useOxideAccountRegistration"
 
 const FAST_POLL_MS = 5_000
@@ -41,7 +42,7 @@ export function RegistrationResumeMount(): null {
       try {
         await resume()
       } catch (err) {
-        console.warn("[RegistrationResumeMount] resume tick failed:", err)
+        logger.warn("[RegistrationResumeMount] resume tick failed:", err)
       } finally {
         inFlight.current = false
       }

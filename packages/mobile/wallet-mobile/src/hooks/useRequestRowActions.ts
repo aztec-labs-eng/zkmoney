@@ -13,6 +13,7 @@ import { useRequestResult } from "../requests/RequestResultProvider"
 import { buildRequestShareUrl } from "../utils/requestRows"
 import { RequestDelivery, RequestStorage } from "../utils/requestStorage"
 import { useDeclineRequest } from "./useDeclineRequest"
+import { logger } from "@/utils/logger"
 
 interface UseRequestRowActionsArgs {
   /** Bare current-user tag — requester identity for the share re-mint. */
@@ -34,7 +35,7 @@ export function useRequestRowActions({ userTag, findRow, startRefund }: UseReque
           router.navigate({ pathname: "/(tabs)/payments", params: { openRequestId: id } })
           return
         case "decline":
-          if (await declineRequest(id)) requestResult.show("Request declined!", "declined")
+          if (await declineRequest(id)) requestResult.show("Request declined", "declined")
           return
         case "cancel":
           await RequestStorage.setStatus(id, "cancelled")
@@ -73,7 +74,7 @@ export function useRequestRowActions({ userTag, findRow, startRefund }: UseReque
   const onTransactionAction = useCallback(
     (event: { nativeEvent: { id: string; actionId: string } }) =>
       void run(event.nativeEvent.id, event.nativeEvent.actionId).catch((err) =>
-        console.warn("[requests] row action failed", err),
+        logger.warn("[requests] row action failed", err),
       ),
     [run],
   )
@@ -81,7 +82,7 @@ export function useRequestRowActions({ userTag, findRow, startRefund }: UseReque
   const onRequestCardAction = useCallback(
     (event: { nativeEvent: { id: string; action: "send" | "decline" } }) =>
       void run(event.nativeEvent.id, event.nativeEvent.action).catch((err) =>
-        console.warn("[requests] card action failed", err),
+        logger.warn("[requests] card action failed", err),
       ),
     [run],
   )

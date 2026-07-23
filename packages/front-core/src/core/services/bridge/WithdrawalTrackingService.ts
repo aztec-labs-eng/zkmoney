@@ -43,6 +43,7 @@ import type { Hex } from "viem"
 
 import { WithdrawalStorage } from "./WithdrawalStorage"
 import type { WithdrawalPhase, WithdrawalRecord } from "./types"
+import { logger } from "src/utils/logger"
 
 const DEFAULT_POLL_INTERVAL_MS = 20_000
 
@@ -298,7 +299,7 @@ export class WithdrawalTrackingService {
         } catch (err) {
           // Fail loud, stay non-terminal, retry next pass. A mined burn is
           // never failed by a transient read error.
-          console.warn(`[WithdrawalTracking] tick failed for ${record.l2TxHash}:`, err)
+          logger.warn(`[WithdrawalTracking] tick failed for ${record.l2TxHash}:`, err)
         }
       }
     } finally {
@@ -329,7 +330,7 @@ export class WithdrawalTrackingService {
       } catch (err) {
         // Burn effect not yet indexed (or transient RPC) — retryable. Surface
         // it, then defer the rest of the tick to the next pass.
-        console.warn(
+        logger.warn(
           `[WithdrawalTracking] withdrawalId derivation deferred for ${l2TxHash}:`,
           err,
         )

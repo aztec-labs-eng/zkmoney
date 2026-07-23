@@ -1,3 +1,5 @@
+import { logger } from "@/utils/logger"
+
 import { isPasskeyCreateError } from "../platform/passkey/passkeyCreateError"
 import { messageFor, resolveProviderName } from "../platform/passkey/providerSteering"
 
@@ -51,7 +53,6 @@ export function resolveCreateError(err: unknown, fallback: string): CreateErrorO
  */
 export function logUnknownProvider(err: unknown): void {
   if (isPasskeyCreateError(err) && err.aaguid && !resolveProviderName(err.aaguid)) {
-    // eslint-disable-next-line no-console
-    console.warn("[Onboarding] unsupported passkey provider (unmapped AAGUID):", err.aaguid)
+    logger.warn("[Onboarding] unsupported passkey provider (unmapped AAGUID):", err.aaguid)
   }
 }

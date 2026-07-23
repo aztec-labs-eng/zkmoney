@@ -1,4 +1,5 @@
 import type { TxLifecycleService } from "src/core"
+import { logger } from "src/utils/logger"
 
 /**
  * Reconcile a paylink-create failure that surfaces AFTER the deploy tx is
@@ -29,7 +30,7 @@ export async function reconcilePostSubmitFailure(
   queueId: string
   submittedTrackingFailed: true
 }> {
-  console.error(
+  logger.error(
     `${logPrefix} paylink-deploy submitted but a post-submit step failed:`,
     error instanceof Error ? error.message : error,
   )
@@ -37,7 +38,7 @@ export async function reconcilePostSubmitFailure(
     // submittedTxHash is set in lockstep with `submitted` in the caller.
     await txLifecycleService.patchTxHashForQueue(queueId, submittedTxHash!)
   } catch (patchErr) {
-    console.error(`${logPrefix} patchTxHashForQueue failed in post-submit failure path:`, patchErr)
+    logger.error(`${logPrefix} patchTxHashForQueue failed in post-submit failure path:`, patchErr)
   }
   return {
     success: false,

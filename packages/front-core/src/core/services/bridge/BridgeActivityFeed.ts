@@ -15,6 +15,7 @@
 import type { SIPADepositRecord, SIPADepositStore } from "../deposits/SIPADepositStore"
 import type { WithdrawalRecord } from "./types"
 import type { WithdrawalStorage } from "./WithdrawalStorage"
+import { logger } from "src/utils/logger"
 
 export type BridgeActivityItem =
   | { kind: "bridge.sipaDeposit"; record: SIPADepositRecord }
@@ -114,7 +115,7 @@ export class ActivityFeed {
       try {
         listener(snapshot)
       } catch (err) {
-        console.warn("[ActivityFeed] listener error:", err)
+        logger.warn("[ActivityFeed] listener error:", err)
       }
     }
   }

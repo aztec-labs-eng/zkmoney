@@ -2,7 +2,13 @@ name: CI — Mobile Wallet
 
 on:
   push:
+    branches: [main, alpha, next]
   pull_request:
+
+# Rapid successive pushes: only the latest SHA matters.
+concurrency:
+  group: ci-mobile-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:

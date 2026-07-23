@@ -47,6 +47,7 @@ import {
   type OxideResumeOutcome,
   type OxideSessionResult,
 } from "../platform/oxide/oxideRegistration"
+import { logger } from "@/utils/logger"
 
 // The sync path waits on receipts server-side, so a single a1 HTTP call can legitimately take
 // minutes; the async path returns fast but shares the client. Keep the generous timeout.
@@ -141,7 +142,7 @@ export function useOxideAccountRegistration() {
       tag: string,
       accountOverride?: RegistrationAccount,
     ): Promise<OxideRegistrationResult | OxideSessionResult> => {
-      console.log("[OxideRegistration] start", {
+      logger.log("[OxideRegistration] start", {
         tag,
         async: ASYNC_ONBOARDING_ENABLED,
         accountServiceUrl: ACCOUNT_SERVICE_URL,

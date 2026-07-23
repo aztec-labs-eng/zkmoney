@@ -1,5 +1,6 @@
 import { createPublicClient, fallback, http, type Chain, type Hex } from "viem"
 import { ContractService, loadTeeSigner, type TeeSigner } from "@obsidion/sdk"
+import { logger } from "src/utils/logger"
 
 /**
  * A resolvable source of a `TeeSigner`, injected into `useAsset` so the hook
@@ -66,7 +67,7 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
       // but an empty value would otherwise pass straight into
       // OxidePortalContract and fail far from here with an opaque viem message.
       if (!/^0x[0-9a-fA-F]{40}$/.test(portal)) {
-        console.warn("[teeSignerSource] connect skipped: portal address missing or malformed", {
+        logger.warn("[teeSignerSource] connect skipped: portal address missing or malformed", {
           portal,
         })
         return undefined

@@ -1,6 +1,6 @@
 /**
- * Root-level state for the one-shot request result celebration ("Money sent!"
- * / "Request declined!"). The native sheet is NOT hosted here — per-tab
+ * Root-level state for the one-shot request result confirmation ("Money sent!"
+ * / "Request declined"). The native sheet is NOT hosted here — per-tab
  * overlays (Home / Activity) read `useRequestResult()` and render
  * `NativeRequestResultSheetView`, following the refund-flow precedent of no
  * root-hosted native modals.

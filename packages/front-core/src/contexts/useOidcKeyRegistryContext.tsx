@@ -4,6 +4,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, OidcKeyRegistryService } from "@obsidion/sdk"
 import { useAccountContext } from "./useAccountContext"
 import { useAztecContext } from "./useAztecContext"
+import { logger } from "src/utils/logger"
 
 interface OidcKeyRegistryContextProps {
   registryUrl: string
@@ -44,7 +45,7 @@ export const OidcKeyRegistryProvider = ({
         const service = new OidcKeyRegistryService(obsidionWallet, contractAddress || undefined)
         setOidcKeyRegistryService(service)
       } catch (err) {
-        console.log("Error initializing PaylinkRegistry email service", err)
+        logger.log("Error initializing PaylinkRegistry email service", err)
       }
     }
     init()

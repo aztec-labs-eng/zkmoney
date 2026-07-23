@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import { View, StyleSheet, Linking } from "react-native"
-import { useRouter } from "expo-router"
+import { useLocalSearchParams, useRouter } from "expo-router"
 import { AccountStorage, normalizeTag, useAccountContext } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import {
@@ -21,6 +21,7 @@ import { useShakeOverride } from "../src/hooks/useShakeToReset"
 import { claimRandomTag, resolveAvailableTag } from "../src/onboarding/claimRandomTag"
 import { logUnknownProvider, resolveCreateError } from "../src/onboarding/resolveCreateError"
 import { resolveOxideRegistrationError } from "../src/onboarding/resolveOxideRegistrationError"
+import { logger } from "@/utils/logger"
 
 type Step = "welcome" | "tutorial"
 
@@ -39,14 +40,21 @@ export default function OnboardingScreen() {
   const router = useRouter()
   const { createAccount } = useAccountContext()
   const registerOxideAccount = useOxideAccountRegistration()
-  const [step, setStep] = useState<Step>("welcome")
+  // `replay=tutorial` (Profile > "Show onboarding again") jumps a logged-in
+  // user straight to the tutorial slides; the welcome step (account
+  // creation/login) is never replayed. `tag` personalizes the slides.
+  const params = useLocalSearchParams<{ replay?: string; tag?: string }>()
+  const isReplay = params.replay === "tutorial"
+  const [step, setStep] = useState<Step>(isReplay ? "tutorial" : "welcome")
   const [phase, setPhase] = useState<OnboardingV3Phase>("idle")
   // TODO: select "waitlist" when the user has no usertag claimed from their X
   // handle (once usertags come from X instead of being randomly generated).
   // Until then the create-account variant is always shown.
   const [variant] = useState<OnboardingV3WelcomeVariant>("createAccount")
   const [errorMessage, setErrorMessage] = useState("")
-  const [usertag, setUsertag] = useState(generateRandomTag)
+  const [usertag, setUsertag] = useState(() =>
+    isReplay && typeof params.tag === "string" && params.tag ? params.tag : generateRandomTag(),
+  )
   // Tag of the account being logged into, shown on the "You're almost in"
   // progress sheet (a picked saved account or a manually-typed tag).
   const [loginUsertag, setLoginUsertag] = useState("")
@@ -110,7 +118,7 @@ export default function OnboardingScreen() {
         setSavedAccounts(accounts)
       })
       .catch((err) => {
-        console.warn("[Onboarding] failed to load saved accounts:", err)
+        logger.warn("[Onboarding] failed to load saved accounts:", err)
       })
     return () => {
       cancelled = true
@@ -261,7 +269,7 @@ export default function OnboardingScreen() {
   // Waitlist variant: "Join waitlist" opens the external signup page.
   const handleJoinWaitlist = useCallback(() => {
     void Linking.openURL(WAITLIST_URL).catch((err) => {
-      console.warn("[Onboarding] failed to open waitlist URL:", err)
+      logger.warn("[Onboarding] failed to open waitlist URL:", err)
     })
   }, [])
 
@@ -432,7 +440,7 @@ export default function OnboardingScreen() {
           const stored = await storage.getAccount()
           if (stored) await storage.updateAccount({ ...stored, name: `@${usertag}` })
         } catch (err) {
-          console.warn("[Onboarding] failed to rename account after login:", err)
+          logger.warn("[Onboarding] failed to rename account after login:", err)
         }
       }
       // Heal the map — this credential missing from it is the reason this
@@ -451,8 +459,10 @@ export default function OnboardingScreen() {
   }, [phase, createAccount, savedAccounts, router])
 
   const handleComplete = useCallback(() => {
-    router.replace("/(tabs)")
-  }, [router])
+    // Replay was pushed over Profile — pop back rather than resetting to Home.
+    if (isReplay) router.back()
+    else router.replace("/(tabs)")
+  }, [isReplay, router])
 
   return (
     <View style={{ flex: 1 }}>

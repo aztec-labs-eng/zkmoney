@@ -38,7 +38,8 @@
       "NativeTxDetailModule",
       "AppAttestModule",
       "SecureClipboardModule",
-      "NativeShakeModule"
+      "NativeShakeModule",
+      "NativeErrorModalModule"
     ]
   }
 }

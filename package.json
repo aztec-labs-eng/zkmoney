@@ -15,7 +15,11 @@
     "build:backend": "pnpm --filter ./packages/backend build",
     "build": "pnpm build:backend",
     "clean-build": "./scripts/nuke-and-rebuild.sh",
-    "launch:ios": "./packages/mobile/wallet-mobile/scripts/dev-up.sh",
+    "launch:ios": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --target device",
+    "launch:ios-simulator": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --target simulator",
+    "launch:ios-simulators": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --simulators 2",
+    "sandbox:down": "./packages/mobile/wallet-mobile/scripts/sandbox-down.sh",
+    "fund:sipa": "pnpm --filter ./packages/backend oxide:sandbox:fund-sipa",
     "preview:ios": "open packages/mobile/wallet-mobile/modules/native-ui/PreviewApp/PreviewApp.xcodeproj"
   },
   "engines": {

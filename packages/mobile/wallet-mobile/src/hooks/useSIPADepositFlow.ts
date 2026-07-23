@@ -39,6 +39,7 @@ import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wa
 import { clearReceiveEthReturnPending } from "../wallet/pendingReceiveEthReturn"
 import { depositResolveErrorCopy } from "../onboarding/registrationPendingCopy"
 import { L1_RPC_URL, NETWORK, toDeviceUrl } from "../config"
+import { showErrorModal } from "../errors/errorModal"
 import { asyncStorageAdapter } from "../platform"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -59,6 +60,7 @@ import { deriveStealthKey } from "../platform/oxide/oxideAccountKeys"
 import { setupSipaDiscovery } from "../platform/oxide/sipaDiscovery"
 import { syncSipaDeposits } from "../platform/oxide/sipaClaims"
 import { runSipaRecovery } from "../platform/oxide/sipaRecovery"
+import { logger } from "@/utils/logger"
 
 /** The four native deposit screens this hook drives (owned here since the legacy hook retired). */
 export type DepositStep = "connect" | "detail" | "history" | "manual"
@@ -191,7 +193,7 @@ export function useSIPADepositFlow({
           }
         }
       } catch (err) {
-        console.warn("[SIPADepositFlow] env tuple resolution failed:", err)
+        logger.warn("[SIPADepositFlow] env tuple resolution failed:", err)
       }
     })()
     return () => {
@@ -237,7 +239,7 @@ export function useSIPADepositFlow({
             tuple,
           })
           discoveryDoneRef.current = true
-          console.log(
+          logger.log(
             "[SIPADepositFlow] discovery wired: sender",
             setup.resolver.l2Address.slice(0, 12) + "…",
             "publisher",
@@ -275,14 +277,14 @@ export function useSIPADepositFlow({
           result.reconciled ||
           result.failed
         ) {
-          console.log(
+          logger.log(
             `[SIPADepositFlow] sync: discovered=${result.discovered} claimed=${result.claimed} ` +
               `pendingSettlement=${result.pendingSettlement} recoverable=${result.recoverable} ` +
               `reconciled=${result.reconciled} failed=${result.failed}`,
           )
         }
       } catch (err) {
-        console.warn("[SIPADepositFlow] sync failed (will retry):", err)
+        logger.warn("[SIPADepositFlow] sync failed (will retry):", err)
       }
     }
 
@@ -404,7 +406,7 @@ export function useSIPADepositFlow({
   useEffect(() => {
     if (!enabled || !depositFlowVisible || !tuple || sipaAddress) return
     void ensureResolvedAddress().catch((err) =>
-      console.warn("[SIPADepositFlow] pre-warm resolve failed (will retry on demand):", err),
+      logger.warn("[SIPADepositFlow] pre-warm resolve failed (will retry on demand):", err),
     )
   }, [enabled, depositFlowVisible, tuple, sipaAddress, ensureResolvedAddress])
 
@@ -414,9 +416,8 @@ export function useSIPADepositFlow({
     // and the send path awaits it.
     setDepositStep("detail")
     void ensureResolvedAddress().catch((err) => {
-      console.error("[SIPADepositFlow] resolve failed:", err)
-      const copy = depositResolveErrorCopy()
-      Alert.alert(copy.title, copy.message)
+      logger.error("[SIPADepositFlow] resolve failed:", err)
+      showErrorModal({ ...depositResolveErrorCopy(), context: "deposit:resolve" })
       // Only unwind if the user is still on this attempt's amount screen.
       setDepositStep((step) => (step === "detail" ? "connect" : step))
     })
@@ -428,9 +429,8 @@ export function useSIPADepositFlow({
       await ensureResolvedAddress()
       setDepositStep("manual")
     } catch (err) {
-      console.error("[SIPADepositFlow] manual resolve failed:", err)
-      const copy = depositResolveErrorCopy()
-      Alert.alert(copy.title, copy.message)
+      logger.error("[SIPADepositFlow] manual resolve failed:", err)
+      showErrorModal({ ...depositResolveErrorCopy(), context: "deposit:manual-resolve" })
     } finally {
       setManualIsGenerating(false)
     }
@@ -443,7 +443,7 @@ export function useSIPADepositFlow({
     try {
       await walletConnect.disconnect()
     } catch (err) {
-      console.warn("[SIPADepositFlow] disconnect before open failed:", err)
+      logger.warn("[SIPADepositFlow] disconnect before open failed:", err)
     }
     setSipaAddress(null)
     setResolvedName(null)
@@ -489,10 +489,11 @@ export function useSIPADepositFlow({
         const raw = BigInt(Math.round(Number(amount) * 10 ** TOKEN_DECIMALS))
         if (raw > depositFeeFloor) return true
         const floorHuman = formatUnits(depositFeeFloor, TOKEN_DECIMALS)
-        Alert.alert(
-          "Amount too small",
-          `Deposits must exceed the protocol fee of ${floorHuman} BOLD — smaller amounts can never be swept and would need manual recovery.`,
-        )
+        showErrorModal({
+          title: "Amount too small",
+          message: `Deposits must exceed the protocol fee of ${floorHuman} BOLD — smaller amounts can never be swept and would need manual recovery.`,
+          context: "deposit:fee-floor",
+        })
         return false
       } catch {
         return true
@@ -565,7 +566,7 @@ export function useSIPADepositFlow({
             walletImageUrl: identity.walletImageUrl,
             walletProvider: identity.walletProvider,
             lastUsedAt: Date.now(),
-          }).catch((err) => console.warn("[SIPADepositFlow] contact upsert failed:", err))
+          }).catch((err) => logger.warn("[SIPADepositFlow] contact upsert failed:", err))
         }
         void publicClient
           .waitForTransactionReceipt({ hash: hash as Hex })
@@ -583,7 +584,7 @@ export function useSIPADepositFlow({
                 : { phase: "failed", error: "Funding transaction reverted" },
             )
           })
-          .catch((err) => console.warn("[SIPADepositFlow] receipt wait failed:", err))
+          .catch((err) => logger.warn("[SIPADepositFlow] receipt wait failed:", err))
         setViewingSipaAddress(null)
         setDepositStep("history")
       } catch (err: unknown) {
@@ -592,7 +593,7 @@ export function useSIPADepositFlow({
           (err as { message?: string })?.message ??
           "Transaction failed"
         walletConnect.markTxFailed(message)
-        Alert.alert("Transaction Error", message)
+        showErrorModal({ title: "Transaction error", message, context: "deposit:send" })
       }
     },
     [
@@ -635,7 +636,7 @@ export function useSIPADepositFlow({
             setDepositStep("history")
           }
         } catch (err) {
-          console.warn("[SIPADepositFlow] funding poll failed:", err)
+          logger.warn("[SIPADepositFlow] funding poll failed:", err)
         }
       })()
     }, FUNDING_POLL_MS)
@@ -716,7 +717,7 @@ export function useSIPADepositFlow({
         Alert.alert("Recovered", `Funds sent to your wallet.\n${hash.slice(0, 18)}…`)
       } catch (err) {
         const message = (err as { message?: string })?.message ?? "Recovery failed"
-        Alert.alert("Recovery failed", message)
+        showErrorModal({ title: "Recovery failed", message, context: "deposit:recovery" })
       }
     },
     [walletConnect, tuple, getStealthKey, publicClient],
@@ -789,7 +790,7 @@ export function useSIPADepositFlow({
     try {
       await Clipboard.setStringAsync(sipaAddress)
     } catch (err) {
-      console.warn("[SIPADepositFlow] clipboard copy failed:", err)
+      logger.warn("[SIPADepositFlow] clipboard copy failed:", err)
     }
   }, [sipaAddress])
 
@@ -798,7 +799,7 @@ export function useSIPADepositFlow({
     try {
       await Share.share({ message: manualTransferQrPayload })
     } catch (err) {
-      console.warn("[SIPADepositFlow] share failed:", err)
+      logger.warn("[SIPADepositFlow] share failed:", err)
     }
   }, [manualTransferQrPayload])
 
@@ -891,9 +892,10 @@ export function useSIPADepositFlow({
   const manualTransferProps = {
     depositAddress: sipaAddress ?? "",
     tokenSymbol: "BOLD",
-    networkName: NETWORK === Network.SANDBOX ? "Anvil (Local)" : "Ethereum (ERC20)",
+    networkName: NETWORK === Network.SANDBOX ? "Anvil (Local)" : "Ethereum",
     qrPayload: manualTransferQrPayload,
     isGenerating: manualIsGenerating,
+    ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
     validityNote:
       "Single-use address — send once, within 24 hours. Get a fresh one for the next deposit.",
     onCopyTap: handleCopyDepositAddress,

@@ -30,6 +30,7 @@ import { UserProfileStorage } from "../profile/UserProfileStorage"
 import { recordCurrentWalletIdentityTag } from "../profile/currentWalletIdentity"
 import { recordPasskeyIdentityMapping } from "../platform/passkey/passkeyIdentityMapping"
 import { useOxideAccountRegistration } from "./useOxideAccountRegistration"
+import { logger } from "@/utils/logger"
 
 // Terminal outcomes are remembered per address so subsequent launches make no
 // RPC reads at all; a failed run leaves no marker and retries next launch.
@@ -139,19 +140,19 @@ export function useLegacyInstallReset(): void {
         })
 
         if (outcome.status === "failed") {
-          console.warn("[LegacyInstallReset] failed; will retry next launch:", outcome.error)
+          logger.warn("[LegacyInstallReset] failed; will retry next launch:", outcome.error)
           return
         }
         if (outcome.status === "kept" && outcome.stale) {
-          console.warn(
+          logger.warn(
             "[LegacyInstallReset] Registry record is stale (rolled rollupVersion or obsolete " +
               "l2Address); self-heal awaits sponsored profile mutations",
           )
         }
-        console.log(`[LegacyInstallReset] ${outcome.status}`, "tag" in outcome ? outcome.tag : "")
+        logger.log(`[LegacyInstallReset] ${outcome.status}`, "tag" in outcome ? outcome.tag : "")
         await AsyncStorage.setItem(marker, JSON.stringify({ at: Date.now(), ...outcome }))
       } catch (err) {
-        console.warn("[LegacyInstallReset] errored; will retry next launch:", err)
+        logger.warn("[LegacyInstallReset] errored; will retry next launch:", err)
       }
     })()
   }, [obsidionAccount, getSecretKey, registerOxideAccount])

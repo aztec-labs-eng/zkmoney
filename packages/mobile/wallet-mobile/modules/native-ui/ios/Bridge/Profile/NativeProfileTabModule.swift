@@ -14,6 +14,7 @@ public class NativeProfileTabModule: Module {
                 "onSecretKeyTap",
                 "onNotificationsToggle",
                 "onOpenExternalUrl",
+                "onShowOnboardingTap",
                 "onResetTap",
                 "onFullResetTap"
             )

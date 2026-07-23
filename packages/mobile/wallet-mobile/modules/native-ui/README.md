@@ -101,8 +101,8 @@ governed by `.design-sync/`; token drift is governed by `scripts/check-theme-dri
 `primaryText`/`--text-primary` `#FDFDFD` · `secondaryText`/`--text-secondary` `#BFC2D7` ·
 `inactiveTabText`/`--text-tab-inactive` `#C7CDEA` · `accentGold/Green/Pink/Amber/BlueGrey`/`--accent-*` ·
 `cardGradientStart/End`/`--purple-500` and `--blue-500` · `divider`/`--border-hairline` (white 8%) ·
-`purpleCyanGradient`/`--gradient-brand` · `titleTextGradient`/`--gradient-title` ·
-`backgroundGradient`/`--gradient-bg`.
+`purpleCyanGradient`/`--gradient-brand` · `backgroundGradient`/`--gradient-bg`.
+(No native counterpart for `--gradient-title`: native titles render solid white.)
 
 **Typography**: `Font.appHero`...`appMicro` map to `.zkm-type-hero`...`-micro`
 (same sizes/weights). **Documented discrepancy**: native body tokens (`appBody*`,
