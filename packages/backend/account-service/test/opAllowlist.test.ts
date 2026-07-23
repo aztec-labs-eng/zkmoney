@@ -369,4 +369,19 @@ describe("opAllowlist — initCode (batched account creation)", () => {
     const op = opOf([userSignupCall()], { initCode: concat([FACTORY, "0xdeadbeef" as Hex]) })
     expect(opAllowlist(op, CONFIG).ok).toBe(false)
   })
+
+  // updateUserL2Address carries no nameHash, so it routes around the sponsorship ledger and the
+  // per-device quota. An initCode there would let an attested device have the paymaster fund
+  // unbounded account deployments whose update call then reverts (the fresh account holds no
+  // record) — creation persists even when execution reverts, so the gas is spent either way.
+  it("rejects an initCode on the unledgered updateUserL2Address shape, even for our own factory", () => {
+    const updateL2Call = {
+      target: REGISTRY,
+      value: 0n,
+      data: encodeUpdateUserL2Address(`0x${"77".repeat(32)}` as Hex, 1_095_927_382n),
+    }
+    const res = opAllowlist(opOf([updateL2Call], { initCode: concat([FACTORY, deployData]) }), CONFIG)
+    expect(res.ok).toBe(false)
+    if (!res.ok) expect(res.reason).toMatch(/initCode/i)
+  })
 })

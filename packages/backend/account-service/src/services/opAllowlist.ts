@@ -236,13 +236,6 @@ export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConf
   if (mode.toLowerCase() !== EXECUTE_BATCH_MODE.toLowerCase()) {
     return reject("execute mode is not the ERC-7821 single-batch mode")
   }
-  // An empty initCode means the account already exists; a non-empty one batches its creation into
-  // this op, and may only ever be our own factory's deploy(bootstrap).
-  if (size(userOp.initCode) !== 0) {
-    const bad = checkInitCode(userOp.initCode, config.factory)
-    if (bad) return reject(bad)
-  }
-
   // 2. Decode the inner call batch (at least one call; each shape bounds its own
   //    count below).
   let calls: readonly InnerCall[]
@@ -263,11 +256,20 @@ export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConf
   let nameHash: Hex | null
   let domainDeadline: bigint | null
   if (firstSelector === USER_SIGNUP_SELECTOR) {
+    // Only a signup may batch its own account creation, and only ever through our own factory's
+    // deploy(bootstrap). It is the one shape whose account does not exist yet, and the one the
+    // sponsorship ledger + per-device quota bound; on an unledgered shape an initCode would let an
+    // attested device have the paymaster fund unbounded deployments whose execution then reverts.
+    if (size(userOp.initCode) !== 0) {
+      const bad = checkInitCode(userOp.initCode, config.factory)
+      if (bad) return reject(bad)
+    }
     const result = checkSignupBatch(calls, config.registry, userOp.sender)
     if (!result.ok) return result
     nameHash = result.nameHash
     domainDeadline = result.domainDeadline
   } else if (firstSelector === UPDATE_L2_ADDRESS_SELECTOR) {
+    if (size(userOp.initCode) !== 0) return reject("initCode is allowed only on a userSignup batch")
     const reason = checkUpdateL2Address(calls, config.registry)
     if (reason) return reject(reason)
     nameHash = null
