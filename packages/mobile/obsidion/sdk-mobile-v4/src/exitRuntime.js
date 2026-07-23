@@ -331,6 +331,16 @@ export async function createV4ExitRuntime(args) {
     simulator: args.simulator,
   })
 
+  // A fresh (restored-device) store has never synced — no anchor block header —
+  // and the wallet runs autoSync-off, so header reads throw "not-yet-synchronized"
+  // until a consumer-driven sync establishes it. The clamped node view pins this
+  // sync exactly to the freeze anchor. No-op-cheap on an already-synced store.
+  if (typeof wallet.pxe.sync === "function") {
+    console.log("[v4exit] syncing PXE block state to the freeze anchor…")
+    await wallet.pxe.sync()
+    console.log("[v4exit] PXE block state synced")
+  }
+
   // The v4 account manager reads this class's own singleton (a different class
   // object than front-core's nightly ContractService — no cross-generation bleed).
   // Isolated in-memory storage pinned to the FROZEN registry slot: the mobile
