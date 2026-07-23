@@ -120,7 +120,7 @@ function makeAddress(seed: string): AztecAddress {
   // zero (avoids running afoul of the field modulus).
   const stripped = seed.startsWith("0x") ? seed.slice(2) : seed
   const padded = stripped.padStart(64, "0").slice(-64)
-  return AztecAddress.fromString("0x" + padded)
+  return AztecAddress.fromStringUnsafe("0x" + padded)
 }
 
 let nextHashSeed = 1

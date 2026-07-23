@@ -9,12 +9,13 @@ import type { NativeSendFundsLinkSuccessDetail } from "../../modules/native-ui"
 export const RECLAIM_FUNDS_LABEL = "Reclaim funds"
 
 /** Coarse claim-lifecycle state for the status pill. */
-export type PaylinkStatusKind = "awaitingClaim" | "claimed" | "refunded" | "expired"
+export type PaylinkStatusKind = "awaitingClaim" | "claimed" | "refunded" | "migrated" | "expired"
 
 const PAYLINK_STATUS_LABEL: Record<PaylinkStatusKind, string> = {
   awaitingClaim: "Unclaimed",
   claimed: "Claimed",
   refunded: "Refunded",
+  migrated: "Migrated",
   expired: "Expired",
 }
 
@@ -23,12 +24,14 @@ const PAYLINK_STATUS_LABEL: Record<PaylinkStatusKind, string> = {
  * (no RPC), so it renders correctly offline. `refunded` is checked before
  * `claimed`: claim and refund share one nullifier, and the reconciler is the
  * primary guard against a self-refund being marked `isClaimed` — this ordering is
- * defense-in-depth so a refunded row can never read as "Claimed". `expired` =
- * unclaimed past `untilClaimable`.
+ * defense-in-depth so a refunded row can never read as "Claimed". `migrated` ranks
+ * below both (a row the v4-era reconciler already flagged keeps its truthful label)
+ * and above `expired` = unclaimed past `untilClaimable`.
  */
 export function paylinkStatusFor(tx: PaylinkTransaction, nowSec: number): PaylinkStatusKind {
   if (tx.isRefunded) return "refunded"
   if (tx.isClaimed) return "claimed"
+  if (tx.isMigrated) return "migrated"
   if (tx.untilClaimable != null && tx.untilClaimable < nowSec) return "expired"
   return "awaitingClaim"
 }
@@ -96,6 +99,8 @@ function refundDisabledReasonFor(
       return "Already claimed"
     case "refunded":
       return "Already refunded"
+    case "migrated":
+      return "Migrated to the new network"
     case "unavailable":
     default:
       return "Refund unavailable for this paylink"

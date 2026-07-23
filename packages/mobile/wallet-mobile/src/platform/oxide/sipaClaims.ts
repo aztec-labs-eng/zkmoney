@@ -27,6 +27,7 @@ import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Fr } from "@aztec/aztec.js/fields"
+import { canonicalGenerationStack } from "@obsidion/front-core"
 import { formatUnits, type Address, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -47,10 +48,31 @@ import {
 } from "@obsidion/sdk"
 import { logger } from "@/utils/logger"
 
+/** Node surface for the settlement check — the union of the v4 (`getBlock`) and
+ * v5 (`getBlockData`) readiness reads; only the generation's own pair is called. */
+export interface SipaClaimsNode {
+  getL1ToL2MessageCheckpoint(messageHash: Fr): Promise<number | undefined>
+  getBlock?(tag: string): Promise<{ checkpointNumber: number } | undefined>
+  getBlockData?(tag: string): Promise<unknown>
+}
+
+/** Generation-aware L1→L2 message readiness: the v4 node client predates
+ * `getBlockData`, so the v5 `isL1ToL2MessageReady` throws on it — replicate the
+ * frozen 4.3.0 check (first block of a settled checkpoint) instead. */
+async function isSweepMessageReady(node: SipaClaimsNode, messageHash: Fr): Promise<boolean> {
+  if (canonicalGenerationStack() === "v4") {
+    const checkpoint = await node.getL1ToL2MessageCheckpoint(messageHash)
+    if (checkpoint === undefined) return false
+    const latest = await node.getBlock!("latest")
+    return latest !== undefined && latest.checkpointNumber >= checkpoint
+  }
+  return isL1ToL2MessageReady(node as never, messageHash as never)
+}
+
 export interface SipaDepositSyncDeps {
   publicClient: PublicClient
-  /** Node handle for the settlement check (`isL1ToL2MessageReady`). */
-  node: Parameters<typeof isL1ToL2MessageReady>[0]
+  /** Node handle for the settlement check (`isSweepMessageReady`). */
+  node: SipaClaimsNode
   /** Publisher handle at the manifest `l2SipaBroadcaster` (bundled artifact). */
   broadcaster: SIPABroadcasterContract
   tokenService: Pick<TokenService, "claimSweptDeposit">
@@ -205,6 +227,17 @@ async function syncOneNote(
   const existing = deps.store.get(sipaAddress)
   if (!existing) {
     await deps.store.upsert(sipaAddress, { phase: "broadcast" }, fallback)
+  } else {
+    // Self-initiated records are created pre-discovery with empty derived
+    // fields — backfill them so the deposit is enumerable. Monotonic: never
+    // overwrite a non-empty value.
+    const backfill: Partial<SIPADepositRecord> = {}
+    if (!existing.messageSecret) backfill.messageSecret = fallback.messageSecret
+    if (!existing.recipientHash) backfill.recipientHash = fallback.recipientHash
+    if (!existing.recoveryAddress) backfill.recoveryAddress = fallback.recoveryAddress
+    if (Object.keys(backfill).length > 0) {
+      await deps.store.upsert(sipaAddress, { phase: existing.phase, ...backfill })
+    }
   }
 
   const sweeps = await readSweepEvents(deps.publicClient as never, sipaAddress as never)
@@ -275,7 +308,7 @@ async function syncOneNote(
         )
       }
 
-      if (!(await isL1ToL2MessageReady(deps.node, messageKey as never))) {
+      if (!(await isSweepMessageReady(deps.node, messageKey as never))) {
         logger.log(
           `[sipaClaims] sweep ${indexKey}: message ${String(messageKey).slice(
             0,

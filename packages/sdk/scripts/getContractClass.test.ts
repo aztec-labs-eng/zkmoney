@@ -10,7 +10,7 @@ const node = createAztecNodeClient(TESTNET_NODE_URL)
 
 describe("Script", async () => {
   it("get webauthnModule on-chain class id", async () => {
-    const address = AztecAddress.fromString(
+    const address = AztecAddress.fromStringUnsafe(
       "0x13fa945a048fea6d6985476f4c31ba08d11250352793466cf662fab2c83c050b",
     )
 

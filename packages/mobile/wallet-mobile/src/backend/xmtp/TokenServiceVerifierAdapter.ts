@@ -48,8 +48,8 @@ export class TokenServiceVerifierAdapter implements ITokenTransferVerifier {
     let sdkClaims: TokenTransferEventClaims
     try {
       sdkClaims = {
-        sender: AztecAddress.fromString(claims.sender),
-        recipient: AztecAddress.fromString(claims.recipient),
+        sender: AztecAddress.fromStringUnsafe(claims.sender),
+        recipient: AztecAddress.fromStringUnsafe(claims.recipient),
         amount: BigInt(claims.amount),
         blockNumber: claims.blockNumber,
         txHash: TxHash.fromString(claims.txHash),
@@ -69,11 +69,21 @@ export class TokenServiceVerifierAdapter implements ITokenTransferVerifier {
       // this, PXE will not decrypt the on-chain TransferEvent into the
       // recipient's scope and the verifier will return
       // `not-yet-available` forever. Idempotent on the PXE side.
+      // Feature-detect the API: `registerTaggingSecretSource` is nightly-only;
+      // a v4-canonical boot's 4.3.0 PXE registers senders via `registerSender`.
       try {
-        await this.wallet.pxe.registerSender(sdkClaims.sender)
+        const pxe = this.wallet.pxe as any
+        if (typeof pxe.registerTaggingSecretSource === "function") {
+          await pxe.registerTaggingSecretSource({
+            kind: "address-derived",
+            sender: sdkClaims.sender,
+          })
+        } else {
+          await pxe.registerSender(sdkClaims.sender)
+        }
       } catch (err) {
         logger.warn(
-          "[TokenServiceVerifierAdapter] registerSender failed; verify will still run but the event may not surface in this PXE scope",
+          "[TokenServiceVerifierAdapter] sender registration failed; verify will still run but the event may not surface in this PXE scope",
           err,
         )
       }

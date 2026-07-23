@@ -55,7 +55,12 @@ export const OidcKeyRegistryProvider = ({
     const fetchAddress = async () => {
       if (!oidcKeyRegistryService) return
       const address = await oidcKeyRegistryService.getContractAddress()
-      if (!address) return
+      if (!address) {
+        console.warn(
+          "[OidcKeyRegistry] contract address not resolved — email paylinks will stay unavailable",
+        )
+        return
+      }
       setOidcKeyRegistryAddress(address)
     }
     fetchAddress()

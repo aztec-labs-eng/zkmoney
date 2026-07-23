@@ -6,7 +6,8 @@
  *
  *   1. read the resolver records off the L1 `Registry` (sdk reads) and pick
  *      the one matching the live manifest pool + fee store,
- *   2. `pxe.registerSender(resolver.l2Address)` — the broadcast account,
+ *   2. register the broadcast account as a discovery sender (nightly:
+ *      `registerTaggingSecretSource`; 4.3.0: `registerSender` — duck-typed),
  *   3. `pxe.registerContract(Publisher)` — instance from the node at the
  *      manifest's `l2SipaBroadcaster`, artifact bundled via
  *      `@obsidion/contracts` (class-id parity pinned by the drift sentinel
@@ -21,25 +22,34 @@ import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import type { PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-// getSipaBroadcasterArtifact comes through the sdk barrel (which re-exports
-// @obsidion/contracts) — the contracts package itself is not tsc-resolvable
-// in wallet-mobile; Metro and tsc both resolve the sdk wrapper.
 import {
   fetchSipaResolverRecords,
-  getSipaBroadcasterArtifact,
   selectManifestSipaResolver,
   type SipaResolverRecord,
 } from "@obsidion/sdk"
+// Generation-aware: the sdk barrel bundles only the v5 broadcaster artifact,
+// whose VK size a v4 PXE rejects at registerContractClass. See the local loader.
+import { getGenerationSipaBroadcasterArtifact } from "./sipaBroadcasterArtifact"
+import { canonicalGenerationStack } from "@obsidion/front-core"
 
 import { RESOLVER_SELECTION_POLICY } from "./oxideRegistrationDeps"
 
-/** The narrow PXE surface the setup drives. */
+/** The narrow PXE surface the setup drives. Registration shape is per-generation:
+ * the 4.3.0 PXE takes the combined `{ instance, artifact }`, the v5 PXE splits
+ * class and instance registration. */
 export interface SipaDiscoveryPxe {
-  registerSender(sender: AztecAddress): Promise<unknown>
-  registerContract(contract: {
-    instance: ContractInstanceWithAddress
-    artifact: ContractArtifact
+  /** 4.3.0 sender registration; the nightly PXE replaced it with registerTaggingSecretSource. */
+  registerSender?(sender: AztecAddress): Promise<unknown>
+  registerTaggingSecretSource?(source: {
+    kind: "address-derived"
+    sender: AztecAddress
   }): Promise<unknown>
+  registerContractClass(artifact: ContractArtifact): Promise<unknown>
+  registerContract(
+    contract:
+      | ContractInstanceWithAddress
+      | { instance: ContractInstanceWithAddress; artifact: ContractArtifact },
+  ): Promise<unknown>
 }
 
 /** The narrow node surface the setup drives. */
@@ -90,14 +100,29 @@ export async function setupSipaDiscovery(deps: {
     resolverGatewayUrl: tuple.resolverGatewayUrl,
     ...RESOLVER_SELECTION_POLICY,
   })
-  await pxe.registerSender(AztecAddress.fromString(resolver.l2Address))
+  // Duck-typed like registerContractInPXE: the nightly PXE registers senders via
+  // registerTaggingSecretSource; the 4.3.0 PXE via registerSender.
+  const resolverAddress = AztecAddress.fromStringUnsafe(resolver.l2Address)
+  if (typeof pxe.registerTaggingSecretSource === "function") {
+    await pxe.registerTaggingSecretSource({ kind: "address-derived", sender: resolverAddress })
+  } else if (typeof pxe.registerSender === "function") {
+    await pxe.registerSender(resolverAddress)
+  } else {
+    throw new Error("SIPA discovery: PXE exposes neither registerTaggingSecretSource nor registerSender")
+  }
 
-  const broadcaster = AztecAddress.fromString(l2SipaBroadcaster)
+  const broadcaster = AztecAddress.fromStringUnsafe(l2SipaBroadcaster)
   const instance = await node.getContract(broadcaster)
   if (!instance) {
     throw new Error(`SIPABroadcaster instance not found at ${l2SipaBroadcaster}`)
   }
-  await pxe.registerContract({ instance, artifact: getSipaBroadcasterArtifact() })
+  const artifact = getGenerationSipaBroadcasterArtifact()
+  if (canonicalGenerationStack() === "v4") {
+    await pxe.registerContract({ instance, artifact })
+  } else {
+    await pxe.registerContractClass(artifact)
+    await pxe.registerContract(instance)
+  }
 
   return { resolver, broadcaster }
 }

@@ -10,7 +10,7 @@ const { fetchRecordsMock, selectResolverMock, FAKE_ARTIFACT } = vi.hoisted(() =>
 // The composition's collaborators: the sdk reads are unit-tested in the sdk
 // package; the bundled artifact loader needs no real artifact here. The
 // mobile @aztec/foundation fork isn't built in CI, so AztecAddress gets a
-// minimal fromString/toString fake instead of the real aztec.js module.
+// minimal fromStringUnsafe/toString fake instead of the real aztec.js module.
 vi.mock("@obsidion/sdk", () => ({
   fetchSipaResolverRecords: fetchRecordsMock,
   selectManifestSipaResolver: selectResolverMock,
@@ -25,8 +25,16 @@ vi.mock("@obsidion/sdk", () => ({
 }))
 vi.mock("@aztec/aztec.js/addresses", () => ({
   AztecAddress: {
-    fromString: (value: string) => ({ toString: () => value.toLowerCase() }),
+    fromStringUnsafe: (value: string) => ({ toString: () => value.toLowerCase() }),
   },
+}))
+// Deterministic artifact + generation: the real loader pulls large JSON artifacts and
+// front-core's generation registry; the registration-shape branch is what's under test.
+vi.mock("../../../src/platform/oxide/sipaBroadcasterArtifact", () => ({
+  getGenerationSipaBroadcasterArtifact: () => FAKE_ARTIFACT,
+}))
+vi.mock("@obsidion/front-core", () => ({
+  canonicalGenerationStack: () => "v4",
 }))
 // oxideRegistrationDeps reads NETWORK from the app config, which boots the expo
 // runtime under vitest — mock it out like the sibling oxide tests do.
@@ -55,6 +63,7 @@ const CLIENT = { readContract: vi.fn() } as never
 function makePxe() {
   return {
     registerSender: vi.fn(async (sender: AztecAddress) => sender),
+    registerContractClass: vi.fn(async () => undefined),
     registerContract: vi.fn(async () => undefined),
   }
 }
@@ -90,6 +99,9 @@ describe("setupSipaDiscovery", () => {
 
     expect(node.getContract).toHaveBeenCalledTimes(1)
     expect(node.getContract.mock.calls[0][0].toString()).toBe(TUPLE.l2SipaBroadcaster)
+    // canonical stack is v4 here → the combined 4.3.0 registration shape; the v5
+    // split (registerContractClass + registerContract(instance)) is the other branch.
+    expect(pxe.registerContractClass).not.toHaveBeenCalled()
     expect(pxe.registerContract).toHaveBeenCalledWith({
       instance: INSTANCE,
       artifact: FAKE_ARTIFACT,

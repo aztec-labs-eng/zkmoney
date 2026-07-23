@@ -22,7 +22,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Linking, Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
-import { createPublicClient, formatUnits, http, type Address, type Hex } from "viem"
+import { ccipRequest, createPublicClient, formatUnits, http, type Address, type Hex } from "viem"
 
 import { useWalletConnect } from "../contexts/WalletConnectContext"
 import {
@@ -45,7 +45,7 @@ import {
 import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
 import { depositFeeProps } from "./depositFeeProps"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
-import { L1_RPC_URL, NETWORK } from "../config"
+import { L1_RPC_URL, NETWORK, toDeviceUrl } from "../config"
 import { showErrorModal } from "../errors/errorModal"
 import { asyncStorageAdapter } from "../platform"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
@@ -105,6 +105,16 @@ export function useReceiveFromEth({
       createPublicClient({
         chain: TARGET_CHAIN,
         transport: http(L1_RPC_URL, { batch: true, timeout: 10_000 }),
+        // Sandbox only: the CCIP resolver gateway URL from the on-chain OffchainLookup revert is
+        // localhost (the dev Mac) — rewrite to the LAN IP on a physical device, same as
+        // useSIPADepositFlow's client.
+        ...(NETWORK === Network.SANDBOX
+          ? {
+              ccipRead: {
+                request: (params) => ccipRequest({ ...params, urls: params.urls.map(toDeviceUrl) }),
+              },
+            }
+          : {}),
       }),
     [],
   )
@@ -269,7 +279,10 @@ export function useReceiveFromEth({
   const ensureResolvedAddress = useCallback((): Promise<Address> => {
     if (resolveInFlightRef.current) return resolveInFlightRef.current
     const deadline = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error("Deposit address resolution timed out")), RESOLVE_TIMEOUT_MS),
+      setTimeout(
+        () => reject(new Error("Deposit address resolution timed out")),
+        RESOLVE_TIMEOUT_MS,
+      ),
     )
     const attempt = Promise.race([resolveFreshAddress(), deadline]).finally(() => {
       resolveInFlightRef.current = null
@@ -402,12 +415,12 @@ export function useReceiveFromEth({
   const detailStatus: "pending" | "completed" | "failed" = !activeRecord
     ? "pending"
     : activeRecord.phase === "claimed"
-      ? "completed"
-      : activeRecord.phase === "failed" ||
-          activeRecord.phase === "recoverable" ||
-          activeRecord.phase === "recovered"
-        ? "failed"
-        : "pending"
+    ? "completed"
+    : activeRecord.phase === "failed" ||
+      activeRecord.phase === "recoverable" ||
+      activeRecord.phase === "recovered"
+    ? "failed"
+    : "pending"
 
   // ── Share payload (EIP-681), shared by Share + (future) QR. ────────────────
   const sharePayload = useMemo(() => {
@@ -696,8 +709,8 @@ export function useReceiveFromEth({
     activeRecord && activeRecord.amount && activeRecord.amount !== "0"
       ? activeRecord
       : sentAmount
-        ? { amount: sentAmount, fee: depositFeeFloor?.toString() }
-        : null
+      ? { amount: sentAmount, fee: depositFeeFloor?.toString() }
+      : null
   const detailAmounts = detailSource ? depositAmounts(detailSource) : null
 
   const detailProps = {

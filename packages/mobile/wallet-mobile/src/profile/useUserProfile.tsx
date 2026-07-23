@@ -1,4 +1,12 @@
-import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react"
+import {
+  createContext,
+  ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react"
 import Constants from "expo-constants"
 import { useAccountContext } from "@obsidion/front-core"
 import { DEMO_SECURITY_LEVEL_DEFAULT, PROFILE_REFERRAL } from "../config"
@@ -91,8 +99,14 @@ export function UserProfileProvider({ children, securityLevelOverride }: UserPro
       await hydrateCurrentWalletIdentity({
         l2Address,
         storage,
-        keychainTagResolver: async (addr) =>
-          (await PasskeyIdentityMapStore.get().findByL2Address(addr))?.usertag ?? null,
+        // Direct reverse-lookup, else recover a migrated account: the same passkey now backs a new
+        // L2 address, so rebind the user's (constant) tag to this address and return it.
+        keychainTagResolver: async (addr) => {
+          const map = PasskeyIdentityMapStore.get()
+          return (
+            (await map.findByL2Address(addr))?.usertag ?? (await map.rebindUsertagToAddress(addr))
+          )
+        },
       })
     })()
 

@@ -1,4 +1,3 @@
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Network } from "@obsidion/core/constants"
 import {
   AZTEC_NODE_URL,
@@ -7,7 +6,7 @@ import {
 } from "@obsidion/core/constants"
 import { NETWORK_STORAGE_KEY } from "./storage-constants.js"
 import type { IStorageAdapter } from "./adapter.js"
-import { BlockNumber } from "@aztec/foundation/branded-types"
+import { getActiveGenerationNode } from "../activeGenerationNode.js"
 import { logger } from "src/utils/logger"
 
 export const DEFAULT_TESTNET_NAME = Network.TESTNET
@@ -98,8 +97,8 @@ export class NetworkStorage {
         description: "Official Aztec Testnet",
         id: "",
         type: Network.TESTNET,
-        nodeUrl: DEFAULT_TESTNET_NODE_URL,
-        l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
+        nodeUrl: config.nodeUrl ?? DEFAULT_TESTNET_NODE_URL,
+        l1RpcUrl: config.l1RpcUrl ?? DEFAULT_TESTNET_L1_RPC_URL,
         current: config.activeNetwork === Network.TESTNET,
       },
       {
@@ -145,8 +144,21 @@ export class NetworkStorage {
   }
 
   public async getAllNetworkConfigs(): Promise<Record<string, NetworkConfig>> {
-    let configsJson = await this.storage.getItem(NETWORK_STORAGE_KEY)
-    if (!configsJson) {
+    const configsJson = await this.storage.getItem(NETWORK_STORAGE_KEY)
+
+    // Malformed persisted configs (e.g. inherited from an older install) are
+    // treated like missing ones: discard and rebuild from defaults — configs
+    // carry no user-authored data.
+    let stored: Record<string, NetworkConfig> | null = null
+    if (configsJson) {
+      try {
+        stored = JSON.parse(configsJson) as Record<string, NetworkConfig>
+      } catch (e) {
+        console.warn("[NetworkStorage] Discarding malformed persisted configs:", e)
+      }
+    }
+
+    if (!stored) {
       // Initialize with default networks
       // Check if any default networks don't have network.id
       const networksWithIds = await Promise.all(
@@ -165,13 +177,22 @@ export class NetworkStorage {
       return configs
     }
 
-    const configs = JSON.parse(configsJson) as Record<string, NetworkConfig>
-
-    if (this.syncStoredConfigsWithRuntime(configs)) {
-      await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(configs))
+    if (this.syncStoredConfigsWithRuntime(stored)) {
+      await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(stored))
     }
 
-    return configs
+    // Back-fill a current network whose id never populated — e.g. stored empty
+    // by a pre-fix boot when the fingerprint RPC failed against a v4 node. Now
+    // that the generation node is published, fill it in.
+    const current = Object.values(stored).find((c) => c.current)
+    if (current && !current.id) {
+      current.id = await this.getNetworkId(current.nodeUrl)
+      if (current.id) {
+        await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(stored))
+      }
+    }
+
+    return stored
   }
 
   private createNetworkConfigsMap(networks: NetworkConfig[]): Record<string, NetworkConfig> {
@@ -189,17 +210,18 @@ export class NetworkStorage {
     return network.type !== Network.SANDBOX
   }
 
-  public async getNetworkId(nodeUrl: string): Promise<string> {
-    const node = createAztecNodeClient(nodeUrl)
+  public async getNetworkId(_nodeUrl: string): Promise<string> {
+    // Use the canonical generation's node (published by the wallet) rather than a
+    // fresh nightly client — the latter speaks aztec_* and fails against a v4
+    // node. The rollup's L1 address is a stable, version-agnostic per-deployment
+    // fingerprint (getNodeInfo returns it identically on v4 and v5). Empty until
+    // the wallet has booted; getAllNetworkConfigs back-fills it once available.
+    const node = getActiveGenerationNode()
+    if (!node) return ""
 
     try {
-      const firstBlock = await node.getBlock(BlockNumber(1))
-      if (!firstBlock) {
-        throw new Error("Failed to get first block")
-      }
-
-      const firstBlockHash = await firstBlock.hash()
-      return firstBlockHash.toString()
+      const info = await node.getNodeInfo()
+      return info.l1ContractAddresses.rollupAddress.toString()
     } catch (error) {
       logger.log("Failed to get network id", error)
       return ""

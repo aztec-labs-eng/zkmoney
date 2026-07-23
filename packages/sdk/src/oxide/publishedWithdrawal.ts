@@ -48,7 +48,7 @@ export interface WithdrawalPortalContext {
 function toOxidePortalContext(ctx: WithdrawalPortalContext): PortalContext {
   return {
     l1Portal: EthAddress.fromString(ctx.l1Portal),
-    l2Portal: AztecAddress.fromString(ctx.l2Portal),
+    l2Portal: AztecAddress.fromStringUnsafe(ctx.l2Portal),
     rollupVersion: ctx.rollupVersion,
     l1ChainId: ctx.l1ChainId,
   }
