@@ -35,6 +35,7 @@ import { AccountServiceClient } from "../platform/accountService/AccountServiceC
 import { AccountServiceAttestClient } from "../platform/accountService/AccountServiceAttestClient"
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
 import {
+  isTerminalResetOutcome,
   runLegacyInstallReset,
   type LegacyInstallResetOutcome,
 } from "../onboarding/legacyInstallReset"
@@ -96,21 +97,19 @@ export function useLegacyInstallReset(): void {
           isMigrationCompletedFor: (version) => isMigrationCompleted(Number(version), l2Address),
         })
 
-        if (outcome.status === "failed") {
-          logger.warn("[LegacyInstallReset] failed; will retry next launch:", outcome.error)
-          return
-        }
-        if (outcome.status === "deferred") {
-          logger.log("[LegacyInstallReset] deferred — record awaits migration; no writes")
-          return
-        }
-        if (outcome.status === "noop") {
-          logger.log("[LegacyInstallReset] noop — no matching record/tag to reconcile")
+        if (!isTerminalResetOutcome(outcome)) {
+          if (outcome.status === "failed") {
+            logger.warn("[LegacyInstallReset] failed; will retry next launch:", outcome.error)
+          } else {
+            logger.log(`[LegacyInstallReset] ${outcome.status} — no writes, re-evaluated next launch`)
+          }
           return
         }
         // The launch-time self-heal is the durable retry engine for the in-flow migration
         // address-update: a stale record means an earlier attempt didn't land. Passkey-only, so a
-        // test account (no passkey) can't self-heal — skip it.
+        // test account (no passkey) can't self-heal — skip it. (A passkey-less kept+stale account
+        // terminal-marks unhealed below — that forfeits the frozen+completed retry-engine case too,
+        // not just canonical drift; real onboarding always creates a passkey.)
         if (outcome.stale && IS_TEST_ACCOUNT) {
           logger.log("[LegacyInstallReset] test account — skipping stale-record self-heal")
         } else if (outcome.stale) {

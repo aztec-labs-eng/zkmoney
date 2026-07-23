@@ -21,7 +21,7 @@
  * The SIPA resolver is built once the v5 account + tag are ready — absent (e.g.
  * pre-onboarding) → the whole migration defers.
  */
-import React, { useCallback, useEffect, useMemo, useState } from "react"
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { GenerationManifestEntry, NetworkType, OxideEnvTuple } from "@obsidion/core/types"
 import { GENERATIONS, Network } from "@obsidion/core/constants"
 import {
@@ -120,6 +120,12 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
     if (v5Address) void migrateLegacyCompletionOnce(v5Address)
   }, [v5Address])
 
+  // getSecretKey is recreated on every AccountProvider render; read it through a
+  // ref so recordIsOnFrozenRollup (and therefore hasLocalState and detection's
+  // effect) keeps a stable identity across unrelated re-renders.
+  const getSecretKeyRef = useRef(getSecretKey)
+  getSecretKeyRef.current = getSecretKey
+
   // Own-record on-chain fallback for detection: a restored account with wiped
   // marker/store still has its Registry record on the frozen rollup. Unknown
   // (null) on any failure or before the manifest resolves — detection then falls
@@ -133,14 +139,14 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
           network: NETWORK,
           tuple: oxideTuple,
           client: publicClient as unknown as PublicClient,
-          getSecretKey,
+          getSecretKey: () => getSecretKeyRef.current(),
         })
         return user ? user.rollupVersion === BigInt(generation.version) : null
       } catch {
         return null
       }
     },
-    [oxideTuple, publicClient, getSecretKey],
+    [oxideTuple, publicClient],
   )
 
   const hasLocalState = useCallback(

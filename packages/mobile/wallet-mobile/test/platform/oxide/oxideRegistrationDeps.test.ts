@@ -113,6 +113,16 @@ describe("resolveOxideAccountFactory", () => {
     expect(factory).toBe(FACTORY)
     expect(getRegistryL1Addresses).not.toHaveBeenCalled()
   })
+
+  it("testnet: throws a named error on a missing manifest accountFactory (mid-redeploy manifest)", async () => {
+    await expect(
+      resolveOxideAccountFactory({
+        network: Network.TESTNET,
+        tuple: { ...DEV_TUPLE, accountFactory: undefined },
+        getRegistryL1Addresses: vi.fn(async () => ({ factory: MAINNET_FACTORY })),
+      }),
+    ).rejects.toThrow("accountFactory")
+  })
 })
 
 describe("fetchSignupResolver", () => {

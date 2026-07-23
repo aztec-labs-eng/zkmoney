@@ -64,6 +64,18 @@ export async function runLegacyInstallReset(
   return { status: "kept", tag: deps.localTag, stale }
 }
 
+/**
+ * Only `kept` gates future launches with the terminal marker. `deferred` resolves
+ * once migration completes; `noop` may NEVER resolve (an absent/mismatched record
+ * is a human-owned state — restore login or profile tag re-entry); `failed` is
+ * transient. All three re-evaluate next launch off the shared TTL-cached read.
+ */
+export function isTerminalResetOutcome(
+  outcome: LegacyInstallResetOutcome,
+): outcome is Extract<LegacyInstallResetOutcome, { status: "kept" }> {
+  return outcome.status === "kept"
+}
+
 function eqHex(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase()
 }

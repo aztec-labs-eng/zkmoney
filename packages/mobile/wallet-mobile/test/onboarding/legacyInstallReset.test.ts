@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 
 import {
+  isTerminalResetOutcome,
   runLegacyInstallReset,
   type LegacyInstallResetDeps,
   type OwnRegistryUser,
@@ -91,5 +92,14 @@ describe("runLegacyInstallReset", () => {
     const outcome = await runLegacyInstallReset(deps)
     expect(outcome).toEqual({ status: "failed", error: boom })
     expect(deps.isMigrationCompletedFor).not.toHaveBeenCalled()
+  })
+})
+
+describe("isTerminalResetOutcome", () => {
+  it("only kept gates future launches with the terminal marker", () => {
+    expect(isTerminalResetOutcome({ status: "kept", tag: "alice", stale: false })).toBe(true)
+    expect(isTerminalResetOutcome({ status: "noop" })).toBe(false)
+    expect(isTerminalResetOutcome({ status: "deferred" })).toBe(false)
+    expect(isTerminalResetOutcome({ status: "failed", error: new Error("x") })).toBe(false)
   })
 })

@@ -39,8 +39,15 @@ export interface OwnRegistryRecordDeps {
   now?: () => number
 }
 
+// Never busted in production: safe only because logout (resetApp) always ends in
+// a full process reload. An in-process account switcher must call
+// bustOwnRegistryRecordCaches or stale cross-account rows survive the switch.
 const accountCache = new Map<string, Address>()
 const userCache = new Map<string, { at: number; user: OwnRegistryUser | null }>()
+
+// Contract addresses already differ per network, but a same-address deploy on a
+// different chain must not share a cache row — scope every key by chain id.
+const chainScope = (client: PublicClient): string => String(client.chain?.id ?? "unknown")
 
 export function bustOwnRegistryRecordCaches(): void {
   accountCache.clear()
@@ -58,7 +65,7 @@ export async function resolveOwnOxideAccount(deps: OwnRegistryRecordDeps): Promi
     getRegistryL1Addresses:
       deps.getRegistryL1Addresses ?? (() => ContractService.getInstance().getRegistryL1Addresses()),
   })
-  const key = `${factory.toLowerCase()}:${bootstrap.address.toLowerCase()}`
+  const key = `${chainScope(deps.client)}:${factory.toLowerCase()}:${bootstrap.address.toLowerCase()}`
   const cached = accountCache.get(key)
   if (cached) return cached
   const predict =
@@ -76,7 +83,7 @@ export async function readOwnRegistryUser(
   if (!deps.tuple.registry) throw new Error("own registry record: oxide manifest lacks registry")
   const registry = deps.tuple.registry as Address
   const account = await resolveOwnOxideAccount(deps)
-  const key = `${registry.toLowerCase()}:${account.toLowerCase()}`
+  const key = `${chainScope(deps.client)}:${registry.toLowerCase()}:${account.toLowerCase()}`
   const now = deps.now ?? Date.now
   const hit = userCache.get(key)
   if (hit && now() - hit.at < USER_TTL_MS) return { account, user: hit.user }
