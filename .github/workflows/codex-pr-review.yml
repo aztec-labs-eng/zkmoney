@@ -70,7 +70,7 @@ jobs:
           # Removes passwordless sudo before Codex runs.
           safety-strategy: drop-sudo
 
-          effort: medium
+          effort: high
 
           # Allow bot-authored PRs (e.g. Claude-authored) to pass the
           # action's built-in write-access check. Branch protection still
