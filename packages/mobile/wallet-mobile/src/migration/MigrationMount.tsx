@@ -171,10 +171,10 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         selfHealRecord: updateRegistryAddress,
       })
 
-      // Escrow exit units (U4): the decode-gated eligible paylink rows, resolved once per
+      // Escrow exit units: the decode-gated eligible paylink rows, resolved once per
       // v4-runtime boot (the boot is memoized per frozen version, so a same-process retry
       // reuses this list; a fresh process re-reads live rows). Only raw row strings cross
-      // the seam (KTD2) — the runtime parses and derives keys in-realm.
+      // the seam — the runtime parses and derives keys in-realm.
       const transactionStorage = TransactionStorage.get(asyncStorageAdapter)
       const getPaylinkDescriptors = async () => {
         const rows = await eligibleEscrowRows(await transactionStorage.getTransactions())

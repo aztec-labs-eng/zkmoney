@@ -215,7 +215,7 @@ describe("advanceMigration", () => {
     expect(saved.at(-1)?.endTime).toBeGreaterThan(0)
   })
 
-  it("buildExit residuals + depositAttempts merge onto the record and survive to done (R12)", async () => {
+  it("buildExit residuals + depositAttempts merge onto the record and survive to done", async () => {
     const residuals = [{ sipaAddress: "0xsipa1", reason: "missing-message-secret" }]
     const depositAttempts = { "0xsipa2:7": MAX_DEPOSIT_ATTEMPTS }
     const { steps, executor } = fakeSteps({
@@ -243,7 +243,7 @@ describe("advanceMigration", () => {
     expect(saved.at(-1)?.residuals).toEqual(residuals)
   })
 
-  it("a MigrationStepError recordPatch lands on the failed record; retry preserves it (R7)", async () => {
+  it("a MigrationStepError recordPatch lands on the failed record; retry preserves it", async () => {
     const { steps } = fakeSteps({
       async buildExit(): Promise<{ amount: string; freezeBlock: number }> {
         throw new MigrationStepError("deposit 0xsipa:3 transient", {
@@ -300,7 +300,7 @@ describe("advanceMigration", () => {
     expect(out.depositAttempts).toEqual({ "0xsipa:3": 2 })
   })
 
-  it("KTD3: the persisted record never carries portal / recipient / L1 asset", async () => {
+  it("the persisted record never carries portal / recipient / L1 asset", async () => {
     const { steps } = fakeSteps()
     const saved: MigrationRecord[] = []
     await advanceMigration(newMigrationRecord("m6", 4, clock()), steps, persistTo(saved), clock)

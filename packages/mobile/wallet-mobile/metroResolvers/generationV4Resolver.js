@@ -42,7 +42,7 @@ const V4_ORIGIN_MARKERS = [
 
 const DEFAULT_V4_ROOT = path.resolve(__dirname, "../../generations/v4")
 
-// Native-fork SHADOW (U4). The v4 tree's node_modules carries the upstream
+// Native-fork SHADOW. The v4 tree's node_modules carries the upstream
 // Node/WASM proving packages, which can't run on device: @aztec/bb.js pulls a
 // native socket backend that imports node net/fs/child_process (Metro's
 // builtin mocks then trip `_interopNamespace`), and acvm/noirc ship WASM.
@@ -61,7 +61,7 @@ const NATIVE_FORK_SHADOW_DIRS = {
   "@obsidion/proving-progress": path.resolve(__dirname, "../../../proving-progress"),
 }
 
-// Foundation CRYPTO graft (U4). @aztec/foundation is NOT whole-package shadowed:
+// Foundation CRYPTO graft. @aztec/foundation is NOT whole-package shadowed:
 // its schemas are zod-v3 and its Fr is v4, both of which v4 @aztec/stdlib depends
 // on (the v5 fork is zod-v4 → `keyValidator._parse is not a function`). Only the
 // bb-dependent crypto — which the v4 upstream runs through a broken

@@ -70,7 +70,7 @@ describe("runInFlowAddressUpdate", () => {
     expect(await isAddressUpdatePending(A)).toBe(false)
   })
 
-  it("on failure: updatingAddress → addressUpdatePending, marker set, never throws (R3)", async () => {
+  it("on failure: updatingAddress → addressUpdatePending, marker set, never throws", async () => {
     const phases: unknown[] = []
     await expect(
       runInFlowAddressUpdate({

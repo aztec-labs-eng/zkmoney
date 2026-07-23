@@ -70,7 +70,7 @@ describe("makeMobileV4StackDeps", () => {
     await expect(deps.buildExitProof(REQUEST)).rejects.toThrow("witness generation failed")
   })
 
-  it("fails loud when the native v4 proving backend is unavailable (U4)", async () => {
+  it("fails loud when the native v4 proving backend is unavailable", async () => {
     const deps = makeMobileV4StackDeps(mockProver({ isProvingAvailable: () => false }), {
       rollupVersion: 7,
     })

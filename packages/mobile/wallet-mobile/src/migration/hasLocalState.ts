@@ -21,7 +21,7 @@ async function storeFileExists(dbName: string): Promise<boolean> {
  * the unprefixed legacy name (an alpha-era store adoption failed open on).
  * Presence heuristic (file exists), not a balance — any populated store path reads
  * as migratable; tighten to a note-container/balance query once the v4 stack can
- * decrypt notes without a second sqlite connection (U7).
+ * decrypt notes without a second sqlite connection.
  */
 export function makeHasLocalState(networkName: string) {
   return async (generation: GenerationManifestEntry): Promise<boolean> => {

@@ -46,7 +46,7 @@ export interface ReclaimDepsPrimitives {
 }
 
 /**
- * The recipient gate (R3): a refund is only safe to send to the resolved SIPA address when the
+ * The recipient gate: a refund is only safe to send to the resolved SIPA address when the
  * account's Registry record is on the canonical rollup — otherwise the v5 relayer never sweeps it.
  * Pure branch over a `RegistryTagResolver.resolveTag` status so the fund-safety decision is
  * runnable-checkable without the resolver gateway.

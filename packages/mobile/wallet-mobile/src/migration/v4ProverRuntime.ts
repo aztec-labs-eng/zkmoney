@@ -23,7 +23,7 @@ export function selectV4AuthMode(isTestAccount: boolean): V4AuthMode {
 }
 
 /**
- * U4 — connect a `RemoteTeeSigner` for the FROZEN portal. KTD2: one enclave
+ * Connect a `RemoteTeeSigner` for the FROZEN portal. One enclave
  * co-signs for whichever portal it is registered against, so bind the shared
  * oxide-manifest `enclaveUrl` (as `teeSignerSource` resolves it) to the frozen
  * `portalAddress`. `connect` is injected (the v4 oxide-client's
@@ -82,7 +82,7 @@ export function selectRefundableNotes<TNote>(
 }
 
 /**
- * U3/KTD3 — pick the exit proof for `l1Recipient`: reuse a warm cache from the same process
+ * Pick the exit proof for `l1Recipient`: reuse a warm cache from the same process
  * (exiting → withdrawing share the memoized runtime), else re-prove. A cache keyed to a
  * DIFFERENT recipient is a miss (never submit a proof bound to the wrong recipient). Mirror
  * of `exitRuntime.js`'s `ensureProof`.
@@ -131,7 +131,7 @@ export interface ExitUnitEvidence {
   candidateAmounts: ReadonlyArray<bigint>
   /** Deposits: the pre-derived claim nullifier is spent on L1. Notes: every candidate nullifier spent. */
   landed: boolean
-  /** Deposit units only: already-claimed classification (KTD2) — masks the unit empty everywhere. */
+  /** Deposit units only: already-claimed classification — masks the unit empty everywhere. */
   benign?: boolean
   /** Deposit units only: a non-benign build failure — masked empty like benign; the host terminalizes on the reason. */
   transient?: boolean
@@ -161,7 +161,7 @@ export function depositOutcomeReason(
 }
 
 /**
- * Mirror of `exitRuntime.js`'s deposit build-failure routing (KTD2): a missing L1->L2
+ * Mirror of `exitRuntime.js`'s deposit build-failure routing: a missing L1->L2
  * membership witness at the freeze anchor — whether reported by the builder or native oracle —
  * falls back to the unprocessed flavor. Positive claim-nullifier evidence remains authoritative
  * regardless of the builder's wording. Without that evidence the failure is transient (masked
@@ -230,7 +230,7 @@ export function allUnitsLanded(units: ReadonlyArray<ExitUnitEvidence>): boolean 
 }
 
 /**
- * Mirror of `exitRuntime.js`'s `submitWithdrawal` loop (R11): submit only nonempty,
+ * Mirror of `exitRuntime.js`'s `submitWithdrawal` loop: submit only nonempty,
  * un-landed units — a landed unit is skipped before any re-prove.
  */
 export function selectUnitsToSubmit(units: ReadonlyArray<ExitUnitEvidence>): ExitUnitEvidence[] {
@@ -238,7 +238,7 @@ export function selectUnitsToSubmit(units: ReadonlyArray<ExitUnitEvidence>): Exi
 }
 
 /**
- * Mirror of the record-amount aggregation (R13): the exit total is the sum of every
+ * Mirror of the record-amount aggregation: the exit total is the sum of every
  * nonempty unit's candidate amounts — raw in-realm results, stable across landings;
  * row-display amounts never feed it. Benign deposits contribute nothing.
  */

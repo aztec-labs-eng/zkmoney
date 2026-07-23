@@ -1289,7 +1289,7 @@ export interface NativeTxDetailViewProps extends ViewProps {
   onCancelReclaim?: () => void
 }
 
-// ─── NativeMigrationPromptView (U10) — STAGED, UNVERIFIED (needs a device build) ──
+// ─── NativeMigrationPromptView — STAGED, UNVERIFIED (needs a device build) ──
 export interface NativeMigrationPromptViewProps extends ViewProps {
   visible: boolean
   /**

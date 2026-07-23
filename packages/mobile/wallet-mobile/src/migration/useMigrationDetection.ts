@@ -1,11 +1,11 @@
 /**
- * useMigrationDetection (U8) — STAGED, UNVERIFIED (needs a simulator/device build).
+ * useMigrationDetection — STAGED, UNVERIFIED (needs a simulator/device build).
  *
  * First runtime consumer of the front-core generation registry. Runs
  * `detectGenerations` at boot and on a net-new mid-session re-poll, and maps
  * the result to the prompt state via `migrationCtaState` — keeping a probe
  * error a distinct re-checkable `unknown`, never folded into "nothing to
- * migrate" (R17). The front-core detection + 3-state mapping are unit-tested;
+ * migrate". The front-core detection + 3-state mapping are unit-tested;
  * this hook is the thin mobile binding.
  *
  * The store-balance probe (`hasLocalState`) is injected — it reads the
@@ -26,7 +26,7 @@ export interface MigrationDetectionDeps {
   nodeUrl: string
   /** Per-generation store probe: does this frozen gen hold a nonzero balance? */
   hasLocalState: (generation: GenerationManifestEntry) => Promise<boolean>
-  /** Optional KTD3 registry cross-check (rejects a spoofed node version). */
+  /** Optional registry cross-check (rejects a spoofed node version). */
   verifyCanonical?: (version: number) => Promise<boolean>
   /** Re-poll cadence for the mid-session cutover check, ms. Default 60s. */
   repollMs?: number

@@ -352,7 +352,7 @@ describe("createMigrationSteps", () => {
 
   // Broadcast-to-mine window: a re-fire after the tx already broadcast reverts. afterExit
   // still restores the toolchain, and the error propagates so the record fails retryably.
-  it("a reverting re-submit surfaces the error but still restores the toolchain (R5)", async () => {
+  it("a reverting re-submit surfaces the error but still restores the toolchain", async () => {
     const afterExit = vi.fn(async () => {})
     const s = steps({
       afterExit,
@@ -548,7 +548,7 @@ describe("createMigrationSteps — escrow exit units", () => {
     expect(out).toMatchObject({ kind: "broadcast-one", unitKey: "account" })
   })
 
-  // KTD7: an escrow failure fails the record with human copy; the tx hash stays for support.
+  // An escrow failure fails the record with human copy; the tx hash stays for support.
   it("escrow failure surfaces human-readable copy in the record error", async () => {
     const failing = mockProver({
       unitOutcomes: async () => {

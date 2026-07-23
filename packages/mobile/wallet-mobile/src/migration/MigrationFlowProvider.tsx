@@ -1,10 +1,10 @@
 /**
- * MigrationFlowProvider (U9) — STAGED, UNVERIFIED (needs a simulator/device build).
+ * MigrationFlowProvider — STAGED, UNVERIFIED (needs a simulator/device build).
  *
  * Single wallet-mobile host for the resumable v4→v5 migration, mounted once in
  * `app/_layout.tsx` alongside `RefundFlowProvider`. It drives the tested
  * front-core `advanceMigration` state machine, persists the record so a
- * killed/backgrounded app resumes where it left off (R18), and exposes the
+ * killed/backgrounded app resumes where it left off, and exposes the
  * phase to the native overlay.
  *
  * Persistence: a single-key JSON blob (at most one active migration). Promote
@@ -40,8 +40,8 @@ export interface MigrationFlowProviderProps {
   children: React.ReactNode
   /**
    * Build the chain-driven steps for a frozen generation. Returns null until
-   * the v4 stack (sdk-mobile-v4) is wired into the app bundle (U5). All
-   * fund-routing values live inside the steps (KTD3), never in the record.
+   * the v4 stack (sdk-mobile-v4) is wired into the app bundle. All
+   * fund-routing values live inside the steps, never in the record.
    */
   createSteps: (frozenVersion: number) => MigrationSteps | null
   /** The frozen generation to migrate (from useMigrationDetection). */
@@ -79,7 +79,7 @@ export function MigrationFlowProvider({
   account,
 }: MigrationFlowProviderProps) {
   const [record, setRecord] = useState<MigrationRecord | null>(null)
-  // Post-`done` registry address-update sub-state — overlaid on the record's phase (KTD2/KTD4).
+  // Post-`done` registry address-update sub-state — overlaid on the record's phase.
   const [addressUpdate, setAddressUpdate] = useState<
     null | "updatingAddress" | "addressUpdatePending"
   >(null)

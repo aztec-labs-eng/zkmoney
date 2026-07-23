@@ -91,7 +91,7 @@ export function paylinkRefundEligibility(
  * Creator PAY rows whose escrow the v4->v5 migration should attempt: refund material intact AND
  * decodable, no local claimed/refunded/in-flight/migrated signal, and a create `txHash` (the
  * spend-metadata anchor and the row key). The decode gate keeps a malformed-but-present link from
- * ever reaching the exit runtime — such rows are skipped with a log, never failed on (R4). The
+ * ever reaching the exit runtime — such rows are skipped with a log, never failed on. The
  * decoded params are discarded; only raw row strings cross the migration seam.
  */
 export async function eligibleEscrowRows(rows: Transaction[]): Promise<PaylinkTransaction[]> {

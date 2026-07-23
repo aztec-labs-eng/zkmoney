@@ -1,9 +1,9 @@
 /**
- * useMigrationFlow (U9) — STAGED, UNVERIFIED (needs a simulator/device build).
+ * useMigrationFlow — STAGED, UNVERIFIED (needs a simulator/device build).
  *
  * Context surface for the resumable v4→v5 migration, mirroring `useRefundFlow`.
  * The state-machine logic (`advanceMigration`) and its safety invariants
- * (resume-across-kill, submit-attempt-before-terminal-reconcile, KTD3 no-portal/recipient) live
+ * (resume-across-kill, submit-attempt-before-terminal-reconcile, no-portal/recipient) live
  * in front-core and are unit-tested; this is the React binding.
  */
 import { createContext, useContext } from "react"

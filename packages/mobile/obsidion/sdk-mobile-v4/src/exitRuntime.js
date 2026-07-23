@@ -377,7 +377,7 @@ export async function createV4ExitRuntime(args) {
   const l1Client = createExtendedL1Client([args.l1RpcUrl], READ_ONLY_L1_KEY, chain)
   const portal = new OxidePortalContract(l1Client, args.portalAddress)
 
-  // KTD2: the enclave co-signs for the portal it is registered against — bind
+  // The enclave co-signs for the portal it is registered against — bind
   // the manifest enclaveUrl to the FROZEN portal, cross-checked on-chain.
   console.log(`[v4exit] connecting RemoteTeeSigner at ${args.enclaveUrl} (portal ${args.portalAddress})…`)
   const teeSigner = await RemoteTeeSigner.connect(args.enclaveUrl, portal)

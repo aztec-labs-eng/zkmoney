@@ -42,7 +42,7 @@ export interface DetectGenerationsOptions {
   getRollupVersion?: (nodeUrl: string) => Promise<number>
   /**
    * Cross-check the node's reported version against the trustless on-chain
-   * rollup registry (KTD3 — a node cannot spoof a cutover). Platform-injected
+   * rollup registry (a node cannot spoof a cutover). Platform-injected
    * so this module stays contract-call-free; when it returns false the reported
    * version is rejected (canonical=null, spoofRejected=true).
    */
@@ -72,7 +72,7 @@ export async function detectGenerations(
 
   const onChainVersion = await getVersion(options.nodeUrl)
 
-  // KTD3 spoof guard: a node reporting a version the on-chain registry disagrees
+  // Spoof guard: a node reporting a version the on-chain registry disagrees
   // with must not drive a cutover flip. Reject → treat as unsupported.
   const spoofRejected =
     options.verifyCanonical !== undefined && !(await options.verifyCanonical(onChainVersion))
@@ -108,7 +108,7 @@ export async function detectGenerations(
 export type MigrationCtaState = "has-migratable" | "none" | "unknown"
 
 /**
- * Map a detection result to the prompt state (R17): a real migratable balance
+ * Map a detection result to the prompt state: a real migratable balance
  * shows the CTA; a probe error is a distinct re-checkable "unknown", not "none",
  * so a transient failure never masquerades as "nothing to migrate".
  */

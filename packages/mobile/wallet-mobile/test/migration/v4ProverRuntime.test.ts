@@ -22,7 +22,7 @@ import {
   type ExitUnitEvidence,
 } from "@/migration/v4ProverRuntime"
 
-describe("selectV4AuthMode (U3)", () => {
+describe("selectV4AuthMode", () => {
   it("selects ECDSA for a test account", () => {
     expect(selectV4AuthMode(true)).toBe("ecdsa")
   })
@@ -31,7 +31,7 @@ describe("selectV4AuthMode (U3)", () => {
   })
 })
 
-describe("connectFrozenTeeSigner (U4)", () => {
+describe("connectFrozenTeeSigner", () => {
   it("connects at the manifest enclaveUrl bound to the frozen portal", async () => {
     const connect = vi.fn(async (_url: string, _portal: string) => ({ id: "signer" }))
     const signer = await connectFrozenTeeSigner({
@@ -60,7 +60,7 @@ describe("connectFrozenTeeSigner (U4)", () => {
   })
 })
 
-describe("buildV4ProofMaterial (U5)", () => {
+describe("buildV4ProofMaterial", () => {
   it("maps a mocked refund-proof builder to material with the summed amount", async () => {
     const notes = [{ amount: 100n }, { amount: 250n }]
     const teeSigner = { id: "tee" }
@@ -88,7 +88,7 @@ describe("buildV4ProofMaterial (U5)", () => {
   })
 })
 
-describe("selectRefundableNotes (U3)", () => {
+describe("selectRefundableNotes", () => {
   const candidates = [
     { note: "A", nullifier: "nA" },
     { note: "B", nullifier: "nB" },
@@ -108,7 +108,7 @@ describe("selectRefundableNotes (U3)", () => {
   })
 })
 
-describe("resolveExitProof (U3/KTD3)", () => {
+describe("resolveExitProof", () => {
   const material = { proof: new Uint8Array([1]) }
 
   it("reuses a warm cache for the same recipient (no re-prove)", async () => {
@@ -143,7 +143,7 @@ describe("resolveExitProof (U3/KTD3)", () => {
   })
 })
 
-describe("landedFromCandidates (U3/KTD3)", () => {
+describe("landedFromCandidates", () => {
   it("is landed only when every candidate is spent", async () => {
     const isSpent = vi.fn(async () => true)
     expect(await landedFromCandidates({ candidateNullifiers: ["nA", "nB"], isSpent })).toBe(true)
@@ -362,7 +362,7 @@ describe("depositOutcomeReason (outcome vocabulary)", () => {
   })
 })
 
-describe("classifyDepositBuildFailure (KTD2)", () => {
+describe("classifyDepositBuildFailure", () => {
   it("routes a missing frozen-history membership witness to the unprocessed fallback", () => {
     expect(
       classifyDepositBuildFailure("No L1->L2 membership witness for deposit message 0x… at 0x…"),

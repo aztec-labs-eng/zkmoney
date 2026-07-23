@@ -10,7 +10,7 @@
 #      alpha-pinned vendor/oxide submodule, and builds it (Noir contracts, sdk
 #      chain, the four refund circuits, the seven @oxide yarn packages)
 #   2. copies the built dists into generations/v4/ in the layout the Metro
-#      resolver and npm `file:` install consume (KTD2): flat @obsidion dirs,
+#      resolver and npm `file:` install consume: flat @obsidion dirs,
 #      vendor-relative @oxide dirs, circuit JSONs at their noir-projects paths
 #   3. vendors the syncContractNotes PXE patch + wires patch-package postinstall
 #   4. stamps provenance (SNAPSHOT.json) and runs the import-closure check
@@ -228,7 +228,7 @@ mkdir -p "$SNAP/contracts/src"
 rm -rf "$SNAP/contracts/src/artifacts"
 [[ -d "$SNAP/contracts/src-artifacts-tmp" ]] && mv "$SNAP/contracts/src-artifacts-tmp" "$SNAP/contracts/src/artifacts"
 
-# Rename the vendored sdk so sdk-mobile-v4's `link:` target resolves (KTD4);
+# Rename the vendored sdk so sdk-mobile-v4's `link:` target resolves;
 # only the package's own name changes — internal @obsidion/* dep names stay.
 # Also widen the export map with ./utils/helper: the in-repo v4 tests (and the
 # v5-shared helpers they vendor) import getBlockBaseMaxFees/sendEmptyTxs from
@@ -253,7 +253,7 @@ node -e '
 ' "$SNAP"
 
 # @oxide packages keep oxide's internal layout (refund-proof/dest imports circuit
-# JSONs via ../../../../noir-projects/.../target/*.json relative paths — KTD2).
+# JSONs via ../../../../noir-projects/.../target/*.json relative paths).
 # A package whose build was skipped (noir-contracts.js without the noir bootstrap)
 # has no dest/ — skip its copy; the closure check reports if a consumer needs it.
 for p in "${OXIDE_PKGS[@]}"; do

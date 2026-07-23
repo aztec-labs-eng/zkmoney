@@ -1,5 +1,5 @@
 /**
- * createMigrationSteps (U3/U4) — the real `MigrationSteps` for the frozen v4
+ * createMigrationSteps — the real `MigrationSteps` for the frozen v4
  * generation. `buildExit` drives syncToFreeze → enumerate (account + escrow exit
  * units) → buildExitProof and hands the `ExitBundleResult` DTO to an `onProof`
  * observability sink. `withdrawalLanded`/`submitWithdrawal` are the live legs: the
@@ -7,7 +7,7 @@
  * landing), and the submit encodes one batch as an L1 operation and broadcasts it on
  * the canonical rollup for a relayer to execute (recipient = the run's SIPA address,
  * bound in the proofs). The warm
- * proof cache lives INSIDE the v4 runtime (KTD3), not here — a cold boot at
+ * proof cache lives INSIDE the v4 runtime, not here — a cold boot at
  * `withdrawing` re-proves through the runtime. Escrow rows whose refund landed flip
  * to migrated via `markMigrated` (monotonic, re-asserted on every pass — a kill
  * between landing and flip self-heals). Straight-to-SIPA delivers the refunds to the
@@ -339,7 +339,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       })
     },
 
-    // Aggregate post-submit reconcile (R9/R11/KTD3): true once EVERY nonempty unit's refund landed
+    // Aggregate post-submit reconcile: true once EVERY nonempty unit's refund landed
     // on L1 (per-unit candidate-nullifier spentness — survives landing). All-empty units
     // (nothing to exit) also read true so a zero-exitable resume walks straight through.
     // Flip landed rows on EVERY withdrawing pass, unconditionally — flipLandedRows self-

@@ -864,7 +864,7 @@ migration itself is a resumable phase machine (`migrationFlow.ts` — `advanceMi
 a kill across the minutes-long L1 legs: it persists only progress markers (phase, freeze block,
 amount, the withdrawal tx ref, a per-`(unitKey, batch)` operation entry — id, broadcast block,
 nullifiers, state — plus named deposit residuals and per-deposit-key attempt counts) — never
-portal/recipient/L1-asset (KTD3, re-derived from chain on resume). Double-execution is bounded by the
+portal/recipient/L1-asset (re-derived from chain on resume). Double-execution is bounded by the
 on-chain nullifier guard, not by client bookkeeping: two live operations for one batch can coexist, and
 the second reverts in the relayer's own profitability call. A chain reconcile still runs before
 publishing so a resume does not rebroadcast what already landed — that saves a fee, it is not what makes
@@ -989,7 +989,7 @@ logic is factored into injected, unit-tested helpers (`v4ProverRuntime`: `select
 signer by account mode, `connectFrozenTeeSigner` binds the RemoteTeeSigner to the frozen portal at the
 shared manifest enclaveUrl, `buildV4ProofMaterial` assembles the refund-proof output) that the device
 adapter composes with the real collaborators; only that composition + the native v4 bb probe are
-device-gated. Until the native v4 toolchain (U6) + that runtime land, a migrate tap fails loud with an
+device-gated. Until the native v4 toolchain + that runtime land, a migrate tap fails loud with an
 actionable message rather than no-ops. The post-migration self-heal that follows a successful exit is
 the sponsored `updateUserL2Address` op (§3.4.3).
 

@@ -857,7 +857,7 @@ deployment and only writes config from those supplied addresses.`)
   const chainId = env("OXIDE_SANDBOX_CHAIN_ID", DEFAULT_CHAIN_ID)
   const manifestPath = resolve(String(values.manifestPath))
   const registryPath = resolve(String(values.registryPath))
-  // Partial adoption (U1): point the v5 band at the v4 band's manifest to reuse its shared L1
+  // Partial adoption: point the v5 band at the v4 band's manifest to reuse its shared L1
   // contracts (token/registry/factories) and deploy only the per-generation set. Both bands then
   // share one token, so the migration's exited v4 token IS the v5 portal's underlying.
   const adoptSharedFrom = env("OXIDE_SANDBOX_ADOPT_SHARED_FROM")

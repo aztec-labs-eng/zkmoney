@@ -44,7 +44,7 @@ function register() {
 describe("escape-proof seam (register → get → buildExitProof)", () => {
   beforeEach(() => clearGenerationStacks())
 
-  it("produces a codec-valid ExitBundleResult through the fail-closed wrap (R1/R3)", async () => {
+  it("produces a codec-valid ExitBundleResult through the fail-closed wrap", async () => {
     register()
     const stack = getGenerationStack(FROZEN_VERSION)
     // buildExitProof output passes through parseExitBundleMessage — a malformed
@@ -57,7 +57,7 @@ describe("escape-proof seam (register → get → buildExitProof)", () => {
     expect(result.teeSignature).toBe("0x" + "88".repeat(65))
   })
 
-  it("resolves a stack pinned to the frozen version, not canonical (R2)", () => {
+  it("resolves a stack pinned to the frozen version, not canonical", () => {
     register()
     expect(getGenerationStack(FROZEN_VERSION).rollupVersion).toBe(FROZEN_VERSION)
   })
@@ -65,7 +65,7 @@ describe("escape-proof seam (register → get → buildExitProof)", () => {
   // The v4 realm's Fr/EthAddress types cannot cross into this tree, so a payload that
   // leaked one would fail to serialize or compare on the v5 side. Structural check rather
   // than a type assertion, since the seam is duck-typed by construction.
-  it("carries only hex and structural data across the seam (R1)", async () => {
+  it("carries only hex and structural data across the seam", async () => {
     const p = await prover.nextExitPayload!()
     expect(p).not.toBeNull()
     for (const key of ["unitKey", "target", "payoutToken", "calldata", "amount"] as const) {

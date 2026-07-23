@@ -17,7 +17,7 @@ const SHARED = {
 
 const manifest = (shared: Record<string, unknown>) => ({ schemaVersion: "2", shared })
 
-describe("extractSharedAddresses (U1)", () => {
+describe("extractSharedAddresses", () => {
   it("reads the full shared set from a v4 band manifest", () => {
     const out = extractSharedAddresses(manifest(SHARED))
     expect(out).toEqual(SHARED)
