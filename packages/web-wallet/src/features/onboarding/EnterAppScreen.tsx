@@ -1,12 +1,15 @@
-import { useMemo, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { useAztecContext } from "@obsidion/front-core"
+import { useAccountContext, useAztecContext } from "@obsidion/front-core"
+import type { ObsidionAccount } from "@obsidion/sdk"
 import { PrimaryGradientButton, TextField, Toast } from "@obsidion/web-ds"
+import { loadConfig } from "../../config/env"
 import { saveWalletIdentity } from "../identity/walletIdentity"
-import type { OnboardingGateway } from "./gateway"
-import { createOnboardingGateway } from "./realGateway"
+import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
 import { OnboardingFrame } from "./OnboardingFrame"
 import { PasskeyBenefits } from "./steps/PasskeyStep"
+
+const config = loadConfig()
 
 const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/
 
@@ -22,19 +25,18 @@ export function EnterAppScreen() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const { obsidionWallet } = useAztecContext()
-  const walletRef = useRef(obsidionWallet)
-  walletRef.current = obsidionWallet
-  const gateway: OnboardingGateway = useMemo(
-    () => createOnboardingGateway(() => walletRef.current),
-    [],
-  )
+  const { setObsidionAccount } = useAccountContext()
   const [phase, setPhase] = useState<Phase>("start")
   const [handle, setHandle] = useState(params.get("handle") ?? "")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const validHandle = HANDLE_RE.test(handle)
+  // A recovered-but-unnamed claim + its rebuilt account, threaded to the confirm step.
+  const claimRef = useRef<EnteredClaim | undefined>(undefined)
+  const accountRef = useRef<ObsidionAccount | undefined>(undefined)
 
-  const finish = (entered: { handle: string; address: string }) => {
+  const finish = (account: ObsidionAccount, entered: { handle: string; address: string }) => {
+    setObsidionAccount(account)
     saveWalletIdentity({ ...entered, claimedAt: Date.now() })
     navigate("/")
   }
@@ -53,14 +55,23 @@ export function EnterAppScreen() {
 
   const enter = () =>
     run(async () => {
-      const result = await gateway.enterWithPasskey(validHandle ? handle : undefined)
-      if (result.entered) finish(result)
-      else setPhase(result.reason === "unclaimed" ? "unclaimed" : "confirm")
+      if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
+      const result = await enterWithPasskey(obsidionWallet, config, validHandle ? handle : undefined)
+      if (result.entered) {
+        finish(result.account, { handle: result.handle, address: result.address })
+      } else if (result.reason === "confirm") {
+        claimRef.current = result.entered_claim
+        accountRef.current = result.account
+        setPhase("confirm")
+      } else {
+        setPhase("unclaimed")
+      }
     })
 
   const confirm = () =>
     run(async () => {
-      finish(await gateway.confirmTag(handle))
+      if (!claimRef.current || !accountRef.current) throw new Error("assert the passkey first")
+      finish(accountRef.current, confirmTag(claimRef.current, handle))
     })
 
   return (

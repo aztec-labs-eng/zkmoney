@@ -1,15 +1,27 @@
-import { useMemo, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import { useAztecContext } from "@obsidion/front-core"
+import { useAccountContext, useAztecContext } from "@obsidion/front-core"
+import { AUTH_TYPE } from "@obsidion/sdk"
 import { Toast } from "@obsidion/web-ds"
+import { loadConfig } from "../../config/env"
 import { saveWalletIdentity } from "../identity/walletIdentity"
-import type { FpcStage, OnboardingGateway } from "./gateway"
-import { createOnboardingGateway } from "./realGateway"
+import {
+  claimTag,
+  collectOnboardingKeys,
+  connectFpc,
+  getClaimStatus,
+  reusePasskeyAccount,
+  signInWithX,
+  type FpcStage,
+  type OnboardingKeys,
+} from "./oxideOnboarding"
 import { ConnectStep } from "./steps/ConnectStep"
 import { EmailStep } from "./steps/EmailStep"
 import { LandingStep } from "./steps/LandingStep"
 import { NoReservationStep } from "./steps/NoReservationStep"
 import { PasskeyStep } from "./steps/PasskeyStep"
+
+const config = loadConfig()
 
 type Step = "landing" | "no-reservation" | "passkey" | "email" | "connect"
 
@@ -24,12 +36,7 @@ export function OnboardingScreen() {
   const { handle: routeHandle } = useParams()
   const navigate = useNavigate()
   const { obsidionWallet } = useAztecContext()
-  const walletRef = useRef(obsidionWallet)
-  walletRef.current = obsidionWallet
-  const gateway: OnboardingGateway = useMemo(
-    () => createOnboardingGateway(() => walletRef.current),
-    [],
-  )
+  const { createAccount, setObsidionAccount } = useAccountContext()
 
   const [step, setStep] = useState<Step>("landing")
   const [handle, setHandle] = useState(routeHandle ?? "")
@@ -37,6 +44,10 @@ export function OnboardingScreen() {
   const [fpcStage, setFpcStage] = useState<FpcStage>()
   const [error, setError] = useState<string>()
   const addressRef = useRef<string | undefined>(undefined)
+  // The claim/FPC steps run after the account exists — thread the derived key
+  // material + the account-service claim between them.
+  const keysRef = useRef<OnboardingKeys | undefined>(undefined)
+  const claimRef = useRef<Awaited<ReturnType<typeof claimTag>> | undefined>(undefined)
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true)
@@ -52,9 +63,9 @@ export function OnboardingScreen() {
 
   const signIn = (chosenHandle: string) =>
     run(async () => {
-      const session = await gateway.signInWithX(chosenHandle)
+      const session = signInWithX(chosenHandle)
       setHandle(session.handle)
-      const status = await gateway.getClaimStatus(session.handle)
+      const status = await getClaimStatus(session.handle, config)
       if (status === "none") setStep("no-reservation")
       else if (status === "claimed") navigate(`/enter?handle=${encodeURIComponent(session.handle)}`)
       else setStep("passkey")
@@ -62,23 +73,35 @@ export function OnboardingScreen() {
 
   const createAndClaim = () =>
     run(async () => {
-      const { address } = await gateway.createPasskeyAccount(handle)
-      addressRef.current = address
-      await gateway.claimTag(handle)
+      // Fresh passkey account — same front-core path as mobile.
+      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
+      const keys = await collectOnboardingKeys(account)
+      keysRef.current = keys
+      addressRef.current = account.getAddress().toString()
+      claimRef.current = await claimTag(handle, keys, config)
       setStep("email")
     })
 
   const reuseAndClaim = () =>
     run(async () => {
-      const { address } = await gateway.reusePasskeyAccount()
-      addressRef.current = address
-      await gateway.claimTag(handle)
+      if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
+      const keys = await reusePasskeyAccount(obsidionWallet)
+      setObsidionAccount(keys.account)
+      keysRef.current = keys
+      addressRef.current = keys.account.getAddress().toString()
+      claimRef.current = await claimTag(handle, keys, config)
       setStep("email")
     })
 
   const finishOnboarding = async () => {
+    if (!obsidionWallet || !keysRef.current || !claimRef.current) {
+      throw new Error("onboarding state lost — start again")
+    }
     setStep("connect")
-    await gateway.connectFpc(handle, setFpcStage)
+    await connectFpc(
+      { wallet: obsidionWallet, handle, keys: keysRef.current, claim: claimRef.current, config },
+      setFpcStage,
+    )
     // The identity record is what lets the wallet routes through (App.tsx gate).
     saveWalletIdentity({ handle, address: addressRef.current!, claimedAt: Date.now() })
     navigate("/")
@@ -104,11 +127,9 @@ export function OnboardingScreen() {
         <EmailStep
           handle={handle}
           busy={busy}
-          onSubmit={(email) =>
-            run(async () => {
-              await gateway.submitEmail(email)
-              await finishOnboarding()
-            })
+          onSubmit={() =>
+            // Email capture rides the waitlist backend — not wired on sandbox.
+            run(finishOnboarding)
           }
           onSkip={() => run(finishOnboarding)}
         />

@@ -1,4 +1,4 @@
-import type { FpcStage } from "../gateway"
+import type { FpcStage } from "../oxideOnboarding"
 import { OnboardingFrame } from "../OnboardingFrame"
 import { StageProgress } from "../../../ui/StageProgress"
 

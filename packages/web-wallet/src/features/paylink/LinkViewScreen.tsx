@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { useAztecContext } from "@obsidion/front-core"
+import {
+  useAccountContext,
+  useAssetContext,
+  useAztecContext,
+  useContractServiceContext,
+} from "@obsidion/front-core"
 import {
   Card,
   DoubleCheckIcon,
@@ -10,8 +15,14 @@ import {
   StatusBadge,
   Toast,
 } from "@obsidion/web-ds"
-import type { CreateStage, PaymentLink, PaylinkGateway } from "./gateway"
-import { createPaylinkGateway } from "./realGateway"
+import type { CreateStage, PaymentLink } from "./types"
+import {
+  claimSponsoredLink,
+  decodeLink,
+  viewLink,
+  type SponsoredPaylinkDeps,
+} from "./sponsoredPaylink"
+import { loadConfig } from "../../config/env"
 import { StageProgress } from "../../ui/StageProgress"
 
 const CLAIM_STAGES: { key: CreateStage; label: string }[] = [
@@ -26,9 +37,24 @@ export function LinkViewScreen() {
   const navigate = useNavigate()
   const location = useLocation()
   const { obsidionWallet } = useAztecContext()
-  const walletRef = useRef(obsidionWallet)
-  walletRef.current = obsidionWallet
-  const gateway: PaylinkGateway = useMemo(() => createPaylinkGateway(() => walletRef.current), [])
+  const { obsidionAccount } = useAccountContext()
+  const { tokenService, teeSigner } = useAssetContext()
+  const { contractService } = useContractServiceContext()
+
+  const deps: SponsoredPaylinkDeps | undefined = useMemo(
+    () =>
+      obsidionWallet && obsidionAccount && tokenService && teeSigner && contractService
+        ? {
+            wallet: obsidionWallet,
+            account: obsidionAccount,
+            tokenService,
+            contractService,
+            teeSigner,
+            config: loadConfig(),
+          }
+        : undefined,
+    [obsidionWallet, obsidionAccount, tokenService, teeSigner, contractService],
+  )
 
   const fragment = location.hash.replace(/^#/, "")
   const [link, setLink] = useState<PaymentLink | null>()
@@ -42,20 +68,33 @@ export function LinkViewScreen() {
       return
     }
     let cancelled = false
-    gateway
-      .view(fragment)
-      .then((l) => !cancelled && setLink(l))
-      .catch(() => !cancelled && setLink(null))
+    // Show the amount immediately from the fragment; refine the on-chain status
+    // once the wallet is ready (a not-yet-onboarded visitor still sees the link).
+    try {
+      setLink(decodeLink(fragment))
+    } catch {
+      setLink(null)
+      return
+    }
+    if (deps) {
+      viewLink(deps, fragment)
+        .then((l) => !cancelled && setLink(l))
+        .catch(() => {})
+    }
     return () => {
       cancelled = true
     }
-  }, [gateway, fragment])
+  }, [deps, fragment])
 
   const claim = async () => {
+    if (!deps) {
+      setError("Enter with your passkey before claiming this link")
+      return
+    }
     setPhase("claiming")
     setError(undefined)
     try {
-      await gateway.claim(fragment, setStage)
+      await claimSponsoredLink(deps, fragment, setStage)
       setPhase("claimed")
       setLink((l) => (l ? { ...l, status: "claimed" } : l))
     } catch (e) {
