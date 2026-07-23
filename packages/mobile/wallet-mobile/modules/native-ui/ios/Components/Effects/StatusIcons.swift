@@ -23,19 +23,21 @@ struct RotatingSpinnerIcon: View {
     var color: Color = AppTheme.secondaryText
     var period: Double = 1.4
 
-    @State private var rotate = false
-
     var body: some View {
         // Open-arc loading ring (Figma): a circle with ~20% trimmed away so the
-        // gap reads as "spinning". Replaces the old SF-Symbol two-arrow glyph so
-        // the cancel-window spinner matches the chat-pending spinner exactly.
-        Circle()
-            .trim(from: 0, to: 0.8)
-            .stroke(color, style: StrokeStyle(lineWidth: max(1.5, size * 0.12), lineCap: .round))
-            .frame(width: size, height: size)
-            .rotationEffect(.degrees(rotate ? 360 : 0))
-            .animation(.linear(duration: period).repeatForever(autoreverses: false), value: rotate)
-            .onAppear { rotate = true }
+        // gap reads as "spinning". Rotation is derived from wall-clock time via
+        // TimelineView rather than a `repeatForever` state animation — the latter
+        // leaks into the surrounding layout, so when hosted in an animating sheet
+        // the icon bobs up and down along the Y axis instead of only spinning.
+        TimelineView(.animation) { context in
+            let angle = context.date.timeIntervalSinceReferenceDate
+                .truncatingRemainder(dividingBy: period) / period * 360
+            Circle()
+                .trim(from: 0, to: 0.8)
+                .stroke(color, style: StrokeStyle(lineWidth: max(1.5, size * 0.12), lineCap: .round))
+                .frame(width: size, height: size)
+                .rotationEffect(.degrees(angle))
+        }
     }
 }
 

@@ -60,6 +60,18 @@ describe("upsertDepositL1WalletContact", () => {
     })
   })
 
+  it("strips the emoji from Rainbow's WalletConnect peer name", async () => {
+    await upsertDepositL1WalletContact({
+      address: "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01",
+      walletName: "🌈 Rainbow",
+      lastUsedAt: 1234,
+    })
+
+    expect(mockUpsertL1WalletContact).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Rainbow", walletName: "Rainbow", provider: "rainbow" }),
+    )
+  })
+
   it("ignores unknown or placeholder addresses", async () => {
     await upsertDepositL1WalletContact({
       address: "unknown",

@@ -9,9 +9,8 @@ import { sepolia } from "viem/chains"
 // static proxy to the relayer.
 // ---------------------------------------------------------------------------
 
-const { loadTeeSignerMock, loadSandboxTeeSignerMock, oxideClientHolder } = vi.hoisted(() => ({
+const { loadTeeSignerMock, oxideClientHolder } = vi.hoisted(() => ({
   loadTeeSignerMock: vi.fn(),
-  loadSandboxTeeSignerMock: vi.fn(),
   // Swappable so a test can simulate "no manifest for this environment".
   oxideClientHolder: { current: null as any },
 }))
@@ -24,14 +23,10 @@ vi.mock("@obsidion/sdk", async () => {
       getInstance: () => ({ getOxideClient: () => oxideClientHolder.current }),
     },
     loadTeeSigner: loadTeeSignerMock,
-    loadSandboxTeeSigner: loadSandboxTeeSignerMock,
   }
 })
 
-import {
-  createOxideTeeSignerSource,
-  createSandboxTeeSignerSource,
-} from "../../src/tee/teeSignerSource"
+import { createOxideTeeSignerSource } from "../../src/tee/teeSignerSource"
 
 const FAKE_PORTAL = "0x10c20f5ec11aa51de97edd0cfb01bfcb11e8fbf3"
 const FAKE_ENCLAVE_URL = "http://enclave/rpc"
@@ -150,31 +145,5 @@ describe("createOxideTeeSignerSource", () => {
       FAKE_PORTAL,
       expect.any(Object),
     )
-  })
-})
-
-describe("createSandboxTeeSignerSource", () => {
-  beforeEach(() => vi.clearAllMocks())
-  afterEach(() => vi.restoreAllMocks())
-
-  it("loads the signer from the relayer with the provided headers", async () => {
-    loadSandboxTeeSignerMock.mockResolvedValueOnce(FAKE_SIGNER)
-    const source = createSandboxTeeSignerSource({
-      relayerUrl: "http://relayer",
-      headers: { "X-Obsidion-Client": "dev-secret" },
-    })
-
-    const signer = await source.load()
-
-    expect(signer).toBe(FAKE_SIGNER)
-    expect(loadSandboxTeeSignerMock).toHaveBeenCalledWith("http://relayer", {
-      headers: { "X-Obsidion-Client": "dev-secret" },
-    })
-  })
-
-  it("is static — exposes no subscribe/refresh", () => {
-    const source = createSandboxTeeSignerSource({ relayerUrl: "http://relayer" })
-    expect(source.subscribe).toBeUndefined()
-    expect(source.refresh).toBeUndefined()
   })
 })

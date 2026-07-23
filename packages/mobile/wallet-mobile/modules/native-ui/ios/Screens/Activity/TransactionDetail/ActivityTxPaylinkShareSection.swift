@@ -88,11 +88,11 @@ struct ActivityTxPaylinkShareSection: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Default") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         ActivityTxPaylinkShareSection(
-            claimURL: "honktheg00se.zk.money/",
+            claimURL: "paylink.zk.money/claim#TqJhPA29zWKU5",
             claimURLSuffix: "(...)",
             onCopy: { print("copy") },
             onShare: { print("share") }

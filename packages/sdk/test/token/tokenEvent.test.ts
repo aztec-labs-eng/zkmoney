@@ -1,21 +1,25 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import type { BaseAccount } from "@aztec/aztec.js/account"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { Fr } from "@aztec/aztec.js/fields"
+import { BlockNumber } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 
-import { TokenService, type TokenTransferEventMessage } from "../../src/index.js"
+import {
+  AssertedTokenContract,
+  TokenService,
+  type TransferEvent,
+} from "../../src/index.js"
+import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 
-describe("TokenService transfer events", () => {
-  let node: AztecNode
+describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => {
+  let wallet: ObsidionWalletTest
   let alice: BaseAccount
   let bob: BaseAccount
   /**
-   * Same instance that called `deployToken` — keeps `tokenInfo.decimals` aligned with the chain
-   * (a fresh `TokenService.create(..., addr)` would fall back to static USDC decimals).
+   * Same instance that called `deployToken` - keeps `tokenInfo.decimals`
+   * aligned with the chain.
    */
   let tokenService: TokenService
   let resolveSpendMetadata: SpendMetadataResolver
@@ -25,54 +29,81 @@ describe("TokenService transfer events", () => {
 
   beforeAll(async () => {
     const sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "500" })
-    node = sandbox.node
+    wallet = sandbox.wallet
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
     alice = sandbox.accounts[0]!
     bob = sandbox.accounts[1]!
   }, TIMEOUT)
 
+  const sendTransfer = async () => {
+    const transfer = await tokenService.sendToken(bob.getAddress(), transferHuman, {
+      userAccount: alice,
+      resolveSpendMetadata,
+    })
+    const result = await transfer.txPromise
+    if (result.receipt.blockNumber === undefined) {
+      throw new Error("expected mined transfer to have a block number")
+    }
+    return {
+      txHash: TxHash.fromString(result.txHash),
+      blockNumber: Number(result.receipt.blockNumber),
+      result,
+    }
+  }
+
   const verifyClaims = (
-    message: TokenTransferEventMessage,
-    overrides: Partial<Parameters<TokenService["consumeTransferEventAndVerifyClaims"]>[1]> = {},
-  ) => {
-    return tokenService.consumeTransferEventAndVerifyClaims(message, {
+    base: { txHash: TxHash; blockNumber: number },
+    overrides: Partial<Parameters<TokenService["verifyTransferClaims"]>[0]> = {},
+  ) =>
+    tokenService.verifyTransferClaims({
       sender: alice.getAddress(),
       recipient: bob.getAddress(),
       amount: transferHuman,
-      blockNumber: message.blockNumber,
+      blockNumber: base.blockNumber,
+      txHash: base.txHash,
       recipientAccount: bob,
       ...overrides,
     })
-  }
 
   it(
-    "returns an offchain transfer event message and verifies matching claims",
+    "verifier returns ok:true with decoded on-chain event after PXE sync",
     async () => {
       const transferRaw = await tokenService.parseAmount(transferHuman)
-
       const aliceBalanceBefore = await tokenService.getBalance(alice)
       const bobBalanceBefore = await tokenService.getBalance(bob)
 
-      const transfer = await tokenService.sendToken(bob.getAddress(), transferHuman, {
-        userAccount: alice,
-        resolveSpendMetadata,
-      })
-      const result = await transfer.txPromise
+      const { txHash, blockNumber, result: sendResult } = await sendTransfer()
+      expect("transferEventMessage" in sendResult).toBe(false)
 
-      expect(result.transferEventMessage).toBeDefined()
-      const message = result.transferEventMessage!
-      expect(message.ciphertext.length).toBeGreaterThan(0)
-      expect(message.recipient).toStrictEqual(bob.getAddress())
-      expect(message.contractAddress).toStrictEqual(tokenService.tokenAddress)
-      expect(message.anchorBlockTimestamp).toBeTypeOf("bigint")
-      expect(message.blockNumber).toBeTypeOf("number")
+      const result = await verifyClaims({ txHash, blockNumber })
+      expect(result.ok).toBe(true)
+      if (!result.ok) throw new Error("unreachable")
+      // Decoded on-chain values - not echoed from claims.
+      expect(result.event.from.toString()).toBe(alice.getAddress().toString())
+      expect(result.event.to.toString()).toBe(bob.getAddress().toString())
+      expect(result.event.amount).toBe(transferRaw)
+      expect(result.event.blockNumber).toBe(blockNumber)
 
-      await expect(verifyClaims(message)).resolves.toBe(true)
+      // Also confirm directly via getPrivateEvents that exactly one matching
+      // event landed in Bob's scope. This is the property that
+      // verifyTransferClaims wraps, and asserting it independently guards
+      // against the verifier returning `true` for the wrong reason.
+      const events = await wallet.getPrivateEvents<TransferEvent>(
+        AssertedTokenContract.events.TransferEvent,
+        {
+          contractAddress: tokenService.tokenAddress,
+          txHash,
+          fromBlock: BlockNumber(blockNumber),
+          toBlock: BlockNumber(blockNumber + 1),
+          scopes: [bob.getAddress()],
+        },
+      )
+      expect(events.length).toBeGreaterThanOrEqual(1)
+      expect(events.some(({ event }) => BigInt(event.amount) === transferRaw)).toBe(true)
 
       const aliceBalanceAfter = await tokenService.getBalance(alice)
       const bobBalanceAfter = await tokenService.getBalance(bob)
-
       expect(aliceBalanceAfter).toBe(aliceBalanceBefore - transferRaw)
       expect(bobBalanceAfter).toBe(bobBalanceBefore + transferRaw)
     },
@@ -80,97 +111,35 @@ describe("TokenService transfer events", () => {
   )
 
   it(
-    "returns false when the message claims do not match the consumed event",
+    "verifier returns ok:false reason='mismatch' when claims do not match the on-chain event",
     async () => {
-      const transfer = await tokenService.sendToken(bob.getAddress(), transferHuman, {
-        userAccount: alice,
-        resolveSpendMetadata,
-      })
-      const result = await transfer.txPromise
-      const message = result.transferEventMessage!
+      const base = await sendTransfer()
 
-      await expect(verifyClaims(message, { sender: bob.getAddress() })).resolves.toBe(false)
-      await expect(verifyClaims(message, { recipient: alice.getAddress() })).resolves.toBe(false)
-      await expect(verifyClaims(message, { amount: "10" })).resolves.toBe(false)
+      const senderMismatch = await verifyClaims(base, { sender: bob.getAddress() })
+      expect(senderMismatch).toEqual({ ok: false, reason: "mismatch" })
+
+      const recipientMismatch = await verifyClaims(base, { recipient: alice.getAddress() })
+      // Mismatched recipient causes the scoped query to return empty (no event
+      // for that recipient scope), which is "not-yet-available" rather than
+      // "mismatch" - the verifier cannot tell the difference between "wrong
+      // recipient" and "we just haven't seen the event yet". Either outcome
+      // is a safe non-ok result; the receiver pipeline treats both as
+      // non-acceptance.
+      expect(recipientMismatch.ok).toBe(false)
+
+      const amountMismatch = await verifyClaims(base, { amount: "10" })
+      expect(amountMismatch).toEqual({ ok: false, reason: "mismatch" })
     },
     TIMEOUT,
   )
 
   it(
-    "treats the message blockNumber as a scan hint, not a strict claim",
+    "treats the claim blockNumber as a scan hint, not a strict claim",
     async () => {
-      const transfer = await tokenService.sendToken(bob.getAddress(), transferHuman, {
-        userAccount: alice,
-        resolveSpendMetadata,
-      })
-      const result = await transfer.txPromise
-      const message = {
-        ...result.transferEventMessage!,
-        blockNumber: result.transferEventMessage!.blockNumber - 1,
-      }
+      const base = await sendTransfer()
 
-      await expect(
-        verifyClaims(message, { blockNumber: result.transferEventMessage!.blockNumber }),
-      ).resolves.toBe(true)
-    },
-    TIMEOUT,
-  )
-
-  it(
-    "the offchain event commitment is anchored as an on-chain nullifier",
-    async () => {
-      const transfer = await tokenService.sendToken(bob.getAddress(), transferHuman, {
-        userAccount: alice,
-        resolveSpendMetadata,
-      })
-      const result = await transfer.txPromise
-      const message = result.transferEventMessage!
-
-      const txEffect = await node.getTxEffect(TxHash.fromString(result.txHash))
-      expect(txEffect).toBeDefined()
-      const nullifiers = txEffect!.data.nullifiers
-
-      // (2) Intercept PXE's `findIndex` lookup on `txEffect.data.nullifiers` so we can read
-      //     out the *exact siloed event commitment* PXE computed internally.
-      //
-      //     `EventService.validateAndStoreEvent` runs:
-      //         const siloedEventCommitment = await siloNullifier(contractAddress, eventCommitment)
-      //         const eventIndexInTx = txEffect.data.nullifiers.findIndex(
-      //             n => n.equals(siloedEventCommitment),
-      //         )
-      //     We can't easily intercept the `siloNullifier` call across pnpm-isolated module
-      //     graphs, but we control the `AztecNode` instance PXE uses (same `node` we got from
-      //     setupTest). So we wrap `node.getTxEffect` to patch every returned nullifier Fr's
-      //     `.equals` method with a recorder. When PXE calls `findIndex`, every comparison
-      //     records the argument — which is PXE's computed siloed commitment.
-      const capturedComparisons: Fr[] = []
-      const originalGetTxEffect = node.getTxEffect.bind(node)
-      node.getTxEffect = async (txHash: TxHash) => {
-        const eff = await originalGetTxEffect(txHash)
-        if (eff) {
-          for (const fr of eff.data.nullifiers) {
-            const originalEquals = fr.equals.bind(fr)
-            fr.equals = (other: Fr) => {
-              capturedComparisons.push(other)
-              return originalEquals(other)
-            }
-          }
-        }
-        return eff
-      }
-
-      try {
-        await expect(verifyClaims(message)).resolves.toBe(true)
-      } finally {
-        node.getTxEffect = originalGetTxEffect
-      }
-
-      const uniqueCaptured = Array.from(
-        new Map(capturedComparisons.map((fr) => [fr.toString(), fr])).values(),
-      )
-      const nullifierBigInts = new Set(nullifiers.map((n) => n.toBigInt()))
-      const matches = uniqueCaptured.filter((fr) => nullifierBigInts.has(fr.toBigInt()))
-      expect(matches.length).toBeGreaterThanOrEqual(1)
+      const result = await verifyClaims(base, { blockNumber: base.blockNumber - 1 })
+      expect(result.ok).toBe(true)
     },
     TIMEOUT,
   )

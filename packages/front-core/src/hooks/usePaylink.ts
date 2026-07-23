@@ -6,10 +6,13 @@ import {
   ContractService,
   PaylinkParams,
   DEFAULT_CONTRACTS,
+  Network,
+  tokenDecimalsForNetwork,
   SubmittedPendingRecordPersistError,
   isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams, ClaimInput, ContractName } from "@obsidion/sdk"
+import { reconcilePostSubmitFailure } from "./reconcilePostSubmitFailure"
 import {
   TxLifecycleService,
   TransactionStorage,
@@ -24,6 +27,8 @@ import { Asset, PaylinkTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
+import { parseEscrowAmount } from "../utils/escrowAmount"
+import { logger } from "src/utils/logger"
 
 export interface PaylinkResult {
   success: boolean
@@ -33,12 +38,12 @@ export interface PaylinkResult {
   queueId?: string
   paylinkParams?: PaylinkParams
   /**
-   * Typed flag for the `SubmittedPendingRecordPersistError` path. The
-   * deploy tx is on-chain
-   * but the wallet's local pending-record persist failed, so callers MUST
-   * treat this as a non-retryable submitted state — re-tapping Send would
-   * escrow funds a second time. Distinct from `success: false` with a
-   * generic error string.
+   * Typed flag for any POST-SUBMIT create failure — the
+   * `SubmittedPendingRecordPersistError` pending-record path OR a later
+   * patch/link-generation step that throws after the deploy tx is on-chain.
+   * Callers MUST treat it as a non-retryable submitted state (re-tapping
+   * would double-escrow). Distinct from `success: false` with a generic
+   * error string (pre-submit).
    */
   submittedTrackingFailed?: boolean
 }
@@ -62,7 +67,7 @@ export interface PaylinkRefundResult {
  * For direct paylinks, no identity verification or registry is needed.
  */
 export const usePaylink = () => {
-  const { obsidionWallet } = useAztecContext()
+  const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService, teeSigner, assets } = useAssetContext()
   const paylinkRegistry = useOidcKeyRegistryContext()
@@ -88,7 +93,7 @@ export const usePaylink = () => {
         await new Promise((resolve) => setTimeout(resolve, 100))
         setPaylinkService(service)
       } catch (error) {
-        console.error("Error initializing PaylinkService:", error)
+        logger.error("Error initializing PaylinkService:", error)
       }
     }
 
@@ -131,7 +136,7 @@ export const usePaylink = () => {
           },
         )
       } catch (error) {
-        console.error("[usePaylink] Error marking transaction as claimed:", error)
+        logger.error("[usePaylink] Error marking transaction as claimed:", error)
         return false
       }
     },
@@ -150,7 +155,7 @@ export const usePaylink = () => {
           },
         )
       } catch (error) {
-        console.error("[usePaylink] Error marking transaction as refunded:", error)
+        logger.error("[usePaylink] Error marking transaction as refunded:", error)
         return false
       }
     },
@@ -191,6 +196,21 @@ export const usePaylink = () => {
          * terminalize via this callback.
          */
         onPreDispatchAbortTerminalized?: () => void
+        /**
+         * Lazy-start: forwarded into `createPaylinkContract` → `wallet.sendTx`
+         * so the UI can block sign/prove/submit until the user confirms. The
+         * speculative (lazy) caller passes ONLY this (no `isCancelled`) and
+         * owns the single CANCELLED write via `onRowPersisted` + its own
+         * idempotent teardown. Undefined for the eager path.
+         */
+        confirmGate?: Promise<unknown>
+        /**
+         * Lazy-start: fired synchronously immediately after the pre-submit
+         * synth row is persisted, so a speculative caller can anchor its
+         * cancel-ownership on the row-persist boundary (the row exists before
+         * the run parks on `confirmGate`).
+         */
+        onRowPersisted?: () => void
       },
       /**
        * Explicit claim-window length in seconds.
@@ -205,6 +225,14 @@ export const usePaylink = () => {
       const { queueId, operationId } = ids
       setCurrentQueueId(queueId)
 
+      // Submit-boundary tracking. `submitted` flips true only once
+      // `createPaylinkContract` has returned a txHash (the deploy tx is
+      // on-chain). The generic catch reads it to tell a POST-submit failure (a
+      // later patch/link-generation step throwing) apart from a true pre-submit
+      // failure — declared outside `try` so the catch can see it.
+      let submitted = false
+      let submittedTxHash: string | undefined
+
       try {
         const hash = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect, "")
 
@@ -216,7 +244,10 @@ export const usePaylink = () => {
           expirySecondsOverride > 0
         const untilClaimable =
           nowSeconds + BigInt(useOverride ? expirySecondsOverride : expirationDays * 86400)
-        const amountBigInt = BigInt(Math.round(parseFloat(amount) * 10 ** selectedAsset.decimals))
+        const { atomic: amountBigInt, human: amountHuman } = parseEscrowAmount(
+          amount,
+          selectedAsset.decimals,
+        )
 
         const initParams: PaylinkInitParams = {
           amount: amountBigInt,
@@ -231,7 +262,7 @@ export const usePaylink = () => {
           name: selectedAsset.name,
           address: selectedAsset.address,
           logo: selectedAsset.logo,
-          amount: parseFloat(amount),
+          amount: amountHuman,
           decimals: selectedAsset.decimals,
           price: selectedAsset.price || 0,
           hasUnknownAmount: false,
@@ -244,6 +275,10 @@ export const usePaylink = () => {
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
           tokenAddress: selectedAsset.address,
         })
+        // Lazy-start: the synth row now exists — let a speculative caller
+        // anchor its cancel-ownership on this boundary (fires before the run
+        // parks on `confirmGate` inside `createPaylinkContract`).
+        opts?.onRowPersisted?.()
 
         // Pre-dispatch isCancelled gate (immediate-cancel-dismiss).
         // Closes the front-core-side pre-`createPaylinkContract`
@@ -268,11 +303,16 @@ export const usePaylink = () => {
           {
             operationId,
             ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
+            ...(opts?.confirmGate !== undefined ? { confirmGate: opts.confirmGate } : {}),
             resolveSpendMetadata,
           },
         )
 
         const txHash = paylinkParams.txHash
+        // On-chain submit boundary crossed: anything that throws below has a
+        // submitted deploy tx behind it (see the generic catch).
+        submitted = true
+        submittedTxHash = txHash
 
         // Patch txHash + secret + partialAddress BEFORE generatePaymentLink.
         // If link generation/storage throws
@@ -326,7 +366,7 @@ export const usePaylink = () => {
               "Cancelled by user before submit",
             )
           } catch (terminalizeErr) {
-            console.warn(
+            logger.warn(
               "[usePaylink] completeTransaction CANCELLED failed after pre-dispatch abort:",
               terminalizeErr,
             )
@@ -369,14 +409,14 @@ export const usePaylink = () => {
         // to "amount" with a retry affordance would risk a second escrow
         // for the same paylink.
         if (error instanceof SubmittedPendingRecordPersistError) {
-          console.error(
+          logger.error(
             "[usePaylink] paylink-deploy submitted but pending-record persist failed:",
             error.message,
           )
           try {
             await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
-            console.error(
+            logger.error(
               "[usePaylink] patchTxHashForQueue failed in persist-error path:",
               patchErr,
             )
@@ -389,7 +429,20 @@ export const usePaylink = () => {
             submittedTrackingFailed: true,
           }
         }
-        console.error("Failed to create direct paylink:", error)
+        // Post-submit failure (deploy tx on-chain, a later step threw): generalize
+        // the `SubmittedPendingRecordPersistError` path above — leave the row for
+        // reconciliation and flag `submittedTrackingFailed`. See
+        // `reconcilePostSubmitFailure`.
+        if (submitted) {
+          return await reconcilePostSubmitFailure(
+            txLifecycleService,
+            queueId,
+            submittedTxHash,
+            error,
+            "[usePaylink]",
+          )
+        }
+        logger.error("Failed to create direct paylink:", error)
         txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
@@ -443,20 +496,20 @@ export const usePaylink = () => {
       setCurrentQueueId(queueId)
 
       try {
-        // Alpha-USDC: resolve token for the synth row from assets. Falls back
-        // to a minimal placeholder if assets aren't loaded yet (the row's
-        // token field is presentation-layer; the cancel/terminalize routing
-        // only needs the row to exist).
-        const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? 6
+        // Single-asset (BOLD): resolve token for the synth row from assets.
+        // Falls back to a minimal placeholder if assets aren't loaded yet
+        // (the row's token field is presentation-layer; the cancel/terminalize
+        // routing only needs the row to exist).
+        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
+        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
-          symbol: usdcAsset?.symbol ?? "USDC",
-          name: usdcAsset?.name ?? "USDC",
-          address: usdcAsset?.address ?? "",
-          logo: usdcAsset?.logo ?? "",
+          symbol: boldAsset?.symbol ?? "BOLD",
+          name: boldAsset?.name ?? "BOLD",
+          address: boldAsset?.address ?? "",
+          logo: boldAsset?.logo ?? "",
           amount: Number(paylinkParams.amount) / 10 ** decimals,
           decimals,
-          price: usdcAsset?.price ?? 0,
+          price: boldAsset?.price ?? 0,
           hasUnknownAmount: false,
         }
 
@@ -466,7 +519,7 @@ export const usePaylink = () => {
           flavor: "direct",
           token: usedToken,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
-          tokenAddress: usdcAsset?.address,
+          tokenAddress: boldAsset?.address,
         })
 
         // Pre-dispatch isCancelled gate (closes the pre-`reconstructPaylinkContract` race).
@@ -552,14 +605,14 @@ export const usePaylink = () => {
         // (Activity tab "view tx", future hash-probe reconciliation) can
         // match it — mirrors createDirectPaylink's persist-error path.
         if (error instanceof SubmittedPendingRecordPersistError) {
-          console.error(
+          logger.error(
             "[usePaylink] claim submitted but pending-record persist failed:",
             error.message,
           )
           try {
             await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
-            console.error(
+            logger.error(
               "[usePaylink] patchTxHashForQueue failed in claim persist-error path:",
               patchErr,
             )
@@ -572,7 +625,7 @@ export const usePaylink = () => {
           }
         }
         // Class 4: Genuine failure → existing FAILED path.
-        console.error("Failed to claim direct paylink:", error)
+        logger.error("Failed to claim direct paylink:", error)
         await txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
@@ -645,7 +698,7 @@ export const usePaylink = () => {
           return { success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE }
         }
       } catch (lookupErr) {
-        console.warn("[usePaylink] refund pre-flight row lookup failed:", lookupErr)
+        logger.warn("[usePaylink] refund pre-flight row lookup failed:", lookupErr)
       }
 
       try {
@@ -654,16 +707,16 @@ export const usePaylink = () => {
           return { success: false, error: "Tagging secret not found" }
         }
 
-        const usdcAsset = assets?.find((a) => a.symbol === "USDC")
-        const decimals = usdcAsset?.decimals ?? 6
+        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
+        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
-          symbol: usdcAsset?.symbol ?? "USDC",
-          name: usdcAsset?.name ?? "USDC",
-          address: usdcAsset?.address ?? "",
-          logo: usdcAsset?.logo ?? "",
+          symbol: boldAsset?.symbol ?? "BOLD",
+          name: boldAsset?.name ?? "BOLD",
+          address: boldAsset?.address ?? "",
+          logo: boldAsset?.logo ?? "",
           amount: Number(paylinkParams.amount) / 10 ** decimals,
           decimals,
-          price: usdcAsset?.price ?? 0,
+          price: boldAsset?.price ?? 0,
           hasUnknownAmount: false,
         }
 
@@ -673,7 +726,7 @@ export const usePaylink = () => {
           flavor: "direct",
           token: usedToken,
           obsidionAccountAddress: accountStr,
-          tokenAddress: usdcAsset?.address,
+          tokenAddress: boldAsset?.address,
         })
 
         if (opts.isCancelled?.()) {
@@ -738,14 +791,14 @@ export const usePaylink = () => {
           return { success: false, error: "AbortError", queueId }
         }
         if (error instanceof SubmittedPendingRecordPersistError) {
-          console.error(
+          logger.error(
             "[usePaylink] refund submitted but pending-record persist failed:",
             error.message,
           )
           try {
             await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
-            console.error(
+            logger.error(
               "[usePaylink] patchTxHashForQueue failed in refund persist-error path:",
               patchErr,
             )
@@ -770,7 +823,7 @@ export const usePaylink = () => {
           )
           return { success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE, queueId }
         }
-        console.error("Failed to refund paylink:", error)
+        logger.error("Failed to refund paylink:", error)
         await txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
@@ -799,7 +852,7 @@ export const usePaylink = () => {
   const generatePaymentLink = useCallback(
     async (params: PaylinkParams): Promise<string> => {
       if (!paylinkService) {
-        console.error("Payment service not initialized")
+        logger.error("Payment service not initialized")
         return ""
       }
       return paylinkService.generatePaymentLink(params)

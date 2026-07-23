@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ActivityTopNav: View {
     var title: String = "Activity"
+    var showBack: Bool = true
     var onBack: () -> Void = {}
     var onFilter: () -> Void = {}
 
@@ -9,7 +10,9 @@ struct ActivityTopNav: View {
         TopNavBar(
             title: title,
             leading: {
-                TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: onBack)
+                if showBack {
+                    TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: onBack)
+                }
             },
             trailing: {
                 // Filter button intentionally hidden — no filter UI is wired up yet.
@@ -22,7 +25,7 @@ struct ActivityTopNav: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Default") {
     ZStack(alignment: .top) {
         AppTheme.backgroundGradient.ignoresSafeArea()
         ActivityTopNav(

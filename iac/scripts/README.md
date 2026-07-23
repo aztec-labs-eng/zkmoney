@@ -73,16 +73,58 @@ KMS doesn't give you an EOA; it gives you a keypair. The address is just
 
 ### Usage
 
-```sh
-# bridge-relayer L1 EOA
-node iac/scripts/kms-eoa-address.mjs \
-  $(terraform -chdir=iac/envs/staging output -raw bridge_relayer_l1_eoa_key_arn)
-
-# ens-gateway CCIP-Read signer
-node iac/scripts/kms-eoa-address.mjs \
-  $(terraform -chdir=iac/envs/staging output -raw ens_gateway_signing_key_arn)
-```
+This was used for the retired bridge-relayer L1 EOA and ens-gateway CCIP-Read signer. Keep the helper for historical key audits; no live service in this branch should require those outputs.
 
 Prints the 0x-prefixed Ethereum address to stdout. Requires `aws` CLI on PATH and standard AWS
 credential resolution (profile / env / SSO / IMDS). Imports `keccak256` from `viem` (already in the
 workspace).
+
+## kms-eth.mjs
+
+Library, not a CLI. Turns a `kms-signing-key` into a viem account: signs the tx digest via
+`aws kms sign`, parses the DER signature, normalizes s per EIP-2, and recovers `yParity` by matching
+the derived address. Exports `createKmsAccount`, `deriveKmsAddress`, `resolveRegion`. Used by
+`kms-eoa-send.mjs`; import it if you need a KMS-backed account elsewhere.
+
+Handles: legacy / EIP-2930 / EIP-1559 transactions, EIP-4844 blob txs (signs the body without
+sidecars), EIP-7702 authorizations (`signAuthorization`), and EIP-191 / EIP-712 message signing.
+`aws kms sign` calls retry with exponential backoff on throttling and transient KMS faults;
+non-retryable errors (AccessDenied, KMSInvalidState) fail fast.
+
+## kms-eoa-send.mjs
+
+End-to-end signing test: send ETH from a KMS-backed EOA on **Sepolia**. Proves the key can sign and
+broadcast a real transaction.
+
+```sh
+# AWS-generated key (usable right after apply)
+SEPOLIA_RPC_URL=https://… \
+node iac/scripts/kms-eoa-send.mjs \
+  "$(terraform -chdir=iac/envs/prod output -raw eoa_key_arn)" 0xRecipient 0.001
+
+# BYOK key — import material FIRST (else KMSInvalidStateException)
+SEPOLIA_RPC_URL=https://… \
+node iac/scripts/kms-eoa-send.mjs \
+  "$(terraform -chdir=iac/envs/prod output -raw byok_eoa_key_arn)" 0xRecipient 0.001
+```
+
+`SEPOLIA_RPC_URL` defaults to a public node; override for a paid endpoint. The script refuses to
+send if the RPC's chainId isn't Sepolia (these are prod keys) and if the balance can't cover the
+transfer. tx hash goes to stdout, progress to stderr.
+
+## Moving KMS signing off a laptop — before you rely on it
+
+These scripts work under an operator's admin credentials. A running service needs more:
+
+- **Grant `kms:Sign` to the runtime principal.** The `kms-signing-key` policy is account-root only
+  (per-service `kms:Sign` is granted out-of-band by design). A task/Lambda role that isn't granted
+  `kms:Sign` + `kms:GetPublicKey` on the key fails **every** signature with AccessDenied. Grant it
+  via a key grant or an IAM policy on the role.
+- **Manage nonces.** `kms-eoa-send.mjs` fetches the nonce per call, which is fine sequentially.
+  Concurrent sends from one EOA collide (`nonce too low` / replacement-underpriced) — a real signer
+  needs a nonce allocator (single-flight, or a tracked counter).
+- **Single-region key.** Both keys are eu-west-2 only; a regional KMS outage stops signing. Use a
+  KMS Multi-Region key if signing must survive one.
+- **BYOK material lifecycle.** A BYOK key whose imported material is deleted reverts to
+  `PendingImport` and can't sign until re-imported from the offline PEM. AWS-generated keys can't
+  hit this.

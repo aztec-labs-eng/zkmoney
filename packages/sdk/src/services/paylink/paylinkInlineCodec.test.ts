@@ -49,10 +49,8 @@ describe("paylinkInlineCodec", () => {
   it("round-trips each flavor", () => {
     expectRoundTrip(makeParams({ paylinkType: "paylinkDirect" }))
     const commitment = Fr.random()
-    for (const paylinkType of ["paylinkEmail", "paylinkTwitter", "paylinkZKPName"]) {
-      const decoded = expectRoundTrip(makeParams({ paylinkType, commitment }))
-      expect(decoded.commitment?.toString()).toBe(commitment.toString())
-    }
+    const decoded = expectRoundTrip(makeParams({ paylinkType: "paylinkEmail", commitment }))
+    expect(decoded.commitment?.toString()).toBe(commitment.toString())
   })
 
   it("round-trips amount boundaries (0, typical, max u128)", () => {
@@ -110,11 +108,51 @@ describe("paylinkInlineCodec", () => {
   })
 
   it("decodes paylinkType via the pinned int map", () => {
-    // Map values, not TS enum order: 0->direct, 1->email, 2->twitter, 3->zkpName
+    // Map values, not TS enum order: 0->direct, 1->email
     expect(
-      decodePaylinkInline(encodePaylinkInline(makeParams({ paylinkType: "paylinkTwitter" })))
+      decodePaylinkInline(encodePaylinkInline(makeParams({ paylinkType: "paylinkEmail" })))
         .paylinkType,
-    ).toBe("paylinkTwitter")
+    ).toBe("paylinkEmail")
+  })
+
+  // The type ints are wire format: a link minted by an older build carries a bare int, so
+  // 0 and 1 can never be reassigned. These fragments were produced by the encoder before
+  // the dead flavors were dropped from the table; they fail if anyone renumbers it.
+  describe("decodes links minted by earlier builds", () => {
+    const GOLDEN_TAGGING_PUBLIC_KEY =
+      "17640f46bd4fbd23ed212de57a588595a0f1e9294a7dad65392de996e8da2df7" +
+      "2f61a943cfef1bebe5b1dae8f1dcef6632b9426e90ce962bf0caa02a360d1c0f"
+
+    it("decodes a direct link (type int 0)", () => {
+      const decoded = decodePaylinkInline(
+        "2QEDpwEBAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACqqgRYIAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+          "AAAAAAAAAAAAALu7BVggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAzMwGUAAAAAAAAAAADeC2s6dkAAAI" +
+          "WEAXZA9GvU-9I-0hLeV6WIWVoPHpKUp9rWU5LemW6Not9y9hqUPP7xvr5bHa6PHc72YyuUJukM6WK_DKoCo2DRwP",
+      )
+      expect(decoded.paylinkType).toBe("paylinkDirect")
+      expect(decoded.secret.toString()).toBe(new Fr(0xaaaan).toString())
+      expect(decoded.initHash.toString()).toBe(new Fr(0xbbbbn).toString())
+      expect(Fr.fromString(decoded.txHash).toString()).toBe(new Fr(0xccccn).toString())
+      expect(decoded.amount).toBe(1_000_000_000_000_000_000n)
+      expect(decoded.commitment).toBeUndefined()
+      expect(decoded.taggingPublicKey.toBuffer().toString("hex")).toBe(GOLDEN_TAGGING_PUBLIC_KEY)
+    })
+
+    it("decodes an email link (type int 1)", () => {
+      const decoded = decodePaylinkInline(
+        "2QEDqAEBAgEDWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACqqgRYIAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+          "AAAAAAAAAAAAALu7BVggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAzMwGUAAAAAAAAAAADeC2s6dkAAAH" +
+          "WCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADd3QhYQBdkD0a9T70j7SEt5XpYhZWg8ekpSn2tZTkt6Zbo" +
+          "2i33L2GpQ8_vG-vlsdro8dzvZjK5Qm6QzpYr8MqgKjYNHA8",
+      )
+      expect(decoded.paylinkType).toBe("paylinkEmail")
+      expect(decoded.secret.toString()).toBe(new Fr(0xaaaan).toString())
+      expect(decoded.initHash.toString()).toBe(new Fr(0xbbbbn).toString())
+      expect(Fr.fromString(decoded.txHash).toString()).toBe(new Fr(0xccccn).toString())
+      expect(decoded.amount).toBe(1_000_000_000_000_000_000n)
+      expect(decoded.commitment?.toString()).toBe(new Fr(0xddddn).toString())
+      expect(decoded.taggingPublicKey.toBuffer().toString("hex")).toBe(GOLDEN_TAGGING_PUBLIC_KEY)
+    })
   })
 
   describe("fails closed", () => {
@@ -152,6 +190,20 @@ describe("paylinkInlineCodec", () => {
       const m = base()
       m.set(2, 7)
       expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
+    })
+
+    it("rejects the type ints of flavors the wallet no longer supports", () => {
+      for (const typeInt of [2, 3]) {
+        const m = base()
+        m.set(2, typeInt)
+        expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
+      }
+    })
+
+    it("refuses to encode a paylink type outside the table", () => {
+      expect(() => encodePaylinkInline(makeParams({ paylinkType: "paylinkTwitter" }))).toThrow(
+        "Unknown paylink type: paylinkTwitter",
+      )
     })
 
     it("rejects a wrong field byte length", () => {

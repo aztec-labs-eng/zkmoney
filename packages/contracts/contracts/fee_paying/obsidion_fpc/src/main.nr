@@ -1,12 +1,15 @@
+mod config;
+
 use aztec::macros::aztec;
 
 #[aztec]
 pub contract ObsidionFPC {
+    use crate::config::Config;
+
     use aztec::{
         authwit::{auth::IS_VALID_SELECTOR, entrypoint::FunctionCall},
-        context::PublicContext,
         macros::{
-            functions::{allow_phase_change, external, initializer, internal, view},
+            functions::{allow_phase_change, external, initializer, view},
             storage::storage,
         },
         protocol::{
@@ -18,7 +21,7 @@ pub contract ObsidionFPC {
             hash::poseidon2_hash_with_separator,
             traits::ToField,
         },
-        state_vars::{DelayedPublicMutable, Map, PublicImmutable, StateVariable},
+        state_vars::{DelayedPublicMutable, PublicImmutable, StateVariable},
         utils::WithHash,
     };
     use aztec::keys::getters::get_public_keys;
@@ -42,9 +45,9 @@ pub contract ObsidionFPC {
     #[storage]
     struct Storage<Context> {
         admin: PublicImmutable<AztecAddress, Context>,
-        trusted_roots: Map<Field, DelayedPublicMutable<bool, CONFIG_UPDATE_DELAY, Context>, Context>,
-        trusted_vkeys: Map<Field, DelayedPublicMutable<bool, CONFIG_UPDATE_DELAY, Context>, Context>,
-        max_fee: DelayedPublicMutable<u128, CONFIG_UPDATE_DELAY, Context>,
+        // Single consolidated config (max_fee + trusted vkey + trusted root). The private
+        // entrypoint reads this exactly once per execution. See `config.nr` / DESIGN.md section 2.2.2.
+        config: DelayedPublicMutable<Config, CONFIG_UPDATE_DELAY, Context>,
     }
 
     #[external("public")]
@@ -57,52 +60,53 @@ pub contract ObsidionFPC {
     ) {
         assert(!admin.is_zero(), "invalid admin");
         self.storage.admin.initialize(admin);
-        self.internal._bootstrap_max_fee(max_fee);
-        self.internal._bootstrap_root_trust(initial_root_ca_hash, true);
-        self.internal._bootstrap_vkey_trust(initial_vkey_hash, true);
+
+        // Bootstrap the consolidated config with an *immediate* (non-scheduled) write, so the
+        // initial trust + max_fee are active at deploy time, not only after CONFIG_UPDATE_DELAY.
+        // This mirrors the previous per-field _bootstrap_* pattern, collapsed into one slot:
+        // a ScheduledValueChange with `pre == post` and `timestamp_of_change == 0` is current
+        // immediately, and an empty ScheduledDelayChange keeps the initial delay.
+        let cfg = Config {
+            max_fee,
+            trusted_vkey: initial_vkey_hash,
+            trusted_root: initial_root_ca_hash,
+        };
+        let value_change = ScheduledValueChange::new(cfg, cfg, 0);
+        let delay_change: ScheduledDelayChange<CONFIG_UPDATE_DELAY> =
+            ScheduledDelayChange::new(Option::none(), Option::none(), 0);
+        let values = WithHash::new(DelayedPublicMutableValues::new(value_change, delay_change));
+        self.context.storage_write(self.storage.config.get_storage_slot(), values);
     }
 
     //////////////////////ADMIN FUNCTIONS//////////////////////
-    #[external("public")]
-    fn set_root_ca_trusted(root_ca_hash: Field, trusted: bool) {
-        assert(self.msg_sender() == self.storage.admin.read(), "only admin can update roots");
-        self.storage.trusted_roots.at(root_ca_hash).schedule_value_change(trusted);
-    }
-
-    #[external("public")]
-    fn trust_root_ca(root_ca_hash: Field) {
-        assert(self.msg_sender() == self.storage.admin.read(), "only admin can update roots");
-        self.storage.trusted_roots.at(root_ca_hash).schedule_value_change(true);
-    }
-
-    #[external("public")]
-    fn untrust_root_ca(root_ca_hash: Field) {
-        assert(self.msg_sender() == self.storage.admin.read(), "only admin can update roots");
-        self.storage.trusted_roots.at(root_ca_hash).schedule_value_change(false);
-    }
-
-    #[external("public")]
-    fn set_vkey_trusted(vkey_hash: Field, trusted: bool) {
-        assert(self.msg_sender() == self.storage.admin.read(), "only admin can update vkeys");
-        self.storage.trusted_vkeys.at(vkey_hash).schedule_value_change(trusted);
-    }
-
-    #[external("public")]
-    fn trust_vkey(vkey_hash: Field) {
-        assert(self.msg_sender() == self.storage.admin.read(), "only admin can update vkeys");
-        self.storage.trusted_vkeys.at(vkey_hash).schedule_value_change(true);
-    }
-
-    #[external("public")]
-    fn untrust_vkey(vkey_hash: Field) {
-        assert(self.msg_sender() == self.storage.admin.read(), "only admin can update vkeys");
-        self.storage.trusted_vkeys.at(vkey_hash).schedule_value_change(false);
-    }
-
+    // Each admin fn is a whole-config read-modify-write. We RMW the *scheduled* (`post`) value
+    // returned by `get_scheduled_value()` rather than `get_current_value()`: when a change is
+    // already pending, `post` is that pending target (so a second admin op within the same delay
+    // window does not clobber it); when nothing is pending, `post` equals the current value. NOTE:
+    // any write reschedules the whole config, resetting its activation clock to
+    // `now + CONFIG_UPDATE_DELAY` -- chaining two admin ops inside one window pushes activation out.
     #[external("public")]
     fn set_max_fee(max_fee: u128) {
-        assert(self.msg_sender() == self.storage.admin.read(), "only admin can update max fee");
-        self.storage.max_fee.schedule_value_change(max_fee);
+        assert(self.msg_sender() == self.storage.admin.read(), "only admin can update config");
+        let mut cfg = self.storage.config.get_scheduled_value().0;
+        cfg.max_fee = max_fee;
+        self.storage.config.schedule_value_change(cfg);
+    }
+
+    #[external("public")]
+    fn set_trusted_vkey(vkey_hash: Field) {
+        assert(self.msg_sender() == self.storage.admin.read(), "only admin can update config");
+        let mut cfg = self.storage.config.get_scheduled_value().0;
+        cfg.trusted_vkey = vkey_hash;
+        self.storage.config.schedule_value_change(cfg);
+    }
+
+    #[external("public")]
+    fn set_trusted_root(root_ca_hash: Field) {
+        assert(self.msg_sender() == self.storage.admin.read(), "only admin can update config");
+        let mut cfg = self.storage.config.get_scheduled_value().0;
+        cfg.trusted_root = root_ca_hash;
+        self.storage.config.schedule_value_change(cfg);
     }
 
     //////////////////////////Sponsor Functions//////////////////////////
@@ -120,10 +124,12 @@ pub contract ObsidionFPC {
         date: u64,
         tx_index: u16,
     ) {
-        assert_fee_within_max(
-            self.context.gas_settings(),
-            self.storage.max_fee.get_current_value(),
-        );
+        // Single historical public-storage read of the entire FPC config (max_fee + trusted vkey +
+        // trusted root): one WithHash inclusion proof + one packed-value hint, instead of three
+        // independent DelayedPublicMutable reads (was getFromPublicStorage x3 + getPublicDataWitness x3).
+        let cfg = self.storage.config.get_current_value();
+
+        assert_fee_within_max(self.context.gas_settings(), cfg.max_fee);
 
         // 1. Verify tpk_m_hash matches the user's registered public keys
         // we have access to msg.sender() in this flow
@@ -134,18 +140,12 @@ pub contract ObsidionFPC {
         );
         assert(computed_tpk_m_hash == tpk_m_hash, "tpk_m_hash does not match user keys");
 
-        // 2. Check vkey is trusted
+        // 2. Check vkey is trusted (equality against the single trusted vkey)
         let vkey_hash = Poseidon2::hash(cert_chain_vkey, VKEY_HASH_SEP);
-        assert(
-            self.storage.trusted_vkeys.at(vkey_hash).get_current_value() == true,
-            "untrusted vkey",
-        );
+        assert(vkey_hash == cfg.trusted_vkey, "untrusted vkey");
 
-        // 3. Check root CA is trusted
-        assert(
-            self.storage.trusted_roots.at(root_ca_hash).get_current_value() == true,
-            "untrusted root CA",
-        );
+        // 3. Check root CA is trusted (equality against the single trusted root)
+        assert(root_ca_hash == cfg.trusted_root, "untrusted root CA");
 
         // 4. Recursively verify cert chain proof
         //    Public outputs = [grumpkin_pk_x, grumpkin_pk_y, root_ca_hash, tpk_m_hash]
@@ -200,72 +200,38 @@ pub contract ObsidionFPC {
 
     #[external("utility")]
     unconstrained fn get_root_trusted(root_ca_hash: Field) -> pub bool {
-        self.storage.trusted_roots.at(root_ca_hash).get_current_value() == true
+        self.storage.config.get_current_value().trusted_root == root_ca_hash
     }
 
     #[external("utility")]
     unconstrained fn get_vkey_trusted(vkey_hash: Field) -> pub bool {
-        self.storage.trusted_vkeys.at(vkey_hash).get_current_value() == true
+        self.storage.config.get_current_value().trusted_vkey == vkey_hash
     }
 
     #[external("public")]
     #[view]
     fn get_max_fee() -> pub u128 {
-        self.storage.max_fee.get_current_value()
+        self.storage.config.get_current_value().max_fee
     }
 
+    /// Current active config as `(max_fee, trusted_vkey, trusted_root)`.
     #[external("public")]
     #[view]
-    fn get_root_scheduled(root_ca_hash: Field) -> pub (bool, u64) {
-        self.storage.trusted_roots.at(root_ca_hash).get_scheduled_value()
+    fn get_config() -> pub (u128, Field, Field) {
+        let cfg = self.storage.config.get_current_value();
+        (cfg.max_fee, cfg.trusted_vkey, cfg.trusted_root)
     }
 
+    /// Last scheduled config + its activation timestamp:
+    /// `(max_fee, trusted_vkey, trusted_root, timestamp_of_change)`. The timestamp may be in the
+    /// past if the scheduled change has already become current. This scheduled value is also the
+    /// read-modify-write base the admin setters use, so inspecting it reveals a partially-applied
+    /// multi-field update (the multi-admin-merge invariant).
     #[external("public")]
     #[view]
-    fn get_vkey_scheduled(vkey_hash: Field) -> pub (bool, u64) {
-        self.storage.trusted_vkeys.at(vkey_hash).get_scheduled_value()
-    }
-
-    #[external("public")]
-    #[view]
-    fn get_max_fee_scheduled() -> pub (u128, u64) {
-        self.storage.max_fee.get_scheduled_value()
-    }
-
-    #[internal("public")]
-    fn _bootstrap_root_trust(root_ca_hash: Field, trusted: bool) {
-        write_delayed_bool(
-            self.context,
-            self.storage.trusted_roots.at(root_ca_hash).get_storage_slot(),
-            trusted,
-        );
-    }
-
-    #[internal("public")]
-    fn _bootstrap_vkey_trust(vkey_hash: Field, trusted: bool) {
-        write_delayed_bool(
-            self.context,
-            self.storage.trusted_vkeys.at(vkey_hash).get_storage_slot(),
-            trusted,
-        );
-    }
-
-    #[internal("public")]
-    fn _bootstrap_max_fee(max_fee: u128) {
-        let value_change = ScheduledValueChange::new(max_fee, max_fee, 0);
-        let delay_change: ScheduledDelayChange<CONFIG_UPDATE_DELAY> =
-            ScheduledDelayChange::new(Option::none(), Option::none(), 0);
-        let values = WithHash::new(DelayedPublicMutableValues::new(value_change, delay_change));
-        self.context.storage_write(self.storage.max_fee.get_storage_slot(), values);
-    }
-
-    #[contract_library_method]
-    fn write_delayed_bool(context: PublicContext, storage_slot: Field, value: bool) {
-        let value_change = ScheduledValueChange::new(value, value, 0);
-        let delay_change: ScheduledDelayChange<CONFIG_UPDATE_DELAY> =
-            ScheduledDelayChange::new(Option::none(), Option::none(), 0);
-        let values = WithHash::new(DelayedPublicMutableValues::new(value_change, delay_change));
-        context.storage_write(storage_slot, values);
+    fn get_config_scheduled() -> pub (u128, Field, Field, u64) {
+        let (cfg, timestamp_of_change) = self.storage.config.get_scheduled_value();
+        (cfg.max_fee, cfg.trusted_vkey, cfg.trusted_root, timestamp_of_change)
     }
 
     /// Asserts that the transaction's max possible fee is within the FPC's allowance (`max_fee`).

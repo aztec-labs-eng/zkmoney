@@ -9,11 +9,15 @@ public class NativeActivityModule: Module {
                 "onBack",
                 "onFilterChange",
                 "onTransactionTap",
-                "onRecoveryTap"
+                "onTransactionAction",
+                "onRecoveryTap",
+                "onRefresh"
             )
 
             Prop("transactions") { (view, json: String?) in
-                let parsed = NativeHomeTransactionMapper.decode(json)
+                let parsed = NativeHomeTransactionMapper.decode(json, onAction: { [weak view] id, actionId in
+                    view?.onTransactionAction(["id": id, "actionId": actionId])
+                })
                 DispatchQueue.main.async { view.viewModel.transactions = parsed }
             }
 
@@ -21,6 +25,14 @@ public class NativeActivityModule: Module {
                 DispatchQueue.main.async {
                     view.viewModel.activeFilter = value.flatMap { ActivityFilter(rawValue: $0) }
                 }
+            }
+
+            Prop("showsBackButton") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.showsBackButton = value ?? true }
+            }
+
+            Prop("isRefreshing") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.isRefreshing = value ?? false }
             }
         }
     }

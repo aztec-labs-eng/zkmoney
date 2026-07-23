@@ -78,13 +78,27 @@ export interface OxideEnvProfile {
   manifestUrl: string
   /** Pinned key inside the manifest's `versions` map. */
   version: string
+  /**
+   * Full 40-char git SHA of the deployment this profile is pinned to. When set,
+   * the boot-time apply path logs a drift WARN if the live `tuple.gitSha` is
+   * non-empty and differs (observability only, non-blocking — see
+   * OxideEnvRegistryClient). Compared full-to-full, so it must be the complete
+   * sha the manifest carries, not an abbreviation. Optional: set on the shipped
+   * staging profile and the dev override, omittable for any profile that opts
+   * out of drift observability.
+   */
+  expectedGitSha?: string
 }
 
 /**
- * The whole `versions.<pinned>.current` tuple from oxide's env-registry
- * manifest. ATOMIC: attestation couples `enclaveUrl` ↔ `portal` (the enclave's
- * identity is verified against the on-chain portal binding), so consumers must
- * never mix fields from different tuples or sources.
+ * The resolved env-registry tuple. The attestation-coupled
+ * `enclaveUrl` ↔ `portal` ↔ `pcr0` triple is ATOMIC and is always sourced from
+ * `versions.<pinned>.current` (the enclave's identity is verified against the
+ * on-chain portal binding), so consumers must never mix it across tuples or
+ * sources. Schema v2's `dev.json` relocated `token` / `certManager` /
+ * `nitroValidator` into a top-level `shared` block; the parser sources those
+ * three `shared ?? current` (the `current` fallback covers `staging.json`'s
+ * flat layout). `token` stays required.
  */
 export interface OxideEnvTuple {
   /** Stream key this tuple belongs to (echoes the pinned version). */
@@ -107,6 +121,30 @@ export interface OxideEnvTuple {
   rollupVersion: string
   certManager?: string
   nitroValidator?: string
+  /**
+   * Schema-v2 `shared` account-abstraction + ENS block — present on `dev.json`,
+   * absent on `staging.json`, sourced `shared ?? current` (so `undefined` when
+   * the block is absent). The a1 gasless-onboarding path is the first consumer;
+   * `entryPoint` echoes the canonical ERC-4337 EntryPoint.
+   */
+  registry?: string
+  accountFactory?: string
+  paymaster?: string
+  entryPoint?: string
+  ensDomain?: string
+  /**
+   * SIPA stealth-deposit surface. The first four live in the `shared` block
+   * (dev.json), sourced `shared ?? current`; `pool` / `subsidyManager` /
+   * `l2SipaBroadcaster` are deployment-coupled — they roll with every
+   * redeploy — and are read from `current` only.
+   */
+  sipaFactory?: string
+  depositFeeStore?: string
+  resolverProofVerifier?: string
+  resolverGatewayUrl?: string
+  pool?: string
+  subsidyManager?: string
+  l2SipaBroadcaster?: string
   frozenNotesRefundVerifier?: string
   frozenDepositRefundVerifier?: string
   unprocessedDepositRefundVerifier?: string
@@ -209,11 +247,6 @@ export type EmailRegistryResult = BaseTransactionResult & {
 }
 
 /**
- * Identity Registry transaction result
- */
-export type IdentityRegistryResult = BaseTransactionResult
-
-/**
  * Pay-to-Email transaction results
  */
 export type PayToEmailSendResult = BaseTransactionResult & {
@@ -242,11 +275,6 @@ export type EmailTransactionResult = {
 
 export type EmailRemoveTransactionResult = {
   txPromise: Promise<BaseTransactionResult>
-  txHash: Promise<string>
-}
-
-export type IdentityTransactionResult = {
-  txPromise: Promise<IdentityRegistryResult>
   txHash: Promise<string>
 }
 
@@ -294,60 +322,10 @@ export type AccountTransactionResult = {
   txHash: Promise<string>
 }
 
-/**
- * ZKP Escrow transaction results
- */
-export type PaylinkZKPNameCreateResult = BaseTransactionResult & {
-  paylinkSecret: string
-  senderAddress: string
-  partialAddress: string
-  firstName: string
-  lastName: string
-  tokenAddress: string
-  nameHash: string
-}
-
-export type PaylinkZKPNameClaimResult = BaseTransactionResult & {
-  receipt: TxReceipt
-}
-export type PaylinkZKPNameRefundResult = BaseTransactionResult
-
-export type PaylinkZKPNameCreateTransactionResult = {
-  txPromise: Promise<PaylinkZKPNameCreateResult>
-  txHash: Promise<string>
-  paylinkSecret: string
-  senderAddress: string
-  partialAddress: string
-  firstName: string
-  lastName: string
-  tokenAddress: string
-  nameHash: string
-}
-
-export type PaylinkZKPNameClaimTransactionResult = {
-  txPromise: Promise<PaylinkZKPNameClaimResult>
-  txHash: Promise<string>
-}
-
-export type PaylinkZKPNameRefundTransactionResult = {
-  txPromise: Promise<PaylinkZKPNameRefundResult>
-  txHash: Promise<string>
-}
-
-/**
- * Paylink Twitter transaction results
- */
-export type PaylinkTwitterRefundResult = BaseTransactionResult
-
-export type PaylinkTwitterRefundTransactionResult = {
-  txPromise: Promise<PaylinkTwitterRefundResult>
-  txHash: Promise<string>
-}
-
 // ── Pure-data paylink commitment / claim types ─
-// Types whose import chains stay clean (only @aztec/* in type position) move
-// here. Proof-bearing types that depend on twitter att_verifier_parsing or
-// @zkpassport/utils stay in @obsidion/sdk's services/paylink/types.ts.
+// Types whose import chains stay clean (only @aztec/* in type position) live
+// here. Types carrying SDK-local runtime references stay in @obsidion/sdk's
+// services/paylink/types.ts.
 
 /**
  * Email paylink commitment input - just the email
@@ -357,28 +335,9 @@ export interface EmailCommitmentInput {
 }
 
 /**
- * Name paylink commitment input - just first and last name
- */
-export interface NameCommitmentInput {
-  firstName: string
-  lastName: string
-}
-
-/**
- * Twitter paylink commitment input - just the username
- */
-export interface TwitterCommitmentInput {
-  username: string
-}
-
-/**
  * Union type for commitment inputs
  */
-export type CommitmentInput =
-  | string
-  | EmailCommitmentInput
-  | NameCommitmentInput
-  | TwitterCommitmentInput
+export type CommitmentInput = string | EmailCommitmentInput
 
 export type PayLinkAsset = {
   name: string

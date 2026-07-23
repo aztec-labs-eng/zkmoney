@@ -12,12 +12,15 @@
 name: Deploy backend (staging)
 
 on:
+  push:
+    tags: ["rc-[0-9]*"]
   workflow_dispatch:
     inputs:
-      # No `ref` input: the build checks out the branch the workflow was
-      # dispatched on (gh workflow run --ref X / the UI branch picker).
+      # No `ref` input: the build checks out the ref the workflow was
+      # triggered on (the rc-* tag, or gh workflow run --ref X / the UI
+      # branch picker).
       services:
-        description: "Comma-separated services to roll (empty = all six)"
+        description: "Comma-separated services to roll (empty = all)"
         required: false
         type: string
 
@@ -37,10 +40,11 @@ env:
   NAME_PREFIX: obsidion-staging
 
 jobs:
-  # ── Stage 1: build all four images, push to ECR ─────────────────────────────
-  # Four images, six services: ens-gateway-poller shares the ens-gateway
-  # image (different CMD in its task def); email-registry-jwk-cron shares
-  # the email-registry image likewise.
+  # ── Stage 1: build service images, push to ECR ──────────────────────────────
+  # Three images, four services: email-registry-jwk-cron shares the
+  # email-registry image (different CMD in its task def); fees + account-service
+  # are one image each. The ens-gateway / bridge-relayer services have been
+  # decommissioned — removed from this tier's Terraform and gone from this branch.
   build-images:
     name: Build + push images
     runs-on: ubuntu-latest
@@ -62,7 +66,7 @@ jobs:
       - id: short
         run: echo "sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
 
-      # Map inputs.services → images to build (empty = all four). Mirrors the
+      # Map inputs.services → images to build (empty = all). Mirrors the
       # service→image sharing in plan-roll; fails fast on unknown names.
       - id: images
         env:
@@ -71,15 +75,13 @@ jobs:
           set -euo pipefail
           declare -A SERVICE_TO_IMAGE=(
             [fees]=fees
-            [ens-gateway]=ens-gateway
-            [ens-gateway-poller]=ens-gateway
             [email-registry]=email-registry
             [email-registry-jwk-cron]=email-registry
-            [bridge-relayer]=bridge-relayer
+            [account-service]=account-service
           )
           declare -A NEED=()
           if [ -z "${REQUESTED// /}" ]; then
-            NEED=([fees]=1 [ens-gateway]=1 [email-registry]=1 [bridge-relayer]=1)
+            NEED=([fees]=1 [email-registry]=1 [account-service]=1)
           else
             IFS=',' read -ra SVCS <<< "$REQUESTED"
             for raw in "${SVCS[@]}"; do
@@ -95,9 +97,8 @@ jobs:
           fi
           {
             echo "fees=${NEED[fees]:-0}"
-            echo "ens_gateway=${NEED[ens-gateway]:-0}"
             echo "email_registry=${NEED[email-registry]:-0}"
-            echo "bridge_relayer=${NEED[bridge-relayer]:-0}"
+            echo "account_service=${NEED[account-service]:-0}"
             echo "built=${!NEED[*]}"
           } >> "$GITHUB_OUTPUT"
           echo "::notice::Building images: ${!NEED[*]}"
@@ -186,15 +187,6 @@ jobs:
       - name: Build workspace dists
         run: pnpm --filter @obsidion/sdk build
 
-      # l1-bridge forge out/ is a runtime dep: ens-gateway + bridge-relayer load
-      # StealthDeposit.json CREATE2 bytecode at boot (l1-bridge/src/create2.ts).
-      # The sdk build chain doesn't produce it; build here so it rides the docker context.
-      - name: Init l1-bridge forge submodules
-        run: git submodule update --init packages/l1-bridge/lib/forge-std packages/l1-bridge/lib/openzeppelin-contracts
-
-      - name: Build l1-bridge forge artifacts
-        run: pnpm --filter @obsidion/l1-bridge build:contracts
-
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -229,19 +221,6 @@ jobs:
           push: true
           cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
 
-      - name: Build + push (ens-gateway)
-        if: steps.images.outputs.ens_gateway == '1'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: iac/backend-compose/Dockerfile.service
-          build-args: |
-            SERVICE_DIR=packages/backend/ens-gateway
-            ENTRY=app.ts
-          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:ens-gateway-${{ steps.short.outputs.sha }}
-          push: true
-          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
-
       - name: Build + push (email-registry)
         if: steps.images.outputs.email_registry == '1'
         uses: docker/build-push-action@v6
@@ -255,16 +234,16 @@ jobs:
           push: true
           cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
 
-      - name: Build + push (bridge-relayer)
-        if: steps.images.outputs.bridge_relayer == '1'
+      - name: Build + push (account-service)
+        if: steps.images.outputs.account_service == '1'
         uses: docker/build-push-action@v6
         with:
           context: .
           file: iac/backend-compose/Dockerfile.service
           build-args: |
-            SERVICE_DIR=packages/backend/bridge-relayer
+            SERVICE_DIR=packages/backend/account-service
             ENTRY=app.ts
-          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:bridge-relayer-${{ steps.short.outputs.sha }}
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:account-service-${{ steps.short.outputs.sha }}
           push: true
           cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
 
@@ -278,7 +257,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ── Stage 2: compute the per-run matrix of services to roll ─────────────────
-  # `inputs.services` empty → roll all six. Filter happens here so
+  # `inputs.services` empty → roll all three. Filter happens here so
   # roll-services sees only what it needs to do (cleaner summary, fewer
   # noisy skipped jobs).
   plan-roll:
@@ -300,11 +279,9 @@ jobs:
           #               next tick picks up the new image automatically
           ALL=$(jq -nc '[
             {"name":"fees", "image":"fees", "kind":"service"},
-            {"name":"ens-gateway", "image":"ens-gateway", "kind":"service"},
-            {"name":"ens-gateway-poller", "image":"ens-gateway", "kind":"service"},
             {"name":"email-registry", "image":"email-registry", "kind":"service"},
             {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
-            {"name":"bridge-relayer", "image":"bridge-relayer", "kind":"service"}
+            {"name":"account-service", "image":"account-service", "kind":"service"}
           ]')
           if [ -z "${REQUESTED:-}" ]; then
             echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
@@ -315,7 +292,7 @@ jobs:
             [.[] | select(.name as $n | $asked | index($n))]
           ')
           if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No matching services in '$REQUESTED'. Valid: fees, ens-gateway, ens-gateway-poller, email-registry, email-registry-jwk-cron, bridge-relayer"
+            echo "::error::No matching services in '$REQUESTED'. Valid: fees, email-registry, email-registry-jwk-cron, account-service"
             exit 1
           fi
           echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
@@ -420,8 +397,8 @@ jobs:
             --output text
 
           # Default wait is up to 10 min (40 polls × 15s). For slow-boot
-          # services (PXE init, registry fetch, bridge-relayer
-          # recoverIncompleteJobs) that's tight but usually enough; bumping
+          # services (PXE init, registry fetch) that's tight but usually
+          # enough; bumping
           # requires a custom poll loop. If you hit timeouts, check the
           # CloudWatch log group /ecs/$SERVICE for boot errors.
           aws ecs wait services-stable \

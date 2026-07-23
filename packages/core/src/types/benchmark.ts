@@ -72,7 +72,7 @@ export interface PhaseDurations {
 /**
  * Per-function timing of one private function executed during the
  * simulation. `name` is a first-party allowlisted symbol (e.g.
- * `AssertedToken:transfer_private_to_private`) or `"<non-allowlisted>"` — the
+ * `OxideToken:transfer_private_to_private`) or `"<non-allowlisted>"` — the
  * allowlist gate is enforced by the sdk extractor, never here. `witgenMs` is the
  * upstream per-function witgen time; `oracleMs` is the aggregate oracle-resolution
  * time (no oracle names). `oracleMs` is NOT a guaranteed subset of `witgenMs`

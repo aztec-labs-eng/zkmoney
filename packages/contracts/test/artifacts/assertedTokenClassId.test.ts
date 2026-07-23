@@ -1,27 +1,25 @@
 /**
- * AssertedToken class-id drift sentinel.
+ * OxideToken class-id drift sentinel.
  *
- * Currently pinned to
- *   `0x160e213d31f66f66a0cb1233857c57734d9e5563d8e527ba155cc84dc742eb14`
- * matching the LOCAL-build class id (`vendor/oxide` at commit
- * `ade5dbd` "Update to 4.3.0 stable"). Targets the on-chain instance at
- * `TESTNET_ASSERTED_TOKEN_ADDRESS = 0x0c633683...` from oxide's
- * `v4.current` deployment (gitSha `6f6eb28b`, manifest at
- * `https://d1162cdsa8f9md.cloudfront.net/dev.json`). Run with
- * `VERIFY_ONCHAIN_CLASS_ID=1` before kicking off testnet smoke after any
- * oxide redeploy — parity here is the signal that the v4 enclave's bridge
- * context still matches our locally-compiled artifact.
+ * Pinned to
+ *   `0x200153d4817676678917efa6e833eba2092f5e3a659693811aa421fae25c2889`
+ * — the LOCAL-build class id of `vendor/oxide`'s oxide_token_contract at the
+ * pinned commit (`a129466`, oxide `v4` tip; contract sources identical to the
+ * `c92f24e` mainnet prod cut), compiled with the same
+ * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. It matches
+ * the on-chain instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` (the STAGING
+ * `v4.current` l2Token, deployed from ancestor `3e22bc8` with identical contract
+ * sources), so `VERIFY_ONCHAIN_CLASS_ID=1` passes: the artifact the wallet
+ * bundles registers against the live class id.
  *
- * Next-bump procedure (see git log for the full history of
- * divergence-and-realignment events):
- * 1. Bump `vendor/oxide` submodule pointer to the new oxide commit.
- * 2. Run `pnpm build-contracts -c asserted_token_contract`.
- * 3. Run with `VERIFY_ONCHAIN_CLASS_ID=1` to confirm the local-build
- *    class id matches the on-chain instance.
- * 4. Update `EXPECTED_CLASS_ID` + `TESTNET_ASSERTED_TOKEN_ADDRESS` if
- *    the new deploy changed either. If local and on-chain diverge with
- *    no pending redeploy, investigate (toolchain drift or genuine
- *    source-level change).
+ * Re-pin per oxide deployment roll:
+ * 1. Bump `vendor/oxide` to the new deploy commit.
+ * 2. Run `pnpm build-contracts -c oxide_token_contract`.
+ * 3. Run with `VERIFY_ONCHAIN_CLASS_ID=1` to confirm local-build == on-chain.
+ * 4. Update `EXPECTED_CLASS_ID` + `TESTNET_ASSERTED_TOKEN_ADDRESS` only if the
+ *    live deployment actually moved — an interface-identical pin advance leaves
+ *    both as-is. If they diverge with no pending redeploy, investigate
+ *    (toolchain drift or a genuine source-level change).
  */
 
 import { describe, expect, it } from "vitest"
@@ -31,15 +29,15 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 
 const EXPECTED_CLASS_ID =
-  "0x160e213d31f66f66a0cb1233857c57734d9e5563d8e527ba155cc84dc742eb14"
+  "0x200153d4817676678917efa6e833eba2092f5e3a659693811aa421fae25c2889"
 
 const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =
-  "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517"
+  "0x0f0db43c8b9fa995006f843e1c10f525f37e1193dd229ade58d08913b7bf168d"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 
-describe("AssertedToken class id", () => {
+describe("OxideToken class id", () => {
   it("matches the pinned class id (drift sentinel)", async () => {
     const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken)
     const cls = await getContractClassFromArtifact(artifact)

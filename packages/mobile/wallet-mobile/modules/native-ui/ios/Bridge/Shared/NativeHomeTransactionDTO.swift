@@ -10,6 +10,13 @@ struct NativeAvatarDTO: Decodable {
     var colorHex: [String]? = nil
 }
 
+struct NativeTransactionRowActionDTO: Decodable {
+    let id: String
+    let title: String
+    let style: String
+    var icon: String? = nil
+}
+
 struct NativeHomeTransactionDTO: Decodable {
     let id: String
     let counterparty: String
@@ -20,6 +27,7 @@ struct NativeHomeTransactionDTO: Decodable {
     var phaseLabel: String? = nil
     var counterpartyBadge: String? = nil
     var avatar: NativeAvatarDTO? = nil
+    var actions: [NativeTransactionRowActionDTO]? = nil
     /// race-leg classification (`'send'` / `'cancel'`).
     /// Optional for back-compat — older payloads omit the field.
     var legKind: String? = nil
@@ -28,7 +36,10 @@ struct NativeHomeTransactionDTO: Decodable {
 }
 
 enum NativeHomeTransactionMapper {
-    static func toHomeTransaction(_ dto: NativeHomeTransactionDTO) -> HomeTransaction {
+    static func toHomeTransaction(
+        _ dto: NativeHomeTransactionDTO,
+        onAction: ((String, String) -> Void)? = nil
+    ) -> HomeTransaction {
         HomeTransaction(
             id: dto.id,
             counterparty: dto.counterparty,
@@ -39,16 +50,24 @@ enum NativeHomeTransactionMapper {
             avatar: avatar(from: dto.avatar),
             pending: dto.pending,
             phaseLabel: dto.phaseLabel,
+            actions: (dto.actions ?? []).map { action in
+                TransactionRowAction(
+                    title: action.title,
+                    style: action.style == "gradient" ? .gradient : .neutral,
+                    icon: action.icon,
+                    onTap: { onAction?(dto.id, action.id) }
+                )
+            },
             legKind: dto.legKind ?? "send",
             canShowCancel: dto.canShowCancel ?? false
         )
     }
 
-    static func decode(_ json: String?) -> [HomeTransaction] {
+    static func decode(_ json: String?, onAction: ((String, String) -> Void)? = nil) -> [HomeTransaction] {
         guard let json, let data = json.data(using: .utf8) else { return [] }
         do {
             let dtos = try JSONDecoder().decode([NativeHomeTransactionDTO].self, from: data)
-            return dtos.map(toHomeTransaction)
+            return dtos.map { toHomeTransaction($0, onAction: onAction) }
         } catch {
             print("[NativeUI] Failed to decode transactions: \(error)")
             return []

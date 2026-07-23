@@ -4,9 +4,15 @@ struct ActivityView: View {
     var transactions: [HomeTransaction] = []
     var recovery: ActivityRecoveryItem? = nil
     @Binding var activeFilter: ActivityFilter?
+    var showBack: Bool = true
     var onBack: () -> Void = {}
     var onFilterTap: () -> Void = {}
     var onTransactionTap: (String) -> Void = { _ in }
+    var isRefreshing: Bool = false
+    /// Closure provider for the live `isRefreshing` flag — the anchor's
+    /// re-fire guard must read the latest value, not a frozen capture.
+    var isRefreshingProvider: (() -> Bool)? = nil
+    var onRefresh: (() -> Void)? = nil
 
     @State private var searchText: String = ""
 
@@ -36,15 +42,31 @@ struct ActivityView: View {
         guard let filter = activeFilter else { return true }
         switch filter {
         case .pending:
-            // Unsettled / actionable: in-flight rows, an awaiting-claim
-            // paylink (phaseLabel "Pending"), or a money request.
-            return tx.pending || tx.phaseLabel == "Pending" || tx.kind == .incomingRequest
+            // Unsettled / actionable: in-flight rows, an unclaimed paylink (its
+            // create tx is terminal so `pending` is false — match the
+            // "Unclaimed" phaseLabel instead), or a money request.
+            return tx.pending || tx.phaseLabel == "Unclaimed" || tx.kind == .incomingRequest
+                || tx.kind == .outgoingRequest
         // Deposits are incoming, withdrawals outgoing — they fold into the
         // Received / Sent facets (the dedicated bridge filters were dropped
         // to match the 3-chip Figma).
         case .received: return tx.kind == .received || tx.kind == .deposit
         case .sent: return tx.kind == .sent || tx.kind == .withdraw
+        // Money requests between contacts. Link-shared requests carry the
+        // chain-link glyph and live under `.links`, so exclude them here.
+        case .requests:
+            return (tx.kind == .incomingRequest || tx.kind == .outgoingRequest) && !isLink(tx)
+        // Paylinks and payment-request links — both render the chain-link glyph.
+        case .links:
+            return tx.kind == .outgoingLink || isLink(tx)
         }
+    }
+
+    /// A paylink or a link-shared payment request — both render the chain-link
+    /// glyph, which no other row kind uses.
+    private func isLink(_ tx: HomeTransaction) -> Bool {
+        if case .linkGlyph = tx.avatar { return true }
+        return false
     }
 
     private func matchesSearch(_ tx: HomeTransaction) -> Bool {
@@ -57,6 +79,15 @@ struct ActivityView: View {
             AuroraBackground()
 
             ScrollView(.vertical, showsIndicators: false) {
+                if onRefresh != nil || isRefreshingProvider != nil {
+                    PullToRefreshAnchor(
+                        threshold: 80,
+                        coordinateSpace: "activityScroll",
+                        isRefreshing: isRefreshingProvider?() ?? false,
+                        onRefresh: onRefresh
+                    )
+                }
+
                 VStack(spacing: 0) {
                     if hasResults {
                         LazyVStack(alignment: .leading, spacing: 24) {
@@ -89,13 +120,24 @@ struct ActivityView: View {
                 .padding(.top, ActivityPinnedHeader.height)
             }
             .scrollDismissesKeyboardCompat(.immediately)
+            .coordinateSpace(name: "activityScroll")
 
             ActivityPinnedHeader(
                 searchText: $searchText,
                 activeFilter: $activeFilter,
+                showBack: showBack,
                 onBack: onBack,
                 onFilter: onFilterTap
             )
+
+            // Spinner sits below the pinned header — an edge-anchored
+            // UIRefreshControl would be covered by it.
+            if isRefreshing {
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                    .padding(.top, ActivityPinnedHeader.height + 8)
+                    .transition(.opacity)
+            }
         }
         .colorScheme(.dark)
         // Tap outside any interactive element (search field, row buttons,
@@ -157,7 +199,11 @@ struct ActivityView: View {
 
     private var emptyStateCopy: String {
         if let filter = activeFilter {
-            return "No \(filter.displayLabel.lowercased()) transactions"
+            switch filter {
+            case .requests: return "No requests"
+            case .links: return "No links"
+            default: return "No \(filter.displayLabel.lowercased()) transactions"
+            }
         }
         if !searchText.isEmpty {
             return "No transactions match \"\(searchText)\""
@@ -169,9 +215,15 @@ struct ActivityView: View {
 // MARK: - Preview
 
 private struct ActivityViewPreviewHost: View {
-    @State private var activeFilter: ActivityFilter? = nil
+    @State private var activeFilter: ActivityFilter?
     let transactions: [HomeTransaction]
     let recovery: ActivityRecoveryItem?
+
+    init(transactions: [HomeTransaction], recovery: ActivityRecoveryItem?, filter: ActivityFilter? = nil) {
+        self.transactions = transactions
+        self.recovery = recovery
+        _activeFilter = State(initialValue: filter)
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -252,9 +304,9 @@ private struct ActivityViewPreviewHost: View {
                 kind: .deposit,
                 avatar: .walletGlyph
             ),
-            // Yesterday — an awaiting-claim paylink (link glyph + orange
-            // "Pending" driven by phaseLabel, not the pending flag, + Cancel/
-            // Share), a settled send, and a failed send.
+            // Yesterday — an unclaimed paylink (link glyph + gold "Unclaimed"
+            // driven by phaseLabel, not the pending flag, + Cancel/Share), a
+            // settled send, and a failed send.
             HomeTransaction(
                 id: "tx-5",
                 counterparty: "Sent via link",
@@ -262,7 +314,7 @@ private struct ActivityViewPreviewHost: View {
                 amount: "-$50.25",
                 kind: .outgoingLink,
                 avatar: .linkGlyph,
-                phaseLabel: "Pending",
+                phaseLabel: "Unclaimed",
                 actions: [
                     TransactionRowAction(title: "Cancel", style: .neutral, onTap: {}),
                     TransactionRowAction(title: "Share", style: .gradient, onTap: {}),
@@ -287,6 +339,43 @@ private struct ActivityViewPreviewHost: View {
             ),
         ],
         recovery: nil
+    )
+}
+
+#Preview("Links Filter") {
+    let contactColors = [Color(hex: "#A000FF"), Color(hex: "#0099FF")]
+    return ActivityViewPreviewHost(
+        transactions: [
+            HomeTransaction(
+                id: "tx-1",
+                counterparty: "Sent via link",
+                timestamp: Date().addingTimeInterval(-1800),
+                amount: "-$50.25",
+                kind: .outgoingLink,
+                avatar: .linkGlyph,
+                phaseLabel: "Unclaimed"
+            ),
+            HomeTransaction(
+                id: "tx-2",
+                counterparty: "Requested via link",
+                timestamp: Date().addingTimeInterval(-3600),
+                amount: "+$20.00",
+                kind: .outgoingRequest,
+                avatar: .linkGlyph,
+                phaseLabel: "Pending"
+            ),
+            HomeTransaction(
+                id: "tx-3",
+                counterparty: "@theo",
+                timestamp: Date().addingTimeInterval(-5400),
+                amount: "+$250.00",
+                kind: .outgoingRequest,
+                avatar: .contact(name: "Theo", colors: contactColors),
+                phaseLabel: "Owes you"
+            ),
+        ],
+        recovery: nil,
+        filter: .links
     )
 }
 

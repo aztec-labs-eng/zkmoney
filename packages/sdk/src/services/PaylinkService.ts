@@ -37,12 +37,7 @@ import {
 import { preparePaylinkClaimSubmit } from "./paylink/paylinkClaimSubmit.js"
 import { encodePaylinkInline, decodePaylinkInline } from "./paylink/paylinkInlineCodec.js"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
-import {
-  PaylinkDirectClaimService,
-  PaylinkEmailClaimService,
-  PaylinkTwitterClaimService,
-  PaylinkZKPNameClaimService,
-} from "./index.js"
+import { PaylinkDirectClaimService, PaylinkEmailClaimService } from "./index.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
@@ -56,10 +51,10 @@ import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNot
 
 export type { PaylinkNoteView } from "./paylink/paylinkNoteData.js"
 
-// Paylink claim-link domain (ULT-79). Prod default; override per environment via the
-// PAYLINK_DOMAIN env var (e.g. https://claim.staging.zk.money for staging), mirroring the
+// Paylink base domain (ULT-79). Prod default; override per environment via the
+// PAYLINK_DOMAIN env var (e.g. https://paylink.staging.zk.money for staging), mirroring the
 // backend's ALLOWED_PAYLINK_DOMAINS env pattern.
-const DOMAIN = process.env.PAYLINK_DOMAIN ?? "https://claim.zk.money"
+const DOMAIN = process.env.PAYLINK_DOMAIN ?? "https://paylink.zk.money"
 
 export type PaylinkInitParams = {
   // the amount of the paylink
@@ -145,20 +140,13 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * Compute commitment hash for a paylink based on its type
-   * Delegates to the appropriate processor (email, name, twitter)
-   * @param paylinkType - The type of paylink ("email", "zkp_name", "twitter")
-   * @param input - Type-specific input (email string, {firstName, lastName}, username string)
+   * Delegates to the appropriate processor
+   * @param paylinkType - The type of paylink ("email")
+   * @param input - Type-specific input (email string)
    * @returns Promise resolving to the commitment hash as Fr
    *
    * @example
-   * // Email
    * const emailHash = await service.computeCommitmentHash("email", "user@example.com")
-   *
-   * // Name
-   * const nameHash = await service.computeCommitmentHash("zkp_name", { firstName: "Alice", lastName: "Smith" })
-   *
-   * // Twitter
-   * const twitterHash = await service.computeCommitmentHash("twitter", "username")
    */
   public async computeCommitmentHash(
     paylinkType: ContractName,
@@ -233,14 +221,6 @@ export class PaylinkService extends ServiceBase {
         service = new PaylinkEmailClaimService(this.wallet, this.sender)
         break
 
-      case DEFAULT_CONTRACTS.paylinkZKPName:
-        service = new PaylinkZKPNameClaimService(this.wallet, this.sender)
-        break
-
-      case DEFAULT_CONTRACTS.paylinkTwitter:
-        service = new PaylinkTwitterClaimService(this.wallet, this.sender)
-        break
-
       case DEFAULT_CONTRACTS.paylinkDirect:
         service = new PaylinkDirectClaimService(this.wallet, this.sender)
         break
@@ -255,9 +235,9 @@ export class PaylinkService extends ServiceBase {
   /**
    * Claim a paylink by routing to the appropriate service based on type
    * Orchestrates the claim process by delegating to child services
-   * @param paylinkType - The type of paylink ("email", "zkp_name", "twitter")
+   * @param paylinkType - The type of paylink ("email", "direct")
    * @param claimParams - Common claim parameters (secret, addresses, recipient)
-   * @param proof - Type-specific proof data (JWT for email, zkPassport for name, zkTLS for twitter)
+   * @param proof - Type-specific proof data (JWT for email)
    * @returns Promise resolving to transaction result
    *
    * @example
@@ -414,6 +394,9 @@ export class PaylinkService extends ServiceBase {
       profile: options?.profile,
       operationId: options?.operationId,
       kind: options?.kind,
+      // Forward the cancel predicate so a confirm→sign-window cancel on refund
+      // aborts before the passkey sheet (mirrors createPaylinkContract / send).
+      isCancelled: options?.isCancelled,
     })
   }
 
@@ -455,7 +438,7 @@ export class PaylinkService extends ServiceBase {
     })
 
     // create the auth witness for the token transfer inside deposit. Paylink's
-    // `deposit` initializer calls `AssertedToken::transfer_private_to_private(
+    // `deposit` initializer calls `OxideToken::transfer_private_to_private(
     // sender, paylink, amount)`. Inside the token, `_validate_from_private`
     // sees `from = sender ≠ msg_sender = paylink`, so it falls through to the
     // authwit branch — this witness is what satisfies it.
@@ -498,11 +481,11 @@ export class PaylinkService extends ServiceBase {
     // in every other TEE dispatch path. Gate #1 fires inside
     // `prepareDepositSubmit` before the staged batch is assembled.
     //
-    // RESIDUAL RACE (acknowledged, not mitigated): a cancel that arrives
-    // between this gate and `sendAndWait`'s internal proving / submit work
-    // will not be honored. Every other dispatch path tolerates the same
-    // race — papering over it would require pushing the gate into
-    // `wallet.sendTx` itself, which is out of scope here.
+    // A cancel arriving AFTER this gate is still honored up to the passkey sign:
+    // `isCancelled` is forwarded through `sendAndWait` into `wallet.sendTx`, where
+    // the pre-sign guard (before `createAuthWit`) aborts before the OS sheet. Two
+    // narrow residuals remain, both inherent and pre-existing: a tiny post-sign,
+    // pre-proving-scope window, and the un-abortable OS sheet once it is up.
     assertNotCancelled(options)
 
     // Route the staged deposit (sim-shape batch + `sendOpts.finalize`, which
@@ -540,6 +523,13 @@ export class PaylinkService extends ServiceBase {
         operationId: options?.operationId,
         kind: "paylink-create",
         silent: true,
+        // Lazy-start: forward the confirm gate so `wallet.sendTx` blocks
+        // sign/prove/submit until the UI resolves it. Already on
+        // `BaseServiceMethodOptions`; behavior-neutral when absent.
+        confirmGate: options?.confirmGate,
+        // Forward the cancel predicate to `wallet.sendTx`'s pre-sign guard so a
+        // confirm→sign-window cancel aborts before the passkey sheet.
+        isCancelled: options?.isCancelled,
       },
     )
 
@@ -724,9 +714,9 @@ export class PaylinkService extends ServiceBase {
    * @returns the payment link URL
    */
   public async generatePaymentLink(params: PaylinkParams): Promise<string> {
-    // URL: <PAYLINK_DOMAIN>/#<base64url-cbor> (default claim.zk.money). Fragment-only so the
-    // payload never reaches a static host's request logs or Referer headers.
-    return `${DOMAIN}/#${encodePaylinkInline(params)}`
+    // URL: <PAYLINK_DOMAIN>/claim#<base64url-cbor> (default paylink.zk.money). The payload rides in
+    // the fragment so it never reaches a static host's request logs or Referer headers.
+    return `${DOMAIN}/claim#${encodePaylinkInline(params)}`
   }
 
   /**

@@ -37,6 +37,12 @@ public class NativeReceiveDetailModule: Module {
                 }
             }
 
+            Prop("feeText") { (view, fee: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.feeText = fee ?? "Free"
+                }
+            }
+
             Prop("estimatedTime") { (view, time: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.estimatedTime = time ?? "~15 minutes"
@@ -51,13 +57,13 @@ public class NativeReceiveDetailModule: Module {
 
             Prop("currency") { (view, currency: String?) in
                 DispatchQueue.main.async {
-                    view.viewModel.currency = currency ?? "USDC"
+                    view.viewModel.currency = currency ?? "BOLD"
                 }
             }
 
             Prop("networkName") { (view, name: String?) in
                 DispatchQueue.main.async {
-                    view.viewModel.networkName = name ?? "Ethereum (ERC20)"
+                    view.viewModel.networkName = name ?? "Ethereum"
                 }
             }
         }

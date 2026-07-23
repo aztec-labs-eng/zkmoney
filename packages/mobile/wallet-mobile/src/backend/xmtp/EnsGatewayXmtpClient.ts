@@ -1,13 +1,14 @@
 /**
- * EnsGatewayXmtpClient — thin typed fetch client for the ens-gateway XMTP
- * resolver surface (Unit 2 of the XMTP identity consolidation plan).
+ * EnsGatewayXmtpClient — INERT since the ens-gateway cutover. The gateway's
+ * `/resolve-xmtp/:address` reverse-resolution surface was retired with the
+ * service, and the tag↔XMTP mapping it served does not exist on-chain (the
+ * oxide Registry stores only the one-way nameHash). Reverse resolution now
+ * always resolves `null`, so peer labels degrade to truncated addresses.
  *
- * Reverse-resolve (`/resolve-xmtp/:address`) answers "who owns this XMTP
- * address?", returning the canonical tag + L2 binding for a rollup or null
- * on 404.
- * Forward-resolve (`/resolve-l2/:tag`) is already covered by TagService in
- * @obsidion/front-core; this module wraps only the reverse path plus a
- * convenience forward helper so hooks depend on a single import.
+ * The class (and its call sites) is deliberately kept rather than deleted:
+ * the future Aztec-address→inbox mapping workstream re-wires this seam onto
+ * its replacement, and removing the plumbing now would only churn the frozen
+ * XMTP surface twice.
  */
 
 export interface XmtpPeerRecord {
@@ -17,31 +18,15 @@ export interface XmtpPeerRecord {
 }
 
 export class EnsGatewayXmtpClient {
-  constructor(private readonly baseUrl: string) {}
-
   /**
    * Reverse-resolve an XMTP Ethereum-format address to its owning tag.
-   * Returns `null` on 404 (unregistered, e.g. non-Obsidion peer). Throws on
-   * other network / 5xx errors — callers that must degrade silently should
-   * wrap in try/catch.
+   * Backendless — always resolves `null` (peer unknown); callers already
+   * treat `null` as the degrade-to-address-label case.
    */
   async resolveByXmtpAddress(
-    xmtpAddress: string,
-    rollupId: string,
+    _xmtpAddress: string,
+    _rollupId: string,
   ): Promise<XmtpPeerRecord | null> {
-    const url =
-      `${this.trimmedBase()}/resolve-xmtp/${encodeURIComponent(xmtpAddress)}` +
-      `?rollup=${encodeURIComponent(rollupId)}`
-    const res = await fetch(url)
-    if (res.status === 404) return null
-    if (!res.ok) {
-      const body = await res.text().catch(() => res.statusText)
-      throw new Error(`ens-gateway /resolve-xmtp failed (${res.status}): ${body}`)
-    }
-    return (await res.json()) as XmtpPeerRecord
-  }
-
-  private trimmedBase(): string {
-    return this.baseUrl.replace(/\/$/, "")
+    return null
   }
 }

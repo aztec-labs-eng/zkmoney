@@ -1,15 +1,11 @@
 // Vendored from `@oxide/oxide-client/l2_operations.ts` (upstream
-// `vendor/oxide/yarn-project/oxide-client/src/l2_operations.ts`), with three
+// `vendor/oxide/yarn-project/oxide-client/src/l2_operations.ts`), with two
 // local edits:
-//   1. `L2SubmitContext.paymentMethod` is typed against `FeePaymentMethod`
-//      (the parent interface from `@aztec/aztec.js/fee`) instead of the
-//      testing-only `SponsoredFeePaymentMethod`. Drops the `as
-//      SponsoredFeePaymentMethod | undefined` casts in caller code.
-//   2. `Operation` carries a new `kind: 'outerCall'` variant for cross-
+//   1. `Operation` carries a new `kind: 'outerCall'` variant for cross-
 //      contract flows (paylink deposit / claim / refund) that ride the
 //      same TEE choreography as a direct token transfer. Mirrors the
 //      colleague's upstream PR (`ch/paylinkInterface`, commit `300e8ac`).
-//   3. The `submit()` function and its local `buildOperationCall` helper
+//   2. The `submit()` function and its local `buildOperationCall` helper
 //      are NOT vendored. Our dispatch path is `buildTeeOperation` in
 //      `services/teeOperation.ts`; callers provide their own
 //      `buildOperationCall` closure (which knows how to handle the new
@@ -53,24 +49,13 @@ export interface L2SubmitContext {
 }
 
 /**
- * One contract call within a submission's operation list. The `claim` /
- * `transfer` / `withdraw` variants map to `AssertedTokenContract` methods
- * directly; the `outerCall` variant carries an arbitrary outer-contract
- * interaction whose nested call into the token contract emits the
- * offchain effects the TEE signs over.
+ * One contract call within a submission's operation list. The `transfer` /
+ * `withdraw` variants map to `AssertedTokenContract` methods directly; the
+ * `outerCall` variant carries an arbitrary outer-contract interaction whose
+ * nested call into the token contract emits the offchain effects the TEE
+ * signs over.
  */
 export type Operation =
-  | {
-      kind: "claim"
-      /** L2 account that receives the minted note. */
-      recipient: AztecAddress
-      amount: bigint
-      sharedSecret: Fr
-      /** Index of the L1 -> L2 message leaf returned by the inbox. */
-      messageLeafIndex: bigint
-      /** Message-key hash the inbox emitted; used to fetch the membership witness. */
-      messageKey: Fr
-    }
   | {
       kind: "transfer"
       /** Owner of the notes being spent. Must equal the batch `from`. */
@@ -84,6 +69,12 @@ export type Operation =
       from: AztecAddress
       l1Recipient: EthAddress
       amount: bigint
+      /** User-funded amount deducted from `amount` at L1 settlement to pay the withdrawal
+       *  processor. obsidion is compat-only — callers pass `0n`. */
+      processorTip: bigint
+      /** User-funded amount deducted from `amount` at L1 settlement to pay the prover whose proof
+       *  first made the withdrawal consumable. obsidion is compat-only — callers pass `0n`. */
+      proverTip: bigint
     }
   | {
       /**
@@ -96,8 +87,8 @@ export type Operation =
        * The TEE only sees the offchain effects (insertions / nullifications) the nested token call
        * emits; it neither knows nor cares about the outer contract. `args.tokenContract` is still the
        * token contract — used by `collectTokenEffects` (filtering by token address) and by capsule
-       * slot derivation. The outer call DOES NOT contribute to `deposits` / `exits`; if you need a
-       * bridge claim or withdraw, use the dedicated `claim` / `withdraw` operation kinds.
+       * slot derivation. The outer call DOES NOT contribute to `deposits` / `withdrawals`; if you need
+       * a bridge withdraw, use the dedicated `withdraw` operation kind.
        *
        * This variant carries no `from` field — the kernel-level batch sender is the only
        * identity, and the nested token call enforces its own `from == msg_sender()` via authwit
@@ -119,7 +110,7 @@ export type Operation =
 
 export interface SubmitResult {
   receipt: TxReceipt
-  /** Fully hydrated and signed operation for this token (notes, exits, deposits, etc.). */
+  /** Fully hydrated and signed operation for this token (notes, withdrawals, deposits, etc.). */
   tokenOperation: TokenOperation
   /** TEE signatures, indexed in operation order. */
   signOutput: SignTokenOperationOutput

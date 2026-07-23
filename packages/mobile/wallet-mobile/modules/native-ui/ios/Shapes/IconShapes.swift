@@ -2658,6 +2658,54 @@ struct ShareForwardFillIconShape: Shape {
     }
 }
 
+/// Remix `share-forward-2-line` (18.3179x18.3179 viewBox) — an open tray with
+/// a right-pointing arrow above it. Used on row action buttons (e.g. the
+/// "Share" CTA on a "Requested via link" row).
+struct ShareActionIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 18.3179
+        let sy = rect.height / 18.3179
+        var p = Path()
+
+        // Tray
+        p.move(to: CGPoint(x: 3.05298*sx, y: 14.5014*sy))
+        p.addLine(to: CGPoint(x: 15.2649*sx, y: 14.5014*sy))
+        p.addLine(to: CGPoint(x: 15.2649*sx, y: 10.6852*sy))
+        p.addLine(to: CGPoint(x: 16.7914*sx, y: 10.6852*sy))
+        p.addLine(to: CGPoint(x: 16.7914*sx, y: 15.2647*sy))
+        p.addCurve(
+            to: CGPoint(x: 16.0282*sx, y: 16.0279*sy),
+            control1: CGPoint(x: 16.7914*sx, y: 15.6862*sy),
+            control2: CGPoint(x: 16.4497*sx, y: 16.0279*sy)
+        )
+        p.addLine(to: CGPoint(x: 2.28974*sx, y: 16.0279*sy))
+        p.addCurve(
+            to: CGPoint(x: 1.52649*sx, y: 15.2647*sy),
+            control1: CGPoint(x: 1.86821*sx, y: 16.0279*sy),
+            control2: CGPoint(x: 1.52649*sx, y: 15.6862*sy)
+        )
+        p.addLine(to: CGPoint(x: 1.52649*sx, y: 10.6852*sy))
+        p.addLine(to: CGPoint(x: 3.05298*sx, y: 10.6852*sy))
+        p.addLine(to: CGPoint(x: 3.05298*sx, y: 14.5014*sy))
+        p.closeSubpath()
+
+        // Arrow
+        p.move(to: CGPoint(x: 12.3429*sx, y: 5.34249*sy))
+        p.addLine(to: CGPoint(x: 9.32824*sx, y: 2.32787*sy))
+        p.addLine(to: CGPoint(x: 10.4076*sx, y: 1.24847*sy))
+        p.addLine(to: CGPoint(x: 15.2649*sx, y: 6.10574*sy))
+        p.addLine(to: CGPoint(x: 10.4076*sx, y: 10.963*sy))
+        p.addLine(to: CGPoint(x: 9.32824*sx, y: 9.88365*sy))
+        p.addLine(to: CGPoint(x: 12.3429*sx, y: 6.86898*sy))
+        p.addLine(to: CGPoint(x: 3.81623*sx, y: 6.86898*sy))
+        p.addLine(to: CGPoint(x: 3.81623*sx, y: 5.34249*sy))
+        p.addLine(to: CGPoint(x: 12.3429*sx, y: 5.34249*sy))
+        p.closeSubpath()
+
+        return p
+    }
+}
+
 /// Streamline Remix `micro/check` (14x14 viewBox) — two overlapping cursive
 /// checkmarks (the "delivered" double-check). Default color is the Figma
 /// green `#56E79D`. Use as a confirmed-delivery footer indicator.

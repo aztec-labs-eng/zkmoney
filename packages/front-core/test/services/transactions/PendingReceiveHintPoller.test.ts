@@ -8,7 +8,6 @@ import {
 import type { NodeLike, TxReceiptLike } from "../../../src/core/services/transactions/nodeLike"
 import type {
   ITokenTransferVerifier,
-  OffchainTransferEnvelope,
   TransferEventClaimsEnvelope,
   NewIncomingTokenTx,
 } from "../../../src/xmtp/receiverTypes"
@@ -17,7 +16,6 @@ import {
   makeReceipt,
   makeScheduler,
   makeXmtpReceiveClaims,
-  makeXmtpReceiveEnvelope,
   type FakeScheduler,
 } from "../../utils/xmtpReceiveFixtures"
 
@@ -31,10 +29,7 @@ interface Harness {
   sched: FakeScheduler
   addedTxs: NewIncomingTokenTx[]
   promoted: string[]
-  verifierInputs: Array<{
-    message: OffchainTransferEnvelope
-    claims: TransferEventClaimsEnvelope
-  }>
+  verifierInputs: Array<{ claims: TransferEventClaimsEnvelope }>
   setReceipt: (r: TxReceiptLike | Error) => void
   setVerifier: (
     v:
@@ -111,16 +106,13 @@ function makeHarness(overrides: {
 
   const addedTxs: NewIncomingTokenTx[] = []
   const promoted: string[] = []
-  const verifierInputs: Array<{
-    message: OffchainTransferEnvelope
-    claims: TransferEventClaimsEnvelope
-  }> = []
+  const verifierInputs: Array<{ claims: TransferEventClaimsEnvelope }> = []
   const insertedDefault = overrides.insertedDefault ?? true
 
   const originalVerify = verifier.verify.bind(verifier)
-  verifier.verify = async (message, verifierClaims) => {
-    verifierInputs.push({ message, claims: verifierClaims })
-    return originalVerify(message, verifierClaims)
+  verifier.verify = async (verifierClaims) => {
+    verifierInputs.push({ claims: verifierClaims })
+    return originalVerify(verifierClaims)
   }
 
   const transactionStore = {
@@ -187,12 +179,12 @@ async function seedPending(
     txHash: overrides.txHash ?? TX,
     accountAddress: ACCT,
     networkId: NET,
-    hintPayload: makeXmtpReceiveEnvelope({ ciphertext: ["0xaa"], recipient: ACCT, txHash: TX, blockNumber: 50 }),
     claims: makeXmtpReceiveClaims({ recipient: ACCT, txHash: TX, blockNumber: 50 }),
     senderTag: "alice",
     xmtpMessageId: "msg-1",
     memo: "thx",
-    tokenSymbol: "USDC",
+    tokenAddress: "0xcontract",
+    tokenSymbol: "BOLD",
     tokenDecimals: 6,
     receivedAt: overrides.receivedAt ?? 1_000,
   })
@@ -258,7 +250,6 @@ describe("PendingReceiveHintPoller per-tick algorithm", () => {
     expect(h.addedTxs[0].from).toBe("alice")
     expect(h.addedTxs[0].to).toBe(ACCT)
     expect(h.promoted).toEqual([TX])
-    expect(h.verifierInputs[0].message.blockNumber).toBe(99)
     expect(h.verifierInputs[0].claims.blockNumber).toBe(99)
     const stored = h.store.getRecord(TX, ACCT, NET)
     expect(stored?.status).toBe("promoted")

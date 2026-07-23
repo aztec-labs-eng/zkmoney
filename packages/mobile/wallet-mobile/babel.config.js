@@ -53,6 +53,15 @@ module.exports = function (api) {
       ],
       "react-native-reanimated/plugin", // Must be last in the plugins array
     ],
+    env: {
+      // Release bundles (Metro sets BABEL_ENV=production when dev=false): strip console calls so
+      // stray logs — ours or a dependency's — never reach the globally-readable iOS system log.
+      // `error` is kept for crash diagnostics; routine logging goes through the front-core logger,
+      // which is silent in release anyway.
+      production: {
+        plugins: [["transform-remove-console", { exclude: ["error"] }]],
+      },
+    },
     overrides: [
       {
         // Only apply TypeScript plugin to .ts and .tsx files

@@ -1,58 +1,48 @@
 /**
- * Mobile-side adapter that fulfills front-core's `ITagForwardResolver` for
- * the XMTP transfer receiver pipeline.
+ * Mobile-side adapter that fulfills front-core's `ITagForwardResolver` for the
+ * XMTP transfer receiver pipeline.
  *
- * Resolution chain:
+ * Sender verification always consults the oxide Registry — there is NO local
+ * contact-cache fast path. A stale, reallocated, or squatted cached tag must
+ * never vouch for an incoming transfer; the contact cache stays display-only.
+ * `TokenService.verifyTransferClaims` (via the receiver) then cryptographically
+ * confirms the resolved L2 address against the on-chain `TransferEvent.from`, so
+ * a wrong resolution can only cause a rejection, never accept a fraudulent
+ * sender.
  *
- *   1. Local first: check `ContactStorage.findByTag(senderTag)`. If the
- *      sender is a known contact (the common case for payments between
- *      people who have already messaged each other), return the cached
- *      L2 address. Zero network calls.
- *   2. Fallback: hit `TagService.resolveL2(senderTag, rollupId)` against
- *      ens-gateway. This is the path for first-time incoming transfers
- *      from a stranger whose tag the user has not encountered.
- *
- * Why this is safe even if ContactStorage is stale:
- * `TokenService.consumeTransferEventAndVerifyClaims` cryptographically
- * confirms that `claims.sender` (the L2 address we return here) matches
- * the on-chain `TransferEvent.from`. If our local cache is stale and we
- * return the wrong L2 address, the verifier will return `false` and the
- * receiver will eventually reject — never accept the wrong sender. The
- * cache hit is purely an optimization on the hot path.
- *
- * `TagService.resolveL2` can also report a *retired* tag (`{ retired:
- * true, successor }`). For v1 we treat retired tags as `null` (unknown)
- * — the receiver maps that to `rejected("sender-tag-unknown")`. Following
- * the redirect to the successor tag is a follow-up.
+ * The Registry resolver returns a rich discriminated union; this adapter narrows
+ * it to the `{ l2Address } | null` contract `TransferReceiver` consumes:
+ *   - `resolved`    → `{ l2Address }`
+ *   - `notFound`    → null (permanent reject — the tag is unregistered)
+ *   - `staleRollup` → null (permanent reject — record on a dead rollup, matching
+ *                     the legacy server-side 404 → null)
+ *   - transport throw    → rethrow (the receiver defers + retries next poll)
+ *   - `TagValidationError` → null (an invalid claimed tag is a permanent reject,
+ *                     not a retryable transport error)
  */
 
-import type { ITagForwardResolver } from "@obsidion/front-core"
-import type { ContactStorage, TagService } from "@obsidion/front-core"
+import type { ITagForwardResolver, RegistryTagResolution } from "@obsidion/front-core"
+import { TagValidationError } from "@obsidion/front-core"
+import { resolveTagViaRegistry } from "../../platform/oxide/registryTagResolution"
 
 export class TagForwardResolverAdapter implements ITagForwardResolver {
   constructor(
-    private readonly contactStorage: ContactStorage,
-    private readonly tagService: TagService,
+    private readonly resolveTag: (
+      tag: string,
+    ) => Promise<RegistryTagResolution> = resolveTagViaRegistry,
   ) {}
 
-  async resolveL2(tag: string, rollupId: string): Promise<{ l2Address: string } | null> {
-    // 1. Local-first: known contact lookup.
+  async resolveL2(tag: string): Promise<{ l2Address: string } | null> {
+    let resolution: RegistryTagResolution
     try {
-      const contact = await this.contactStorage.findByTag(tag)
-      if (contact?.address && (contact.addressKind ?? "aztec-l2") === "aztec-l2") {
-        // ContactStorage's `address` is the L2 address only for L2-kind contacts.
-        // Pending handshake rows may have a tag but their address is an XMTP
-        // handle, so they must fall through to the authoritative resolver.
-        return { l2Address: contact.address }
-      }
-    } catch {
-      // ContactStorage shouldn't throw on read, but if it does we still
-      // try the network fallback below.
+      resolution = await this.resolveTag(tag)
+    } catch (cause) {
+      // An invalid claimed tag is a permanent reject, not retryable. Any other
+      // throw is a transport/RPC failure — rethrow so the receiver defers and
+      // retries on the next poll.
+      if (cause instanceof TagValidationError) return null
+      throw cause
     }
-
-    // 2. Network fallback.
-    const result = await this.tagService.resolveL2(tag, rollupId)
-    if ("retired" in result) return null
-    return { l2Address: result.l2Address }
+    return resolution.status === "resolved" ? { l2Address: resolution.l2Address } : null
   }
 }

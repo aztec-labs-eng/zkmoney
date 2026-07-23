@@ -10,11 +10,20 @@ import {
   type WithdrawalRecord,
   globalEventEmitter,
 } from "src/core"
-import { TokenService, Token, ContractService, ContractName, type TeeSigner } from "@obsidion/sdk"
+import {
+  TokenService,
+  Token,
+  ContractService,
+  ContractName,
+  Network,
+  tokenDecimalsForNetwork,
+  type TeeSigner,
+} from "@obsidion/sdk"
 import { type TeeSignerSource } from "src/tee/teeSignerSource"
 import { Asset, Transaction } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
-import { compAddrToAztecAddr, ASSET_CONSTANTS } from "src/utils"
+import { compAddrToAztecAddr, resolveAssetConstants, type AssetConstants } from "src/utils"
+import { logger } from "src/utils/logger"
 
 export type LoadAssetsOptions = {
   onlyLocal?: boolean
@@ -42,8 +51,13 @@ export type UseAssetOptions = {
 }
 
 export const useAsset = (options?: UseAssetOptions) => {
-  const { obsidionWallet } = useAztecContext()
+  const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
+
+  // Per-network display/decimals table. `currentNetwork` is always set before
+  // any asset work runs (wallet init gates on it), so the fallback is an inert
+  // placeholder for the pre-network render.
+  const assetConstants = resolveAssetConstants(currentNetwork?.type ?? Network.SANDBOX)
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
   const [teeSigner, setTeeSignerState] = useState<TeeSigner | undefined>(undefined)
@@ -52,14 +66,34 @@ export const useAsset = (options?: UseAssetOptions) => {
   const [assets, setAssets] = useState<Asset[] | null>(null)
   const [assetsLoading, setAssetsLoading] = useState(false)
 
+  // Bumped when TokenService init fails so the effect below retries —
+  // otherwise a rejected `TokenService.create` leaves `tokenService` null
+  // forever (the effect deps never change again). Retries back off
+  // exponentially (4s doubling to a 60s cap).
+  const [tokenInitRetryTick, setTokenInitRetryTick] = useState(0)
+  const retryAttemptRef = useRef(0)
+  // Latest assets for the retry path below (assets must not be an effect dep).
+  const assetsRef = useRef<Asset[] | null>(null)
+  useEffect(() => {
+    assetsRef.current = assets
+  }, [assets])
+
   // Initialize services and load global tokens
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount) return
+
+    let cancelled = false
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
 
     const initializeTokenService = async () => {
       if (tokenService) {
         if (!tokenService.account.getAddress().equals(obsidionAccount.getAddress())) {
           await tokenService.setAccount(obsidionAccount)
+        }
+        // A prior init attempt can fail after the service was created (address
+        // resolution, first load); retry ticks re-drive the load until assets land.
+        if (tokenInitRetryTick > 0 && assetsRef.current === null) {
+          loadAssets({ skipLocal: true, bypassLoadingCheck: true, tokenService })
         }
       } else {
         // TokenService is single-asset (the consolidated assertedToken) —
@@ -81,12 +115,12 @@ export const useAsset = (options?: UseAssetOptions) => {
           initialTokens = []
           for (const symbol of options.initialTokensToLoad) {
             // initialTokensToLoad carries DISPLAY symbols; map to the contract
-            // identity for address resolution ("USDC" is the assertedToken's
+            // identity for address resolution ("BOLD" is the assertedToken's
             // display symbol, not a ContractName).
             const contractName: ContractName =
-              symbol === "USDC" ? "assertedToken" : (symbol as ContractName)
+              symbol === "BOLD" ? "assertedToken" : (symbol as ContractName)
             const addr = await ContractService.getInstance().getContractAddress(contractName)
-            const constEntry = ASSET_CONSTANTS[symbol as keyof typeof ASSET_CONSTANTS]
+            const constEntry = assetConstants[symbol as keyof AssetConstants]
             if (addr && constEntry) {
               initialTokens.push({
                 address: addr.toString(),
@@ -108,7 +142,22 @@ export const useAsset = (options?: UseAssetOptions) => {
     }
 
     initializeTokenService()
-  }, [obsidionWallet, tokenService, obsidionAccount])
+      .then(() => {
+        retryAttemptRef.current = 0
+      })
+      .catch((err) => {
+        if (cancelled) return
+        const delay = Math.min(4000 * 2 ** retryAttemptRef.current, 60_000)
+        retryAttemptRef.current += 1
+        logger.warn(`[useAsset] token service init failed; retrying in ${delay / 1000}s:`, err)
+        retryTimer = setTimeout(() => setTokenInitRetryTick((t) => t + 1), delay)
+      })
+
+    return () => {
+      cancelled = true
+      if (retryTimer) clearTimeout(retryTimer)
+    }
+  }, [obsidionWallet, tokenService, obsidionAccount, tokenInitRetryTick])
 
   // Background-connect the TEE signer once a `TokenService` is in place.
   //
@@ -149,7 +198,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         if (!active || gen !== generation || !signer) return
         // Non-secret connect log for smoke debugging (the signer's eth
         // address is public via the on-chain portal binding).
-        console.log("[useAsset] TEE signer connected", {
+        logger.log("[useAsset] TEE signer connected", {
           ethAddress: signer.ethAddress.toString(),
           source: teeSignerSource.label,
         })
@@ -157,7 +206,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         tokenService.setTeeSigner(signer)
       } catch (err) {
         if (!active || gen !== generation) return
-        console.warn("[useAsset] TEE signer connect failed:", err)
+        logger.warn("[useAsset] TEE signer connect failed:", err)
         // teeSigner stays undefined; signing ops throw via getTeeSigner().
         // Ask the source to re-fetch (single-flight) — if its `subscribe`
         // then fires, this reconnects with the fresh snapshot.
@@ -194,10 +243,14 @@ export const useAsset = (options?: UseAssetOptions) => {
 
       const processedTokens = Array.from(allTokens).map((tokenStr) => {
         const token = JSON.parse(tokenStr)
-        const constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
+        const constAssetParams = assetConstants[token.symbol as keyof AssetConstants]
         return {
-          ...token,
+          // Token's own decimals win, matching createAssetWithBalance so effective
+          // decimals don't depend on which path built the asset. The active token's
+          // persisted decimals are refreshed to the live resolver value in
+          // loadAssets; an old-address record keeps its real (possibly 6-dp) scale.
           ...constAssetParams,
+          ...token,
         }
       })
       setGlobalTokens(processedTokens)
@@ -216,7 +269,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   //
   // Subscribe to TransactionStorage updates, diff the set of
   // non-pending tx keys against the previous snapshot, and fire a
-  // scoped USDC `loadAssets` whenever a new tx terminalizes (success
+  // scoped BOLD `loadAssets` whenever a new tx terminalizes (success
   // or failed). Covers both send-side and receive-side paths because
   // either writes a terminal row to TransactionStorage. Debounced so
   // race terminalizations (which write both the original and the
@@ -285,22 +338,22 @@ export const useAsset = (options?: UseAssetOptions) => {
       refreshDebounceRef.current = setTimeout(async () => {
         if (cancelled) return
         try {
-          const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
-          if (!usdcAddr) return
-          const usdc = ASSET_CONSTANTS.USDC
+          const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+          if (!tokenAddr) return
+          const bold = assetConstants.BOLD
           await loadAssets({
             bypassLoadingCheck: true,
             tokensToUpdateBalance: [
               {
-                address: usdcAddr.toString(),
-                symbol: usdc.symbol,
-                decimals: usdc.decimals,
-                name: usdc.name,
+                address: tokenAddr.toString(),
+                symbol: bold.symbol,
+                decimals: bold.decimals,
+                name: bold.name,
               },
             ],
           })
         } catch (err) {
-          console.warn("[useAsset] auto-refresh after tx terminal failed", err)
+          logger.warn("[useAsset] auto-refresh after tx terminal failed", err)
         }
       }, 500)
     }
@@ -325,7 +378,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   // so the transactions-side subscription above never fires for them. The
   // L2 burn confirms at phase `l2_mined`; everything after `submitting`
   // means the balance-changing on-chain effect has landed (or will land
-  // imminently). Fire a scoped USDC `loadAssets` whenever a withdrawal
+  // imminently). Fire a scoped BOLD `loadAssets` whenever a withdrawal
   // record transitions out of `submitting` for the first time. Reuses the
   // same `refreshDebounceRef` so a withdrawal terminal landing close to a
   // token-tx terminal collapses into one refresh.
@@ -372,22 +425,22 @@ export const useAsset = (options?: UseAssetOptions) => {
       refreshDebounceRef.current = setTimeout(async () => {
         if (cancelled) return
         try {
-          const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
-          if (!usdcAddr) return
-          const usdc = ASSET_CONSTANTS.USDC
+          const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+          if (!tokenAddr) return
+          const bold = assetConstants.BOLD
           await loadAssets({
             bypassLoadingCheck: true,
             tokensToUpdateBalance: [
               {
-                address: usdcAddr.toString(),
-                symbol: usdc.symbol,
-                decimals: usdc.decimals,
-                name: usdc.name,
+                address: tokenAddr.toString(),
+                symbol: bold.symbol,
+                decimals: bold.decimals,
+                name: bold.name,
               },
             ],
           })
         } catch (err) {
-          console.warn("[useAsset] auto-refresh after withdrawal advanced failed", err)
+          logger.warn("[useAsset] auto-refresh after withdrawal advanced failed", err)
         }
       }, 500)
     }
@@ -408,13 +461,50 @@ export const useAsset = (options?: UseAssetOptions) => {
     }
   }, [tokenService])
 
+  // Correct a stale persisted row for the ACTIVE token before it is read into
+  // the asset set. An upgraded install can carry a pre-cutover row against the
+  // current token address: 6-dp decimals (it touched staging on a 6-dp build;
+  // left alone it wins in createAssetWithBalance and mis-scales paylink escrow
+  // amounts by 10^12) or the pre-BOLD "USDC" display identity. Scoped to the
+  // active assertedToken address ONLY — a symbol/name match would wrongly
+  // rewrite a legitimately different old-address record. Best-effort: any
+  // failure (address unresolved, storage error) is swallowed so a refresh can
+  // never block asset loading.
+  const refreshStalePersistedTokenRow = async () => {
+    const network = currentNetwork?.type
+    if (!network) return
+    try {
+      const activeAddress = await ContractService.getInstance().getContractAddress("assertedToken")
+      if (!activeAddress) return
+      const addressStr = activeAddress.toString()
+      const live = assetConstants.BOLD
+      const liveDecimals = tokenDecimalsForNetwork(network)
+      const persisted = (await TokenStorage.get().getTokens()).find((t) => t.address === addressStr)
+      if (
+        persisted &&
+        (persisted.decimals !== liveDecimals ||
+          persisted.symbol !== live.symbol ||
+          persisted.name !== live.name)
+      ) {
+        await TokenStorage.get().addToken({
+          ...persisted,
+          decimals: liveDecimals,
+          symbol: live.symbol,
+          name: live.name,
+        })
+      }
+    } catch (error) {
+      logger.warn("[useAsset] persisted token-row refresh skipped:", error)
+    }
+  }
+
   const loadAssets = async (options: LoadAssetsOptions = {}) => {
     let { onlyLocal, skipLocal, tokensToUpdateBalance, bypassLoadingCheck } = options
 
     const _tokenService = options.tokenService ?? tokenService
 
     if ((!_tokenService && !onlyLocal) || (assetsLoading && !bypassLoadingCheck)) {
-      console.log(
+      logger.log(
         "Skipping loadAssets...",
         "((!_tokenService && !onlyLocal): ",
         !_tokenService && !onlyLocal,
@@ -425,7 +515,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     }
 
     const { tokenService: _, ...optionsToLog } = options
-    console.log("loadAssets w/ options: ", optionsToLog)
+    logger.log("loadAssets w/ options: ", optionsToLog)
     bypassLoadingCheckCounter += bypassLoadingCheck ? 1 : 0
     const currentBypassLoadingCheckCounter = bypassLoadingCheckCounter
     setAssetsLoading(true)
@@ -447,6 +537,10 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     if (_tokenService && !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress))))
       return
+
+    // Rewrite a stale persisted token row before it is read below (and by
+    // getAssets' additionalTokens) — see refreshStalePersistedTokenRow.
+    await refreshStalePersistedTokenRow()
 
     // Get all tokens, not just current account tokens
     const tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
@@ -555,8 +649,9 @@ export const useAsset = (options?: UseAssetOptions) => {
       // 4. Set assets
       setAssets(assetsWithBalances)
     } catch (error: any) {
-      console.error("Error loading assets:", error)
-      setAssets([])
+      logger.error("Error loading assets:", error)
+      // Keep the last known assets: fabricating an empty list here would read
+      // as a genuine $0 balance downstream (send gating, Home balance).
       setAssetsLoading(false)
     }
   }
@@ -571,19 +666,24 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     // search for token in balances
     const tokenBalance = balances[token.address]
-    console.log("tokenBalance: ", tokenBalance)
+    logger.log("tokenBalance: ", tokenBalance)
     // search for token in assets
     const existingAsset = assets?.find((asset) => asset.address === token.address)
 
     // Default fallback from existing asset or 0
     const defaultBalance = existingAsset?.balance ?? 0
 
+    // A token's own decimals win over the network-derived constants, so each
+    // token renders at its real scale. The active token's persisted decimals are
+    // refreshed to the live resolver value in loadAssets (see
+    // refreshStalePersistedDecimals) before this runs, so an upgraded install's
+    // stale 6-dp row can't shadow the 18-dp source here.
     const decimals = token.decimals ?? constAssetParams?.decimals ?? 0
     const rawBalance =
       isBalanceFetched && tokenBalance !== undefined ? Number(tokenBalance) : defaultBalance
     const balance = decimals > 0 ? rawBalance / 10 ** decimals : rawBalance
 
-    console.log("balance: ", balance)
+    logger.log("balance: ", balance)
 
     return {
       ...constAssetParams,
@@ -597,33 +697,34 @@ export const useAsset = (options?: UseAssetOptions) => {
   // Helper function to match tokens to asset constants by symbol and name
   const matchTokenToAssetConstant = (token: Token) => {
     // 1. First try direct symbol match (case-sensitive)
-    let assetConstant = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
+    let assetConstant = assetConstants[token.symbol as keyof AssetConstants]
 
     if (assetConstant) return assetConstant
 
     // 2. Try case-insensitive symbol match
     const symbolUpper = token.symbol.toUpperCase()
-    for (const key in ASSET_CONSTANTS) {
+    for (const key in assetConstants) {
       if (key.toUpperCase() === symbolUpper) {
-        return ASSET_CONSTANTS[key as keyof typeof ASSET_CONSTANTS]
+        return assetConstants[key as keyof AssetConstants]
       }
     }
 
-    // 3. Try matching by name for the USDC asset
+    // 3. Legacy persisted rows (written when the display symbol was "USDC")
+    // map to the BOLD asset entry.
     const nameLower = token.name.toLowerCase()
     if (nameLower.includes("usdc") || nameLower.includes("usd coin")) {
-      return ASSET_CONSTANTS.USDC
+      return assetConstants.BOLD
     }
 
     // 4. Default to unknown if no matches found
-    return ASSET_CONSTANTS.ANY
+    return assetConstants.ANY
   }
 
   const checkIsSameAccount = async (accountAddressFromState: AztecAddress) => {
     if (!accountAddressFromState) return false
     const currentAccount = await AccountStorage.get().getAccount()
     if (!currentAccount) {
-      console.log("No current account found in checkIsSameAccount: ", currentAccount)
+      logger.log("No current account found in checkIsSameAccount: ", currentAccount)
       return false
     }
 
@@ -631,7 +732,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     const isSameAccount = accountAddressFromState.equals(addressFromStorage)
 
     if (!isSameAccount) {
-      console.log(
+      logger.log(
         "Not the same account. state:",
         accountAddressFromState.toString().slice(0, 6) +
           " vs storage: " +
@@ -667,8 +768,8 @@ export const useAsset = (options?: UseAssetOptions) => {
       // `TokenStorage.get().getTokens()` (empty because the asset list is
       // wired from `initialTokensToLoad`), produces `tokensToLoad.length === 0`,
       // and clobbers `assets` to `[]`.
-      const symbol = "USDC"
-      const constEntry = ASSET_CONSTANTS[symbol as keyof typeof ASSET_CONSTANTS]
+      const symbol = "BOLD"
+      const constEntry = assetConstants[symbol as keyof AssetConstants]
       const tokenAddress = tokenService.tokenAddress?.toString()
       const tokensToUpdateBalance =
         tokenAddress && constEntry
@@ -687,7 +788,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       })
     }
     globalEventEmitter.onIncomingTransfer(handler)
-    console.log("onIncomingTransfer registered")
+    logger.log("onIncomingTransfer registered")
     return () => {
       globalEventEmitter.offIncomingTransfer(handler)
     }

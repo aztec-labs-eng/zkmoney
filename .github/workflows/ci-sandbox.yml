@@ -2,7 +2,13 @@ name: CI — Sandbox Tests
 
 on:
   push:
+    branches: [main, alpha, next]
   pull_request:
+
+# Rapid successive pushes: only the latest SHA matters.
+concurrency:
+  group: ci-sandbox-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   AZTEC_VERSION: 4.3.0
@@ -66,6 +72,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: packages/contracts/src/artifacts/target
+          # vendor/oxide/noir-projects/** is included because asserted_token is
+          # compiled from there (build_contracts.sh SEARCH_ROOTS); without it an
+          # oxide-only bump that leaves the lockfiles untouched would not rotate
+          # the key and would serve a stale artifact from a cache hit.
           key:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
@@ -73,7 +83,9 @@ jobs:
             'packages/contracts/circuits/**/src/**/*.nr',
             'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
             'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
+            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml',
+            'pnpm-workspace.yaml', 'vendor/oxide/noir-projects/**/src/**/*.nr',
+            'vendor/oxide/noir-projects/**/Nargo.toml') }}
 
       - name: Install pnpm
         if: steps.cache-contracts.outputs.cache-hit != 'true'
@@ -102,6 +114,20 @@ jobs:
         if: steps.cache-contracts.outputs.cache-hit != 'true'
         run: pnpm build-contracts
 
+      # Hand the compiled artifacts to the consumer jobs via a run-scoped
+      # artifact (deterministically available to `needs:` dependents), not the
+      # build-skip cache above — a same-run cache save→restore races GitHub's
+      # cache write-propagation and starves consumers on a freshly rotated key.
+      # Unconditional: on a cache hit the build steps are skipped but the cache
+      # restored target/ into the path, so there is always something to upload.
+      - name: Upload contract artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts/target
+          if-no-files-found: error
+          retention-days: 1
+
   contracts-unit:
     name: Contracts Unit Tests
     needs: [build-contracts]
@@ -125,20 +151,13 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
-      - name: Restore contract artifacts
+      - name: Download contract artifacts
         # utils.ts top-level imports contract JSONs from src/artifacts/target/*;
         # without these on disk, loading ContractService throws at module init.
-        uses: actions/cache/restore@v4
+        uses: actions/download-artifact@v4
         with:
+          name: contract-artifacts
           path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
-            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -171,9 +190,24 @@ jobs:
         run: cd packages/contracts && pnpm test
 
   sdk-tests:
-    name: SDK Integration Tests
+    name: SDK Integration Tests (${{ matrix.shard.name }})
     needs: [build-contracts]
     runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          # The seven test invocations are unchanged — same commands, same
+          # env, same services (sandbox + Postgres + email-registry) in every
+          # shard — but distributed across four runners, balanced by measured
+          # group duration, so wall time ≈ the slowest group instead of the
+          # sum of all seven. Each `groups` token gates its step below via
+          # contains(); tokens are chosen to be collision-free substrings.
+          - { name: "alpha-account + xmtp", groups: "alpha-account xmtp" }
+          - { name: "oidc + token", groups: "oidc token" }
+          - { name: "paylink-email", groups: "paylink-email" }
+          - { name: "paylink-direct + service", groups: "paylink-direct paylink-service" }
 
     services:
       postgres:
@@ -220,51 +254,18 @@ jobs:
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
-      - name: Restore contract artifacts
-        uses: actions/cache/restore@v4
+      - name: Download contract artifacts
+        uses: actions/download-artifact@v4
         with:
+          name: contract-artifacts
           path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
-            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
-      - name: Init l1-bridge submodules
-        # `setupAssertedTokenSandbox` (used by every paylink + alpha-account
-        # spec) calls `deployBridgeContractsWithRealNitro`, which reads
-        # `packages/l1-bridge/out/StealthDeposit.t.sol/MockERC20.json` —
-        # produced by `forge build` further down. The Aztec installer
-        # ships a bundled `forge` under `~/.aztec/current/internal-bin`
-        # (first in PATH), so we deliberately do NOT add `foundry-toolchain`
-        # here — installing a newer `forge` to `~/.foundry/bin` would shadow
-        # the bundled one and break Aztec's `forge script` deploy (newer
-        # foundry requires `--batch`).
-        run:
-          git submodule update --init packages/l1-bridge/lib/forge-std
-          packages/l1-bridge/lib/openzeppelin-contracts
-
-      - name: Start Aztec Sandbox
+      - name: Start Aztec Sandbox (background)
+        # Launch only — readiness is gated below, after install + build, so
+        # the ~45s warm-up overlaps work that doesn't need the sandbox.
         run: |
-          aztec start --local-network &
-          echo "Waiting for sandbox to be ready..."
-          for i in $(seq 1 120); do
-            if curl -s -X POST http://localhost:8080 \
-              -H "Content-Type: application/json" \
-              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
-              2>/dev/null | grep -q "result"; then
-              echo "Sandbox is ready after ~${i}s"
-              break
-            fi
-            if [ "$i" -eq 120 ]; then
-              echo "ERROR: Sandbox did not become ready within 120s"
-              exit 1
-            fi
-            sleep 1
-          done
+          nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
+          echo "Sandbox starting in background (pid $!); readiness gated before tests"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -283,9 +284,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build L1 Bridge Solidity (MockERC20.json + bridge artifacts)
-        run: cd packages/l1-bridge && forge build
-
       - name: Build SDK
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
@@ -302,32 +300,57 @@ jobs:
           pnpm start &
           sleep 5
 
+      - name: Wait for sandbox readiness
+        run: |
+          for i in $(seq 1 120); do
+            if curl -s -X POST http://localhost:8080 \
+              -H "Content-Type: application/json" \
+              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
+              2>/dev/null | grep -q "result"; then
+              echo "Sandbox is ready"
+              break
+            fi
+            if [ "$i" -eq 120 ]; then
+              echo "ERROR: Sandbox did not become ready"
+              tail -200 /tmp/aztec-sandbox.log || true
+              exit 1
+            fi
+            sleep 1
+          done
+
       - name: Run Alpha Account Tests
+        if: contains(matrix.shard.groups, 'alpha-account')
         run: cd packages/sdk && pnpm test -- alpha_account/
 
       - name: Run OidcKeyRegistry Tests
+        if: contains(matrix.shard.groups, 'oidc')
         run: cd packages/sdk && pnpm test -- oidcKeyRegistry.test.ts
 
-      - name: Run Identity Registry Tests
-        run: cd packages/sdk && pnpm test -- identityRegistry.test.ts
-
       - name: Run Token Service Tests
+        if: contains(matrix.shard.groups, 'token')
         run: cd packages/sdk && pnpm test -- token/
 
       - name: Run Paylink Email Tests
+        if: contains(matrix.shard.groups, 'paylink-email')
         run: cd packages/sdk && pnpm test -- paylink/email
 
       - name: Run Paylink Direct Tests
+        if: contains(matrix.shard.groups, 'paylink-direct')
         run: cd packages/sdk && pnpm test -- paylink/direct
 
       - name: Run Paylink Service Tests
+        if: contains(matrix.shard.groups, 'paylink-service')
         run: cd packages/sdk && pnpm test -- paylinkService.test.ts
 
-      - name: Run Paylink ZKP Name Tests
-        run: cd packages/sdk && pnpm test -- paylink/zkpName
-
-      # - name: Run Paylink Twitter Tests
-      #   run: cd packages/sdk && pnpm test -- paylink/twitter
+      # Real XMTP `dev` env + real PXE. Gated behind RUN_INTEGRATION so it
+      # only runs where the env var is set (here); local full-suite runs skip
+      # it. Uses fresh random EOAs + an sentAtNs lower bound to tolerate the
+      # shared dev env. Reuses this job's sandbox + Anvil + forge artifacts.
+      - name: Run XMTP Transfer Lifecycle Integration Test
+        if: contains(matrix.shard.groups, 'xmtp')
+        env:
+          RUN_INTEGRATION: "1"
+        run: cd packages/sdk && pnpm test -- xmtp/transferLifecycle.integration.test.ts
 
       - name: Stop background processes
         if: always()
@@ -373,36 +396,18 @@ jobs:
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
-      - name: Restore contract artifacts
-        uses: actions/cache/restore@v4
+      - name: Download contract artifacts
+        uses: actions/download-artifact@v4
         with:
+          name: contract-artifacts
           path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
-            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
-      - name: Start Aztec Sandbox
+      - name: Start Aztec Sandbox (background)
+        # Launch only — readiness is gated below, after install + build, so
+        # the ~45s warm-up overlaps work that doesn't need the sandbox.
         run: |
-          aztec start --local-network &
-          for i in $(seq 1 120); do
-            if curl -s -X POST http://localhost:8080 \
-              -H "Content-Type: application/json" \
-              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
-              2>/dev/null | grep -q "result"; then
-              echo "Sandbox is ready after ~${i}s"
-              break
-            fi
-            if [ "$i" -eq 120 ]; then
-              echo "ERROR: Sandbox did not become ready within 120s"
-              exit 1
-            fi
-            sleep 1
-          done
+          nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
+          echo "Sandbox starting in background (pid $!); readiness gated before tests"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -423,119 +428,29 @@ jobs:
 
       - name: Build SDK
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
+
+      - name: Wait for sandbox readiness
+        run: |
+          for i in $(seq 1 120); do
+            if curl -s -X POST http://localhost:8080 \
+              -H "Content-Type: application/json" \
+              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
+              2>/dev/null | grep -q "result"; then
+              echo "Sandbox is ready"
+              break
+            fi
+            if [ "$i" -eq 120 ]; then
+              echo "ERROR: Sandbox did not become ready"
+              tail -200 /tmp/aztec-sandbox.log || true
+              exit 1
+            fi
+            sleep 1
+          done
 
       - name: Run fees tests
         env:
           CI: true
         run: cd packages/backend/fees && pnpm test
-
-      - name: Stop background processes
-        if: always()
-        run: |
-          pkill -f "aztec start" || true
-          jobs -p | xargs -r kill || true
-
-  bridge-relayer:
-    name: Bridge Relayer
-    needs: [build-contracts]
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Init oxide submodule
-        env:
-          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@v4
-        with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
-
-      - name: Add Aztec binaries to PATH
-        run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
-
-      - name: Restore contract artifacts
-        uses: actions/cache/restore@v4
-        with:
-          path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
-            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
-
-      - name: Start Aztec Sandbox
-        run: |
-          aztec start --local-network &
-          for i in $(seq 1 120); do
-            if curl -s -X POST http://localhost:8080 \
-              -H "Content-Type: application/json" \
-              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
-              2>/dev/null | grep -q "result"; then
-              echo "Sandbox is ready after ~${i}s"
-              break
-            fi
-            if [ "$i" -eq 120 ]; then
-              echo "ERROR: Sandbox did not become ready within 120s"
-              exit 1
-            fi
-            sleep 1
-          done
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Init l1-bridge submodules
-        run:
-          git submodule update --init packages/l1-bridge/lib/forge-std
-          packages/l1-bridge/lib/openzeppelin-contracts
-
-      - name: Build L1 Bridge (TS + Solidity)
-        run: |
-          cd packages/l1-bridge
-          forge build
-          pnpm build
-
-      - name: Build SDK
-        run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
-
-      - name: Run bridge-relayer tests
-        run: cd packages/backend/bridge-relayer && pnpm test
 
       - name: Stop background processes
         if: always()
@@ -580,18 +495,11 @@ jobs:
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
-      - name: Restore contract artifacts
-        uses: actions/cache/restore@v4
+      - name: Download contract artifacts
+        uses: actions/download-artifact@v4
         with:
+          name: contract-artifacts
           path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
-            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4

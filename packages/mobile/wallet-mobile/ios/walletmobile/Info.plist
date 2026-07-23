@@ -9,7 +9,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>$(DEVELOPMENT_LANGUAGE)</string>
     <key>CFBundleDisplayName</key>
-    <string>zkMoney</string>
+    <string>zk.money</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -29,15 +29,14 @@
       <dict>
         <key>CFBundleURLSchemes</key>
         <array>
-          <string>wallet-mobile</string>
-          <string>xyz.obsidion.mobile</string>
           <string>zkmoney</string>
+          <string>xyz.obsidion.mobile</string>
         </array>
       </dict>
       <dict>
         <key>CFBundleURLSchemes</key>
         <array>
-          <string>exp+wallet-mobile</string>
+          <string>exp+zkmoney</string>
         </array>
       </dict>
     </array>
@@ -129,7 +128,7 @@
       <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
     <key>UIUserInterfaceStyle</key>
-    <string>Automatic</string>
+    <string>Dark</string>
     <key>UIViewControllerBasedStatusBarAppearance</key>
     <false/>
   </dict>

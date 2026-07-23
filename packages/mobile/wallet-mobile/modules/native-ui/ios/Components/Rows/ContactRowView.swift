@@ -49,9 +49,9 @@ struct ContactRowView: View {
             GradientInitialAvatar(name: initialSource, colors: colors, size: 44)
 
             VStack(alignment: .leading, spacing: 2) {
-                TitleGradientText(
+                TitleText(
                     text: titleText,
-                    font: .system(size: 16, weight: .medium)
+                    font: .appCardTitleMedium
                 )
 
                 Text(subtitleText)
@@ -72,7 +72,7 @@ struct ContactRowView: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Tag variants") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         VStack(spacing: 12) {

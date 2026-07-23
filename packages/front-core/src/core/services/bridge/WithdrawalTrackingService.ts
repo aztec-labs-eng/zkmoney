@@ -1,132 +1,167 @@
 /**
- * WithdrawalTrackingService — Drives a withdrawal record through its phases
- * by submitting it to the bridge-relayer's POST /withdraw and polling
- * GET /withdraw/:jobId.
+ * WithdrawalTrackingService — Drives a withdrawal record through its phases by
+ * WATCHING chain, not by talking to a relayer. oxide's relayer finalizes L2→L1
+ * withdrawals headlessly (no status endpoint), so the client only observes:
  *
- * Lifecycle mirror of DepositTrackingService, with two differences:
- *   1. We write pre-POST: `useWithdrawFlow` calls `WithdrawalStorage.create` at
- *      phase "submitting" BEFORE the L2 tx is even signed. Once the L2 tx is
- *      mined, the hook calls `WithdrawalStorage.markMined` to persist the
- *      `l2TxHash` on the localId-keyed record, then `tracker.submit(record)`
- *      to start the relayer dance. A crash anywhere between "submitting" and
- *      the first successful POST is recoverable on the next app launch via
- *      `resumeAll`.
-
- *   2. Polling is idempotent on `l2TxHash` — before POSTing we check the
- *      store; if a non-terminal record for this l2TxHash already has a
- *      `jobId`, we resume polling that job rather than spawning a new one.
- *      The relayer has no server-side dedupe today; this is the only guard
- *      against duplicate L1 claim attempts on retry.
+ *   submitting → l2_mined → awaiting_proven → finalizing_l1 → done
  *
- * The relayer's job response carries only `status` (pending|running|done|
- * failed) — no withdraw-specific sub-phase — so our UI phases map:
- *   pending  → awaiting_proven
- *   running  → finalizing_l1
- *   done     → done       (with l1TxHash)
- *   failed   → failed     (with error)
+ * The hook (`useWithdrawFlow`) writes the pre-mine `submitting` row, submits the
+ * burn, then `markMined` + `watch(record)` to arm this service. From there each
+ * tick reads chain:
+ *   - lazily derive + stamp the `withdrawalId` (needs the burn's tx effect,
+ *     which lags mining by a moment — a missing effect is retryable, never a
+ *     failure),
+ *   - poll `node.getTxReceipt` until the burn is proven-or-later (`isAtLeastProven`),
+ *   - poll the injected `WithdrawalFinalizationReader.isSpent(withdrawalId)` — the
+ *     authoritative L1 done-signal — then best-effort resolve the L1 tx hash for
+ *     the explorer link.
+ *
+ * `failed` is reachable ONLY from a pre-mine local error (owned by the hook /
+ * `cancelByLocalId`): a mined burn has irreversibly succeeded on L2 and stays
+ * finalizable forever, so this service NEVER writes `failed`. A post-mine stall
+ * (relayer not running, dry subsidy reserve, gas spike) surfaces as the derived,
+ * non-terminal `delayed` presentation (see `isWithdrawalDelayed`) — never a false
+ * failure notification.
+ *
+ * Layering: `node.getTxReceipt` and `fetchWithdrawalsWithIds` are node RPC (fine
+ * in front-core); the L1 CONTRACT read comes only through the injected
+ * `WithdrawalFinalizationReader` (sdk layer), so front-core originates no contract
+ * call. RPC reads fail loud (logged) and retry next tick; the authoritative
+ * `isSpent` path never silently stalls.
  */
 
-import { isHex } from "viem"
-import type { Address, Hash, Hex } from "viem"
+import { TxHash, TxStatus } from "@aztec/stdlib/tx"
+import type { AztecNode } from "@aztec/stdlib/interfaces/client"
+
+import {
+  fetchWithdrawalsWithIds,
+  type WithdrawalFinalizationReader,
+  type WithdrawalPortalContext,
+} from "@obsidion/sdk"
+
+import type { Hex } from "viem"
 
 import { WithdrawalStorage } from "./WithdrawalStorage"
 import type { WithdrawalPhase, WithdrawalRecord } from "./types"
+import { logger } from "src/utils/logger"
 
-const DEFAULT_POLL_INTERVAL_MS = 4000
-
-const POST_BACKOFF_INITIAL_MS = 2_000
-const POST_BACKOFF_MAX_MS = 60_000
-const POST_BACKOFF_MAX_ATTEMPTS = 12 // ~10 minutes of doubling then capping
-
-// Fetch timeouts — prevent a slow or hung relayer TCP connection from
-// stalling a tick or the whole POST loop. On abort we back off and retry.
-const POST_FETCH_TIMEOUT_MS = 15_000
-const POLL_FETCH_TIMEOUT_MS = 8_000
-
-// 404-loop cap — a healthy relayer returns the job within a few seconds of
-// POST, but a lost job (relayer DB wipe, different replica) will 404 forever.
-// After this many consecutive 404s we mark the record failed with a clear
-// message instead of polling indefinitely.
-const POLL_MAX_CONSECUTIVE_404 = 10
+const DEFAULT_POLL_INTERVAL_MS = 20_000
 
 /**
- * When a record has been in `awaiting_proven` for more than this factor × the
- * current ETA fallback, flip the bubble subline to "Taking longer than usual".
- * Expressed as ms for directness — the ETA table lives in the UI layer; the
- * tracker just cares about elapsed time.
+ * When a post-mine record has sat in its current phase longer than this, the UI
+ * flips to the non-terminal `delayed` presentation ("taking longer than usual").
+ * Sized well above the deployment's ~40-min proven cadence so a normal wait is
+ * never mislabeled; tuned against measured latency in the staging smoke.
  */
-const AWAITING_PROVEN_STALL_MS = 30 * 60 * 1000 // 30 min default stall threshold
+export const WITHDRAWAL_DELAYED_THRESHOLD_MS = 60 * 60 * 1000
 
-interface WithdrawJobStatus {
-  jobId: string
-  status: "pending" | "running" | "done" | "failed"
-  phase?: string
-  result?: {
-    recipient: Address
-    amount: string
-    txHash: Hex
-  }
-  error?: string
+/** Post-mine phases that keep advancing toward `done` (i.e. can be `delayed`). */
+const POST_MINE_NONTERMINAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
+  "l2_mined",
+  "awaiting_proven",
+  "finalizing_l1",
+])
+
+function isTerminalPhase(phase: WithdrawalPhase): boolean {
+  return phase === "done" || phase === "failed"
 }
 
-interface WithdrawSubmitResponse {
-  jobId: string
-  status: "pending" | string
+function isPostMineNonTerminal(phase: WithdrawalPhase): boolean {
+  return POST_MINE_NONTERMINAL_PHASES.has(phase)
 }
+
+/** Proven-or-later: Aztec v4 receipts can skip past `proven` straight to `finalized`. */
+function isAtLeastProven(status: TxStatus): boolean {
+  return status === TxStatus.PROVEN || status === TxStatus.FINALIZED
+}
+
+/**
+ * DERIVED, non-terminal `delayed` presentation. True when a post-mine record has
+ * sat in its current phase past the threshold. Not a stored phase — the record's
+ * `phase` stays `l2_mined`/`awaiting_proven`/`finalizing_l1`; presenters overlay
+ * "taking longer than usual" without firing a failure. Pre-mine and terminal
+ * records are never delayed.
+ */
+export function isWithdrawalDelayed(
+  record: WithdrawalRecord,
+  now: number = Date.now(),
+  thresholdMs: number = WITHDRAWAL_DELAYED_THRESHOLD_MS,
+): boolean {
+  if (!isPostMineNonTerminal(record.phase)) return false
+  const enteredAt = record.phaseEnteredAt ?? record.startTime
+  return now - enteredAt >= thresholdMs
+}
+
+/**
+ * Structural view of the Aztec node the tracker needs. Widened to `AztecNode`
+ * because `fetchWithdrawalsWithIds` requires the full node; the tracker itself
+ * only calls `getTxReceipt` (+ hands the node to the derivation reader).
+ */
+export type WithdrawalTrackerNode = AztecNode
 
 export interface WithdrawalTrackingServiceOptions {
-  store?: WithdrawalStorage
-  relayerUrl: string
+  store: WithdrawalStorage
+  node: WithdrawalTrackerNode
+  finalizationReader: WithdrawalFinalizationReader
   /**
-   * Extra headers to send on every relayer request. Used by deployments
-   * that gate the relayer at the edge (e.g. dev tier's CloudFront
-   * `X-Obsidion-Client` shared-secret check). Empty/undefined is fine
-   * for unauthenticated relayers (local sandbox).
+   * Portal identity for deriving `withdrawalId`. Mapped from the env tuple at
+   * boot (`l1Portal=tuple.portal`, `l2Portal=tuple.l2Token`, `rollupVersion`,
+   * `l1ChainId`) — a wrong mapping yields a wrong id and `isSpent` never flips.
    */
-  relayerHeaders?: Record<string, string>
+  portalContext: WithdrawalPortalContext
+  /** Poll cadence (ms). Defaults to 20s. */
+  pollIntervalMs?: number
+  /** Interval scheduler override for tests. Defaults to global setInterval. */
+  scheduler?: {
+    setInterval: (cb: () => void, ms: number) => unknown
+    clearInterval: (handle: unknown) => void
+  }
+  /** Clock override for tests. Defaults to `Date.now`. */
+  now?: () => number
 }
 
 export class WithdrawalTrackingService {
   private static instance: WithdrawalTrackingService | null = null
 
   private store: WithdrawalStorage
-  private relayerUrl: string
-  private relayerHeaders: Record<string, string>
-  /** Map from lowercased l2TxHash → timer handle for the NEXT scheduled tick. */
-  private polls = new Map<string, ReturnType<typeof setTimeout>>()
-  /** Records currently inside an awaited tick; stop() must not clear these. */
-  private ticking = new Set<string>()
-  /** Records that are stopping — suppress re-scheduling after the await returns. */
-  private stopping = new Set<string>()
-  /** Consecutive 404 counters keyed by lowercased l2TxHash. */
-  private consecutive404 = new Map<string, number>()
-  /** Pending stall-patch in-flight, keyed by lowercased l2TxHash. */
-  private pendingStallPatches = new Set<string>()
+  private node: WithdrawalTrackerNode
+  private finalizationReader: WithdrawalFinalizationReader
+  private portalContext: WithdrawalPortalContext
+  private pollIntervalMs: number
+  private scheduler: NonNullable<WithdrawalTrackingServiceOptions["scheduler"]>
+  private now: () => number
 
-  private constructor(
-    store: WithdrawalStorage,
-    relayerUrl: string,
-    relayerHeaders: Record<string, string>,
-  ) {
-    this.store = store
-    this.relayerUrl = relayerUrl
-    this.relayerHeaders = relayerHeaders
+  private intervalHandle: unknown = null
+  /** Non-overlap guard so a slow tick can't stack against the next interval. */
+  private syncing = false
+
+  private constructor(options: WithdrawalTrackingServiceOptions) {
+    this.store = options.store
+    this.node = options.node
+    this.finalizationReader = options.finalizationReader
+    this.portalContext = options.portalContext
+    this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
+    this.scheduler = options.scheduler ?? {
+      setInterval: (cb, ms) =>
+        (globalThis as unknown as { setInterval: typeof setInterval }).setInterval(cb, ms),
+      clearInterval: (handle) =>
+        (globalThis as unknown as { clearInterval: typeof clearInterval }).clearInterval(
+          handle as ReturnType<typeof setInterval>,
+        ),
+    }
+    this.now = options.now ?? Date.now
   }
 
   /**
-   * Reset the singleton so the next `get()` rebinds with fresh config.
-   * Called from the network-switch / account-rotation handler. Stops all
-   * outstanding polls first so no tick runs against the old URL.
-   *
-   * The instance is cleared in a `finally` block so even if a future
-   * teardown step in `stopAll()` throws, the singleton slot is still
-   * released — the caller's `reset() → get(newOptions)` sequence stays sound.
+   * Reset the singleton so the next `get()` rebinds with fresh config (network
+   * switch / account rotation). Stops the poll loop first so no tick runs
+   * against the old node.
    */
   static reset(): void {
     const inst = WithdrawalTrackingService.instance
     if (inst) {
       try {
-        inst.stopAll()
+        inst.stop()
       } finally {
         WithdrawalTrackingService.instance = null
       }
@@ -134,568 +169,209 @@ export class WithdrawalTrackingService {
   }
 
   /**
-   * Singleton accessor. The first call must supply `{ store, relayerUrl }`
-   * (the seed); subsequent calls can pass nothing and will receive the same
-   * instance. Subsequent calls that DO supply options must pass values that
-   * match the existing singleton — a mismatch throws. Use `reset()` first
-   * for explicit rebinding (e.g., on network switch).
+   * Singleton accessor. First call must supply the full options; subsequent
+   * no-arg calls return the same instance. First-call-wins — later options are
+   * ignored (use `reset()` first to rebind).
    */
   static get(options?: WithdrawalTrackingServiceOptions): WithdrawalTrackingService {
     if (!WithdrawalTrackingService.instance) {
       if (!options) {
         throw new Error(
-          "First call to WithdrawalTrackingService.get() requires { store, relayerUrl }",
+          "First call to WithdrawalTrackingService.get() requires { store, node, finalizationReader, portalContext }",
         )
       }
       const invalid: string[] = []
-      if (!options.store) invalid.push("store (required)")
-      if (typeof options.relayerUrl !== "string" || options.relayerUrl.length === 0) {
-        invalid.push(
-          `relayerUrl (must be a non-empty string, got ${JSON.stringify(options.relayerUrl)})`,
-        )
-      }
+      if (!options.store) invalid.push("store")
+      if (!options.node) invalid.push("node")
+      if (!options.finalizationReader) invalid.push("finalizationReader")
+      if (!options.portalContext) invalid.push("portalContext")
       if (invalid.length > 0) {
         throw new Error(
-          `First call to WithdrawalTrackingService.get() received invalid options: ${invalid.join(
+          `First call to WithdrawalTrackingService.get() received invalid options (missing: ${invalid.join(
             ", ",
-          )}`,
+          )})`,
         )
       }
-      WithdrawalTrackingService.instance = new WithdrawalTrackingService(
-        options.store!,
-        options.relayerUrl,
-        options.relayerHeaders ?? {},
-      )
-    } else if (options) {
-      const inst = WithdrawalTrackingService.instance
-      const mismatched: string[] = []
-      if (options.store !== undefined && options.store !== inst.store) {
-        mismatched.push("store")
-      }
-      if (options.relayerUrl !== undefined && options.relayerUrl !== inst.relayerUrl) {
-        mismatched.push("relayerUrl")
-      }
-      if (
-        options.relayerHeaders !== undefined &&
-        JSON.stringify(options.relayerHeaders) !== JSON.stringify(inst.relayerHeaders)
-      ) {
-        mismatched.push("relayerHeaders")
-      }
-      if (mismatched.length > 0) {
-        throw new Error(
-          `WithdrawalTrackingService.get() called with options that do not match the existing singleton config (mismatched: ${mismatched.join(
-            ", ",
-          )}). Call reset() first before re-seeding.`,
-        )
-      }
+      WithdrawalTrackingService.instance = new WithdrawalTrackingService(options)
     }
     return WithdrawalTrackingService.instance
   }
 
   // ============================================================================
-  // Submission
+  // Arming
   // ============================================================================
 
   /**
-   * Submit a withdrawal to the relayer. Call this after the hook has
-   * transitioned the record through `markMined` (so `l2TxHash` and
-   * `blockNumber` are set). Idempotent on `l2TxHash`: if the same
-   * l2TxHash is already tracked with a live `jobId`, we resume polling
-   * that job instead of spawning a new one.
+   * Arm the watcher for a mined withdrawal. Called after the hook's
+   * `markMined`. Persists the record if the caller hasn't, backfills
+   * `phaseEnteredAt` for the delayed derivation, and starts the poll loop.
+   *
+   * Non-throwing and does NOT derive `withdrawalId` up front — the burn's tx
+   * effect can lag mining, so a one-shot derive here could throw. The poll loop
+   * derives lazily on its ticks; the first tick lands within one interval,
+   * which is negligible against the ~40-min proven cadence.
    */
-  async submit(record: WithdrawalRecord): Promise<void> {
-    if (!record.l2TxHash || record.blockNumber === undefined || !record.rawAmount) {
-      throw new Error(
-        `WithdrawalTrackingService.submit: record ${record.localId} missing l2TxHash/blockNumber/rawAmount`,
-      )
-    }
-
-    // Ensure in-memory map reflects disk before the dedupe check. Without
-    // this, a concurrent resumeAll can double-POST the same l2TxHash.
+  async watch(record: WithdrawalRecord): Promise<void> {
     await this.store.load()
-
-    const existing = this.store.getByL2TxHash(record.l2TxHash)
-    if (existing?.jobId && !isTerminalPhase(existing.phase)) {
-      // Already tracked. Ensure we're polling and return.
-      this.ensurePolling(existing.l2TxHash!, DEFAULT_POLL_INTERVAL_MS)
-      return
+    if (!this.store.get(record.localId)) {
+      // Defensive: the normal flow calls markMined before watch, but persist
+      // here too so arming never silently drops a record.
+      await this.store.create(record)
     }
-
-    // The relayer expects the raw on-chain amount (what the L2 tx emitted),
-    // NOT the user-entered display amount. Using display units here produces
-    // a leaf that doesn't match the message in the tx and the witness lookup
-    // throws "L2ToL1Message does not exist".
-    const jobId = await this.postWithRetry({
-      blockNumber: record.blockNumber,
-      amount: record.rawAmount,
-      recipient: record.recipient,
-      l2TxHash: record.l2TxHash,
-    })
-
-    if (!jobId) {
-      // postWithRetry returned null: either it exhausted attempts (record
-      // already in `failed`) or the stopping signal fired (record left in
-      // its current phase for resumeAll() to pick up later). Either way,
-      // there's nothing more to do here.
-      return
-    }
-
-    await this.store.patch(record.l2TxHash, {
-      phase: "awaiting_proven",
-      jobId,
-    })
-
-    this.ensurePolling(record.l2TxHash, DEFAULT_POLL_INTERVAL_MS)
+    const current = this.store.get(record.localId)
+    if (current) await this.backfillPhaseEnteredAt(current)
+    this.ensureLoop()
   }
 
   /**
-   * Manual retry invoked from the UI (the "Retry finalization" button).
-   * Three cases:
-   *   1. Record has a `jobId` AND is in phase `failed` → relayer already
-   *      marked the job terminal; polling it again is a no-op loop. Clear
-   *      jobId + error and fall through to re-POST as a fresh submission.
-   *   2. Record has a `jobId` AND is non-terminal (stuck mid-poll) → resume
-   *      polling; the permissionless L1 consumer short-circuits if the
-   *      outbox message has already been consumed.
-   *   3. No `jobId` yet → re-POST as a fresh submission.
+   * Resume watching after app launch. Backfills `phaseEnteredAt` on post-mine
+   * records that lack it (so a resumed record's delayed timer starts fresh
+   * rather than firing off `startTime`), then arms the poll loop. Terminal and
+   * pre-mine records are left alone.
+   */
+  async resumeAll(): Promise<void> {
+    await this.store.load()
+    for (const record of this.store.list()) {
+      await this.backfillPhaseEnteredAt(record)
+    }
+    this.ensureLoop()
+  }
+
+  /**
+   * "Check again" for a post-mine record — kicks an immediate re-poll. Post-mine
+   * ONLY: a mined burn stays finalizable, so re-checking chain is the only lever
+   * (a re-burn would double-spend). Pre-mine `failed` retry (re-running the burn,
+   * keyed by localId) lives in the hook, not here. No-op on a terminal or
+   * unknown record; never throws.
    */
   async retry(l2TxHash: string): Promise<void> {
     const record = this.store.getByL2TxHash(l2TxHash)
-    if (!record) {
-      throw new Error(`WithdrawalTrackingService.retry: no record for l2TxHash ${l2TxHash}`)
-    }
-
-    if (record.jobId && record.phase !== "failed") {
-      // Case 2: non-terminal job, resume polling.
-      await this.store.patch(l2TxHash, { phase: "awaiting_proven", error: undefined })
-      this.ensurePolling(l2TxHash, DEFAULT_POLL_INTERVAL_MS)
-      return
-    }
-
-    // Case 1 or 3: need a fresh job. Clear the terminal jobId (if any) and
-    // re-submit. The backend's l2_tx_hash unique constraint (see /withdraw
-    // route) will return the existing non-terminal job id on conflict, so
-    // the client never double-spends a still-live job.
-    if (record.jobId) {
-      // Reset to l2_mined (the pre-POST state) — the L2 burn itself is still
-      // valid, only the relayer job is terminal.
-      await this.store.patch(l2TxHash, {
-        phase: "l2_mined",
-        jobId: undefined,
-        error: undefined,
-      })
-    }
-
-    if (!record.blockNumber || !record.l2TxHash) {
-      throw new Error(
-        `WithdrawalTrackingService.retry: record ${l2TxHash} is missing l2TxHash/blockNumber`,
-      )
-    }
-
-    // Re-read to avoid stale local state after the patch above.
-    const fresh = this.store.getByL2TxHash(l2TxHash) ?? record
-    await this.submit(fresh)
+    if (!record || isTerminalPhase(record.phase)) return
+    this.ensureLoop()
+    await this.syncOnce()
   }
 
-  /**
-   * Resume tracking for any non-terminal records. Call at app startup after
-   * WithdrawalStorage has loaded.
-   *
-   * - Records in `submitting` phase with no `l2TxHash` yet are NOT re-submitted
-   *   by this service — they represent a pre-mine state where the hook never
-   *   got a chance to call `exitToL1Private`. The hook's own resume logic
-   *   (if any) would handle that; otherwise the record stays parked so the
-   *   user sees it in the UI and can manually retry or cancel.
-   * - Records in `l2_mined` with no `jobId`: the L2 tx mined but the first
-   *   POST never landed. Submit now.
-   * - Records in `awaiting_proven` / `finalizing_l1` with a `jobId`: resume
-   *   polling.
-   * - Records in `failed`: skip — user must explicitly retry.
-   */
-  async resumeAll(pollIntervalMs: number = DEFAULT_POLL_INTERVAL_MS): Promise<void> {
-    await this.store.load()
-    const records = this.store.list()
-
-    let resumed = 0
-    let resubmitted = 0
-    for (const record of records) {
-      if (isTerminalPhase(record.phase)) continue
-
-      // Pre-mine record with no l2TxHash — hook never completed the sign step.
-      // Nothing the tracker can do; leave it for the user or hook.
-      if (!record.l2TxHash) continue
-
-      // Strict: only resubmit when phase is `l2_mined` AND no jobId. The
-      // previous broader `!jobId && blockNumber !== undefined` branch fired
-      // on transiently-missing jobId for awaiting_proven/finalizing_l1
-      // records, causing duplicate POSTs.
-      if (record.phase === "l2_mined" && !record.jobId) {
-        void this.submit(record).catch((err) => {
-          console.warn(`[WithdrawalTracking] resume-submit failed for ${record.l2TxHash}:`, err)
-        })
-        resubmitted++
-        continue
-      }
-
-      if (record.jobId) {
-        this.ensurePolling(record.l2TxHash, pollIntervalMs)
-        resumed++
-      }
+  /** Stop the poll loop. Records are left in place for the next `resumeAll`. */
+  stop(): void {
+    if (this.intervalHandle !== null) {
+      this.scheduler.clearInterval(this.intervalHandle)
+      this.intervalHandle = null
     }
-
-    if (resumed > 0) {
-      console.log(`[WithdrawalTracking] resumed polling for ${resumed} withdrawal(s)`)
-    }
-    if (resubmitted > 0) {
-      console.log(`[WithdrawalTracking] re-submitting ${resubmitted} withdrawal(s) on launch`)
-    }
-  }
-
-  /** Stop polling for a specific withdrawal. The record is left in place. */
-  stop(l2TxHash: string): void {
-    const key = l2TxHash.toLowerCase()
-    const handle = this.polls.get(key)
-    if (handle) {
-      clearTimeout(handle)
-      this.polls.delete(key)
-    }
-    // If we're racing an in-flight await tick, mark stopping so the loop
-    // won't reschedule itself when the await returns.
-    if (this.ticking.has(key)) {
-      this.stopping.add(key)
-    }
-    this.consecutive404.delete(key)
-  }
-
-  stopAll(): void {
-    for (const handle of this.polls.values()) {
-      clearTimeout(handle)
-    }
-    this.polls.clear()
-    for (const key of this.ticking) {
-      this.stopping.add(key)
-    }
-    this.consecutive404.clear()
   }
 
   // ============================================================================
   // Internal
   // ============================================================================
 
-  /**
-   * Start a self-scheduling tick loop for the given withdrawal. Each tick
-   * awaits the previous tick's completion before scheduling the next, so
-   * slow relayer responses can't pile up overlapping ticks that last-write-
-   * win on AsyncStorage.
-   */
-  private ensurePolling(l2TxHash: string, intervalMs: number): void {
-    const key = l2TxHash.toLowerCase()
-    if (this.polls.has(key) || this.ticking.has(key)) return
-    // Clear any residual stopping flag from a previous run.
-    this.stopping.delete(key)
-
-    const loop = async () => {
-      if (this.stopping.has(key)) {
-        this.stopping.delete(key)
-        return
-      }
-      this.polls.delete(key)
-      this.ticking.add(key)
-      try {
-        await this.tick(l2TxHash)
-      } finally {
-        this.ticking.delete(key)
-      }
-      if (this.stopping.has(key)) {
-        this.stopping.delete(key)
-        return
-      }
-      // Only reschedule if the tick didn't transition the record to terminal
-      // (tick calls stop() on terminal phases, which sets stopping=true).
-      const current = this.store.getByL2TxHash(l2TxHash)
-      if (!current || isTerminalPhase(current.phase)) return
-      this.polls.set(key, setTimeout(loop, intervalMs))
-    }
-
-    // Kick off immediately; subsequent ticks are scheduled by the loop.
-    void loop()
-  }
-
-  private async tick(l2TxHash: string): Promise<void> {
-    const key = l2TxHash.toLowerCase()
-    const record = this.store.getByL2TxHash(l2TxHash)
-    if (!record || !record.jobId) {
-      this.stop(l2TxHash)
-      return
-    }
-    if (isTerminalPhase(record.phase)) {
-      this.stop(l2TxHash)
-      return
-    }
-
-    let response: WithdrawJobStatus
-    try {
-      const res = await fetchWithTimeout(
-        `${this.relayerUrl}/withdraw/${record.jobId}`,
-        POLL_FETCH_TIMEOUT_MS,
-        { headers: this.relayerHeaders },
-      )
-      if (res.status === 404) {
-        const count = (this.consecutive404.get(key) ?? 0) + 1
-        this.consecutive404.set(key, count)
-        if (count >= POLL_MAX_CONSECUTIVE_404) {
-          await this.failRecord(
-            l2TxHash,
-            `Relayer could not find job ${record.jobId} after ${count} checks.`,
-          )
-          this.stop(l2TxHash)
-        }
-        return
-      }
-      if (!res.ok) {
-        this.markStallIfOverdue(record)
-        return
-      }
-      response = (await res.json()) as WithdrawJobStatus
-      this.consecutive404.delete(key)
-    } catch (err) {
-      console.warn(`[WithdrawalTracking] poll failed for ${l2TxHash}:`, err)
-      this.markStallIfOverdue(record)
-      return
-    }
-
-    await this.applyJobStatus(record, response)
-  }
-
-  private async applyJobStatus(
-    record: WithdrawalRecord,
-    response: WithdrawJobStatus,
-  ): Promise<void> {
-    const l2TxHash = record.l2TxHash!
-    const nextPhase = mapRelayerStatusToPhase(response.status)
-
-    if (nextPhase === "done") {
-      // Validate the relayer's response shape before trusting it. A done
-      // payload must carry a well-formed txHash and match the record's
-      // recipient + rawAmount — drift would surface as a broken Etherscan
-      // link or mask an incident.
-      const result = response.result
-      const mismatch = describeDoneMismatch(record, result)
-      if (mismatch) {
-        console.warn(
-          `[WithdrawalTracking] relayer returned inconsistent done for ${l2TxHash}: ${mismatch}`,
-        )
-        await this.store.patch(l2TxHash, {
-          phase: "failed",
-          error: `Relayer returned inconsistent result: ${mismatch}`,
-        })
-        this.stop(l2TxHash)
-        return
-      }
-      await this.store.patch(l2TxHash, {
-        phase: "done",
-        l1TxHash: result!.txHash,
-        error: undefined,
-        stallStartedAt: undefined,
-      })
-      this.stop(l2TxHash)
-      return
-    }
-
-    if (nextPhase === "failed") {
-      await this.store.patch(l2TxHash, {
-        phase: "failed",
-        error: response.error ?? "Relayer reported job failure",
-      })
-      this.stop(l2TxHash)
-      return
-    }
-
-    // Non-terminal: keep polling. Update phase and clear stall flag if we've
-    // just advanced from awaiting_proven → finalizing_l1.
-    if (nextPhase !== record.phase) {
-      await this.store.patch(l2TxHash, {
-        phase: nextPhase,
-        stallStartedAt: nextPhase === "finalizing_l1" ? undefined : record.stallStartedAt,
-      })
-    } else {
-      // Same phase as last tick — check for stall.
-      this.markStallIfOverdue(record)
-    }
-  }
-
-  /**
-   * If the record has been in `awaiting_proven` longer than the stall
-   * threshold and has not yet been marked, stamp `stallStartedAt`. The
-   * UI layer reads this to flip the bubble subline to "Taking longer
-   * than usual".
-   */
-  private markStallIfOverdue(record: WithdrawalRecord): void {
-    if (record.phase !== "awaiting_proven") return
-    if (record.stallStartedAt) return
-    const elapsed = Date.now() - record.startTime
-    if (elapsed < AWAITING_PROVEN_STALL_MS) return
-    const key = record.l2TxHash!.toLowerCase()
-    // Guard the fire-and-forget patch so a slow persist doesn't race with
-    // itself if tick fires again before the first patch lands.
-    if (this.pendingStallPatches.has(key)) return
-    this.pendingStallPatches.add(key)
-    void this.store
-      .patch(record.l2TxHash!, {
-        phase: "awaiting_proven",
-        stallStartedAt: Date.now(),
-      })
-      .finally(() => {
-        this.pendingStallPatches.delete(key)
-      })
-  }
-
-  /**
-   * POST /withdraw with exponential backoff. Returns the relayer-assigned
-   * jobId, or null if all attempts failed (in which case the record has
-   * been transitioned to `failed`) **or** the stopping signal fired
-   * (record left in its current phase).
-   */
-  private async postWithRetry(body: {
-    blockNumber: number
-    amount: string
-    recipient: Address
-    l2TxHash: Hash
-  }): Promise<string | null> {
-    const key = body.l2TxHash.toLowerCase()
-    let delay = POST_BACKOFF_INITIAL_MS
-
-    for (let attempt = 1; attempt <= POST_BACKOFF_MAX_ATTEMPTS; attempt++) {
-      // Honour stop()/stopAll()/reset() that may have fired since the last
-      // iteration. We bail without failRecord — leaving the record in its
-      // current phase so resumeAll() (or a future retry) can pick it up.
-      if (this.stopping.has(key)) return null
-
-      try {
-        const res = await fetchWithTimeout(
-          `${this.relayerUrl}/withdraw`,
-          POST_FETCH_TIMEOUT_MS,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json", ...this.relayerHeaders },
-            body: JSON.stringify(body),
-          },
-        )
-
-        if (res.ok) {
-          const parsed = (await res.json()) as WithdrawSubmitResponse
-          return parsed.jobId
-        }
-
-        // 400 = schema reject; retrying won't help. Fail fast.
-        if (res.status === 400) {
-          const err = await res.text().catch(() => `HTTP ${res.status}`)
-          await this.failRecord(body.l2TxHash, `Relayer rejected request: ${err}`)
-          return null
-        }
-
-        // Anything else (5xx, 429, transient network) → back off and retry.
-        console.warn(
-          `[WithdrawalTracking] POST /withdraw attempt ${attempt} got HTTP ${res.status}`,
-        )
-      } catch (err) {
-        console.warn(`[WithdrawalTracking] POST /withdraw attempt ${attempt} network error:`, err)
-      }
-
-      await this.cancellableSleep(delay, key)
-      if (this.stopping.has(key)) return null
-      delay = Math.min(delay * 2, POST_BACKOFF_MAX_MS)
-    }
-
-    await this.failRecord(
-      body.l2TxHash,
-      `Relayer unreachable after ${POST_BACKOFF_MAX_ATTEMPTS} attempts`,
+  private ensureLoop(): void {
+    if (this.intervalHandle !== null) return
+    this.intervalHandle = this.scheduler.setInterval(
+      () => void this.syncOnce(),
+      this.pollIntervalMs,
     )
-    return null
+  }
+
+  private async backfillPhaseEnteredAt(record: WithdrawalRecord): Promise<void> {
+    if (!isPostMineNonTerminal(record.phase)) return
+    if (record.phaseEnteredAt !== undefined) return
+    if (!record.l2TxHash) return
+    await this.store.patch(record.l2TxHash, {
+      phase: record.phase,
+      phaseEnteredAt: this.now(),
+    })
   }
 
   /**
-   * Sleep for `ms` while polling the `stopping` set. Returns early if the
-   * stopping flag is set for `key`, without rejecting. Worst-case wake
-   * latency is `STOPPING_POLL_MS`.
+   * One pass over every armed record. Each step is isolated so one record's RPC
+   * error (logged loud) doesn't abort the others; the failing record stays
+   * non-terminal and retries next pass.
    */
-  private async cancellableSleep(ms: number, key: string): Promise<void> {
-    const STOPPING_POLL_MS = 250
-    const deadline = Date.now() + ms
-    while (Date.now() < deadline) {
-      if (this.stopping.has(key)) return
-      const remaining = deadline - Date.now()
-      await sleep(Math.min(STOPPING_POLL_MS, remaining))
-    }
-  }
-
-  private async failRecord(l2TxHash: string, message: string): Promise<void> {
+  async syncOnce(): Promise<void> {
+    if (this.syncing) return
+    this.syncing = true
     try {
-      await this.store.patch(l2TxHash, { phase: "failed", error: message })
-    } catch (err) {
-      console.warn(`[WithdrawalTracking] failRecord patch failed for ${l2TxHash}:`, err)
+      await this.store.load()
+      for (const record of this.store.list()) {
+        if (isTerminalPhase(record.phase)) continue
+        if (!record.l2TxHash) continue // pre-mine — the hook owns it
+        try {
+          await this.step(record)
+        } catch (err) {
+          // Fail loud, stay non-terminal, retry next pass. A mined burn is
+          // never failed by a transient read error.
+          logger.warn(`[WithdrawalTracking] tick failed for ${record.l2TxHash}:`, err)
+        }
+      }
+    } finally {
+      this.syncing = false
     }
   }
-}
 
-/**
- * Validate the relayer's `done` payload against the record we submitted.
- * Returns a human-readable mismatch description, or null if the payload
- * matches. Protects against relayer misbehavior or bookkeeping drift.
- */
-function describeDoneMismatch(
-  record: WithdrawalRecord,
-  result: WithdrawJobStatus["result"] | undefined,
-): string | null {
-  if (!result) return "missing result"
-  if (!result.txHash || !isHex(result.txHash)) return "invalid l1 txHash"
-  if (!result.recipient) return "missing recipient"
-  if (result.recipient.toLowerCase() !== record.recipient.toLowerCase()) {
-    return `recipient mismatch (expected ${record.recipient})`
+  /**
+   * Advance one record one step. Deriving `withdrawalId` gates the rest of the
+   * tick: until the burn's tx effect is indexed we cannot bind the finalization
+   * poll, and the tx is far too fresh to be proven anyway, so deferring the
+   * whole tick is harmless and keeps the record cleanly parked at its phase.
+   */
+  private async step(mutableRecord: WithdrawalRecord): Promise<void> {
+    let record = mutableRecord
+    const l2TxHash = record.l2TxHash!
+    const txHash = TxHash.fromString(l2TxHash)
+
+    if (!record.withdrawalId) {
+      let derivedId: Hex | undefined
+      try {
+        const { withdrawals } = await fetchWithdrawalsWithIds(
+          this.node,
+          txHash,
+          this.portalContext,
+        )
+        derivedId = withdrawals[0]?.withdrawalId.toString() as Hex | undefined
+      } catch (err) {
+        // Burn effect not yet indexed (or transient RPC) — retryable. Surface
+        // it, then defer the rest of the tick to the next pass.
+        logger.warn(
+          `[WithdrawalTracking] withdrawalId derivation deferred for ${l2TxHash}:`,
+          err,
+        )
+        return
+      }
+      if (!derivedId) return // no withdrawal log yet — defer
+      record = await this.store.patch(l2TxHash, { phase: record.phase, withdrawalId: derivedId })
+    }
+
+    if (record.phase === "l2_mined" || record.phase === "awaiting_proven") {
+      const receipt = await this.node.getTxReceipt(txHash)
+      if (isAtLeastProven(receipt.status)) {
+        await this.advancePhase(record, "finalizing_l1")
+      } else if (record.phase === "l2_mined") {
+        await this.advancePhase(record, "awaiting_proven")
+      }
+      return
+    }
+
+    if (record.phase === "finalizing_l1") {
+      const withdrawalId = record.withdrawalId!
+      const spent = await this.finalizationReader.isSpent(withdrawalId)
+      if (!spent) return
+      // Best-effort explorer link — never blocks `done`, omitted when ambiguous.
+      const l1TxHash = await this.finalizationReader
+        .resolveL1TxHash(withdrawalId, record.recipient, this.recipientAmount(record))
+        .catch(() => undefined)
+      await this.store.patch(l2TxHash, { phase: "done", l1TxHash, error: undefined })
+    }
   }
-  if (result.amount === undefined || result.amount === null) return "missing amount"
-  if (record.rawAmount && String(result.amount) !== record.rawAmount) {
-    return `amount mismatch (expected ${record.rawAmount})`
+
+  private async advancePhase(record: WithdrawalRecord, phase: WithdrawalPhase): Promise<void> {
+    await this.store.patch(record.l2TxHash!, { phase, phaseEnteredAt: this.now() })
   }
-  return null
-}
 
-function mapRelayerStatusToPhase(
-  status: "pending" | "running" | "done" | "failed",
-): WithdrawalPhase {
-  switch (status) {
-    case "pending":
-      return "awaiting_proven"
-    case "running":
-      return "finalizing_l1"
-    case "done":
-      return "done"
-    case "failed":
-      return "failed"
+  /** Net recipient amount for the release-tx disambiguation (== rawAmount for zero-tip). */
+  private recipientAmount(record: WithdrawalRecord): bigint {
+    try {
+      return BigInt(record.rawAmount ?? "0")
+    } catch {
+      return 0n
+    }
   }
-}
-
-function isTerminalPhase(phase: WithdrawalPhase): boolean {
-  return phase === "done" || phase === "failed"
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-/**
- * `fetch` with an AbortController timeout. On abort the promise rejects so
- * the caller's catch block runs its transient-failure handling (backoff for
- * POST, skip-tick for GET). React Native ≥0.72 supports AbortController.
- */
-function fetchWithTimeout(
-  input: string,
-  timeoutMs: number,
-  init: RequestInit = {},
-): Promise<Response> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  return fetch(input, { ...init, signal: controller.signal }).finally(() => {
-    clearTimeout(timer)
-  })
 }

@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
 
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxHash } from "@aztec/stdlib/tx"
-
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import {
   OUTGOING_BROADCAST_QUEUE_STORAGE_KEY,
@@ -19,14 +15,17 @@ const ACCT_B = "0xBob"
 const NET_TEST = "aztec-testnet"
 const NET_OTHER = "aztec-sandbox"
 
+const DEFAULT_TX_HASH = "0x" + "ab".repeat(32)
+
 function makeInput(overrides: Partial<BroadcastInput> = {}): BroadcastInput {
   return {
     recipientXmtpAddress: "0xrecipientxmtp",
     senderTag: "alice",
-    token: { address: "0xtoken", symbol: "USDC", decimals: 6 },
+    token: { address: "0xtoken", symbol: "BOLD", decimals: 6 },
     amountAtomic: "1000",
     networkId: NET_TEST,
     memo: "thx",
+    txHash: DEFAULT_TX_HASH,
     ...overrides,
   }
 }
@@ -493,65 +492,24 @@ describe("OutgoingBroadcastQueue", () => {
     })
   })
 
-  describe("transferEventMessage persistence", () => {
-    // The codec carries Fr / AztecAddress / TxHash / bigint, none of which
-    // survive `JSON.stringify`. The queue projects them to hex/decimal strings
-    // on write and hydrates back to runtime types on read.
-    function makeTransferEventMessage() {
-      return {
-        ciphertext: Array.from({ length: 15 }, (_, i) => new Fr(BigInt(i + 1))),
-        recipient: AztecAddress.fromBigInt(0xaabbn),
-        contractAddress: AztecAddress.fromBigInt(0xccddn),
-        txHash: TxHash.fromString("0x" + "11".repeat(32)),
-        anchorBlockTimestamp: 1_700_000_000n,
-        blockNumber: 42,
-      }
-    }
-
-    it("persists a transferEventMessage without throwing on JSON.stringify", async () => {
+  describe("txHash persistence", () => {
+    it("persists txHash as a plain string and round-trips through storage", async () => {
       const storage = new InMemoryStorageAdapter()
       const { queue } = makeQueue({ storage })
       await queue.enqueue(
-        makeInput({ amountAtomic: 15_000_000n, transferEventMessage: makeTransferEventMessage() }),
+        makeInput({ amountAtomic: 15_000_000n, txHash: "0x" + "11".repeat(32) }),
         { txHash: "0xbig", accountAddress: ACCT_A, networkId: NET_TEST },
       )
 
       const raw = await storage.getItem(OUTGOING_BROADCAST_QUEUE_STORAGE_KEY)
       expect(raw).not.toBeNull()
-      // Sanity: no `[object Object]` corruption and parses cleanly.
       const parsed = JSON.parse(raw!)
       const key = makeBroadcastKey(NET_TEST, ACCT_A, "0xbig")
       expect(parsed[key].input.amountAtomic).toBe("15000000")
-      expect(parsed[key].input.transferEventMessage.ciphertext).toHaveLength(15)
-      expect(typeof parsed[key].input.transferEventMessage.anchorBlockTimestamp).toBe("string")
+      expect(parsed[key].input.txHash).toBe("0x" + "11".repeat(32))
     })
 
-    it("hydrates runtime Fr / AztecAddress / bigint when read back", async () => {
-      const storage = new InMemoryStorageAdapter()
-      const { queue } = makeQueue({ storage })
-      const original = makeTransferEventMessage()
-      await queue.enqueue(makeInput({ transferEventMessage: original }), {
-        txHash: "0xhydrate",
-        accountAddress: ACCT_A,
-        networkId: NET_TEST,
-      })
-
-      // Re-open against the same storage so we go through the load-from-disk path.
-      const { queue: reopened } = makeQueue({ storage })
-      await reopened.load()
-      const rec = reopened.getRecord("0xhydrate", ACCT_A, NET_TEST)
-      const hydrated = rec!.input.transferEventMessage!
-      expect(hydrated.ciphertext[0]).toBeInstanceOf(Fr)
-      expect(hydrated.ciphertext[0].toString()).toBe(original.ciphertext[0].toString())
-      expect(hydrated.recipient.toString()).toBe(original.recipient.toString())
-      expect(hydrated.contractAddress.toString()).toBe(original.contractAddress.toString())
-      expect(hydrated.txHash.toString()).toBe(original.txHash.toString())
-      expect(hydrated.anchorBlockTimestamp).toBe(original.anchorBlockTimestamp)
-      expect(hydrated.blockNumber).toBe(original.blockNumber)
-    })
-
-    it("hands a hydrated runtime input to the broadcaster on drain", async () => {
-      const original = makeTransferEventMessage()
+    it("hands the hydrated input to the broadcaster on drain", async () => {
       const seen: BroadcastInput[] = []
       const { queue } = makeQueue({
         broadcastImpl: async (input) => {
@@ -559,16 +517,15 @@ describe("OutgoingBroadcastQueue", () => {
           return { status: "sent", messageId: "m" } as BroadcastStatus
         },
       })
-      await queue.enqueue(makeInput({ transferEventMessage: original }), {
+      await queue.enqueue(makeInput({ txHash: "0x" + "22".repeat(32) }), {
         txHash: "0xdrain",
         accountAddress: ACCT_A,
         networkId: NET_TEST,
       })
       await queue.drain(ACCT_A, NET_TEST)
       expect(seen).toHaveLength(1)
-      const handed = seen[0].transferEventMessage!
-      expect(handed.ciphertext[0]).toBeInstanceOf(Fr)
-      expect(handed.anchorBlockTimestamp).toBe(original.anchorBlockTimestamp)
+      expect(seen[0].txHash).toBe("0x" + "22".repeat(32))
     })
+
   })
 })

@@ -1,9 +1,32 @@
 import SwiftUI
 import Combine
 
-// StorySlide + StorySlide.onboardingReel already live in
-// Screens/OnboardingV2/StoryOnboard.swift — reused here to avoid
-// duplicating the slide data across the module.
+struct StorySlide: Identifiable {
+    let id = UUID()
+    let imageName: String
+    let title: String
+    let body: String
+}
+
+extension StorySlide {
+    static let onboardingReel: [StorySlide] = [
+        StorySlide(
+            imageName: "story-onboarding-1",
+            title: "The first private\nspending account",
+            body: "Balances and transactions visible only to you not the blockchain, not strangers, not anyone."
+        ),
+        StorySlide(
+            imageName: "story-onboarding-2",
+            title: "You own and\ncontrol your assets",
+            body: "Full ownership of your funds. No freezes, no limits, no permission needed."
+        ),
+        StorySlide(
+            imageName: "story-onboarding-3",
+            title: "Pay anyone\nprivately",
+            body: "Send funds to friends, receive salary, split bills, all without exposing your financial life."
+        ),
+    ]
+}
 
 struct StoryReelView: View {
     let slides: [StorySlide]
@@ -120,7 +143,7 @@ struct StoryReelView: View {
     private var titleBlock: some View {
         VStack(spacing: 12) {
             Text(slides[index].title)
-                .font(.system(size: 38, weight: .semibold))
+                .font(.scaledSen(38, weight: .semibold, relativeTo: .largeTitle))
                 .tracking(0.3)
                 .foregroundStyle(titleGradient)
                 .multilineTextAlignment(.center)
@@ -224,7 +247,7 @@ struct StoryReelBackground: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Onboarding reel") {
     StoryReelView(
         slides: StorySlide.onboardingReel,
         isActive: true,

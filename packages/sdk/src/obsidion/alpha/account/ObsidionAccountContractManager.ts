@@ -159,7 +159,7 @@ export class ObsidionAccountContractManager {
    * be derived from the wrong artifact.
    *
    * This helper closes over the account's `secretKey` privately. Callers
-   * (TokenService.sendToken / TokenBridgeService.exitToL1Private) receive the
+   * (TokenService.sendToken / TokenService.exitToL1Private) receive the
    * resolver closure but never the underlying secret. The closure asserts
    * that each nullified note's `owner` equals this account's deployed
    * address — guards against accidentally wiring the wrong account.

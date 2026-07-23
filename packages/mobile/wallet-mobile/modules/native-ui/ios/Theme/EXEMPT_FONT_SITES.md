@@ -1,107 +1,83 @@
 # EXEMPT_FONT_SITES
 
-`.font(.system(...))` call sites that are intentionally exempt from the typography
-migration. Each entry is one line, format:
+`.font(.system(...))` / `font: .system(...)` sites that are intentionally exempt from the
+typography migration. Each entry is one line, format:
 
 ```
-- packages/mobile/wallet-mobile/modules/native-ui/ios/path/to/File.swift:LINE — reason
+- packages/mobile/wallet-mobile/modules/native-ui/ios/path/to/File.swift:LINE (reason)
 ```
 
 Recognised reasons:
 
-- **computed size** — `.system(size: variable)`; can't map to a fixed-size vocabulary token.
-- **monospaced digits** — `.system(..., design: .monospaced)`; tabular numeric alignment in amount displays.
-- **rounded design** — `.system(..., design: .rounded)`; specific shape for branding.
-- **single-use one-off** — pattern occurs in <3 sites total or has a non-vocabulary
-  size (e.g. 16/regular, 26/semibold, 36/bold, 48/semibold, etc.); vocabulary token
-  doesn't earn its keep.
-- **ternary weight** — `.system(size: N, weight: cond ? .a : .b)`; Swift expression
-  in the weight argument prevents direct token substitution.
+- **SF Symbol**: `.system` sizes an SF Symbol glyph, not text.
+- **computed size**: `.system(size: variable)`; can't map to a fixed-size vocabulary token.
+- **monospaced digits**: `.system(..., design: .monospaced)`; tabular numeric alignment in amount displays.
+- **single-use one-off**: pattern occurs in <3 sites total or has a non-vocabulary
+  size; vocabulary token doesn't earn its keep.
+- **preview-only**: inside a `#Preview` host, never user-visible.
 
 The drift script (`scripts/check-theme-drift.sh`) treats any line in this file matching
-`<path>:<line>` as exempt. Other content (headings, prose) is ignored.
+`<path>:<line>` as exempt. Other content (headings, prose) is ignored. Line numbers are
+exact: re-run `MODE=all scripts/check-theme-drift.sh` after editing an exempted file and
+fix any drifted entries.
 
 See the typography refactor plan (Unit 5) for the long-tail policy.
 
 ## Exemptions
 
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Settings/EditTagSheet/EditTagSheetContentView.swift:78 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/StoryOnboarding/StoryReelView.swift:121 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Home/HomeTransactionsCard.swift:117 — ternary weight
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Home/HomeTransactionsCard.swift:159 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactDetail/ContactChatDetailSheet.swift:95 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ClaimPaylink/ClaimPaylinkContentView.swift:347 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ClaimPaylink/ClaimPaylinkContentView.swift:388 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactDetail/ContactChatBubble.swift:210 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactDetail/ContactChatBubble.swift:218 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactAmountFlow/SendSuccessView.swift:52 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/AddressEntrySheet/AddressEntrySheetContentView.swift:210 — monospaced digits
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/AddressEntrySheet/AddressEntrySheetContentView.swift:231 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/AddressEntrySheet/AddressEntrySheetContentView.swift:293 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:235 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:302 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:418 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:475 — single-use one-off (SF Symbol)
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/ActivityView.swift:126 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/TransactionDetail/ActivityTransactionDetailSheet.swift:164 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/TransactionDetail/ActivityTxInfoTable.swift:43 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/OnboardingV2/OnboardingV2VerifyPasskeyView.swift:33 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/OnboardingV2/StoryOnboard.swift:113 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/OnboardingV2/OnboardingV2WelcomeView.swift:29 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/QRCode/QRScannerView.swift:102 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/QRCode/QRScannerView.swift:144 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/QRCode/QRScannerView.swift:149 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/QRCode/QRScannerView.swift:153 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/QRCode/QRScannerView.swift:178 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/QRCode/QRScannerView.swift:182 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/QRCode/QRCodeView.swift:38 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/QRCode/QRCodeCard.swift:39 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Deposits/ManualTransfer/ManualTransferContentView.swift:89 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Deposits/ManualTransfer/ManualTransferContentView.swift:112 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Deposits/ManualTransfer/ManualTransferContentView.swift:142 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Profile/ReferralCardView.swift:16 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:111 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:460 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:475 — monospaced digits
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:478 — monospaced digits
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:481 — monospaced digits
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:486 — monospaced digits
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:128 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:134 — monospaced digits
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:144 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:239 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:553 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:613 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:616 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Wallets/WalletDetail/WalletDetailContentView.swift:156 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Wallets/WalletDetail/WalletDetailContentView.swift:253 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Onboarding/AccountCreation/AccountCreationContentView.swift:26 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Onboarding/AccountCreation/AccountCreationContentView.swift:37 — rounded design
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Onboarding/Onboarding/OnboardingContentView.swift:60 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Onboarding/Onboarding/OnboardingContentView.swift:205 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Buttons/HomeQuickActions.swift:71 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Cards/AmountSourceCard.swift:264 — computed size
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Numpad/NumpadView.swift:62 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Shared/StoryRingAvatar.swift:35 — computed size
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Shared/LiquidGlassPill.swift:46 — computed size
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Shared/LiquidGlassPill.swift:53 — computed size
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Shared/TransactionKindChip.swift:31 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Rows/SearchResultRow.swift:22 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Rows/PaymentMethodRow.swift:72 — computed size
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Rows/ContactRowView.swift:11 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Rows/SettingsRow.swift:50 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Rows/SettingsRow.swift:59 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TransactionBubble.swift:141 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TransactionBubble.swift:185 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TransactionBubble.swift:193 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TransactionBubble.swift:206 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TransactionBubble.swift:281 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TransactionBubble.swift:498 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Avatars/AvatarHeaderView.swift:57 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Avatars/AvatarHeaderView.swift:103 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Avatars/GradientInitialAvatar.swift:32 — computed size
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Effects/StatusIcons.swift:13 — computed size
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Effects/StatusIcons.swift:17 — computed size
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Effects/StatusIcons.swift:36 — computed size
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TxRaceTerminalPill.swift:147 — single-use one-off (SF Symbol pill icon)
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TxRaceTerminalPill.swift:151 — single-use one-off (SF Symbol pill icon)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Avatars/AvatarHeaderView.swift:57 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Avatars/AvatarHeaderView.swift:103 (single-use one-off)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Buttons/GlassCircleButton.swift:66 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Buttons/GlassCircleButton.swift:77 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Buttons/HomeQuickActions.swift:71 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Cards/AmountSourceCard.swift:264 (computed size)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Numpad/NumpadView.swift:62 (single-use one-off)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Numpad/NumpadView.swift:134 (preview-only)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Rows/PaymentMethodRow.swift:86 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Rows/PaymentMethodRow.swift:149 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Rows/SearchResultRow.swift:22 (single-use one-off)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Rows/SettingsRow.swift:56 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Shared/LiquidGlassPill.swift:50 (computed size)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Shared/LiquidGlassPill.swift:61 (computed size)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Shared/StoryRingAvatar.swift:39 (computed size)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Shared/TransactionKindChip.swift:34 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TxRaceTerminalPill.swift:148 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/ActivityView.swift:184 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/TransactionDetail/ActivityTransactionDetailSheet.swift:247 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/TransactionDetail/ActivityTransactionDetailSheet.swift:488 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/TransactionDetail/ActivityTxPaylinkShareSection.swift:42 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Deposits/ManualTransfer/ManualTransferContentView.swift:170 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/OnboardingV3/Welcome/OnboardingV3WelcomeContentView.swift:364 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/OnboardingV3/Welcome/OnboardingV3WelcomeContentView.swift:808 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ClaimPaylink/ClaimPaylinkContentView.swift:293 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ClaimPaylink/ClaimPaylinkContentView.swift:514 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactAmountFlow/SendSuccessView.swift:52 (single-use one-off)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactDetail/ContactChatBubble.swift:190 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactDetail/ContactChatBubble.swift:391 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactDetail/ContactChatBubble.swift:399 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactDetail/ContactChatDetailSheet.swift:323 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactDetail/ContactChatDetailSheet.swift:356 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactDetail/ContactChatDetailSheet.swift:365 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/Contacts/ContactsView.swift:460 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/NewPayment/NewPaymentContentView.swift:533 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ReceiveFromEth/ReceiveEthAddressContentView.swift:214 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ReceiveFromEth/ReceiveEthAddressContentView.swift:242 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ReceiveFromEth/ReceiveEthAddressContentView.swift:327 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ReceiveMoneyLink/ReceiveMoneyLinkContentView.swift:584 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/RequestPay/RequestPayContentView.swift:104 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/PaymentLinkSuccessStep.swift:197 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Profile/ProfileTabContentView.swift:115 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Profile/ProfileTabContentView.swift:211 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/QRCode/QRCodeCard.swift:118 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/QRCode/QRCodeView.swift:202 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/QRCode/QRCodeView.swift:239 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/QRCode/QRScannerView.swift:147 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/QRCode/QRScannerView.swift:189 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/QRCode/QRScannerView.swift:223 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Settings/SecurityPrivacy/SecurityPrivacyContentView.swift:131 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:381 (SF Symbol)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:705 (monospaced digits)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:708 (monospaced digits)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:711 (monospaced digits)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:716 (monospaced digits)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:668 (SF Symbol)

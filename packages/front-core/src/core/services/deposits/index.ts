@@ -1,4 +1,3 @@
-export * from "./DepositStorage"
-export * from "./DepositTrackingService"
-export * from "./l1ReceiptWatcher"
-export * from "./registerDeposit"
+export * from "./SIPADepositStore"
+export * from "./depositAmounts"
+export * from "./sipa"

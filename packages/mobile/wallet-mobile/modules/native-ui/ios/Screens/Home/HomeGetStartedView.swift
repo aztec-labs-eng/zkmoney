@@ -21,6 +21,12 @@ struct HomeGetStartedView: View {
     /// `HomeBalanceSection` to render a blurred fixed-size placeholder
     /// instead of the (still-misleading "$0.00") amount.
     var isInitialLoad: Bool = false
+    /// True only while the pull-to-refresh handler runs (unlike `isLoading`,
+    /// which also covers cold-start and background loads). Shows the spinner
+    /// overlay below the top bar, mirroring Activity.
+    var isPullRefreshing: Bool = false
+    var latestRequest: HomeRequestCardModel? = nil
+    var onRequestCardAction: ((String, String) -> Void)? = nil
 
     var onScanTap: (() -> Void)?
     var onNotificationTap: (() -> Void)?
@@ -109,6 +115,15 @@ struct HomeGetStartedView: View {
                     // local history currently sees a blank list. Wire the dedicated
                     // empty-state design (Figma 7406-7618) and drop the dead
                     // onDepositTap chain in the cleanup pass.
+                    if let latestRequest {
+                        HomeRequestCard(
+                            model: latestRequest,
+                            onDecline: { onRequestCardAction?(latestRequest.id, "decline") },
+                            onSend: { onRequestCardAction?(latestRequest.id, "send") }
+                        )
+                        .padding(.bottom, 32)
+                    }
+
                     if userHasFunded {
                         HomeTransactionsCard(
                             tabs: ["Transactions", "Pending"],
@@ -145,6 +160,15 @@ struct HomeGetStartedView: View {
                 onNotificationTap: { onNotificationTap?() },
                 onHistoryTap: { onSeeAllTap?() }
             )
+
+            // Spinner sits below the top bar — an edge-anchored
+            // UIRefreshControl would be covered by it (mirrors Activity).
+            if isPullRefreshing {
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                    .padding(.top, 84)
+                    .transition(.opacity)
+            }
         }
         .colorScheme(.dark)
         .disableScrollViewTouchDelay()

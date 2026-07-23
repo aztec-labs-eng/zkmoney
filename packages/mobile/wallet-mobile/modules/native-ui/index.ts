@@ -4,18 +4,13 @@ import { Platform, View, type ViewProps } from "react-native"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
-export interface TabConfig {
-  name: string
-  label: string
-  icon: string // SF Symbol name
-}
-
 export type HomeTransactionKind =
   | "received"
   | "sent"
   | "deposit"
   | "withdraw"
   | "incomingRequest"
+  | "outgoingRequest"
   | "outgoingLink"
 
 export type HomeTransactionAvatarType =
@@ -39,6 +34,14 @@ export interface NativeHomeTransactionAvatar {
   colorHex?: [string, string]
 }
 
+export interface NativeTransactionRowActionDTO {
+  id: string
+  title: string
+  style: "neutral" | "gradient"
+  /** Optional leading glyph on the button — only "share" today. */
+  icon?: "share"
+}
+
 export interface NativeHomeTransactionDTO {
   id: string
   counterparty: string
@@ -49,6 +52,9 @@ export interface NativeHomeTransactionDTO {
   phaseLabel?: string
   counterpartyBadge?: string
   avatar?: NativeHomeTransactionAvatar
+  /** Row action buttons (payment requests, pending sent-paylinks). Tapping one
+   *  fires `onTransactionAction` with this row's `id` + the action's `id`. */
+  actions?: NativeTransactionRowActionDTO[]
   /**
    * race-leg classification of this row. `'send'` (default) for the
    * original tx, `'cancel'` for the cancel race leg persisted alongside it.
@@ -113,7 +119,7 @@ export interface NativeHomeTransactionDTO {
   paylink?: NativeSendFundsLinkSuccessDetail
 }
 
-export type ActivityFilter = "received" | "sent" | "pending"
+export type ActivityFilter = "received" | "sent" | "requests" | "links" | "pending"
 
 // ─── NativeHomeView ──────────────────────────────────────────────────────────
 
@@ -141,6 +147,7 @@ export interface NativeHomeViewProps extends ViewProps {
   onBalanceErrorClose?: () => void
   onBalanceErrorReport?: () => void
   onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
+  onTransactionAction?: (event: { nativeEvent: { id: string; actionId: string } }) => void
   onSeeAllTap?: () => void
   /**
    * Drives the balance-text shimmer + pull-to-refresh "already loading"
@@ -149,6 +156,11 @@ export interface NativeHomeViewProps extends ViewProps {
    * concurrent load settles.
    */
   isRefreshing?: boolean
+  /**
+   * True only while the pull-to-refresh handler runs (no cold-start or
+   * background loads). Shows the spinner overlay below the top bar.
+   */
+  isPullRefreshing?: boolean
   /**
    * True only during the cold-start window — before the first balance
    * fetch has settled. Tells the native side to swap the amount text
@@ -159,18 +171,10 @@ export interface NativeHomeViewProps extends ViewProps {
   isInitialLoad?: boolean
   /** Fires when the user pulls the home scroll view past the threshold. */
   onRefresh?: () => void
-}
-
-// ─── NativeTabBarView ────────────────────────────────────────────────────────
-
-export interface NativeTabBarViewProps extends ViewProps {
-  activeTab: string
-  tabs: TabConfig[]
-  /// When true, the SwiftUI shell slides the tab bar off-screen and fades
-  /// it out. Lets the native side animate the hide/show transition instead
-  /// of the host conditionally unmounting the view.
-  isHidden?: boolean
-  onTabPress?: (event: { nativeEvent: { tab: string } }) => void
+  /** JSON `{id, tag, timestampMs, amountFormatted, avatarColorHex}` for the newest pending
+   *  incoming payment request, or null/undefined to hide the card (frame 7645-4203). */
+  latestRequest?: string | null
+  onRequestCardAction?: (event: { nativeEvent: { id: string; action: "send" | "decline" } }) => void
 }
 
 // ─── NativeAddFundsSheetView ─────────────────────────────────────────────────
@@ -186,15 +190,6 @@ export interface NativeAddFundsSheetViewProps extends ViewProps {
   onSelectPaymentLink?: () => void
 }
 
-// ─── NativeOnchainTransferSheetView ───────────────────────────────────────────
-
-export interface NativeOnchainTransferSheetViewProps extends ViewProps {
-  visible: boolean
-  onDismiss?: () => void
-  onDepositTap?: () => void
-  onWithdrawTap?: () => void
-}
-
 // ─── NativeOnchainWithdrawView ────────────────────────────────────────────────
 
 export type NativeOnchainWithdrawProvenance = "deposit-attested" | "saved-recipient"
@@ -202,6 +197,8 @@ export type NativeOnchainWithdrawProvenance = "deposit-attested" | "saved-recipi
 export interface NativeOnchainWithdrawRecentWallet {
   id: string
   address: string
+  /** L1 wallet provider slug (e.g. "rainbow", "manual", "unknown") — the row's edit identity. */
+  provider: string
   alias?: string
   imageUrl?: string
   provenance?: NativeOnchainWithdrawProvenance
@@ -233,6 +230,30 @@ export interface NativeOnchainWithdrawViewProps extends ViewProps {
       address: string
       alias: string
       provenance: NativeOnchainWithdrawProvenance
+    }
+  }) => void
+  /**
+   * Save on the per-row "Edit wallet" form. `originalAddress` + `provider`
+   * identify the saved contact being rewritten; `address` + `alias` carry the
+   * new values.
+   */
+  onEditWallet?: (event: {
+    nativeEvent: {
+      originalAddress: string
+      provider: string
+      provenance: NativeOnchainWithdrawProvenance
+      address: string
+      alias: string
+    }
+  }) => void
+  /**
+   * Confirm on the per-row "Remove wallet?" sheet. `address` + `provider`
+   * identify the saved contact being removed.
+   */
+  onDeleteWallet?: (event: {
+    nativeEvent: {
+      address: string
+      provider: string
     }
   }) => void
   /** "Connect your mobile wallet" card tap → opens the wallet picker. */
@@ -283,27 +304,6 @@ export interface NativeWithdrawFundsViewProps extends ViewProps {
    * pointer) — does NOT dismiss via `onBack`.
    */
   onRequestLocalCancel?: () => void
-}
-
-// ─── NativeAddressEntrySheetView ─────────────────────────────────────────────
-
-export interface NativeAddressEntrySheetViewProps extends ViewProps {
-  visible: boolean
-  /** Main sheet title (e.g. "Withdraw to L1", "Send to L1 address"). */
-  title?: string
-  /** Optional subline under the title. */
-  subtitle?: string
-  /** Pre-fill the address field (used by the wallet-mode ContactDetail Withdraw CTA). */
-  initialAddress?: string
-  /** Pre-fill the alias field. */
-  initialAlias?: string
-  onDismiss?: () => void
-  /**
-   * Fires when the user taps Continue on a structurally-valid address.
-   * The TS consumer should still pass the address through `viem.getAddress`
-   * to enforce EIP-55 checksum before using it downstream.
-   */
-  onSubmit?: (event: { nativeEvent: { address: string; alias: string } }) => void
 }
 
 // ─── NativeNewPaymentView ────────────────────────────────────────────────────
@@ -383,7 +383,25 @@ export interface NativeContactsViewProps extends ViewProps {
   contacts: string
   onBack?: () => void
   onContactTap?: (event: { nativeEvent: NativeContactTapPayload }) => void
-  onAddContactTap?: () => void
+  /** Tap on the "Add @<tag> as a new contact" CTA in the no-local-match
+   *  panel. The parent uses the already-resolved address (see `resolveStatus`)
+   *  to write through ContactStorage — no re-RPC. */
+  onAddContactTap?: (event: { nativeEvent: { tag: string } }) => void
+  /** Fires (debounced ~350ms) when the search query matches no local contact.
+   *  The parent resolves the tag on-chain and reflects the outcome via
+   *  `resolvedTag` + `resolveStatus`. Mirrors `NativeNewPaymentView`. */
+  onResolveTagRequest?: (event: { nativeEvent: { tag: string } }) => void
+  /** The tag the parent currently has resolution state for. The native side
+   *  only trusts `resolveStatus` when this matches its current query. */
+  resolvedTag?: string
+  /** Result of the on-chain tag resolve for `resolvedTag`. Anything outside
+   *  this set is treated as "still resolving". */
+  resolveStatus?: "resolving" | "found" | "not_found"
+  /** True while the save step is in flight (after the user taps Add). */
+  isSavingContact?: boolean
+  /** Save-phase error caption (duplicate race, storage failure). Empty string
+   *  clears it. */
+  saveErrorMessage?: string
   /** Top-right QR button → opens the shared "Share link to get paid" sheet. */
   onShowMyCode?: () => void
 }
@@ -462,10 +480,9 @@ export interface NativeContactDetailViewProps extends ViewProps {
    *  sheet. Carries the bubble id. React aborts the in-flight
    *  send via the existing off-chain cancel path. */
   onCancelPayment?: (event: { nativeEvent: { id: string } }) => void
-  /** Fires when user accepts an incoming request from the bubble detail sheet. */
-  onAcceptRequest?: (event: { nativeEvent: { id: string } }) => void
-  /** Fires when user declines an incoming request from the bubble detail sheet. */
-  onDeclineRequest?: (event: { nativeEvent: { id: string } }) => void
+  /** Fires when the user taps an incoming-request bubble. Carries the
+   *  `RequestStorage` row id; React opens the RequestPay review sheet. */
+  onIncomingRequestTap?: (event: { nativeEvent: { id: string } }) => void
   /** Fires when the user taps a bridge bubble (deposit/withdrawal) in a wallet-mode
    *  thread. Carries the underlying record id (depositAddress for deposits, l2TxHash
    *  or localId for withdrawals). React resolves it and presents `NativeTxDetailView`. */
@@ -501,6 +518,8 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   currentUserAvatarColorHex?: [string, string]
   /** Used to render the "Balance: $X" line on the current-user card. */
   balance?: number
+  /** True once the BOLD asset has loaded — distinguishes a genuine $0 balance from a still-loading one. */
+  balanceLoaded?: boolean
   errorMessage?: string
   provingStage?: string
   provingElapsed?: number
@@ -510,8 +529,6 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
    * mirroring the paylink proving sheet. Send-only; ignored by request mode.
    */
   signing?: boolean
-  /** Request-only: seconds left in the "Cancel (Ns)" undo window. */
-  cancelCountdown?: number
   /** Override the success-screen copy when needed (e.g. "Request sent!"). */
   successTitle?: string
   successSubtitle?: string
@@ -590,41 +607,6 @@ export interface NativeBootLoadingViewProps extends ViewProps {
   onRetryUnlock?: () => void
 }
 
-// ─── NativeOnboardingView ───────────────────────────────────────────────────
-
-export interface NativeOnboardingViewProps extends ViewProps {
-  step: string
-  isCreating: boolean
-  creationStatus: string
-  creationError: string
-  tagInput?: string
-  tagError?: string
-  isRegistering?: boolean
-  onNext?: () => void
-  onSkip?: () => void
-  onCreateAccount?: () => void
-  onClaimTag?: (event: { nativeEvent: { tag: string } }) => void
-  onTagInputChanged?: (event: { nativeEvent: { text: string } }) => void
-  onMaybeLater?: () => void
-}
-
-// ─── NativeOnboardingV2VerifyView ───────────────────────────────────────────
-
-export interface NativeOnboardingV2VerifyViewProps extends ViewProps {
-  isLoading?: boolean
-  onUsePasskey?: () => void
-  onExit?: () => void
-}
-
-// ─── NativeOnboardingV2WelcomeView ──────────────────────────────────────────
-
-export interface NativeOnboardingV2WelcomeViewProps extends ViewProps {
-  handle: string
-  displayName: string
-  onContinue?: () => void
-  onExit?: () => void
-}
-
 // ─── NativeOnboardingV3WelcomeView ──────────────────────────────────────────
 
 export type OnboardingV3Phase =
@@ -633,6 +615,7 @@ export type OnboardingV3Phase =
   | "introCreate"
   | "creatingAccount"
   | "preparingWallet"
+  | "registeringTag"
   | "loggingIn"
   | "typeTag"
   | "noAccountFound"
@@ -810,24 +793,11 @@ export interface NativeProfileTabViewProps extends ViewProps {
   onSecretKeyTap?: () => void
   onNotificationsToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
   onOpenExternalUrl?: (event: { nativeEvent: { kind: ProfileOpenExternalUrlKind } }) => void
+  /** Replays the onboarding tutorial slides. */
+  onShowOnboardingTap?: () => void
   onResetTap?: () => void
-}
-
-// ─── NativePaymentLinkIntroSheetView ────────────────────────────────────────
-
-/**
- * Bottom-sheet picker shown when the user taps "Payment Link" on the
- * NewPayment page. Overlays the underlying page (with its own backdrop)
- * rather than living inside the full-screen `SendFundsLink` modal. Two
- * options: Send payment (active) and Request payment (disabled).
- */
-export interface NativePaymentLinkIntroSheetViewProps extends ViewProps {
-  visible: boolean
-  /** User tapped outside the sheet (on the dimmed backdrop). */
-  onDismiss?: () => void
-  /** User tapped "Send payment". TS dismisses the intro sheet and opens
-   *  the full `SendFundsLink` modal at the amount step. */
-  onSendPayment?: () => void
+  /** Full reset: the reset wipe plus the passkey identity map (user-tag map). */
+  onFullResetTap?: () => void
 }
 
 // ─── NativeSendFundsLinkView ────────────────────────────────────────────────
@@ -874,7 +844,7 @@ export interface NativeSendFundsLinkSuccessDetail {
 export interface NativeSendFundsLinkViewProps extends ViewProps {
   visible: boolean
   /**
-   * `intro` (default first show) → `amount` → `confirm` → `sending` → `success`.
+   * `intro` (default first show) → `amount` → `sending` → `success`.
    * `share` is the legacy step kept for backward compatibility; it is no
    * longer entered on the happy path.
    * `refunding` is the state for the post-mine refund
@@ -885,15 +855,7 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    * before the prove (driven by the shared `RefundFlowProvider`); Confirm
    * fires `onConfirmRefund`, close fires `onBack`.
    */
-  step:
-    | "intro"
-    | "amount"
-    | "confirm"
-    | "sending"
-    | "success"
-    | "share"
-    | "refunding"
-    | "refund-confirm"
+  step: "intro" | "amount" | "sending" | "success" | "share" | "refunding" | "refund-confirm"
   amount: string
   provingStage: string
   provingElapsed: number
@@ -1006,10 +968,16 @@ export interface NativeActivityViewProps extends ViewProps {
   transactions: string
   /** `null` this PR — recovery card is stubbed until the front-core primitive lands. */
   activeFilter?: ActivityFilter | null
+  /** `false` hides the top-nav back chevron (tab presentation). Defaults to `true`. */
+  showsBackButton?: boolean
+  /** Keeps the pull-to-refresh spinner visible while the JS reload runs. */
+  isRefreshing?: boolean
   onBack?: () => void
   onFilterChange?: (event: { nativeEvent: { filter: ActivityFilter | null } }) => void
   onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
+  onTransactionAction?: (event: { nativeEvent: { id: string; actionId: string } }) => void
   onRecoveryTap?: () => void
+  onRefresh?: () => void
 }
 
 // ─── NativeNotificationsView ────────────────────────────────────────────────
@@ -1136,6 +1104,12 @@ export interface NativeTxDetailDTO {
    * and the wallet's `IPendingTxStore` (TTL-evicted records hide the flag).
    */
   canShowCancel?: boolean
+  /**
+   * When true, the detail sheet auto-presents the cancel confirmation on
+   * appear. Set when the sheet was opened via the card-level Cancel button
+   * so the user lands straight on the confirm prompt. Fires once per open.
+   */
+  autoPresentCancel?: boolean
   /**
    * cancel-leg sibling rows to render under the original.
    */
@@ -1355,6 +1329,10 @@ export interface NativeWalletDetailViewProps extends ViewProps {
   balanceLoading?: boolean
   currency: string
   txStatus: string
+  /** Flat deposit fee as a decimal string (e.g. "0.25"). Empty until read. */
+  depositFee?: string
+  /** True once the on-chain fee has been read; gates the net breakdown. */
+  feeReady?: boolean
   onAddFundsTap?: (event: { nativeEvent: { amount: string } }) => void
   onAmountChipTap?: (event: { nativeEvent: { amount: string } }) => void
   onBack?: () => void
@@ -1366,9 +1344,9 @@ export interface NativeManualTransferViewProps extends ViewProps {
   visible: boolean
   /** CREATE2 stealth deposit address — regenerates on refresh tap. */
   depositAddress: string
-  /** Display ticker for the supported token, e.g. "USDC". */
+  /** Display ticker for the supported token, e.g. "BOLD". */
   tokenSymbol: string
-  /** Display name for the supported chain, e.g. "Ethereum (ERC20)". */
+  /** Display name for the supported chain, e.g. "Ethereum". */
   networkName: string
   /** Optional remote URL for the token logo. Falls back to a rendered "$" icon. */
   tokenLogoUrl?: string
@@ -1381,6 +1359,16 @@ export interface NativeManualTransferViewProps extends ViewProps {
    * is shared from the Share button so the QR and Share flow stay in sync.
    */
   qrPayload: string
+  /**
+   * Address-lifetime caveat rendered under the warning banner (e.g. the SIPA
+   * path's single-use, ~24h-validity framing). Empty/omitted hides the row —
+   * legacy stealth addresses have no expiry to warn about.
+   */
+  validityNote?: string
+  /** Flat deposit fee as a decimal string (e.g. "0.25"). Empty until read. */
+  depositFee?: string
+  /** True once the on-chain fee has been read; gates the fee card. */
+  feeReady?: boolean
   onCopyTap?: () => void
   onShareTap?: () => void
   onRefreshTap?: () => void
@@ -1393,13 +1381,19 @@ export interface NativeReceiveEthAddressViewProps extends ViewProps {
   visible: boolean
   /** Full 0x CREATE2 stealth deposit address. Empty while generating. */
   depositAddress: string
-  /** Display ticker for the supported token, e.g. "USDC". */
+  /** Display ticker for the supported token, e.g. "BOLD". */
   tokenSymbol: string
-  /** Display name for the supported chain, e.g. "Ethereum (ERC20)". */
+  /** Display name for the supported chain, e.g. "Ethereum". */
   networkName: string
   /** True while a regenerate call is in flight. */
   isGenerating: boolean
+  /** Flat deposit fee as a decimal string (e.g. "0.25"). Empty until read. */
+  depositFee?: string
+  /** True once the on-chain fee has been read; gates the fee row. */
+  feeReady?: boolean
   onCopyTap?: () => void
+  /** Regenerate the one-time deposit address. */
+  onRefreshTap?: () => void
   onShareTap?: () => void
   onConnectWalletTap?: () => void
   onHelpTap?: () => void
@@ -1431,6 +1425,10 @@ export interface NativeReceiveEthAmountViewProps extends ViewProps {
   networkName: string
   /** "idle" | "awaiting_signature" — drives the CTA loading state. */
   txStatus: string
+  /** Flat deposit fee as a decimal string (e.g. "0.25"). Empty until read. */
+  depositFee?: string
+  /** True once the on-chain fee has been read; gates the net breakdown. */
+  feeReady?: boolean
   onSendMoney?: (event: { nativeEvent: { amount: string } }) => void
   onBack?: () => void
 }
@@ -1441,12 +1439,14 @@ export interface NativeReceiveDetailViewProps extends ViewProps {
   visible: boolean
   /** "pending" | "completed" — in-progress (gold spinner) vs Completed (green). */
   status: string
-  /** Formatted amount, e.g. "$100". */
+  /** Formatted net amount that credits the L2 balance, e.g. "$99.75". */
   amount: string
   /** Connected wallet address funds came from, pre-truncated. */
   fromAddress: string
   /** Formatted record date, e.g. "Today, 14:32". */
   dateText: string
+  /** Formatted deposit fee, e.g. "$0.25"; "Free" when the fee is unknown. */
+  feeText?: string
   estimatedTime: string
   /** In-progress remaining-time text, e.g. "3 minutes...". */
   statusRemaining: string
@@ -1473,6 +1473,8 @@ export interface NativeReceiveMoneyLinkViewProps extends ViewProps {
   note: string
   /** Result details: expiry duration, e.g. "7 days". */
   expiryLabel: string
+  /** Offers the "~5 min (test)" expiry row (dev builds only). */
+  showTestExpiryOption?: boolean
   onCreateLink?: (event: {
     nativeEvent: { amount: string; note: string; expirationDays: number }
   }) => void
@@ -1481,25 +1483,52 @@ export interface NativeReceiveMoneyLinkViewProps extends ViewProps {
   onBack?: () => void
 }
 
-// ─── NativeErrorScreenView ──────────────────────────────────────────────────
+// ─── NativeRequestResultSheetView ───────────────────────────────────────────
 
-export interface NativeErrorScreenViewProps extends ViewProps {
-  /** Big gradient title shown under the shield icon. */
-  primaryText: string
-  /** Body copy under the title. Pass an empty string to hide. */
-  secondaryText: string
-  /** Label on the bottom pill action button. */
-  buttonLabel: string
-  /**
-   * When true, the top-right glass-circle close button is rendered and taps
-   * fire `onDismiss`. When false (or omitted), the close affordance is hidden
-   * and the only way out is the action button. Stand-in for the SwiftUI-side
-   * `onDismiss != nil` semantics, since Expo Modules can't introspect whether
-   * the JS callback prop is wired.
-   */
-  dismissable?: boolean
-  onAction?: (event: { nativeEvent: {} }) => void
-  onDismiss?: (event: { nativeEvent: {} }) => void
+export interface NativeRequestResultSheetViewProps extends ViewProps {
+  visible: boolean
+  title: string
+  variant: "sent" | "declined"
+  onFinished?: () => void
+}
+
+// ─── NativeRequestPayView ────────────────────────────────────────────────────
+
+export interface NativeRequestPayViewProps extends ViewProps {
+  visible: boolean
+  step: "review" | "sending" | "success" | "declined" | "error"
+  /** Bare tag of the requester, e.g. "cyphergirl" (the view adds the "@"). */
+  requesterTag: string
+  /** Formatted amount, e.g. "$50.25". */
+  amountLabel: string
+  dateLabel: string
+  /** Optional note (empty hides the row). */
+  note: string
+  /** Expiry duration, e.g. "7 days" (empty hides the row). */
+  expiryLabel: string
+  errorMessage: string
+  /** Pauses the sending countdown while the passkey modal is up. */
+  signing: boolean
+  onBack?: () => void
+  onSendTap?: () => void
+  onDeclineTap?: () => void
+  onCancelSending?: () => void
+  onRetry?: () => void
+  onFinished?: () => void
+}
+
+// ─── NativeErrorModalView ────────────────────────────────────────────────────
+
+export interface NativeErrorModalViewProps extends ViewProps {
+  visible: boolean
+  title: string
+  message: string
+  /** Raw technical payload, rendered smaller under the message. */
+  detail?: string
+  /** Show the Report button. Off by default. */
+  showReport?: boolean
+  onDismiss?: () => void
+  onReport?: () => void
 }
 
 // ─── Platform-specific view resolution ───────────────────────────────────────
@@ -1512,21 +1541,12 @@ function resolveViews() {
       home: requireNativeViewManager<NativeHomeViewProps>(
         "NativeHome",
       ) as React.ComponentType<NativeHomeViewProps>,
-      tabBar: requireNativeViewManager<NativeTabBarViewProps>(
-        "NativeTabBar",
-      ) as React.ComponentType<NativeTabBarViewProps>,
       addFundsSheet: requireNativeViewManager<NativeAddFundsSheetViewProps>(
         "NativeAddFundsSheet",
       ) as React.ComponentType<NativeAddFundsSheetViewProps>,
-      onchainTransferSheet: requireNativeViewManager<NativeOnchainTransferSheetViewProps>(
-        "NativeOnchainTransferSheet",
-      ) as React.ComponentType<NativeOnchainTransferSheetViewProps>,
       onchainWithdraw: requireNativeViewManager<NativeOnchainWithdrawViewProps>(
         "NativeOnchainWithdraw",
       ) as React.ComponentType<NativeOnchainWithdrawViewProps>,
-      addressEntrySheet: requireNativeViewManager<NativeAddressEntrySheetViewProps>(
-        "NativeAddressEntrySheet",
-      ) as React.ComponentType<NativeAddressEntrySheetViewProps>,
       withdrawFunds: requireNativeViewManager<NativeWithdrawFundsViewProps>(
         "NativeWithdrawFunds",
       ) as React.ComponentType<NativeWithdrawFundsViewProps>,
@@ -1551,15 +1571,6 @@ function resolveViews() {
       bootLoading: requireNativeViewManager<NativeBootLoadingViewProps>(
         "NativeBootLoading",
       ) as React.ComponentType<NativeBootLoadingViewProps>,
-      onboarding: requireNativeViewManager<NativeOnboardingViewProps>(
-        "NativeOnboarding",
-      ) as React.ComponentType<NativeOnboardingViewProps>,
-      onboardingV2Verify: requireNativeViewManager<NativeOnboardingV2VerifyViewProps>(
-        "NativeOnboardingV2Verify",
-      ) as React.ComponentType<NativeOnboardingV2VerifyViewProps>,
-      onboardingV2Welcome: requireNativeViewManager<NativeOnboardingV2WelcomeViewProps>(
-        "NativeOnboardingV2Welcome",
-      ) as React.ComponentType<NativeOnboardingV2WelcomeViewProps>,
       onboardingV3Welcome: requireNativeViewManager<NativeOnboardingV3WelcomeViewProps>(
         "NativeOnboardingV3Welcome",
       ) as React.ComponentType<NativeOnboardingV3WelcomeViewProps>,
@@ -1578,9 +1589,6 @@ function resolveViews() {
       editTagSheet: requireNativeViewManager<NativeEditTagSheetViewProps>(
         "NativeEditTagSheet",
       ) as React.ComponentType<NativeEditTagSheetViewProps>,
-      paymentLinkIntroSheet: requireNativeViewManager<NativePaymentLinkIntroSheetViewProps>(
-        "NativePaymentLinkIntroSheet",
-      ) as React.ComponentType<NativePaymentLinkIntroSheetViewProps>,
       sendFundsLink: requireNativeViewManager<NativeSendFundsLinkViewProps>(
         "NativeSendFundsLink",
       ) as React.ComponentType<NativeSendFundsLinkViewProps>,
@@ -1611,9 +1619,12 @@ function resolveViews() {
       receiveMoneyLink: requireNativeViewManager<NativeReceiveMoneyLinkViewProps>(
         "NativeReceiveMoneyLink",
       ) as React.ComponentType<NativeReceiveMoneyLinkViewProps>,
-      errorScreen: requireNativeViewManager<NativeErrorScreenViewProps>(
-        "NativeErrorScreen",
-      ) as React.ComponentType<NativeErrorScreenViewProps>,
+      requestResultSheet: requireNativeViewManager<NativeRequestResultSheetViewProps>(
+        "NativeRequestResultSheet",
+      ) as React.ComponentType<NativeRequestResultSheetViewProps>,
+      requestPay: requireNativeViewManager<NativeRequestPayViewProps>(
+        "NativeRequestPay",
+      ) as React.ComponentType<NativeRequestPayViewProps>,
       notifications: requireNativeViewManager<NativeNotificationsViewProps>(
         "NativeNotifications",
       ) as React.ComponentType<NativeNotificationsViewProps>,
@@ -1629,15 +1640,15 @@ function resolveViews() {
       txDetail: requireNativeViewManager<NativeTxDetailViewProps>(
         "NativeTxDetail",
       ) as React.ComponentType<NativeTxDetailViewProps>,
+      errorModal: requireNativeViewManager<NativeErrorModalViewProps>(
+        "NativeErrorModal",
+      ) as React.ComponentType<NativeErrorModalViewProps>,
     }
   }
   return {
     home: Fallback as React.ComponentType<NativeHomeViewProps>,
-    tabBar: Fallback as React.ComponentType<NativeTabBarViewProps>,
     addFundsSheet: Fallback as React.ComponentType<NativeAddFundsSheetViewProps>,
-    onchainTransferSheet: Fallback as React.ComponentType<NativeOnchainTransferSheetViewProps>,
     onchainWithdraw: Fallback as React.ComponentType<NativeOnchainWithdrawViewProps>,
-    addressEntrySheet: Fallback as React.ComponentType<NativeAddressEntrySheetViewProps>,
     withdrawFunds: Fallback as React.ComponentType<NativeWithdrawFundsViewProps>,
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
     addContactSheet: Fallback as React.ComponentType<NativeAddContactSheetViewProps>,
@@ -1646,16 +1657,12 @@ function resolveViews() {
     contactAmountFlow: Fallback as React.ComponentType<NativeContactAmountFlowViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
     bootLoading: Fallback as React.ComponentType<NativeBootLoadingViewProps>,
-    onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
-    onboardingV2Verify: Fallback as React.ComponentType<NativeOnboardingV2VerifyViewProps>,
-    onboardingV2Welcome: Fallback as React.ComponentType<NativeOnboardingV2WelcomeViewProps>,
     onboardingV3Welcome: Fallback as React.ComponentType<NativeOnboardingV3WelcomeViewProps>,
     onboardingV3Tutorial: Fallback as React.ComponentType<NativeOnboardingV3TutorialViewProps>,
     profileTab: Fallback as React.ComponentType<NativeProfileTabViewProps>,
     securityPrivacy: Fallback as React.ComponentType<NativeSecurityPrivacyViewProps>,
     accountPrivacy: Fallback as React.ComponentType<NativeAccountPrivacyViewProps>,
     editTagSheet: Fallback as React.ComponentType<NativeEditTagSheetViewProps>,
-    paymentLinkIntroSheet: Fallback as React.ComponentType<NativePaymentLinkIntroSheetViewProps>,
     sendFundsLink: Fallback as React.ComponentType<NativeSendFundsLinkViewProps>,
     claimPaylink: Fallback as React.ComponentType<NativeClaimPaylinkViewProps>,
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
@@ -1666,23 +1673,22 @@ function resolveViews() {
     receiveEthAmount: Fallback as React.ComponentType<NativeReceiveEthAmountViewProps>,
     receiveDetail: Fallback as React.ComponentType<NativeReceiveDetailViewProps>,
     receiveMoneyLink: Fallback as React.ComponentType<NativeReceiveMoneyLinkViewProps>,
-    errorScreen: Fallback as React.ComponentType<NativeErrorScreenViewProps>,
+    requestResultSheet: Fallback as React.ComponentType<NativeRequestResultSheetViewProps>,
+    requestPay: Fallback as React.ComponentType<NativeRequestPayViewProps>,
     notifications: Fallback as React.ComponentType<NativeNotificationsViewProps>,
     qr: Fallback as React.ComponentType<NativeQRViewProps>,
     qrScanner: Fallback as React.ComponentType<NativeQRScannerViewProps>,
     story: Fallback as React.ComponentType<NativeStoryViewProps>,
     txDetail: Fallback as React.ComponentType<NativeTxDetailViewProps>,
+    errorModal: Fallback as React.ComponentType<NativeErrorModalViewProps>,
   }
 }
 
 const views = resolveViews()
 
 export const NativeHomeView = views.home
-export const NativeTabBarView = views.tabBar
 export const NativeAddFundsSheetView = views.addFundsSheet
-export const NativeOnchainTransferSheetView = views.onchainTransferSheet
 export const NativeOnchainWithdrawView = views.onchainWithdraw
-export const NativeAddressEntrySheetView = views.addressEntrySheet
 export const NativeWithdrawFundsView = views.withdrawFunds
 export const NativeNewPaymentView = views.newPayment
 export const NativeAddContactSheetView = views.addContactSheet
@@ -1691,16 +1697,12 @@ export const NativeContactDetailView = views.contactDetail
 export const NativeContactAmountFlowView = views.contactAmountFlow
 export const NativeActivityView = views.activity
 export const NativeBootLoadingView = views.bootLoading
-export const NativeOnboardingView = views.onboarding
-export const NativeOnboardingV2VerifyView = views.onboardingV2Verify
-export const NativeOnboardingV2WelcomeView = views.onboardingV2Welcome
 export const NativeOnboardingV3WelcomeView = views.onboardingV3Welcome
 export const NativeOnboardingV3TutorialView = views.onboardingV3Tutorial
 export const NativeProfileTabView = views.profileTab
 export const NativeSecurityPrivacyView = views.securityPrivacy
 export const NativeAccountPrivacyView = views.accountPrivacy
 export const NativeEditTagSheetView = views.editTagSheet
-export const NativePaymentLinkIntroSheetView = views.paymentLinkIntroSheet
 export const NativeSendFundsLinkView = views.sendFundsLink
 export const NativeClaimPaylinkView = views.claimPaylink
 export const NativeConnectWalletView = views.connectWallet
@@ -1711,9 +1713,11 @@ export const NativeReceiveWalletPickerView = views.receiveWalletPicker
 export const NativeReceiveEthAmountView = views.receiveEthAmount
 export const NativeReceiveDetailView = views.receiveDetail
 export const NativeReceiveMoneyLinkView = views.receiveMoneyLink
-export const NativeErrorScreenView = views.errorScreen
+export const NativeRequestResultSheetView = views.requestResultSheet
+export const NativeRequestPayView = views.requestPay
 export const NativeNotificationsView = views.notifications
 export const NativeQRView = views.qr
 export const NativeQRScannerView = views.qrScanner
 export const NativeStoryView = views.story
 export const NativeTxDetailView = views.txDetail
+export const NativeErrorModalView = views.errorModal

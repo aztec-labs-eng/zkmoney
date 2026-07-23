@@ -1,19 +1,21 @@
 /**
  * Shared types for the on-device bridge-flow stores.
  *
- * Deposit and withdrawal records are disjoint — this module hosts
- * withdrawal-specific types and the small set of types that the activity
- * aggregator uses to unify both flows at read time.
+ * Withdrawal records model an L2→L1 exit the client only *observes*: the burn
+ * happens on L2, finalization happens on L1 via oxide's relayer, and the client
+ * watches chain state to advance the record. This module hosts the withdrawal
+ * record shape plus the small types the activity aggregator uses to unify
+ * withdrawals with SIPA deposits at read time.
  */
 
 import type { QueueStatus } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 
 /**
- * Why a withdrawal terminalized in `failed` phase. Distinguishes user-driven
- * cancels from infrastructure failures so the activity-row presenter can pick
- * the right copy (e.g. "Cancelled" vs "Failed redeem — Retry") and the L1
- * redeem retry path can gate on `cancelReason === undefined`.
+ * Why a withdrawal terminalized in `failed` phase. `failed` is reachable ONLY
+ * from a pre-mine local error (validation / WebAuthn / burn throw); a mined
+ * burn never terminal-fails. Distinguishes user-driven cancels from a generic
+ * pre-mine failure so the activity-row presenter can pick the right copy.
  *
  * - `before-signing`     — user tapped Cancel before the L2 burn was submitted;
  *                          off-chain prove was aborted via `requestLocalCancel`.
@@ -24,66 +26,55 @@ export type WithdrawalCancelReason = "before-signing" | "via-on-chain-race"
 
 export type WithdrawalPhase =
   | "submitting" // User tapped Confirm. Pre-mine: no l2TxHash yet. Keyed by localId.
-  | "l2_mined" // Bridge `withdraw` tx included on L2. l2TxHash + blockNumber known.
-  | "awaiting_proven" // POST /withdraw accepted. Relayer is waiting for the L2 block to be proven on L1.
-  | "finalizing_l1" // Block proven, relayer is submitting / confirming portal.withdraw() on L1.
-  | "done" // L1 tx confirmed. l1TxHash set.
-  | "failed" // Terminal failure (schema reject, exhausted retries, or job reported failed).
+  | "l2_mined" // Burn `withdraw` tx included on L2. l2TxHash + blockNumber known.
+  | "awaiting_proven" // Watching the L2 tx receipt until it is proven (or finalized).
+  | "finalizing_l1" // L2 proven; polling the portal's `$isWithdrawalSpent` for L1 release.
+  | "done" // L1 release observed. l1TxHash set best-effort.
+  | "failed" // Terminal — pre-mine local error ONLY.
 
 /**
- * When a withdrawal is in `awaiting_proven` and the real wait has
- * exceeded ~2× the ETA fallback, the bubble subline flips to
- * "Taking longer than usual". The UI toggle is driven by whether
- * `stallStartedAt` is set on the record.
+ * Whether the destination is a wallet the user previously proved control of by
+ * depositing from it, or an L1 address they pasted manually. Drives the
+ * activity-thread label precedence and the group provenance.
  */
 export type WithdrawalProvenance =
-  | "deposit-attested" // Recipient is a linked wallet the user previously proved control of by depositing from it.
-  | "saved-recipient" // Recipient is an L1 address the user entered manually (arbitrary address flow).
+  | "deposit-attested" // Recipient is a linked wallet the user proved control of by depositing from it.
+  | "saved-recipient" // Recipient is an L1 address the user entered manually.
 
 export interface WithdrawalRecord {
   /**
-   * Locally-generated stable ID, assigned at the moment the user taps Confirm.
-   * Stable local identity and store key for the withdrawal record.
-   *
-   * Doubles as the queueId-equivalent: `localId` is the cancel router's
-   * lookup key for withdraw rows (cf. `cancelPreSubmitByQueueId(localId)`),
-   * matching how send rows use `queueId` for `TransactionStorage`. The
-   * `wdraw_*` prefix is a debug-readable breadcrumb only — the cancel
-   * router resolves row source via the in-memory registry, with a fallback
-   * to a `WithdrawalStorage.get(localId)` persisted-row probe. The prefix
-   * is NEVER consulted for routing.
+   * Locally-generated stable ID, assigned when the user taps Confirm. The
+   * stable persistence key AND the cancel router's pre-submit lookup key (cf.
+   * `cancelPreSubmitByQueueId(localId)`). The `wdraw_*` prefix is a
+   * debug-readable breadcrumb only — never consulted for routing.
    */
   localId: string
 
   /**
-   * Op-id minted at `submit()` so proving-progress stage events
-   * (`stage-start`, `cancelled-local`) can correlate to this row before the
-   * L2 tx hash is known. Required for the off-chain pre-submit cancel path —
-   * legacy rows missing this field cannot be cancelled pre-submit but
-   * post-submit on-chain cancel still works via `l2TxHash` lookup.
+   * Op-id minted at submit so proving-progress stage events can correlate to
+   * this row before the L2 tx hash is known. Required for the off-chain
+   * pre-submit cancel path.
    */
   operationId?: string
 
   /**
    * Pre-mine in-flight status mirrored from proving-progress: SIMULATING →
    * PROVING → MINING. Drives the activity-row in-flight bubble copy on the
-   * cancel-eligible window. Cleared (or unset) once the row reaches a
-   * terminal phase.
+   * cancel-eligible window. Cleared once the row reaches a terminal phase.
    */
   detailedStatus?: QueueStatus
 
   /**
-   * Why a `phase === "failed"` row terminalized. `undefined` for legacy
-   * "L1 redeem failed" cases — the existing Retry affordance keys on
-   * `cancelReason === undefined`. Set to a non-undefined value only on
-   * cancel-driven failures.
+   * Why a `phase === "failed"` row terminalized. Set only on cancel-driven
+   * failures; a pre-mine burn throw leaves it undefined with a descriptive
+   * `error`.
    */
   cancelReason?: WithdrawalCancelReason
 
-  /** L2 tx hash of the bridge `withdraw` call (set at `l2_mined` phase). */
+  /** L2 tx hash of the burn `withdraw` call (set at `l2_mined` phase). */
   l2TxHash?: Hash
 
-  /** L2 block number containing the exit tx (required by the relayer's /withdraw schema). */
+  /** L2 block number containing the burn tx. */
   blockNumber?: number
 
   /** Destination L1 address (checksummed). */
@@ -99,20 +90,25 @@ export interface WithdrawalRecord {
   amount: string
 
   /**
-   * Raw on-chain amount (bigint serialized as string) that was emitted by
-   * the L2 burn — this is what the relayer must pass to `getL2ToL1MessageLeaf`
-   * so the recomputed leaf matches the message in the tx. Set at `l2_mined`
-   * phase alongside `l2TxHash`/`blockNumber`. Missing on legacy pre-mine records.
+   * Raw on-chain amount (bigint serialized as string) emitted by the L2 burn.
+   * For zero-tip withdrawals this equals the net recipient amount, so the
+   * finalization reader uses it to disambiguate the L1 release tx. Set at
+   * `l2_mined` alongside `l2TxHash`/`blockNumber`.
    */
   rawAmount?: string
 
-  /** Token ticker for display ("USDC"). */
+  /** Token ticker for display ("BOLD"). */
   tokenSymbol: string
 
-  /** Relayer job ID once POST /withdraw has been accepted. Cleared only via clearAll. */
-  jobId?: string
+  /**
+   * Finalization key: `sha256(burnTxHash ‖ withdrawMessageHash)` (a 0x-hex
+   * bytes32). Binds the authoritative `$isWithdrawalSpent(withdrawalId)` poll
+   * to this exact record. Derived lazily by the tracker once the burn's tx
+   * effect is indexed on L2 — absent on a freshly-mined record.
+   */
+  withdrawalId?: Hex
 
-  /** L1 tx hash of the consumed portal.withdraw() call (set at `done` phase). */
+  /** L1 tx hash of the release (set best-effort at `done`; omitted when ambiguous). */
   l1TxHash?: Hex
 
   /** Current phase (see WithdrawalPhase). */
@@ -128,23 +124,24 @@ export interface WithdrawalRecord {
   endTime?: number
 
   /**
-   * ms epoch stamped when the tracker first detects the job has been in the
-   * awaiting_proven phase longer than 2× the ETA. Drives the "Taking longer
-   * than usual" subline. Unset on all other phases.
+   * ms epoch when the record last entered its current post-mine phase
+   * (`l2_mined`/`awaiting_proven`/`finalizing_l1`). The non-terminal `delayed`
+   * presentation is DERIVED from this + a threshold, so a stall in any
+   * post-mine phase surfaces as "taking longer than usual" rather than a false
+   * failure. Unset pre-mine.
    */
-  stallStartedAt?: number
+  phaseEnteredAt?: number
 
   /**
    * Provider slug for the destination linked wallet (e.g. "rainbow",
-   * "metamask"). The provider scope on counterparty identity
-   * `wallet:<provider>:<addressLower>`. Optional for legacy records
-   * (pre-bridge.migration.v1); read sites default to "unknown". Withdrawals
-   * to user-pasted addresses (no counterparty context) write "unknown".
+   * "metamask"). Scopes counterparty identity as
+   * `wallet:<provider>:<addressLower>`. Withdrawals to user-pasted addresses
+   * write "unknown"; read sites default to "unknown" for legacy records.
    */
   walletProvider?: string
 }
 
-/** Phases that stop polling and stamp `endTime`. */
+/** Phases that stop watching and stamp `endTime`. */
 export const WITHDRAWAL_TERMINAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "done",
   "failed",

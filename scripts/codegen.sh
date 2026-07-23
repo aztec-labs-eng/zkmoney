@@ -43,7 +43,7 @@ while [ $i -le $# ]; do
   elif [[ "$arg" == "-no-transform" || "$arg" == "-nt" ]]; then
     TRANSFORM=0
   elif [[ "$arg" == -* && "$arg" != "--" ]]; then
-    # Handle case where flag and value are combined (e.g. -identityRegistry)
+    # Handle case where flag and value are combined (e.g. -paylink_email)
     TARGET_CONTRACT="${arg#-}"
   fi
   

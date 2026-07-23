@@ -12,10 +12,10 @@ export const RECEIVER_ACCOUNT_INDEX = 2
 export const MINT_AMOUNT = 1000000000000000000n
 
 export const TEST_TOKEN: PayLinkAsset = {
-  name: "USDC",
-  symbol: "USDC",
+  name: "BOLD",
+  symbol: "BOLD",
   address: "",
   decimals: 9,
 }
 
-export const TEST_TOKEN_TYPE = "USDC"
+export const TEST_TOKEN_TYPE = "BOLD"

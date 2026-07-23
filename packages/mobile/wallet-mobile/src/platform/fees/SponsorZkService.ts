@@ -14,17 +14,17 @@ import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AppAttestService, type TaggingPublicKey } from "../appAttest/AppAttestService"
 import { AppAttestStorage } from "../appAttest/AppAttestStorage"
 import { computeAppAttestVkeyHash, getAppAttestVkey } from "../appAttest/appAttestCircuit"
+import { MAX_DAILY_SPONSOR_ZK_TX } from "../appAttest/appAttestConstants"
 import type { PackagedCircuit, ProofResult } from "../../../modules/noir-prover"
 import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
 import { getUtcDateInt } from "./dateUtils"
+import { logger } from "@/utils/logger"
 
 export interface LoadedCachedProof {
   vkeyFields: Fr[]
   proofFields: Fr[]
   publicInputs: Fr[]
 }
-
-const MAX_TX_INDEX = 100
 
 function frToHex(f: Fr): string {
   return "0x" + f.toBuffer().toString("hex")
@@ -150,7 +150,7 @@ export class SponsorZkService {
       await AppAttestStorage.get().setEnrollmentState("enrolled")
 
       callbacks?.onComplete?.()
-      console.log("[SponsorZkService] Enrollment complete")
+      logger.log("[SponsorZkService] Enrollment complete")
     } catch (error) {
       this._state = "error"
       this._currentProgress = null
@@ -158,7 +158,7 @@ export class SponsorZkService {
 
       const err = error instanceof Error ? error : new Error(String(error))
       callbacks?.onError?.(err)
-      console.error("[SponsorZkService] Enrollment failed:", err.message)
+      logger.error("[SponsorZkService] Enrollment failed:", err.message)
     } finally {
       this.enrollmentPromise = null
     }
@@ -197,15 +197,18 @@ export class SponsorZkService {
 
   /**
    * Get the next transaction index for today and increment.
-   * Resets to 0 on new day. Max MAX_TX_INDEX per day (enforced on-chain).
+   * Resets to 0 on new day. Capped at `MAX_DAILY_SPONSOR_ZK_TX` per UTC day,
+   * which mirrors the on-chain `MAX_DAILY_TX` the FPC enforces in-circuit.
    */
   private async getAndIncrementTxIndex(): Promise<{ date: number; txIndex: number }> {
     const storage = AppAttestStorage.get()
     const date = getUtcDateInt()
     const txIndex = await storage.getTxIndex(date)
 
-    if (txIndex >= MAX_TX_INDEX) {
-      throw new Error(`Daily transaction limit reached (${MAX_TX_INDEX}). Try again tomorrow.`)
+    if (txIndex >= MAX_DAILY_SPONSOR_ZK_TX) {
+      throw new Error(
+        `Daily transaction limit reached (${MAX_DAILY_SPONSOR_ZK_TX}). Try again tomorrow.`,
+      )
     }
 
     if (getUtcDateInt() !== date) {
@@ -233,7 +236,7 @@ export class SponsorZkService {
     // shipped a new vkey). Clear everything so auto-enroll regenerates silently.
     const cached = await storage.getCachedProof()
     if (cached && cached.vkeyHash !== (await computeAppAttestVkeyHash())) {
-      console.warn(
+      logger.warn(
         "[SponsorZkService] Cached proof vkeyHash does not match current circuit; clearing.",
       )
       await storage.clearAll()
@@ -243,7 +246,7 @@ export class SponsorZkService {
 
     const state = await storage.getEnrollmentState()
     if (state === "enrolling") {
-      console.warn("[SponsorZkService] Detected interrupted enrollment, clearing state")
+      logger.warn("[SponsorZkService] Detected interrupted enrollment, clearing state")
       await storage.setEnrollmentState("idle")
       this._state = "idle"
       return true
@@ -272,7 +275,7 @@ export class SponsorZkService {
     if (!cached) return null
 
     if (cached.vkeyHash !== (await computeAppAttestVkeyHash())) {
-      console.warn("[SponsorZkService] Cached proof vkeyHash mismatch; clearing for re-enrollment.")
+      logger.warn("[SponsorZkService] Cached proof vkeyHash mismatch; clearing for re-enrollment.")
       await storage.clearAll()
       this._state = "idle"
       return null
@@ -286,7 +289,7 @@ export class SponsorZkService {
     }
 
     if (expectedTpkMHash && frToHex(parsed.publicInputs[3]!) !== frToHex(expectedTpkMHash)) {
-      console.warn("[SponsorZkService] Cached proof tpk_m_hash mismatch; clearing.")
+      logger.warn("[SponsorZkService] Cached proof tpk_m_hash mismatch; clearing.")
       await storage.clearAll()
       this._state = "idle"
       return null
@@ -302,7 +305,7 @@ export class SponsorZkService {
   }): LoadedCachedProof | null {
     try {
       if (cached.publicInputs.length !== 4) {
-        console.warn("[SponsorZkService] Cached proof has stale public inputs")
+        logger.warn("[SponsorZkService] Cached proof has stale public inputs")
         return null
       }
       return {
@@ -311,7 +314,7 @@ export class SponsorZkService {
         publicInputs: cached.publicInputs.map((h) => Fr.fromHexString(h)),
       }
     } catch {
-      console.warn("[SponsorZkService] Failed to parse cached proof")
+      logger.warn("[SponsorZkService] Failed to parse cached proof")
       return null
     }
   }

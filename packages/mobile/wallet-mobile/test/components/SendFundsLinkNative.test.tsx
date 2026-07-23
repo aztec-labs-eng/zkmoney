@@ -73,19 +73,21 @@ const mocks = vi.hoisted(() => {
   }))
   const createDirectPaylink = vi.fn<ResultFn>(async () => ({
     success: true,
-    paymentLink: "claim.zk.money/test",
+    paymentLink: "https://paylink.zk.money/claim#test",
     txHash: "0xcreate",
     queueId: "queue-create-1",
     paylinkParams: { paylinkType: "paylinkDirect", amount: 1000000n },
   }))
   const createEmailPaylink = vi.fn<ResultFn>(async () => ({
     success: true,
-    paymentLink: "claim.zk.money/test",
+    paymentLink: "https://paylink.zk.money/claim#test",
     txHash: "0xcreate",
     queueId: "queue-create-1",
     paylinkParams: { paylinkType: "paylinkEmail", amount: 1000000n },
   }))
-  const scheduleEmailNotificationOnSuccess = vi.fn()
+  // Identity-stable across renders, mirroring the real `useState`-backed
+  // `paylinkService`.
+  const paylinkServiceStub = { _stub: "paylinkService" }
   const requestLocalCancel = vi.fn<
     () => {
       phase: "aborted-local" | "too-late" | "no-active-prove" | "suspended-no-op"
@@ -95,7 +97,8 @@ const mocks = vi.hoisted(() => {
   // child callbacks (`onBack`, `onCancelPaylink`, etc.) directly.
   const lastViewProps: { current: Record<string, unknown> | null } = { current: null }
   // Capture proving listeners so a test can drive a stage-start event for a
-  // chosen operationId (used to assert the create instance's operationId gate).
+  // chosen operationId (the create instance's operationId gate) and emit
+  // `operation-context-change` to drive `useInFlowCancel`'s BB-drain seam.
   const provingListeners = new Map<string, Set<(p: unknown) => void>>()
   const on = vi.fn((event: string, fn: (p: unknown) => void) => {
     if (!provingListeners.has(event)) provingListeners.set(event, new Set())
@@ -117,8 +120,9 @@ const mocks = vi.hoisted(() => {
     refundPayment,
     createDirectPaylink,
     createEmailPaylink,
-    scheduleEmailNotificationOnSuccess,
+    paylinkServiceStub,
     requestLocalCancel,
+    showErrorModal: vi.fn(),
     lastViewProps,
     provingListeners,
     on,
@@ -148,15 +152,14 @@ vi.mock("@obsidion/front-core", () => ({
   usePaylinkEmail: () => ({
     createEmailPaylink: mocks.createEmailPaylink,
     refundPayment: mocks.refundPayment,
-    scheduleEmailNotificationOnSuccess: mocks.scheduleEmailNotificationOnSuccess,
-    paylinkService: { _stub: "paylinkService" },
+    paylinkService: mocks.paylinkServiceStub,
   }),
   usePaylink: () => ({
     createDirectPaylink: mocks.createDirectPaylink,
     refundPaylink: mocks.refundDirectPaylink,
   }),
   useAssetContext: () => ({
-    assets: [{ symbol: "USDC", decimals: 6, address: "0xUSDC", price: 1 }],
+    assets: [{ symbol: "BOLD", decimals: 6, address: "0xBOLD", price: 1 }],
   }),
   useAztecContext: () => ({
     obsidionWallet: { requestLocalCancel: mocks.requestLocalCancel },
@@ -172,6 +175,13 @@ vi.mock("@obsidion/sdk", () => ({
     PENDING: "pending",
   },
   nextOperationId: (kind: string) => `${kind}_op_1`,
+  // `lazyStart.ts` calls this at module-eval (LAZY_TIMING_BENCH); keep it inert.
+  readTimingBenchFlag: () => false,
+  makeAbortError: () => {
+    const e = new Error("AbortError")
+    e.name = "AbortError"
+    return e
+  },
 }))
 
 vi.mock("expo-clipboard", () => ({
@@ -188,6 +198,10 @@ vi.mock("../../src/profile/useUserProfile", () => ({
 // factory is hoisted above any top-level const, so the value is inlined.
 vi.mock("../../src/config", () => ({ PAYLINK_TEST_EXPIRY_SECONDS: 300 }))
 const PAYLINK_TEST_EXPIRY_SECONDS = 300
+
+vi.mock("../../src/errors/errorModal", () => ({
+  showErrorModal: mocks.showErrorModal,
+}))
 
 vi.mock("../../modules/native-ui", () => ({
   NativeSendFundsLinkView: (props: Record<string, unknown>) => {
@@ -208,11 +222,134 @@ async function flushMicrotasks(): Promise<void> {
   })
 }
 
+// Longer microtask drain for the create chain (startTrackingTx await →
+// create dispatch → clipboard → terminal).
+async function flushAll(): Promise<void> {
+  await act(async () => {
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+  })
+}
+
 function getProps(): Record<string, unknown> {
   const p = mocks.lastViewProps.current
   if (!p) throw new Error("NativeSendFundsLinkView has not been rendered yet")
   return p
 }
+
+interface PaylinkDraftNativeEvent {
+  amount: string
+  note: string
+  expirationDays: number
+  protectionEnabled: boolean
+  validationType: string
+  validationValue: string
+}
+
+type DraftHandler = (e: { nativeEvent: PaylinkDraftNativeEvent }) => void
+
+function draftEvent(
+  overrides?: Partial<PaylinkDraftNativeEvent>,
+): { nativeEvent: PaylinkDraftNativeEvent } {
+  return {
+    nativeEvent: {
+      amount: "10",
+      note: "gm",
+      expirationDays: 7,
+      protectionEnabled: false,
+      validationType: "",
+      validationValue: "",
+      ...overrides,
+    },
+  }
+}
+
+// Install create mocks that honor the lazy-start seam contract the front-core
+// hooks implement: fire `onRowPersisted` (row-persist boundary), await
+// `confirmGate` (pre-resolved on the eager path, so the create proceeds
+// immediately), observing `isCancelled` at both pre- and post-gate boundaries
+// (writing the CANCELLED row + firing `onPreDispatchAbortTerminalized` like
+// the real hooks).
+function installGateHonoringCreates(): void {
+  const make =
+    (link: string, paylinkType: string) =>
+    async (...args: unknown[]): Promise<PaylinkResult> => {
+      const ids = args[0] as { queueId: string; operationId: string }
+      // The create hooks take `(ids, …, opts, expirySecondsOverride?)` — the
+      // trailing `expirySecondsOverride` means `opts` is no longer the last
+      // positional arg, so locate the lazy-start seam object by shape rather
+      // than by position.
+      const opts = args.find(
+        (a): a is {
+          confirmGate?: Promise<unknown>
+          isCancelled?: () => boolean
+          onRowPersisted?: () => void
+          onPreDispatchAbortTerminalized?: () => void
+        } =>
+          typeof a === "object" &&
+          a !== null &&
+          ("confirmGate" in a ||
+            "isCancelled" in a ||
+            "onRowPersisted" in a ||
+            "onPreDispatchAbortTerminalized" in a),
+      )
+      const tripCancel = (): PaylinkResult | null => {
+        if (opts?.isCancelled?.()) {
+          mocks.completeTransaction(
+            ids.queueId,
+            "cancelled",
+            undefined,
+            "Cancelled by user before submit",
+          )
+          opts?.onPreDispatchAbortTerminalized?.()
+          return { success: false, error: "AbortError", queueId: ids.queueId }
+        }
+        return null
+      }
+      opts?.onRowPersisted?.()
+      const preCancel = tripCancel()
+      if (preCancel) return preCancel
+      if (opts?.confirmGate) {
+        try {
+          await opts.confirmGate
+        } catch {
+          return { success: false, error: "AbortError" }
+        }
+      }
+      const postCancel = tripCancel()
+      if (postCancel) return postCancel
+      return {
+        success: true,
+        paymentLink: link,
+        txHash: "0xcreate",
+        queueId: ids.queueId,
+        paylinkParams: { paylinkType, amount: 1000000n },
+      }
+    }
+  mocks.createDirectPaylink.mockImplementation(make("claim.zk.money/direct", "paylinkDirect"))
+  mocks.createEmailPaylink.mockImplementation(make("claim.zk.money/email", "paylinkEmail"))
+}
+
+function deferred<T = void>(): {
+  promise: Promise<T>
+  resolve: (v: T) => void
+  reject: (e: unknown) => void
+} {
+  let resolve!: (v: T) => void
+  let reject!: (e: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+const directSuccess = (queueId: string): PaylinkResult => ({
+  success: true,
+  paymentLink: "claim.zk.money/direct",
+  txHash: "0xcreate",
+  queueId,
+  paylinkParams: { paylinkType: "paylinkDirect", amount: 1000000n },
+})
 
 // Drive the create flow to the success screen so `paylinkParamsRef` is
 // populated and the refund CTA is actionable. Tests that exercise the
@@ -245,6 +382,7 @@ async function driveToSuccess(expirationDays = 7): Promise<void> {
 
 beforeEach(() => {
   mocks.cancelPreSubmitByQueueId.mockReset().mockImplementation(() => Promise.resolve())
+  mocks.showErrorModal.mockReset()
   mocks.emitTerminalState.mockReset()
   mocks.getCurrentOperationContext.mockReset().mockReturnValue(undefined)
   mocks.completeTransaction.mockReset().mockImplementation(() => Promise.resolve())
@@ -261,19 +399,18 @@ beforeEach(() => {
     .mockImplementation(async () => ({ success: true, txHash: "0xrefund" }))
   mocks.createDirectPaylink.mockReset().mockImplementation(async () => ({
     success: true,
-    paymentLink: "claim.zk.money/test",
+    paymentLink: "https://paylink.zk.money/claim#test",
     txHash: "0xcreate",
     queueId: "queue-create-1",
     paylinkParams: { paylinkType: "paylinkDirect", amount: 1000000n },
   }))
   mocks.createEmailPaylink.mockReset().mockImplementation(async () => ({
     success: true,
-    paymentLink: "claim.zk.money/test",
+    paymentLink: "https://paylink.zk.money/claim#test",
     txHash: "0xcreate",
     queueId: "queue-create-1",
     paylinkParams: { paylinkType: "paylinkEmail", amount: 1000000n },
   }))
-  mocks.scheduleEmailNotificationOnSuccess.mockReset()
   mocks.requestLocalCancel.mockReset().mockImplementation(() => ({ phase: "aborted-local" }))
   mocks.lastViewProps.current = null
   mocks.provingListeners.clear()
@@ -467,8 +604,8 @@ describe("SendFundsLinkNative — cancel-orchestrator wiring (refund)", () => {
       ;(getProps().onRefundCancel as () => void)()
     })
     expect(mocks.requestLocalCancel).toHaveBeenCalledTimes(1)
-    // Wrapper-level setLinkStep("success") covers this path (round-2
-    // MUST-FIX): with the hook short-circuited, only the wrapper moves
+    // Wrapper-level setLinkStep("success") covers this path: with the
+    // hook short-circuited, only the wrapper moves
     // the UI back. Without this, step would be stranded on "refunding".
     expect(getProps().step).toBe("success")
     expect(mocks.emitTerminalState).not.toHaveBeenCalled()
@@ -786,5 +923,455 @@ describe("SendFundsLinkNative — dev-only short-expiry override", () => {
     expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
     const args = mocks.createDirectPaylink.mock.calls[0]
     expect(args[OVERRIDE_ARG_INDEX]).toBeUndefined()
+  })
+})
+
+describe("SendFundsLinkNative — unified create runner (eager create/cancel)", () => {
+  beforeEach(() => {
+    installGateHonoringCreates()
+  })
+
+  it("'Create link' tap starts the runner eagerly and reaches success", async () => {
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
+    expect(getProps().step).toBe("success")
+    expect(getProps().paylinkUrl).toBe("claim.zk.money/direct")
+  })
+
+  it("eager double-tap before startTrackingTx resolves mints only one queueId (canStartEager boolean guard)", async () => {
+    let resolveMint: ((id: string) => void) | undefined
+    mocks.startTrackingTxImpl.mockImplementation(
+      () =>
+        new Promise<string>((res) => {
+          resolveMint = res
+        }),
+    )
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    expect(getProps().step).toBe("sending")
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    // The second tap is swallowed by the synchronous boolean before it can mint.
+    expect(mocks.startTrackingTxImpl).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      resolveMint?.("queue-create-1")
+    })
+    await flushAll()
+    expect(getProps().step).toBe("success")
+  })
+
+  it("in-flight cancel (pre-mint window): Back before startTrackingTx resolves → synchronous 'amount', runner bails, one CANCELLED, no requestLocalCancel", async () => {
+    let resolveMint: ((id: string) => void) | undefined
+    mocks.startTrackingTxImpl.mockImplementation(
+      () =>
+        new Promise<string>((res) => {
+          resolveMint = res
+        }),
+    )
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    expect(getProps().step).toBe("sending")
+
+    await act(async () => {
+      ;(getProps().onBack as () => void)()
+    })
+    expect(getProps().step).toBe("amount")
+    expect(mocks.requestLocalCancel).not.toHaveBeenCalled()
+
+    await act(async () => {
+      resolveMint?.("queue-create-1")
+    })
+    await flushAll()
+    expect(mocks.createDirectPaylink).not.toHaveBeenCalled()
+    expect(mocks.completeTransaction).toHaveBeenCalledWith(
+      "queue-create-1",
+      "cancelled",
+      undefined,
+      expect.any(String),
+    )
+  })
+
+  it("in-flight cancel (pre-prove-scope/no-active-prove): Back → synchronous 'amount', onPreDispatchAbortTerminalized writes one CANCELLED and recovers canStartEager", async () => {
+    mocks.requestLocalCancel.mockReturnValue({ phase: "no-active-prove" })
+    const hold = deferred()
+    mocks.createDirectPaylink.mockImplementation(async (...args: unknown[]) => {
+      const ids = args[0] as { queueId: string }
+      const opts = args[args.length - 2] as {
+        confirmGate?: Promise<unknown>
+        isCancelled?: () => boolean
+        onRowPersisted?: () => void
+        onPreDispatchAbortTerminalized?: () => void
+      }
+      opts?.onRowPersisted?.()
+      try {
+        await opts.confirmGate
+      } catch {
+        return { success: false, error: "AbortError" }
+      }
+      await hold.promise
+      if (opts?.isCancelled?.()) {
+        mocks.completeTransaction(
+          ids.queueId,
+          "cancelled",
+          undefined,
+          "Cancelled by user before submit",
+        )
+        opts?.onPreDispatchAbortTerminalized?.()
+        return { success: false, error: "AbortError", queueId: ids.queueId }
+      }
+      return directSuccess(ids.queueId)
+    })
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    expect(getProps().step).toBe("sending")
+
+    await act(async () => {
+      ;(getProps().onBack as () => void)()
+    })
+    expect(getProps().step).toBe("amount")
+    expect(mocks.requestLocalCancel).toHaveBeenCalledTimes(1)
+    expect(mocks.cancelPreSubmitByQueueId).not.toHaveBeenCalled()
+    expect(mocks.emitTerminalState).not.toHaveBeenCalled()
+
+    await act(async () => {
+      hold.resolve()
+    })
+    await flushAll()
+    expect(mocks.completeTransaction).toHaveBeenCalledWith(
+      "queue-create-1",
+      "cancelled",
+      undefined,
+      "Cancelled by user before submit",
+    )
+
+    // canStartEager recovered: a fresh eager Confirm dispatches a new create.
+    mocks.startTrackingTxImpl.mockImplementationOnce(async () => "queue-create-2")
+    mocks.createDirectPaylink.mockImplementationOnce(async () => directSuccess("queue-create-2"))
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    expect(getProps().step).toBe("success")
+  })
+
+  it("in-flight cancel (registered-prove-scope): Back → inFlowCancel aborts, writeback fires, synchronous 'amount', recovers", async () => {
+    const hold = deferred()
+    mocks.createDirectPaylink.mockImplementation(async (...args: unknown[]) => {
+      const ids = args[0] as { queueId: string }
+      const opts = args[args.length - 2] as {
+        confirmGate?: Promise<unknown>
+        onRowPersisted?: () => void
+      }
+      opts?.onRowPersisted?.()
+      try {
+        await opts.confirmGate
+      } catch {
+        return { success: false, error: "AbortError" }
+      }
+      await hold.promise
+      // Aborted prove — the cancel orchestrator owns the terminalize.
+      return { success: false, error: "AbortError", queueId: ids.queueId }
+    })
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    expect(getProps().step).toBe("sending")
+
+    await act(async () => {
+      ;(getProps().onBack as () => void)()
+    })
+    expect(getProps().step).toBe("amount")
+    expect(mocks.requestLocalCancel).toHaveBeenCalledTimes(1)
+    expect(mocks.emitTerminalState).toHaveBeenCalledWith(
+      expect.objectContaining({ state: "cancelled-local", kind: "paylink-create" }),
+    )
+    expect(mocks.cancelPreSubmitByQueueId).toHaveBeenCalledWith("queue-create-1")
+
+    await act(async () => {
+      hold.resolve()
+    })
+    await flushAll()
+
+    mocks.startTrackingTxImpl.mockImplementationOnce(async () => "queue-create-2")
+    mocks.createDirectPaylink.mockImplementationOnce(async () => directSuccess("queue-create-2"))
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    expect(getProps().step).toBe("success")
+  })
+
+  it("drain-guard: a second Create during the BB-drain window is blocked by canStartEager; after onAbortDrained it is allowed", async () => {
+    // Truthy operation-context defers onAbortDrained so the drain guard
+    // (confirmContextRef) stays held.
+    mocks.getCurrentOperationContext.mockReturnValue({ operationId: "op-1" })
+    const hold = deferred()
+    mocks.createDirectPaylink.mockImplementation(async (...args: unknown[]) => {
+      const ids = args[0] as { queueId: string }
+      const opts = args[args.length - 2] as {
+        confirmGate?: Promise<unknown>
+        onRowPersisted?: () => void
+      }
+      opts?.onRowPersisted?.()
+      try {
+        await opts.confirmGate
+      } catch {
+        return { success: false, error: "AbortError" }
+      }
+      await hold.promise
+      return { success: false, error: "AbortError", queueId: ids.queueId }
+    })
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onBack as () => void)()
+    })
+    expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
+
+    // Second Create during the drain window is blocked (held confirmContextRef).
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(1)
+
+    // BB drains → onAbortDrained clears refs → a fresh Create is allowed.
+    mocks.startTrackingTxImpl.mockImplementationOnce(async () => "queue-create-2")
+    mocks.createDirectPaylink.mockImplementationOnce(async () => directSuccess("queue-create-2"))
+    await act(async () => {
+      mocks.emitProving("operation-context-change", { context: undefined })
+    })
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    expect(mocks.createDirectPaylink).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      hold.resolve()
+    })
+    await flushAll()
+  })
+
+  it("too-late cancel (success): Back gets no-active-prove but the tx submits → success processed unconditionally, no spurious CANCELLED", async () => {
+    mocks.requestLocalCancel.mockReturnValue({ phase: "no-active-prove" })
+    const hold = deferred()
+    mocks.createDirectPaylink.mockImplementation(async (...args: unknown[]) => {
+      const ids = args[0] as { queueId: string }
+      const opts = args[args.length - 2] as {
+        confirmGate?: Promise<unknown>
+        onRowPersisted?: () => void
+      }
+      opts?.onRowPersisted?.()
+      try {
+        await opts.confirmGate
+      } catch {
+        return { success: false, error: "AbortError" }
+      }
+      await hold.promise
+      // tx submitted despite the cancel attempt — success regardless of the token.
+      return directSuccess(ids.queueId)
+    })
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onBack as () => void)()
+    })
+    expect(getProps().step).toBe("amount")
+
+    await act(async () => {
+      hold.resolve()
+    })
+    await flushAll()
+    expect(getProps().step).toBe("success")
+    expect(getProps().paylinkUrl).toBe("claim.zk.money/direct")
+    expect(mocks.completeTransaction).not.toHaveBeenCalledWith(
+      "queue-create-1",
+      "cancelled",
+      undefined,
+      expect.any(String),
+    )
+  })
+
+  it("post-submit failure (live, on-chain evidence): submittedTrackingFailed → alert + onDone, no spurious CANCELLED", async () => {
+    const onDone = vi.fn()
+    mocks.createDirectPaylink.mockImplementation(async (...args: unknown[]) => {
+      const ids = args[0] as { queueId: string }
+      return {
+        success: false,
+        submittedTrackingFailed: true,
+        error: "Submitted; tracking failed",
+        txHash: "0x",
+        queueId: ids.queueId,
+      }
+    })
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={onDone} />)
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(mocks.completeTransaction).not.toHaveBeenCalledWith(
+      "queue-create-1",
+      "cancelled",
+      undefined,
+      expect.any(String),
+    )
+  })
+
+  it("post-submit failure (too-late-cancelled): submittedTrackingFailed still routes through the on-chain-evidence branch → onDone", async () => {
+    mocks.requestLocalCancel.mockReturnValue({ phase: "no-active-prove" })
+    const onDone = vi.fn()
+    const hold = deferred()
+    mocks.createDirectPaylink.mockImplementation(async (...args: unknown[]) => {
+      const ids = args[0] as { queueId: string }
+      const opts = args[args.length - 2] as {
+        confirmGate?: Promise<unknown>
+        onRowPersisted?: () => void
+      }
+      opts?.onRowPersisted?.()
+      try {
+        await opts.confirmGate
+      } catch {
+        return { success: false, error: "AbortError" }
+      }
+      await hold.promise
+      return {
+        success: false,
+        submittedTrackingFailed: true,
+        error: "Submitted; tracking failed",
+        txHash: "0x",
+        queueId: ids.queueId,
+      }
+    })
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={onDone} />)
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onBack as () => void)()
+    })
+    await act(async () => {
+      hold.resolve()
+    })
+    await flushAll()
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(mocks.completeTransaction).not.toHaveBeenCalledWith(
+      "queue-create-1",
+      "cancelled",
+      undefined,
+      expect.any(String),
+    )
+  })
+
+  it("generic failure on a live run surfaces the unified error modal and returns to 'amount'", async () => {
+    mocks.createDirectPaylink.mockImplementation(async () => ({
+      success: false,
+      error: "commitment failed",
+    }))
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushAll()
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftEvent())
+    })
+    await flushAll()
+    expect(getProps().step).toBe("amount")
+    // Create failures route to the unified error modal; the inline slot stays
+    // reserved for pre-dispatch validation messages.
+    expect(getProps().errorMessage).toBe("")
+    expect(mocks.showErrorModal).toHaveBeenCalledTimes(1)
+    expect(mocks.showErrorModal).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: "commitment failed", context: "paylink:create" }),
+    )
+  })
+
+  it("stale generic failure does not clobber a fresh attempt's success UI (token-gated error write)", async () => {
+    mocks.requestLocalCancel.mockReturnValue({ phase: "no-active-prove" })
+    let n = 0
+    mocks.startTrackingTxImpl.mockImplementation(async (action: unknown) =>
+      action === "Claim Back" ? "queue-refund-1" : `queue-create-${++n}`,
+    )
+    const holdA = deferred()
+    let call = 0
+    mocks.createDirectPaylink.mockImplementation(async (...args: unknown[]) => {
+      const ids = args[0] as { queueId: string }
+      call++
+      if (call === 1) {
+        // Run A parks pre-row, delayed so its generic failure resolves AFTER
+        // the fresh attempt B has settled to success.
+        await holdA.promise
+        return { success: false, error: "commitment failed" }
+      }
+      return directSuccess(ids.queueId)
+    })
+    render(<SendFundsLinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    await flushAll()
+
+    const draftA = draftEvent({ amount: "10" })
+    const draftB = draftEvent({ amount: "20" })
+    // Start A, then Back-cancel it while its create is parked — invalidates
+    // A's token. The parked run holds the drain guard until it settles.
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftA)
+    })
+    await flushAll()
+    expect(getProps().step).toBe("sending")
+    await act(async () => {
+      ;(getProps().onBack as () => void)()
+    })
+    await flushAll()
+    expect(getProps().step).toBe("amount")
+
+    // A's stale generic failure lands with a mismatched token — no error UI
+    // write, and the guard clears so a fresh attempt can start.
+    await act(async () => {
+      holdA.resolve()
+    })
+    await flushAll()
+    expect(getProps().step).toBe("amount")
+    expect(getProps().errorMessage).toBe("")
+    expect(mocks.showErrorModal).not.toHaveBeenCalled()
+
+    // Fresh attempt B settles to success.
+    await act(async () => {
+      ;(getProps().onSendTap as DraftHandler)(draftB)
+    })
+    await flushAll()
+    expect(getProps().step).toBe("success")
+    expect(getProps().paylinkUrl).toBe("claim.zk.money/direct")
   })
 })

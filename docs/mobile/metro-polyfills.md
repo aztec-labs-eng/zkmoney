@@ -71,7 +71,6 @@ config.resolver.alias = {
   "@obsidion/contracts": path.resolve(__dirname, "../../contracts/src/index.ts"),
   "@obsidion/front-core-impl": path.resolve(__dirname, "../../front-core/src/index.ts"),
   "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
-  "@obsidion/l1-bridge-impl": path.resolve(__dirname, "../../l1-bridge/src/index.ts"),
 
   // @obsidion/core leaf-package subpaths -> source (no mobile fork; just bypass dist/)
   "@obsidion/core/types": path.resolve(__dirname, "../../core/src/types/index.ts"),
@@ -178,19 +177,17 @@ config.watchFolders = [
   // Mobile wrapper / standalone packages
   path.resolve(__dirname, "../obsidion/front-core-mobile"),
   path.resolve(__dirname, "../obsidion/sdk-mobile"),
-  path.resolve(__dirname, "../obsidion/l1-bridge-mobile"),
   path.resolve(__dirname, "../../proving-progress"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-prover"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-simulator"),
   path.resolve(__dirname, "../obsidion/aztec-sqlite-store"),
   path.resolve(__dirname, "../obsidion/react-native-keys"),
 
-  // Main workspace packages (for front-core, sdk, contracts, core, l1-bridge)
+  // Main workspace packages (for front-core, sdk, contracts, core)
   path.resolve(__dirname, "../../front-core"),
   path.resolve(__dirname, "../../contracts"),
   path.resolve(__dirname, "../../core"),
   path.resolve(__dirname, "../../sdk"),
-  path.resolve(__dirname, "../../l1-bridge"),
 
   // Parent node_modules + pnpm stores (for SHA-1 computation)
   path.resolve(__dirname, "../node_modules"),
@@ -206,9 +203,8 @@ config.watchFolders = [
 
 - Metro needs to watch symlinked directories for hot reload
 - The mobile fork packages (`aztec/*`, `noir/*`), the wrapper/standalone packages
-  (`front-core-mobile`, `sdk-mobile`, `l1-bridge-mobile`, `aztec-react-native-prover`,
-  `aztec-react-native-simulator`, `aztec-sqlite-store`, `react-native-keys`) and
-  `proving-progress` are all watched as sources
+  (`front-core-mobile`, `sdk-mobile`, `aztec-react-native-prover`, `aztec-react-native-simulator`,
+  `aztec-sqlite-store`, `react-native-keys`) and `proving-progress` are all watched as sources
 - pnpm stores must be watched for proper SHA-1 hash computation of symlinked packages
 - The vendored `vendor/oxide/yarn-project` tree is watched so Metro can compute SHA-1
   for the `dest/` files the `@oxide/*` custom resolver maps to (see below)
@@ -238,7 +234,7 @@ The custom resolver handles cases that `extraNodeModules` can't:
    `StubSchnorrAccount` / `StubEcdsaAccount` JSON resolved directly from the root `.pnpm` store
 3. **@reown/\* packages** → Forced to pre-built CommonJS (`lib/commonjs/`) instead of raw
    TypeScript source, to avoid a Babel ESM→CJS getter-only `default` assignment crash
-4. **@obsidion packages and subpaths** → Redirect to mobile wrapper packages or root-workspace source. The exact-match table in `obsidionPackages` covers `@obsidion/front-core`, `@obsidion/sdk`, `@obsidion/contracts`, `@obsidion/front-core-impl`, `@obsidion/sdk-impl`, `@obsidion/l1-bridge-impl`, plus the leaf-package subpaths `@obsidion/core/types` and `@obsidion/core/constants`. Custom resolver runs **before** the metro.config.js alias map, so this table is the authoritative source for these specifiers — keep it in sync if a new wrapper or leaf subpath gets added.
+4. **@obsidion packages and subpaths** → Redirect to mobile wrapper packages or root-workspace source. The exact-match table in `obsidionPackages` covers `@obsidion/front-core`, `@obsidion/sdk`, `@obsidion/contracts`, `@obsidion/front-core-impl`, `@obsidion/sdk-impl`, plus the leaf-package subpaths `@obsidion/core/types` and `@obsidion/core/constants`. Custom resolver runs **before** the metro.config.js alias map, so this table is the authoritative source for these specifiers — keep it in sync if a new wrapper or leaf subpath gets added.
 5. **Crypto / KZG / HPKE / oxide special-cases** → `@crate-crypto/node-eth-kzg` (per-arch
    `.node` binaries → mock), `@hpke/common` and `@hpke/dhkem-x25519` (routed to their ESM
    `mod.js` entries to dodge UMD wrappers Metro can't trace), `@hpke/core` (swapped for a

@@ -49,6 +49,7 @@ import {
   buildCircuitInputs,
   getAsn1ElementLength,
 } from "./appAttestUtils"
+import { logger } from "@/utils/logger"
 
 export interface TaggingPublicKey {
   x: Fr
@@ -152,7 +153,7 @@ export class AppAttestService {
 
       return proofResult
     } catch (error) {
-      console.error("Enrollment failed:", error)
+      logger.error("Enrollment failed:", error)
       throw error
     }
   }

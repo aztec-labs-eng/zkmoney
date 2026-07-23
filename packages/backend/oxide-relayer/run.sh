@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Runs oxide's upstream relayer against the local SANDBOX only. It sweeps SIPA
+# deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool, from
+# source at the vendor/oxide pin (configuration only, no fork). Production and
+# staging withdrawal finalization is run by OXIDE's own hosted relayer; this
+# script is sandbox tooling and has no production path.
+#
+# Withdrawals ride --allow-unprofitable: the relayer EOA (a local anvil key)
+# absorbs the finalization gas, so the SubsidyManager (passed from the manifest
+# as both the deposit and withdrawal subsidy-manager) needs no reward funding.
+#
+# The relayer is built and run from a SELF-CONTAINED COPY of
+# vendor/oxide/yarn-project under ./runtime (gitignored). Building it
+# in-place inside vendor/oxide does not work: the wallet's pnpm install
+# plants node_modules inside the vendored packages, so an in-tree yarn build
+# mixes two copies of @aztec/foundation (pnpm's and yarn's) and `instanceof
+# EthAddress` checks fail at runtime ("address.replace is not a function" in
+# OxidePortalContract). One module realm per process — hence the copy. This
+# directory is deliberately NOT a pnpm workspace member for the same reason.
+#
+# Usage:
+#   ./run.sh [--rebuild | --build-only] [extra relayer args…]
+#   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts);
+#   inline env vars still override it. Modes default to deposits-only — withdrawals
+#   need a registered enclave (RemoteTeeSigner.connect fails without one), so set
+#   OXIDE_RELAYER_MODES=deposits,withdrawals once the enclave is registered
+#   (start-servers-sandbox.sh --with-enclave does this).
+#
+# Env (any of these can live in .env.sandbox instead of the command line):
+#   L1_PRIVATE_KEY         required — the relayer EOA key (a local anvil key;
+#                          any key boots with --disable-submission true)
+#   OXIDE_ENV_REGISTRY_URL required — the local sandbox manifest URL/path
+#                          (address-registry's /oxide/sandbox.json); no default,
+#                          so a missing sandbox manifest fails loudly here
+#   L1_RPC_URL             optional L1 RPC (default: http://localhost:8545)
+#   AZTEC_NODE_URL         optional Aztec node RPC (default: http://localhost:8080)
+#   RELAYER_WORKDIR        optional override for the runtime copy location
+#
+# --deposit-subsidy-manager (and --withdrawal-subsidy-manager in withdrawals
+# mode) are read from the live sandbox manifest at every start — the manager
+# rolls with each deployment and a stale value points at a retired contract.
+set -euo pipefail
+
+SERVICE_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+# Local secrets/overrides: auto-load the gitignored .env.sandbox (KEY=value per
+# line) so L1_PRIVATE_KEY etc. stay out of the command line and shell history.
+# Values already set in the environment win, so `L1_PRIVATE_KEY=… ./run.sh` still
+# overrides the file.
+ENV_FILE="${ENV_FILE:-$SERVICE_DIR/.env.sandbox}"
+if [[ -f "$ENV_FILE" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line#"${line%%[![:space:]]*}"}"                 # trim leading whitespace
+    [[ -z "$line" || "$line" == \#* || "$line" != *=* ]] && continue
+    key="${line%%=*}"; val="${line#*=}"
+    key="${key%"${key##*[![:space:]]}"}"                    # trim trailing whitespace on the key
+    [[ -z "$key" ]] && continue
+    val="${val%\"}"; val="${val#\"}"; val="${val%\'}"; val="${val#\'}"  # strip paired quotes
+    if [[ -z "${!key:-}" ]]; then export "$key=$val"; fi
+  done < "$ENV_FILE"
+fi
+
+REPO_ROOT="$(git -C "$SERVICE_DIR" rev-parse --show-toplevel)"
+VENDOR="$REPO_ROOT/vendor/oxide"
+WORKDIR="${RELAYER_WORKDIR:-$SERVICE_DIR/runtime}"
+# Rebuild the runtime copy whenever vendor/oxide moves (the stamp records the
+# sha it was built from), so a bumped pin never silently runs a stale relayer.
+STAMP="$WORKDIR/.vendor-sha"
+VENDOR_SHA="$(git -C "$VENDOR" rev-parse HEAD)"
+
+REBUILD=0
+BUILD_ONLY=0
+while [[ "${1:-}" == "--rebuild" || "${1:-}" == "--build-only" ]]; do
+  [[ "$1" == "--rebuild" ]] && REBUILD=1
+  [[ "$1" == "--build-only" ]] && { REBUILD=1; BUILD_ONLY=1; }
+  shift
+done
+
+if [[ "$BUILD_ONLY" == "0" ]]; then
+  : "${L1_PRIVATE_KEY:?set L1_PRIVATE_KEY (any key works with --disable-submission true)}"
+fi
+
+if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$REBUILD" == "1" || "$(cat "$STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]]; then
+  echo "== building relayer runtime copy in $WORKDIR (vendor $VENDOR_SHA) =="
+  mkdir -p "$WORKDIR"
+  rsync -a --delete --exclude node_modules --exclude dest "$VENDOR/yarn-project" "$WORKDIR/"
+  # noir artifacts the yarn build's codegen steps read (built in-tree by
+  # `pnpm build-contracts`; the refund-circuit JSONs are the checked-in stubs).
+  for pkg in oxide_token_contract sipa_broadcaster_contract; do
+    mkdir -p "$WORKDIR/noir-projects/$pkg/target"
+    cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
+  done
+  rsync -a "$VENDOR/noir-projects/frozen_deposit_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
+    "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"
+  (cd "$WORKDIR/yarn-project" && yarn install --immutable && yarn workspaces foreach -Rpt --from @oxide/oxide-relayer run build)
+  echo "$VENDOR_SHA" > "$STAMP"
+fi
+
+if [[ "$BUILD_ONLY" == "1" ]]; then
+  echo "== build complete: $WORKDIR/yarn-project/oxide-relayer/dest =="
+  exit 0
+fi
+
+# Required to run (not to --build-only); a missing manifest fails loudly here, not mid-run.
+ENV_REGISTRY_URL="${OXIDE_ENV_REGISTRY_URL:?set OXIDE_ENV_REGISTRY_URL, written to .env.sandbox by deploySandboxOxide.ts}"
+# The relayer's state DB is deployment-scoped: it refuses to reuse one deployment's
+# DB for another. Namespace the sqlite file by manifest name AND l2Token fingerprint —
+# the name alone is stable across redeploys at the same URL (always "sandbox" locally),
+# and the portal is no better (CREATE-deterministic on a fresh anvil: same deployer key
+# and nonces reproduce the same address). l2Token is the key the relayer's own
+# "state database deployment mismatch" guard compares, and it varies per deployment.
+read -r SUBSIDY_MANAGER L2_TOKEN <<<"$(node -e '
+fetch(process.argv[1]).then(r => r.json()).then(m => {
+  const c = m.versions?.v4?.current
+  if (!c?.subsidyManager) throw new Error("no versions.v4.current.subsidyManager in the manifest")
+  if (!c.l2Token) throw new Error("no versions.v4.current.l2Token in the manifest")
+  console.log(c.subsidyManager, c.l2Token)
+})' "$ENV_REGISTRY_URL")"
+DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
+echo "== manifest: $ENV_REGISTRY_URL =="
+echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="
+echo "== state db tag: $DEPLOYMENT_TAG =="
+
+# The relayer CLI splits the subsidy manager into --deposit-subsidy-manager and
+# --withdrawal-subsidy-manager with no cross-fallback, so withdrawals mode
+# hard-throws without the withdrawal flag. Pass the single manifest SubsidyManager
+# as both. It is passed for its address but left unfunded — --allow-unprofitable
+# covers withdrawals too, so the relayer finalizes zero-tip exits by absorbing the
+# gas itself instead of drawing a subsidy reward. deposits-only is the baseline;
+# withdrawals additionally need a registered enclave. --resolver-scope all is the
+# relayer's own CLI default, stated explicitly.
+MODES="${OXIDE_RELAYER_MODES:-deposits}"
+ARGS=(run
+  --env-registry "$ENV_REGISTRY_URL" --version "${OXIDE_VERSION:-v4}"
+  --l1-rpc "${L1_RPC_URL:-http://localhost:8545}"
+  --aztec-node "${AZTEC_NODE_URL:-http://localhost:8080}"
+  --modes "$MODES"
+  --signer env --private-key-env L1_PRIVATE_KEY
+  --deposit-subsidy-manager "$SUBSIDY_MANAGER"
+  --resolver-scope all
+  --allow-unprofitable "${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}"
+  --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.sqlite3")
+if [[ "$MODES" == *withdrawals* ]]; then
+  ARGS+=(--withdrawal-subsidy-manager "$SUBSIDY_MANAGER")
+fi
+
+exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" "${ARGS[@]}" "$@"

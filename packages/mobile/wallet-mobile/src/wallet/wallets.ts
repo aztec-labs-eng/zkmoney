@@ -28,9 +28,9 @@ export interface ListedWallet extends WcWallet {
 }
 
 /** Sentinel slug for any provider we cannot derive (legacy records, peer
- *  metadata that doesn't match the WALLETS table, withdrawals to user-pasted
- *  addresses). Treated as a real provider key so multiple unknown counterparties
- *  with different addresses still produce distinct threads. */
+ *  metadata that doesn't match the WALLETS table). Treated as a real provider
+ *  key so multiple unknown counterparties with different addresses still
+ *  produce distinct threads. */
 export const UNKNOWN_PROVIDER_SLUG = "unknown"
 
 export const WALLETS: ListedWallet[] = [
@@ -77,6 +77,20 @@ export const WALLETS: ListedWallet[] = [
 ]
 
 /**
+ * Canonical Reown Coinbase wallet ID — the `id` of the Coinbase entry above.
+ * Used by the deposit flow to detect a Coinbase pick and route through the
+ * EIP-681 deeplink path instead of WalletConnect (Coinbase doesn't speak WC
+ * v2; its MWP requires a Universal Link callback we don't have set up).
+ */
+export const COINBASE_WALLET_ID = "fd20dc426fb37566d803205b19bbc1d4096b248ac04548e3cfb6b3a38bd033aa"
+
+/** Short display form for a wallet address (0x12...abcd). */
+export function truncateAddress(addr: string): string {
+  if (addr.length <= 10) return addr
+  return `${addr.slice(0, 4)}...${addr.slice(-4)}`
+}
+
+/**
  * Resolve a wallet provider slug from its Reown content-hash id. Returns
  * `UNKNOWN_PROVIDER_SLUG` for unknown/missing inputs — never throws, since
  * this runs against legacy records and arbitrary WC peer metadata.
@@ -88,13 +102,26 @@ export function walletProviderSlug(walletId: string | null | undefined): string 
 }
 
 /**
+ * Strip emoji from a wallet display name and collapse surrounding whitespace.
+ * Some wallets report their WalletConnect peer name with a decorative glyph
+ * (Rainbow sends "🌈 Rainbow"); that glyph must not leak into saved contact
+ * labels. Returns the cleaned name, or an empty string if nothing remains.
+ */
+export function normalizeWalletName(walletName: string | null | undefined): string {
+  if (!walletName) return ""
+  return walletName
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+/**
  * Resolve a wallet provider slug from its display name (case-insensitive).
- * Used for the bridge.migration.v1 backfill where legacy `DepositRecord`s
- * carry `walletName` but no `walletId`.
+ * Fallback for records/contacts that carry a `walletName` but no `walletId`.
  */
 export function walletProviderSlugByName(walletName: string | null | undefined): string {
   if (!walletName) return UNKNOWN_PROVIDER_SLUG
-  const needle = walletName.trim().toLowerCase()
+  const needle = normalizeWalletName(walletName).toLowerCase()
   const match = WALLETS.find((w) => w.name.toLowerCase() === needle)
   return match?.slug ?? UNKNOWN_PROVIDER_SLUG
 }

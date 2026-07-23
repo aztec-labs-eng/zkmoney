@@ -151,7 +151,7 @@ struct ActivityRecoveryCard: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Outgoing link") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         ActivityRecoveryCard(

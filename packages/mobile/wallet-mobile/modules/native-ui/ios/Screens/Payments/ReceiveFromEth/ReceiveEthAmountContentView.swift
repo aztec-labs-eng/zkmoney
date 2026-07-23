@@ -33,7 +33,7 @@ struct ReceiveEthAmountContentView: View {
     private var amountIsZero: Bool { amountText == "0" || amountText.isEmpty }
 
     private var amountIsValid: Bool {
-        guard let value = Double(amountText.replacingOccurrences(of: ",", with: ".")) else { return false }
+        guard let value = parseAmount(amountText) else { return false }
         return value > 0
     }
 
@@ -45,9 +45,45 @@ struct ReceiveEthAmountContentView: View {
             .filter { allowed.contains($0) }
             .map(String.init)
             .joined()
-            .replacingOccurrences(of: ",", with: ".")
         guard !sanitized.isEmpty else { return nil }
-        return Double(sanitized)
+        return parseAmount(sanitized)
+    }
+
+    // MARK: - Deposit fee / net
+
+    private var enteredAmount: Double? {
+        parseAmount(amountText)
+    }
+
+    /// The flat fee as a number, once React has read it on-chain. `nil` while
+    /// unknown so the breakdown stays hidden rather than showing a fake $0.
+    private var depositFeeValue: Double? {
+        guard viewModel.feeReady else { return nil }
+        return parseAmount(viewModel.depositFee)
+    }
+
+    /// Net credited to the L2 balance = gross − fee, once both are known and the
+    /// gross clears the fee. `nil` (breakdown hidden) for empty/partial input or
+    /// an amount at/below the fee (that case is blocked downstream anyway).
+    private var netReceiveAmount: Double? {
+        guard let amount = enteredAmount, let fee = depositFeeValue, amount > fee else { return nil }
+        return amount - fee
+    }
+
+    private var showsFeeBreakdown: Bool { netReceiveAmount != nil }
+
+    private func formatUsd(_ value: Double) -> String {
+        String(format: "$%.2f", value)
+    }
+
+    private var confirmFeeText: String? {
+        guard let fee = depositFeeValue, netReceiveAmount != nil else { return nil }
+        return formatUsd(fee)
+    }
+
+    private var confirmNetText: String? {
+        guard let net = netReceiveAmount else { return nil }
+        return formatUsd(net)
     }
 
     var body: some View {
@@ -60,6 +96,9 @@ struct ReceiveEthAmountContentView: View {
                         VStack(spacing: 4) {
                             balanceRow
                             amountSelectorCard
+                        }
+                        if showsFeeBreakdown {
+                            feeBreakdownCard
                         }
                         tokenNetworkCard
                     }
@@ -102,6 +141,8 @@ struct ReceiveEthAmountContentView: View {
                 amountText: confirmAmountText,
                 currency: viewModel.currency,
                 networkName: viewModel.networkName,
+                feeText: confirmFeeText,
+                netText: confirmNetText,
                 onBack: {
                     showConfirm = false
                     // Backed out to keep editing — restore the keyboard.
@@ -227,7 +268,7 @@ struct ReceiveEthAmountContentView: View {
         VStack(spacing: 20) {
             detailRow(label: "Token") {
                 HStack(spacing: 6) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
+                    Image("bold-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
                     Text(viewModel.currency)
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)
@@ -250,6 +291,36 @@ struct ReceiveEthAmountContentView: View {
             RoundedRectangle(cornerRadius: 16)
                 .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
         )
+    }
+
+    /// Subordinate fee/net breakdown below the amount selector. The selector keeps
+    /// the gross (the amount actually pulled from the connected wallet); this reads
+    /// as the deduction that follows it.
+    private var feeBreakdownCard: some View {
+        VStack(spacing: 20) {
+            breakdownRow(label: "Deposit fee", value: formatUsd(depositFeeValue ?? 0))
+            breakdownRow(label: "You'll receive", value: formatUsd(netReceiveAmount ?? 0))
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(AppTheme.cardSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+        )
+    }
+
+    private func breakdownRow(label: String, value: String) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.scaledSen(14))
+                .foregroundColor(AppTheme.secondaryText)
+            Spacer(minLength: 0)
+            Text(value)
+                .font(.scaledSen(14, weight: .semibold))
+                .foregroundColor(AppTheme.primaryText)
+        }
     }
 
     private func detailRow<Trailing: View>(
@@ -336,7 +407,7 @@ struct ReceiveEthAmountContentView: View {
         // would pop the keyboard back up over the Receive page once the sheet and
         // detail close.
         dismissKeyboard()
-        onSendMoney?(amountText.replacingOccurrences(of: ",", with: "."))
+        onSendMoney?(canonicalAmountText(amountText))
     }
 }
 
@@ -346,10 +417,10 @@ struct ReceiveEthAmountContentView: View {
     let vm = ReceiveEthAmountViewModel()
     vm.visible = true
     vm.walletName = "Rainbow"
-    vm.walletAddress = "0x4a88F2C9b1E3(...)C7b0E3d6A9f"
+    vm.walletAddress = "0x4a88F2C9b1E3...C7b0E3d6A9f"
     vm.balance = "$200"
-    vm.currency = "USDC"
-    vm.networkName = "Ethereum (ERC20)"
+    vm.currency = "BOLD"
+    vm.networkName = "Ethereum"
     return ReceiveEthAmountContentView(viewModel: vm, onSendMoney: { _ in }, onBack: {})
 }
 
@@ -357,10 +428,10 @@ struct ReceiveEthAmountContentView: View {
     let vm = ReceiveEthAmountViewModel()
     vm.visible = true
     vm.walletName = "Rainbow"
-    vm.walletAddress = "0x4a88F2C9b1E3(...)C7b0E3d6A9f"
+    vm.walletAddress = "0x4a88F2C9b1E3...C7b0E3d6A9f"
     vm.balance = "$200"
-    vm.currency = "USDC"
-    vm.networkName = "Ethereum (ERC20)"
+    vm.currency = "BOLD"
+    vm.networkName = "Ethereum"
     let view = ReceiveEthAmountContentView(viewModel: vm, onSendMoney: { _ in }, onBack: {})
     return view
 }

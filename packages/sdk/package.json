@@ -21,8 +21,10 @@
     }
   },
   "scripts": {
-    "build": "pnpm --filter @obsidion/proving-progress build && pnpm --filter @obsidion/contracts build && pnpm --filter @obsidion/l1-bridge build && rm -rf dist && tsc -b",
+    "build": "pnpm --filter @obsidion/proving-progress build && pnpm --filter @obsidion/contracts build && node ../../scripts/build-oxide-tee.mjs && rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
+    "u9:fund": "tsx scripts/u9-fund-live.ts",
+    "verify-live-decimals": "tsx scripts/verify-live-decimals.ts",
     "generate:malformed-jwt": "tsx scripts/generate-malformed-jwt-fixtures.mjs",
     "sync:malformed-jwt": "tsx scripts/sync-malformed-jwt-to-noir.mjs",
     "prove:zkjwt": "node scripts/generate-zkjwt-proof.mjs",
@@ -50,7 +52,6 @@
     "@aztec/wallet-sdk": "v4.3.0",
     "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",
-    "@obsidion/l1-bridge": "workspace:*",
     "@obsidion/proving-progress": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "@oxide/oxide-client": "workspace:*",
@@ -62,8 +63,6 @@
     "@shield-labs/utils": "0.1.0",
     "@xmtp/content-type-primitives": "^2.0.2",
     "@zkpassport/poseidon2": "0.6.2",
-    "@zkpassport/registry": "0.14.0",
-    "@zkpassport/utils": "0.36.1",
     "buffer": "^6.0.3",
     "cbor-x": "^1.6.4",
     "dotenv": "^16.4.7",
@@ -81,7 +80,6 @@
   },
   "devDependencies": {
     "@aztec/bb.js": "v4.3.0",
-    "@obsidion/bridge-relayer": "workspace:*",
     "@obsidion/fees-service": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",
     "@types/jsonwebtoken": "^9.0.10",

@@ -49,6 +49,9 @@ export class PaylinkDirectClaimService extends ServiceBase implements ClaimServi
       profile: options?.profile,
       operationId: options?.operationId,
       kind: options?.kind,
+      // Forward the cancel predicate to the wallet's pre-sign guard so a
+      // confirm→sign-window cancel aborts before the passkey sheet.
+      isCancelled: options?.isCancelled,
     })
   }
 }

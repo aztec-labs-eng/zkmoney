@@ -16,7 +16,7 @@ import type {
 } from "@obsidion/front-core"
 import { PENDING_HINT_TTL_MS } from "@obsidion/front-core"
 
-const AZTEC_TYPE = "obsidion.xyz/aztec-send-transfer:1.1"
+const AZTEC_TYPE = "obsidion.xyz/aztec-send-transfer:2.0"
 const TEXT_TYPE = "xmtp.org/text:1.0"
 const CONNECT_BACK_TYPE = "obsidion.xyz/connect-back:1.0"
 
@@ -1010,7 +1010,7 @@ describe("XmtpInboxReceiverDriver", () => {
         senderTag: "alice",
         xmtpMessageId: "xmtp-id-1",
         memo: "thanks",
-        tokenSymbol: "USDC",
+        tokenSymbol: "BOLD",
         tokenDecimals: 6,
         hintPayload: {
           ciphertext: ["0x01"],
@@ -1061,7 +1061,7 @@ describe("XmtpInboxReceiverDriver", () => {
       expect(hintStore.calls[0].accountAddress).toBe(SAMPLE_ACCOUNT.l2Address)
       expect(hintStore.calls[0].networkId).toBe(SAMPLE_ACCOUNT.rollupId)
       expect(hintStore.calls[0].senderTag).toBe("alice")
-      expect(hintStore.calls[0].tokenSymbol).toBe("USDC")
+      expect(hintStore.calls[0].tokenSymbol).toBe("BOLD")
       expect(hintStore.calls[0].tokenDecimals).toBe(6)
       expect(hintStore.calls[0].receivedAt).toBeGreaterThan(0)
       // Cursor advanced past BOTH messages.

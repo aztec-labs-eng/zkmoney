@@ -6,6 +6,7 @@ public final class NativeReceiveEthAddressExpoView: ExpoView {
     let viewModel = ReceiveEthAddressViewModel()
 
     let onCopyTap = EventDispatcher()
+    let onRefreshTap = EventDispatcher()
     let onShareTap = EventDispatcher()
     let onConnectWalletTap = EventDispatcher()
     let onHelpTap = EventDispatcher()
@@ -17,6 +18,7 @@ public final class NativeReceiveEthAddressExpoView: ExpoView {
             let contentView = ReceiveEthAddressContentView(
                 viewModel: viewModel,
                 onCopyTap: { [weak self] in self?.onCopyTap() },
+                onRefreshTap: { [weak self] in self?.onRefreshTap() },
                 onShareTap: { [weak self] in self?.onShareTap() },
                 onConnectWalletTap: { [weak self] in self?.onConnectWalletTap() },
                 onHelpTap: { [weak self] in self?.onHelpTap() },

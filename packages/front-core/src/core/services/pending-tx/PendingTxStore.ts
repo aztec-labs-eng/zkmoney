@@ -8,7 +8,7 @@
  * (lives in SDK) which has identical semantics minus encryption + persistence.
  *
  * Backed by `RecordStorage<PendingTxRecord>` (the same primitive
- * `WithdrawalStorage` uses) wrapped through `EncryptedStorageAdapter`.
+ * the bridge stores use) wrapped through `EncryptedStorageAdapter`.
  *
  * Passive eviction model:
  *   - `get`/`list` filter expired records out (UI sees them as gone).
@@ -48,6 +48,7 @@ import {
   KEY_PENDING,
   MAX_TX_LIFETIME_MS,
 } from "./types"
+import { logger } from "src/utils/logger"
 
 type ListChangedListener = (records: PendingTxRecord[]) => void
 
@@ -81,7 +82,7 @@ export class PendingTxStore implements IPendingTxStore {
    * (persisted record reveals recipient/amount, must be encrypted).
    *
    * First call must pass an adapter. Subsequent calls return the same
-   * instance and the adapter argument is ignored (matches `WithdrawalStorage`
+   * instance and the adapter argument is ignored (matches the bridge stores'
    * pattern).
    */
   static get(storage?: IStorageAdapter): PendingTxStore {
@@ -126,7 +127,7 @@ export class PendingTxStore implements IPendingTxStore {
       try {
         decodeRecord(stored)
       } catch (err) {
-        console.warn(
+        logger.warn(
           "[PendingTxStore] dropping unparsable record %s: %s",
           stored.txHash,
           (err as Error).message,
@@ -236,7 +237,7 @@ export class PendingTxStore implements IPendingTxStore {
 
   /**
    * Bonus listener over the full non-expired list — not part of
-   * `IPendingTxStore` but mirrors the `WithdrawalStorage` API for UI hooks
+   * `IPendingTxStore` but mirrors the bridge stores' API for UI hooks
    * that want a list snapshot without repeated `list()` calls.
    *
    * The kernel `RecordStorage.onListChanged` fires on every persisted write
@@ -254,7 +255,7 @@ export class PendingTxStore implements IPendingTxStore {
       try {
         listener(live)
       } catch (err) {
-        console.warn("[PendingTxStore] listChanged listener error:", err)
+        logger.warn("[PendingTxStore] listChanged listener error:", err)
       }
     })
   }
@@ -268,7 +269,7 @@ export class PendingTxStore implements IPendingTxStore {
       try {
         listener(txHash)
       } catch (err) {
-        console.warn("[PendingTxStore] listener threw:", err)
+        logger.warn("[PendingTxStore] listener threw:", err)
       }
     }
   }
@@ -295,7 +296,7 @@ function safeDecode(stored: StoredRecord): PendingTxRecord | undefined {
   try {
     return decodeRecord(stored)
   } catch (err) {
-    console.warn(
+    logger.warn(
       "[PendingTxStore] decode failed for %s: %s",
       stored.txHash,
       (err as Error).message,

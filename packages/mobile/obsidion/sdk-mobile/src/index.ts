@@ -6,7 +6,7 @@
  * to the mobile-specific forks in the mobile workspace.
  *
  * This is necessary because:
- * 1. The SDK must remain environment-agnostic (usable by l1-bridge, backend)
+ * 1. The SDK must remain environment-agnostic (usable by backend and mobile)
  * 2. wallet-mobile needs to use mobile-specific Aztec forks
  * 3. pnpm.overrides only work within a workspace, not across link: dependencies
  *

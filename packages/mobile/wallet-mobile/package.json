@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/wallet-mobile",
+  "name": "@obsidion/zkmoney",
   "version": "0.1.0",
   "main": "./index.js",
   "private": true,
@@ -54,7 +54,7 @@
     "@obsidion/aztec-sqlite-store": "workspace:*",
     "@obsidion/core": "link:../../../packages/core",
     "@obsidion/front-core": "workspace:*",
-    "@obsidion/l1-bridge": "workspace:*",
+    "@oxide/l1-contracts": "workspace:*",
     "@obsidion/proving-progress": "link:../../proving-progress",
     "@obsidion/react-native-keys": "workspace:*",
     "@obsidion/sdk": "workspace:*",
@@ -135,6 +135,7 @@
     "@types/react-native-vector-icons": "^6.4.18",
     "@types/text-encoding": "^0.0.40",
     "@xmtp/node-sdk": "^4.6.0",
+    "babel-plugin-transform-remove-console": "^6.9.4",
     "babel-preset-expo": "^55.0.22",
     "jsdom": "^25.0.1",
     "metro-config": "^0.81.0",

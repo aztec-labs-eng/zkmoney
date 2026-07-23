@@ -1,6 +1,7 @@
 import type { NativeTxDetailDTO } from "../../../modules/native-ui"
 import { buildBridgeTxDetailDTO } from "../bridge/txDetail"
-import type { DepositRecord, WithdrawalRecord } from "@obsidion/front-core"
+import { SIPADepositStore, WithdrawalStorage } from "@obsidion/front-core"
+import { asyncStorageAdapter } from "../adapters"
 import type { AppNotificationEntry, BridgeNotificationTarget } from "./AppNotificationStore"
 import {
   notificationTargetRegistry,
@@ -8,57 +9,48 @@ import {
   type ResolvedNotificationTarget,
 } from "./notificationTargetRegistry"
 
-function isBridgeTarget(target: AppNotificationEntry["target"]): target is BridgeNotificationTarget {
+function isBridgeTarget(
+  target: AppNotificationEntry["target"],
+): target is BridgeNotificationTarget {
   return target.type === "bridge.txDetail"
 }
 
 export function resolveBridgeNotificationTxDetail(
   notification: AppNotificationEntry,
-  deposits: DepositRecord[],
-  withdrawals: WithdrawalRecord[],
 ): NativeTxDetailDTO | null {
   const target = notification.target
   if (!isBridgeTarget(target)) return null
 
-  if (target.bridgeKind === "deposit") {
-    const sourceId = target.sourceId.toLowerCase()
-    const record = deposits.find(
-      (deposit) => deposit.depositAddress.toLowerCase() === sourceId,
-    )
-    return record ? buildBridgeTxDetailDTO({ kind: "deposit", record }) : null
-  }
-
   if (target.bridgeKind === "withdrawal") {
+    // Withdrawal done/failed notifications key by the record's localId (with
+    // l2TxHash as a secondary handle); resolve against WithdrawalStorage, whose
+    // singleton is loaded at boot.
     const sourceId = target.sourceId.toLowerCase()
-    const l2TxHash = target.l2TxHash?.toLowerCase()
-    const record = withdrawals.find(
-      (withdrawal) =>
-        withdrawal.localId.toLowerCase() === sourceId ||
-        (l2TxHash != null && withdrawal.l2TxHash?.toLowerCase() === l2TxHash),
-    )
+    const store = WithdrawalStorage.get(asyncStorageAdapter)
+    const record = store.get(sourceId) ?? (target.l2TxHash ? store.get(target.l2TxHash) : null)
     return record ? buildBridgeTxDetailDTO({ kind: "withdrawal", record }) : null
   }
 
-  return null
+  // SIPA completion notifications use the deposit target shape with the SIPA
+  // address as sourceId; the store singleton is loaded at boot. A legacy
+  // deposit target persisted before the cutover resolves to nothing.
+  if (target.bridgeKind !== "deposit") return null
+  const sourceId = target.sourceId.toLowerCase()
+  const sipaRecord = SIPADepositStore.get(asyncStorageAdapter).get(sourceId as `0x${string}`)
+  return sipaRecord ? buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: sipaRecord }) : null
 }
 
 export function resolveBridgeNotificationTarget(
   notification: AppNotificationEntry,
-  deposits: DepositRecord[],
-  withdrawals: WithdrawalRecord[],
 ): ResolvedNotificationTarget | null {
-  const detail = resolveBridgeNotificationTxDetail(notification, deposits, withdrawals)
+  const detail = resolveBridgeNotificationTxDetail(notification)
   return detail ? { type: "txDetail", detail } : null
 }
 
 export function registerBridgeNotificationTargets(
   registry: NotificationTargetRegistry = notificationTargetRegistry,
 ): void {
-  registry.register("bridge.txDetail", (notification, context) =>
-    resolveBridgeNotificationTarget(
-      notification,
-      context.deposits ?? [],
-      context.withdrawals ?? [],
-    ),
+  registry.register("bridge.txDetail", (notification) =>
+    resolveBridgeNotificationTarget(notification),
   )
 }

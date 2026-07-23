@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import SwiftUI
 
 public class NativeHomeModule: Module {
     public func definition() -> ModuleDefinition {
@@ -17,8 +18,10 @@ public class NativeHomeModule: Module {
                 "onBalanceErrorClose",
                 "onBalanceErrorReport",
                 "onTransactionTap",
+                "onTransactionAction",
                 "onSeeAllTap",
-                "onRefresh"
+                "onRefresh",
+                "onRequestCardAction"
             )
 
             Prop("userName") { (view, value: String?) in
@@ -54,12 +57,16 @@ public class NativeHomeModule: Module {
             }
 
             Prop("transactions") { (view, json: String?) in
-                let parsed = NativeHomeTransactionMapper.decode(json)
+                let parsed = NativeHomeTransactionMapper.decode(json, onAction: { [weak view] id, actionId in
+                    view?.onTransactionAction(["id": id, "actionId": actionId])
+                })
                 DispatchQueue.main.async { view.viewModel.transactions = parsed }
             }
 
             Prop("pendingTransactions") { (view, json: String?) in
-                let parsed = NativeHomeTransactionMapper.decode(json)
+                let parsed = NativeHomeTransactionMapper.decode(json, onAction: { [weak view] id, actionId in
+                    view?.onTransactionAction(["id": id, "actionId": actionId])
+                })
                 DispatchQueue.main.async { view.viewModel.pendingTransactions = parsed }
             }
 
@@ -67,8 +74,35 @@ public class NativeHomeModule: Module {
                 DispatchQueue.main.async { view.viewModel.isRefreshing = value ?? false }
             }
 
+            Prop("isPullRefreshing") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.isPullRefreshing = value ?? false }
+            }
+
             Prop("isInitialLoad") { (view, value: Bool?) in
                 DispatchQueue.main.async { view.viewModel.isInitialLoad = value ?? false }
+            }
+
+            Prop("latestRequest") { (view, json: String?) in
+                struct CardDTO: Decodable {
+                    let id: String
+                    let tag: String
+                    let timestampMs: Double
+                    let amountFormatted: String
+                    let avatarColorHex: [String]
+                }
+                var model: HomeRequestCardModel? = nil
+                if let json, let data = json.data(using: .utf8),
+                   let dto = try? JSONDecoder().decode(CardDTO.self, from: data) {
+                    model = HomeRequestCardModel(
+                        id: dto.id,
+                        tag: dto.tag,
+                        timestamp: Date(timeIntervalSince1970: dto.timestampMs / 1000),
+                        amount: dto.amountFormatted,
+                        avatarColors: dto.avatarColorHex.map { Color(hex: $0) }
+                    )
+                }
+                let resolved = model
+                DispatchQueue.main.async { view.viewModel.latestRequest = resolved }
             }
         }
     }

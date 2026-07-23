@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import type { NativeTxDetailDTO } from "../../modules/native-ui"
-import type {
-  DepositRecord,
-  Transaction,
-  WithdrawalRecord,
-} from "@obsidion/front-core"
+import type { Transaction } from "@obsidion/front-core"
 import { asyncStorageAdapter } from "../platform"
 import {
   AppNotificationStore,
@@ -14,6 +10,7 @@ import {
   type AppNotificationEntry,
   type ResolvedNotificationTarget,
 } from "../platform/notifications"
+import { logger } from "@/utils/logger"
 
 function isResolvedTxDetail(
   target: ResolvedNotificationTarget,
@@ -22,13 +19,12 @@ function isResolvedTxDetail(
 }
 
 export interface UseHomeAppNotificationsOptions {
-  visibleDeposits: DepositRecord[]
-  withdrawals: WithdrawalRecord[]
   /**
    * Active account's Transaction list (full union). The transfer.txDetail
    * resolver filters down to TokenTransaction with action: "receive"
    * internally. Empty array is fine; transfer-receive notifications just
-   * won't resolve until transactions are passed in.
+   * won't resolve until transactions are passed in. (The bridge resolver
+   * reads the SIPA store singleton directly and needs no inputs here.)
    */
   transactions?: Transaction[]
   openNotificationsOverlay: () => void
@@ -36,8 +32,6 @@ export interface UseHomeAppNotificationsOptions {
 }
 
 export function useHomeAppNotifications({
-  visibleDeposits,
-  withdrawals,
   transactions,
   openNotificationsOverlay,
   openTxDetail,
@@ -85,24 +79,20 @@ export function useHomeAppNotifications({
         const marked = await notificationStore.markRead(id)
         const entry = notification ?? marked
         if (!entry) {
-          console.warn("[Home] Notification tap missing entry:", id)
+          logger.warn("[Home] Notification tap missing entry:", id)
           return
         }
 
-        const resolved = resolveNotificationTarget(entry, {
-          deposits: visibleDeposits,
-          withdrawals,
-          transactions,
-        })
+        const resolved = resolveNotificationTarget(entry, { transactions })
         if (!resolved) {
-          console.warn("[Home] Notification target could not be resolved:", {
+          logger.warn("[Home] Notification target could not be resolved:", {
             id,
             target: entry.target,
           })
           return
         }
         if (!isResolvedTxDetail(resolved)) {
-          console.warn("[Home] Notification target resolved to unsupported action:", {
+          logger.warn("[Home] Notification target resolved to unsupported action:", {
             id,
             target: entry.target,
             resolved,
@@ -112,15 +102,15 @@ export function useHomeAppNotifications({
 
         openTxDetail(resolved.detail)
       })().catch((err) => {
-        console.warn("[Home] Notification tap failed:", err)
+        logger.warn("[Home] Notification tap failed:", err)
       })
     },
-    [appNotifications, notificationStore, openTxDetail, visibleDeposits, withdrawals, transactions],
+    [appNotifications, notificationStore, openTxDetail, transactions],
   )
 
   const handleMarkAsRead = useCallback(() => {
     void notificationStore.markAllRead().catch((err) => {
-      console.warn("[Home] Mark as read failed:", err)
+      logger.warn("[Home] Mark as read failed:", err)
     })
   }, [notificationStore])
 

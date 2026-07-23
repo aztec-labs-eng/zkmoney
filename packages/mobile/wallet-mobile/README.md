@@ -1,4 +1,4 @@
-# @obsidion/wallet-mobile
+# @obsidion/zkmoney
 
 ## What belongs here
 

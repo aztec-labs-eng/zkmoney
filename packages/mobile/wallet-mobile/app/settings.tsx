@@ -6,6 +6,7 @@ import { useAztecContext, useAssetContext, useBalance } from "@obsidion/front-co
 import { computeFeePayerBalanceStorageSlot } from "@aztec/protocol-contracts/fee-juice"
 import { ContractService, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 
+import { TOKEN_DECIMALS } from "../src/wallet/config"
 import { useEnrollment } from "../src/contexts/EnrollmentContext"
 import { AppAttestStorage } from "../src/platform/appAttest/AppAttestStorage"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
@@ -15,12 +16,13 @@ import {
   getAppAttestVkey,
 } from "../src/platform/appAttest/appAttestCircuit"
 import { Fieldable } from "@aztec/foundation/serialize"
+import { logger } from "@/utils/logger"
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets()
   const { state, isEnrolling, enroll, reset } = useEnrollment()
   const { obsidionWallet } = useAztecContext()
-  const { usdcAsset } = useBalance()
+  const { boldAsset } = useBalance()
   const { loadAssets } = useAssetContext()
   const [refreshingBalance, setRefreshingBalance] = useState(false)
   const [proofFieldCount, setProofFieldCount] = useState<number | null>(null)
@@ -49,7 +51,7 @@ export default function SettingsScreen() {
       const hash = await poseidon2Hash(getAppAttestVkey() as unknown as Fieldable[])
       const hashStr = (hash as any).toString()
       setVkeyHash(hashStr)
-      console.log(`[Settings] VKey hash (computed): ${hashStr}`)
+      logger.log(`[Settings] VKey hash (computed): ${hashStr}`)
     }
   }, [])
 
@@ -70,10 +72,10 @@ export default function SettingsScreen() {
         protocolAddresses.feeJuice,
         storageSlot,
       )
-      console.log("[Settings] FPC balance:", balance.toBigInt().toString())
+      logger.log("[Settings] FPC balance:", balance.toBigInt().toString())
       setFpcBalance(balance.toBigInt().toString())
     } catch (e) {
-      console.warn("[Settings] Failed to fetch FPC balance:", e)
+      logger.warn("[Settings] Failed to fetch FPC balance:", e)
       setFpcBalance("error")
     } finally {
       setBalanceLoading(false)
@@ -83,46 +85,46 @@ export default function SettingsScreen() {
   const fetchTokenDebug = useCallback(async () => {
     try {
       const contractService = ContractService.getInstance()
-      const usdcAddress = await contractService.getContractAddress("assertedToken")
+      const tokenAddress = await contractService.getContractAddress("assertedToken")
       const fpcAddr = await contractService.getContractAddress("obsidionFPC")
       setTokenDebug({
-        address: usdcAddress?.toString() ?? "not found",
-        symbol: usdcAsset?.symbol ?? "—",
-        decimals: usdcAsset?.decimals ?? 0,
-        balance: usdcAsset?.balance?.toString() ?? "—",
+        address: tokenAddress?.toString() ?? "not found",
+        symbol: boldAsset?.symbol ?? "—",
+        decimals: boldAsset?.decimals ?? 0,
+        balance: boldAsset?.balance?.toString() ?? "—",
         fpcAddress: fpcAddr?.toString() ?? "not found",
       })
     } catch (e) {
-      console.warn("[Settings] Token debug fetch failed:", e)
+      logger.warn("[Settings] Token debug fetch failed:", e)
     }
-  }, [usdcAsset])
+  }, [boldAsset])
 
   const handleRefreshBalance = useCallback(async () => {
     if (refreshingBalance) return
     setRefreshingBalance(true)
     try {
       const contractService = ContractService.getInstance()
-      const usdcAddress = await contractService.getContractAddress("assertedToken")
-      if (!usdcAddress) {
-        console.warn("[Settings] USDC address not found")
+      const tokenAddress = await contractService.getContractAddress("assertedToken")
+      if (!tokenAddress) {
+        logger.warn("[Settings] BOLD address not found")
         return
       }
-      console.log("[Settings] Refreshing balance for USDC at:", usdcAddress.toString())
+      logger.log("[Settings] Refreshing balance for BOLD at:", tokenAddress.toString())
       await loadAssets({
         bypassLoadingCheck: true,
         skipLocal: true,
         tokensToUpdateBalance: [
           {
-            address: usdcAddress.toString(),
-            symbol: "USDC",
-            decimals: 6,
-            name: "USDC",
+            address: tokenAddress.toString(),
+            symbol: "BOLD",
+            decimals: TOKEN_DECIMALS,
+            name: "BOLD",
           },
         ],
       })
-      console.log("[Settings] Balance refresh complete")
+      logger.log("[Settings] Balance refresh complete")
     } catch (e) {
-      console.warn("[Settings] Balance refresh failed:", e)
+      logger.warn("[Settings] Balance refresh failed:", e)
     } finally {
       setRefreshingBalance(false)
     }
@@ -223,7 +225,7 @@ export default function SettingsScreen() {
 
         <View style={styles.card}>
           <StatusRow
-            label="USDC Address"
+            label="BOLD Address"
             value={
               tokenDebug
                 ? `${tokenDebug.address.slice(0, 8)}...${tokenDebug.address.slice(-6)}`

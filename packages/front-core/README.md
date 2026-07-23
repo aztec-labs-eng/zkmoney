@@ -13,11 +13,9 @@ Concrete examples already in this package:
 
 - `ContactStorage`, `TokenStorage`, `BalanceStorage`,
   `AccountStorage` — JSON-DTO persistence classes.
-- `DepositStorage`, `WithdrawalStorage`, `RecordStorage` — bridge state
-  with subscription kernel.
-- `DepositTrackingService`, `WithdrawalTrackingService` — poll an HTTP
-  relayer/gateway, patch storage, fire listeners.
-- `BridgeActivityFeed` — in-memory aggregator merging two stores into a
+- `SIPADepositStore`, `RecordStorage` — bridge state with subscription
+  kernel.
+- `BridgeActivityFeed` — in-memory aggregator projecting the store into a
   unified subscribe-able feed.
 - `useAccount`, `useTokenAction`, `usePaylink`, `useFaucet` etc. —
   React hooks over front-core storage and services.

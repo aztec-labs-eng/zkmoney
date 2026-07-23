@@ -1,20 +1,16 @@
 import type { NativeTxDetailDTO } from "../../../modules/native-ui"
-import type {
-  DepositRecord,
-  Transaction,
-  WithdrawalRecord,
-} from "@obsidion/front-core"
+import type { Transaction } from "@obsidion/front-core"
 import type { AppNotificationEntry } from "./AppNotificationStore"
 
 export interface NotificationTargetResolveContext {
-  deposits?: DepositRecord[]
-  withdrawals?: WithdrawalRecord[]
   /**
    * Active account's `Transaction` list (full union — token, faucet,
    * contract-call, etc.). Required by the `transfer.txDetail` resolver
    * to look up the row matching a given `txHash`; that resolver filters
    * down to `TokenTransaction` with `action: "receive"` internally.
    * Optional so existing bridge-only call sites continue to typecheck.
+   * (The bridge resolver reads the SIPA store singleton directly and
+   * needs no context.)
    */
   transactions?: Transaction[]
 }

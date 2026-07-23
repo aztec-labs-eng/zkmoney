@@ -1,11 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// "Receive money via link" — the requester-side payment-link flow (Figma nodes
+/// "Request money by paylink" — the requester-side payment-link flow (Figma nodes
 /// 7406:7050 form / 7406:7051 result). One screen with an internal `step` switch:
 ///
 ///   form   — collect an OPTIONAL amount / note / expiry for a link that lets
-///            anyone pay the user's @tag (Token USDC, Network Ethereum ERC20).
+///            anyone pay the user's @tag (Token BOLD, Network Ethereum ERC20).
 ///   result — show the generated link as a QR with Share / Copy.
 ///
 /// Requester-side UI only: the link string is generated client-side by the React
@@ -25,17 +25,22 @@ struct ReceiveMoneyLinkContentView: View {
     @State private var selectedChip: Int? = nil
     @State private var customAmount: String = ""
     @State private var note: String = ""
-    @State private var expiration: PaymentLinkExpiration = .sevenDays
+    /// Days until expiry; 0 is the bridge sentinel for the ~5-min test window.
+    @State private var expirationDays = 7
     @State private var expiryExpanded = false
+    @State private var showCustomExpirySheet = false
+    @State private var customDaysText = ""
+    @State private var showExpiryInfo = false
     @FocusState private var customAmountFocused: Bool
     @FocusState private var noteFocused: Bool
 
     private let chipValues = [10, 25, 50]
+    private let expiryPresetDays = [7, 30]
 
     /// Effective amount string for the create payload ("" when none chosen).
     private var enteredAmount: String {
         if let chip = selectedChip { return String(chip) }
-        return customAmount.trimmingCharacters(in: .whitespaces)
+        return canonicalAmountText(customAmount.trimmingCharacters(in: .whitespaces))
     }
 
     var body: some View {
@@ -54,9 +59,7 @@ struct ReceiveMoneyLinkContentView: View {
                             }
                         }
 
-                        if viewModel.step == "result" {
-                            additionalInfoSection
-                        } else {
+                        if viewModel.step != "result" {
                             formButtonsRow
                         }
                     }
@@ -64,9 +67,12 @@ struct ReceiveMoneyLinkContentView: View {
                     .padding(.top, 96)
                     .padding(.bottom, 32)
                 }
+                .scrollDismissesKeyboardCompat(.immediately)
+                .contentShape(Rectangle())
+                .onTapGesture { dismissKeyboard() }
 
                 ScreenNavBar(
-                    title: "Receive money via link",
+                    title: "Request money by paylink",
                     onLeading: { onBack?() }
                 ) {
                     GlassCircleButton(action: {}, accessibilityLabel: "Help") {
@@ -86,14 +92,22 @@ struct ReceiveMoneyLinkContentView: View {
                 }
             }
         }
+        .disableScrollViewTouchDelay()
+        .sheet(isPresented: $showCustomExpirySheet) {
+            customExpirySheet
+                .appSheetPresentation(detentHeight: 320)
+        }
         .onChange(of: viewModel.visible) { isVisible in
             // Reset the form for the next entry so a reopen always starts clean.
             if !isVisible {
                 selectedChip = nil
                 customAmount = ""
                 note = ""
-                expiration = .sevenDays
+                expirationDays = 7
                 expiryExpanded = false
+                showCustomExpirySheet = false
+                customDaysText = ""
+                showExpiryInfo = false
             }
         }
     }
@@ -135,11 +149,11 @@ struct ReceiveMoneyLinkContentView: View {
             }
             detailRow(label: "Token") {
                 HStack(spacing: 6) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                    Image("bold-logo", bundle: NativeUIBundle.bundle)
                         .resizable()
                         .scaledToFit()
                         .frame(width: 16, height: 16)
-                    Text("USDC")
+                    Text("BOLD")
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)
                 }
@@ -151,7 +165,7 @@ struct ReceiveMoneyLinkContentView: View {
                         .scaledToFit()
                         .frame(width: 16, height: 16)
                         .clipShape(Circle())
-                    Text("Ethereum (ERC20)")
+                    Text("Ethereum")
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)
                 }
@@ -192,6 +206,8 @@ struct ReceiveMoneyLinkContentView: View {
                 .frame(height: 48)
                 .background(chipBackground(isSelected))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
+                // Kill inherited animations so the selection swap renders instantly.
+                .transaction { $0.animation = nil }
         }
         .buttonStyle(ScaleButtonStyle())
     }
@@ -216,6 +232,7 @@ struct ReceiveMoneyLinkContentView: View {
         .frame(width: 120, height: 48)
         .background(chipBackground(isActive))
         .clipShape(RoundedRectangle(cornerRadius: 12))
+        .transaction { $0.animation = nil }
         .contentShape(Rectangle())
         .onTapGesture { customAmountFocused = true }
     }
@@ -263,7 +280,7 @@ struct ReceiveMoneyLinkContentView: View {
                     withAnimation(.easeInOut(duration: 0.2)) { expiryExpanded.toggle() }
                 }) {
                     HStack {
-                        Text(expiration.label)
+                        Text(expirationLabel)
                             .font(.scaledSen(14, weight: .medium))
                             .foregroundColor(.white)
                         Spacer(minLength: 8)
@@ -284,24 +301,21 @@ struct ReceiveMoneyLinkContentView: View {
 
                 if expiryExpanded {
                     VStack(spacing: 12) {
-                        ForEach(PaymentLinkExpiration.allCases, id: \.self) { option in
-                            Button(action: {
-                                expiration = option
-                                withAnimation(.easeInOut(duration: 0.2)) { expiryExpanded = false }
-                            }) {
-                                Text(option.label)
-                                    .font(.scaledSen(14, weight: .medium))
-                                    .foregroundColor(
-                                        option == expiration ? AppTheme.primaryText : AppTheme.secondaryText
-                                    )
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 12)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 12)
-                                            .fill(option == expiration ? Color.white.opacity(0.05) : Color.clear)
-                                    )
-                            }
-                            .buttonStyle(.plain)
+                        ForEach(expiryPresetDays, id: \.self) { days in
+                            expiryOptionRow(
+                                label: "Expire in \(days) days",
+                                isSelected: expirationDays == days
+                            ) { expirationDays = days }
+                        }
+                        if viewModel.showTestExpiryOption {
+                            expiryOptionRow(
+                                label: "Expire in ~5 min (test)",
+                                isSelected: expirationDays == 0
+                            ) { expirationDays = 0 }
+                        }
+                        expiryOptionRow(label: "Custom…", isSelected: isCustomExpiry) {
+                            customDaysText = ""
+                            showCustomExpirySheet = true
                         }
                     }
                     .padding(12)
@@ -310,6 +324,114 @@ struct ReceiveMoneyLinkContentView: View {
                 }
             }
         }
+    }
+
+    private var isCustomExpiry: Bool {
+        expirationDays != 0 && !expiryPresetDays.contains(expirationDays)
+    }
+
+    private var expirationLabel: String {
+        if expirationDays == 0 { return "Expire in ~5 min (test)" }
+        return expirationDays == 1 ? "Expire in 1 day" : "Expire in \(expirationDays) days"
+    }
+
+    private func expiryOptionRow(
+        label: String,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: {
+            action()
+            withAnimation(.easeInOut(duration: 0.2)) { expiryExpanded = false }
+        }) {
+            Text(label)
+                .font(.scaledSen(14, weight: .medium))
+                .foregroundColor(isSelected ? AppTheme.primaryText : AppTheme.secondaryText)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(isSelected ? Color.white.opacity(0.05) : Color.clear)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Valid custom day count, 1 to 365; nil while the input is invalid.
+    private var customDays: Int? {
+        guard let days = Int(customDaysText.trimmingCharacters(in: .whitespaces)),
+              (1...365).contains(days) else { return nil }
+        return days
+    }
+
+    private var customExpirySheet: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SheetDragHandle()
+
+            Text("Custom expiry")
+                .font(.scaledSen(20, weight: .bold))
+                .foregroundColor(AppTheme.primaryText)
+
+            ZStack(alignment: .leading) {
+                if customDaysText.isEmpty {
+                    Text("Number of days")
+                        .font(.scaledSen(14, weight: .medium))
+                        .foregroundColor(AppTheme.secondaryText)
+                }
+                TextField("", text: $customDaysText)
+                    .font(.scaledSen(14, weight: .medium))
+                    .foregroundColor(AppTheme.primaryText)
+                    .keyboardType(.numberPad)
+                    .tint(AppTheme.purpleAccent)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 48)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(AppTheme.cardSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+
+            Text("1 to 365 days")
+                .font(.scaledSen(12))
+                .foregroundColor(AppTheme.secondaryText)
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 8) {
+                Button(action: { showCustomExpirySheet = false }) {
+                    Text("Cancel")
+                        .font(.scaledSen(18, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                        .background(Color.white.opacity(0.1))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+                }
+                .buttonStyle(ScaleButtonStyle())
+
+                Button(action: {
+                    guard let days = customDays else { return }
+                    expirationDays = days
+                    showCustomExpirySheet = false
+                }) {
+                    Text("Set")
+                        .font(.scaledSen(18, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                        .background(AppTheme.purpleCyanGradient)
+                        .clipShape(Capsule())
+                        .opacity(customDays == nil ? 0.5 : 1)
+                }
+                .buttonStyle(ScaleButtonStyle())
+                .disabled(customDays == nil)
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 8)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .colorScheme(.dark)
     }
 
     private var formButtonsRow: some View {
@@ -328,7 +450,7 @@ struct ReceiveMoneyLinkContentView: View {
 
             Button(action: {
                 dismissKeyboard()
-                onCreateLink?(enteredAmount, note.trimmingCharacters(in: .whitespaces), expiration.days)
+                onCreateLink?(enteredAmount, note.trimmingCharacters(in: .whitespaces), expirationDays)
             }) {
                 Text("Create link")
                     .font(.scaledSen(18, weight: .semibold))
@@ -396,10 +518,34 @@ struct ReceiveMoneyLinkContentView: View {
                         .truncationMode(.tail)
                 }
             }
-            detailRow(label: "Expiry duration") {
-                Text(viewModel.expiryLabel)
-                    .font(.scaledSen(14, weight: .semibold))
-                    .foregroundColor(AppTheme.primaryText)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text("Expiry duration")
+                        .font(.scaledSen(14))
+                        .foregroundColor(AppTheme.secondaryText)
+                    Button(action: {
+                        withAnimation(.easeInOut(duration: 0.2)) { showExpiryInfo.toggle() }
+                    }) {
+                        Image("icon-question-line", bundle: NativeUIBundle.bundle)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 16, height: 16)
+                            .foregroundColor(AppTheme.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("About link expiry")
+                    Spacer(minLength: 0)
+                    Text(viewModel.expiryLabel)
+                        .font(.scaledSen(14, weight: .semibold))
+                        .foregroundColor(AppTheme.primaryText)
+                }
+                if showExpiryInfo {
+                    Text("After expiry, this link can no longer be used. To receive again, generate a new link.")
+                        .font(.scaledSen(12))
+                        .foregroundColor(AppTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(24)
@@ -459,29 +605,6 @@ struct ReceiveMoneyLinkContentView: View {
         }
     }
 
-    private var additionalInfoSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Additional information")
-                .font(.scaledSen(16, weight: .bold))
-                .tracking(0.3)
-                .foregroundStyle(AppTheme.titleTextGradient)
-
-            VStack(spacing: 32) {
-                infoPoint(
-                    icon: "icon-calendar-close-line",
-                    title: "Link expiry",
-                    body: "After expiry, this link can no longer be used. To receive again, generate a new link."
-                )
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(AppTheme.cardSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     // MARK: - Shared row helpers
 
     private func fieldLabel(_ text: String) -> some View {
@@ -500,32 +623,6 @@ struct ReceiveMoneyLinkContentView: View {
                 .foregroundColor(AppTheme.secondaryText)
             Spacer(minLength: 0)
             trailing()
-        }
-    }
-
-    private func infoPoint(icon: String, title: String, body: String) -> some View {
-        HStack(spacing: 12) {
-            Image(icon, bundle: NativeUIBundle.bundle)
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 24, height: 24)
-                .foregroundColor(.white)
-                .frame(width: 48, height: 48)
-                .background(Color.white.opacity(0.1))
-                .clipShape(Circle())
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.scaledSen(14, weight: .semibold))
-                    .foregroundColor(AppTheme.primaryText)
-                Text(body)
-                    .font(.scaledSen(12))
-                    .foregroundColor(AppTheme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 0)
         }
     }
 
@@ -560,8 +657,8 @@ struct ReceiveMoneyLinkContentView: View {
     vm.visible = true
     vm.step = "result"
     vm.userAddress = "honktheg00se.zk.money"
-    vm.linkUrl = "https://honktheg00se.zk.money/a8Kf3qZ1"
-    vm.linkDisplay = "honktheg00se.zk.money/(...)"
+    vm.linkUrl = "https://paylink.zk.money/request#a8Kf3qZ1"
+    vm.linkDisplay = "paylink.zk.money/request"
     vm.amountLabel = "$10"
     vm.note = "Pizza dinner"
     vm.expiryLabel = "7 days"

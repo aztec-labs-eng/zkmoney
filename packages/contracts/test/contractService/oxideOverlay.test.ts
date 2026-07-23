@@ -4,7 +4,7 @@
  * Proves the read-time overlay invariants from the plan:
  *   - profile active + applied tuple → getL1Addresses returns manifest
  *     token/portal with registry factory/resolver; getContractAddress and
- *     getContractAddresses substitute tuple.l2Token for assertedToken/USDC
+ *     getContractAddresses substitute tuple.l2Token for assertedToken/BOLD
  *   - storage keeps RAW registry values while reads return overlaid ones
  *     (read-time derivation, nothing persisted)
  *   - getRegistry* pre-overlay accessors expose the comparison anchors
@@ -46,7 +46,8 @@ const ROLLED_TOKEN = "0x3333333333333333333333333333333333333333"
 const rolledManifest = JSON.parse(JSON.stringify(manifestFixture))
 rolledManifest.versions.v4.current.l2Token = ROLLED_L2_TOKEN
 rolledManifest.versions.v4.current.portal = ROLLED_PORTAL
-rolledManifest.versions.v4.current.token = ROLLED_TOKEN
+// token lives in the top-level `shared` block (dev.json shape), not `current`
+rolledManifest.shared.token = ROLLED_TOKEN
 rolledManifest.versions.v4.current.timestamp = "2026-06-09T00:00:00.000Z"
 
 const MANIFEST_URL = "https://manifest.invalid/dev.json"

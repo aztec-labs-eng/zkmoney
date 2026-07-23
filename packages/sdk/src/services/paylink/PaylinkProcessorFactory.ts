@@ -2,8 +2,6 @@ import { ContractName, DEFAULT_CONTRACTS } from "../../index.js"
 import { BasePaylinkProcessor } from "./processors/BasePaylinkProcessor.js"
 import { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
 import { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
-import { NamePaylinkProcessor } from "./processors/NamePaylinkProcessor.js"
-import { TwitterPaylinkProcessor } from "./processors/TwitterPaylinkProcessor.js"
 
 /**
  * Factory for creating paylink processors based on type
@@ -34,14 +32,6 @@ export class PaylinkProcessorFactory {
         processor = new EmailPaylinkProcessor()
         break
 
-      case DEFAULT_CONTRACTS.paylinkZKPName:
-        processor = new NamePaylinkProcessor()
-        break
-
-      case DEFAULT_CONTRACTS.paylinkTwitter:
-        processor = new TwitterPaylinkProcessor()
-        break
-
       case DEFAULT_CONTRACTS.paylinkDirect:
         processor = new DirectPaylinkProcessor()
         break
@@ -60,12 +50,7 @@ export class PaylinkProcessorFactory {
    * @returns Array of supported paylink types
    */
   static getSupportedTypes(): ContractName[] {
-    return [
-      DEFAULT_CONTRACTS.paylinkEmail,
-      DEFAULT_CONTRACTS.paylinkTwitter,
-      DEFAULT_CONTRACTS.paylinkZKPName,
-      DEFAULT_CONTRACTS.paylinkDirect,
-    ]
+    return [DEFAULT_CONTRACTS.paylinkEmail, DEFAULT_CONTRACTS.paylinkDirect]
   }
 
   /**

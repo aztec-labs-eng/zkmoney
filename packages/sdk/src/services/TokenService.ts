@@ -3,17 +3,13 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
-import {
-  type Contract,
-  type ContractFunctionInteraction,
-  type OffchainMessage,
-} from "@aztec/aztec.js/contracts"
+import { type Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "./teeOperation.js"
 import { DEFAULT_CONTRACTS, AssertedTokenContract, type TransferEvent } from "@obsidion/contracts"
-import { USDC_DECIMALS } from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { Operation, SpendMetadataResolver } from "../oxide/index.js"
@@ -27,15 +23,6 @@ export type Token = {
   logo?: string
 }
 
-export type TokenTransferEventMessage = {
-  ciphertext: Fr[]
-  recipient: AztecAddress
-  contractAddress: AztecAddress
-  txHash: TxHash
-  anchorBlockTimestamp: bigint
-  blockNumber: number
-}
-
 export type TokenTransferEventClaims = {
   sender: AztecAddress
   recipient: AztecAddress
@@ -47,16 +34,30 @@ export type TokenTransferEventClaims = {
 }
 
 /**
- * Static display metadata for THE token. The consolidated bridge does not
- * expose `name()` / `symbol()` / `decimals()` on-chain, and TokenService is
- * single-asset by construction (token == bridge == assertedToken), so the
- * user-facing identity is a hardcoded constant: "USDC" is the display
- * symbol of the assertedToken contract, not a contract identity.
+ * Discriminated result of `TokenService.verifyTransferClaims`.
+ *
  */
-const TOKEN_DISPLAY_METADATA: Omit<Token, "address"> = {
-  name: "USD Coin",
-  symbol: "USDC",
-  decimals: USDC_DECIMALS,
+export type VerifyTransferClaimsResult =
+  | {
+      ok: true
+      event: {
+        from: AztecAddress
+        to: AztecAddress
+        amount: bigint
+        blockNumber: number
+      }
+    }
+  | { ok: false; reason: "mismatch" | "not-yet-available" | "threw"; cause?: unknown }
+
+/**
+ * Static display identity for the consolidated token. `OxideToken` exposes
+ * on-chain `name`/`symbol`/`decimals` views, but the wallet takes name/symbol
+ * from here and decimals (18 on every network) from `tokenDecimalsForNetwork` in
+ * `fetchTokenInformation`, rather than reading the on-chain views.
+ */
+const TOKEN_DISPLAY_METADATA: Pick<Token, "name" | "symbol"> = {
+  name: "BOLD",
+  symbol: "BOLD",
 }
 
 /**
@@ -120,8 +121,8 @@ export class TokenService extends ServiceContractBase {
   // ============================================================
 
   /**
-   * Register the bridge-relayer's L2 account as a PXE sender so claim notes
-   * minted by `/sweep` jobs become visible to `balance_of_private`. Safe to
+   * Register the oxide relayer's L2 account as a PXE sender so claim notes
+   * minted by relayer jobs become visible to `balance_of_private`. Safe to
    * call repeatedly (e.g. on pull-to-refresh if the relayer wasn't up at
    * first TokenService.create).
    */
@@ -206,6 +207,32 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
+   * Record a swept SIPA deposit into THIS PXE as an `UnclaimedDeposit`. The
+   * utility `store_unclaimed_deposit` verifies the deposit's L1→L2 message
+   * against the synced settled root and writes a capsule hint under
+   * `recipient`'s scope — no tx, no gas, no proving; the recipient's next
+   * transfer/withdraw consumes it on-chain. It must run in the recipient's
+   * PXE and fails until the message settles. The claim inputs (`inboxIndex`,
+   * net `amount`) come from the SIPA's L1 `Sweep` event (`readSweepEvents`);
+   * the contract reads its own portal binding, and re-storing an
+   * already-claimed index is rejected by the contract's inbox-index dedup.
+   */
+  public async claimSweptDeposit(params: {
+    inboxIndex: bigint
+    amount: bigint
+    recipient: AztecAddress
+    messageSecret: Fr
+  }): Promise<void> {
+    const tokenContract = await this.requireBridgeContract()
+    await tokenContract
+      .withWallet(this.wallet)
+      .methods.store_unclaimed_deposit(new Fr(params.inboxIndex), params.amount, params.recipient, {
+        message_secret: params.messageSecret,
+      })
+      .simulate({ from: params.recipient })
+  }
+
+  /**
    * Per-operation call builder for the asserted-token contract. Mirrors oxide's
    * internal `buildOperationCall` switch at
    * `oxide/yarn-project/oxide-client/src/l2_operations.ts:86-97`. Passed (after
@@ -224,18 +251,21 @@ export class TokenService extends ServiceContractBase {
     capsules: Capsule[],
   ): ContractFunctionInteraction {
     switch (op.kind) {
-      case "claim":
-        return tokenContract.methods
-          .claim!(op.recipient, op.amount, op.sharedSecret, new Fr(op.messageLeafIndex))
-          .with({ capsules })
       case "transfer":
-        return tokenContract.methods
-          .transfer_private_to_private!(op.from, op.to, op.amount, 0)
-          .with({ capsules })
+        return tokenContract.methods.transfer_private_to_private!(
+          op.from,
+          op.to,
+          op.amount,
+          0,
+        ).with({ capsules })
       case "withdraw":
-        return tokenContract.methods
-          .withdraw!(op.from, op.l1Recipient, op.amount)
-          .with({ capsules })
+        return tokenContract.methods.withdraw!(
+          op.from,
+          op.l1Recipient,
+          op.amount,
+          op.processorTip,
+          op.proverTip,
+        ).with({ capsules })
       case "outerCall":
         throw new Error(
           "TokenService.buildTokenOperationCall: outerCall operations are routed through PaylinkService's own builder, not the token-side builder",
@@ -262,9 +292,10 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
-   * Token metadata. The consolidated bridge does not expose
-   * name/symbol/decimals on-chain; the display identity is the hardcoded
-   * `TOKEN_DISPLAY_METADATA`. The address comes from `requireTokenAddress()`.
+   * Token metadata. `OxideToken` exposes name/symbol/decimals on-chain, but the
+   * wallet sources name/symbol from `TOKEN_DISPLAY_METADATA`, decimals (18 on
+   * every network) from `tokenDecimalsForNetwork`, and the address from
+   * `requireTokenAddress()`.
    */
   public async fetchTokenInformation(): Promise<Token> {
     if (!this.wallet || !this.account) {
@@ -280,6 +311,7 @@ export class TokenService extends ServiceContractBase {
     this.tokenInfo = {
       address: address.toString(),
       ...TOKEN_DISPLAY_METADATA,
+      decimals: tokenDecimalsForNetwork(this.contractService.getNetwork()),
     }
 
     return this.tokenInfo
@@ -394,35 +426,22 @@ export class TokenService extends ServiceContractBase {
       ({
         txHash,
         receipt,
-        offchainMessages,
         amount,
         humanReadableAmount,
         recipient,
       }: {
         txHash: string
         receipt: TxReceipt
-        offchainMessages: OffchainMessage[]
         amount: bigint
         humanReadableAmount: string
         recipient: AztecAddress
       }) => {
-        // XMTP early-broadcast: now that the dispatch path exposes
-        // `offchainMessages` from the real send, the sender can populate
-        // `transferEventMessage` instead of leaving it undefined. The mined
-        // `receipt.blockNumber` is the authoritative block hint.
-        const transferEventMessage = this.buildPreMineTransferEventMessage({
-          offchainMessages,
-          recipient,
-          txHash: TxHash.fromString(txHash),
-          blockNumber: Number(receipt.blockNumber ?? 0),
-        })
         return {
           txHash,
           receipt,
           amount,
           humanReadableAmount,
           recipient: recipient.toString(),
-          transferEventMessage,
         }
       },
       {
@@ -430,65 +449,72 @@ export class TokenService extends ServiceContractBase {
         profile: options?.profile,
         operationId: options?.operationId,
         kind: options?.kind,
+        // Lazy-start / cancel: the sendAndWait third-arg options bag is
+        // cherry-picked (not the full `options`), so `confirmGate`, `isCancelled`,
+        // and `silent` must be listed explicitly or they never reach
+        // wallet.sendTx / sendAndWait. `silent` keeps the speculative pre-confirm
+        // leg from emitting PROVING/FAILED status; `confirmGate` blocks
+        // signing/prove/submit until the user confirms; `isCancelled` reaches the
+        // pre-sign guard so a confirm→sign-window cancel aborts before the passkey.
+        // All undefined for non-lazy callers (inert).
+        confirmGate: options?.confirmGate,
+        isCancelled: options?.isCancelled,
+        silent: options?.silent,
       },
     )
   }
 
-  /**
-   * Verify an off-chain `TokenTransferEventMessage` (broadcast over XMTP by a
-   * sender) against the recipient's local PXE state. Drives `offchain_receive`
-   * to surface the note locally, then cross-checks the `TransferEvent` log
-   * for `{from, to, amount}`.
-   */
-  public async consumeTransferEventAndVerifyClaims(
-    message: TokenTransferEventMessage,
+  public async verifyTransferClaims(
     claims: TokenTransferEventClaims,
-  ): Promise<boolean> {
+  ): Promise<VerifyTransferClaimsResult> {
+    const eventBlock = BlockNumber(Number(claims.blockNumber))
+
+    let expectedAmount: bigint
     try {
-      const bridgeContract = await this.requireBridgeContract()
-      const expectedAmount = claims.useRawAmount
+      expectedAmount = claims.useRawAmount
         ? BigInt(claims.amount)
         : await this.parseAmount(claims.amount.toString())
-      const expectedTxHash = claims.txHash ?? message.txHash
-      const eventBlock = BlockNumber(Number(claims.blockNumber))
-      const toBlock = BlockNumber(eventBlock + 1)
+    } catch (cause) {
+      return { ok: false, reason: "threw", cause }
+    }
 
-      if (!message.contractAddress.equals(this.requireTokenAddress())) return false
-      if (!message.recipient.equals(claims.recipient)) return false
-      if (claims.txHash && !this.txHashesEqual(claims.txHash, message.txHash)) return false
-
-      await bridgeContract.methods
-        .offchain_receive([
-          {
-            ciphertext: message.ciphertext,
-            recipient: message.recipient,
-            // eslint-disable-next-line camelcase
-            tx_hash: message.txHash.hash,
-            // eslint-disable-next-line camelcase
-            anchor_block_timestamp: message.anchorBlockTimestamp,
-          },
-        ])
-        .simulate({ from: claims.recipientAccount?.getAddress() ?? claims.recipient })
-
+    try {
       const events = await this.wallet.getPrivateEvents<TransferEvent>(
         AssertedTokenContract.events.TransferEvent,
         {
           contractAddress: this.requireTokenAddress(),
-          txHash: expectedTxHash,
+          txHash: claims.txHash,
           fromBlock: eventBlock,
-          toBlock: toBlock,
           scopes: [claims.recipient],
         },
       )
-      return events.some(({ event }) => {
-        return (
+
+      if (events.length === 0) {
+        return { ok: false, reason: "not-yet-available" }
+      }
+
+      const match = events.find(
+        ({ event }) =>
           this.addressesEqual(event.from, claims.sender) &&
           this.addressesEqual(event.to, claims.recipient) &&
-          BigInt(event.amount) === expectedAmount
-        )
-      })
-    } catch {
-      return false
+          BigInt(event.amount) === expectedAmount,
+      )
+
+      if (!match) {
+        return { ok: false, reason: "mismatch" }
+      }
+
+      return {
+        ok: true,
+        event: {
+          from: AztecAddress.fromString(match.event.from.toString()),
+          to: AztecAddress.fromString(match.event.to.toString()),
+          amount: BigInt(match.event.amount),
+          blockNumber: match.metadata.l2BlockNumber,
+        },
+      }
+    } catch (cause) {
+      return { ok: false, reason: "threw", cause }
     }
   }
 
@@ -498,11 +524,11 @@ export class TokenService extends ServiceContractBase {
    *
    * The consolidated bridge holds the balance state directly, so there is no
    * cross-contract burn and no `authwit_nonce`. The bridge's
-   * `withdraw(from, l1_recipient, amount)` performs the burn internally and
-   * emits the L2->L1 message.
+   * `withdraw(from, l1_recipient, amount, processor_tip, prover_tip)` performs
+   * the burn internally and emits the L2->L1 message. obsidion is compat-only:
+   * both tips are passed as `0n`.
    *
-   * Ported from the legacy `TokenBridgeService.exitToL1Private` and routed
-   * through `buildTeeOperation + sendAndWait` (U4), so the final
+   * Routed through `buildTeeOperation + sendAndWait`, so the final
    * `BatchCall.send` flows back through `wallet.sendTx` and the
    * proving-progress + persist + cancel pipeline fires.
    */
@@ -592,6 +618,9 @@ export class TokenService extends ServiceContractBase {
                 from: userAccount.getAddress(),
                 l1Recipient,
                 amount: rawAmount,
+                // Compat-only: obsidion does not adopt atlatl tipping.
+                processorTip: 0n,
+                proverTip: 0n,
               },
             ],
             buildOperationCall: (op, capsules) =>
@@ -629,6 +658,17 @@ export class TokenService extends ServiceContractBase {
         profile: options?.profile,
         operationId: options?.operationId,
         kind: options?.kind,
+        // Lazy-start / cancel: the sendAndWait third-arg options bag is
+        // cherry-picked (not the full `options`), so `confirmGate`, `isCancelled`,
+        // and `silent` must be listed explicitly or they never reach
+        // wallet.sendTx / sendAndWait. `silent` keeps the speculative pre-confirm
+        // leg from emitting PROVING/FAILED status; `confirmGate` blocks
+        // signing/prove/submit until the user confirms; `isCancelled` reaches the
+        // pre-sign guard so a confirm→sign-window cancel aborts before the passkey.
+        // All undefined for non-lazy callers (inert).
+        confirmGate: options?.confirmGate,
+        isCancelled: options?.isCancelled,
+        silent: options?.silent,
       },
     )
   }
@@ -640,8 +680,9 @@ export class TokenService extends ServiceContractBase {
   /**
    * Deploy a fresh bridge instance under the assertedToken
    * `ContractName`. Token + bridge are consolidated; the resulting contract
-   * IS the token from the SDK's point of view. Decimals / name / symbol are
-   * sourced from the static metadata table — they are not stored on-chain.
+   * IS the token from the SDK's point of view. `name`/`symbol`/`decimals` are
+   * passed to the constructor and stored on-chain (`OxideToken` holds them as
+   * public immutables + views).
    */
   public async deployToken(
     portal: EthAddress,
@@ -693,8 +734,6 @@ export class TokenService extends ServiceContractBase {
    * portal address; chain id is read from `context.chain_id()` at call time
    * (matches oxide). Returned bridge owns balance storage directly.
    *
-   * Ported from the legacy `TokenBridgeService.deployBridge`.
-   *
    * Registry-key concern: the inherited `ServiceBase.deployContract` writes
    * the deployed address under `this.contractName`, which is always the
    * consolidated `assertedToken` — token and bridge are the same contract,
@@ -729,14 +768,10 @@ export class TokenService extends ServiceContractBase {
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const bridge = await this.deployContract(
-      [portal, name, symbol, decimals],
-      sendOptions,
-      {
-        salt: Fr.random(),
-        universalDeploy: true,
-      },
-    )
+    const bridge = await this.deployContract([portal, name, symbol, decimals], sendOptions, {
+      salt: Fr.random(),
+      universalDeploy: true,
+    })
 
     return bridge as AssertedTokenContract
   }
@@ -774,56 +809,6 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
-  /**
-   * Build a `TokenTransferEventMessage` from the offchain messages emitted
-   * during a private transfer. Used by the XMTP early-broadcast call site
-   * (`usePaymentFlow`) at txHash-time — i.e. immediately after
-   * `aztecNode.sendTx` returns, BEFORE the receipt exists. The caller
-   * supplies the current node head as the `blockNumber` hint; the receiver
-   * overrides it with the receipt-derived block before verifying (codec is
-   * unchanged).
-   *
-   * Returns `undefined` when no matching offchain message exists for the
-   * recipient (that's a legitimate "nothing to broadcast" case, e.g.
-   * recipient mismatch).
-   *
-   * Inputs the caller already has at txHash-time:
-   *   - `offchainMessages`: from `result.sentTx`
-   *   - `recipient`: the send target
-   *   - `txHash`: the resolved `result.txHash`
-   *   - `blockNumber`: `await wallet.node.getBlockNumber()` (the hint)
-   */
-  public buildPreMineTransferEventMessage({
-    offchainMessages,
-    recipient,
-    txHash,
-    blockNumber,
-  }: {
-    offchainMessages: OffchainMessage[]
-    recipient: AztecAddress
-    txHash: TxHash
-    blockNumber: number
-  }): TokenTransferEventMessage | undefined {
-    const message = offchainMessages.find(
-      (candidate) =>
-        candidate.contractAddress.equals(this.requireTokenAddress()) &&
-        candidate.recipient.equals(recipient),
-    )
-
-    if (!message) {
-      return undefined
-    }
-
-    return {
-      ciphertext: message.payload,
-      recipient: message.recipient,
-      contractAddress: message.contractAddress,
-      txHash,
-      anchorBlockTimestamp: message.anchorBlockTimestamp,
-      blockNumber,
-    }
-  }
-
   private addressesEqual(actual: unknown, expected: AztecAddress): boolean {
     const equals = (actual as { equals?: (other: AztecAddress) => boolean } | undefined)?.equals
     if (typeof equals === "function") {
@@ -836,10 +821,6 @@ export class TokenService extends ServiceContractBase {
     }
 
     return toString.call(actual).toLowerCase() === expected.toString().toLowerCase()
-  }
-
-  private txHashesEqual(left: TxHash, right: TxHash): boolean {
-    return left.equals(right)
   }
 
   // ============================================================

@@ -1,12 +1,12 @@
 {
   "expo": {
-    "name": "zkMoney",
-    "slug": "wallet-mobile",
+    "name": "zk.money",
+    "slug": "zkmoney",
     "version": "0.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "scheme": "wallet-mobile",
-    "userInterfaceStyle": "automatic",
+    "scheme": "zkmoney",
+    "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/wallet-logo.png",
@@ -16,7 +16,11 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "xyz.obsidion.mobile",
-      "associatedDomains": ["applinks:claim.zk.money"]
+      "associatedDomains": [
+        "webcredentials:auth.zk.money",
+        "applinks:paylink.zk.money",
+        "applinks:paylink.test.zk.money"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"

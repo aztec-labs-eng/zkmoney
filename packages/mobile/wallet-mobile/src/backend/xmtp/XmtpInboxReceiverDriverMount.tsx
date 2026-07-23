@@ -20,11 +20,13 @@ import { useEffect, useRef } from "react"
 import { AppState, type AppStateStatus } from "react-native"
 
 import {
+  resolveAssetConstants,
   ConnectBackReceiver,
   ContactStorage,
   IssuedConnectStorage,
   PendingConnectBackStorage,
-  TagService,
+  RequestBroadcaster,
+  RequestReceiver,
   TransactionStorage,
   TransferReceiver,
   flushPendingConnectBacks,
@@ -38,7 +40,13 @@ import {
   type TransactionStoreWrites,
   type XmtpReverseResolver,
 } from "@obsidion/front-core"
-import { ENS_GATEWAY_URL } from "../../config"
+import { ContractService, Network } from "@obsidion/sdk"
+import { NETWORK } from "../../config"
+import { RequestDelivery } from "../../utils/requestStorage"
+import { resolveTagViaRegistry } from "../../platform/oxide/registryTagResolution"
+import { createRequestAnnounce } from "./RequestDeliveryAdapter"
+import { createRequestStoreWrites } from "./RequestStoreWritesAdapter"
+import { createXmtpSenderAdapter } from "./XmtpSenderAdapter"
 import { registerReceiveCatchUp } from "../receiveCatchUp"
 import { getOrCreateHintStore } from "../transactions/sharedHintStore"
 import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
@@ -48,6 +56,7 @@ import { TokenServiceVerifierAdapter } from "./TokenServiceVerifierAdapter"
 import { XmtpClientManager } from "./XmtpClientManager"
 import { XmtpIdentityService } from "./XmtpIdentityService"
 import { XmtpInboxReceiverDriver, type CurrentAccountInfo } from "./XmtpInboxReceiverDriver"
+import { logger } from "@/utils/logger"
 
 interface Props {
   asyncStorage: IStorageAdapter
@@ -114,7 +123,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         if (!secret || cancelled) return
         const result = await new XmtpIdentityService().prepareXmtpIdentity(secret)
       } catch (err) {
-        console.warn("[XmtpInboxReceiverDriverMount] warm-start XMTP bootstrap failed:", err)
+        logger.warn("[XmtpInboxReceiverDriverMount] warm-start XMTP bootstrap failed:", err)
       }
     })()
     return () => {
@@ -142,9 +151,8 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       driverStarted = true
 
       const verifier = new TokenServiceVerifierAdapter(tokenService, obsidionWallet)
-      const tagService = new TagService(ENS_GATEWAY_URL)
       const contactStorage = ContactStorage.get()
-      const tags = new TagForwardResolverAdapter(contactStorage, tagService)
+      const tags = new TagForwardResolverAdapter()
 
       // Inline ContactsByL2 adapter: ContactStorage doesn't expose an
       // address-keyed lookup, so we filter the entries list. L2 contacts
@@ -201,8 +209,8 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       // and there's no breadcrumb explaining why.
       const receiverLogger = {
         warn: (message: string, context?: Record<string, unknown>) => {
-          if (context) console.warn(message, context)
-          else console.warn(message)
+          if (context) logger.warn(message, context)
+          else logger.warn(message)
         },
       }
 
@@ -239,7 +247,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       // local uuid (single-use). Serverless — there is no blob to revoke. All
       // collaborators injected so front-core stays free of the mobile gateway client.
       const issuedConnectStorage = IssuedConnectStorage.get(asyncStorage)
-      const ensXmtpClient = new EnsGatewayXmtpClient(ENS_GATEWAY_URL)
+      const ensXmtpClient = new EnsGatewayXmtpClient()
       const ownXmtpAddress = manager.getState().xmtpAddress ?? null
 
       // Reverse-resolver adapter: maps `resolveByXmtpAddress(addr, rollupAddress)`
@@ -278,17 +286,50 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         const l2Address = account.getAddress()?.toString()
         if (!l2Address) return null
 
-        const identity = await hydrateCurrentWalletIdentity({ l2Address, tagService })
+        const identity = await hydrateCurrentWalletIdentity({ l2Address })
         if (!identity.tag) return null
 
         return { tag: identity.tag, l2Address, rollupId }
       }
+
+      // ── Payment-request receiver + delivery seam ─────────────────────────
+      // The receiver flips local request rows on incoming announce / fulfilled
+      // / declined messages; the delivery seam reassigns the `RequestDelivery`
+      // stub so an outgoing contact request is actually announced over XMTP.
+      const requestReceiver = new RequestReceiver(createRequestStoreWrites(), receiverLogger)
+      const requestBroadcaster = new RequestBroadcaster(createXmtpSenderAdapter(manager))
+      RequestDelivery.announce = createRequestAnnounce({
+        broadcaster: requestBroadcaster,
+        resolveXmtpAddress: async (tag) => {
+          const resolution = await resolveTagViaRegistry(tag)
+          return resolution.status === "resolved" ? resolution.xmtpAddress : null
+        },
+        currentAccount: async () => {
+          const acct = await currentAccount()
+          return acct ? { tag: acct.tag, rollupId: acct.rollupId } : null
+        },
+        getToken: async () => {
+          try {
+            const addr = await ContractService.getInstance().getContractAddress("assertedToken")
+            if (!addr) return null
+            const bold = resolveAssetConstants(NETWORK as Network).BOLD
+            return {
+              address: addr.toString(),
+              symbol: bold.symbol,
+              decimals: bold.decimals,
+            }
+          } catch {
+            return null
+          }
+        },
+      })
 
       try {
         const driver = XmtpInboxReceiverDriver.getOrCreate({
           xmtp: manager,
           receiver,
           connectBackReceiver,
+          requestReceiver,
           ownXmtpAddress,
           currentAccount,
           asyncStorage,
@@ -302,7 +343,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
 
         await driver.start()
         void driver.startStream()
-        console.log("[XmtpDriverMount] driver started")
+        logger.log("[XmtpDriverMount] driver started")
 
         // Drain the connect-back retry outbox now that XMTP is ready — an
         // offline scan may have queued a connect-back whose send failed — and
@@ -312,8 +353,8 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
           void flushPendingConnectBacks(
             PendingConnectBackStorage.get(asyncStorage),
             { sendConnectBack: (peer, content) => manager.sendConnectBack(peer, content) },
-            { log: (m, ...a) => console.warn(m, ...a) },
-          ).catch((err) => console.warn("[XmtpDriverMount] connect-back flush failed", err))
+            { log: (m, ...a) => logger.warn(m, ...a) },
+          ).catch((err) => logger.warn("[XmtpDriverMount] connect-back flush failed", err))
         }
         flushOutbox()
 
@@ -345,7 +386,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       } catch (err) {
         // Reset so the next subscribe-fire (or remount) retries cleanly.
         driverStarted = false
-        console.warn("[XmtpDriverMount] ensureDriver threw", err)
+        logger.warn("[XmtpDriverMount] ensureDriver threw", err)
       }
     }
 
@@ -388,7 +429,7 @@ async function loadSecretWithRetry<T>(
       const value = await ref.current()
       if (value) return value
     } catch (err) {
-      console.warn("[XmtpDriverMount] getSecretKey threw on attempt", attempt, err)
+      logger.warn("[XmtpDriverMount] getSecretKey threw on attempt", attempt, err)
     }
     if (attempt === delaysMs.length) break
     await new Promise<void>((resolve) => setTimeout(resolve, delaysMs[attempt]))

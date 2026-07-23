@@ -31,7 +31,7 @@
  *
  * WHAT METRO RESOLVERS STILL NEED TO DO:
  * =======================================
- * 1. Block irrelevant packages (backend, l1-bridge) - via blockList
+ * 1. Block irrelevant backend packages - via blockList
  * 2. Handle special cases (ethers/utils) - via aliases
  * 3. Workspace package resolution (front-core, sdk symlinks)
  *
@@ -63,7 +63,37 @@ const DEBUG = process.env.METRO_RESOLVER_DEBUG === "1"
  * exports parsing (exact match, wildcards, conditionals) + .pnpm store searching
  * for transitive dependencies from front-core/sdk.
  */
-const createCustomResolver = (defaultResolver) => {
+// wallet-mobile's own expo copy — see the expo single-instance pin below.
+const WALLET_MOBILE_EXPO_DIR = path.dirname(
+  require.resolve("expo/package.json", { paths: [path.resolve(__dirname, "..")] }),
+)
+
+const createCustomResolver = (rawDefaultResolver) => {
+  // Post-filter every delegated resolution: re-anchor any file that resolved into a
+  // FOREIGN expo copy onto wallet-mobile's own expo. The specifier-prefix pin below
+  // can't catch everything — expo's own resolver (wrapped here as the fallback)
+  // redirects react-native's relative `../Utilities/HMRClient` import to
+  // `expo/src/async-require/hmr.ts` and resolves it via pnpm's hidden hoist, which
+  // serves bb-rn-tester's expo@54 (web-only hmr: unguarded `document`, breaks
+  // HMRClient.setup on native).
+  const defaultResolver = (context, moduleName, platform) => {
+    const res = rawDefaultResolver(context, moduleName, platform)
+    if (
+      res?.type === "sourceFile" &&
+      !res.filePath.startsWith(WALLET_MOBILE_EXPO_DIR) &&
+      /\/node_modules\/\.pnpm\/expo@[0-9]/.test(res.filePath)
+    ) {
+      const sub = res.filePath.split(/\/node_modules\/expo\//)[1]
+      if (sub) {
+        const pinned = path.join(WALLET_MOBILE_EXPO_DIR, sub)
+        if (require("fs").existsSync(pinned)) {
+          if (DEBUG) console.log(`[resolver:expo-pin] ${res.filePath} -> ${pinned}`)
+          return { type: "sourceFile", filePath: pinned }
+        }
+      }
+    }
+    return res
+  }
   return (context, moduleName, platform) => {
     // CRITICAL: NEVER intercept React Native core modules
     if (
@@ -76,6 +106,23 @@ const createCustomResolver = (defaultResolver) => {
     ) {
       // console.log("⏩ [ASSET DEBUG] Passing React Native module to default resolver")
       return defaultResolver(context, moduleName, platform)
+    }
+
+    // Pin `expo` and every `expo/*` subpath to wallet-mobile's own copy.
+    // bb-rn-tester still declares expo 54, and pnpm's hidden hoist
+    // (.pnpm/node_modules) serves that copy to any resolution that falls
+    // through normal walk-up — notably react-native's HMRClient alias, which
+    // imports the explicit file `expo/src/async-require/hmr.ts` (extension
+    // given, so platform expansion never applies) and lands on 54's web-only
+    // HMR client: `document` is undeclared on native, HMRClient.setup()
+    // throws, and dev split-bundle registration then dies with "Expected
+    // HMRClient.setup() call at startup".
+    if (moduleName === "expo" || moduleName.startsWith("expo/")) {
+      const target =
+        moduleName === "expo"
+          ? WALLET_MOBILE_EXPO_DIR
+          : path.join(WALLET_MOBILE_EXPO_DIR, moduleName.slice("expo/".length))
+      return defaultResolver(context, target, platform)
     }
 
     // @aztec/accounts/dest/stub/{schnorr,ecdsa}/lazy.js does a relative
@@ -186,7 +233,6 @@ const createCustomResolver = (defaultResolver) => {
       "@obsidion/contracts": "../../../contracts/src/index.ts",
       "@obsidion/front-core-impl": "../../../front-core/src/index.ts",
       "@obsidion/sdk-impl": "../../../sdk/src/index.ts",
-      "@obsidion/l1-bridge-impl": "../../../l1-bridge/src/index.ts",
       // @obsidion/core subpath exports — leaf workspace package with no
       // mobile-specific override needed. Map all subpaths to source so
       // Metro doesn't fall through to the package.json exports map (dist/).
@@ -298,30 +344,37 @@ const createCustomResolver = (defaultResolver) => {
       }
     }
 
-    // `@oxide/tee-attestation` is a mixed package: some subpaths are pure
-    // Zod / foundation code that the mobile runtime legitimately needs
-    // (e.g. `attestation_data.js`, which `oxide-lib/codec.js` references
-    // as the result schema for the `getAttestation` RPC — without it
-    // `RPC_METHODS.getAttestation.result` is `undefined` and
-    // `RemoteTeeSigner.connect` throws "Cannot read property 'parseAsync'
-    // of undefined" before reaching the enclave). Other subpaths use Node
-    // stdlib (`node:crypto`, `node:child_process`, `node:fs`) and would
-    // crash the bundle:
-    //   - `fixtures/*` — used by `@obsidion/l1-bridge`'s `deploy.ts` to
-    //     generate test Nitro attestations from a local AWS Nitro CLI
-    //     install. Deploy code path only.
-    //   - `nitro_attestation/verify_nitro_attestation.js` — uses
-    //     `node:crypto`'s X509Certificate / verify. Re-exported by the
-    //     package barrel (`verify_tee_attestation.js` → `verifyTeeAttestation`),
+    // Attestation now lives under `@oxide/oxide-lib/attestation/*` (the
+    // standalone `@oxide/tee-attestation` package was folded into oxide-lib
+    // on oxide `main`). Most of these subpaths are pure Zod / foundation
+    // code the mobile runtime legitimately needs and must resolve to the
+    // vendored `dest/`:
+    //   - `attestation/attestation_data.js` — the result schema
+    //     `oxide-lib/codec.js` references for the `getAttestation` RPC.
+    //     Without it `RPC_METHODS.getAttestation.result` is `undefined`
+    //     and `RemoteTeeSigner.connect` throws "Cannot read property
+    //     'parseAsync' of undefined" before reaching the enclave.
+    //   - `attestation/{pcr0,user_data,cabundle}.js` and
+    //     `attestation/nitro_attestation/parsers.js` — pure
+    //     foundation/Zod parsers (no Node stdlib); they resolve via the
+    //     general `@oxide/*` handler below, no special case.
+    // Exactly one subpath pulls Node stdlib and must be gated:
+    //   - `attestation/nitro_attestation/verify_nitro_attestation.js` —
+    //     uses `node:crypto`'s X509Certificate / verify. Re-exported via
+    //     `attestation/verify_tee_attestation.js` → `verifyTeeAttestation`,
     //     but no mobile-reachable code calls it; the wallet trusts the
     //     on-chain TEE binding instead of re-verifying COSE_Sign1
-    //     attestations client-side.
-    // Mock only the Node-using subpaths; let everything else fall through
-    // to the general `@oxide/*` resolver below so it maps to vendored
-    // `dest/`. See mocks/oxide-tee-attestation-mock.js for the rationale.
+    //     attestations client-side. Mock it so a bare import builds and a
+    //     stray runtime call fails loudly.
+    // (The test-attestation generator that used `node:crypto`/`fs`/
+    // `child_process` moved out of the mobile runtime. The
+    // `attestation/fixtures/` dir is now data files only, imported solely by
+    // oxide's own tests, so there's no importable module to gate.)
+    // See mocks/oxide-tee-attestation-mock.js for the rationale.
     if (
-      moduleName.startsWith("@oxide/tee-attestation/fixtures") ||
-      moduleName.startsWith("@oxide/tee-attestation/nitro_attestation/verify_nitro_attestation")
+      moduleName.startsWith(
+        "@oxide/oxide-lib/attestation/nitro_attestation/verify_nitro_attestation",
+      )
     ) {
       const mockPath = path.resolve(__dirname, "../mocks/oxide-tee-attestation-mock.js")
       if (DEBUG) console.log(`[resolver:oxide-tee-attestation-mock] ${moduleName} -> ${mockPath}`)

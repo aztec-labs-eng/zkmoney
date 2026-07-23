@@ -1,15 +1,16 @@
 import SwiftUI
 
-/// "Receive from an Ethereum address" — Screen A of the From-an-Ethereum-address
+/// "Receive from Ethereum" — Screen A of the From-an-Ethereum-address
 /// receive flow. Matches Figma node 7406:7052.
 ///
-/// Shows a one-time CREATE2 stealth deposit address (USDC / Ethereum ERC20) the
+/// Shows a one-time CREATE2 stealth deposit address (BOLD / Ethereum ERC20) the
 /// user can Copy, Share, or fund by connecting a mobile wallet. The host presents
 /// a first-tap warning sheet (Figma node 7458:8078) before the chosen action
 /// proceeds — this view just emits the intent via the `on*Tap` closures.
 struct ReceiveEthAddressContentView: View {
     @ObservedObject var viewModel: ReceiveEthAddressViewModel
     var onCopyTap: (() -> Void)?
+    var onRefreshTap: (() -> Void)?
     var onShareTap: (() -> Void)?
     var onConnectWalletTap: (() -> Void)?
     var onHelpTap: (() -> Void)?
@@ -48,7 +49,7 @@ struct ReceiveEthAddressContentView: View {
                 }
 
                 ScreenNavBar(
-                    title: "Receive from an\nEthereum address",
+                    title: "Receive from Ethereum",
                     onLeading: { onBack?() }
                 ) {
                     GlassCircleButton(action: { onHelpTap?() }, accessibilityLabel: "Help") {
@@ -150,7 +151,7 @@ struct ReceiveEthAddressContentView: View {
                 .frame(width: 84, height: 84)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Privacy by default")
+                Text("Private by default")
                     .font(.scaledSen(20, weight: .bold))
                     .tracking(-0.22)
                     .foregroundColor(AppTheme.primaryText)
@@ -206,17 +207,54 @@ struct ReceiveEthAddressContentView: View {
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)
                         .lineLimit(1)
-                    Image("icon-file-copy-line", bundle: NativeUIBundle.bundle)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 16, height: 16)
-                        .foregroundColor(AppTheme.primaryText)
+                    Button(action: { requestAction(.copy) }) {
+                        Group {
+                            if copyConfirmed {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(AppTheme.primaryText)
+                            } else {
+                                Image("icon-file-copy-line", bundle: NativeUIBundle.bundle)
+                                    .renderingMode(.template)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 16, height: 16)
+                                    .foregroundColor(AppTheme.primaryText)
+                            }
+                        }
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ScaleButtonStyle())
+                    .disabled(viewModel.depositAddress.isEmpty)
+                    .opacity(viewModel.depositAddress.isEmpty ? 0.5 : 1)
+                    .accessibilityLabel("Copy address")
+                    // Not warning-gated: regenerating doesn't expose the address.
+                    Button(action: { onRefreshTap?() }) {
+                        Group {
+                            if viewModel.isGenerating {
+                                ProgressView()
+                                    .tint(.white)
+                                    .scaleEffect(0.7)
+                                    .frame(width: 16, height: 16)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(AppTheme.primaryText)
+                                    .frame(width: 16, height: 16)
+                            }
+                        }
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ScaleButtonStyle())
+                    .disabled(viewModel.isGenerating)
+                    .accessibilityLabel("Generate new address")
                 }
             }
             detailRow(label: "Token") {
                 HStack(spacing: 6) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                    Image("bold-logo", bundle: NativeUIBundle.bundle)
                         .resizable()
                         .scaledToFit()
                         .frame(width: 16, height: 16)
@@ -233,6 +271,13 @@ struct ReceiveEthAddressContentView: View {
                         .frame(width: 16, height: 16)
                         .clipShape(Circle())
                     Text(viewModel.networkName)
+                        .font(.scaledSen(14, weight: .semibold))
+                        .foregroundColor(AppTheme.primaryText)
+                }
+            }
+            if let feeText = depositFeeText {
+                detailRow(label: "Deposit fee") {
+                    Text(feeText)
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)
                 }
@@ -365,18 +410,25 @@ struct ReceiveEthAddressContentView: View {
             Text("Additional information")
                 .font(.scaledSen(16, weight: .bold))
                 .tracking(0.3)
-                .foregroundStyle(AppTheme.titleTextGradient)
+                .foregroundColor(.white)
             OneTimeAddressInfoCard()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// `0x4a88F2(...)3d6A9f` — first 8 + "(...)" + last 6, matching Figma.
+    /// Flat fee row value, once React has read it on-chain. `nil` while unknown
+    /// so the row stays hidden rather than showing a fake $0.
+    private var depositFeeText: String? {
+        guard viewModel.feeReady, let fee = parseAmount(viewModel.depositFee) else { return nil }
+        return String(format: "$%.2f", fee)
+    }
+
+    /// `0x4a88F2...3d6A9f` — first 8 + "..." + last 6.
     private var truncatedAddress: String {
         let a = viewModel.depositAddress
         if a.isEmpty { return "Generating…" }
         guard a.count > 14 else { return a }
-        return "\(a.prefix(8))(...)\(a.suffix(6))"
+        return "\(a.prefix(8))...\(a.suffix(6))"
     }
 }
 
@@ -386,9 +438,12 @@ struct ReceiveEthAddressContentView: View {
     let vm = ReceiveEthAddressViewModel()
     vm.visible = true
     vm.depositAddress = "0x4a88F2C9b1E3aaBcDe19284Cd773d6A9f"
+    vm.depositFee = "0.25"
+    vm.feeReady = true
     return ReceiveEthAddressContentView(
         viewModel: vm,
         onCopyTap: {},
+        onRefreshTap: {},
         onShareTap: {},
         onConnectWalletTap: {},
         onHelpTap: {},

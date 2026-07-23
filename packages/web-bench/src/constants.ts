@@ -15,5 +15,5 @@ export const FAUCET_AMOUNT = "100" // 100 USDC
 
 export const LS_ACCOUNT_KEY = "web-bench:account:v1"
 
-export const PASSKEY_RP_NAME = "Obsidion Wallet Bench"
+export const PASSKEY_RP_NAME = "zk.money Wallet Bench"
 export const PASSKEY_USER_NAME = "obsidion-bench"

@@ -21,21 +21,15 @@ p.query('DELETE FROM jwk_ids')
   .catch((e) => { console.error('  PostgreSQL not available:', e.message); p.end() })
 " 2>/dev/null || echo "  PostgreSQL not available (is docker running?)"
 
-# 2. Clean ENS gateway (Postgres)
-echo "Cleaning PostgreSQL (ens-gateway)..."
-(docker exec -i ens-gateway-db psql -U postgres -c "DROP DATABASE IF EXISTS ens_gateway" && \
- docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE ens_gateway" && \
- echo "  ENS gateway DB reset") 2>/dev/null || echo "  ENS gateway DB not available (is docker running?)"
+# 2. Clean account-service (Postgres)
+echo "Cleaning PostgreSQL (account-service)..."
+(docker exec -i ens-gateway-db psql -U postgres -c "DROP DATABASE IF EXISTS account_service" && \
+ docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE account_service" && \
+ echo "  Account service DB reset") 2>/dev/null || echo "  Account service DB not available (is docker running?)"
 
-# 4. Clean bridge-relayer (Postgres)
-echo "Cleaning PostgreSQL (bridge-relayer)..."
-(docker exec -i ens-gateway-db psql -U postgres -c "DROP DATABASE IF EXISTS bridge_relayer" && \
- docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE bridge_relayer" && \
- echo "  Bridge relayer DB reset") 2>/dev/null || echo "  Bridge relayer DB not available (is docker running?)"
-
-# 5. Clean relayer PXE state
-rm -rf "$BACKEND_DIR/bridge-relayer/pxe-"*
-echo "  Bridge relayer PXE state cleaned"
+# 3. Clean oxide-relayer sweeper state (out-of-tree sqlite)
+rm -rf "$BACKEND_DIR/oxide-relayer/runtime/oxide-relayer."*.sqlite3
+echo "  Oxide relayer state cleaned"
 
 echo ""
 echo "Done. All $NETWORK data cleared."

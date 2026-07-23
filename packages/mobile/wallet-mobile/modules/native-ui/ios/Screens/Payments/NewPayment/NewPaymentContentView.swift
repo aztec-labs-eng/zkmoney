@@ -276,19 +276,23 @@ struct NewPaymentContentView: View {
 
                 contactsCard(recentContacts)
 
-                Button(action: {
-                    isSearchFocused = false
-                    onGoToContactsTap?()
-                }) {
-                    // Figma 7406-7619: underlined, centered, white.
-                    Text("View all contacts")
-                        .font(.scaledSen(14, weight: .medium, relativeTo: .body))
-                        .underline()
-                        .foregroundColor(AppTheme.primaryText)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
+                // Only worth routing to the full Contacts page once the list
+                // outgrows what's shown inline.
+                if contacts.count > 3 {
+                    Button(action: {
+                        isSearchFocused = false
+                        onGoToContactsTap?()
+                    }) {
+                        // Figma 7406-7619: underlined, centered, white.
+                        Text("View all contacts")
+                            .font(.scaledSen(14, weight: .medium, relativeTo: .body))
+                            .underline()
+                            .foregroundColor(AppTheme.primaryText)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(ScaleButtonStyle())
                 }
-                .buttonStyle(ScaleButtonStyle())
             }
         }
     }
@@ -319,12 +323,11 @@ struct NewPaymentContentView: View {
                     ))
 
                     VStack(alignment: .leading, spacing: 4) {
-                        TitleGradientText(
-                            text: "zk.money @tag",
-                            font: .system(size: 16, weight: .medium)
-                        )
+                        Text("zk.money @tag")
+                            .font(.appCardTitleMedium)
+                            .foregroundColor(.white)
 
-                        Text("Find your friends unique payment tag")
+                        Text("Find your friend's unique payment tag")
                             .font(.appCaption)
                             .foregroundColor(AppTheme.secondaryText)
                     }
@@ -437,10 +440,9 @@ struct NewPaymentContentView: View {
                 ))
 
                 VStack(alignment: .leading, spacing: 4) {
-                    TitleGradientText(
-                        text: "Looking up @\(trimmedQuery)…",
-                        font: .system(size: 16, weight: .medium)
-                    )
+                    Text("Looking up @\(trimmedQuery)…")
+                        .font(.appCardTitleMedium)
+                        .foregroundColor(.white)
                     Text("Checking if the tag is registered")
                         .font(.appCaption)
                         .foregroundColor(AppTheme.secondaryText)
@@ -487,12 +489,9 @@ struct NewPaymentContentView: View {
                     ))
 
                     VStack(alignment: .leading, spacing: 4) {
-                        TitleGradientText(
-                            text: isSaving
-                                ? "Adding @\(trimmedQuery)…"
-                                : "Add @\(trimmedQuery) as a new contact",
-                            font: .system(size: 16, weight: .medium)
-                        )
+                        Text(isSaving ? "Adding @\(trimmedQuery)…" : "Add @\(trimmedQuery) as a new contact")
+                            .font(.appCardTitleMedium)
+                            .foregroundColor(.white)
                         Text(isSaving ? "Saving" : "Tag verified — tap to add")
                             .font(.appCaption)
                             .foregroundColor(AppTheme.secondaryText)
@@ -543,7 +542,7 @@ struct NewPaymentContentView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("No user found for @\(trimmedQuery)")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.appCardTitleMedium)
                         .foregroundColor(.white)
                     Text("Double-check the tag and try again")
                         .font(.appCaption)
@@ -611,7 +610,7 @@ struct NewPaymentContentView: View {
                         .foregroundColor(.white)
                         .frame(width: 24, height: 24)
                 },
-                title: "From an Ethereum address",
+                title: "Receive from Ethereum",
                 description: "Receive from MetaMask, Coinbase, or any Ethereum wallet."
             )
 
@@ -623,8 +622,8 @@ struct NewPaymentContentView: View {
                         .fill(Color.white)
                         .frame(width: 22, height: 22)
                 },
-                title: "Via payment link",
-                description: "Generate a shareable link. Anyone can pay you, no app needed."
+                title: "Request payment",
+                description: "Share a payment request link. Anyone can pay you, no app needed."
             )
         }
     }
@@ -637,7 +636,7 @@ struct NewPaymentContentView: View {
     // "Coming soon" section are no longer surfaced here.
     private var sendOtherMethodsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Other ways to send")
+            Text("Other ways to send money")
                 .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
@@ -649,7 +648,7 @@ struct NewPaymentContentView: View {
                         .fill(Color.white)
                         .frame(width: 22, height: 22)
                 },
-                title: "Via payment link",
+                title: "Create payment link",
                 description: "Generate a shareable link. You can pay anyone, no app needed."
             )
 
@@ -664,7 +663,7 @@ struct NewPaymentContentView: View {
                         .foregroundColor(.white)
                         .frame(width: 24, height: 24)
                 },
-                title: "To an Ethereum address",
+                title: "Send to Ethereum",
                 description: "Send to MetaMask, Coinbase, or any Ethereum wallet."
             )
         }
@@ -762,10 +761,9 @@ struct NewPaymentContentView: View {
                 methodIconChrome(gradient: iconGradient, icon: customIcon)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    TitleGradientText(
-                        text: title,
-                        font: .system(size: 16, weight: .medium)
-                    )
+                    Text(title)
+                        .font(.appCardTitleMedium)
+                        .foregroundColor(.white)
 
                     Text(description)
                         .font(.appCaption)

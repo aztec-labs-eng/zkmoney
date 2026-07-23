@@ -62,7 +62,7 @@ export interface DeployOptions {
   // ─────────────────────────────────────────────────────────────
   /**
    * Deploy only these contracts (default: deploy all)
-   * Supports comma-separated values: ["oidcKeyRegistry", "identityRegistry"]
+   * Supports comma-separated values: ["oidcKeyRegistry", "sponsorFPC"]
    */
   includes?: DeployableContract[]
   /**
@@ -78,7 +78,7 @@ export interface DeployOptions {
   // ─────────────────────────────────────────────────────────────
   // L1 Bridge configuration
   // ─────────────────────────────────────────────────────────────
-  /** L1 TEEPortal address for the L2 bridge constructor.
+  /** L1 OxidePortal address for the L2 bridge constructor.
    *  If not set, deploys bridge with EthAddress.ZERO (drip-only mode). */
   portalAddress?: string
 
@@ -113,7 +113,7 @@ export interface DeployOptions {
   // ─────────────────────────────────────────────────────────────
   // Sandbox L1 deployment
   // ─────────────────────────────────────────────────────────────
-  /** L1 address to receive minted test USDC + ETH for gas on sandbox.
+  /** L1 address to receive minted test BOLD + ETH for gas on sandbox.
    *  Can be an Anvil test account or an external wallet (e.g., Rabby). */
   depositorAddress?: string
 
@@ -129,7 +129,7 @@ export interface DeployOptions {
   /**
    * Recompile paylink contracts and regenerate the auto-gen class id snapshot in
    * @obsidion/core/constants. Runs the full chain: refreshZkJwtVkeyHash →
-   * compilePaylinks(allFour) → refreshPaylinkClassIdSnapshot. No wallet, PXE, or
+   * compilePaylinks(allPaylinks) → refreshPaylinkClassIdSnapshot. No wallet, PXE, or
    * on-chain transactions needed. Class ids are a pure function of the Noir source,
    * so this is only needed when the paylink contract source changes.
    */

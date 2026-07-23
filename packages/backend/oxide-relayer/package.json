@@ -1,0 +1,11 @@
+{
+  "name": "oxide-relayer-runner",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Runs oxide's upstream relayer against the local sandbox (deposits + withdrawals) from the vendor/oxide pin; production is oxide-hosted. Deliberately NOT a pnpm workspace member — see run.sh for the one-module-realm constraint.",
+  "scripts": {
+    "build": "./run.sh --build-only",
+    "start": "./run.sh",
+    "start:dry": "./run.sh --disable-submission true"
+  }
+}
