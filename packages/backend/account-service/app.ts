@@ -94,6 +94,8 @@ function accountServiceRequestLog(req: Request, res: Response, next: NextFunctio
 const DRIVER_POLL_MS = 3_000
 /** Replacement/cancel bump over the prior pending send (RBF minimum is +10%). */
 const DRIVER_BUMP_PCT = 25
+/** A submitted send unmined this long is re-priced (RBF) rather than left to strand until drive_until. */
+const DRIVER_REPLACE_AFTER_SEC = 45
 
 interface DriverRuntime {
   stop: () => Promise<void>
@@ -138,7 +140,14 @@ async function startRegistrationDriver(deps: {
       feeFloors: deps.config.feeFloors,
       gasCaps: deps.config.gasCaps,
     }),
-    { bumpPct: DRIVER_BUMP_PCT },
+    {
+      bumpPct: DRIVER_BUMP_PCT,
+      feeCaps: {
+        maxFeePerGas: deps.config.gasCaps.maxFeePerGas,
+        maxPriorityFeePerGas: deps.config.gasCaps.maxPriorityFeePerGas,
+      },
+      replaceAfterSec: DRIVER_REPLACE_AFTER_SEC,
+    },
   )
 
   let timer: ReturnType<typeof setInterval> | null = null

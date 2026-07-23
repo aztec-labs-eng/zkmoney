@@ -17,6 +17,8 @@ const NAME = ("0x" + "11".repeat(32)) as Hex
 const OP_HASH = ("0x" + "22".repeat(32)) as Hex
 
 const FLOOR: Fees = { maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n }
+const FEE_CAPS: Fees = { maxFeePerGas: 200_000_000_000n, maxPriorityFeePerGas: 20_000_000_000n }
+const REPLACE_AFTER_SEC = 45
 
 /** A full wire-shape op — the driver converts the journaled JSON back before signing. */
 const wireOp = (initCode?: Hex): Record<string, unknown> =>
@@ -65,7 +67,13 @@ function fakeL1() {
 }
 
 function makeDriver(l1: DriverL1, lease = { lost: false, acquire: async () => {}, release: async () => {} }) {
-  const driver = new RegistrationDriver(store, lease, l1, { bumpPct: 25 }, () => clock)
+  const driver = new RegistrationDriver(
+    store,
+    lease,
+    l1,
+    { bumpPct: 25, feeCaps: FEE_CAPS, replaceAfterSec: REPLACE_AFTER_SEC },
+    () => clock,
+  )
   return { driver, lease }
 }
 
@@ -318,6 +326,86 @@ describe("RegistrationDriver — boot reconciliation", () => {
     expect(BigInt(replacement.maxPriorityFeePerGas)).toBeGreaterThanOrEqual(5_000_000_000n)
     expect(BigInt(replacement.maxFeePerGas)).toBeGreaterThan(BigInt(before.maxFeePerGas))
     expect(broadcasts).toEqual([replacement.rawTx])
+  })
+})
+
+describe("RegistrationDriver — steady-state re-pricing (RBF)", () => {
+  it("re-prices a stranded work send at bumped fees when it stalls before drive_until", async () => {
+    const { l1, broadcasts } = fakeL1()
+    const { driver } = makeDriver(l1)
+    const id = idOf(await deployRow()) // drive_until = clock + 3600 (far away)
+    await driver.driveOnce() // submit at floor
+    const first = (await store.get(id))!.sendRecords[0]
+    broadcasts.length = 0
+
+    // Well before drive_until, but the send has sat unmined past the replace window.
+    clock += REPLACE_AFTER_SEC + 5
+    await driver.driveOnce()
+
+    const row = await store.get(id)
+    expect(row?.status).toBe("submitted") // re-priced, NOT cancelled
+    expect(row?.sendRecords).toHaveLength(2)
+    const replacement = row!.sendRecords[1]
+    expect(replacement.reason).toBe("replacement")
+    expect(row?.l1Nonce).toBe(0n) // same nonce
+    expect(BigInt(replacement.maxFeePerGas)).toBeGreaterThan(BigInt(first.maxFeePerGas))
+    expect(BigInt(replacement.maxPriorityFeePerGas)).toBeGreaterThan(BigInt(first.maxPriorityFeePerGas))
+    expect(broadcasts).toEqual([replacement.rawTx])
+  })
+
+  it("leaves a work send alone while it is still within the replace window (throttle)", async () => {
+    const { l1, broadcasts } = fakeL1()
+    const { driver } = makeDriver(l1)
+    const id = idOf(await deployRow())
+    await driver.driveOnce()
+    broadcasts.length = 0
+
+    clock += REPLACE_AFTER_SEC - 5 // under the window
+    await driver.driveOnce()
+
+    expect((await store.get(id))?.sendRecords).toHaveLength(1) // no replacement
+    expect(broadcasts).toHaveLength(0)
+  })
+
+  it("rebumps a pending cancel that has not mined — a stuck cancel must not wedge the nonce", async () => {
+    const { l1, broadcasts } = fakeL1()
+    const { driver } = makeDriver(l1)
+    const id = idOf(await deployRow({ driveUntil: clock + 100 }))
+    await driver.driveOnce() // submit work
+    clock += 200
+    await driver.driveOnce() // past drive_until -> cancel (cancelling)
+    const cancel1 = (await store.get(id))!.sendRecords.at(-1)!
+    expect(cancel1.reason).toBe("cancel")
+    broadcasts.length = 0
+
+    // The cancel sits unmined past the replace window -> rebumped at the same nonce.
+    clock += REPLACE_AFTER_SEC + 5
+    await driver.driveOnce()
+
+    const row = await store.get(id)
+    expect(row?.status).toBe("cancelling")
+    expect(row?.sendRecords).toHaveLength(3) // work, cancel1, cancel2
+    const cancel2 = row!.sendRecords.at(-1)!
+    expect(cancel2.reason).toBe("cancel")
+    expect(BigInt(cancel2.maxFeePerGas)).toBeGreaterThan(BigInt(cancel1.maxFeePerGas))
+    expect(broadcasts).toEqual([cancel2.rawTx])
+  })
+
+  it("stops at the fee cap — a capped send is not re-priced (the bump can't clear the node's bar)", async () => {
+    const { l1, state, broadcasts } = fakeL1()
+    const { driver } = makeDriver(l1)
+    // The floor already sits at the caps, so the first send is capped out from the start.
+    state.floor = { ...FEE_CAPS }
+    const id = idOf(await deployRow())
+    await driver.driveOnce()
+    expect(BigInt((await store.get(id))!.sendRecords[0].maxFeePerGas)).toBe(FEE_CAPS.maxFeePerGas)
+    broadcasts.length = 0
+
+    clock += REPLACE_AFTER_SEC + 5
+    await driver.driveOnce()
+
+    expect((await store.get(id))?.sendRecords).toHaveLength(1) // no runaway replacement
+    expect(broadcasts).toHaveLength(0)
   })
 })
 

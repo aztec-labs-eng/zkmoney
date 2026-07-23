@@ -4,8 +4,10 @@
  * bundler-EOA transactions, so the EOA has exactly one nonce user across processes.
  *
  * Per row it: submits (deploy immediately; a bundle waits for the account's code, moving R4
- * ordering server-side), watches for the mined send, and at `drive_until` cancels the L1 nonce
- * with a bumped self-transfer so a stuck op never wedges the stream. Every L1 send is journaled
+ * ordering server-side), watches for the mined send, re-prices a work send — or a pending cancel —
+ * at bumped fees (RBF, clamped at the gas caps) once it stalls past `replaceAfterSec` so a base-fee
+ * spike can't strand the shared EOA nonce, and at `drive_until` cancels the L1 nonce with a bumped
+ * self-transfer so a stuck op never wedges the stream. Every L1 send is journaled
  * (sign → journal the send record → broadcast) BEFORE broadcast, so a crash mid-send loses
  * nothing and boot reconciliation rebroadcasts (or, if the journaled fees fell below the floor,
  * same-nonce-replaces) exactly what was in flight.
@@ -66,9 +68,18 @@ export class OpRejectedError extends Error {
 export interface DriverConfig {
   /** RBF / replacement bump on BOTH fee fields, percent (RBF minimum is +10). */
   bumpPct: number
+  /** Never bid above these — every bump clamps here, matching the floor's own gas-cap bound. */
+  feeCaps: Fees
+  /** A submitted work send or a pending cancel unmined this long is re-priced (RBF); also throttles the loop. */
+  replaceAfterSec: number
 }
 
 const maxBig = (a: bigint, b: bigint): bigint => (a > b ? a : b)
+
+/** A node accepts a same-nonce replacement only when BOTH fee fields rise ≥10% (geth's priceBump). */
+const isValidReplacement = (bumped: Fees, prior: Fees): boolean =>
+  bumped.maxFeePerGas * 100n >= prior.maxFeePerGas * 110n &&
+  bumped.maxPriorityFeePerGas * 100n >= prior.maxPriorityFeePerGas * 110n
 
 /** The journaled op, converted back from its JSON-safe wire shape into bigint-bearing fields. */
 function packedOpOf(row: InflightRow): PackedUserOperation {
@@ -113,10 +124,18 @@ export class RegistrationDriver {
       const priorFees: Fees = { maxFeePerGas: BigInt(last.maxFeePerGas), maxPriorityFeePerGas: BigInt(last.maxPriorityFeePerGas) }
       const atOrAboveFloor =
         priorFees.maxFeePerGas >= floor.maxFeePerGas && priorFees.maxPriorityFeePerGas >= floor.maxPriorityFeePerGas
+      // At/above the floor a plain rebroadcast suffices. Below it, replace — unless the bump is
+      // pinned at the gas cap and can't clear the node's ≥10% bar, in which case the existing (still
+      // best-available) tx just rides.
       if (atOrAboveFloor) {
         await this.l1.broadcast(last.rawTx).catch(() => undefined)
+        continue
+      }
+      const bumped = await this.bumpFees(priorFees)
+      if (isValidReplacement(bumped, priorFees)) {
+        await this.resend(row, bumped, row.status === "cancelling" ? "cancel" : "replacement")
       } else {
-        await this.resend(row, priorFees, row.status === "cancelling" ? "cancel" : "replacement")
+        await this.l1.broadcast(last.rawTx).catch(() => undefined)
       }
     }
   }
@@ -153,8 +172,9 @@ export class RegistrationDriver {
 
     // submitted / cancelling and still no code — did the cancel land on this nonce?
     if ((await this.minedReason(row)) === "cancel") return void (await this.store.close(row.id, "expired"))
-    if (row.status === "cancelling") return
+    if (row.status === "cancelling") return this.replaceIfStale(row, "cancel")
     if (this.now() >= row.driveUntil) return this.cancel(row)
+    return this.replaceIfStale(row, "replacement")
   }
 
   private async driveBundle(row: InflightRow): Promise<void> {
@@ -178,8 +198,9 @@ export class RegistrationDriver {
     if (outcome === "mined") return void (await this.store.close(row.id, "mined"))
     if (outcome === "failed") return void (await this.store.close(row.id, "failed"))
     if (outcome === "expired") return void (await this.store.close(row.id, "expired"))
-    if (row.status === "cancelling") return
+    if (row.status === "cancelling") return this.replaceIfStale(row, "cancel")
     if (this.now() >= row.driveUntil) return this.cancel(row)
+    return this.replaceIfStale(row, "replacement")
   }
 
   private async driveNonceCancel(row: InflightRow): Promise<void> {
@@ -188,7 +209,8 @@ export class RegistrationDriver {
       // if the node rejects it as underpriced, the next tick bumps against this send.
       return this.submitCancelSend(row, await this.l1.currentFloor())
     }
-    if ((await this.minedReason(row)) !== null) await this.store.close(row.id, "expired")
+    if ((await this.minedReason(row)) !== null) return void (await this.store.close(row.id, "expired"))
+    return this.replaceIfStale(row, "cancel")
   }
 
   // ── submit / resend primitives (sign → journal the send → broadcast) ────────────────────────
@@ -241,11 +263,10 @@ export class RegistrationDriver {
     await this.l1.broadcast(signed.rawTx)
   }
 
-  /** Same-nonce resend used by boot reconciliation: replace the work/cancel send at a bumped fee. */
-  private async resend(row: InflightRow, priorFees: Fees, reason: "replacement" | "cancel"): Promise<void> {
+  /** Same-nonce re-sign at `fees` (already bumped by the caller): boot reconcile's floor-replace and the steady-state RBF share it. */
+  private async resend(row: InflightRow, fees: Fees, reason: "replacement" | "cancel"): Promise<void> {
     if (this.lease.lost) return
     const nonce = Number(row.l1Nonce)
-    const fees = await this.bumpFees(priorFees)
     const signed =
       reason === "cancel"
         ? await this.l1.signCancel(nonce, fees)
@@ -259,6 +280,23 @@ export class RegistrationDriver {
     })
     if (!journaled || this.lease.lost) return
     await this.l1.broadcast(signed.rawTx)
+  }
+
+  /**
+   * A submitted work send or a pending cancel that hasn't mined within `replaceAfterSec` is re-priced
+   * at bumped fees (RBF): a base-fee spike would otherwise strand a work tx until `drive_until`, and a
+   * stuck cancel would wedge the shared EOA nonce for every later op. Throttled to one replacement per
+   * window (the fresh send resets it). At the gas cap the bump can't clear the node's ≥10% bar, so the
+   * pending tx just rides (boot reconcile rebroadcasts one that was dropped).
+   */
+  private async replaceIfStale(row: InflightRow, reason: "replacement" | "cancel"): Promise<void> {
+    if (this.lease.lost) return
+    const last = row.sendRecords.at(-1)
+    if (!last || last.rawTx === null) return
+    if (this.now() - last.sentAt < this.config.replaceAfterSec) return
+    const prior: Fees = { maxFeePerGas: BigInt(last.maxFeePerGas), maxPriorityFeePerGas: BigInt(last.maxPriorityFeePerGas) }
+    const bumped = await this.bumpFees(prior)
+    if (isValidReplacement(bumped, prior)) await this.resend(row, bumped, reason)
   }
 
   // ── terminal classification + fee helpers ───────────────────────────────────────────────────
@@ -287,14 +325,15 @@ export class RegistrationDriver {
     return last ? { maxFeePerGas: BigInt(last.maxFeePerGas), maxPriorityFeePerGas: BigInt(last.maxPriorityFeePerGas) } : null
   }
 
-  /** `max(currentFloor, prior × (1 + bumpPct))` on both fields — bump vs the prior pending tx or the node rejects it. */
+  /** `max(currentFloor, prior × (1 + bumpPct))` on both fields, clamped at the gas caps — bump vs the prior pending tx or the node rejects it. */
   private async bumpFees(prior: Fees | null): Promise<Fees> {
     const floor = await this.l1.currentFloor()
     if (!prior) return floor
     const bump = (v: bigint): bigint => (v * BigInt(100 + this.config.bumpPct)) / 100n
+    const clamp = (v: bigint, cap: bigint): bigint => (v > cap ? cap : v)
     return {
-      maxFeePerGas: maxBig(floor.maxFeePerGas, bump(prior.maxFeePerGas)),
-      maxPriorityFeePerGas: maxBig(floor.maxPriorityFeePerGas, bump(prior.maxPriorityFeePerGas)),
+      maxFeePerGas: clamp(maxBig(floor.maxFeePerGas, bump(prior.maxFeePerGas)), this.config.feeCaps.maxFeePerGas),
+      maxPriorityFeePerGas: clamp(maxBig(floor.maxPriorityFeePerGas, bump(prior.maxPriorityFeePerGas)), this.config.feeCaps.maxPriorityFeePerGas),
     }
   }
 
