@@ -317,20 +317,25 @@ export default function OnboardingScreen() {
         // "@<tag>" as account name: no passkey is created on login, but the
         // stored name is what a future signing-key rotation labels its
         // replacement passkey with.
+        let matchedKind: "canonical" | "frozen" = "canonical"
         const account = await createAccount(
           true,
           AUTH_TYPE.WEB_AUTHN,
           () => {},
           `@${acct.usertag}`,
           acct.credentialId,
+          { onGenerationMatched: (kind) => (matchedKind = kind) },
         )
         if (!account) throw new Error("Could not log in to this account")
 
-        // The MSK Keychain slot is single + device-local: a credential created
-        // under an older, since-overwritten MSK derives a different address.
-        // Block rather than landing the user in the wrong account.
         const l2Address = account.getAddress().toString()
-        if (acct.l2Address && l2Address.toLowerCase() !== acct.l2Address) {
+        // The MSK Keychain slot is single + device-local: a credential created
+        // under an older, since-overwritten MSK derives a different address —
+        // block rather than land in the wrong account. A FROZEN restore is the
+        // one expected mismatch (the stored address is v4-class, the new account
+        // is v5), so skip the equality there; the recovery selector already
+        // proved the key opens the stored v4 account.
+        if (matchedKind !== "frozen" && acct.l2Address && l2Address.toLowerCase() !== acct.l2Address) {
           throw new Error("Couldn't log in to this account on this device")
         }
 
