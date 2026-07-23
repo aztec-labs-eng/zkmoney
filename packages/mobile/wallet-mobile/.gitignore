@@ -44,3 +44,5 @@ ios/grumpkin-v1.local
 
 # Build artifacts
 build/
+# SwiftPM index build (SourceKit)
+modules/native-ui/.build/

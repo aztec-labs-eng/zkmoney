@@ -8,7 +8,8 @@ class MigrationPromptViewModel: ObservableObject {
     /// Mirrors the MigrationFlowPhase union pushed from React (+ "idle"):
     /// idle | discovering | exiting | withdrawing | awaitingExecution | reclaiming | done
     /// | failed | addressUpdatePrompt | updatingAddress | addressUpdatePending
-    /// (the post-migration resolver re-point: explainer → signing → retry affordance).
+    /// (the pre-exit resolver re-point: explainer → signing → retry affordance; the exit's SIPA
+    /// recipients bind to the registry record, so it runs before funds move).
     ///
     /// A phase missing from `isInFlight` falls through to the START prompt — "Move your funds to
     /// the new network" shown to someone whose migration is already running. Add new phases to

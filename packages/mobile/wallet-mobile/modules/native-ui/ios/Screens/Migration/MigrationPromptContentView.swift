@@ -31,15 +31,15 @@ struct MigrationPromptContentView: View {
                         )
                     case "addressUpdatePrompt":
                         stateCard(
-                            title: "One more step: update your address",
-                            body: "Your funds are on the new network. Sign once with your passkey to point your address at it, so payments keep reaching you.",
+                            title: "First, secure your new address",
+                            body: "Before your funds move, sign once with your passkey to bind your address to the new network. This makes sure everything you move is delivered to you — then the transfer begins.",
                             primary: ("Continue", onRetry),
                             secondary: ("Not now", onDismiss)
                         )
                     case "addressUpdatePending":
                         stateCard(
                             title: "Finish updating your address",
-                            body: "Your funds moved, but your address still points at the old network. Confirm to finish so payments reach you.",
+                            body: "Your address still points at the old network. Confirm with your passkey so funds and payments reach you on the new one.",
                             primary: ("Update address", onRetry),
                             secondary: ("Not now", onDismiss)
                         )

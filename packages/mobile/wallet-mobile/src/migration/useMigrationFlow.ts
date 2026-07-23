@@ -10,10 +10,11 @@ import { createContext, useContext } from "react"
 import type { MigrationPhase } from "@obsidion/front-core"
 
 /**
- * The migration phase, plus provider-local sub-states for the post-`done` registry
- * address-update that rides the same overlay: `addressUpdatePrompt` (explainer before the passkey
- * signature), `updatingAddress` (in-flight, prompting the passkey) and `addressUpdatePending`
- * (the update failed/was dismissed — the affordance shows Retry).
+ * The migration phase, plus provider-local sub-states for the registry address-update that rides
+ * the same overlay and runs BEFORE the fund machine (the exit's SIPA recipients bind to the
+ * record's l2Address): `addressUpdatePrompt` (explainer before the passkey signature),
+ * `updatingAddress` (in-flight, prompting the passkey) and `addressUpdatePending` (the update
+ * failed/was dismissed — the affordance shows Retry).
  */
 export type MigrationFlowPhase =
   | MigrationPhase
