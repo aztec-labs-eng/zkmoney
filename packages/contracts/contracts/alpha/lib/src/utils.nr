@@ -13,7 +13,7 @@ use aztec::{
         constants::{DOM_SEP__TX_NULLIFIER, DOM_SEP__SIGNATURE_PAYLOAD},
         hash::poseidon2_hash_with_separator,
         address::AztecAddress,
-        public_keys::{OvpkM, PublicKeys, TpkM},
+        public_keys::{PublicKeys, hash_public_key},
         traits::{Hash, ToField},
     },
 };
@@ -49,7 +49,7 @@ pub fn push_tx_nullifier_if_cancellable(context: &mut PrivateContext, cancellabl
             [tx_nonce],
             DOM_SEP__TX_NULLIFIER,
         );
-        context.push_nullifier(tx_nullifier);
+        context.push_nullifier_unsafe(tx_nullifier);
     }
 }
 
@@ -124,11 +124,17 @@ pub fn verify_master_key_ownership(
     let ovpk_m_point = fixed_base_scalar_mul(EmbeddedCurveScalar { hi: ovsk_m_hi, lo: ovsk_m_lo });
     let tpk_m_point = fixed_base_scalar_mul(EmbeddedCurveScalar { hi: tsk_m_hi, lo: tsk_m_lo });
 
+    // v5 PublicKeys exposes hashes for every master key except ivpk_m (a point).
+    // Deriving ovpk_m/tpk_m points from the provided secrets and hashing them
+    // preserves the ownership proof: only the true secret holder reproduces the
+    // hashes committed by the on-chain address.
     let public_keys = PublicKeys {
-        npk_m: oracle_keys.npk_m,
+        npk_m_hash: oracle_keys.npk_m_hash,
         ivpk_m: oracle_keys.ivpk_m,
-        ovpk_m: OvpkM { inner: ovpk_m_point.into() },
-        tpk_m: TpkM { inner: tpk_m_point.into() },
+        ovpk_m_hash: hash_public_key(ovpk_m_point),
+        tpk_m_hash: hash_public_key(tpk_m_point),
+        mspk_m_hash: oracle_keys.mspk_m_hash,
+        fbpk_m_hash: oracle_keys.fbpk_m_hash,
     };
 
     let computed_address = AztecAddress::compute(public_keys, partial_address);

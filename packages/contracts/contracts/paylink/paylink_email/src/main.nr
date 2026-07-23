@@ -4,8 +4,7 @@ use aztec::macros::aztec;
 pub contract PaylinkEmail {
     use aztec::{
         macros::{functions::{external, initializer}, storage::storage},
-        messages::message_delivery::MessageDelivery,
-        oracle::notes::set_sender_for_tags,
+        messages::delivery::MessageDelivery,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
@@ -14,17 +13,17 @@ pub contract PaylinkEmail {
     // Recursive proof constants (matching obsidion_fpc).
     // VKEY_SIZE stays 115 after the ULT-79 circuit change (measured: VK length unchanged).
     global VKEY_SIZE: u32 = 115;
-    global PROOF_SIZE: u32 = 500;
+    global PROOF_SIZE: u32 = 458;
     global HONK_IDENTIFIER: u32 = 6;
 
     use std::verify_proof_with_type;
 
+    use aztec::public_checks::privately_check_timestamp;
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
         execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
-    use public_checks::utils::privately_check_timestamp;
 
     #[storage]
     struct Storage<Context> {
@@ -61,12 +60,10 @@ pub contract PaylinkEmail {
             token_address,
         };
 
-        unsafe {
-            set_sender_for_tags(self.address);
-        }
-
+        // Constrained on-chain delivery tagged by the paylink contract itself, so anyone
+        // holding the link can discover the note without registering the depositor as a sender.
         self.storage.paylink_email_note.initialize(paylink_email_note).deliver(
-            MessageDelivery.ONCHAIN_CONSTRAINED,
+            MessageDelivery::onchain_constrained().with_sender(self.address),
         );
 
         transfer(sender, self.address, amount, token_address, self.context);
