@@ -91,8 +91,10 @@ export interface BootedRuntime {
   l1Recipient: string
 }
 
-/** Resolve the frozen deployment's enclave URL from its band's oxide manifest. */
-async function fetchFrozenEnclaveUrl(deps: DeviceV4ProverDeps): Promise<string> {
+/** Resolve the frozen deployment's enclave URL + L2 token from its band's oxide manifest. */
+async function fetchFrozenOxidePins(
+  deps: DeviceV4ProverDeps,
+): Promise<{ enclaveUrl: string; l2Token?: string }> {
   let manifestUrl = deps.frozenManifestUrl
   if (!manifestUrl) {
     const registry = deps.frozen.services?.addressRegistry
@@ -106,7 +108,7 @@ async function fetchFrozenEnclaveUrl(deps: DeviceV4ProverDeps): Promise<string> 
   if (!res.ok)
     throw new Error(`v4 exit: frozen oxide manifest fetch failed (${res.status}) at ${url}`)
   const manifest = (await res.json()) as {
-    versions?: Record<string, { current?: { enclaveUrl?: string; gitSha?: string } }>
+    versions?: Record<string, { current?: { enclaveUrl?: string; gitSha?: string; l2Token?: string } }>
   }
   const current = manifest.versions?.v4?.current
   const pinned = deps.frozen.expectedGitSha
@@ -118,7 +120,7 @@ async function fetchFrozenEnclaveUrl(deps: DeviceV4ProverDeps): Promise<string> 
   const enclaveUrl = current?.enclaveUrl
   if (!enclaveUrl)
     throw new Error("v4 exit: frozen oxide manifest has no versions.v4.current.enclaveUrl")
-  return deps.toDeviceUrl(enclaveUrl)
+  return { enclaveUrl: deps.toDeviceUrl(enclaveUrl), l2Token: current?.l2Token }
 }
 
 /**
@@ -143,17 +145,18 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     throw new Error("v4 exit: auth provider unavailable")
   }
 
-  const [{ simulator, prover }, enclaveUrl, paylinkDescriptors, depositCandidates] =
+  const [{ simulator, prover }, oxidePins, paylinkDescriptors, depositCandidates] =
     await Promise.all([
       // Unlocked: boot runs inside the caller's frozen lease, and re-acquiring would hang on the
       // first migration of a session, before any proof is built.
       Promise.resolve(bindGenerationToolchainUnlocked(deps.frozen.version)),
-      fetchFrozenEnclaveUrl(deps),
+      fetchFrozenOxidePins(deps),
       deps.getPaylinkDescriptors?.() ?? Promise.resolve([]),
       deps.getDepositCandidates?.() ?? Promise.resolve([]),
     ])
+  const { enclaveUrl, l2Token } = oxidePins
   console.log(
-    `[v4exit] toolchain bound (AMBIENT now v4); enclaveUrl=${enclaveUrl}; ` +
+    `[v4exit] toolchain bound (AMBIENT now v4); enclaveUrl=${enclaveUrl}; l2Token=${l2Token ?? "(registry)"}; ` +
       `${paylinkDescriptors.length} paylink escrow descriptor(s), ${depositCandidates.length} deposit candidate(s)`,
   )
 
@@ -174,6 +177,7 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     secretKey: secretKey.toString(),
     authProvider,
     enclaveUrl,
+    l2TokenAddress: l2Token,
     portalAddress: deps.frozen.portalAddress ?? "",
     exitSubsidyManager: deps.frozen.exitSubsidyManager,
     isTestAccount: deps.isTestAccount,

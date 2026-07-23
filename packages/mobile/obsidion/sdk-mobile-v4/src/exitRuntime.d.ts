@@ -141,6 +141,11 @@ export interface CreateV4ExitRuntimeArgs {
   authProvider: unknown
   /** Oxide manifest enclaveUrl for the frozen deployment. */
   enclaveUrl: string
+  /**
+   * The frozen band's L2 token (oxide manifest `l2Token`) — the authoritative
+   * assertedToken address. Absent → the frozen address registry is consulted.
+   */
+  l2TokenAddress?: string
   /** Frozen L1 portal address (0x, 20 bytes). */
   portalAddress: string
   isTestAccount: boolean

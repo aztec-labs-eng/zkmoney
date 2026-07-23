@@ -20,7 +20,7 @@
 import { createLogger } from "@aztec/foundation/log"
 import { makeFetch } from "@aztec/foundation/json-rpc/client"
 import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -352,11 +352,22 @@ export async function createV4ExitRuntime(args) {
   console.log(`[v4exit] account ${account.getAddress().toString()}`)
   const resolveSpendMetadata = await account.makeSpendMetadataResolver()
 
-  console.log("[v4exit] resolving assertedToken from the frozen registry…")
-  const tokenAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
-  console.log(`[v4exit] assertedToken address: ${tokenAddress ? tokenAddress.toString() : "MISSING"}`)
+  // The frozen manifest's l2Token is the authoritative v4 token address; the
+  // frozen address registry is the fallback (its mainnet slot may be unfilled).
+  let tokenAddress = args.l2TokenAddress ? AztecAddress.fromString(args.l2TokenAddress) : undefined
+  let tokenSource = "manifest"
   if (!tokenAddress) {
-    throw new Error("v4 exit: frozen address registry has no assertedToken address")
+    console.log("[v4exit] no manifest l2Token — resolving assertedToken from the frozen registry…")
+    tokenAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    tokenSource = "registry"
+  }
+  console.log(
+    `[v4exit] assertedToken address: ${tokenAddress ? tokenAddress.toString() : "MISSING"} (${tokenSource})`,
+  )
+  if (!tokenAddress) {
+    throw new Error(
+      "v4 exit: no assertedToken address (manifest l2Token absent and frozen address registry empty)",
+    )
   }
   const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
   console.log(`[v4exit] token artifact loaded (${tokenArtifact?.name})`)
