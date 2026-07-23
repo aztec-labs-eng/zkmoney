@@ -1,0 +1,146 @@
+# Publishes the committed address registry to the prod S3 store (addresses.zk.money). No contract
+# deploys — it merges one version block (+ optionally the top-level l1Addresses) from the dispatched
+# branch's deployed-contracts.json into the object latest.json currently points at, uploads it as an
+# immutable addresses/<version>.json, then flips latest.json. Gated by the `production` GH
+# environment (required reviewers).
+
+name: Publish address registry (prod)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description:
+          "Version block to publish (e.g. 0.0.3) — must exist in deployed-contracts.json on this
+          branch"
+        required: true
+        type: string
+      include_l1_addresses:
+        description: "Also publish the top-level l1Addresses block from the file"
+        required: false
+        type: boolean
+        default: false
+      overwrite:
+        description:
+          "Allow replacing an existing addresses/<version>.json (immutable-cached; triggers a
+          CloudFront invalidation)"
+        required: false
+        type: boolean
+        default: false
+      dry_run:
+        description: "Print the object diff only — no S3 writes"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: publish-address-registry-prod
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-west-2
+  REGISTRY_FILE: packages/backend/address-registry/deployed-contracts.json
+  S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET_PROD }}
+  DISTRIBUTION_ID: ${{ vars.OBSIDION_REGISTRY_DISTRIBUTION_ID_PROD }}
+
+jobs:
+  publish:
+    name: Publish to prod
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate inputs
+        run: |
+          set -euo pipefail
+          v="${{ inputs.version }}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version '$v' is not X.Y.Z"; exit 1; }
+          jq -e --arg v "$v" 'has($v) and (.[$v] | type == "object" and length > 0)' "$REGISTRY_FILE" >/dev/null \
+            || { echo "::error::no non-empty '$v' block in $REGISTRY_FILE on this ref"; exit 1; }
+          if [ "${{ inputs.include_l1_addresses }}" = "true" ]; then
+            jq -e '.l1Addresses | type == "object" and length > 0' "$REGISTRY_FILE" >/dev/null \
+              || { echo "::error::include_l1_addresses set but no l1Addresses block in $REGISTRY_FILE"; exit 1; }
+          fi
+          # Fail closed: the repo-level OBSIDION_REGISTRY_BUCKET is the staging bucket — this
+          # workflow only ever writes to the explicitly prod-named variable.
+          [ -n "$S3_BUCKET" ] || { echo "::error::OBSIDION_REGISTRY_BUCKET_PROD variable is not set"; exit 1; }
+          if [ "${{ inputs.overwrite }}" = "true" ] && [ -z "$DISTRIBUTION_ID" ]; then
+            echo "::error::overwrite=true needs OBSIDION_REGISTRY_DISTRIBUTION_ID_PROD (terraform output address_registry_distribution_id)"
+            exit 1
+          fi
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Build the object to publish
+        run: |
+          set -euo pipefail
+          v="${{ inputs.version }}"
+          # Base = the object latest.json currently points at, so already-published versions stay
+          # byte-identical; only the $v block (+ optionally l1Addresses) comes from this ref's file.
+          base=/tmp/base.json
+          if aws s3 cp "s3://${S3_BUCKET}/addresses/latest.json" /tmp/latest-current.json 2>/dev/null; then
+            cur=$(jq -r .version /tmp/latest-current.json)
+            aws s3 cp "s3://${S3_BUCKET}/addresses/${cur}.json" "$base"
+            echo "Base: addresses/${cur}.json"
+          else
+            echo '{}' > "$base"
+            echo "No latest.json in the bucket — starting from {}"
+          fi
+          filter='.[0] + { ($v): .[1][$v] }'
+          if [ "${{ inputs.include_l1_addresses }}" = "true" ]; then
+            filter="$filter + { l1Addresses: .[1].l1Addresses }"
+          fi
+          jq -S -s --arg v "$v" "$filter" "$base" "$REGISTRY_FILE" > /tmp/publish.json
+          echo "Diff vs base:"
+          diff <(jq -S . "$base") /tmp/publish.json || true
+
+      - name: Publish
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          v="${{ inputs.version }}"
+          key="addresses/${v}.json"
+          state=new
+          if aws s3api head-object --bucket "$S3_BUCKET" --key "$key" >/dev/null 2>&1; then
+            aws s3 cp "s3://${S3_BUCKET}/${key}" /tmp/existing.json
+            if diff -q <(jq -S . /tmp/existing.json) /tmp/publish.json >/dev/null; then
+              state=identical
+              echo "${key} already matches — skipping version-object upload"
+            elif [ "${{ inputs.overwrite }}" = "true" ]; then
+              state=overwrite
+            else
+              echo "::error::${key} already exists with different content (cached immutable). Re-run with overwrite=true."
+              exit 1
+            fi
+          fi
+          if [ "$state" != "identical" ]; then
+            aws s3 cp /tmp/publish.json "s3://${S3_BUCKET}/${key}" \
+              --content-type application/json \
+              --cache-control "public,max-age=31536000,immutable"
+          fi
+          if [ "$state" = "overwrite" ]; then
+            aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/${key}"
+          fi
+          jq -n --arg v "$v" '{ version: $v }' > /tmp/latest.json
+          aws s3 cp /tmp/latest.json "s3://${S3_BUCKET}/addresses/latest.json" \
+            --content-type application/json \
+            --cache-control "public,max-age=60"
+
+      - name: Verify
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          v="${{ inputs.version }}"
+          aws s3 cp "s3://${S3_BUCKET}/addresses/latest.json" - | jq -e --arg v "$v" '.version == $v' >/dev/null
+          aws s3 cp "s3://${S3_BUCKET}/addresses/${v}.json" - | jq -e --arg v "$v" 'has($v)' >/dev/null
+          echo "latest.json → ${v}; addresses/${v}.json contains the ${v} block"
