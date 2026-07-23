@@ -522,7 +522,7 @@
 				);
 				INFOPLIST_FILE = walletmobile/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = zk.money;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.4;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -562,7 +562,7 @@
 				DEVELOPMENT_TEAM = YL5MS3Z639;
 				INFOPLIST_FILE = walletmobile/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = zk.money;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.4;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

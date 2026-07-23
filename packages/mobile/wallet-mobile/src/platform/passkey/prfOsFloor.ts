@@ -1,17 +1,23 @@
 import { Platform } from "react-native"
 
 /**
- * Minimum iOS **major** version for WebAuthn PRF on the platform authenticator.
+ * Minimum iOS version for WebAuthn PRF on the platform authenticator.
  *
  * Below iOS 18, `create`/`get` still SUCCEED but return **no PRF** (the
  * extension is unsupported) — so the wallet can't derive its MSK, and a passkey
- * would already exist with no client-side way to delete it (an orphan). We
- * therefore gate *before* creating/recovering rather than discovering it after.
+ * would already exist with no client-side way to delete it (an orphan). On iOS
+ * 18.0–18.3 PRF is present but its output can diverge (the same passkey can
+ * yield different PRF outputs), which would derive a wrong MSK. 18.4 is the
+ * first safe version, so the floor is `major.minor`. The app's deployment
+ * target is also 18.4; this runtime gate is the backstop for builds installed
+ * outside the store floor, and we gate *before* creating/recovering rather
+ * than discovering the problem after.
  *
  * (The security-key path has a separate, higher floor — iOS 26.4 — enforced
  * natively in the react-native-passkey patch.)
  */
 export const MIN_IOS_MAJOR_FOR_PRF = 18
+export const MIN_IOS_MINOR_FOR_PRF = 4
 
 /** iOS major version, or `undefined` when not iOS / unparseable. */
 export function iosMajorVersion(): number | undefined {
@@ -21,25 +27,25 @@ export function iosMajorVersion(): number | undefined {
 }
 
 /**
- * Whether the platform authenticator can do WebAuthn PRF (iOS >= 18). An unknown
- * version returns `true` (don't block on a parse failure — the absent-PRF check
- * downstream is the backstop). Use this for a proactive onboarding gate.
+ * Whether the platform authenticator can do reliable WebAuthn PRF (iOS >= 18.4).
+ * An unknown version returns `true` (don't block on a parse failure — the
+ * absent-PRF check downstream is the backstop). Use this for a proactive
+ * onboarding gate.
  */
 export function isPlatformPrfSupported(): boolean {
-  const major = iosMajorVersion()
-  return major === undefined || major >= MIN_IOS_MAJOR_FOR_PRF
+  return iosVersionAtLeast(MIN_IOS_MAJOR_FOR_PRF, MIN_IOS_MINOR_FOR_PRF)
 }
 
 /** Throw a clear, user-facing error when the OS is below the PRF floor. */
 export function assertPlatformPrfSupported(): void {
-  const major = iosMajorVersion()
-  if (major !== undefined && major < MIN_IOS_MAJOR_FOR_PRF) {
-    throw new Error(
-      `iOS ${MIN_IOS_MAJOR_FOR_PRF} or later is required to create or recover a wallet — ` +
-        `this device runs iOS ${major}, where WebAuthn PRF (the wallet's key derivation) is ` +
-        `unavailable. Please update iOS and try again.`,
-    )
-  }
+  if (isPlatformPrfSupported()) return
+  const v = iosVersion()
+  const actual = v ? `${v.major}.${v.minor}` : "unknown"
+  throw new Error(
+    `iOS ${MIN_IOS_MAJOR_FOR_PRF}.${MIN_IOS_MINOR_FOR_PRF} or later is required to create or recover ` +
+      `a wallet — this device runs iOS ${actual}, where WebAuthn PRF (the wallet's key derivation) is ` +
+      `unavailable or unreliable. Please update iOS and try again.`,
+  )
 }
 
 /**

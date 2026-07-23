@@ -15,7 +15,7 @@ Before starting, ensure you have the following installed:
 **Required:**
 
 - **macOS** (Apple Silicon or Intel) _Intel Mac not tested_
-- **Xcode 15+** (with iOS 15.1+ SDK) _(Xcode 26+ recommended; the Podfile includes 26-specific compatibility)_
+- **Xcode 16.3+** (with iOS 18.4+ SDK) _(Xcode 26+ recommended; the Podfile includes 26-specific compatibility)_
 - **Node.js >= 20.10.0** and **pnpm 9.14.4**
 - **Rust 1.89.0** (for native modules and CRS download)
 - **CocoaPods** (for iOS dependencies)
@@ -226,7 +226,7 @@ The CRS files must be manually added to Xcode so they're bundled with the app:
 #### 7.3 Select Your Device
 
 - In Xcode's top toolbar, click the device selector (next to "walletmobile")
-- Select your connected iPhone (must be running iOS 15.1+)
+- Select your connected iPhone (must be running iOS 18.4+)
 - If your device isn't listed, connect it via USB and trust your Mac
 
 #### 7.4 Configure Signing & Capabilities
@@ -245,7 +245,7 @@ The CRS files must be manually added to Xcode so they're bundled with the app:
 1. Select the **`walletmobile`** target
 2. Go to **"Build Settings"** tab
 3. Search for "iOS Deployment Target"
-4. Verify it's set to **iOS 15.1** (should already be configured)
+4. Verify it's set to **iOS 18.4** (should already be configured)
 
 #### 7.6 Choose Build Configuration (Debug vs Release)
 
@@ -351,7 +351,7 @@ Once the app launches on your device:
 **App crashes on launch**
 
 - Check Xcode console for native module errors
-- Verify iOS deployment target is 15.1+ (not 16.0+)
+- Verify iOS deployment target is 18.4+
 - Try clearing derived data: `rm -rf ~/Library/Developer/Xcode/DerivedData`
 
 **PXE initialization fails**

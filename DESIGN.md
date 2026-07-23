@@ -37,7 +37,7 @@ rotation) or expensive (CCIP-Read stealth address generation, fee-payer rate lim
 - **Not a custodian.** No backend has user signing keys. Every backend can refuse or delay service;
   none can move funds.
 - **Not a chain.** Aztec is the rollup. This repo wraps it.
-- **Not Android.** iOS only today (15.1+, ARM64).
+- **Not Android.** iOS only today (18.4+, ARM64). The 18.4 floor exists because the wallet derives its MSK from WebAuthn PRF: PRF is absent below iOS 18 and its output can diverge on 18.0-18.3, so affected devices must not be able to install the app. A runtime gate (`wallet-mobile/src/platform/passkey/prfOsFloor.ts`) enforces the same floor before any passkey create/recover as a backstop.
 
 ### Major moving parts
 
