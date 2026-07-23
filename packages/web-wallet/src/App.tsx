@@ -1,5 +1,6 @@
 import {
-  ObsidionAppProvider,
+  AccountProvider,
+  AssetProvider,
   ObsidionCoreProvider,
   createOxideTeeSignerSource,
   useContractServiceContext,
@@ -54,13 +55,13 @@ const teeSignerSource = createOxideTeeSignerSource({
 const assetOptions = { teeSignerSource }
 
 /**
- * PXE + provider gate for EVERY app surface. Shows the boot splash until the
- * PXE is up AND the contract service exists, then mounts ObsidionAppProvider
- * (Account / Asset / PaylinkRegistry) — so onboarding, paylink and wallet
- * screens all drive the SAME front-core hooks (useAccount, usePaylink,
- * PaylinkService) as mobile instead of a web-only gateway.
+ * PXE boot gate + AccountProvider for every surface. Waits for the PXE and the
+ * contract service, then mounts AccountProvider so onboarding, paylink and
+ * wallet screens all drive the SAME front-core hooks as mobile (useAccount,
+ * usePaylink, PaylinkService). The asset layer is deliberately NOT here — see
+ * AssetGate.
  */
-function AppProviders() {
+function AccountGate() {
   const { bootStatus, bootError } = usePxeBoot()
   const { contractService } = useContractServiceContext()
 
@@ -72,13 +73,24 @@ function AppProviders() {
     )
   if (bootStatus === "booting" || !contractService) return <BootSplash />
   return (
-    <ObsidionAppProvider
-      registryUrl={config.registryUrl}
-      useAuthenticator={useAuthenticator}
-      assetOptions={assetOptions}
-    >
+    <AccountProvider useAuthenticator={useAuthenticator}>
       <Outlet />
-    </ObsidionAppProvider>
+    </AccountProvider>
+  )
+}
+
+/**
+ * The asset layer (token service, balances, TEE-signer connect) — mounted only
+ * around the wallet + paylink surfaces that consume it. Onboarding stays out of
+ * it on purpose: running `useAsset`'s PXE work (token registration, balance
+ * sync, TEE connect) alongside the sponsored account-setup tx starves it on the
+ * single-threaded browser PXE, which hangs onboarding on slower machines.
+ */
+function AssetGate() {
+  return (
+    <AssetProvider assetOptions={assetOptions}>
+      <Outlet />
+    </AssetProvider>
   )
 }
 
@@ -105,21 +117,25 @@ export function App() {
         <BrowserRouter>
           <Routes>
             <Route element={<AppShell />}>
-              {/* All surfaces mount under the app providers (PXE-gated). */}
-              <Route element={<AppProviders />}>
-                {/* Wallet surface additionally requires a claimed identity. */}
-                <Route element={<WalletGate />}>
-                  <Route element={<TabLayout />}>
-                    <Route index element={<HomeScreen />} />
-                    <Route path="activity" element={<ActivityScreen />} />
-                  </Route>
-                  <Route path="links/new" element={<NewLinkScreen />} />
-                  <Route path="receive" element={<ReceiveScreen />} />
-                </Route>
-                {/* Onboarding + link view are identity-free but still use the hooks. */}
+              {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
+              <Route element={<AccountGate />}>
+                {/* Onboarding needs only useAccount — kept out of the asset layer. */}
                 <Route path="claim/:handle?" element={<OnboardingScreen />} />
                 <Route path="enter" element={<EnterAppScreen />} />
-                <Route path="link" element={<LinkViewScreen />} />
+                {/* Wallet + paylink surfaces additionally mount the asset layer. */}
+                <Route element={<AssetGate />}>
+                  {/* Wallet surface additionally requires a claimed identity. */}
+                  <Route element={<WalletGate />}>
+                    <Route element={<TabLayout />}>
+                      <Route index element={<HomeScreen />} />
+                      <Route path="activity" element={<ActivityScreen />} />
+                    </Route>
+                    <Route path="links/new" element={<NewLinkScreen />} />
+                    <Route path="receive" element={<ReceiveScreen />} />
+                  </Route>
+                  {/* Link view is identity-free but needs the asset layer to claim. */}
+                  <Route path="link" element={<LinkViewScreen />} />
+                </Route>
               </Route>
             </Route>
           </Routes>
