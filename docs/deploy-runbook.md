@@ -20,13 +20,25 @@ The deploy writes its addresses into **one** file —
 file: run the job, hand the file back, and we seed the addresses into SSM and roll the services.
 Nothing here needs AWS access.
 
-## Setup (from a fresh clone)
+## Setup
 
 **Prerequisites:** Node ≥ 20.10, pnpm 9.14.4 (`corepack enable`), and the Aztec toolchain (below).
+
+**Fresh clone:**
 
 ```sh
 git clone --recurse-submodules -b v5-mainnet <repo-url> && cd obsidion-wallet   # branch matters: the launch ships from v5-mainnet, NOT the default branch
 pnpm i                            # installs deps AND inits the vendor/oxide submodule (prepare hook)
+```
+
+**Already have the repo** (e.g. the v4-launch clone) — same result via checkout:
+
+```sh
+git fetch origin
+git checkout v5-mainnet                    # branch matters: the launch ships from v5-mainnet
+git pull                                   # no-op on first checkout; updates the branch later
+git submodule update --init vendor/oxide   # the branch switch moves the vendored oxide pin — do NOT skip
+pnpm i                                     # re-resolves deps for this branch — do NOT skip
 ```
 
 The L2 deploy **compiles Noir contracts**, so it needs the Aztec toolchain pinned to the SDK
@@ -43,12 +55,18 @@ Only the Part 2 ops scripts (§2.4 verify / §2.5 top-up) need more — they imp
 **Foundry** (`forge`), then:
 
 ```sh
-git submodule update --init vendor/oxide  # sync the vendored oxide to this branch's pinned commit
-node scripts/build-oxide-tee.mjs          # builds @oxide/l1-contracts (yarn install + forge build inside vendor/oxide; ~1-2 min cold, later runs skip finished steps)
+node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn install + forge build inside vendor/oxide; ~1-2 min cold, later runs skip finished steps)
 ```
 
-Re-run both after any branch switch or pull that moves the submodule pin. The L2 deploy never
-touches any of this.
+If this clone ever built the vendored contracts on another branch (the v4 launch did), clear the
+stale build state first — the build skips steps whose outputs exist, and outputs from another oxide
+pin are wrong, not reusable:
+
+```sh
+rm -rf vendor/oxide/l1-contracts/node_modules vendor/oxide/l1-contracts/out
+```
+
+The L2 deploy never touches any of this.
 
 **Order matters:** the generated artifacts are gitignored, and `pnpm build:backend` imports them —
 on a fresh clone it fails until `pnpm build-contracts` has run. See
