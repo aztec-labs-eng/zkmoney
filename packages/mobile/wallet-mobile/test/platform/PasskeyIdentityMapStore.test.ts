@@ -97,6 +97,30 @@ describe("PasskeyIdentityMapStore", () => {
     expect(await store.rebindUsertagToAddress("0xV5")).toBeNull()
   })
 
+  it("rebind keyed by credentialId picks the caller's own entry, not the newest tagged one", async () => {
+    const backend = new FakeBackend()
+    const store = new PasskeyIdentityMapStore(backend)
+    await store.upsert("cred-alice", { usertag: "alice", l2Address: "0xA4" })
+    await store.upsert("cred-bob", { usertag: "bob", l2Address: "0xB4" }) // newest
+
+    expect(await store.rebindUsertagToAddress("0xA5", "cred-alice")).toBe("alice")
+
+    // Alice's entry moved; Bob's is untouched.
+    expect((await store.lookup("cred-alice"))?.l2Address).toBe("0xa5")
+    expect((await store.lookup("cred-bob"))?.l2Address).toBe("0xb4")
+  })
+
+  it("rebind falls back to the newest tagged entry when the credentialId entry has no usertag", async () => {
+    const backend = new FakeBackend()
+    const store = new PasskeyIdentityMapStore(backend)
+    // Tag claimed under a rotated credential; the active credential's entry is tag-less.
+    await store.upsert("cred-root", { usertag: "alice", l2Address: "0xV4" })
+    await store.upsert("cred-rotated", { l2Address: "0xV4", isMskRoot: false })
+
+    expect(await store.rebindUsertagToAddress("0xV5", "cred-rotated")).toBe("alice")
+    expect((await store.lookup("cred-root"))?.l2Address).toBe("0xv5")
+  })
+
   it("preserves prfSlot/prfAaguid/isMskRoot when a later breadcrumb upsert omits them (R11)", async () => {
     // This is the load-bearing case: the slot is written at account creation,
     // and a later tag-claim breadcrumb (usertag/l2Address/pubkey, NO slot) must

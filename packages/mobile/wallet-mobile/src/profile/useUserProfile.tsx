@@ -8,7 +8,7 @@ import {
   useState,
 } from "react"
 import Constants from "expo-constants"
-import { useAccountContext } from "@obsidion/front-core"
+import { AccountStorage, useAccountContext } from "@obsidion/front-core"
 import { DEMO_SECURITY_LEVEL_DEFAULT, PROFILE_REFERRAL } from "../config"
 import { computeSecurityLevel } from "./computeSecurityLevel"
 import {
@@ -100,12 +100,15 @@ export function UserProfileProvider({ children, securityLevelOverride }: UserPro
         l2Address,
         storage,
         // Direct reverse-lookup, else recover a migrated account: the same passkey now backs a new
-        // L2 address, so rebind the user's (constant) tag to this address and return it.
+        // L2 address, so rebind the user's (constant) tag to this address and return it. The
+        // active credentialId pins the rebind to this account's own entry.
         keychainTagResolver: async (addr) => {
           const map = PasskeyIdentityMapStore.get()
-          return (
-            (await map.findByL2Address(addr))?.usertag ?? (await map.rebindUsertagToAddress(addr))
-          )
+          const direct = await map.findByL2Address(addr)
+          if (direct?.usertag) return direct.usertag
+          const credentialId = (await AccountStorage.get().getWebAuthnDataForCurrentAccount())
+            ?.credentialId
+          return map.rebindUsertagToAddress(addr, credentialId)
         },
       })
     })()

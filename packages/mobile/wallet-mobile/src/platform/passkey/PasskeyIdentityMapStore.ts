@@ -174,13 +174,21 @@ export class PasskeyIdentityMapStore {
    * to `l2Address` (preserving its usertag) and return that usertag, so the tag stays constant and
    * resolves for the new account. Returns null when no tagged entry exists.
    *
-   * ponytail: picks the newest entry that carries a usertag — one tagged passkey identity per device
-   * (the map's own docs treat collisions as impractical). Key by the active credentialId if
-   * multi-account tagging ever lands.
+   * `credentialId` (the active passkey, unchanged by migration) selects the entry exactly, so
+   * another account's tag can never be adopted. Without it — or when that entry carries no usertag
+   * (e.g. the tag was claimed under a rotated credential) — falls back to the newest tagged entry,
+   * which assumes one tagged passkey identity per device.
    */
-  async rebindUsertagToAddress(l2Address: string): Promise<string | null> {
+  async rebindUsertagToAddress(l2Address: string, credentialId?: string): Promise<string | null> {
     const needle = l2Address.toLowerCase()
     const doc = await this.read()
+
+    const own = credentialId ? doc.entries[credentialId] : undefined
+    if (own?.usertag) {
+      if (own.l2Address !== needle) await this.upsert(credentialId!, { l2Address })
+      return own.usertag
+    }
+
     let best: {
       credentialId: string
       usertag: string
