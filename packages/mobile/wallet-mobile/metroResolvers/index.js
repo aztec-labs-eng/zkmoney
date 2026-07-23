@@ -41,6 +41,14 @@
  * pnpm.overrides at install time. Metro just needs to find the actual files.
  */
 const path = require("path")
+const {
+  resolveV4Generation,
+  resolveOxideCircuitJson,
+  resolveAccountsStubArtifact,
+  isV4Origin,
+  DEFAULT_V4_ROOT,
+  V4_REWRITE_SCOPES,
+} = require("./generationV4Resolver")
 // Debug flags (opt-in via env)
 const DEBUG = process.env.METRO_RESOLVER_DEBUG === "1"
 // Note: Node.js polyfills are now handled centrally in metro.config.js extraNodeModules
@@ -125,40 +133,159 @@ const createCustomResolver = (rawDefaultResolver) => {
       return defaultResolver(context, target, platform)
     }
 
-    // @aztec/accounts/dest/stub/{schnorr,ecdsa}/lazy.js does a relative
-    // dynamic import of ../../../artifacts/<Name>.json. With Metro's
-    // unstable_enablePackageExports + pnpm symlinks, the relative
-    // resolution can mis-anchor and Metro fails to find the .json on
-    // disk. Intercept the known stub-artifact basenames and resolve them
-    // to the .pnpm store directly.
-    const stubArtifactMatch = moduleName.match(
-      /(?:^|\/)(SimulatedSchnorrAccount|SimulatedEcdsaAccount|StubSchnorrAccount|StubEcdsaAccount)(?:\.json)?$/,
-    )
-    if (stubArtifactMatch) {
+    // The frozen v4 generation's @obsidion/l1-bridge barrel re-exports Node-only
+    // deploy + test-attestation CLIs (openssl/execSync, @oxide/end-to-end, node:*);
+    // evaluating them at load hits `Object.keys(...)` over metro's empty
+    // crypto/child_process mocks → boot crash. Stub them to empty. The live v5
+    // workspace has no l1-bridge, so this only fires for v4-generation origins.
+    if (
+      /[/\\]l1-bridge[/\\-]/.test(context.originModulePath || "") &&
+      /(^|\/)(deploy|testAttestation\/gen_test_attestation|testAttestation\/deploy_test_cert_manager)\.js$/.test(
+        moduleName,
+      )
+    ) {
+      return { type: "empty" }
+    }
+
+    // Generation-scoped resolution: @aztec/* imports whose ORIGIN is inside the
+    // v4 generation tree resolve into the v4 physical install — transitively,
+    // so v4's internal foundation/bb.js imports never leak onto the shared
+    // workspace forks. Must run before every shared @aztec rule.
+    const v4Resolution = resolveV4Generation(context, moduleName)
+    if (v4Resolution) return v4Resolution
+
+    // v4-origin scoped import the mini-resolver couldn't place (exotic exports shape,
+    // subpath it doesn't model): let Metro's default resolution try, but only accept a
+    // result INSIDE the v4 tree (nearest-node_modules walk-up from a v4 origin normally
+    // lands there). Anything landing on the shared/live tree is a generation cross-wire
+    // that surfaces later as the cryptic mega_vk_as_fields 4064-vs-4576 proving error —
+    // fail the bundle with the real story instead.
+    // Shadowed packages are exempt: their correct target is OUTSIDE the v4 tree (JSI forks,
+    // live proving-progress), so they must fall through to the shared rules below — and the
+    // v4 tree's own copies (upstream WASM bb/acvm/noirc) must never win by being "in-tree".
+    const V4_GUARD_EXEMPT = [
+      "@aztec/bb.js",
+      "@aztec/noir-acvm_js",
+      "@aztec/noir-noirc_abi",
+      "@obsidion/proving-progress",
+    ]
+    if (
+      isV4Origin(context.originModulePath) &&
+      V4_REWRITE_SCOPES.some((scope) => moduleName.startsWith(scope)) &&
+      !V4_GUARD_EXEMPT.some((pkg) => moduleName === pkg || moduleName.startsWith(pkg + "/"))
+    ) {
+      let fallback = null
+      try {
+        fallback = defaultResolver(context, moduleName, platform)
+      } catch {
+        // unresolvable everywhere — fail loud below with the cross-wire message
+      }
+      const inV4Tree =
+        fallback &&
+        fallback.filePath &&
+        fallback.filePath.startsWith(DEFAULT_V4_ROOT + path.sep)
+      if (inV4Tree) {
+        if (DEBUG) console.log(`[resolver:gen-v4] ${moduleName} -> ${fallback.filePath} (default, in-tree)`)
+        return fallback
+      }
+      throw new Error(
+        `[resolver:gen-v4] v4-origin import "${moduleName}" (from ${context.originModulePath}) does not ` +
+          `resolve inside the v4 tree${fallback && fallback.filePath ? ` (default resolution lands on ${fallback.filePath})` : ""}. ` +
+          `Refusing to fall back to the live v5 workspace — that cross-wire fails proving later with ` +
+          `"mega_vk_as_fields: expected 4064, got 4576". The v4 snapshot is likely missing or mid-rebuild: ` +
+          `rebuild it (packages/mobile/scripts/snapshot-v4.sh) and restart Metro with a clean cache.`,
+      )
+    }
+
+    // Force the WASM crypto packages to the native JSI forks for EVERY importer.
+    // The mobile pnpm.override only rewires the mobile workspace's own node_modules,
+    // so transitive importers pulled from the ROOT .pnpm store (e.g. @aztec/noir-noir_js
+    // → @aztec/noir-acvm_js) still resolve upstream WASM — whose nodejs entry runs
+    // `readFileSync(`${__dirname}/acvm_js_bg.wasm`)` at load and throws (no __dirname / no
+    // WASM in RN). Mobile is native-only, never WASM. v4-origin imports are
+    // shadowed inside generationV4Resolver before it routes everything else to
+    // the frozen v4 install.
+    const NATIVE_FORK_MAINS = {
+      "@aztec/noir-acvm_js": path.resolve(__dirname, "../../noir/acvm_rn_js/dest/index.js"),
+      "@aztec/noir-noirc_abi": path.resolve(__dirname, "../../noir/noirc_abi_rn/dest/index.js"),
+      "@aztec/bb.js": path.resolve(__dirname, "../../aztec/bb-rn.js/dest/index.js"),
+    }
+    for (const pkg of Object.keys(NATIVE_FORK_MAINS)) {
+      if (moduleName === pkg || moduleName.startsWith(pkg + "/")) {
+        return { type: "sourceFile", filePath: NATIVE_FORK_MAINS[pkg] }
+      }
+    }
+
+    // @aztec/accounts stub JSON (relative dynamic import from stub/lazy.js).
+    // Generation-aware: v4-origin pins to generations/v4 accounts (VK 4064);
+    // shared stack re-anchors / falls back to root .pnpm (see helper).
+    const stubArtifactResolution = resolveAccountsStubArtifact(context, moduleName)
+    if (stubArtifactResolution) return stubArtifactResolution
+
+    // Oxide refund-circuit JSON: default vendor/oxide. Only the frozen v4
+    // refund-proof artifact (generations/v4/.../refund-proof/) opts into the
+    // v4 snapshot circuits — see resolveOxideCircuitJson.
+    const oxideCircuitResolution = resolveOxideCircuitJson(context, moduleName)
+    if (oxideCircuitResolution) return oxideCircuitResolution
+
+    // @aztec/noir-contracts.js is absent from the mobile workspace, so Metro
+    // resolves it from the root pnpm store — which holds a stale 4.3.0 copy
+    // alongside v5. Its `dest/<Name>.js` does a relative
+    // `import '../artifacts/<c>.json'`, and the 4.3.0 artifacts lack the
+    // `function_locations` field the v5 loadContractArtifact schema requires
+    // (crashes on FeeJuice at boot). Force the v5 store copy so the relative
+    // artifact imports anchor on v5 JSON. Glob the store — the pnpm peer-suffix
+    // makes the exact dir name unpredictable (same approach as the stubs above).
+    if (moduleName === "@aztec/noir-contracts.js" || moduleName.startsWith("@aztec/noir-contracts.js/")) {
       const fs = require("fs")
-      const artifactName = stubArtifactMatch[1]
-      // Resolve against root .pnpm store. Find via glob — pnpm peer-suffix
-      // makes the exact dir name unpredictable.
       const pnpmRoot = path.resolve(__dirname, "../../../../node_modules/.pnpm")
       try {
-        const entries = fs.readdirSync(pnpmRoot)
-        const aztecAccountsDir = entries.find((e) =>
-          e.startsWith("@aztec+accounts@") && !e.includes("nightly") && !e.includes("rc."),
-        )
-        if (aztecAccountsDir) {
-          const candidate = path.join(
-            pnpmRoot,
-            aztecAccountsDir,
-            "node_modules/@aztec/accounts/artifacts",
-            `${artifactName}.json`,
-          )
+        // Matches both the stable pin (@5.0.0_peer-suffix) and nightly dirs; prefer
+        // stable when a stale nightly dir survives in the store.
+        const v5Dirs = fs.readdirSync(pnpmRoot).filter((e) => e.startsWith("@aztec+noir-contracts.js@5.0.0"))
+        const v5Dir = v5Dirs.find((e) => !e.includes("-nightly")) || v5Dirs[0]
+        if (v5Dir) {
+          const destDir = path.join(pnpmRoot, v5Dir, "node_modules/@aztec/noir-contracts.js/dest")
+          const sub =
+            moduleName === "@aztec/noir-contracts.js" ? "index" : moduleName.slice("@aztec/noir-contracts.js/".length)
+          const candidate = path.join(destDir, `${sub}.js`)
           if (fs.existsSync(candidate)) {
+            if (DEBUG) console.log(`[resolver:noir-contracts-v5] ${moduleName} -> ${candidate}`)
             return { type: "sourceFile", filePath: candidate }
           }
         }
       } catch {
         // Fall through to default resolver
       }
+    }
+
+    // @aztec/kv-store uses package `imports` maps (#msgpackr / #ordered-binary)
+    // that Metro doesn't honor for these `#` specifiers, so emulate the
+    // browser/react-native condition here.
+    if (moduleName === "#msgpackr") {
+      // kv-store's browser target: msgpackr's `./index-no-eval` export →
+      // dist/index-no-eval.cjs, a pre-bundled single-file eval-free build. RN
+      // has no eval, and the single file avoids the multi-file `index.js`
+      // circular-init crash (`class Packr extends Unpackr` sees undefined under
+      // Metro's evaluation order).
+      return defaultResolver(context, "msgpackr/index-no-eval", platform)
+    }
+    if (moduleName === "#ordered-binary") {
+      // Browser condition → kv-store's own RN-safe shim; anchor it off the
+      // importing module's kv-store package root.
+      const marker = "/@aztec/kv-store/"
+      const origin = context.originModulePath || ""
+      const idx = origin.indexOf(marker)
+      if (idx !== -1) {
+        const shim = path.join(
+          origin.slice(0, idx + marker.length - 1),
+          "dest/sqlite-opfs/internal/ordered-binary-browser.js",
+        )
+        if (require("fs").existsSync(shim)) {
+          return { type: "sourceFile", filePath: shim }
+        }
+      }
+      return defaultResolver(context, "ordered-binary", platform)
     }
 
     // Force @reown/appkit-* packages to use pre-built CommonJS instead of raw
@@ -328,6 +455,36 @@ const createCustomResolver = (rawDefaultResolver) => {
       }
     }
 
+    // `@zkpassport/poseidon2` (the email-paylink commitment hash) ships an ESM
+    // (`dist/esm/index.js`) and a CJS esbuild bundle (`dist/cjs/index.cjs`). With
+    // `unstable_enablePackageExports=true` + `conditionNames=["react-native",
+    // "browser","require"]`, Metro picks the CJS bundle, whose `__export`/
+    // `__toCommonJS` wrapper Metro's static graph can't see through — the inner
+    // `bn254/*` modules never bundle and `poseidon2Hash` is `undefined` at runtime
+    // ("undefined is not a function" on email paylink create; direct paylink hashes
+    // to 0n and never hits it). The ESM entry uses top-level `import`/`export from`
+    // Metro resolves statically — route the bare specifier there. Same class as
+    // `@hpke/dhkem-x25519` above.
+    if (moduleName === "@zkpassport/poseidon2") {
+      const fs = require("fs")
+      const candidates = [
+        path.resolve(
+          __dirname,
+          "../../node_modules/.pnpm/@zkpassport+poseidon2@0.6.2/node_modules/@zkpassport/poseidon2/dist/esm/index.js",
+        ),
+        path.resolve(
+          __dirname,
+          "../../../../node_modules/.pnpm/@zkpassport+poseidon2@0.6.2/node_modules/@zkpassport/poseidon2/dist/esm/index.js",
+        ),
+      ]
+      for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) {
+          if (DEBUG) console.log(`[resolver:zkpassport-poseidon2] ${moduleName} -> ${candidate}`)
+          return { type: "sourceFile", filePath: candidate }
+        }
+      }
+    }
+
     // `@hpke/core`'s `DhkemX25519HkdfSha256` requires WebCrypto X25519, which
     // Hermes lacks and react-native-quick-crypto does not implement. Redirect
     // module-name `@hpke/core` to a thin shim that re-exports the real package
@@ -438,6 +595,15 @@ const createCustomResolver = (rawDefaultResolver) => {
       const mockPath = path.resolve(__dirname, "../mocks/bb-prover-mock.js")
       if (DEBUG) console.log(`[resolver:bb-prover-mock] ${moduleName} -> ${mockPath}`)
       return { type: "sourceFile", filePath: mockPath }
+    }
+
+    // Expo 55 / RN 0.83: Metro async chunks from `import()` never get HMRClient.setup()
+    // ("Expected HMRClient.setup() call at startup"). `@aztec/pxe/client/lazy` loads
+    // protocol-contract JSON via dynamic import during PXE.create — rewrite to the
+    // statically-bundled entry so FeeJuice/etc. stay in the primary bundle.
+    if (moduleName === "@aztec/pxe/client/lazy") {
+      if (DEBUG) console.log(`[resolver:pxe-bundle] ${moduleName} -> @aztec/pxe/client/bundle`)
+      return defaultResolver(context, "@aztec/pxe/client/bundle", platform)
     }
 
     // stream/promises - used by @aztec/bb.js CRS code (never used on mobile)

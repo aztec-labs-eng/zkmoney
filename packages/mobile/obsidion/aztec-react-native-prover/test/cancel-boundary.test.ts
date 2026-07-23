@@ -84,11 +84,11 @@ class StandInBBRNProver {
     checkAbort()
     return this.jsi()
   }
-  async generateTailOutput() {
+  async generateResetTailOutput() {
     checkAbort()
     return this.jsi()
   }
-  async simulateTail() {
+  async simulateResetTail() {
     checkAbort()
     return this.jsi()
   }
@@ -161,8 +161,8 @@ const proverEntryPoints = [
   "simulateInner",
   "generateResetOutput",
   "simulateReset",
-  "generateTailOutput",
-  "simulateTail",
+  "generateResetTailOutput",
+  "simulateResetTail",
   "generateHidingToRollupOutput",
   "generateHidingToPublicOutput",
   "createChonkProof",

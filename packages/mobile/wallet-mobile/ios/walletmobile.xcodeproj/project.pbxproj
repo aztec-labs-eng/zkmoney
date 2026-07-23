@@ -21,6 +21,7 @@
 		540DD8A92ECD6E55000E2F4A /* icon.png in Resources */ = {isa = PBXBuildFile; fileRef = 540DD89B2ECD6E55000E2F4A /* icon.png */; };
 		54FF840E2EE5969D005EF627 /* bn254.local in Resources */ = {isa = PBXBuildFile; fileRef = 54FF840C2EE5969D005EF627 /* bn254.local */; };
 		54FF840F2EE5969D005EF627 /* grumpkin.local in Resources */ = {isa = PBXBuildFile; fileRef = 54FF840D2EE5969D005EF627 /* grumpkin.local */; };
+		54FF84112EE5969D005EF627 /* grumpkin-v1.local in Resources */ = {isa = PBXBuildFile; fileRef = 54FF84102EE5969D005EF627 /* grumpkin-v1.local */; };
 		6161889882834AB7AAFF1165 /* noop-file.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F1A2EB0234740C0BBDAE994 /* noop-file.swift */; };
 		BB2F792D24A3F905000567C9 /* Expo.plist in Resources */ = {isa = PBXBuildFile; fileRef = BB2F792C24A3F905000567C9 /* Expo.plist */; };
 		BEEFFAA3BB9D3A68565F489E /* libPods-walletmobile.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 2A83CAF8C491830C69FBB8A5 /* libPods-walletmobile.a */; };
@@ -66,6 +67,7 @@
 		540DD89F2ECD6E55000E2F4A /* wallet-logo-text-light.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "wallet-logo-text-light.png"; sourceTree = "<group>"; };
 		54FF840C2EE5969D005EF627 /* bn254.local */ = {isa = PBXFileReference; lastKnownFileType = file; path = bn254.local; sourceTree = "<group>"; };
 		54FF840D2EE5969D005EF627 /* grumpkin.local */ = {isa = PBXFileReference; lastKnownFileType = file; path = grumpkin.local; sourceTree = "<group>"; };
+		54FF84102EE5969D005EF627 /* grumpkin-v1.local */ = {isa = PBXFileReference; lastKnownFileType = file; path = "grumpkin-v1.local"; sourceTree = "<group>"; };
 		5F1A2EB0234740C0BBDAE994 /* noop-file.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = "noop-file.swift"; path = "walletmobile/noop-file.swift"; sourceTree = "<group>"; };
 		71C98603CC054DAF02049D24 /* Pods-walletmobile.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-walletmobile.debug.xcconfig"; path = "Target Support Files/Pods-walletmobile/Pods-walletmobile.debug.xcconfig"; sourceTree = "<group>"; };
 		A696BC3659B1B7E494531D64 /* Pods-walletmobile.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-walletmobile.release.xcconfig"; path = "Target Support Files/Pods-walletmobile/Pods-walletmobile.release.xcconfig"; sourceTree = "<group>"; };
@@ -92,6 +94,7 @@
 				540B5B7B2EE83C8800036F13 /* walletmobileDebug.entitlements */,
 				54FF840C2EE5969D005EF627 /* bn254.local */,
 				54FF840D2EE5969D005EF627 /* grumpkin.local */,
+				54FF84102EE5969D005EF627 /* grumpkin-v1.local */,
 				BB2F792B24A3F905000567C9 /* Supporting */,
 				13B07FB01A68108700A75B9A /* AppDelegate.swift */,
 				13B07FB51A68108700A75B9A /* Images.xcassets */,
@@ -303,6 +306,7 @@
 				EE018175607DE55584E9EB08 /* PrivacyInfo.xcprivacy in Resources */,
 				54FF840E2EE5969D005EF627 /* bn254.local in Resources */,
 				54FF840F2EE5969D005EF627 /* grumpkin.local in Resources */,
+				54FF84112EE5969D005EF627 /* grumpkin-v1.local in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -452,12 +456,24 @@
 			inputPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-walletmobile/Pods-walletmobile-frameworks.sh",
 				"${PODS_XCFRAMEWORKS_BUILD_DIR}/OpenSSL-Universal/OpenSSL.framework/OpenSSL",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/acvm-rn-v4/ACVMRN_v4.framework/ACVMRN_v4",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/acvm-rn-v5/ACVMRN_v5.framework/ACVMRN_v5",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/bb-rn/BBRN_v4.framework/BBRN_v4",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/bb-rn/BBRN_v5.framework/BBRN_v5",
 				"${PODS_XCFRAMEWORKS_BUILD_DIR}/hermes-engine/Pre-built/hermesvm.framework/hermesvm",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/noirc-abi-rn-v4/NoircAbiRN_v4.framework/NoircAbiRN_v4",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/noirc-abi-rn-v5/NoircAbiRN_v5.framework/NoircAbiRN_v5",
 			);
 			name = "[CP] Embed Pods Frameworks";
 			outputPaths = (
 				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/OpenSSL.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/ACVMRN_v4.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/ACVMRN_v5.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/BBRN_v4.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/BBRN_v5.framework",
 				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/hermesvm.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/NoircAbiRN_v4.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/NoircAbiRN_v5.framework",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
