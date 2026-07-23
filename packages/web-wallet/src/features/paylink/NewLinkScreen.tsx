@@ -1,6 +1,11 @@
-import { useMemo, useRef, useState } from "react"
+import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useAztecContext } from "@obsidion/front-core"
+import {
+  useAccountContext,
+  useAssetContext,
+  useAztecContext,
+  useContractServiceContext,
+} from "@obsidion/front-core"
 import {
   AmountChipRow,
   Card,
@@ -13,8 +18,9 @@ import {
   TextField,
   Toast,
 } from "@obsidion/web-ds"
-import type { CreateStage, PaylinkGateway, PaymentLink } from "./gateway"
-import { createPaylinkGateway } from "./realGateway"
+import type { CreateStage, PaymentLink } from "./types"
+import { createSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
+import { loadConfig } from "../../config/env"
 import { StageProgress } from "../../ui/StageProgress"
 
 type Phase = "amount" | "confirm" | "proving" | "success"
@@ -30,9 +36,9 @@ const STAGES: { key: CreateStage; label: string }[] = [
 export function NewLinkScreen() {
   const navigate = useNavigate()
   const { obsidionWallet } = useAztecContext()
-  const walletRef = useRef(obsidionWallet)
-  walletRef.current = obsidionWallet
-  const gateway: PaylinkGateway = useMemo(() => createPaylinkGateway(() => walletRef.current), [])
+  const { obsidionAccount } = useAccountContext()
+  const { tokenService, teeSigner } = useAssetContext()
+  const { contractService } = useContractServiceContext()
 
   const [phase, setPhase] = useState<Phase>("amount")
   const [amount, setAmount] = useState("")
@@ -48,7 +54,18 @@ export function NewLinkScreen() {
     setPhase("proving")
     setError(undefined)
     try {
-      setLink(await gateway.create(parsed.toFixed(2), setStage))
+      if (!obsidionWallet || !obsidionAccount || !tokenService || !teeSigner || !contractService) {
+        throw new Error("Wallet not ready — try again in a moment")
+      }
+      const deps: SponsoredPaylinkDeps = {
+        wallet: obsidionWallet,
+        account: obsidionAccount,
+        tokenService,
+        contractService,
+        teeSigner,
+        config: loadConfig(),
+      }
+      setLink(await createSponsoredLink(deps, parsed.toFixed(2), setStage))
       setPhase("success")
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
