@@ -159,6 +159,8 @@ export interface MigrationRecord {
   amount?: string
   /** The frozen chain's freeze block (set once exiting completes). */
   freezeBlock?: number
+  /** Total operations this exit will broadcast (set once exiting completes) — UI x-of-n denominator. */
+  plannedOperations?: number
   /**
    * Broadcast L1 operations, keyed by unit then by the note-slice batch within it. A single
    * reference cannot represent this: a unit above the per-refund note cap spans several batches,
@@ -209,6 +211,7 @@ export interface MigrationSteps {
   buildExit(record: MigrationRecord): Promise<{
     amount: string
     freezeBlock: number
+    plannedOperations?: number
     residuals?: MigrationResidual[]
     depositAttempts?: Record<string, number>
   }>
@@ -332,12 +335,14 @@ export async function advanceMigration(
           break
         case "exiting": {
           // Read-only vs L1 until submit — re-running after a kill here is safe.
-          const { amount, freezeBlock, residuals, depositAttempts } = await steps.buildExit(r)
+          const { amount, freezeBlock, plannedOperations, residuals, depositAttempts } =
+            await steps.buildExit(r)
           r = await enter(
             {
               ...r,
               amount,
               freezeBlock,
+              ...(plannedOperations != null ? { plannedOperations } : {}),
               ...(residuals ? { residuals } : {}),
               ...(depositAttempts ? { depositAttempts } : {}),
             },

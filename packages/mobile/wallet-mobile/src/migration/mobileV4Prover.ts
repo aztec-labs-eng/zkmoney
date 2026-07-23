@@ -251,6 +251,9 @@ export function makeDeviceV4Prover(
     async unitOutcomes() {
       return (await getBooted()).runtime.unitOutcomes()
     },
+    async plannedOperations() {
+      return (await getBooted()).runtime.plannedOperations()
+    },
     async nextExitPayload(request) {
       const { runtime } = await getBooted()
       // Resolved per payload, not reused from boot: resolveSipaAddress documents its result as

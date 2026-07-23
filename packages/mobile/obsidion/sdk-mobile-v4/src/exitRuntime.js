@@ -1004,6 +1004,18 @@ export async function createV4ExitRuntime(args) {
       return null
     },
 
+    // Total L1 operations this exit will broadcast — the UI's x-of-n denominator. A deposit is
+    // one operation; a note unit spans ceil(candidates / cap) batches. Candidate counts (not
+    // unspent) so the total is stable across landings and resumes.
+    async plannedOperations() {
+      const all = await ensureUnits()
+      return all.reduce((sum, u) => {
+        if (unitIsEmpty(u)) return sum
+        if (u.kind === "deposit") return sum + 1
+        return sum + Math.ceil(u.candidates.length / MAX_FROZEN_NOTES_PER_REFUND)
+      }, 0)
+    },
+
     // True once EVERY nonempty unit's refund landed on L1 (per-unit first-candidate
     // spentness — candidate evidence survives landing; the refundable set does not).
     // Enumerates on a cold boot; false when there is nothing to migrate.

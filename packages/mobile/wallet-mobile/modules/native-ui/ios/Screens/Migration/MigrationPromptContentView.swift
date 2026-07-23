@@ -19,7 +19,7 @@ struct MigrationPromptContentView: View {
                     case "done":
                         stateCard(
                             title: "You're all set",
-                            body: "Your balance now lives on the new network. Nothing to back up — your keys carried over.",
+                            body: doneBody,
                             primary: ("Done", onDismiss)
                         )
                     case "failed":
@@ -27,6 +27,13 @@ struct MigrationPromptContentView: View {
                             title: "Migration paused",
                             body: viewModel.errorMessage.isEmpty ? "Something interrupted the move. You can pick up where it left off." : viewModel.errorMessage,
                             primary: ("Try again", onRetry),
+                            secondary: ("Not now", onDismiss)
+                        )
+                    case "addressUpdatePrompt":
+                        stateCard(
+                            title: "One more step: update your address",
+                            body: "Your funds are on the new network. Sign once with your passkey to point your address at it, so payments keep reaching you.",
+                            primary: ("Continue", onRetry),
                             secondary: ("Not now", onDismiss)
                         )
                     case "addressUpdatePending":
@@ -55,6 +62,17 @@ struct MigrationPromptContentView: View {
         }
     }
 
+    // Deposits at `done` sit at the user's new-network deposit addresses; relayers sweep them in.
+    private var doneBody: String {
+        let value = viewModel.amount.isEmpty ? "Your balance" : "Your \(viewModel.amount)"
+        var text = "\(value) has left the old network. Relayers finish the last step automatically — your funds arrive on the new network with nothing more to do. Your keys carried over, nothing to back up."
+        if viewModel.residualCount > 0 {
+            let deposits = viewModel.residualCount == 1 ? "1 deposit" : "\(viewModel.residualCount) deposits"
+            text += " \(deposits) couldn't be moved automatically and stay on the old network."
+        }
+        return text
+    }
+
     private var progressCard: some View {
         VStack(spacing: 16) {
             ProgressView().tint(.white)
@@ -62,6 +80,12 @@ struct MigrationPromptContentView: View {
                 .font(.headline)
                 .foregroundColor(.white)
                 .multilineTextAlignment(.center)
+            if !viewModel.progressDetail.isEmpty {
+                Text(viewModel.progressDetail)
+                    .font(.subheadline)
+                    .foregroundColor(.white.opacity(0.8))
+                    .multilineTextAlignment(.center)
+            }
             // Only the phases the app drives can be given a duration. Once the transfer is
             // published, completion is another party's transaction, so the copy promises that it
             // is safe to leave rather than that it will be quick.
@@ -98,17 +122,31 @@ struct MigrationPromptContentView: View {
 
 // Statements + return are legal in a plain function; the #Preview body stays a
 // single expression (ViewBuilder result builders reject explicit `return`).
-private func migrationPreview(_ phase: String, amount: String = "", error: String = "") -> MigrationPromptContentView {
+private func migrationPreview(
+    _ phase: String,
+    amount: String = "",
+    error: String = "",
+    operations: Int = 0,
+    planned: Int = 0,
+    residuals: Int = 0
+) -> MigrationPromptContentView {
     let vm = MigrationPromptViewModel()
     vm.visible = true
     vm.phase = phase
     vm.amount = amount
     vm.errorMessage = error
+    vm.operationCount = operations
+    vm.plannedOperations = planned
+    vm.residualCount = residuals
     return MigrationPromptContentView(viewModel: vm, onStart: {}, onRetry: {}, onDismiss: {})
 }
 
 #Preview("Prompt") { migrationPreview("idle", amount: "500 USDC") }
-#Preview("In flight") { migrationPreview("withdrawing") }
+#Preview("Proving") { migrationPreview("exiting", amount: "500 USDC") }
+#Preview("In flight") { migrationPreview("withdrawing", amount: "500 USDC", operations: 1, planned: 3) }
+#Preview("Done") { migrationPreview("done", amount: "500 USDC") }
+#Preview("Done with residuals") { migrationPreview("done", amount: "500 USDC", residuals: 1) }
+#Preview("Address prompt") { migrationPreview("addressUpdatePrompt") }
 #Preview("Updating address") { migrationPreview("updatingAddress") }
 #Preview("Address pending") { migrationPreview("addressUpdatePending") }
 #Preview("Failed") { migrationPreview("failed", error: "L1 network was busy") }

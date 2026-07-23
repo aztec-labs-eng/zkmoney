@@ -30,7 +30,11 @@ import {
 } from "@obsidion/front-core"
 import { MigrationFlowContext, type MigrationFlowValue } from "./useMigrationFlow"
 import { markMigrationCompleted } from "./migrationCompleted"
-import { isAddressUpdatePending, runInFlowAddressUpdate } from "./addressUpdatePending"
+import {
+  isAddressUpdatePending,
+  runInFlowAddressUpdate,
+  setAddressUpdatePending,
+} from "./addressUpdatePending"
 import { formatMigrationAmount } from "./formatAmount"
 import { TOKEN_DECIMALS } from "../wallet/config"
 
@@ -81,7 +85,7 @@ export function MigrationFlowProvider({
   const [record, setRecord] = useState<MigrationRecord | null>(null)
   // Post-`done` registry address-update sub-state — overlaid on the record's phase.
   const [addressUpdate, setAddressUpdate] = useState<
-    null | "updatingAddress" | "addressUpdatePending"
+    null | "addressUpdatePrompt" | "updatingAddress" | "addressUpdatePending"
   >(null)
   const runningRef = useRef(false)
 
@@ -129,15 +133,20 @@ export function MigrationFlowProvider({
           // clears immediately instead of flashing back until the next detection poll.
           await markMigrationCompleted(final.rollupVersion)
           onCompleted?.()
-          // Funds are migrated; re-point the resolver record in-context (best-effort).
-          await runAddressUpdate()
+          // Funds are migrated; the resolver re-point needs a passkey signature, so show an
+          // explainer card first — signing starts when the user taps through, never unprompted.
+          // Marker set now so a dismissal still resurfaces the affordance on relaunch.
+          if (updateRegistryAddress && account) {
+            await setAddressUpdatePending(account)
+            setAddressUpdate("addressUpdatePrompt")
+          }
         }
       } finally {
         runningRef.current = false
         onRunningChange?.(false)
       }
     },
-    [createSteps, onCompleted, onRunningChange, runAddressUpdate],
+    [createSteps, onCompleted, onRunningChange, updateRegistryAddress, account],
   )
 
   // `awaitingExecution` rests: everything publishable is published and the next move belongs to
@@ -209,13 +218,20 @@ export function MigrationFlowProvider({
   }, [frozenVersion, record, drive])
 
   const retry = useCallback(() => {
-    // A pending address-update retries the update itself, not the (already-done) fund machine.
-    if (addressUpdate === "addressUpdatePending") {
+    // The pre-sign prompt and a pending address-update both run the update itself, not the
+    // (already-done) fund machine.
+    if (addressUpdate === "addressUpdatePrompt" || addressUpdate === "addressUpdatePending") {
       void runAddressUpdate()
       return
     }
-    // Rewind to the phase that threw — driving a terminal "failed" record is a no-op.
-    if (record) void drive(retryMigrationRecord(record))
+    // Rewind to the phase that threw — driving a terminal "failed" record is a no-op. Set the
+    // rewound record into state so the modal flips back to the in-flight card immediately;
+    // advanceMigration's first persist can be minutes away.
+    if (record) {
+      const rewound = retryMigrationRecord(record)
+      setRecord(rewound)
+      void drive(rewound)
+    }
   }, [addressUpdate, runAddressUpdate, record, drive])
 
   const dismiss = useCallback(() => {
@@ -229,6 +245,11 @@ export function MigrationFlowProvider({
     phase: addressUpdate ?? record?.phase ?? "idle",
     // R13: the record's amount is raw base units; format once, at this UI boundary.
     amount: formatMigrationAmount(record?.amount, TOKEN_DECIMALS),
+    operationCount: record?.operations
+      ? Object.values(record.operations).reduce((n, batches) => n + Object.keys(batches).length, 0)
+      : 0,
+    plannedOperations: record?.plannedOperations ?? 0,
+    residualCount: record?.residuals?.length ?? 0,
     error: record?.error ?? "",
     startMigration,
     retry,

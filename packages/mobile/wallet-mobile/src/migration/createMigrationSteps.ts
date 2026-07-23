@@ -265,6 +265,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
     async buildExit(record: MigrationRecord): Promise<{
       amount: string
       freezeBlock: number
+      plannedOperations?: number
       residuals?: MigrationResidual[]
       depositAttempts?: Record<string, number>
     }> {
@@ -313,7 +314,11 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
           residuals.push(...tally.residuals)
           if (tally.retryKeys.length > 0) throw transientError(tally.retryKeys, attempts, residuals)
           // Always carry residuals/attempts (even empty) so a prior run's stale entries clear.
-          const extras = { residuals, depositAttempts: attempts }
+          const extras = {
+            plannedOperations: await prover.plannedOperations(),
+            residuals,
+            depositAttempts: attempts,
+          }
           // R12: nothing exitable anywhere — complete with amount 0, no proofs, no L1 txs.
           // Benign (already-claimed) and escaped deposits are empty and complete the same way;
           // their value is never claimed by the amount.

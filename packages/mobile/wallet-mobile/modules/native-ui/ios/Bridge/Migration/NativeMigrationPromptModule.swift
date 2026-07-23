@@ -18,6 +18,15 @@ public class NativeMigrationPromptModule: Module {
             Prop("amount") { (view, value: String?) in
                 DispatchQueue.main.async { view.viewModel.amount = value ?? "" }
             }
+            Prop("operationCount") { (view, value: Int?) in
+                DispatchQueue.main.async { view.viewModel.operationCount = value ?? 0 }
+            }
+            Prop("plannedOperations") { (view, value: Int?) in
+                DispatchQueue.main.async { view.viewModel.plannedOperations = value ?? 0 }
+            }
+            Prop("residualCount") { (view, value: Int?) in
+                DispatchQueue.main.async { view.viewModel.residualCount = value ?? 0 }
+            }
             Prop("errorMessage") { (view, value: String?) in
                 DispatchQueue.main.async { view.viewModel.errorMessage = value ?? "" }
             }

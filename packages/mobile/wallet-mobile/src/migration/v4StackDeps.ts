@@ -98,6 +98,8 @@ export interface MobileV4Prover {
   withdrawalLanded(): Promise<boolean>
   /** Per-unit outcomes with live landed evidence — drives the migrated row flips. */
   unitOutcomes(): Promise<MobileV4UnitOutcome[]>
+  /** Total L1 operations this exit will broadcast — the UI's x-of-n denominator. */
+  plannedOperations(): Promise<number>
   /**
    * The next L1-operation payload for a not-yet-landed batch, or null when none remain — the
    * caller's signal that everything for this round has been broadcast.

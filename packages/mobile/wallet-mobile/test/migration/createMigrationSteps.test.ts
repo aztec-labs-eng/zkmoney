@@ -64,6 +64,7 @@ function mockProver(over: Partial<MobileV4Prover> = {}): MobileV4Prover {
     }),
     withdrawalLanded: async () => offered,
     unitOutcomes: async () => [accountOutcome()],
+    plannedOperations: async () => 1,
     submitWithdrawal: async () => "0x" + "77".repeat(32),
     nextExitPayload: async (req?: { skipUnitKeys?: string[] }) => {
       if (offered || req?.skipUnitKeys?.includes(PAYLOAD.unitKey)) return null
@@ -171,7 +172,13 @@ describe("createMigrationSteps", () => {
     let proof: ExitBundleResult | undefined
     const s = steps({}, (r) => (proof = r))
     const out = await s.buildExit(rec())
-    expect(out).toEqual({ amount: "500", freezeBlock: 99, residuals: [], depositAttempts: {} })
+    expect(out).toEqual({
+      amount: "500",
+      freezeBlock: 99,
+      plannedOperations: 1,
+      residuals: [],
+      depositAttempts: {},
+    })
     expect(getGenerationStack(FROZEN_VERSION).rollupVersion).toBe(FROZEN_VERSION)
     expect(proof?.type).toBe("exit-result")
     expect(proof?.amount).toBe("500")

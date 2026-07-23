@@ -87,6 +87,11 @@ export interface V4ExitRuntime {
   /** Per-unit outcomes with live landed evidence — drives the migrated row flips. */
   unitOutcomes(): Promise<V4ExitUnitOutcome[]>
   /**
+   * Total L1 operations this exit will broadcast (deposits = 1 each; a note unit =
+   * ceil(candidates / cap) batches). Stable across landings — the UI's x-of-n denominator.
+   */
+  plannedOperations(): Promise<number>
+  /**
    * The next L1-operation payload for a not-yet-landed batch, or null when none remain.
    * One per call: the caller broadcasts one operation per invocation, so proving every batch
    * up front would waste v4 TEE work and single-use SIPA resolutions on discarded payloads.

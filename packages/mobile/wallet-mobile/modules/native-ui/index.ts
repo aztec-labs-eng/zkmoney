@@ -1306,10 +1306,17 @@ export interface NativeMigrationPromptViewProps extends ViewProps {
     | "reclaiming"
     | "done"
     | "failed"
+    | "addressUpdatePrompt"
     | "updatingAddress"
     | "addressUpdatePending"
   /** Migratable / migrated amount, display string. */
   amount: string
+  /** Withdrawal operations broadcast so far — one per exit-proof batch the user signs. */
+  operationCount?: number
+  /** Total operations this exit will broadcast (0 = not yet known) — the x-of-n denominator. */
+  plannedOperations?: number
+  /** Deposits that could not be exited (shown on the done card). */
+  residualCount?: number
   errorMessage?: string
   onStart?: () => void
   onRetry?: () => void
