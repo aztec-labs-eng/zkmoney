@@ -86,13 +86,13 @@ struct MigrationPromptContentView: View {
                     .foregroundColor(.white.opacity(0.8))
                     .multilineTextAlignment(.center)
             }
-            // Only the phases the app drives can be given a duration. Once the transfer is
-            // published, completion is another party's transaction, so the copy promises that it
-            // is safe to leave rather than that it will be quick.
+            // App-driven phases stop when the app does (proving/publishing run in-process), so ask
+            // the user to stay. Once published, completion is another party's transaction — only
+            // that copy says it is safe to leave.
             Text(
                 viewModel.isWaitingOnThirdParty
                     ? "Your funds are on their way. You can keep using your wallet — this finishes on its own."
-                    : "This can take a few minutes. You can leave the app — it resumes automatically."
+                    : "This can take a few minutes. Please keep the app open until it completes."
             )
             .font(.footnote)
             .foregroundColor(.white.opacity(0.6))
