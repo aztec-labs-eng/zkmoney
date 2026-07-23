@@ -275,6 +275,16 @@ export class PgInflightStore {
     return res.rows[0] ? mapRow(res.rows[0]) : null
   }
 
+  /** The OPEN deploy row for `account`, if any — the dedupe target when `insertDeploy` conflicts. */
+  async getOpenDeploy(account: Address): Promise<InflightRow | null> {
+    const res = await this.pool.query(
+      `SELECT ${SELECT_COLS} FROM inflight_ops
+         WHERE kind = 'deploy' AND account = $1 AND status = ANY($2)`,
+      [buf(account), OPEN_STATUSES],
+    )
+    return res.rows[0] ? mapRow(res.rows[0]) : null
+  }
+
   /** Fanout guard: the OPEN bundle row driving `(account, opNonce)`, if any. */
   async getOpenBundle(account: Address, opNonce: bigint): Promise<InflightRow | null> {
     const res = await this.pool.query(

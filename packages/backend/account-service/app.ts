@@ -97,6 +97,13 @@ const DRIVER_BUMP_PCT = 25
 
 interface DriverRuntime {
   stop: () => Promise<void>
+  /**
+   * False once this task held the lease and then lost it (its connection dropped), or its
+   * acquisition errored — the submitter is dead while HTTP would keep journaling work. `/health`
+   * fails on it so the orchestrator restarts the task; a fresh boot re-acquires and reconciles.
+   * A task still BLOCKED waiting for the lease behind another holder stays healthy.
+   */
+  healthy: () => boolean
 }
 
 /**
@@ -135,6 +142,7 @@ async function startRegistrationDriver(deps: {
   )
 
   let timer: ReturnType<typeof setInterval> | null = null
+  let acquireFailed = false
   void (async () => {
     try {
       await lease.acquire()
@@ -142,11 +150,15 @@ async function startRegistrationDriver(deps: {
       await driver.reconcile()
       timer = setInterval(() => void driver.driveOnce(), DRIVER_POLL_MS)
     } catch (err) {
+      acquireFailed = true
       console.error("[driver] lease acquisition failed; this task will not submit", err)
     }
   })()
 
   return {
+    // A dropped lease latches `lost`; a graceful stop ends the connection (also latching it), but
+    // health is only read while serving, so post-stop `lost` never matters.
+    healthy: () => !(lease.lost || acquireFailed),
     stop: async () => {
       if (timer) clearInterval(timer)
       // End the connection rather than unlocking first. A task that is still BLOCKED waiting for
@@ -352,10 +364,14 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   }
 
   app.get("/health", (_req, res) => {
-    res.json({
-      status: "ok",
+    // A dead submitter (lease lost / acquisition failed) must fail health so the orchestrator
+    // restarts the task — otherwise HTTP keeps journaling onboarding work nothing will ever submit.
+    const driverDead = driverRuntime !== null && !driverRuntime.healthy()
+    res.status(driverDead ? 503 : 200).json({
+      status: driverDead ? "degraded" : "ok",
       enabledServices: config.enabledServices,
       testMode: config.IS_TEST_MODE,
+      ...(driverDead ? { reason: "registration driver lease lost" } : {}),
       ...(domainService ? { domainOwner: domainService.domainOwner } : {}),
     })
   })

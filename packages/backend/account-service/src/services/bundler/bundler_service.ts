@@ -182,9 +182,7 @@ export class BundlerService {
         driveUntil: this.now() + DEPLOY_MAX_PENDING_SECONDS,
       })
       const rowId =
-        insert.kind === "inserted"
-          ? insert.id
-          : (await this.inflight.loadOpen()).find((r) => r.kind === "deploy" && r.account === account)?.id
+        insert.kind === "inserted" ? insert.id : (await this.inflight.getOpenDeploy(account))?.id
 
       if (!wait) return { account, deployed: false, pending: true }
       if (rowId === undefined) return { account, deployed: false, pending: true }

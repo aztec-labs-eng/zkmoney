@@ -150,6 +150,20 @@ describe("PgInflightStore idempotency + fanout guards", () => {
     const second = await store.insertDeploy({ account: ACCOUNT, bootstrap: BOOTSTRAP, driveUntil: DRIVE_UNTIL })
     expect(second.kind).toBe("conflict")
   })
+
+  it("getOpenDeploy resolves the row regardless of query-address casing (predicted addresses are checksummed)", async () => {
+    // Same 20 bytes as its lowercase form, but mixed case like a checksummed predicted address.
+    const MIXED = ("0x" + "Ab".repeat(20)) as Address
+    const ins = await store.insertDeploy({ account: MIXED, bootstrap: BOOTSTRAP, driveUntil: DRIVE_UNTIL })
+    const id = (ins as { id: number }).id
+    // Stored as raw bytes (read back lowercased), yet a checksummed-casing lookup still finds it.
+    expect((await store.getOpenDeploy(MIXED))?.id).toBe(id)
+    expect((await store.getOpenDeploy(("0x" + "ab".repeat(20)) as Address))?.id).toBe(id)
+    // A different account misses; and once terminal, the row is no longer open.
+    expect(await store.getOpenDeploy(ACCOUNT_B)).toBeNull()
+    await store.close(id, "mined")
+    expect(await store.getOpenDeploy(MIXED)).toBeNull()
+  })
 })
 
 describe("PgInflightStore nonce_cancel", () => {
