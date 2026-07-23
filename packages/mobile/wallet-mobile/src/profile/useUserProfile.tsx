@@ -8,7 +8,7 @@ import {
   useState,
 } from "react"
 import Constants from "expo-constants"
-import { AccountStorage, useAccountContext } from "@obsidion/front-core"
+import { useAccountContext } from "@obsidion/front-core"
 import { DEMO_SECURITY_LEVEL_DEFAULT, PROFILE_REFERRAL } from "../config"
 import { computeSecurityLevel } from "./computeSecurityLevel"
 import {
@@ -17,7 +17,7 @@ import {
   hydrateCurrentWalletIdentity,
 } from "./currentWalletIdentity"
 import { UserProfileStorage } from "./UserProfileStorage"
-import { PasskeyIdentityMapStore } from "../platform/passkey/PasskeyIdentityMapStore"
+import { resolveKeychainTag } from "./keychainTagResolver"
 import {
   CurrentWalletIdentity,
   PersistedUserProfile,
@@ -99,17 +99,7 @@ export function UserProfileProvider({ children, securityLevelOverride }: UserPro
       await hydrateCurrentWalletIdentity({
         l2Address,
         storage,
-        // Direct reverse-lookup, else recover a migrated account: the same passkey now backs a new
-        // L2 address, so rebind the user's (constant) tag to this address and return it. The
-        // active credentialId pins the rebind to this account's own entry.
-        keychainTagResolver: async (addr) => {
-          const map = PasskeyIdentityMapStore.get()
-          const direct = await map.findByL2Address(addr)
-          if (direct?.usertag) return direct.usertag
-          const credentialId = (await AccountStorage.get().getWebAuthnDataForCurrentAccount())
-            ?.credentialId
-          return map.rebindUsertagToAddress(addr, credentialId)
-        },
+        keychainTagResolver: (addr) => resolveKeychainTag(addr, () => cancelled),
       })
     })()
 
