@@ -45,12 +45,12 @@ Releases are cut as tags, and the tag prefix picks the tier:
 The prefixes are deliberately **disjoint**: the prod OIDC trust and the prod
 workflow trigger both match `v*` only, so an `rc*` tag can never fire a prod
 deploy. Never name a release candidate `v…-rc.N` — it starts with `v` and would
-trip the prod path. Globs are pinned to `v[0-9]*` / `rc[-0-9]*` so a stray tag
+trip the prod path. Globs are pinned to `v[0-9]*` / `rc-[0-9]*` so a stray tag
 can't trigger a deploy.
 
 Both tags are cut by dispatch workflows (`release-staging.yml` and
 `release-prod.yml` — see Workflows below), which push with the deployer
-GitHub App's token. A tag ruleset blocks `rc[-0-9]*` / `v[0-9]*` creation for
+GitHub App's token. A tag ruleset blocks `rc*` / `v*` creation for
 everyone except the App, so the workflows are the only path to a release tag.
 Tags of both kinds are **immutable** — a tag name maps to exactly one commit,
 forever. That bijection is what lets the promote gate trust a tag name as
@@ -226,7 +226,7 @@ stay deployable.
   `vX.Y.Z` — firing the prod deploy. FF-only: a diverged `main` fails the run,
   healed by a manual admin reset (above). All pushes use the deployer App token,
   the only identity the `main` and tag rulesets let through.
-- **`deploy-backend-staging.yml`** — `rc[-0-9]*` tag push + `workflow_dispatch`.
+- **`deploy-backend-staging.yml`** — `rc-[0-9]*` tag push + `workflow_dispatch`.
   Builds the service images, pushes to the `obsidion-staging` ECR, registers a
   task-def revision, rolls each ECS service. `environment: staging`. Note a
   dispatch run does not satisfy the promote gate — only the rc tag's push run
