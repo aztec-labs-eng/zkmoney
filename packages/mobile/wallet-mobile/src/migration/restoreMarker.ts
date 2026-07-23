@@ -48,10 +48,6 @@ export async function writeRestoreMarker(
   await writeAll(map)
 }
 
-export async function readRestoreMarker(v5L2Address: string): Promise<RestoreMarker | undefined> {
-  return (await readAll())[norm(v5L2Address)]
-}
-
 /** Does THIS account carry a restore marker for THIS frozen generation? */
 export async function hasRestoreMarkerForVersion(
   v5L2Address: string,
@@ -68,5 +64,8 @@ export async function anyRestoreMarkerExists(): Promise<boolean> {
 
 export async function clearRestoreMarker(v5L2Address: string): Promise<void> {
   const map = await readAll()
-  if (delete map[norm(v5L2Address)]) await writeAll(map)
+  const key = norm(v5L2Address)
+  if (!(key in map)) return
+  delete map[key]
+  await writeAll(map)
 }

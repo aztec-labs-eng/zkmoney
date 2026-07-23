@@ -318,8 +318,10 @@ export default function OnboardingScreen() {
         // "@<tag>" as account name: no passkey is created on login, but the
         // stored name is what a future signing-key rotation labels its
         // replacement passkey with.
-        let matchedKind: "canonical" | "frozen" = "canonical"
-        let matchedVersion = 0
+        // A mutable object (not a reassigned `let`): TS invalidates property-access
+        // narrowing across the createAccount call boundary, so reads below aren't
+        // wrongly narrowed to the initial "canonical".
+        const matched = { kind: "canonical" as "canonical" | "frozen", version: 0 }
         const account = await createAccount(
           true,
           AUTH_TYPE.WEB_AUTHN,
@@ -328,8 +330,8 @@ export default function OnboardingScreen() {
           acct.credentialId,
           {
             onGenerationMatched: (kind, version) => {
-              matchedKind = kind
-              matchedVersion = version
+              matched.kind = kind
+              matched.version = version
             },
           },
         )
@@ -342,16 +344,16 @@ export default function OnboardingScreen() {
         // one expected mismatch (the stored address is v4-class, the new account
         // is v5), so skip the equality there; the recovery selector already
         // proved the key opens the stored v4 account.
-        if (matchedKind !== "frozen" && acct.l2Address && l2Address.toLowerCase() !== acct.l2Address) {
+        if (matched.kind !== "frozen" && acct.l2Address && l2Address.toLowerCase() !== acct.l2Address) {
           throw new Error("Couldn't log in to this account on this device")
         }
 
         // A frozen restore has no local v4 store (cache-cleared/reinstalled), so
         // leave a marker keyed by the new v5 address — migration detection reads it
         // in place of the missing store file.
-        if (matchedKind === "frozen") {
+        if (matched.kind === "frozen") {
           await writeRestoreMarker(l2Address, {
-            frozenRollupVersion: matchedVersion,
+            frozenRollupVersion: matched.version,
             v4L2Address: acct.l2Address ?? "",
             at: Date.now(),
           })
@@ -440,7 +442,13 @@ export default function OnboardingScreen() {
     setLoginUsertag("")
     setPhase("loggingIn")
     try {
-      const account = await createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {})
+      const matched = { kind: "canonical" as "canonical" | "frozen", version: 0 }
+      const account = await createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {}, undefined, undefined, {
+        onGenerationMatched: (kind, version) => {
+          matched.kind = kind
+          matched.version = version
+        },
+      })
       if (!account) throw new Error("Could not log in to this account")
 
       // Recover the picked credential's usertag from the saved list (the map
@@ -449,6 +457,17 @@ export default function OnboardingScreen() {
       // on a miss the user lands home tag-less and the profile re-enter/verify
       // affordance is the recovery path for a remembered tag.
       const l2Address = account.getAddress().toString()
+      // A frozen restore reached via this (no-identity-map) path still needs the
+      // migration marker, or the exit is undiscoverable. Tag re-point degrades to
+      // the profile re-enter affordance below (a frozen match's v5 address won't
+      // match the v4-class saved l2Address, so the tag lookup misses by design).
+      if (matched.kind === "frozen") {
+        await writeRestoreMarker(l2Address, {
+          frozenRollupVersion: matched.version,
+          v4L2Address: "",
+          at: Date.now(),
+        })
+      }
       const usertag = savedAccounts.find((a) => a.l2Address === l2Address.toLowerCase())?.usertag
 
       if (usertag) {

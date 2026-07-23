@@ -31,15 +31,16 @@ async function storeFileExists(dbName: string): Promise<boolean> {
  */
 export function makeHasLocalState(networkName: string, currentV5L2Address?: string) {
   return async (generation: GenerationManifestEntry): Promise<boolean> => {
+    // Detection is account-scoped (completion + restore marker key off the current
+    // account). Before the account loads — a real cold-boot window — return false
+    // rather than falling through to the raw store-file probe, which would
+    // misclassify an already-migrated user (their v4 store keeps its spent notes)
+    // and flash the prompt over boot. Detection re-runs when the account resolves.
+    if (!currentV5L2Address) return false
     // Already migrated → stop prompting. Presence can't tell (the store keeps its
     // spent notes), so the persisted completion flag is the authoritative signal.
-    if (currentV5L2Address && (await isMigrationCompleted(generation.version, currentV5L2Address)))
-      return false
-    if (
-      currentV5L2Address &&
-      (await hasRestoreMarkerForVersion(currentV5L2Address, generation.version))
-    )
-      return true
+    if (await isMigrationCompleted(generation.version, currentV5L2Address)) return false
+    if (await hasRestoreMarkerForVersion(currentV5L2Address, generation.version)) return true
     const prefixed = `${generationStorePrefix(generation.version, networkName)}_pxe_data`
     if (await storeFileExists(prefixed)) return true
     if (generation.version !== prePrefixLineageVersion()) return false
