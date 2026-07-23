@@ -85,6 +85,7 @@ for SLICE in ios-arm64 ios-simulator-arm64; do
   <key>CFBundleIdentifier</key><string>network.obsidion.bbrn.${GEN}</string>
   <key>CFBundleName</key><string>BBRN_${GEN}</string>
   <key>CFBundlePackageType</key><string>FMWK</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>MinimumOSVersion</key><string>${MIN_IOS}</string>
 </dict></plist>

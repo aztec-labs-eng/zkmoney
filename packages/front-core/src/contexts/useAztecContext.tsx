@@ -48,7 +48,7 @@ export interface InitializePXEOptions {
    * seam: when the canonical generation's `stack` is "v4", the platform layer
    * builds the wallet from the v4-origin sdk create path (sdk-mobile-v4, whose
    * @aztec/* resolve to 4.3.0) and hands it in — this module's own runtime
-   * imports are the current (nightly) stack and must not touch a v4 node.
+   * imports are the current (5.0.1) stack and must not touch a v4 node.
    * When set, the other options are ignored (they were consumed by the caller's
    * create).
    */
@@ -172,7 +172,7 @@ export const AztecProvider = ({
       if (opts.wallet) {
         setObsidionWallet(opts.wallet)
         // Publish this generation's node so front-core node-RPC callers use it
-        // instead of a fresh nightly client (which can't talk to a v4 node).
+        // instead of a fresh 5.0.1 client (which can't talk to a v4 node).
         setActiveGenerationNode(opts.wallet.node)
         const nodeInfo = await opts.wallet.node.getNodeInfo()
         setRollupAddress(nodeInfo.l1ContractAddresses.rollupAddress.toString())

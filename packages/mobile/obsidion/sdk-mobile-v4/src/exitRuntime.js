@@ -332,7 +332,7 @@ export async function createV4ExitRuntime(args) {
   })
 
   // The v4 account manager reads this class's own singleton (a different class
-  // object than front-core's nightly ContractService — no cross-generation bleed).
+  // object than front-core's v5 ContractService — no cross-generation bleed).
   // Isolated in-memory storage pinned to the FROZEN registry slot: the mobile
   // storage adapter shares AsyncStorage caches with the canonical stack, which
   // would serve the CANONICAL generation's addresses here.

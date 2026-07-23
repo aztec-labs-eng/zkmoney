@@ -211,7 +211,7 @@ function makeNativeToolchain(
   const simulator = new ACVMRNSimulator(handles?.acvm ? resolveAcvmNative(handles.acvm) : undefined)
   if (stack === "v4") {
     // Kernel-prover JS follows the generation too: the live class bundles the
-    // nightly kernel ABIs + witness conversion (143-field VKs), but a v4 tx
+    // v5 kernel ABIs + witness conversion (143-field VKs), but a v4 tx
     // carries 127-field VKs and 4.3.0 kernel input shapes. Prove with the
     // vendored v4 impl (generations/v4/prover via prover-mobile-v4). Sync
     // require (not import()) — Expo 55/RN 0.83 Metro async chunks never get

@@ -3,7 +3,7 @@
 Aztec-based privacy wallet. Mobile-first (full PXE on-device with native ZK proving), backed by a
 small fleet of Express services and oxide-provided L1 contracts.
 
-- **Aztec SDK:** `v5.0.0-nightly.20260708`
+- **Aztec SDK:** `v5.0.1`
 - **Default network:** testnet (`v4.testnet.rpc.aztec-labs.com`)
 - **Repo layout:** strict layered monorepo, six on-tree layers (`core → contracts → sdk → front-core → wallet-mobile`) plus backend services. The former `l1-bridge` package is retired; deployed L1 contracts come from oxide manifests.
 - **This doc reflects branch `alpha`.** Cross-impl parity vectors and the selector-parity gates referenced in some commits live on `mitch/match-oxide-interface` and are not yet on `alpha`.

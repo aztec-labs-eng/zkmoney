@@ -2,7 +2,7 @@ import type { PaylinkService } from "@obsidion/sdk"
 
 // The canonical generation's PaylinkService constructor. Paylink creation
 // DEPLOYS an escrow instance, and contract-instance computation (class id /
-// address / init hash) is version-sensitive: the nightly stdlib hashes a v4
+// address / init hash) is version-sensitive: the v5 stdlib hashes a v4
 // artifact to a class id neither chain accepts ("Unexpected class ID for
 // paylinkDirect"). On a v4-canonical device the platform layer registers a
 // factory that builds the v4-origin sdk's PaylinkService (sdk-mobile-v4);

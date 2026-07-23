@@ -3,7 +3,7 @@ import type { TokenService } from "@obsidion/sdk"
 // The canonical generation's TokenService constructor. The send/withdraw TEE
 // dispatch pipeline is protocol-versioned end-to-end (offchain-effect layout,
 // ancestry-hint node APIs, TEE attestation format), so a v4-canonical device
-// must run the v4-origin sdk's TokenService — the nightly pipeline calls node
+// must run the v4-origin sdk's TokenService — the v5 pipeline calls node
 // APIs a 4.3.0 node doesn't serve and produces attestations the v4 enclave
 // won't sign. Mirrors setPaylinkServiceFactory; registered by the platform
 // layer's v4 boot path, unset on v5 / single-generation devices.

@@ -51,7 +51,7 @@ export interface DetectGenerationsOptions {
 
 async function fetchRollupVersion(nodeUrl: string): Promise<number> {
   // Prefer the canonical generation's node (published by the wallet) — a fresh
-  // nightly client speaks aztec_* and fails against a v4 node. Falls back to a
+  // v5 client speaks aztec_* and fails against a v4 node. Falls back to a
   // fresh client only pre-boot; callers already tolerate a probe failure.
   const node = getActiveGenerationNode() ?? createAztecNodeClient(nodeUrl)
   const info = await node.getNodeInfo()

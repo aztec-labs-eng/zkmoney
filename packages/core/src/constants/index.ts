@@ -410,9 +410,9 @@ export const GENERATIONS = [
   {
     version: 1821665230, // v5 testnet rollup (v5.testnet.rpc.aztec-labs.com node_getNodeInfo → rollupVersion)
     status: "canonical",
-    stack: "v5", // wallet/PXE built from the current @obsidion/sdk (nightly aztec_* RPC)
+    stack: "v5", // wallet/PXE built from the current @obsidion/sdk (v5 aztec_* RPC)
     // v5 native fork: the *_v5 dynamic frameworks (BBRN_v5 / ACVMRN_v5 / NoircAbiRN_v5),
-    // rust-v5 crate pinned to noir c57152f9 (aztec 5.0.0-nightly.20260708). Packaged
+    // rust-v5 crate pinned to noir c57152f9 (aztec 5.0.1). Packaged
     // alongside v4 (both nativeRuntime) — the JS toolchain selects per generation.
     nativeRuntime: true,
     nativeHandles: { bb: "BBRNV5", acvm: "__acvmnativeV5", noirc: "__noircabinativeV5" },

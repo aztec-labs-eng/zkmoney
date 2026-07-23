@@ -7,7 +7,7 @@
  * (BBRNV4 on a v4-canonical device), so registering a v5 artifact into a v4
  * PXE fails with `mega_vk_as_fields: wrong size expected 4064 got 4576`.
  *
- * The sdk barrel's `getSipaBroadcasterArtifact` bundles only the nightly (v5)
+ * The sdk barrel's `getSipaBroadcasterArtifact` bundles only the v5
  * artifact. Mirror the appAttest/zkJwt seam: bundle both versions (inert JSON)
  * and select by the canonical generation.
  */
