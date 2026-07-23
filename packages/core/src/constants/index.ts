@@ -369,9 +369,14 @@ export const EXIT_BUNDLE_PROTOCOL_VERSION = 4
 // sandbox/harness reports these deterministic per-config values (:8080 frozen,
 // :8081 canonical); re-read via node_getNodeInfo if the harness rollup config
 // changes. Real testnet values replace these when a cutover is scheduled.
+// ── MAINNET GENERATIONS pin for the v4→v5 mainnet migration. ──
+// Both bands are hard-pinned to mainnet here (frozen v4 + canonical v5); the testnet entries
+// live on ch/v5PaylinkMigration, and the per-network select (GENERATIONS_BY_NETWORK) that makes
+// this mergeable without swapping values is tracked in ULT-428. Values verified live 2026-07-23
+// against prod.json + node_getNodeInfo + on-chain probes.
 export const GENERATIONS = [
   {
-    version: 4127419662, // v4 testnet canonical v4 rollup (:8080, pre-upgrade)
+    version: 2934756905, // v4 mainnet rollup (v4.mainnet node_getNodeInfo → rollupVersion; prod.json versions.v4)
     status: "frozen",
     stack: "v4", // wallet/PXE built from the frozen sdk snapshot (sdk-mobile-v4), 4.3.0 node_* RPC
     // v4 native fork: the *_v4 dynamic frameworks (BBRN_v4 / ACVMRN_v4 / NoircAbiRN_v4),
@@ -380,35 +385,29 @@ export const GENERATIONS = [
     nativeRuntime: true,
     nativeHandles: { bb: "BBRNV4", acvm: "__acvmnativeV4", noirc: "__noircabinativeV4" },
     contractServiceVersion: "0.0.2", // v4 deployed contracts live in the registry's 0.0.2 slot
-    nodeUrl: "https://v4.testnet.rpc.aztec-labs.com",
-    // Staging v4 band, from oxide SSM /oxide/staging/versions/v4/* and verified on chain.
-    // Sepolia carries a SECOND v4 portal (0x390C2e7B…dc120) with the same ROLLUP_VERSION and
-    // the same underlying but a different POOL (0x15Ac385f…B859 vs 0x7c464Ec6…36d6). Pinning
-    // that one yields a well-formed payload aimed at the wrong pool rather than a loud failure,
-    // so check UNDERLYING() and POOL() against SSM before changing these. The harness still
-    // overrides both at runtime from the migration handoff.
-    portalAddress: "0x464A098BB52e5D5E2019c78D43BBAF255B2F7fD3",
-    erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
-    // Exit-flow SubsidyManager for the frozen v4 portal — a required Pool.processWithdrawals
-    // argument, which the Pool rejects at zero. SSM-only in this deployment; read from
-    // versions.v4.current once oxide publishes it. NOT the deposit-flow subsidyManager the
-    // manifest exposes. Require PORTAL() to equal portalAddress above before pinning a
-    // replacement — the address first supplied for this slot was the v5 band's.
-    exitSubsidyManager: "0xf9103D478DC61Cb41E3cFeF2845EBF14FB7fCd21",
-    // Deploy sha of the staging v4 oxide cut; the exit WARNs if the live manifest drifts.
-    expectedGitSha: "6e97c0bc0207ab0334734ac941165f3c76479d9b",
+    nodeUrl: "https://v4.mainnet.rpc.aztec-labs.com/b26a62c7b00ff58226030df1c55c76be",
+    // Mainnet v4 band, from prod.json versions.v4 (portal PORTAL()/POOL() probe-verified on chain).
+    portalAddress: "0x1E6142c98D83c8D14b09668d90583E940A646458",
+    erc20Address: "0x6440f144b7e50D6a8439336510312d2F54beB01D", // BOLD
+    // Exit-flow WithdrawalSubsidyManager for the frozen v4 mainnet portal — a required
+    // Pool.processWithdrawals argument, which the Pool rejects at zero. Not published in
+    // prod.json; discovered on-chain (deployer-creation scan) and probe-verified:
+    // PORTAL() == portalAddress above, POOL() == prod.json versions.v4.pool, answers
+    // getGasModel(). NOT the deposit-flow subsidyManager the manifest exposes.
+    exitSubsidyManager: "0x354b34eBE1e7C6908BBD1C1AA53752dEE8f892C0",
+    // Deploy sha of the prod v4 oxide cut; the exit WARNs if the live manifest drifts.
+    expectedGitSha: "c92f24e54e11222d5255e653d673851122cbbf04",
     bundleAsset: "exit-v4",
-    // Canonical v4 backend pins the staging tier (*.staging.zk.money). Sandbox/local
-    // overrides still win via EXPO_PUBLIC_* in wallet-mobile config.ts.
+    // Frozen v4 backend pins the prod tier (*.zk.money); resolver = prod.json resolverGatewayUrl.
     services: {
-      addressRegistry: "https://addresses.staging.zk.money",
-      emailRegistry: "https://email-registry.staging.zk.money",
-      accountService: "https://account.staging.zk.money",
-      resolver: "https://d27h6gh6pews1y.cloudfront.net/{sender}/{data}.json",
+      addressRegistry: "https://addresses.zk.money",
+      emailRegistry: "https://email-registry.zk.money",
+      accountService: "https://account.zk.money",
+      resolver: "https://d3nwk6ornhpukm.cloudfront.net/{sender}/{data}.json",
     },
   },
   {
-    version: 1821665230, // v5 testnet rollup (v5.testnet.rpc.aztec-labs.com node_getNodeInfo → rollupVersion)
+    version: 4248422647, // v5 mainnet rollup (v5.mainnet node_getNodeInfo → rollupVersion; prod.json versions.v5)
     status: "canonical",
     stack: "v5", // wallet/PXE built from the current @obsidion/sdk (nightly aztec_* RPC)
     // v5 native fork: the *_v5 dynamic frameworks (BBRN_v5 / ACVMRN_v5 / NoircAbiRN_v5),
@@ -417,19 +416,17 @@ export const GENERATIONS = [
     nativeRuntime: true,
     nativeHandles: { bb: "BBRNV5", acvm: "__acvmnativeV5", noirc: "__noircabinativeV5" },
     contractServiceVersion: "0.0.3", // v5 deployed contracts live in the registry's 0.0.3 slot
-    nodeUrl: "https://v5.testnet.rpc.aztec-labs.com",
-    portalAddress: "0x381f8c78B2A8EE4c4917db0a2D771A04f4F549cE",
-    erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
-    // Deploy sha of the staging v5 oxide cut (drift-WARN comparator when v5 is the active band).
+    nodeUrl: "https://v5.mainnet.rpc.aztec-labs.com/b26a62c7b00ff58226030df1c55c76be",
+    portalAddress: "0x9475AD283d37b04CbEABE90f0948C709Eb99bdf2",
+    erc20Address: "0x6440f144b7e50D6a8439336510312d2F54beB01D", // BOLD
+    // Deploy sha of the prod v5 oxide cut (drift-WARN comparator when v5 is the active band).
     expectedGitSha: "34db3667568ed726c194b2d1579b8efca285a003",
-    // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
-    // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
+    // Prod tier; no fees/email services run on mainnet at launch.
     services: {
-      addressRegistry: "https://addresses.staging.zk.money",
-      emailRegistry: "http://localhost:5110",
-      fees: "http://localhost:5140",
-      accountService: "https://account.staging.zk.money",
-      resolver: "https://d27h6gh6pews1y.cloudfront.net/{sender}/{data}.json", // we need to manually point this to the new rollup
+      addressRegistry: "https://addresses.zk.money",
+      emailRegistry: "https://email-registry.zk.money",
+      accountService: "https://account.zk.money",
+      resolver: "https://d3nwk6ornhpukm.cloudfront.net/{sender}/{data}.json",
     },
   },
 ] as const
