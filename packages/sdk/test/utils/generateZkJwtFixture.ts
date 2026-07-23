@@ -68,7 +68,7 @@ async function buildJwtInputForCaller(
  *
  * @param iatSeconds  JWT `iat` to embed (defaults to now). Backdate it past
  *                    PaylinkEmail's IAT_ALLOWED_DELAY to exercise the claim
- *                    freshness gate (ULT-149).
+ *                    freshness gate.
  * @param persist     When true (default) the fixture is also written to the
  *                    shared fixture.json. Pass false for one-off proofs (e.g. a
  *                    stale-iat proof) that must not clobber the happy-path

@@ -56,8 +56,7 @@ const RECOMPILE_FIX =
 // runtime arg), so a manifest drift is fixed by syncing the registry JSON
 // alone — no recompile needed.
 const MANIFEST_FIX =
-  "1. cd packages/backend/address-registry && pnpm sync\n" +
-  "  2. Commit the updated registry."
+  "1. cd packages/backend/address-registry && pnpm sync\n" + "  2. Commit the updated registry."
 
 /** Mirrors the four-entry table in deploy.ts (CONTRACT_DIR_TO_NAME /
  *  refreshPaylinkClassIdSnapshot). Enumerated in full on purpose — the
@@ -160,12 +159,12 @@ export async function checkArtifactClassIds(args: {
 
 /** Check D: ZKJWT_VKEY_HASH constant vs the Poseidon2 hash of the committed
  *  zkJWT verification key. The vkey hash used to be a baked global in
- *  paylink_email (caught by Check C via the class id); post-ULT-79 it is a
+ *  paylink_email (caught by Check C via the class id); it is a
  *  per-deposit note binding sourced from this constant, so it no longer moves
  *  any class id. A zkJWT circuit change that regenerates the vk without
- *  refreshing the constant strands every email-paylink deposit on a stale key
- *  (claim fails). Both the constant and circuits/zkJWT/target/vk/vk are
- *  committed, so — unlike Check C — this runs in a clean CI checkout.
+ *  refreshing the constant strands every email-paylink deposit on a stale key (claim fails). Both
+ *  the constant and circuits/zkJWT/target/vk/vk are committed, so — unlike Check C — this runs in a
+ *  clean CI checkout.
  *
  *  Mirrors deploy.ts `refreshZkJwtVkeyHash`: the vk file is the raw
  *  concatenation of 32-byte big-endian field elements (the same array bb

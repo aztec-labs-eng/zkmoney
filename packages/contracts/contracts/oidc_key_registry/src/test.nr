@@ -1,4 +1,4 @@
-// TXE tests for OidcKeyRegistry (ULT-79): adding/removing issuer JWKs and auds, the per-issuer
+// TXE tests for OidcKeyRegistry: adding/removing issuer JWKs and auds, the per-issuer
 // generation-counter rotation semantics, issuer scoping, the operator/guardian role split, and the
 // pause switch. h_iss / jwk_id / aud values are opaque Fields to the contract (it only hashes and
 // stores them), so arbitrary test constants exercise the full state machine.

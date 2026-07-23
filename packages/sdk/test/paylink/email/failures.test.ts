@@ -2,7 +2,7 @@
  * PaylinkEmail failure cases (zkJWT claim flow):
  *   - Wrong email hash on claim (deposit committed to wrong email, fixture pre_email_hash mismatches)
  *   - Claim outside window (too early / too late)
- *   - Stale zkJWT proof (iat older than IAT_ALLOWED_DELAY) is rejected (ULT-149)
+ *   - Stale zkJWT proof (iat older than IAT_ALLOWED_DELAY) is rejected
  *   - Double claim (nullifier already exists)
  *   - Refund by wrong sender (wrong sender_hash)
  *   - Refund in wrong time window
@@ -287,7 +287,7 @@ describe("PaylinkEmail: failure cases", () => {
   })
 
   // =============================================
-  // Stale zkJWT proof (iat older than IAT_ALLOWED_DELAY) - ULT-149
+  // Stale zkJWT proof (iat older than IAT_ALLOWED_DELAY)
   // =============================================
 
   it("claim fails when the proof's iat is older than the freshness window", async () => {

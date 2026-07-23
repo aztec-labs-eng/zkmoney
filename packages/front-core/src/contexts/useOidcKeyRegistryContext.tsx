@@ -16,7 +16,7 @@ const OidcKeyRegistryContext = createContext<OidcKeyRegistryContextProps | undef
 /**
  * Thin provider exposing the on-chain `OidcKeyRegistry` surface that
  * paylink-by-email claim depends on (issuer-scoped JWK / aud validation). The
- * email↔address association feature was removed (ULT-79); this context is the
+ * email↔address association feature was removed; this context is the
  * residual paylink-registry slice that survived.
  */
 export const OidcKeyRegistryProvider = ({

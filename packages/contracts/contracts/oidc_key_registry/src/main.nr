@@ -1,6 +1,6 @@
 // OidcKeyRegistry: single-purpose registry attesting the currently-trusted Apple/Google JSON Web
 // Key Sets used to claim email payment links (zkJWT). It replaces the old EmailRegistry, whose
-// email<->address association feature has been removed (ULT-79).
+// email<->address association feature has been removed.
 //
 // Trusted keys are scoped per issuer behind a monotonic generation counter:
 //   valid(iss, pubkey) := jwks_allowlist[ Poseidon2([H(iss), update_index[H(iss)], pubkey_hash]) ]
@@ -39,7 +39,7 @@ pub contract OidcKeyRegistry {
 
     // Max age of a zkJWT's iat for a claim proof to be accepted (14 days). Bounds how long a cached
     // proof stays claimable, so a stale login token cannot claim after the email is reassigned to a
-    // new owner (ULT-149). Enforced here rather than in the caller because assert_valid is already an
+    // new owner. Enforced here rather than in the caller because assert_valid is already an
     // enqueued public call, so claim() pays no extra call to read the block timestamp.
     global IAT_ALLOWED_DELAY: u64 = 1_209_600; // 14 * 24 * 60 * 60
 

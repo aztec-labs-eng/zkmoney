@@ -1,5 +1,5 @@
 /**
- * OidcKeyRegistry — SDK e2e (ULT-79)
+ * OidcKeyRegistry — SDK e2e
  *
  * Exercises the registry's JWK + aud lifecycle through the real SDK surface against a
  * sandbox PXE: writes go through the admin `OidcKeyRegistryServer`
