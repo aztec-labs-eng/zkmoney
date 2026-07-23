@@ -18,7 +18,8 @@ ceremonies succeed — each RP domain in the entitlements (`webcredentials:auth.
 one copy serves both hosts.
 
 `public/.well-known/webauthn` is the WebAuthn related-origins file. It grants other origins the
-right to use the serving host's RP id — currently `recovery.zk.money` (and the RP hosts themselves).
+right to use the serving host's RP id: currently `recovery.zk.money`, `recovery.test.zk.money`,
+`wallet.zk.money`, `wallet.test.zk.money` (and the RP hosts themselves).
 Both RP hosts serve the same file, so an origin listed here is granted against whichever RP served
 it. Add a subdomain here to let a future web surface create/assert passkeys against these RPs.
 

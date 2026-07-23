@@ -1,3 +1,10 @@
 {
-  "origins": ["https://auth.zk.money", "https://auth.test.zk.money", "https://recovery.zk.money"]
+  "origins": [
+    "https://auth.zk.money",
+    "https://auth.test.zk.money",
+    "https://recovery.zk.money",
+    "https://recovery.test.zk.money",
+    "https://wallet.zk.money",
+    "https://wallet.test.zk.money"
+  ]
 }
