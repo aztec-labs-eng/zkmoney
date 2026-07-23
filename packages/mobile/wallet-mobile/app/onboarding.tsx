@@ -14,6 +14,7 @@ import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIde
 import { PasskeyIdentityMapStore } from "../src/platform/passkey/PasskeyIdentityMapStore"
 import { isSecurityKeyPrfSupported } from "../src/platform/passkey/prfOsFloor"
 import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
+import { writeRestoreMarker } from "../src/migration/restoreMarker"
 import { generate } from "random-words"
 import { useOxideAccountRegistration } from "../src/hooks/useOxideAccountRegistration"
 import { isTagRegisteredOnRegistry } from "../src/platform/oxide/registryTagResolution"
@@ -318,13 +319,19 @@ export default function OnboardingScreen() {
         // stored name is what a future signing-key rotation labels its
         // replacement passkey with.
         let matchedKind: "canonical" | "frozen" = "canonical"
+        let matchedVersion = 0
         const account = await createAccount(
           true,
           AUTH_TYPE.WEB_AUTHN,
           () => {},
           `@${acct.usertag}`,
           acct.credentialId,
-          { onGenerationMatched: (kind) => (matchedKind = kind) },
+          {
+            onGenerationMatched: (kind, version) => {
+              matchedKind = kind
+              matchedVersion = version
+            },
+          },
         )
         if (!account) throw new Error("Could not log in to this account")
 
@@ -337,6 +344,17 @@ export default function OnboardingScreen() {
         // proved the key opens the stored v4 account.
         if (matchedKind !== "frozen" && acct.l2Address && l2Address.toLowerCase() !== acct.l2Address) {
           throw new Error("Couldn't log in to this account on this device")
+        }
+
+        // A frozen restore has no local v4 store (cache-cleared/reinstalled), so
+        // leave a marker keyed by the new v5 address — migration detection reads it
+        // in place of the missing store file.
+        if (matchedKind === "frozen") {
+          await writeRestoreMarker(l2Address, {
+            frozenRollupVersion: matchedVersion,
+            v4L2Address: acct.l2Address ?? "",
+            at: Date.now(),
+          })
         }
 
         await recordCurrentWalletIdentityTag({ l2Address, tag: acct.usertag })

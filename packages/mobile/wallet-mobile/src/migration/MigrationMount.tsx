@@ -55,6 +55,7 @@ import { TestModeAsyncStorageMasterKeyVault } from "../platform/passkey/TestMode
 import { asyncStorageAdapter } from "../platform/adapters"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { makeHasLocalState } from "./hasLocalState"
+import { migrateLegacyCompletionOnce } from "./migrationCompleted"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import { broadcastExitOperation } from "./broadcastExitOperation"
 import { useMigrationDetection } from "./useMigrationDetection"
@@ -109,7 +110,19 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
     [],
   )
 
-  const hasLocalState = useCallback(makeHasLocalState(networkName), [networkName])
+  const v5Address = obsidionAccount?.getAddress().toString().toLowerCase()
+
+  // Attribute any pre-scoping legacy completion flag to this account once the
+  // account is known (before any restore can have happened — see
+  // migrationCompleted.ts), so a later restored account can't be masked by it.
+  useEffect(() => {
+    if (v5Address) void migrateLegacyCompletionOnce(v5Address)
+  }, [v5Address])
+
+  const hasLocalState = useCallback(makeHasLocalState(networkName, v5Address), [
+    networkName,
+    v5Address,
+  ])
   const [migrationRunning, setMigrationRunning] = useState(false)
 
   const { cta, migratable, recheck } = useMigrationDetection({
@@ -122,7 +135,6 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
   // this wallet's v5 L2 address + the canonical rollup BEFORE the exit resolves its SIPA recipient
   // (the record's l2Address is what the SIPA binds to). No-ops under test mode / no passkey — the
   // recipient gate then fails closed with the flip-registry remedy.
-  const v5Address = obsidionAccount?.getAddress().toString().toLowerCase()
   const updateRegistryAddress = useMemo(() => {
     if (!v5Address) return undefined
     return makeRegistryAddressUpdate({
