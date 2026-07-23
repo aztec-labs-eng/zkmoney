@@ -189,6 +189,24 @@ jobs:
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
+      # ECR tags are immutable, so re-pushing an existing <service>-<sha> hard-fails
+      # the build (e.g. a build_only dry run followed by a same-sha roll). Detect the
+      # tag up front and skip the build+push — roll-services references the tag either
+      # way, so the pre-built image rolls unchanged. Mirror this guard onto the
+      # fees/email-registry steps if they are re-enabled.
+      - name: Check for existing images
+        id: existing
+        run: |
+          set -euo pipefail
+          tag="account-service-${{ steps.short.outputs.sha }}"
+          if aws ecr describe-images --repository-name "${{ env.NAME_PREFIX }}" \
+               --image-ids "imageTag=$tag" >/dev/null 2>&1; then
+            echo "::notice::$tag already in ${{ env.NAME_PREFIX }} — skipping build+push; roll uses the existing image."
+            echo "account_service=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "account_service=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # DEFERRED (2026-07-14): fees + email-registry are not in the initial prod
       # launch — see the runbook's "Re-enabling deferred services" section.
       # Uncomment both steps (and their SERVICE_TO_IMAGE / NEED / plan-roll matrix
@@ -218,7 +236,7 @@ jobs:
       #     push: true
 
       - name: Build + push (account-service)
-        if: steps.images.outputs.account_service == '1'
+        if: steps.images.outputs.account_service == '1' && steps.existing.outputs.account_service != 'true'
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .

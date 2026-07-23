@@ -1,7 +1,7 @@
 # GitHub Actions OIDC role.
 #
 # One role per env. Trust policy restricts to a specific repo + a branch/tag
-# pattern (e.g. refs/heads/alpha for staging; refs/tags/v* for mainnet).
+# pattern (e.g. refs/heads/next for staging; refs/tags/v* for mainnet).
 # Permissions are passed in as policy_arns + inline_policy_json so callers
 # tailor scope per env.
 
