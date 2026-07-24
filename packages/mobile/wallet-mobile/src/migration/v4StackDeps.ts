@@ -20,14 +20,6 @@ import type { V4StackDeps } from "@obsidion/front-core"
 const WIRE_PROTOCOL_VERSION = 4
 
 /**
- * Broadcast calls per v5 exit transaction: the account entrypoint's 5-slot AppPayload minus the
- * sponsor-FPC fee call the wallet merges into slot 0. The test-account fee path uses no app call
- * (5 slots free), but sizing to 4 covers both. Lives here rather than in the broadcast module so
- * the batch-filling step can import it without pulling the generation artifact loader.
- */
-export const MAX_EXIT_CALLS_PER_TX = 4
-
-/**
  * One exit unit's outcome, as reported across the seam (strings/booleans only).
  * `key` is "account" for the account unit, the paylink row's create txHash for escrows,
  * `sipaAddress:leafIndex` for deposit units.

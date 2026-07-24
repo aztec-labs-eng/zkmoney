@@ -365,6 +365,12 @@ export const ZKJWT_PUBLIC_INPUT_COUNT = 7
 
 export const EXIT_BUNDLE_PROTOCOL_VERSION = 4
 
+/**
+ * Exit-broadcast calls per v5 transaction: the account entrypoint's 5-slot AppPayload
+ * (ACCOUNT_MAX_CALLS in payloads.nr) minus the sponsor-FPC fee call in slot 0.
+ */
+export const MAX_EXIT_CALLS_PER_TX = 4
+
 // ── Generation manifest ──────────────────────────────────────────────
 // The rollup generations THIS app build supports, keyed by on-chain rollup
 // version (types/exitBundle.ts GenerationManifestEntry). Frozen entries name

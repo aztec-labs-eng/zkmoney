@@ -55,9 +55,9 @@ vi.mock("@/platform/generationToolchain", () => ({
   withCanonicalToolchainLease: (fn: () => unknown) => fn(),
 }))
 
+import { MAX_EXIT_CALLS_PER_TX } from "@obsidion/core/constants"
 import {
   broadcastExitOperations,
-  MAX_EXIT_CALLS_PER_TX,
   type BroadcastExitOperationDeps,
 } from "@/migration/broadcastExitOperation"
 import type { MobileV4ExitPayload } from "@/migration/v4StackDeps"

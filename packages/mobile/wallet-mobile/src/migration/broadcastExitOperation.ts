@@ -13,7 +13,9 @@ import { BatchCall, NO_WAIT } from "@aztec/aztec.js/contracts"
 import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { ContractService, DEFAULT_CONTRACTS, SIPABroadcasterContract } from "@obsidion/sdk"
 
-import { MAX_EXIT_CALLS_PER_TX, type MobileV4ExitPayload } from "./v4StackDeps"
+import { MAX_EXIT_CALLS_PER_TX } from "@obsidion/core/constants"
+
+import type { MobileV4ExitPayload } from "./v4StackDeps"
 import { getGenerationSipaBroadcasterArtifact } from "@obsidion/front-core"
 import {
   isCanonicalToolchainActive,
@@ -23,8 +25,6 @@ import { logger } from "@/utils/logger"
 
 /** A single exit request measures ~9,572 B; anything larger is a payload-shape change. */
 const EXPECTED_TIER_METHOD = "broadcast_l1_operation_16k"
-
-export { MAX_EXIT_CALLS_PER_TX }
 
 export interface BroadcastExitOperationDeps {
   /** The user's canonical v5 wallet — the broadcast is sent from their own account. */

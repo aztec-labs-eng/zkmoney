@@ -13,6 +13,7 @@ import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { MAX_EXIT_CALLS_PER_TX } from "@obsidion/core/constants"
 
 import freshSipaJson from "../../../contracts/src/artifacts/target/sipa_broadcaster_contract/sipa_broadcaster_contract-SIPABroadcaster.json"
 import { setupHarnessWallet } from "./oxideStackHarness"
@@ -25,9 +26,8 @@ export interface EmittedL1Operation {
 }
 
 /**
- * Broadcast the operations from the harness wallet in chunks of 4 per transaction — the same
- * `MAX_EXIT_CALLS_PER_TX` batching the app ships (entrypoint slots minus the fee call).
- * Returns one tx hash per batch.
+ * Broadcast the operations from the harness wallet in `MAX_EXIT_CALLS_PER_TX`-sized batches —
+ * the same shape the app ships. Returns one tx hash per batch.
  */
 export async function broadcastOperations(operations: EmittedL1Operation[]): Promise<string[]> {
   const broadcasterAddress = process.env.MIGRATION_SIPA_BROADCASTER
@@ -63,8 +63,8 @@ export async function broadcastOperations(operations: EmittedL1Operation[]): Pro
   const broadcaster = await Contract.at(address, artifact, wallet)
 
   const txHashes: string[] = []
-  for (let i = 0; i < operations.length; i += 4) {
-    const chunk = operations.slice(i, i + 4)
+  for (let i = 0; i < operations.length; i += MAX_EXIT_CALLS_PER_TX) {
+    const chunk = operations.slice(i, i + MAX_EXIT_CALLS_PER_TX)
     const calls = chunk.map((op) => {
       const { tier, bytesLen, fields } = encodeL1OperationCalldata(op.calldata)
       return broadcaster.methods[tier.method](op.target, op.payoutToken, bytesLen, fields)

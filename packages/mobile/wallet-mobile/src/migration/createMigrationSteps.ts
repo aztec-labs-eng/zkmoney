@@ -32,9 +32,9 @@ import {
   type SubmitWithdrawalResult,
 } from "@obsidion/front-core"
 import type { ExitBundleRequest, ExitBundleResult } from "@obsidion/core/types"
+import { MAX_EXIT_CALLS_PER_TX } from "@obsidion/core/constants"
 import {
   makeMobileV4StackDeps,
-  MAX_EXIT_CALLS_PER_TX,
   type MobileV4ExitPayload,
   type MobileV4Prover,
   type MobileV4UnitOutcome,
