@@ -201,7 +201,7 @@ rm -rf "$SNAP/l1-bridge"
 # its @aztec/@obsidion imports resolve via generationV4Resolver (v4 install +
 # native-fork shadows), so no worktree mobile-workspace build is needed. The
 # on-device chonk path needs the 4.3.0 kernel ABIs + witness conversion this
-# tree carries; the live @obsidion/aztec-react-native-prover bundles the nightly
+# tree carries; the live @obsidion/aztec-react-native-prover bundles the v5
 # ones (143-field VKs vs v4's 127). Consumed by prover-mobile-v4 via a relative
 # import — no file: entry in the v4 install's package.json.
 log "vendoring aztec-react-native-prover source"
@@ -217,7 +217,7 @@ node -e '
     main: "./src/index.ts",
     private: true,
     license: "(MIT-0 OR Apache-2.0)",
-    description: "Frozen v4 kernel-prover JS (vendored SOURCE from the alpha worktree by scripts/snapshot-v4.sh — 4.3.0 kernel ABIs + witness conversion). Metro-only: resolved via generationV4Resolver; never typechecked against the nightly workspace.",
+    description: "Frozen v4 kernel-prover JS (vendored SOURCE from the alpha worktree by scripts/snapshot-v4.sh — 4.3.0 kernel ABIs + witness conversion). Metro-only: resolved via generationV4Resolver; never typechecked against the v5 workspace.",
     dependencies: { msgpackr: "^1.10.2", pako: "^2.1.0" },
   }, null, 2) + "\n");
 ' "$SNAP"

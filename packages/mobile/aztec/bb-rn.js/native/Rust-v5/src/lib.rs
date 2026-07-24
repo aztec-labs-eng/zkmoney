@@ -177,7 +177,7 @@ fn secp256r1_point_to_bytes(p: &Secp256r1Point) -> Vec<u8> {
 }
 
 /// Flatten ChonkProof fields into a single buffer of 32-byte chunks.
-/// v5 (bb 5.0.0-nightly.20260701): the goblin nesting is gone — ChonkProof is
+/// v5 (bb 5.0.1): the goblin nesting is gone — ChonkProof is
 /// five flat Vec<Vec<u8>> components, flattened in declared (msgpack) order.
 fn flatten_chonk_proof(proof: &ChonkProof) -> Vec<u8> {
     let mut out = Vec::new();

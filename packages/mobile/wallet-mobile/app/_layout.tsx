@@ -277,7 +277,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           const masterKeyProvider = new MobileMasterKeyProvider(authService)
           setPxeStage("Setting up secure environment…")
           // Generation seam: a stack:"v4" canonical generation must build its
-          // wallet from the frozen sdk create path — front-core's nightly node
+          // wallet from the frozen sdk create path — front-core's v5 node
           // client can't handshake a 4.3.0 node (see v4BootWallet).
           const canonical = GENERATIONS.find(
             (g: GenerationManifestEntry) => g.version === manifestCanonicalVersion(),

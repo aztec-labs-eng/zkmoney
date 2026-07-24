@@ -252,7 +252,7 @@ export class AppAttestService {
     ] as const
 
     // Generation seam: the deployed v4 FPC's entrypoint takes a 500-field
-    // proof and raw u8 signature — the nightly payment method encodes the v5
+    // proof and raw u8 signature — the live (v5) payment method encodes the v5
     // shape (458 fields, limb-packed signature) and computes the wrong
     // selector for it. Same dynamic-import discipline as v4BootWallet.
     if (canonicalGenerationStack() === "v4") {

@@ -93,6 +93,7 @@ for SLICE in "$DEVICE_SLICE" "$SIM_SLICE"; do
   <key>CFBundleIdentifier</key><string>${BUNDLE_ID_BASE}.${GEN}</string>
   <key>CFBundleName</key><string>${FRAME}_${GEN}</string>
   <key>CFBundlePackageType</key><string>FMWK</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>MinimumOSVersion</key><string>${MIN_IOS}</string>
 </dict></plist>

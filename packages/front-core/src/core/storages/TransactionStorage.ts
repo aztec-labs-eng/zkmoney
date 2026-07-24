@@ -1051,7 +1051,7 @@ export class TransactionStorage {
 
     try {
       const network = await NetworkStorage.get().getNetwork()
-      // Prefer the canonical generation's node (a fresh nightly client can't talk
+      // Prefer the canonical generation's node (a fresh v5 client can't talk
       // to a v4 node); fall back only if the wallet hasn't published one yet.
       const node = getActiveGenerationNode() ?? createAztecNodeClient(network.nodeUrl)
 

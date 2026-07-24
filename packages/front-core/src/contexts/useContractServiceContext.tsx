@@ -406,7 +406,7 @@ const initFPC = async (obsidionWallet: ObsidionWallet, contractService: Contract
       } else {
         const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
         // ⚠️ TEMP DIAGNOSTIC (dual-generation artifact debugging) — revert after.
-        // Hash computed with the nightly stdlib — may throw on a v4-loaded
+        // Hash computed with the v5 stdlib — may throw on a v4-loaded
         // artifact; never let the diagnostic break registration.
         const artifactHash = await computeArtifactHash(artifact)
           .then((h) => h.toString())
