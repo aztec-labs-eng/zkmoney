@@ -3,8 +3,8 @@
 Key-screen previews rendered from `NativeUIKit` via the StorybookApp catalogue.
 
 - Branch: `claude/mobile-screenshot-automation-6ispa2`
-- Commit: `a79da607c512`
-- Workflow run: https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/30075742854
+- Commit: `74586397fb6c`
+- Workflow run: https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/30101163743
 - Screenshots: 97
 
 |   |   |   |
