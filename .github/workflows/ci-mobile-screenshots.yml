@@ -108,6 +108,10 @@ jobs:
           xcrun simctl status_bar "${{ steps.pick-sim.outputs.udid }}" override \
             --time "9:41" --batteryState charged --batteryLevel 100 \
             --cellularMode active --cellularBars 4 || true
+          # Pre-grant camera so the QR scanner's live preview neither crashes (TCC) nor
+          # blocks on a permission alert. Best-effort — the walk also survives a crash.
+          xcrun simctl privacy "${{ steps.pick-sim.outputs.udid }}" grant camera \
+            org.obsidion.NativeUIStorybook || true
 
       - name: Run screenshot catalogue walk
         id: uitest
@@ -132,9 +136,11 @@ jobs:
             -skipPackagePluginValidation \
             test
 
+      # Post-test steps run on success or failure but NOT cancellation — a superseded run's
+      # cleanup must not overwrite the newer run's gallery or sticky comment.
       - name: Export attachments + build gallery
         id: gallery
-        if: always()
+        if: ${{ !cancelled() }}
         working-directory: ${{ env.STORYBOOK_DIR }}
         run: |
           set -euo pipefail
@@ -153,7 +159,7 @@ jobs:
           echo "Captured $COUNT screenshots"
 
       - name: Upload gallery artifact
-        if: always() && steps.gallery.outputs.count != '0'
+        if: ${{ !cancelled() && steps.gallery.outputs.count != '0' }}
         uses: actions/upload-artifact@v4
         with:
           name: mobile-screenshots-${{ steps.uitest.outcome }}-${{ github.run_id }}
@@ -162,7 +168,7 @@ jobs:
 
       - name: Publish gallery to `screenshots` branch
         id: publish
-        if: always() && steps.gallery.outputs.count != '0' && env.CAN_PUBLISH == 'true'
+        if: ${{ !cancelled() && steps.gallery.outputs.count != '0' && env.CAN_PUBLISH == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -216,7 +222,7 @@ jobs:
           echo "url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/screenshots/${SAFE_REF}/index.md" >> "$GITHUB_OUTPUT"
 
       - name: Sticky PR comment
-        if: always() && github.event_name == 'pull_request' && env.CAN_PUBLISH == 'true'
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && env.CAN_PUBLISH == 'true' }}
         uses: actions/github-script@v7
         env:
           GALLERY_URL: ${{ steps.publish.outputs.url }}
@@ -265,7 +271,7 @@ jobs:
             }
 
       - name: Fail job on capture failure
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           if [ "${{ steps.uitest.outcome }}" != "success" ] || [ "${{ steps.gallery.outputs.count }}" = "0" ]; then
             echo "::error::Screenshot capture failed (uitest=${{ steps.uitest.outcome }}, shots=${{ steps.gallery.outputs.count }})"

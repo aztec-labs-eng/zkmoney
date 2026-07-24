@@ -12,6 +12,10 @@ struct StorybookApp: App {
         // Sen + Inter live in NativeUIKit's resource bundle and register via
         // CoreText, same as production (the pod calls this on module setup).
         FontLoader.register()
+        // StorybookKit re-opens the last visited page on launch by default,
+        // which makes launches non-deterministic for the CI screenshot walk
+        // (and re-triggers a page that crashed the app). Always start at root.
+        UserDefaults(suiteName: "jp.eure.storybook2")?.set(false, forKey: "autoOpenLastPage")
     }
 
     var body: some Scene {
