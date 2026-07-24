@@ -8,6 +8,7 @@
  */
 import { createContext, useContext } from "react"
 import type { MigrationPhase } from "@obsidion/front-core"
+import type { MigrationSurface } from "./migrationSurface"
 
 /**
  * The migration phase, plus provider-local sub-states for the registry address-update that rides
@@ -36,6 +37,12 @@ export interface MigrationFlowValue {
   residualCount: number
   /** Failure message when phase === "failed". */
   error: string
+  /** Which UI element owns each migration state — see `deriveMigrationSurface`. */
+  surface: MigrationSurface
+  /** Continue a run parked behind the toast's "Confirm to finish" state. */
+  continueRun: () => void
+  /** Re-probe detection (the `unknown-retry` banner's "try again"). */
+  recheck: () => void
   /** Start (or, if a persisted record exists, resume) the migration. */
   startMigration: () => void
   /** Retry a failed migration from its persisted phase. */

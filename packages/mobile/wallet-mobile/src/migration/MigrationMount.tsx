@@ -304,6 +304,10 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
       frozenVersion={migratable?.version ?? null}
       onCompleted={recheck}
       onRunningChange={setMigrationRunning}
+      updateRegistryAddress={updateRegistryAddress}
+      account={v5Address}
+      detectionCta={cta}
+      recheckDetection={recheck}
     >
       {children}
       <MigrationProgressOverlay balance="" promptVisible={cta === "has-migratable"} />

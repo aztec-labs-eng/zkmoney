@@ -25,10 +25,13 @@ import {
   retryMigrationRecord,
   newMigrationRecord,
   MIGRATION_TERMINAL_PHASES,
+  type MigrationCtaState,
   type MigrationRecord,
   type MigrationSteps,
 } from "@obsidion/front-core"
+import { provingProgress } from "@obsidion/proving-progress"
 import { MigrationFlowContext, type MigrationFlowValue } from "./useMigrationFlow"
+import { deriveMigrationSurface, redriveAction } from "./migrationSurface"
 import { markMigrationCompleted } from "./migrationCompleted"
 import { isAddressUpdatePending, runInFlowAddressUpdate } from "./addressUpdatePending"
 import { formatMigrationAmount } from "./formatAmount"
@@ -59,6 +62,10 @@ export interface MigrationFlowProviderProps {
   updateRegistryAddress?: () => Promise<void>
   /** The v5 account address — keys the pending-address-update marker. */
   account?: string
+  /** Detection CTA (from useMigrationDetection) — drives the banner variants. */
+  detectionCta?: MigrationCtaState
+  /** Detection re-probe — the `unknown-retry` banner's "try again". */
+  recheckDetection?: () => void
 }
 
 async function loadRecord(): Promise<MigrationRecord | null> {
@@ -78,8 +85,14 @@ export function MigrationFlowProvider({
   onRunningChange,
   updateRegistryAddress,
   account,
+  detectionCta = "none",
+  recheckDetection,
 }: MigrationFlowProviderProps) {
   const [record, setRecord] = useState<MigrationRecord | null>(null)
+  // A resume is parked behind the toast's "Confirm to finish" — continueRun drives it.
+  const [pendingContinue, setPendingContinue] = useState(false)
+  // A passkey signature is in flight for the active run (provingProgress bracket).
+  const [signing, setSigning] = useState(false)
   // Registry address-update sub-state — overlaid on the record's phase. Runs FIRST, before the
   // fund machine: the exit's SIPA recipients bind to the record's l2Address, so the record must
   // name this wallet's v5 account before anything is published. The mid-exit self-heal in
@@ -94,6 +107,7 @@ export function MigrationFlowProvider({
   const drive = useCallback(
     async (rec: MigrationRecord) => {
       if (runningRef.current) return
+      setPendingContinue(false) // an actual drive consumes any parked resume
       setAddressUpdate(null) // a fresh run supersedes any lingering pending affordance
       const steps = createSteps(rec.rollupVersion)
       if (!steps) {
@@ -168,22 +182,24 @@ export function MigrationFlowProvider({
     recordRef.current = record
   }, [record])
 
+  // Any non-terminal record, not just a resting one: `createSteps` returns null until the
+  // wallet, tag, and manifest tuple all resolve, and a start tapped before then leaves a
+  // record parked at its opening phase with nothing scheduled to pick it up. `drive` is
+  // re-created when those deps land, so this effect re-runs and resumes it. Signature-bearing
+  // phases park behind "Confirm to finish" instead of driving — no surprise passkeys.
+  const redrive = useCallback(() => {
+    const action = redriveAction(recordRef.current, runningRef.current)
+    if (action === "drive") void drive(recordRef.current!)
+    else if (action === "park") setPendingContinue(true)
+  }, [drive])
+
   useEffect(() => {
-    const redrive = () => {
-      const current = recordRef.current
-      // Any non-terminal record, not just a resting one: `createSteps` returns null until the
-      // wallet, tag, and manifest tuple all resolve, and a start tapped before then leaves a
-      // record parked at its opening phase with nothing scheduled to pick it up. `drive` is
-      // re-created when those deps land, so this effect re-runs and resumes it.
-      if (!current || MIGRATION_TERMINAL_PHASES.has(current.phase)) return
-      void drive(current)
-    }
     const sub = AppState.addEventListener("change", (status: AppStateStatus) => {
       if (status === "active") redrive()
     })
     redrive()
     return () => sub.remove()
-  }, [drive])
+  }, [redrive])
 
   // Resume on mount: a persisted, non-terminal record means a prior migration
   // was interrupted — pick it up where it left off.
@@ -196,12 +212,13 @@ export function MigrationFlowProvider({
       // modal on every boot. A `failed` record still shows so the user can retry.
       if (existing.phase === "done") return
       setRecord(existing)
-      if (!MIGRATION_TERMINAL_PHASES.has(existing.phase)) void drive(existing)
+      recordRef.current = existing
+      redrive()
     })()
     return () => {
       cancelled = true
     }
-  }, [drive])
+  }, [redrive])
 
   // Re-surface the pending affordance on a fresh launch when a prior in-flow update didn't land.
   // The marker only ever exists post-migration, so its presence alone justifies showing it.
@@ -209,12 +226,37 @@ export function MigrationFlowProvider({
     if (!account) return
     let cancelled = false
     void (async () => {
-      if (!cancelled && (await isAddressUpdatePending(account))) setAddressUpdate("addressUpdatePending")
+      if (!cancelled && (await isAddressUpdatePending(account)))
+        setAddressUpdate("addressUpdatePending")
     })()
     return () => {
       cancelled = true
     }
   }, [account])
+
+  // Signing sub-state for the toast. `provingProgress` is a global singleton shared by every
+  // WebAuthn flow, so gate on this provider's run actually executing (mirrors useWithdrawFlow).
+  useEffect(() => {
+    const onStart = () => {
+      if (runningRef.current) setSigning(true)
+    }
+    const onEnd = () => setSigning(false)
+    provingProgress.on("signing-start", onStart)
+    provingProgress.on("signing-end", onEnd)
+    provingProgress.on("reset", onEnd)
+    return () => {
+      provingProgress.off("signing-start", onStart)
+      provingProgress.off("signing-end", onEnd)
+      provingProgress.off("reset", onEnd)
+    }
+  }, [])
+
+  // The "Confirm to finish" tap — the user is now in-flow, so passkeys may present directly.
+  const continueRun = useCallback(() => {
+    setPendingContinue(false)
+    const current = recordRef.current
+    if (current && !MIGRATION_TERMINAL_PHASES.has(current.phase)) void drive(current)
+  }, [drive])
 
   const startMigration = useCallback(() => {
     if (frozenVersion == null) return
@@ -250,7 +292,17 @@ export function MigrationFlowProvider({
     pendingStartRef.current = null
     setRecord(null)
     setAddressUpdate(null)
+    setPendingContinue(false)
   }, [])
+
+  const surface = deriveMigrationSurface({
+    cta: detectionCta,
+    recordPhase: record?.phase ?? null,
+    addressUpdate,
+    parkedStart: pendingStartRef.current != null,
+    pendingContinue,
+    signing,
+  })
 
   const value: MigrationFlowValue = {
     // The address-update sub-state overlays the record's phase (which is `done` while it runs).
@@ -263,6 +315,9 @@ export function MigrationFlowProvider({
     plannedOperations: record?.plannedOperations ?? 0,
     residualCount: record?.residuals?.length ?? 0,
     error: record?.error ?? "",
+    surface,
+    continueRun,
+    recheck: recheckDetection ?? (() => {}),
     startMigration,
     retry,
     dismiss,
