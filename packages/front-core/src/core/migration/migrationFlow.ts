@@ -22,7 +22,7 @@ import type { DepositExitResidual } from "../services/deposits/depositExitCandid
 export type MigrationPhase =
   | "discovering" // detect the frozen balance; nothing submitted yet
   | "exiting" // build the escape-door proof (read-only until submit — safe to re-run)
-  | "withdrawing" // build + broadcast this round's operations, one per invocation
+  | "withdrawing" // build + broadcast this round's operations, one batched tx per invocation
   | "awaitingExecution" // published; a third party executes them on L1 — see below
   | "reclaiming" // deposit the released ERC20 into the canonical portal + claim
   | "done" // terminal — funds live on the canonical generation
@@ -82,12 +82,22 @@ export interface ExitOperationEntry {
 /** Operations by unit key, then by batch index within that unit. */
 export type ExitOperations = Record<string, Record<number, ExitOperationEntry>>
 
+/** One broadcast operation's record entry, addressed by its unit and slice batch. */
+export interface BroadcastEntryRef {
+  unitKey: string
+  batch: number
+  entry: ExitOperationEntry
+}
+
 /**
- * One step invocation's outcome. The step broadcasts at most one operation and returns, so a
- * throw partway through a multi-unit exit cannot discard entries for operations already live.
+ * One step invocation's outcome. A batched submit publishes up to the per-tx call budget in ONE
+ * v5 transaction, so `entries` are live atomically. `failure` carries a proof-build error the
+ * step captured after some payloads were already built and broadcast — the driver persists every
+ * entry BEFORE surfacing it, so a retry cannot discard or rebroadcast live operations. Zero
+ * entries with a failure means nothing was broadcast (the first proof failed).
  */
 export type SubmitWithdrawalResult =
-  | { kind: "broadcast-one"; unitKey: string; batch: number; entry: ExitOperationEntry }
+  | { kind: "broadcast-many"; entries: BroadcastEntryRef[]; failure?: { error: unknown } }
   | { kind: "none-remaining" }
 
 /** Record the entry a step just broadcast, leaving the rest of the collection untouched. */
@@ -215,9 +225,10 @@ export interface MigrationSteps {
   /** Chain check: has the L1 withdrawal for this record already landed? */
   withdrawalLanded(record: MigrationRecord): Promise<boolean | MigrationLandedResult>
   /**
-   * Check per-unit spentness, then broadcast the next not-yet-broadcast payload and return its
-   * entry, or report that none remain. One per invocation so each is independently resumable
-   * after a kill.
+   * Check per-unit spentness, then broadcast the next not-yet-broadcast payloads — up to the
+   * per-tx call budget, distinct units only — as one v5 transaction and return their entries,
+   * or report that none remain. Entries from one invocation land atomically (one tx), so the
+   * batch is the resumable unit after a kill.
    */
   submitWithdrawal(record: MigrationRecord): Promise<SubmitWithdrawalResult>
   /**
@@ -352,24 +363,32 @@ export async function advanceMigration(
           // this ordering lets a retry clear a per-attempt transient mask and make one real build
           // attempt before withdrawalLanded may terminalize the newly-observed failure.
           const result = await steps.submitWithdrawal(r)
-          if (result.kind === "broadcast-one") {
-            // The loop terminates because a broadcast unit is gated out of the next selection.
-            // If a step ignores that gate it would re-offer the same slice forever, so treat a
-            // repeat within one pass as the contract violation it is rather than spinning.
-            const slice = `${result.unitKey}#${result.batch}`
-            if (broadcastThisPass.has(slice)) {
-              throw new Error(
-                `migration: step re-offered ${slice} in the same pass — a broadcast unit must be ` +
-                  `gated out of the next selection`,
-              )
+          const broadcastCount = result.kind === "broadcast-many" ? result.entries.length : 0
+          if (result.kind === "broadcast-many") {
+            for (const { unitKey, batch, entry } of result.entries) {
+              // The loop terminates because a broadcast unit is gated out of the next selection.
+              // If a step ignores that gate it would re-offer the same slice forever, so treat a
+              // repeat within one pass as the contract violation it is rather than spinning.
+              const slice = `${unitKey}#${batch}`
+              if (broadcastThisPass.has(slice)) {
+                throw new Error(
+                  `migration: step re-offered ${slice} in the same pass — a broadcast unit must be ` +
+                    `gated out of the next selection`,
+                )
+              }
+              broadcastThisPass.add(slice)
+              r = withExitOperation(r, unitKey, batch, entry)
             }
-            broadcastThisPass.add(slice)
-            // Persist this entry before broadcasting the next. Accumulating and returning at the
-            // end would let a later throw discard entries for operations already live, and the
-            // retry would rebroadcast them. Stay in `withdrawing` — payloads may remain.
-            r = withExitOperation(r, result.unitKey, result.batch, result.entry)
-            await persist(r)
-            publishExhausted = false
+            if (broadcastCount > 0) {
+              // Persist the whole batch before anything else can throw. Its operations are live
+              // on chain (one tx, atomic), so a throw before this write would discard their
+              // entries and the retry would rebroadcast them. Stay in `withdrawing` — payloads
+              // may remain.
+              await persist(r)
+              publishExhausted = false
+            }
+            // Surface a partial-batch proof failure only AFTER the live entries are durable.
+            if (result.failure) throw result.failure.error
           }
 
           // Reconcile after every attempt, including a successful sibling broadcast: this is the
@@ -384,10 +403,10 @@ export async function advanceMigration(
               break
             }
           }
-          if (result.kind === "broadcast-one") break
+          if (broadcastCount > 0) break
 
           // Everything publishable is published. Rest until a relayer executes it — entering on
-          // the FIRST broadcast would park a multi-batch exit with payloads still pending.
+          // the FIRST batch would park a multi-round exit with payloads still pending.
           publishExhausted = true
           r = await enter(r, "awaitingExecution", persist, clock())
           break

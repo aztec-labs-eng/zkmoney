@@ -5,6 +5,7 @@ import {
   MigrationStepError,
   newMigrationRecord,
   retryMigrationRecord,
+  type ExitOperationEntry,
   type MigrationRecord,
   type MigrationSteps,
 } from "../../src/index.js"
@@ -12,6 +13,13 @@ import {
 // Deterministic clock (advanceMigration takes an injected clock).
 let t = 1000
 const clock = () => (t += 1)
+
+const entryFor = (unitKey: string): ExitOperationEntry => ({
+  operationId: `0xop:${unitKey}`,
+  broadcastAtL2Block: 99,
+  nullifiers: [`0xn:${unitKey}`],
+  state: "broadcast" as const,
+})
 
 /** Recording fake steps; each returns landed=false unless overridden. */
 function fakeSteps(over: Partial<MigrationSteps> = {}) {
@@ -31,19 +39,12 @@ function fakeSteps(over: Partial<MigrationSteps> = {}) {
     },
     async submitWithdrawal(record) {
       calls.push("submitWithdrawal")
-      // One operation per invocation; a broadcast unit is gated out of the next selection, so
-      // the second call reports exhaustion and the machine moves on.
+      // A batch per invocation; broadcast units are gated out of the next selection, so the
+      // second call reports exhaustion and the machine moves on.
       if (record.operations?.account?.[0]) return { kind: "none-remaining" as const }
       return {
-        kind: "broadcast-one" as const,
-        unitKey: "account",
-        batch: 0,
-        entry: {
-          operationId: "0xoperation",
-          broadcastAtL2Block: 99,
-          nullifiers: ["0xnullifier"],
-          state: "broadcast" as const,
-        },
+        kind: "broadcast-many" as const,
+        entries: [{ unitKey: "account", batch: 0, entry: entryFor("account") }],
       }
     },
     async reconcileOperations(record) {
@@ -95,7 +96,7 @@ describe("advanceMigration", () => {
     expect(resting.amount).toBe("800000")
     expect(resting.freezeBlock).toBe(42)
     expect(resting.operations?.account?.[0]).toMatchObject({
-      operationId: "0xoperation",
+      operationId: "0xop:account",
       state: "broadcast",
     })
     expect(resting.endTime).toBeUndefined()
@@ -121,9 +122,8 @@ describe("advanceMigration", () => {
       "reclaimed",
       "reclaim",
     ])
-    // Each transition persisted, plus one in-place save per broadcast: an entry must be durable
-    // before the next operation goes out, or a later throw would discard a live operation's
-    // record and the retry would rebroadcast it.
+    // Each transition persisted, plus one in-place save per batch: its entries must be durable
+    // before anything else can throw, or the retry would rebroadcast live operations.
     expect(saved.map((r) => r.phase)).toEqual([
       "exiting",
       "withdrawing",
@@ -314,39 +314,122 @@ describe("advanceMigration", () => {
   })
 })
 
+describe("batched broadcast results", () => {
+  it("persists every entry of a batch in one pass, before the reconcile", async () => {
+    const { steps } = fakeSteps({
+      async submitWithdrawal(record) {
+        if (record.operations?.account?.[0]) return { kind: "none-remaining" as const }
+        return {
+          kind: "broadcast-many" as const,
+          entries: ["account", "0xa", "0xb"].map((u) => ({
+            unitKey: u,
+            batch: 0,
+            entry: entryFor(u),
+          })),
+        }
+      },
+    })
+    const saved: MigrationRecord[] = []
+    const out = await advanceMigration(newMigrationRecord("b1", 4, clock()), steps, persistTo(saved), clock)
+    expect(out.phase).toBe("awaitingExecution")
+    expect(Object.keys(out.operations ?? {})).toEqual(["account", "0xa", "0xb"])
+    // The batch is one atomic transaction: all three entries land in a single in-place save.
+    const firstWithOps = saved.find((r) => r.operations)
+    expect(Object.keys(firstWithOps?.operations ?? {})).toEqual(["account", "0xa", "0xb"])
+  })
+
+  it("persists batch entries BEFORE surfacing a partial-batch failure, with any record patch", async () => {
+    const { steps } = fakeSteps({
+      async submitWithdrawal() {
+        return {
+          kind: "broadcast-many" as const,
+          entries: [
+            { unitKey: "account", batch: 0, entry: entryFor("account") },
+            { unitKey: "0xa", batch: 0, entry: entryFor("0xa") },
+          ],
+          failure: {
+            error: new MigrationStepError("deposit 0xsipa:9 transient", {
+              depositAttempts: { "0xsipa:9": 1 },
+            }),
+          },
+        }
+      },
+    })
+    const saved: MigrationRecord[] = []
+    const out = await advanceMigration(newMigrationRecord("b2", 4, clock()), steps, persistTo(saved), clock)
+    expect(out.phase).toBe("failed")
+    expect(out.error).toBe("deposit 0xsipa:9 transient")
+    expect(out.depositAttempts).toEqual({ "0xsipa:9": 1 })
+    // The live operations survived the failure — a retry must not rebroadcast them.
+    expect(out.operations?.account?.[0]?.state).toBe("broadcast")
+    expect(out.operations?.["0xa"]?.[0]?.state).toBe("broadcast")
+    // And they were durable before the failed transition was written.
+    const firstWithOps = saved.find((r) => r.operations)
+    expect(firstWithOps?.phase).toBe("withdrawing")
+    expect(Object.keys(firstWithOps?.operations ?? {})).toEqual(["account", "0xa"])
+  })
+
+  it("a zero-entry result with a failure terminalizes without recording operations", async () => {
+    const { steps } = fakeSteps({
+      async submitWithdrawal() {
+        return {
+          kind: "broadcast-many" as const,
+          entries: [],
+          failure: { error: new Error("first proof failed") },
+        }
+      },
+    })
+    const out = await advanceMigration(newMigrationRecord("b3", 4, clock()), steps, persistTo([]), clock)
+    expect(out.phase).toBe("failed")
+    expect(out.error).toBe("first proof failed")
+    expect(out.operations).toBeUndefined()
+  })
+
+  it("a duplicate slice within one pass trips the re-offer guard", async () => {
+    const { steps } = fakeSteps({
+      async submitWithdrawal() {
+        return {
+          kind: "broadcast-many" as const,
+          entries: [
+            { unitKey: "account", batch: 0, entry: entryFor("account") },
+            { unitKey: "account", batch: 0, entry: entryFor("account") },
+          ],
+        }
+      },
+    })
+    const out = await advanceMigration(newMigrationRecord("b4", 4, clock()), steps, persistTo([]), clock)
+    expect(out.phase).toBe("failed")
+    expect(out.error).toMatch(/re-offered account#0/)
+  })
+})
+
 describe("awaitingExecution", () => {
-  it("enters only once every payload is broadcast, not after the first", async () => {
-    // Two units: the record must keep publishing rather than parking on the first operation.
-    const published: string[] = []
+  it("enters only once every payload is broadcast, not after the first batch", async () => {
+    // Three units over a 2-slot budget: the record must keep publishing rather than parking on
+    // the first batch.
+    const published: string[][] = []
     const { steps } = fakeSteps({
       async submitWithdrawal(record) {
         const done = new Set(Object.keys(record.operations ?? {}))
-        const next = ["account", "0xa"].find((u) => !done.has(u))
-        if (!next) return { kind: "none-remaining" as const }
+        const next = ["account", "0xa", "0xb"].filter((u) => !done.has(u)).slice(0, 2)
+        if (next.length === 0) return { kind: "none-remaining" as const }
         published.push(next)
         return {
-          kind: "broadcast-one" as const,
-          unitKey: next,
-          batch: 0,
-          entry: {
-            operationId: `0xop:${next}`,
-            broadcastAtL2Block: 99,
-            nullifiers: [`0xn:${next}`],
-            state: "broadcast" as const,
-          },
+          kind: "broadcast-many" as const,
+          entries: next.map((u) => ({ unitKey: u, batch: 0, entry: entryFor(u) })),
         }
       },
     })
     const saved: MigrationRecord[] = []
     const out = await advanceMigration(newMigrationRecord("m7", 4, clock()), steps, persistTo(saved), clock)
 
-    expect(published).toEqual(["account", "0xa"])
+    expect(published).toEqual([["account", "0xa"], ["0xb"]])
     expect(out.phase).toBe("awaitingExecution")
-    // Both operations are live; parking after the first would strand the second.
-    expect(Object.keys(out.operations ?? {})).toEqual(["account", "0xa"])
-    // The FIRST time it rests, both operations are already live — never one.
+    // All operations are live; parking after the first batch would strand the third.
+    expect(Object.keys(out.operations ?? {})).toEqual(["account", "0xa", "0xb"])
+    // The FIRST time it rests, every operation is already live — never a partial set.
     const firstRest = saved.find((r) => r.phase === "awaitingExecution")
-    expect(Object.keys(firstRest?.operations ?? {})).toEqual(["account", "0xa"])
+    expect(Object.keys(firstRest?.operations ?? {})).toEqual(["account", "0xa", "0xb"])
   })
 
   it("re-enters withdrawing when an operation goes stale, and rebroadcasts it", async () => {
@@ -411,10 +494,20 @@ describe("awaitingExecution", () => {
 })
 
 describe("fresh broadcasts are not judged in the same pass", () => {
-  it("does not mark an operation stale in the pass that published it", async () => {
+  it("does not mark any operation of a fresh batch stale in the pass that published it", async () => {
     // A reconciler that calls everything stale — the shape a fast chain produces when the
     // broadcast's own block already reads finalized.
     const { steps } = fakeSteps({
+      async submitWithdrawal(record) {
+        if (record.operations?.account?.[0]) return { kind: "none-remaining" as const }
+        return {
+          kind: "broadcast-many" as const,
+          entries: [
+            { unitKey: "account", batch: 0, entry: entryFor("account") },
+            { unitKey: "0xa", batch: 0, entry: entryFor("0xa") },
+          ],
+        }
+      },
       async reconcileOperations(record) {
         const next: typeof record.operations = {}
         for (const [unitKey, batches] of Object.entries(record.operations ?? {})) {
@@ -432,10 +525,11 @@ describe("fresh broadcasts are not judged in the same pass", () => {
       persistTo([]),
       clock,
     )
-    // Rebroadcasting here would put a second operation on the wire for a slice that is still
+    // Rebroadcasting here would put a second operation on the wire for slices that are still
     // perfectly live, and the re-offer guard would then fail the record.
     expect(out.phase).toBe("awaitingExecution")
     expect(out.operations?.account?.[0]?.state).toBe("broadcast")
+    expect(out.operations?.["0xa"]?.[0]?.state).toBe("broadcast")
     expect(out.error).toBeUndefined()
   })
 })
