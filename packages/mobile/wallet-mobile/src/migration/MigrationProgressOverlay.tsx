@@ -20,17 +20,7 @@ export function MigrationProgressOverlay({
   balance?: string
   promptVisible?: boolean
 }) {
-  const {
-    phase,
-    amount,
-    operationCount,
-    plannedOperations,
-    residualCount,
-    error,
-    startMigration,
-    retry,
-    dismiss,
-  } = useMigrationFlow()
+  const { phase, amount, residualCount, error, retry, dismiss } = useMigrationFlow()
   // `awaitingExecution` waits on a third party for an unbounded time, so it renders nothing:
   // this overlay is `absoluteFill` with a scrim, and disabling pointer events alone would still
   // cover the wallet on every launch for the whole wait. The exit keeps running in the
@@ -49,11 +39,8 @@ export function MigrationProgressOverlay({
       visible={visible}
       phase={phase}
       amount={amount || balance || ""}
-      operationCount={operationCount}
-      plannedOperations={plannedOperations}
       residualCount={residualCount}
       errorMessage={error}
-      onStart={startMigration}
       onRetry={retry}
       onDismiss={dismiss}
     />

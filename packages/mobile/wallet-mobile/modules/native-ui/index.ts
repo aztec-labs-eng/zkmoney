@@ -1297,8 +1297,8 @@ export interface NativeMigrationPromptViewProps extends ViewProps {
   visible: boolean
   /**
    * Mirrors the MigrationFlowPhase union (+ "idle"), incl. the post-migration address-update.
-   * The Swift view model switches on these strings; a phase missing there falls through to the
-   * START prompt, so add new ones to both.
+   * Only "done"/"failed" render a card; every other phase renders nothing (banner/sheet/toast
+   * own those states).
    */
   phase:
     | "idle"
@@ -1312,16 +1312,11 @@ export interface NativeMigrationPromptViewProps extends ViewProps {
     | "addressUpdatePrompt"
     | "updatingAddress"
     | "addressUpdatePending"
-  /** Migratable / migrated amount, display string. */
+  /** Migrated amount, display string. */
   amount: string
-  /** Withdrawal operations broadcast so far — one per exit-proof batch the user signs. */
-  operationCount?: number
-  /** Total operations this exit will broadcast (0 = not yet known) — the x-of-n denominator. */
-  plannedOperations?: number
   /** Deposits that could not be exited (shown on the done card). */
   residualCount?: number
   errorMessage?: string
-  onStart?: () => void
   onRetry?: () => void
   onDismiss?: () => void
 }

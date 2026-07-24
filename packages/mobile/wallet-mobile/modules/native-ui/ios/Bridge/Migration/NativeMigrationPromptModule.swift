@@ -1,13 +1,13 @@
 import ExpoModulesCore
 
-// STAGED, UNVERIFIED (needs an Xcode build). Registers the migration prompt view
-// + its props/events. Add "NativeMigrationPromptModule" to expo-module.config.json.
+// STAGED, UNVERIFIED (needs an Xcode build). Registers the terminal migration cards
+// view + its props/events. Add "NativeMigrationPromptModule" to expo-module.config.json.
 public class NativeMigrationPromptModule: Module {
     public func definition() -> ModuleDefinition {
         Name("NativeMigrationPrompt")
 
         View(NativeMigrationPromptExpoView.self) {
-            Events("onStart", "onRetry", "onDismiss")
+            Events("onRetry", "onDismiss")
 
             Prop("visible") { (view, value: Bool?) in
                 DispatchQueue.main.async { view.viewModel.visible = value ?? false }
@@ -17,12 +17,6 @@ public class NativeMigrationPromptModule: Module {
             }
             Prop("amount") { (view, value: String?) in
                 DispatchQueue.main.async { view.viewModel.amount = value ?? "" }
-            }
-            Prop("operationCount") { (view, value: Int?) in
-                DispatchQueue.main.async { view.viewModel.operationCount = value ?? 0 }
-            }
-            Prop("plannedOperations") { (view, value: Int?) in
-                DispatchQueue.main.async { view.viewModel.plannedOperations = value ?? 0 }
             }
             Prop("residualCount") { (view, value: Int?) in
                 DispatchQueue.main.async { view.viewModel.residualCount = value ?? 0 }

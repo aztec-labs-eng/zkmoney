@@ -1,65 +1,42 @@
 import SwiftUI
 
-// STAGED, UNVERIFIED (needs an Xcode/simulator build to render). The
-// "Move your funds to the new network" prompt + progress/done/error states,
-// driven by phase pushed from React (MigrationProgressOverlay → useMigrationFlow
-// → advanceMigration). Copy states key continuity: nothing to back up.
+// STAGED, UNVERIFIED (needs a device build to render). Terminal migration cards —
+// success and failure — bottom-anchored and non-blocking; the wallet stays visible
+// and usable behind them. Every other phase renders nothing: the start prompt lives
+// in the sheet, progress in the toast, address updates in the sheet/banner.
 struct MigrationPromptContentView: View {
     @ObservedObject var viewModel: MigrationPromptViewModel
-    let onStart: () -> Void
     let onRetry: () -> Void
     let onDismiss: () -> Void
 
     var body: some View {
-        if viewModel.visible {
-            ZStack {
-                Color.black.opacity(0.6).ignoresSafeArea()
-                VStack(spacing: 20) {
-                    switch viewModel.phase {
-                    case "done":
-                        stateCard(
-                            title: "You're all set",
-                            body: doneBody,
-                            primary: ("Done", onDismiss)
-                        )
-                    case "failed":
-                        stateCard(
-                            title: "Migration paused",
-                            body: viewModel.errorMessage.isEmpty ? "Something interrupted the move. You can pick up where it left off." : viewModel.errorMessage,
-                            primary: ("Try again", onRetry),
-                            secondary: ("Not now", onDismiss)
-                        )
-                    case "addressUpdatePrompt":
-                        stateCard(
-                            title: "First, secure your new address",
-                            body: "Before your funds move, sign once with your passkey to bind your address to the new network. This makes sure everything you move is delivered to you — then the transfer begins.",
-                            primary: ("Continue", onRetry),
-                            secondary: ("Not now", onDismiss)
-                        )
-                    case "addressUpdatePending":
-                        stateCard(
-                            title: "Finish updating your address",
-                            body: "Your address still points at the old network. Confirm with your passkey so funds and payments reach you on the new one.",
-                            primary: ("Update address", onRetry),
-                            secondary: ("Not now", onDismiss)
-                        )
-                    default:
-                        if viewModel.isInFlight {
-                            progressCard
-                        } else {
-                            stateCard(
-                                title: "Move your funds to the new network",
-                                body: "The old network is closing. Move your \(viewModel.amount) balance now — one tap, no app update, your keys stay the same.",
-                                primary: ("Move funds", onStart)
-                            )
-                        }
-                    }
+        VStack(spacing: 0) {
+            Spacer()
+            if viewModel.visible {
+                switch viewModel.phase {
+                case "done":
+                    card(
+                        title: "Upgrade successful",
+                        icon: "checkmark.circle.fill",
+                        body: doneBody,
+                        primary: ("Done", onDismiss)
+                    )
+                case "failed":
+                    card(
+                        title: "Something interrupted your upgrade",
+                        body: viewModel.errorMessage.isEmpty
+                            ? "Your funds are safe. You can pick up where it left off."
+                            : viewModel.errorMessage,
+                        primary: ("Resume upgrade", onRetry),
+                        secondary: ("Not now", onDismiss)
+                    )
+                default:
+                    EmptyView()
                 }
-                .padding(24)
-                .background(RoundedRectangle(cornerRadius: 20).fill(Color(white: 0.12)))
-                .padding(24)
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: viewModel.visible)
+        .animation(.easeInOut(duration: 0.25), value: viewModel.phase)
     }
 
     // Deposits at `done` sit at the user's new-network deposit addresses; relayers sweep them in.
@@ -73,41 +50,21 @@ struct MigrationPromptContentView: View {
         return text
     }
 
-    private var progressCard: some View {
-        VStack(spacing: 16) {
-            ProgressView().tint(.white)
-            Text(viewModel.progressLabel)
-                .font(.headline)
-                .foregroundColor(.white)
-                .multilineTextAlignment(.center)
-            if !viewModel.progressDetail.isEmpty {
-                Text(viewModel.progressDetail)
-                    .font(.subheadline)
-                    .foregroundColor(.white.opacity(0.8))
-                    .multilineTextAlignment(.center)
-            }
-            // App-driven phases stop when the app does (proving/publishing run in-process), so ask
-            // the user to stay. Once published, completion is another party's transaction — only
-            // that copy says it is safe to leave.
-            Text(
-                viewModel.isWaitingOnThirdParty
-                    ? "Your funds are on their way. You can keep using your wallet — this finishes on its own."
-                    : "This can take a few minutes. Please keep the app open until it completes."
-            )
-            .font(.footnote)
-            .foregroundColor(.white.opacity(0.6))
-            .multilineTextAlignment(.center)
-        }
-    }
-
-    private func stateCard(
+    private func card(
         title: String,
+        icon: String? = nil,
         body: String,
         primary: (String, () -> Void),
         secondary: (String, () -> Void)? = nil
     ) -> some View {
         VStack(spacing: 16) {
-            Text(title).font(.title2.bold()).foregroundColor(.white).multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                if let icon = icon {
+                    Image(systemName: icon).foregroundColor(.green).font(.title3)
+                }
+                Text(title).font(.title3.bold()).foregroundColor(.white)
+            }
+            .multilineTextAlignment(.center)
             Text(body).font(.body).foregroundColor(.white.opacity(0.8)).multilineTextAlignment(.center)
             Button(action: primary.1) {
                 Text(primary.0).fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 14)
@@ -117,6 +74,12 @@ struct MigrationPromptContentView: View {
                 Button(action: secondary.1) { Text(secondary.0).foregroundColor(.white.opacity(0.7)) }
             }
         }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 24).fill(Color(white: 0.12)))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }
 
@@ -126,8 +89,6 @@ private func migrationPreview(
     _ phase: String,
     amount: String = "",
     error: String = "",
-    operations: Int = 0,
-    planned: Int = 0,
     residuals: Int = 0
 ) -> MigrationPromptContentView {
     let vm = MigrationPromptViewModel()
@@ -135,18 +96,10 @@ private func migrationPreview(
     vm.phase = phase
     vm.amount = amount
     vm.errorMessage = error
-    vm.operationCount = operations
-    vm.plannedOperations = planned
     vm.residualCount = residuals
-    return MigrationPromptContentView(viewModel: vm, onStart: {}, onRetry: {}, onDismiss: {})
+    return MigrationPromptContentView(viewModel: vm, onRetry: {}, onDismiss: {})
 }
 
-#Preview("Prompt") { migrationPreview("idle", amount: "500 USDC") }
-#Preview("Proving") { migrationPreview("exiting", amount: "500 USDC") }
-#Preview("In flight") { migrationPreview("withdrawing", amount: "500 USDC", operations: 1, planned: 3) }
 #Preview("Done") { migrationPreview("done", amount: "500 USDC") }
 #Preview("Done with residuals") { migrationPreview("done", amount: "500 USDC", residuals: 1) }
-#Preview("Address prompt") { migrationPreview("addressUpdatePrompt") }
-#Preview("Updating address") { migrationPreview("updatingAddress") }
-#Preview("Address pending") { migrationPreview("addressUpdatePending") }
 #Preview("Failed") { migrationPreview("failed", error: "L1 network was busy") }

@@ -8,7 +8,6 @@ public final class NativeMigrationPromptExpoView: ExpoView {
     private var hostingController: UIHostingController<MigrationPromptContentView>?
     let viewModel = MigrationPromptViewModel()
 
-    let onStart = EventDispatcher()
     let onRetry = EventDispatcher()
     let onDismiss = EventDispatcher()
 
@@ -17,7 +16,6 @@ public final class NativeMigrationPromptExpoView: ExpoView {
         if window != nil && hostingController == nil {
             let contentView = MigrationPromptContentView(
                 viewModel: viewModel,
-                onStart: { [weak self] in self?.onStart() },
                 onRetry: { [weak self] in self?.onRetry() },
                 onDismiss: { [weak self] in self?.onDismiss() }
             )
