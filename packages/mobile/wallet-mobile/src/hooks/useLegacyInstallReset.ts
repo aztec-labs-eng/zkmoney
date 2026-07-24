@@ -1,21 +1,19 @@
 /**
- * Launch-time legacy-install reset (NOT a migration): reconcile this install's
- * local tag state with the oxide Registry once per account. Ships in the same
- * release as the resolution/registration cutover so an upgraded pre-cutover
- * install doesn't keep displaying a gateway-era tag that no longer resolves.
- * Decision logic lives in `src/onboarding/legacyInstallReset.ts`; this hook
- * assembles the collaborators (same seams as the a1 registration hook) and
- * runs in the background — the wallet stays usable throughout.
+ * Launch-time own-record reconciliation: once per account, read this wallet's own
+ * Registry record (shared TTL-cached read) and, when it matches the local tag but
+ * names a stale l2Address/rollup, land the gasless `updateUserL2Address`
+ * self-heal. Decision logic lives in `src/onboarding/legacyInstallReset.ts`; this
+ * hook assembles the collaborators and runs in the background — the wallet stays
+ * usable throughout. Non-destructive by design: no branch mutates local tag state
+ * or claims on-chain names, and a frozen-rollup record whose migration hasn't
+ * completed is left untouched for the migration flow.
  */
 
 import { useEffect, useRef } from "react"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { http, createPublicClient, type Address, type Hex, type PublicClient } from "viem"
-import { getUser } from "@oxide/l1-contracts"
 import { composeWireNameHash, normalizeTag, useAccountContext } from "@obsidion/front-core"
-import { ContractService } from "@obsidion/sdk"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
-import { generate } from "random-words"
 
 import {
   ACCOUNT_SERVICE_TEST_MODE,
@@ -25,12 +23,10 @@ import {
   NETWORK,
 } from "../config"
 import { clearAddressUpdatePending } from "../migration/addressUpdatePending"
+import { isMigrationCompleted } from "../migration/migrationCompleted"
 import { TARGET_CHAIN } from "../wallet/config"
-import { deriveBootstrapKey } from "../platform/oxide/oxideAccountKeys"
-import {
-  createOxideL1Reader,
-  resolveOxideAccountFactory,
-} from "../platform/oxide/oxideRegistrationDeps"
+import { createOxideL1Reader } from "../platform/oxide/oxideRegistrationDeps"
+import { readOwnRegistryUser } from "../platform/oxide/ownRegistryRecord"
 import { runOxideL2AddressUpdate } from "../platform/oxide/oxideL2AddressUpdate"
 import { makeOxideR1UserOpSigner } from "../platform/oxide/oxideR1UserOpSigner"
 import { PasskeyAPIMobile } from "../platform/passkey/PasskeyAPIMobile"
@@ -38,30 +34,23 @@ import { AccountStorage } from "@obsidion/front-core"
 import { AccountServiceClient } from "../platform/accountService/AccountServiceClient"
 import { AccountServiceAttestClient } from "../platform/accountService/AccountServiceAttestClient"
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
-import { claimRandomTag } from "../onboarding/claimRandomTag"
 import {
+  isTerminalResetOutcome,
   runLegacyInstallReset,
   type LegacyInstallResetOutcome,
 } from "../onboarding/legacyInstallReset"
 import { UserProfileStorage } from "../profile/UserProfileStorage"
-import { recordCurrentWalletIdentityTag } from "../profile/currentWalletIdentity"
-import { recordPasskeyIdentityMapping } from "../platform/passkey/passkeyIdentityMapping"
-import { useOxideAccountRegistration } from "./useOxideAccountRegistration"
 import { logger } from "@/utils/logger"
 
-// Terminal outcomes are remembered per address so subsequent launches make no
-// RPC reads at all; a failed run leaves no marker and retries next launch.
-const MARKER_PREFIX = "oxide.legacyInstallReset.v1:"
-
-const ZERO_NAMEHASH = "0x" + "00".repeat(32)
-
-function generateRandomTag(): string {
-  return (generate({ exactly: 2, minLength: 4 }) as string[]).join("-")
-}
+// Terminal (`kept`) outcomes are remembered per address so subsequent launches make
+// no RPC reads; noop/deferred/failed leave no marker and are re-evaluated next
+// launch off the shared TTL-cached read (a later tag re-entry or completed
+// migration must be able to reach the self-heal). v2: v1 markers could record the
+// retired destructive outcomes and must not gate the slimmed reset.
+const MARKER_PREFIX = "oxide.legacyInstallReset.v2:"
 
 export function useLegacyInstallReset(): void {
   const { obsidionAccount, getSecretKey } = useAccountContext()
-  const registerOxideAccount = useOxideAccountRegistration()
   const startedForRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -88,78 +77,42 @@ export function useLegacyInstallReset(): void {
           transport: http(L1_RPC_URL),
         }) as PublicClient
         const l1 = createOxideL1Reader(client)
-        const masterSecret = await getSecretKey()
-        if (!masterSecret) throw new Error("legacy reset: master secret unavailable")
-        const bootstrap = deriveBootstrapKey(masterSecret)
-        // Mainnet: the self-deployed factory from the published registry; testnet: the
-        // manifest's. Mainnet-side non-zero validation happens inside the resolver.
-        const accountFactory = await resolveOxideAccountFactory({
+        const { account: oxideAccount, user: ownUser } = await readOwnRegistryUser({
           network: NETWORK,
           tuple,
-          getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
+          client,
+          getSecretKey,
         })
-        const oxideAccount = await l1.predictAccountAddress(
-          accountFactory,
-          bootstrap.address as Address,
-        )
 
         const profileStorage = UserProfileStorage.get(l2Address)
         await profileStorage.load()
         const localTag = normalizeTag(profileStorage.get().tag ?? "") || null
 
         const outcome: LegacyInstallResetOutcome = await runLegacyInstallReset({
-          readOwnUser: async () => {
-            // Same two-viem boundary cast as the other oxide read seams.
-            const user = await getUser(
-              client as unknown as Parameters<typeof getUser>[0],
-              tuple.registry as Address,
-              oxideAccount,
-            )
-            if (!user || String(user.nameHash) === ZERO_NAMEHASH) return null
-            return {
-              nameHash: String(user.nameHash),
-              l2Address: String(user.l2Address),
-              rollupVersion: BigInt(user.rollupVersion),
-            }
-          },
+          readOwnUser: async () => ownUser,
           composeNameHash: (tag) => composeWireNameHash(tag, tuple.ensDomain as string),
           localTag,
           ownL2Address: l2Address,
           currentRollupVersion: BigInt(tuple.rollupVersion as string),
-          discardLocalTag: async () => {
-            await profileStorage.save({ tag: undefined })
-            // The keychain upsert PRESERVES usertag on undefined — an empty
-            // string is the clearing write (else the next launch re-hydrates
-            // the discarded tag straight back from the identity map).
-            await recordPasskeyIdentityMapping({ l2Address, usertag: "" })
-          },
-          claimFreshTag: (preferredTag) =>
-            claimRandomTag({
-              preferredTag: preferredTag ?? generateRandomTag(),
-              register: async (tag) => {
-                const result = await registerOxideAccount(tag, obsidionAccount)
-                return result.status === "registered"
-                  ? { status: "registered" as const, tag }
-                  : { status: "taken" as const }
-              },
-              generateTag: generateRandomTag,
-            }),
-          persistTag: async (tag) => {
-            await recordCurrentWalletIdentityTag({ l2Address, tag })
-            await recordPasskeyIdentityMapping({ l2Address, usertag: tag })
-          },
+          isMigrationCompletedFor: (version) => isMigrationCompleted(Number(version), l2Address),
         })
 
-        if (outcome.status === "failed") {
-          logger.warn("[LegacyInstallReset] failed; will retry next launch:", outcome.error)
+        if (!isTerminalResetOutcome(outcome)) {
+          if (outcome.status === "failed") {
+            logger.warn("[LegacyInstallReset] failed; will retry next launch:", outcome.error)
+          } else {
+            logger.log(`[LegacyInstallReset] ${outcome.status} — no writes, re-evaluated next launch`)
+          }
           return
         }
         // The launch-time self-heal is the durable retry engine for the in-flow migration
         // address-update: a stale record means an earlier attempt didn't land. Passkey-only, so a
-        // test account (no passkey) can't self-heal — skip it.
-        if (outcome.status === "kept" && outcome.stale && IS_TEST_ACCOUNT) {
+        // test account (no passkey) can't self-heal — skip it. (A passkey-less kept+stale account
+        // terminal-marks unhealed below — that forfeits the frozen+completed retry-engine case too,
+        // not just canonical drift; real onboarding always creates a passkey.)
+        if (outcome.stale && IS_TEST_ACCOUNT) {
           logger.log("[LegacyInstallReset] test account — skipping stale-record self-heal")
-        } else if (outcome.status === "kept" && outcome.stale) {
+        } else if (outcome.stale) {
           // Land a gasless, r1(passkey)-signed updateUserL2Address so the resolver record names the
           // current generation's rollup version + L2 address. Non-fatal — a failure leaves no
           // terminal marker and retries next launch. Signing prompts the passkey.
@@ -211,11 +164,11 @@ export function useLegacyInstallReset(): void {
             }
           }
         }
-        logger.log(`[LegacyInstallReset] ${outcome.status}`, "tag" in outcome ? outcome.tag : "")
+        logger.log(`[LegacyInstallReset] ${outcome.status}`, outcome.tag)
         await AsyncStorage.setItem(marker, JSON.stringify({ at: Date.now(), ...outcome }))
       } catch (err) {
         logger.warn("[LegacyInstallReset] errored; will retry next launch:", err)
       }
     })()
-  }, [obsidionAccount, getSecretKey, registerOxideAccount])
+  }, [obsidionAccount, getSecretKey])
 }

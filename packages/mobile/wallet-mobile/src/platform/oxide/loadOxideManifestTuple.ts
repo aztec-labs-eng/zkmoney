@@ -8,8 +8,9 @@ import { NETWORK, OXIDE_ENV_OVERRIDE } from "../../config"
 /**
  * Fetch + validate the pinned oxide manifest into its tuple — the ONE path every
  * direct manifest consumer (tag resolution, a1 onboarding, SIPA deposit/receive,
- * legacy reset) shares, so the mainnet prod gate is applied uniformly instead of
- * each hook re-parsing leniently. On `Network.MAINNET` the full prod schema is
+ * legacy reset, the migration's SIPA-recipient resolve + record update) shares,
+ * so the mainnet prod gate is applied uniformly instead of each hook re-parsing
+ * leniently. On `Network.MAINNET` the full prod schema is
  * required and the manifest gitSha must match the pinned `expectedGitSha`
  * (fatal), and `entryPoint`/`ensDomain` — which prod.json leaves zero/empty by
  * design — are overlaid with the app-supplied constants HERE so every consumer

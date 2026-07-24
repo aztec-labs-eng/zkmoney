@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
 import type { RecoverPasskeyResult } from "@obsidion/sdk"
-import { selectRecoveredMsk } from "../../src/core/services/selectRecoveredMsk"
+import {
+  selectRecoveredMsk,
+  selectRecoveredMskFrom,
+} from "../../src/core/services/selectRecoveredMsk"
 
 // Sentinel "MSK" candidates — selectRecoveredMsk never calls Fr methods; it
 // returns the chosen candidate and hands each to `deriveAddress`.
@@ -131,5 +134,81 @@ describe("selectRecoveredMsk (R10 verify-before-commit)", () => {
         derive,
       ),
     ).rejects.toThrow(/does not match the stored account address/i)
+  })
+})
+
+describe("selectRecoveredMskFrom (dual-generation restore)", () => {
+  const canonical = (derive: (msk: never) => Promise<string>) =>
+    ({ kind: "canonical", version: 111, derive }) as const
+  const frozen = (derive: (msk: never) => Promise<string>) =>
+    ({ kind: "frozen", version: 222, derive }) as const
+
+  it("frozen deriver matches after the canonical one misses; provenance is the frozen deriver", async () => {
+    const canonicalDerive = vi.fn(async () => "0xv5style")
+    const frozenDerive = vi.fn(async () => "0xacct")
+    const { secretKey, matched } = await selectRecoveredMskFrom(
+      result({ candidates: { first: mskFirst }, expectedAddress: "0xacct" }),
+      [canonical(canonicalDerive), frozen(frozenDerive)],
+    )
+    expect(secretKey).toBe(mskFirst)
+    expect(matched.kind).toBe("frozen")
+    expect(matched.version).toBe(222)
+  })
+
+  it("FAILS CLOSED with the same message when no generation matches", async () => {
+    await expect(
+      selectRecoveredMskFrom(
+        result({ candidates: { first: mskFirst, second: mskSecond }, expectedAddress: "0xacct" }),
+        [canonical(async () => "0xa"), frozen(async () => "0xb")],
+      ),
+    ).rejects.toThrow(/does not match the stored account address/i)
+  })
+
+  it("slot-major order: the preferred slot's frozen match wins over the other slot entirely", async () => {
+    // preferred second: canonical misses, frozen matches → second+frozen, first never derived.
+    const canonicalDerive = vi.fn(async () => "0xmiss")
+    const frozenDerive = vi.fn(async (m: never) => (m === mskSecond ? "0xacct" : "0xmiss"))
+    const { secretKey, matched } = await selectRecoveredMskFrom(
+      result({
+        preferredSlot: "second",
+        candidates: { first: mskFirst, second: mskSecond },
+        expectedAddress: "0xacct",
+      }),
+      [canonical(canonicalDerive), frozen(frozenDerive)],
+    )
+    expect(secretKey).toBe(mskSecond)
+    expect(matched.kind).toBe("frozen")
+    expect(canonicalDerive).toHaveBeenCalledTimes(1)
+  })
+
+  it("deriver order breaks ties within a slot: canonical wins when it matches first", async () => {
+    const { matched } = await selectRecoveredMskFrom(
+      result({ candidates: { first: mskFirst }, expectedAddress: "0xacct" }),
+      [canonical(async () => "0xacct"), frozen(async () => "0xacct")],
+    )
+    expect(matched.kind).toBe("canonical")
+  })
+
+  it("test source attributes to the first (canonical) deriver without deriving", async () => {
+    const canonicalDerive = vi.fn()
+    const frozenDerive = vi.fn()
+    const { secretKey, matched } = await selectRecoveredMskFrom(
+      result({
+        candidateSource: "test",
+        candidates: { first: mskFirst },
+        expectedAddress: undefined,
+      }),
+      [canonical(canonicalDerive as never), frozen(frozenDerive as never)],
+    )
+    expect(secretKey).toBe(mskFirst)
+    expect(matched.kind).toBe("canonical")
+    expect(canonicalDerive).not.toHaveBeenCalled()
+    expect(frozenDerive).not.toHaveBeenCalled()
+  })
+
+  it("empty deriver list is a programmer error", async () => {
+    await expect(
+      selectRecoveredMskFrom(result({ candidates: { first: mskFirst } }), []),
+    ).rejects.toThrow(/empty deriver list/i)
   })
 })

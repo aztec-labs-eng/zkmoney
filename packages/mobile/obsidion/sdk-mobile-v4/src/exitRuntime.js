@@ -20,7 +20,7 @@
 import { createLogger } from "@aztec/foundation/log"
 import { makeFetch } from "@aztec/foundation/json-rpc/client"
 import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -59,8 +59,20 @@ import {
 // by a relative path.
 import { makePaylinkSpendMetadataResolver } from "@obsidion/sdk-impl-v4/dist/services/paylink/paylinkSpendMetadata.js"
 import { NodeContractServiceStorage } from "@obsidion/contracts"
-import { foundry, sepolia } from "viem/chains"
+import { foundry, mainnet, sepolia } from "viem/chains"
 import { encodeFunctionData } from "viem"
+
+// The frozen L1 chain by id. The portal's getChainId() reads the viem client's
+// chain object, and that value is proved as the refund's `_chain_id` public
+// input — it MUST equal the deployment's real chain (1 on mainnet), or the
+// verifier rejects the proof (SumcheckFailed). A bare sepolia-or-foundry
+// fallthrough silently proved 31337 on mainnet.
+const l1ChainForId = (id) => {
+  if (id === mainnet.id) return mainnet
+  if (id === sepolia.id) return sepolia
+  if (id === foundry.id) return foundry
+  throw new Error(`v4 exit: unsupported L1 chain id ${id}`)
+}
 
 // The L1 client key is never used to sign here (reads only: freeze archive,
 // TEE binding, refund witnesses) but createExtendedL1Client requires one.
@@ -303,7 +315,7 @@ export async function createV4ExitRuntime(args) {
 
   // Anchor-clamp the node BEFORE the PXE boots: everything downstream must see the
   // chain as of the freeze anchor, not the live tip.
-  const earlyChain = args.l1ChainId === sepolia.id ? sepolia : foundry
+  const earlyChain = l1ChainForId(args.l1ChainId)
   const earlyL1 = createExtendedL1Client([args.l1RpcUrl], READ_ONLY_L1_KEY, earlyChain)
   const earlyPortal = new OxidePortalContract(earlyL1, args.portalAddress)
   const anchor = await resolveFreezeAnchor(rawNode, earlyPortal)
@@ -331,6 +343,16 @@ export async function createV4ExitRuntime(args) {
     simulator: args.simulator,
   })
 
+  // A fresh (restored-device) store has never synced — no anchor block header —
+  // and the wallet runs autoSync-off, so header reads throw "not-yet-synchronized"
+  // until a consumer-driven sync establishes it. The clamped node view pins this
+  // sync exactly to the freeze anchor. No-op-cheap on an already-synced store.
+  if (typeof wallet.pxe.sync === "function") {
+    console.log("[v4exit] syncing PXE block state to the freeze anchor…")
+    await wallet.pxe.sync()
+    console.log("[v4exit] PXE block state synced")
+  }
+
   // The v4 account manager reads this class's own singleton (a different class
   // object than front-core's nightly ContractService — no cross-generation bleed).
   // Isolated in-memory storage pinned to the FROZEN registry slot: the mobile
@@ -352,11 +374,22 @@ export async function createV4ExitRuntime(args) {
   console.log(`[v4exit] account ${account.getAddress().toString()}`)
   const resolveSpendMetadata = await account.makeSpendMetadataResolver()
 
-  console.log("[v4exit] resolving assertedToken from the frozen registry…")
-  const tokenAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
-  console.log(`[v4exit] assertedToken address: ${tokenAddress ? tokenAddress.toString() : "MISSING"}`)
+  // The frozen manifest's l2Token is the authoritative v4 token address; the
+  // frozen address registry is the fallback (its mainnet slot may be unfilled).
+  let tokenAddress = args.l2TokenAddress ? AztecAddress.fromString(args.l2TokenAddress) : undefined
+  let tokenSource = "manifest"
   if (!tokenAddress) {
-    throw new Error("v4 exit: frozen address registry has no assertedToken address")
+    console.log("[v4exit] no manifest l2Token — resolving assertedToken from the frozen registry…")
+    tokenAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    tokenSource = "registry"
+  }
+  console.log(
+    `[v4exit] assertedToken address: ${tokenAddress ? tokenAddress.toString() : "MISSING"} (${tokenSource})`,
+  )
+  if (!tokenAddress) {
+    throw new Error(
+      "v4 exit: no assertedToken address (manifest l2Token absent and frozen address registry empty)",
+    )
   }
   const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
   console.log(`[v4exit] token artifact loaded (${tokenArtifact?.name})`)
@@ -373,7 +406,7 @@ export async function createV4ExitRuntime(args) {
   // wallet + contractService, never tokenService/registry.
   const paylinkService = new PaylinkService(wallet, account, undefined, contractService, undefined, undefined)
 
-  const chain = args.l1ChainId === sepolia.id ? sepolia : foundry
+  const chain = l1ChainForId(args.l1ChainId)
   const l1Client = createExtendedL1Client([args.l1RpcUrl], READ_ONLY_L1_KEY, chain)
   const portal = new OxidePortalContract(l1Client, args.portalAddress)
 

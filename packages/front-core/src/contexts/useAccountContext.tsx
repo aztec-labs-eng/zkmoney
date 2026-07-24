@@ -1,5 +1,5 @@
 import { createContext, ReactNode, useContext } from "react"
-import { useAccount } from "../hooks/useAccount"
+import { useAccount, type FrozenRestoreDeriver } from "../hooks/useAccount"
 import { UseAuthenticator } from "src/hooks"
 import { assert } from "ts-essentials"
 
@@ -10,16 +10,19 @@ const AccountContext = createContext<AccountContextProps | undefined>(undefined)
 export interface AccountProviderProps {
   children: ReactNode
   useAuthenticator: UseAuthenticator
+  /** Platform-injected older-generation deriver enabling cache-cleared restore login. */
+  frozenRestoreDeriver?: FrozenRestoreDeriver
   // useCommunicator: UseCommunicator
 }
 
 export const AccountProvider = ({
   children,
   useAuthenticator,
+  frozenRestoreDeriver,
 }: // useCommunicator,
 AccountProviderProps) => {
   // const account = useAccount(useAuthenticator, useCommunicator)
-  const account = useAccount(useAuthenticator)
+  const account = useAccount(useAuthenticator, frozenRestoreDeriver)
   return <AccountContext.Provider value={account}>{children}</AccountContext.Provider>
 }
 

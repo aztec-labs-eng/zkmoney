@@ -14,6 +14,7 @@ import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIde
 import { PasskeyIdentityMapStore } from "../src/platform/passkey/PasskeyIdentityMapStore"
 import { isSecurityKeyPrfSupported } from "../src/platform/passkey/prfOsFloor"
 import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
+import { writeRestoreMarker } from "../src/migration/restoreMarker"
 import { generate } from "random-words"
 import { useOxideAccountRegistration } from "../src/hooks/useOxideAccountRegistration"
 import { isTagRegisteredOnRegistry } from "../src/platform/oxide/registryTagResolution"
@@ -317,21 +318,45 @@ export default function OnboardingScreen() {
         // "@<tag>" as account name: no passkey is created on login, but the
         // stored name is what a future signing-key rotation labels its
         // replacement passkey with.
+        // A mutable object (not a reassigned `let`): TS invalidates property-access
+        // narrowing across the createAccount call boundary, so reads below aren't
+        // wrongly narrowed to the initial "canonical".
+        const matched = { kind: "canonical" as "canonical" | "frozen", version: 0 }
         const account = await createAccount(
           true,
           AUTH_TYPE.WEB_AUTHN,
           () => {},
           `@${acct.usertag}`,
           acct.credentialId,
+          {
+            onGenerationMatched: (kind, version) => {
+              matched.kind = kind
+              matched.version = version
+            },
+          },
         )
         if (!account) throw new Error("Could not log in to this account")
 
-        // The MSK Keychain slot is single + device-local: a credential created
-        // under an older, since-overwritten MSK derives a different address.
-        // Block rather than landing the user in the wrong account.
         const l2Address = account.getAddress().toString()
-        if (acct.l2Address && l2Address.toLowerCase() !== acct.l2Address) {
+        // The MSK Keychain slot is single + device-local: a credential created
+        // under an older, since-overwritten MSK derives a different address —
+        // block rather than land in the wrong account. A FROZEN restore is the
+        // one expected mismatch (the stored address is v4-class, the new account
+        // is v5), so skip the equality there; the recovery selector already
+        // proved the key opens the stored v4 account.
+        if (matched.kind !== "frozen" && acct.l2Address && l2Address.toLowerCase() !== acct.l2Address) {
           throw new Error("Couldn't log in to this account on this device")
+        }
+
+        // A frozen restore has no local v4 store (cache-cleared/reinstalled), so
+        // leave a marker keyed by the new v5 address — migration detection reads it
+        // in place of the missing store file.
+        if (matched.kind === "frozen") {
+          await writeRestoreMarker(l2Address, {
+            frozenRollupVersion: matched.version,
+            v4L2Address: acct.l2Address ?? "",
+            at: Date.now(),
+          })
         }
 
         await recordCurrentWalletIdentityTag({ l2Address, tag: acct.usertag })
@@ -417,7 +442,13 @@ export default function OnboardingScreen() {
     setLoginUsertag("")
     setPhase("loggingIn")
     try {
-      const account = await createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {})
+      const matched = { kind: "canonical" as "canonical" | "frozen", version: 0 }
+      const account = await createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {}, undefined, undefined, {
+        onGenerationMatched: (kind, version) => {
+          matched.kind = kind
+          matched.version = version
+        },
+      })
       if (!account) throw new Error("Could not log in to this account")
 
       // Recover the picked credential's usertag from the saved list (the map
@@ -426,6 +457,17 @@ export default function OnboardingScreen() {
       // on a miss the user lands home tag-less and the profile re-enter/verify
       // affordance is the recovery path for a remembered tag.
       const l2Address = account.getAddress().toString()
+      // A frozen restore reached via this (no-identity-map) path still needs the
+      // migration marker, or the exit is undiscoverable. Tag re-point degrades to
+      // the profile re-enter affordance below (a frozen match's v5 address won't
+      // match the v4-class saved l2Address, so the tag lookup misses by design).
+      if (matched.kind === "frozen") {
+        await writeRestoreMarker(l2Address, {
+          frozenRollupVersion: matched.version,
+          v4L2Address: "",
+          at: Date.now(),
+        })
+      }
       const usertag = savedAccounts.find((a) => a.l2Address === l2Address.toLowerCase())?.usertag
 
       if (usertag) {

@@ -65,6 +65,7 @@ import { startBenchmarkRecorder } from "../src/platform/benchmark/startBenchmark
 import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
 import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
 import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
+import { deriveV4AccountAddress } from "../src/platform/passkey/deriveV4AccountAddress"
 import { TestModeAsyncStorageMasterKeyVault } from "../src/platform/passkey/TestModeAsyncStorageMasterKeyVault"
 import { useAuthenticator, useShakeToReset } from "../src/hooks"
 import {
@@ -104,6 +105,15 @@ import { logger } from "@/utils/logger"
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
+
+// Restore-login deriver for the frozen generation: lets a cache-cleared v4
+// owner sign in on the v5 app (their stored address is v4-class). Present only
+// when a frozen generation ships in this build; absent ⇒ recovery is
+// canonical-only, byte-identical to a single-generation build.
+const FROZEN_GENERATION = GENERATIONS.find((g) => g.status === "frozen")
+const FROZEN_RESTORE_DERIVER = FROZEN_GENERATION
+  ? { version: FROZEN_GENERATION.version, deriveAddress: deriveV4AccountAddress }
+  : undefined
 
 const contractServiceOptions = {
   useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
@@ -290,7 +300,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           if (canonical?.stack === "v4") {
             const wallet = await createV4BootWallet({
               nodeUrl: currentNetwork.nodeUrl,
-              isProd: currentNetwork.type === Network.TESTNET,
               dataDirectory: genPrefix,
               isTestAccount: IS_TEST_ACCOUNT,
               prover,
@@ -446,6 +455,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     <ObsidionAppProvider
       registryUrl={EMAIL_REGISTRY_URL}
       useAuthenticator={useAuthenticator}
+      frozenRestoreDeriver={FROZEN_RESTORE_DERIVER}
       assetOptions={{
         initialTokensToLoad: ["BOLD"],
         // The hook background-connects this signer and fans it into

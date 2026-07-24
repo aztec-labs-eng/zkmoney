@@ -108,10 +108,11 @@ export async function fetchSignupResolver(
 /**
  * The a1 account factory to predict against. On mainnet oxide ships no factory
  * (prod.json's `accountFactory` is zero), so we deploy our own OxideAccountFactory
- * and read it from the published address registry — L1-format + non-zero validated,
- * failing closed rather than predicting a garbage account from a stale/empty slot.
- * On testnet/sandbox the factory is oxide's, carried in the manifest tuple, returned
- * unchanged (validation stays mainnet-only so testnet behavior is byte-for-byte).
+ * and read it from the published address registry. On testnet/sandbox the factory
+ * is oxide's, carried in the manifest tuple. Both branches are L1-format +
+ * non-zero validated, failing closed with a named error rather than predicting a
+ * garbage account from a stale/empty slot (a mid-redeploy manifest can ship
+ * without `accountFactory`).
  */
 export async function resolveOxideAccountFactory(deps: {
   network: Network
@@ -119,7 +120,10 @@ export async function resolveOxideAccountFactory(deps: {
   getRegistryL1Addresses: () => Promise<{ factory: string }>
 }): Promise<Address> {
   if (deps.network !== Network.MAINNET) {
-    return deps.tuple.accountFactory as Address
+    return requireNonZeroL1Address(
+      deps.tuple.accountFactory,
+      "oxide manifest accountFactory",
+    ) as Address
   }
   const { factory } = await deps.getRegistryL1Addresses()
   return requireNonZeroL1Address(factory, "l1Addresses.mainnet.factory") as Address

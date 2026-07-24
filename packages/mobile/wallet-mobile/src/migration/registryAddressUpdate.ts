@@ -11,11 +11,14 @@
  * is testable without live HTTP/RPC.
  */
 import { http, createPublicClient, type Address, type Hex, type PublicClient } from "viem"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { AccountStorage, type WebAuthnData } from "@obsidion/front-core"
 
-import { deriveBootstrapKey } from "../platform/oxide/oxideAccountKeys"
+import { NETWORK } from "../config"
+import type { FieldLike } from "../platform/oxide/oxideAccountKeys"
 import { createOxideL1Reader } from "../platform/oxide/oxideRegistrationDeps"
+import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
+import { resolveOwnOxideAccount } from "../platform/oxide/ownRegistryRecord"
 import type { OxideL1Reader } from "../platform/oxide/oxideRegistration"
 import { makeOxideR1UserOpSigner } from "../platform/oxide/oxideR1UserOpSigner"
 import { runOxideL2AddressUpdate } from "../platform/oxide/oxideL2AddressUpdate"
@@ -25,8 +28,6 @@ import { AccountServiceAttestClient } from "../platform/accountService/AccountSe
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
 
 export interface RegistryAddressUpdateDeps {
-  manifestUrl: string
-  manifestVersion: string
   accountServiceUrl: string
   accountServiceTestMode: boolean
   isTestAccount: boolean
@@ -35,19 +36,18 @@ export interface RegistryAddressUpdateDeps {
   /** The v5 account's L2 address (bytes32 hex) to write into the record. */
   l2Address: string
   /** The wallet master secret (Fr/FieldLike) — the bootstrap key + oxideAccount derive from it. */
-  getSecretKey: () => Promise<Parameters<typeof deriveBootstrapKey>[0] | undefined>
+  getSecretKey: () => Promise<FieldLike | undefined>
   // Injectable seams (defaulted for production; overridden in tests).
-  fetchManifest?: (url: string) => Promise<unknown>
+  loadTuple?: () => Promise<OxideEnvTuple>
   getWebAuthnData?: () => Promise<WebAuthnData | undefined>
   makeL1Reader?: (client: PublicClient) => OxideL1Reader
+  resolveOwnAccount?: typeof resolveOwnOxideAccount
   runUpdate?: typeof runOxideL2AddressUpdate
 }
 
 /** Build the in-flow `updateRegistryAddress()` thunk. Returns a no-op-with-log under test mode. */
 export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () => Promise<void> {
   const {
-    manifestUrl,
-    manifestVersion,
     accountServiceUrl,
     accountServiceTestMode,
     isTestAccount,
@@ -55,9 +55,10 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
     chain,
     l2Address,
     getSecretKey,
-    fetchManifest = async (url) => (await fetch(url)).json(),
+    loadTuple = loadOxideManifestTuple,
     getWebAuthnData = () => AccountStorage.get().getWebAuthnDataForCurrentAccount(),
     makeL1Reader = createOxideL1Reader,
+    resolveOwnAccount = resolveOwnOxideAccount,
     runUpdate = runOxideL2AddressUpdate,
   } = deps
 
@@ -73,9 +74,11 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
     }
     if (!accountServiceUrl) throw new Error("registry address update requires ACCOUNT_SERVICE_URL")
 
-    const { tuple } = extractOxideEnvTuple(await fetchManifest(manifestUrl), manifestVersion)
-    if (!tuple.registry || !tuple.accountFactory || !tuple.entryPoint) {
-      throw new Error("registry address update: oxide manifest lacks registry/accountFactory/entryPoint")
+    // The overlay-applying loader: prod.json leaves entryPoint/ensDomain empty by design; a raw
+    // extract here would fail (or target a zero entryPoint) on mainnet.
+    const tuple = await loadTuple()
+    if (!tuple.registry || !tuple.entryPoint) {
+      throw new Error("registry address update: oxide manifest lacks registry/entryPoint")
     }
     if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
       throw new Error("registry address update: oxide manifest rollupVersion missing/non-numeric")
@@ -83,13 +86,15 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
 
     const client = createPublicClient({ chain, transport: http(l1RpcUrl) }) as PublicClient
     const l1 = makeL1Reader(client)
-    const masterSecret = await getSecretKey()
-    if (!masterSecret) throw new Error("registry address update: master secret unavailable")
-    const bootstrap = deriveBootstrapKey(masterSecret)
-    const oxideAccount = await l1.predictAccountAddress(
-      tuple.accountFactory as Address,
-      bootstrap.address as Address,
-    )
+    // Mainnet ships no manifest accountFactory — the shared helper resolves the
+    // self-deployed factory from the published address registry and predicts the
+    // own 4337 account from the master secret.
+    const oxideAccount = await resolveOwnAccount({
+      network: NETWORK,
+      tuple,
+      client,
+      getSecretKey,
+    })
 
     const accountService = new AccountServiceClient(accountServiceUrl, {
       testMode: accountServiceTestMode,

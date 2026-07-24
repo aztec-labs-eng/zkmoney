@@ -2,8 +2,9 @@ import { useEffect, useState } from "react"
 import {
   AccountStorage,
   NetworkStorage,
-  selectRecoveredMsk,
+  selectRecoveredMskFrom,
   canonicalGenerationStack,
+  manifestCanonicalVersion,
 } from "src/core"
 import {
   TESTNET_TIMEOUT,
@@ -35,7 +36,23 @@ export type UseAuthenticator = () => {
   authService: AlphaAuthService | undefined
 }
 
-export const useAccount = (useAuthenticator: UseAuthenticator) => {
+/**
+ * A frozen (older-generation) account-address derivation, injected from the
+ * platform layer so front-core stays free of any generation-snapshot import.
+ * Present only on a build that ships a frozen generation; absent ⇒ recovery is
+ * canonical-only and byte-identical to the pre-restore behavior.
+ */
+export interface FrozenRestoreDeriver {
+  /** The frozen generation's on-chain rollup version (for the restore marker). */
+  version: number
+  /** Pure, side-effect-free derivation of the frozen-class address from an MSK. */
+  deriveAddress: (msk: Fr) => Promise<string>
+}
+
+export const useAccount = (
+  useAuthenticator: UseAuthenticator,
+  frozenRestoreDeriver?: FrozenRestoreDeriver,
+) => {
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
   const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccount | undefined>()
   const [callingGetAccountContract, setCallingGetAccountContract] = useState<boolean>(false)
@@ -203,6 +220,11 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
        * key, await acknowledgement of the no-backup warning before any on-chain
        * deploy. Returning false aborts (only an orphan passkey remains). */
       onSecurityKeyDetected?: () => Promise<boolean>
+      /** IMPORT only: fired once the recovered key is matched, reporting WHICH
+       * generation's address derivation matched. A `"frozen"` kind means an
+       * older-era account is being restored — the caller skips its own
+       * canonical stale-address check. */
+      onGenerationMatched?: (kind: "canonical" | "frozen", version: number) => void
     },
   ): Promise<ObsidionAccount> => {
     updateStatus(`${isImport ? "Recovering" : "Creating"} passkey...`)
@@ -219,12 +241,28 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
       // R10 verify-before-commit: pick the candidate whose derived account
       // address matches the stored one (fail closed otherwise), then commit —
-      // the ONLY Keychain reseed point. `deriveAccountAddress` is the pure,
-      // side-effect-free derivation, so it never registers a wrong account.
+      // the ONLY Keychain reseed point. Every `derive` is the pure,
+      // side-effect-free address derivation, so it never registers a wrong
+      // account. The canonical (current-generation) derivation is tried first;
+      // an injected frozen derivation lets a cache-cleared older-era owner
+      // restore, since their stored address is that generation's class.
       updateStatus(`Verifying recovered key...`)
-      const secretKey = await selectRecoveredMsk(recovered, async (msk) =>
-        (await obsidionWallet.deriveAccountAddress(msk)).toString(),
-      )
+      const { secretKey, matched } = await selectRecoveredMskFrom(recovered, [
+        {
+          kind: "canonical" as const,
+          version: manifestCanonicalVersion(),
+          derive: async (msk: Fr) => (await obsidionWallet.deriveAccountAddress(msk)).toString(),
+        },
+        ...(frozenRestoreDeriver
+          ? [
+              {
+                kind: "frozen" as const,
+                version: frozenRestoreDeriver.version,
+                derive: frozenRestoreDeriver.deriveAddress,
+              },
+            ]
+          : []),
+      ])
 
       // No-anchor guard: a security-key recover with no expected address commits
       // "the wallet this key roots" and OVERWRITES the single MSK Keychain slot.
@@ -237,6 +275,28 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
             "This device already has a wallet. Recovering a different security key here would " +
               "replace it — confirm 'replace this device's wallet' to proceed.",
           )
+        }
+      }
+
+      // Restore-scoped replace guard: a frozen match means an older-era owner is
+      // restoring. If this device already holds a DIFFERENT live wallet, require
+      // explicit replace confirmation before overwriting the single MSK slot — an
+      // ordinary same-generation login (matched.kind === "canonical") is untouched.
+      if (matched.kind === "frozen") {
+        const current = await AccountStorage.get().getAccount()
+        if (current && recovered.expectedAddress) {
+          const currentL2 = (await CompleteAddress.fromString(current.completeAddress)).address
+            .toString()
+            .toLowerCase()
+          if (
+            currentL2 !== recovered.expectedAddress.toLowerCase() &&
+            !opts?.replaceCurrentWallet
+          ) {
+            throw new Error(
+              "This device already has a different wallet. Restoring your v4 account here would " +
+                "replace it — confirm 'replace this device's wallet' to proceed.",
+            )
+          }
         }
       }
 
@@ -257,6 +317,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         recovered.pubkey,
         recovered.authenticatorType,
       )
+      opts?.onGenerationMatched?.(matched.kind, matched.version)
       setObsidionAccount(obsidionAccount)
       return obsidionAccount
     } else {

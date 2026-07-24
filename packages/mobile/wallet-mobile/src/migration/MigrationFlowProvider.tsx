@@ -30,6 +30,7 @@ import {
 } from "@obsidion/front-core"
 import { MigrationFlowContext, type MigrationFlowValue } from "./useMigrationFlow"
 import { markMigrationCompleted } from "./migrationCompleted"
+import { clearRestoreMarker } from "./restoreMarker"
 import { isAddressUpdatePending, runInFlowAddressUpdate } from "./addressUpdatePending"
 import { formatMigrationAmount } from "./formatAmount"
 import { TOKEN_DECIMALS } from "../wallet/config"
@@ -124,10 +125,12 @@ export function MigrationFlowProvider({
           }`,
         )
         setRecord(final)
-        if (final.phase === "done") {
-          // Persist completion so detection stops prompting, and re-probe now so the modal
-          // clears immediately instead of flashing back until the next detection poll.
-          await markMigrationCompleted(final.rollupVersion)
+        if (final.phase === "done" && account) {
+          // Persist completion (per account) so detection stops prompting, drop any restore
+          // marker that drove detection for this account, and re-probe now so the modal clears
+          // immediately instead of flashing back until the next detection poll.
+          await markMigrationCompleted(final.rollupVersion, account)
+          await clearRestoreMarker(account)
           onCompleted?.()
           // Funds are migrated; re-point the resolver record in-context (best-effort).
           await runAddressUpdate()
@@ -137,7 +140,7 @@ export function MigrationFlowProvider({
         onRunningChange?.(false)
       }
     },
-    [createSteps, onCompleted, onRunningChange, runAddressUpdate],
+    [createSteps, onCompleted, onRunningChange, runAddressUpdate, account],
   )
 
   // `awaitingExecution` rests: everything publishable is published and the next move belongs to

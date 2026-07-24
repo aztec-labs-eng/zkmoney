@@ -10,6 +10,7 @@ import {
 import type { IContractServiceStorage, ContractServiceOptions } from "@obsidion/sdk"
 import type { IStorageAdapter, NetworkStorageConfig } from "src/core"
 import type { UseAuthenticator, UseAssetOptions } from "src/hooks"
+import type { FrozenRestoreDeriver } from "../hooks/useAccount"
 import { StorageProvider, useStorageContext } from "./useStorageContext"
 
 /**
@@ -82,17 +83,19 @@ export const ObsidionAppProvider = ({
   registryUrl,
   useAuthenticator,
   assetOptions,
+  frozenRestoreDeriver,
 }: {
   children: ReactNode
   registryUrl: string
   useAuthenticator: UseAuthenticator
   assetOptions?: UseAssetOptions
+  frozenRestoreDeriver?: FrozenRestoreDeriver
 }) => {
   const { contractService } = useContractServiceContext()
   if (!contractService) return null
 
   return (
-    <AccountProvider useAuthenticator={useAuthenticator}>
+    <AccountProvider useAuthenticator={useAuthenticator} frozenRestoreDeriver={frozenRestoreDeriver}>
       <AssetProvider assetOptions={assetOptions}>
         <OidcKeyRegistryProvider registryUrl={registryUrl}>{children}</OidcKeyRegistryProvider>
       </AssetProvider>

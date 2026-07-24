@@ -21,7 +21,7 @@
  * The SIPA resolver is built once the v5 account + tag are ready — absent (e.g.
  * pre-onboarding) → the whole migration defers.
  */
-import React, { useCallback, useEffect, useMemo, useState } from "react"
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { GenerationManifestEntry, NetworkType, OxideEnvTuple } from "@obsidion/core/types"
 import { GENERATIONS, Network } from "@obsidion/core/constants"
 import {
@@ -35,7 +35,7 @@ import {
   type MigrationSteps,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
-import { ccipRequest, createPublicClient, http } from "viem"
+import { ccipRequest, createPublicClient, http, type PublicClient } from "viem"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import {
   ACCOUNT_SERVICE_TEST_MODE,
@@ -55,7 +55,9 @@ import { TestModeAsyncStorageMasterKeyVault } from "../platform/passkey/TestMode
 import { asyncStorageAdapter } from "../platform/adapters"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { makeHasLocalState } from "./hasLocalState"
+import { migrateLegacyCompletionOnce } from "./migrationCompleted"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
+import { readOwnRegistryUser } from "../platform/oxide/ownRegistryRecord"
 import { broadcastExitOperation } from "./broadcastExitOperation"
 import { useMigrationDetection } from "./useMigrationDetection"
 import { createMigrationSteps } from "./createMigrationSteps"
@@ -109,7 +111,48 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
     [],
   )
 
-  const hasLocalState = useCallback(makeHasLocalState(networkName), [networkName])
+  const v5Address = obsidionAccount?.getAddress().toString().toLowerCase()
+
+  // Attribute any pre-scoping legacy completion flag to this account once the
+  // account is known (before any restore can have happened — see
+  // migrationCompleted.ts), so a later restored account can't be masked by it.
+  useEffect(() => {
+    if (v5Address) void migrateLegacyCompletionOnce(v5Address)
+  }, [v5Address])
+
+  // getSecretKey is recreated on every AccountProvider render; read it through a
+  // ref so recordIsOnFrozenRollup (and therefore hasLocalState and detection's
+  // effect) keeps a stable identity across unrelated re-renders.
+  const getSecretKeyRef = useRef(getSecretKey)
+  getSecretKeyRef.current = getSecretKey
+
+  // Own-record on-chain fallback for detection: a restored account with wiped
+  // marker/store still has its Registry record on the frozen rollup. Unknown
+  // (null) on any failure or before the manifest resolves — detection then falls
+  // back to the local probes. The underlying read is TTL-cached in the shared
+  // helper, so the 60s poll doesn't hammer the RPC.
+  const recordIsOnFrozenRollup = useCallback(
+    async (generation: GenerationManifestEntry): Promise<boolean | null> => {
+      if (!oxideTuple) return null
+      try {
+        const { user } = await readOwnRegistryUser({
+          network: NETWORK,
+          tuple: oxideTuple,
+          client: publicClient as unknown as PublicClient,
+          getSecretKey: () => getSecretKeyRef.current(),
+        })
+        return user ? user.rollupVersion === BigInt(generation.version) : null
+      } catch {
+        return null
+      }
+    },
+    [oxideTuple, publicClient],
+  )
+
+  const hasLocalState = useCallback(
+    makeHasLocalState(networkName, v5Address, recordIsOnFrozenRollup),
+    [networkName, v5Address, recordIsOnFrozenRollup],
+  )
   const [migrationRunning, setMigrationRunning] = useState(false)
 
   const { cta, migratable, recheck } = useMigrationDetection({
@@ -122,12 +165,9 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
   // this wallet's v5 L2 address + the canonical rollup BEFORE the exit resolves its SIPA recipient
   // (the record's l2Address is what the SIPA binds to). No-ops under test mode / no passkey — the
   // recipient gate then fails closed with the flip-registry remedy.
-  const v5Address = obsidionAccount?.getAddress().toString().toLowerCase()
   const updateRegistryAddress = useMemo(() => {
     if (!v5Address) return undefined
     return makeRegistryAddressUpdate({
-      manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
-      manifestVersion: OXIDE_ENV_OVERRIDE.version,
       accountServiceUrl: ACCOUNT_SERVICE_URL,
       accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
       isTestAccount: IS_TEST_ACCOUNT,
@@ -164,8 +204,6 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
       const reclaimDeps = makeReclaimViaSipaDeps({
         userTag,
         v5Account,
-        manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
-        manifestVersion: OXIDE_ENV_OVERRIDE.version,
         publicClient,
         chain: TARGET_CHAIN,
         selfHealRecord: updateRegistryAddress,
@@ -304,6 +342,8 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
       frozenVersion={migratable?.version ?? null}
       onCompleted={recheck}
       onRunningChange={setMigrationRunning}
+      account={v5Address}
+      updateRegistryAddress={updateRegistryAddress}
     >
       {children}
       <MigrationProgressOverlay balance="" promptVisible={cta === "has-migratable"} />

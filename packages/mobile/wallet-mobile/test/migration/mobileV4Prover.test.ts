@@ -202,7 +202,7 @@ describe("frozen v4 generation entry (pinned addresses)", () => {
   const V4 = GENERATIONS.find((g) => g.status === "frozen")
 
   it("binds the exit-flow manager for the v4 portal, not the deposit-flow one", () => {
-    expect(V4?.exitSubsidyManager).toBe("0xf9103D478DC61Cb41E3cFeF2845EBF14FB7fCd21")
+    expect(V4?.exitSubsidyManager).toBe("0x354b34eBE1e7C6908BBD1C1AA53752dEE8f892C0")
   })
 
   it("never names a v5-band manager", () => {
@@ -210,7 +210,7 @@ describe("frozen v4 generation entry (pinned addresses)", () => {
     expect(V4?.exitSubsidyManager).not.toBe("0xdF0812f279032D977928824445C72a9C8AFe26Ae")
   })
 
-  it("pins staging's v4 portal, not the same-version decoy", () => {
-    expect(V4?.portalAddress).toBe("0x464A098BB52e5D5E2019c78D43BBAF255B2F7fD3")
+  it("pins the mainnet v4 portal, not the same-version decoy", () => {
+    expect(V4?.portalAddress).toBe("0x1E6142c98D83c8D14b09668d90583E940A646458")
   })
 })

@@ -27,6 +27,8 @@
 #   V4_REF        git ref for the v4 tree   (default: alpha)
 #   HARNESS_DIR   harness location          (default: packages/sdk/test/migration/harness)
 #   FORCE_SEED=1  re-seed even if a handoff exists (new random account, fresh handoff)
+#   MIGRATION_RESTORE_EMPTY_STORE=1  wipe the frozen PXE store before the exit so it rebuilds from
+#                 the MSK alone — the cache-cleared/reinstalled restore path (V3 rehearsal)
 set -euo pipefail
 
 SDK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -267,6 +269,13 @@ make -C "$HARNESS_DIR" upgrade
 if jq -e '.exitedAmount and .daveExitedAmount and .erinExitedAmount and (.exitL1Operations | length > 0)' "$ASSERTED_HANDOFF" >/dev/null 2>&1; then
   log "exit already recorded (all legs), skipping frozen-notes escape"
 else
+  # Restore rehearsal: with MIGRATION_RESTORE_EMPTY_STORE=1, delete the seed's PXE store so the exit
+  # reconstructs the frozen account from the MSK alone and re-syncs its notes from the frozen chain —
+  # the cache-cleared/reinstalled device path. FORCE_SEED must be unset (the handoff must survive).
+  if [[ "${MIGRATION_RESTORE_EMPTY_STORE:-0}" == "1" ]]; then
+    log "restore rehearsal: wiping the frozen PXE store — the exit must rebuild from the MSK"
+    rm -rf "$PXE_DIR"
+  fi
   log "phase-2 exit: freeze v4 portal + frozen-notes escape to L1 (snapshot @ :8080)"
   (cd "$V4_TESTS" &&
     AZTEC_NODE_URL="http://localhost:8080" \

@@ -14,11 +14,12 @@
  * All canonical-side: a v5-band CCIP read. No v4 realm, no ambient-toolchain flip.
  */
 import type { Address, Chain, PublicClient } from "viem"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { GENERATIONS } from "@obsidion/core/constants"
 import { RegistryTagResolver, type RegistryTagResolution } from "@obsidion/front-core"
 import { resolveSipaAddress } from "@obsidion/sdk"
+
+import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 
 /** The exit's L1 recipient resolver — the refund is delivered here directly. */
 export interface ReclaimViaSipaDeps {
@@ -30,9 +31,6 @@ export interface ReclaimDepsPrimitives {
   userTag: string
   /** The v5 account the app discovers/claims SIPA deposits with — the record must name it. */
   v5Account: string
-  /** The canonical oxide manifest URL + version (config's OXIDE_ENV_OVERRIDE). */
-  manifestUrl: string
-  manifestVersion: string
   /** CCIP-capable L1 read client for the resolve. */
   publicClient: PublicClient
   /** L1 chain (its id gates the Registry read). */
@@ -43,6 +41,8 @@ export interface ReclaimDepsPrimitives {
    * with the flip-registry remedy.
    */
   selfHealRecord?: () => Promise<void>
+  /** Test seam; production uses the one overlay-applying manifest loader. */
+  loadTuple?: () => Promise<OxideEnvTuple>
 }
 
 /**
@@ -95,12 +95,16 @@ export function assertRecipientIsSelf(
   }
 }
 
-/** Load + validate the canonical oxide tuple (registry, ensDomain). */
+/**
+ * Load + validate the canonical oxide tuple (registry, ensDomain). MUST come from
+ * `loadOxideManifestTuple` — the one seam that applies the mainnet prod gate and the
+ * `entryPoint`/`ensDomain` overlay (prod.json leaves both empty by design; a raw
+ * extract here fails on mainnet with exactly the missing-ensDomain error below).
+ */
 async function loadCanonicalTuple(
   p: ReclaimDepsPrimitives,
 ): Promise<OxideEnvTuple & { registry: string; ensDomain: string }> {
-  const manifest = await (await fetch(p.manifestUrl)).json()
-  const { tuple } = extractOxideEnvTuple(manifest, p.manifestVersion)
+  const tuple = await (p.loadTuple ?? loadOxideManifestTuple)()
   if (!tuple.registry || !tuple.ensDomain) {
     throw new Error("migration exit: canonical tuple missing registry/ensDomain")
   }
