@@ -1,8 +1,10 @@
 name: CI — Reorg E2E
 
 # Standalone shard for the forced-L1-rollback e2e. Restores the same
-# contract-artifacts cache ci-sandbox populates; only a cold miss (contract
-# source changed) compiles contracts here.
+# contract-artifacts cache ci-sandbox populates (only a cold miss recompiles
+# contracts here) plus its own sdk-chain build cache (core/contracts/
+# proving-progress/sdk dist + the oxide-tee build output), so a warm run
+# skips both rebuilds entirely instead of redoing what ci-sandbox already did.
 #
 # Manual-dispatch only for now: the suite is reliable against a warmed local
 # network but has three deterministic failure modes on a virgin chain (see
@@ -30,6 +32,7 @@ jobs:
         run: |
           git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
               submodule update --init --recursive vendor/oxide
+          echo "OXIDE_SHA=$(git -C vendor/oxide rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -104,6 +107,38 @@ jobs:
         if: steps.cache-contracts.outputs.cache-hit != 'true'
         run: pnpm build-contracts
 
+      # core/contracts/proving-progress/sdk each `rm -rf dist` before `tsc -b`, so a warm
+      # dist/ alone can't skip the rebuild — the whole "Build sdk chain" step is skipped
+      # instead on a hit. build-oxide-tee.mjs is separately sentinel-gated (yarn
+      # install/forge build/gen_abis each check their own output before running), so
+      # restoring its dest/out/abis dirs makes that script a fast no-op too. Keyed on the
+      # oxide submodule commit (deterministic input to all of it) plus the TS source.
+      - name: Cache sdk chain build output
+        id: cache-sdk-build
+        uses: actions/cache@v4
+        with:
+          path: |
+            packages/core/dist
+            packages/contracts/dist
+            packages/proving-progress/dist
+            packages/sdk/dist
+            vendor/oxide/l1-contracts/node_modules
+            vendor/oxide/l1-contracts/out
+            vendor/oxide/l1-contracts/lib/nitro-validator/out
+            vendor/oxide/yarn-project/l1-contracts/src/abis
+            vendor/oxide/yarn-project/oxide-lib/dest
+            vendor/oxide/yarn-project/resolver-lib/dest
+            vendor/oxide/yarn-project/tee-enclave/dest
+            vendor/oxide/yarn-project/l1-contracts/dest
+            vendor/oxide/yarn-project/refund-proof/dest
+            vendor/oxide/yarn-project/oxide-client/dest
+          key:
+            sdk-build-${{ env.OXIDE_SHA }}-${{ hashFiles('packages/core/src/**',
+            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
+            'packages/contracts/package.json', 'packages/proving-progress/src/**',
+            'packages/proving-progress/package.json', 'packages/sdk/src/**',
+            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
+
       # The prover delay keeps recent blocks unproven so forced rollbacks can unwind them
       # (see docs/reorg-verification.md — Automated harness).
       - name: Start Aztec Sandbox (prover delayed)
@@ -127,7 +162,8 @@ jobs:
             sleep 1
           done
 
-      - name: Build sdk chain
+      - name: Build sdk chain (cache miss only)
+        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
         run: cd packages/front-core && pnpm build:sdk
 
       - name: Run reorg e2e
