@@ -1,0 +1,223 @@
+name: CI — Migration E2E
+
+# The full v4→v5 exit-and-reclaim e2e (packages/sdk/test/migration/run-migration-tests.sh):
+# dual-rollup harness, v4 snapshot realm, seed → cutover → exit legs → broadcast → v5 reclaim.
+# Hours-long, so it is NOT a general PR gate: nightly + manual dispatch, plus PRs that touch
+# this workflow itself (so changes to it must prove they still run). The v4 snapshot cut
+# (~60-90 min) is cached keyed on the alpha SHA; warm runs skip straight to the harness.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 2 * * *" # fires from the default branch only
+  pull_request:
+    paths:
+      - ".github/workflows/ci-migration.yml"
+
+concurrency:
+  group: ci-migration-${{ github.ref }}
+  # Iterating on a PR supersedes its in-flight run; scheduled/dispatched runs never cancel.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  AZTEC_NO_AUTO_UPDATE: "1"
+  USE_LOCAL_ARTIFACT: "true"
+
+jobs:
+  migration:
+    name: v4→v5 exit-and-reclaim
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      # Two docker images, two aztec toolchains, two dependency trees, and the oxide
+      # builds don't fit next to the runner's preinstalled toolchains.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/powershell /opt/microsoft || true
+          df -h /
+
+      - uses: actions/checkout@v4
+        with:
+          # The v4 snapshot factory and the frozen-helper vendoring need a
+          # checkout-able alpha branch.
+          fetch-depth: 0
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git config --global "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf" "https://github.com/aztec-labs-eng/"
+          git submodule update --init --recursive vendor/oxide
+          # snapshot-v4.sh initializes the v4 worktree's submodule from THIS clone's
+          # object DB, so the alpha-pinned oxide commit must be present locally.
+          git -C vendor/oxide fetch origin "$(git rev-parse origin/alpha:vendor/oxide)"
+
+      - name: Create the v4 worktree
+        # run-migration-tests.sh vendors the frozen v4 test helpers from here even when
+        # the snapshot cache hits, so it exists unconditionally (detached at origin/alpha).
+        run: git worktree add ../obsidion-wallet-migration-v4 origin/alpha
+
+      - name: Compute versions and cache keys
+        run: |
+          aztec_ver() { grep -m1 '"@aztec/aztec.js"' "$1" | sed -E 's/.*: *"v?([^"]+)".*/\1/'; }
+          {
+            echo "AZTEC_VERSION=$(aztec_ver packages/sdk/package.json)"
+            echo "AZTEC_VERSION_V4=$(aztec_ver ../obsidion-wallet-migration-v4/packages/sdk/package.json)"
+            echo "ALPHA_SHA=$(git rev-parse origin/alpha)"
+            echo "OXIDE_SHA=$(git rev-parse HEAD:vendor/oxide)"
+          } >> "$GITHUB_ENV"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      # Unconditional (unlike ci-sandbox): the harness needs anvil/cast at runtime and
+      # the oxide builds need bare forge, not just the aztec installer.
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache Aztec toolchains
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-migration-${{ env.AZTEC_VERSION_V4 }}-${{ env.AZTEC_VERSION }}
+          # Partial-hit the single-version cache the other workflows keep warm; the
+          # install step below tops up whichever version dir is missing.
+          restore-keys: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Install Aztec toolchains
+        run: |
+          install_aztec() {
+            [ -d "$HOME/.aztec/versions/$1" ] && return 0
+            for i in 1 2 3; do
+              curl -fsSL "https://install.aztec.network/$1" | VERSION="$1" NON_INTERACTIVE=1 bash && return 0
+              echo "aztec $1 install attempt $i failed; retrying in 10s" >&2
+              sleep 10
+            done
+            return 1
+          }
+          # v4 first, v5 last so ~/.aztec/current (the ambient tools) is v5's.
+          install_aztec "$AZTEC_VERSION_V4"
+          install_aztec "$AZTEC_VERSION"
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prod=false
+
+      - name: Cache contract artifacts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          # Same key spec as ci-sandbox.yml so regular CI keeps this warm.
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr',
+            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+            'vendor/oxide/noir-projects/**/src/**/*.nr', 'vendor/oxide/noir-projects/**/Nargo.toml')
+            }}
+
+      - name: Build contracts
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: pnpm build-contracts
+
+      - name: Build SDK
+        run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
+
+      - name: Restore v4 snapshot
+        id: restore-snapshot
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/mobile/generations/v4
+          # Exact key only — a stale snapshot would run silently at wrong pins. On a
+          # miss run-migration-tests.sh re-cuts it (SNAPSHOT.json absent).
+          key:
+            v4-snapshot-${{ env.ALPHA_SHA }}-${{ hashFiles('scripts/snapshot-v4.sh',
+            'scripts/v4-sandbox-e2e.patch', 'patches/@aztec__pxe@4.3.0.patch') }}
+
+      - name: Restore oxide-relayer runtime
+        id: restore-relayer
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/backend/oxide-relayer/runtime
+          key:
+            relayer-runtime-${{ env.OXIDE_SHA }}-${{
+            hashFiles('packages/backend/oxide-relayer/run.sh') }}
+          # A stale restore is safe: run.sh's vendor-sha stamp rebuilds on mismatch.
+          restore-keys: relayer-runtime-
+
+      - name: Run migration e2e
+        run: ./packages/sdk/test/migration/run-migration-tests.sh
+
+      # actions/cache only saves on job success; the snapshot cut (~60-90 min) must
+      # survive a flaky e2e failure, so save explicitly whenever a fresh cut exists.
+      - name: Save v4 snapshot
+        if:
+          always() && steps.restore-snapshot.outputs.cache-hit != 'true' &&
+          hashFiles('packages/mobile/generations/v4/SNAPSHOT.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            packages/mobile/generations/v4
+            !packages/mobile/generations/v4/node_modules
+            !packages/mobile/generations/v4/tests/_vendored
+          key: ${{ steps.restore-snapshot.outputs.cache-primary-key }}
+
+      - name: Save oxide-relayer runtime
+        if:
+          always() && steps.restore-relayer.outputs.cache-hit != 'true' &&
+          hashFiles('packages/backend/oxide-relayer/runtime/.vendor-sha') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: packages/backend/oxide-relayer/runtime
+          key: ${{ steps.restore-relayer.outputs.cache-primary-key }}
+
+      - name: Collect debug state
+        if: failure()
+        run: |
+          mkdir -p migration-debug
+          cp -R packages/sdk/test/migration/state migration-debug/state 2>/dev/null || true
+          cp -R packages/sdk/test/migration/harness/state migration-debug/harness-state 2>/dev/null || true
+          docker logs node-v4 > migration-debug/node-v4.log 2>&1 || true
+          docker logs node-v5 > migration-debug/node-v5.log 2>&1 || true
+
+      - name: Upload debug state
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: migration-debug-${{ github.run_number }}
+          path: migration-debug/
+          if-no-files-found: warn
